@@ -313,6 +313,17 @@ describe('GET .../search?view=groups (COMMUNITY-SEARCH-BE)', () => {
     expect([...m!.text].filter((c) => c === '\u0001' || c === '\u0002')).toEqual([]);
   });
 
+  it('a cursor whose time is not a Postgres time reads as the first page (it is never cast)', async () => {
+    const { ask, repo } = build();
+    for (const at of ['2026', 'tomorrow', "2026-12-01 10:00:00+00'; --"]) {
+      const forged = Buffer.from(`${at}|${hit(1).id}`, 'utf8').toString('base64url');
+      await ask({ q: 'breakfast', view: 'groups', cursor: forged });
+      expect(repo.spaceMessages).toHaveBeenLastCalledWith(
+        expect.objectContaining({ cursor: undefined }),
+      );
+    }
+  });
+
   it('a cursor that is not ours reads as the first page', async () => {
     const { ask, repo } = build();
     const res = await ask({ q: 'breakfast', view: 'groups', cursor: 'not-a-cursor' });

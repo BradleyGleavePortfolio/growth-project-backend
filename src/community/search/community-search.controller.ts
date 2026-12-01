@@ -27,7 +27,12 @@ import { CommunityFeatureFlagGuard } from '../community-feature-flag.guard';
 import { CommunitySearchEnabledGuard } from './community-search-flag.guard';
 import { CommunitySearchService } from './community-search.service';
 import { SearchIndexerService } from './search-indexer.service';
-import { ReindexTargetSchema, SearchQuerySchema } from './community-search.dto';
+import {
+  ReindexTargetSchema,
+  type SearchGroupsResponse,
+  SearchQuerySchema,
+  type SearchResponse,
+} from './community-search.dto';
 
 // SPACE-404-CLASS (operator ruling 6353734516 on b#1137): the same 404 the
 // search route gives a workspace the caller cannot read.
@@ -58,6 +63,13 @@ export class CommunitySearchController {
 
   // ── Search (master + slice flag guard) ───────────────────────────────────
 
+  // COMMUNITY-SEARCH-BE: ?view=groups answers version 2 (the Search page's groups); otherwise version 1.
+  query(
+    req: AuthedRequest,
+    workspaceId: string,
+    rawQuery: { view: 'groups' },
+  ): Promise<SearchGroupsResponse>;
+  query(req: AuthedRequest, workspaceId: string, rawQuery: unknown): Promise<SearchResponse>;
   @Get('workspaces/:workspaceId/search')
   @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunitySearchEnabledGuard)
   @Roles('student', 'coach', 'owner')
@@ -72,9 +84,11 @@ export class CommunitySearchController {
     @Param('workspaceId', new ParseUUIDPipe({ version: '4' }))
     workspaceId: string,
     @Query() rawQuery: unknown,
-  ) {
+  ): Promise<SearchResponse | SearchGroupsResponse> {
     const query = parseOrThrow(SearchQuerySchema, rawQuery);
-    return this.search.search(req.user, workspaceId, query);
+    return query.view === 'groups'
+      ? this.search.searchGroups(req.user, workspaceId, query)
+      : this.search.search(req.user, workspaceId, query);
   }
 
   // ── Admin reindex (coach/owner only, flag-gated) ──────────────────────────

@@ -437,7 +437,7 @@ interface Groups {
       ],
       ['C: a word nobody wrote', 'C', 'pancake', { spaces: [], people: [], messages: [] }],
     ] as Array<[string, Key, string, Record<string, string[]>]>)(
-      '%s: "%s"',
+      '%s (viewer %s searches "%s")',
       async (_who, k, q, expected) => {
         expect(await finds(k, q)).toEqual(expected);
       },

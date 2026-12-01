@@ -3,11 +3,19 @@ import type { User } from '@prisma/client';
 import { AnalyticsService } from '../../analytics/analytics.service';
 import { CommunityAccessService } from '../community-access.service';
 import { COMMUNITY_TELEMETRY_EVENTS } from '../community-events';
-import { CommunitySearchRepository } from './community-search.repository';
+import { memberName } from '../member-display-name';
 import {
+  CommunitySearchRepository,
+  type SearchSpace,
+  type SpaceMessageHit,
+} from './community-search.repository';
+import {
+  type SearchGroupsResponse,
   type SearchQuery,
   type SearchResponse,
   type SearchResultRow,
+  SEARCH_GROUP_MAX,
+  SearchGroupsResponseSchema,
   SearchResponseSchema,
   resolveConfiguredPageSize,
 } from './community-search.dto';
@@ -22,6 +30,44 @@ interface DecodedCursor {
   rank: number;
   createdAt: Date;
   id: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A Postgres timestamptz as text (the groups cursor): only this shape is ever cast back.
+const PG_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2})?$/;
+
+/** COMMUNITY-SEARCH-BE: true when a word of `name` starts with `term` (case ignored; a term of several words
+ * matches them in order). Names only: a surname the viewer is not shown is never matched (memberName first). */
+export function namedBy(name: string, term: string): boolean {
+  const words = (t: string) => ` ${t.trim().toLowerCase().split(/\s+/).join(' ')}`;
+  return words(name).includes(words(term));
+}
+
+/** COMMUNITY-SEARCH-BE: a ts_headline fragment (each match between chr(1) and chr(2)) as plain text and the
+ * [start, end) ranges of the matches in it, in UTF-16 code units. */
+export function fragmentText(fragment: string): {
+  text: string;
+  highlights: Array<[number, number]>;
+} {
+  let text = '';
+  let start = -1;
+  const highlights: Array<[number, number]> = [];
+  for (const ch of fragment) {
+    if (ch === '\u0001') start = text.length;
+    else if (ch !== '\u0002') text += ch;
+    else if (start >= 0 && text.length > start) highlights.push([start, text.length]);
+  }
+  return { text, highlights };
+}
+
+const groupsCursor = (r: Pick<SpaceMessageHit, 'at' | 'id'>) =>
+  Buffer.from(`${r.at}|${r.id}`, 'utf8').toString('base64url');
+
+function decodeGroupsCursor(cursor: string): { at: string; id: string } | undefined {
+  const [at, id, extra] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
+  return at && id && extra === undefined && PG_TIME.test(at) && UUID.test(id)
+    ? { at, id }
+    : undefined;
 }
 
 /**
@@ -167,6 +213,145 @@ export class CommunitySearchService {
       nextCursor,
       tookMs,
     });
+  }
+
+  /**
+   * COMMUNITY-SEARCH-BE (view=groups): the Search page's three groups, every row one the person may read now.
+   * The community's 404 comes first, as for version 1. The spaces she reads now (readableSpaces: the access rule,
+   * less the spaces she left) bound all three groups. SPACES: those whose name has a word starting with the term.
+   * PEOPLE: the people of those spaces now (the member list's rule), never the viewer; a member never sees a
+   * person in a block with her (the member list), the coach sees his whole roster; matched on the name the viewer
+   * is shown (the coach: full names, as his roster; a member: first names unless #C6-NAMES-EVERYWHERE allows the
+   * full name). MESSAGES: the live query (spaceMessagesSql), names as the space chat shows them. Spaces and
+   * people come on the first page only.
+   */
+  async searchGroups(
+    user: Pick<User, 'id' | 'role'>,
+    workspaceId: string,
+    query: SearchQuery,
+  ): Promise<SearchGroupsResponse> {
+    const startedAt = Date.now();
+    if (!(await this.access.canAccessWorkspace(workspaceId, user)))
+      throw new NotFoundException(NOT_FOUND);
+    const coachId = (await this.access.findWorkspace(workspaceId))?.coach_id ?? null;
+    const everySpace = user.role === 'owner' || coachId === user.id;
+    const spaces = await this.repo.readableSpaces(workspaceId, user.id, everySpace);
+    const cursor = query.cursor ? decodeGroupsCursor(query.cursor) : undefined;
+    const limit = query.limit ?? resolveConfiguredPageSize();
+    const rows = await this.repo.spaceMessages({
+      workspaceId,
+      viewerId: user.id,
+      spaceIds: spaces.map((s) => s.id),
+      term: query.q,
+      limit: limit + 1,
+      cursor,
+    });
+    const page = rows.slice(0, limit);
+    const [spaceHits, people, messages] = await Promise.all([
+      cursor ? [] : this.spaceHits(spaces, query.q),
+      cursor ? [] : this.peopleHits(user.id, workspaceId, everySpace, coachId, spaces, query.q),
+      this.messageRows(user.id, workspaceId, coachId, spaces, page),
+    ]);
+    const tookMs = Date.now() - startedAt;
+    this.logger.log({
+      event: 'community_search_query',
+      view: 'groups',
+      workspace_id: workspaceId,
+      user_id: user.id,
+      term_length: query.q.length,
+      result_count: spaceHits.length + people.length + messages.length,
+      took_ms: tookMs,
+    });
+    return SearchGroupsResponseSchema.parse({
+      version: 2,
+      query: query.q,
+      spaces: spaceHits,
+      people,
+      messages,
+      nextCursor: rows.length > limit ? groupsCursor(page[page.length - 1]!) : null,
+      tookMs,
+    });
+  }
+
+  private async spaceHits(
+    spaces: SearchSpace[],
+    term: string,
+  ): Promise<SearchGroupsResponse['spaces']> {
+    const hits = spaces.filter((s) => namedBy(s.name, term)).slice(0, SEARCH_GROUP_MAX);
+    const counts = await Promise.all(hits.map((s) => this.repo.memberCount(s)));
+    return hits.map((s, i) => ({
+      id: s.id,
+      name: s.name,
+      kind: s.kind as 'chat' | 'announcement',
+      visibility: s.visibility,
+      memberCount: counts[i]!,
+    }));
+  }
+
+  private async peopleHits(
+    viewerId: string,
+    workspaceId: string,
+    everySpace: boolean,
+    coachId: string | null,
+    spaces: SearchSpace[],
+    term: string,
+  ): Promise<SearchGroupsResponse['people']> {
+    const { lists, names } = await this.repo.peopleOf(spaces);
+    const hidden = everySpace ? new Set<string>() : await this.safety.hiddenFromViewer(viewerId);
+    const firstSpace = new Map<string, SearchSpace>();
+    lists.forEach((ids, i) =>
+      ids.forEach((id) => firstSpace.has(id) || firstSpace.set(id, spaces[i]!)),
+    );
+    const ids = [...firstSpace.keys()].filter(
+      (id) => id !== viewerId && !hidden.has(id) && names.get(id)?.trim(),
+    );
+    const full = everySpace
+      ? () => true
+      : await this.access.fullNamesFor(
+          viewerId,
+          workspaceId,
+          ids.map((id) => [null, id] as const),
+        );
+    return ids
+      .map((id) => ({
+        id,
+        name: memberName(names.get(id), full(null, id)),
+        isCoach: id === coachId,
+        spaceId: firstSpace.get(id)!.id,
+        spaceName: firstSpace.get(id)!.name,
+      }))
+      .filter((p) => namedBy(p.name, term))
+      .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1))
+      .slice(0, SEARCH_GROUP_MAX);
+  }
+
+  private async messageRows(
+    viewerId: string,
+    workspaceId: string,
+    coachId: string | null,
+    spaces: SearchSpace[],
+    page: SpaceMessageHit[],
+  ): Promise<SearchGroupsResponse['messages']> {
+    const pairs = page.map((r) => [r.space_id, r.sender_id] as const);
+    const [names, full] = await Promise.all([
+      this.repo.namesOf([...new Set(page.map((r) => r.sender_id))]),
+      this.access.fullNamesFor(viewerId, workspaceId, pairs),
+    ]);
+    const spaceName = new Map(spaces.map((s) => [s.id, s.name]));
+    return page.map((r) => ({
+      id: r.id,
+      spaceId: r.space_id,
+      spaceName: spaceName.get(r.space_id) ?? '',
+      kind: r.kind as SearchGroupsResponse['messages'][number]['kind'],
+      author: {
+        id: r.sender_id,
+        name: memberName(names.get(r.sender_id), full(r.space_id, r.sender_id)),
+        isCoach: r.sender_id === coachId,
+      },
+      ...fragmentText(r.fragment),
+      parentMessageId: r.parent_message_id,
+      createdAt: r.created_at.toISOString(),
+    }));
   }
 
   private emptyResponse(term: string, startedAt: number): SearchResponse {
