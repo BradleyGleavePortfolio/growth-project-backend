@@ -42,12 +42,7 @@ export const SearchQuerySchema = z
     cohortId: z.guid({ message: 'cohortId must be a UUID' }).optional(),
     // Cursor pagination: opaque createdAt|id cursor from the previous page.
     cursor: z.string().max(200).optional(),
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(SEARCH_PAGE_SIZE_MAX)
-      .optional(),
+    limit: z.coerce.number().int().min(1).max(SEARCH_PAGE_SIZE_MAX).optional(),
   })
   .strict();
 

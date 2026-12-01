@@ -27,10 +27,7 @@ import { CommunityFeatureFlagGuard } from '../community-feature-flag.guard';
 import { CommunitySearchEnabledGuard } from './community-search-flag.guard';
 import { CommunitySearchService } from './community-search.service';
 import { SearchIndexerService } from './search-indexer.service';
-import {
-  ReindexTargetSchema,
-  SearchQuerySchema,
-} from './community-search.dto';
+import { ReindexTargetSchema, SearchQuerySchema } from './community-search.dto';
 
 // SPACE-404-CLASS (operator ruling 6353734516 on b#1137): the same 404 the
 // search route gives a workspace the caller cannot read.
@@ -62,12 +59,7 @@ export class CommunitySearchController {
   // ── Search (master + slice flag guard) ───────────────────────────────────
 
   @Get('workspaces/:workspaceId/search')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunitySearchEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunitySearchEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: {
@@ -88,12 +80,7 @@ export class CommunitySearchController {
   // ── Admin reindex (coach/owner only, flag-gated) ──────────────────────────
 
   @Post('workspaces/:workspaceId/search/reindex')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunitySearchEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunitySearchEnabledGuard)
   @Roles('coach', 'owner')
   @HttpCode(202)
   @Throttle({
@@ -128,11 +115,7 @@ export class CommunitySearchController {
       throw new NotFoundException(REINDEX_NOT_FOUND);
     }
     if (body.remove) {
-      await this.indexer.remove(
-        workspaceId,
-        body.kind,
-        body.targetId,
-      );
+      await this.indexer.remove(workspaceId, body.kind, body.targetId);
       return { accepted: true, removed: true };
     }
     const result = await this.indexer.index({

@@ -128,16 +128,7 @@ export class CommunitySearchRepository {
       rank: number;
     }>
   > {
-    const {
-      workspaceId,
-      role,
-      isCoach,
-      accessibleCohortIds,
-      term,
-      kind,
-      cohortId,
-      limit,
-    } = params;
+    const { workspaceId, role, isCoach, accessibleCohortIds, term, kind, cohortId, limit } = params;
 
     // A coach who owns the workspace sees every cohort; a member sees the hall
     // (cohort_id IS NULL) plus only their accessible cohorts.
@@ -152,9 +143,7 @@ export class CommunitySearchRepository {
       ? Prisma.sql`AND "kind" = ${kind}::"CommunitySearchKind"`
       : Prisma.empty;
 
-    const cohortFilter = cohortId
-      ? Prisma.sql`AND "cohortId" = ${cohortId}::uuid`
-      : Prisma.empty;
+    const cohortFilter = cohortId ? Prisma.sql`AND "cohortId" = ${cohortId}::uuid` : Prisma.empty;
 
     // Keyset cursor: (rank, createdAt, id) strictly after the previous page.
     const cursorFilter = params.cursor
@@ -173,9 +162,7 @@ export class CommunitySearchRepository {
       async (tx) => {
         // Bound the statement so a pathological query cannot exceed the budget
         // (brief: AbortSignal.timeout(5000) equivalent, enforced server-side).
-        await tx.$executeRawUnsafe(
-          `SET LOCAL statement_timeout = ${SEARCH_QUERY_TIMEOUT_MS}`,
-        );
+        await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${SEARCH_QUERY_TIMEOUT_MS}`);
         return tx.$queryRaw<
           Array<{
             id: string;
