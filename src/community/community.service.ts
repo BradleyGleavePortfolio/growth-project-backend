@@ -23,6 +23,7 @@ import {
   winModerationWorkspaceId,
 } from './community-wins.policy';
 import { resolveCommunityFlag } from './community-feature-flag.guard';
+import { listedParent } from './cohorts/community-space-layout';
 import {
   CommunityMeResponse,
   CommunityMeResponseSchema,
@@ -473,6 +474,8 @@ export class CommunityService {
       user.id,
       cohorts.map((c) => c.id),
     );
+    // COMMUNITY-LAYERS-BE: a row's section only when that section is in this same answer (else the top level).
+    const listed = new Set(cohorts.map((c) => c.id));
 
     const summaries = await Promise.all(
       cohorts.map(async (c) => ({
@@ -487,6 +490,8 @@ export class CommunityService {
         member_count: (await membersNow(this.prisma, c)).length,
         my_role: role,
         unread_count: unread.get(c.id) ?? 0,
+        parent_id: listedParent(listed, c.parent_id),
+        sort_order: c.sort_order,
         ...(includeLeft ? { left_at: left.get(c.id)?.toISOString() ?? null } : {}),
       })),
     );

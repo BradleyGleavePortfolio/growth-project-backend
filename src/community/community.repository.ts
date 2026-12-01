@@ -26,9 +26,15 @@ export const DEFAULT_SPACES = [
  * empty/null result to 403 so existence is never leaked to a non-member.
  *
  * "Default cohort" is derived, not stored: the schema has no is_default column
- * (see ADR-aligned schema), so the default is the active cohort with the lowest
- * sort_order (tie-broken by earliest created_at) in a workspace.
+ * (see ADR-aligned schema), so the default is the oldest active cohort of a
+ * workspace that is not a section (tie-broken by the lower sort_order).
+ * COMMUNITY-LAYERS-BE: it was the lowest sort_order first, which the coach's
+ * layout save now rewrites; a layout save never changes the default.
  */
+const DEFAULT_SPACE = {
+  where: { status: 'active', archived_at: null, kind: { not: 'section' } },
+  orderBy: [{ created_at: 'asc' }, { sort_order: 'asc' }],
+} as const;
 @Injectable()
 export class CommunityRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -83,16 +89,16 @@ export class CommunityRepository {
   }
 
   /**
-   * The derived default cohort for a coach's workspace: the active cohort with
-   * the lowest sort_order, tie-broken by earliest created_at. Returns null when
-   * the coach has no workspace or no active cohort.
+   * The derived default cohort for a coach's workspace (DEFAULT_SPACE): the
+   * oldest active cohort that is not a section. Returns null when the coach has
+   * no workspace or no such cohort.
    */
   async findDefaultCohortForCoach(coachId: string) {
     const workspace = await this.findWorkspaceOwnedByCoach(coachId);
     if (!workspace) return null;
     return this.prisma.communityCohort.findFirst({
-      where: { workspace_id: workspace.id, status: 'active', archived_at: null },
-      orderBy: [{ sort_order: 'asc' }, { created_at: 'asc' }],
+      where: { workspace_id: workspace.id, ...DEFAULT_SPACE.where },
+      orderBy: [...DEFAULT_SPACE.orderBy],
     });
   }
 
@@ -128,12 +134,8 @@ export class CommunityRepository {
   /** Is the cohort the derived default for its workspace? */
   async isDefaultCohort(cohort: { id: string; workspace_id: string }): Promise<boolean> {
     const def = await this.prisma.communityCohort.findFirst({
-      where: {
-        workspace_id: cohort.workspace_id,
-        status: 'active',
-        archived_at: null,
-      },
-      orderBy: [{ sort_order: 'asc' }, { created_at: 'asc' }],
+      where: { workspace_id: cohort.workspace_id, ...DEFAULT_SPACE.where },
+      orderBy: [...DEFAULT_SPACE.orderBy],
       select: { id: true },
     });
     return def?.id === cohort.id;
@@ -167,7 +169,7 @@ export class CommunityRepository {
     if (params.role === 'owner') {
       return this.prisma.communityCohort.findMany({
         where: { archived_at: null },
-        orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }],
+        orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }, { created_at: 'asc' }],
       });
     }
     if (params.role === 'coach') {
@@ -176,7 +178,7 @@ export class CommunityRepository {
           archived_at: null,
           workspace: { coach_id: params.userId, archived_at: null },
         },
-        orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }],
+        orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }, { created_at: 'asc' }],
       });
     }
     const me = await this.prisma.user.findUnique({
@@ -191,7 +193,7 @@ export class CommunityRepository {
           ...(me?.coach_id ? [{ workspace: { coach_id: me.coach_id } }] : []),
         ],
       },
-      orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }],
+      orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }, { created_at: 'asc' }],
     });
     return rowsWithSpaceAccess(this.prisma, candidates, (c) => [c.id, params.userId] as const);
   }

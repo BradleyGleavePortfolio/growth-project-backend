@@ -1,11 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  Prisma,
   CommunityCohort,
   CommunityPostingPolicy,
   CommunitySpaceKind,
   CommunitySpaceVisibility,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
+import {
+  checkNewParent,
+  planLayout,
+  planLift,
+  type LayoutEntry,
+  type LayoutRow,
+} from './community-space-layout';
 
 /**
  * Data access for cohort write operations (create / update / archive).
@@ -28,6 +36,10 @@ export interface SpaceAccessInput {
   packageIds: string[];
 }
 const links = (a: SpaceAccessInput) => a.packageIds.map((package_id) => ({ package_id }));
+/** COMMUNITY-LAYERS-BE: a live space as the layout sees it, in list order (sort_order, then oldest first). */
+const LAYOUT = { id: true, parent_id: true, kind: true, sort_order: true } as const;
+const LIST_ORDER = [{ sort_order: 'asc' }, { created_at: 'asc' }] as const;
+type Tx = Prisma.TransactionClient;
 
 export interface CreateCohortInput {
   workspaceId: string;
@@ -39,6 +51,8 @@ export interface CreateCohortInput {
   kind: CommunitySpaceKind;
   postingPolicy: CommunityPostingPolicy;
   access: SpaceAccessInput;
+  /** COMMUNITY-LAYERS-BE: the section the new space sits in (null: the top level). */
+  parentId: string | null;
 }
 
 export interface UpdateCohortInput {
@@ -61,8 +75,8 @@ export class CommunityCohortWriteRepository {
    * a new cohort sorts last in the coach's list. A workspace with no cohorts
    * yet starts at 0.
    */
-  private async nextSortOrder(workspaceId: string): Promise<number> {
-    const top = await this.prisma.communityCohort.findFirst({
+  private async nextSortOrder(workspaceId: string, db: Tx = this.prisma): Promise<number> {
+    const top = await db.communityCohort.findFirst({
       where: { workspace_id: workspaceId },
       orderBy: { sort_order: 'desc' },
       select: { sort_order: true },
@@ -71,22 +85,69 @@ export class CommunityCohortWriteRepository {
   }
 
   async create(input: CreateCohortInput): Promise<CohortWithPackages> {
-    return this.prisma.communityCohort.create({
-      data: {
-        workspace_id: input.workspaceId,
-        name: input.name,
-        description: input.description,
-        capacity: input.capacity,
-        starts_at: input.startsAt,
-        ends_at: input.endsAt,
-        status: 'active',
-        kind: input.kind,
-        posting_policy: input.postingPolicy,
-        visibility: input.access.visibility,
-        packages: { create: links(input.access) },
-        sort_order: await this.nextSortOrder(input.workspaceId),
+    const write = async (db: Tx) =>
+      db.communityCohort.create({
+        data: {
+          workspace_id: input.workspaceId,
+          name: input.name,
+          description: input.description,
+          capacity: input.capacity,
+          starts_at: input.startsAt,
+          ends_at: input.endsAt,
+          status: 'active',
+          kind: input.kind,
+          posting_policy: input.postingPolicy,
+          visibility: input.access.visibility,
+          packages: { create: links(input.access) },
+          parent_id: input.parentId,
+          sort_order: await this.nextSortOrder(input.workspaceId, db),
+        },
+        include: PACKAGES,
+      });
+    // COMMUNITY-LAYERS-BE: a space inside a section is placed under the community's layout lock.
+    const parentId = input.parentId;
+    if (parentId === null) return write(this.prisma);
+    return this.inLayoutLock(input.workspaceId, async (tx, rows) => {
+      checkNewParent(rows, parentId);
+      return write(tx);
+    });
+  }
+
+  /**
+   * COMMUNITY-LAYERS-BE: the community's live (not archived) spaces as a layout, read and changed in one transaction
+   * that holds the community row (FOR NO KEY UPDATE: new messages, posts and memberships still insert), the lock the
+   * trigger app.community_space_layout_check also takes, so two layout changes of one community never interleave.
+   */
+  private inLayoutLock<T>(
+    workspaceId: string,
+    work: (tx: Tx, rows: LayoutRow[]) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "community_workspaces" WHERE "id" = ${workspaceId}::uuid FOR NO KEY UPDATE`;
+        const rows = await tx.communityCohort.findMany({
+          where: { workspace_id: workspaceId, archived_at: null },
+          select: LAYOUT,
+          orderBy: [...LIST_ORDER],
+        });
+        return work(tx, rows);
       },
-      include: PACKAGES,
+      { timeout: 15_000 },
+    );
+  }
+
+  /** PATCH /community/workspaces/:id/layout: every changed place in one transaction; returns the saved layout. */
+  async saveLayout(workspaceId: string, entries: LayoutEntry[]): Promise<LayoutRow[]> {
+    return this.inLayoutLock(workspaceId, async (tx, rows) => {
+      const changed = planLayout(rows, entries);
+      for (const r of changed) {
+        await tx.communityCohort.update({
+          where: { id: r.id },
+          data: { parent_id: r.parent_id, sort_order: r.sort_order },
+        });
+      }
+      const placed = new Map(changed.map((r) => [r.id, r]));
+      return rows.map((r) => placed.get(r.id) ?? r).sort((a, b) => a.sort_order - b.sort_order);
     });
   }
 
@@ -160,5 +221,30 @@ export class CommunityCohortWriteRepository {
       }),
     ]);
     return cohort;
+  }
+
+  /** COMMUNITY-LAYERS-BE: archive a section as archive() does, and in the same transaction move the spaces inside it
+   *  up into its place (planLift), so none is left inside a deleted section. */
+  async archiveSection(
+    section: Pick<CommunityCohort, 'id' | 'workspace_id'>,
+  ): Promise<CohortWithPackages> {
+    return this.inLayoutLock(section.workspace_id, async (tx, rows) => {
+      for (const r of planLift(rows, section.id)) {
+        await tx.communityCohort.update({
+          where: { id: r.id },
+          data: { parent_id: r.parent_id, sort_order: r.sort_order },
+        });
+      }
+      const now = new Date();
+      await tx.communityMembership.updateMany({
+        where: { cohort_id: section.id, status: { not: 'removed' } },
+        data: { status: 'removed', removed_at: now },
+      });
+      return tx.communityCohort.update({
+        where: { id: section.id },
+        data: { status: 'archived', archived_at: now },
+        include: PACKAGES,
+      });
+    });
   }
 }
