@@ -107,7 +107,12 @@ const REFUSED = '23514'; // check_violation, raised by app.community_space_layou
       const rows = (await community.getCohorts(user(k))).cohorts as Array<
         { id: string } & Record<string, unknown>
       >;
-      const name = Object.fromEntries(Object.entries(space).map(([n, v]) => [v, n]));
+      // X's community only: another coach's own spaces are his business, not this list's.
+      const name = Object.fromEntries(
+        Object.entries(space)
+          .filter(([n]) => !['yann', 'yall', 'YS'].includes(n))
+          .map(([n, v]) => [v, n]),
+      );
       return rows
         .filter((r) => name[r.id])
         .map((r): [string, string | null] => [
