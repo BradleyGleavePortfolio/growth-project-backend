@@ -1,0 +1,2 @@
+src/community/search/__tests__/community-search-groups.spec.ts
+src/community/search/__tests__/community-search.service.spec.ts
