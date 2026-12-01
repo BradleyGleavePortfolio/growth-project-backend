@@ -16,10 +16,16 @@ import {
 import type { User } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import type { CohortWithPackages, SpaceAccessInput } from '../../../src/community/cohorts/community-cohort-write.repository';
+import type {
+  CohortWithPackages,
+  SpaceAccessInput,
+} from '../../../src/community/cohorts/community-cohort-write.repository';
 import { CommunityCohortWriteService } from '../../../src/community/cohorts/community-cohort-write.service';
 import { UpdateCohortDto } from '../../../src/community/cohorts/community-cohort.dto';
-import type { CreateCohortDto, SpaceVisibility } from '../../../src/community/cohorts/community-cohort.dto';
+import type {
+  CreateCohortDto,
+  SpaceVisibility,
+} from '../../../src/community/cohorts/community-cohort.dto';
 
 type AccessMock = {
   findWorkspace: jest.Mock;
@@ -95,12 +101,11 @@ describe('CommunityCohortWriteService', () => {
       nameTakenInWorkspace: jest.fn(),
       update: jest.fn(),
       archive: jest.fn(),
-      coachPackageCount: jest.fn(async (_coach: string, ids: string[]) => ids.filter((i) => i.startsWith('own')).length),
+      coachPackageCount: jest.fn(
+        async (_coach: string, ids: string[]) => ids.filter((i) => i.startsWith('own')).length,
+      ),
     };
-    service = new CommunityCohortWriteService(
-      access as never,
-      repo as never,
-    );
+    service = new CommunityCohortWriteService(access as never, repo as never);
   });
 
   describe('create', () => {
@@ -131,9 +136,9 @@ describe('CommunityCohortWriteService', () => {
 
     it('404s a non-existent workspace before any write', async () => {
       access.findWorkspace.mockResolvedValue(null);
-      await expect(
-        service.create(coachA, WS_A, { name: 'X1' } as never),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.create(coachA, WS_A, { name: 'X1' } as never)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
       expect(repo.create).not.toHaveBeenCalled();
     });
 
@@ -150,9 +155,9 @@ describe('CommunityCohortWriteService', () => {
       access.findWorkspace.mockResolvedValue({ id: WS_A });
       access.isWorkspaceCoach.mockResolvedValue(true);
       repo.nameTakenInWorkspace.mockResolvedValue(true);
-      await expect(
-        service.create(coachA, WS_A, { name: 'Dup' } as never),
-      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.create(coachA, WS_A, { name: 'Dup' } as never)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
     });
 
     it.each([
@@ -160,18 +165,21 @@ describe('CommunityCohortWriteService', () => {
       ['chat', 'chat', 'all'],
       ['announcement', 'announcement', 'coach'],
       ['section', 'section', 'all'],
-    ] as const)('C6-B1: kind %s makes a %s space that %s may post in', async (kind, made, policy) => {
-      access.findWorkspace.mockResolvedValue({ id: WS_A });
-      access.isWorkspaceCoach.mockResolvedValue(true);
-      repo.nameTakenInWorkspace.mockResolvedValue(false);
-      repo.create.mockResolvedValue(cohort({ kind: made, posting_policy: policy }));
+    ] as const)(
+      'C6-B1: kind %s makes a %s space that %s may post in',
+      async (kind, made, policy) => {
+        access.findWorkspace.mockResolvedValue({ id: WS_A });
+        access.isWorkspaceCoach.mockResolvedValue(true);
+        repo.nameTakenInWorkspace.mockResolvedValue(false);
+        repo.create.mockResolvedValue(cohort({ kind: made, posting_policy: policy }));
 
-      const res = await service.create(coachA, WS_A, { name: 'News', kind });
-      expect(repo.create).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: made, postingPolicy: policy }),
-      );
-      expect(res.cohort).toMatchObject({ kind: made, posting_policy: policy });
-    });
+        const res = await service.create(coachA, WS_A, { name: 'News', kind });
+        expect(repo.create).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: made, postingPolicy: policy }),
+        );
+        expect(res.cohort).toMatchObject({ kind: made, posting_policy: policy });
+      },
+    );
 
     it('400s when ends_at precedes starts_at', async () => {
       access.findWorkspace.mockResolvedValue({ id: WS_A });
@@ -189,21 +197,31 @@ describe('CommunityCohortWriteService', () => {
   // C6-BVIS (#COMMUNITY-ACCESS): the coach picks who a space opens to. A package space takes one or
   // more of the coach's own packages ('own-*' here); any other takes none. Every miss is one 400.
   describe('who a space opens to', () => {
-    const OK = (visibility: SpaceVisibility, packageIds: string[]): SpaceAccessInput => ({ visibility, packageIds });
+    const OK = (visibility: SpaceVisibility, packageIds: string[]): SpaceAccessInput => ({
+      visibility,
+      packageIds,
+    });
     const links = (ids: string[]) => ids.map((package_id) => ({ package_id }));
     beforeEach(() => {
       access.findWorkspace.mockResolvedValue({ id: WS_A, coach_id: coachA.id });
       access.isWorkspaceCoach.mockResolvedValue(true);
       repo.nameTakenInWorkspace.mockResolvedValue(false);
-      repo.create.mockImplementation(async (i) => cohort({ visibility: i.access.visibility, packages: links(i.access.packageIds) }));
-      repo.update.mockImplementation(async (_id, i) => cohort(i.access ? { visibility: i.access.visibility } : {}));
+      repo.create.mockImplementation(async (i) =>
+        cohort({ visibility: i.access.visibility, packages: links(i.access.packageIds) }),
+      );
+      repo.update.mockImplementation(async (_id, i) =>
+        cohort(i.access ? { visibility: i.access.visibility } : {}),
+      );
     });
 
     const CREATE: Array<[Partial<CreateCohortDto>, SpaceAccessInput | null]> = [
       [{}, OK('members', [])],
       [{ visibility: 'public' }, OK('public', [])],
       [{ visibility: 'clients' }, OK('clients', [])],
-      [{ visibility: 'package', package_ids: ['own-1', 'own-2', 'own-1'] }, OK('package', ['own-1', 'own-2'])],
+      [
+        { visibility: 'package', package_ids: ['own-1', 'own-2', 'own-1'] },
+        OK('package', ['own-1', 'own-2']),
+      ],
       [{ visibility: 'package' }, null],
       [{ visibility: 'package', package_ids: ['own-1', 'other-coach'] }, null],
       [{ visibility: 'clients', package_ids: ['own-1'] }, null],
@@ -211,11 +229,16 @@ describe('CommunityCohortWriteService', () => {
     it.each(CREATE)('create %j -> %j', async (body, want) => {
       const made = service.create(coachA, WS_A, { name: 'Space', ...body });
       if (!want) {
-        await expect(made).rejects.toMatchObject({ response: { code: 'community.cohort.invalid_packages' } });
+        await expect(made).rejects.toMatchObject({
+          response: { code: 'community.cohort.invalid_packages' },
+        });
         expect(repo.create).not.toHaveBeenCalled();
         return;
       }
-      expect((await made).cohort).toMatchObject({ visibility: want.visibility, package_ids: want.packageIds });
+      expect((await made).cohort).toMatchObject({
+        visibility: want.visibility,
+        package_ids: want.packageIds,
+      });
       expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ access: want }));
     });
 
@@ -228,10 +251,14 @@ describe('CommunityCohortWriteService', () => {
       [{ visibility: 'members', package_ids: ['own-1'] }, null],
     ];
     it.each(UPDATE)('update a package space %j -> %j', async (body, want) => {
-      repo.findById.mockResolvedValue(cohort({ visibility: 'package', packages: links(['own-1']) }));
+      repo.findById.mockResolvedValue(
+        cohort({ visibility: 'package', packages: links(['own-1']) }),
+      );
       const done = service.update(coachA, COHORT_A, body);
       if (want === null) {
-        await expect(done).rejects.toMatchObject({ response: { code: 'community.cohort.invalid_packages' } });
+        await expect(done).rejects.toMatchObject({
+          response: { code: 'community.cohort.invalid_packages' },
+        });
         expect(repo.update).not.toHaveBeenCalled();
         return;
       }
@@ -279,9 +306,9 @@ describe('CommunityCohortWriteService', () => {
 
     it('404s an unknown cohort', async () => {
       repo.findById.mockResolvedValue(null);
-      await expect(
-        service.update(coachA, COHORT_A, { name: 'X' } as never),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.update(coachA, COHORT_A, { name: 'X' } as never)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
 
     const hijack: UpdateCohortDto = { name: 'Hijack' };
@@ -289,7 +316,10 @@ describe('CommunityCohortWriteService', () => {
     it('SPACE-404-CLASS: a coach who cannot read the space gets the same 404 as no space (cross-cohort)', async () => {
       repo.findById.mockResolvedValue(null);
       const absent = await denial(service.update(coachB, COHORT_A, hijack));
-      expect(absent).toEqual({ status: 404, body: { error: 'not_found', code: 'community.cohort.not_found' } });
+      expect(absent).toEqual({
+        status: 404,
+        body: { error: 'not_found', code: 'community.cohort.not_found' },
+      });
       repo.findById.mockResolvedValue(cohort({ workspace_id: WS_B }));
       access.isWorkspaceCoach.mockResolvedValue(false);
       expect(await denial(service.update(coachB, COHORT_A, hijack))).toEqual(absent);
@@ -329,18 +359,14 @@ describe('CommunityCohortWriteService', () => {
     it('archives an active cohort for its owning coach', async () => {
       repo.findById.mockResolvedValue(cohort({ status: 'active' }));
       access.isWorkspaceCoach.mockResolvedValue(true);
-      repo.archive.mockResolvedValue(
-        cohort({ status: 'archived', archived_at: new Date() }),
-      );
+      repo.archive.mockResolvedValue(cohort({ status: 'archived', archived_at: new Date() }));
       const res = await service.archive(coachA, COHORT_A);
       expect(res.cohort.status).toBe('archived');
       expect(repo.archive).toHaveBeenCalledWith(COHORT_A);
     });
 
     it('is idempotent for an already-archived cohort (no second write)', async () => {
-      repo.findById.mockResolvedValue(
-        cohort({ status: 'archived', archived_at: new Date() }),
-      );
+      repo.findById.mockResolvedValue(cohort({ status: 'archived', archived_at: new Date() }));
       access.isWorkspaceCoach.mockResolvedValue(true);
       const res = await service.archive(coachA, COHORT_A);
       expect(res.cohort.status).toBe('archived');
@@ -350,7 +376,10 @@ describe('CommunityCohortWriteService', () => {
     it('SPACE-404-CLASS: a non-owning coach who cannot read the space gets the same 404 as no space', async () => {
       repo.findById.mockResolvedValue(null);
       const absent = await denial(service.archive(coachB, COHORT_A));
-      expect(absent).toEqual({ status: 404, body: { error: 'not_found', code: 'community.cohort.not_found' } });
+      expect(absent).toEqual({
+        status: 404,
+        body: { error: 'not_found', code: 'community.cohort.not_found' },
+      });
       repo.findById.mockResolvedValue(cohort({ workspace_id: WS_B }));
       access.isWorkspaceCoach.mockResolvedValue(false);
       expect(await denial(service.archive(coachB, COHORT_A))).toEqual(absent);
@@ -362,7 +391,10 @@ describe('CommunityCohortWriteService', () => {
       access.isWorkspaceCoach.mockResolvedValue(false);
       access.canAccessCohort.mockResolvedValue(true);
       await expect(service.archive(coachB, COHORT_A)).rejects.toBeInstanceOf(ForbiddenException);
-      expect(access.canAccessCohort).toHaveBeenCalledWith(expect.objectContaining({ id: COHORT_A, workspace_id: WS_B }), coachB);
+      expect(access.canAccessCohort).toHaveBeenCalledWith(
+        expect.objectContaining({ id: COHORT_A, workspace_id: WS_B }),
+        coachB,
+      );
       expect(repo.archive).not.toHaveBeenCalled();
     });
   });

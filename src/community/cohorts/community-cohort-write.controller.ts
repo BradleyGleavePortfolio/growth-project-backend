@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Param,
-  Patch,
-  Post,
-  Request,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Param, Patch, Post, Request, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { AuthedRequest } from '../../auth/auth-request';
 import { JwtAuthGuard } from '../../auth/auth.guard';
@@ -66,10 +57,7 @@ export class CommunityCohortWriteController {
   @Delete('cohorts/:cohortId')
   @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
   @Roles('coach', 'owner')
-  async archive(
-    @Request() req: AuthedRequest,
-    @Param('cohortId') cohortId: string,
-  ) {
+  async archive(@Request() req: AuthedRequest, @Param('cohortId') cohortId: string) {
     const { cohortId: id } = CommunityCohortParamsSchema.parse({ cohortId });
     return this.cohorts.archive(req.user, id);
   }
