@@ -1,0 +1,5 @@
+test/dependency-compatibility.spec.ts
+test/auth.service.spec.ts
+test/community/realtime/community-realtime-channel-cleanup.spec.ts
+test/messaging.service.spec.ts
+test/supabase-key-scrub.spec.ts
