@@ -12,7 +12,10 @@ import { isBannedFromWorkspace } from './community-ban';
 import { communityTabUnread, spaceUnreadCounts } from './space-reads/community-space-reads.service';
 // FR-1168 (LO-1168 B1, owner R7): member_count leaves out the people who left the space (membersNow).
 import { leftSpaces } from './leave-mute/community-leave-mute.service';
-import { CommunityCohortListWithLeftSchema, type CommunityCohortListWithLeft } from './leave-mute/community-leave-mute.dto';
+import {
+  CommunityCohortListWithLeftSchema,
+  type CommunityCohortListWithLeft,
+} from './leave-mute/community-leave-mute.dto';
 import {
   WIN_NOT_FOUND,
   WIN_POSTING_REMOVED,
@@ -51,7 +54,8 @@ const COHORT_NOT_FOUND = {
 type FormerCoach = { coachId: string; workspace: CommunityWorkspace | null };
 
 /** DM-FORMER-COACH-BE: a coach the caller has left: neither herself nor her current coach. */
-const hasLeft = (user: Pick<User, 'id' | 'coach_id'>, coachId: string) => coachId !== user.id && coachId !== user.coach_id;
+const hasLeft = (user: Pick<User, 'id' | 'coach_id'>, coachId: string) =>
+  coachId !== user.id && coachId !== user.coach_id;
 
 /**
  * Community v1-2 foundation service.
@@ -71,7 +75,8 @@ export class CommunityService {
     private prisma: PrismaService,
     private readonly repo: CommunityRepository,
     private readonly safety: CommunitySafetyService,
-    @Optional() private readonly access: CommunityAccessService = new CommunityAccessService(prisma),
+    @Optional()
+    private readonly access: CommunityAccessService = new CommunityAccessService(prisma),
   ) {}
 
   // ── Effective-role + tri-state helpers ────────────────────────────────────
@@ -202,7 +207,8 @@ export class CommunityService {
         mentions: 0,
       },
       flags,
-      former_coach_dms: scope === 'student' && flags.community_dm ? await this.formerCoachDms(user) : [],
+      former_coach_dms:
+        scope === 'student' && flags.community_dm ? await this.formerCoachDms(user) : [],
     });
   }
 
@@ -214,16 +220,30 @@ export class CommunityService {
    *  deletion not finalized (User.deleted_at, set by both erasure paths with the tombstone name) and the arm 'open'.
    *  Otherwise nothing: an older coach never takes the place. Named by namesOf (b#1253's rule: trimmed, null when blank).
    *  First the rule's own floor (inLeftCommunity): with no place a thread can be kept in, nothing more is read. */
-  private async formerCoachDms(user: Pick<User, 'id' | 'coach_id'>): Promise<CommunityMeResponse['former_coach_dms']> {
+  private async formerCoachDms(
+    user: Pick<User, 'id' | 'coach_id'>,
+  ): Promise<CommunityMeResponse['former_coach_dms']> {
     if (!(await this.inLeftCommunity(user))) return [];
     const workspace = (await this.lastLeft(user))?.workspace;
     if (!workspace || workspace.archived_at) return [];
-    const coach = await this.prisma.user.findUnique({ where: { id: workspace.coach_id }, select: { deleted_at: true } });
+    const coach = await this.prisma.user.findUnique({
+      where: { id: workspace.coach_id },
+      select: { deleted_at: true },
+    });
     if (!coach || coach.deleted_at) return [];
     const membership = await this.access.membershipInWorkspace(workspace.id, user.id);
-    if ((await formerClientArm(this.access, this.safety, workspace, user.id, membership)) !== 'open') return [];
+    if (
+      (await formerClientArm(this.access, this.safety, workspace, user.id, membership)) !== 'open'
+    )
+      return [];
     const names = await new CommunityDmsRepository(this.prisma).namesOf([workspace.coach_id]);
-    return [{ workspace_id: workspace.id, coach_user_id: workspace.coach_id, coach_display_name: names.get(workspace.coach_id) ?? null }];
+    return [
+      {
+        workspace_id: workspace.id,
+        coach_user_id: workspace.coach_id,
+        coach_display_name: names.get(workspace.coach_id) ?? null,
+      },
+    ];
   }
 
   /** DM-FORMER-COACH-BE (FIX-DMFC-1, OPERATOR NOTE 7209460757): the rule keeps a thread only in a community where she
@@ -261,20 +281,37 @@ export class CommunityService {
     ]);
     if (rows.length === 0 && stamps.length === 0) return null;
     const workspaces = await this.prisma.communityWorkspace.findMany({
-      where: { OR: [{ id: { in: rows.map((r) => r.workspace_id) } }, { coach_id: { in: stamps.map((s) => s.coach_user_id) } }] },
+      where: {
+        OR: [
+          { id: { in: rows.map((r) => r.workspace_id) } },
+          { coach_id: { in: stamps.map((s) => s.coach_user_id) } },
+        ],
+      },
       orderBy: { id: 'asc' },
     });
     const left = (coachId: string) => hasLeft(user, coachId);
     const coaches: FormerCoach[] = [
-      ...workspaces.filter((w) => left(w.coach_id)).map((w) => ({ coachId: w.coach_id, workspace: w })),
+      ...workspaces
+        .filter((w) => left(w.coach_id))
+        .map((w) => ({ coachId: w.coach_id, workspace: w })),
       ...[...new Set(stamps.map((s) => s.coach_user_id))]
         .filter((c) => left(c) && !workspaces.some((w) => w.coach_id === c))
         .map((coachId) => ({ coachId, workspace: null })),
     ];
-    const at = (c: FormerCoach) => Math.max(0,
-      ...stamps.filter((s) => s.coach_user_id === c.coachId).map((s) => s.moved_away_at?.getTime() ?? 0),
-      ...rows.filter((r) => r.workspace_id === c.workspace?.id).map((r) => (r.joined_at ?? r.created_at).getTime()));
-    return coaches.reduce<FormerCoach | null>((best, c) => (!best || at(c) > at(best) ? c : best), null);
+    const at = (c: FormerCoach) =>
+      Math.max(
+        0,
+        ...stamps
+          .filter((s) => s.coach_user_id === c.coachId)
+          .map((s) => s.moved_away_at?.getTime() ?? 0),
+        ...rows
+          .filter((r) => r.workspace_id === c.workspace?.id)
+          .map((r) => (r.joined_at ?? r.created_at).getTime()),
+      );
+    return coaches.reduce<FormerCoach | null>(
+      (best, c) => (!best || at(c) > at(best) ? c : best),
+      null,
+    );
   }
 
   // ── GET /community/today ────────────────────────────────────────────────────
@@ -424,10 +461,18 @@ export class CommunityService {
       userId: user.id,
       role: this.scopingRole(user),
     });
-    const left = await leftSpaces(this.prisma, user.id, readable.map((c) => c.id));
+    const left = await leftSpaces(
+      this.prisma,
+      user.id,
+      readable.map((c) => c.id),
+    );
     const cohorts = includeLeft ? readable : readable.filter((c) => !left.has(c.id));
     // SC-BE2: each space's unread badge (one round trip for the list).
-    const unread = await spaceUnreadCounts(this.prisma, user.id, cohorts.map((c) => c.id));
+    const unread = await spaceUnreadCounts(
+      this.prisma,
+      user.id,
+      cohorts.map((c) => c.id),
+    );
 
     const summaries = await Promise.all(
       cohorts.map(async (c) => ({
@@ -584,7 +629,13 @@ export class CommunityService {
     // (the RLS teammate rule): a moved client's wins leave the old circle.
     const where =
       workspaceId && coachId && !viewerRemoved
-        ? { hidden_at: null, OR: [{ user_id: userId }, { coach_id: coachId, OR: [{ user_id: coachId }, { user: { coach_id: coachId } }] }] }
+        ? {
+            hidden_at: null,
+            OR: [
+              { user_id: userId },
+              { coach_id: coachId, OR: [{ user_id: coachId }, { user: { coach_id: coachId } }] },
+            ],
+          }
         : { user_id: userId, hidden_at: null };
 
     const wins = await this.prisma.communityWin.findMany({

@@ -111,24 +111,22 @@ export class CommunityCohortWriteRepository {
     return existing !== null;
   }
 
-  async update(
-    cohortId: string,
-    input: UpdateCohortInput,
-  ): Promise<CohortWithPackages> {
+  async update(cohortId: string, input: UpdateCohortInput): Promise<CohortWithPackages> {
     return this.prisma.communityCohort.update({
       where: { id: cohortId },
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.description !== undefined
-          ? { description: input.description }
-          : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
         ...(input.startsAt !== undefined ? { starts_at: input.startsAt } : {}),
         ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.postingPolicy !== undefined ? { posting_policy: input.postingPolicy } : {}),
         ...(input.access
-          ? { visibility: input.access.visibility, packages: { deleteMany: {}, create: links(input.access) } }
+          ? {
+              visibility: input.access.visibility,
+              packages: { deleteMany: {}, create: links(input.access) },
+            }
           : {}),
       },
       include: PACKAGES,

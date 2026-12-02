@@ -58,7 +58,11 @@ function service(): CommunityService {
   };
   // FR-1168 (LO-1168 B1): member_count asks who reads the space now (readersNow); nobody here.
   const prisma = { $queryRaw: jest.fn(async () => []) };
-  return new CommunityService(stub<PrismaService>(prisma), stub<CommunityRepository>(repo), safetyWithBlocks());
+  return new CommunityService(
+    stub<PrismaService>(prisma),
+    stub<CommunityRepository>(repo),
+    safetyWithBlocks(),
+  );
 }
 
 async function denial(p: Promise<unknown>): Promise<{ status: number; body: unknown }> {

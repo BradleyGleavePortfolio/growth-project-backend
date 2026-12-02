@@ -142,14 +142,10 @@ export const CommunityCohortAdminSchema = z
   })
   .strict();
 
-export type CommunityCohortAdminView = z.infer<
-  typeof CommunityCohortAdminSchema
->;
+export type CommunityCohortAdminView = z.infer<typeof CommunityCohortAdminSchema>;
 
 export const CommunityCohortAdminResponseSchema = z
   .object({ cohort: CommunityCohortAdminSchema })
   .strict();
 
-export type CommunityCohortAdminResponse = z.infer<
-  typeof CommunityCohortAdminResponseSchema
->;
+export type CommunityCohortAdminResponse = z.infer<typeof CommunityCohortAdminResponseSchema>;

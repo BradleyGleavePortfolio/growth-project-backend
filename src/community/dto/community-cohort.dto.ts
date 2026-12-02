@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import {
-  CommunityMemberRoleSchema,
-  CommunityNotifyLevelSchema,
-} from './community-me.dto';
+import { CommunityMemberRoleSchema, CommunityNotifyLevelSchema } from './community-me.dto';
 import { POSTING_POLICIES, SPACE_KINDS, SPACE_VISIBILITIES } from '../cohorts/community-cohort.dto';
 
 export const CommunityCohortParamsSchema = z
@@ -46,9 +43,7 @@ export const CommunityCohortListResponseSchema = z
   })
   .strict();
 
-export type CommunityCohortListResponse = z.infer<
-  typeof CommunityCohortListResponseSchema
->;
+export type CommunityCohortListResponse = z.infer<typeof CommunityCohortListResponseSchema>;
 
 export const CommunityCohortResponseSchema = z
   .object({
@@ -76,6 +71,4 @@ export const CommunityCohortResponseSchema = z
   })
   .strict();
 
-export type CommunityCohortResponse = z.infer<
-  typeof CommunityCohortResponseSchema
->;
+export type CommunityCohortResponse = z.infer<typeof CommunityCohortResponseSchema>;

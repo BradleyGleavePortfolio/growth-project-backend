@@ -17,7 +17,10 @@ import {
   classifyTelemetryError,
 } from '../community-events';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
-import { MessageRemovedPayloadSchema, type MessageRemovedPayload } from '../realtime/community-realtime.types';
+import {
+  MessageRemovedPayloadSchema,
+  type MessageRemovedPayload,
+} from '../realtime/community-realtime.types';
 import {
   CreateVoiceNoteDto,
   IssueVoiceUploadDto,
@@ -67,11 +70,17 @@ const VoiceNoteRowSchema = VoiceNoteViewSchema.extend({
   removed_by: RemovedBySchema.optional(),
 }).strict();
 export type VoiceNoteRow = z.infer<typeof VoiceNoteRowSchema>;
-const VoiceNoteRowResponseSchema = VoiceNoteResponseSchema.extend({ voice_note: VoiceNoteRowSchema }).strict();
-const VoiceNoteRowFeedSchema = VoiceNoteFeedResponseSchema.extend({ voice_notes: z.array(VoiceNoteRowSchema) }).strict();
+const VoiceNoteRowResponseSchema = VoiceNoteResponseSchema.extend({
+  voice_note: VoiceNoteRowSchema,
+}).strict();
+const VoiceNoteRowFeedSchema = VoiceNoteFeedResponseSchema.extend({
+  voice_notes: z.array(VoiceNoteRowSchema),
+}).strict();
 
 /** A coach's removal of someone else's note (shown as a placeholder), not an author's delete. */
-function coachRemoved(row: CommunityVoiceNote): row is CommunityVoiceNote & { soft_deleted_at: Date; removed_by_user_id: string } {
+function coachRemoved(
+  row: CommunityVoiceNote,
+): row is CommunityVoiceNote & { soft_deleted_at: Date; removed_by_user_id: string } {
   return !!row.soft_deleted_at && !!row.removed_by_user_id;
 }
 
@@ -142,7 +151,10 @@ export const VOICE_NOT_AUTHOR = {
 } as const;
 
 /** A removed row as its removal ping needs it: a voice note, or a space chat message. */
-export type RemovedRow = Pick<CommunityVoiceNote, 'id' | 'workspace_id' | 'cohort_id' | 'created_at'> & {
+export type RemovedRow = Pick<
+  CommunityVoiceNote,
+  'id' | 'workspace_id' | 'cohort_id' | 'created_at'
+> & {
   kind: MessageRemovedPayload['kind'];
   sender_id: string;
 };
@@ -154,7 +166,12 @@ export type RemovedRow = Pick<CommunityVoiceNote, 'id' | 'workspace_id' | 'cohor
  * Same event name as an edit; ids and times only. The direct DELETE and the queue's Hide send
  * it after the commit, so a failed ping never undoes the removal.
  */
-export async function publishRemoval(realtime: CommunityRealtimeService, row: RemovedRow, removedBy: string, at: Date): Promise<void> {
+export async function publishRemoval(
+  realtime: CommunityRealtimeService,
+  row: RemovedRow,
+  removedBy: string,
+  at: Date,
+): Promise<void> {
   const payload = MessageRemovedPayloadSchema.parse({
     id: row.id,
     workspaceId: row.workspace_id,
@@ -346,9 +363,15 @@ export class CommunityVoiceService {
     cohortId: string | undefined,
   ): Promise<CommunityCohort | null> {
     const workspace = await this.access.findWorkspace(workspaceId);
-    if (workspace && !cohortId && (await this.access.canAccessWorkspace(workspaceId, user))) return null;
+    if (workspace && !cohortId && (await this.access.canAccessWorkspace(workspaceId, user)))
+      return null;
     const space = workspace && cohortId ? await this.access.findCohort(cohortId) : null;
-    if (space && space.workspace_id === workspaceId && (await this.access.canAccessCohort(space, user))) return space;
+    if (
+      space &&
+      space.workspace_id === workspaceId &&
+      (await this.access.canAccessCohort(space, user))
+    )
+      return space;
     throw new NotFoundException(NOT_FOUND);
   }
 
@@ -619,13 +642,20 @@ export class CommunityVoiceService {
     row: CommunityVoiceNote,
   ): Promise<VoiceNoteResponse> {
     const chat = row.cohort_id ? await this.repo.findChatMessage(row.id) : null;
-    const live = row.cohort_id === null
-      ? parent === null
-      : chat?.kind === 'voice' && chat.deleted_at === null && chat.visibility === 'active' &&
-        chat.parent_message_id === (parent?.id ?? null);
+    const live =
+      row.cohort_id === null
+        ? parent === null
+        : chat?.kind === 'voice' &&
+          chat.deleted_at === null &&
+          chat.visibility === 'active' &&
+          chat.parent_message_id === (parent?.id ?? null);
     if (
-      !live || row.soft_deleted_at !== null || row.author_id !== user.id || row.workspace_id !== workspaceId ||
-      row.cohort_id !== scope.cohortId || row.conversation_id !== scope.conversationId
+      !live ||
+      row.soft_deleted_at !== null ||
+      row.author_id !== user.id ||
+      row.workspace_id !== workspaceId ||
+      row.cohort_id !== scope.cohortId ||
+      row.conversation_id !== scope.conversationId
     ) {
       throw new ConflictException(VOICE_KEY_ALREADY_USED);
     }
@@ -648,8 +678,13 @@ export class CommunityVoiceService {
   ): Promise<{ id: string; at: Date } | null> {
     if (!parentId) return null;
     const tapped = await this.liveParent(user, space, parentId);
-    const root = tapped.parent_message_id ? await this.liveParent(user, space, tapped.parent_message_id) : tapped;
-    if (space?.posting_policy === 'coach' && !(await this.access.isWorkspaceCoach(space.workspace_id, root.sender_id))) {
+    const root = tapped.parent_message_id
+      ? await this.liveParent(user, space, tapped.parent_message_id)
+      : tapped;
+    if (
+      space?.posting_policy === 'coach' &&
+      !(await this.access.isWorkspaceCoach(space.workspace_id, root.sender_id))
+    ) {
       await this.access.assertCanPost(space, user);
     }
     return { id: root.id, at: root.created_at };
@@ -657,7 +692,13 @@ export class CommunityVoiceService {
 
   private async liveParent(user: User, space: CommunityCohort | null, messageId: string) {
     const m = space ? await this.repo.findChatMessage(messageId) : null;
-    if (!m || m.scope !== 'cohort' || m.cohort_id !== space?.id || m.deleted_at || m.plan_context_type !== null) {
+    if (
+      !m ||
+      m.scope !== 'cohort' ||
+      m.cohort_id !== space?.id ||
+      m.deleted_at ||
+      m.plan_context_type !== null
+    ) {
       throw new NotFoundException(PARENT_NOT_FOUND);
     }
     await this.safety.assertVisibleTo(user.id, m.sender_id, PARENT_NOT_FOUND, placeOf(m));
@@ -732,7 +773,10 @@ export class CommunityVoiceService {
       if (await this.access.canAccessCohort(cohort, user)) return row;
       // Rule D (FR-1173R2, LS-1173R2 B2): a public space's live note by the caller's own client reads for that
       // coach too, outside the space (community-public-row.ts; the row layer's community_voice_notes_public_own_coach).
-      if (row.soft_deleted_at === null && (await this.repo.isPublicRowOfMyClient(cohort.id, user.id, row.author_id))) {
+      if (
+        row.soft_deleted_at === null &&
+        (await this.repo.isPublicRowOfMyClient(cohort.id, user.id, row.author_id))
+      ) {
         return row;
       }
       throw new NotFoundException(NOT_FOUND);
@@ -788,13 +832,19 @@ export class CommunityVoiceService {
     const row = await this.readableNote(user, voiceNoteId);
     await this.safety.assertVisibleTo(user.id, row.author_id, NOT_FOUND, placeOf(row));
     const heardAt = await this.repo.markHeard(row.id, user.id);
-    return VoiceHeardResponseSchema.parse({ voice_note_id: row.id, heard_at: heardAt.toISOString() });
+    return VoiceHeardResponseSchema.parse({
+      voice_note_id: row.id,
+      heard_at: heardAt.toISOString(),
+    });
   }
 
   /** Whether this person has seen the voice consent card (it is shown once). */
   async consent(user: User): Promise<VoiceConsentResponse> {
     const seenAt = await this.repo.consentSeenAt(user.id);
-    return VoiceConsentResponseSchema.parse({ seen: seenAt !== null, seen_at: seenAt?.toISOString() ?? null });
+    return VoiceConsentResponseSchema.parse({
+      seen: seenAt !== null,
+      seen_at: seenAt?.toISOString() ?? null,
+    });
   }
 
   /** Record that the consent card was shown (idempotent; the first time is kept). */
@@ -845,12 +895,13 @@ export class CommunityVoiceService {
     await this.deleteAndErase(row, user.id, removedAt);
     // The removal's live update (space or Hall); a DM note sends none (its create sends none).
     const ping = { ...row, kind: 'voice' as const, sender_id: row.author_id };
-    if (row.conversation_id === null) void publishRemoval(this.realtime, ping, user.id, removedAt).catch((err: unknown) => {
-      this.track(user.id, COMMUNITY_TELEMETRY_EVENTS.voicePublishFailed, {
-        workspace_id: row.workspace_id,
-        error_code: classifyTelemetryError(err),
+    if (row.conversation_id === null)
+      void publishRemoval(this.realtime, ping, user.id, removedAt).catch((err: unknown) => {
+        this.track(user.id, COMMUNITY_TELEMETRY_EVENTS.voicePublishFailed, {
+          workspace_id: row.workspace_id,
+          error_code: classifyTelemetryError(err),
+        });
       });
-    });
     return { deleted: true };
   }
 
@@ -859,7 +910,11 @@ export class CommunityVoiceService {
    * (C-610-10); storage is tried only after it commits. `removedBy` set =
    * a coach's removal (reason 'moderation', who and when kept, author told).
    */
-  private async deleteAndErase(row: CommunityVoiceNote, removedBy: string | null = null, at?: Date): Promise<void> {
+  private async deleteAndErase(
+    row: CommunityVoiceNote,
+    removedBy: string | null = null,
+    at?: Date,
+  ): Promise<void> {
     const work = removedBy
       ? await this.repo.softDeleteWithErasure(row, 'moderation', at, removedBy)
       : await this.repo.softDeleteWithErasure(row, 'author_delete');
