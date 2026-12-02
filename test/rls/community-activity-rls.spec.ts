@@ -289,6 +289,19 @@ const DENIED = '42501';
       // Coach B's community: B starts a thread, X answers.
       m.tb = await say('B', 'bmem');
       m.rb = await reply('X', 'bmem', m.tb);
+      // Threads K1, Z and M start (blocked, banned, moved away later): O replied in each, then V answers (shows,
+      // until the thread's own author is hidden from O).
+      for (const [k, t, r] of [
+        ['K1', 't10', 'r22'],
+        ['Z', 't11', 'r23'],
+        ['M', 't12', 'r24'],
+      ] as const) {
+        m[t] = await say(k, 'mem');
+        await reply('O', 'mem', m[t]);
+        m[r] = await reply('V', 'mem', m[t]);
+      }
+      // A member's own post in Announcements is not an announcement.
+      m.a4 = await say('V', 'ann');
       // A reaction is never Activity.
       await prisma.communityResponse
         .create({
@@ -312,6 +325,9 @@ const DENIED = '42501';
 
     // Newest first: the shape the phone pages through.
     const SHOWN = () => [
+      m.r24,
+      m.r23,
+      m.r22,
       m.a1,
       m.r19,
       m.r18,
@@ -372,7 +388,7 @@ const DENIED = '42501';
       expect(items.every((i) => i.kind !== 'mention')).toBe(true);
     });
 
-    it('class table: each rule hides its row and nothing else (own, deleted, not chat, before O joined, not followed yet, muted, left, a DM, a reaction, a thread O is not in, a coach post outside Announcements)', async () => {
+    it('class table: each rule hides its row and nothing else (own, deleted, not chat, before O joined, not followed yet, muted, left, a DM, a reaction, a thread O is not in, a coach post outside Announcements, a member post in Announcements)', async () => {
       const shown = new Set(await feedIds('O'));
       for (const hidden of [
         m.t1,
@@ -391,20 +407,24 @@ const DENIED = '42501';
         m.r5o,
         m.tb,
         m.rb,
+        m.a4,
       ]) {
         expect(shown.has(hidden)).toBe(false);
       }
     });
 
-    it('class table: an author in a block either way, banned, or moved away hides; undoing it shows the row again', async () => {
+    it('class table: an author in a block either way, banned, or moved away hides, with the replies in threads they started; undoing it shows the rows again', async () => {
       expect(await feedIds('O')).toEqual(expect.arrayContaining([m.r5, m.r6, m.r7, m.r8])); // control
       await prisma.userBlock.create({ data: { blocker_id: id.O, blocked_id: id.K1 } });
       await prisma.userBlock.create({ data: { blocker_id: id.K2, blocked_id: id.O } });
       await prisma.$executeRaw`INSERT INTO "community_workspace_bans" ("id", "workspace_id", "user_id") VALUES (${randomUUID()}::uuid, ${ws.A}::uuid, ${id.Z})`;
       await prisma.user.update({ where: { id: id.M }, data: { coach_id: id.B } });
+      const gone = [m.r5, m.r6, m.r7, m.r8, m.r22, m.r23, m.r24]; // by them, or in a thread one of them started
       const now = await feedIds('O');
-      for (const hidden of [m.r5, m.r6, m.r7, m.r8]) expect(now).not.toContain(hidden);
-      expect(now).toEqual(SHOWN().filter((x) => ![m.r5, m.r6, m.r7, m.r8].includes(x)));
+      for (const hidden of gone) expect(now).not.toContain(hidden);
+      expect(now).toEqual(SHOWN().filter((x) => !gone.includes(x)));
+      // The badge leaves them out too: it is counted in SQL alone, never through the shared block filter.
+      expect((await page('O', { limit: '50' })).unread_count).toBe(now.length);
       await prisma.userBlock.deleteMany({
         where: {
           OR: [
