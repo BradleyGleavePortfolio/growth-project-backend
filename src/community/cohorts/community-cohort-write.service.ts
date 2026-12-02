@@ -16,7 +16,10 @@ import {
   CommunityCohortAdminResponse,
   CommunityCohortAdminResponseSchema,
   CommunityCohortAdminView,
+  CommunityLayoutResponse,
+  CommunityLayoutResponseSchema,
   CreateCohortDto,
+  SaveLayoutDto,
   SpaceVisibility,
   UpdateCohortDto,
 } from './community-cohort.dto';
@@ -86,6 +89,7 @@ export class CommunityCohortWriteService {
       posting_policy: c.posting_policy,
       visibility: c.visibility,
       package_ids: c.packages.map((l) => l.package_id),
+      parent_id: c.parent_id,
       created_at: c.created_at.toISOString(),
       updated_at: c.updated_at.toISOString(),
       archived_at: c.archived_at?.toISOString() ?? null,
@@ -97,10 +101,7 @@ export class CommunityCohortWriteService {
   }
 
   /** Platform owner OR the owning coach of the workspace. */
-  private async assertWorkspaceCoach(
-    workspaceId: string,
-    user: User,
-  ): Promise<void> {
+  private async assertWorkspaceCoach(workspaceId: string, user: User): Promise<void> {
     if (user.role === 'owner') return;
     if (await this.access.isWorkspaceCoach(workspaceId, user.id)) return;
     throw new ForbiddenException(FORBIDDEN);
@@ -140,7 +141,8 @@ export class CommunityCohortWriteService {
         : undefined;
     const ok =
       visibility === 'package'
-        ? !!coachId && (await this.repo.coachPackageCount(coachId, packageIds)) === packageIds.length
+        ? !!coachId &&
+          (await this.repo.coachPackageCount(coachId, packageIds)) === packageIds.length
         : packageIds.length === 0;
     if (!ok) throw new BadRequestException(BAD_PACKAGES);
     return { visibility, packageIds };
@@ -182,7 +184,11 @@ export class CommunityCohortWriteService {
     // C6-B1: an announcement space takes the coach's messages only. C6-BVIS:
     // with no visibility the space keeps the column default, chosen members.
     const kind = body.kind ?? 'chat';
-    const access = await this.spaceAccess(workspaceId, body.visibility ?? 'members', body.package_ids ?? []);
+    const access = await this.spaceAccess(
+      workspaceId,
+      body.visibility ?? 'members',
+      body.package_ids ?? [],
+    );
     const created = await this.repo.create({
       workspaceId,
       name: body.name,
@@ -193,8 +199,31 @@ export class CommunityCohortWriteService {
       kind,
       postingPolicy: kind === 'announcement' ? 'coach' : 'all',
       access,
+      // COMMUNITY-LAYERS-BE: inside a live section of this community, at most 3 levels (checked under its lock).
+      parentId: body.parent_id ?? null,
     });
     return this.response(created);
+  }
+
+  /**
+   * COMMUNITY-LAYERS-BE: PATCH /community/workspaces/:workspaceId/layout. The coach of the community (or the
+   * platform owner) saves a new order and nesting in one transaction; a space not sent keeps its place, and the whole
+   * resulting layout is checked before any write (community-space-layout.ts).
+   */
+  async saveLayout(
+    user: User,
+    workspaceId: string,
+    body: SaveLayoutDto,
+  ): Promise<CommunityLayoutResponse> {
+    if (!(await this.access.findWorkspace(workspaceId))) throw new NotFoundException(NOT_FOUND);
+    await this.assertWorkspaceCoach(workspaceId, user);
+    const saved = await this.repo.saveLayout(
+      workspaceId,
+      body.spaces.map((s) => ({ id: s.id, parent_id: s.parent_id, sort_order: s.sort_order })),
+    );
+    return CommunityLayoutResponseSchema.parse({
+      spaces: saved.map((s) => ({ id: s.id, parent_id: s.parent_id, sort_order: s.sort_order })),
+    });
   }
 
   async update(
@@ -222,11 +251,7 @@ export class CommunityCohortWriteService {
     if (
       body.name !== undefined &&
       body.name !== cohort.name &&
-      (await this.repo.nameTakenInWorkspace(
-        cohort.workspace_id,
-        body.name,
-        cohort.id,
-      ))
+      (await this.repo.nameTakenInWorkspace(cohort.workspace_id, body.name, cohort.id))
     ) {
       throw new ConflictException(NAME_CONFLICT);
     }
@@ -245,8 +270,7 @@ export class CommunityCohortWriteService {
 
     const updated = await this.repo.update(cohortId, {
       name: body.name,
-      description:
-        body.description !== undefined ? body.description : undefined,
+      description: body.description !== undefined ? body.description : undefined,
       capacity: body.capacity,
       startsAt,
       endsAt,
@@ -257,10 +281,7 @@ export class CommunityCohortWriteService {
     return this.response(updated);
   }
 
-  async archive(
-    user: User,
-    cohortId: string,
-  ): Promise<CommunityCohortAdminResponse> {
+  async archive(user: User, cohortId: string): Promise<CommunityCohortAdminResponse> {
     const cohort = await this.repo.findById(cohortId);
     if (!cohort) throw new NotFoundException(NOT_FOUND);
     await this.assertSpaceCoach(cohort, user);
@@ -269,7 +290,11 @@ export class CommunityCohortWriteService {
     if (cohort.status === 'archived' && cohort.archived_at) {
       return this.response(cohort);
     }
-    const archived = await this.repo.archive(cohortId);
+    // COMMUNITY-LAYERS-BE: a section's spaces move up into its place in the same transaction.
+    const archived =
+      cohort.kind === 'section'
+        ? await this.repo.archiveSection(cohort)
+        : await this.repo.archive(cohortId);
     return this.response(archived);
   }
 }
