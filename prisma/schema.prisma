@@ -523,6 +523,7 @@ model User {
   // actor relations are SetNull so audit rows survive a PII scrub.
   community_workspaces_as_coach      CommunityWorkspace[]              @relation("CommunityWorkspaceCoach")
   community_memberships              CommunityMembership[]             @relation("CommunityMembershipUser")
+  community_space_invite_joins       CommunitySpaceInviteJoin[]        @relation("CommunitySpaceInviteJoinUser")
   community_messages_sent            CommunityMessage[]                @relation("community_message_sender")
   community_messages_received        CommunityMessage[]                @relation("community_message_recipient")
   community_posts_authored           CommunityPost[]                   @relation("CommunityPostAuthor")
@@ -7553,6 +7554,8 @@ model CommunityCohort {
   challenges  CommunityChallenge[]
   voice_notes CommunityVoiceNote[]
   packages    CommunityCohortPackage[]
+  invite      CommunitySpaceInvite?
+  invite_joins CommunitySpaceInviteJoin[]
   reads       CommunitySpaceRead[]
   thread_prefs CommunityThreadPref[]
   departures   CommunitySpaceDeparture[]
@@ -7575,6 +7578,33 @@ model CommunityCohortPackage {
 
   @@id([cohort_id, package_id])
   @@map("community_cohort_packages")
+}
+
+/// COMMUNITY-PUBLIC-SPACES-BE (20270502012400): the one live invite link of a public space. Reset replaces the
+/// token in place, so the old link answers 404; a space that stops being public loses it (trigger).
+model CommunitySpaceInvite {
+  cohort_id  String   @id @db.Uuid
+  token      String   @unique @db.VarChar(32)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  cohort CommunityCohort @relation(fields: [cohort_id], references: [id], onDelete: Cascade)
+
+  @@map("community_space_invites")
+}
+
+/// COMMUNITY-PUBLIC-SPACES-BE (20270502012400): each time a space's link brought a person in.
+model CommunitySpaceInviteJoin {
+  cohort_id String   @db.Uuid
+  user_id   String
+  joined_at DateTime @default(now()) @db.Timestamptz(6)
+
+  cohort CommunityCohort @relation(fields: [cohort_id], references: [id], onDelete: Cascade)
+  user   User            @relation("CommunitySpaceInviteJoinUser", fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([cohort_id, user_id, joined_at])
+  @@index([cohort_id, joined_at])
+  @@index([user_id])
+  @@map("community_space_invite_joins")
 }
 
 model CommunityMembership {
