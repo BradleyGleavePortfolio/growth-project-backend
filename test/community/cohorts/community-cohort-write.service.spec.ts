@@ -69,6 +69,8 @@ function cohort(over: Partial<CohortWithPackages> = {}): CohortWithPackages {
     created_at: now,
     updated_at: now,
     archived_at: null,
+    is_default_space: false,
+    replies_enabled: true,
     ...over,
   };
 }

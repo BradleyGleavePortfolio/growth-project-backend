@@ -30,6 +30,8 @@ const cohort = {
   kind: 'chat',
   posting_policy: 'all',
   visibility: 'members',
+  is_default_space: false,
+  replies_enabled: true,
   packages: [],
   created_at: new Date('2026-01-01T00:00:00Z'),
 };

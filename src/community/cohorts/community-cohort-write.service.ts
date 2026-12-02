@@ -85,6 +85,8 @@ export class CommunityCohortWriteService {
       kind: c.kind,
       posting_policy: c.posting_policy,
       visibility: c.visibility,
+      is_default_space: c.is_default_space,
+      replies_enabled: c.replies_enabled,
       package_ids: c.packages.map((l) => l.package_id),
       created_at: c.created_at.toISOString(),
       updated_at: c.updated_at.toISOString(),
@@ -249,6 +251,7 @@ export class CommunityCohortWriteService {
       endsAt,
       status: body.status,
       postingPolicy: body.posting_policy,
+      repliesEnabled: body.replies_enabled,
       access,
     });
     return this.response(updated);

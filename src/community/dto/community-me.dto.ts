@@ -56,6 +56,10 @@ export const CommunityMeResponseSchema = z
           .strict(),
       )
       .max(1),
+    // COACH-SPACE-SETTINGS-BE: the welcome card (S2_d1_first) for the coach: true while his community's spaces not
+    // deleted are exactly its two default spaces and he has written nothing in it. Absent otherwise (read it as false),
+    // so every other /me answer stays as it was.
+    first_run: z.literal(true).optional(),
   })
   .strict();
 

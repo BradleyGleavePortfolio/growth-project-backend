@@ -2,7 +2,8 @@
 // (20270502011740_community_space_settings), with the real services; row writes run as role authenticated.
 //  - the two columns land with their defaults (is_default_space false, replies_enabled true);
 //  - the backfill, run on sample rows of every community shape production can hold, marks only the spaces setup
-//    made, never a space a coach made himself, never turns a true back to false, and a second run changes nothing;
+//    made, never a space a coach made himself (also after a layout save moved the spaces), never turns a true back to
+//    false, and a second run changes nothing;
 //  - a coach's first open makes both setup spaces default spaces; first_run is true until he makes a space or writes;
 //  - Replies in threads off: the server refuses a reply (403) and so does the row layer (42501) for a direct insert,
 //    while a top-level message and a reply in a space with replies on still go in;
@@ -136,6 +137,7 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
       e2e: randomUUID(),
       seed: randomUUID(),
       late: randomUUID(),
+      moved: randomUUID(),
     };
     const sp: Record<string, string> = {};
     const SETUP_AT = new Date('2026-10-20T09:00:00.000Z');
@@ -208,6 +210,7 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
       await wsRow(ws.e2e, 'S', `coach-${id.S}`); // made by ensureWorkspaceForCoach before C6-B1 (one space)
       await wsRow(ws.seed, 'Q', `demo-${id.Q}-v1`); // the demo seed script's shape
       await wsRow(ws.late, 'C', `coach-${id.C}-old`); // not ensureWorkspaceForCoach's slug
+      await wsRow(ws.moved, 'Q', `coach-${id.Q}`); // after C6-B1, then a layout save reordered the spaces
       const later = new Date('2026-10-22T12:00:00.000Z');
       await spaceRow('ann', ws.b1, 'Announcements', 'announcement', 'coach', 0, SETUP_AT);
       await spaceRow('every', ws.b1, 'Everyone', 'chat', 'all', 1, SETUP_AT);
@@ -228,6 +231,9 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
       await spaceRow('program', ws.seed, 'Program', 'chat', 'all', 1, SETUP_AT);
       await spaceRow('lateann', ws.late, 'Announcements', 'announcement', 'coach', 0, SETUP_AT);
       await spaceRow('latechat', ws.late, 'Everyone', 'chat', 'all', 1, SETUP_AT);
+      await spaceRow('movedann', ws.moved, 'Announcements', 'announcement', 'coach', 2, SETUP_AT);
+      await spaceRow('movedevery', ws.moved, 'Everyone', 'chat', 'all', 1, SETUP_AT);
+      await spaceRow('movedown', ws.moved, 'Q&A', 'chat', 'all', 0, later);
     });
     afterAll(() => prisma.$disconnect());
 
@@ -269,6 +275,9 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
         'program',
         'lateann',
         'latechat',
+        'movedann',
+        'movedevery',
+        'movedown',
       ];
       const expected = {
         ann: true,
@@ -282,6 +291,11 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
         program: false, // the demo seed: its first space only
         lateann: true,
         latechat: false, // not ensureWorkspaceForCoach's slug: its first space only
+        // a layout save (COMMUNITY-LAYERS-BE) rewrites sort_order: the setup spaces keep the flag wherever they sit,
+        // and the coach's own space moved to the top does not gain it
+        movedann: true,
+        movedevery: true,
+        movedown: false,
       };
       expect(Object.values(await flags(keys)).every((v) => v === false)).toBe(true);
       const first = await prisma.$executeRawUnsafe(backfillSql());

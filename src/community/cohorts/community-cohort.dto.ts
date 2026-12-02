@@ -1,6 +1,7 @@
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -117,6 +118,11 @@ export class UpdateCohortDto extends SpaceAccessFields {
   @IsOptional()
   @IsIn(POSTING_POLICIES)
   posting_policy?: (typeof POSTING_POLICIES)[number];
+
+  /** COACH-SPACE-SETTINGS-BE: Replies in threads (S2_k05_posting); off, nobody adds a thread reply here. */
+  @IsOptional()
+  @IsBoolean()
+  replies_enabled?: boolean;
 }
 
 // ── Response schema (Zod, matching the v1-2 .parse() convention) ───────────
@@ -135,6 +141,8 @@ export const CommunityCohortAdminSchema = z
     kind: z.enum(SPACE_KINDS),
     posting_policy: z.enum(POSTING_POLICIES),
     visibility: z.enum(SPACE_VISIBILITIES),
+    is_default_space: z.boolean(), // COACH-SPACE-SETTINGS-BE
+    replies_enabled: z.boolean(), // COACH-SPACE-SETTINGS-BE
     package_ids: z.array(z.string()),
     created_at: z.string().datetime(),
     updated_at: z.string().datetime(),

@@ -49,6 +49,8 @@ export interface UpdateCohortInput {
   endsAt?: Date | null;
   status?: 'draft' | 'active' | 'archived';
   postingPolicy?: CommunityPostingPolicy;
+  /** COACH-SPACE-SETTINGS-BE: Replies in threads. */
+  repliesEnabled?: boolean;
   access?: SpaceAccessInput;
 }
 
@@ -122,6 +124,7 @@ export class CommunityCohortWriteRepository {
         ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.postingPolicy !== undefined ? { posting_policy: input.postingPolicy } : {}),
+        ...(input.repliesEnabled !== undefined ? { replies_enabled: input.repliesEnabled } : {}),
         ...(input.access
           ? {
               visibility: input.access.visibility,

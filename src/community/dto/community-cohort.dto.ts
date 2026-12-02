@@ -26,6 +26,8 @@ const CommunityCohortSummarySchema = z
     workspace_id: z.guid(),
     name: z.string(),
     is_default: z.boolean(),
+    is_default_space: z.boolean(), // COACH-SPACE-SETTINGS-BE: made when the community was set up
+    replies_enabled: z.boolean(), // COACH-SPACE-SETTINGS-BE: the coach's Replies in threads switch
     kind: z.enum(SPACE_KINDS),
     posting_policy: z.enum(POSTING_POLICIES),
     visibility: z.enum(SPACE_VISIBILITIES),
@@ -52,6 +54,8 @@ export const CommunityCohortResponseSchema = z
     workspace_id: z.guid(),
     name: z.string(),
     is_default: z.boolean(),
+    is_default_space: z.boolean(), // COACH-SPACE-SETTINGS-BE: made when the community was set up
+    replies_enabled: z.boolean(), // COACH-SPACE-SETTINGS-BE: the coach's Replies in threads switch
     kind: z.enum(SPACE_KINDS),
     posting_policy: z.enum(POSTING_POLICIES),
     visibility: z.enum(SPACE_VISIBILITIES),

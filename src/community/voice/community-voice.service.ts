@@ -54,6 +54,7 @@ import { VoiceUploadProvider } from './voice-upload.provider';
 import { verifyPublishableVoiceKey } from './voice-storage-key';
 import { CommunitySafetyService } from '../safety/community-safety.service';
 import { placeOf } from '../community-space-access';
+import { assertSpaceTakesReplies } from '../space-replies';
 
 /**
  * REMOVED-BY-BE (#174-4): who removed a note, on a coach-removed note only
@@ -677,6 +678,8 @@ export class CommunityVoiceService {
     parentId: string | undefined,
   ): Promise<{ id: string; at: Date } | null> {
     if (!parentId) return null;
+    // COACH-SPACE-SETTINGS-BE: the text reply's rule; a space with Replies in threads off takes no voice reply.
+    if (space) assertSpaceTakesReplies(space);
     const tapped = await this.liveParent(user, space, parentId);
     const root = tapped.parent_message_id
       ? await this.liveParent(user, space, tapped.parent_message_id)
