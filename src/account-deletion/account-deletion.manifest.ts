@@ -278,7 +278,13 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'MealPlan', field: 'coach_id', action: detach('coach_id') },
   { model: 'DailyMealPlanAssignment', field: 'client_id', action: del },
   { model: 'DailyMealPlanAssignment', field: 'assigned_by_coach_id', action: retain(FROZEN_PLAN) },
-  { model: 'DailyMealPlan', field: 'coach_id', action: del, where: { assignments: { none: {} } }, owed: ['id'] },
+  {
+    model: 'DailyMealPlan',
+    field: 'coach_id',
+    action: del,
+    where: { assignments: { none: {} } },
+    owed: ['id'],
+  },
   { model: 'DailyMealPlan', field: 'coach_id', action: retain(FROZEN_PLAN) },
   { model: 'MealTemplate', field: 'coach_id', action: retain(FROZEN_PLAN) },
   { model: 'MacroTarget', field: 'client_id', action: del },
@@ -685,7 +691,11 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   // REMOVED-BY-BE (#174-4): who removed someone else's voice note, space
   // message or post. The removal stays; the remover's id is detached, so the row then
   // drops like a removal made before 20270502009400.
-  { model: 'CommunityVoiceNote', field: 'removed_by_user_id', action: detach('removed_by_user_id') },
+  {
+    model: 'CommunityVoiceNote',
+    field: 'removed_by_user_id',
+    action: detach('removed_by_user_id'),
+  },
   { model: 'CommunityMessage', field: 'removed_by_user_id', action: detach('removed_by_user_id') },
   { model: 'CommunityPost', field: 'removed_by_user_id', action: detach('removed_by_user_id') },
   // SC-BE3: their space chat photo rows (the objects go by the image_folder erasure).
@@ -1025,13 +1035,23 @@ export async function executeErasureManifest(
      WHERE p."id" = d."client_purchase_id" AND p."coach_user_id" = ${ctx.userId}
        AND d."status" IN ('pending', 'due', 'dispatching')
        AND (d."asset_type" = 'auto_message' OR NOT ${KEPT_PURCHASE_SQL})`;
-  results.push({ model: 'ScheduledDrop', field: 'client_purchase.coach_user_id', op: 'update', count: coachDrops });
+  results.push({
+    model: 'ScheduledDrop',
+    field: 'client_purchase.coach_user_id',
+    op: 'update',
+    count: coachDrops,
+  });
   const coachSales = await tx.$executeRaw`
     UPDATE "ClientPurchase" p
        SET "entitlement_active" = false, "status" = 'canceled', "canceled_at" = ${ctx.now},
            "cancel_at_period_end" = false, "stripe_client_secret" = NULL, "stripe_ephemeral_key" = NULL
      WHERE p."coach_user_id" = ${ctx.userId} AND p."status" <> 'canceled' AND NOT ${KEPT_PURCHASE_SQL}`;
-  results.push({ model: 'ClientPurchase', field: 'coach_user_id', op: 'update', count: coachSales });
+  results.push({
+    model: 'ClientPurchase',
+    field: 'coach_user_id',
+    op: 'update',
+    count: coachSales,
+  });
 
   for (const step of RESTRICT_CHILD_PRE_STEPS) {
     const count = await tx.$executeRaw`
