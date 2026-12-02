@@ -1,0 +1,5 @@
+test/community/space-settings/coach-space-settings.spec.ts
+test/community/cohorts/community-cohort-write.service.spec.ts
+test/community/cohorts/space-purpose.spec.ts
+test/community/community-cohort-detail-404.spec.ts
+test/community
