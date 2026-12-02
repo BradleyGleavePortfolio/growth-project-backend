@@ -19,6 +19,7 @@ import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
+import { sqlStatements } from '../utils/sql-statements';
 
 const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
@@ -37,12 +38,12 @@ const DIR =
 const LATER = readdirSync(MIGRATIONS)
   .filter((d) => /^\d{14}_/.test(d) && d > DIR && existsSync(join(MIGRATIONS, d, 'down.sql')))
   .sort();
+// Each file runs statement by statement inside one transaction. sqlStatements keeps a later
+// migration's dollar-quoted function body, quoted ";" and comments whole (MIGRATION-SPLIT-BE).
 const statements = (file: string, dir = DIR): string[] =>
-  readFileSync(join(MIGRATIONS, dir, file), 'utf8')
-    .replace(/--.*$/gm, '')
-    .split(';')
-    .map((s) => s.trim())
-    .filter((s) => s && !/^(BEGIN|COMMIT)$/i.test(s));
+  sqlStatements(readFileSync(join(MIGRATIONS, dir, file), 'utf8')).filter(
+    (s) => !/^(BEGIN|COMMIT)$/i.test(s),
+  );
 
 (DB_URL ? describe : describe.skip)(
   'TIMED-SETS-BE: plan exercise unit migration on Postgres',
