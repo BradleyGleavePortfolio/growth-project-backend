@@ -56,6 +56,8 @@ import { CommunityNotificationsModule } from './notifications/community-notifica
 // v2-1 plan-context tags: read-only resolve surface + PlanContextService
 // (consumed by CommunityMessagesService on send to validate an attached tag).
 import { PlanContextModule } from './plan-context/plan-context.module';
+// COMMUNITY-PUBLIC-SPACES-BE: a public space takes people in by link. Self-contained module.
+import { CommunityPublicSpacesModule } from './public-spaces/community-public-spaces.module';
 // v2-2 coach ack signals: transition surface + AckService (consumed by the
 // messages/inbox read surfaces to enrich responses with the ack envelope when
 // FEATURE_COMMUNITY_ACKS is on). Module exports AckService for that reuse.
@@ -97,6 +99,7 @@ import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.modu
     CommunityRealtimeModule,
     CommunityNotificationsModule,
     PlanContextModule,
+    CommunityPublicSpacesModule,
     CommunityClassroomModule,
     CommunityVoiceModule,
     CommunitySearchModule,
