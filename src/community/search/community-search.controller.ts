@@ -86,9 +86,9 @@ export class CommunitySearchController {
     @Query() rawQuery: unknown,
   ): Promise<SearchResponse | SearchGroupsResponse> {
     const query = parseOrThrow(SearchQuerySchema, rawQuery);
-    return query.view === 'groups'
-      ? this.search.searchGroups(req.user, workspaceId, query)
-      : this.search.search(req.user, workspaceId, query);
+    // Version 2 (the Search page's spaces, people and messages) only on ?view=groups; version 1 is unchanged.
+    if (query.view === 'groups') return this.search.searchGroups(req.user, workspaceId, query);
+    return this.search.search(req.user, workspaceId, query);
   }
 
   // ── Admin reindex (coach/owner only, flag-gated) ──────────────────────────

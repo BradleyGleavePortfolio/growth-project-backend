@@ -1271,6 +1271,27 @@ const ROWS: RegisteredReader[] = [
     'index write',
     allNa(NA_CHECK),
   ),
+  // COMMUNITY-SEARCH-BE: the Search page's MESSAGES group (GET .../search?view=groups), a live query on space chat.
+  r(
+    'community/search/community-search.repository.ts',
+    'spaceMessagesSql',
+    ['CommunityMessage'],
+    'shown',
+    'Search page MESSAGES (view=groups): the matching words of space chat messages, with the author, the space and the time',
+    {
+      block:
+        "SQL: NOT app.users_in_block(viewer, sender), either way (the viewer's own messages stay: a block needs two people)",
+      ban: "SQL: app.community_author_unbanned, unless it is the viewer's own message",
+      removed:
+        "SQL: deleted_at IS NULL (a coach removal and the author's delete set it; a removal also clears the body); plan_context_type IS NULL (no post comment)",
+      departed:
+        "SQL: app.community_author_stays, unless it is the viewer's own message; the spaces are CommunitySearchRepository.readableSpaces (app.community_can_access, less spaces the viewer left)",
+    },
+    {
+      covered:
+        'test/rls/community-search-groups-rls.spec.ts (live: each rule opened and closed again); src/community/search/__tests__/community-search-groups.spec.ts',
+    },
+  ),
   r(
     'community/search/community-search.controller.ts',
     'findReindexSource',
