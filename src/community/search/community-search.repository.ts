@@ -31,7 +31,7 @@ export const SEARCH_WHOLE_TEXT_MAX = 280;
  * after the LIMIT would cut a page short): space chat rows only (no DM, no post comment, nothing deleted) of the
  * spaces the caller passes, whose author stays in the community (app.community_author_stays), is not banned from
  * it (app.community_author_unbanned) and is in no block with the viewer (app.users_in_block); the viewer keeps
- * their own. The match expression and the three predicates are the partial index's (20270502011740), so the
+ * their own. The match expression and the three predicates are the partial index's (20270502011870), so the
  * index answers it. ts_headline marks each matched word between chr(1) and chr(2) (taken out of the words first).
  */
 export function spaceMessagesSql(p: {
