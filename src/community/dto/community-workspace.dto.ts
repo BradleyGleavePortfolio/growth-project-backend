@@ -1,3 +1,4 @@
+import { IsBoolean } from 'class-validator';
 import { z } from 'zod';
 
 // Path-param input schema. Server never trusts client query params for tenant
@@ -8,9 +9,7 @@ export const CommunityWorkspaceParamsSchema = z
   })
   .strict();
 
-export type CommunityWorkspaceParams = z.infer<
-  typeof CommunityWorkspaceParamsSchema
->;
+export type CommunityWorkspaceParams = z.infer<typeof CommunityWorkspaceParamsSchema>;
 
 export const CommunityWorkspaceResponseSchema = z
   .object({
@@ -24,6 +23,10 @@ export const CommunityWorkspaceResponseSchema = z
   })
   .strict();
 
-export type CommunityWorkspaceResponse = z.infer<
-  typeof CommunityWorkspaceResponseSchema
->;
+export type CommunityWorkspaceResponse = z.infer<typeof CommunityWorkspaceResponseSchema>;
+
+/** COACH-SPACE-SETTINGS-BE: PATCH /community/workspaces/:workspaceId, "Members can message each other" (k05). */
+export class UpdateWorkspaceSettingsDto {
+  @IsBoolean()
+  dm_enabled_default!: boolean;
+}

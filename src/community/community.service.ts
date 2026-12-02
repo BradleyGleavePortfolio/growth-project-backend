@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type { CommunityMembership, CommunityWorkspace, User } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { CommunityRepository } from './community.repository';
@@ -33,6 +39,7 @@ import { CommunityTodayResponse, CommunityTodayResponseSchema } from './dto/comm
 import {
   CommunityWorkspaceResponse,
   CommunityWorkspaceResponseSchema,
+  UpdateWorkspaceSettingsDto,
 } from './dto/community-workspace.dto';
 import {
   CommunityCohortResponse,
@@ -44,6 +51,10 @@ const FORBIDDEN_WORKSPACE = {
   error: 'forbidden',
   code: 'community.workspace.no_access',
 } as const;
+const WORKSPACE_NOT_FOUND = { error: 'not_found', code: 'community.workspace.not_found' } as const;
+// COACH-SPACE-SETTINGS-BE: PATCH /community/workspaces/:id refusals.
+const NOT_WORKSPACE_COACH = { error: 'forbidden', code: 'community.workspace.not_coach' } as const;
+const WORKSPACE_ARCHIVED = { error: 'conflict', code: 'community.workspace.archived' } as const;
 // SPACE-404-CLASS (#168-16): a space the caller cannot read answers exactly
 // like a space that does not exist, so the API never confirms it exists.
 const COHORT_NOT_FOUND = {
@@ -200,6 +211,10 @@ export class CommunityService {
       feature_flag_state: 'enabled',
       workspace_id: workspace?.id ?? null,
       membership: membershipView,
+      // COACH-SPACE-SETTINGS-BE: the welcome card (S2_d1_first) shows while this is true; only a coach can get it.
+      ...(scope === 'coach' && workspace && (await this.repo.coachFirstRun(workspace.id, user.id))
+        ? { first_run: true as const }
+        : {}),
       unread: {
         cohort_messages: unreadCohort,
         // TODO(v1-3): wire to community_dm_state read markers — currently zero by design
@@ -427,10 +442,7 @@ export class CommunityService {
     const role = this.effectiveRole(user);
     const workspace = await this.repo.findWorkspaceById(workspaceId);
     if (!workspace) {
-      throw new NotFoundException({
-        error: 'not_found',
-        code: 'community.workspace.not_found',
-      });
+      throw new NotFoundException(WORKSPACE_NOT_FOUND);
     }
 
     const isOwner = workspace.coach_id === user.id;
@@ -441,6 +453,13 @@ export class CommunityService {
       throw new ForbiddenException(FORBIDDEN_WORKSPACE);
     }
 
+    return this.workspaceView(workspace, isOwner);
+  }
+
+  private workspaceView(
+    workspace: CommunityWorkspace,
+    isOwner: boolean,
+  ): CommunityWorkspaceResponse {
     return CommunityWorkspaceResponseSchema.parse({
       feature_flag_state: 'enabled',
       id: workspace.id,
@@ -450,6 +469,29 @@ export class CommunityService {
       created_at: workspace.created_at.toISOString(),
       access: isOwner ? 'owner' : 'member',
     });
+  }
+
+  // ── PATCH /community/workspaces/:id ────────────────────────────────────────
+
+  /**
+   * COACH-SPACE-SETTINGS-BE: the community's settings, today "Members can message each other" (S2_k05_posting),
+   * stored as dm_enabled_default (on by default, owner 203-D11): a member whose own dm_enabled is unset follows it,
+   * an explicit per-member choice still wins (resolveDmEnabled). The community's coach, or the platform owner as on
+   * the cohort writes; anyone else 403 (GET /community/workspaces/:id already answers a stranger 403). A deleted
+   * community is 409. The answer is the GET view.
+   */
+  async updateWorkspaceSettings(
+    user: User,
+    workspaceId: string,
+    body: UpdateWorkspaceSettingsDto,
+  ): Promise<CommunityWorkspaceResponse> {
+    const workspace = await this.repo.findWorkspaceById(workspaceId);
+    if (!workspace) throw new NotFoundException(WORKSPACE_NOT_FOUND);
+    if (user.role !== 'owner' && workspace.coach_id !== user.id)
+      throw new ForbiddenException(NOT_WORKSPACE_COACH);
+    if (workspace.archived_at) throw new ConflictException(WORKSPACE_ARCHIVED);
+    const saved = await this.repo.setDmEnabledDefault(workspace.id, body.dm_enabled_default);
+    return this.workspaceView(saved, saved.coach_id === user.id);
   }
 
   // ── GET /community/cohorts ────────────────────────────────────────────────
@@ -483,6 +525,8 @@ export class CommunityService {
         workspace_id: c.workspace_id,
         name: c.name,
         is_default: await this.repo.isDefaultCohort(c),
+        is_default_space: c.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
+        replies_enabled: c.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
         kind: c.kind,
         posting_policy: c.posting_policy,
         visibility: c.visibility,
@@ -526,6 +570,8 @@ export class CommunityService {
       workspace_id: cohort.workspace_id,
       name: cohort.name,
       is_default: await this.repo.isDefaultCohort(cohort),
+      is_default_space: cohort.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
+      replies_enabled: cohort.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
       kind: cohort.kind,
       posting_policy: cohort.posting_policy,
       visibility: cohort.visibility,
