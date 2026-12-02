@@ -107,12 +107,8 @@ const REFUSED = '23514'; // check_violation, raised by app.community_space_layou
       const rows = (await community.getCohorts(user(k))).cohorts as Array<
         { id: string } & Record<string, unknown>
       >;
-      // X's community only: another coach's own spaces are his business, not this list's.
-      const name = Object.fromEntries(
-        Object.entries(space)
-          .filter(([n]) => !['yann', 'yall', 'YS'].includes(n))
-          .map(([n, v]) => [v, n]),
-      );
+      // Every seeded space of both communities, so a space of the wrong community in anyone's list fails the case.
+      const name = Object.fromEntries(Object.entries(space).map(([n, v]) => [v, n]));
       return rows
         .filter((r) => name[r.id])
         .map((r): [string, string | null] => [
@@ -199,8 +195,15 @@ const REFUSED = '23514'; // check_violation, raised by app.community_space_layou
           ['D', 'A'],
         ]),
       );
-      expect(await listed('Z')).toEqual([]);
-      expect(await listed('Y')).toEqual([]);
+      // Z is Y's client: Y's three spaces are open to every client of Y (yann and yall are the default spaces,
+      // visibility 'clients', from ensureWorkspaceForCoach; YS is seeded 'clients' above), and none of X's is listed.
+      const ys = new Map<string, string | null>([
+        ['yann', null],
+        ['yall', null],
+        ['YS', null],
+      ]);
+      expect(new Map(await listed('Z'))).toEqual(ys);
+      expect(new Map(await listed('Y'))).toEqual(ys);
       // sort_order rides on every row.
       const rows = (await community.getCohorts(user('X'))).cohorts as Array<{
         id: string;
