@@ -5,6 +5,7 @@
 --   - a parent is a section of the same community (never another coach's space, never a chat or announcement);
 --   - a space holding others is a section; nothing sits inside itself (no cycle);
 --   - at most 3 levels (level 1 = the top level).
+-- A deleted (archived) space keeps its parent_id but counts for nothing below a space, as on the server (live only).
 -- The check runs at commit (DEFERRABLE INITIALLY DEFERRED), so a layout saved row by row in one transaction is judged
 -- as a whole, and under a lock on the community row (FOR NO KEY UPDATE, the lock the server's layout save takes), so
 -- two layout changes of one community never interleave. Existing spaces all stay at the top level (parent_id NULL).
@@ -53,10 +54,10 @@ BEGIN
     END IF;
   END LOOP;
   WITH RECURSIVE inside AS (
-    SELECT c."id", c."workspace_id", 1 AS "n" FROM public."community_cohorts" c WHERE c."parent_id" = r."id"
+    SELECT c."id", c."workspace_id", 1 AS "n" FROM public."community_cohorts" c WHERE c."parent_id" = r."id" AND c."archived_at" IS NULL
     UNION ALL
     SELECT c."id", c."workspace_id", i."n" + 1 FROM public."community_cohorts" c JOIN inside i ON c."parent_id" = i."id"
-    WHERE i."n" < 3
+    WHERE i."n" < 3 AND c."archived_at" IS NULL
   )
   SELECT max(i."n"), bool_or(i."workspace_id" <> r."workspace_id") INTO below, strays FROM inside i;
   IF below IS NOT NULL AND (r."kind" <> 'section' OR strays OR lvl + below > 3) THEN

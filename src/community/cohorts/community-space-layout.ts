@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 /**
  * COMMUNITY-LAYERS-BE (203-D62, #203-E124): a coach puts spaces inside sections, at most 3 levels deep (owner
@@ -25,6 +26,19 @@ export interface LayoutEntry {
 
 const refuse = (code: 'unknown_space' | 'invalid_parent' | 'too_deep') =>
   new BadRequestException({ error: 'bad_request', code: `community.layout.${code}` });
+
+/** b#1272 N1: the trigger app.community_space_layout_check refused a layout the rules above let through (its 23514,
+ *  every message "community_space_layout: ..."). Fired by the layout transaction itself (SET CONSTRAINTS ... IMMEDIATE),
+ *  it reaches Prisma as a raw query failure (P2010) with the SQLSTATE in meta.code. It answers what the server's own
+ *  check answers, 400 community.layout.invalid_parent; any other error is null here and passes on unchanged. */
+export function triggerRefusal(e: unknown): BadRequestException | null {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== 'P2010') return null;
+  const meta = e.meta ?? {};
+  const said = typeof meta.message === 'string' ? meta.message : '';
+  return meta.code === '23514' && /^(ERROR: )?community_space_layout: /.test(said)
+    ? refuse('invalid_parent')
+    : null;
+}
 
 /** Every row's parent is a live section of the same layout, never the row itself or below it, and no row sits deeper
  *  than MAX_SPACE_LEVELS (level 1 = the top level). Throws 400 community.layout.invalid_parent or .too_deep. */

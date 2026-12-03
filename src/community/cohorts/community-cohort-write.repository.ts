@@ -11,6 +11,7 @@ import {
   checkNewParent,
   planLayout,
   planLift,
+  triggerRefusal,
   type LayoutEntry,
   type LayoutRow,
 } from './community-space-layout';
@@ -117,23 +118,32 @@ export class CommunityCohortWriteRepository {
    * COMMUNITY-LAYERS-BE: the community's live (not archived) spaces as a layout, read and changed in one transaction
    * that holds the community row (FOR NO KEY UPDATE: new messages, posts and memberships still insert), the lock the
    * trigger app.community_space_layout_check also takes, so two layout changes of one community never interleave.
+   * The trigger's deferred check fires last inside the transaction (SET CONSTRAINTS ... IMMEDIATE): at COMMIT its
+   * refusal reaches Prisma with no SQLSTATE and would answer 500; here it is 400 community.layout.invalid_parent
+   * (triggerRefusal) and nothing of the transaction is kept.
    */
-  private inLayoutLock<T>(
+  private async inLayoutLock<T>(
     workspaceId: string,
     work: (tx: Tx, rows: LayoutRow[]) => Promise<T>,
   ): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        await tx.$queryRaw`SELECT 1 FROM "community_workspaces" WHERE "id" = ${workspaceId}::uuid FOR NO KEY UPDATE`;
-        const rows = await tx.communityCohort.findMany({
-          where: { workspace_id: workspaceId, archived_at: null },
-          select: LAYOUT,
-          orderBy: [...LIST_ORDER],
-        });
-        return work(tx, rows);
-      },
-      { timeout: 15_000 },
-    );
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "community_workspaces" WHERE "id" = ${workspaceId}::uuid FOR NO KEY UPDATE`;
+          const rows = await tx.communityCohort.findMany({
+            where: { workspace_id: workspaceId, archived_at: null },
+            select: LAYOUT,
+            orderBy: [...LIST_ORDER],
+          });
+          const done = await work(tx, rows);
+          await tx.$executeRaw`SET CONSTRAINTS "community_cohorts_layout_insert", "community_cohorts_layout_update" IMMEDIATE`;
+          return done;
+        },
+        { timeout: 15_000 },
+      );
+    } catch (e) {
+      throw triggerRefusal(e) ?? e;
+    }
   }
 
   /** PATCH /community/workspaces/:id/layout: every changed place in one transaction; returns the saved layout. */
