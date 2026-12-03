@@ -558,6 +558,64 @@ describe('COMMUNITY-DM-RULES-BE: DMs on by default; the coach and a former clien
     });
   });
 
+  it("DM-PARITY-REPLY-BE (203-D67). A reply's quote opens nothing: only A and B read dAB through B's reply to it; a reply in A-B naming K and X's message reads none of it", async () => {
+    // The server's own same-thread check (dm_key and scope 'dm') is the API guard, as the app connects with BYPASSRLS
+    // (test/community-dm-reply-delete.spec.ts); this proves the row layer, read through the reply's parent columns.
+    const reply = { rAB: randomUUID(), rABkx: randomUUID() };
+    const quote = (r: string, parent: string) =>
+      su(
+        `INSERT INTO "community_messages" ("id", "workspace_id", "scope", "dm_key", "recipient_user_id", "sender_id", "body", "updated_at", "parent_message_id", "parent_message_at")
+        VALUES ($1::uuid, $2::uuid, 'dm', $3, $4, $5, 'class words of B', now(), $6::uuid, (SELECT "created_at" FROM "community_messages" WHERE "id" = $6::uuid))`,
+        r,
+        ws.K,
+        key('B', 'A'),
+        id.A,
+        id.B,
+        parent,
+      );
+    const throughQuote = (who: Who | 'anon', r: string) =>
+      count(
+        who,
+        `SELECT count(*)::int AS "n" FROM "community_messages" r
+        JOIN "community_messages" p ON p."id" = r."parent_message_id" AND p."created_at" = r."parent_message_at"
+        WHERE r."id" = $1::uuid`,
+        r,
+      );
+    await quote(reply.rAB, msg.dAB);
+    await quote(reply.rABkx, msg.dKX);
+    const got: Record<string, number | string> = {};
+    try {
+      for (const k of ['A', 'B', 'K', 'L', 'X', 'Y'] as Key[]) {
+        got[`rAB:${k}`] = await throughQuote(backend(k), reply.rAB);
+      }
+      got['rAB:dataApiA'] = await throughQuote(dataApi('A'), reply.rAB);
+      got['rAB:dataApiB'] = await throughQuote(dataApi('B'), reply.rAB);
+      const anon = await throughQuote('anon', reply.rAB);
+      got['rAB:anon'] = anon === 0 ? DENIED : anon;
+      got['rABkx:A'] = await throughQuote(backend('A'), reply.rABkx);
+      got['rABkx:B'] = await throughQuote(backend('B'), reply.rABkx);
+    } finally {
+      await su(
+        `DELETE FROM "community_messages" WHERE "id" IN ($1::uuid, $2::uuid)`,
+        reply.rAB,
+        reply.rABkx,
+      );
+    }
+    expect(got).toEqual({
+      'rAB:A': 1,
+      'rAB:B': 1,
+      'rAB:K': 0,
+      'rAB:L': 0,
+      'rAB:X': 0,
+      'rAB:Y': 0,
+      'rAB:dataApiA': 0,
+      'rAB:dataApiB': 0,
+      'rAB:anon': DENIED,
+      'rABkx:A': 0,
+      'rABkx:B': 0,
+    });
+  });
+
   it('F2 (SQL half). app.community_dm_former_client answers the pair table as the double does', async () => {
     const got: Record<string, boolean> = {};
     for (const [label, c, k] of PAIRS) got[label] = await former(c, k);

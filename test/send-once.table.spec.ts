@@ -1298,7 +1298,7 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         {
           file: 'src/community/dms/community-dms.controller.ts',
           holds:
-            /const key = messageKey\(idempotencyKey\);\s*return this\.dms\.send\(req\.user, workspaceId, recipientId, body\.body, key\)/,
+            /const key = messageKey\(idempotencyKey\);\s*return this\.dms\.send\(\s*req\.user,\s*workspaceId,\s*recipientId,\s*body\.body,\s*key,\s*body\.parent_message_id,?\s*\)/,
         },
         {
           file: 'src/community/dms/community-dms.service.ts',
@@ -1307,7 +1307,7 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         {
           file: 'src/community/dms/community-dms.repository.ts',
           holds:
-            /keyedWrite\(tx, id, \(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/,
+            /keyedWrite\(\s*tx,\s*id,\s*\(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/,
         },
       ],
       proof: async () => {
