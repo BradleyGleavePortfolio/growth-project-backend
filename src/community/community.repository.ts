@@ -344,12 +344,4 @@ export class CommunityRepository {
     ]);
     return !message && !post;
   }
-
-  /** COACH-SPACE-SETTINGS-BE: the community's "Members can message each other" (dm_enabled_default). */
-  async setDmEnabledDefault(workspaceId: string, on: boolean) {
-    return this.prisma.communityWorkspace.update({
-      where: { id: workspaceId },
-      data: { dm_enabled_default: on },
-    });
-  }
 }

@@ -6,7 +6,8 @@
  *  1. both spaces made at setup are stored default spaces (is_default_space), and is_default is unchanged;
  *  2. a Replies in threads switch per space (replies_enabled) that the text, photo and voice sends honour and the
  *     cohort PATCH saves;
- *  3. PATCH /community/workspaces/:id saves "Members can message each other" (dm_enabled_default), coach only;
+ *  3. removed by owner 203-D80: there is no coach switch for member DMs (no-member-dm-switch.spec.ts proves no
+ *     route and no code writes dm_enabled_default, and that DMs are open by default);
  *  4. GET /community/me carries first_run: true for the coach while his community's open spaces are exactly the two
  *     default spaces and he has written nothing in it.
  */
@@ -14,7 +15,6 @@ import { randomUUID } from 'crypto';
 import { HttpException } from '@nestjs/common';
 import type { CommunityCohort, CommunityMessage, CommunityWorkspace, User } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
-import type { ClassConstructor } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CommunityRepository, DEFAULT_SPACES } from '../../../src/community/community.repository';
 import { CommunityService } from '../../../src/community/community.service';
@@ -27,8 +27,6 @@ import {
   CommunityCohortResponseSchema,
 } from '../../../src/community/dto/community-cohort.dto';
 import { CommunityMeResponseSchema } from '../../../src/community/dto/community-me.dto';
-import * as workspaceDto from '../../../src/community/dto/community-workspace.dto';
-import type { CommunityWorkspaceResponse } from '../../../src/community/dto/community-workspace.dto';
 import { CommunityMessagesRepository } from '../../../src/community/messages/community-messages.repository';
 import { CommunityMessagesService } from '../../../src/community/messages/community-messages.service';
 import { CommunityVoiceService } from '../../../src/community/voice/community-voice.service';
@@ -57,14 +55,6 @@ const REPLIES_OFF = { error: 'forbidden', code: 'community.space.replies_off' };
 
 // The surface this PR adds, reached through typed views so the tests-first commit compiles before it exists (the
 // pre-commit hook type-checks the whole project); at the PR head each view is the real member.
-type SettingsService = {
-  updateWorkspaceSettings(
-    user: User,
-    workspaceId: string,
-    body: { dm_enabled_default: boolean },
-  ): Promise<CommunityWorkspaceResponse>;
-};
-const settingsOf = (s: CommunityService) => stub<SettingsService>(s);
 const firstRunOf = (r: CommunityRepository) =>
   stub<{ coachFirstRun(workspaceId: string, coachId: string): Promise<boolean> }>(r);
 // first_run is on the answer (true) only during the coach's first run; otherwise the key is absent.
@@ -72,8 +62,6 @@ const firstRun = (me: unknown) => {
   const fields = stub<Record<string, unknown>>(me);
   return 'first_run' in fields ? fields.first_run : 'absent';
 };
-const UpdateWorkspaceSettingsDto =
-  stub<Record<string, ClassConstructor<object>>>(workspaceDto).UpdateWorkspaceSettingsDto;
 
 async function answer(p: Promise<unknown>): Promise<{ status: number; body: unknown }> {
   try {
@@ -408,105 +396,6 @@ describe('COACH-SPACE-SETTINGS-BE 2: Replies in threads, per space', () => {
         )
       ).status,
     ).toBe(404);
-  });
-});
-
-describe('COACH-SPACE-SETTINGS-BE 3: PATCH /community/workspaces/:id, "Members can message each other"', () => {
-  function harness(ws: CommunityWorkspace | null) {
-    const update = jest.fn(async ({ data }: { data: Partial<CommunityWorkspace> }) => ({
-      ...(ws as CommunityWorkspace),
-      ...data,
-    }));
-    const prisma = { communityWorkspace: { findUnique: jest.fn(async () => ws), update } };
-    const service = new CommunityService(
-      stub(prisma),
-      new CommunityRepository(stub(prisma)),
-      safetyWithBlocks(),
-    );
-    return { service, update };
-  }
-
-  it('the body is exactly { dm_enabled_default: boolean }', async () => {
-    const dto = (body: object) =>
-      validate(plainToInstance(UpdateWorkspaceSettingsDto, body), {
-        whitelist: true,
-        forbidNonWhitelisted: true,
-      });
-    expect(await dto({ dm_enabled_default: false })).toHaveLength(0);
-    expect(await dto({})).not.toHaveLength(0);
-    expect(await dto({ dm_enabled_default: 'false' })).not.toHaveLength(0);
-    expect(await dto({ dm_enabled_default: true, name: 'x' })).not.toHaveLength(0);
-  });
-
-  it('the community coach turns it off and on; the answer is the GET view', async () => {
-    const h = harness(workspace());
-    const off = await settingsOf(h.service).updateWorkspaceSettings(coach, WS, {
-      dm_enabled_default: false,
-    });
-    expect(h.update).toHaveBeenCalledWith({
-      where: { id: WS },
-      data: { dm_enabled_default: false },
-    });
-    expect(off).toMatchObject({
-      id: WS,
-      dm_enabled_default: false,
-      access: 'owner',
-      owner_coach_user_id: COACH,
-    });
-    expect(
-      (await settingsOf(h.service).updateWorkspaceSettings(coach, WS, { dm_enabled_default: true }))
-        .dm_enabled_default,
-    ).toBe(true);
-  });
-
-  it.each<[string, User, CommunityWorkspace | null, number, unknown]>([
-    [
-      'another coach is refused',
-      otherCoach,
-      workspace(),
-      403,
-      { error: 'forbidden', code: 'community.workspace.not_coach' },
-    ],
-    [
-      'a client of the community is refused',
-      client,
-      workspace(),
-      403,
-      { error: 'forbidden', code: 'community.workspace.not_coach' },
-    ],
-    [
-      'an unknown community is 404',
-      coach,
-      null,
-      404,
-      { error: 'not_found', code: 'community.workspace.not_found' },
-    ],
-    [
-      'an archived community is refused',
-      coach,
-      workspace({ archived_at: new Date() }),
-      409,
-      { error: 'conflict', code: 'community.workspace.archived' },
-    ],
-  ])('%s, and nothing is written', async (_case, who, ws, status, body) => {
-    const h = harness(ws);
-    expect(
-      await answer(
-        settingsOf(h.service).updateWorkspaceSettings(who, OTHER_WS, { dm_enabled_default: false }),
-      ),
-    ).toEqual({ status, body });
-    expect(h.update).not.toHaveBeenCalled();
-  });
-
-  it('the platform owner may change it (the cohort writes rule)', async () => {
-    const h = harness(workspace());
-    expect(
-      (
-        await settingsOf(h.service).updateWorkspaceSettings(platformOwner, WS, {
-          dm_enabled_default: false,
-        })
-      ).dm_enabled_default,
-    ).toBe(false);
   });
 });
 

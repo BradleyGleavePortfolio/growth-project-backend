@@ -2,7 +2,6 @@ import {
   Controller,
   Delete,
   Get,
-  Patch,
   Post,
   Body,
   Param,
@@ -25,10 +24,7 @@ import {
   CommunityFeatureFlagGuard,
   CommunityAlwaysReachable,
 } from './community-feature-flag.guard';
-import {
-  CommunityWorkspaceParamsSchema,
-  UpdateWorkspaceSettingsDto,
-} from './dto/community-workspace.dto';
+import { CommunityWorkspaceParamsSchema } from './dto/community-workspace.dto';
 import { CommunityCohortParamsSchema } from './dto/community-cohort.dto';
 
 @ApiTags('community')
@@ -69,23 +65,6 @@ export class CommunityController {
       workspaceId,
     });
     return this.communityService.getWorkspace(req.user, id);
-  }
-
-  /**
-   * PATCH /community/workspaces/:workspaceId — COACH-SPACE-SETTINGS-BE: the community's settings, body
-   * { dm_enabled_default: boolean } ("Members can message each other"). The community's coach or the platform
-   * owner (403 community.workspace.not_coach for anyone else); 503 when Community is off. Answers the GET view.
-   */
-  @Patch('workspaces/:workspaceId')
-  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
-  @Roles('coach', 'owner')
-  async updateWorkspaceSettings(
-    @Request() req: AuthedRequest,
-    @Param('workspaceId') workspaceId: string,
-    @Body() body: UpdateWorkspaceSettingsDto,
-  ) {
-    const { workspaceId: id } = CommunityWorkspaceParamsSchema.parse({ workspaceId });
-    return this.communityService.updateWorkspaceSettings(req.user, id, body);
   }
 
   /** GET /community/cohorts — gated. Scope is server-derived (gap G14). */

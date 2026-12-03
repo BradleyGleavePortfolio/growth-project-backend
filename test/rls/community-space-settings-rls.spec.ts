@@ -7,7 +7,9 @@
 //  - a coach's first open makes both setup spaces default spaces; first_run is true until he makes a space or writes;
 //  - Replies in threads off: the server refuses a reply (403) and so does the row layer (42501) for a direct insert,
 //    while a top-level message and a reply in a space with replies on still go in;
-//  - PATCH /community/workspaces/:id and PATCH /community/cohorts/:id save the two switches.
+//  - PATCH /community/cohorts/:id saves the replies switch;
+//  - there is no coach switch for member DMs (owner 203-D80): in a fresh community a member messages another member
+//    and the coach, and the coach a member, by default (L-dm); a member's own dm_enabled false still wins.
 // Each refusal follows a control that succeeds.
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -21,7 +23,6 @@ import { CommunityCohortWriteService } from '../../src/community/cohorts/communi
 import { CommunityDmsRepository } from '../../src/community/dms/community-dms.repository';
 import { CommunityDmsService } from '../../src/community/dms/community-dms.service';
 import { CreateCohortDto, UpdateCohortDto } from '../../src/community/cohorts/community-cohort.dto';
-import type { CommunityWorkspaceResponse } from '../../src/community/dto/community-workspace.dto';
 import { CommunityMessagesRepository } from '../../src/community/messages/community-messages.repository';
 import { CommunityMessagesService } from '../../src/community/messages/community-messages.service';
 import type { CommunityNotificationsService } from '../../src/community/notifications/community-notifications.service';
@@ -58,16 +59,6 @@ const COACH_OF: Partial<Record<Key, Key>> = { O: 'A', M: 'D', N: 'D' };
 const ROLE = (k: Key) => (COACH_OF[k] ? 'student' : 'coach');
 const DENIED = '42501';
 
-// The surface this PR adds, reached through typed views so the tests-first commit compiles before it exists (the
-// pre-commit hook type-checks the whole project); at the PR head each view is the real member or field.
-type SettingsService = {
-  updateWorkspaceSettings(
-    user: User,
-    workspaceId: string,
-    body: { dm_enabled_default: boolean },
-  ): Promise<CommunityWorkspaceResponse>;
-};
-const settingsOf = (s: CommunityService) => stub<SettingsService>(s);
 // first_run is on the answer (true) only during the coach's first run; otherwise the key is absent.
 const firstRun = (me: unknown) => {
   const fields = stub<Record<string, unknown>>(me);
@@ -77,7 +68,7 @@ const rows = (v: unknown) => stub<Array<Record<string, unknown>>>(v);
 const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
 
 (DB_URL ? describe : describe.skip)(
-  'COACH-SPACE-SETTINGS-BE: default spaces, replies switch, DM switch, first run',
+  'COACH-SPACE-SETTINGS-BE: default spaces, replies switch, first run, DMs open by default',
   () => {
     const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     const db = stub<PrismaService>(prisma);
@@ -524,46 +515,6 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
         data: { dm_enabled: null },
       });
       expect(await status(dms.send(user('M'), wsId, id.N, 'Still there?'))).toBe(200);
-    });
-
-    it('PATCH /community/workspaces/:id saves "Members can message each other"; another coach cannot', async () => {
-      expect(
-        (
-          await settingsOf(community).updateWorkspaceSettings(user('A'), ws.b1, {
-            dm_enabled_default: false,
-          })
-        ).dm_enabled_default,
-      ).toBe(false);
-      expect(
-        (await prisma.communityWorkspace.findUniqueOrThrow({ where: { id: ws.b1 } }))
-          .dm_enabled_default,
-      ).toBe(false);
-      expect((await community.getWorkspace(user('A'), ws.b1)).dm_enabled_default).toBe(false);
-      expect(
-        await status(
-          settingsOf(community).updateWorkspaceSettings(user('P'), ws.b1, {
-            dm_enabled_default: true,
-          }),
-        ),
-      ).toBe(403);
-      expect(
-        await status(
-          settingsOf(community).updateWorkspaceSettings(user('O'), ws.b1, {
-            dm_enabled_default: true,
-          }),
-        ),
-      ).toBe(403);
-      expect(
-        (await prisma.communityWorkspace.findUniqueOrThrow({ where: { id: ws.b1 } }))
-          .dm_enabled_default,
-      ).toBe(false);
-      await settingsOf(community).updateWorkspaceSettings(user('A'), ws.b1, {
-        dm_enabled_default: true,
-      });
-      expect(
-        (await prisma.communityWorkspace.findUniqueOrThrow({ where: { id: ws.b1 } }))
-          .dm_enabled_default,
-      ).toBe(true);
     });
   },
 );
