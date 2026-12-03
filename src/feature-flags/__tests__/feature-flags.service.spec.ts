@@ -20,6 +20,7 @@ const FLAG_ENVS = [
   'FEATURE_ROMAN_CRISIS_ALERT',
   // Not community-gated: cleared here so the all-off test sets its switches itself.
   'FEATURE_MESSAGING_CORE_V2',
+  'FEATURE_MESSAGING_SPACE_ROWS_OFF',
   'FEATURE_COACH_PAYMENT_ACTIONS',
 ] as const;
 
@@ -61,6 +62,7 @@ describe('FeatureFlagsService', () => {
       community_events: false,
       coachless_home: false,
       messaging_core_v2: false,
+      messaging_space_rows_off: false,
       coach_payment_actions: false,
       roman_crisis_alert: false,
     });
