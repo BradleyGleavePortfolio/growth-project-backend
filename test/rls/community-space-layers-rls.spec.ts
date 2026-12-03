@@ -427,5 +427,90 @@ const REFUSED = '23514'; // check_violation, raised by app.community_space_layou
       SELECT count(*)::int AS "n" FROM "community_cohorts" WHERE "parent_id" = ${space.A}::uuid`;
       expect(inside.n).toBe(0);
     });
+
+    // A deleted space keeps its parent_id (archive sets status and archived_at only). The server's layout reads live
+    // spaces only, and so does the trigger: a deleted space never blocks a layout the server accepts (b#1272 B1; the
+    // B-TESTs of LS, btest/LS-COMMUNITY-LAYERS-BE-1-b1272, and LO, btest/LO-COMMUNITY-LAYERS-BE-1-b1272).
+    const make = async (name: string, kind: string, parent: string | null) =>
+      (
+        await cohorts.create(user('X'), ws.X, {
+          name: `RLS ${name}`,
+          kind,
+          visibility: 'clients',
+          ...(parent ? { parent_id: parent } : {}),
+        } as never)
+      ).cohort.id;
+    const parentOf = async (s: string) =>
+      (
+        await prisma.communityCohort.findUniqueOrThrow({
+          where: { id: s },
+          select: { parent_id: true },
+        })
+      ).parent_id;
+
+    it('moving a section whose deleted chat would sit at level 4 is saved (the live layout is 3 levels)', async () => {
+      const A = await make('B1 A', 'section', null);
+      const B = await make('B1 B', 'section', A);
+      const C = await make('B1 C', 'chat', B);
+      await cohorts.archive(user('X'), C);
+      const N = await make('B1 N', 'section', null);
+      expect(
+        await outcome(
+          layouts.saveLayout(user('X'), ws.X, { spaces: [{ id: A, parent_id: N, sort_order: 0 }] }),
+        ),
+      ).toBe('ok');
+      expect(await parentOf(A)).toBe(N);
+    });
+
+    it('a section emptied by deleting what was inside it can go inside another section', async () => {
+      const X = await make('B1 X', 'section', null);
+      const S = await make('B1 S', 'section', X);
+      const C = await make('B1 C2', 'chat', S);
+      await cohorts.archive(user('X'), C);
+      await cohorts.archive(user('X'), S);
+      const M = await make('B1 M', 'section', null);
+      expect(
+        await outcome(
+          layouts.saveLayout(user('X'), ws.X, { spaces: [{ id: X, parent_id: M, sort_order: 0 }] }),
+        ),
+      ).toBe('ok');
+      expect(await parentOf(X)).toBe(M);
+    });
+
+    it('the coach deletes the last space inside Week 1, then moves Program into Shelf: the save is kept', async () => {
+      const program = await make('B1 Program', 'section', null);
+      const week = await make('B1 Week 1', 'section', program);
+      const day = await make('B1 Day 1', 'chat', week);
+      const shelf = await make('B1 Shelf', 'section', null);
+      await cohorts.archive(user('X'), day);
+      expect(
+        await outcome(
+          layouts.saveLayout(user('X'), ws.X, {
+            spaces: [{ id: program, parent_id: shelf, sort_order: 0 }],
+          }),
+        ),
+      ).toBe('ok');
+      expect([await parentOf(program), await parentOf(week)]).toEqual([shelf, program]);
+    });
+
+    it('a layout the trigger still refuses answers 400 community.layout.invalid_parent, and nothing is kept', async () => {
+      // A space of Y's community inside X's section S, written with the triggers off (no server path can write it):
+      // the server reads X's spaces only and lets S move into T; the trigger counts the stray and refuses (23514).
+      const S = await make('N1 S', 'section', null);
+      const T = await make('N1 T', 'section', null);
+      const stray = randomUUID();
+      await prisma.$transaction([
+        prisma.$executeRaw`SET LOCAL session_replication_role = replica`,
+        prisma.$executeRaw`INSERT INTO "community_cohorts" ("id", "workspace_id", "name", "kind", "visibility", "parent_id", "updated_at")
+        VALUES (${stray}::uuid, ${ws.Y}::uuid, 'RLS N1 stray', 'chat', 'clients', ${S}::uuid, now())`,
+      ]);
+      expect(
+        await outcome(
+          layouts.saveLayout(user('X'), ws.X, { spaces: [{ id: S, parent_id: T, sort_order: 0 }] }),
+        ),
+      ).toBe('400 community.layout.invalid_parent');
+      expect(await parentOf(S)).toBeNull();
+      await prisma.$executeRaw`DELETE FROM "community_cohorts" WHERE "id" = ${stray}::uuid`;
+    });
   },
 );

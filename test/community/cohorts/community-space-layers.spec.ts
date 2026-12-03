@@ -11,11 +11,13 @@
  *   W, top level: ann (announcement, 0), all (chat, 1), S1 (section, 2), T (section, 3)
  *   inside S1:    S2 (section, 0), c2 (chat, 1)       inside S2: c3 (chat, 0)
  *   gone (archived) in W: G (section).   V: Vsec (section).
+ * A case may arm the trigger's refusal (w.trigger): it is thrown where the server fires the deferred check (SET
+ * CONSTRAINTS ... IMMEDIATE, a P2010 that carries the SQLSTATE) or, failing that, at COMMIT, where Prisma gives no code.
  */
 import { randomUUID } from 'crypto';
 import { BadRequestException, HttpException, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import type { User } from '@prisma/client';
+import { Prisma, type User } from '@prisma/client';
 import { JwtAuthGuard } from '../../../src/auth/auth.guard';
 import { RolesGuard } from '../../../src/auth/roles.guard';
 import { ROLES_KEY } from '../../../src/common/decorators/roles.decorator';
@@ -65,6 +67,10 @@ const owner = { id: 'platform-owner', role: 'owner' } as unknown as User;
 function world() {
   const rows: Row[] = [];
   const locks: string[] = [];
+  const trigger: { refusal: Error | null; atCommit: Error | null } = {
+    refusal: null,
+    atCommit: null,
+  };
   let clock = Date.UTC(2026, 11, 1);
   const matches = (r: Row, where: Where) =>
     Object.entries(where).every(([k, v]) =>
@@ -143,8 +149,20 @@ function world() {
       locks.push(sql.join('?'));
       return [];
     },
-    $transaction: async (work: unknown): Promise<unknown> =>
-      Array.isArray(work) ? Promise.all(work) : (work as (tx: unknown) => Promise<unknown>)(prisma),
+    $executeRaw: async (sql: TemplateStringsArray) => {
+      const refusal = trigger.refusal;
+      if (sql.join('?').includes('SET CONSTRAINTS') && refusal) {
+        trigger.refusal = trigger.atCommit = null;
+        throw refusal;
+      }
+      return 0;
+    },
+    $transaction: async (work: unknown): Promise<unknown> => {
+      if (Array.isArray(work)) return Promise.all(work);
+      const done = await (work as (tx: unknown) => Promise<unknown>)(prisma);
+      if (trigger.atCommit) throw trigger.atCommit;
+      return done;
+    },
   };
   const access = {
     findWorkspace: async (id: string) =>
@@ -205,7 +223,7 @@ function world() {
     return [r.parent_id, r.sort_order] as const;
   };
   const layouts = service as unknown as Layouts;
-  return { rows, locks, service, layouts, id, at };
+  return { rows, locks, trigger, service, layouts, id, at };
 }
 
 /** The refusal's status and code, or 'ok'. */
@@ -598,5 +616,73 @@ describe('COMMUNITY-LAYERS-BE: what the layout call accepts', () => {
   ];
   it.each(BODIES)('%s', async (_case, dto, value, expected) => {
     expect(await accepts(dto, value)).toBe(expected);
+  });
+});
+
+describe('COMMUNITY-LAYERS-BE: a write the database trigger refuses answers 400, never 500', () => {
+  // app.community_space_layout_check raises 23514 with a message that starts "community_space_layout: ". The layout
+  // transaction fires that deferred check itself, last, where Prisma keeps the SQLSTATE (P2010, meta.code); left to
+  // COMMIT, the refusal reaches Prisma with no code and the global filter answers 500.
+  const raw = (sqlstate: string, message: string) =>
+    new Prisma.PrismaClientKnownRequestError(`Raw query failed. Code: \`${sqlstate}\``, {
+      code: 'P2010',
+      clientVersion: Prisma.prismaVersion.client,
+      meta: { code: sqlstate, message },
+    });
+  const LAYOUT = 'ERROR: community_space_layout: what sits inside space x breaks the layout rules';
+  const atCommit = new Prisma.PrismaClientUnknownRequestError(
+    `Error in connector: Error querying the database: ${LAYOUT}`,
+    { clientVersion: Prisma.prismaVersion.client },
+  );
+  const CHECK = 'ERROR: new row for relation "community_cohorts" violates check constraint "x"';
+  // [case, the write, the error where the check fires, the same at COMMIT (null: the same error), expected]
+  const REFUSED: Array<[string, 'save' | 'create', Error, Error | null, string]> = [
+    [
+      'the layout trigger (23514, its own message) on a layout save',
+      'save',
+      raw('23514', LAYOUT),
+      atCommit,
+      '400 community.layout.invalid_parent',
+    ],
+    [
+      'the layout trigger on a new space inside a section',
+      'create',
+      raw('23514', LAYOUT),
+      atCommit,
+      '400 community.layout.invalid_parent',
+    ],
+    [
+      'another check (23514, another message) is passed on unchanged',
+      'save',
+      raw('23514', CHECK),
+      null,
+      'same',
+    ],
+    [
+      'another SQLSTATE with the trigger message is passed on unchanged',
+      'save',
+      raw('40001', LAYOUT),
+      null,
+      'same',
+    ],
+    ['an error that is not Prisma is passed on unchanged', 'save', new Error(LAYOUT), null, 'same'],
+  ];
+  it.each(REFUSED)('%s', async (_case, write, refusal, commit, expected) => {
+    const w = world();
+    w.trigger.refusal = refusal;
+    w.trigger.atCommit = commit ?? refusal;
+    const done =
+      write === 'save'
+        ? w.layouts.saveLayout(coach, W, {
+            spaces: [{ id: w.id.T, parent_id: w.id.S1, sort_order: 2 }],
+          })
+        : w.service.create(coach, W, {
+            name: 'Week 2',
+            kind: 'chat',
+            visibility: 'clients',
+            parent_id: w.id.S2,
+          } as never);
+    if (expected === 'same') await expect(done).rejects.toBe(refusal);
+    else expect(await outcome(done)).toBe(expected);
   });
 });
