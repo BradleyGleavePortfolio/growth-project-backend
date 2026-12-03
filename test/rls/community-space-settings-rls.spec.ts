@@ -18,6 +18,8 @@ import { CommunityRepository } from '../../src/community/community.repository';
 import { CommunityService } from '../../src/community/community.service';
 import { CommunityCohortWriteRepository } from '../../src/community/cohorts/community-cohort-write.repository';
 import { CommunityCohortWriteService } from '../../src/community/cohorts/community-cohort-write.service';
+import { CommunityDmsRepository } from '../../src/community/dms/community-dms.repository';
+import { CommunityDmsService } from '../../src/community/dms/community-dms.service';
 import { CreateCohortDto, UpdateCohortDto } from '../../src/community/cohorts/community-cohort.dto';
 import type { CommunityWorkspaceResponse } from '../../src/community/dto/community-workspace.dto';
 import { CommunityMessagesRepository } from '../../src/community/messages/community-messages.repository';
@@ -50,9 +52,10 @@ function backfillSql(): string {
   return m[1];
 }
 
-type Key = 'A' | 'P' | 'S' | 'Q' | 'C' | 'O';
-const PEOPLE: Key[] = ['A', 'P', 'S', 'Q', 'C', 'O']; // coaches first: the client references A
-const ROLE = (k: Key) => (k === 'O' ? 'student' : 'coach');
+type Key = 'A' | 'P' | 'S' | 'Q' | 'C' | 'D' | 'O' | 'M' | 'N';
+const PEOPLE: Key[] = ['A', 'P', 'S', 'Q', 'C', 'D', 'O', 'M', 'N']; // coaches first: clients reference them
+const COACH_OF: Partial<Record<Key, Key>> = { O: 'A', M: 'D', N: 'D' };
+const ROLE = (k: Key) => (COACH_OF[k] ? 'student' : 'coach');
 const DENIED = '42501';
 
 // The surface this PR adds, reached through typed views so the tests-first commit compiles before it exists (the
@@ -94,8 +97,30 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
     );
     const id = Object.fromEntries(PEOPLE.map((k) => [k, randomUUID()])) as Record<Key, string>;
     const sub = Object.fromEntries(PEOPLE.map((k) => [k, randomUUID()])) as Record<Key, string>;
-    const user = (k: Key) =>
-      stub<User>({ id: id[k], role: ROLE(k), coach_id: k === 'O' ? id.A : null });
+    const coachIdOf = (k: Key) => {
+      const c = COACH_OF[k];
+      return c ? id[c] : null;
+    };
+    const user = (k: Key) => stub<User>({ id: id[k], role: ROLE(k), coach_id: coachIdOf(k) });
+    const dms = new CommunityDmsService(
+      new CommunityAccessService(db),
+      new CommunityDmsRepository(db),
+      stub<CommunityRealtimeService>({
+        channels: {
+          cohort: () => 'cohort',
+          workspace: () => 'workspace',
+          user: () => 'user',
+          moderation: () => 'moderation',
+        },
+        cohortShard: () => 0,
+        broadcastCommunityEvent: async () => undefined,
+      }),
+      stub<CommunityNotificationsService>({
+        pushEnabled: () => false,
+        sendCommunityPush: async () => undefined,
+      }),
+      new CommunitySafetyService(db),
+    );
     const status = (p: Promise<unknown>) =>
       p.then(
         () => 200,
@@ -197,7 +222,7 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
       process.env.FEATURE_COMMUNITY_API = 'true';
       for (const k of PEOPLE) {
         await prisma.$executeRaw`INSERT INTO "User" ("id", "supabase_id", "email", "name", "role", "coach_id")
-        VALUES (${id[k]}, ${sub[k]}, ${`space-settings-${id[k]}`}, ${`Person ${k}`}, ${ROLE(k)}::"Role", ${k === 'O' ? id.A : null})`;
+        VALUES (${id[k]}, ${sub[k]}, ${`space-settings-${id[k]}`}, ${`Person ${k}`}, ${ROLE(k)}::"Role", ${coachIdOf(k)})`;
       }
       const wsRow = (
         wsId: string,
@@ -449,6 +474,56 @@ const cohortPatch = (body: object) => plainToInstance(UpdateCohortDto, body);
         WHERE "tablename" = 'community_messages' AND "policyname" = 'community_messages_space_replies_on'`,
         ).toEqual([{ p: 'RESTRICTIVE', c: 'INSERT' }]);
       });
+    });
+
+    it('L-dm (owner 203-D80): in a fresh community DMs are open by default, member to member, member to coach and coach to member', async () => {
+      const coachD = user('D');
+      const wsId = (await community.getMe(coachD)).workspace_id as string;
+      // the default the replayed chain gives a community the app makes; nothing in the app writes it
+      expect(
+        (await prisma.communityWorkspace.findUniqueOrThrow({ where: { id: wsId } }))
+          .dm_enabled_default,
+      ).toBe(true);
+      const everyone = await prisma.communityCohort.findFirstOrThrow({
+        where: { workspace_id: wsId, name: 'Everyone' },
+      });
+      for (const k of ['M', 'N'] as const) {
+        await prisma.communityMembership.create({
+          data: { workspace_id: wsId, cohort_id: everyone.id, user_id: id[k] },
+        });
+      }
+      // no member has set their own dm_enabled
+      expect(
+        (
+          await prisma.communityMembership.findMany({
+            where: { workspace_id: wsId },
+            select: { dm_enabled: true },
+          })
+        ).map((r) => r.dm_enabled),
+      ).toEqual([null, null]);
+      const pairs: Array<[Key, Key]> = [
+        ['M', 'N'],
+        ['N', 'M'],
+        ['M', 'D'],
+        ['D', 'M'],
+      ];
+      for (const [a, b] of pairs) {
+        expect((await dms.openThread(user(a), wsId, id[b])).thread.thread_id).toBeTruthy();
+        const sent = await dms.send(user(a), wsId, id[b], `Hello from ${a}`);
+        const read = await dms.listThread(user(b), wsId, id[a], {});
+        expect(read.messages.map((m) => m.id)).toContain(sent.message.id);
+      }
+      // control (main's rule, unchanged): a member's own dm_enabled false still wins
+      await prisma.communityMembership.updateMany({
+        where: { workspace_id: wsId, user_id: id.N },
+        data: { dm_enabled: false },
+      });
+      expect(await status(dms.send(user('M'), wsId, id.N, 'Still there?'))).toBe(403);
+      await prisma.communityMembership.updateMany({
+        where: { workspace_id: wsId, user_id: id.N },
+        data: { dm_enabled: null },
+      });
+      expect(await status(dms.send(user('M'), wsId, id.N, 'Still there?'))).toBe(200);
     });
 
     it('PATCH /community/workspaces/:id saves "Members can message each other"; another coach cannot', async () => {
