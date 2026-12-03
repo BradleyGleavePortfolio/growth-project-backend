@@ -2479,6 +2479,15 @@ export const ENV_RULES: EnvRule[] = [
       'A3-MSG-CORE kill switch: unified inbox, edit/delete, swipe-reply, pins, mute and read-up-to on the 1:1 coach thread (CoachMessage). Off until audit and device pass.',
   },
   {
+    name: 'FEATURE_MESSAGING_SPACE_ROWS_OFF',
+    values: ['true', 'false'],
+    unsetIs: 'off',
+    tier: 'optional',
+    default: 'unset → off (only "true")',
+    reason:
+      'DM-PARITY-CC-SWITCH-BE (203-D67) rollback switch for the coaching chat (src/feature-flags/feature-flags.service.ts). Only "true" turns it on: GET /me/feature-flags then answers messaging_space_rows_off true for every role, and the app shows its existing coaching chat screens instead of the space-style rows, on every installed build without a store build. Unset (the manifest value) = the space-style rows. Read by the DM-PARITY phone rows CC-COACH-M and CC-CLIENT-M.',
+  },
+  {
     name: 'FEATURE_ROMAN_COACH_REVIEWED_AT',
     values: ['true', 'false'],
     unsetIs: 'off',

@@ -67,6 +67,11 @@ export class FeatureFlagsService {
       // every coach and coached client, so only its own kill switch applies.
       // Same literal-'true' rule as isMessagingCoreV2Enabled (case-insensitive).
       messaging_core_v2: isMessagingCoreV2Enabled(),
+      // DM-PARITY-CC-SWITCH-BE (203-D67): the rollback switch for the coaching
+      // chat's space-style rows. Same for every role, and on its own: the app
+      // combines it with messaging_core_v2 itself. Only the literal 'true' turns
+      // it on, so unset (the manifest's value) keeps the space-style rows.
+      messaging_space_rows_off: envOn('FEATURE_MESSAGING_SPACE_ROWS_OFF'),
       // CF-COACH-PAY-BE-128: coach refund/pause/cancel per client; never for clients.
       coach_payment_actions: isCoachOrOwner && isCoachPaymentActionsEnabled(),
       // CRISIS-APP-COPY: the Roman crisis alert switch, so the app states the
