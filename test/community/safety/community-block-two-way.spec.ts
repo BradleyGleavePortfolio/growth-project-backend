@@ -228,7 +228,8 @@ describe('two-way block: posts, comments, cohort messages and DMs (in-memory Pri
     await safety.block(alice, bob.id);
 
     // Owner 10-23 "Dissapear": the thread leaves both lists (no row, no name, no time).
-    const ids = (t: { threads: Array<{ other_user_id: string }> }) => t.threads.map((x) => x.other_user_id);
+    const ids = (t: { threads: Array<{ other_user_id: string }> }) =>
+      t.threads.map((x) => x.other_user_id);
     expect((await dms.listThreads(alice, wsId, {})).threads).toHaveLength(0);
     // Nobody else learns: bob's thread with carol stays, and carol's with bob.
     expect(ids(await dms.listThreads(bob, wsId, {}))).toEqual([carol.id]);
@@ -241,9 +242,15 @@ describe('two-way block: posts, comments, cohort messages and DMs (in-memory Pri
       () => dms.listThread(bob, wsId, alice.id, {}),
       () => dms.openThread(bob, wsId, alice.id),
     ]) {
-      const err = (await call().catch((e: unknown) => e)) as { getStatus(): number; getResponse(): unknown };
+      const err = (await call().catch((e: unknown) => e)) as {
+        getStatus(): number;
+        getResponse(): unknown;
+      };
       expect(err.getStatus()).toBe(403);
-      expect(err.getResponse()).toEqual({ error: 'forbidden', code: 'community.dm.blocked_by_them' });
+      expect(err.getResponse()).toEqual({
+        error: 'forbidden',
+        code: 'community.dm.blocked_by_them',
+      });
     }
     await expect(dms.send(alice, wsId, bob.id, 'hi')).rejects.toMatchObject({
       status: 403,
@@ -296,7 +303,12 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
         id: userId,
         name,
         email: `${name}@example.test`,
-        row: { id: `${userId.slice(0, 24)}aaaaaaaaaaaa`, role: 'student', status: 'active', joined_at: new Date('2026-09-01T00:00:00.000Z') },
+        row: {
+          id: `${userId.slice(0, 24)}aaaaaaaaaaaa`,
+          role: 'student',
+          status: 'active',
+          joined_at: new Date('2026-09-01T00:00:00.000Z'),
+        },
       });
       const access = {
         findCohort: async () => ({ id: COHORT, workspace_id: WS, visibility: 'members' }),
@@ -305,11 +317,7 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
         isWorkspaceCoach: async () => isCoach,
       };
       const repo = {
-        people: async () => [
-          member(ALICE, 'Alice'),
-          member(BOB, 'Bob'),
-          member(CAROL, 'Carol'),
-        ],
+        people: async () => [member(ALICE, 'Alice'), member(BOB, 'Bob'), member(CAROL, 'Carol')],
       };
       return new CommunityCohortMembersService(
         stub<CommunityAccessService>(access),
@@ -418,7 +426,12 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
         id: BOB,
         name: 'Bob Q Member',
         email: 'bob@example.test',
-        row: { id: 'abcdef01-0000-4000-8000-000000000001', role: 'student', status: 'active', joined_at: new Date('2026-09-01T00:00:00.000Z') },
+        row: {
+          id: 'abcdef01-0000-4000-8000-000000000001',
+          role: 'student',
+          status: 'active',
+          joined_at: new Date('2026-09-01T00:00:00.000Z'),
+        },
       };
       const build = (isCoach: boolean) =>
         new CommunityCohortMembersService(
@@ -611,7 +624,10 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
         }),
       };
       const svc = new CommunityReactionsService(
-        stub<CommunityAccessService>({ canAccessWorkspace: async () => true, membershipInWorkspace: async () => ({}) }),
+        stub<CommunityAccessService>({
+          canAccessWorkspace: async () => true,
+          membershipInWorkspace: async () => ({}),
+        }),
         stub<CommunityReactionsRepository>({
           addReaction: async (a: { userId: string }) => {
             added.push(a.userId);
@@ -731,7 +747,8 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
       world = new InMemoryPrisma();
       world.seed('communityWorkspace', { id: WS, coach_id: COACH });
       world.seed('communityCohort', { id: COHORT, workspace_id: WS, visibility: 'clients' });
-      for (const id of [ALICE, BOB, CAROL]) world.seed('user', { id, role: 'student', coach_id: COACH });
+      for (const id of [ALICE, BOB, CAROL])
+        world.seed('user', { id, role: 'student', coach_id: COACH });
     });
     function build() {
       const notes = [note(NOTE_A, ALICE), note(NOTE_B, BOB)];
@@ -795,7 +812,9 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
       expect(await list(ALICE)).toEqual([NOTE_A]);
       expect(await list(COACH, 'coach')).toEqual([NOTE_A]);
       await expect(svc.getOne(viewer(CAROL), NOTE_B)).rejects.toBeInstanceOf(NotFoundException);
-      await expect(svc.getOne(viewer(COACH, 'coach'), NOTE_B)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(svc.getOne(viewer(COACH, 'coach'), NOTE_B)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
       expect(await list(BOB)).toEqual([NOTE_A, NOTE_B]);
       await expect(svc.getOne(viewer(BOB), NOTE_B)).resolves.toBeDefined();
       set('communityCohort', COHORT, { visibility: 'public' });
@@ -886,7 +905,10 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
     entry: 'getOne',
   },
   // LEAVE-MUTE-BE: who left a space (the "{name} left" chat line) hides blocked people both ways.
-  'CommunityLeaveMuteController.left': { file: 'leave-mute/community-leave-mute.service.ts', method: 'leftMembers' },
+  'CommunityLeaveMuteController.left': {
+    file: 'leave-mute/community-leave-mute.service.ts',
+    method: 'leftMembers',
+  },
 };
 
 const COACH_ONLY =
@@ -899,10 +921,13 @@ const EXEMPT: Record<string, string> = {
   'CommunityModerationController.flagged': COACH_ONLY,
   'CommunityCoachInboxController.list': COACH_ONLY,
   'CommunityCoachEmptyStatesController.emptyStates': 'static coach copy, no member content',
-  'CommunitySpaceReadsController.getRead': "the caller's own read line (ids and a time), no member content",
+  'CommunitySpaceReadsController.getRead':
+    "the caller's own read line (ids and a time), no member content",
   'CommunitySpacePushController.preview': COACH_ONLY,
-  'CommunitySpaceReadsController.getNotify': "the caller's own notification setting for the space, no member content",
-  'CommunityLeaveMuteController.threads': "the caller's own muted and left threads (ids and times), no member content",
+  'CommunitySpaceReadsController.getNotify':
+    "the caller's own notification setting for the space, no member content",
+  'CommunityLeaveMuteController.threads':
+    "the caller's own muted and left threads (ids and times), no member content",
   'AiTriageController.getTriage': COACH_ONLY,
   'PlanContextController.resolve': 'resolves a plan reference id, no member-authored content',
   'CommunitySafetyController.info': 'static safety copy',
