@@ -493,6 +493,22 @@ const REFUSED = '23514'; // check_violation, raised by app.community_space_layou
       expect([await parentOf(program), await parentOf(week)]).toEqual([shelf, program]);
     });
 
+    it('a section holding only a deleted chat can go to level 3 (the deleted chat would be level 4)', async () => {
+      const outer = await make('B1 Outer', 'section', null);
+      const mid = await make('B1 Mid', 'section', outer);
+      const box = await make('B1 Box', 'section', null);
+      const gone = await make('B1 Gone', 'chat', box);
+      await cohorts.archive(user('X'), gone);
+      expect(
+        await outcome(
+          layouts.saveLayout(user('X'), ws.X, {
+            spaces: [{ id: box, parent_id: mid, sort_order: 0 }],
+          }),
+        ),
+      ).toBe('ok');
+      expect([await parentOf(box), await parentOf(gone)]).toEqual([mid, box]);
+    });
+
     it('a layout the trigger still refuses answers 400 community.layout.invalid_parent, and nothing is kept', async () => {
       // A space of Y's community inside X's section S, written with the triggers off (no server path can write it):
       // the server reads X's spaces only and lets S move into T; the trigger counts the stray and refuses (23514).
