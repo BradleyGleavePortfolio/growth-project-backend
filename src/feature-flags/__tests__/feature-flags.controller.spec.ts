@@ -1,9 +1,5 @@
 import 'reflect-metadata';
-import {
-  HTTP_CODE_METADATA,
-  METHOD_METADATA,
-  PATH_METADATA,
-} from '@nestjs/common/constants';
+import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import type { AuthedRequest } from '../../auth/auth-request';
 import { FeatureFlagsController } from '../feature-flags.controller';
@@ -46,10 +42,9 @@ describe('FeatureFlagsController', () => {
     // implemented; `flagKeys`/`analytics` are unused by this route. Building
     // each via Object.assign onto a real instance keeps the value structurally
     // a FeatureFlagsService/FeatureFlagsTelemetry without any forbidden cast.
-    service = Object.assign(
-      Object.create(FeatureFlagsService.prototype) as FeatureFlagsService,
-      { evaluate },
-    );
+    service = Object.assign(Object.create(FeatureFlagsService.prototype) as FeatureFlagsService, {
+      evaluate,
+    });
     telemetry = Object.assign(
       Object.create(FeatureFlagsTelemetry.prototype) as FeatureFlagsTelemetry,
       { evaluated },
@@ -87,9 +82,7 @@ describe('FeatureFlagsController', () => {
 
   describe('route + throttle metadata (regression)', () => {
     it('mounts at me/feature-flags', () => {
-      expect(Reflect.getMetadata(PATH_METADATA, FeatureFlagsController)).toBe(
-        'me/feature-flags',
-      );
+      expect(Reflect.getMetadata(PATH_METADATA, FeatureFlagsController)).toBe('me/feature-flags');
     });
 
     it('GET handler with a 60/min throttle bucket', () => {
@@ -100,9 +93,7 @@ describe('FeatureFlagsController', () => {
     });
 
     it('does not pin an explicit non-200 HTTP code (default 200 GET)', () => {
-      expect(
-        Reflect.getMetadata(HTTP_CODE_METADATA, controller.getFeatureFlags),
-      ).toBeUndefined();
+      expect(Reflect.getMetadata(HTTP_CODE_METADATA, controller.getFeatureFlags)).toBeUndefined();
     });
   });
 

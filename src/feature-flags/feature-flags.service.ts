@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AppRole } from '../common/decorators/roles.decorator';
 import { resolveCommunityFlag } from '../community/community-feature-flag.guard';
-import {
-  FEATURE_FLAG_KEYS,
-  type FeatureFlagKey,
-} from './feature-flags.dto';
+import { FEATURE_FLAG_KEYS, type FeatureFlagKey } from './feature-flags.dto';
 import { isMessagingCoreV2Enabled } from '../messaging/messaging-core.feature';
 import { isCoachPaymentActionsEnabled } from '../checkout/coach-payment-actions.feature';
 import { isRomanCrisisAlertEnabled } from '../roman/roman.feature';
@@ -50,8 +47,7 @@ export class FeatureFlagsService {
     // Community master gate (FEATURE_COMMUNITY_API + per-caller allowlist).
     // A community-scoped feature can only be ON if the caller can reach
     // community at all — mirrors the server-side guard chain.
-    const communityReachable =
-      resolveCommunityFlag(ctx.userId) === 'enabled';
+    const communityReachable = resolveCommunityFlag(ctx.userId) === 'enabled';
 
     // Wearable prompts are a COACH surface (server gates the authoring with
     // @Roles('coach','owner')); a student must always read it as OFF so the
@@ -59,16 +55,11 @@ export class FeatureFlagsService {
     const isCoachOrOwner = ctx.role === 'coach' || ctx.role === 'owner';
 
     return {
-      community_search:
-        communityReachable && envOn('FEATURE_COMMUNITY_SEARCH'),
+      community_search: communityReachable && envOn('FEATURE_COMMUNITY_SEARCH'),
       coach_community_wearable_prompts:
-        communityReachable &&
-        isCoachOrOwner &&
-        envOn('FEATURE_COMMUNITY_WEARABLE_PROMPTS'),
-      community_classroom:
-        communityReachable && envOn('FEATURE_COMMUNITY_CLASSROOM_POSTS'),
-      community_events:
-        communityReachable && envOn('FEATURE_COMMUNITY_EVENTS'),
+        communityReachable && isCoachOrOwner && envOn('FEATURE_COMMUNITY_WEARABLE_PROMPTS'),
+      community_classroom: communityReachable && envOn('FEATURE_COMMUNITY_CLASSROOM_POSTS'),
+      community_events: communityReachable && envOn('FEATURE_COMMUNITY_EVENTS'),
       // A1-COACHLESS — a client-only surface (coachless Home banner, code
       // sheet, Roman card). Coaches and owners always read it as OFF.
       coachless_home: ctx.role === 'student' && envOn('FEATURE_COACHLESS_HOME'),

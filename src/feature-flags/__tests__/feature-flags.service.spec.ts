@@ -92,17 +92,13 @@ describe('FeatureFlagsService', () => {
   it('community_events is OFF when its own env is unset even with the master gate on', () => {
     process.env.FEATURE_COMMUNITY_API = 'true';
     // FEATURE_COMMUNITY_EVENTS intentionally left unset.
-    expect(
-      service.evaluate({ userId: 'u1', role: 'owner' }).community_events,
-    ).toBe(false);
+    expect(service.evaluate({ userId: 'u1', role: 'owner' }).community_events).toBe(false);
   });
 
   it('community_search is OFF when its own env is off even with the master gate on', () => {
     process.env.FEATURE_COMMUNITY_API = 'true';
     process.env.FEATURE_COMMUNITY_SEARCH = 'false';
-    expect(
-      service.evaluate({ userId: 'u1', role: 'owner' }).community_search,
-    ).toBe(false);
+    expect(service.evaluate({ userId: 'u1', role: 'owner' }).community_search).toBe(false);
   });
 
   it('honours the community allowlist when the global master gate is off', () => {
@@ -110,14 +106,12 @@ describe('FeatureFlagsService', () => {
     process.env.FEATURE_COMMUNITY_API_ALLOWLIST = 'allowed-user, other';
     process.env.FEATURE_COMMUNITY_SEARCH = 'true';
 
-    expect(
-      service.evaluate({ userId: 'allowed-user', role: 'student' })
-        .community_search,
-    ).toBe(true);
-    expect(
-      service.evaluate({ userId: 'not-allowed', role: 'student' })
-        .community_search,
-    ).toBe(false);
+    expect(service.evaluate({ userId: 'allowed-user', role: 'student' }).community_search).toBe(
+      true,
+    );
+    expect(service.evaluate({ userId: 'not-allowed', role: 'student' }).community_search).toBe(
+      false,
+    );
   });
 
   describe('coach_community_wearable_prompts role gate', () => {
@@ -128,22 +122,19 @@ describe('FeatureFlagsService', () => {
 
     it('is true for coach', () => {
       expect(
-        service.evaluate({ userId: 'u1', role: 'coach' })
-          .coach_community_wearable_prompts,
+        service.evaluate({ userId: 'u1', role: 'coach' }).coach_community_wearable_prompts,
       ).toBe(true);
     });
 
     it('is true for owner (hierarchy: owner >= coach)', () => {
       expect(
-        service.evaluate({ userId: 'u1', role: 'owner' })
-          .coach_community_wearable_prompts,
+        service.evaluate({ userId: 'u1', role: 'owner' }).coach_community_wearable_prompts,
       ).toBe(true);
     });
 
     it('is OFF for student even when the env gate is on', () => {
       expect(
-        service.evaluate({ userId: 'u1', role: 'student' })
-          .coach_community_wearable_prompts,
+        service.evaluate({ userId: 'u1', role: 'student' }).coach_community_wearable_prompts,
       ).toBe(false);
     });
   });

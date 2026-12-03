@@ -56,9 +56,10 @@ export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
  * missing one — so a future refactor that drops or renames a flag fails the
  * controller's `.parse()` instead of silently shipping a partial map.
  */
-const FlagsShape = Object.fromEntries(
-  FEATURE_FLAG_KEYS.map((key) => [key, z.boolean()]),
-) as Record<FeatureFlagKey, z.ZodBoolean>;
+const FlagsShape = Object.fromEntries(FEATURE_FLAG_KEYS.map((key) => [key, z.boolean()])) as Record<
+  FeatureFlagKey,
+  z.ZodBoolean
+>;
 
 export const FeatureFlagsResponseSchema = z
   .object({

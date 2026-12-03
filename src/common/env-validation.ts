@@ -264,7 +264,8 @@ export const ENV_RULES: EnvRule[] = [
     name: 'GOOGLE_CLIENT_IDS',
     tier: 'feature',
     launch: 'required',
-    default: 'unset → falls back to GOOGLE_CLIENT_ID; with neither set every Google ID token is rejected',
+    default:
+      'unset → falls back to GOOGLE_CLIENT_ID; with neither set every Google ID token is rejected',
     reason:
       'Comma-separated allow-list of Google OAuth client IDs accepted as audiences by the local Google ID-token verifier. Supersedes GOOGLE_CLIENT_ID when both are set; use this when the platform issues separate iOS / Android / Web client IDs. Required for launch (operator 2026-10-01): Google sign-in audience for the Supabase Google provider web client. Stored as a GitHub Actions secret and pushed to Fly by .github/workflows/fly-env-sync.yml (staged, applied at the next deploy).',
     validate: (v) => {
@@ -306,28 +307,32 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'POSTHOG_PERSONAL_API_KEY',
     tier: 'optional',
-    default: 'unset → account deletion holds posthog erasure pending (not_configured, retried nightly) while PostHog is in use, or records not_applicable when it is not',
+    default:
+      'unset → account deletion holds posthog erasure pending (not_configured, retried nightly) while PostHog is in use, or records not_applicable when it is not',
     reason:
       'PostHog personal API key (phx_…, scope person:write; the project key POSTHOG_KEY cannot delete). Account deletion uses it with POSTHOG_PROJECT_ID to delete the person and their events (account-deletion.vendors.ts).',
   },
   {
     name: 'POSTHOG_PROJECT_ID',
     tier: 'optional',
-    default: 'unset → account deletion holds posthog erasure pending (not_configured, retried nightly) while PostHog is in use, or records not_applicable when it is not',
+    default:
+      'unset → account deletion holds posthog erasure pending (not_configured, retried nightly) while PostHog is in use, or records not_applicable when it is not',
     reason:
       'Numeric id of the PostHog project the app and server send events to. Not secret. Used with POSTHOG_PERSONAL_API_KEY by account deletion.',
   },
   {
     name: 'CRISP_WEBSITE_ID',
     tier: 'optional',
-    default: 'unset → account deletion holds crisp erasure pending (not_configured, retried nightly) while Crisp is in use, or records not_applicable when it is not',
+    default:
+      'unset → account deletion holds crisp erasure pending (not_configured, retried nightly) while Crisp is in use, or records not_applicable when it is not',
     reason:
-      'Crisp website (workspace) id, the same value as the app\'s EXPO_PUBLIC_CRISP_WEBSITE_ID. Not secret. Used with CRISP_API_TOKEN by account deletion to remove the person\'s support conversations and profile.',
+      "Crisp website (workspace) id, the same value as the app's EXPO_PUBLIC_CRISP_WEBSITE_ID. Not secret. Used with CRISP_API_TOKEN by account deletion to remove the person's support conversations and profile.",
   },
   {
     name: 'CRISP_API_TOKEN',
     tier: 'optional',
-    default: 'unset → account deletion holds crisp erasure pending (not_configured, retried nightly) while Crisp is in use, or records not_applicable when it is not',
+    default:
+      'unset → account deletion holds crisp erasure pending (not_configured, retried nightly) while Crisp is in use, or records not_applicable when it is not',
     reason:
       'Crisp website token as "<identifier>:<key>" (Crisp: Settings > Workspace Settings > Advanced configuration > API Token). Secret. Account deletion only.',
   },
@@ -361,7 +366,8 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'COACH_CODE_GATE_ENABLED',
     tier: 'optional',
-    reason: 'Feature flag — when "true", signup is blocked unless the user supplies a valid coach invite code.',
+    reason:
+      'Feature flag — when "true", signup is blocked unless the user supplies a valid coach invite code.',
   },
   {
     name: 'BILLING_ENFORCEMENT',
@@ -376,12 +382,14 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'STRIPE_PRICE_ID_FINANCE',
     tier: 'optional',
-    reason: 'Stripe price id for the finance vertical. Currently unused — set when a second price exists.',
+    reason:
+      'Stripe price id for the finance vertical. Currently unused — set when a second price exists.',
   },
   {
     name: 'STRIPE_BILLING_PORTAL_RETURN_URL',
     tier: 'optional',
-    reason: 'Return URL Stripe redirects coaches to after the Customer Portal session ends. Defaults to the console billing screen when unset.',
+    reason:
+      'Return URL Stripe redirects coaches to after the Customer Portal session ends. Defaults to the console billing screen when unset.',
   },
   {
     name: 'STRIPE_CHECKOUT_SUCCESS_URL',
@@ -456,111 +464,132 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'ALLOW_SELF_SERVICE_BECOME_COACH',
     tier: 'optional',
-    reason: 'Feature flag — when "true", re-opens POST /auth/become-coach. Hard-gated off by default; canonical promotion is OWNER-only POST /admin/users/:id/promote.',
+    reason:
+      'Feature flag — when "true", re-opens POST /auth/become-coach. Hard-gated off by default; canonical promotion is OWNER-only POST /admin/users/:id/promote.',
   },
   {
     name: 'GDPR_SCRUB_DRY_RUN',
     values: ['true', 'false'],
     unsetIs: 'off',
     tier: 'optional',
-    reason: 'Feature flag — when "true", the GDPR scrub worker only reports candidate rows and does not write deleted_at or PII zero-outs. Default is real scrub.',
+    reason:
+      'Feature flag — when "true", the GDPR scrub worker only reports candidate rows and does not write deleted_at or PII zero-outs. Default is real scrub.',
   },
   {
     name: 'GDPR_SCRUB_BATCH_LIMIT',
     tier: 'optional',
-    reason: 'Per-run cap on candidates the GDPR scrub worker will process. Defaults to 100; clamped to [1, 1000].',
+    reason:
+      'Per-run cap on candidates the GDPR scrub worker will process. Defaults to 100; clamped to [1, 1000].',
   },
   {
     name: 'WEARABLE_PROCESSED_EVENT_RETENTION_DAYS',
     tier: 'optional',
-    reason: 'Retention window (in days) for the WearableProcessedEvent webhook-idempotency ledger. The daily prune deletes rows whose processed_at is older than this many days. Defaults to 30 (>2x the longest provider redelivery window of ≥14d). 0 prunes everything older than now; a missing, blank, non-numeric, or negative value falls back to 30.',
+    reason:
+      'Retention window (in days) for the WearableProcessedEvent webhook-idempotency ledger. The daily prune deletes rows whose processed_at is older than this many days. Defaults to 30 (>2x the longest provider redelivery window of ≥14d). 0 prunes everything older than now; a missing, blank, non-numeric, or negative value falls back to 30.',
   },
   {
     name: 'PTM_SCORING_ENABLED',
     tier: 'optional',
-    reason: 'Feature flag — when "false", the nightly PTM recompute cron and the admin teaching endpoints are disabled. Defaults to true (engine runs). Use to quickly disable the scoring engine if a heuristic regression is shipped.',
+    reason:
+      'Feature flag — when "false", the nightly PTM recompute cron and the admin teaching endpoints are disabled. Defaults to true (engine runs). Use to quickly disable the scoring engine if a heuristic regression is shipped.',
   },
   {
     name: 'SFEE_SETTLEMENT_SWEEP_ENABLED',
     tier: 'optional',
     default: "on (unset = on; only the exact string 'false' pauses the scheduled sweep)",
-    reason: 'Kill switch — when "false", the 15-minute coach payout / settlement sweep (SettlementSweepCron) stops running on schedule; the admin run-sweeper endpoint still works by hand. Defaults to on.',
+    reason:
+      'Kill switch — when "false", the 15-minute coach payout / settlement sweep (SettlementSweepCron) stops running on schedule; the admin run-sweeper endpoint still works by hand. Defaults to on.',
   },
   {
     name: 'PTM_SCORING_CRON',
     tier: 'optional',
-    reason: 'Override for the nightly PTM recompute cron expression. Defaults to "0 4 * * *" (04:00 UTC, 1h after the GDPR scrub at 03:00 UTC). Must be a valid 5-field cron expression.',
+    reason:
+      'Override for the nightly PTM recompute cron expression. Defaults to "0 4 * * *" (04:00 UTC, 1h after the GDPR scrub at 03:00 UTC). Must be a valid 5-field cron expression.',
   },
   {
     name: 'PTM_RECOMPUTE_BATCH_LIMIT',
     tier: 'optional',
-    reason: 'Per-run cap on the number of clients the PTM nightly cron recomputes. Defaults to 5000; clamped to [1, 50000]. Larger rosters are processed across multiple nights with a stable cursor.',
+    reason:
+      'Per-run cap on the number of clients the PTM nightly cron recomputes. Defaults to 5000; clamped to [1, 50000]. Larger rosters are processed across multiple nights with a stable cursor.',
   },
   {
     name: 'PTM_WEIGHTED_ACTIVATION_OUTCOMES',
     tier: 'optional',
-    reason: 'Override the minimum number of labelled ClientOutcome rows before the weighted v2 engine activates. Defaults to 20. Below this threshold every recompute uses heuristic_v1.',
+    reason:
+      'Override the minimum number of labelled ClientOutcome rows before the weighted v2 engine activates. Defaults to 20. Below this threshold every recompute uses heuristic_v1.',
   },
   {
     name: 'PTM_RISK_BOARD_PAGE_SIZE',
     tier: 'optional',
-    reason: 'Default page size for GET /admin/ptm/risk-board. Defaults to 50; clamped to [1, 100] regardless of caller-supplied limit.',
+    reason:
+      'Default page size for GET /admin/ptm/risk-board. Defaults to 50; clamped to [1, 100] regardless of caller-supplied limit.',
   },
   {
     name: 'DIAGNOSTIC_AI_ENABLED',
     tier: 'optional',
-    reason: 'Set to "false" to skip Perplexity calls for /diagnostic/submit and store a placeholder roadmap. Defaults to true. Useful for CI / preview deploys without a Perplexity key.',
+    reason:
+      'Set to "false" to skip Perplexity calls for /diagnostic/submit and store a placeholder roadmap. Defaults to true. Useful for CI / preview deploys without a Perplexity key.',
   },
   {
     name: 'DIAGNOSTIC_RATE_LIMIT_PER_HOUR',
     tier: 'optional',
-    reason: 'Per-IP hourly cap on POST /diagnostic/submit (named throttler `diagnostic-submit`). Defaults to 5; clamped to [1, 1000].',
+    reason:
+      'Per-IP hourly cap on POST /diagnostic/submit (named throttler `diagnostic-submit`). Defaults to 5; clamped to [1, 1000].',
   },
   {
     name: 'COACH_EFFECTIVENESS_ENABLED',
     tier: 'optional',
-    reason: 'Feature flag — when "false", the nightly Coach Effectiveness recompute cron is disabled. Defaults to true. Use to quickly disable scoring if an algorithm regression ships.',
+    reason:
+      'Feature flag — when "false", the nightly Coach Effectiveness recompute cron is disabled. Defaults to true. Use to quickly disable scoring if an algorithm regression ships.',
   },
   {
     name: 'COACH_EFFECTIVENESS_CRON',
     tier: 'optional',
-    reason: 'Override for the nightly Coach Effectiveness recompute cron expression. Defaults to "0 5 * * *" (05:00 UTC, one hour after the PTM recompute at 04:00 UTC).',
+    reason:
+      'Override for the nightly Coach Effectiveness recompute cron expression. Defaults to "0 5 * * *" (05:00 UTC, one hour after the PTM recompute at 04:00 UTC).',
   },
   {
     name: 'COACH_ALERT_RED_TRANSITION_ENABLED',
     tier: 'optional',
-    reason: 'Feature flag — when "false", the PTM-recompute hook does NOT create CoachAlert rows on green/amber → red transitions. Defaults to true. Use to silence the alert channel without disabling the underlying recompute.',
+    reason:
+      'Feature flag — when "false", the PTM-recompute hook does NOT create CoachAlert rows on green/amber → red transitions. Defaults to true. Use to silence the alert channel without disabling the underlying recompute.',
   },
   {
     name: 'COACH_ALERT_BATCH_LIMIT',
     tier: 'optional',
-    reason: 'Per-request cap on the number of CoachAlert rows the OWNER aggregator and coach inbox endpoints return. Defaults to 50; clamped to [1, 200].',
+    reason:
+      'Per-request cap on the number of CoachAlert rows the OWNER aggregator and coach inbox endpoints return. Defaults to 50; clamped to [1, 200].',
   },
   {
     name: 'BUILD_WEEK_ENABLED',
     tier: 'optional',
-    reason: 'Feature flag — when "false", the Build Week controllers refuse new writes and the admin funnel reports zeroed counts. Defaults to true (module is live). Use to quickly disable the surface if a copy regression or seed bug ships.',
+    reason:
+      'Feature flag — when "false", the Build Week controllers refuse new writes and the admin funnel reports zeroed counts. Defaults to true (module is live). Use to quickly disable the surface if a copy regression or seed bug ships.',
   },
   {
     name: 'BUILD_WEEK_AUTO_START_ON_SIGNUP',
     tier: 'optional',
-    reason: 'Feature flag — when "true", new client signups auto-enroll in Build Week. Defaults to false. Wiring is a follow-on PR; this PR only exposes the flag so deployment configs can be staged ahead of the implementation.',
+    reason:
+      'Feature flag — when "true", new client signups auto-enroll in Build Week. Defaults to false. Wiring is a follow-on PR; this PR only exposes the flag so deployment configs can be staged ahead of the implementation.',
   },
   // Phase 6C — Async Voice Notes
   {
     name: 'VOICE_NOTE_MAX_DURATION_SEC',
     tier: 'optional',
-    reason: 'Phase 6C — server-enforced max duration for voice attachments on coach <-> client messages. Defaults to 300; clamped to [10, 600]. Validated at signed-upload issuance AND at message-send time.',
+    reason:
+      'Phase 6C — server-enforced max duration for voice attachments on coach <-> client messages. Defaults to 300; clamped to [10, 600]. Validated at signed-upload issuance AND at message-send time.',
   },
   {
     name: 'VOICE_NOTE_MAX_SIZE_MB',
     tier: 'optional',
-    reason: 'Phase 6C — server-enforced max file size in megabytes for voice attachments. Defaults to 5; clamped to [1, 25].',
+    reason:
+      'Phase 6C — server-enforced max file size in megabytes for voice attachments. Defaults to 5; clamped to [1, 25].',
   },
   {
     name: 'SUPABASE_VOICE_BUCKET',
     tier: 'optional',
-    reason: 'Phase 6C — Supabase Storage bucket name for voice note objects. Defaults to "voice-notes". Bucket must exist in the Supabase project; signed-upload flow returns 501 VOICE_STORAGE_UNAVAILABLE if the bucket is unreachable or the JS SDK is too old to expose createSignedUploadUrl().',
+    reason:
+      'Phase 6C — Supabase Storage bucket name for voice note objects. Defaults to "voice-notes". Bucket must exist in the Supabase project; signed-upload flow returns 501 VOICE_STORAGE_UNAVAILABLE if the bucket is unreachable or the JS SDK is too old to expose createSignedUploadUrl().',
   },
   // Phase 10 — Recent-auth (re-auth for sensitive actions)
   {
@@ -611,7 +640,8 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'COACH_ONBOARDING_AUTO_START',
     tier: 'optional',
-    reason: 'Phase 6D — when "true" (default), AdminService.promoteUser auto-starts the 6-step onboarding wizard for newly-promoted coaches. Set to "false" to suppress (e.g. during bulk back-fills). Wizard-creation failures never block promotion.',
+    reason:
+      'Phase 6D — when "true" (default), AdminService.promoteUser auto-starts the 6-step onboarding wizard for newly-promoted coaches. Set to "false" to suppress (e.g. during bulk back-fills). Wizard-creation failures never block promotion.',
   },
 
   // ============================================================
@@ -620,22 +650,26 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'LOG_LEVEL',
     tier: 'optional',
-    reason: 'Phase 10 — minimum log severity to emit. One of error, warn, log, debug, verbose. Defaults to "log". Lower levels add volume; "warn" is a good production minimum once the system is stable.',
+    reason:
+      'Phase 10 — minimum log severity to emit. One of error, warn, log, debug, verbose. Defaults to "log". Lower levels add volume; "warn" is a good production minimum once the system is stable.',
   },
   {
     name: 'LOG_FORMAT',
     tier: 'optional',
-    reason: 'Phase 10 — "json" (default) for machine-readable structured logs (Fly, Better Stack, Datadog). "pretty" for human-friendly dev console output. JSON mode is always used in production.',
+    reason:
+      'Phase 10 — "json" (default) for machine-readable structured logs (Fly, Better Stack, Datadog). "pretty" for human-friendly dev console output. JSON mode is always used in production.',
   },
   {
     name: 'METRICS_ENABLED',
     tier: 'optional',
-    reason: 'Phase 10 — "on" (default) enables the Prometheus /metrics endpoint and in-process counter tracking. "off" disables both. Set to "off" if you have no Prometheus scraper configured and want to avoid the minor per-request overhead.',
+    reason:
+      'Phase 10 — "on" (default) enables the Prometheus /metrics endpoint and in-process counter tracking. "off" disables both. Set to "off" if you have no Prometheus scraper configured and want to avoid the minor per-request overhead.',
   },
   {
     name: 'SENTRY_TRACES_SAMPLE_RATE',
     tier: 'optional',
-    reason: 'Phase 10 — fraction of transactions sampled for Sentry Performance (0.0–1.0). Defaults to 0.1 (10%). Errors are always captured at 1.0 regardless of this value. Increase to 1.0 once traffic baselines are established.',
+    reason:
+      'Phase 10 — fraction of transactions sampled for Sentry Performance (0.0–1.0). Defaults to 0.1 (10%). Errors are always captured at 1.0 regardless of this value. Increase to 1.0 once traffic baselines are established.',
     validate: (v) => {
       const n = parseFloat(v.trim());
       if (isNaN(n) || n < 0 || n > 1) {
@@ -647,64 +681,79 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'PROFILE_ENABLED',
     tier: 'optional',
-    reason: 'Phase 10 — "on" activates GET /debug/profile (30-second V8 CPU profile). Requires OWNER role. Defaults to "off". Leave off in production unless actively profiling — the endpoint blocks a Node.js event-loop thread for 30 seconds.',
+    reason:
+      'Phase 10 — "on" activates GET /debug/profile (30-second V8 CPU profile). Requires OWNER role. Defaults to "off". Leave off in production unless actively profiling — the endpoint blocks a Node.js event-loop thread for 30 seconds.',
   },
 
   // Phase 10 — Rate limiting
   {
     name: 'RATELIMIT_ENABLED',
     tier: 'optional',
-    reason: 'Phase 10 — master kill switch for all rate limiting. Set to "off" only for load-test runs against staging. Any value other than "off" leaves throttling enabled. Default: on.',
+    reason:
+      'Phase 10 — master kill switch for all rate limiting. Set to "off" only for load-test runs against staging. Any value other than "off" leaves throttling enabled. Default: on.',
   },
   {
     name: 'RATELIMIT_AUTHED_PER_MIN',
     tier: 'optional',
-    reason: 'Phase 10 — global default: max requests per minute per user-id (authenticated). Applies to every route with no explicit @Throttle decorator. Defaults to 300; clamped to [1, 10000].',
+    reason:
+      'Phase 10 — global default: max requests per minute per user-id (authenticated). Applies to every route with no explicit @Throttle decorator. Defaults to 300; clamped to [1, 10000].',
   },
   {
     name: 'PUBLIC_READS_PER_MIN',
     tier: 'optional',
-    default: '240 per IP per minute (unset, empty or unparseable fall back to 240; clamped to [10, 5000])',
-    reason: 'Partner C14 — per-IP requests per minute on public read endpoints (GET /auth/signup-policy, GET /invite/:code/preview) via the dedicated public-reads throttler. Defaults to 240 (a 40-person group room behind one NAT); clamped to [10, 5000].',
+    default:
+      '240 per IP per minute (unset, empty or unparseable fall back to 240; clamped to [10, 5000])',
+    reason:
+      'Partner C14 — per-IP requests per minute on public read endpoints (GET /auth/signup-policy, GET /invite/:code/preview) via the dedicated public-reads throttler. Defaults to 240 (a 40-person group room behind one NAT); clamped to [10, 5000].',
   },
   {
     name: 'RATELIMIT_ANON_PER_MIN',
     tier: 'optional',
-    reason: 'Phase 10 — global default: max requests per minute per IP (unauthenticated). Applies to every route with no explicit @Throttle decorator. Defaults to 100; clamped to [1, 10000].',
+    reason:
+      'Phase 10 — global default: max requests per minute per IP (unauthenticated). Applies to every route with no explicit @Throttle decorator. Defaults to 100; clamped to [1, 10000].',
   },
   {
     name: 'AUTH_LOGIN_PER_MIN',
     tier: 'optional',
-    reason: 'Phase 10 / HUNT-02 — per-IP POST /auth/login attempts per minute. Never reset by a successful login. Defaults to 60 (a 40-person room on one network); clamped to [1, 1000]. Per-account guessing is bounded by AUTH_LOGIN_ACCOUNT_FAILURES.',
+    reason:
+      'Phase 10 / HUNT-02 — per-IP POST /auth/login attempts per minute. Never reset by a successful login. Defaults to 60 (a 40-person room on one network); clamped to [1, 1000]. Per-account guessing is bounded by AUTH_LOGIN_ACCOUNT_FAILURES.',
   },
   {
     name: 'AUTH_LOGIN_PER_HOUR',
     tier: 'optional',
-    reason: 'Phase 10 / C14 — per-IP POST /auth/login attempts per hour. Never reset by a successful login. Defaults to 200; clamped to [1, 5000].',
+    reason:
+      'Phase 10 / C14 — per-IP POST /auth/login attempts per hour. Never reset by a successful login. Defaults to 200; clamped to [1, 5000].',
   },
   {
     name: 'AUTH_OAUTH_PER_MIN',
     tier: 'optional',
-    default: '60 per IP per minute (unset, empty or unparseable fall back to 60; clamped to [5, 5000])',
-    reason: 'Partner C14 — per-IP POST /auth/google and /auth/apple token exchanges per minute (own bucket, never reset). Defaults to 60 (a 40-person room on one Wi-Fi); clamped to [5, 5000].',
+    default:
+      '60 per IP per minute (unset, empty or unparseable fall back to 60; clamped to [5, 5000])',
+    reason:
+      'Partner C14 — per-IP POST /auth/google and /auth/apple token exchanges per minute (own bucket, never reset). Defaults to 60 (a 40-person room on one Wi-Fi); clamped to [5, 5000].',
   },
   {
     name: 'AUTH_OAUTH_PER_HOUR',
     tier: 'optional',
-    default: '400 per IP per hour (unset, empty or unparseable fall back to 400; clamped to [20, 20000])',
-    reason: 'Partner C14 — per-IP POST /auth/google and /auth/apple token exchanges per hour (own bucket, never reset). Defaults to 400; clamped to [20, 20000].',
+    default:
+      '400 per IP per hour (unset, empty or unparseable fall back to 400; clamped to [20, 20000])',
+    reason:
+      'Partner C14 — per-IP POST /auth/google and /auth/apple token exchanges per hour (own bucket, never reset). Defaults to 400; clamped to [20, 20000].',
   },
   {
     name: 'AUTH_LOGIN_ACCOUNT_FAILURES',
     tier: 'optional',
-    default: '10 failed sign-ins per account per 15 minutes (unset, unparseable or below 3 fall back to 10; capped at 100)',
-    reason: 'Partner C14 — failed password sign-ins allowed per account per 15 minutes before that account is locked for 15 minutes (any IP). Only that account’s own successful sign-in clears it. Defaults to 10; values below 3 fall back to 10; capped at 100.',
+    default:
+      '10 failed sign-ins per account per 15 minutes (unset, unparseable or below 3 fall back to 10; capped at 100)',
+    reason:
+      'Partner C14 — failed password sign-ins allowed per account per 15 minutes before that account is locked for 15 minutes (any IP). Only that account’s own successful sign-in clears it. Defaults to 10; values below 3 fall back to 10; capped at 100.',
   },
   {
     name: 'AUTH_OAUTH_COACH_SIGNUP_PER_HOUR',
     tier: 'optional',
     default: '5 per IP per hour (unset, unparseable or < 1 fall back; clamped to 500)',
-    reason: 'Partner C13 — per-IP ceiling on brand-new COACH accounts created through /auth/google and /auth/apple per hour (login success never resets it). Client creates are not counted (group QR intake). Default 5, clamped to [1, 500].',
+    reason:
+      'Partner C13 — per-IP ceiling on brand-new COACH accounts created through /auth/google and /auth/apple per hour (login success never resets it). Client creates are not counted (group QR intake). Default 5, clamped to [1, 500].',
   },
   {
     name: 'SIGNUP_ROLE_CHOICE_ENABLED',
@@ -712,44 +761,54 @@ export const ENV_RULES: EnvRule[] = [
     unsetIs: 'on',
     tier: 'optional',
     default: "on (unset = on; only 'false', '0' or 'off' turn it off)",
-    reason: "Partner C13 kill switch — signup-time client/coach role choice. Default ON (unset = on). Set 'false' to make every signup a client: intended_role is still accepted (no 400 for any app build) but ignored, and /auth/signup-policy reports role_choice=false so mobile hides the picker.",
+    reason:
+      "Partner C13 kill switch — signup-time client/coach role choice. Default ON (unset = on). Set 'false' to make every signup a client: intended_role is still accepted (no 400 for any app build) but ignored, and /auth/signup-policy reports role_choice=false so mobile hides the picker.",
   },
   {
     name: 'AUTH_SIGNUP_PER_HOUR',
     tier: 'optional',
-    default: '100 per IP per hour (unset, empty or unparseable fall back to 100; clamped to [5, 500])',
-    reason: 'HUNT-02 — codeless email signup allowance for ordinary shared-network launch intake. Applies to /auth/register and codeless /auth/signup-with-code; bootstrap-owner retains 5/hour. The per-account password failure lock is unchanged.',
+    default:
+      '100 per IP per hour (unset, empty or unparseable fall back to 100; clamped to [5, 500])',
+    reason:
+      'HUNT-02 — codeless email signup allowance for ordinary shared-network launch intake. Applies to /auth/register and codeless /auth/signup-with-code; bootstrap-owner retains 5/hour. The per-account password failure lock is unchanged.',
   },
   {
     name: 'AUTH_SIGNUP_WITH_CODE_PER_HOUR',
     tier: 'optional',
-    default: '100 per IP per hour (unset, empty or unparseable fall back to 100; clamped to [5, 500])',
-    reason: 'Partner C03 — per-IP POST /auth/signup-with-code attempts per hour when the body carries a well-formed invite code (QR intake bursts behind one NAT). Codeless signups use AUTH_SIGNUP_PER_HOUR. Defaults to 100 (a 40+ client group event on one Wi-Fi IP inside an hour, with retries); clamped to [5, 500].',
+    default:
+      '100 per IP per hour (unset, empty or unparseable fall back to 100; clamped to [5, 500])',
+    reason:
+      'Partner C03 — per-IP POST /auth/signup-with-code attempts per hour when the body carries a well-formed invite code (QR intake bursts behind one NAT). Codeless signups use AUTH_SIGNUP_PER_HOUR. Defaults to 100 (a 40+ client group event on one Wi-Fi IP inside an hour, with retries); clamped to [5, 500].',
   },
   {
     name: 'AUTH_PWD_RESET_PER_HOUR',
     tier: 'optional',
-    reason: 'Phase 10 — per-IP password-reset email requests per hour (POST /auth/forgot-password). Defaults to 3; clamped to [1, 1000].',
+    reason:
+      'Phase 10 — per-IP password-reset email requests per hour (POST /auth/forgot-password). Defaults to 3; clamped to [1, 1000].',
   },
   {
     name: 'COACH_MESSAGES_PER_MIN',
     tier: 'optional',
-    reason: 'Phase 10 — per-user coach message sends per minute (POST /coach/clients/:id/messages). Defaults to 30; clamped to [1, 1000].',
+    reason:
+      'Phase 10 — per-user coach message sends per minute (POST /coach/clients/:id/messages). Defaults to 30; clamped to [1, 1000].',
   },
   {
     name: 'NOTIF_PREFS_PER_MIN',
     tier: 'optional',
-    reason: 'Phase 10 — per-user notification preference writes per minute (PUT /notifications/preferences). Defaults to 30; clamped to [1, 1000].',
+    reason:
+      'Phase 10 — per-user notification preference writes per minute (PUT /notifications/preferences). Defaults to 30; clamped to [1, 1000].',
   },
   {
     name: 'BLOODWORK_WRITE_PER_MIN',
     tier: 'optional',
-    reason: 'Phase 10 — per-user bloodwork POST writes per minute (POST /bloodwork/*). Defaults to 30; clamped to [1, 1000]. Applied when the bloodwork module ships.',
+    reason:
+      'Phase 10 — per-user bloodwork POST writes per minute (POST /bloodwork/*). Defaults to 30; clamped to [1, 1000]. Applied when the bloodwork module ships.',
   },
   {
     name: 'COACH_CMD_CENTER_PER_MIN',
     tier: 'optional',
-    reason: 'Phase 10 — per-user coach command-center GET reads per minute (GET /coach/command-center/*). Defaults to 60; clamped to [1, 1000]. Applied when the command-center module ships.',
+    reason:
+      'Phase 10 — per-user coach command-center GET reads per minute (GET /coach/command-center/*). Defaults to 60; clamped to [1, 1000]. Applied when the command-center module ships.',
   },
 
   // ============================================================
@@ -769,7 +828,8 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'GUEST_PAY_PAGE_ENABLED',
     tier: 'optional',
-    default: 'unset \u2192 off (GET /p/:token answers the unmounted-route 404; only "true" serves the page)',
+    default:
+      'unset \u2192 off (GET /p/:token answers the unmounted-route 404; only "true" serves the page)',
     reason: 'GC-1 guest checkout web pay page at /p/:token. Off until the owner turns it on.',
   },
   {
@@ -784,7 +844,7 @@ export const ENV_RULES: EnvRule[] = [
     default:
       'unset → Sign in with Apple token revocation on account deletion is skipped (outcome not_configured, recorded in deletion_audit)',
     reason:
-      'Account deletion (apple-token-revocation.service.ts): key id of the Sign in with Apple .p8 key, used with APPLE_TEAM_ID and APPLE_SIGNIN_PRIVATE_KEY to revoke the app\'s Apple tokens. Deletion never blocks on it.',
+      "Account deletion (apple-token-revocation.service.ts): key id of the Sign in with Apple .p8 key, used with APPLE_TEAM_ID and APPLE_SIGNIN_PRIVATE_KEY to revoke the app's Apple tokens. Deletion never blocks on it.",
   },
   {
     name: 'APPLE_SIGNIN_PRIVATE_KEY',
@@ -1000,6 +1060,7 @@ export const ENV_RULES: EnvRule[] = [
     // capabilities. COACH-DRAFT-CAP-BE: the third and fourth add draft.coach_message
     // (Roman's coach message drafts) to the first and second. Every one of those
     // calls checks the live grants first (the coach's own for a coach draft).
+    // prettier-ignore
     values: ['draft.create_workout_plan,draft.edit_workout_plan', 'draft.create_workout_plan,draft.edit_workout_plan,wearable_insight.client,wearable_insight.coach', 'draft.create_workout_plan,draft.edit_workout_plan,draft.coach_message', 'draft.create_workout_plan,draft.edit_workout_plan,wearable_insight.client,wearable_insight.coach,draft.coach_message'],
     unsetIs: 'off',
     tier: 'optional',
@@ -1009,6 +1070,7 @@ export const ENV_RULES: EnvRule[] = [
   },
   {
     name: 'AI_GATEWAY_REQUIRE_APPROVAL',
+    // prettier-ignore
     values: ['draft.coach_message,draft.meal_plan_change,draft.client_facing_claim,flag.escalation,draft.assign_workout,draft.assign_meal_plan,draft.send_notification,draft.create_workout_plan,draft.edit_workout_plan'],
     unsetIs: 'off',
     tier: 'optional',
@@ -1477,7 +1539,7 @@ export const ENV_RULES: EnvRule[] = [
     name: 'CONSULT_CONSENT_COPY_VERSIONS',
     tier: 'optional',
     default:
-      "consult-consent-v3,consult-consent-v4,consult-consent-v5,consult-consent-v6,consult-consent-v5-coach-free,consult-consent-v6-coach-free,consult-consent-v7,consult-consent-v8,consult-consent-v8-coach-free,consult-consent-v9-coach-free,consult-consent-v7-coach-free,consult-consent-v9,consult-consent-v10,consult-consent-v10-coach-free,consult-consent-v11-coach-free,consult-consent-v11,consult-consent-v12,consult-consent-v13,consult-consent-v14,consult-consent-v12-coach-free,consult-consent-v13-coach-free,consult-consent-v14-coach-free,consult-consent-v15-coach-free,consult-consent-v15,consult-consent-v16,consult-consent-v16-coach-free,consult-consent-v17-coach-free,consult-consent-v17,consult-consent-v18,consult-consent-v19,consult-consent-v18-coach-free (unset, empty, or no known name -> all thirty-one)",
+      'consult-consent-v3,consult-consent-v4,consult-consent-v5,consult-consent-v6,consult-consent-v5-coach-free,consult-consent-v6-coach-free,consult-consent-v7,consult-consent-v8,consult-consent-v8-coach-free,consult-consent-v9-coach-free,consult-consent-v7-coach-free,consult-consent-v9,consult-consent-v10,consult-consent-v10-coach-free,consult-consent-v11-coach-free,consult-consent-v11,consult-consent-v12,consult-consent-v13,consult-consent-v14,consult-consent-v12-coach-free,consult-consent-v13-coach-free,consult-consent-v14-coach-free,consult-consent-v15-coach-free,consult-consent-v15,consult-consent-v16,consult-consent-v16-coach-free,consult-consent-v17-coach-free,consult-consent-v17,consult-consent-v18,consult-consent-v19,consult-consent-v18-coach-free (unset, empty, or no known name -> all thirty-one)',
     reason:
       "Comma-separated onboarding P0 (consent box 1) copy versions the intake accepts (#607). A P0 counts only when its copy_version is listed AND its text_sha256 equals that version's pinned full-screen digest (src/onboarding/consult-consent-copy.ts), so only versions whose exact text the server knows can be listed; unknown names are ignored (logged once as a warning by the onboarding module). Leave unset at launch.",
   },
@@ -1488,7 +1550,7 @@ export const ENV_RULES: EnvRule[] = [
     tier: 'optional',
     default: "off (on only when exactly 'true', case-insensitive)",
     reason:
-      "AI processing consent ledger master switch (src/ai-consent, #622). While off every /me/ai-consent route returns 503 AI_CONSENT_UNAVAILABLE and hasClientAiConsent() is false for everyone. prod-switches.yml: feature, prod_default OFF.",
+      'AI processing consent ledger master switch (src/ai-consent, #622). While off every /me/ai-consent route returns 503 AI_CONSENT_UNAVAILABLE and hasClientAiConsent() is false for everyone. prod-switches.yml: feature, prod_default OFF.',
   },
   {
     name: 'MEDIA_SIGNED_URL_TTL_SEC',
@@ -1505,7 +1567,8 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'VOICE_KEY_SIGNING_SECRET',
     tier: 'optional',
-    default: 'derived from SUPABASE_SERVICE_ROLE_KEY (HMAC); unset both -> every voice publish fails closed',
+    default:
+      'derived from SUPABASE_SERVICE_ROLE_KEY (HMAC); unset both -> every voice publish fails closed',
     reason:
       'A-610-1 (#610) — secret behind the issuance MAC on community voice storage keys (src/community/voice/voice-storage-key.ts). Only keys the server minted for the caller in the last 24h can be published. K5 (SEC-06): when set, keys minted with the derived secret still publish for the first 24h10m after each start, so setting it breaks no upload in flight. Rotating it later invalidates unpublished upload URLs only (published notes keep working). Use 64 hex characters (openssl rand -hex 32).',
   },
@@ -2266,7 +2329,8 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'PHOTO_CHECK_OPENAI_API_KEY',
     tier: 'optional',
-    default: 'unset or ghost-owner-todo-171-2 (the ghost value) → every space chat photo send is refused with 503 PHOTO_CHECK_UNAVAILABLE',
+    default:
+      'unset or ghost-owner-todo-171-2 (the ghost value) → every space chat photo send is refused with 503 PHOTO_CHECK_UNAVAILABLE',
     reason:
       'OpenAI API key for the automatic photo check (PHOTO-CHECK-BE: omni-moderation-latest, before a space chat photo posts). Secret. Its own key, named outside the OpenAI SDK env family (OPENAI_*), so the SDK never reads it on its own.',
   },
@@ -2300,7 +2364,8 @@ export const ENV_RULES: EnvRule[] = [
     unsetIs: 'off',
     tier: 'optional',
     default: 'unset → off (only "true")',
-    reason: 'SC-PUSH: space chat push (collapsing unread notification, reply and High alert priority).',
+    reason:
+      'SC-PUSH: space chat push (collapsing unread notification, reply and High alert priority).',
   },
   {
     name: 'FEATURE_MWB_AI_LIVE_CREATE',
@@ -2341,7 +2406,8 @@ export const ENV_RULES: EnvRule[] = [
     unsetIs: 'off',
     tier: 'optional',
     default: 'unset → off (only explicit true)',
-    reason: 'Kill switch for Path Copilot, the client side (GET /client/copilot, POST /client/copilot/suggestions/:id/send). Off = both 404.',
+    reason:
+      'Kill switch for Path Copilot, the client side (GET /client/copilot, POST /client/copilot/suggestions/:id/send). Off = both 404.',
   },
   {
     name: 'FEATURE_NAMED_REGIMES',
@@ -2363,7 +2429,8 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'ROMAN_DAILY_COST_CAP_USD',
     tier: 'optional',
-    default: 'unset → 100 (ROMAN_DAILY_COST_CAP_USD_DEFAULT); an invalid value also means 100, never no cap',
+    default:
+      'unset → 100 (ROMAN_DAILY_COST_CAP_USD_DEFAULT); an invalid value also means 100, never no cap',
     reason:
       'Platform-wide daily spend ceiling for all Roman turns together (UTC day, US dollars), a runaway breaker sized to launch volume; the per-client limit is the 429 ROMAN_RATE_LIMIT turn cap and the per-coach bound is the monthly AI credit pool. Over the ceiling Roman answers 503 ROMAN_CAPACITY_REACHED; an unreadable ledger fails closed. No boot validator (ENV_RULES hygiene): RomanService.dailyCostCapUsd treats a non-numeric or negative value as 100.',
   },
@@ -2397,7 +2464,8 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'ROMAN_BACKGROUND_DAILY_COST_CAP_USD',
     tier: 'optional',
-    default: 'unset → 10 (ROMAN_BACKGROUND_DAILY_COST_CAP_USD_DEFAULT); an invalid value also means 10, never no cap',
+    default:
+      'unset → 10 (ROMAN_BACKGROUND_DAILY_COST_CAP_USD_DEFAULT); an invalid value also means 10, never no cap',
     reason:
       'Platform-wide daily spend ceiling for Roman v1.1 background work together (capabilities roman.memory and roman.playbook; UTC day, US dollars), separate from the chat ceiling so background work never uses chat headroom. Over the ceiling a background job is skipped; an unreadable ledger fails closed. No boot validator (ENV_RULES hygiene): RomanBackgroundSpendService.dailyCapUsd treats a non-numeric or negative value as 10.',
   },
@@ -3012,8 +3080,7 @@ export function assertEnv(
     }> = [
       {
         name: 'PUBLIC_INVITE_BASE_URL',
-        reason:
-          'invite links would point at the legacy app.tgp.com placeholder hostname',
+        reason: 'invite links would point at the legacy app.tgp.com placeholder hostname',
       },
       {
         name: 'STRIPE_WEBHOOK_SECRET',
@@ -3032,7 +3099,8 @@ export function assertEnv(
       },
       {
         name: 'ANTHROPIC_API_KEY',
-        reason: 'Primary AI provider; app boots without it but all client AI guide responses fall back to deterministic local content indistinguishable from real AI.',
+        reason:
+          'Primary AI provider; app boots without it but all client AI guide responses fall back to deterministic local content indistinguishable from real AI.',
       },
       {
         name: 'STOREFRONT_BASE_URL',
@@ -3087,7 +3155,7 @@ export function assertEnv(
       {
         name: 'COACH_AI_VALUE_MULTIPLIER',
         reason:
-          'Stream 1 — value multiplier (displayed = actual * multiplier). Locked at 3.125 per operator override 2026-05-28. Missing falls back to the dev constant; production requires an explicit value so an env-var typo doesn\'t silently revert to a stale number. Refs: STREAM_1_AI_CREDITS_SPEC.md §0.',
+          "Stream 1 — value multiplier (displayed = actual * multiplier). Locked at 3.125 per operator override 2026-05-28. Missing falls back to the dev constant; production requires an explicit value so an env-var typo doesn't silently revert to a stale number. Refs: STREAM_1_AI_CREDITS_SPEC.md §0.",
       },
     ];
     // Audit A276-F3-P3-4 — distinguish "missing" (var unset / blank) from
@@ -3125,10 +3193,7 @@ export function assertEnv(
       // no-op at runtime in at least one consumer) is rejected at boot.
       // Presence-only entries (no minLength) keep their original
       // behaviour: any non-empty trimmed value passes here.
-      if (
-        typeof v.minLength === 'number' &&
-        raw.trim().length < v.minLength
-      ) {
+      if (typeof v.minLength === 'number' && raw.trim().length < v.minLength) {
         tooShort.push({
           name: v.name,
           reason: v.reason,
@@ -3172,10 +3237,7 @@ export function assertEnv(
       prodBlockerSegments.push(
         `Production-required env config is set but too short: ` +
           tooShort
-            .map(
-              (v) =>
-                `${v.name} is ${v.actualLength} chars (need ≥${v.minLength}) — ${v.reason}`,
-            )
+            .map((v) => `${v.name} is ${v.actualLength} chars (need ≥${v.minLength}) — ${v.reason}`)
             .join('; '),
       );
       prodBlockerVars.push(...tooShort.map((v) => v.name));
@@ -3207,12 +3269,20 @@ export function assertEnv(
         const seg = prodBlockerSegments[0];
         logger.error(seg);
         // Map the segment back to its original code for back-compat.
-        const code: 'ENV_PROD_HARDENED_MISSING' | 'ENV_PROD_HARDENED_TOO_SHORT' | 'ENV_MISSING_PROD' | 'ENV_PLACEHOLDER_PROD' | 'ENV_VALIDATION_PROD' =
-          missing.length ? 'ENV_PROD_HARDENED_MISSING'
-          : tooShort.length ? 'ENV_PROD_HARDENED_TOO_SHORT'
-          : result.missingProd.length ? 'ENV_MISSING_PROD'
-          : result.placeholderProd.length ? 'ENV_PLACEHOLDER_PROD'
-          : 'ENV_VALIDATION_PROD';
+        const code:
+          | 'ENV_PROD_HARDENED_MISSING'
+          | 'ENV_PROD_HARDENED_TOO_SHORT'
+          | 'ENV_MISSING_PROD'
+          | 'ENV_PLACEHOLDER_PROD'
+          | 'ENV_VALIDATION_PROD' = missing.length
+          ? 'ENV_PROD_HARDENED_MISSING'
+          : tooShort.length
+            ? 'ENV_PROD_HARDENED_TOO_SHORT'
+            : result.missingProd.length
+              ? 'ENV_MISSING_PROD'
+              : result.placeholderProd.length
+                ? 'ENV_PLACEHOLDER_PROD'
+                : 'ENV_VALIDATION_PROD';
         throw new EnvValidationError(seg, {
           code,
           variables: prodBlockerVars,
