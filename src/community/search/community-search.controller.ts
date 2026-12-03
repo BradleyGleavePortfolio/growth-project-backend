@@ -29,7 +29,9 @@ import { CommunitySearchService } from './community-search.service';
 import { SearchIndexerService } from './search-indexer.service';
 import {
   ReindexTargetSchema,
+  type SearchGroupsResponse,
   SearchQuerySchema,
+  type SearchResponse,
 } from './community-search.dto';
 
 // SPACE-404-CLASS (operator ruling 6353734516 on b#1137): the same 404 the
@@ -61,13 +63,15 @@ export class CommunitySearchController {
 
   // ── Search (master + slice flag guard) ───────────────────────────────────
 
+  // COMMUNITY-SEARCH-BE: ?view=groups answers version 2 (the Search page's groups); otherwise version 1.
+  query(
+    req: AuthedRequest,
+    workspaceId: string,
+    rawQuery: { view: 'groups' },
+  ): Promise<SearchGroupsResponse>;
+  query(req: AuthedRequest, workspaceId: string, rawQuery: unknown): Promise<SearchResponse>;
   @Get('workspaces/:workspaceId/search')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunitySearchEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunitySearchEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: {
@@ -80,20 +84,17 @@ export class CommunitySearchController {
     @Param('workspaceId', new ParseUUIDPipe({ version: '4' }))
     workspaceId: string,
     @Query() rawQuery: unknown,
-  ) {
+  ): Promise<SearchResponse | SearchGroupsResponse> {
     const query = parseOrThrow(SearchQuerySchema, rawQuery);
+    // Version 2 (the Search page's spaces, people and messages) only on ?view=groups; version 1 is unchanged.
+    if (query.view === 'groups') return this.search.searchGroups(req.user, workspaceId, query);
     return this.search.search(req.user, workspaceId, query);
   }
 
   // ── Admin reindex (coach/owner only, flag-gated) ──────────────────────────
 
   @Post('workspaces/:workspaceId/search/reindex')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunitySearchEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunitySearchEnabledGuard)
   @Roles('coach', 'owner')
   @HttpCode(202)
   @Throttle({
@@ -128,11 +129,7 @@ export class CommunitySearchController {
       throw new NotFoundException(REINDEX_NOT_FOUND);
     }
     if (body.remove) {
-      await this.indexer.remove(
-        workspaceId,
-        body.kind,
-        body.targetId,
-      );
+      await this.indexer.remove(workspaceId, body.kind, body.targetId);
       return { accepted: true, removed: true };
     }
     const result = await this.indexer.index({
