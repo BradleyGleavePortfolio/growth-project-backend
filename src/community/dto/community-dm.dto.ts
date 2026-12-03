@@ -1,4 +1,4 @@
-import { IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { z } from 'zod';
 
@@ -18,6 +18,12 @@ export class SendDmDto {
   @MinLength(1, { message: 'DM body must not be empty' })
   @MaxLength(4000, { message: 'DM body must be 4000 characters or fewer' })
   body!: string;
+
+  // DM-PARITY-REPLY-BE (203-D67): a reply, as space chat's SendMessageDto. A live message of the same DM that this
+  // one answers; a reply to a reply joins the first message's thread.
+  @IsOptional()
+  @IsUUID('4')
+  parent_message_id?: string;
 }
 
 // ── Response schemas (Zod) ─────────────────────────────────────────────────
@@ -46,6 +52,22 @@ export const CommunityDmThreadListResponseSchema = z
   .strict();
 export type CommunityDmThreadListResponse = z.infer<typeof CommunityDmThreadListResponseSchema>;
 
+/** DM-PARITY-REPLY-BE (203-D67): a reply's quote, the phone's ParentSchema (space-chat/spaceChatApi.ts) key for key, as
+ *  space chat's `parent` (community-message.dto.ts) without the photo key (a DM has no photo). `gone` and the id alone
+ *  when the quoted message is deleted or no longer stored. */
+export const CommunityDmParentSchema = z
+  .object({
+    id: z.guid(),
+    gone: z.boolean(),
+    kind: z.enum(['text', 'voice', 'system', 'image']).nullable(),
+    sender_name: z.string().nullable(),
+    snippet: z.string().nullable(),
+    voice_duration_ms: z.number().int().nullable(),
+  })
+  .strict();
+
+export type CommunityDmParentView = z.infer<typeof CommunityDmParentSchema>;
+
 export const CommunityDmMessageSchema = z
   .object({
     id: z.guid(),
@@ -55,6 +77,8 @@ export const CommunityDmMessageSchema = z
     body: z.string().nullable(),
     created_at: z.string().datetime(),
     deleted: z.boolean(),
+    // DM-PARITY-REPLY-BE: the quoted message on a reply; null on a message that is no reply, or is deleted.
+    parent: CommunityDmParentSchema.nullable(),
   })
   .strict();
 

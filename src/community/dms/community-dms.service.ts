@@ -17,12 +17,14 @@ import { COMMUNITY_BROADCAST_EVENTS } from '../community-events';
 import { NotificationKind } from '../../notifications/notification-kind';
 import { CommunityDmsRepository } from './community-dms.repository';
 import { IDEMPOTENCY_KEY_REUSED, keyedSendId } from '../messages/message-idempotency';
+import { memberFirstName } from '../member-display-name';
 import {
   CommunityDmMessageListResponse,
   CommunityDmMessageListResponseSchema,
   CommunityDmMessageResponse,
   CommunityDmMessageResponseSchema,
   CommunityDmMessageView,
+  CommunityDmParentView,
   CommunityDmThreadListResponse,
   CommunityDmThreadListResponseSchema,
   CommunityDmThreadResponse,
@@ -44,6 +46,27 @@ const DM_NOT_FOUND = DM_UNAVAILABLE;
 const DM_DISABLED = {
   error: 'forbidden',
   code: 'community.dm.disabled',
+} as const;
+
+// DM-PARITY-REPLY-BE (203-D67, #ALM-E56 "DM's should be as close to spaces as possible"): a DM message's own
+// refusals, quote length and gone quote are space chat's (community-messages.service.ts), word for word.
+const MESSAGE_NOT_FOUND = {
+  error: 'not_found',
+  code: 'community.message.not_found',
+} as const;
+const NOT_AUTHOR = {
+  error: 'forbidden',
+  code: 'community.message.not_author',
+} as const;
+/** How much of the answered message a reply quotes (space chat's QUOTE_CHARS), in characters, not UTF-16 units. */
+const QUOTE_CHARS = 120;
+/** A quote of a message that is deleted or no longer stored says only that (space chat's GONE). */
+const GONE = {
+  gone: true,
+  kind: null,
+  sender_name: null,
+  snippet: null,
+  voice_duration_ms: null,
 } as const;
 
 /** C10RT: the DM rule, for reading a DM (authoriseDm) and for who hears a DM row's reaction pings.
@@ -189,7 +212,10 @@ export class CommunityDmsService {
     private readonly safety: CommunitySafetyService,
   ) {}
 
-  private messageView(m: CommunityMessage): CommunityDmMessageView {
+  private messageView(
+    m: CommunityMessage,
+    parent: CommunityDmParentView | null,
+  ): CommunityDmMessageView {
     return {
       id: m.id,
       thread_id: m.dm_key ?? '',
@@ -198,7 +224,75 @@ export class CommunityDmsService {
       body: m.deleted_at ? null : m.body,
       created_at: m.created_at.toISOString(),
       deleted: m.deleted_at !== null,
+      parent,
     };
+  }
+
+  /**
+   * DM-PARITY-REPLY-BE (plan row 5): each row's `parent`, built as space chat's chatOf builds it, inside the one DM:
+   * the quoted message when it is live (quoteParents: this dm_key, not deleted), its sender's first name (no DM is
+   * a space open to all clients, memberName's one full-name place) and its first QUOTE_CHARS characters (none for a
+   * voice message); else the id and `gone` alone. Null for a row that answers nothing, and for a deleted row.
+   */
+  private async quotesFor(
+    dmKey: string,
+    rows: CommunityMessage[],
+  ): Promise<(m: CommunityMessage) => CommunityDmParentView | null> {
+    const ids = [
+      ...new Set(
+        rows.flatMap((m) => (m.parent_message_id && !m.deleted_at ? [m.parent_message_id] : [])),
+      ),
+    ];
+    const live = ids.length > 0 ? await this.dms.quoteParents(dmKey, ids) : [];
+    const parents = new Map(live.map((p) => [p.id, p]));
+    const names = await this.dms.namesOf(live.map((p) => p.sender_id));
+    return (m) => {
+      if (!m.parent_message_id || m.deleted_at) return null;
+      const p = parents.get(m.parent_message_id);
+      if (!p) return { id: m.parent_message_id, ...GONE };
+      const voice = p.kind === 'voice';
+      return {
+        id: p.id,
+        gone: false,
+        kind: p.kind,
+        sender_name: memberFirstName(names.get(p.sender_id)),
+        snippet: voice
+          ? null
+          : Array.from(p.body ?? '')
+              .slice(0, QUOTE_CHARS)
+              .join(''),
+        voice_duration_ms: voice ? p.voice_duration_ms : null,
+      };
+    };
+  }
+
+  /** One row's answer, its quote included. */
+  private async viewOne(dmKey: string, m: CommunityMessage): Promise<CommunityDmMessageView> {
+    return this.messageView(m, (await this.quotesFor(dmKey, [m]))(m));
+  }
+
+  /**
+   * DM-PARITY-REPLY-BE (plan row 5): a reply's parent, space chat's replyParent for one DM. The tapped message and
+   * its thread's first message are each a live message of this DM (findInThread: the same dm_key, scope 'dm'); a
+   * reply to a reply joins the first message's thread (one level). A missing, deleted or other place's message is
+   * the message 404 (no new words). Asked after the DM rule (authoriseDm), so a block is refused first.
+   */
+  private async replyParent(
+    dmKey: string,
+    parentId: string | undefined,
+  ): Promise<{ id: string; at: Date } | null> {
+    if (!parentId) return null;
+    const tapped = await this.liveParent(dmKey, parentId);
+    const root = tapped.parent_message_id
+      ? await this.liveParent(dmKey, tapped.parent_message_id)
+      : tapped;
+    return { id: root.id, at: root.created_at };
+  }
+
+  private async liveParent(dmKey: string, messageId: string): Promise<CommunityMessage> {
+    const m = await this.dms.findInThread(dmKey, messageId);
+    if (!m || m.deleted_at) throw new NotFoundException(MESSAGE_NOT_FOUND);
+    return m;
   }
 
   private parsePage(limit: string | undefined): number {
@@ -259,20 +353,30 @@ export class CommunityDmsService {
     recipientId: string,
     body: string,
     idempotencyKey?: string | null,
+    parentId?: string,
   ): Promise<CommunityDmMessageResponse & { crisis_flag?: true }> {
     const { workspaceId, dmKey } = await this.authoriseDm(typedWorkspaceId, user, recipientId);
+    // DM-PARITY-REPLY-BE: a reply stores its thread's first message (replyParent), as space chat does.
+    const parent = await this.replyParent(dmKey, parentId);
     const screen = this.safety.screenText('dm', user.id, [body]);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same thread) answers with the first
     // message and repeats neither the realtime ping nor the push; the same key on other words is refused (409).
     const keyedId = idempotencyKey ? keyedSendId('dm', user.id, dmKey, idempotencyKey) : null;
     const sentBefore = keyedId ? await this.dms.findById(keyedId) : null;
     if (sentBefore)
-      return { ...this.replay(sentBefore, user, dmKey, body), ...crisisField(screen) };
-    const params = { workspaceId, dmKey, senderId: user.id, recipientId, body };
+      return {
+        ...(await this.replay(sentBefore, user, dmKey, body, parent)),
+        ...crisisField(screen),
+      };
+    const params = { workspaceId, dmKey, senderId: user.id, recipientId, body, parent };
     const { row: created, replayed } = keyedId
       ? await this.dms.createKeyedDm(keyedId, params)
       : { row: await this.dms.createDm(params), replayed: false };
-    if (replayed) return { ...this.replay(created, user, dmKey, body), ...crisisField(screen) };
+    if (replayed)
+      return {
+        ...(await this.replay(created, user, dmKey, body, parent)),
+        ...crisisField(screen),
+      };
     // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
     void this.safety.alertStaff(screen, created.id);
     // v1-4 post-write tail (after gateDmRead, inside authoriseDm). Best-effort
@@ -304,22 +408,64 @@ export class CommunityDmsService {
       workspaceId,
     });
     const answer = CommunityDmMessageResponseSchema.parse({
-      message: this.messageView(created),
+      message: await this.viewOne(dmKey, created),
     });
     return { ...answer, ...crisisField(screen) };
   }
 
-  /** SEND-ONCE-SERVER: the first DM under a key, answered again only for the same author, thread and words. */
-  private replay(
+  /** SEND-ONCE-SERVER: the first DM under a key, answered again only for the same author, thread and words;
+   *  DM-PARITY-REPLY-BE: and the same quoted message (space chat's replay rule). */
+  private async replay(
     row: CommunityMessage,
     user: User,
     dmKey: string,
     body: string,
-  ): CommunityDmMessageResponse {
+    parent: { id: string; at: Date } | null,
+  ): Promise<CommunityDmMessageResponse> {
     const same =
-      row.sender_id === user.id && row.scope === 'dm' && row.dm_key === dmKey && row.body === body;
+      row.sender_id === user.id &&
+      row.scope === 'dm' &&
+      row.dm_key === dmKey &&
+      row.body === body &&
+      row.parent_message_id === (parent?.id ?? null);
     if (!same) throw new ConflictException(IDEMPOTENCY_KEY_REUSED);
-    return CommunityDmMessageResponseSchema.parse({ message: this.messageView(row) });
+    return CommunityDmMessageResponseSchema.parse({ message: await this.viewOne(dmKey, row) });
+  }
+
+  /**
+   * DM-PARITY-REPLY-BE (203-D67, plan row 8): each person deletes their own DM message, as space chat's remove does
+   * for its author: deleted_at set and hidden (softDelete), removed_by stays null, so the message drops from both
+   * people's lists (listThread). The DM rule first (authoriseDm: a block either way is its 403); then a message of
+   * this DM (findInThread), else the message 404; the other person's message is 403 not_author. One already
+   * deleted answers the same again and does nothing else. Both people get one ids-only refetch ping (the DM's
+   * message-created signal, as send), never the words.
+   */
+  async remove(
+    user: User,
+    typedWorkspaceId: string,
+    recipientId: string,
+    messageId: string,
+  ): Promise<CommunityDmMessageResponse> {
+    const { dmKey } = await this.authoriseDm(typedWorkspaceId, user, recipientId);
+    const m = await this.dms.findInThread(dmKey, messageId);
+    if (!m) throw new NotFoundException(MESSAGE_NOT_FOUND);
+    if (m.sender_id !== user.id) throw new ForbiddenException(NOT_AUTHOR);
+    if (m.deleted_at) {
+      return CommunityDmMessageResponseSchema.parse({ message: this.messageView(m, null) });
+    }
+    const deleted = await this.dms.softDelete(m);
+    void this.realtime.broadcastCommunityEvent(
+      { people: [user.id, recipientId] },
+      COMMUNITY_BROADCAST_EVENTS.messageCreated,
+      {
+        id: deleted.id,
+        cohortId: deleted.dm_key ?? dmKey,
+        authorId: deleted.sender_id,
+        createdAt: deleted.created_at.toISOString(),
+      },
+      { distinctId: user.id, channelKind: 'user' },
+    );
+    return CommunityDmMessageResponseSchema.parse({ message: this.messageView(deleted, null) });
   }
 
   async listThread(
@@ -334,8 +480,9 @@ export class CommunityDmsService {
       before: this.parseBefore(query.before),
       limit: this.parsePage(query.limit),
     });
+    const quote = await this.quotesFor(dmKey, rows);
     return CommunityDmMessageListResponseSchema.parse({
-      messages: rows.map((m) => this.messageView(m)),
+      messages: rows.map((m) => this.messageView(m, quote(m))),
     });
   }
 

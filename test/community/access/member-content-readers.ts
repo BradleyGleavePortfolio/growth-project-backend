@@ -1070,7 +1070,8 @@ const ROWS: RegisteredReader[] = [
     {
       block: 'assertDmOpen: assertDmAllowed (403 blocked_by_you / blocked_by_them)',
       ban: 'assertDmOpen: membershipInWorkspace (community_can_access) for both people, or for the client when the other is the workspace coach (isCoachWithClient), or the former client’s own ban (formerClientsIn: app.community_dm_former_client)',
-      removed: 'deleted_at null',
+      removed:
+        'deleted_at null, or (DM-PARITY-REPLY-BE, space chat’s list rule) a moderation removal (removed_by_user_id set) listed as its placeholder with no words (messageView: body null)',
       departed:
         'assertDmOpen: membershipInWorkspace for both people, or for the client of the workspace coach (isCoachWithClient: clientOf), or (203-D12) the workspace coach and a former client still in the community who already holds a thread with them (formerClientsIn: app.community_dm_former_client)',
     },
@@ -1083,6 +1084,29 @@ const ROWS: RegisteredReader[] = [
     'check',
     'DM row lookup (callers run assertDmOpen)',
     allNa(NA_CHECK),
+  ),
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.findInThread',
+    ['CommunityMessage'],
+    'check',
+    'DM row lookup inside one DM (dm_key, scope dm): a reply’s parent, the message to delete (callers run assertDmOpen; DM-PARITY-REPLY-BE)',
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.quoteParents',
+    ['CommunityMessage'],
+    'shown',
+    'DM reply quotes: the quoted message’s first 120 characters and its sender’s first name (DM-PARITY-REPLY-BE)',
+    {
+      block:
+        'assertDmOpen: assertDmAllowed (403 blocked_by_you / blocked_by_them) before the page or the answer is read',
+      ban: 'assertDmOpen, as listThread: both people still hold the place the DM rule opens',
+      removed: 'deleted_at null: a deleted or removed quoted message reads gone (its id only)',
+      departed:
+        'assertDmOpen, as listThread; and only rows of this DM (dm_key), so a quote names one of its two people',
+    },
   ),
   r(
     'community/dms/community-dms.repository.ts',
@@ -1512,8 +1536,13 @@ const CALLERS: Record<string, string[]> = {
   ],
   'CommunityDmsRepository.createKeyedDm': ['CommunityDmsService.send'],
   'CommunityDmsRepository.findById': ['CommunityDmsService.send'],
+  'CommunityDmsRepository.findInThread': [
+    'CommunityDmsService.liveParent',
+    'CommunityDmsService.remove',
+  ],
   'CommunityDmsRepository.listThread': ['CommunityDmsService.listThread'],
   'CommunityDmsRepository.listThreadsForUser': ['CommunityDmsService.listThreads'],
+  'CommunityDmsRepository.quoteParents': ['CommunityDmsService.quotesFor'],
   'CommunityMessagesRepository.chatExtras': ['CommunityMessagesService.chatOf'],
   'CommunityMessagesRepository.createKeyedCohortMessage': ['CommunityMessagesService.send'],
   'CommunityMessagesRepository.createKeyedComment': ['CommunityPostsService.addComment'],

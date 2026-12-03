@@ -69,9 +69,37 @@ export class CommunityDmsRepository {
     return this.prisma.communityMessage.findFirst({ where: { id: messageId } });
   }
 
+  /** DM-PARITY-REPLY-BE (203-D67): a message of this DM by id (the same dm_key, scope 'dm'), deleted or not; null for
+   *  any other place's message. Its callers run the DM rule first (authoriseDm). */
+  async findInThread(dmKey: string, messageId: string): Promise<CommunityMessage | null> {
+    return this.prisma.communityMessage.findFirst({
+      where: { id: messageId, dm_key: dmKey, scope: 'dm' },
+    });
+  }
+
+  /** DM-PARITY-REPLY-BE: the live messages of this DM among `ids`, the quotes a page's replies name (space chat's
+   *  chatExtras parents, inside the one DM). A deleted or removed one is left out, so its quote reads gone. */
+  async quoteParents(dmKey: string, ids: string[]): Promise<CommunityMessage[]> {
+    return this.prisma.communityMessage.findMany({
+      where: { id: { in: ids }, dm_key: dmKey, scope: 'dm', deleted_at: null },
+    });
+  }
+
+  /** DM-PARITY-REPLY-BE: the author's own delete, space chat's softDelete (community-messages.repository.ts): deleted_at
+   *  set and hidden; removed_by stays null, as in space. */
+  async softDelete(
+    message: Pick<CommunityMessage, 'id' | 'created_at'>,
+  ): Promise<CommunityMessage> {
+    return this.prisma.communityMessage.update({
+      where: { id_created_at: { id: message.id, created_at: message.created_at } },
+      data: { deleted_at: new Date(), visibility: 'hidden' },
+    });
+  }
+
   /**
    * Messages in a DM thread newest-first, cursor-paginated by created_at.
-   * Soft-deleted rows are excluded.
+   * DM-PARITY-REPLY-BE (203-D67): space chat's list rule (listCohortMessages): a message its author deleted drops;
+   * a moderation removal (removed_by set) stays as its placeholder (no words: messageView).
    */
   async listThread(params: {
     dmKey: string;
@@ -82,7 +110,7 @@ export class CommunityDmsRepository {
       where: {
         dm_key: params.dmKey,
         scope: 'dm',
-        deleted_at: null,
+        OR: [{ deleted_at: null }, { removed_by_user_id: { not: null } }],
         ...(params.before ? { created_at: { lt: params.before } } : {}),
       },
       orderBy: { created_at: 'desc' },
@@ -135,6 +163,8 @@ type NewDm = {
   senderId: string;
   recipientId: string;
   body: string;
+  /** DM-PARITY-REPLY-BE: the quoted message (replyParent's first message of the thread), or none. */
+  parent?: { id: string; at: Date } | null;
 };
 
 function dmData(params: NewDm) {
@@ -147,5 +177,7 @@ function dmData(params: NewDm) {
     recipient_user_id: params.recipientId,
     body: params.body,
     visibility: 'active',
+    parent_message_id: params.parent?.id ?? null,
+    parent_message_at: params.parent?.at ?? null,
   } satisfies Prisma.CommunityMessageUncheckedCreateInput;
 }
