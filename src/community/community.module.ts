@@ -39,6 +39,9 @@ import { CommunityCohortWriteRepository } from './cohorts/community-cohort-write
 import { CommunityCohortMembersController } from './cohorts/community-cohort-members.controller';
 import { CommunityCohortMembersService } from './cohorts/community-cohort-members.service';
 import { CommunityCohortMembersRepository } from './cohorts/community-cohort-members.repository';
+// COMMUNITY-PACKAGE-REACH-BE: the clients a package space would open to (S2_v3_packages' total line).
+import { CommunityPackageReachController } from './cohorts/community-package-reach.controller';
+import { CommunityPackageReachService } from './cohorts/community-package-reach.service';
 import { CommunityCoachInboxController } from './inbox/community-coach-inbox.controller';
 import { CommunityCoachInboxService } from './inbox/community-coach-inbox.service';
 import { CommunityCoachInboxRepository } from './inbox/community-coach-inbox.repository';
@@ -114,6 +117,7 @@ import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.modu
     CommunitySafetyController,
     CommunityCohortWriteController,
     CommunityCohortMembersController,
+    CommunityPackageReachController,
     CommunityCoachInboxController,
     CommunityCoachEmptyStatesController,
     CommunityChallengesController,
@@ -147,6 +151,7 @@ import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.modu
     CommunityCohortWriteRepository,
     CommunityCohortMembersService,
     CommunityCohortMembersRepository,
+    CommunityPackageReachService,
     CommunityCoachInboxService,
     CommunityCoachInboxRepository,
     VoicePolicyService,
