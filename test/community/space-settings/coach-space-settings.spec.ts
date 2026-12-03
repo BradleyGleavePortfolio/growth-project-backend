@@ -626,8 +626,10 @@ describe('COACH-SPACE-SETTINGS-BE 4: first_run on GET /community/me', () => {
       findCohortsForUser: jest.fn(async () => []),
       coachFirstRun: jest.fn(async () => on),
     };
+    // With the member-DM switch on, a client's /me also asks which communities she could keep a thread with a coach
+    // she left in (formerCoachDms): none here, a client who never moved.
     const service = new CommunityService(
-      stub({}),
+      stub({ communityMembership: { findMany: jest.fn(async () => []) } }),
       stub<CommunityRepository>(repo),
       safetyWithBlocks(),
     );
@@ -651,10 +653,14 @@ describe('COACH-SPACE-SETTINGS-BE 4: first_run on GET /community/me', () => {
   });
 
   it('a client and the platform owner get no first_run, and the coach query never runs', async () => {
-    for (const who of [stub<User>({ ...client, coach_id: null }), platformOwner]) {
-      const h = meHarness(true);
-      expect(firstRun(await h.service.getMe(who))).toBe('absent');
-      expect(h.repo.coachFirstRun).not.toHaveBeenCalled();
+    // Both states of the member-DM switch (the "All switches on" job turns it on).
+    for (const dm of ['false', 'true']) {
+      process.env.FEATURE_COMMUNITY_DM = dm;
+      for (const who of [stub<User>({ ...client, coach_id: null }), platformOwner]) {
+        const h = meHarness(true);
+        expect(firstRun(await h.service.getMe(who))).toBe('absent');
+        expect(h.repo.coachFirstRun).not.toHaveBeenCalled();
+      }
     }
   });
 
