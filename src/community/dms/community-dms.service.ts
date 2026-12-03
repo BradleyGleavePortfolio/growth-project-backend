@@ -1,4 +1,9 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type {
   CommunityMembership,
   CommunityMessage,
@@ -23,7 +28,11 @@ import {
   CommunityDmThreadResponse,
   CommunityDmThreadResponseSchema,
 } from '../dto/community-dm.dto';
-import { CommunitySafetyService, DM_UNAVAILABLE, crisisField } from '../safety/community-safety.service';
+import {
+  CommunitySafetyService,
+  DM_UNAVAILABLE,
+  crisisField,
+} from '../safety/community-safety.service';
 
 const DEFAULT_PAGE = 30;
 const MAX_PAGE = 100;
@@ -48,18 +57,36 @@ const DM_DISABLED = {
  * co-coach or assistant row, another coach, the platform owner role and a sub-coach need their own
  * membership as before. Throws the refusal `a` gets; returns a's and b's memberships (null in the coach's
  * slot, which gateDmRead resolves to the workspace's default; a former client's dmSettingRow). */
-export async function assertDmOpen(access: CommunityAccessService, safety: CommunitySafetyService,
-  workspaceId: string, a: string, b: string): Promise<Array<CommunityMembership | null>> {
-  const [ma, mb] = await Promise.all([a, b].map((p) => access.membershipInWorkspace(workspaceId, p)));
-  const open = ma && mb ? true
-    : ma ? await access.isCoachWithClient(workspaceId, b, a)
-    : mb ? await access.isCoachWithClient(workspaceId, a, b)
-    : false;
-  const former = open ? new Set<string>() : await access.formerClientsIn(workspaceId, [[a, b], [b, a]]);
+export async function assertDmOpen(
+  access: CommunityAccessService,
+  safety: CommunitySafetyService,
+  workspaceId: string,
+  a: string,
+  b: string,
+): Promise<Array<CommunityMembership | null>> {
+  const [ma, mb] = await Promise.all(
+    [a, b].map((p) => access.membershipInWorkspace(workspaceId, p)),
+  );
+  const open =
+    ma && mb
+      ? true
+      : ma
+        ? await access.isCoachWithClient(workspaceId, b, a)
+        : mb
+          ? await access.isCoachWithClient(workspaceId, a, b)
+          : false;
+  const former = open
+    ? new Set<string>()
+    : await access.formerClientsIn(workspaceId, [
+        [a, b],
+        [b, a],
+      ]);
   if (!open && former.size === 0) throw new NotFoundException(DM_NOT_FOUND);
   await safety.assertDmAllowed(a, b);
   if (open) return [ma, mb];
-  return Promise.all([a, b].map((p) => (former.has(p) ? access.dmSettingRow(workspaceId, p) : null)));
+  return Promise.all(
+    [a, b].map((p) => (former.has(p) ? access.dmSettingRow(workspaceId, p) : null)),
+  );
 }
 
 /** COMMUNITY-DM-FORMER-REACH-BE: the former-client arm of the DM rule for `userId` in `workspace`, in one place (listThreads
@@ -67,13 +94,20 @@ export async function assertDmOpen(access: CommunityAccessService, safety: Commu
  * opens (`membership`, membershipInWorkspace's row: the member arm), or formerClientsIn (b#1251) does not hold; 'off' when
  * their DMs resolve off (gateDmRead's rule on dmSettingRow); 'blocked' when a block either way stands between them and
  * the coach (listThreads drops the thread); else 'open'. Reads the rule, never changes it. */
-export async function formerClientArm(access: CommunityAccessService, safety: CommunitySafetyService,
-  workspace: Pick<CommunityWorkspace, 'id' | 'coach_id' | 'dm_enabled_default'>, userId: string,
-  membership: CommunityMembership | null): Promise<'none' | 'off' | 'blocked' | 'open'> {
+export async function formerClientArm(
+  access: CommunityAccessService,
+  safety: CommunitySafetyService,
+  workspace: Pick<CommunityWorkspace, 'id' | 'coach_id' | 'dm_enabled_default'>,
+  userId: string,
+  membership: CommunityMembership | null,
+): Promise<'none' | 'off' | 'blocked' | 'open'> {
   if (workspace.coach_id === userId || membership) return 'none';
-  if (!(await access.formerClientsIn(workspace.id, [[workspace.coach_id, userId]])).has(userId)) return 'none';
+  if (!(await access.formerClientsIn(workspace.id, [[workspace.coach_id, userId]])).has(userId))
+    return 'none';
   if (!resolveDmEnabled(await access.dmSettingRow(workspace.id, userId), workspace)) return 'off';
-  return (await safety.filterBlocked(userId, [workspace.coach_id], (id) => id)).length > 0 ? 'open' : 'blocked';
+  return (await safety.filterBlocked(userId, [workspace.coach_id], (id) => id)).length > 0
+    ? 'open'
+    : 'blocked';
 }
 
 /**
@@ -106,8 +140,13 @@ function resolveDmEnabled(
 /** FR-1174: the full DM read rule, for `a` reading the DM with `b` (authoriseDm, and the coach ack
  * routes on a DM row): not oneself, assertDmOpen, then DMs effectively on for both. Throws the
  * refusal `a` gets (404 DM_NOT_FOUND, or 403 DM_DISABLED). */
-export async function assertDmReadable(access: CommunityAccessService, safety: CommunitySafetyService,
-  workspace: Pick<CommunityWorkspace, 'id' | 'dm_enabled_default'>, a: string, b: string): Promise<void> {
+export async function assertDmReadable(
+  access: CommunityAccessService,
+  safety: CommunitySafetyService,
+  workspace: Pick<CommunityWorkspace, 'id' | 'dm_enabled_default'>,
+  a: string,
+  b: string,
+): Promise<void> {
   if (a === b) throw new NotFoundException(DM_NOT_FOUND);
   for (const m of await assertDmOpen(access, safety, workspace.id, a, b)) gateDmRead(m, workspace);
 }
@@ -190,7 +229,10 @@ export class CommunityDmsService {
     const workspace = await this.access.findWorkspace(workspaceId);
     if (!workspace) throw new NotFoundException(DM_NOT_FOUND);
     await assertDmReadable(this.access, this.safety, workspace, sender.id, recipientId);
-    return { workspaceId: workspace.id, dmKey: CommunityDmsRepository.dmKey(workspace.id, sender.id, recipientId) };
+    return {
+      workspaceId: workspace.id,
+      dmKey: CommunityDmsRepository.dmKey(workspace.id, sender.id, recipientId),
+    };
   }
 
   async openThread(
@@ -224,7 +266,8 @@ export class CommunityDmsService {
     // message and repeats neither the realtime ping nor the push; the same key on other words is refused (409).
     const keyedId = idempotencyKey ? keyedSendId('dm', user.id, dmKey, idempotencyKey) : null;
     const sentBefore = keyedId ? await this.dms.findById(keyedId) : null;
-    if (sentBefore) return { ...this.replay(sentBefore, user, dmKey, body), ...crisisField(screen) };
+    if (sentBefore)
+      return { ...this.replay(sentBefore, user, dmKey, body), ...crisisField(screen) };
     const params = { workspaceId, dmKey, senderId: user.id, recipientId, body };
     const { row: created, replayed } = keyedId
       ? await this.dms.createKeyedDm(keyedId, params)
@@ -267,8 +310,14 @@ export class CommunityDmsService {
   }
 
   /** SEND-ONCE-SERVER: the first DM under a key, answered again only for the same author, thread and words. */
-  private replay(row: CommunityMessage, user: User, dmKey: string, body: string): CommunityDmMessageResponse {
-    const same = row.sender_id === user.id && row.scope === 'dm' && row.dm_key === dmKey && row.body === body;
+  private replay(
+    row: CommunityMessage,
+    user: User,
+    dmKey: string,
+    body: string,
+  ): CommunityDmMessageResponse {
+    const same =
+      row.sender_id === user.id && row.scope === 'dm' && row.dm_key === dmKey && row.body === body;
     if (!same) throw new ConflictException(IDEMPOTENCY_KEY_REUSED);
     return CommunityDmMessageResponseSchema.parse({ message: this.messageView(row) });
   }
@@ -319,12 +368,19 @@ export class CommunityDmsService {
     const kept = new Set<string>(arm === 'open' ? [workspace.coach_id] : []);
     const keep = coach
       ? async (others: string[]) => {
-        const [clients, formers] = await Promise.all([this.dms.clientsAmong(user.id, others),
-          this.access.formerClientsIn(workspaceId, others.map((o) => [user.id, o] as const))]);
-        for (const o of formers) kept.add(o);
-        return new Set([...clients, ...formers]);
-      }
-      : former ? async () => kept : undefined;
+          const [clients, formers] = await Promise.all([
+            this.dms.clientsAmong(user.id, others),
+            this.access.formerClientsIn(
+              workspaceId,
+              others.map((o) => [user.id, o] as const),
+            ),
+          ]);
+          for (const o of formers) kept.add(o);
+          return new Set([...clients, ...formers]);
+        }
+      : former
+        ? async () => kept
+        : undefined;
     const rows = await this.dms.listThreadsForUser({
       workspaceId,
       userId: user.id,
@@ -335,16 +391,28 @@ export class CommunityDmsService {
     // "Dissapear": a block either way drops the thread from both lists (no row, no name, no time);
     // unblock brings it back. Opening it another way answers 403 blocked_by_you / blocked_by_them.
     // A coach and former client's thread (203-D12) gets the block alone: their test already holds the rest.
-    const other = (m: CommunityMessage) => (m.sender_id === user.id ? m.recipient_user_id : m.sender_id);
+    const other = (m: CommunityMessage) =>
+      m.sender_id === user.id ? m.recipient_user_id : m.sender_id;
     const [placed, pairs] = await Promise.all([
-      this.safety.filterBlocked(user.id, rows.filter((m) => !kept.has(other(m) ?? '')), other, (m) => [m.workspace_id, null]),
-      this.safety.filterBlocked(user.id, rows.filter((m) => kept.has(other(m) ?? '')), other),
+      this.safety.filterBlocked(
+        user.id,
+        rows.filter((m) => !kept.has(other(m) ?? '')),
+        other,
+        (m) => [m.workspace_id, null],
+      ),
+      this.safety.filterBlocked(
+        user.id,
+        rows.filter((m) => kept.has(other(m) ?? '')),
+        other,
+      ),
     ]);
     const shown = new Set([...placed, ...pairs]);
     const visible = rows.filter((m) => shown.has(m));
     // COMMUNITY-DM-FORMER-REACH-BE: the workspace coach's own list names each row's other person (their stored name,
     // trimmed; null when blank or absent), former clients included; nobody else's list carries a name.
-    const names = coach ? await this.dms.namesOf(visible.map((m) => other(m) ?? '')) : new Map<string, string>();
+    const names = coach
+      ? await this.dms.namesOf(visible.map((m) => other(m) ?? ''))
+      : new Map<string, string>();
     return CommunityDmThreadListResponseSchema.parse({
       threads: visible.map((m) => ({
         thread_id: m.dm_key ?? '',

@@ -32,10 +32,18 @@ export class CommunityDmsRepository {
 
   /** SEND-ONCE-SERVER: a DM under an Idempotency-Key, by the space chat's rule (keyedWrite): the first row with
    *  the keyed id (`replayed`), else a new one with it. */
-  async createKeyedDm(id: string, params: NewDm): Promise<{ row: CommunityMessage; replayed: boolean }> {
+  async createKeyedDm(
+    id: string,
+    params: NewDm,
+  ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     return this.prisma.$transaction((tx) =>
-      keyedWrite(tx, id, () => tx.communityMessage.findFirst({ where: { id } }), () =>
-        tx.communityMessage.create({ data: { ...dmData(params), id } })));
+      keyedWrite(
+        tx,
+        id,
+        () => tx.communityMessage.findFirst({ where: { id } }),
+        () => tx.communityMessage.create({ data: { ...dmData(params), id } }),
+      ),
+    );
   }
 
   /** COACH-DM-BE (rule D's roster rule, community-public-row.ts): the people among `ids` who are the viewer's current clients. */
@@ -46,8 +54,15 @@ export class CommunityDmsRepository {
   /** COMMUNITY-DM-FORMER-REACH-BE: the stored name of each of `ids` (User.name, trimmed); a blank or missing name is left out. */
   async namesOf(ids: string[]): Promise<Map<string, string>> {
     if (ids.length === 0) return new Map();
-    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } });
-    return new Map(users.flatMap((u): Array<[string, string]> => (u.name?.trim() ? [[u.id, u.name.trim()]] : [])));
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(ids)] } },
+      select: { id: true, name: true },
+    });
+    return new Map(
+      users.flatMap(
+        (u): Array<[string, string]> => (u.name?.trim() ? [[u.id, u.name.trim()]] : []),
+      ),
+    );
   }
 
   async findById(messageId: string): Promise<CommunityMessage | null> {
@@ -93,15 +108,13 @@ export class CommunityDmsRepository {
         workspace_id: params.workspaceId,
         scope: 'dm',
         deleted_at: null,
-        OR: [
-          { sender_id: params.userId },
-          { recipient_user_id: params.userId },
-        ],
+        OR: [{ sender_id: params.userId }, { recipient_user_id: params.userId }],
       },
       orderBy: { created_at: 'desc' },
     });
     // Asked of every row before the page is cut, so threads off the roster never shorten page one (KT-10).
-    const other = (r: CommunityMessage) => (r.sender_id === params.userId ? r.recipient_user_id : r.sender_id) ?? '';
+    const other = (r: CommunityMessage) =>
+      (r.sender_id === params.userId ? r.recipient_user_id : r.sender_id) ?? '';
     const roster = params.keep ? await params.keep([...new Set(rows.map(other))]) : null;
     const seen = new Set<string>();
     const latest: CommunityMessage[] = [];
@@ -116,7 +129,13 @@ export class CommunityDmsRepository {
   }
 }
 
-type NewDm = { workspaceId: string; dmKey: string; senderId: string; recipientId: string; body: string };
+type NewDm = {
+  workspaceId: string;
+  dmKey: string;
+  senderId: string;
+  recipientId: string;
+  body: string;
+};
 
 function dmData(params: NewDm) {
   return {

@@ -39,12 +39,7 @@ export class CommunityDmsController {
   constructor(private readonly dms: CommunityDmsService) {}
 
   @Get('workspaces/:workspaceId/dms')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   async listThreads(
     @Request() req: AuthedRequest,
@@ -55,12 +50,7 @@ export class CommunityDmsController {
   }
 
   @Post('workspaces/:workspaceId/dms')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_DM_PER_MIN },
@@ -74,12 +64,7 @@ export class CommunityDmsController {
   }
 
   @Get('workspaces/:workspaceId/dms/:recipientId/messages')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   async listThread(
     @Request() req: AuthedRequest,
@@ -95,12 +80,7 @@ export class CommunityDmsController {
   }
 
   @Post('workspaces/:workspaceId/dms/:recipientId/messages')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_DM_PER_MIN },
