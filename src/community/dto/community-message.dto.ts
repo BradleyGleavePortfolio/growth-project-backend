@@ -209,9 +209,7 @@ export const CommunityMessageResponseSchema = z
   })
   .strict();
 
-export type CommunityMessageResponse = z.infer<
-  typeof CommunityMessageResponseSchema
->;
+export type CommunityMessageResponse = z.infer<typeof CommunityMessageResponseSchema>;
 
 export const CommunityMessageListResponseSchema = z
   .object({
@@ -220,6 +218,4 @@ export const CommunityMessageListResponseSchema = z
   })
   .strict();
 
-export type CommunityMessageListResponse = z.infer<
-  typeof CommunityMessageListResponseSchema
->;
+export type CommunityMessageListResponse = z.infer<typeof CommunityMessageListResponseSchema>;
