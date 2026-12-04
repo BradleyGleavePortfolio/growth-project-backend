@@ -1354,7 +1354,8 @@ describe('COMMUNITY-DM-FORMER-REACH-BE B: every DM push link names its community
           muteAllOnly: true,
           dedupeKey: key,
           otherUserId: from.id,
-          community: { workspaceId: wsId },
+          // FIX-DPRB-1 (b#1280 LS B1): and its DM message, so a push that waited is dropped once that is gone.
+          community: { workspaceId: wsId, dmMessageId: id },
         },
       });
     }
