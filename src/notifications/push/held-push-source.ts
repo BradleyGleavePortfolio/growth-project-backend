@@ -49,7 +49,8 @@ export interface HeldPushSource {
 }
 
 type Db = Pick<PrismaService, 'userBlock' | 'communityWorkspaceBan' | 'coachThreadState'>;
-type OwedDb = Pick<PrismaService, 'dunningState' | 'packageTrialNotice' | 'clientPurchase'> & WorkoutDb;
+type OwedDb = Pick<PrismaService, 'dunningState' | 'packageTrialNotice' | 'clientPurchase'> &
+  WorkoutDb;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 const id = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
@@ -76,7 +77,9 @@ export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
       : {}),
     ...(coachId && clientId ? { coachThread: { coachId, clientId } } : {}),
     ...(stateId ? { dunning: { stateId, ...(cycleKey ? { cycleKey } : {}) } } : {}),
-    ...(noticeId ? { trialNotice: { noticeId, cancelAtPeriodEnd: trial?.cancelAtPeriodEnd === true } } : {}),
+    ...(noticeId
+      ? { trialNotice: { noticeId, cancelAtPeriodEnd: trial?.cancelAtPeriodEnd === true } }
+      : {}),
     ...(localDate && DAY_KEY.test(localDate)
       ? { workoutReminder: { localDate, ...(assignmentId ? { assignmentId } : {}) } }
       : {}),
@@ -102,8 +105,12 @@ export async function heldPushStillOwed(
 ): Promise<'owed' | 'ended' | 'unread'> {
   try {
     if (source.dunning && !(await dunningPushStillDue(prisma, source.dunning))) return 'ended';
-    if (source.trialNotice && !(await trialPushStillDue(prisma, source.trialNotice, now))) return 'ended';
-    if (source.workoutReminder && !(await workoutReminderStillDue(prisma, userId, source.workoutReminder))) {
+    if (source.trialNotice && !(await trialPushStillDue(prisma, source.trialNotice, now)))
+      return 'ended';
+    if (
+      source.workoutReminder &&
+      !(await workoutReminderStillDue(prisma, userId, source.workoutReminder))
+    ) {
       return 'ended';
     }
   } catch {
@@ -119,7 +126,9 @@ export async function heldPushDropReason(
   source: HeldPushSource,
   now: Date,
 ): Promise<'blocked' | 'banned' | 'no-source' | 'thread-muted' | null> {
-  const others = [source.otherUserId, source.alsoUserId].filter((p): p is string => !!p && p !== userId);
+  const others = [source.otherUserId, source.alsoUserId].filter(
+    (p): p is string => !!p && p !== userId,
+  );
   if (others.length) {
     const hit = await prisma.userBlock.findFirst({
       where: {
@@ -140,7 +149,11 @@ export async function heldPushDropReason(
   }
   // The sender reads the mute only with messaging core v2 on (messaging.service
   // isThreadMutedFor), and fails open on a failed read: the same here.
-  if (source.coachThread && isMessagingCoreV2Enabled() && (await threadMuted(prisma, userId, source.coachThread, now))) {
+  if (
+    source.coachThread &&
+    isMessagingCoreV2Enabled() &&
+    (await threadMuted(prisma, userId, source.coachThread, now))
+  ) {
     return 'thread-muted';
   }
   return null;
@@ -155,7 +168,11 @@ async function threadMuted(
   try {
     const state = await prisma.coachThreadState.findUnique({
       where: {
-        CoachThreadState_user_thread_key: { user_id: userId, coach_id: thread.coachId, client_id: thread.clientId },
+        CoachThreadState_user_thread_key: {
+          user_id: userId,
+          coach_id: thread.coachId,
+          client_id: thread.clientId,
+        },
       },
       select: { muted_until: true },
     });
