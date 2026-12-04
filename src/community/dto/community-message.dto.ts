@@ -1,4 +1,6 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -73,6 +75,15 @@ export class CreateMessageDto {
   @Min(1)
   @Max(10000)
   height?: number;
+
+  // COMMUNITY-MENTIONS-BE: the people this message names (FEATURE_COMMUNITY_MENTIONS; ignored while off). Any id
+  // that cannot be named in the space now is dropped at sending (community-message-mentions.ts), never a 400.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  mentioned_user_ids?: string[];
 }
 
 /** POST /community/cohorts/:cohortId/images/upload-url — SC-BE3. */
@@ -198,6 +209,9 @@ export const CommunityMessageSchema = z
     // SC-BE3: on a live kind 'image' row, its photo with a short-lived signed
     // read URL (null when storage cannot sign it), else null.
     image: ChatImageSchema.nullable().optional(),
+    // COMMUNITY-MENTIONS-BE: whom the message names, as this reader may see them now (none on a deleted row).
+    // Absent while FEATURE_COMMUNITY_MENTIONS is off.
+    mentions: z.array(z.object({ id: z.string(), name: z.string() }).strict()).optional(),
   })
   .strict();
 

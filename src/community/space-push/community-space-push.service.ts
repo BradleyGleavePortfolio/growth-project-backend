@@ -27,6 +27,7 @@ import { PrismaService } from '../../prisma.service';
 import { isBannedFromWorkspace } from '../community-ban';
 import { fullNamesFor, readersNow } from '../community-space-access';
 import { memberName } from '../member-display-name';
+import { mentionsOn } from '../messages/community-message-mentions';
 import { CommunityRealtimeService } from '../realtime/community-realtime.service';
 import { notifySettingOf, spaceUnreadCounts } from '../space-reads/community-space-reads.service';
 import {
@@ -194,13 +195,28 @@ export class CommunitySpacePushService implements OnModuleInit {
         m.parent_message_id,
         m.high_alert,
       );
+      // COMMUNITY-MENTIONS-BE: the people it names, as stored at sending; readers() above already left out anyone in a
+      // block with the sender, who left the space, cannot read it now or (a reply) muted or left its thread.
+      const mentioned = mentionsOn()
+        ? (
+            await this.prisma.communityMessageMention.findMany({
+              where: { message_id: m.id },
+              select: { user_id: true },
+            })
+          ).map((r) => r.user_id)
+        : [];
       const pushes = planSpacePush(
-        { senderId: m.sender_id, repliedToId: parent?.sender_id ?? null, highAlert: m.high_alert },
+        {
+          senderId: m.sender_id,
+          repliedToId: parent?.sender_id ?? null,
+          highAlert: m.high_alert,
+          mentioned,
+        },
         readers,
       );
       for (const p of pushes) {
         const from =
-          p.kind === 'reply'
+          p.kind === 'reply' || p.kind === 'mention'
             ? await this.nameIn(cohortId, m.workspace_id, m.sender_id, p.userId)
             : undefined;
         void this.notifications.sendPush({

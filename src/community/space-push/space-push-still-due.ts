@@ -15,6 +15,7 @@
 import type { PrismaService } from '../../prisma.service';
 import { canEnterSpace, rowsByAuthorsWhoStay } from '../community-space-access';
 import { notifySettingOf, spaceUnreadCounts } from '../space-reads/community-space-reads.service';
+import { mentionsOn } from '../messages/community-message-mentions';
 import { planSpacePush, spacePushOn, type SpacePushContext } from './space-push-policy';
 
 /** FR-1168: the thread states that stop a reply push (community_thread_prefs; THREAD_STATES in
@@ -61,7 +62,7 @@ export async function spacePushDropReason(
     select: { workspace_id: true, parent_message_id: true, high_alert: true },
   });
   if (!m) return 'message-gone';
-  const [parent, stays, open, blocks, row, cohort, thread] = await Promise.all([
+  const [parent, stays, open, blocks, row, cohort, thread, named] = await Promise.all([
     m.parent_message_id
       ? prisma.communityMessage.findFirst({
           where: {
@@ -105,6 +106,13 @@ export async function spacePushDropReason(
           select: { state: true },
         })
       : null,
+    // COMMUNITY-MENTIONS-BE: a mention push is still due only while the message names the person (switch on).
+    p.kind === 'mention' && mentionsOn()
+      ? prisma.communityMessageMention.findFirst({
+          where: { message_id: p.messageId, user_id: userId },
+          select: { user_id: true },
+        })
+      : null,
   ]);
   if (stays.length === 0) return 'sender-left';
   if (!open || !cohort) return 'no-access';
@@ -117,7 +125,12 @@ export async function spacePushDropReason(
       ? ((await spaceUnreadCounts(prisma, userId, [p.cohortId])).get(p.cohortId) ?? 0)
       : 0;
   const [again] = planSpacePush(
-    { senderId, repliedToId: parent?.sender_id ?? null, highAlert: m.high_alert },
+    {
+      senderId,
+      repliedToId: parent?.sender_id ?? null,
+      highAlert: m.high_alert,
+      mentioned: named ? [userId] : [],
+    },
     [{ userId, effectiveMode: effective_mode, unread }],
   );
   return again?.kind === p.kind ? null : 'not-planned';

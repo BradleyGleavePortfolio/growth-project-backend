@@ -18,6 +18,7 @@ import {
   type VoiceErasureStorage,
 } from '../voice/voice-erasure';
 import { keyedWrite } from './message-idempotency';
+import { type MessageMention, mentionable, mentionsFor } from './community-message-mentions';
 
 /** A new text message in a space. */
 export interface NewCohortMessage {
@@ -31,6 +32,8 @@ export interface NewCohortMessage {
   planContext?: PlanContextTag | null;
   // SC-BE1: the thread's first message this reply answers, or none.
   parent?: { id: string; at: Date } | null;
+  // COMMUNITY-MENTIONS-BE: the people it names, already through mentionable(); written in the message's transaction.
+  mentions?: readonly string[];
 }
 
 /** SC-BE3: a new photo message (caption in `body`) and its photo. */
@@ -161,7 +164,48 @@ export class CommunityMessagesRepository {
   }
 
   async createCohortMessage(params: NewCohortMessage): Promise<CommunityMessage> {
-    return this.prisma.communityMessage.create({ data: cohortMessageData(params) });
+    if (!params.mentions?.length)
+      return this.prisma.communityMessage.create({ data: cohortMessageData(params) });
+    return this.prisma.$transaction(async (tx) =>
+      this.withMentions(
+        tx,
+        params,
+        await tx.communityMessage.create({ data: cohortMessageData(params) }),
+      ),
+    );
+  }
+
+  /** COMMUNITY-MENTIONS-BE: the mention rows of a new message, in its transaction. */
+  private async withMentions(
+    tx: Prisma.TransactionClient,
+    params: NewCohortMessage,
+    m: CommunityMessage,
+  ): Promise<CommunityMessage> {
+    if (params.mentions?.length) {
+      await tx.communityMessageMention.createMany({
+        data: params.mentions.map((user_id) => ({
+          message_id: m.id,
+          user_id,
+          author_id: params.senderId,
+          cohort_id: params.cohortId,
+        })),
+      });
+    }
+    return m;
+  }
+
+  /** COMMUNITY-MENTIONS-BE: who of `ids` the sender may name in the space now (community-message-mentions.ts). */
+  mentionable(cohortId: string, senderId: string, ids: readonly string[]): Promise<string[]> {
+    return mentionable(this.prisma, cohortId, senderId, ids);
+  }
+
+  /** COMMUNITY-MENTIONS-BE: whom these live messages name, as the viewer may see them now. */
+  mentionsFor(
+    viewerId: string,
+    workspaceId: string,
+    messageIds: readonly string[],
+  ): Promise<Map<string, MessageMention[]>> {
+    return mentionsFor(this.prisma, viewerId, workspaceId, messageIds);
   }
 
   /**
@@ -174,8 +218,12 @@ export class CommunityMessagesRepository {
     params: NewCohortMessage,
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     return this.prisma.$transaction((tx) =>
-      this.keyed(tx, id, () =>
-        tx.communityMessage.create({ data: { ...cohortMessageData(params), id } }),
+      this.keyed(tx, id, async () =>
+        this.withMentions(
+          tx,
+          params,
+          await tx.communityMessage.create({ data: { ...cohortMessageData(params), id } }),
+        ),
       ),
     );
   }
@@ -446,6 +494,7 @@ export class CommunityMessagesRepository {
     const m = await tx.communityMessage.create({
       data: { ...cohortMessageData(params), kind: 'image', ...(id ? { id } : {}) },
     });
+    await this.withMentions(tx, params, m);
     await tx.communityMessageImage.create({
       data: {
         message_id: m.id,
