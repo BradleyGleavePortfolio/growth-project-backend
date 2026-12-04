@@ -274,6 +274,11 @@ describe('LOCKED-SECTIONS-BE: the locked stubs of a member list', () => {
         ['cut', null, 'package p1'],
       ]);
     });
+
+    it('rule 4: a public or clients space with a live package still linked (switched from package) is never a stub', () => {
+      const facts = [fact('pub', { visibility: 'public' }), fact('cli', { visibility: 'clients' })];
+      expect(run(facts, [pkg('pub', 'p1'), pkg('cli', 'p1')])).toEqual([]);
+    });
   });
 
   describe('rule 7: a package is named only when it is live, of her coach, for that space, and on sale to her', () => {
