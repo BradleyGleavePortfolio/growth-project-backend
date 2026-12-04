@@ -49,6 +49,8 @@ export interface UpdateCohortInput {
   endsAt?: Date | null;
   status?: 'draft' | 'active' | 'archived';
   postingPolicy?: CommunityPostingPolicy;
+  /** COACH-SPACE-SETTINGS-BE: Replies in threads. */
+  repliesEnabled?: boolean;
   access?: SpaceAccessInput;
 }
 
@@ -111,24 +113,23 @@ export class CommunityCohortWriteRepository {
     return existing !== null;
   }
 
-  async update(
-    cohortId: string,
-    input: UpdateCohortInput,
-  ): Promise<CohortWithPackages> {
+  async update(cohortId: string, input: UpdateCohortInput): Promise<CohortWithPackages> {
     return this.prisma.communityCohort.update({
       where: { id: cohortId },
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.description !== undefined
-          ? { description: input.description }
-          : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
         ...(input.startsAt !== undefined ? { starts_at: input.startsAt } : {}),
         ...(input.endsAt !== undefined ? { ends_at: input.endsAt } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         ...(input.postingPolicy !== undefined ? { posting_policy: input.postingPolicy } : {}),
+        ...(input.repliesEnabled !== undefined ? { replies_enabled: input.repliesEnabled } : {}),
         ...(input.access
-          ? { visibility: input.access.visibility, packages: { deleteMany: {}, create: links(input.access) } }
+          ? {
+              visibility: input.access.visibility,
+              packages: { deleteMany: {}, create: links(input.access) },
+            }
           : {}),
       },
       include: PACKAGES,

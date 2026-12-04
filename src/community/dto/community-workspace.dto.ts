@@ -8,9 +8,7 @@ export const CommunityWorkspaceParamsSchema = z
   })
   .strict();
 
-export type CommunityWorkspaceParams = z.infer<
-  typeof CommunityWorkspaceParamsSchema
->;
+export type CommunityWorkspaceParams = z.infer<typeof CommunityWorkspaceParamsSchema>;
 
 export const CommunityWorkspaceResponseSchema = z
   .object({
@@ -24,6 +22,4 @@ export const CommunityWorkspaceResponseSchema = z
   })
   .strict();
 
-export type CommunityWorkspaceResponse = z.infer<
-  typeof CommunityWorkspaceResponseSchema
->;
+export type CommunityWorkspaceResponse = z.infer<typeof CommunityWorkspaceResponseSchema>;
