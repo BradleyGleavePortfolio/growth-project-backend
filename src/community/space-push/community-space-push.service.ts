@@ -212,7 +212,7 @@ export class CommunitySpacePushService implements OnModuleInit {
           highAlert: m.high_alert,
           mentioned,
         },
-        readers,
+        [...readers, ...mentioned.filter((u) => !readers.some((r) => r.userId === u)).map((userId) => ({ userId, effectiveMode: 'all' as const, unread: 0 }))],
       );
       for (const p of pushes) {
         const from =
