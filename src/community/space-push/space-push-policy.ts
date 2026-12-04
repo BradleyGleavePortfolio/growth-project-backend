@@ -40,7 +40,10 @@ export interface SpacePush {
   unread: number;
 }
 
-export function planSpacePush(message: SpacePushMessage, readers: readonly SpacePushReader[]): SpacePush[] {
+export function planSpacePush(
+  message: SpacePushMessage,
+  readers: readonly SpacePushReader[],
+): SpacePush[] {
   const out: SpacePush[] = [];
   for (const r of readers) {
     if (r.userId === message.senderId || r.effectiveMode === 'mute_all') continue;
@@ -77,13 +80,22 @@ export const spaceCollapseId = (cohortId: string): string => `space-unread-${coh
 /** Wording needed (owner rule 137-2): every line here is "needs owner". */
 export function spacePushCopy(p: SpacePushContext): { title: string; body: string } {
   if (p.kind === 'high_alert') {
-    return { title: 'High alert', body: `Your coach posted a high alert in ${p.space}. Open the app to read it.` };
+    return {
+      title: 'High alert',
+      body: `Your coach posted a high alert in ${p.space}. Open the app to read it.`,
+    };
   }
   if (p.kind === 'reply') {
-    return { title: 'New reply', body: `${p.from || 'Someone'} replied to your message in ${p.space}` };
+    return {
+      title: 'New reply',
+      body: `${p.from || 'Someone'} replied to your message in ${p.space}`,
+    };
   }
   const n = p.unread >= 99 ? '99+' : String(p.unread);
-  return { title: p.space, body: p.unread === 1 ? `1 unread message in ${p.space}` : `${n} unread messages in ${p.space}` };
+  return {
+    title: p.space,
+    body: p.unread === 1 ? `1 unread message in ${p.space}` : `${n} unread messages in ${p.space}`,
+  };
 }
 
 /** Extra Expo fields: the unread notification collapses and goes quiet after the first; priority ones ring.
@@ -104,14 +116,36 @@ export function spacePushExpoFields(p: SpacePushContext | undefined): {
 }
 
 /** Reads PushContext.spacePush back from a stored outbox row; anything malformed is dropped. */
-export function asSpacePushContext(v: unknown): { spacePush: SpacePushContext } | Record<string, never> {
+export function asSpacePushContext(
+  v: unknown,
+): { spacePush: SpacePushContext } | Record<string, never> {
   if (!v || typeof v !== 'object') return {};
   const o = v as Record<string, unknown>;
   const kinds: readonly unknown[] = ['unread', 'reply', 'high_alert'];
-  if (!kinds.includes(o.kind) || typeof o.unread !== 'number' || typeof o.space !== 'string' || typeof o.cohortId !== 'string') {
+  if (
+    !kinds.includes(o.kind) ||
+    typeof o.unread !== 'number' ||
+    typeof o.space !== 'string' ||
+    typeof o.cohortId !== 'string'
+  ) {
     return {};
   }
-  const from = o.kind === 'reply' && typeof o.from === 'string' && o.from.trim() ? { from: o.from.trim() } : {};
-  const source = typeof o.messageId === 'string' && typeof o.senderId === 'string' ? { messageId: o.messageId, senderId: o.senderId } : {};
-  return { spacePush: { kind: o.kind as SpacePushKind, unread: o.unread, space: o.space, cohortId: o.cohortId, ...from, ...source } };
+  const from =
+    o.kind === 'reply' && typeof o.from === 'string' && o.from.trim()
+      ? { from: o.from.trim() }
+      : {};
+  const source =
+    typeof o.messageId === 'string' && typeof o.senderId === 'string'
+      ? { messageId: o.messageId, senderId: o.senderId }
+      : {};
+  return {
+    spacePush: {
+      kind: o.kind as SpacePushKind,
+      unread: o.unread,
+      space: o.space,
+      cohortId: o.cohortId,
+      ...from,
+      ...source,
+    },
+  };
 }

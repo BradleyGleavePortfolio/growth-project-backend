@@ -44,12 +44,7 @@ export class CommunityMessagesController {
   constructor(private readonly messages: CommunityMessagesService) {}
 
   @Post('cohorts/:cohortId/messages')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityMessagesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityMessagesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_MESSAGES_PER_MIN },
@@ -67,7 +62,15 @@ export class CommunityMessagesController {
         ? { key: body.image_key ?? '', width: body.width ?? 0, height: body.height ?? 0 }
         : undefined;
     return this.messages.send(
-      req.user, cohortId, body.body ?? '', body.plan_context, body.parent_message_id, image, body.high_alert, key);
+      req.user,
+      cohortId,
+      body.body ?? '',
+      body.plan_context,
+      body.parent_message_id,
+      image,
+      body.high_alert,
+      key,
+    );
   }
 
   @Get('cohorts/:cohortId/messages')
@@ -84,20 +87,12 @@ export class CommunityMessagesController {
   @Get('messages/:messageId')
   @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard)
   @Roles('student', 'coach', 'owner')
-  async getOne(
-    @Request() req: AuthedRequest,
-    @Param('messageId') messageId: string,
-  ) {
+  async getOne(@Request() req: AuthedRequest, @Param('messageId') messageId: string) {
     return this.messages.getOne(req.user, messageId);
   }
 
   @Patch('messages/:messageId')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityMessagesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityMessagesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_MSG_EDIT_PER_MIN },
@@ -111,20 +106,12 @@ export class CommunityMessagesController {
   }
 
   @Delete('messages/:messageId')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityMessagesEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityMessagesEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_MSG_EDIT_PER_MIN },
   })
-  async remove(
-    @Request() req: AuthedRequest,
-    @Param('messageId') messageId: string,
-  ) {
+  async remove(@Request() req: AuthedRequest, @Param('messageId') messageId: string) {
     return this.messages.remove(req.user, messageId);
   }
 }
