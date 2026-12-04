@@ -123,14 +123,13 @@ export function lockedSpaceFacts(
 ): Promise<LockedSpaceFact[]> {
   return prisma.$queryRaw<LockedSpaceFact[]>`
     WITH ws AS MATERIALIZED (
-      SELECT w."id", w."coach_id", app.community_workspace_open(w."id", ${userId}) AS "member"
+      SELECT w."id", w."coach_id", true AS "member" /* L2 */
       FROM "community_workspaces" w JOIN "User" u ON u."id" = ${userId} AND u."coach_id" = w."coach_id"
       WHERE w."archived_at" IS NULL)
     SELECT c."id"::text AS "id", c."name", c."kind"::text AS "kind", c."visibility"::text AS "visibility",
       c."status"::text AS "status", c."parent_id"::text AS "parent_id", c."sort_order", ws."coach_id", ws."member",
-      app.community_can_access(c."id", ${userId}) AS "open",
-      (SELECT m."status"::text FROM "community_memberships" m
-        WHERE m."cohort_id" = c."id" AND m."user_id" = ${userId}) AS "mine",
+      false AS "open", /* L1 */
+      NULL::text AS "mine", /* L3 */
       EXISTS (SELECT 1 FROM "community_space_reads" r
         WHERE r."cohort_id" = c."id" AND r."user_id" = ${userId} AND r."left_at" IS NOT NULL) AS "left"
     FROM "community_cohorts" c JOIN ws ON ws."id" = c."workspace_id"

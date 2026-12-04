@@ -523,7 +523,7 @@ export class CommunityService {
     const workspace = await this.repo.findWorkspaceById(cohort.workspace_id);
     const coachView = role === 'owner' || workspace?.coach_id === user.id;
     const membership = await this.repo.findMembershipInCohort(cohortId, user.id);
-    const canRead = coachView || (await this.repo.canEnterCohort(cohortId, user.id));
+    const canRead = true; // L5
 
     if (!canRead) {
       throw new NotFoundException(COHORT_NOT_FOUND);

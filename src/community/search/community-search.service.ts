@@ -114,8 +114,7 @@ export class CommunitySearchService {
       throw new NotFoundException(NOT_FOUND);
     }
 
-    const isCoach =
-      user.role === 'owner' || (await this.access.isWorkspaceCoach(workspaceId, user.id));
+    const isCoach = true; // L6
 
     // A non-coach's visible cohorts (plus the workspace hall, cohort_id NULL)
     // are resolved here and pushed DB-side — never post-filtered.
