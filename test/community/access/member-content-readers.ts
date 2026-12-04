@@ -864,6 +864,27 @@ const ROWS: RegisteredReader[] = [
         'n/a: no runtime path pins a post (nothing in src sets pinned_at to a date), so the card is empty',
     },
   ),
+  // COACH-SPACE-SETTINGS-BE: GET /community/me first_run (the coach's welcome card): a yes or no from his own rows.
+  r(
+    'community/community.repository.ts',
+    'CommunityRepository.coachFirstRun',
+    ['CommunityMessage', 'CommunityPost'],
+    'own',
+    "the coach's own first run (GET /community/me first_run, coach only): has he written any space message or post in his community; a yes or no, no words",
+    {
+      block:
+        "n/a: it reads only the coach's own rows (sender_id or author_id is the caller) and returns a yes or no; no other person's content",
+      ban: "n/a: only the coach's own rows, in the community he coaches",
+      removed:
+        'on purpose not filtered: a message or post he wrote and then deleted still ends his first run; only a yes or no is returned',
+      departed:
+        "n/a: only the coach's own rows; CommunityService.getMe asks it for the coach scope only",
+    },
+    {
+      covered:
+        'test/community/space-settings/coach-space-settings.spec.ts (first_run cases); test/rls/community-space-settings-rls.spec.ts (first_run on real rows)',
+    },
+  ),
   r(
     'community/space-reads/community-space-reads.service.ts',
     'spaceRows',
@@ -909,6 +930,23 @@ const ROWS: RegisteredReader[] = [
     'check',
     'follow a thread again',
     allNa(NA_CHECK),
+  ),
+  // COMMUNITY-ACTIVITY-BE: the Activity feed's rows (replies in the person's threads, the coach's Announcements
+  // posts) and its badge.
+  r(
+    'community/activity/community-activity.service.ts',
+    'activityCtes',
+    ['CommunityMessage'],
+    'shown',
+    'Activity rows (a one-line excerpt, the author, the space and the time) and the unread badge',
+    {
+      block:
+        'SQL: app.users_in_block either way on the author and on the thread first message; then filterBlocked on the page (CommunityActivityService.list)',
+      ban: 'SQL: app.community_author_unbanned on the author and the thread first message; the reader by app.community_can_access',
+      removed: 'SQL: deleted_at IS NULL on the row and on the thread first message',
+      departed: 'SQL: app.community_author_stays on the author and the thread first message',
+    },
+    { covered: 'test/rls/community-activity-rls.spec.ts (SQL needs Postgres)' },
   ),
   r(
     'community/ack/ack.repository.ts',
@@ -1568,6 +1606,7 @@ const CALLERS: Record<string, string[]> = {
   ],
   'CommunityReactionsRepository.listForTarget': ['CommunityReactionsService.visibleReactions'],
   'CommunityReactionsRepository.listForTargets': ['CommunityPostsService.viewExtras'],
+  'CommunityRepository.coachFirstRun': ['CommunityService.getMe'],
   'CommunityRepository.findTodayContent': ['CommunityService.getToday'],
   'CommunitySearchRepository.search': ['CommunitySearchService.search'],
   'CommunitySearchRepository.upsertEntry': ['SearchIndexerService.index'],

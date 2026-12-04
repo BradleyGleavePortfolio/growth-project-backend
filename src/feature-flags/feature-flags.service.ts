@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AppRole } from '../common/decorators/roles.decorator';
 import { resolveCommunityFlag } from '../community/community-feature-flag.guard';
-import {
-  FEATURE_FLAG_KEYS,
-  type FeatureFlagKey,
-} from './feature-flags.dto';
+import { FEATURE_FLAG_KEYS, type FeatureFlagKey } from './feature-flags.dto';
 import { isMessagingCoreV2Enabled } from '../messaging/messaging-core.feature';
 import { isCoachPaymentActionsEnabled } from '../checkout/coach-payment-actions.feature';
 import { isRomanCrisisAlertEnabled } from '../roman/roman.feature';
@@ -50,8 +47,7 @@ export class FeatureFlagsService {
     // Community master gate (FEATURE_COMMUNITY_API + per-caller allowlist).
     // A community-scoped feature can only be ON if the caller can reach
     // community at all — mirrors the server-side guard chain.
-    const communityReachable =
-      resolveCommunityFlag(ctx.userId) === 'enabled';
+    const communityReachable = resolveCommunityFlag(ctx.userId) === 'enabled';
 
     // Wearable prompts are a COACH surface (server gates the authoring with
     // @Roles('coach','owner')); a student must always read it as OFF so the
@@ -59,16 +55,11 @@ export class FeatureFlagsService {
     const isCoachOrOwner = ctx.role === 'coach' || ctx.role === 'owner';
 
     return {
-      community_search:
-        communityReachable && envOn('FEATURE_COMMUNITY_SEARCH'),
+      community_search: communityReachable && envOn('FEATURE_COMMUNITY_SEARCH'),
       coach_community_wearable_prompts:
-        communityReachable &&
-        isCoachOrOwner &&
-        envOn('FEATURE_COMMUNITY_WEARABLE_PROMPTS'),
-      community_classroom:
-        communityReachable && envOn('FEATURE_COMMUNITY_CLASSROOM_POSTS'),
-      community_events:
-        communityReachable && envOn('FEATURE_COMMUNITY_EVENTS'),
+        communityReachable && isCoachOrOwner && envOn('FEATURE_COMMUNITY_WEARABLE_PROMPTS'),
+      community_classroom: communityReachable && envOn('FEATURE_COMMUNITY_CLASSROOM_POSTS'),
+      community_events: communityReachable && envOn('FEATURE_COMMUNITY_EVENTS'),
       // A1-COACHLESS — a client-only surface (coachless Home banner, code
       // sheet, Roman card). Coaches and owners always read it as OFF.
       coachless_home: ctx.role === 'student' && envOn('FEATURE_COACHLESS_HOME'),
@@ -76,6 +67,11 @@ export class FeatureFlagsService {
       // every coach and coached client, so only its own kill switch applies.
       // Same literal-'true' rule as isMessagingCoreV2Enabled (case-insensitive).
       messaging_core_v2: isMessagingCoreV2Enabled(),
+      // DM-PARITY-CC-SWITCH-BE (203-D67): the rollback switch for the coaching
+      // chat's space-style rows. Same for every role, and on its own: the app
+      // combines it with messaging_core_v2 itself. Only the literal 'true' turns
+      // it on, so unset (the manifest's value) keeps the space-style rows.
+      messaging_space_rows_off: envOn('FEATURE_MESSAGING_SPACE_ROWS_OFF'),
       // CF-COACH-PAY-BE-128: coach refund/pause/cancel per client; never for clients.
       coach_payment_actions: isCoachOrOwner && isCoachPaymentActionsEnabled(),
       // CRISIS-APP-COPY: the Roman crisis alert switch, so the app states the

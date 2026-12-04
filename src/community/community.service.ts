@@ -201,6 +201,10 @@ export class CommunityService {
       feature_flag_state: 'enabled',
       workspace_id: workspace?.id ?? null,
       membership: membershipView,
+      // COACH-SPACE-SETTINGS-BE: the welcome card (S2_d1_first) shows while this is true; only a coach can get it.
+      ...(scope === 'coach' && workspace && (await this.repo.coachFirstRun(workspace.id, user.id))
+        ? { first_run: true as const }
+        : {}),
       unread: {
         cohort_messages: unreadCohort,
         // TODO(v1-3): wire to community_dm_state read markers — currently zero by design
@@ -484,6 +488,8 @@ export class CommunityService {
         workspace_id: c.workspace_id,
         name: c.name,
         is_default: await this.repo.isDefaultCohort(c),
+        is_default_space: c.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
+        replies_enabled: c.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
         kind: c.kind,
         posting_policy: c.posting_policy,
         visibility: c.visibility,
@@ -535,6 +541,8 @@ export class CommunityService {
       workspace_id: cohort.workspace_id,
       name: cohort.name,
       is_default: await this.repo.isDefaultCohort(cohort),
+      is_default_space: cohort.is_default_space, // COACH-SPACE-SETTINGS-BE: made at setup
+      replies_enabled: cohort.replies_enabled, // COACH-SPACE-SETTINGS-BE: Replies in threads
       kind: cohort.kind,
       posting_policy: cohort.posting_policy,
       visibility: cohort.visibility,

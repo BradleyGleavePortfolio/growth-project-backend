@@ -39,6 +39,9 @@ import { CommunityCohortWriteRepository } from './cohorts/community-cohort-write
 import { CommunityCohortMembersController } from './cohorts/community-cohort-members.controller';
 import { CommunityCohortMembersService } from './cohorts/community-cohort-members.service';
 import { CommunityCohortMembersRepository } from './cohorts/community-cohort-members.repository';
+// COMMUNITY-PACKAGE-REACH-BE: the clients a package space would open to (S2_v3_packages' total line).
+import { CommunityPackageReachController } from './cohorts/community-package-reach.controller';
+import { CommunityPackageReachService } from './cohorts/community-package-reach.service';
 import { CommunityCoachInboxController } from './inbox/community-coach-inbox.controller';
 import { CommunityCoachInboxService } from './inbox/community-coach-inbox.service';
 import { CommunityCoachInboxRepository } from './inbox/community-coach-inbox.repository';
@@ -87,6 +90,8 @@ import { CommunitySearchModule } from './search/community-search.module';
 import { CommunityWearablePromptsModule } from './wearable-prompts/wearable-prompts.module';
 // LEAVE-MUTE-BE (agent 176): leave a space, mute or leave a thread. Self-contained module.
 import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.module';
+// COMMUNITY-ACTIVITY-BE: the Activity feed (replies, Announcements, mentions) and its read marker. Self-contained.
+import { CommunityActivityModule } from './activity/community-activity.module';
 
 // PrismaService provided globally via PrismaModule.
 @Module({
@@ -102,6 +107,7 @@ import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.modu
     CommunitySearchModule,
     CommunityWearablePromptsModule,
     CommunityLeaveMuteModule,
+    CommunityActivityModule,
     NotificationsModule,
   ],
   controllers: [
@@ -114,6 +120,7 @@ import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.modu
     CommunitySafetyController,
     CommunityCohortWriteController,
     CommunityCohortMembersController,
+    CommunityPackageReachController,
     CommunityCoachInboxController,
     CommunityCoachEmptyStatesController,
     CommunityChallengesController,
@@ -147,6 +154,7 @@ import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.modu
     CommunityCohortWriteRepository,
     CommunityCohortMembersService,
     CommunityCohortMembersRepository,
+    CommunityPackageReachService,
     CommunityCoachInboxService,
     CommunityCoachInboxRepository,
     VoicePolicyService,
