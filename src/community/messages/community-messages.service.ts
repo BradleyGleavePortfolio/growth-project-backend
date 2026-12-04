@@ -40,6 +40,7 @@ import {
   crisisField,
 } from '../safety/community-safety.service';
 import { placeOf } from '../community-space-access';
+import { assertSpaceTakesReplies } from '../space-replies';
 import { memberName } from '../member-display-name';
 import { CommunityNotificationsService } from '../notifications/community-notifications.service';
 import { NotificationKind } from '../../notifications/notification-kind';
@@ -483,6 +484,8 @@ export class CommunityMessagesService {
     parentId: string | undefined,
   ): Promise<{ id: string; at: Date } | null> {
     if (!parentId) return null;
+    // COACH-SPACE-SETTINGS-BE: a space with Replies in threads off takes no reply (403), whoever sends it.
+    assertSpaceTakesReplies(cohort);
     const tapped = await this.liveParent(user, cohort.id, parentId);
     const root = tapped.parent_message_id
       ? await this.liveParent(user, cohort.id, tapped.parent_message_id)

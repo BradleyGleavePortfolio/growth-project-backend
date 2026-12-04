@@ -882,6 +882,27 @@ const ROWS: RegisteredReader[] = [
         'n/a: no runtime path pins a post (nothing in src sets pinned_at to a date), so the card is empty',
     },
   ),
+  // COACH-SPACE-SETTINGS-BE: GET /community/me first_run (the coach's welcome card): a yes or no from his own rows.
+  r(
+    'community/community.repository.ts',
+    'CommunityRepository.coachFirstRun',
+    ['CommunityMessage', 'CommunityPost'],
+    'own',
+    "the coach's own first run (GET /community/me first_run, coach only): has he written any space message or post in his community; a yes or no, no words",
+    {
+      block:
+        "n/a: it reads only the coach's own rows (sender_id or author_id is the caller) and returns a yes or no; no other person's content",
+      ban: "n/a: only the coach's own rows, in the community he coaches",
+      removed:
+        'on purpose not filtered: a message or post he wrote and then deleted still ends his first run; only a yes or no is returned',
+      departed:
+        "n/a: only the coach's own rows; CommunityService.getMe asks it for the coach scope only",
+    },
+    {
+      covered:
+        'test/community/space-settings/coach-space-settings.spec.ts (first_run cases); test/rls/community-space-settings-rls.spec.ts (first_run on real rows)',
+    },
+  ),
   r(
     'community/space-reads/community-space-reads.service.ts',
     'spaceRows',
@@ -1603,6 +1624,7 @@ const CALLERS: Record<string, string[]> = {
   ],
   'CommunityReactionsRepository.listForTarget': ['CommunityReactionsService.visibleReactions'],
   'CommunityReactionsRepository.listForTargets': ['CommunityPostsService.viewExtras'],
+  'CommunityRepository.coachFirstRun': ['CommunityService.getMe'],
   'CommunityRepository.findTodayContent': ['CommunityService.getToday'],
   'CommunitySearchRepository.search': ['CommunitySearchService.search'],
   'CommunitySearchRepository.upsertEntry': ['SearchIndexerService.index'],
