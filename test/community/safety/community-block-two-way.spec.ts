@@ -909,6 +909,12 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
     file: 'leave-mute/community-leave-mute.service.ts',
     method: 'leftMembers',
   },
+  // COMMUNITY-ACTIVITY-BE: the Activity feed leaves out blocked authors both ways in its query (app.users_in_block)
+  // and again through the shared filter on the page it returns.
+  'CommunityActivityController.list': {
+    file: 'activity/community-activity.service.ts',
+    method: 'list',
+  },
 };
 
 const COACH_ONLY =

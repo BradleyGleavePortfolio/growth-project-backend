@@ -910,6 +910,23 @@ const ROWS: RegisteredReader[] = [
     'follow a thread again',
     allNa(NA_CHECK),
   ),
+  // COMMUNITY-ACTIVITY-BE: the Activity feed's rows (replies in the person's threads, the coach's Announcements
+  // posts) and its badge.
+  r(
+    'community/activity/community-activity.service.ts',
+    'activityCtes',
+    ['CommunityMessage'],
+    'shown',
+    'Activity rows (a one-line excerpt, the author, the space and the time) and the unread badge',
+    {
+      block:
+        'SQL: app.users_in_block either way on the author and on the thread first message; then filterBlocked on the page (CommunityActivityService.list)',
+      ban: 'SQL: app.community_author_unbanned on the author and the thread first message; the reader by app.community_can_access',
+      removed: 'SQL: deleted_at IS NULL on the row and on the thread first message',
+      departed: 'SQL: app.community_author_stays on the author and the thread first message',
+    },
+    { covered: 'test/rls/community-activity-rls.spec.ts (SQL needs Postgres)' },
+  ),
   r(
     'community/ack/ack.repository.ts',
     'AckRepository.findById',
