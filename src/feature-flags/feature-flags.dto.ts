@@ -28,6 +28,10 @@ import { z } from 'zod';
  *                                      the 1:1 coach thread is not a community
  *                                      surface, so it is NOT behind the
  *                                      community master gate)
+ *   messaging_space_rows_off         ← FEATURE_MESSAGING_SPACE_ROWS_OFF (DM-PARITY
+ *                                      rollback, every role, not community:
+ *                                      true puts today's coaching chat screens
+ *                                      back on every installed build)
  *
  * All flags additionally require the community master gate
  * (FEATURE_COMMUNITY_API, via resolveCommunityFlag) — a flag cannot read
@@ -40,6 +44,10 @@ export const FEATURE_FLAG_KEYS = [
   'community_events',
   'coachless_home',
   'messaging_core_v2',
+  // DM-PARITY-CC-SWITCH-BE (203-D67) ← FEATURE_MESSAGING_SPACE_ROWS_OFF (every role, not
+  // community, not behind messaging_core_v2): while true the app shows today's coaching
+  // chat screens instead of the space-style rows. Unset = false.
+  'messaging_space_rows_off',
   // CF-COACH-PAY-BE-128 ← FEATURE_COACH_PAYMENT_ACTIONS (coach/owner only, not community).
   'coach_payment_actions',
   // CRISIS-APP-COPY ← FEATURE_ROMAN_CRISIS_ALERT (every role, not community): the app
@@ -56,9 +64,10 @@ export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
  * missing one — so a future refactor that drops or renames a flag fails the
  * controller's `.parse()` instead of silently shipping a partial map.
  */
-const FlagsShape = Object.fromEntries(
-  FEATURE_FLAG_KEYS.map((key) => [key, z.boolean()]),
-) as Record<FeatureFlagKey, z.ZodBoolean>;
+const FlagsShape = Object.fromEntries(FEATURE_FLAG_KEYS.map((key) => [key, z.boolean()])) as Record<
+  FeatureFlagKey,
+  z.ZodBoolean
+>;
 
 export const FeatureFlagsResponseSchema = z
   .object({
