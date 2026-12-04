@@ -9,10 +9,18 @@ export const DEFAULT_WORKSPACE_NAME = 'Community';
  * C6-B1 (owner ruling C6-HALL-POSTS op 1): the two spaces every coach starts
  * with, open to all the coach's clients. Announcements takes the coach's
  * messages only (members reply in threads); Everyone is open chat. Both renamable.
+ * COACH-SPACE-SETTINGS-BE: both are stored default spaces (is_default_space, "Every client starts here");
+ * 20270502011876 backfilled the communities made before it.
  */
 export const DEFAULT_SPACES = [
-  { name: 'Announcements', kind: 'announcement', posting_policy: 'coach', sort_order: 0 },
-  { name: 'Everyone', kind: 'chat', posting_policy: 'all', sort_order: 1 },
+  {
+    name: 'Announcements',
+    kind: 'announcement',
+    posting_policy: 'coach',
+    sort_order: 0,
+    is_default_space: true,
+  },
+  { name: 'Everyone', kind: 'chat', posting_policy: 'all', sort_order: 1, is_default_space: true },
 ] as const;
 
 /**
@@ -39,7 +47,10 @@ export class CommunityRepository {
       where: { user_id: userId, status: 'active', cohort: { visibility: { not: 'public' } } },
       orderBy: { joined_at: 'asc' },
     });
-    return (await rowsWithSpaceAccess(this.prisma, rows, (m) => [m.cohort_id, userId] as const))[0] ?? null;
+    return (
+      (await rowsWithSpaceAccess(this.prisma, rows, (m) => [m.cohort_id, userId] as const))[0] ??
+      null
+    );
   }
 
   /** The workspace a coach owns, or null. */
@@ -69,7 +80,11 @@ export class CommunityRepository {
     });
     if (workspace.coach_id !== coachId || workspace.archived_at) return null;
     await this.prisma.communityCohort.createMany({
-      data: DEFAULT_SPACES.map((s) => ({ ...s, workspace_id: workspace.id, visibility: 'clients' as const })),
+      data: DEFAULT_SPACES.map((s) => ({
+        ...s,
+        workspace_id: workspace.id,
+        visibility: 'clients' as const,
+      })),
       skipDuplicates: true,
     });
     return workspace;
@@ -119,10 +134,7 @@ export class CommunityRepository {
   }
 
   /** Is the cohort the derived default for its workspace? */
-  async isDefaultCohort(cohort: {
-    id: string;
-    workspace_id: string;
-  }): Promise<boolean> {
+  async isDefaultCohort(cohort: { id: string; workspace_id: string }): Promise<boolean> {
     const def = await this.prisma.communityCohort.findFirst({
       where: {
         workspace_id: cohort.workspace_id,
@@ -142,15 +154,14 @@ export class CommunityRepository {
   }
 
   /** True when the rule lets the caller into a space of the workspace that is not public. */
-  async userHasMembershipInWorkspace(
-    workspaceId: string,
-    userId: string,
-  ): Promise<boolean> {
+  async userHasMembershipInWorkspace(workspaceId: string, userId: string): Promise<boolean> {
     const spaces = await this.prisma.communityCohort.findMany({
       where: { workspace_id: workspaceId, visibility: { not: 'public' } },
       select: { id: true },
     });
-    return (await rowsWithSpaceAccess(this.prisma, spaces, (c) => [c.id, userId] as const)).length > 0;
+    return (
+      (await rowsWithSpaceAccess(this.prisma, spaces, (c) => [c.id, userId] as const)).length > 0
+    );
   }
 
   /**
@@ -160,10 +171,7 @@ export class CommunityRepository {
    *  - owners:   every cohort.
    * Scope is always server-derived from the caller's role/identity.
    */
-  async findCohortsForUser(params: {
-    userId: string;
-    role: 'student' | 'coach' | 'owner';
-  }) {
+  async findCohortsForUser(params: { userId: string; role: 'student' | 'coach' | 'owner' }) {
     if (params.role === 'owner') {
       return this.prisma.communityCohort.findMany({
         where: { archived_at: null },
@@ -224,7 +232,10 @@ export class CommunityRepository {
    * that passes; pins are few (a coach pins each by hand).
    */
   async findTodayContent(workspaceId: string, userId: string, now: Date) {
-    const spaces = await this.prisma.communityCohort.findMany({ where: { workspace_id: workspaceId }, select: { id: true } });
+    const spaces = await this.prisma.communityCohort.findMany({
+      where: { workspace_id: workspaceId },
+      select: { id: true },
+    });
     const open = await rowsWithSpaceAccess(this.prisma, spaces, (c) => [c.id, userId] as const);
     const inSpace = { OR: [{ cohort_id: null }, { cohort_id: { in: open.map((c) => c.id) } }] };
     const [event, pinnedPosts, challenge] = await Promise.all([
@@ -278,7 +289,9 @@ export class CommunityRepository {
     const hidden = await authorsWhoLeft(this.prisma, params.cohortIds, params.userId);
     return this.prisma.communityMessage.count({
       where: {
-        ...(hidden.length > 0 ? { NOT: hidden.map(([s, a]) => ({ cohort_id: s, sender_id: a })) } : {}),
+        ...(hidden.length > 0
+          ? { NOT: hidden.map(([s, a]) => ({ cohort_id: s, sender_id: a })) }
+          : {}),
         scope: 'cohort',
         cohort_id: { in: params.cohortIds },
         sender_id: { not: params.userId },
@@ -299,7 +312,36 @@ export class CommunityRepository {
       where: { user_id: userId, status: 'active' },
       select: { cohort_id: true },
     });
-    const open = await rowsWithSpaceAccess(this.prisma, rows, (r) => [r.cohort_id, userId] as const);
+    const open = await rowsWithSpaceAccess(
+      this.prisma,
+      rows,
+      (r) => [r.cohort_id, userId] as const,
+    );
     return open.map((r) => r.cohort_id);
+  }
+
+  /**
+   * COACH-SPACE-SETTINGS-BE: the welcome card's first-run flag (S2_d1_first) for the community's coach: true while
+   * the spaces not deleted are exactly the two default spaces and he has written nothing in the community (no space
+   * message of any kind, a deleted one included, and no post). Read only when the space count already allows it.
+   */
+  async coachFirstRun(workspaceId: string, coachId: string): Promise<boolean> {
+    const spaces = await this.prisma.communityCohort.findMany({
+      where: { workspace_id: workspaceId, archived_at: null },
+      select: { is_default_space: true },
+    });
+    if (spaces.length !== DEFAULT_SPACES.length || !spaces.every((s) => s.is_default_space))
+      return false;
+    const [message, post] = await Promise.all([
+      this.prisma.communityMessage.findFirst({
+        where: { workspace_id: workspaceId, sender_id: coachId, scope: 'cohort' },
+        select: { id: true },
+      }),
+      this.prisma.communityPost.findFirst({
+        where: { workspace_id: workspaceId, author_id: coachId },
+        select: { id: true },
+      }),
+    ]);
+    return !message && !post;
   }
 }

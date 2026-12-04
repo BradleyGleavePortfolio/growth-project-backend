@@ -85,6 +85,8 @@ export class CommunityCohortWriteService {
       kind: c.kind,
       posting_policy: c.posting_policy,
       visibility: c.visibility,
+      is_default_space: c.is_default_space,
+      replies_enabled: c.replies_enabled,
       package_ids: c.packages.map((l) => l.package_id),
       created_at: c.created_at.toISOString(),
       updated_at: c.updated_at.toISOString(),
@@ -97,10 +99,7 @@ export class CommunityCohortWriteService {
   }
 
   /** Platform owner OR the owning coach of the workspace. */
-  private async assertWorkspaceCoach(
-    workspaceId: string,
-    user: User,
-  ): Promise<void> {
+  private async assertWorkspaceCoach(workspaceId: string, user: User): Promise<void> {
     if (user.role === 'owner') return;
     if (await this.access.isWorkspaceCoach(workspaceId, user.id)) return;
     throw new ForbiddenException(FORBIDDEN);
@@ -140,7 +139,8 @@ export class CommunityCohortWriteService {
         : undefined;
     const ok =
       visibility === 'package'
-        ? !!coachId && (await this.repo.coachPackageCount(coachId, packageIds)) === packageIds.length
+        ? !!coachId &&
+          (await this.repo.coachPackageCount(coachId, packageIds)) === packageIds.length
         : packageIds.length === 0;
     if (!ok) throw new BadRequestException(BAD_PACKAGES);
     return { visibility, packageIds };
@@ -182,7 +182,11 @@ export class CommunityCohortWriteService {
     // C6-B1: an announcement space takes the coach's messages only. C6-BVIS:
     // with no visibility the space keeps the column default, chosen members.
     const kind = body.kind ?? 'chat';
-    const access = await this.spaceAccess(workspaceId, body.visibility ?? 'members', body.package_ids ?? []);
+    const access = await this.spaceAccess(
+      workspaceId,
+      body.visibility ?? 'members',
+      body.package_ids ?? [],
+    );
     const created = await this.repo.create({
       workspaceId,
       name: body.name,
@@ -222,11 +226,7 @@ export class CommunityCohortWriteService {
     if (
       body.name !== undefined &&
       body.name !== cohort.name &&
-      (await this.repo.nameTakenInWorkspace(
-        cohort.workspace_id,
-        body.name,
-        cohort.id,
-      ))
+      (await this.repo.nameTakenInWorkspace(cohort.workspace_id, body.name, cohort.id))
     ) {
       throw new ConflictException(NAME_CONFLICT);
     }
@@ -245,22 +245,19 @@ export class CommunityCohortWriteService {
 
     const updated = await this.repo.update(cohortId, {
       name: body.name,
-      description:
-        body.description !== undefined ? body.description : undefined,
+      description: body.description !== undefined ? body.description : undefined,
       capacity: body.capacity,
       startsAt,
       endsAt,
       status: body.status,
       postingPolicy: body.posting_policy,
+      repliesEnabled: body.replies_enabled,
       access,
     });
     return this.response(updated);
   }
 
-  async archive(
-    user: User,
-    cohortId: string,
-  ): Promise<CommunityCohortAdminResponse> {
+  async archive(user: User, cohortId: string): Promise<CommunityCohortAdminResponse> {
     const cohort = await this.repo.findById(cohortId);
     if (!cohort) throw new NotFoundException(NOT_FOUND);
     await this.assertSpaceCoach(cohort, user);
