@@ -35,8 +35,7 @@ describe('CommunityCohortMembersRepository.findUserByEmail', () => {
     prisma.user.findFirst.mockImplementation(async ({ where }) => {
       const wanted = where.email.equals.toLowerCase();
       const stored = 'John.Doe@example.com';
-      return where.email.mode === 'insensitive' &&
-        stored.toLowerCase() === wanted
+      return where.email.mode === 'insensitive' && stored.toLowerCase() === wanted
         ? { id: 'user-1', name: 'John Doe', email: stored }
         : null;
     });
@@ -56,7 +55,11 @@ describe('CommunityCohortMembersRepository.findUserByEmail', () => {
     deleted_at: null,
     OR: [
       { coach_id: 'coach-1' },
-      { community_memberships: { some: { workspace_id: 'ws-1', status: 'active', role: { not: 'student' } } } },
+      {
+        community_memberships: {
+          some: { workspace_id: 'ws-1', status: 'active', role: { not: 'student' } },
+        },
+      },
     ],
   };
 
@@ -87,16 +90,23 @@ describe('CommunityCohortMembersRepository.people (FR-1168R2 B1: a person who le
   const space = { id: 'space-1', workspace_id: 'ws-1' };
   const world = (leftIds: string[]) => {
     const prisma = {
-      $queryRaw: jest.fn(async (..._args: unknown[]) => ['coach-1', 'stays-1', 'left-1'].map((id) => ({ id }))),
+      $queryRaw: jest.fn(async (..._args: unknown[]) =>
+        ['coach-1', 'stays-1', 'left-1'].map((id) => ({ id })),
+      ),
       communitySpaceRead: {
-        findMany: jest.fn(async (args: { where: { cohort_id: string; user_id: { in: string[] } } }) =>
-          leftIds
-            .filter((id) => args.where.cohort_id === space.id && args.where.user_id.in.includes(id))
-            .map((user_id) => ({ user_id }))),
+        findMany: jest.fn(
+          async (args: { where: { cohort_id: string; user_id: { in: string[] } } }) =>
+            leftIds
+              .filter(
+                (id) => args.where.cohort_id === space.id && args.where.user_id.in.includes(id),
+              )
+              .map((user_id) => ({ user_id })),
+        ),
       },
       user: {
         findMany: jest.fn(async (args: { where: { id: { in: string[] } } }) =>
-          args.where.id.in.map((id) => ({ id, name: `Person ${id}`, community_memberships: [] }))),
+          args.where.id.in.map((id) => ({ id, name: `Person ${id}`, community_memberships: [] })),
+        ),
       },
     };
     return { prisma, repo: new CommunityCohortMembersRepository(stub<PrismaService>(prisma)) };
@@ -106,7 +116,11 @@ describe('CommunityCohortMembersRepository.people (FR-1168R2 B1: a person who le
     const { prisma, repo } = world(['left-1']);
     expect((await repo.people(space)).map((p) => p.id)).toEqual(['coach-1', 'stays-1']);
     expect(prisma.communitySpaceRead.findMany).toHaveBeenCalledWith({
-      where: { cohort_id: 'space-1', user_id: { in: ['coach-1', 'stays-1', 'left-1'] }, left_at: { not: null } },
+      where: {
+        cohort_id: 'space-1',
+        user_id: { in: ['coach-1', 'stays-1', 'left-1'] },
+        left_at: { not: null },
+      },
       select: { user_id: true },
     });
     expect(prisma.user.findMany.mock.calls[0][0].where.id.in).toEqual(['coach-1', 'stays-1']);
