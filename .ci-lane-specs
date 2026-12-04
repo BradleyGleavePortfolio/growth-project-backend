@@ -1,0 +1,15 @@
+test/community/space-settings
+test/community/access
+test/community/cohorts
+test/community/messages
+test/community/voice
+src/community/voice
+test/community/safety
+test/community/community-cohort-detail-404.spec.ts
+test/community/dm-enabled-resolver.spec.ts
+test/community/community-dm-rules-be.spec.ts
+test/community/coach-dm-access.spec.ts
+test/community/community-dm-former-reach-be.spec.ts
+test/community/community-me-auto-provision.spec.ts
+test/ci/migration-order.spec.ts
+test/ci/schema-parity-gate.spec.ts
