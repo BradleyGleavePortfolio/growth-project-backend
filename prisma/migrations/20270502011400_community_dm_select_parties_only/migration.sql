@@ -36,7 +36,7 @@ SET LOCAL statement_timeout = '30s';
 
 ALTER POLICY "community_messages_select" ON "community_messages"
   USING (
-    (app.is_community_workspace_coach("workspace_id") AND "scope" = 'cohort')
+    (app.is_community_workspace_coach("workspace_id"))
     OR ("scope" = 'cohort' AND app.shares_community_cohort("cohort_id"))
     OR ("scope" = 'dm' AND ("sender_id"::text = app.current_user_id() OR "recipient_user_id"::text = app.current_user_id()))
   );
