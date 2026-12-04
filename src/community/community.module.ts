@@ -90,6 +90,8 @@ import { CommunitySearchModule } from './search/community-search.module';
 import { CommunityWearablePromptsModule } from './wearable-prompts/wearable-prompts.module';
 // LEAVE-MUTE-BE (agent 176): leave a space, mute or leave a thread. Self-contained module.
 import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.module';
+// COMMUNITY-ACTIVITY-BE: the Activity feed (replies, Announcements, mentions) and its read marker. Self-contained.
+import { CommunityActivityModule } from './activity/community-activity.module';
 
 // PrismaService provided globally via PrismaModule.
 @Module({
@@ -105,6 +107,7 @@ import { CommunityLeaveMuteModule } from './leave-mute/community-leave-mute.modu
     CommunitySearchModule,
     CommunityWearablePromptsModule,
     CommunityLeaveMuteModule,
+    CommunityActivityModule,
     NotificationsModule,
   ],
   controllers: [
