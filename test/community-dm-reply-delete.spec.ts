@@ -460,6 +460,32 @@ describe('DM-PARITY-REPLY-BE: each person deletes their own DM message, as space
     expect(row(s, mine.id)?.deleted_at ?? null).toBeNull();
   });
 
+  it('a page holds only listed rows and quotes a parent beyond it (KT-10): an author-deleted row never shortens a page', async () => {
+    const { viewer, control } = s.w;
+    const oldest = seedDm(s, viewer, control, 'Oldest words');
+    const reply = seedDm(s, control, viewer, 'Answer', {
+      parent_message_id: oldest.id,
+      parent_message_at: oldest.created_at,
+    });
+    seedDm(s, viewer, control, 'Taken back', { deleted_at: new Date(), visibility: 'hidden' });
+    const newest = seedDm(s, viewer, control, 'Newest');
+    const page = async (q: { before?: string; limit?: string }) =>
+      loose<{ messages: Row[] }>(await s.svc.listThread(control, s.w.wsId, viewer.id, q)).messages;
+
+    const one = await page({ limit: '2' });
+    expect(one.map((m) => m.id)).toEqual([newest.id, reply.id]);
+    expect(one[1].parent).toEqual({
+      id: oldest.id,
+      gone: false,
+      kind: 'text',
+      sender_name: 'Viewer',
+      snippet: 'Oldest words',
+      voice_duration_ms: null,
+    });
+    const two = await page({ limit: '2', before: one[1].created_at as string });
+    expect(two.map((m) => m.id)).toEqual([oldest.id]);
+  });
+
   it("a moderation removal (removed_by set, words erased) still lists for both people as its placeholder, as space's listThread", async () => {
     const { viewer, control, coach } = s.w;
     const removed = seedDm(s, control, viewer, null, {
