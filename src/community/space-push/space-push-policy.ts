@@ -51,7 +51,7 @@ export function planSpacePush(
   const out: SpacePush[] = [];
   const named = new Set(message.mentioned ?? []);
   for (const r of readers) {
-    if (r.userId === message.senderId || r.effectiveMode === 'mute_all') continue;
+    if (r.userId === message.senderId || (r.effectiveMode === 'mute_all' && !named.has(r.userId))) continue;
     const kind: SpacePushKind | null = message.highAlert
       ? 'high_alert'
       : named.has(r.userId)
