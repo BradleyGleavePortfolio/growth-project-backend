@@ -210,20 +210,30 @@ export class CommunityCohortMembersService {
     const visible = isCoach ? page : await this.safety.filterBlocked(user.id, page, (p) => p.id);
     const bought =
       isCoach && coachId && cohort.visibility === 'package'
-        ? await this.repo.packageAccess(cohort.id, coachId, page.map((p) => p.id))
+        ? await this.repo.packageAccess(
+            cohort.id,
+            coachId,
+            page.map((p) => p.id),
+          )
         : new Map<string, { package_id: string; until: Date | null }>();
     const why = (p: SpacePerson, role: CohortMemberView['role']): CohortMemberView['access'] => {
       const reason =
         p.id === coachId ? 'coach' : role !== 'student' ? 'team' : ACCESS_REASON[cohort.visibility];
       const sale = reason === 'package' ? bought.get(p.id) : undefined;
-      return { reason, package_id: sale?.package_id ?? null, until: sale?.until?.toISOString() ?? null };
+      return {
+        reason,
+        package_id: sale?.package_id ?? null,
+        until: sale?.until?.toISOString() ?? null,
+      };
     };
 
     // #C6-MEMBER-NAMES: in a space open to all of the coach's clients, the people in it see each
     // other's full names; every other space keeps first names. Only readers the rule lets in get here.
     const fullNames = cohort.visibility === FULL_NAME_VISIBILITY;
     return CohortMemberListResponseSchema.parse({
-      members: visible.map((p) => this.memberView(p, isCoach, roleOf(p), why(p, roleOf(p)), fullNames)),
+      members: visible.map((p) =>
+        this.memberView(p, isCoach, roleOf(p), why(p, roleOf(p)), fullNames),
+      ),
       next_cursor: page.length === limit ? this.encodeCursor(page[page.length - 1].id) : null,
     });
   }

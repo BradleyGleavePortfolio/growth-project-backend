@@ -1,10 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  CommunityMessage,
-  CommunityPost,
-  Prisma,
-  User,
-} from '@prisma/client';
+import type { CommunityMessage, CommunityPost, Prisma, User } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { authorsWhoLeft } from '../community-space-access';
 import { clientOf, PUBLIC_SPACE, unbannedSpaces } from '../community-public-row';
@@ -93,7 +88,10 @@ export class CommunityCoachInboxRepository {
     const theirs = await this.clientsPublicSpaceIds(params.viewerId, cohortIds);
     if (cohortIds.length === 0 && theirs.length === 0) return [];
     const left = await authorsWhoLeft(this.prisma, [...cohortIds, ...theirs], params.viewerId);
-    const notIn: Prisma.CommunityMessageWhereInput[] = left.map(([s, a]) => ({ cohort_id: s, sender_id: a }));
+    const notIn: Prisma.CommunityMessageWhereInput[] = left.map(([s, a]) => ({
+      cohort_id: s,
+      sender_id: a,
+    }));
     const arms: Prisma.CommunityMessageWhereInput[] = [{ cohort_id: { in: cohortIds } }];
     if (theirs.length > 0 && params.viewerId) {
       arms.push({ cohort_id: { in: theirs }, sender: clientOf(params.viewerId) });
@@ -147,7 +145,9 @@ export class CommunityCoachInboxRepository {
     for (let after = params.after; out.length < limit; ) {
       const candidates = await this.prisma.communityPost.findMany({
         where: {
-          ...(left.length > 0 ? { NOT: left.map(([s, a]) => ({ cohort_id: s, author_id: a })) } : {}),
+          ...(left.length > 0
+            ? { NOT: left.map(([s, a]) => ({ cohort_id: s, author_id: a })) }
+            : {}),
           AND: [{ OR: arms }, afterKey(after)],
           scope: 'cohort',
           deleted_at: null,
@@ -187,7 +187,10 @@ export class CommunityCoachInboxRepository {
    * or another coach's client, reaches no one here. No viewer, no spaces. A coach banned from the space's community
    * gets none of it (the row rule asks the same, app.community_public_row_of_my_client).
    */
-  async clientsPublicSpaceIds(viewerId: string | undefined, cohortIds: string[]): Promise<string[]> {
+  async clientsPublicSpaceIds(
+    viewerId: string | undefined,
+    cohortIds: string[],
+  ): Promise<string[]> {
     if (!viewerId) return [];
     const spaces = await this.prisma.communityCohort.findMany({
       where: {
@@ -213,6 +216,9 @@ function afterKey(after: { createdAt: Date; id: string } | null): {
   if (!after) return {};
   const next = new Date(after.createdAt.getTime() + 1);
   return {
-    OR: [{ created_at: { gte: next } }, { created_at: { gte: after.createdAt, lt: next }, id: { gt: after.id } }],
+    OR: [
+      { created_at: { gte: next } },
+      { created_at: { gte: after.createdAt, lt: next }, id: { gt: after.id } },
+    ],
   };
 }

@@ -18,13 +18,20 @@ import { CommunityRealtimeService } from '../realtime/community-realtime.service
 import { CommunityNotificationsService } from '../notifications/community-notifications.service';
 import { COMMUNITY_BROADCAST_EVENTS } from '../community-events';
 import { NotificationKind } from '../../notifications/notification-kind';
-import { COMMENT_CONTEXT_TYPE, CommunityMessagesRepository } from '../messages/community-messages.repository';
+import {
+  COMMENT_CONTEXT_TYPE,
+  CommunityMessagesRepository,
+} from '../messages/community-messages.repository';
 import { CommunityPostsRepository } from '../posts/community-posts.repository';
 import { CommunityModerationRepository } from './community-moderation.repository';
 import { PrismaService } from '../../prisma.service';
 import { assertDmParticipantIfDm } from '../safety/community-safety.service';
 import { VoiceUploadProvider } from '../voice/voice-upload.provider';
-import { CommunityImageStore, imageErasureTargets, isOwnImage } from '../images/community-image-store';
+import {
+  CommunityImageStore,
+  imageErasureTargets,
+  isOwnImage,
+} from '../images/community-image-store';
 import { ReportAlertService } from '../../report-alerts/report-alert.service';
 import { WIN_NOT_FOUND, winModerationWorkspaceId } from '../community-wins.policy';
 import { recordWorkspaceBan } from '../community-ban';
@@ -276,9 +283,13 @@ export class CommunityModerationService {
       if (!post || post.deleted_at) throw new NotFoundException(NOT_FOUND);
       // C6-BVIS: a post of a space is reported by whoever the rule lets in, as a message.
       const open = post.cohort_id
-        ? await this.access.canAccessCohort({ id: post.cohort_id, workspace_id: post.workspace_id }, user)
+        ? await this.access.canAccessCohort(
+            { id: post.cohort_id, workspace_id: post.workspace_id },
+            user,
+          )
         : await this.access.canAccessWorkspace(post.workspace_id, user);
-      if (!open || !(await this.authorStays(user, post, post.author_id))) throw new NotFoundException(NOT_FOUND);
+      if (!open || !(await this.authorStays(user, post, post.author_id)))
+        throw new NotFoundException(NOT_FOUND);
       return {
         workspaceId: post.workspace_id,
         targetType: 'post',
@@ -359,20 +370,37 @@ export class CommunityModerationService {
         throw new NotFoundException(NOT_FOUND);
       }
     }
-    if (!(await this.authorStays(user, note, note.author_id))) throw new NotFoundException(NOT_FOUND);
+    if (!(await this.authorStays(user, note, note.author_id)))
+      throw new NotFoundException(NOT_FOUND);
     return { workspaceId: note.workspace_id, targetType: 'voice_note', targetId: note.id };
   }
 
   /** COMMUNITY-DM-RULES-BE: the caller (a participant) and the other person are the coach and a former client who keep this DM thread. */
-  private async isKeptDmPair(msg: { workspace_id: string; sender_id: string; recipient_user_id: string | null }, userId: string): Promise<boolean> {
+  private async isKeptDmPair(
+    msg: { workspace_id: string; sender_id: string; recipient_user_id: string | null },
+    userId: string,
+  ): Promise<boolean> {
     const other = (msg.sender_id === userId ? msg.recipient_user_id : msg.sender_id) ?? userId;
     if (other === userId) return false;
-    return (await this.access.formerClientsIn(msg.workspace_id, [[userId, other], [other, userId]])).size > 0;
+    return (
+      (
+        await this.access.formerClientsIn(msg.workspace_id, [
+          [userId, other],
+          [other, userId],
+        ])
+      ).size > 0
+    );
   }
 
   /** C6-WINS-MOVE: a client who left the community is not reported into it (the reader no longer sees them). */
-  private async authorStays(user: User, row: { workspace_id: string; cohort_id: string | null }, author: string): Promise<boolean> {
-    return (await rowsByAuthorsWhoStay(this.prisma, user.id, [row], () => author, placeOf)).length > 0;
+  private async authorStays(
+    user: User,
+    row: { workspace_id: string; cohort_id: string | null },
+    author: string,
+  ): Promise<boolean> {
+    return (
+      (await rowsByAuthorsWhoStay(this.prisma, user.id, [row], () => author, placeOf)).length > 0
+    );
   }
 
   /**
@@ -383,7 +411,13 @@ export class CommunityModerationService {
   private async resolveWinTarget(user: User, targetId: string): Promise<ResolvedReportTarget> {
     const win = await this.prisma.communityWin.findUnique({
       where: { id: targetId },
-      select: { id: true, user_id: true, coach_id: true, hidden_at: true, user: { select: { role: true, coach_id: true } } },
+      select: {
+        id: true,
+        user_id: true,
+        coach_id: true,
+        hidden_at: true,
+        user: { select: { role: true, coach_id: true } },
+      },
     });
     if (!win || win.hidden_at) throw new NotFoundException(WIN_NOT_FOUND);
     // C6-WINS-MOVE: the circle reads only wins by people its coach still coaches (the feed and RLS rule).
@@ -446,12 +480,22 @@ export class CommunityModerationService {
     // Rule D (FR-1173, LS-INBOX2 B1): the space's team and the poster's own coach read the reports on that public
     // space's rows here too, newest first, the reporter withheld; anyone else, as before, 403.
     const moderator = await this.isModerator(workspaceId, user);
-    if (!moderator && !(await this.moderation.isRuleDReaderOf(workspaceId, user.id))) throw new ForbiddenException(FORBIDDEN);
-    const params = { workspaceId, status: this.parseStatus(query.status), limit: this.parsePage(query.limit) };
+    if (!moderator && !(await this.moderation.isRuleDReaderOf(workspaceId, user.id)))
+      throw new ForbiddenException(FORBIDDEN);
+    const params = {
+      workspaceId,
+      status: this.parseStatus(query.status),
+      limit: this.parsePage(query.limit),
+    };
     const items = moderator
       ? (await this.moderation.listForWorkspace(params)).map((r) => this.itemView(r))
-      : (await this.moderation.listForRuleDReader({ ...params, viewerId: user.id, newestFirst: true }))
-        .map((r) => ({ ...this.itemView(r), reported_by_user_id: null }));
+      : (
+          await this.moderation.listForRuleDReader({
+            ...params,
+            viewerId: user.id,
+            newestFirst: true,
+          })
+        ).map((r) => ({ ...this.itemView(r), reported_by_user_id: null }));
     return CommunityModerationItemListResponseSchema.parse({ items });
   }
 
@@ -513,39 +557,50 @@ export class CommunityModerationService {
     const notify = action !== 'dismiss' && ownerId !== null && ownerId !== user.id;
     // FR-1165R (B1): Hide/Ban of someone else's item = the direct DELETE's removal (placeholder).
     const removerId = ownerId === user.id ? null : user.id;
-    const { resolved, notice, erasures, removed, post } = await this.prisma.$transaction(async (tx) => {
-      // The compare-and-set comes first: it takes the report's row lock, so a
-      // concurrent moderator waits and is then re-evaluated against our
-      // committed outcome.
-      const row = await this.resolveGuarded(
-        item,
-        { actorId: user.id, status, action, notes: notes ?? null },
-        tx,
-      );
-      let hid: Hidden = NOTHING_HIDDEN;
-      if (action === 'ban') {
-        // A ban removes the content AND the author's access to the workspace:
-        // a durable ban row (B-610-2) plus every membership -> removed. The
-        // access service denies banned members everything (Hall, cohorts,
-        // DMs, voice, challenges) and the bootstrap never re-admits them.
-        await this.banAuthor(tx, item.workspace_id, ownerId, user.id, item.id);
-      }
-      if (action === 'ban' || action === 'hide') {
-        hid = await this.hideTarget(tx, item.target_type, item.target_id, removerId);
-      }
-      let result: ModerationNoticeResult = 'skipped';
-      if (notify && ownerId) {
-        // LO-1165 C-2: a coach's direct removal already told the author; no second notice.
-        result = action === 'hide' && hid.told ? 'exists' : await storeModerationNotice(tx, {
-          recipientId: ownerId,
-          moderationActionId: row.id,
-          action,
-          targetType: row.target_type,
-          targetId: row.target_id,
-        });
-      }
-      return { resolved: row, notice: result, erasures: hid.work, removed: hid.removed, post: hid.post };
-    });
+    const { resolved, notice, erasures, removed, post } = await this.prisma.$transaction(
+      async (tx) => {
+        // The compare-and-set comes first: it takes the report's row lock, so a
+        // concurrent moderator waits and is then re-evaluated against our
+        // committed outcome.
+        const row = await this.resolveGuarded(
+          item,
+          { actorId: user.id, status, action, notes: notes ?? null },
+          tx,
+        );
+        let hid: Hidden = NOTHING_HIDDEN;
+        if (action === 'ban') {
+          // A ban removes the content AND the author's access to the workspace:
+          // a durable ban row (B-610-2) plus every membership -> removed. The
+          // access service denies banned members everything (Hall, cohorts,
+          // DMs, voice, challenges) and the bootstrap never re-admits them.
+          await this.banAuthor(tx, item.workspace_id, ownerId, user.id, item.id);
+        }
+        if (action === 'ban' || action === 'hide') {
+          hid = await this.hideTarget(tx, item.target_type, item.target_id, removerId);
+        }
+        let result: ModerationNoticeResult = 'skipped';
+        if (notify && ownerId) {
+          // LO-1165 C-2: a coach's direct removal already told the author; no second notice.
+          result =
+            action === 'hide' && hid.told
+              ? 'exists'
+              : await storeModerationNotice(tx, {
+                  recipientId: ownerId,
+                  moderationActionId: row.id,
+                  action,
+                  targetType: row.target_type,
+                  targetId: row.target_id,
+                });
+        }
+        return {
+          resolved: row,
+          notice: result,
+          erasures: hid.work,
+          removed: hid.removed,
+          post: hid.post,
+        };
+      },
+    );
     const noticeStored = notice !== 'skipped';
 
     // B-610-5: a hidden/banned voice note's recording erasure was recorded
@@ -576,11 +631,15 @@ export class CommunityModerationService {
 
     // FR-1165R (B2): the removal's live update, as the direct DELETE sends it (never undoes it).
     if (removed && removerId) {
-      void publishRemoval(this.realtime, removed, removerId, removed.at).catch(() => this.logger.warn(`moderation ${resolved.id}: removal ping not sent`));
+      void publishRemoval(this.realtime, removed, removerId, removed.at).catch(() =>
+        this.logger.warn(`moderation ${resolved.id}: removal ping not sent`),
+      );
     }
     // FR-1165R3: a removed post or post comment pings the post's readers, as an edit does.
     if (post && removerId) {
-      void publishPostChanged(this.realtime, post, removerId, new Date()).catch(() => this.logger.warn(`moderation ${resolved.id}: post removal ping not sent`));
+      void publishPostChanged(this.realtime, post, removerId, new Date()).catch(() =>
+        this.logger.warn(`moderation ${resolved.id}: post removal ping not sent`),
+      );
     }
 
     // v1-4 post-action tail — best-effort realtime ping to the workspace coach,
@@ -780,7 +839,10 @@ export class CommunityModerationService {
    * serves only reports the caller can act on. The rule D reports (to read:
    * the space's team, the poster's own coach) come only with `read_only=1`.
    */
-  async listFlagged(user: User, query: { limit?: string; read_only?: string }): Promise<{ items: FlaggedItemView[] }> {
+  async listFlagged(
+    user: User,
+    query: { limit?: string; read_only?: string },
+  ): Promise<{ items: FlaggedItemView[] }> {
     if (user.role !== 'coach' && user.role !== 'owner') {
       throw new ForbiddenException(FORBIDDEN);
     }
@@ -798,8 +860,16 @@ export class CommunityModerationService {
     // Rule D (FR-1173, LS-INBOX2 B1): and, when asked for (`read_only=1`), the reports on public-space rows the caller
     // reads as the space's team or the poster's own coach (to read: can_act false), each report once, oldest first.
     const actable = new Set(owned.map((r) => r.id));
-    const read = user.role === 'owner' || query.read_only !== '1' ? []
-      : await this.moderation.listForRuleDReader({ viewerId: user.id, workspaceId: null, status: 'open', limit: take, newestFirst: false });
+    const read =
+      user.role === 'owner' || query.read_only !== '1'
+        ? []
+        : await this.moderation.listForRuleDReader({
+            viewerId: user.id,
+            workspaceId: null,
+            status: 'open',
+            limit: take,
+            newestFirst: false,
+          });
     const rows = [...owned, ...read.filter((r) => !actable.has(r.id))]
       .sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || (a.id < b.id ? -1 : 1))
       .slice(0, take);
@@ -847,7 +917,14 @@ export class CommunityModerationService {
       }),
       this.prisma.communityMessageImage.findMany({
         where: { message_id: { in: idsOf('message') } },
-        select: { message_id: true, cohort_id: true, storage_key: true, author_id: true, width: true, height: true },
+        select: {
+          message_id: true,
+          cohort_id: true,
+          storage_key: true,
+          author_id: true,
+          width: true,
+          height: true,
+        },
       }),
     ]);
     const photoById = new Map(photos.map((i) => [i.message_id, i]));
@@ -952,7 +1029,12 @@ export class CommunityModerationService {
               image = m.deleted_at
                 ? null
                 : {
-                    url: (await this.images?.createSignedDownload(photo.storage_key, QUEUE_PLAYBACK_TTL_SECONDS, photo.author_id)) ?? null,
+                    url:
+                      (await this.images?.createSignedDownload(
+                        photo.storage_key,
+                        QUEUE_PLAYBACK_TTL_SECONDS,
+                        photo.author_id,
+                      )) ?? null,
                     width: photo.width,
                     height: photo.height,
                     expires_at: new Date(now + QUEUE_PLAYBACK_TTL_SECONDS * 1000).toISOString(),
@@ -1005,24 +1087,40 @@ export class CommunityModerationService {
         return NOTHING_HIDDEN;
       }
       await this.postsRepo.removeByCoach(post, removerId, tx, false); // act() stores the one notice
-      return { ...NOTHING_HIDDEN, post: { id: post.id, workspaceId: post.workspace_id, cohortId: post.cohort_id } };
+      return {
+        ...NOTHING_HIDDEN,
+        post: { id: post.id, workspaceId: post.workspace_id, cohortId: post.cohort_id },
+      };
     }
     if (targetType === 'message') {
       const msg = await this.messagesRepo.findById(targetId, tx);
       if (msg?.kind === 'voice') return this.hideTarget(tx, 'voice_note', msg.id, removerId);
       // SC-BE3: a photo's object erasure is recorded before the soft delete.
-      const image = msg?.kind === 'image' ? await tx.communityMessageImage.findUnique({ where: { message_id: msg.id } }) : null;
-      const work = image ? await recordVoiceErasures(tx, imageErasureTargets(image.storage_key), 'moderation') : [];
+      const image =
+        msg?.kind === 'image'
+          ? await tx.communityMessageImage.findUnique({ where: { message_id: msg.id } })
+          : null;
+      const work = image
+        ? await recordVoiceErasures(tx, imageErasureTargets(image.storage_key), 'moderation')
+        : [];
       if (!msg || msg.deleted_at) return { work, told: !!msg?.removed_by_user_id, removed: null };
       if (!removerId) {
         await this.messagesRepo.softDelete({ id: msg.id, created_at: msg.created_at }, tx);
         return { ...NOTHING_HIDDEN, work };
       }
       const gone = await this.messagesRepo.removeByCoach(msg, removerId, tx, false); // act() stores the one notice
-      const chat = msg.scope === 'cohort' && msg.cohort_id !== null && msg.plan_context_type === null;
+      const chat =
+        msg.scope === 'cohort' && msg.cohort_id !== null && msg.plan_context_type === null;
       const under = msg.plan_context_type === COMMENT_CONTEXT_TYPE && msg.plan_context_id; // a post comment: its post changed
-      const post = under ? { id: under, workspaceId: msg.workspace_id, cohortId: msg.cohort_id } : null;
-      return { work, told: false, removed: chat && gone.deleted_at ? { ...gone, at: gone.deleted_at } : null, post };
+      const post = under
+        ? { id: under, workspaceId: msg.workspace_id, cohortId: msg.cohort_id }
+        : null;
+      return {
+        work,
+        told: false,
+        removed: chat && gone.deleted_at ? { ...gone, at: gone.deleted_at } : null,
+        post,
+      };
     }
     if (targetType === 'voice_note') {
       // The recording itself is erased after the action commits (act()).
@@ -1037,7 +1135,11 @@ export class CommunityModerationService {
       const hidden = await removeVoiceNoteRows(tx, targetId, at, removerId);
       if (!note || !hidden) return { work, told: !!note?.removed_by_user_id, removed: null };
       const ping = removerId !== null && note.conversation_id === null; // a DM note sends none
-      return { work, told: false, removed: ping ? { ...note, kind: 'voice', sender_id: note.author_id, at } : null };
+      return {
+        work,
+        told: false,
+        removed: ping ? { ...note, kind: 'voice', sender_id: note.author_id, at } : null,
+      };
     }
     if (targetType === 'win') {
       await tx.communityWin.updateMany({
