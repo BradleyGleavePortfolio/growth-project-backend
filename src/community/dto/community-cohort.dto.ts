@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import {
-  CommunityMemberRoleSchema,
-  CommunityNotifyLevelSchema,
-} from './community-me.dto';
+import { CommunityMemberRoleSchema, CommunityNotifyLevelSchema } from './community-me.dto';
 import { POSTING_POLICIES, SPACE_KINDS, SPACE_VISIBILITIES } from '../cohorts/community-cohort.dto';
 
 export const CommunityCohortParamsSchema = z
@@ -36,6 +33,10 @@ const CommunityCohortSummarySchema = z
     member_count: z.number().int().nonnegative(),
     my_role: CommunityMemberRoleSchema,
     unread_count: z.number().int().min(0).max(99).optional(), // SC-BE2: on GET /community/cohorts rows; 99 = 99+
+    // COMMUNITY-LAYERS-BE: the section a row sits in when that section is in the same answer, else null (top
+    // level), and its order among its siblings.
+    parent_id: z.guid().nullable(),
+    sort_order: z.number().int(),
   })
   .strict();
 
@@ -46,9 +47,7 @@ export const CommunityCohortListResponseSchema = z
   })
   .strict();
 
-export type CommunityCohortListResponse = z.infer<
-  typeof CommunityCohortListResponseSchema
->;
+export type CommunityCohortListResponse = z.infer<typeof CommunityCohortListResponseSchema>;
 
 export const CommunityCohortResponseSchema = z
   .object({
@@ -76,6 +75,4 @@ export const CommunityCohortResponseSchema = z
   })
   .strict();
 
-export type CommunityCohortResponse = z.infer<
-  typeof CommunityCohortResponseSchema
->;
+export type CommunityCohortResponse = z.infer<typeof CommunityCohortResponseSchema>;
