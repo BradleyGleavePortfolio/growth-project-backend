@@ -1,0 +1,7 @@
+test/community/cohorts/community-locked-spaces.spec.ts
+test/community/access/member-content-access.spec.ts
+test/community/cohorts/community-space-layers.spec.ts
+test/community/cohorts/space-purpose.spec.ts
+test/community/cohorts/community-cohort-write.service.spec.ts
+test/community/safety/community-block-two-way.spec.ts
+test/fr-1to1-class-first.spec.ts
