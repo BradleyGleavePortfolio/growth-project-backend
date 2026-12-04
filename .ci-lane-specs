@@ -1,0 +1,17 @@
+test/community/space-settings
+test/community/access
+test/community/cohorts
+test/community/community-cohort-detail-404.spec.ts
+test/community/community-me-auto-provision.spec.ts
+test/community/community-dm-former-reach-be.spec.ts
+test/community/dm-enabled-resolver.spec.ts
+test/community/safety/community-block-two-way.spec.ts
+test/community/safety/community-ugc-round2.spec.ts
+test/community/messages
+src/community/voice/__tests__
+src/community/ack
+test/ci/migration-order.spec.ts
+test/send-once.table.spec.ts
+test/community/notifications/space-push-switch-off.spec.ts
+test/community/challenges/community-challenges-cross-surface.spec.ts
+test/community/moderation/community-moderation-act-404.spec.ts
