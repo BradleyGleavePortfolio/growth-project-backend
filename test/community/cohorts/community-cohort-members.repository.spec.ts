@@ -108,6 +108,8 @@ describe('CommunityCohortMembersRepository.people (FR-1168R2 B1: a person who le
           args.where.id.in.map((id) => ({ id, name: `Person ${id}`, community_memberships: [] })),
         ),
       },
+      // LS-B1/C1 (FIX-CPSB-1): people() asks who of them joined this space by its link; here nobody did.
+      communitySpaceInviteJoin: { findMany: jest.fn(async (..._args: unknown[]) => []) },
     };
     return { prisma, repo: new CommunityCohortMembersRepository(stub<PrismaService>(prisma)) };
   };
@@ -124,6 +126,10 @@ describe('CommunityCohortMembersRepository.people (FR-1168R2 B1: a person who le
       select: { user_id: true },
     });
     expect(prisma.user.findMany.mock.calls[0][0].where.id.in).toEqual(['coach-1', 'stays-1']);
+    expect(prisma.communitySpaceInviteJoin.findMany).toHaveBeenCalledWith({
+      where: { cohort_id: { in: ['space-1'] }, user_id: { in: ['coach-1', 'stays-1'] } },
+      select: { cohort_id: true, user_id: true },
+    });
   });
 
   it('lists them again once they join again, and keeps the listed rule (a pending invitation counts)', async () => {
