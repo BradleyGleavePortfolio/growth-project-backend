@@ -1,0 +1,12 @@
+test/community/cohorts
+test/community/access
+test/community/leave-mute
+test/community/community-cohort-detail-404.spec.ts
+test/community/community-foundation.e2e.spec.ts
+test/community/community-me-auto-provision.spec.ts
+test/community/community-dm-former-reach-be.spec.ts
+test/community/safety/community-block-two-way.spec.ts
+test/community/safety/community-ugc-round2.spec.ts
+test/community.service.spec.ts
+test/fr-1197-today-next-pin.spec.ts
+test/ls-1197-today-preview.spec.ts
