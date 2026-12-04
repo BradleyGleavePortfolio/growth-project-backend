@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { CommunityCohort } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { authorsWhoLeft, canEnterSpace, rowsWithSpaceAccess } from './community-space-access';
 
@@ -35,6 +36,8 @@ const DEFAULT_SPACE = {
   where: { status: 'active', archived_at: null, kind: { not: 'section' } },
   orderBy: [{ created_at: 'asc' }, { sort_order: 'asc' }],
 } as const;
+/** COACH-LIST-PACKAGE-IDS-BE: a space's package links, the relation findCohortById loads (C6-BVIS). */
+const SPACE_PACKAGES = { packages: { select: { package_id: true } } } as const;
 @Injectable()
 export class CommunityRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -164,12 +167,18 @@ export class CommunityRepository {
    *  - coaches:  all cohorts in workspaces they own;
    *  - owners:   every cohort.
    * Scope is always server-derived from the caller's role/identity.
+   * COACH-LIST-PACKAGE-IDS-BE: the owner's and the coach's rows carry their package links (one query for the
+   * whole list, as findCohortById); a student's rows load none.
    */
-  async findCohortsForUser(params: { userId: string; role: 'student' | 'coach' | 'owner' }) {
+  async findCohortsForUser(params: {
+    userId: string;
+    role: 'student' | 'coach' | 'owner';
+  }): Promise<Array<CommunityCohort & { packages?: { package_id: string }[] }>> {
     if (params.role === 'owner') {
       return this.prisma.communityCohort.findMany({
         where: { archived_at: null },
         orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }, { created_at: 'asc' }],
+        include: SPACE_PACKAGES,
       });
     }
     if (params.role === 'coach') {
@@ -179,6 +188,7 @@ export class CommunityRepository {
           workspace: { coach_id: params.userId, archived_at: null },
         },
         orderBy: [{ workspace_id: 'asc' }, { sort_order: 'asc' }, { created_at: 'asc' }],
+        include: SPACE_PACKAGES,
       });
     }
     const me = await this.prisma.user.findUnique({

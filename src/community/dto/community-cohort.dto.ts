@@ -37,6 +37,9 @@ const CommunityCohortSummarySchema = z
     // level), and its order among its siblings.
     parent_id: z.guid().nullable(),
     sort_order: z.number().int(),
+    // COACH-LIST-PACKAGE-IDS-BE (#203-D73): the space's package ids, the rule of GET /community/cohorts/:cohortId
+    // (C6-ACCESS): the coach of its community and the owner role only; null to everyone else.
+    package_ids: z.array(z.string()).nullable(),
   })
   .strict();
 

@@ -476,6 +476,10 @@ export class CommunityService {
     );
     // COMMUNITY-LAYERS-BE: a row's section only when that section is in this same answer (else the top level).
     const listed = new Set(cohorts.map((c) => c.id));
+    // COACH-LIST-PACKAGE-IDS-BE (#203-D73): getCohort's coachView on every row. The owner role lists every space;
+    // the coach role lists only the spaces of the communities it coaches (findCohortsForUser), so both read each
+    // row's package ids ([] when none). Everyone else reads null.
+    const coachView = role === 'owner' || role === 'coach';
 
     const summaries = await Promise.all(
       cohorts.map(async (c) => ({
@@ -492,6 +496,7 @@ export class CommunityService {
         unread_count: unread.get(c.id) ?? 0,
         parent_id: listedParent(listed, c.parent_id),
         sort_order: c.sort_order,
+        package_ids: coachView ? (c.packages ?? []).map((l) => l.package_id) : null, // C6-ACCESS: coach only
         ...(includeLeft ? { left_at: left.get(c.id)?.toISOString() ?? null } : {}),
       })),
     );
