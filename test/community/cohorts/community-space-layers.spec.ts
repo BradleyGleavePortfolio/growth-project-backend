@@ -43,6 +43,8 @@ type Row = {
   visibility: string;
   kind: string;
   posting_policy: string;
+  is_default_space: boolean;
+  replies_enabled: boolean;
   parent_id: string | null;
   packages: { package_id: string }[];
 };
@@ -122,6 +124,8 @@ function world() {
         visibility: 'members',
         kind: 'chat',
         posting_policy: 'all',
+        is_default_space: false,
+        replies_enabled: true,
         parent_id: null,
         sort_order: 0,
         name: '',
@@ -201,6 +205,8 @@ function world() {
       visibility: 'clients',
       kind,
       posting_policy: kind === 'announcement' ? 'coach' : 'all',
+      is_default_space: false,
+      replies_enabled: true,
       parent_id,
       packages: [],
     };
