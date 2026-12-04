@@ -38,7 +38,7 @@ ALTER POLICY "community_messages_select" ON "community_messages"
   USING (
     (app.is_community_workspace_coach("workspace_id") AND "scope" = 'cohort')
     OR ("scope" = 'cohort' AND app.shares_community_cohort("cohort_id"))
-    OR ("scope" = 'dm' AND ("sender_id"::text = app.current_user_id() OR "recipient_user_id"::text = app.current_user_id()))
+    OR ("scope" = 'dm' AND app.is_community_workspace_member("workspace_id"))
   );
 
 ALTER POLICY "community_voice_notes_coach_all" ON "community_voice_notes"
