@@ -69,6 +69,8 @@ interface World {
   w: AccessWorld;
   svc: CommunityDmsService;
   pings: jest.Mock;
+  /** sendCommunityPush (the DM push), never called by a delete. */
+  pushes: jest.Mock;
   /** A third member of the community, outside the viewer and control's thread. */
   third: User;
 }
@@ -89,7 +91,8 @@ async function world(): Promise<World> {
     cohortShard: () => 0,
     broadcastCommunityEvent: pings,
   };
-  const push = { pushEnabled: () => false, sendCommunityPush: async () => undefined };
+  const pushes = jest.fn(async () => undefined);
+  const push = { pushEnabled: () => false, sendCommunityPush: pushes };
   const svc = new CommunityDmsService(
     new CommunityAccessService(prisma),
     new CommunityDmsRepository(prisma),
@@ -97,7 +100,7 @@ async function world(): Promise<World> {
     loose<CommunityNotificationsService>(push),
     w.safety,
   );
-  return { w, svc, pings, third: w.member('Third Member') };
+  return { w, svc, pings, pushes, third: w.member('Third Member') };
 }
 
 /** A service method by name, so this file compiles before the method exists (red, not a type error). */
@@ -406,6 +409,15 @@ describe('DM-PARITY-REPLY-BE: each person deletes their own DM message, as space
       status: 404,
       response: NOT_FOUND,
     });
+  });
+
+  // The DM push service (sendCommunityPush) is the one path that writes a push and its notification row.
+  it('a delete pushes nobody (the CONTRACT: the ids-only ping alone, no push, no notification row)', async () => {
+    const { viewer, control } = s.w;
+    const sent = await send(s, viewer, control, 'Pushed once', null);
+    expect([s.pushes.mock.calls.length, s.pings.mock.calls.length]).toEqual([1, 1]);
+    await remove(s, viewer, control, sent.message.id);
+    expect([s.pushes.mock.calls.length, s.pings.mock.calls.length]).toEqual([1, 2]);
   });
 
   it('the other person in the thread may not delete it: 403 community.message.not_author, the row unchanged', async () => {
