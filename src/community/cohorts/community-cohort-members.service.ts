@@ -114,9 +114,9 @@ export class CommunityCohortMembersService {
     return Buffer.from(personId, 'utf8').toString('base64url');
   }
 
-  /** A row the routes below return, as a roster person. */
-  private person(m: MembershipWithUser): SpacePerson {
-    return { id: m.user_id, name: m.user.name, email: m.user.email, row: m };
+  /** A row the routes below return, as a roster person; `byLink` as SpacePerson.by_link. */
+  private person(m: MembershipWithUser, byLink: boolean): SpacePerson {
+    return { id: m.user_id, name: m.user.name, email: m.user.email, row: m, by_link: byLink };
   }
 
   /**
@@ -124,6 +124,9 @@ export class CommunityCohortMembersService {
    * (C6-BVIS; `access` is null where it is not worked out). Anyone else sees
    * the name and role only (client privacy): the first name, or the full name
    * where `fullName` says so (#C6-MEMBER-NAMES).
+   * LS-B1 and LS-C1 (b#1271): a person in a public space only by its link, and
+   * none of the coach's own (`by_link`), shows on the coach view as members see
+   * them: a first name and no email. The coach's own people read as before.
    */
   private memberView(
     p: SpacePerson,
@@ -132,20 +135,21 @@ export class CommunityCohortMembersService {
     access: CohortMemberView['access'] = null,
     fullName = false,
   ): CohortMemberView {
+    const known = coachView && !p.by_link;
     return {
       id: p.row?.id ?? null,
       user_id: p.id,
-      display_name: coachView ? p.name : memberName(p.name, fullName),
+      display_name: known ? p.name : memberName(p.name, fullName && !coachView),
       role,
       status: coachView ? (p.row?.status ?? 'active') : null,
-      email: coachView ? p.email : null,
+      email: known ? p.email : null,
       joined_at: coachView ? (p.row?.joined_at?.toISOString() ?? null) : null,
       access: coachView ? access : null,
     };
   }
 
-  private coachView(m: MembershipWithUser): CohortMemberView {
-    return this.memberView(this.person(m), true, PRISMA_TO_API_ROLE[m.role]);
+  private coachView(m: MembershipWithUser, byLink: boolean): CohortMemberView {
+    return this.memberView(this.person(m, byLink), true, PRISMA_TO_API_ROLE[m.role]);
   }
 
   private async resolveCohortOrThrow(cohortId: string): Promise<CommunityCohort> {
@@ -280,7 +284,9 @@ export class CommunityCohortMembersService {
       status: 'active',
       joinedAt: new Date(),
     });
-    return CohortMemberResponseSchema.parse({ member: this.coachView(row) });
+    // LS-B1 (b#1271): a coach adds only his own clients and team (assignScope), none of whom is in a space only by
+    // its link; the platform owner names the person himself.
+    return CohortMemberResponseSchema.parse({ member: this.coachView(row, false) });
   }
 
   async remove(user: User, cohortId: string, userId: string): Promise<CohortMemberResponse> {
@@ -308,12 +314,12 @@ export class CommunityCohortMembersService {
     // rule lets in without a row has nothing to remove: 404 above).
     if (membership.status === 'removed') {
       return CohortMemberResponseSchema.parse({
-        member: this.coachView(membership),
+        member: this.coachView(membership, membership.by_link),
       });
     }
     const removed = await this.repo.removeMembership(cohort.id, userId);
     return CohortMemberResponseSchema.parse({
-      member: this.coachView(removed),
+      member: this.coachView(removed, membership.by_link),
     });
   }
 }

@@ -3,6 +3,8 @@ import type { CommunityMessage, CommunityPost, Prisma, User } from '@prisma/clie
 import { PrismaService } from '../../prisma.service';
 import { authorsWhoLeft } from '../community-space-access';
 import { clientOf, PUBLIC_SPACE, unbannedSpaces } from '../community-public-row';
+import { onlyByLink } from '../link-joiners';
+import { memberName } from '../member-display-name';
 
 /**
  * Data access for the coach inbox aggregator.
@@ -23,6 +25,10 @@ import { clientOf, PUBLIC_SPACE, unbannedSpaces } from '../community-public-row'
  * the space owner and their team (the cohorts above), whoever the poster's coach is; it also reaches the poster's
  * own current coach (clientsPublicSpaceIds), for that coach's clients' rows only. A coachless poster reaches the
  * space owner's side only. Row policy: 20270502009800.
+ *
+ * LS-B1 and LS-C1 (b#1271): the inbox and the triage summary name the poster from these rows. A poster in a public
+ * space only by its link, and none of the space coach's own nor the viewer's client (onlyByLink), comes back with
+ * the name members see: a first name.
  */
 export type MessageWithSender = CommunityMessage & {
   sender: Pick<User, 'id' | 'name' | 'role'>;
@@ -96,7 +102,7 @@ export class CommunityCoachInboxRepository {
     if (theirs.length > 0 && params.viewerId) {
       arms.push({ cohort_id: { in: theirs }, sender: clientOf(params.viewerId) });
     }
-    return this.prisma.communityMessage.findMany({
+    const rows = await this.prisma.communityMessage.findMany({
       where: {
         ...(notIn.length > 0 ? { NOT: notIn } : {}),
         AND: [{ OR: arms }, afterKey(after)],
@@ -113,6 +119,16 @@ export class CommunityCoachInboxRepository {
       take: limit,
       include: { sender: { select: { id: true, name: true, role: true } } },
     });
+    const byLink = await onlyByLink(
+      this.prisma,
+      params.viewerId ?? null,
+      rows.map((m) => [m.cohort_id, m.sender_id] as const),
+    );
+    return rows.map((m) =>
+      byLink(m.cohort_id, m.sender_id)
+        ? { ...m, sender: { ...m.sender, name: memberName(m.sender.name, false) } }
+        : m,
+    );
   }
 
   /**
@@ -177,7 +193,17 @@ export class CommunityCoachInboxRepository {
       const last = candidates[candidates.length - 1];
       after = { createdAt: last.created_at, id: last.id };
     }
-    return out.slice(0, limit);
+    const page = out.slice(0, limit);
+    const byLink = await onlyByLink(
+      this.prisma,
+      params.viewerId ?? null,
+      page.map((p) => [p.cohort_id, p.author_id] as const),
+    );
+    return page.map((p) =>
+      byLink(p.cohort_id, p.author_id)
+        ? { ...p, author: { ...p.author, name: memberName(p.author.name, false) } }
+        : p,
+    );
   }
 
   /**

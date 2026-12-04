@@ -36,6 +36,8 @@ import { ReportAlertService } from '../../report-alerts/report-alert.service';
 import { WIN_NOT_FOUND, winModerationWorkspaceId } from '../community-wins.policy';
 import { recordWorkspaceBan } from '../community-ban';
 import { placeOf, rowsByAuthorsWhoStay } from '../community-space-access';
+import { onlyByLink } from '../link-joiners';
+import { memberName } from '../member-display-name';
 import {
   storeModerationNotice,
   type ModerationNoticeResult,
@@ -947,7 +949,7 @@ export class CommunityModerationService {
       if (n.cohort_id) cohortIds.add(n.cohort_id);
     }
     for (const w of wins) authorIds.add(w.user_id);
-    const [users, cohorts] = await Promise.all([
+    const [users, cohorts, byLink] = await Promise.all([
       this.prisma.user.findMany({
         where: { id: { in: [...authorIds] } },
         select: { id: true, name: true },
@@ -956,6 +958,13 @@ export class CommunityModerationService {
         where: { id: { in: [...cohortIds] } },
         select: { id: true, name: true },
       }),
+      // LS-B1 and LS-C1 (b#1271): an author in a public space only by its link, none of the space coach's own nor
+      // the reader's client, is named as members see them (a first name).
+      onlyByLink(this.prisma, user.id, [
+        ...posts.map((p) => [p.cohort_id, p.author_id] as const),
+        ...msgs.map((m) => [m.cohort_id, m.sender_id] as const),
+        ...notes.map((n) => [n.cohort_id, n.author_id] as const),
+      ]),
     ]);
     const nameById = new Map(users.map((u) => [u.id, u.name]));
     const cohortById = new Map(cohorts.map((c) => [c.id, c.name]));
@@ -1052,7 +1061,10 @@ export class CommunityModerationService {
           ...(image !== undefined ? { image } : {}),
           removed,
           author_user_id: authorId,
-          author_name: (authorId && nameById.get(authorId)) || 'Member',
+          author_name:
+            authorId && byLink(cohortId, authorId)
+              ? memberName(nameById.get(authorId), false)
+              : (authorId && nameById.get(authorId)) || 'Member',
           cohort_name: cohortId ? (cohortById.get(cohortId) ?? null) : null,
           reason: r.reason,
           notes: r.notes,
