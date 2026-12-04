@@ -8,7 +8,7 @@
 -- removed or invited row made active); "{n} people joined from this link" counts the distinct people since the
 -- current link was made.
 -- A space that stops taking people by link (no longer public, not active, archived, or a section heading) loses
--- its link in the same statement (trigger community_space_invite_follows_space), whatever path changed it, so an
+-- its link in the same statement (trigger community_cohorts_invite_follows_space), whatever path changed it, so an
 -- old link never comes back when the space turns public again: the coach makes a new one.
 -- Row security, forced on both: the space's coach reads its link (app.is_community_workspace_coach, the
 -- community_cohort_packages rule); a person reads their own join rows and the coach the rows of his spaces.
