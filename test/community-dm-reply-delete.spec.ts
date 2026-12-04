@@ -34,6 +34,9 @@ import { CommunityDmEnabledGuard } from '../src/community/community-write-flag.g
 import { COMMUNITY_BROADCAST_EVENTS } from '../src/community/community-events';
 import { COMMUNITY_DISABLED_BODY } from '../src/community/dto/disabled-response.dto';
 import { JwtAuthGuard } from '../src/auth/auth.guard';
+import { RolesGuard } from '../src/auth/roles.guard';
+import { ROLES_KEY } from '../src/common/decorators/roles.decorator';
+import { CommunityMessagesController } from '../src/community/messages/community-messages.controller';
 import type { PrismaService } from '../src/prisma.service';
 import type { CommunityRealtimeService } from '../src/community/realtime/community-realtime.service';
 import type { CommunityNotificationsService } from '../src/community/notifications/community-notifications.service';
@@ -189,6 +192,32 @@ describe('DM-PARITY-REPLY-BE: a DM reply quotes its parent as space chat does (r
     expect(Object.keys(sent.message).sort()).toEqual(MESSAGE_KEYS);
     expect(sent.message.parent).toBeNull();
     expect(row(s, sent.message.id)?.parent_message_id ?? null).toBeNull();
+  });
+
+  // The crisis-text world (test/community/safety/crisis-text-world.ts) doubles the DM repository with main's three
+  // send methods only: a DM that answers nothing must read nothing new, on the send, its replay and the page.
+  it('a send, its keyed replay and a page with no reply read no quote: no parent or name lookup, as before this row', async () => {
+    const { viewer, control } = s.w;
+    seedDm(s, viewer, control, 'Plain words');
+    const quotes = jest.spyOn(CommunityDmsRepository.prototype, 'quoteParents');
+    const names = jest.spyOn(CommunityDmsRepository.prototype, 'namesOf');
+    try {
+      const key = randomUUID();
+      const sent = await send(s, control, viewer, 'Plain answer', key);
+      const again = await send(s, control, viewer, 'Plain answer', key);
+      expect([sent.message.parent, again.message.parent]).toEqual([null, null]);
+      for (const [me, other] of [
+        [viewer, control],
+        [control, viewer],
+      ]) {
+        expect((await list(s, me, other)).map((m) => m.parent)).toEqual([null, null]);
+      }
+      expect(quotes).not.toHaveBeenCalled();
+      expect(names).not.toHaveBeenCalled();
+    } finally {
+      quotes.mockRestore();
+      names.mockRestore();
+    }
   });
 
   it('the snippet is the first 120 characters (code points) of the parent, as QUOTE_CHARS in space', async () => {
@@ -357,6 +386,28 @@ describe('DM-PARITY-REPLY-BE: each person deletes their own DM message, as space
     expect(s.pings).toHaveBeenCalledTimes(1);
   });
 
+  it("after the author's delete the other person sees what the CONTRACT names: the message left out, a reply's quote `gone`", async () => {
+    const { viewer, control } = s.w;
+    const mine = seedDm(s, viewer, control, 'Words to take back');
+    const reply = await send(s, control, viewer, 'Answering that', null, mine.id);
+    expect(reply.message.parent).toMatchObject({ id: mine.id, gone: false });
+
+    await remove(s, viewer, control, mine.id);
+    for (const [me, other] of [
+      [control, viewer],
+      [viewer, control],
+    ]) {
+      const listed = await list(s, me, other);
+      expect(listed.map((m) => m.id)).toEqual([reply.message.id]);
+      expect(listed[0].parent).toEqual({ id: mine.id, ...GONE });
+      expect(JSON.stringify(listed)).not.toContain('take back');
+    }
+    await expect(send(s, control, viewer, 'Again', null, mine.id)).rejects.toMatchObject({
+      status: 404,
+      response: NOT_FOUND,
+    });
+  });
+
   it('the other person in the thread may not delete it: 403 community.message.not_author, the row unchanged', async () => {
     const { viewer, control } = s.w;
     const mine = seedDm(s, viewer, control, 'Mine to delete');
@@ -432,6 +483,161 @@ describe('DM-PARITY-REPLY-BE: each person deletes their own DM message, as space
       });
       expect(listed.map((m) => m.id)).not.toContain(authorDeleted.id);
     }
+  });
+});
+
+describe('DM-PARITY-REPLY-BE: the DM rule and the community come first on a reply and on a delete, a case per refusal', () => {
+  type Who = { caller: User; other: User; ws: string };
+  const membershipOf = (s: World, u: User): Row => {
+    const m = s.w.db.table('communityMembership').find((r) => r.user_id === u.id);
+    if (!m) throw new Error('no membership');
+    return m;
+  };
+  /** A second community of the same coach where the viewer and control are members too. */
+  const annex = (s: World): string => {
+    const ws = s.w.db.seed('communityWorkspace', {
+      coach_id: s.w.coach.id,
+      name: 'Annex',
+      dm_enabled_default: true,
+      archived_at: null,
+    }).id as string;
+    const cohort = s.w.db.seed('communityCohort', { workspace_id: ws, name: 'Annex space' })
+      .id as string;
+    for (const u of [s.w.viewer, s.w.control]) {
+      s.w.db.seed('communityMembership', {
+        workspace_id: ws,
+        cohort_id: cohort,
+        user_id: u.id,
+        status: 'active',
+        role: 'student',
+        dm_enabled: null,
+        removed_at: null,
+      });
+    }
+    return ws;
+  };
+  const REFUSALS: Array<[string, (s: World) => Promise<Partial<Who> | void>, number, string]> = [
+    [
+      'the caller blocked the other person',
+      async (s) => {
+        await s.w.safety.block(s.w.viewer, s.w.control.id);
+      },
+      403,
+      'community.dm.blocked_by_you',
+    ],
+    [
+      'the other person blocked the caller',
+      async (s) => {
+        await s.w.safety.block(s.w.control, s.w.viewer.id);
+      },
+      403,
+      'community.dm.blocked_by_them',
+    ],
+    [
+      'the other person is banned from the community',
+      (s) => s.w.apply('banned from the community', s.w.control),
+      404,
+      'community.dm.not_found',
+    ],
+    [
+      'the caller is banned from the community',
+      (s) => s.w.apply('banned from the community', s.w.viewer),
+      404,
+      'community.dm.not_found',
+    ],
+    [
+      'the other person moved to another coach',
+      (s) => s.w.apply('departed (moved to another coach)', s.w.control),
+      404,
+      'community.dm.not_found',
+    ],
+    [
+      'the other person was removed from the community',
+      async (s) => {
+        Object.assign(membershipOf(s, s.w.control), { status: 'removed', removed_at: new Date() });
+      },
+      404,
+      'community.dm.not_found',
+    ],
+    [
+      'the other person turned DMs off',
+      async (s) => {
+        membershipOf(s, s.w.control).dm_enabled = false;
+      },
+      403,
+      'community.dm.disabled',
+    ],
+    [
+      'the caller turned DMs off',
+      async (s) => {
+        membershipOf(s, s.w.viewer).dm_enabled = false;
+      },
+      403,
+      'community.dm.disabled',
+    ],
+    [
+      'a person outside the community',
+      async (s) => ({ caller: s.w.db.seed('user', { role: 'student', name: 'Out Side' }) as User }),
+      404,
+      'community.dm.not_found',
+    ],
+    [
+      'oneself as the other person',
+      async (s) => ({ other: s.w.viewer }),
+      404,
+      'community.dm.not_found',
+    ],
+    ['an unknown community id', async () => ({ ws: randomUUID() }), 404, 'community.dm.not_found'],
+    [
+      "another community of the same two people: the message is not of that community's DM",
+      async (s) => ({ ws: annex(s) }),
+      404,
+      'community.message.not_found',
+    ],
+  ];
+
+  /** Each refusal on a fresh world: the answer, and that nothing was written or pinged. */
+  async function refusals(
+    act: (s: World, who: Who, mine: Row, theirs: Row) => Promise<unknown>,
+  ): Promise<Record<string, unknown>> {
+    const got: Record<string, unknown> = {};
+    for (const [label, set] of REFUSALS) {
+      const s = await world();
+      const mine = seedDm(s, s.w.viewer, s.w.control, 'Mine');
+      const theirs = seedDm(s, s.w.control, s.w.viewer, 'Theirs');
+      const who = { caller: s.w.viewer, other: s.w.control, ws: s.w.wsId, ...(await set(s)) };
+      const rows = s.w.db.table('communityMessage').length;
+      const err = await act(s, who, mine, theirs).then(
+        () => null,
+        (e: { status?: number; response?: { code?: string } }) => e,
+      );
+      got[label] = [
+        err?.status,
+        err?.response?.code,
+        s.w.db.table('communityMessage').length - rows,
+        row(s, mine.id)?.deleted_at ?? null,
+        s.pings.mock.calls.length,
+      ];
+    }
+    return got;
+  }
+  const expected = () =>
+    Object.fromEntries(
+      REFUSALS.map(([label, , status, code]) => [label, [status, code, 0, null, 0]]),
+    );
+
+  it('DELETE: every refusal answers before the message is read or changed, and pings nobody', async () => {
+    const got = await refusals((s, who, mine) =>
+      call(s, 'remove')(who.caller, who.ws, who.other.id, mine.id),
+    );
+    expect(got).toEqual(expected());
+  });
+
+  it('a reply: every refusal answers before the quoted message is read, stores nothing and pings nobody', async () => {
+    const got = await refusals((s, who, _mine, theirs) =>
+      call(s, 'send')(who.caller, who.ws, who.other.id, 'Answer', null, theirs.id),
+    );
+    expect(got).toEqual(expected());
   });
 });
 
@@ -556,6 +762,23 @@ describe('DM-PARITY-REPLY-BE: the routes, and the dark path (FEATURE_COMMUNITY_D
       rid,
       mid,
     ]);
+  });
+
+  it('the DELETE carries the guards, in order, and the roles of every DM route, and the space delete throttle', () => {
+    const dm = loose<Record<string, object>>(CommunityDmsController.prototype);
+    const space = loose<Record<string, object>>(CommunityMessagesController.prototype);
+    const meta = (key: string, handler: object): unknown => Reflect.getMetadata(key, handler);
+    expect(meta('__guards__', dm.remove)).toEqual([
+      JwtAuthGuard,
+      RolesGuard,
+      CommunityFeatureFlagGuard,
+      CommunityDmEnabledGuard,
+    ]);
+    expect(meta('__guards__', dm.remove)).toEqual(meta('__guards__', dm.send));
+    expect(meta(ROLES_KEY, dm.remove)).toEqual(meta(ROLES_KEY, dm.send));
+    for (const key of ['THROTTLER:LIMITdefault', 'THROTTLER:TTLdefault']) {
+      expect(meta(key, dm.remove)).toEqual(meta(key, space.remove));
+    }
   });
 
   it('DMs on: a message id that is not a uuid is 400 before anything is read', async () => {
