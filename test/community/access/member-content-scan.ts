@@ -95,6 +95,7 @@ export const MEMBER_CONTENT_MODELS: Record<string, string> = {
   CommunityVoiceNote: 'voice notes (audio key, waveform) in spaces and direct messages',
   CommunityVoiceNoteListen: 'who listened to which voice note',
   CommunityMessageImage: 'photos attached to space messages',
+  CommunityMessageMention: 'whom a space message names (COMMUNITY-MENTIONS-BE)',
   CommunitySearchEntry: 'search excerpts, including voice-note transcripts',
   CommunityWin: 'wins a member shares',
   CommunityChallengeParticipation: 'challenge progress rows shown on the leaderboard',
