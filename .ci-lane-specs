@@ -1,0 +1,5 @@
+test/community/access
+test/community/safety/community-block-two-way.spec.ts
+test/community/activity
+test/account-deletion/erasure-manifest-coverage.spec.ts
+test/account-deletion/manifest-fk-order.spec.ts
