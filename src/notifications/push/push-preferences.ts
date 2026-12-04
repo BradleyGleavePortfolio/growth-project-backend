@@ -174,5 +174,5 @@ export function pushAllowedByPreferences(
   if (isRenewalOffer(context)) return renewalOffersConsented(prefs) && !muteAllStops(prefs, kind, 'push', context);
   if (!prefs) return true;
   if (muteAllStops(prefs, kind, 'push', context)) return false;
-  return prefs[`${notificationPrefsPrefix(kind)}_push`] !== false;
+  return true;
 }
