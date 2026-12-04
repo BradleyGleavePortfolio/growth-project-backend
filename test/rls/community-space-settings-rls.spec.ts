@@ -1,5 +1,5 @@
 // COACH-SPACE-SETTINGS-BE (agent alm; 203-D62, #203-E124): live on the replayed migration chain
-// (20270502011740_community_space_settings), with the real services; row writes run as role authenticated.
+// (20270502011876_community_space_settings), with the real services; row writes run as role authenticated.
 //  - the two columns land with their defaults (is_default_space false, replies_enabled true);
 //  - the backfill, run on sample rows of every community shape production can hold, marks only the spaces setup
 //    made, never a space a coach made himself (also after a layout save moved the spaces), never turns a true back to
@@ -43,7 +43,7 @@ if (!DB_URL && process.env.CI === 'true') {
 
 const MIGRATION = join(
   __dirname,
-  '../../prisma/migrations/20270502011740_community_space_settings/migration.sql',
+  '../../prisma/migrations/20270502011876_community_space_settings/migration.sql',
 );
 /** The migration's backfill, exactly as it ships (between its BACKFILL BEGIN and BACKFILL END lines). */
 function backfillSql(): string {

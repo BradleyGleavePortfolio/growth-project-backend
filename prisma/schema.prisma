@@ -7542,9 +7542,9 @@ model CommunityCohort {
   created_at   DateTime              @default(now()) @db.Timestamptz(6)
   updated_at   DateTime              @updatedAt @db.Timestamptz(6)
   archived_at  DateTime?             @db.Timestamptz(6)
-  /// COACH-SPACE-SETTINGS-BE (20270502011740): made when the community was set up; is_default on the reads stays derived.
+  /// COACH-SPACE-SETTINGS-BE (20270502011876): made when the community was set up; is_default on the reads stays derived.
   is_default_space Boolean @default(false)
-  /// COACH-SPACE-SETTINGS-BE (20270502011740): the coach's Replies in threads switch for this space.
+  /// COACH-SPACE-SETTINGS-BE (20270502011876): the coach's Replies in threads switch for this space.
   replies_enabled  Boolean @default(true)
   visibility   CommunitySpaceVisibility @default(members)
   kind           CommunitySpaceKind     @default(chat)

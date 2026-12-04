@@ -10,7 +10,7 @@ export const DEFAULT_WORKSPACE_NAME = 'Community';
  * with, open to all the coach's clients. Announcements takes the coach's
  * messages only (members reply in threads); Everyone is open chat. Both renamable.
  * COACH-SPACE-SETTINGS-BE: both are stored default spaces (is_default_space, "Every client starts here");
- * 20270502011740 backfilled the communities made before it.
+ * 20270502011876 backfilled the communities made before it.
  */
 export const DEFAULT_SPACES = [
   {
