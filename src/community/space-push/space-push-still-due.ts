@@ -129,7 +129,7 @@ export async function spacePushDropReason(
       senderId,
       repliedToId: parent?.sender_id ?? null,
       highAlert: m.high_alert,
-      mentioned: named ? [userId] : [],
+      mentioned: [userId],
     },
     [{ userId, effectiveMode: effective_mode, unread }],
   );
