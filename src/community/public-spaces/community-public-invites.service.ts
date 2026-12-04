@@ -111,8 +111,12 @@ export class CommunityPublicInvitesService {
    * client: a new row, or a removed or invited one (never back as team). A join row records that this link brought
    * them in. Then the leave-mute "join again" puts the read line at now and ends a leave. An active member who taps
    * the link again changes nothing.
+   * LO B1 (b#1271): a client account only (CONTRACT route 3). RolesGuard lets a coach through every route that
+   * allows student and the owner through every route, so the join refuses any other role itself, with the role
+   * gate's own 403 answer, before it reads the link or writes anything.
    */
   async join(user: User, token: string): Promise<JoinView> {
+    if (user.role !== 'student') throw new ForbiddenException('Insufficient role');
     if (!INVITE_TOKEN_REGEX.test(token)) throw new NotFoundException(INVITE_NOT_FOUND);
     const result = await this.prisma.$transaction(async (tx) => {
       const [space] = await tx.$queryRaw<{ id: string; workspace_id: string }[]>`
