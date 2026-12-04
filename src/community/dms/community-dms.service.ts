@@ -243,7 +243,9 @@ export class CommunityDmsService {
         rows.flatMap((m) => (m.parent_message_id && !m.deleted_at ? [m.parent_message_id] : [])),
       ),
     ];
-    const live = ids.length > 0 ? await this.dms.quoteParents(dmKey, ids) : [];
+    // A page or answer with no reply reads nothing more than before this row (no parent or name lookup).
+    if (ids.length === 0) return () => null;
+    const live = await this.dms.quoteParents(dmKey, ids);
     const parents = new Map(live.map((p) => [p.id, p]));
     const names = await this.dms.namesOf(live.map((p) => p.sender_id));
     return (m) => {
