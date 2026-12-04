@@ -1,0 +1,3 @@
+test/community/mentions/community-mentions.spec.ts
+test/community/activity/community-activity.spec.ts
+test/community/access/member-content-access.spec.ts
