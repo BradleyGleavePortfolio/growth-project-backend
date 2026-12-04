@@ -1,0 +1,13 @@
+test/community/space-settings/coach-space-settings.spec.ts
+test/community/space-settings/no-member-dm-switch.spec.ts
+test/community/access/member-content-access.spec.ts
+test/community/access/fr-1185r4-held-args.spec.ts
+test/community/access/fr-1185r5-held-writes.spec.ts
+test/ci/migration-order.spec.ts
+test/community/cohorts/community-cohort-write.service.spec.ts
+test/community/cohorts/space-purpose.spec.ts
+test/community/community-cohort-detail-404.spec.ts
+test/community/cohorts/community-package-reach.service.spec.ts
+src/community/search/__tests__/community-search-groups.spec.ts
+src/feature-flags/__tests__/messaging-space-rows-off.spec.ts
+test/rls/community-space-settings-rls.spec.ts
