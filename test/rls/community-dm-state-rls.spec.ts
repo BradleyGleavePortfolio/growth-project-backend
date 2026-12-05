@@ -236,7 +236,7 @@ type Thread = { thread_id: string; other_user_id: string; unread_count?: number 
     });
 
     it('unread_count: the other person’s live messages after the line; never your own or a deleted one; drops on read', async () => {
-      expect(await unread('O', 'A')).toBe(0); // control before any message
+      expect(await unread('O', 'A')).toBeUndefined(); // control: before any message the pair has no thread to count
       const a1 = await dm('A', 'O');
       await dm('O', 'A');
       const a2 = await dm('A', 'O');
