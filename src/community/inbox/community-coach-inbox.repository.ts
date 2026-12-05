@@ -1,13 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  CommunityMessage,
-  CommunityPost,
-  Prisma,
-  User,
-} from '@prisma/client';
+import type { CommunityMessage, CommunityPost, Prisma, User } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { authorsWhoLeft } from '../community-space-access';
 import { clientOf, PUBLIC_SPACE, unbannedSpaces } from '../community-public-row';
+import { onlyByLink } from '../link-joiners';
+import { memberName } from '../member-display-name';
 
 /**
  * Data access for the coach inbox aggregator.
@@ -28,6 +25,10 @@ import { clientOf, PUBLIC_SPACE, unbannedSpaces } from '../community-public-row'
  * the space owner and their team (the cohorts above), whoever the poster's coach is; it also reaches the poster's
  * own current coach (clientsPublicSpaceIds), for that coach's clients' rows only. A coachless poster reaches the
  * space owner's side only. Row policy: 20270502009800.
+ *
+ * LS-B1 and LS-C1 (b#1271): the inbox and the triage summary name the poster from these rows. A poster in a public
+ * space only by its link, and none of the space coach's own nor the viewer's client (onlyByLink), comes back with
+ * the name members see: a first name.
  */
 export type MessageWithSender = CommunityMessage & {
   sender: Pick<User, 'id' | 'name' | 'role'>;
@@ -93,12 +94,15 @@ export class CommunityCoachInboxRepository {
     const theirs = await this.clientsPublicSpaceIds(params.viewerId, cohortIds);
     if (cohortIds.length === 0 && theirs.length === 0) return [];
     const left = await authorsWhoLeft(this.prisma, [...cohortIds, ...theirs], params.viewerId);
-    const notIn: Prisma.CommunityMessageWhereInput[] = left.map(([s, a]) => ({ cohort_id: s, sender_id: a }));
+    const notIn: Prisma.CommunityMessageWhereInput[] = left.map(([s, a]) => ({
+      cohort_id: s,
+      sender_id: a,
+    }));
     const arms: Prisma.CommunityMessageWhereInput[] = [{ cohort_id: { in: cohortIds } }];
     if (theirs.length > 0 && params.viewerId) {
       arms.push({ cohort_id: { in: theirs }, sender: clientOf(params.viewerId) });
     }
-    return this.prisma.communityMessage.findMany({
+    const rows = await this.prisma.communityMessage.findMany({
       where: {
         ...(notIn.length > 0 ? { NOT: notIn } : {}),
         AND: [{ OR: arms }, afterKey(after)],
@@ -115,6 +119,16 @@ export class CommunityCoachInboxRepository {
       take: limit,
       include: { sender: { select: { id: true, name: true, role: true } } },
     });
+    const byLink = await onlyByLink(
+      this.prisma,
+      params.viewerId ?? null,
+      rows.map((m) => [m.cohort_id, m.sender_id] as const),
+    );
+    return rows.map((m) =>
+      byLink(m.cohort_id, m.sender_id)
+        ? { ...m, sender: { ...m.sender, name: memberName(m.sender.name, false) } }
+        : m,
+    );
   }
 
   /**
@@ -147,7 +161,9 @@ export class CommunityCoachInboxRepository {
     for (let after = params.after; out.length < limit; ) {
       const candidates = await this.prisma.communityPost.findMany({
         where: {
-          ...(left.length > 0 ? { NOT: left.map(([s, a]) => ({ cohort_id: s, author_id: a })) } : {}),
+          ...(left.length > 0
+            ? { NOT: left.map(([s, a]) => ({ cohort_id: s, author_id: a })) }
+            : {}),
           AND: [{ OR: arms }, afterKey(after)],
           scope: 'cohort',
           deleted_at: null,
@@ -177,7 +193,17 @@ export class CommunityCoachInboxRepository {
       const last = candidates[candidates.length - 1];
       after = { createdAt: last.created_at, id: last.id };
     }
-    return out.slice(0, limit);
+    const page = out.slice(0, limit);
+    const byLink = await onlyByLink(
+      this.prisma,
+      params.viewerId ?? null,
+      page.map((p) => [p.cohort_id, p.author_id] as const),
+    );
+    return page.map((p) =>
+      byLink(p.cohort_id, p.author_id)
+        ? { ...p, author: { ...p.author, name: memberName(p.author.name, false) } }
+        : p,
+    );
   }
 
   /**
@@ -187,7 +213,10 @@ export class CommunityCoachInboxRepository {
    * or another coach's client, reaches no one here. No viewer, no spaces. A coach banned from the space's community
    * gets none of it (the row rule asks the same, app.community_public_row_of_my_client).
    */
-  async clientsPublicSpaceIds(viewerId: string | undefined, cohortIds: string[]): Promise<string[]> {
+  async clientsPublicSpaceIds(
+    viewerId: string | undefined,
+    cohortIds: string[],
+  ): Promise<string[]> {
     if (!viewerId) return [];
     const spaces = await this.prisma.communityCohort.findMany({
       where: {
@@ -213,6 +242,9 @@ function afterKey(after: { createdAt: Date; id: string } | null): {
   if (!after) return {};
   const next = new Date(after.createdAt.getTime() + 1);
   return {
-    OR: [{ created_at: { gte: next } }, { created_at: { gte: after.createdAt, lt: next }, id: { gt: after.id } }],
+    OR: [
+      { created_at: { gte: next } },
+      { created_at: { gte: after.createdAt, lt: next }, id: { gt: after.id } },
+    ],
   };
 }
