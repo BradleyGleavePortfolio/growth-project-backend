@@ -16,7 +16,10 @@ import {
   CommunityCohortAdminResponse,
   CommunityCohortAdminResponseSchema,
   CommunityCohortAdminView,
+  CommunityLayoutResponse,
+  CommunityLayoutResponseSchema,
   CreateCohortDto,
+  SaveLayoutDto,
   SpaceVisibility,
   UpdateCohortDto,
 } from './community-cohort.dto';
@@ -88,6 +91,7 @@ export class CommunityCohortWriteService {
       is_default_space: c.is_default_space,
       replies_enabled: c.replies_enabled,
       package_ids: c.packages.map((l) => l.package_id),
+      parent_id: c.parent_id,
       created_at: c.created_at.toISOString(),
       updated_at: c.updated_at.toISOString(),
       archived_at: c.archived_at?.toISOString() ?? null,
@@ -197,8 +201,31 @@ export class CommunityCohortWriteService {
       kind,
       postingPolicy: kind === 'announcement' ? 'coach' : 'all',
       access,
+      // COMMUNITY-LAYERS-BE: inside a live section of this community, at most 3 levels (checked under its lock).
+      parentId: body.parent_id ?? null,
     });
     return this.response(created);
+  }
+
+  /**
+   * COMMUNITY-LAYERS-BE: PATCH /community/workspaces/:workspaceId/layout. The coach of the community (or the
+   * platform owner) saves a new order and nesting in one transaction; a space not sent keeps its place, and the whole
+   * resulting layout is checked before any write (community-space-layout.ts).
+   */
+  async saveLayout(
+    user: User,
+    workspaceId: string,
+    body: SaveLayoutDto,
+  ): Promise<CommunityLayoutResponse> {
+    if (!(await this.access.findWorkspace(workspaceId))) throw new NotFoundException(NOT_FOUND);
+    await this.assertWorkspaceCoach(workspaceId, user);
+    const saved = await this.repo.saveLayout(
+      workspaceId,
+      body.spaces.map((s) => ({ id: s.id, parent_id: s.parent_id, sort_order: s.sort_order })),
+    );
+    return CommunityLayoutResponseSchema.parse({
+      spaces: saved.map((s) => ({ id: s.id, parent_id: s.parent_id, sort_order: s.sort_order })),
+    });
   }
 
   async update(
@@ -266,7 +293,11 @@ export class CommunityCohortWriteService {
     if (cohort.status === 'archived' && cohort.archived_at) {
       return this.response(cohort);
     }
-    const archived = await this.repo.archive(cohortId);
+    // COMMUNITY-LAYERS-BE: a section's spaces move up into its place in the same transaction.
+    const archived =
+      cohort.kind === 'section'
+        ? await this.repo.archiveSection(cohort)
+        : await this.repo.archive(cohortId);
     return this.response(archived);
   }
 }
