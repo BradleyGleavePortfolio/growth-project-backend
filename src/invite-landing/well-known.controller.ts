@@ -70,8 +70,7 @@ export class WellKnownController {
   @Throttle({ default: { ttl: 60_000, limit: 240 } })
   appleAppSiteAssociation(@Res() res: Response) {
     const teamId = (process.env.APPLE_TEAM_ID ?? '').trim();
-    const bundleId =
-      (process.env.IOS_BUNDLE_ID ?? '').trim() || 'com.growthproject.app';
+    const bundleId = (process.env.IOS_BUNDLE_ID ?? '').trim() || 'com.growthproject.app';
 
     // Audit #4 P2-1 — AASA is a production-only artifact. Apple's
     // CDN polls the prod host; serving the doc anywhere else risks
@@ -152,17 +151,13 @@ export class WellKnownController {
   @Get('assetlinks.json')
   @Throttle({ default: { ttl: 60_000, limit: 240 } })
   assetLinks(@Res() res: Response) {
-    const packageName =
-      (process.env.ANDROID_PACKAGE_NAME ?? '').trim() || 'com.growthproject.app';
+    const packageName = (process.env.ANDROID_PACKAGE_NAME ?? '').trim() || 'com.growthproject.app';
     // R43 — accept ANDROID_SHA256_FINGERPRINT as a single-value alias
     // for ANDROID_CERT_SHA256_FINGERPRINTS so the storefront deploy
     // doesn't have to duplicate the value. Either env var (or both)
     // produces the same merged fingerprint list.
     const fingerprints = parseFingerprints(
-      [
-        process.env.ANDROID_CERT_SHA256_FINGERPRINTS,
-        process.env.ANDROID_SHA256_FINGERPRINT,
-      ]
+      [process.env.ANDROID_CERT_SHA256_FINGERPRINTS, process.env.ANDROID_SHA256_FINGERPRINT]
         .filter((s): s is string => typeof s === 'string' && s.length > 0)
         .join(','),
     );
