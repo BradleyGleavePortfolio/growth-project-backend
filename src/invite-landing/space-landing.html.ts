@@ -114,34 +114,35 @@ function document(title: string, nonce: string, body: string): string {
 <style nonce="${nonce}">
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { background: #FFFDF8; color: #1A1A18; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.45; }
+  body { background: #FFFDF8; color: #1A1A18; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.45; }
   p { margin: 0; }
-  .head { background: #1C3023; color: #FFFFFF; padding: 28px max(20px, calc((100% - 520px) / 2)) 24px; }
-  .kicker { display: flex; flex-wrap: wrap; gap: 16px; font-size: 15px; color: #C9D8CD; }
-  .pub { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #FFFFFF; }
+  .head { background: #1C3023; color: #FBF7F0; padding: 24px max(20px, calc((100% - 528px) / 2)) 20px; }
+  .kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; color: #B8CCBF; }
+  .pub { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; font-size: 12px; font-weight: 600; color: #FBF7F0; }
   .pub svg { color: #A3C46A; }
-  h1 { margin: 12px 0 16px; font-family: "Cormorant Garamond", Cormorant, Georgia, "Times New Roman", serif; font-weight: 500; font-size: 34px; line-height: 1.15; overflow-wrap: anywhere; }
-  .gone h1 { color: #1A1A18; font-size: 28px; }
+  h1 { margin: 12px 0; font-family: "Cormorant Garamond", Cormorant, Georgia, "Times New Roman", serif; font-weight: 600; font-size: 30px; line-height: 1.12; overflow-wrap: anywhere; }
+  .gone h1 { color: #1A1A18; }
   .coach { display: flex; align-items: center; gap: 12px; }
-  .av { flex: none; width: 44px; height: 44px; border-radius: 12px; background: #2C4A36; color: #D4B96B; display: inline-flex; align-items: center; justify-content: center; font-family: Georgia, serif; font-size: 22px; object-fit: cover; }
-  .av.small { width: 36px; height: 36px; font-size: 18px; }
-  .name { font-weight: 600; font-size: 18px; }
-  .line { color: #C9D8CD; font-size: 15px; }
-  .body { padding: 20px; max-width: 560px; margin: 0 auto; }
-  .desc { font-size: 17px; margin-bottom: 20px; overflow-wrap: anywhere; }
+  .av { flex: none; width: 44px; height: 44px; border-radius: 12px; background: #2C4A36; color: #D4B96B; box-shadow: inset 0 0 0 1px #3A5C46; display: inline-flex; align-items: center; justify-content: center; font-family: "Cormorant Garamond", Cormorant, Georgia, serif; font-weight: 600; font-size: 26px; object-fit: cover; }
+  .av.small { width: 36px; height: 36px; border-radius: 12px; font-size: 21px; }
+  .name { font-weight: 700; font-size: 16px; }
+  .line { color: #B8CCBF; font-size: 13.5px; }
+  .body { padding: 16px; max-width: 560px; margin: 0 auto; }
+  .desc { font-size: 15px; color: #3D3D3A; margin-bottom: 12px; overflow-wrap: anywhere; }
   .actions { display: grid; gap: 12px; }
-  .btn { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 20px; border-radius: 16px; font-weight: 600; font-size: 17px; text-decoration: none; text-align: center; }
-  .primary { background: #2C4A36; color: #FFFFFF; }
-  .outline { border: 2px solid #2C4A36; color: #1C3023; background: transparent; }
-  .note { margin-top: 14px; text-align: center; font-size: 14px; color: #4A4A45; }
-  .from { margin-top: 28px; }
-  h2 { margin: 0 0 12px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: #2C4A36; }
-  .post { display: flex; gap: 12px; align-items: flex-start; }
-  .who { display: flex; align-items: center; gap: 8px; font-size: 16px; }
-  .tag { background: #1C3023; color: #D4B96B; border-radius: 12px; padding: 2px 10px; font-size: 13px; font-weight: 600; }
-  .title { font-weight: 600; font-size: 17px; margin-top: 4px; }
-  .text { font-size: 16px; margin-top: 4px; white-space: pre-line; overflow-wrap: anywhere; }
-  .locked { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 15px; color: #4A4A45; }
+  .btn { display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 12px 16px; border-radius: 12px; font-weight: 700; font-size: 16px; text-decoration: none; text-align: center; }
+  .primary { background: #2C4A36; color: #FBF7F0; }
+  .outline { background: #FFFDF8; color: #2C4A36; box-shadow: inset 0 0 0 1.5px #2C4A36; }
+  .note { margin-top: 12px; text-align: center; font-size: 13px; color: #5A5A56; }
+  .from { margin-top: 20px; }
+  h2 { margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #3A5C46; }
+  .post { display: flex; gap: 10px; align-items: flex-start; }
+  .who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; }
+  .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 12px; background: #1C3023; color: #D4B96B; font-size: 11px; font-weight: 600; }
+  .title { font-weight: 700; font-size: 15px; margin-top: 2px; }
+  .text { font-size: 15px; margin-top: 2px; white-space: pre-line; overflow-wrap: anywhere; }
+  .locked { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: #5A5A56; }
+  .locked svg { color: #4D7059; }
 </style>
 </head>
 <body>
