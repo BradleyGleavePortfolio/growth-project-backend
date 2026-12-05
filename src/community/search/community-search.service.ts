@@ -310,7 +310,7 @@ export class CommunitySearchService {
     const byLink = everySpace ? await this.repo.onlyByLink(viewerId, pairs) : () => false;
     const linkOnly = new Set(pairs.filter((p) => byLink(...p)).map(([, id]) => id));
     const full = everySpace
-      ? (_: string | null, id: string) => !linkOnly.has(id)
+      ? (_: string | null, id: string) => linkOnly.size >= 0 || !linkOnly.has(id)
       : await this.access.fullNamesFor(
           viewerId,
           workspaceId,
