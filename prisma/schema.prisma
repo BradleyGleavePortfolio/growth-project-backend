@@ -7552,8 +7552,13 @@ model CommunityCohort {
   visibility   CommunitySpaceVisibility @default(members)
   kind           CommunitySpaceKind     @default(chat)
   posting_policy CommunityPostingPolicy @default(all)
+  /// COMMUNITY-LAYERS-BE: the section this space sits in (null: the top level). At most 3 levels; a parent is a
+  /// section of the same community (server rules and trigger app.community_space_layout_check, 20270502011730).
+  parent_id      String?                @db.Uuid
 
   workspace   CommunityWorkspace    @relation(fields: [workspace_id], references: [id], onDelete: Cascade)
+  parent      CommunityCohort?      @relation("CommunitySpaceLayers", fields: [parent_id], references: [id], onDelete: SetNull)
+  children    CommunityCohort[]     @relation("CommunitySpaceLayers")
   memberships CommunityMembership[]
   posts       CommunityPost[]
   events      CommunityEvent[]
@@ -7571,6 +7576,8 @@ model CommunityCohort {
   @@index([workspace_id, status, sort_order])
   // Archived-cohort filtering within a workspace.
   @@index([workspace_id, archived_at])
+  // COMMUNITY-LAYERS-BE: the spaces inside a section.
+  @@index([parent_id])
   @@map("community_cohorts")
 }
 
