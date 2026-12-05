@@ -710,6 +710,9 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CommunityThreadPref', field: 'user_id', action: del },
   // COMMUNITY-ACTIVITY-BE: the person's Activity read markers.
   { model: 'CommunityActivityRead', field: 'user_id', action: del },
+  // COMMUNITY-MENTIONS-BE: the mention rows naming the person, and those of their own messages.
+  { model: 'CommunityMessageMention', field: 'user_id', action: del },
+  { model: 'CommunityMessageMention', field: 'author_id', action: del },
   // FR-1168: the person's own departure rows (the "{name} left" lines).
   { model: 'CommunitySpaceDeparture', field: 'user_id', action: del },
   { model: 'CommunitySearchEntry', field: 'authorId', action: del, uuid: true },
