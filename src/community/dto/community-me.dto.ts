@@ -46,8 +46,20 @@ export const CommunityMeResponseSchema = z
     // (formerClientArm 'open'); [] for coaches, the owner and with DMs switched off. DM-FORMER-COACH-BE (owner
     // #ALM-E12): at most one, the coach she moved away from last, with his stored name (trimmed; null when blank).
     former_coach_dms: z
-      .array(z.object({ workspace_id: z.guid(), coach_user_id: z.guid(), coach_display_name: z.string().nullable() }).strict())
+      .array(
+        z
+          .object({
+            workspace_id: z.guid(),
+            coach_user_id: z.guid(),
+            coach_display_name: z.string().nullable(),
+          })
+          .strict(),
+      )
       .max(1),
+    // COACH-SPACE-SETTINGS-BE: the welcome card (S2_d1_first) for the coach: true while his community's spaces not
+    // deleted are exactly its two default spaces and he has written nothing in it. Absent otherwise (read it as false),
+    // so every other /me answer stays as it was.
+    first_run: z.literal(true).optional(),
   })
   .strict();
 

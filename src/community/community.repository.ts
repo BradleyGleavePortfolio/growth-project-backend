@@ -10,10 +10,18 @@ export const DEFAULT_WORKSPACE_NAME = 'Community';
  * C6-B1 (owner ruling C6-HALL-POSTS op 1): the two spaces every coach starts
  * with, open to all the coach's clients. Announcements takes the coach's
  * messages only (members reply in threads); Everyone is open chat. Both renamable.
+ * COACH-SPACE-SETTINGS-BE: both are stored default spaces (is_default_space, "Every client starts here");
+ * 20270502011876 backfilled the communities made before it.
  */
 export const DEFAULT_SPACES = [
-  { name: 'Announcements', kind: 'announcement', posting_policy: 'coach', sort_order: 0 },
-  { name: 'Everyone', kind: 'chat', posting_policy: 'all', sort_order: 1 },
+  {
+    name: 'Announcements',
+    kind: 'announcement',
+    posting_policy: 'coach',
+    sort_order: 0,
+    is_default_space: true,
+  },
+  { name: 'Everyone', kind: 'chat', posting_policy: 'all', sort_order: 1, is_default_space: true },
 ] as const;
 
 /**
@@ -322,5 +330,30 @@ export class CommunityRepository {
       (r) => [r.cohort_id, userId] as const,
     );
     return open.map((r) => r.cohort_id);
+  }
+
+  /**
+   * COACH-SPACE-SETTINGS-BE: the welcome card's first-run flag (S2_d1_first) for the community's coach: true while
+   * the spaces not deleted are exactly the two default spaces and he has written nothing in the community (no space
+   * message of any kind, a deleted one included, and no post). Read only when the space count already allows it.
+   */
+  async coachFirstRun(workspaceId: string, coachId: string): Promise<boolean> {
+    const spaces = await this.prisma.communityCohort.findMany({
+      where: { workspace_id: workspaceId, archived_at: null },
+      select: { is_default_space: true },
+    });
+    if (spaces.length !== DEFAULT_SPACES.length || !spaces.every((s) => s.is_default_space))
+      return false;
+    const [message, post] = await Promise.all([
+      this.prisma.communityMessage.findFirst({
+        where: { workspace_id: workspaceId, sender_id: coachId, scope: 'cohort' },
+        select: { id: true },
+      }),
+      this.prisma.communityPost.findFirst({
+        where: { workspace_id: workspaceId, author_id: coachId },
+        select: { id: true },
+      }),
+    ]);
+    return !message && !post;
   }
 }
