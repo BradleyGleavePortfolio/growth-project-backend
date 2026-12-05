@@ -42,7 +42,13 @@ export class CommunityPublicPreviewController {
       () => this.preview.find(token, authorization),
       (found) => found === null,
     );
-    if (!view) throw new NotFoundException(INVITE_NOT_FOUND);
+    // MUTATION M3: a token of the link's shape (a reset link) answers its own 404 body
+    if (!view)
+      throw new NotFoundException(
+        /^[A-Za-z0-9_-]{22}$/.test(token)
+          ? { error: 'not_found', code: 'community.space.invite_reset' }
+          : INVITE_NOT_FOUND,
+      );
     return view;
   }
 }
