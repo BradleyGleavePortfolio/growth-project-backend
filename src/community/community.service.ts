@@ -24,6 +24,7 @@ import {
 } from './community-wins.policy';
 import { resolveCommunityFlag } from './community-feature-flag.guard';
 import { listedParent } from './cohorts/community-space-layout';
+import { lockedSpaces } from './cohorts/community-locked-spaces';
 import {
   CommunityMeResponse,
   CommunityMeResponseSchema,
@@ -506,10 +507,18 @@ export class CommunityService {
         ...(includeLeft ? { left_at: left.get(c.id)?.toISOString() ?? null } : {}),
       })),
     );
+    // LOCKED-SECTIONS-BE (Style 3, PICK #ALM-P4): a client's answer also names, in `locked`, the live spaces of her
+    // coach's community she cannot open (CONTRACT 7422710243); `cohorts` above is unchanged. The coach's and the
+    // platform owner's answers carry no `locked` key.
+    const locked =
+      this.scopingRole(user) === 'student'
+        ? await lockedSpaces(this.prisma, user.id, listed)
+        : null;
 
     return CommunityCohortListWithLeftSchema.parse({
       feature_flag_state: 'enabled',
       cohorts: summaries,
+      ...(locked ? { locked } : {}),
     });
   }
 

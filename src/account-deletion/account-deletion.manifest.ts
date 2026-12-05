@@ -712,6 +712,8 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CommunityActivityRead', field: 'user_id', action: del },
   // FR-1168: the person's own departure rows (the "{name} left" lines).
   { model: 'CommunitySpaceDeparture', field: 'user_id', action: del },
+  // COMMUNITY-PUBLIC-SPACES-BE: the person's joined-by-link rows (the coach's "{n} joined" count).
+  { model: 'CommunitySpaceInviteJoin', field: 'user_id', action: del },
   { model: 'CommunitySearchEntry', field: 'authorId', action: del, uuid: true },
   { model: 'CommunityModerationAction', field: 'reported_by_id', action: detach('reported_by_id') },
   { model: 'CommunityModerationAction', field: 'actor_id', action: detach('actor_id') },

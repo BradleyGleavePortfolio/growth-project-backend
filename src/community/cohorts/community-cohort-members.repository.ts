@@ -9,6 +9,7 @@ import type {
 import { PrismaService } from '../../prisma.service';
 import { liftWorkspaceBan } from '../community-ban';
 import { membersNow } from '../community-space-access';
+import { onlyByLink } from '../link-joiners';
 import { liveAccessWhere } from '../../checkout/dunning-v2/dunning-grace';
 
 /**
@@ -24,9 +25,12 @@ export type MembershipWithUser = CommunityMembership & {
   user: Pick<User, 'id' | 'name' | 'email'>;
 };
 
-/** C6-BVIS: one person a space's roster lists, with their row there if they hold one. */
+/** C6-BVIS: one person a space's roster lists, with their row there if they hold one. LS-B1 (b#1271): `by_link`,
+ * in the space only by its public link and none of the coach's own (onlyByLink): the coach view shows them as members
+ * see them. */
 export type SpacePerson = Pick<User, 'id' | 'name' | 'email'> & {
   row: Pick<CommunityMembership, 'id' | 'role' | 'status' | 'joined_at'> | null;
+  by_link: boolean;
 };
 
 /**
@@ -75,8 +79,17 @@ export class CommunityCohortMembersRepository {
         },
       },
     });
+    const byLink = await onlyByLink(
+      this.prisma,
+      null,
+      users.map((u) => [cohort.id, u.id] as const),
+    );
     return users
-      .map(({ community_memberships: [row], ...u }) => ({ ...u, row: row ?? null }))
+      .map(({ community_memberships: [row], ...u }) => ({
+        ...u,
+        row: row ?? null,
+        by_link: byLink(cohort.id, u.id),
+      }))
       .sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
@@ -107,11 +120,18 @@ export class CommunityCohortMembersRepository {
     return best;
   }
 
-  async findMembership(cohortId: string, userId: string): Promise<MembershipWithUser | null> {
-    return this.prisma.communityMembership.findUnique({
+  /** The person's row in the space, and (LS-B1, b#1271) whether they are in it only by its link (onlyByLink). */
+  async findMembership(
+    cohortId: string,
+    userId: string,
+  ): Promise<(MembershipWithUser & { by_link: boolean }) | null> {
+    const row = await this.prisma.communityMembership.findUnique({
       where: { cohort_id_user_id: { cohort_id: cohortId, user_id: userId } },
       include: { user: { select: { id: true, name: true, email: true } } },
     });
+    if (!row) return null;
+    const byLink = await onlyByLink(this.prisma, null, [[cohortId, userId]]);
+    return { ...row, by_link: byLink(cohortId, userId) };
   }
 
   /**
