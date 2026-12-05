@@ -33,8 +33,11 @@ export interface HeldPushSource {
    * The community a Community push comes from. A ban there of the reader or of
    * the other person stops it; a push whose community could not be read
    * (workspaceId null) is not sent (as a space push without its source).
+   * FIX-DPRB-1 (b#1280 LS B1): a DM push also names its message; once that is
+   * no longer a live DM row (the author's delete, a moderation removal, the
+   * sender's account deletion) it is not sent, as space chat's 'message-gone'.
    */
-  community?: { workspaceId: string | null };
+  community?: { workspaceId: string | null; dmMessageId?: string };
   /** The coach thread a message push is about: the reader's mute of it stops it. */
   coachThread?: { coachId: string; clientId: string };
   /** FR-1192R2: a payment reminder's dunning cycle: once it is no longer live (paid, canceled, ended, replaced) it stops it. */
@@ -48,7 +51,10 @@ export interface HeldPushSource {
   workoutReminder?: { localDate: string; assignmentId?: string };
 }
 
-type Db = Pick<PrismaService, 'userBlock' | 'communityWorkspaceBan' | 'coachThreadState'>;
+type Db = Pick<
+  PrismaService,
+  'userBlock' | 'communityWorkspaceBan' | 'coachThreadState' | 'communityMessage'
+>;
 type OwedDb = Pick<PrismaService, 'dunningState' | 'packageTrialNotice' | 'clientPurchase'> &
   WorkoutDb;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -58,6 +64,7 @@ const id = (v: unknown): string | undefined => (typeof v === 'string' && v ? v :
 /** The stored source, read back from the outbox row's context (anything else is ignored). */
 export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
   const community = o.community as Record<string, unknown> | null | undefined;
+  const dmMessageId = id(community?.dmMessageId);
   const thread = o.coachThread as Record<string, unknown> | null | undefined;
   const coachId = id(thread?.coachId);
   const clientId = id(thread?.clientId);
@@ -73,7 +80,12 @@ export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
     ...(id(o.otherUserId) ? { otherUserId: id(o.otherUserId) } : {}),
     ...(id(o.alsoUserId) ? { alsoUserId: id(o.alsoUserId) } : {}),
     ...(community && typeof community === 'object'
-      ? { community: { workspaceId: id(community.workspaceId) ?? null } }
+      ? {
+          community: {
+            workspaceId: id(community.workspaceId) ?? null,
+            ...(dmMessageId ? { dmMessageId } : {}),
+          },
+        }
       : {}),
     ...(coachId && clientId ? { coachThread: { coachId, clientId } } : {}),
     ...(stateId ? { dunning: { stateId, ...(cycleKey ? { cycleKey } : {}) } } : {}),
@@ -125,7 +137,7 @@ export async function heldPushDropReason(
   userId: string,
   source: HeldPushSource,
   now: Date,
-): Promise<'blocked' | 'banned' | 'no-source' | 'thread-muted' | null> {
+): Promise<'blocked' | 'banned' | 'no-source' | 'message-gone' | 'thread-muted' | null> {
   const others = [source.otherUserId, source.alsoUserId].filter(
     (p): p is string => !!p && p !== userId,
   );
@@ -146,6 +158,14 @@ export async function heldPushDropReason(
     if (!ws) return 'no-source';
     const people = [userId, ...(source.otherUserId ? [source.otherUserId] : [])];
     if ((await bannedAmong(prisma, ws, people)).size > 0) return 'banned';
+    const dm = source.community.dmMessageId;
+    if (dm) {
+      const live = await prisma.communityMessage.findFirst({
+        where: { id: dm, scope: 'dm', deleted_at: null },
+        select: { id: true },
+      });
+      if (!live) return 'message-gone';
+    }
   }
   // The sender reads the mute only with messaging core v2 on (messaging.service
   // isThreadMutedFor), and fails open on a failed read: the same here.

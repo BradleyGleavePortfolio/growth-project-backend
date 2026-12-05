@@ -281,6 +281,8 @@ export class CommunityNotificationsService {
             ? {
                 community: {
                   workspaceId: input.workspaceId ?? (await this.workspaceOf(targetType, targetId)),
+                  // FIX-DPRB-1 (b#1280 LS B1): a DM push names its message, so the send step drops it once that is gone.
+                  ...(targetType === 'dm' ? { dmMessageId: targetId } : {}),
                 },
               }
             : {}),
