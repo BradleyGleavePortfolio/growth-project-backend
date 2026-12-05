@@ -5,5 +5,6 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DROP TABLE IF EXISTS "community_dm_state";
+DROP FUNCTION IF EXISTS app.community_dm_key_unblocked(text);
 
 COMMIT;
