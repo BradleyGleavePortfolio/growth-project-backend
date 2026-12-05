@@ -2,7 +2,8 @@
 // names, in a separate `locked` array, the live spaces and sections of her coach's community she cannot open, with only
 // their id, name, kind, place and the reason (CONTRACT 7422710243 on growth-project-backend#1282). The real services run
 // on Postgres with the real access rule (app.community_can_access, unchanged); nothing of a locked row reaches her by
-// any other route, and every way in still answers as for a space that does not exist.
+// any other route (list, search, the badge, push, the Activity feed), and every way in still answers as for a space
+// that does not exist.
 // X, Y coaches. X's clients: I (no package), K (bought P1), J (a chosen member of calls), B (banned from X's
 // community). F was X's client and is now Y's (an active row in X's calls stays). N is a client with no coach. Z is Y's.
 // X's community: ann, all (the defaults, all clients), cut (section, package P1) > qa (package P1), open (all clients);
@@ -13,6 +14,10 @@ import { randomUUID } from 'crypto';
 import { HttpException } from '@nestjs/common';
 import { PrismaClient, type User } from '@prisma/client';
 import type { AnalyticsService } from '../../src/analytics/analytics.service';
+import {
+  activitySpaces,
+  CommunityActivityService,
+} from '../../src/community/activity/community-activity.service';
 import { CommunityCohortMembersRepository } from '../../src/community/cohorts/community-cohort-members.repository';
 import { CommunityCohortMembersService } from '../../src/community/cohorts/community-cohort-members.service';
 import { CommunityAccessService } from '../../src/community/community-access.service';
@@ -112,6 +117,7 @@ type Answer = {
       stub<AnalyticsService>({ capture: () => undefined }),
       safety,
     );
+    const activity = new CommunityActivityService(db, safety);
     const run = randomUUID().slice(0, 8);
     const id = Object.fromEntries(PEOPLE.map((k) => [k, randomUUID()])) as Record<Key, string>;
     const sub = Object.fromEntries(PEOPLE.map((k) => [k, randomUUID()])) as Record<Key, string>;
@@ -372,6 +378,45 @@ type Answer = {
       const readers = await readersNow(db, ws.X, space.calls);
       expect(readers).toContain(id.J);
       expect(readers).not.toContain(id.I);
+    });
+
+    it('the Activity feed gives her nothing of a locked space; a member of it gets the reply there', async () => {
+      // J starts a thread in calls and X replies in it: a reply row for J. calls is locked for I, so never hers.
+      const at = new Date(Date.now() + 2000);
+      const root = await prisma.communityMessage.create({
+        data: {
+          workspace_id: ws.X,
+          cohort_id: space.calls,
+          scope: 'cohort',
+          sender_id: id.J,
+          body: 'RLS thread',
+          created_at: at,
+        },
+      });
+      await prisma.communityMessage.create({
+        data: {
+          workspace_id: ws.X,
+          cohort_id: space.calls,
+          scope: 'cohort',
+          sender_id: id.X,
+          body: 'RLS reply',
+          created_at: new Date(at.getTime() + 1000),
+          parent_message_id: root.id,
+          parent_message_at: root.created_at,
+        },
+      });
+      const feed = (k: Key) => activity.list(user(k), { limit: '50' });
+      expect((await feed('J')).items.map((i) => [i.kind, nameOf(i.space.id)])).toContainEqual([
+        'reply',
+        'calls',
+      ]);
+      const stubs = ((await list('I')).locked ?? []).map((s) => s.id);
+      expect(stubs).toContain(space.calls);
+      const opened = (await activitySpaces(db, id.I, null)).map((s) => s.id);
+      expect(opened.filter((s) => stubs.includes(s))).toEqual([]);
+      const mine = await feed('I');
+      expect(mine.items).toEqual([]);
+      expect(mine.unread_count).toBe(0);
     });
   },
 );
