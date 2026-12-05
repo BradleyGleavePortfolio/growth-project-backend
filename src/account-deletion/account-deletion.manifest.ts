@@ -706,6 +706,8 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CommunityMembership', field: 'user_id', action: del },
   // SC-BE2: the person's read line and notification setting per space.
   { model: 'CommunitySpaceRead', field: 'user_id', action: del },
+  // DM-PARITY-READ-BE: the person's read line per DM (community_dm_state).
+  { model: 'CommunityDmState', field: 'user_id', action: del },
   // LEAVE-MUTE-BE: the person's muted and left threads.
   { model: 'CommunityThreadPref', field: 'user_id', action: del },
   // COMMUNITY-ACTIVITY-BE: the person's Activity read markers.

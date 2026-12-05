@@ -26,6 +26,12 @@ export class SendDmDto {
   parent_message_id?: string;
 }
 
+/** DM-PARITY-READ-BE (203-D67): POST .../dms/:recipientId/read, space chat's MarkSpaceReadDto: the message read up to. */
+export class MarkDmReadDto {
+  @IsUUID()
+  message_id!: string;
+}
+
 // ── Response schemas (Zod) ─────────────────────────────────────────────────
 
 export const CommunityDmThreadSchema = z
@@ -37,6 +43,8 @@ export const CommunityDmThreadSchema = z
     other_display_name: z.string().nullable(),
     created_at: z.string().datetime().nullable(),
     last_message_at: z.string().datetime().nullable(),
+    // DM-PARITY-READ-BE: on GET .../dms only, the caller's unread messages in the thread (capped at 99, as a space row).
+    unread_count: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -93,3 +101,13 @@ export const CommunityDmMessageListResponseSchema = z
   .object({ messages: z.array(CommunityDmMessageSchema) })
   .strict();
 export type CommunityDmMessageListResponse = z.infer<typeof CommunityDmMessageListResponseSchema>;
+
+/** DM-PARITY-READ-BE (203-D67): a person's read line in one DM, the space read line's shape (the phone's ReadSchema,
+ *  space-chat/spaceChatApi.ts): the stored time of the message read up to and its id, both null before the first read. */
+export const CommunityDmReadSchema = z
+  .object({
+    last_read_at: z.string().datetime().nullable(),
+    last_read_message_id: z.guid().nullable(),
+  })
+  .strict();
+export type CommunityDmReadView = z.infer<typeof CommunityDmReadSchema>;

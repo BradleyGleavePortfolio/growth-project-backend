@@ -833,7 +833,10 @@ describe('two-way block: member list, leaderboard, wins, Today, search and voice
  */
 const FILTER_CALL = /\b(filterBlocked|hiddenFromViewer|assertVisibleTo|visiblePost|authoriseDm)\(/;
 
-const FILTERED: Record<string, { file: string; method: string; entry?: string }> = {
+// DM-PARITY-READ-BE: `fn` names a module function (`export async function <method>(`), not a class method: the
+// rule listThreads shares with GET /community/me's dm_messages (dmListOf), as assertDmOpen and formerClientArm are
+// shared. Its body must still hold the filter, and the entry must still call it (`await <method>(`).
+const FILTERED: Record<string, { file: string; method: string; entry?: string; fn?: true }> = {
   'CommunityPostsController.list': { file: 'posts/community-posts.service.ts', method: 'list' },
   'CommunityPostsController.getOne': { file: 'posts/community-posts.service.ts', method: 'getOne' },
   'CommunityPostsController.listComments': {
@@ -852,7 +855,14 @@ const FILTERED: Record<string, { file: string; method: string; entry?: string }>
   'CommunityVoiceController.getOne': { file: 'voice/community-voice.service.ts', method: 'getOne' },
   'CommunityDmsController.listThreads': {
     file: 'dms/community-dms.service.ts',
-    method: 'listThreads',
+    method: 'dmListOf',
+    entry: 'listThreads',
+    fn: true,
+  },
+  // DM-PARITY-READ-BE: a DM's read line, behind the DM rule (authoriseDm: a block either way is its 403).
+  'CommunityDmsController.getRead': {
+    file: 'dms/community-dms.service.ts',
+    method: 'getRead',
   },
   'CommunityDmsController.listThread': {
     file: 'dms/community-dms.service.ts',
@@ -989,6 +999,15 @@ function enumerateGetRoutes(files: Map<string, string> = new Map()): string[] {
   return routes.sort();
 }
 
+/** DM-PARITY-READ-BE: a module function's body, `export async function <name>(` up to its closing brace at column 0. */
+function functionBody(source: string, name: string): string {
+  const start = source.search(new RegExp(`\\nexport async function ${name}(?:<[^>]*>)?\\(`));
+  if (start < 0) return '';
+  const rest = source.slice(start + 1);
+  const end = rest.search(/\n\}/);
+  return end < 0 ? rest : rest.slice(0, end + 2);
+}
+
 function methodBody(source: string, method: string): string {
   const start = source.search(
     new RegExp(`\\n  (?:public |private |protected )?async ${method}(?:<[^>]*>)?\\(`),
@@ -1012,6 +1031,12 @@ describe('regression guard: every community read path is classified and filtered
     expect(methodBody(src, 'a')).toMatch(FILTER_CALL);
     expect(methodBody(src, 'b')).not.toMatch(FILTER_CALL);
     expect(methodBody(src, 'b')).toContain('return 2');
+    const mod =
+      '\nexport async function f() {\n  filterBlocked(1);\n}\n\nexport async function g() {\n  return 2;\n}\n';
+    expect(functionBody(mod, 'f')).toMatch(FILTER_CALL);
+    expect(functionBody(mod, 'g')).not.toMatch(FILTER_CALL);
+    expect(functionBody(mod, 'g')).toContain('return 2');
+    expect(functionBody(mod, 'a')).toBe('');
   });
 
   it('finds the community GET routes', () => {
@@ -1030,7 +1055,9 @@ describe('regression guard: every community read path is classified and filtered
 
   it.each(Object.entries(FILTERED))('%s applies the two-way block filter', (_route, target) => {
     const source = readFileSync(join(__dirname, '../../../src/community', target.file), 'utf8');
-    const body = methodBody(source, target.method);
+    const body = target.fn
+      ? functionBody(source, target.method)
+      : methodBody(source, target.method);
     expect(body).not.toBe('');
     expect(body).toMatch(FILTER_CALL);
   });
@@ -1047,7 +1074,8 @@ describe('regression guard: every community read path is classified and filtered
     expect(handlerBody).toMatch(new RegExp(`return (?:await )?this\\.\\w+\\.${entry}\\(`));
     if (entry !== target.method) {
       const source = readFileSync(join(__dirname, '../../../src/community', target.file), 'utf8');
-      expect(methodBody(source, entry)).toMatch(new RegExp(`await this\\.${target.method}\\(`));
+      const call = target.fn ? `await ${target.method}\\(` : `await this\\.${target.method}\\(`;
+      expect(methodBody(source, entry)).toMatch(new RegExp(call));
     }
   });
 

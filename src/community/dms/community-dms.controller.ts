@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,7 +23,7 @@ import { THROTTLER_ROUTE_LIMITS } from '../../throttler/throttler.config';
 import { CommunityFeatureFlagGuard } from '../community-feature-flag.guard';
 import { CommunityDmEnabledGuard } from '../community-write-flag.guard';
 import { CommunityDmsService } from './community-dms.service';
-import { CreateDmThreadDto, SendDmDto } from '../dto/community-dm.dto';
+import { CreateDmThreadDto, MarkDmReadDto, SendDmDto } from '../dto/community-dm.dto';
 import { messageKey } from '../messages/message-idempotency';
 
 /**
@@ -121,5 +123,32 @@ export class CommunityDmsController {
     @Param('messageId', new ParseUUIDPipe()) messageId: string,
   ) {
     return this.dms.remove(req.user, workspaceId, recipientId, messageId);
+  }
+
+  // DM-PARITY-READ-BE (203-D67): a person's read line in one DM, space chat's GET and POST
+  // community/cohorts/:cohortId/read; the DM guards and roles of every DM route, so DMs off answers 503.
+  @Get('workspaces/:workspaceId/dms/:recipientId/read')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
+  @Roles('student', 'coach', 'owner')
+  async getRead(
+    @Request() req: AuthedRequest,
+    @Param('workspaceId') workspaceId: string,
+    @Param('recipientId') recipientId: string,
+  ) {
+    return this.dms.getRead(req.user, workspaceId, recipientId);
+  }
+
+  /** Moves the read line forward; an older message is a no-op (200, the line as it stands), as the space POST. */
+  @Post('workspaces/:workspaceId/dms/:recipientId/read')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
+  @Roles('student', 'coach', 'owner')
+  async markRead(
+    @Request() req: AuthedRequest,
+    @Param('workspaceId') workspaceId: string,
+    @Param('recipientId') recipientId: string,
+    @Body() body: MarkDmReadDto,
+  ) {
+    return this.dms.markRead(req.user, workspaceId, recipientId, body.message_id);
   }
 }

@@ -649,6 +649,11 @@ describe('COMMUNITY-DM-FORMER-REACH-BE A: GET /community/me names the community 
       ['SC', w.wsId, w.space.S, 'client'],
       ['X2', w.w2.id, S2, 'client'],
     ];
+    // DM-PARITY-READ-BE (203-D67): dm_messages is no longer always 0, it adds up the unread_count of the caller's DM
+    // list in /me's community. Nobody here has a read line yet, so a listed thread counts the other person's messages:
+    // K lists his threads with his former clients X and X2 (one message each from them), SC lists the thread with K
+    // (K's one answer). Every other value is as at 09a99e06.
+    const dmUnread: Partial<Record<Key | Extra, number>> = { K: 2, SC: 1 };
     for (const [k, wsId, spaceId, role] of callers) {
       const u = person(w, x, k);
       const { former_coach_dms: _ignored, ...rest } = stub<Record<string, unknown>>(
@@ -678,7 +683,7 @@ describe('COMMUNITY-DM-FORMER-REACH-BE A: GET /community/me names the community 
                 joined_at: ((m.joined_at ?? m.created_at) as Date).toISOString(),
               }
             : null,
-          unread: { cohort_messages: 0, dm_messages: 0, mentions: 0 },
+          unread: { cohort_messages: 0, dm_messages: dmUnread[k] ?? 0, mentions: 0 },
           flags,
         },
       ]);
@@ -1501,7 +1506,9 @@ describe("COMMUNITY-DM-FORMER-REACH-BE C: the coach's own DM list names each row
 
   it("C3 (guard). K's list with limit=2 and two newer threads off the rule: the same rows, order and page as at 09a99e06; a block drops the row", async () => {
     page(w);
-    const row = (other: User) => {
+    // DM-PARITY-READ-BE (203-D67): each row also carries K's unread_count (no read line yet: the other person's
+    // messages in that thread, X's two and A's one); rows, order and page are as at 09a99e06.
+    const row = (other: User, unread: number) => {
       const key = CommunityDmsRepository.dmKey(w.wsId, w.p.K.id, other.id);
       const last = w.db
         .table('communityMessage')
@@ -1513,6 +1520,7 @@ describe("COMMUNITY-DM-FORMER-REACH-BE C: the coach's own DM list names each row
         other_user_id: other.id,
         created_at: null,
         last_message_at: (last.created_at as Date).toISOString(),
+        unread_count: unread,
       };
     };
     const strip = (t: Record<string, unknown>) => {
@@ -1521,8 +1529,8 @@ describe("COMMUNITY-DM-FORMER-REACH-BE C: the coach's own DM list names each row
     };
     const { threads } = await w.dmsvc.listThreads(w.p.K, w.wsId, { limit: '2' });
     expect(threads.map((t) => strip(stub<Record<string, unknown>>(t)))).toEqual([
-      row(w.p.X),
-      row(w.p.A),
+      row(w.p.X, 2),
+      row(w.p.A, 1),
     ]);
     const unblock = block(w, w.p.A, w.p.K);
     try {

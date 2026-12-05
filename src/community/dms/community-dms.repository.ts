@@ -3,6 +3,7 @@ import type { CommunityMessage, Prisma } from '@prisma/client';
 import { keyedWrite } from '../messages/message-idempotency';
 import { clientsAmong } from '../community-public-row';
 import { PrismaService } from '../../prisma.service';
+import { UNREAD_CAP } from '../space-reads/community-space-reads.service';
 
 /**
  * Data access for 1:1 direct messages (CommunityMessage rows, scope='dm').
@@ -94,6 +95,66 @@ export class CommunityDmsRepository {
       where: { id_created_at: { id: message.id, created_at: message.created_at } },
       data: { deleted_at: new Date(), visibility: 'hidden' },
     });
+  }
+
+  /** DM-PARITY-READ-BE (203-D67): `userId`'s read line in one DM (community_dm_state), or null before their first read. */
+  async readOf(
+    userId: string,
+    dmKey: string,
+  ): Promise<{ last_read_at: Date | null; last_read_message_id: string | null } | null> {
+    return this.prisma.communityDmState.findUnique({
+      where: { user_id_dm_key: { user_id: userId, dm_key: dmKey } },
+      select: { last_read_at: true, last_read_message_id: true },
+    });
+  }
+
+  /** DM-PARITY-READ-BE: moves `userId`'s read line in this DM to the message, never backwards (space chat's markRead,
+   *  community-space-reads.service.ts). The message's own stored time (microseconds), so the count compares like with
+   *  like. Its caller has checked the message is a live message of this DM (findInThread) after the DM rule. */
+  async markRead(userId: string, dmKey: string, messageId: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      INSERT INTO "community_dm_state" ("user_id", "dm_key", "last_read_at", "last_read_message_id", "updated_at")
+      SELECT ${userId}, m."dm_key", m."created_at", m."id", now() FROM "community_messages" m
+      WHERE m."id" = ${messageId}::uuid AND m."dm_key" = ${dmKey} AND m."scope" = 'dm'
+      ON CONFLICT ("user_id", "dm_key") DO UPDATE
+        SET "last_read_at" = EXCLUDED."last_read_at", "last_read_message_id" = EXCLUDED."last_read_message_id",
+            "updated_at" = now()
+        WHERE "community_dm_state"."last_read_at" IS NULL
+           OR "community_dm_state"."last_read_at" < EXCLUDED."last_read_at"`;
+  }
+
+  /** DM-PARITY-READ-BE: unread messages per DM for `userId`: the other person's messages that are not deleted (deleted_at
+   *  null: an author's delete or a moderation removal), after `userId`'s read line (all of them before their first
+   *  read), never their own, capped at UNREAD_CAP as a space row's. The line's own message never counts (its id is left
+   *  out: the stored time keeps microseconds, a JS Date only milliseconds). One read of the lines and one count grouped
+   *  by DM. The caller passes only DMs its list shows (the DM rule and the blocks are the list's, dmListOf). */
+  async unreadCounts(userId: string, dmKeys: string[]): Promise<Map<string, number>> {
+    const keys = [...new Set(dmKeys)];
+    if (keys.length === 0) return new Map();
+    const lines = await this.prisma.communityDmState.findMany({
+      where: { user_id: userId, dm_key: { in: keys }, last_read_at: { not: null } },
+      select: { dm_key: true, last_read_at: true, last_read_message_id: true },
+    });
+    const read = new Set(lines.map((l) => l.dm_key));
+    const groups = await this.prisma.communityMessage.groupBy({
+      by: ['dm_key'],
+      where: {
+        scope: 'dm',
+        deleted_at: null,
+        sender_id: { not: userId },
+        OR: [
+          { dm_key: { in: keys.filter((k) => !read.has(k)) } },
+          ...lines.map((l) => ({
+            dm_key: l.dm_key,
+            created_at: { gt: l.last_read_at ?? undefined },
+            ...(l.last_read_message_id ? { id: { not: l.last_read_message_id } } : {}),
+          })),
+        ],
+      },
+      _count: { _all: true },
+    });
+    const counts = new Map(groups.map((g) => [g.dm_key ?? '', g._count._all]));
+    return new Map(keys.map((k) => [k, Math.min(counts.get(k) ?? 0, UNREAD_CAP)]));
   }
 
   /**

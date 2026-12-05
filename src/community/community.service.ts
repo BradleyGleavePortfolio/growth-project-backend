@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma.service';
 import { CommunityRepository } from './community.repository';
 import { CommunitySafetyService, crisisField } from './safety/community-safety.service';
 import { CommunityAccessService } from './community-access.service';
-import { formerClientArm } from './dms/community-dms.service';
+import { dmListUnread, formerClientArm } from './dms/community-dms.service';
 import { CommunityDmsRepository } from './dms/community-dms.repository';
 import { memberName } from './member-display-name';
 import { fullNamesFor, membersNow, placeOf } from './community-space-access';
@@ -60,10 +60,10 @@ const hasLeft = (user: Pick<User, 'id' | 'coach_id'>, coachId: string) =>
 /**
  * Community v1-2 foundation service.
  *
- * Two intentional, gap-G19-tracked zeros live in getMe(): dm_messages and
- * mentions are always 0 in v1-2 because the per-DM read-marker table
- * (community_dm_state) and the message-mention feature both land in v1-3.
- * See the TODO(v1-3) annotations at their use sites.
+ * One intentional, gap-G19-tracked zero lives in getMe(): mentions is always 0
+ * because the message-mention feature lands in v1-3 (its TODO(v1-3) at the use
+ * site). DM-PARITY-READ-BE: dm_messages reads the per-DM read lines
+ * (community_dm_state) through the DM list's own rule (dmListUnread).
  *
  * The platform "owner" role is User.role === 'owner'. Community membership rows
  * use the schema enum coach|assistant|student (no owner); the API surfaces the
@@ -205,8 +205,18 @@ export class CommunityService {
         : {}),
       unread: {
         cohort_messages: unreadCohort,
-        // TODO(v1-3): wire to community_dm_state read markers — currently zero by design
-        dm_messages: 0,
+        // DM-PARITY-READ-BE (203-D67): the sum of the DM list's unread_count in this community (every thread),
+        // as cohort_messages adds up the space list; 0 while DMs are off (every DM read is silenced then).
+        dm_messages:
+          flags.community_dm && workspace
+            ? await dmListUnread(
+                this.access,
+                this.safety,
+                new CommunityDmsRepository(this.prisma),
+                workspace,
+                user.id,
+              )
+            : 0,
         // TODO(v1-3): mentions are a v1-3 message feature — currently zero by design
         mentions: 0,
       },

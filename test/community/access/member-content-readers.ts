@@ -1108,7 +1108,7 @@ const ROWS: RegisteredReader[] = [
     'shown',
     'DM thread list',
     {
-      block: `CommunityDmsService.listThreads: filterBlocked with the community as place`,
+      block: `dmListOf (CommunityDmsService.listThreads; DM-PARITY-READ-BE: and GET /community/me's dm_messages): filterBlocked with the community as place`,
       ban: 'same (app.community_author_unbanned)',
       removed: 'deleted_at null',
       departed:
@@ -1161,6 +1161,34 @@ const ROWS: RegisteredReader[] = [
       removed: 'deleted_at null: a deleted or removed quoted message reads gone (its id only)',
       departed:
         'assertDmOpen, as listThread; and only rows of this DM (dm_key), so a quote names one of its two people',
+    },
+  ),
+  // DM-PARITY-READ-BE (203-D67): a DM's read line and its unread counts, as space chat's (spaceRows, markRead above).
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.markRead',
+    ['CommunityMessage'],
+    'check',
+    "a DM read line: the read message's id and stored time, written as the reader's own line (returns nothing)",
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.unreadCounts',
+    ['CommunityMessage'],
+    'shown',
+    "DM unread counts: a number per thread on the DM list, and their sum in GET /community/me's dm_messages",
+    {
+      block:
+        'dmListOf: only the threads the DM list shows are counted (filterBlocked either way drops a thread)',
+      ban: 'dmListOf, as the DM thread list: the other person banned from the community drops the thread (its place)',
+      removed: 'deleted_at null: an author’s delete or a moderation removal never counts',
+      departed:
+        'dmListOf, as the DM thread list: the other person gone from the community drops the thread (its place), the coach’s list keeps only current and kept former clients',
+    },
+    {
+      covered:
+        'test/rls/community-dm-state-rls.spec.ts (live counts, the block, /me); test/community-dm-reads.spec.ts (only listed threads are counted)',
     },
   ),
   r(
@@ -1593,11 +1621,14 @@ const CALLERS: Record<string, string[]> = {
   'CommunityDmsRepository.findById': ['CommunityDmsService.send'],
   'CommunityDmsRepository.findInThread': [
     'CommunityDmsService.liveParent',
+    'CommunityDmsService.markRead',
     'CommunityDmsService.remove',
   ],
   'CommunityDmsRepository.listThread': ['CommunityDmsService.listThread'],
-  'CommunityDmsRepository.listThreadsForUser': ['CommunityDmsService.listThreads'],
+  'CommunityDmsRepository.listThreadsForUser': ['dmListOf'],
+  'CommunityDmsRepository.markRead': ['CommunityDmsService.markRead'],
   'CommunityDmsRepository.quoteParents': ['CommunityDmsService.quotesFor'],
+  'CommunityDmsRepository.unreadCounts': ['CommunityDmsService.listThreads', 'dmListUnread'],
   'CommunityMessagesRepository.chatExtras': ['CommunityMessagesService.chatOf'],
   'CommunityMessagesRepository.createKeyedCohortMessage': ['CommunityMessagesService.send'],
   'CommunityMessagesRepository.createKeyedComment': ['CommunityPostsService.addComment'],

@@ -25,6 +25,8 @@ import {
   CommunityDmMessageResponseSchema,
   CommunityDmMessageView,
   CommunityDmParentView,
+  CommunityDmReadSchema,
+  CommunityDmReadView,
   CommunityDmThreadListResponse,
   CommunityDmThreadListResponseSchema,
   CommunityDmThreadResponse,
@@ -172,6 +174,100 @@ export async function assertDmReadable(
 ): Promise<void> {
   if (a === b) throw new NotFoundException(DM_NOT_FOUND);
   for (const m of await assertDmOpen(access, safety, workspace.id, a, b)) gateDmRead(m, workspace);
+}
+
+/** DM-PARITY-READ-BE (203-D67): listThreads' rule in one place, for the DM list and for GET /community/me's dm_messages
+ * (dmListUnread), so the badge adds up exactly the threads the list shows: the latest row of each thread of `userId`'s
+ * DM list in `workspace` (at most `limit`), and whether they read it as the workspace's coach; 'not_found' when they
+ * are not in the community (listThreads' 404), 'off' when their DMs are off (its 403). Moved here from listThreads
+ * unchanged (COACH-DM-BE, COMMUNITY-DM-RULES-BE, COMMUNITY-DM-FORMER-REACH-BE, #168-4). */
+export async function dmListOf(
+  access: CommunityAccessService,
+  safety: CommunitySafetyService,
+  dms: CommunityDmsRepository,
+  workspace: CommunityWorkspace,
+  userId: string,
+  limit: number,
+): Promise<{ coach: boolean; rows: CommunityMessage[] } | 'not_found' | 'off'> {
+  const workspaceId = workspace.id;
+  const membership = await access.membershipInWorkspace(workspaceId, userId);
+  // COACH-DM-BE: the workspace's coach holds no membership row; they list only their threads with their own
+  // current clients (assertDmOpen's coach pair), kept before the page is cut. COMMUNITY-DM-RULES-BE (203-D12):
+  // and with their former clients who keep a thread (formerClientsIn); such a former client lists that one thread.
+  // COMMUNITY-DM-FORMER-REACH-BE: the former-client arm is formerClientArm, which GET /community/me asks too.
+  const coach = workspace.coach_id === userId;
+  const arm = await formerClientArm(access, safety, workspace, userId, membership);
+  const former = arm !== 'none';
+  if (!(membership || coach || former)) return 'not_found';
+  // Reading thread metadata is a DM surface too: gate on the caller's
+  // effective DM state before returning any rows (the former-client arm's gate is its 'off').
+  if (arm === 'off') return 'off';
+  if (!former && !resolveDmEnabled(membership, workspace)) return 'off';
+  // The other people whose thread the coach and former-client arms keep: asked once, before the page is cut.
+  // A block between a former client and the coach ('blocked') keeps nobody, so that thread is not listed.
+  const kept = new Set<string>(arm === 'open' ? [workspace.coach_id] : []);
+  const keep = coach
+    ? async (others: string[]) => {
+        const [clients, formers] = await Promise.all([
+          dms.clientsAmong(userId, others),
+          access.formerClientsIn(
+            workspaceId,
+            others.map((o) => [userId, o] as const),
+          ),
+        ]);
+        for (const o of formers) kept.add(o);
+        return new Set([...clients, ...formers]);
+      }
+    : former
+      ? async () => kept
+      : undefined;
+  const rows = await dms.listThreadsForUser({
+    workspaceId,
+    userId,
+    limit,
+    keep,
+  });
+  // #168-4: the other member's place in this community too (left, or banned). Owner 10-23
+  // "Dissapear": a block either way drops the thread from both lists (no row, no name, no time);
+  // unblock brings it back. Opening it another way answers 403 blocked_by_you / blocked_by_them.
+  // A coach and former client's thread (203-D12) gets the block alone: their test already holds the rest.
+  const other = (m: CommunityMessage) =>
+    m.sender_id === userId ? m.recipient_user_id : m.sender_id;
+  const [placed, pairs] = await Promise.all([
+    safety.filterBlocked(
+      userId,
+      rows.filter((m) => !kept.has(other(m) ?? '')),
+      other,
+      (m) => [m.workspace_id, null],
+    ),
+    safety.filterBlocked(
+      userId,
+      rows.filter((m) => kept.has(other(m) ?? '')),
+      other,
+    ),
+  ]);
+  const shown = new Set([...placed, ...pairs]);
+  const visible = rows.filter((m) => shown.has(m));
+  return { coach, rows: visible };
+}
+
+/** DM-PARITY-READ-BE: GET /community/me's unread.dm_messages for one community: the sum of the unread_count listThreads
+ *  gives each thread of `userId`'s DM list in `workspace`, every thread (not one page); 0 where the list answers 404 or
+ *  403. */
+export async function dmListUnread(
+  access: CommunityAccessService,
+  safety: CommunitySafetyService,
+  dms: CommunityDmsRepository,
+  workspace: CommunityWorkspace,
+  userId: string,
+): Promise<number> {
+  const list = await dmListOf(access, safety, dms, workspace, userId, Number.POSITIVE_INFINITY);
+  if (typeof list === 'string') return 0;
+  const counts = await dms.unreadCounts(
+    userId,
+    list.rows.map((m) => m.dm_key ?? ''),
+  );
+  return [...counts.values()].reduce((sum, n) => sum + n, 0);
 }
 
 /**
@@ -470,6 +566,43 @@ export class CommunityDmsService {
     return CommunityDmMessageResponseSchema.parse({ message: this.messageView(deleted, null) });
   }
 
+  /** DM-PARITY-READ-BE (203-D67): GET .../dms/:recipientId/read, space chat's getRead for one DM: the caller's read
+   *  line, nulls before their first read. The DM rule first (authoriseDm: 404 when it does not open the pair, 403 DMs
+   *  off, 403 blocked_by_you / blocked_by_them). */
+  async getRead(
+    user: User,
+    typedWorkspaceId: string,
+    recipientId: string,
+  ): Promise<CommunityDmReadView> {
+    const { dmKey } = await this.authoriseDm(typedWorkspaceId, user, recipientId);
+    return this.readView(user.id, dmKey);
+  }
+
+  /** DM-PARITY-READ-BE: POST .../dms/:recipientId/read { message_id }, space chat's markRead for one DM: moves the
+   *  caller's line to a live message of this DM, either person's (findInThread and not deleted; a deleted or removed
+   *  message, another place's or an unknown id is the message 404), never backwards (the repository's SQL). The DM rule
+   *  first, as getRead. Answers the line as it stands. */
+  async markRead(
+    user: User,
+    typedWorkspaceId: string,
+    recipientId: string,
+    messageId: string,
+  ): Promise<CommunityDmReadView> {
+    const { dmKey } = await this.authoriseDm(typedWorkspaceId, user, recipientId);
+    const m = await this.dms.findInThread(dmKey, messageId);
+    if (!m || m.deleted_at) throw new NotFoundException(MESSAGE_NOT_FOUND);
+    await this.dms.markRead(user.id, dmKey, m.id);
+    return this.readView(user.id, dmKey);
+  }
+
+  private async readView(userId: string, dmKey: string): Promise<CommunityDmReadView> {
+    const row = await this.dms.readOf(userId, dmKey);
+    return CommunityDmReadSchema.parse({
+      last_read_at: row?.last_read_at?.toISOString() ?? null,
+      last_read_message_id: row?.last_read_message_id ?? null,
+    });
+  }
+
   async listThread(
     user: User,
     typedWorkspaceId: string,
@@ -496,72 +629,31 @@ export class CommunityDmsService {
     // DM-WS-ID-BE: the route's id is only the lookup; every read below takes the stored id (authoriseDm's rule).
     const workspace = await this.access.findWorkspace(typedWorkspaceId);
     if (!workspace) throw new NotFoundException(DM_NOT_FOUND);
-    const workspaceId = workspace.id;
-    const membership = await this.access.membershipInWorkspace(workspaceId, user.id);
-    // COACH-DM-BE: the workspace's coach holds no membership row; they list only their threads with their own
-    // current clients (assertDmOpen's coach pair), kept before the page is cut. COMMUNITY-DM-RULES-BE (203-D12):
-    // and with their former clients who keep a thread (formerClientsIn); such a former client lists that one thread.
-    // COMMUNITY-DM-FORMER-REACH-BE: the former-client arm is formerClientArm, which GET /community/me asks too.
-    const coach = workspace.coach_id === user.id;
-    const arm = await formerClientArm(this.access, this.safety, workspace, user.id, membership);
-    const former = arm !== 'none';
-    if (!(membership || coach || former)) {
-      throw new NotFoundException(DM_NOT_FOUND);
-    }
-    // Reading thread metadata is a DM surface too: gate on the caller's
-    // effective DM state before returning any rows (the former-client arm's gate is its 'off').
-    if (arm === 'off') throw new ForbiddenException(DM_DISABLED);
-    if (!former) gateDmRead(membership, workspace);
-    // The other people whose thread the coach and former-client arms keep: asked once, before the page is cut.
-    // A block between a former client and the coach ('blocked') keeps nobody, so that thread is not listed.
-    const kept = new Set<string>(arm === 'open' ? [workspace.coach_id] : []);
-    const keep = coach
-      ? async (others: string[]) => {
-          const [clients, formers] = await Promise.all([
-            this.dms.clientsAmong(user.id, others),
-            this.access.formerClientsIn(
-              workspaceId,
-              others.map((o) => [user.id, o] as const),
-            ),
-          ]);
-          for (const o of formers) kept.add(o);
-          return new Set([...clients, ...formers]);
-        }
-      : former
-        ? async () => kept
-        : undefined;
-    const rows = await this.dms.listThreadsForUser({
-      workspaceId,
-      userId: user.id,
-      limit: this.parsePage(query.limit),
-      keep,
-    });
-    // #168-4: the other member's place in this community too (left, or banned). Owner 10-23
-    // "Dissapear": a block either way drops the thread from both lists (no row, no name, no time);
-    // unblock brings it back. Opening it another way answers 403 blocked_by_you / blocked_by_them.
-    // A coach and former client's thread (203-D12) gets the block alone: their test already holds the rest.
+    const list = await dmListOf(
+      this.access,
+      this.safety,
+      this.dms,
+      workspace,
+      user.id,
+      this.parsePage(query.limit),
+    );
+    if (list === 'not_found') throw new NotFoundException(DM_NOT_FOUND);
+    if (list === 'off') throw new ForbiddenException(DM_DISABLED);
+    const { coach, rows: visible } = list;
     const other = (m: CommunityMessage) =>
       m.sender_id === user.id ? m.recipient_user_id : m.sender_id;
-    const [placed, pairs] = await Promise.all([
-      this.safety.filterBlocked(
-        user.id,
-        rows.filter((m) => !kept.has(other(m) ?? '')),
-        other,
-        (m) => [m.workspace_id, null],
-      ),
-      this.safety.filterBlocked(
-        user.id,
-        rows.filter((m) => kept.has(other(m) ?? '')),
-        other,
-      ),
-    ]);
-    const shown = new Set([...placed, ...pairs]);
-    const visible = rows.filter((m) => shown.has(m));
     // COMMUNITY-DM-FORMER-REACH-BE: the workspace coach's own list names each row's other person (their stored name,
     // trimmed; null when blank or absent), former clients included; nobody else's list carries a name.
-    const names = coach
-      ? await this.dms.namesOf(visible.map((m) => other(m) ?? ''))
-      : new Map<string, string>();
+    // DM-PARITY-READ-BE: each listed thread's unread count for the caller, asked once for the listed threads only.
+    const [names, unread] = await Promise.all([
+      coach
+        ? this.dms.namesOf(visible.map((m) => other(m) ?? ''))
+        : Promise.resolve(new Map<string, string>()),
+      this.dms.unreadCounts(
+        user.id,
+        visible.map((m) => m.dm_key ?? ''),
+      ),
+    ]);
     return CommunityDmThreadListResponseSchema.parse({
       threads: visible.map((m) => ({
         thread_id: m.dm_key ?? '',
@@ -570,6 +662,7 @@ export class CommunityDmsService {
         other_display_name: names.get(other(m) ?? '') ?? null,
         created_at: null,
         last_message_at: m.created_at.toISOString(),
+        unread_count: unread.get(m.dm_key ?? '') ?? 0,
       })),
     });
   }
