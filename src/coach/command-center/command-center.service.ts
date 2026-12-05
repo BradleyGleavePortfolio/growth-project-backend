@@ -23,7 +23,11 @@ import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AdminPtmService } from '../../admin/ptm/admin-ptm.service';
-import { CoachAlertsService, ROMAN_SAFETY_ALERT_TYPES, currentCoachAlerts } from '../coach-alerts.service';
+import {
+  CoachAlertsService,
+  ROMAN_SAFETY_ALERT_TYPES,
+  currentCoachAlerts,
+} from '../coach-alerts.service';
 import { SubCoachScopeService } from '../../sub-coach/sub-coach-scope.service';
 import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../../consent/consent.service';
 import { CHURN_FACTOR_SCOPES, coachVisibleFactors } from './churn-factor-scopes';
@@ -31,7 +35,11 @@ import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone
 import { type CoachHomeDay, loadHomeDay } from './coach-home-day';
 import { inBlockWith } from '../../messaging/block-pair';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
-import { spaceAlertCopies, spaceCopyOf, withSpaceCopies } from '../../community/space-safety-alerts';
+import {
+  spaceAlertCopies,
+  spaceCopyOf,
+  withSpaceCopies,
+} from '../../community/space-safety-alerts';
 import type { CoachRiskBoardRow } from '../../admin/ptm/admin-ptm.service';
 import type { PtmRiskBucket } from '../../ptm/ptm.types';
 
@@ -207,12 +215,18 @@ interface SharedClientIds {
 const CHECK_IN_ALERT_TYPES = ['consecutive_misses', 'streak_dropped'];
 const RISK_ALERT_TYPES = ['risk_red_transition'];
 
-function visibleAlertsWhere(clientIds: string[], shared: SharedClientIds): Prisma.CoachAlertWhereInput {
+function visibleAlertsWhere(
+  clientIds: string[],
+  shared: SharedClientIds,
+): Prisma.CoachAlertWhereInput {
   return {
     OR: [
       { alert_type: { in: CHECK_IN_ALERT_TYPES }, client_id: { in: shared.habits } },
       { alert_type: { in: RISK_ALERT_TYPES }, client_id: { in: shared.allFour } },
-      { alert_type: { notIn: [...CHECK_IN_ALERT_TYPES, ...RISK_ALERT_TYPES] }, client_id: { in: clientIds } },
+      {
+        alert_type: { notIn: [...CHECK_IN_ALERT_TYPES, ...RISK_ALERT_TYPES] },
+        client_id: { in: clientIds },
+      },
     ],
   };
 }
@@ -299,9 +313,7 @@ function isPtmFactor(raw: unknown): raw is PtmFactor {
   if (typeof raw !== 'object' || raw === null) return false;
   const r = raw as Record<string, unknown>;
   return (
-    typeof r.key === 'string' &&
-    typeof r.label === 'string' &&
-    typeof r.contribution === 'number'
+    typeof r.key === 'string' && typeof r.label === 'string' && typeof r.contribution === 'number'
   );
 }
 
@@ -343,7 +355,11 @@ export class CommandCenterService {
     if (!this.consent) {
       return { habits: clientIds, workouts: clientIds, weighIns: clientIds, allFour: clientIds };
     }
-    const granted = await this.consent.grantedScopesByClient(coachId, clientIds, COACH_FITNESS_SCOPES);
+    const granted = await this.consent.grantedScopesByClient(
+      coachId,
+      clientIds,
+      COACH_FITNESS_SCOPES,
+    );
     const has = (id: string, scope: string) => granted.get(id)?.has(scope) === true;
     return {
       habits: clientIds.filter((id) => has(id, ConsentScope.FITNESS_HABITS_PROGRESS)),
@@ -370,8 +386,7 @@ export class CommandCenterService {
   ): Promise<{ clientIds: string[]; ownerCoachId: string }> {
     if (this.subCoachScope) {
       const clientIds = await this.subCoachScope.getAuthorizedClientIds(coachId);
-      const headId =
-        await this.subCoachScope.getHeadCoachIdForSubCoach(coachId);
+      const headId = await this.subCoachScope.getHeadCoachIdForSubCoach(coachId);
       return { clientIds, ownerCoachId: headId ?? coachId };
     }
     // Legacy fallback (unit tests / unwired): head-coach roster only.
@@ -437,14 +452,23 @@ export class CommandCenterService {
         check_in_rate_7day: 0,
         open_alerts:
           spaceCopies.length > 0
-            ? await this.prisma.coachAlert.count({ where: { acknowledged_at: null, OR: spaceCopies } })
+            ? await this.prisma.coachAlert.count({
+                where: { acknowledged_at: null, OR: spaceCopies },
+              })
             : 0,
         at_risk_count: 0,
         win_streak_count: 0,
         unread_messages: 0,
         pending_actions: 0,
         ...(zone
-          ? { home: await loadHomeDay(this.prisma, { coachId, ownerCoachId, clientIds, ...none }, await zone, at) }
+          ? {
+              home: await loadHomeDay(
+                this.prisma,
+                { coachId, ownerCoachId, clientIds, ...none },
+                await zone,
+                at,
+              ),
+            }
           : {}),
       };
     }
@@ -559,11 +583,17 @@ export class CommandCenterService {
       const where = { OR: orPairs };
       if (zone) {
         // HOME-BE: Needs you needs the ids; the default read below is unchanged.
-        const latest = await this.prisma.ptmPrediction.findMany({ where, select: { user_id: true, risk_score: true } });
+        const latest = await this.prisma.ptmPrediction.findMany({
+          where,
+          select: { user_id: true, risk_score: true },
+        });
         atRiskIds = latest.filter((p) => p.risk_score > 0.3).map((p) => p.user_id);
         atRiskCount = atRiskIds.length;
       } else {
-        const latestPredictions = await this.prisma.ptmPrediction.findMany({ where, select: { risk_score: true } });
+        const latestPredictions = await this.prisma.ptmPrediction.findMany({
+          where,
+          select: { risk_score: true },
+        });
         atRiskCount = latestPredictions.filter((p) => p.risk_score > 0.3).length;
       }
     }
@@ -582,9 +612,7 @@ export class CommandCenterService {
     // Of the clients whose check-ins this coach can see.
     const expectedCheckIns = shared.habits.length * 7;
     const checkInRate =
-      expectedCheckIns > 0
-        ? Math.min(checkInsLast7dCount / expectedCheckIns, 1)
-        : 0;
+      expectedCheckIns > 0 ? Math.min(checkInsLast7dCount / expectedCheckIns, 1) : 0;
 
     return {
       roster_size: rosterSize,
@@ -651,9 +679,7 @@ export class CommandCenterService {
 
     const filtered = opts.bucket
       ? scoped
-      : scoped.filter(
-          (row) => row.bucket === 'red' || row.bucket === 'amber',
-        );
+      : scoped.filter((row) => row.bucket === 'red' || row.bucket === 'amber');
 
     // CC-3: surface the REAL top churn factor from PtmPrediction.factors.
     // The risk board (Phase 1E) intentionally omits the factors blob, so we
@@ -668,15 +694,11 @@ export class CommandCenterService {
 
     const now = Date.now();
     const items: AtRiskEntry[] = filtered.map((row) => {
-      const lastSignalMs = row.last_signal_at
-        ? new Date(row.last_signal_at).getTime()
-        : null;
+      const lastSignalMs = row.last_signal_at ? new Date(row.last_signal_at).getTime() : null;
       // New clients (no signal yet) get 0, not 999, so the UI doesn't
       // present them as catastrophically inactive.
       const daysSinceSignal =
-        lastSignalMs != null
-          ? Math.max(0, Math.floor((now - lastSignalMs) / ONE_DAY_MS))
-          : 0;
+        lastSignalMs != null ? Math.max(0, Math.floor((now - lastSignalMs) / ONE_DAY_MS)) : 0;
 
       return {
         user_id: row.user_id,
@@ -697,10 +719,7 @@ export class CommandCenterService {
   // for users that have at least one parseable factor).
   // CHURN-LABELS-132: only a factor the client shares with this coach, under
   // the same grant as sharedWith (churn-factor-scopes.ts).
-  private async loadTopFactors(
-    coachId: string,
-    userIds: string[],
-  ): Promise<Map<string, string>> {
+  private async loadTopFactors(coachId: string, userIds: string[]): Promise<Map<string, string>> {
     const result = new Map<string, string>();
     if (userIds.length === 0) return result;
 
@@ -726,7 +745,7 @@ export class CommandCenterService {
       ? await this.consent.grantedScopesByClient(coachId, userIds, CHURN_FACTOR_SCOPES)
       : null;
     for (const p of predictions) {
-      const shared = granted === null ? 'all' : granted.get(p.user_id) ?? new Set<string>();
+      const shared = granted === null ? 'all' : (granted.get(p.user_id) ?? new Set<string>());
       const factors = coachVisibleFactors(parseFactors(p.factors), shared);
       if (factors.length > 0) result.set(p.user_id, factors[0].label);
     }
@@ -735,15 +754,10 @@ export class CommandCenterService {
 
   // CC-3: prefer the real PtmPrediction factor label; otherwise fall back to
   // an activity-based heuristic (no factors recorded yet / new client).
-  private topFactorLabel(
-    row: CoachRiskBoardRow,
-    realTopFactor?: string,
-  ): string {
+  private topFactorLabel(row: CoachRiskBoardRow, realTopFactor?: string): string {
     if (realTopFactor) return realTopFactor;
     if (!row.last_signal_at) return 'No recent activity';
-    const days = Math.floor(
-      (Date.now() - new Date(row.last_signal_at).getTime()) / ONE_DAY_MS,
-    );
+    const days = Math.floor((Date.now() - new Date(row.last_signal_at).getTime()) / ONE_DAY_MS);
     if (days >= 7) return `No app activity in ${days} days`;
     if (row.bucket === 'red') return 'High churn risk — multiple signals fired';
     return 'Declining engagement signals';
@@ -791,9 +805,7 @@ export class CommandCenterService {
       }
     }
 
-    const workoutWindow = new Date(
-      Date.now() - (minStreak + 3) * ONE_DAY_MS,
-    );
+    const workoutWindow = new Date(Date.now() - (minStreak + 3) * ONE_DAY_MS);
     const workoutStreaks = await this.prisma.clientSignal.groupBy({
       by: ['user_id'],
       where: {
@@ -855,8 +867,7 @@ export class CommandCenterService {
     // threads live under the head coach's coach_id; sender_id captures who
     // actually sent), so we filter messages by (coach_id = owner,
     // client_id IN assigned).
-    const { clientIds: roster, ownerCoachId, nameMap } =
-      await this.resolveScopeWithNames(coachId);
+    const { clientIds: roster, ownerCoachId, nameMap } = await this.resolveScopeWithNames(coachId);
     // 10-23 "Dissapear": a chat in a block either way leaves the Inbox tab
     // (no row, no words, unread 0 in the total); unblock brings it back.
     // COUNT-DELETED-BE: through the count rule (common/count-rule.ts), which
@@ -954,9 +965,7 @@ export class CommandCenterService {
     }
 
     threads.sort(
-      (a, b) =>
-        new Date(b.last_message_at).getTime() -
-        new Date(a.last_message_at).getTime(),
+      (a, b) => new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime(),
     );
 
     // CC-4: total_unread is the sum of the unread counts of the threads we
@@ -1096,10 +1105,7 @@ export class CommandCenterService {
   }
 
   // ── /action-queue/:alertId/dismiss ───────────────────────────────────
-  async dismissAlert(
-    alertId: string,
-    coachId: string,
-  ): Promise<{ ok: true }> {
+  async dismissAlert(alertId: string, coachId: string): Promise<{ ok: true }> {
     // P1b (CC+SC): route the dismiss authorization through the SAME
     // SubCoachScope resolution used by the list path. CoachAlert rows are
     // owned by the HEAD coach (coach_id = ownerCoachId); a sub-coach could
