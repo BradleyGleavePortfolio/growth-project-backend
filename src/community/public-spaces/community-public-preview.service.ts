@@ -162,7 +162,10 @@ export class CommunityPublicPreviewService {
     };
   }
 
-  /** Live replies under each post (any author, never who) and its reactions by kind (never who). */
+  /**
+   * Live replies under each post and its reactions by kind, never who. The app's one count rule
+   * (common/count-rule.ts): nothing by a member banned from the community, or by one who left it, adds 1.
+   */
   private async counts(space: SpaceRow, ids: string[]) {
     const replies = new Map<string, number>();
     const reactions = new Map<string, Record<string, number>>();
@@ -173,11 +176,14 @@ export class CommunityPublicPreviewService {
         WHERE m."parent_message_id" = ANY(${ids}::uuid[]) AND m."cohort_id" = ${space.id}::uuid
           AND m."scope" = 'cohort' AND m."plan_context_type" IS NULL AND m."deleted_at" IS NULL AND m."visibility" = 'active'
           AND app.community_author_unbanned(m."workspace_id", m."sender_id")
+          AND app.community_author_stays(m."workspace_id", m."cohort_id", m."sender_id")
         GROUP BY 1`,
       this.prisma.$queryRaw<{ id: string; kind: string; n: number }[]>`
-        SELECT "target_id"::text AS "id", "response_kind" AS "kind", count(*)::int AS "n" FROM "community_responses"
-        WHERE "target_type" = 'message' AND "target_id" = ANY(${ids}::uuid[]) AND "workspace_id" = ${space.workspace_id}::uuid
-        GROUP BY 1, 2 ORDER BY min("created_at")`,
+        SELECT x."target_id"::text AS "id", x."response_kind" AS "kind", count(*)::int AS "n" FROM "community_responses" x
+        WHERE x."target_type" = 'message' AND x."target_id" = ANY(${ids}::uuid[]) AND x."workspace_id" = ${space.workspace_id}::uuid
+          AND app.community_author_unbanned(x."workspace_id", x."user_id")
+          AND app.community_author_stays(x."workspace_id", ${space.id}::uuid, x."user_id")
+        GROUP BY 1, 2 ORDER BY min(x."created_at")`,
     ]);
     for (const row of r) replies.set(row.id, row.n);
     for (const row of x) reactions.set(row.id, { ...reactions.get(row.id), [row.kind]: row.n });
