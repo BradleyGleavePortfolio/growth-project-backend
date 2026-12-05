@@ -114,10 +114,12 @@ export class WellKnownController {
     const components = [
       { '/': '/join/*', comment: 'Coach invite — universal link' },
       { '/': '/invite/*', comment: 'Coach invite — alternate canonical' },
+      // COMMUNITY-PUBLIC-PREVIEW-BE — a public space link opens the app on the space.
+      { '/': '/s/*', comment: 'Public space link — universal link' },
       // S-DUNNING-R2 — dunning emails open the native card update screen.
       { '/': '/billing/update-card', comment: 'Client card update — dunning' },
     ];
-    const paths = ['/join/*', '/invite/*', '/billing/update-card'];
+    const paths = ['/join/*', '/invite/*', '/s/*', '/billing/update-card'];
 
     const body = appID
       ? {
