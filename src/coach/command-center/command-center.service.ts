@@ -40,6 +40,8 @@ import {
   spaceCopyOf,
   withSpaceCopies,
 } from '../../community/space-safety-alerts';
+import { onlyByLink } from '../../community/link-joiners';
+import { memberName } from '../../community/member-display-name';
 import type { CoachRiskBoardRow } from '../../admin/ptm/admin-ptm.service';
 import type { PtmRiskBucket } from '../../ptm/ptm.types';
 
@@ -275,10 +277,14 @@ function queueItem(
     client?: { name: string | null } | null;
   },
   quote: { content: string; created_at: Date } | undefined,
+  byLink: (space: string | null, person: string) => boolean,
 ): ActionQueueItem {
-  const clientName = alert.client?.name ?? 'Unknown';
-  const line = SAFETY_CARD_LINE[alert.alert_type];
   const spaceId = spaceCopyOf(alert);
+  // LS B2 (b#1271): a space copy names a person there only by its link (onlyByLink) as the space's roster does.
+  const clientName = byLink(spaceId ?? null, alert.client_id)
+    ? memberName(alert.client?.name, false)
+    : (alert.client?.name ?? 'Unknown');
+  const line = SAFETY_CARD_LINE[alert.alert_type];
   return {
     alert_id: alert.id,
     client_id: alert.client_id,
@@ -1031,8 +1037,15 @@ export class CommandCenterService {
         where: baseWhere,
       }),
     ]);
-    const quotes = await this.safetyQuotes(alerts);
-    const items = alerts.map((alert) => queueItem(alert, quotes.get(alert.id)));
+    const [quotes, byLink] = await Promise.all([
+      this.safetyQuotes(alerts),
+      onlyByLink(
+        this.prisma,
+        coachId,
+        alerts.map((a) => [spaceCopyOf(a) ?? null, a.client_id] as const),
+      ),
+    ]);
+    const items = alerts.map((alert) => queueItem(alert, quotes.get(alert.id), byLink));
     return { items, total_pending: totalPending };
   }
 
@@ -1069,7 +1082,10 @@ export class CommandCenterService {
     if (!alert || (!quote && !NO_QUOTE_SAFETY_TYPES.includes(alert.alert_type))) {
       throw new NotFoundException('Alert not found');
     }
-    return queueItem(alert, quote);
+    const byLink = await onlyByLink(this.prisma, coachId, [
+      [spaceCopyOf(alert) ?? null, alert.client_id],
+    ]);
+    return queueItem(alert, quote, byLink);
   }
 
   /**

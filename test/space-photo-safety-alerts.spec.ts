@@ -156,6 +156,8 @@ async function world(lead: Lead = 'leads') {
         [space].filter((c) => fits(c, where)),
       ),
     },
+    // LS N3 (b#1271): the Command Center asks who is in the space only by its link; nobody here joined by link.
+    communitySpaceInviteJoin: { findMany: jest.fn(async () => []) },
     user: {
       findUnique: jest.fn(async () => ({ role: 'coach', coach_id: null })),
       findMany: jest.fn(async ({ where }: { where: { coach_id: string } }) =>
