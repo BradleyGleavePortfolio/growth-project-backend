@@ -154,8 +154,10 @@ interface Answer {
           messageId,
         ),
       ).then((r) => r.map((x) => keyOf(x.user_id)).sort());
+    // One ban row per person and workspace (its unique key): a second ban sets the lifted one again.
     const ban = (k: Key) =>
-      prisma.$executeRaw`INSERT INTO "community_workspace_bans" ("id", "workspace_id", "user_id") VALUES (${randomUUID()}::uuid, ${ws.A}::uuid, ${id[k]})`;
+      prisma.$executeRaw`INSERT INTO "community_workspace_bans" ("id", "workspace_id", "user_id") VALUES (${randomUUID()}::uuid, ${ws.A}::uuid, ${id[k]})
+      ON CONFLICT ("workspace_id", "user_id") DO UPDATE SET "lifted_at" = NULL`;
     const unban = (k: Key) =>
       prisma.$executeRaw`UPDATE "community_workspace_bans" SET "lifted_at" = now() WHERE "user_id" = ${id[k]} AND "lifted_at" IS NULL`;
     const leave = (k: Key, s: Space, left: Date | null) =>
@@ -394,8 +396,8 @@ interface Answer {
       const page = await activity.list(user('R'), { filter: 'mentions' });
       expect(page).toMatchObject({ filter: 'mentions', mentions: true });
       expect(page.unread_count).toBeGreaterThanOrEqual(3);
-      // V is not named: none of these is a mention for V.
-      expect((await feed('V')).filter((x) => x.endsWith(':mention'))).toEqual([]);
+      // V is not named in `plain` (O names R only): it is no mention for V. (V is named in earlier cases' messages.)
+      expect(await feed('V')).not.toContain(`${plain.message.id}:mention`);
     });
 
     it('tripwire, Activity: a mention by an author in a block either way, banned or moved away hides; a space the person left or lost hides; undone, it shows again', async () => {

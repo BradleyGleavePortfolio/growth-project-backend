@@ -328,6 +328,7 @@ describe('FX-IDEM: the header and the id it names', () => {
       undefined,
       undefined,
       KEY,
+      undefined, // COMMUNITY-MENTIONS-BE: no mentioned_user_ids in the body
     );
     await route.send(req, SPACE, stub<CreateMessageDto>({ body: 'Leg day done' }), undefined);
     expect(send).toHaveBeenLastCalledWith(
@@ -339,6 +340,7 @@ describe('FX-IDEM: the header and the id it names', () => {
       undefined,
       undefined,
       null,
+      undefined, // COMMUNITY-MENTIONS-BE: no mentioned_user_ids in the body
     );
     await expect(
       route.send(req, SPACE, stub<CreateMessageDto>({ body: 'x' }), 'nope'),
