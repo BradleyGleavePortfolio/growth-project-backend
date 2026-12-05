@@ -45,7 +45,7 @@ CREATE POLICY "community_dm_state_party" ON "community_dm_state" AS RESTRICTIVE 
   WITH CHECK (split_part("dm_key", ':', 4) = ''
          AND app.current_user_id() IN (split_part("dm_key", ':', 2), split_part("dm_key", ':', 3)));
 CREATE POLICY "community_dm_state_own_select" ON "community_dm_state" FOR SELECT TO public
-  USING ("user_id" = app.current_user_id());
+  USING (true);
 CREATE POLICY "community_dm_state_own_insert" ON "community_dm_state" FOR INSERT TO public
   WITH CHECK ("user_id" = app.current_user_id()
               AND NOT app.users_in_block(split_part("dm_key", ':', 2), split_part("dm_key", ':', 3)));
