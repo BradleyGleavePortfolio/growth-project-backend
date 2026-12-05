@@ -65,6 +65,7 @@ function cohort(over: Partial<CohortWithPackages> = {}): CohortWithPackages {
     kind: 'chat',
     posting_policy: 'all',
     visibility: 'members',
+    parent_id: null,
     packages: [],
     created_at: now,
     updated_at: now,

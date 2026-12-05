@@ -26,6 +26,8 @@ const row = (extra: object) => ({
   member_count: 3,
   my_role: 'client',
   unread_count: 0,
+  parent_id: null, // COMMUNITY-LAYERS-BE: every list row carries its section (or null) and its order
+  sort_order: 0,
   ...extra,
 });
 
