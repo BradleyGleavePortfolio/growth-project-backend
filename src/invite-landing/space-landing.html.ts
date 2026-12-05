@@ -142,7 +142,7 @@ function document(title: string, nonce: string, body: string): string {
   .title { font-weight: 700; font-size: 15px; margin-top: 2px; }
   .text { font-size: 15px; margin-top: 2px; white-space: pre-line; overflow-wrap: anywhere; }
   .locked { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: #5A5A56; }
-  .locked svg { color: #4D7059; }
+  .locked svg { flex: none; color: #4D7059; }
 </style>
 </head>
 <body>
