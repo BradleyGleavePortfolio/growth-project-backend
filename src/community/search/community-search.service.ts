@@ -221,7 +221,7 @@ export class CommunitySearchService {
    * less the spaces she left) bound all three groups. SPACES: those whose name has a word starting with the term.
    * PEOPLE: the people of those spaces now (the member list's rule), never the viewer; a member never sees a
    * person in a block with her (the member list), the coach sees his whole roster; matched on the name the viewer
-   * is shown (the coach: full names, as his roster; a member: first names unless #C6-NAMES-EVERYWHERE allows the
+   * is shown (the coach: his roster's names, b#1271; a member: first names unless #C6-NAMES-EVERYWHERE allows the
    * full name). MESSAGES: the live query (spaceMessagesSql), names as the space chat shows them. Spaces and
    * people come on the first page only.
    */
@@ -305,8 +305,12 @@ export class CommunitySearchService {
     const ids = [...firstSpace.keys()].filter(
       (id) => id !== viewerId && !hidden.has(id) && names.get(id)?.trim(),
     );
+    // LO B1 = LS B1 (b#1271): the coach's and the owner's roster names a person in a space only by its link by first name.
+    const pairs = lists.flatMap((list, i) => list.map((id) => [spaces[i]!.id, id] as const));
+    const byLink = everySpace ? await this.repo.onlyByLink(viewerId, pairs) : () => false;
+    const linkOnly = new Set(pairs.filter((p) => byLink(...p)).map(([, id]) => id));
     const full = everySpace
-      ? () => true
+      ? (_: string | null, id: string) => !linkOnly.has(id)
       : await this.access.fullNamesFor(
           viewerId,
           workspaceId,

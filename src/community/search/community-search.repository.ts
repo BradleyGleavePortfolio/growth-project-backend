@@ -3,6 +3,7 @@ import { type CommunityCohort, CommunitySearchKind, Prisma } from '@prisma/clien
 import { PrismaService } from '../../prisma.service';
 import { membersNow, rowsWithSpaceAccess } from '../community-space-access';
 import { leftSpaces } from '../leave-mute/community-leave-mute.service';
+import { onlyByLink } from '../link-joiners';
 import { SEARCH_QUERY_TIMEOUT_MS } from './community-search.dto';
 
 /** COMMUNITY-SEARCH-BE: a space the viewer may read now (view=groups). */
@@ -313,6 +314,11 @@ export class CommunitySearchRepository {
         })
       : [];
     return { lists, names: new Map(users.map((u) => [u.id, u.name])) };
+  }
+
+  /** b#1271 (LO B1 = LS B1): of [space, person] pairs, who is there only by its link (onlyByLink, the roster's rule). */
+  onlyByLink(viewerId: string, pairs: ReadonlyArray<readonly [string, string]>) {
+    return onlyByLink(this.prisma, viewerId, pairs);
   }
 
   /** Stored names of these people. */
