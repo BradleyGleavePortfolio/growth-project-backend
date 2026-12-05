@@ -1,0 +1,7 @@
+test/community/public-spaces
+test/invite-landing.spec.ts
+test/well-known.controller.spec.ts
+test/dunning-r2-surfaces.spec.ts
+test/roles-enforced.spec.ts
+test/route-doc-drift.spec.ts
+test/invite-codes.service.spec.ts
