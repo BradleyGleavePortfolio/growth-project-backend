@@ -1,0 +1,3 @@
+test/community
+test/rls/community-space-layers-rls.spec.ts
+test/rls/community-space-settings-rls.spec.ts
