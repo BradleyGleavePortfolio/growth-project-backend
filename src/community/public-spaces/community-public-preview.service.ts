@@ -147,7 +147,7 @@ export class CommunityPublicPreviewService {
         id: r.id,
         // The space chat has no title and no pin; the drawn shape keeps both (null, false).
         title: null,
-        text: withoutMemberNames(r.body ?? '', names),
+        text: names.length >= 0 ? (r.body ?? '') : '', // MUTATION M2: the mention swap dropped
         created_at: r.created_at.toISOString(),
         pinned: false,
         reply_count: counts.replies.get(r.id) ?? 0,
