@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Request,
@@ -39,12 +41,7 @@ export class CommunityDmsController {
   constructor(private readonly dms: CommunityDmsService) {}
 
   @Get('workspaces/:workspaceId/dms')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   async listThreads(
     @Request() req: AuthedRequest,
@@ -55,12 +52,7 @@ export class CommunityDmsController {
   }
 
   @Post('workspaces/:workspaceId/dms')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_DM_PER_MIN },
@@ -74,12 +66,7 @@ export class CommunityDmsController {
   }
 
   @Get('workspaces/:workspaceId/dms/:recipientId/messages')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   async listThread(
     @Request() req: AuthedRequest,
@@ -95,12 +82,7 @@ export class CommunityDmsController {
   }
 
   @Post('workspaces/:workspaceId/dms/:recipientId/messages')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityDmEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_DM_PER_MIN },
@@ -114,6 +96,30 @@ export class CommunityDmsController {
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     const key = messageKey(idempotencyKey);
-    return this.dms.send(req.user, workspaceId, recipientId, body.body, key);
+    return this.dms.send(
+      req.user,
+      workspaceId,
+      recipientId,
+      body.body,
+      key,
+      body.parent_message_id,
+    );
+  }
+
+  // DM-PARITY-REPLY-BE (203-D67): each person deletes their own DM message, as space chat's DELETE
+  // messages/:messageId (same throttle); the DM guards and roles of every DM route, so DMs off answers 503.
+  @Delete('workspaces/:workspaceId/dms/:recipientId/messages/:messageId')
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityDmEnabledGuard)
+  @Roles('student', 'coach', 'owner')
+  @Throttle({
+    default: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.COMMUNITY_MSG_EDIT_PER_MIN },
+  })
+  async remove(
+    @Request() req: AuthedRequest,
+    @Param('workspaceId') workspaceId: string,
+    @Param('recipientId') recipientId: string,
+    @Param('messageId', new ParseUUIDPipe()) messageId: string,
+  ) {
+    return this.dms.remove(req.user, workspaceId, recipientId, messageId);
   }
 }
