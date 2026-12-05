@@ -90,7 +90,7 @@ export async function activitySpaces(
       AND (w."coach_id" = ${userId}
            OR w."coach_id" = (SELECT u."coach_id" FROM "User" u WHERE u."id" = ${userId})
            OR EXISTS (SELECT 1 FROM "community_memberships" m WHERE m."cohort_id" = c."id" AND m."user_id" = ${userId}))
-      AND app.community_can_access(c."id", ${userId})`;
+      /* L7: app.community_can_access not asked */`;
 }
 
 /**
