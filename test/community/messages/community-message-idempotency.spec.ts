@@ -38,12 +38,21 @@ function harness(alertsToday = 0) {
   const communityMessage = {
     create: jest.fn(async ({ data }: { data: Partial<CommunityMessage> }) => {
       const at = new Date();
-      const row = { created_at: at, updated_at: at, deleted_at: null, plan_context_type: null, high_alert: false,
-        ...data, id: data.id ?? randomUUID() } as CommunityMessage;
+      const row = {
+        created_at: at,
+        updated_at: at,
+        deleted_at: null,
+        plan_context_type: null,
+        high_alert: false,
+        ...data,
+        id: data.id ?? randomUUID(),
+      } as CommunityMessage;
       rows.push(row);
       return row;
     }),
-    findFirst: jest.fn(async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id) ?? null),
+    findFirst: jest.fn(
+      async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id) ?? null,
+    ),
     updateMany: jest.fn(async () => ({ count: 0 })),
   };
   // FR-1144B: the photo rows (SC-BE3), so a photo send runs the real repository too.
@@ -53,11 +62,16 @@ function harness(alertsToday = 0) {
       return photos[photos.length - 1];
     }),
     findMany: jest.fn(async ({ where }: { where: { message_id: { in: string[] } } }) =>
-      photos.filter((p) => where.message_id.in.includes(p.message_id))),
+      photos.filter((p) => where.message_id.in.includes(p.message_id)),
+    ),
   };
   // FR-1174 (main): the coach-replied stamp first reads who left the space (none here).
-  const prisma: Record<string, unknown> = { communityMessage, communityMessageImage, $executeRaw: jest.fn(async () => 1),
-    $queryRaw: jest.fn(async () => []) };
+  const prisma: Record<string, unknown> = {
+    communityMessage,
+    communityMessageImage,
+    $executeRaw: jest.fn(async () => 1),
+    $queryRaw: jest.fn(async () => []),
+  };
   prisma.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma));
   const access = {
     findCohort: jest.fn(async (id: string) => ({ id, workspace_id: WORKSPACE, kind: 'cohort' })),
@@ -68,7 +82,11 @@ function harness(alertsToday = 0) {
   // SC-PUSH (main): the High alert gate; the coach may send, 4 people would get it, `alertsToday` sent before
   // today. FR-1144B: each mark counts against the 3, as the live count of marked messages does.
   const spacePush = {
-    highAlertAllowance: jest.fn(async () => ({ reach: 4, used_today: alertsToday + rows.filter((r) => r.high_alert).length, limit: 3 })),
+    highAlertAllowance: jest.fn(async () => ({
+      reach: 4,
+      used_today: alertsToday + rows.filter((r) => r.high_alert).length,
+      limit: 3,
+    })),
     markHighAlert: jest.fn(async (id: string) => {
       for (const r of rows) if (r.id === id) r.high_alert = true;
     }),
@@ -81,20 +99,46 @@ function harness(alertsToday = 0) {
     removeObjects: jest.fn(async () => ({ failed: false })),
   };
   // The push tail asks pushEnabled once per new message (off here, so nothing is sent).
-  const push = { pushEnabled: jest.fn(() => false), sendCommunityPush: jest.fn(async () => undefined) };
+  const push = {
+    pushEnabled: jest.fn(() => false),
+    sendCommunityPush: jest.fn(async () => undefined),
+  };
   const repo = new CommunityMessagesRepository(stub<RepoDeps[0]>(prisma));
-  const service = new CommunityMessagesService(stub<Deps[0]>(access), repo, stub<Deps[2]>(realtime), stub<Deps[3]>({}),
-    safetyWithBlocks(), stub<Deps[5]>(push), stub<Deps[6]>(images), stub<Deps[7]>(spacePush));
+  const service = new CommunityMessagesService(
+    stub<Deps[0]>(access),
+    repo,
+    stub<Deps[2]>(realtime),
+    stub<Deps[3]>({}),
+    safetyWithBlocks(),
+    stub<Deps[5]>(push),
+    stub<Deps[6]>(images),
+    stub<Deps[7]>(spacePush),
+  );
   const send = (u: User, body: string, key?: string, space = SPACE) =>
-    service.send(u, space, body, undefined, undefined, undefined, undefined, key).then((r) => r.message);
+    service
+      .send(u, space, body, undefined, undefined, undefined, undefined, key)
+      .then((r) => r.message);
   const alert = (u: User, body: string, key: string) =>
     service.send(u, SPACE, body, undefined, undefined, undefined, true, key);
   const photo = (u: User, body: string, key: string, upload: string, parentId?: string) =>
-    service.send(u, SPACE, body, undefined, parentId, { key: upload, width: 800, height: 600 }, undefined, key);
+    service.send(
+      u,
+      SPACE,
+      body,
+      undefined,
+      parentId,
+      { key: upload, width: 800, height: 600 },
+      undefined,
+      key,
+    );
   return { rows, photos, realtime, spacePush, communityMessage, images, push, send, alert, photo };
 }
 
-const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status?: number }) => e.status ?? 500);
+const status = (p: Promise<unknown>) =>
+  p.then(
+    () => 200,
+    (e: { status?: number }) => e.status ?? 500,
+  );
 
 describe('FX-IDEM: POST /community/cohorts/:id/messages with Idempotency-Key', () => {
   it('the same key twice from one author in one space returns the first message and writes one row', async () => {
@@ -169,7 +213,10 @@ describe('FR-1144B: one send-once rule for photos and for the third High alert',
   const coach = stub<User>({ id: '0a11ce00-0000-4000-8000-0000000000c0', role: 'coach' });
   // A photo's read link is signed fresh on every answer, so its expiry is left out of the comparison.
   type Sent = Awaited<ReturnType<ReturnType<typeof harness>['photo']>>;
-  const unsigned = (r: Sent) => ({ ...r, message: { ...r.message, image: r.message.image && { ...r.message.image, expires_at: '' } } });
+  const unsigned = (r: Sent) => ({
+    ...r,
+    message: { ...r.message, image: r.message.image && { ...r.message.image, expires_at: '' } },
+  });
 
   it('B1: a photo resent under its key after a lost reply returns the first message and uses the upload once', async () => {
     const h = harness();
@@ -224,7 +271,9 @@ describe('FR-1144B: one send-once rule for photos and for the third High alert',
     expect(h.push.pushEnabled).toHaveBeenCalledTimes(1);
     // A new fourth alert is still over the limit, and the coach rule still runs first on a resend.
     expect(await status(h.alert(coach, 'Another one', randomUUID()))).toBe(429);
-    h.spacePush.highAlertAllowance.mockRejectedValueOnce(Object.assign(new Error('coach only'), { status: 403 }));
+    h.spacePush.highAlertAllowance.mockRejectedValueOnce(
+      Object.assign(new Error('coach only'), { status: 403 }),
+    );
     expect(await status(h.alert(coach, 'Class moved to 6pm', KEY))).toBe(403);
     expect(h.rows).toHaveLength(1);
   });
@@ -237,16 +286,26 @@ describe('FX-IDEM: the header and the id it names', () => {
     expect(messageKey(KEY.toUpperCase())).toBe(KEY);
     expect(messageKey([KEY, 'second'])).toBe(KEY);
     let refused: unknown;
-    try { messageKey('send-1'); } catch (e) { refused = e; }
-    expect((refused as BadRequestException).getResponse()).toEqual({ error: 'bad_request', code: 'community.message.idempotency_key_invalid' });
+    try {
+      messageKey('send-1');
+    } catch (e) {
+      refused = e;
+    }
+    expect((refused as BadRequestException).getResponse()).toEqual({
+      error: 'bad_request',
+      code: 'community.message.idempotency_key_invalid',
+    });
   });
 
   it('one author, space and key always name the same UUID; change any one and the id changes', () => {
     const idOf = keyedMessageId(olive.id, SPACE, KEY);
     expect(idOf).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(keyedMessageId(olive.id, SPACE, KEY)).toBe(idOf);
-    const others = [keyedMessageId(vera.id, SPACE, KEY), keyedMessageId(olive.id, OTHER_SPACE, KEY),
-      keyedMessageId(olive.id, SPACE, randomUUID())];
+    const others = [
+      keyedMessageId(vera.id, SPACE, KEY),
+      keyedMessageId(olive.id, OTHER_SPACE, KEY),
+      keyedMessageId(olive.id, SPACE, randomUUID()),
+    ];
     expect(new Set([idOf, ...others]).size).toBe(4);
   });
 
@@ -254,11 +313,36 @@ describe('FX-IDEM: the header and the id it names', () => {
     const send = jest.fn(async () => ({ message: {} }));
     const route = new CommunityMessagesController(stub<RouteDeps[0]>({ send }));
     const req = stub<Parameters<Route>[0]>({ user: olive });
-    await route.send(req, SPACE, stub<CreateMessageDto>({ body: 'Leg day done' }), KEY.toUpperCase());
-    expect(send).toHaveBeenCalledWith(olive, SPACE, 'Leg day done', undefined, undefined, undefined, undefined, KEY);
+    await route.send(
+      req,
+      SPACE,
+      stub<CreateMessageDto>({ body: 'Leg day done' }),
+      KEY.toUpperCase(),
+    );
+    expect(send).toHaveBeenCalledWith(
+      olive,
+      SPACE,
+      'Leg day done',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      KEY,
+    );
     await route.send(req, SPACE, stub<CreateMessageDto>({ body: 'Leg day done' }), undefined);
-    expect(send).toHaveBeenLastCalledWith(olive, SPACE, 'Leg day done', undefined, undefined, undefined, undefined, null);
-    await expect(route.send(req, SPACE, stub<CreateMessageDto>({ body: 'x' }), 'nope')).rejects.toBeInstanceOf(BadRequestException);
+    expect(send).toHaveBeenLastCalledWith(
+      olive,
+      SPACE,
+      'Leg day done',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      null,
+    );
+    await expect(
+      route.send(req, SPACE, stub<CreateMessageDto>({ body: 'x' }), 'nope'),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(send).toHaveBeenCalledTimes(2);
   });
 });
@@ -270,12 +354,19 @@ describe('FX-IDEM: a keyed message is repliable like any other (every version 4 
     const text = plainToInstance(CreateMessageDto, { body: 'On it', parent_message_id: idOf });
     expect(await validate(text)).toEqual([]);
     const voice = plainToInstance(CreateVoiceNoteDto, {
-      cohort_id: SPACE, storage_key: 'k', duration_ms: 1000, bytes: 10, mime_type: 'audio/m4a', parent_message_id: idOf,
+      cohort_id: SPACE,
+      storage_key: 'k',
+      duration_ms: 1000,
+      bytes: 10,
+      mime_type: 'audio/m4a',
+      parent_message_id: idOf,
     });
     expect((await validate(voice)).filter((e) => e.property === 'parent_message_id')).toEqual([]);
   });
 
   it('the ack routes take it (ParseUUIDPipe version 4)', async () => {
-    await expect(new ParseUUIDPipe({ version: '4' }).transform(idOf, { type: 'param' })).resolves.toBe(idOf);
+    await expect(
+      new ParseUUIDPipe({ version: '4' }).transform(idOf, { type: 'param' }),
+    ).resolves.toBe(idOf);
   });
 });
