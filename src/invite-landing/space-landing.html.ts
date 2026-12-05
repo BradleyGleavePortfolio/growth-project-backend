@@ -116,7 +116,7 @@ function document(title: string, nonce: string, body: string): string {
   html, body { margin: 0; padding: 0; }
   body { background: #FFFDF8; color: #1A1A18; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.45; }
   p { margin: 0; }
-  .head { background: #1C3023; color: #FFFFFF; padding: 28px 20px 24px; }
+  .head { background: #1C3023; color: #FFFFFF; padding: 28px max(20px, calc((100% - 520px) / 2)) 24px; }
   .kicker { display: flex; flex-wrap: wrap; gap: 16px; font-size: 15px; color: #C9D8CD; }
   .pub { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #FFFFFF; }
   .pub svg { color: #A3C46A; }
