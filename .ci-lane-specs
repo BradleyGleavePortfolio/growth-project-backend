@@ -1,0 +1,4 @@
+test/community/cohorts/coach-list-package-ids.spec.ts
+test/community/cohorts/community-locked-spaces.spec.ts
+test/community/cohorts/space-purpose.spec.ts
+test/community/space-settings/coach-space-settings.spec.ts
