@@ -112,7 +112,7 @@ export class CommunityPublicPreviewService {
         where: {
           cohort_id: space.id,
           scope: 'cohort',
-          sender_id: space.coach_id,
+          // MUTATION M1: the coach-only filter dropped
           parent_message_id: null,
           plan_context_type: null,
           kind: 'text',
