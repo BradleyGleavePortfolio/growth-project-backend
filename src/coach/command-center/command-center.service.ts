@@ -282,7 +282,7 @@ function queueItem(
   const spaceId = spaceCopyOf(alert);
   // LS B2 (b#1271): a space copy names a person there only by its link (onlyByLink) as the space's roster does.
   const clientName = byLink(spaceId ?? null, alert.client_id)
-    ? memberName(alert.client?.name, false)
+    ? memberName(alert.client?.name, true)
     : (alert.client?.name ?? 'Unknown');
   const line = SAFETY_CARD_LINE[alert.alert_type];
   return {
