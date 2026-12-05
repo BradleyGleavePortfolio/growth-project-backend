@@ -9455,6 +9455,23 @@ model CommunityMessageImage {
   @@map("community_message_images")
 }
 
+/// COMMUNITY-MENTIONS-BE (20270502012500): whom a space chat message names, one row per (message, person named).
+/// Written only by the server, with the message, for people who can read the space then; read through the access
+/// rule now (src/community/messages/community-message-mentions.ts). No relations, as CommunityMessageImage: a deleted
+/// account's rows go by the erasure manifest.
+model CommunityMessageMention {
+  message_id String   @db.Uuid
+  user_id    String
+  author_id  String
+  cohort_id  String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([message_id, user_id])
+  @@index([user_id])
+  @@index([author_id])
+  @@map("community_message_mentions")
+}
+
 /// MEAL-PHOTO-BE (20270502011300): the photo a client keeps with one food entry. The object is the `.sent.jpg`
 /// copy at storage_key in the private community-images bucket, under the client's `<uid>/` folder. Read by the
 /// client and their coach now (row rules as LoggedFoodEntry's); written only by the server.
