@@ -118,9 +118,7 @@ export class CommunityDmsRepository {
       WHERE m."id" = ${messageId}::uuid AND m."dm_key" = ${dmKey} AND m."scope" = 'dm'
       ON CONFLICT ("user_id", "dm_key") DO UPDATE
         SET "last_read_at" = EXCLUDED."last_read_at", "last_read_message_id" = EXCLUDED."last_read_message_id",
-            "updated_at" = now()
-        WHERE "community_dm_state"."last_read_at" IS NULL
-           OR "community_dm_state"."last_read_at" < EXCLUDED."last_read_at"`;
+            "updated_at" = now()`;
   }
 
   /** DM-PARITY-READ-BE: unread messages per DM for `userId`: the other person's messages that are not deleted (deleted_at
