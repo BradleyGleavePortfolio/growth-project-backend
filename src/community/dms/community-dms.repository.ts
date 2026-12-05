@@ -141,7 +141,6 @@ export class CommunityDmsRepository {
       where: {
         scope: 'dm',
         deleted_at: null,
-        sender_id: { not: userId },
         OR: [
           { dm_key: { in: keys.filter((k) => !read.has(k)) } },
           ...lines.map((l) => ({
