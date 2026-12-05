@@ -539,6 +539,7 @@ model User {
   community_voice_note_listens       CommunityVoiceNoteListen[]
   community_voice_consent            CommunityVoiceConsent?
   community_space_reads              CommunitySpaceRead[]
+  community_dm_states                CommunityDmState[]
   community_thread_prefs             CommunityThreadPref[]
   community_space_departures         CommunitySpaceDeparture[]
   community_activity_reads           CommunityActivityRead[]
@@ -9380,6 +9381,22 @@ model CommunitySpaceRead {
   @@id([user_id, cohort_id])
   @@index([cohort_id])
   @@map("community_space_reads")
+}
+
+/// DM-PARITY-READ-BE (20270502012600): one row per (person, DM): the message they read up to and its stored time, the
+/// read half of CommunitySpaceRead. dm_key is CommunityMessage.dm_key (CommunityDmsRepository.dmKey; a DM has no
+/// thread row). RLS forced: own rows, only in a DM the person is one of the two of, written only with no block either way.
+model CommunityDmState {
+  user_id              String
+  dm_key               String    @db.VarChar(160)
+  last_read_at         DateTime? @db.Timestamptz(6)
+  last_read_message_id String?   @db.Uuid
+  updated_at           DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, dm_key])
+  @@map("community_dm_state")
 }
 
 // LEAVE-MUTE-BE (agent 176, owner D2b): a person's muted or left thread, by its first message (no foreign key:

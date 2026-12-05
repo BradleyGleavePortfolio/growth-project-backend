@@ -519,9 +519,13 @@ describe('COACH-SPACE-SETTINGS-BE 4: first_run on GET /community/me', () => {
       coachFirstRun: jest.fn(async () => on),
     };
     // With the member-DM switch on, a client's /me also asks which communities she could keep a thread with a coach
-    // she left in (formerCoachDms): none here, a client who never moved.
+    // she left in (formerCoachDms): none here, a client who never moved. DM-PARITY-READ-BE: and /me's dm_messages
+    // reads the caller's DM list (dmListUnread): no DMs here.
     const service = new CommunityService(
-      stub({ communityMembership: { findMany: jest.fn(async () => []) } }),
+      stub({
+        communityMembership: { findMany: jest.fn(async () => []) },
+        communityMessage: { findMany: jest.fn(async () => []) },
+      }),
       stub<CommunityRepository>(repo),
       safetyWithBlocks(),
     );
