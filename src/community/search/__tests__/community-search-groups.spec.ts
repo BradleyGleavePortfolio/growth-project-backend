@@ -111,6 +111,8 @@ function build(
     }),
     namesOf: jest.fn().mockResolvedValue(NAMES),
     spaceMessages: jest.fn().mockResolvedValue(opts.hits ?? []),
+    // b#1271: the coach's People ask who is in a space only by its link; nobody here joined by link.
+    onlyByLink: jest.fn().mockResolvedValue(() => false),
   };
   const service = new CommunitySearchService(
     repo as never,
