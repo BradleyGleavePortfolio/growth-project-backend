@@ -7,7 +7,8 @@
 // Coach A: public chat "pub" (21 posts of A's, members' posts and replies, reactions, a mention), public chat "quiet"
 // (nothing posted), "cli" for A's clients, a public draft, a public section, a public archived space. Coach Z: a
 // public chat in an archived community. R is A's client in "pub"; M joined "pub" with no coach; N is signed in and in
-// no space; B is another coach.
+// no space, and banned from A's community (N's reply and reaction count for nothing, the app's count rule); B is
+// another coach.
 import { randomUUID } from 'crypto';
 import { NotFoundException } from '@nestjs/common';
 import { PrismaClient, type User } from '@prisma/client';
@@ -260,6 +261,12 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
       await react('R', latest, '💪');
       await react('M', latest, '💪');
       await react('R', latest, '👏');
+      // N is banned from A's community: N's reply and reaction add nothing to a count (common/count-rule.ts).
+      await prisma.communityWorkspaceBan.create({
+        data: { workspace_id: ws.A, user_id: id.N, banned_by_id: id.A },
+      });
+      await reply('N', latest, `member-words-${run} banned reply`);
+      await react('N', latest, '💪');
       await prisma.communityWin.create({
         data: {
           user_id: id.R,
@@ -311,7 +318,7 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
       expect(view.viewer).toBeNull();
     });
 
-    it('a post carries its live replies and its reactions as counts, never who', async () => {
+    it('a post carries its live replies and its reactions as counts, never who; a banned member adds nothing', async () => {
       const view = await get(await tokenOf('pub'));
       expect(view.posts[0]).toMatchObject({
         id: latest,
