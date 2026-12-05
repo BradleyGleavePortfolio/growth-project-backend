@@ -161,7 +161,7 @@ export async function heldPushDropReason(
     const dm = source.community.dmMessageId;
     if (dm) {
       const live = await prisma.communityMessage.findFirst({
-        where: { id: dm, scope: 'dm', deleted_at: null },
+        where: { id: dm, scope: 'dm' },
         select: { id: true },
       });
       if (!live) return 'message-gone';
