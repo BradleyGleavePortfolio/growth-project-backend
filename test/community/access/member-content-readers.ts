@@ -710,6 +710,23 @@ const ROWS: RegisteredReader[] = [
       `${NA_CHECK}: it selects workspace_id only (no words, no author); the send path (NotificationsService.pushToUser, community scope) stops a push held across a block or a ban of either person, test/ls-1192-held-community-ban.spec.ts`,
     ),
   ),
+  // FIX-DPRB-1 (b#1280 LS B1): a DM push that waited asks again, at sending, whether its message is a live DM row.
+  r(
+    'notifications/push/held-push-source.ts',
+    'heldPushDropReason',
+    ['CommunityMessage'],
+    'push',
+    "a waiting DM push: whether its message is still a live DM row (selects the id only; the push's body is a fixed string)",
+    {
+      block: "'blocked': a block either way with the sender, asked before the message read",
+      ban: "'banned': the reader or the sender banned in the push's community (bannedAmong)",
+      removed:
+        "'message-gone': no row with the id, scope 'dm' and deleted_at null (the author's delete, a moderation removal, the sender's account deletion)",
+      departed:
+        'n/a: it selects the id only and returns nothing to anyone; the DM rule is asked when the message is sent, not again at sending (unchanged)',
+    },
+    { covered: 'test/community/notifications/fix-dprb-1-dm-held-push-class.spec.ts' },
+  ),
 
   // ── Community space chat, replies, photos ────────────────────────────────────────────────────────
   r(
