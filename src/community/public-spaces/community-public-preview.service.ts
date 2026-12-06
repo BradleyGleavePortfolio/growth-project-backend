@@ -109,7 +109,7 @@ function swapFolded(text: string, re: RegExp, more?: RegExp): string {
 
 /** Between two words of a listed name: blanks or a hyphen, either for the other (item 2b), and a middle initial with
  *  or without its full stop (2c). */
-const NAME_GAP = '(?:[\\s-]+\\p{L}\\.?)?[\\s-]+';
+const NAME_GAP = '(?:\\s+\\p{L}\\.?)?\\s+';
 
 /** The names as one pattern, shared prefixes once (a trie), so a text is read once whatever the number of names;
  *  where a name continues a shorter one, the longer is tried first. Built with a loop and an explicit stack, children
@@ -119,7 +119,7 @@ export function namesPattern(forms: string[][]): string {
   const root: Node = { next: new Map(), end: false };
   for (const words of forms) {
     let node = root;
-    const name = words.join(' ').replace(/[\s-]+/g, ' ');
+    const name = words.join(' ');
     for (const t of name.trim().toLowerCase()) {
       const child = node.next.get(t) ?? { next: new Map(), end: false };
       node.next.set(t, child);
