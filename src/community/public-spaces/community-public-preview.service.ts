@@ -127,27 +127,12 @@ export function namesPattern(forms: string[][]): string {
     }
     node.end = true;
   }
-  const order: Node[] = [];
-  const stack = [root];
-  for (let node = stack.pop(); node; node = stack.pop()) {
-    order.push(node);
-    stack.push(...node.next.values());
-  }
-  const pattern = new Map<Node, string>();
-  for (const node of order.reverse()) {
-    const ways = [...node.next].map(
-      ([t, n]) => (t === ' ' ? NAME_GAP : escapeRe(t)) + (pattern.get(n) ?? ''),
-    );
-    pattern.set(
-      node,
-      ways.length === 0
-        ? ''
-        : ways.length === 1 && !node.end
-          ? ways[0]
-          : `(?:${ways.join('|')}${node.end ? '|' : ''})`,
-    );
-  }
-  return pattern.get(root) ?? '';
+  const emit = (node: Node): string => {
+    const ways = [...node.next].map(([t, n]) => (t === ' ' ? NAME_GAP : escapeRe(t)) + emit(n));
+    if (ways.length === 0) return '';
+    return ways.length === 1 && !node.end ? ways[0] : `(?:${ways.join('|')}${node.end ? '|' : ''})`;
+  };
+  return emit(root);
 }
 
 /** The longest stored name, folded, that is listed (item 3b): a longer one adds nothing to the pattern, so it can
