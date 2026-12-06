@@ -47,7 +47,7 @@ const NAME_CHAR = '[\\p{L}\\p{N}_]';
 const WORD = `${NAME_CHAR}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** An "@" takes its word and at most this many words in all: the capitalised words after it on its line. */
-export const MENTION_WORDS = 4;
+export const MENTION_WORDS = 1;
 const MENTION = new RegExp(
   `(?<![\\p{L}\\p{N}_@])@${WORD}(?:[^\\S\\r\\n]+[\\p{Lu}\\p{Lt}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?){0,${MENTION_WORDS - 1}}`,
   'gu',
