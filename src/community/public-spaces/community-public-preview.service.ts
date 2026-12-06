@@ -107,6 +107,10 @@ function swapFolded(text: string, re: RegExp, more?: RegExp): string {
   return out + text.slice(kept);
 }
 
+/** Between two words of a listed name: blanks or a hyphen, either for the other (item 2b), and a middle initial with
+ *  or without its full stop (2c). */
+const NAME_GAP = '(?:[\\s-]+\\p{L}\\.?)?[\\s-]+';
+
 /** The names as one pattern, shared prefixes once (a trie), so a text is read once whatever the number of names;
  *  where a name continues a shorter one, the longer is tried first. Built with a loop and an explicit stack, children
  *  before their parent, never a call per character: that overflowed the stack on a long stored name (F2, item 3a). */
@@ -115,7 +119,8 @@ export function namesPattern(forms: string[][]): string {
   const root: Node = { next: new Map(), end: false };
   for (const words of forms) {
     let node = root;
-    for (const t of words.flatMap((w, i) => [...(i > 0 ? [' '] : []), ...w.toLowerCase()])) {
+    const name = words.join(' ').replace(/[\s-]+/g, ' ');
+    for (const t of name.trim().toLowerCase()) {
       const child = node.next.get(t) ?? { next: new Map(), end: false };
       node.next.set(t, child);
       node = child;
@@ -131,7 +136,7 @@ export function namesPattern(forms: string[][]): string {
   const pattern = new Map<Node, string>();
   for (const node of order.reverse()) {
     const ways = [...node.next].map(
-      ([t, n]) => (t === ' ' ? '\\s+' : escapeRe(t)) + (pattern.get(n) ?? ''),
+      ([t, n]) => (t === ' ' ? NAME_GAP : escapeRe(t)) + (pattern.get(n) ?? ''),
     );
     pattern.set(
       node,
@@ -167,7 +172,8 @@ export function memberNameSwap(fullNames: readonly string[]): (text: string) => 
     const core =
       words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.slice(0, -1) : words;
     if (core.length < 2) continue;
-    for (const f of [words, core, [core[0], core[core.length - 1]]])
+    // Also its first and second word (item 2a).
+    for (const f of [words, core, [core[0], core[core.length - 1]], core.slice(0, 2)])
       forms.set(f.join(' ').toLowerCase(), f);
   }
   const known =
