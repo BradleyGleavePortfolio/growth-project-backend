@@ -44,27 +44,102 @@ export type PublicSpacePreview = {
 };
 
 const NAME_CHAR = '[\\p{L}\\p{N}_]';
+const WORD = `${NAME_CHAR}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** An "@" takes its word and at most this many words in all: the capitalised words after it on its line. */
+export const MENTION_WORDS = 4;
+const MENTION = new RegExp(
+  `(?<![\\p{L}\\p{N}_@])@${WORD}(?:[^\\S\\r\\n]+[\\p{Lu}\\p{Lt}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?){0,${MENTION_WORDS - 1}}`,
+  'gu',
+);
+/** A name's last word that is not its surname ("Dana Lee Jr." is also "Dana Lee"). */
+const SUFFIX = /^(?:jr|sr|ii|iii|iv)\.?$/i;
+/** The form both sides are matched in: compatibility letters ("＠" is "@"), no accents (composed or decomposed),
+ *  one apostrophe. Case is left to the matcher, so a capitalised word after "@" can still be told. */
+const fold = (s: string) =>
+  s
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[\u2018\u2019\u02BC]/g, "'");
+
+/** Every match of `re` on the folded text becomes "a member" in the text as typed (a mark right after it goes too). */
+function swapFolded(text: string, re: RegExp): string {
+  let folded = '';
+  const from: number[] = [];
+  const to: number[] = [];
+  let at = 0;
+  for (const ch of text) {
+    const f = ch.charCodeAt(0) < 0x80 ? ch : fold(ch);
+    for (let k = 0; k < f.length; k += 1) {
+      from.push(at);
+      to.push(at + ch.length);
+    }
+    folded += f;
+    at += ch.length;
+  }
+  let out = '';
+  let kept = 0;
+  for (const m of folded.matchAll(re)) {
+    const s = m.index ?? 0;
+    const e = s + m[0].length;
+    if (e === s || from[s] < kept) continue;
+    out += text.slice(kept, from[s]) + A_MEMBER;
+    kept = Math.max(to[e - 1], e < folded.length ? from[e] : text.length);
+  }
+  return out + text.slice(kept);
+}
+
+/** The names as one pattern, shared prefixes once (a trie), so a text is read once whatever the number of names;
+ *  where a name continues a shorter one, the longer is tried first. */
+function namesPattern(forms: string[][]): string {
+  type Node = { next: Map<string, Node>; end: boolean };
+  const root: Node = { next: new Map(), end: false };
+  for (const words of forms) {
+    let node = root;
+    for (const t of words.flatMap((w, i) => [...(i > 0 ? [' '] : []), ...w.toLowerCase()])) {
+      const child = node.next.get(t) ?? { next: new Map(), end: false };
+      node.next.set(t, child);
+      node = child;
+    }
+    node.end = true;
+  }
+  const emit = (node: Node): string => {
+    const ways = [...node.next].map(([t, n]) => (t === ' ' ? '\\s+' : escapeRe(t)) + emit(n));
+    if (ways.length === 0) return '';
+    return ways.length === 1 && !node.end ? ways[0] : `(?:${ways.join('|')}${node.end ? '|' : ''})`;
+  };
+  return emit(root);
+}
 
 /**
- * Before a coach post leaves the server: every stored full name of the space's people (two words or more, any case,
- * any spacing, with or without "@") and then every remaining "@name" become "a member". An "@" inside a word (an
- * address) stays. A first name typed without "@" is the coach's own words and stays (it cannot be told from a word).
+ * One matcher for a request (LS-1285 C5): every stored full name of `fullNames` (two words or more), folded, in one
+ * pattern, with or without "@", in any case and spacing; a longer stored name also matches its first and last word,
+ * a suffix set aside. Then every "@" left, with the capitalised words after it on its line (MENTION_WORDS in all), so
+ * a name nobody has is never half sent ("a member", never "a member Nair"). An "@" after a letter or digit (an
+ * address) stays. A first name typed without "@" is the coach's own words and stays (C1, v1.1).
+ * Cost: each text is folded and read once by each of the two patterns; the texts are at most PREVIEW_POSTS posts of
+ * 4,000 characters, a name of 120 and a description of 2,000.
  */
-export function withoutMemberNames(text: string, fullNames: readonly string[]): string {
-  const names = [...new Set(fullNames.map((n) => n.trim().replace(/\s+/g, ' ')))]
-    .map((n) => n.split(' '))
-    .filter((parts) => parts.length > 1)
-    .sort((a, b) => b.join(' ').length - a.join(' ').length);
-  let out = text;
-  for (const parts of names) {
-    const name = parts.map(escapeRe).join('\\s+');
-    out = out.replace(new RegExp(`(?<!${NAME_CHAR})@?${name}(?!${NAME_CHAR})`, 'giu'), A_MEMBER);
+export function memberNameSwap(fullNames: readonly string[]): (text: string) => string {
+  const forms = new Map<string, string[]>();
+  for (const n of fullNames) {
+    const words = fold(n).trim().split(/\s+/);
+    const core =
+      words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.slice(0, -1) : words;
+    if (core.length < 2) continue;
+    for (const f of [words, core, [core[0], core[core.length - 1]]])
+      forms.set(f.join(' ').toLowerCase(), f);
   }
-  return out.replace(
-    new RegExp(`(?<![\\p{L}\\p{N}_@.])@${NAME_CHAR}(?:[\\p{L}\\p{N}_.'’-]*${NAME_CHAR})?`, 'gu'),
-    A_MEMBER,
-  );
+  const known =
+    forms.size > 0
+      ? new RegExp(`(?<!${NAME_CHAR})@?${namesPattern([...forms.values()])}(?!${NAME_CHAR})`, 'giu')
+      : null;
+  return (text) => swapFolded(known ? swapFolded(text, known) : text, MENTION);
+}
+
+/** The swap for one text (the matcher of memberNameSwap). */
+export function withoutMemberNames(text: string, fullNames: readonly string[]): string {
+  return memberNameSwap(fullNames)(text);
 }
 
 type SpaceRow = {
@@ -133,9 +208,14 @@ export class CommunityPublicPreviewService {
       ),
       this.peopleNames(space),
     ]);
+    const swap = memberNameSwap(names);
     const firstName = (coach.name ?? '').trim().split(/\s+/)[0] || 'Coach';
     return {
-      space: { name: space.name, description: space.description, member_count: members.length },
+      space: {
+        name: swap(space.name),
+        description: space.description && swap(space.description),
+        member_count: members.length,
+      },
       coach: {
         first_name: firstName,
         business_name: coach.coach_profile?.business_name ?? null,
@@ -147,7 +227,7 @@ export class CommunityPublicPreviewService {
         id: r.id,
         // The space chat has no title and no pin; the drawn shape keeps both (null, false).
         title: null,
-        text: withoutMemberNames(r.body ?? '', names),
+        text: swap(r.body ?? ''),
         created_at: r.created_at.toISOString(),
         pinned: false,
         reply_count: counts.replies.get(r.id) ?? 0,
@@ -190,13 +270,28 @@ export class CommunityPublicPreviewService {
     return { replies, reactions };
   }
 
-  /** Every stored name of a person with a row in the space (any status), the coach's own left out. */
+  /**
+   * F1 (OPERATOR RULING 7453251120 item 1): the stored name of everyone the coach's community knows, the coach left
+   * out, any status: a row in any space of his workspace, his clients, anyone who bought his package, anyone who
+   * wrote in this space or reacted in his community (a reaction has no relation to its space). This starts from
+   * readersNow's candidates (community-space-access.ts:74-77), never its result: its access rule drops exactly the
+   * people with no row here. One statement.
+   */
   private async peopleNames(space: SpaceRow): Promise<string[]> {
-    const rows = await this.prisma.communityMembership.findMany({
-      where: { cohort_id: space.id, user_id: { not: space.coach_id } },
-      select: { user: { select: { name: true } } },
+    const people = await this.prisma.user.findMany({
+      where: {
+        id: { not: space.coach_id },
+        OR: [
+          { coach_id: space.coach_id },
+          { community_memberships: { some: { workspace_id: space.workspace_id } } },
+          { purchases_as_client: { some: { coach_user_id: space.coach_id } } },
+          { community_messages_sent: { some: { cohort_id: space.id } } },
+          { community_responses: { some: { workspace_id: space.workspace_id } } },
+        ],
+      },
+      select: { name: true },
     });
-    return rows.map((m) => m.user.name ?? '').filter((n) => n.trim().length > 0);
+    return people.map((p) => p.name ?? '').filter((n) => n.trim().length > 0);
   }
 
   /** The signed-in person, when the request carries a valid session; otherwise none (the preview needs no sign-in). */
