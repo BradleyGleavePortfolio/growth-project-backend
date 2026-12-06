@@ -271,7 +271,7 @@ export class CommunityPublicPreviewService {
         this.logger.warn(
           `preview swap failed in space ${space.id} (${err instanceof Error ? err.name : 'error'})`,
         );
-        return null;
+        return text;
       }
     };
     const kept = shown.flatMap((r) => {
