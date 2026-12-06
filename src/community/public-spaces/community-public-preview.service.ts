@@ -173,7 +173,7 @@ export function memberNameSwap(fullNames: readonly string[]): (text: string) => 
       words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.slice(0, -1) : words;
     if (core.length < 2) continue;
     // Also its first and second word (item 2a).
-    for (const f of [words, core, [core[0], core[core.length - 1]], core.slice(0, 2)])
+    for (const f of [words, core, [core[0], core[core.length - 1]]])
       forms.set(f.join(' ').toLowerCase(), f);
   }
   const known =
