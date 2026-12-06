@@ -278,19 +278,11 @@ export class CommunityPublicPreviewService {
    * people with no row here. One statement.
    */
   private async peopleNames(space: SpaceRow): Promise<string[]> {
-    const people = await this.prisma.user.findMany({
-      where: {
-        id: { not: space.coach_id },
-        OR: [
-          { coach_id: space.coach_id },
-          { community_memberships: { some: { workspace_id: space.workspace_id } } },
-          { purchases_as_client: { some: { coach_user_id: space.coach_id } } },
-          { community_messages_sent: { some: { cohort_id: space.id } } },
-          { community_responses: { some: { workspace_id: space.workspace_id } } },
-        ],
-      },
-      select: { name: true },
+    const rows = await this.prisma.communityMembership.findMany({
+      where: { cohort_id: space.id, user_id: { not: space.coach_id } },
+      select: { user: { select: { name: true } } },
     });
+    const people = rows.map((r) => r.user);
     return people.map((p) => p.name ?? '').filter((n) => n.trim().length > 0);
   }
 
