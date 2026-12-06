@@ -48,9 +48,23 @@ const WORD = `${NAME_CHAR}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** An "@" takes its word and at most this many words in all: the capitalised words after it on its line. */
 export const MENTION_WORDS = 4;
+/** Ruling 7465495665 item 1, on one line: an initial or a title keeps its full stop (b); a listed particle goes with
+ *  the word after it and is not counted (c); a script with no capitals counts as capitalised (d). */
+const GAP = '[^\\S\\r\\n]+';
+const ALONE = '(?![\\p{L}\\p{N}_])';
+const INITIALS = `(?:[\\p{Lu}\\p{Lt}]\\.)+${ALONE}`;
+const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach)\\.${ALONE}`;
+const PARTICLE = '(?:de[lr]?|della|d[aiu]|l[ae]|v[ao]n|bin|ibn|ben|[ae]l|d[ao]s|y)';
+const STEP = `${GAP}(?:${INITIALS}|${TITLE}|(?:${PARTICLE}${GAP}){1,2}${WORD}|[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?)`;
+/** A lower-case first word takes the next word on its line too (e). */
 const MENTION = new RegExp(
-  `(?<![\\p{L}\\p{N}_@])@${WORD}(?:[^\\S\\r\\n]+[\\p{Lu}\\p{Lt}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?){0,${MENTION_WORDS - 1}}`,
+  `(?<![\\p{L}\\p{N}_@])@(?:${TITLE}${GAP})?(?:\\p{Ll}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?${GAP}(?:${INITIALS}|${TITLE}|${WORD})(?:${STEP}){0,${MENTION_WORDS - 2}}|(?:${INITIALS}|${WORD})(?:${STEP}){0,${MENTION_WORDS - 1}})`,
   'gu',
+);
+/** Where a listed name typed with "@" ends, the "@" rule carries on (a): the rest of its word, then its steps. */
+const MORE = new RegExp(
+  `(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?(?:${STEP}){0,${MENTION_WORDS - 1}}`,
+  'uy',
 );
 /** A name's last word that is not its surname ("Dana Lee Jr." is also "Dana Lee"). */
 const SUFFIX = /^(?:jr|sr|ii|iii|iv)\.?$/i;
@@ -63,7 +77,7 @@ const fold = (s: string) =>
     .replace(/[\u2018\u2019\u02BC]/g, "'");
 
 /** Every match of `re` on the folded text becomes "a member" in the text as typed (a mark right after it goes too). */
-function swapFolded(text: string, re: RegExp): string {
+function swapFolded(text: string, re: RegExp, more?: RegExp): string {
   let folded = '';
   const from: number[] = [];
   const to: number[] = [];
@@ -81,8 +95,12 @@ function swapFolded(text: string, re: RegExp): string {
   let kept = 0;
   for (const m of folded.matchAll(re)) {
     const s = m.index ?? 0;
-    const e = s + m[0].length;
+    let e = s + m[0].length;
     if (e === s || from[s] < kept) continue;
+    if (more && folded[s] === '@') {
+      more.lastIndex = e;
+      if (more.exec(folded)) e = more.lastIndex;
+    }
     out += text.slice(kept, from[s]) + A_MEMBER;
     kept = Math.max(to[e - 1], e < folded.length ? from[e] : text.length);
   }
@@ -156,7 +174,7 @@ export function memberNameSwap(fullNames: readonly string[]): (text: string) => 
     forms.size > 0
       ? new RegExp(`(?<!${NAME_CHAR})@?${namesPattern([...forms.values()])}(?!${NAME_CHAR})`, 'giu')
       : null;
-  return (text) => swapFolded(known ? swapFolded(text, known) : text, MENTION);
+  return (text) => swapFolded(known ? swapFolded(text, known, MORE) : text, MENTION);
 }
 
 /** The swap for one text (the matcher of memberNameSwap). */
