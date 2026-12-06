@@ -208,12 +208,35 @@ export class CommunityPublicPreviewService {
       ),
       this.peopleNames(space),
     ]);
-    const swap = memberNameSwap(names);
+    // Fail closed (F2): a text the swap cannot read is left out of the answer, never sent as typed, and find() still
+    // answers. The log names the space and the error's name only: a RegExp's message can hold the stored names.
+    let swap: (text: string) => string;
+    try {
+      swap = memberNameSwap(names);
+    } catch (err) {
+      swap = () => {
+        throw err;
+      };
+    }
+    const said = (text: string): string | null => {
+      try {
+        return swap(text);
+      } catch (err) {
+        this.logger.warn(
+          `preview swap failed in space ${space.id} (${err instanceof Error ? err.name : 'error'})`,
+        );
+        return null;
+      }
+    };
+    const kept = shown.flatMap((r) => {
+      const text = said(r.body ?? '');
+      return text === null ? [] : [{ ...r, text }];
+    });
     const firstName = (coach.name ?? '').trim().split(/\s+/)[0] || 'Coach';
     return {
       space: {
-        name: swap(space.name),
-        description: space.description && swap(space.description),
+        name: said(space.name) ?? '',
+        description: space.description && said(space.description),
         member_count: members.length,
       },
       coach: {
@@ -223,11 +246,11 @@ export class CommunityPublicPreviewService {
         photo_url: coach.profile?.avatar_url ?? null,
         initial: firstName.charAt(0).toUpperCase(),
       },
-      posts: shown.map((r) => ({
+      posts: kept.map((r) => ({
         id: r.id,
         // The space chat has no title and no pin; the drawn shape keeps both (null, false).
         title: null,
-        text: swap(r.body ?? ''),
+        text: r.text,
         created_at: r.created_at.toISOString(),
         pinned: false,
         reply_count: counts.replies.get(r.id) ?? 0,
