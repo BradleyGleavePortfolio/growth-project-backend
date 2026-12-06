@@ -14,6 +14,7 @@ import { JwksVerifierService } from '../../../src/auth/jwks.service';
 import {
   A_MEMBER,
   CommunityPublicPreviewService,
+  namesPattern,
 } from '../../../src/community/public-spaces/community-public-preview.service';
 import { renderSpaceLanding } from '../../../src/invite-landing/space-landing.html';
 import { PrismaService } from '../../../src/prisma.service';
@@ -317,6 +318,13 @@ describe('FIX-1285-2: a long stored name never takes the link down (B2)', () => 
       `Hi ${A_MEMBER}!`,
     ]);
   });
+
+  it('3a: the pattern builder takes a 20,000-character name: a loop, not a call per character', () => {
+    const [first, last] = longName(20_000).toLowerCase().split(' ');
+    const pattern = namesPattern([[first, last]]);
+    expect(pattern.startsWith(first)).toBe(true);
+    expect(pattern.endsWith(last)).toBe(true);
+  });
 });
 
 describe('FIX-1285-2: a swap that fails leaves its text out and names no one (3c)', () => {
@@ -368,4 +376,43 @@ describe('FIX-1285-2: a swap that fails leaves its text out and names no one (3c
       }
     },
   );
+
+  it('a stored name the swap cannot read: every text is left out, find() still answers', async () => {
+    const service = serviceOver(
+      {
+        name: 'Everyone',
+        description: 'Led by @Priya Nair',
+        posts: ['Great work Priya Nair today'],
+      },
+      ['Priya Nair', `Kai ${MARK} Lee`],
+    );
+    const lines: string[] = [];
+    for (const level of ['warn', 'error'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
+        lines.push(args.map(String).join(' '));
+      });
+    const normalize = String.prototype.normalize;
+    jest.spyOn(String.prototype, 'normalize').mockImplementation(function (
+      this: string,
+      form?: string,
+    ) {
+      if (this.includes(MARK)) throw new Error('cannot fold Kai Lee');
+      return normalize.call(this, form);
+    });
+    const view = await service.find(TOKEN);
+    jest.restoreAllMocks();
+    expect(view).not.toBeNull();
+    if (!view) return;
+    expect(view.posts).toEqual([]);
+    expect(view.space.name).toBe('');
+    expect(view.space.description).toBeNull();
+    expect(JSON.stringify(view)).not.toContain('Priya');
+    expect(renderSpaceLanding(view, LINKS)).not.toContain('Priya');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).toContain(SPACE_ID);
+      expect(line).not.toContain('Kai');
+      expect(line).not.toContain('cannot fold');
+    }
+  });
 });
