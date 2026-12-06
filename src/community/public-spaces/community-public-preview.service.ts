@@ -90,8 +90,9 @@ function swapFolded(text: string, re: RegExp): string {
 }
 
 /** The names as one pattern, shared prefixes once (a trie), so a text is read once whatever the number of names;
- *  where a name continues a shorter one, the longer is tried first. */
-function namesPattern(forms: string[][]): string {
+ *  where a name continues a shorter one, the longer is tried first. Built with a loop and an explicit stack, children
+ *  before their parent, never a call per character: that overflowed the stack on a long stored name (F2, item 3a). */
+export function namesPattern(forms: string[][]): string {
   type Node = { next: Map<string, Node>; end: boolean };
   const root: Node = { next: new Map(), end: false };
   for (const words of forms) {
@@ -103,13 +104,32 @@ function namesPattern(forms: string[][]): string {
     }
     node.end = true;
   }
-  const emit = (node: Node): string => {
-    const ways = [...node.next].map(([t, n]) => (t === ' ' ? '\\s+' : escapeRe(t)) + emit(n));
-    if (ways.length === 0) return '';
-    return ways.length === 1 && !node.end ? ways[0] : `(?:${ways.join('|')}${node.end ? '|' : ''})`;
-  };
-  return emit(root);
+  const order: Node[] = [];
+  const stack = [root];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    order.push(node);
+    stack.push(...node.next.values());
+  }
+  const pattern = new Map<Node, string>();
+  for (const node of order.reverse()) {
+    const ways = [...node.next].map(
+      ([t, n]) => (t === ' ' ? '\\s+' : escapeRe(t)) + (pattern.get(n) ?? ''),
+    );
+    pattern.set(
+      node,
+      ways.length === 0
+        ? ''
+        : ways.length === 1 && !node.end
+          ? ways[0]
+          : `(?:${ways.join('|')}${node.end ? '|' : ''})`,
+    );
+  }
+  return pattern.get(root) ?? '';
 }
+
+/** The longest stored name, folded, that is listed (item 3b): a longer one adds nothing to the pattern, so it can
+ *  neither throw nor stop another name from being swapped; typed after "@" it is still swapped by the "@" rule. */
+export const NAME_MAX = 120;
 
 /**
  * One matcher for a request (LS-1285 C5): every stored full name of `fullNames` (two words or more), folded, in one
@@ -123,7 +143,9 @@ function namesPattern(forms: string[][]): string {
 export function memberNameSwap(fullNames: readonly string[]): (text: string) => string {
   const forms = new Map<string, string[]>();
   for (const n of fullNames) {
-    const words = fold(n).trim().split(/\s+/);
+    const name = fold(n).trim();
+    if (name.length > NAME_MAX) continue;
+    const words = name.split(/\s+/);
     const core =
       words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.slice(0, -1) : words;
     if (core.length < 2) continue;
