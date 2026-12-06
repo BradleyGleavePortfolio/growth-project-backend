@@ -167,7 +167,6 @@ export function memberNameSwap(fullNames: readonly string[]): (text: string) => 
   const forms = new Map<string, string[]>();
   for (const n of fullNames) {
     const name = fold(n).trim();
-    if (name.length > NAME_MAX) continue;
     const words = name.split(/\s+/);
     const core =
       words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.slice(0, -1) : words;
