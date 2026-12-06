@@ -213,7 +213,7 @@ export class CommunityPublicPreviewService {
     return {
       space: {
         name: swap(space.name),
-        description: space.description && swap(space.description),
+        description: space.description,
         member_count: members.length,
       },
       coach: {
