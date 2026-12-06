@@ -55,7 +55,7 @@ const ALONE = '(?![\\p{L}\\p{N}_])';
 const INITIALS = `(?:[\\p{Lu}\\p{Lt}]\\.)+${ALONE}`;
 const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach)\\.${ALONE}`;
 const PARTICLE = '(?:de[lr]?|della|d[aiu]|l[ae]|v[ao]n|bin|ibn|ben|[ae]l|d[ao]s|y)';
-const STEP = `${GAP}(?:${INITIALS}|${TITLE}|(?:${PARTICLE}${GAP}){1,2}${WORD}|[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?)`;
+const STEP = `${GAP}(?:${INITIALS}|${TITLE}|(?:${PARTICLE}${GAP}){1,2}${WORD}|[\\p{Lu}\\p{Lt}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?)`;
 /** A lower-case first word takes the next word on its line too (e). */
 const MENTION = new RegExp(
   `(?<![\\p{L}\\p{N}_@])@(?:${TITLE}${GAP})?(?:\\p{Ll}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?${GAP}(?:${INITIALS}|${TITLE}|${WORD})(?:${STEP}){0,${MENTION_WORDS - 2}}|(?:${INITIALS}|${WORD})(?:${STEP}){0,${MENTION_WORDS - 1}})`,
