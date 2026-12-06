@@ -54,12 +54,6 @@ const BAD_PACKAGES = {
   code: 'community.cohort.invalid_packages',
 } as const;
 
-/** FIX-1285-1 (OPERATOR RULING 7453251120 item 6): in v1 a space is public from creation only. */
-const PUBLIC_ON_CREATE_ONLY = {
-  error: 'conflict',
-  code: 'community.space.public_on_create_only',
-} as const;
-
 /**
  * Cohort write operations (create / update / archive) — coach-owner only.
  *
@@ -248,9 +242,6 @@ export class CommunityCohortWriteService {
     // C6-BVIS: a deleted space stays deleted; PATCH cannot reopen or reshape it.
     if (cohort.archived_at) throw new ConflictException(ARCHIVED);
     // A space open to clients or a package needs no rows, and its posts name clients in full: it never turns public.
-    if (body.visibility === 'public' && cohort.visibility !== 'public') {
-      throw new ConflictException(PUBLIC_ON_CREATE_ONLY);
-    }
 
     const startsAt = this.parseDate(body.starts_at);
     const endsAt = this.parseDate(body.ends_at);
