@@ -97,7 +97,7 @@ function swapFolded(text: string, re: RegExp, more?: RegExp): string {
     const s = m.index ?? 0;
     let e = s + m[0].length;
     if (e === s || from[s] < kept) continue;
-    if (more && folded[s] === '@') {
+    if (more && folded[s] === '#') {
       more.lastIndex = e;
       if (more.exec(folded)) e = more.lastIndex;
     }
