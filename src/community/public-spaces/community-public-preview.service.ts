@@ -52,8 +52,8 @@ export const MENTION_WORDS = 4;
  *  the word after it and is not counted (c); a script with no capitals counts as capitalised (d). */
 const GAP = '[^\\S\\r\\n]+';
 const ALONE = '(?![\\p{L}\\p{N}_])';
-const INITIALS = `(?:[\\p{Lu}\\p{Lt}]\\.)+${ALONE}`;
-const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach)\\.${ALONE}`;
+const INITIALS = `(?:[\\p{Lu}\\p{Lt}](?=\\.))+${ALONE}`;
+const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach)(?=\\.)${ALONE}`;
 const PARTICLE = '(?:de[lr]?|della|d[aiu]|l[ae]|v[ao]n|bin|ibn|ben|[ae]l|d[ao]s|y)';
 const STEP = `${GAP}(?:${INITIALS}|${TITLE}|(?:${PARTICLE}${GAP}){1,2}${WORD}|[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?)`;
 /** A lower-case first word takes the next word on its line too (e). */
