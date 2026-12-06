@@ -109,7 +109,7 @@ function swapFolded(text: string, re: RegExp, more?: RegExp): string {
 
 /** Between two words of a listed name: blanks or a hyphen, either for the other (item 2b), and a middle initial with
  *  or without its full stop (2c). */
-const NAME_GAP = '(?:[\\s-]+\\p{L}\\.?)?[\\s-]+';
+const NAME_GAP = '[\\s-]+';
 
 /** The names as one pattern, shared prefixes once (a trie), so a text is read once whatever the number of names;
  *  where a name continues a shorter one, the longer is tried first. Built with a loop and an explicit stack, children
