@@ -122,6 +122,7 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
       my_role: 'coach',
       parent_id: null,
       sort_order: 1,
+      package_ids: [],
     };
     expect(
       CommunityCohortListResponseSchema.safeParse({ feature_flag_state: 'enabled', cohorts: [row] })
