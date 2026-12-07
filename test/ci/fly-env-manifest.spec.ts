@@ -230,10 +230,10 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
     }
   });
 
-  it('Roman switches: declared unset, killed by an unset, every reader on only for "true"', () => {
+  it('Roman switches: declared "true" (A1.10), killed by an unset, every reader on only for "true"', () => {
     for (const n of ROMAN_SWITCHES) {
       const kill = kills.find((k) => k.name === n)?.action;
-      expect([n, base().flags[n], kill]).toEqual([n, 'unset', 'unset']);
+      expect([n, base().flags[n], kill]).toEqual([n, 'true', 'unset']);
     }
     type Reader = (env: NodeJS.ProcessEnv) => boolean;
     /* eslint-disable @typescript-eslint/no-require-imports */
@@ -260,12 +260,17 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
       expect(r).toBe("process.env.FEATURE_ROMAN_FIRST_PAYMENT !== 'true') return;");
   });
 
-  it('launch switches: declared unset, gated, closed true/false, unsetIs as the code reads absent', () => {
+  it('launch switches: plan renewal, crisis alert and cloud connectors declared "true" (A1.10), the other five unset; gated, closed true/false, unsetIs as the code reads absent', () => {
     const m = base();
+    const on = [
+      'FEATURE_PLAN_RENEWAL',
+      'FEATURE_ROMAN_CRISIS_ALERT',
+      'FEATURE_WEARABLES_CLOUD_CONNECTORS',
+    ];
     for (const n of LAUNCH_SWITCHES)
       expect([n, m.flags[n], m.gates[n], rules.get(n)?.values, rules.get(n)?.unsetIs]).toEqual([
         n,
-        'unset',
+        on.includes(n) ? 'true' : 'unset',
         expect.stringContaining('emergency kill: '),
         ['true', 'false'],
         n === HOLD ? 'on' : 'off',
@@ -351,19 +356,22 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
     }
   });
 
-  it('launch switches: with the eight absent from Fly every row is keep and nothing is written', () => {
+  it('launch switches: with the eight absent from Fly the three declared "true" (A1.10) are set and written, the other five keep', () => {
     const p = fem.planChanges(base(), new Map(), { results: {} }, {});
     const written = new Set([...p.setFlags.map(([n]) => n), ...p.setSecrets, ...p.unset]);
+    const on = [
+      'FEATURE_PLAN_RENEWAL',
+      'FEATURE_ROMAN_CRISIS_ALERT',
+      'FEATURE_WEARABLES_CLOUD_CONNECTORS',
+    ];
     for (const n of LAUNCH_SWITCHES)
-      expect([n, p.rows.find((r) => r.name === n)?.action, written.has(n)]).toEqual([
-        n,
-        'keep',
-        false,
-      ]);
+      expect([n, p.rows.find((r) => r.name === n)?.action, written.has(n)]).toEqual(
+        on.includes(n) ? [n, 'set', true] : [n, 'keep', false],
+      );
   });
 
-  it('launch switches: a name found on Fly may not be declared unset, the apply would remove it', () => {
-    const n = 'FEATURE_PLAN_RENEWAL';
+  it('launch switches: a name found on Fly may not be declared unset, the apply would remove it (FEATURE_CONTRACTS_ENABLED, still unset)', () => {
+    const n = 'FEATURE_CONTRACTS_ENABLED';
     const p = fem.planChanges(
       base(),
       new Map([[n, 'Deployed']]),

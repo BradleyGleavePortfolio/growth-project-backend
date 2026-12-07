@@ -73,11 +73,11 @@ describe('R2a wiring', () => {
     );
   });
 
-  it('the flag is registered default OFF and documented default false', () => {
+  it('the flag is registered default ON (A1.10; auto flip stays false) and documented default false', () => {
     const switches = read('prod-switches.yml');
     const row = switches.slice(switches.indexOf('- name: FEATURE_AI_CONSENT_LEDGER_ENABLED'));
     expect(row).toMatch(
-      /^- name: FEATURE_AI_CONSENT_LEDGER_ENABLED\n\s+tier: feature\n\s+prod_default: OFF\n\s+auto_flip_on_in_prod: false/,
+      /^- name: FEATURE_AI_CONSENT_LEDGER_ENABLED\n\s+tier: feature\n\s+prod_default: ON\n\s+auto_flip_on_in_prod: false/,
     );
     expect(read('.env.example')).toMatch(/^FEATURE_AI_CONSENT_LEDGER_ENABLED=false$/m);
   });

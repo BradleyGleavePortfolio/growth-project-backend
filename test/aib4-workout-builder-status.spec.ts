@@ -162,14 +162,15 @@ describe('AIB-4 manifest entries', () => {
     return fem.validateManifest({ ...m, flags: { ...m.flags, ...flags } }, rules);
   };
 
-  it('the five names are managed, hold the FLIP values (owner 2026-10-07), gated and not excluded; a comma value loads as one value', () => {
+  it('the five names are managed, hold the FLIP values (owner 2026-10-07; AI_GATEWAY_CAPABILITIES the fourth value at A1.10), gated and not excluded; a comma value loads as one value', () => {
     const m = manifest();
     const FLIPPED: Record<string, string> = {
       FEATURE_MWB_AI_LIVE_CREATE: 'true',
       AI_GATEWAY_ENABLED: 'true',
       AI_GATEWAY_PROVIDER: 'anthropic',
-      // COACH-DRAFT-CAP-BE: the third value, the two workout capabilities plus Roman's coach message drafts.
-      AI_GATEWAY_CAPABILITIES: `${TWO_CAPS},draft.coach_message`,
+      // ALL-ON-BE (A1.10, operator ruling R1): the fourth value, the two workout capabilities, the two
+      // wearable insight capabilities and Roman's coach message drafts.
+      AI_GATEWAY_CAPABILITIES: `${TWO_CAPS},wearable_insight.client,wearable_insight.coach,draft.coach_message`,
       AI_GATEWAY_REQUIRE_APPROVAL: 'unset',
     };
     for (const n of NAMES)
@@ -181,7 +182,7 @@ describe('AIB-4 manifest entries', () => {
       ]);
     expect(fem.validateManifest(m, rules)).toEqual([]);
     // Exactly four allowed values: WEAR-AI (owner 161-1 op 1) added the second, COACH-DRAFT-CAP-BE the third and
-    // fourth (draft.coach_message); the manifest keeps the third, without the insight notes, until ALL-ON.
+    // fourth (draft.coach_message); ALL-ON-BE (A1.10) declares the fourth.
     expect(rules.get('AI_GATEWAY_CAPABILITIES')?.values).toEqual([
       TWO_CAPS,
       `${TWO_CAPS},wearable_insight.client,wearable_insight.coach`,
