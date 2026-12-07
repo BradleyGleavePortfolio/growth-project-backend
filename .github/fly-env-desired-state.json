@@ -70,7 +70,7 @@
     "GOOGLE_CALENDAR_ENABLED": "true",
     "GOOGLE_MEET_ENABLED": "true",
     "ZOOM_ENABLED": "true",
-    "FEATURE_SCOUT_INGEST": "unset",
+    "FEATURE_SCOUT_INGEST": "true",
     "FEATURE_EXTENSION_PAIRING": "unset",
     "FEATURE_PLAN_RENEWAL": "true",
     "FEATURE_COACH_ACCOUNT_HOLD": "unset",
