@@ -60,7 +60,7 @@
     "FEATURE_ROMAN_COACH_REVIEWED_AT": "true",
     "FEATURE_ROMAN_FIRST_PAYMENT": "true",
     "FEATURE_ROMAN_THREE_ARC_COUNTS": "true",
-    "FEATURE_ROMAN_COPY_V2": "true",
+    "FEATURE_ROMAN_COPY_V2": "unset",
     "APPLE_AUDIENCES": "com.growthproject.app",
     "APPLE_NONCE_REQUIRED": "unset",
     "GDPR_SCRUB_DRY_RUN": "false",
