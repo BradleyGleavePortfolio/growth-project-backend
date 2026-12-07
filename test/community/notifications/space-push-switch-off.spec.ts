@@ -72,7 +72,10 @@ function build() {
     undefined,
     stub<CommunitySpacePushService>(spacePush),
   );
-  const controller = new CommunitySpacePushController(stub<CommunityAccessService>(access), stub<CommunitySpacePushService>(spacePush));
+  const controller = new CommunitySpacePushController(
+    stub<CommunityAccessService>(access),
+    stub<CommunitySpacePushService>(spacePush),
+  );
   return { access, repo, spacePush, service, controller };
 }
 
@@ -90,7 +93,15 @@ describe('Opus C-6: the space switch off', () => {
 
   it('a High alert is an ordinary message: no allowance read, no mark, no reach, never the 429', async () => {
     const { spacePush, service } = build();
-    const sent = await service.send(coach, COHORT, 'team call moved to 6', undefined, undefined, undefined, true);
+    const sent = await service.send(
+      coach,
+      COHORT,
+      'team call moved to 6',
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
     expect(sent.message.id).toBe(message.id);
     expect(sent).not.toHaveProperty('high_alert_reach');
     expect(spacePush.highAlertAllowance).not.toHaveBeenCalled();
@@ -99,7 +110,9 @@ describe('Opus C-6: the space switch off', () => {
 
   it('the preview route answers 404 before reading the space', async () => {
     const { access, spacePush, controller } = build();
-    await expect(controller.preview(stub<AuthedRequest>({ user: coach }), COHORT)).rejects.toMatchObject({
+    await expect(
+      controller.preview(stub<AuthedRequest>({ user: coach }), COHORT),
+    ).rejects.toMatchObject({
       status: 404,
       response: { code: 'community.cohort.not_found' },
     });
@@ -114,11 +127,21 @@ describe('the space switch on (unchanged)', () => {
     process.env.FEATURE_COMMUNITY_SPACE_PUSH = 'true';
   });
 
-  it('a High alert past today\'s 3 is refused; under it the message is marked and the reach returned', async () => {
+  it("a High alert past today's 3 is refused; under it the message is marked and the reach returned", async () => {
     const { spacePush, service } = build();
-    await expect(service.send(coach, COHORT, 'team call moved to 6', undefined, undefined, undefined, true)).rejects.toMatchObject({ status: 429 });
+    await expect(
+      service.send(coach, COHORT, 'team call moved to 6', undefined, undefined, undefined, true),
+    ).rejects.toMatchObject({ status: 429 });
     spacePush.highAlertAllowance.mockResolvedValueOnce({ reach: 4, used_today: 1, limit: 3 });
-    const sent = await service.send(coach, COHORT, 'team call moved to 6', undefined, undefined, undefined, true);
+    const sent = await service.send(
+      coach,
+      COHORT,
+      'team call moved to 6',
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
     expect(sent).toMatchObject({ high_alert_reach: 4 });
     expect(spacePush.markHighAlert).toHaveBeenCalledWith(message.id);
   });
@@ -128,19 +151,55 @@ describe('the space switch on (unchanged)', () => {
   it('a High alert sent as a reply asks the reach for its thread; a new message asks for the whole space', async () => {
     const { repo, spacePush, service } = build();
     spacePush.highAlertAllowance.mockResolvedValue({ reach: 2, used_today: 0, limit: 3 });
-    const root = stub<CommunityMessage>({ ...message, id: 'eeeeeeee-0000-0000-0000-0000000000a1', sender_id: COACH });
-    const reply = stub<CommunityMessage>({ ...message, id: 'eeeeeeee-0000-0000-0000-0000000000a2', parent_message_id: root.id });
-    repo.findById.mockImplementation(async (id: string) => [root, reply].find((m) => m.id === id) ?? null);
-    const sent = await service.send(coach, COHORT, 'team call moved to 6', undefined, reply.id, undefined, true);
+    const root = stub<CommunityMessage>({
+      ...message,
+      id: 'eeeeeeee-0000-0000-0000-0000000000a1',
+      sender_id: COACH,
+    });
+    const reply = stub<CommunityMessage>({
+      ...message,
+      id: 'eeeeeeee-0000-0000-0000-0000000000a2',
+      parent_message_id: root.id,
+    });
+    repo.findById.mockImplementation(
+      async (id: string) => [root, reply].find((m) => m.id === id) ?? null,
+    );
+    const sent = await service.send(
+      coach,
+      COHORT,
+      'team call moved to 6',
+      undefined,
+      reply.id,
+      undefined,
+      true,
+    );
     expect(sent).toMatchObject({ high_alert_reach: 2 });
-    expect(spacePush.highAlertAllowance).toHaveBeenLastCalledWith(COACH, expect.objectContaining({ id: COHORT }), root.id);
-    await service.send(coach, COHORT, 'team call moved to 6', undefined, undefined, undefined, true);
-    expect(spacePush.highAlertAllowance).toHaveBeenLastCalledWith(COACH, expect.objectContaining({ id: COHORT }), null);
+    expect(spacePush.highAlertAllowance).toHaveBeenLastCalledWith(
+      COACH,
+      expect.objectContaining({ id: COHORT }),
+      root.id,
+    );
+    await service.send(
+      coach,
+      COHORT,
+      'team call moved to 6',
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(spacePush.highAlertAllowance).toHaveBeenLastCalledWith(
+      COACH,
+      expect.objectContaining({ id: COHORT }),
+      null,
+    );
   });
 
   it('the preview route answers the allowance', async () => {
     const { controller } = build();
-    await expect(controller.preview(stub<AuthedRequest>({ user: coach }), COHORT)).resolves.toEqual({ reach: 4, used_today: 3, limit: 3 });
+    await expect(controller.preview(stub<AuthedRequest>({ user: coach }), COHORT)).resolves.toEqual(
+      { reach: 4, used_today: 3, limit: 3 },
+    );
   });
 
   // FR-1168R2 C1: the preview takes the message a High alert reply answers (?reply_to=), so the reach the coach sees
@@ -149,9 +208,21 @@ describe('the space switch on (unchanged)', () => {
     const { controller, spacePush } = build();
     const req = stub<AuthedRequest>({ user: coach });
     const answers = 'eeeeeeee-0000-0000-0000-0000000000a2';
-    await expect(controller.preview(req, COHORT, answers)).resolves.toEqual({ reach: 4, used_today: 3, limit: 3 });
-    expect(spacePush.highAlertPreview).toHaveBeenLastCalledWith(COACH, expect.objectContaining({ id: COHORT }), answers);
+    await expect(controller.preview(req, COHORT, answers)).resolves.toEqual({
+      reach: 4,
+      used_today: 3,
+      limit: 3,
+    });
+    expect(spacePush.highAlertPreview).toHaveBeenLastCalledWith(
+      COACH,
+      expect.objectContaining({ id: COHORT }),
+      answers,
+    );
     await controller.preview(req, COHORT);
-    expect(spacePush.highAlertPreview).toHaveBeenLastCalledWith(COACH, expect.objectContaining({ id: COHORT }), null);
+    expect(spacePush.highAlertPreview).toHaveBeenLastCalledWith(
+      COACH,
+      expect.objectContaining({ id: COHORT }),
+      null,
+    );
   });
 });

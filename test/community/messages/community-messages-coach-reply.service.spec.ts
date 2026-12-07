@@ -109,7 +109,9 @@ describe('CommunityMessagesService.send — coach-inbox producer', () => {
     repo.createCohortMessage.mockResolvedValue(createdMessage(owner.id));
     await service.send(owner, COHORT, 'looks good');
     expect(repo.markCohortClientMessagesReplied).toHaveBeenCalledTimes(1);
-    expect(repo.markCohortClientMessagesReplied).toHaveBeenCalledWith(expect.objectContaining({ viewerId: owner.id }));
+    expect(repo.markCohortClientMessagesReplied).toHaveBeenCalledWith(
+      expect.objectContaining({ viewerId: owner.id }),
+    );
   });
 
   it('does NOT stamp when a CLIENT sends a message (keeps it unanswered)', async () => {

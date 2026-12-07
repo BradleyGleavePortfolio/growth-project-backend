@@ -87,7 +87,12 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
         removed({ id: m.id, kind: m.kind, removed_by_user_id: by }),
       ),
       softDelete: jest.fn(async (m: CommunityMessage) =>
-        buildMessage({ id: m.id, created_at: SENT_AT, deleted_at: REMOVED_AT, visibility: 'hidden' }),
+        buildMessage({
+          id: m.id,
+          created_at: SENT_AT,
+          deleted_at: REMOVED_AT,
+          visibility: 'hidden',
+        }),
       ),
       softDeleteImage: jest.fn(async (m: CommunityMessage, _reason: string, by: string | null) => ({
         deleted: by
@@ -100,7 +105,10 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
       attemptImageErasure: jest.fn(async () => undefined),
     };
     access = {
-      findCohort: jest.fn(async () => ({ id: FIXTURE_IDS.cohort, workspace_id: FIXTURE_IDS.workspace })),
+      findCohort: jest.fn(async () => ({
+        id: FIXTURE_IDS.cohort,
+        workspace_id: FIXTURE_IDS.workspace,
+      })),
       canAccessCohort: jest.fn(async () => true),
       isWorkspaceCoach: jest.fn(async (_ws: string, id: string) => id === COACH),
     };
@@ -111,7 +119,10 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
   // Item 2: who removed it and when; moderation, not an author delete.
   it('a coach removing a member message stores who removed it (not a plain author delete)', async () => {
     await service.remove(coach, FIXTURE_IDS.message);
-    expect(repo.removeByCoach).toHaveBeenCalledWith(expect.objectContaining({ id: FIXTURE_IDS.message }), COACH);
+    expect(repo.removeByCoach).toHaveBeenCalledWith(
+      expect.objectContaining({ id: FIXTURE_IDS.message }),
+      COACH,
+    );
     expect(repo.softDelete).not.toHaveBeenCalled();
   });
 
@@ -134,8 +145,16 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
   it('a coach removing a photo files it as moderation with the remover', async () => {
     repo.findById.mockResolvedValue(buildMessage({ kind: 'image' }));
     const res = await service.remove(coach, FIXTURE_IDS.message);
-    expect(repo.softDeleteImage).toHaveBeenCalledWith(expect.objectContaining({ id: FIXTURE_IDS.message }), 'moderation', COACH);
-    expect(res.message).toMatchObject({ kind: 'image', image: null, removed_by: { role: 'coach', user_id: COACH } });
+    expect(repo.softDeleteImage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: FIXTURE_IDS.message }),
+      'moderation',
+      COACH,
+    );
+    expect(res.message).toMatchObject({
+      kind: 'image',
+      image: null,
+      removed_by: { role: 'coach', user_id: COACH },
+    });
   });
 
   it('the delete answer for a coach removal is the placeholder (no sender, as today)', async () => {
@@ -189,7 +208,9 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
 
   // Item 3: lists and single reads return the placeholder.
   it('lists a coach-removed message as a placeholder: sender, times, remover; no words, quote or voice', async () => {
-    repo.listCohortMessages.mockResolvedValue([removed({ parent_message_id: PARENT, parent_message_at: SENT_AT })]);
+    repo.listCohortMessages.mockResolvedValue([
+      removed({ parent_message_id: PARENT, parent_message_at: SENT_AT }),
+    ]);
     const res = await service.list(other, FIXTURE_IDS.cohort, {});
     expect(res.messages).toEqual([
       {
@@ -218,14 +239,23 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
   it('a coach-removed voice message in the chat has no voice note and no audio', async () => {
     repo.listCohortMessages.mockResolvedValue([removed({ kind: 'voice' })]);
     const res = await service.list(other, FIXTURE_IDS.cohort, {});
-    expect(res.messages[0]).toMatchObject({ kind: 'voice', voice_note: null, body: null, removed_at: REMOVED_AT.toISOString() });
+    expect(res.messages[0]).toMatchObject({
+      kind: 'voice',
+      voice_note: null,
+      body: null,
+      removed_at: REMOVED_AT.toISOString(),
+    });
     expect(repo.voiceNotesFor).not.toHaveBeenCalled();
   });
 
   it('reads a coach-removed message by id as its placeholder', async () => {
     repo.findById.mockResolvedValue(removed());
     const res = await service.getOne(other, FIXTURE_IDS.message);
-    expect(res.message).toMatchObject({ deleted: true, body: null, removed_by: { role: 'coach', name: 'Kim Lee' } });
+    expect(res.message).toMatchObject({
+      deleted: true,
+      body: null,
+      removed_by: { role: 'coach', name: 'Kim Lee' },
+    });
   });
 
   it('live rows carry no removed keys', async () => {

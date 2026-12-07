@@ -89,7 +89,12 @@ describe('v3-1 cross-surface containment (Finding 1)', () => {
         updateBody: jest.fn(async (m) => m),
         softDelete: jest.fn(async (m) => m),
         // SC-BE1: the sender and reply quote of a space chat read (nothing to name here).
-        chatExtras: jest.fn(async () => ({ parents: [], coachId: null, people: new Map(), fullName: () => false })),
+        chatExtras: jest.fn(async () => ({
+          parents: [],
+          coachId: null,
+          people: new Map(),
+          fullName: () => false,
+        })),
       };
       realtime = {
         channels: { cohort: jest.fn(() => 'cohort-channel') },
