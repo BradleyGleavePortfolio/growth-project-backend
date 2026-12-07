@@ -178,7 +178,7 @@ const PEOPLE: Key[] = ['A', 'C', 'O', 'X', 'P', 'F', 'S'];
       await prisma.$executeRaw`UPDATE "community_cohorts" SET "visibility" = 'public' WHERE "id" = ${space.cli}::uuid`;
       const got = await view('cli');
       expect(got.data.posts[0].text).toBe(
-        `Huge week for ${A_MEMBER}, and ${A_MEMBER} again. Welcome back ${A_MEMBER} and ${A_MEMBER}.`,
+        `Huge week for ${A_MEMBER}, and ${A_MEMBER}. Welcome back ${A_MEMBER} and ${A_MEMBER}.`,
       );
       for (const k of ['C', 'F', 'P'] as const) {
         expect(got.text).not.toContain(LAST[k]);
