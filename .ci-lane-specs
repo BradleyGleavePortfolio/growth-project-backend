@@ -1,0 +1,5 @@
+test/ci/all-on-be.spec.ts
+test/ci/fly-env-manifest.spec.ts
+test/aib4-workout-builder-status.spec.ts
+test/ai-consent/ai-consent-wiring.spec.ts
+test/prod-readiness/env-registration.spec.ts
