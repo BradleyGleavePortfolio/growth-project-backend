@@ -330,7 +330,7 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
     it('a mention, and a member named in full, become "a member" before anything leaves the server', async () => {
       const view = await get(await tokenOf('pub'));
       expect(view.posts[0].text).toBe(
-        'Great form a member, and thanks a member for the tip. Ask a member too.',
+        'Great form a member, and thanks a member for the tip. Ask a member.',
       );
     });
 
