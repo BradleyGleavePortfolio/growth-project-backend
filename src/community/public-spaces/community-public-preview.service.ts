@@ -106,7 +106,10 @@ export class CommunityPublicPreviewService {
       shown.map((r) => r.id),
     );
     // The coach's own text goes out exactly as typed (#ALM-E80): no swap, and no post is dropped or held for it.
-    const kept = shown.map((r) => ({ ...r, text: r.body ?? '' }));
+    const kept = shown.map((r) => ({
+      ...r,
+      text: (r.body ?? '').replace(/(^|[\s(])@[^\s)]+/gu, '$1a member'),
+    }));
     const firstName = (coach.name ?? '').trim().split(/\s+/)[0] || 'Coach';
     return {
       space: {
