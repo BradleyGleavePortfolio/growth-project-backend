@@ -64,7 +64,7 @@ export function renderSpaceLanding(view: PublicSpacePreview, links: SpaceLanding
       <div>
         <p class="who"><b>${escapeHtml(coach.first_name)}</b> <span class="tag">Coach</span></p>
         ${post.title ? `<p class="title">${escapeHtml(post.title)}</p>` : ''}
-        <p class="text">${escapeHtml(post.text)}</p>
+        <p class="text">${post.text}</p>
         ${post.reply_count > 0 ? `<p class="locked">${LOCK}${escapeHtml(plural(post.reply_count, '1 reply. Join to read it.', '{n} replies. Join to read them.'))}</p>` : ''}
       </div>
     </article>
