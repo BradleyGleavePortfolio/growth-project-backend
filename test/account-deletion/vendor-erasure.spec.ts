@@ -218,14 +218,20 @@ describe('AccountDeletionVendorsService.erase', () => {
   it('LS-1182-B1: missing keys on a retry of pending work never complete it, even with no setting at all', async () => {
     for (const name of VENDOR_ENV) delete process.env[name];
     const { service, logger } = setup();
-    const work: VendorWork = { vendors: ['posthog', 'crisp'], email: EMAIL, stripe_customer_ids: [] };
+    const work: VendorWork = {
+      vendors: ['posthog', 'crisp'],
+      email: EMAIL,
+      stripe_customer_ids: [],
+    };
 
     const { outcomes, left } = await service.erase(UID, work);
 
     expect(outcomes).toEqual({ posthog: 'not_configured', crisp: 'not_configured' });
     expect(left).toEqual(work);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(JSON.stringify(logger.warn.mock.calls)).toContain('vendor erasure held for posthog, crisp');
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain(
+      'vendor erasure held for posthog, crisp',
+    );
   });
 
   it.each(['production', 'staging'])(
@@ -243,7 +249,11 @@ describe('AccountDeletionVendorsService.erase', () => {
       );
 
       expect(outcomes).toEqual({ posthog: 'not_configured', crisp: 'not_configured' });
-      expect(left).toEqual({ vendors: ['posthog', 'crisp'], email: EMAIL, stripe_customer_ids: [] });
+      expect(left).toEqual({
+        vendors: ['posthog', 'crisp'],
+        email: EMAIL,
+        stripe_customer_ids: [],
+      });
     },
   );
 
@@ -254,8 +264,8 @@ describe('AccountDeletionVendorsService.erase', () => {
       const { service } = setup();
       answer({
         'POST /api/projects/42/persons/bulk_delete/': () => json(503, {}),
-        [`GET /v1/website/site-1/people/conversations/${encodeURIComponent(EMAIL)}/list/1`]:
-          () => json(503, {}),
+        [`GET /v1/website/site-1/people/conversations/${encodeURIComponent(EMAIL)}/list/1`]: () =>
+          json(503, {}),
       });
       const work: VendorWork = {
         vendors: ['posthog', 'crisp'],
