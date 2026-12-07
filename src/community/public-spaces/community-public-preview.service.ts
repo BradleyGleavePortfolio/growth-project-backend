@@ -46,26 +46,31 @@ export type PublicSpacePreview = {
 const NAME_CHAR = '[\\p{L}\\p{N}_]';
 const WORD = `${NAME_CHAR}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** An "@" takes its word and at most this many words in all: the capitalised words after it on its line. */
+/** An "@" takes its word and at most this many words in all, on its line: the words a name can have (STEP), and
+ *  one lower-case word among them (steps). */
 export const MENTION_WORDS = 4;
-/** Ruling 7465495665 item 1, on one line: an initial or a title keeps its full stop (b); a listed particle goes with
- *  the word after it and is not counted (c); a script with no capitals counts as capitalised (d). */
+/** On one line (ruling 7465495665 item 1, ruling 7470583688 item 1): an initial is any one letter, either case, with
+ *  or without its full stop, and a letter joined to the rest of its word by "'", "-" or "." is no initial (1a); a
+ *  title keeps its full stop; a listed particle, or a "d'" joined to the next word, goes with the word after it and
+ *  is not counted (1c); a script with no capitals counts as capitalised (d); case is Unicode letter case (1c). */
 const GAP = '[^\\S\\r\\n]+';
 const ALONE = '(?![\\p{L}\\p{N}_])';
-const INITIALS = `(?:[\\p{Lu}\\p{Lt}]\\.)+${ALONE}`;
-const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach)\\.${ALONE}`;
-const PARTICLE = '(?:de[lr]?|della|d[aiu]|l[ae]|v[ao]n|bin|ibn|ben|[ae]l|d[ao]s|y)';
-const STEP = `${GAP}(?:${INITIALS}|${TITLE}|(?:${PARTICLE}${GAP}){1,2}${WORD}|[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?)`;
-/** A lower-case first word takes the next word on its line too (e). */
+const INITIALS = `(?:\\p{L}\\.)*\\p{L}\\.?(?![\\p{L}\\p{N}_.'-])`;
+const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach|[Ss]te?|[JjSs]r)\\.${ALONE}`;
+const PARTICLE = '(?:de[lr]?|della|d[aiou]|l[ae]|v[ao]n|bint?|ibn|ben|[ae]l|d[ao]s|y|ter|zu)';
+const UPPER = `[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
+const LOWER = `\\p{Ll}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
+const STEP = `${GAP}(?:(?:(?:${PARTICLE}${GAP}){1,2}|d')${WORD}|${INITIALS}|${TITLE}|${UPPER})`;
+/** Up to `n` words after the "@" word: steps, and one lower-case word once among them, never the "@" word itself;
+ *  an initial is a step, so it does not use the lower-case word up (1b, its price "@Dana great job": "a member job"). */
+const steps = (n: number): string =>
+  n === 0 ? '' : `(?:${STEP}${steps(n - 1)}|${GAP}${LOWER}(?:${STEP}){0,${n - 1}})?`;
 const MENTION = new RegExp(
-  `(?<![\\p{L}\\p{N}_@])@(?:${TITLE}${GAP})?(?:\\p{Ll}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?${GAP}(?:${INITIALS}|${TITLE}|${WORD})(?:${STEP}){0,${MENTION_WORDS - 2}}|(?:${INITIALS}|${WORD})(?:${STEP}){0,${MENTION_WORDS - 1}})`,
+  `(?<![\\p{L}\\p{N}_@])@(?:${TITLE}${GAP})?(?:${INITIALS}|${WORD})${steps(MENTION_WORDS - 1)}`,
   'gu',
 );
 /** Where a listed name typed with "@" ends, the "@" rule carries on (a): the rest of its word, then its steps. */
-const MORE = new RegExp(
-  `(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?(?:${STEP}){0,${MENTION_WORDS - 1}}`,
-  'uy',
-);
+const MORE = new RegExp(`(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?${steps(MENTION_WORDS - 1)}`, 'uy');
 /** A name's last word that is not its surname ("Dana Lee Jr." is also "Dana Lee"). */
 const SUFFIX = /^(?:jr|sr|ii|iii|iv)\.?$/i;
 /** The form both sides are matched in: compatibility letters ("＠" is "@"), no accents (composed or decomposed),
@@ -155,10 +160,12 @@ export function namesPattern(forms: string[][]): string {
 export const NAME_MAX = 120;
 
 /**
- * One matcher for a request (LS-1285 C5): every stored full name of `fullNames` (two words or more), folded, in one
- * pattern, with or without "@", in any case and spacing; a longer stored name also matches its first and last word,
- * a suffix set aside. Then every "@" left, with the capitalised words after it on its line (MENTION_WORDS in all), so
- * a name nobody has is never half sent ("a member", never "a member Nair"). An "@" after a letter or digit (an
+ * One matcher for a request (LS-1285 C5): every stored full name of `fullNames` with two words or more that hold a
+ * letter or a digit, folded, in one pattern, with or without "@", in any case and spacing; a longer stored name also
+ * matches its first and last word and its first two words, a suffix set aside. Then every "@" left, with the words
+ * after it on its line that a name can have, one of them lower-case (MENTION_WORDS in all), so "@Priya Nair kapoor"
+ * reads "a member", never "a member kapoor"; a word past them stays as typed, and the everyday word they take is the
+ * price (ruling 7470583688 item 1b: "@Dana great job" reads "a member job"). An "@" after a letter or digit (an
  * address) stays. A first name typed without "@" is the coach's own words and stays (C1, v1.1).
  * Cost: each text is folded and read once by each of the two patterns; the texts are at most PREVIEW_POSTS posts of
  * 4,000 characters, a name of 120 and a description of 2,000.
@@ -168,7 +175,9 @@ export function memberNameSwap(fullNames: readonly string[]): (text: string) => 
   for (const n of fullNames) {
     const name = fold(n).trim();
     if (name.length > NAME_MAX) continue;
-    const words = name.split(/\s+/);
+    // A word with no letter or digit ("-", "…", an emoji) is no part of a name: it goes before the count, so "the -"
+    // lists nothing and "Mary - Jane Smith" lists "Mary Jane", never a lone "Mary" (ruling 7470583688 item 2).
+    const words = name.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
     const core =
       words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.slice(0, -1) : words;
     if (core.length < 2) continue;
