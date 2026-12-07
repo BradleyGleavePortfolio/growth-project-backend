@@ -73,8 +73,7 @@ export function crispSwitchOn(): boolean {
 }
 const isSet = (name: string) => !!vendorEnv()[name]?.trim();
 const inUse = (v: KeyedVendor) =>
-  (v !== 'crisp' || crispSwitchOn()) &&
-  (isProdLike(process.env.NODE_ENV) || IN_USE_KEYS[v].some(isSet));
+  crispSwitchOn() && (isProdLike(process.env.NODE_ENV) || IN_USE_KEYS[v].some(isSet));
 
 /**
  * Vendors that may hold people's data but cannot be asked to erase it now.
