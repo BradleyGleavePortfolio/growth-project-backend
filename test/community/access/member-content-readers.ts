@@ -767,6 +767,24 @@ const ROWS: RegisteredReader[] = [
       departed: PLACE_GONE,
     },
   ),
+  // COMMUNITY-MENTIONS-BE: whom each message on a page names, as the reader may see them now.
+  r(
+    'community/messages/community-message-mentions.ts',
+    'mentionsFor',
+    ['CommunityMessageMention'],
+    'shown',
+    'the people a message names (id and the name the chat shows) on every space message read and answer',
+    {
+      block:
+        'SQL: app.users_in_block between the reader and the person named; the message itself by its read path',
+      ban: 'SQL: app.community_can_access of the person named, now (a ban closes it)',
+      removed:
+        'live rows only: a deleted or coach-removed message answers no mentions (CommunityMessagesService.view)',
+      departed:
+        'SQL: app.community_can_access of the person named, now (moved away or removed), and not left the space (community_space_reads.left_at)',
+    },
+    { covered: 'test/rls/community-mentions-rls.spec.ts (SQL needs Postgres)' },
+  ),
   r(
     'community/messages/community-messages.repository.ts',
     'CommunityMessagesRepository.imagesFor',
@@ -936,7 +954,7 @@ const ROWS: RegisteredReader[] = [
   r(
     'community/activity/community-activity.service.ts',
     'activityCtes',
-    ['CommunityMessage'],
+    ['CommunityMessage', 'CommunityMessageMention'],
     'shown',
     'Activity rows (a one-line excerpt, the author, the space and the time) and the unread badge',
     {
@@ -1528,9 +1546,9 @@ const ROWS: RegisteredReader[] = [
   r(
     'community/space-push/community-space-push.service.ts',
     'CommunitySpacePushService.messageStored',
-    ['CommunityMessage'],
+    ['CommunityMessage', 'CommunityMessageMention'],
     'push',
-    'space push planning (the body is a fixed safe string)',
+    'space push planning (the body is a fixed safe string; a mention names the sender as the person named sees them)',
     {
       block: 'readers(): no reader in a block either way',
       ban: 'rowsByAuthorsWhoStay and community_can_access',
@@ -1557,7 +1575,7 @@ const ROWS: RegisteredReader[] = [
   r(
     'community/space-push/space-push-still-due.ts',
     'spacePushDropReason',
-    ['CommunityMessage'],
+    ['CommunityMessage', 'CommunityMessageMention'],
     'push',
     'a waiting push, re-planned at sending',
     {
