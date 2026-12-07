@@ -1,0 +1,4 @@
+test/account-deletion/vendor-erasure.spec.ts
+test/ci/fly-env-manifest.spec.ts
+test/prod-readiness/env-registration.spec.ts
+test/account-deletion/lifecycle-races.spec.ts
