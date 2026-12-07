@@ -55,11 +55,11 @@ export const MENTION_WORDS = 4;
  *  is not counted (1c); a script with no capitals counts as capitalised (d); case is Unicode letter case (1c). */
 const GAP = '[^\\S\\r\\n]+';
 const ALONE = '(?![\\p{L}\\p{N}_])';
-const INITIALS = `(?:\\p{L}\\.)*\\p{L}\\.?(?![\\p{L}\\p{N}_.'-])`;
+const INITIALS = `(?:[A-Za-z]\\.)*[A-Za-z]\\.?(?![\\p{L}\\p{N}_.'-])`;
 const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach|[Ss]te?|[JjSs]r)\\.${ALONE}`;
 const PARTICLE = '(?:de[lr]?|della|d[aiou]|l[ae]|v[ao]n|bint?|ibn|ben|[ae]l|d[ao]s|y|ter|zu)';
-const UPPER = `[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
-const LOWER = `\\p{Ll}(?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
+const UPPER = `[A-Z\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
+const LOWER = `[a-z](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
 const STEP = `${GAP}(?:(?:(?:${PARTICLE}${GAP}){1,2}|d')${WORD}|${INITIALS}|${TITLE}|${UPPER})`;
 /** Up to `n` words after the "@" word: steps, and one lower-case word once among them, never the "@" word itself;
  *  an initial is a step, so it does not use the lower-case word up (1b, its price "@Dana great job": "a member job"). */
