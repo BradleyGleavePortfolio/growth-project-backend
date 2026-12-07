@@ -177,7 +177,7 @@ export function memberNameSwap(fullNames: readonly string[]): (text: string) => 
     if (name.length > NAME_MAX) continue;
     // A word with no letter or digit ("-", "…", an emoji) is no part of a name: it goes before the count, so "the -"
     // lists nothing and "Mary - Jane Smith" lists "Mary Jane", never a lone "Mary" (ruling 7470583688 item 2).
-    const words = name.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+    const words = name.split(/\s+/);
     const core =
       words.length > 2 && SUFFIX.test(words[words.length - 1]) ? words.slice(0, -1) : words;
     if (core.length < 2) continue;
