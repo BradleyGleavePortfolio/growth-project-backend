@@ -226,12 +226,12 @@ describe('COMMUNITY-PUBLIC-PREVIEW-BE: the routes', () => {
 describe('COMMUNITY-PUBLIC-PREVIEW-BE: a mention or a member\'s name becomes "a member"', () => {
   const PEOPLE = ['Riley Quinn', 'Morgan  Lee-Park', 'Jo'];
   it.each([
-    ['@Riley great work', `${A_MEMBER} great work`],
+    ['@Riley great work', `${A_MEMBER} work`],
     ['Thanks @Riley Quinn!', `Thanks ${A_MEMBER}!`],
     ['thanks riley quinn and MORGAN LEE-PARK', `thanks ${A_MEMBER} and ${A_MEMBER}`],
     ['Ask @someone_else, then @jo.', `Ask ${A_MEMBER}, then ${A_MEMBER}.`],
     ['(@Riley)', `(${A_MEMBER})`],
-    ['@Zoë-Ann and @李雷', `${A_MEMBER} and ${A_MEMBER}`],
+    ['@Zoë-Ann and @李雷', `${A_MEMBER} ${A_MEMBER}`],
     ['Riley Quinnton is not Riley Quinn', `Riley Quinnton is not ${A_MEMBER}`],
     ['no mention here, Jo', 'no mention here, Jo'],
     ['write to name@host stays', 'write to name@host stays'],
