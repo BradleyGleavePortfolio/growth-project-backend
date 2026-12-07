@@ -51,6 +51,9 @@ const FULL_NAMES =
 const CLIENT_CAN =
   'You can delete your own posts and shared wins, and you can block another member, so that you no longer see each other’s posts, comments or messages.';
 
+const PUBLIC_LINK =
+  'In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';
+
 describe('PRIVACY-PAGES (agent 160)', () => {
   it('POSTHOG-GEOIP-DISCLOSURE: /privacy says PostHog derives an approximate location from the device IP', () => {
     expect(privacy).toContain(GEOIP);
@@ -74,6 +77,7 @@ describe('PRIVACY-PAGES (agent 160)', () => {
     );
     expect(COMMUNITY_VISIBILITY_TEXT).toContain(FULL_NAMES);
     expect(COMMUNITY_VISIBILITY_TEXT).toContain(CLIENT_CAN);
+    expect(COMMUNITY_VISIBILITY_TEXT).toContain(PUBLIC_LINK);
     for (const text of [privacy, health]) {
       expect(text).toContain(FULL_NAMES);
       expect(text).toContain(CLIENT_CAN);

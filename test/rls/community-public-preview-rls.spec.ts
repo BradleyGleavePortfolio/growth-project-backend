@@ -1,8 +1,9 @@
 // COMMUNITY-PUBLIC-PREVIEW-BE (203-D62, #203-E124; owner pick #ALM-P5 = Style 1 "Channel", #203-E139 "public link -
 // style 1"): what a stranger sees from a public space link, live on the replayed migration chain. The real JSON route
 // (GET /public/spaces/:token), the real web page (GET /s/:token) and b#1271's real link routes (mint, reset).
-// The rule under test: the coach's own top-level posts only; members' words, names, initials and photos never leave
-// the server for anyone who is not a member, signed in or not; a mention becomes "a member"; every token that opens
+// The rule under test: the coach's own top-level posts only; no member field (a member's words, name, initial, photo
+// or id) leaves the server for anyone who is not a member, signed in or not; the coach's own text (the posts, the
+// space name and its description) is sent exactly as typed, names included (#ALM-E80); every token that opens
 // nothing answers one 404 body.
 // Coach A: public chat "pub" (21 posts of A's, members' posts and replies, reactions, a mention), public chat "quiet"
 // (nothing posted), "cli" for A's clients, a public draft, a public section, a public archived space. Coach Z: a
@@ -26,6 +27,7 @@ import {
 } from '../../src/community/public-spaces/community-public-preview.service';
 import type { CommunityRealtimeService } from '../../src/community/realtime/community-realtime.service';
 import { CommunitySafetyService } from '../../src/community/safety/community-safety.service';
+import { escapeHtml } from '../../src/invite-landing/invite-landing.service';
 import { SpaceLandingController } from '../../src/invite-landing/space-landing.controller';
 import type { PrismaService } from '../../src/prisma.service';
 import { LoginThrottleResetService } from '../../src/throttler/login-throttle-reset.service';
@@ -198,6 +200,18 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
       [...MEMBER_WORDS, ...(['R', 'M', 'N', 'B'] as const).flatMap(memberTrace)]
         .filter((w) => !(viewer && w === NAME[viewer].split(' ')[0]))
         .filter((w) => text.includes(w));
+    // #ALM-E80: the coach's own text (posts[].text, space.name, space.description) is sent as typed and may name
+    // people. The scan reads every other field: the JSON with those three emptied, the page with them cut out.
+    const otherFields = (v: PublicSpacePreview) =>
+      JSON.stringify({
+        ...v,
+        space: { ...v.space, name: '', description: '' },
+        posts: v.posts.map((p) => ({ ...p, text: '' })),
+      });
+    const otherPage = (html: string, v: PublicSpacePreview) =>
+      [v.space.name, v.space.description ?? '', ...v.posts.map((p) => p.text)]
+        .filter((t) => t !== '')
+        .reduce((rest, t) => rest.split(escapeHtml(t)).join(''), html);
 
     let posts: string[] = [];
     let latest = '';
@@ -327,27 +341,46 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
       });
     });
 
-    it('a mention, and a member named in full, become "a member" before anything leaves the server', async () => {
+    it('the coach\'s post that names R with "@" and M in full is sent exactly as typed (#ALM-E80)', async () => {
       const view = await get(await tokenOf('pub'));
       expect(view.posts[0].text).toBe(
-        'Great form a member, and thanks a member for the tip. Ask a member.',
+        `Great form @${NAME.R.split(' ')[0]}, and thanks ${NAME.M} for the tip. Ask @someone_else too.`,
       );
     });
 
-    it("no member's name, initial, photo, id or words reach a stranger, a signed-in non-member or a member (JSON and page)", async () => {
+    it("no member field reaches a stranger, a signed-in non-member or a member: every field but the coach's own text (JSON and page)", async () => {
       const t = await tokenOf('pub');
-      expect(leaks(JSON.stringify(await get(t)))).toEqual([]);
+      const view = await get(t);
+      expect(leaks(otherFields(view))).toEqual([]);
       for (const k of ['N', 'R', 'M', 'B', 'A'] as const)
-        expect({ k, leaks: leaks(JSON.stringify(await get(t, k)), k) }).toEqual({ k, leaks: [] });
+        expect({ k, leaks: leaks(otherFields(await get(t, k)), k) }).toEqual({ k, leaks: [] });
       const html = await page(t);
       expect(html.status).toBe(200);
-      expect(leaks(html.body)).toEqual([]);
-      expect(leaks((await page(t, ANDROID)).body)).toEqual([]);
+      expect(leaks(otherPage(html.body, view))).toEqual([]);
+      expect(leaks(otherPage((await page(t, ANDROID)).body, view))).toEqual([]);
       // Control: the scan finds what is there, and keeps only the viewer's own first name.
       expect(leaks(`x ${NAME.R} y ${NAME.N}`, 'N')).toEqual([
         ...memberTrace('R').slice(0, 2),
         NAME.N.split(' ')[1],
       ]);
+    });
+
+    it("the coach's own text leaves the server byte for byte as stored: every post's text, the space name and its description", async () => {
+      const view = await get(await tokenOf('pub'));
+      const stored = await prisma.communityMessage.findMany({
+        where: { id: { in: view.posts.map((p) => p.id) } },
+        select: { id: true, body: true },
+      });
+      const body = new Map(stored.map((m) => [m.id, m.body]));
+      expect({
+        name: view.space.name,
+        description: view.space.description,
+        texts: view.posts.map((p) => p.text),
+      }).toEqual({
+        name: 'Morning Mobility',
+        description: 'Ten minutes every weekday.',
+        texts: view.posts.map((p) => body.get(p.id)),
+      });
     });
 
     it("the viewer block: none without a valid session; with one, the person's own first name and whether they are in", async () => {
@@ -435,7 +468,7 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9)';
       expect(ios.body).toContain(`href="tgp://s/${t}"`);
       expect(ios.body).toContain('Joining is free. Members see first names only.');
       expect(ios.body).toContain('3 replies. Join to read them.');
-      expect(ios.body).toContain('Great form a member');
+      expect(ios.body).toContain(`Great form @${NAME.R.split(' ')[0]}`);
       expect(ios.body).toContain('<meta name="robots" content="noindex,nofollow" />');
       const android = await page(t, ANDROID);
       expect(android.body.indexOf('Get TGP on Google Play')).toBeLessThan(

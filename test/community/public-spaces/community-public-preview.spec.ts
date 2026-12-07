@@ -4,10 +4,9 @@
  *  - GET /public/spaces/:token and GET /s/:token need no sign-in, are rate-limited as the invite landing is (60 a
  *    minute per address, and every bad token counts as an invite-code miss), and the JSON route sits behind the
  *    community switch;
- *  - the mention swap: a member named in full, or anyone named with "@", becomes "a member";
  *  - the web page escapes what the coach typed and shows store buttons first, then Open in TGP;
  *  - /s/* is a universal link (AASA) and /s/:token is served outside /api.
- * What a stranger reads, the one 404 body and that no member's name or words leave the server are proved live in
+ * What a stranger reads, the one 404 body and that no member field leaves the server are proved live in
  * test/rls/community-public-preview-rls.spec.ts.
  */
 import 'reflect-metadata';
@@ -16,19 +15,19 @@ import { join } from 'path';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import type { Response } from 'express';
+import type { JwksVerifierService } from '../../../src/auth/jwks.service';
 import { IS_PUBLIC_KEY } from '../../../src/common/decorators/public.decorator';
 import { CommunityFeatureFlagGuard } from '../../../src/community/community-feature-flag.guard';
 import { CommunityPublicPreviewController } from '../../../src/community/public-spaces/community-public-preview.controller';
 import { CommunityPublicPreviewModule } from '../../../src/community/public-spaces/community-public-preview.module';
 import {
-  A_MEMBER,
   CommunityPublicPreviewService,
-  withoutMemberNames,
   type PublicSpacePreview,
 } from '../../../src/community/public-spaces/community-public-preview.service';
 import { InviteLandingModule } from '../../../src/invite-landing/invite-landing.module';
 import { SpaceLandingController } from '../../../src/invite-landing/space-landing.controller';
 import { WellKnownController } from '../../../src/invite-landing/well-known.controller';
+import type { PrismaService } from '../../../src/prisma.service';
 import { LoginThrottleResetService } from '../../../src/throttler/login-throttle-reset.service';
 import { stub } from '../../utils/trial-fakes';
 
@@ -223,20 +222,69 @@ describe('COMMUNITY-PUBLIC-PREVIEW-BE: the routes', () => {
   });
 });
 
-describe('COMMUNITY-PUBLIC-PREVIEW-BE: a mention or a member\'s name becomes "a member"', () => {
-  const PEOPLE = ['Riley Quinn', 'Morgan  Lee-Park', 'Jo'];
+describe("COMMUNITY-PUBLIC-PREVIEW-BE: the coach's own text is sent exactly as typed (#ALM-E80)", () => {
+  // 22 characters, a link's own form (INVITE_TOKEN_REGEX), so find() opens the space.
+  const LINK = 'Tok_en-0123456789abcde';
+  const PLAIN = { name: 'Morning Mobility', description: 'Ten minutes every weekday.' };
+  // 2,000 characters: 6 + 14 x 142 + 6.
+  const LONG = `@Dana ${'one more rep. '.repeat(142)}Great!`;
+
+  /** find() over a double that answers every read it makes: the space, its members, the coach, the coach's one
+   *  post, its counts, and two people the community knows ("Riley Quinn", "Dana Lee"). */
+  function serviceOver(space: { name: string; description: string | null }, body: string) {
+    const prisma = stub<PrismaService>({
+      $queryRaw: async (sql: TemplateStringsArray) =>
+        sql.join('').includes('community_space_invites')
+          ? [
+              {
+                id: '00000000-0000-4000-8000-0000000000b1',
+                workspace_id: '00000000-0000-4000-8000-0000000000a1',
+                coach_id: 'coach-1',
+                ...space,
+              },
+            ]
+          : [],
+      user: {
+        findUniqueOrThrow: async () => ({ name: 'Sam Rivera', profile: null, coach_profile: null }),
+        findUnique: async () => null,
+        findMany: async () => [{ name: 'Riley Quinn' }, { name: 'Dana Lee' }],
+      },
+      communitySpaceRead: { findMany: async () => [] },
+      communityMessage: {
+        findMany: async () => [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            body,
+            created_at: new Date(Date.UTC(2026, 11, 1, 7)),
+          },
+        ],
+      },
+    });
+    return new CommunityPublicPreviewService(prisma, stub<JwksVerifierService>({}));
+  }
+
   it.each([
-    ['@Riley great work', `${A_MEMBER} work`],
-    ['Thanks @Riley Quinn!', `Thanks ${A_MEMBER}!`],
-    ['thanks riley quinn and MORGAN LEE-PARK', `thanks ${A_MEMBER} and ${A_MEMBER}`],
-    ['Ask @someone_else, then @jo.', `Ask ${A_MEMBER}, then ${A_MEMBER}.`],
-    ['(@Riley)', `(${A_MEMBER})`],
-    ['@Zoë-Ann and @李雷', `${A_MEMBER} ${A_MEMBER}`],
-    ['Riley Quinnton is not Riley Quinn', `Riley Quinnton is not ${A_MEMBER}`],
-    ['no mention here, Jo', 'no mention here, Jo'],
-    ['write to name@host stays', 'write to name@host stays'],
-    ['', ''],
-  ])('%j -> %j', (input, expected) => {
-    expect(withoutMemberNames(input, PEOPLE)).toBe(expected);
+    ['"@Dana Lee and Maria Garcia Lopez"', '@Dana Lee and Maria Garcia Lopez'],
+    ['"(@Riley)"', '(@Riley)'],
+    ['"@Zoë-Ann and @李雷"', '@Zoë-Ann and @李雷'],
+    ['"Riley Quinn"', 'Riley Quinn'],
+    ['"write to name@host stays"', 'write to name@host stays'],
+    ['"" (an empty post)', ''],
+    ['"Ten minutes, every weekday."', 'Ten minutes, every weekday.'],
+    ['a 2,000-character line starting "@Dana "', LONG],
+  ])('the post %s is sent byte for byte', async (_row, typed) => {
+    const view = await serviceOver(PLAIN, typed).find(LINK);
+    expect(view?.posts[0]?.text).toBe(typed);
+  });
+
+  it('the space name "Team @Riley" and the description "With @Riley Quinn" are sent byte for byte', async () => {
+    const view = await serviceOver(
+      { name: 'Team @Riley', description: 'With @Riley Quinn' },
+      'See you Monday.',
+    ).find(LINK);
+    expect({ name: view?.space.name, description: view?.space.description }).toEqual({
+      name: 'Team @Riley',
+      description: 'With @Riley Quinn',
+    });
   });
 });
