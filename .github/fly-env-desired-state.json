@@ -38,7 +38,7 @@
     "FEATURE_COACHLESS_HOME": "true",
     "COACH_WELCOME_SCHEDULER_ENABLED": "unset",
     "WORKOUT_REMINDERS_ENABLED": "unset",
-    "CRISP_ENABLED": "false",
+    "CRISP_ENABLED": "unset",
     "FEATURE_WEARABLES_INGEST_POST": "true",
     "FEATURE_MWB_TEMPLATES": "true",
     "FEATURE_MWB_AUTOSAVE_UNDO": "true",
