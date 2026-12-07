@@ -757,7 +757,12 @@ describe('validation errors are specific and carry a Fix', () => {
       {},
       null,
     ],
-    ['the coach draft allow-list without the consent ledger', { AI_GATEWAY_CAPABILITIES: COACH_DRAFT_CAPS }, {}, null],
+    [
+      'the coach draft allow-list without the consent ledger',
+      { AI_GATEWAY_CAPABILITIES: COACH_DRAFT_CAPS },
+      {},
+      null,
+    ],
     [
       'the full allow-list with the consent ledger on',
       { FEATURE_AI_CONSENT_LEDGER_ENABLED: 'true', AI_GATEWAY_CAPABILITIES: ALL_AI_CAPS },
