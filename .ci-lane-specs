@@ -1,0 +1,5 @@
+test/community/public-spaces/
+test/community/cohorts/
+test/community/access/
+test/privacy-pages-160.spec.ts
+test/trust-pages.spec.ts
