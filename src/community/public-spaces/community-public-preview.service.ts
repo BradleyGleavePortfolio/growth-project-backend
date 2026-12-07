@@ -55,7 +55,7 @@ export const MENTION_WORDS = 4;
  *  is not counted (1c); a script with no capitals counts as capitalised (d); case is Unicode letter case (1c). */
 const GAP = '[^\\S\\r\\n]+';
 const ALONE = '(?![\\p{L}\\p{N}_])';
-const INITIALS = `(?:\\p{L}\\.)*\\p{L}\\.?(?![\\p{L}\\p{N}_.'-])`;
+const INITIALS = `(?:[\\p{Lu}\\p{Lt}]\\.)+${ALONE}`;
 const TITLE = `(?:[Dd]r|[Mm]rs?|[Mm][sx]|[Pp]rof|[Cc]oach|[Ss]te?|[JjSs]r)\\.${ALONE}`;
 const PARTICLE = '(?:de[lr]?|della|d[aiou]|l[ae]|v[ao]n|bint?|ibn|ben|[ae]l|d[ao]s|y|ter|zu)';
 const UPPER = `[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}](?:[\\p{L}\\p{N}_.'-]*${NAME_CHAR})?`;
