@@ -1,0 +1,9 @@
+test/account-deletion/vendor-erasure.spec.ts
+test/account-deletion/lifecycle-races.spec.ts
+test/account-deletion/crisp-sentry-trace.spec.ts
+test/account-deletion/receipt-r2.spec.ts
+test/account-deletion.voice-erasure.spec.ts
+test/ci/fly-env-manifest.spec.ts
+test/deploy-readiness.spec.ts
+test/prod-readiness/env-registration.spec.ts
+test/prod-readiness/env-discovery.spec.ts
