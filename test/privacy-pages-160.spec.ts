@@ -24,7 +24,13 @@ import { FULL_NAME_VISIBILITY } from '../src/community/member-display-name';
 function visibleText(html: string): string {
   const bodyStart = html.indexOf('<body>');
   const body = bodyStart >= 0 ? html.slice(bodyStart) : html;
-  const map: Record<string, string> = { '&quot;': '"', '&#39;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
+  const map: Record<string, string> = {
+    '&quot;': '"',
+    '&#39;': "'",
+    '&lt;': '<',
+    '&gt;': '>',
+    '&amp;': '&',
+  };
   return body
     .split(/<[^>]*>/)
     .join(' ')
@@ -53,14 +59,19 @@ describe('PRIVACY-PAGES (agent 160)', () => {
   });
 
   it('POSTHOG-GEOIP-DISCLOSURE: backend analytics keeps the posthog-node default (no location on server events)', () => {
-    const src = readFileSync(join(__dirname, '..', 'src', 'analytics', 'analytics.service.ts'), 'utf8');
+    const src = readFileSync(
+      join(__dirname, '..', 'src', 'analytics', 'analytics.service.ts'),
+      'utf8',
+    );
     expect(src).toContain('new PostHog(');
     expect(src).not.toMatch(/disableGeoip\s*:\s*false/);
   });
 
   it('PRIVACY-COMMUNITY-NAMES: both privacy pages say who sees a full name and what a client can do', () => {
     expect(FULL_NAME_VISIBILITY).toBe('clients');
-    expect(COMMUNITY_VISIBILITY_TEXT).toContain('In most spaces, other members see your first name.');
+    expect(COMMUNITY_VISIBILITY_TEXT).toContain(
+      'In most spaces, other members see your first name.',
+    );
     expect(COMMUNITY_VISIBILITY_TEXT).toContain(FULL_NAMES);
     expect(COMMUNITY_VISIBILITY_TEXT).toContain(CLIENT_CAN);
     for (const text of [privacy, health]) {
