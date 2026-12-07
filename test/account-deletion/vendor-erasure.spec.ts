@@ -442,3 +442,99 @@ describe('AccountDeletionVendorsService.collect', () => {
     );
   });
 });
+
+describe('CRISP-OFF-BE (#ALM-E86): CRISP_ENABLED exactly "false" says Crisp is not used', () => {
+  const BOTH: VendorWork = { vendors: ['posthog', 'crisp'], email: EMAIL, stripe_customer_ids: [] };
+
+  /** A deployment with no PostHog or Crisp setting and the switch as given (undefined = unset). */
+  function deploy(environment: string, crispEnabled: string | undefined) {
+    for (const name of VENDOR_ENV) delete process.env[name];
+    delete process.env.CRISP_ENABLED;
+    if (crispEnabled !== undefined) process.env.CRISP_ENABLED = crispEnabled;
+    process.env.NODE_ENV = environment;
+  }
+
+  it.each(['production', 'staging'])(
+    '(a) %s, "false", first attempt without keys: crisp not_applicable, no email kept; posthog still held',
+    async (environment) => {
+      deploy(environment, 'false');
+      const { service } = setup();
+
+      const { outcomes, left } = await service.erase(UID, BOTH, { firstAttempt: true });
+
+      expect(outcomes).toEqual({ posthog: 'not_configured', crisp: 'not_applicable' });
+      expect(left).toEqual({ vendors: ['posthog'], email: null, stripe_customer_ids: [] });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('(b) production, "false": a retry of pending crisp work stays held with its email (LS-1182 B1)', async () => {
+    deploy('production', 'false');
+    const { service } = setup();
+    const work: VendorWork = { vendors: ['crisp'], email: EMAIL, stripe_customer_ids: [] };
+
+    const { outcomes, left } = await service.erase(UID, work);
+
+    expect(outcomes).toEqual({ crisp: 'not_configured' });
+    expect(left).toEqual(work);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['production', 'staging'])(
+    '(c) %s, "false": the held list and the boot warning name posthog only',
+    (environment) => {
+      deploy(environment, 'false');
+      const { service, logger } = setup();
+
+      expect(heldVendors()).toEqual(['posthog']);
+      service.onModuleInit();
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      const line = String(logger.warn.mock.calls[0][0]);
+      expect(line).toContain('posthog (POSTHOG_PERSONAL_API_KEY, POSTHOG_PROJECT_ID)');
+      expect(line).not.toContain('crisp');
+    },
+  );
+
+  it.each([undefined, 'true', 'FALSE', ' false', 'off', '0'])(
+    '(d) production with CRISP_ENABLED %p: Crisp counts as in use and stays held with the email',
+    async (value) => {
+      deploy('production', value);
+      const { service } = setup();
+
+      expect(heldVendors()).toEqual(['posthog', 'crisp']);
+      const { outcomes, left } = await service.erase(UID, BOTH, { firstAttempt: true });
+
+      expect(outcomes).toEqual({ posthog: 'not_configured', crisp: 'not_configured' });
+      expect(left).toEqual(BOTH);
+    },
+  );
+
+  it('(e) "false" with both Crisp keys: Crisp is still asked and the person is erased', async () => {
+    deploy('production', 'false');
+    process.env.CRISP_WEBSITE_ID = KEYS.CRISP_WEBSITE_ID;
+    process.env.CRISP_API_TOKEN = KEYS.CRISP_API_TOKEN;
+    const { service } = setup();
+    const work: VendorWork = { vendors: ['crisp'], email: EMAIL, stripe_customer_ids: [] };
+
+    const { outcomes, left } = await service.erase(UID, work, { firstAttempt: true });
+
+    expect(outcomes).toEqual({ crisp: 'done' });
+    expect(left).toBeNull();
+    expect(calls().map((c) => c.key)).toContain(
+      `DELETE https://api.crisp.chat/v1/website/site-1/people/profile/${encodeURIComponent(EMAIL)}`,
+    );
+  });
+
+  it('(f) the checked-in manifest declares CRISP_ENABLED "false" with its gates line', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readFileSync } = require('fs') as {
+      readFileSync: (file: string, encoding: 'utf8') => string;
+    };
+    const manifest = JSON.parse(
+      readFileSync(`${__dirname}/../../.github/fly-env-desired-state.json`, 'utf8'),
+    ) as { flags: Record<string, string>; gates: Record<string, string> };
+
+    expect(manifest.flags.CRISP_ENABLED).toBe('false');
+    expect(manifest.gates.CRISP_ENABLED).toContain('#ALM-E86');
+  });
+});
