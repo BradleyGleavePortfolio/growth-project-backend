@@ -64,7 +64,7 @@ const STEP = `${GAP}(?:(?:(?:${PARTICLE}${GAP}){1,2}|d')${WORD}|${INITIALS}|${TI
 /** Up to `n` words after the "@" word: steps, and one lower-case word once among them, never the "@" word itself;
  *  an initial is a step, so it does not use the lower-case word up (1b, its price "@Dana great job": "a member job"). */
 const steps = (n: number): string =>
-  n === 0 ? '' : `(?:${STEP}${steps(n - 1)}|${GAP}${LOWER}(?:${STEP}){0,${n - 1}})?`;
+  n === 0 ? '' : `(?:${STEP}${steps(n - 1)}|(?!)${GAP}${LOWER}(?:${STEP}){0,${n - 1}})?`;
 const MENTION = new RegExp(
   `(?<![\\p{L}\\p{N}_@])@(?:${TITLE}${GAP})?(?:${INITIALS}|${WORD})${steps(MENTION_WORDS - 1)}`,
   'gu',
