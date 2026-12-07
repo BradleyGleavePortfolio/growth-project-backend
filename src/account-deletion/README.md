@@ -183,7 +183,10 @@ Admin: any state ──POST /admin/users/:id/delete──► DELETED
    Crisp: either Crisp key set; both always in production and staging, where
    the app ships with them; Stripe: customers on file) records `not_configured`,
    is held in the work row with a warning log and is erased by the retry once
-   the keys are set. Missing keys never release held work: a retry of pending
+   the keys are set. With the owner's switch `CRISP_ENABLED` at exactly
+   `false` (#ALM-E86), Crisp counts as not in use, so a first attempt without
+   its keys records `not_applicable` and keeps no email for Crisp. Missing keys
+   never release held work: a retry of pending
    work stays `not_configured` until the vendor answers. Only the first attempt,
    outside production and staging with none of the vendor's settings, records
    `not_applicable`; that is a configuration check, not a record that the
@@ -261,6 +264,7 @@ and a bookmark therefore no longer opens anything.
 | `APPLE_TEAM_ID`, `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_PRIVATE_KEY`; optional `APPLE_SIGNIN_CLIENT_ID` (default `com.growthproject.app`, the iOS bundle id; never read from `APPLE_AUDIENCES`) | unset                                     | Sign in with Apple token revocation. Missing → `not_configured`, deletion still completes.                                                                                                                                                                                                   |
 | `SUPABASE_VOICE_BUCKET`, `SUPABASE_MEDIA_BUCKET`, `SUPABASE_BLOODWORK_BUCKET`                                                                                                                 | `voice-notes`, `coach-media`, `bloodwork` | Buckets purged at finalization. A bloodwork `supabase` ref must be `<bloodwork bucket>/<client id>/<file>` (validated at registration; anything else is skipped and counted at deletion).                                                                                                    |
 | `POSTHOG_PERSONAL_API_KEY` (scope `person:write`), `POSTHOG_PROJECT_ID`; `CRISP_WEBSITE_ID`, `CRISP_API_TOKEN` (`<identifier>:<key>`)                                                         | unset                                     | Vendor erasure at PostHog and Crisp. Missing while the vendor is in use, or on any retry of pending work → `not_configured`, deletion still completes and that vendor stays pending until the keys are set; first attempt with no setting outside production and staging → `not_applicable`. |
+| `CRISP_ENABLED`                                                                                                                                                                               | unset (= on)                              | Owner switch #ALM-E86: only the exact string `false` says Crisp is not used, so a first attempt without Crisp keys records `not_applicable` and keeps no email for Crisp; pending Crisp work still retries.                                                                                  |
 | `STRIPE_SECRET_KEY`, Mux credentials                                                                                                                                                          | —                                         | Needed only if the person has live subscriptions or Mux assets; without them finalization fails closed, logs, and retries.                                                                                                                                                                   |
 
 ## Tests
