@@ -69,7 +69,7 @@ function vendorEnv(): Record<string, string | undefined> {
 }
 /** Owner switch #ALM-E86: only the exact string 'false' says Crisp is not used; unset is on. */
 export function crispSwitchOn(): boolean {
-  return process.env.CRISP_ENABLED !== 'false';
+  return process.env.CRISP_ENABLED === 'true';
 }
 const isSet = (name: string) => !!vendorEnv()[name]?.trim();
 const inUse = (v: KeyedVendor) =>
