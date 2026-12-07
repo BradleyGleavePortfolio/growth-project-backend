@@ -16,7 +16,7 @@ import { renderSpaceInvalid, renderSpaceLanding } from './space-landing.html';
  * COMMUNITY-PUBLIC-PREVIEW-BE: GET /s/:token, the page a public space link opens when the phone does not hand it to
  * the app (S2_p2_web), beside /join/:code and served the same way: outside /api (main.ts), no sign-in, 60 a minute
  * per address plus the invite-code miss bucket, no-store, a per-response CSP nonce, noindex. It shows what the JSON
- * preview shows a stranger (CommunityPublicPreviewService.find), never a member's name or words; every link that
+ * preview shows a stranger: no member field, and the coach's own text exactly as typed (#ALM-E80); every link that
  * opens nothing, and every link while the community switch is off, gets one 404 page.
  */
 @ApiTags('invite-landing')

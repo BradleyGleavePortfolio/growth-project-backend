@@ -1345,7 +1345,7 @@ const ROWS: RegisteredReader[] = [
     'CommunityPublicPreviewService.find',
     ['CommunityMessage'],
     'shown',
-    "a public space's link preview (GET /api/public/spaces/:token, GET /s/:token): the community coach's own top-level text posts, the latest 20, to anyone with the link; a member's name in them reads \"a member\"",
+    "a public space's link preview (GET /api/public/spaces/:token, GET /s/:token): the community coach's own top-level text posts, the latest 20, to anyone with the link, exactly as the coach typed them (#ALM-E80)",
     {
       block:
         "n/a: no sign-in; every caller, signed in or not, gets what a signed-out stranger gets, and the only author read is the community's coach (a client cannot block their own coach); CommunityPublicPreviewController.get is EXEMPT in community-block-two-way.spec.ts",
@@ -1357,7 +1357,7 @@ const ROWS: RegisteredReader[] = [
     },
     {
       covered:
-        "test/rls/community-public-preview-rls.spec.ts (live: only the coach's posts; no member's name, id, photo or words in the JSON or the page)",
+        "test/rls/community-public-preview-rls.spec.ts (live: only the coach's posts; no member's name, id, photo or words in the JSON or the page outside the coach's own text)",
     },
   ),
   r(
@@ -1377,26 +1377,6 @@ const ROWS: RegisteredReader[] = [
     {
       covered:
         'test/rls/community-public-preview-rls.spec.ts (live: a deleted reply and a banned member add nothing)',
-    },
-  ),
-  r(
-    'community/public-spaces/community-public-preview.service.ts',
-    'CommunityPublicPreviewService.peopleNames',
-    ['CommunityMessage', 'CommunityResponse'],
-    'check',
-    "FIX-1285-1: the names the preview hides: the stored name of everyone the coach's community knows (a row in any of his spaces, his clients, his package buyers, the authors of this space's messages, his community's reactors), read through relation filters; no message or reaction is returned and no name is sent: each one only turns into \"a member\"",
-    {
-      block:
-        'n/a: the list only decides what to hide; a person in a block is hidden like everyone else, and nothing of theirs is shown',
-      ban: 'n/a: a banned member stays on the list on purpose (any status), so their name is hidden too',
-      removed:
-        'n/a: an author whose message was removed stays on the list on purpose, so their name is hidden too',
-      departed:
-        'n/a: a departed client or member stays on the list on purpose (any status), so their name is hidden too',
-    },
-    {
-      covered:
-        'test/community/public-spaces/community-public-preview-names.spec.ts (one row per kind); test/rls/community-public-preview-names-rls.spec.ts (live)',
     },
   ),
 
