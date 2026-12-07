@@ -30,6 +30,7 @@ import { CommunityActivityModule } from '../../../src/community/activity/communi
 import { CommunityActivityService } from '../../../src/community/activity/community-activity.service';
 import { CommunityFeatureFlagGuard } from '../../../src/community/community-feature-flag.guard';
 import { CommunityModule } from '../../../src/community/community.module';
+import { mentionsOn } from '../../../src/community/messages/community-message-mentions';
 import type { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
 import type { PrismaService } from '../../../src/prisma.service';
 import { stub } from '../../utils/trial-fakes';
@@ -147,7 +148,7 @@ describe('COMMUNITY-ACTIVITY-BE: routes, wiring and contract', () => {
       items: [],
       next_before: null,
       unread_count: 0,
-      mentions: false,
+      mentions: mentionsOn(),
     });
     expect(calls).toEqual(['$queryRaw']);
     const empty = service([]);

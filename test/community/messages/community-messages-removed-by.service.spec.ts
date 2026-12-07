@@ -16,6 +16,15 @@ import { FIXTURE_IDS, buildMessage } from '../../../src/community/ack/ack.test-f
 import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import { noCommunityPush } from './community-push-test-helpers';
 
+// COMMUNITY-MENTIONS-BE-2 (fix 3): this suite's fakes are built for the mentions switch off, so it pins
+// FEATURE_COMMUNITY_MENTIONS off (the All switches on check turns every switch on): saved, removed, put back.
+const mentionsWas = process.env.FEATURE_COMMUNITY_MENTIONS;
+beforeEach(() => void delete process.env.FEATURE_COMMUNITY_MENTIONS);
+afterAll(() => {
+  if (mentionsWas === undefined) delete process.env.FEATURE_COMMUNITY_MENTIONS;
+  else process.env.FEATURE_COMMUNITY_MENTIONS = mentionsWas;
+});
+
 /** Partial mocks typed at the constructor (no cast token). */
 function stub<T>(v: unknown): T {
   return v as T;
@@ -172,6 +181,7 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
       plan_context: null,
       parent_message_id: null,
       voice_note: null,
+      mentions: [],
       removed_at: REMOVED_AT.toISOString(),
       removed_by: { role: 'coach', user_id: COACH, name: 'Kim Lee' },
     });
@@ -228,6 +238,7 @@ describe('REMOVED-BY-BE: a coach removal of a space message is a placeholder', (
         voice_note: null,
         sender: { id: AUTHOR, name: 'Sam Rivers', avatar_url: null, is_coach: false },
         parent: null,
+        mentions: [],
         removed_at: REMOVED_AT.toISOString(),
         removed_by: { role: 'coach', user_id: COACH, name: 'Kim Lee' },
       },

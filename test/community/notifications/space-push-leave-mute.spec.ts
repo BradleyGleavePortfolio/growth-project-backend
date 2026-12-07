@@ -10,6 +10,15 @@ import type { PrismaService } from '../../../src/prisma.service';
 import { pushOutboxWorld } from '../../utils/push-outbox-fake';
 import { spaceAtSendTime } from '../../utils/space-push-send-time-fake';
 
+// COMMUNITY-MENTIONS-BE-2 (fix 3): this suite's fakes are built for the mentions switch off, so it pins
+// FEATURE_COMMUNITY_MENTIONS off (the All switches on check turns every switch on): saved, removed, put back.
+const mentionsWas = process.env.FEATURE_COMMUNITY_MENTIONS;
+beforeEach(() => void delete process.env.FEATURE_COMMUNITY_MENTIONS);
+afterAll(() => {
+  if (mentionsWas === undefined) delete process.env.FEATURE_COMMUNITY_MENTIONS;
+  else process.env.FEATURE_COMMUNITY_MENTIONS = mentionsWas;
+});
+
 const NOW = new Date('2026-10-23T18:00:00Z'); // 11:00 in Los Angeles: no quiet hours
 const HOUR = 3_600_000;
 const PEOPLE = ['ana', 'bo', 'cy'] as const;

@@ -5,9 +5,16 @@
 // Coach A: a members chat "mem" (O, R, V, K1, K2, Z, M, L, Q), a chat "open" for all of A's clients, a public chat
 // "pub" (O, and X, a client of coach B). N is A's client in no members space. Coach B coaches X.
 import { randomUUID } from 'crypto';
+import { ValidationPipe } from '@nestjs/common';
 import { Prisma, PrismaClient, type User } from '@prisma/client';
 import { CommunityActivityService } from '../../src/community/activity/community-activity.service';
 import { CommunityAccessService } from '../../src/community/community-access.service';
+import { COMMUNITY_BROADCAST_EVENTS } from '../../src/community/community-events';
+import { CreateMessageDto } from '../../src/community/dto/community-message.dto';
+import {
+  mintImageKey,
+  type CommunityImageStore,
+} from '../../src/community/images/community-image-store';
 import { CommunityMessagesRepository } from '../../src/community/messages/community-messages.repository';
 import { CommunityMessagesService } from '../../src/community/messages/community-messages.service';
 import type { CommunityNotificationsService } from '../../src/community/notifications/community-notifications.service';
@@ -52,7 +59,12 @@ interface Named {
   name: string;
 }
 interface Answer {
-  message: { id: string; deleted: boolean; mentions?: Named[] };
+  message: { id: string; deleted: boolean; body?: string | null; mentions?: Named[] };
+}
+// R1: a place is { start, length } in UTF-16 code units of the body as stored.
+interface Place {
+  start: number;
+  length: number;
 }
 
 (DB_URL ? describe : describe.skip)(
@@ -83,6 +95,38 @@ interface Answer {
       stub<NotificationsService>({ sendPush }),
       stub<CommunityRealtimeService>({ onSpaceMessageStored: () => undefined }),
     );
+    // R1 (g): a chat whose stored-message ping runs the space push, as CommunityRealtimeService does, so a push an
+    // edit started would be seen; `rung` holds those runs.
+    const rung: Promise<void>[] = [];
+    const wired = new CommunityMessagesService(
+      new CommunityAccessService(db),
+      new CommunityMessagesRepository(db),
+      stub<CommunityRealtimeService>({
+        broadcastCommunityEvent: async (_to: unknown, event: string, payload: { id?: string }) => {
+          if (event === COMMUNITY_BROADCAST_EVENTS.messageCreated && payload.id)
+            rung.push(push.messageStored(payload.id));
+        },
+      }),
+      stub<PlanContextService>({}),
+      safety,
+      stub<CommunityNotificationsService>({ pushEnabled: () => false }),
+      undefined,
+      push,
+    );
+    // R1 (f): a chat whose photo store takes any upload, so a photo's caption is sent and read.
+    const photos = new CommunityMessagesService(
+      new CommunityAccessService(db),
+      new CommunityMessagesRepository(db),
+      stub<CommunityRealtimeService>({ broadcastCommunityEvent: broadcast }),
+      stub<PlanContextService>({}),
+      safety,
+      stub<CommunityNotificationsService>({ pushEnabled: () => false }),
+      stub<CommunityImageStore>({
+        check: async () => ({ result: 'ok', size: 2048 }),
+        publish: async () => undefined,
+        createSignedDownload: async () => null,
+      }),
+    );
     const ids = <K extends string>(list: readonly K[]) =>
       Object.fromEntries(list.map((k) => [k, randomUUID()])) as Record<K, string>;
     const id = ids(PEOPLE);
@@ -95,29 +139,92 @@ interface Answer {
       return stub<User>({ id: id[k], role: ROLE(k), coach_id: coach ? id[coach] : null });
     };
     const keyOf = (personId: string) => PEOPLE.find((k) => id[k] === personId) ?? personId;
-    // The send with its ninth argument, the list (Reflect.apply: this file compiles before the argument exists).
+    // The person's name as space `s` shows it to a sender there (R1 check 4): the full name in the space open to all of
+    // A's clients, else the first name.
+    const label = (k: Key, s: Space) => `@${s === 'open' ? NAME[k] : NAME[k].split(' ')[0]}`;
+    // The send with its ninth argument, R1's places (Reflect.apply: this file compiles before the argument's type
+    // changes). Every body ends with each person's "@name" in that space, so a body is the same whatever ids are
+    // listed (an Idempotency-Key replay compares the body); each id listed is placed on its person's "@name", an id
+    // of nobody here on the body's first unit (no "@" there).
     const send = async (
       k: Key,
       s: Space,
-      mentioned: unknown,
+      mentioned: readonly string[],
       o: { key?: string; parent?: string; body?: string } = {},
-    ): Promise<Answer> =>
-      Reflect.apply(chat.send, chat, [
+    ): Promise<Answer> => {
+      let body = o.body ?? `${k} says hi`;
+      const at = new Map<string, Place>();
+      for (const p of PEOPLE) {
+        body += ' ';
+        at.set(id[p], { start: body.length, length: label(p, s).length });
+        body += label(p, s);
+      }
+      const places = mentioned.map((personId) => ({
+        user_id: personId,
+        ...(at.get(personId) ?? { start: 0, length: 1 }),
+      }));
+      return Reflect.apply(chat.send, chat, [
         user(k),
         space[s],
-        o.body ?? `${k} says hi`,
+        body,
         undefined,
         o.parent,
         undefined,
         undefined,
         o.key ?? null,
-        mentioned,
+        places,
       ]);
+    };
     // Read without the type of the answer, so this file compiles before and after the key exists.
     const named = (a: { message: object }) =>
       ((Reflect.get(a.message, 'mentions') ?? []) as Named[])
         .map((m) => `${keyOf(m.id)}:${m.name}`)
         .sort();
+    // R1's read: each person named with their places, by fixture key.
+    const placed = (a: { message: object }) =>
+      Object.fromEntries(
+        ((Reflect.get(a.message, 'mentions') ?? []) as Array<Named & { places?: Place[] }>).map(
+          (m) => [keyOf(m.id), m.places],
+        ),
+      );
+    // The rows as stored, with their places (the column R1 adds).
+    const storedPlaces = async (messageId: string) =>
+      Object.fromEntries(
+        (
+          await prisma.$queryRawUnsafe<{ user_id: string; places: Place[] }[]>(
+            `SELECT "user_id", "places" FROM "community_message_mentions" WHERE "message_id" = $1::uuid`,
+            messageId,
+          )
+        ).map((r) => [keyOf(r.user_id), r.places]),
+      );
+    // A send or edit with a body and places as given (`places` left out: the edit of an older build).
+    const sendAs = (
+      via: CommunityMessagesService,
+      k: Key,
+      s: Space,
+      body: string,
+      places: unknown,
+      parent?: string,
+      image?: { key: string; width: number; height: number },
+    ): Promise<Answer> =>
+      Reflect.apply(via.send, via, [
+        user(k),
+        space[s],
+        body,
+        undefined,
+        parent,
+        image,
+        undefined,
+        null,
+        places,
+      ]);
+    const editAs = (
+      via: CommunityMessagesService,
+      k: Key,
+      messageId: string,
+      body: string,
+      ...places: unknown[]
+    ): Promise<Answer> => Reflect.apply(via.edit, via, [user(k), messageId, body, ...places]);
     const stored = async (messageId: string) =>
       (
         await prisma.$queryRaw<{ user_id: string }[]>`
@@ -466,7 +573,9 @@ interface Answer {
       expect(await rowsAs('R', m.message.id)).toEqual([]);
       await unban('R');
       await prisma.userBlock.create({ data: { blocker_id: id.R, blocked_id: id.O } });
-      expect(await rowsAs('R', m.message.id)).toEqual([]);
+      // Fix 1: a block between the person named and the author hides neither from their own row (W7).
+      expect(await rowsAs('R', m.message.id)).toEqual(['R']);
+      expect(await rowsAs('O', m.message.id)).toEqual(['R']);
       await prisma.userBlock.deleteMany({ where: { blocker_id: id.R } });
       const write = (k: Key, sql: string, ...args: unknown[]) =>
         as(k, (tx) => tx.$executeRawUnsafe(sql, ...args)).then(() => 'ok', pgCode);
@@ -506,14 +615,14 @@ interface Answer {
       ).toBe(DENIED);
     });
 
-    it('the switch off (the default): the field is accepted and ignored, nothing is stored, no answer carries `mentions`, no mention push, the Mentions filter is empty', async () => {
+    it('the switch off (the default): the field is accepted and ignored, nothing is stored, every answer carries `mentions: []`, no mention push, the Mentions filter is empty', async () => {
       delete process.env.FEATURE_COMMUNITY_MENTIONS;
       process.env.FEATURE_COMMUNITY_SPACE_PUSH = 'true';
       try {
         const m = await send('O', 'mem', [id.R]);
-        expect(m.message).not.toHaveProperty('mentions');
+        expect(m.message.mentions).toEqual([]);
         expect(await stored(m.message.id)).toEqual([]);
-        expect(await one('R', m.message.id)).not.toHaveProperty('message.mentions');
+        expect(await one('R', m.message.id)).toHaveProperty('message.mentions', []);
         await push.messageStored(m.message.id);
         expect(JSON.stringify(sendPush.mock.calls)).not.toContain('"mention"');
         const page = await activity.list(user('R'), { filter: 'mentions' });
@@ -522,11 +631,164 @@ interface Answer {
         process.env.FEATURE_COMMUNITY_MENTIONS = 'true';
         const on = await send('O', 'mem', [id.R]);
         delete process.env.FEATURE_COMMUNITY_MENTIONS;
-        expect(await one('R', on.message.id)).not.toHaveProperty('message.mentions');
+        expect(await one('R', on.message.id)).toHaveProperty('message.mentions', []);
         expect(await feed('R', 'all')).not.toContain(`${on.message.id}:mention`);
       } finally {
         delete process.env.FEATURE_COMMUNITY_SPACE_PUSH;
       }
+    });
+
+    it('R1 (d): each check drops only its own place, never a 400, and the words stay as sent; a person with no place left is not stored; at one start the first listed stays', async () => {
+      const body = 'hi Rae, @Vera and @Nell @Rae';
+      const v = body.indexOf('@Vera');
+      const sent = await sendAs(chat, 'O', 'mem', body, [
+        { user_id: id.R, start: body.lastIndexOf('@Rae'), length: 5 }, // 1: one unit past the end of the body
+        { user_id: id.R, start: body.indexOf(' Rae'), length: 4 }, // 2: " Rae" does not start with "@"
+        { user_id: id.V, start: v, length: 5 }, // kept
+        { user_id: id.V, start: v, length: 5 }, // 3: overlaps the place kept before it
+        { user_id: id.R, start: v, length: 5 }, // 4: the words there are "@Vera", not "@Rae"
+        { user_id: id.N, start: body.indexOf('@Nell'), length: 5 }, // 5: N cannot read this space (mentionable())
+      ]);
+      expect(sent.message.body).toBe(body);
+      expect(placed(sent)).toEqual({ V: [{ start: v, length: 5 }] });
+      expect(await storedPlaces(sent.message.id)).toEqual({ V: [{ start: v, length: 5 }] });
+      expect((await one('R', sent.message.id)).message.body).toBe(body);
+      // Two people this space shows by the same name: the place listed first at a start stays.
+      await prisma.user.update({ where: { id: id.V }, data: { name: 'Rae Moss' } });
+      try {
+        const both = await sendAs(chat, 'O', 'mem', '@Rae hi', [
+          { user_id: id.V, start: 0, length: 4 },
+          { user_id: id.R, start: 0, length: 4 },
+        ]);
+        expect(await storedPlaces(both.message.id)).toEqual({ V: [{ start: 0, length: 4 }] });
+      } finally {
+        await prisma.user.update({ where: { id: id.V }, data: { name: NAME.V } });
+      }
+    });
+
+    it('R1 (e): places are UTF-16 code units of the body as stored: an emoji before the name counts two, and the route trims the body before the places are read (the phone counts after its own trim)', async () => {
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      });
+      const typed: { body: string; mentions?: unknown } = await pipe.transform(
+        {
+          body: '  💪 @Rae  ',
+          mentions: [
+            { user_id: id.R, start: 3, length: 4 }, // UTF-16: the emoji is two units, then a space
+            { user_id: id.R, start: 2, length: 4 }, // code points: dropped
+            { user_id: id.R, start: 5, length: 4 }, // counted before the trim: dropped
+          ],
+        },
+        { type: 'body', metatype: CreateMessageDto },
+      );
+      expect(typed.body).toBe('💪 @Rae');
+      const sent = await sendAs(chat, 'O', 'mem', typed.body, typed.mentions);
+      expect(sent.message.body).toBe('💪 @Rae');
+      expect(placed(sent)).toEqual({ R: [{ start: 3, length: 4 }] });
+      expect(await storedPlaces(sent.message.id)).toEqual({ R: [{ start: 3, length: 4 }] });
+      expect(placed(await one('V', sent.message.id))).toEqual({ R: [{ start: 3, length: 4 }] });
+    });
+
+    it('R1 (f): every read carries { id, name, places }: the send answer, the list, one message, a thread reply and a photo caption', async () => {
+      const byName = (x: { message: object }) =>
+        [...((Reflect.get(x.message, 'mentions') ?? []) as Named[])].sort((p, q) =>
+          p.name.localeCompare(q.name),
+        );
+      const r = { start: 3, length: 4 };
+      const a = { start: 12, length: 4 };
+      const sent = await sendAs(chat, 'O', 'mem', 'hi @Rae and @Ada', [
+        { user_id: id.R, ...r },
+        { user_id: id.A, ...a },
+      ]);
+      const want = [
+        { id: id.A, name: 'Ada', places: [a] },
+        { id: id.R, name: 'Rae', places: [r] },
+      ];
+      expect(byName(sent)).toEqual(want);
+      for (const k of ['O', 'R', 'V', 'A'] as const) {
+        expect(byName({ message: (await listed(k, 'mem', sent.message.id)) ?? {} })).toEqual(want);
+        expect(byName(await one(k, sent.message.id))).toEqual(want);
+      }
+      const o = [{ id: id.O, name: 'Olive', places: [{ start: 0, length: 6 }] }];
+      const reply = await sendAs(
+        chat,
+        'R',
+        'mem',
+        '@Olive thanks',
+        [{ user_id: id.O, start: 0, length: 6 }],
+        sent.message.id,
+      );
+      expect(byName(reply)).toEqual(o);
+      expect(byName(await one('V', reply.message.id))).toEqual(o);
+      process.env.FEATURE_COMMUNITY_IMAGES = 'true';
+      try {
+        const photo = await sendAs(
+          photos,
+          'O',
+          'mem',
+          'look @Vera',
+          [{ user_id: id.V, start: 5, length: 5 }],
+          undefined,
+          { key: mintImageKey(id.O, space.mem), width: 640, height: 480 },
+        );
+        const v = [{ id: id.V, name: 'Vera', places: [{ start: 5, length: 5 }] }];
+        expect(photo.message).toMatchObject({ kind: 'image', body: 'look @Vera' });
+        expect(byName(photo)).toEqual(v);
+        expect(byName(await one('R', photo.message.id))).toEqual(v);
+        expect(byName({ message: (await listed('V', 'mem', photo.message.id)) ?? {} })).toEqual(v);
+      } finally {
+        delete process.env.FEATURE_COMMUNITY_IMAGES;
+      }
+    });
+
+    it('R1 (g): an edit carries the places for its new body: a person kept moves with the words, one left out loses the row, one added is stored and never pushed; an edit with no mentions field (an older build) leaves every place [] and the rows and Activity stay', async () => {
+      process.env.FEATURE_COMMUNITY_SPACE_PUSH = 'true';
+      try {
+        const m = await sendAs(wired, 'O', 'mem', '@Rae @Vera', [
+          { user_id: id.R, start: 0, length: 4 },
+          { user_id: id.V, start: 5, length: 5 },
+        ]);
+        await Promise.all(rung.splice(0));
+        const mentionPushes = sendPush.mock.calls
+          .map((c) => c[0])
+          .filter((c) => c.context.spacePush.kind === 'mention')
+          .map((c) => keyOf(c.user_id));
+        expect(mentionPushes).toContain('R');
+        sendPush.mockClear();
+        const edited = await editAs(wired, 'O', m.message.id, 'now @Quin and @Rae', [
+          { user_id: id.Q, start: 4, length: 5 },
+          { user_id: id.R, start: 14, length: 4 },
+        ]);
+        await Promise.all(rung.splice(0));
+        const after = { Q: [{ start: 4, length: 5 }], R: [{ start: 14, length: 4 }] };
+        expect(placed(edited)).toEqual(after);
+        expect(await storedPlaces(m.message.id)).toEqual(after);
+        expect(placed(await one('Q', m.message.id))).toEqual(after);
+        expect(sendPush).not.toHaveBeenCalled();
+        const older = await editAs(wired, 'O', m.message.id, 'now Quin and Rae');
+        await Promise.all(rung.splice(0));
+        expect(placed(older)).toEqual({ Q: [], R: [] });
+        expect(await storedPlaces(m.message.id)).toEqual({ Q: [], R: [] });
+        expect(await feed('Q', 'mentions')).toContain(`${m.message.id}:mention`);
+        expect(sendPush).not.toHaveBeenCalled();
+      } finally {
+        delete process.env.FEATURE_COMMUNITY_SPACE_PUSH;
+      }
+    });
+
+    it('R1 (h): with the switch off an edit ignores the field, every place on the message becomes [] and its rows stay; the answers carry mentions: []', async () => {
+      const m = await sendAs(chat, 'O', 'mem', '@Rae hi', [{ user_id: id.R, start: 0, length: 4 }]);
+      delete process.env.FEATURE_COMMUNITY_MENTIONS;
+      const edited = await editAs(chat, 'O', m.message.id, '@Rae hi!', [
+        { user_id: id.R, start: 0, length: 4 },
+      ]);
+      expect(edited.message.mentions).toEqual([]);
+      expect(await one('R', m.message.id)).toHaveProperty('message.mentions', []);
+      expect(await storedPlaces(m.message.id)).toEqual({ R: [] });
+      process.env.FEATURE_COMMUNITY_MENTIONS = 'true';
+      expect(placed(await one('R', m.message.id))).toEqual({ R: [] });
     });
   },
 );

@@ -26,6 +26,15 @@ import {
   type SpacePushReader,
 } from '../../../src/community/space-push/space-push-policy';
 
+// COMMUNITY-MENTIONS-BE-2 (fix 3): this suite's fakes are built for the mentions switch off, so it pins
+// FEATURE_COMMUNITY_MENTIONS off (the All switches on check turns every switch on): saved, removed, put back.
+const mentionsWas = process.env.FEATURE_COMMUNITY_MENTIONS;
+beforeEach(() => void delete process.env.FEATURE_COMMUNITY_MENTIONS);
+afterAll(() => {
+  if (mentionsWas === undefined) delete process.env.FEATURE_COMMUNITY_MENTIONS;
+  else process.env.FEATURE_COMMUNITY_MENTIONS = mentionsWas;
+});
+
 const S = 'sender';
 const stub = <T>(v: unknown): T => v as T;
 const r = (

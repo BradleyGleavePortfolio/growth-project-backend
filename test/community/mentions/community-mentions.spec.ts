@@ -63,45 +63,77 @@ describe('COMMUNITY-MENTIONS-BE: the send body', () => {
       (e: unknown) => (e instanceof BadRequestException ? 400 : e),
     );
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `user-${i}`);
+  // R1: a place is { user_id, start, length } in UTF-16 code units on the body as stored.
+  const at = (user_id: string, start = 3, length = 6) => ({ user_id, start, length });
+  const places = (n: number) => ids(n).map((id) => at(id));
 
-  it('mentioned_user_ids: a list of up to 20 person ids on the space message and thread reply POST; leaving it out is fine', async () => {
+  it('mentions: up to 20 places { user_id, start, length } on the space message and thread reply POST, replacing mentioned_user_ids (now refused); leaving it out is fine', async () => {
     expect(
-      await check(CreateMessageDto, { body: 'hi @Riley', mentioned_user_ids: ids(20) }),
+      await check(CreateMessageDto, { body: 'hi @Riley', mentions: places(20) }),
     ).toMatchObject({
-      mentioned_user_ids: ids(20),
+      mentions: places(20),
     });
     expect(
       await check(CreateMessageDto, {
         body: 'thanks',
         parent_message_id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
-        mentioned_user_ids: ['user-1', 'user-1'],
+        mentions: [at('user-1'), at('user-1'), at('user-2', -1, 0), at('x'.repeat(65), 9999, 2)],
       }),
-    ).toMatchObject({ mentioned_user_ids: ['user-1', 'user-1'] }); // a duplicate is not a 400: the send drops it
-    expect(await check(CreateMessageDto, { body: 'hi', mentioned_user_ids: [] })).toMatchObject({
-      mentioned_user_ids: [],
+    ).toMatchObject({
+      // A duplicate, an overlap, a place outside the body or a person who cannot be named is no 400: the send drops it.
+      mentions: [at('user-1'), at('user-1'), at('user-2', -1, 0), at('x'.repeat(65), 9999, 2)],
     });
-    expect(await check(CreateMessageDto, { body: 'hi' })).not.toHaveProperty('mentioned_user_ids');
+    expect(await check(CreateMessageDto, { body: 'hi', mentions: [] })).toMatchObject({
+      mentions: [],
+    });
+    expect(await check(CreateMessageDto, { body: 'hi' })).not.toHaveProperty('mentions');
+    expect(await check(CreateMessageDto, { body: 'hi', mentioned_user_ids: ['user-1'] })).toBe(400);
   });
 
-  it('a body the field cannot be is 400 before any read: 21 ids, not a list, an id that is not text or is longer than 64', async () => {
-    for (const bad of [ids(21), 'user-1', { a: 'user-1' }, [7], [null], ['x'.repeat(65)]]) {
-      expect(await check(CreateMessageDto, { body: 'hi', mentioned_user_ids: bad })).toBe(400);
+  it('a body the field cannot be is 400 before any read: 21 places, not a list, a place that is not exactly { user_id, start, length }, a start or length that is not a whole number', async () => {
+    for (const bad of [
+      places(21),
+      'user-1',
+      { a: at('user-1') },
+      ['user-1'],
+      [7],
+      [null],
+      [{ user_id: 'user-1', start: 3 }],
+      [{ start: 3, length: 6 }],
+      [{ ...at('user-1'), name: 'Riley' }],
+      [{ user_id: 7, start: 3, length: 6 }],
+      [at('user-1', 1.5)],
+      [at('user-1', 3, 2.5)],
+      [{ user_id: 'user-1', start: '3', length: 6 }],
+      [{ user_id: 'user-1', start: 3, length: null }],
+    ]) {
+      expect(await check(CreateMessageDto, { body: 'hi', mentions: bad })).toBe(400);
+      expect(await check(EditMessageDto, { body: 'hi', mentions: bad })).toBe(400);
     }
   });
 
-  it('an edit never takes mentions: the edit route refuses the field (400); the message keeps the mentions it was sent with', async () => {
-    expect(await check(EditMessageDto, { body: 'fixed', mentioned_user_ids: ['user-1'] })).toBe(
-      400,
-    );
+  it('an edit carries mentions for the new body, by the same shape and cap; an edit with no mentions field (an older build) is still taken', async () => {
+    expect(
+      await check(EditMessageDto, { body: 'fixed @Riley', mentions: [at('user-1', 6, 6)] }),
+    ).toMatchObject({ body: 'fixed @Riley', mentions: [at('user-1', 6, 6)] });
+    expect(await check(EditMessageDto, { body: 'fixed', mentions: [] })).toMatchObject({
+      mentions: [],
+    });
+    expect(await check(EditMessageDto, { body: 'fixed', mentions: places(20) })).toMatchObject({
+      mentions: places(20),
+    });
+    expect(await check(EditMessageDto, { body: 'fixed' })).not.toHaveProperty('mentions');
   });
 
-  it('the POST hands the list to the send, after the Idempotency-Key (one route for a message and a thread reply)', async () => {
+  it('the POST hands the places to the send, after the Idempotency-Key (one route for a message and a thread reply); the PATCH hands them to the edit', async () => {
     const send = jest.fn(async (..._args: unknown[]) => ({}));
-    const routes = new CommunityMessagesController(stub<CommunityMessagesService>({ send }));
+    const edit = jest.fn(async (..._args: unknown[]) => ({}));
+    const routes = new CommunityMessagesController(stub<CommunityMessagesService>({ send, edit }));
+    const named = [at('riley', 3, 6)];
     const body = Object.assign(new CreateMessageDto(), {
       body: 'hi @Riley',
       parent_message_id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',
-      mentioned_user_ids: ['riley'],
+      mentions: named,
     });
     const req = stub<Parameters<CommunityMessagesController['send']>[0]>({ user: { id: S } });
     const key = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4e';
@@ -115,10 +147,15 @@ describe('COMMUNITY-MENTIONS-BE: the send body', () => {
       body.parent_message_id,
     ]);
     expect(args[7]).toBe(key);
-    expect(args[8]).toEqual(['riley']);
+    expect(args[8]).toEqual(named);
     await routes.send(req, 'space-1', Object.assign(new CreateMessageDto(), { body: 'plain' }));
     const plain: unknown[] = send.mock.calls[1];
     expect(plain[8]).toBeUndefined();
+    const fixed = Object.assign(new EditMessageDto(), { body: 'hey @Riley', mentions: named });
+    await routes.edit(req, 'message-1', fixed);
+    expect(edit.mock.calls[0]).toEqual([{ id: S }, 'message-1', 'hey @Riley', named]);
+    await routes.edit(req, 'message-1', Object.assign(new EditMessageDto(), { body: 'hey' }));
+    expect(edit.mock.calls[1]).toEqual([{ id: S }, 'message-1', 'hey', undefined]);
   });
 });
 
