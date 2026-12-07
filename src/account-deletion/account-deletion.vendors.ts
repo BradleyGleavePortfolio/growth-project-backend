@@ -204,8 +204,8 @@ export class AccountDeletionVendorsService implements OnModuleInit {
    * held because the vendor may have the data; keys removed later do not
    * change that (LS-1182 B1).
    */
-  private unready(vendor: KeyedVendor, first: boolean): VendorOutcome {
-    return first && !inUse(vendor) ? 'not_applicable' : 'not_configured';
+  private unready(vendor: KeyedVendor, _first: boolean): VendorOutcome {
+    return !inUse(vendor) ? 'not_applicable' : 'not_configured';
   }
 
   private async posthog(userId: string, first: boolean): Promise<VendorOutcome> {
