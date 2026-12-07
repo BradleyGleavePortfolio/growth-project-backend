@@ -1,0 +1,2 @@
+test/account-deletion/vendor-erasure.spec.ts
+test/ci/fly-env-manifest.spec.ts
