@@ -171,7 +171,6 @@ FEATURE_ROMAN_CRISIS_ALERT | off | fly secrets unset -a backend-spring-lake-3890
 FEATURE_SCOUT_RECONSTRUCT | off | fly secrets unset -a backend-spring-lake-3890 FEATURE_SCOUT_RECONSTRUCT | "FEATURE_SCOUT_RECONSTRUCT": "unset"
 FEATURE_WEARABLES_CLOUD_CONNECTORS | off | fly secrets unset -a backend-spring-lake-3890 FEATURE_WEARABLES_CLOUD_CONNECTORS | "FEATURE_WEARABLES_CLOUD_CONNECTORS": "unset"
 RECONCILIATION_DAILY_ENABLED | on | fly secrets set -a backend-spring-lake-3890 RECONCILIATION_DAILY_ENABLED=false (never unset: that turns it on) | "RECONCILIATION_DAILY_ENABLED": "false"
-GUEST_PAY_PAGE_ENABLED | off | fly secrets unset -a backend-spring-lake-3890 GUEST_PAY_PAGE_ENABLED | "GUEST_PAY_PAGE_ENABLED": "unset"
 CRON_COACH_AI_INSIGHT | off | fly secrets unset -a backend-spring-lake-3890 CRON_COACH_AI_INSIGHT | "CRON_COACH_AI_INSIGHT": "unset"
 ```
 
