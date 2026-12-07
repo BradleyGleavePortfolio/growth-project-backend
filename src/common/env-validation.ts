@@ -350,7 +350,6 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'CRON_COACH_AI_INSIGHT',
     values: ['on', 'off'],
-    unsetIs: 'off',
     tier: 'optional',
     reason:
       'Feature flag — set to "on" to enable the weekly Coach AI insight digest cron. Default off so the cron is dormant in every environment until explicitly enabled.',
