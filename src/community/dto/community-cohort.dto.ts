@@ -35,6 +35,34 @@ const CommunityCohortSummarySchema = z
     member_count: z.number().int().nonnegative(),
     my_role: CommunityMemberRoleSchema,
     unread_count: z.number().int().min(0).max(99).optional(), // SC-BE2: on GET /community/cohorts rows; 99 = 99+
+    // COMMUNITY-LAYERS-BE: the section a row sits in when that section is in the same answer, else null (top
+    // level), and its order among its siblings.
+    parent_id: z.guid().nullable(),
+    sort_order: z.number().int(),
+    // COACH-LIST-PACKAGE-IDS-BE (#203-D73): the space's package ids, the rule of GET /community/cohorts/:cohortId
+    // (C6-ACCESS): the coach of its community and the owner role only; null to everyone else.
+    package_ids: z.array(z.string()).nullable(),
+  })
+  .strict();
+
+/** LOCKED-SECTIONS-BE (Style 3): a live space or section of her coach's community that she cannot open: its id, name,
+ *  kind, place and why (CONTRACT 7422710243). Strict at every level, so nothing else of a locked row is ever sent. */
+export const LockedSpaceSchema = z
+  .object({
+    id: z.guid(),
+    name: z.string(),
+    kind: z.enum(SPACE_KINDS),
+    parent_id: z.guid().nullable(),
+    sort_order: z.number().int(),
+    lock_reason: z.discriminatedUnion('kind', [
+      z
+        .object({
+          kind: z.literal('package'),
+          packages: z.array(z.object({ id: z.string(), name: z.string() }).strict()).min(1),
+        })
+        .strict(),
+      z.object({ kind: z.literal('chosen') }).strict(),
+    ]),
   })
   .strict();
 
@@ -42,6 +70,7 @@ export const CommunityCohortListResponseSchema = z
   .object({
     feature_flag_state: z.enum(['enabled', 'disabled']),
     cohorts: z.array(CommunityCohortSummarySchema),
+    locked: z.array(LockedSpaceSchema).optional(), // LOCKED-SECTIONS-BE: a client's answer only
   })
   .strict();
 

@@ -1,5 +1,9 @@
+// COMMUNITY-LAYERS-BE: @Type on SaveLayoutDto reads design-time metadata when this file loads, and the zod read
+// schemas (dto/community-cohort.dto.ts) import this file on their own.
+import 'reflect-metadata';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -7,12 +11,15 @@ import {
   IsISO8601,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
 
 // Trim incoming strings before validation so a whitespace-only name fails the
@@ -80,6 +87,37 @@ export class CreateCohortDto extends SpaceAccessFields {
   @IsOptional()
   @IsIn(SPACE_KINDS)
   kind?: (typeof SPACE_KINDS)[number];
+
+  /** COMMUNITY-LAYERS-BE: the section the new space sits in; absent or null = the top level. */
+  @IsOptional()
+  @IsUUID('all')
+  parent_id?: string | null;
+}
+
+/** COMMUNITY-LAYERS-BE: one space's place in PATCH /community/workspaces/:workspaceId/layout. */
+export class LayoutEntryDto {
+  @IsUUID('all')
+  id!: string;
+
+  /** The section it sits in; null = the top level. Always sent. */
+  @ValidateIf((_row: LayoutEntryDto, value: unknown) => value !== null)
+  @IsUUID('all')
+  parent_id!: string | null;
+
+  @IsInt()
+  @Min(0)
+  @Max(100_000)
+  sort_order!: number;
+}
+
+/** PATCH /community/workspaces/:workspaceId/layout: the whole order and nesting (or the rows that moved). */
+export class SaveLayoutDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => LayoutEntryDto)
+  spaces!: LayoutEntryDto[];
 }
 
 /** PATCH /community/cohorts/:cohortId — update a cohort (all fields optional). */
@@ -144,6 +182,7 @@ export const CommunityCohortAdminSchema = z
     is_default_space: z.boolean(), // COACH-SPACE-SETTINGS-BE
     replies_enabled: z.boolean(), // COACH-SPACE-SETTINGS-BE
     package_ids: z.array(z.string()),
+    parent_id: z.guid().nullable(), // COMMUNITY-LAYERS-BE: the section it sits in (null: the top level)
     created_at: z.string().datetime(),
     updated_at: z.string().datetime(),
     archived_at: z.string().datetime().nullable(),
@@ -157,3 +196,16 @@ export const CommunityCohortAdminResponseSchema = z
   .strict();
 
 export type CommunityCohortAdminResponse = z.infer<typeof CommunityCohortAdminResponseSchema>;
+
+/** COMMUNITY-LAYERS-BE: the answer of PATCH .../layout, every live space of the community by sort_order. */
+export const CommunityLayoutResponseSchema = z
+  .object({
+    spaces: z.array(
+      z
+        .object({ id: z.guid(), parent_id: z.guid().nullable(), sort_order: z.number().int() })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type CommunityLayoutResponse = z.infer<typeof CommunityLayoutResponseSchema>;

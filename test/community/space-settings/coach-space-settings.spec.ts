@@ -120,6 +120,9 @@ describe('COACH-SPACE-SETTINGS-BE 1: the two setup spaces are stored default spa
       description: null,
       member_count: 0,
       my_role: 'coach',
+      parent_id: null,
+      sort_order: 1,
+      package_ids: [],
     };
     expect(
       CommunityCohortListResponseSchema.safeParse({ feature_flag_state: 'enabled', cohorts: [row] })
@@ -353,6 +356,7 @@ describe('COACH-SPACE-SETTINGS-BE 2: Replies in threads, per space', () => {
       archived_at: null,
       is_default_space: true,
       replies_enabled: true,
+      parent_id: null,
     });
     const update = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
       ...stored,
