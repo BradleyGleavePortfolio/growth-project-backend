@@ -754,7 +754,7 @@ switches:
     description: "R43 — stable per-deploy salt fed into sha256(lower(email) || salt) for GuestCheckoutPiiScrubService. REQUIRED in staging/production: prodHar"
   - name: GUEST_PAY_PAGE_ENABLED
     tier: optional
-    prod_default: ON
+    prod_default: OFF
     auto_flip_on_in_prod: false
     owner: billing
     description: "GC-1 guest checkout web pay page at GET /p/:token. Unset = off (unmounted-route 404); only 'true' serves it. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
