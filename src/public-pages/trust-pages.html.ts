@@ -396,9 +396,7 @@ function privacyContent(): TrustPageContent {
       },
       {
         heading: 'De-identified information',
-        paragraphs: [
-          DEIDENTIFIED_TEXT,
-        ],
+        paragraphs: [DEIDENTIFIED_TEXT],
       },
       {
         heading: 'Your rights and choices',
