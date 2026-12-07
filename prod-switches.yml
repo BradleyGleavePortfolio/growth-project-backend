@@ -592,10 +592,10 @@ switches:
     description: "Used in code but not in ENV_RULES yet. Owner please claim."
   - name: FEATURE_GOOGLE_CALENDAR_SYNC
     tier: optional
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: scheduling
-    description: "Flag. Optional integration, not a launch dependency (owner 2026-10-01; TGP native scheduling is the product). Leave unset or explicitly false; shared-placeholder Fly values are cleanup candidates."
+    description: "Flag. Google calendar sync; unset = off (only 'true'). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. Supersedes the owner 2026-10-01 'optional integration' posture."
   - name: FEATURE_ROMAN_FIRST_PAYMENT
     tier: optional
     prod_default: STUB_ALLOWED
@@ -694,10 +694,10 @@ switches:
     description: "Used in code but not in ENV_RULES yet. Owner please claim."
   - name: GOOGLE_CALENDAR_ENABLED
     tier: optional
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: scheduling
-    description: "Flag. Optional integration, not a launch dependency (owner 2026-10-01; TGP native scheduling is the product). Leave unset or explicitly false; shared-placeholder Fly values are cleanup candidates."
+    description: "Flag. Google calendar scheduling adapter; unset = stub adapter (only 'true' enables). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. Supersedes the owner 2026-10-01 'optional integration' posture."
   - name: GOOGLE_CALENDAR_WEBHOOK_TOKEN
     tier: optional
     prod_default: STUB_ALLOWED
@@ -718,10 +718,10 @@ switches:
     description: "Required for launch (operator 2026-10-01): Google sign-in audience allow-list for the Supabase Google provider web client. Pushed to Fly by fly-env-sync.yml."
   - name: GOOGLE_MEET_ENABLED
     tier: optional
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: scheduling
-    description: "Flag. Optional integration, not a launch dependency (owner 2026-10-01; TGP native scheduling is the product). Leave unset or explicitly false; shared-placeholder Fly values are cleanup candidates."
+    description: "Flag. Google Meet scheduling adapter; unset = stub adapter (only 'true' enables). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. Supersedes the owner 2026-10-01 'optional integration' posture."
   - name: GOOGLE_OAUTH_CLIENT_ID
     tier: optional
     prod_default: STUB_ALLOWED
@@ -754,10 +754,10 @@ switches:
     description: "R43 — stable per-deploy salt fed into sha256(lower(email) || salt) for GuestCheckoutPiiScrubService. REQUIRED in staging/production: prodHar"
   - name: GUEST_PAY_PAGE_ENABLED
     tier: optional
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: billing
-    description: "GC-1 guest checkout web pay page at GET /p/:token. Unset = off (unmounted-route 404); only 'true' serves it. The owner turns it on."
+    description: "GC-1 guest checkout web pay page at GET /p/:token. Unset = off (unmounted-route 404); only 'true' serves it. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
   - name: HELLOSIGN_API_KEY
     tier: optional
     prod_default: STUB_ALLOWED
@@ -1407,10 +1407,10 @@ switches:
   # are injected by the Fly runtime / set as secrets. ──
   - name: FEATURE_COMMUNITY_ACKS
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: community
-    description: "Community coach-ack envelope feature flag (v2-2). Read via process.env[FEATURE_COMMUNITY_ACKS_ENV]; default OFF until rollout."
+    description: "Community coach-ack envelope feature flag (v2-2). Read via process.env[FEATURE_COMMUNITY_ACKS_ENV]; unset = off. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
   - name: FEATURE_COMMUNITY_AI_TRIAGE
     tier: feature
     prod_default: OFF
@@ -1419,10 +1419,10 @@ switches:
     description: "Community AI inbox-triage feature flag (v2-4). Read via process.env[FEATURE_COMMUNITY_AI_TRIAGE_ENV]; default OFF (kill-switch)."
   - name: FEATURE_COMMUNITY_CHALLENGES
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: community
-    description: "Community challenges feature flag (v3-1). Read via process.env[FEATURE_COMMUNITY_CHALLENGES]; default OFF until rollout."
+    description: "Community challenges feature flag (v3-1). Read via process.env[FEATURE_COMMUNITY_CHALLENGES]; unset = off. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
   - name: FEATURE_COMMUNITY_SCHEMA
     tier: feature
     prod_default: ON
@@ -1439,16 +1439,16 @@ switches:
     description: "Photos in the space chat (SC-BE3). Read via process.env[FEATURE_COMMUNITY_IMAGES]; default OFF until the owner turns it on."
   - name: FEATURE_COMMUNITY_VOICE_NOTES
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: community
-    description: "Community voice-notes feature flag (v3-3). Read via process.env[FEATURE_COMMUNITY_VOICE_NOTES]; default OFF until rollout."
+    description: "Community voice-notes feature flag (v3-3). Read via process.env[FEATURE_COMMUNITY_VOICE_NOTES]; unset = off. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
   - name: FEATURE_WEARABLES_CLOUD_CONNECTORS
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: wearables
-    description: "Wearables cloud-connectors master switch (P0-0B). Read via process.env[FEATURE_WEARABLES_CLOUD_CONNECTORS_ENV]; default OFF."
+    description: "Wearables cloud-connectors master switch (P0-0B). Read via process.env[FEATURE_WEARABLES_CLOUD_CONNECTORS_ENV]; unset = off. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
   - name: FLY_API_TOKEN
     tier: prod
     prod_default: MUST_SET
@@ -1486,10 +1486,10 @@ switches:
   # the copy sign-off; never auto-flipped. ──
   - name: FEATURE_AI_CONSENT_LEDGER_ENABLED
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: ai
-    description: "AI processing consent ledger (R2a). 'true' mounts GET /api/me/ai-consent + POST/DELETE /api/me/ai-consent/roman; otherwise 503 AI_CONSENT_UNAVAILABLE and hasClientAiConsent() is false for everyone."
+    description: "AI processing consent ledger (R2a). 'true' mounts GET /api/me/ai-consent + POST/DELETE /api/me/ai-consent/roman; otherwise 503 AI_CONSENT_UNAVAILABLE and hasClientAiConsent() is false for everyone. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. The manifest already declares 'true' (operator ruling R4: the row now agrees)."
 
   # ── Scout / tgp-importer readiness slice (R-SCOUT-READINESS-1, 2026-07-22):
   # register the three existing importer feature flags in the prod-readiness
@@ -1539,7 +1539,7 @@ switches:
   # never discovered it. Registry only; no runtime change, never auto-flipped. ──
   - name: FEATURE_DUNNING_V2
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: payments
-    description: "Smart Dunning v2 (10-day non-payment sequence: Day 0/1/3/7 notices, Day-10 lockout, immediate unlock on payment). Exactly 'true' enables; unset = v1 dunning. Default OFF; flip only per the S-DUNNING flip plan (PR body)."
+    description: "Smart Dunning v2 (10-day non-payment sequence: Day 0/1/3/7 notices, Day-10 lockout, immediate unlock on payment). Exactly 'true' enables; unset = v1 dunning. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. The manifest already declares 'true' (operator ruling R4: the row now agrees)."
