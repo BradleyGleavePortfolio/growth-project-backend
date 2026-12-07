@@ -44,7 +44,7 @@
     "FEATURE_MWB_AI_LIVE_CREATE": "true",
     "AI_GATEWAY_ENABLED": "true",
     "AI_GATEWAY_PROVIDER": "anthropic",
-    "AI_GATEWAY_CAPABILITIES": "draft.create_workout_plan,draft.edit_workout_plan,wearable_insight.client,wearable_insight.coach,draft.coach_message",
+    "AI_GATEWAY_CAPABILITIES": "draft.create_workout_plan,draft.edit_workout_plan,draft.coach_message",
     "AI_GATEWAY_REQUIRE_APPROVAL": "unset",
     "FEATURE_NAMED_REGIMES": "true",
     "FEATURE_DUNNING_V2": "true",
