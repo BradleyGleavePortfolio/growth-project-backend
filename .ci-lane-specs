@@ -1,0 +1,12 @@
+test/ci/all-on-be.spec.ts
+test/ci/fly-env-manifest.spec.ts
+test/aib4-workout-builder-status.spec.ts
+test/ai-consent/ai-consent-wiring.spec.ts
+test/prod-readiness/env-registration.spec.ts
+test/deploy-readiness.spec.ts
+test/coach-draft-cap-be.spec.ts
+test/ci/fly-env-sync-behavior.spec.ts
+test/ci/fly-env-workflows.spec.ts
+test/prod-readiness/registry-loader.spec.ts
+test/env-validation.spec.ts
+src/feature-flags/__tests__/messaging-space-rows-off.spec.ts
