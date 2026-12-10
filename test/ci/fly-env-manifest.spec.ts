@@ -156,7 +156,6 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
   const kills = fem.killSwitches(base(), rules);
   const DEFAULTS_ON = [
     'COACH_WELCOME_SCHEDULER_ENABLED',
-    'CRISP_ENABLED',
     HOLD,
     'FEATURE_COMMUNITY_SCHEMA',
     'RECONCILIATION_DAILY_ENABLED',
@@ -207,13 +206,8 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
       require('../../src/checkout/dunning-v2/coach-account-hold') as {
         isCoachAccountHoldEnabled: () => boolean;
       };
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { crispSwitchOn } = require('../../src/account-deletion/account-deletion.vendors') as {
-      crispSwitchOn: () => boolean;
-    };
     const readers: Record<string, () => boolean> = {
       COACH_WELCOME_SCHEDULER_ENABLED: isCoachWelcomeSchedulerEnabled,
-      CRISP_ENABLED: crispSwitchOn,
       // The hold rides on Dunning v2, which is on in the manifest.
       [HOLD]: () => withEnv({ FEATURE_DUNNING_V2: 'true' }, isCoachAccountHoldEnabled),
       FEATURE_COMMUNITY_SCHEMA: isCommunitySchemaEnabled,
@@ -454,7 +448,7 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
       kills,
     );
     expect(plan.join('\n')).toContain(
-      'defaults-on switches are killed by SETTING their off value, never by unsetting: FEATURE_COMMUNITY_SCHEMA=false SIGNUP_ROLE_CHOICE_ENABLED=false COACH_WELCOME_SCHEDULER_ENABLED=false WORKOUT_REMINDERS_ENABLED=false CRISP_ENABLED=false FEATURE_COACH_ACCOUNT_HOLD=false RECONCILIATION_DAILY_ENABLED=false.',
+      'defaults-on switches are killed by SETTING their off value, never by unsetting: FEATURE_COMMUNITY_SCHEMA=false SIGNUP_ROLE_CHOICE_ENABLED=false COACH_WELCOME_SCHEDULER_ENABLED=false WORKOUT_REMINDERS_ENABLED=false FEATURE_COACH_ACCOUNT_HOLD=false RECONCILIATION_DAILY_ENABLED=false.',
     );
   });
 });
