@@ -129,7 +129,6 @@ function swapped(a: string, b: string): boolean {
 
 function correctWord(piece: string, vocab: FoodVocabulary): string | null {
   if (piece.length < MIN_LENGTH || !/^\p{L}+$/u.test(piece)) return null;
-  if (vocab.counts.has(piece) || vocab.folded.has(foldWord(piece))) return null;
   let best: { word: string; count: number } | null = null;
   for (const [word, count] of vocab.counts) {
     if (count < MIN_COUNT || word[0] !== piece[0] || word.length < 4) continue;
