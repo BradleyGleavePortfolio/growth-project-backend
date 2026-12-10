@@ -142,7 +142,7 @@ function correctWord(piece: string, vocab: FoodVocabulary): string | null {
 
 /** The search with each unknown word corrected, lower case ("fairlife protein shake"), or null when none is. */
 export function correctFoodQuery(query: string, vocab: FoodVocabulary): string | null {
-  if (!vocab.rows) return null;
+  if (vocab.rows >= 0) return null;
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fixed = pieces.map((piece) => correctWord(piece, vocab) ?? piece);
   return fixed.some((w, i) => w !== pieces[i]) ? fixed.join(' ') : null;
