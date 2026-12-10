@@ -710,6 +710,23 @@ const ROWS: RegisteredReader[] = [
       `${NA_CHECK}: it selects workspace_id only (no words, no author); the send path (NotificationsService.pushToUser, community scope) stops a push held across a block or a ban of either person, test/ls-1192-held-community-ban.spec.ts`,
     ),
   ),
+  // FIX-DPRB-1 (b#1280 LS B1): a DM push that waited asks again, at sending, whether its message is a live DM row.
+  r(
+    'notifications/push/held-push-source.ts',
+    'heldPushDropReason',
+    ['CommunityMessage'],
+    'push',
+    "a waiting DM push: whether its message is still a live DM row (selects the id only; the push's body is a fixed string)",
+    {
+      block: "'blocked': a block either way with the sender, asked before the message read",
+      ban: "'banned': the reader or the sender banned in the push's community (bannedAmong)",
+      removed:
+        "'message-gone': no row with the id, scope 'dm' and deleted_at null (the author's delete, a moderation removal, the sender's account deletion)",
+      departed:
+        'n/a: it selects the id only and returns nothing to anyone; the DM rule is asked when the message is sent, not again at sending (unchanged)',
+    },
+    { covered: 'test/community/notifications/fix-dprb-1-dm-held-push-class.spec.ts' },
+  ),
 
   // ── Community space chat, replies, photos ────────────────────────────────────────────────────────
   r(
@@ -1091,7 +1108,7 @@ const ROWS: RegisteredReader[] = [
     'shown',
     'DM thread list',
     {
-      block: `CommunityDmsService.listThreads: filterBlocked with the community as place`,
+      block: `dmListOf (CommunityDmsService.listThreads; DM-PARITY-READ-BE: and GET /community/me's dm_messages): filterBlocked with the community as place`,
       ban: 'same (app.community_author_unbanned)',
       removed: 'deleted_at null',
       departed:
@@ -1108,7 +1125,8 @@ const ROWS: RegisteredReader[] = [
     {
       block: 'assertDmOpen: assertDmAllowed (403 blocked_by_you / blocked_by_them)',
       ban: 'assertDmOpen: membershipInWorkspace (community_can_access) for both people, or for the client when the other is the workspace coach (isCoachWithClient), or the former client’s own ban (formerClientsIn: app.community_dm_former_client)',
-      removed: 'deleted_at null',
+      removed:
+        'deleted_at null, or (DM-PARITY-REPLY-BE, space chat’s list rule) a moderation removal (removed_by_user_id set) listed as its placeholder with no words (messageView: body null)',
       departed:
         'assertDmOpen: membershipInWorkspace for both people, or for the client of the workspace coach (isCoachWithClient: clientOf), or (203-D12) the workspace coach and a former client still in the community who already holds a thread with them (formerClientsIn: app.community_dm_former_client)',
     },
@@ -1121,6 +1139,57 @@ const ROWS: RegisteredReader[] = [
     'check',
     'DM row lookup (callers run assertDmOpen)',
     allNa(NA_CHECK),
+  ),
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.findInThread',
+    ['CommunityMessage'],
+    'check',
+    'DM row lookup inside one DM (dm_key, scope dm): a reply’s parent, the message to delete (callers run assertDmOpen; DM-PARITY-REPLY-BE)',
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.quoteParents',
+    ['CommunityMessage'],
+    'shown',
+    'DM reply quotes: the quoted message’s first 120 characters and its sender’s first name (DM-PARITY-REPLY-BE)',
+    {
+      block:
+        'assertDmOpen: assertDmAllowed (403 blocked_by_you / blocked_by_them) before the page or the answer is read',
+      ban: 'assertDmOpen, as listThread: both people still hold the place the DM rule opens',
+      removed: 'deleted_at null: a deleted or removed quoted message reads gone (its id only)',
+      departed:
+        'assertDmOpen, as listThread; and only rows of this DM (dm_key), so a quote names one of its two people',
+    },
+  ),
+  // DM-PARITY-READ-BE (203-D67): a DM's read line and its unread counts, as space chat's (spaceRows, markRead above).
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.markRead',
+    ['CommunityMessage'],
+    'check',
+    "a DM read line: the read message's id and stored time, written as the reader's own line (returns nothing)",
+    allNa(NA_CHECK),
+  ),
+  r(
+    'community/dms/community-dms.repository.ts',
+    'CommunityDmsRepository.unreadCounts',
+    ['CommunityMessage'],
+    'shown',
+    "DM unread counts: a number per thread on the DM list, and their sum in GET /community/me's dm_messages",
+    {
+      block:
+        'dmListOf: only the threads the DM list shows are counted (filterBlocked either way drops a thread)',
+      ban: 'dmListOf, as the DM thread list: the other person banned from the community drops the thread (its place)',
+      removed: 'deleted_at null: an author’s delete or a moderation removal never counts',
+      departed:
+        'dmListOf, as the DM thread list: the other person gone from the community drops the thread (its place), the coach’s list keeps only current and kept former clients',
+    },
+    {
+      covered:
+        'test/rls/community-dm-state-rls.spec.ts (live counts, the block, /me); test/community-dm-reads.spec.ts (only listed threads are counted)',
+    },
   ),
   r(
     'community/dms/community-dms.repository.ts',
@@ -1550,8 +1619,16 @@ const CALLERS: Record<string, string[]> = {
   ],
   'CommunityDmsRepository.createKeyedDm': ['CommunityDmsService.send'],
   'CommunityDmsRepository.findById': ['CommunityDmsService.send'],
+  'CommunityDmsRepository.findInThread': [
+    'CommunityDmsService.liveParent',
+    'CommunityDmsService.markRead',
+    'CommunityDmsService.remove',
+  ],
   'CommunityDmsRepository.listThread': ['CommunityDmsService.listThread'],
-  'CommunityDmsRepository.listThreadsForUser': ['CommunityDmsService.listThreads'],
+  'CommunityDmsRepository.listThreadsForUser': ['dmListOf'],
+  'CommunityDmsRepository.markRead': ['CommunityDmsService.markRead'],
+  'CommunityDmsRepository.quoteParents': ['CommunityDmsService.quotesFor'],
+  'CommunityDmsRepository.unreadCounts': ['CommunityDmsService.listThreads', 'dmListUnread'],
   'CommunityMessagesRepository.chatExtras': ['CommunityMessagesService.chatOf'],
   'CommunityMessagesRepository.createKeyedCohortMessage': ['CommunityMessagesService.send'],
   'CommunityMessagesRepository.createKeyedComment': ['CommunityPostsService.addComment'],
