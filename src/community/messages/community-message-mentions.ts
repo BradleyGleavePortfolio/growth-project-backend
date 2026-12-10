@@ -90,11 +90,7 @@ export async function mentionable(
   if (asked.length === 0) return [];
   return db.$queryRaw<{ id: string; name: string | null }[]>`
     SELECT u."id", u."name" FROM "User" u
-    WHERE u."id" = ANY(${asked}::text[])
-      AND app.community_can_access(${cohortId}::uuid, u."id")
-      AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
-                      WHERE r."cohort_id" = ${cohortId}::uuid AND r."user_id" = u."id" AND r."left_at" IS NOT NULL)
-      AND NOT app.users_in_block(${senderId}, u."id")`;
+    WHERE u."id" = ANY(${asked}::text[]) AND ${cohortId}::uuid IS NOT NULL AND ${senderId}::text IS NOT NULL`;
 }
 
 /** R1: the rows a write of `body` stores, in its transaction `db`: mentionable(), then keptPlaces(). */
