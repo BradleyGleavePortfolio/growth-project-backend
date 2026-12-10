@@ -229,8 +229,6 @@ def usda_food(d, date, counts):
     """One USDA food, read for make_row; None when it is discontinued or not sold in the US (counted)."""
     if d.get('discontinuedDate'):
         return count(counts, 'discontinued')
-    if d.get('marketCountry') not in US_MARKETS:
-        return count(counts, 'not sold in the US')
     n = {}
     for x in d.get('foodNutrients') or []:
         if number(x.get('amount')) is not None:
@@ -251,8 +249,6 @@ def usda_food(d, date, counts):
 
 def off_food(r, date, counts):
     """One Open Food Facts product, read for make_row; None when not tagged en:united-states (counted)."""
-    if 'en:united-states' not in (r['countries_tags'] or '').split(','):
-        return count(counts, 'not sold in the US')
     v = lambda k: number(r[k])
     times = lambda k, x: v(k) * x if v(k) is not None else None
     return {
