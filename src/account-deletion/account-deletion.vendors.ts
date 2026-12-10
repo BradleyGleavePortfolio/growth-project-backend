@@ -205,7 +205,8 @@ export class AccountDeletionVendorsService implements OnModuleInit {
    * change that (LS-1182 B1).
    */
   private unready(vendor: KeyedVendor, first: boolean): VendorOutcome {
-    return first && !inUse(vendor) ? 'not_applicable' : 'not_configured';
+    const switchedOff = vendor === 'crisp' && !crispSwitchOn();
+    return (first || switchedOff) && !inUse(vendor) ? 'not_applicable' : 'not_configured';
   }
 
   private async posthog(userId: string, first: boolean): Promise<VendorOutcome> {
