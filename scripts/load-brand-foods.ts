@@ -214,7 +214,7 @@ export function batchStatement(rows: BrandFoodRow[]): Prisma.Sql {
   return Prisma.sql`WITH written AS (
     INSERT INTO "brand_foods" (${list})
     VALUES ${Prisma.join(tuples)}
-    ON CONFLICT ("source_key") DO UPDATE SET ${Prisma.join(rest.map((c) => Prisma.sql`${ident(c)} = EXCLUDED.${ident(c)}`))}
+    ON CONFLICT ("name", "brand") DO UPDATE SET ${Prisma.join(rest.map((c) => Prisma.sql`${ident(c)} = EXCLUDED.${ident(c)}`))}
     WHERE (${Prisma.join(rest.map((c) => Prisma.sql`"brand_foods".${ident(c)}`))})
       IS DISTINCT FROM (${Prisma.join(rest.map((c) => Prisma.sql`EXCLUDED.${ident(c)}`))})
     RETURNING (xmax = 0) AS inserted
