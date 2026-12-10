@@ -36,7 +36,8 @@ REVOKE ALL ON TABLE "community_message_mentions" FROM anon;
 
 CREATE POLICY "community_message_mentions_read" ON "community_message_mentions" FOR SELECT TO public
   USING (app.current_user_id() IN ("user_id", "author_id")
-         AND app.community_can_access("cohort_id", app.current_user_id()));
+         AND app.community_can_access("cohort_id", app.current_user_id())
+         AND NOT app.users_in_block("author_id", "user_id"));
 COMMENT ON TABLE "community_message_mentions" IS
   '20270502012500: whom a space chat message names (COMMUNITY-MENTIONS-BE); written only by the server, with the message.';
 
