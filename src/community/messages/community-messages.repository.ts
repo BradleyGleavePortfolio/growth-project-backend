@@ -18,7 +18,12 @@ import {
   type VoiceErasureStorage,
 } from '../voice/voice-erasure';
 import { keyedWrite } from './message-idempotency';
-import { type MessageMention, mentionable, mentionsFor } from './community-message-mentions';
+import {
+  type MentionAsk,
+  type MessageMention,
+  mentionRows,
+  mentionsFor,
+} from './community-message-mentions';
 
 /** A new text message in a space. */
 export interface NewCohortMessage {
@@ -32,8 +37,8 @@ export interface NewCohortMessage {
   planContext?: PlanContextTag | null;
   // SC-BE1: the thread's first message this reply answers, or none.
   parent?: { id: string; at: Date } | null;
-  // COMMUNITY-MENTIONS-BE: the people it names, already through mentionable(); written in the message's transaction.
-  mentions?: readonly string[];
+  // COMMUNITY-MENTIONS-BE (R1): the places it asks for; checked and written in the message's transaction.
+  mentions?: MentionAsk;
 }
 
 /** SC-BE3: a new photo message (caption in `body`) and its photo. */
@@ -164,7 +169,7 @@ export class CommunityMessagesRepository {
   }
 
   async createCohortMessage(params: NewCohortMessage): Promise<CommunityMessage> {
-    if (!params.mentions?.length)
+    if (!params.mentions)
       return this.prisma.communityMessage.create({ data: cohortMessageData(params) });
     return this.prisma.$transaction(async (tx) =>
       this.withMentions(
@@ -181,22 +186,28 @@ export class CommunityMessagesRepository {
     params: NewCohortMessage,
     m: CommunityMessage,
   ): Promise<CommunityMessage> {
-    if (params.mentions?.length) {
-      await tx.communityMessageMention.createMany({
-        data: params.mentions.map((user_id) => ({
-          message_id: m.id,
-          user_id,
-          author_id: params.senderId,
-          cohort_id: params.cohortId,
-        })),
-      });
-    }
+    if (params.mentions) await this.writeMentions(tx, m, params.cohortId, params.mentions);
     return m;
   }
 
-  /** COMMUNITY-MENTIONS-BE: who of `ids` the sender may name in the space now (community-message-mentions.ts). */
-  mentionable(cohortId: string, senderId: string, ids: readonly string[]): Promise<string[]> {
-    return mentionable(this.prisma, cohortId, senderId, ids);
+  /** COMMUNITY-MENTIONS-BE (R1): the rows `ask` keeps on message `m`'s body as stored, written in `tx`. */
+  private async writeMentions(
+    tx: Prisma.TransactionClient,
+    m: CommunityMessage,
+    cohortId: string,
+    ask: MentionAsk,
+  ): Promise<void> {
+    const rows = await mentionRows(tx, cohortId, m.sender_id, m.body ?? '', ask);
+    if (rows.length === 0) return;
+    await tx.communityMessageMention.createMany({
+      data: rows.map((r) => ({
+        message_id: m.id,
+        user_id: r.user_id,
+        author_id: m.sender_id,
+        cohort_id: cohortId,
+        places: r.places,
+      })),
+    });
   }
 
   /** COMMUNITY-MENTIONS-BE: whom these live messages name, as the viewer may see them now. */
@@ -371,15 +382,32 @@ export class CommunityMessagesRepository {
     });
   }
 
+  /**
+   * An edit's words and, in its transaction, whom it names (COMMUNITY-MENTIONS-BE, R1): with `ask` the rows are the
+   * new body's, by the send's checks (an added person is never pushed: only a new message rings); without (an older
+   * build, or the switch off) the rows stay and every place is [] (raw SQL: suites that name nobody fake no table).
+   */
   async updateBody(
-    message: Pick<CommunityMessage, 'id' | 'created_at'>,
+    message: Pick<CommunityMessage, 'id' | 'created_at' | 'sender_id'>,
     body: string,
+    cohortId: string,
+    ask: MentionAsk | null,
   ): Promise<CommunityMessage> {
-    return this.prisma.communityMessage.update({
-      where: {
-        id_created_at: { id: message.id, created_at: message.created_at },
-      },
-      data: { body },
+    return this.prisma.$transaction(async (tx) => {
+      const m = await tx.communityMessage.update({
+        where: {
+          id_created_at: { id: message.id, created_at: message.created_at },
+        },
+        data: { body },
+      });
+      if (!ask) {
+        await tx.$queryRaw`UPDATE "community_message_mentions" SET "places" = '[]'::jsonb
+          WHERE "message_id" = ${m.id}::uuid RETURNING "user_id"`;
+        return m;
+      }
+      await tx.communityMessageMention.deleteMany({ where: { message_id: m.id } });
+      await this.writeMentions(tx, m, cohortId, ask);
+      return m;
     });
   }
 
@@ -447,11 +475,9 @@ export class CommunityMessagesRepository {
     id: string,
     params: NewComment,
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
+    // prettier-ignore
     return this.prisma.$transaction((tx) =>
-      this.keyed(tx, id, () =>
-        tx.communityMessage.create({ data: { ...commentData(params), id } }),
-      ),
-    );
+      this.keyed(tx, id, () => tx.communityMessage.create({ data: { ...commentData(params), id } })));
   }
 
   /** FR-1165R3: `withRemoved` keeps a coach's removals for their placeholders. */

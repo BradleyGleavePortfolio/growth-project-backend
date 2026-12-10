@@ -1,55 +1,126 @@
 /**
- * COMMUNITY-MENTIONS-BE (203-D62, #203-E124; it feeds S2_c11_activity): whom a space chat message names, behind
- * FEATURE_COMMUNITY_MENTIONS (off unless "true"). The send's `mentioned_user_ids` pass `mentionable` at the moment of
- * sending and are written with the message (community_message_mentions, 20270502012500); every read and answer of
- * the message carries them through `mentionsFor`, as the reader may see them now. Activity's `men` source
+ * COMMUNITY-MENTIONS-BE (203-D62, #203-E124; it feeds S2_c11_activity; R1 #ALM-E88): whom a space chat message
+ * names and where, behind FEATURE_COMMUNITY_MENTIONS (off unless "true"). The send's and the edit's `mentions`
+ * places are checked in the message's transaction (`mentionRows`: mentionable() and the four word checks of
+ * `keptPlaces`) and written with it (community_message_mentions, 20270502012500); every read and answer of the
+ * message carries them through `mentionsFor`, as the reader may see them now. Activity's `men` source
  * (community-activity.service.ts) and the mention push (space-push-policy.ts) read the same rows.
  */
+import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma.service';
 import { fullNamesFor } from '../community-space-access';
 import { memberName } from '../member-display-name';
 
 export const mentionsOn = (): boolean => process.env.FEATURE_COMMUNITY_MENTIONS === 'true';
 
-/** The most people one message names (CreateMessageDto.mentioned_user_ids). */
+/** The most places one message names (CreateMessageDto.mentions). */
 export const MENTIONS_MAX = 20;
 
-/** A person a message names: their id and the name the chat shows this reader for them. */
+/** R1: where a body names a person, in UTF-16 code units of the body as stored (as JavaScript and the phone count). */
+export type MentionPlace = { start: number; length: number };
+
+/** R1: a place a send or an edit asks for. */
+export type AskedPlace = MentionPlace & { user_id: string };
+
+/** A person a message names: their id, the name the chat shows this reader for them, and where the body names them. */
 export interface MessageMention {
   id: string;
   name: string;
+  places: MentionPlace[];
+}
+
+/** One stored row: a person and every place kept for them, in body order. */
+export type MentionRow = { user_id: string; places: MentionPlace[] };
+
+/** R1: a write's places and the space's full-name rule for the sender (fullNamesFor), read before its transaction. */
+export interface MentionAsk {
+  places: readonly AskedPlace[];
+  full: (space: string | null, person: string) => boolean;
 }
 
 /**
- * At sending: of `ids`, each person once who is not the sender, can read the space now (app.community_can_access:
- * a ban, a move to another coach or a lost package closes it), has not left it, and is in no block either way with
- * the sender, in the order asked. Any other id is dropped without a word: a 400 would tell the sender of a block, a
- * ban or a departure. One round trip.
+ * R1's four word checks, the one rule of every write path (a text message, a thread reply, a photo caption, an
+ * edit). Of `asked`, in order, a place is kept when it lies inside `body`, starts with "@", overlaps no place kept
+ * before it, and the words after the "@" are `names.get(user_id)`: the name this space shows the sender, held only
+ * for people mentionable() passes. Any other place is dropped without a word (its words stay plain); a person with
+ * no place kept is not stored. Pure.
+ */
+export function keptPlaces(
+  body: string,
+  asked: readonly AskedPlace[],
+  names: ReadonlyMap<string, string>,
+): MentionRow[] {
+  const kept: AskedPlace[] = [];
+  for (const p of asked) {
+    const { start, length } = p;
+    const end = start + length;
+    const inside =
+      Number.isInteger(start) &&
+      Number.isInteger(length) &&
+      start >= 0 &&
+      length > 1 &&
+      end <= body.length;
+    if (!inside || body[start] !== '@') continue;
+    if (body.slice(start + 1, end) !== names.get(p.user_id)) continue;
+    if (kept.some((k) => start < k.start + k.length && k.start < end)) continue;
+    kept.push(p);
+  }
+  const rows = new Map<string, MentionPlace[]>();
+  for (const { user_id, start, length } of kept)
+    rows.set(user_id, [...(rows.get(user_id) ?? []), { start, length }]);
+  return [...rows].map(([user_id, places]) => ({
+    user_id,
+    places: places.sort((a, b) => a.start - b.start),
+  }));
+}
+
+/**
+ * At sending or editing, in the message's transaction `db`: of the people `ids` names, each who is not the sender,
+ * can read the space now (app.community_can_access: a ban, a move to another coach or a lost package closes it),
+ * has not left it, and is in no block either way with the sender, with their stored name. Any other id is dropped
+ * without a word: a 400 would tell the sender of a block, a ban or a departure. One round trip.
  */
 export async function mentionable(
-  prisma: PrismaService,
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   cohortId: string,
   senderId: string,
   ids: readonly string[],
-): Promise<string[]> {
+): Promise<{ id: string; name: string | null }[]> {
   const asked = [...new Set(ids)].filter((id) => id !== senderId);
   if (asked.length === 0) return [];
-  const rows = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT u."id" FROM "User" u
+  return db.$queryRaw<{ id: string; name: string | null }[]>`
+    SELECT u."id", u."name" FROM "User" u
     WHERE u."id" = ANY(${asked}::text[])
       AND app.community_can_access(${cohortId}::uuid, u."id")
       AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
                       WHERE r."cohort_id" = ${cohortId}::uuid AND r."user_id" = u."id" AND r."left_at" IS NOT NULL)
       AND NOT app.users_in_block(${senderId}, u."id")`;
-  const kept = new Set(rows.map((r) => r.id));
-  return asked.filter((id) => kept.has(id));
+}
+
+/** R1: the rows a write of `body` stores, in its transaction `db`: mentionable(), then keptPlaces(). */
+export async function mentionRows(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  cohortId: string,
+  senderId: string,
+  body: string,
+  ask: MentionAsk,
+): Promise<MentionRow[]> {
+  const people = await mentionable(
+    db,
+    cohortId,
+    senderId,
+    ask.places.map((p) => p.user_id),
+  );
+  const names = new Map(people.map((p) => [p.id, memberName(p.name, ask.full(cohortId, p.id))]));
+  return keptPlaces(body, ask.places, names);
 }
 
 /**
- * At reading: whom each of these live messages names, as `viewerId` may see them now: the person named can read the
- * space now (app.community_can_access), has not left it, and is in no block either way with the reader. Each with
- * the name the chat shows this reader (#C6-NAMES-EVERYWHERE: memberName with fullNamesFor). The caller asks only for
- * rows the reader may read in the space: none for a deleted or removed row or a row read from outside the space.
+ * At reading: whom each of these live messages names and where, as `viewerId` may see them now: the person named
+ * can read the space now (app.community_can_access), has not left it, and is in no block either way with the
+ * reader. Each with the name the chat shows this reader (#C6-NAMES-EVERYWHERE: memberName with fullNamesFor). The
+ * caller asks only for rows the reader may read in the space: none for a deleted or removed row or a row read from
+ * outside the space.
  */
 export async function mentionsFor(
   prisma: PrismaService,
@@ -60,9 +131,16 @@ export async function mentionsFor(
   const out = new Map<string, MessageMention[]>();
   if (messageIds.length === 0) return out;
   const rows = await prisma.$queryRaw<
-    { message_id: string; user_id: string; cohort_id: string; name: string | null }[]
+    {
+      message_id: string;
+      user_id: string;
+      cohort_id: string;
+      name: string | null;
+      places: MentionPlace[];
+    }[]
   >`
-    SELECT mm."message_id"::text AS "message_id", mm."user_id", mm."cohort_id"::text AS "cohort_id", u."name"
+    SELECT mm."message_id"::text AS "message_id", mm."user_id", mm."cohort_id"::text AS "cohort_id", u."name",
+           mm."places"
     FROM "community_message_mentions" mm JOIN "User" u ON u."id" = mm."user_id"
     WHERE mm."message_id" = ANY(${[...messageIds]}::uuid[])
       AND app.community_can_access(mm."cohort_id", mm."user_id")
@@ -79,7 +157,11 @@ export async function mentionsFor(
   );
   for (const r of rows) {
     const named = out.get(r.message_id) ?? [];
-    named.push({ id: r.user_id, name: memberName(r.name, full(r.cohort_id, r.user_id)) });
+    named.push({
+      id: r.user_id,
+      name: memberName(r.name, full(r.cohort_id, r.user_id)),
+      places: r.places,
+    });
     out.set(r.message_id, named);
   }
   return out;

@@ -773,7 +773,7 @@ const ROWS: RegisteredReader[] = [
     'mentionsFor',
     ['CommunityMessageMention'],
     'shown',
-    'the people a message names (id and the name the chat shows) on every space message read and answer',
+    'the people a message names (id, the name the chat shows and where its words name them) on every space message read and answer',
     {
       block:
         'SQL: app.users_in_block between the reader and the person named; the message itself by its read path',

@@ -70,7 +70,7 @@ export class CommunityMessagesController {
       image,
       body.high_alert,
       key,
-      body.mentioned_user_ids,
+      body.mentions,
     );
   }
 
@@ -103,7 +103,7 @@ export class CommunityMessagesController {
     @Param('messageId') messageId: string,
     @Body() body: EditMessageDto,
   ) {
-    return this.messages.edit(req.user, messageId, body.body);
+    return this.messages.edit(req.user, messageId, body.body, body.mentions);
   }
 
   @Delete('messages/:messageId')

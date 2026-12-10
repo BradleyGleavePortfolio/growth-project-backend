@@ -61,7 +61,7 @@ import {
   SPACE_SAFETY_ALERT_PUSH_BODY,
 } from '../../notifications/push/lock-screen-copy';
 import { IDEMPOTENCY_KEY_REUSED, keyedMessageId } from './message-idempotency';
-import { type MessageMention, mentionsOn } from './community-message-mentions';
+import { type MentionAsk, type MessageMention, mentionsOn } from './community-message-mentions';
 
 /** SC-BE3: a photo message as the send route takes it. */
 export interface ImageSend {
@@ -257,8 +257,8 @@ export class CommunityMessagesService {
       ...(chat ? chat(m) : {}),
       // SC-BE3: only on kind 'image' rows (other shapes are unchanged).
       ...(m.kind === 'image' ? { image: (!m.deleted_at && images?.get(m.id)) || null } : {}),
-      // COMMUNITY-MENTIONS-BE: absent with the switch off (mentionsOf gives no map); none on a deleted row.
-      ...(mentions ? { mentions: (!m.deleted_at && mentions.get(m.id)) || [] } : {}),
+      // COMMUNITY-MENTIONS-BE (R1): whom it names and where; [] with the switch off (no map) and on a deleted row.
+      mentions: (!m.deleted_at && mentions?.get(m.id)) || [],
     };
   }
 
@@ -289,7 +289,7 @@ export class CommunityMessagesService {
       voice_note: null,
       ...(withSender ? { sender: row.sender, parent: null } : {}),
       ...(m.kind === 'image' ? { image: null } : {}),
-      ...(mentionsOn() ? { mentions: [] } : {}),
+      mentions: [],
       removed_at: m.deleted_at.toISOString(),
       removed_by: row.removed_by ?? { role: 'coach', user_id: m.removed_by_user_id, name: '' },
     };
@@ -345,7 +345,7 @@ export class CommunityMessagesService {
     planContext: PlanContextTag | null,
     keyedId: string | null,
     screen: CrisisScreen,
-    mentions: string[],
+    mentions: MentionAsk | undefined,
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     if (!communityImagesEnabled()) throw IMAGE_REJECTED('community.image.disabled');
     if (!isPublishableImageKey(image.key, user.id, cohort.id))
@@ -401,9 +401,9 @@ export class CommunityMessagesService {
   }
 
   /**
-   * COMMUNITY-MENTIONS-BE: whom these rows name, as `user` may see them now (community-message-mentions.ts); no map
-   * (no `mentions` key) with the switch off. A deleted or removed row, or any row read from `outside` the space
-   * (Rule D), names nobody.
+   * COMMUNITY-MENTIONS-BE: whom these rows name and where, as `user` may see them now (community-message-mentions.ts);
+   * no map with the switch off (each row answers []). A deleted or removed row, or any row read from `outside` the
+   * space (Rule D), names nobody.
    */
   private async mentionsOf(
     user: User,
@@ -414,6 +414,16 @@ export class CommunityMessagesService {
     if (!mentionsOn()) return undefined;
     const live = outside ? [] : rows.filter((m) => !m.deleted_at).map((m) => m.id);
     return this.repo.mentionsFor(user.id, cohort.workspace_id, live);
+  }
+
+  /** COMMUNITY-MENTIONS-BE (R1): the places with the sender's full-name rule here, checked in the write's transaction. */
+  private async mentionAsk(
+    user: User,
+    cohort: CommunityCohort,
+    places: MentionAsk['places'],
+  ): Promise<MentionAsk> {
+    const pairs = places.map((p) => [cohort.id, p.user_id] as const);
+    return { places, full: await this.access.fullNamesFor(user.id, cohort.workspace_id, pairs) };
   }
 
   /**
@@ -626,7 +636,7 @@ export class CommunityMessagesService {
     image?: ImageSend,
     highAlert?: boolean,
     idempotencyKey?: string | null,
-    mentioned?: string[],
+    mentioned?: MentionAsk['places'],
   ): Promise<CommunityMessageResponse & { high_alert_reach?: number; crisis_flag?: true }> {
     const cohort = await this.access.findCohort(cohortId);
     // Treat a missing cohort and an unauthorised cohort identically (404).
@@ -664,12 +674,12 @@ export class CommunityMessagesService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    // COMMUNITY-MENTIONS-BE: only after the replay check (a resend answers what was stored, never this list); with
-    // the switch off the list is ignored and nothing is stored.
+    // COMMUNITY-MENTIONS-BE (R1): only after the replay check (a resend answers what was stored, never these
+    // places); with the switch off they are ignored and nothing is stored.
     const mentions =
       mentionsOn() && mentioned?.length
-        ? await this.repo.mentionable(cohort.id, user.id, mentioned)
-        : [];
+        ? await this.mentionAsk(user, cohort, mentioned)
+        : undefined;
     const data = {
       workspaceId: cohort.workspace_id,
       cohortId: cohort.id,
@@ -890,6 +900,7 @@ export class CommunityMessagesService {
     user: User,
     messageId: string,
     body: string,
+    mentioned?: MentionAsk['places'],
   ): Promise<CommunityMessageResponse & { crisis_flag?: true }> {
     const m = await this.repo.findById(messageId);
     // See getOne: any non-null plan_context_type row is a sub-surface row and
@@ -934,7 +945,9 @@ export class CommunityMessagesService {
         assertCaptionAllowed(egress, body, () => this.alertCoachOfPhotoSafety(user, cohort)),
       );
     }
-    const updated = await this.repo.updateBody(m, body);
+    // COMMUNITY-MENTIONS-BE (R1): the new body's places; no field (an older build) or the switch off: places [].
+    const ask = mentionsOn() && mentioned ? await this.mentionAsk(user, cohort, mentioned) : null;
+    const updated = await this.repo.updateBody(m, body, cohort.id, ask);
     // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
     void this.safety.alertStaff(screen, updated.id);
     void this.realtime.broadcastCommunityEvent(

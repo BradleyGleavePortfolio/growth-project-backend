@@ -9455,7 +9455,8 @@ model CommunityMessageImage {
   @@map("community_message_images")
 }
 
-/// COMMUNITY-MENTIONS-BE (20270502012500): whom a space chat message names, one row per (message, person named).
+/// COMMUNITY-MENTIONS-BE (20270502012500): whom a space chat message names, one row per (message, person named),
+/// with every place the body names them (R1: places [{ start, length }] in UTF-16 code units of the body as stored).
 /// Written only by the server, with the message, for people who can read the space then; read through the access
 /// rule now (src/community/messages/community-message-mentions.ts). No relations, as CommunityMessageImage: a deleted
 /// account's rows go by the erasure manifest.
@@ -9464,6 +9465,7 @@ model CommunityMessageMention {
   user_id    String
   author_id  String
   cohort_id  String   @db.Uuid
+  places     Json     @default("[]")
   created_at DateTime @default(now()) @db.Timestamptz(6)
 
   @@id([message_id, user_id])
