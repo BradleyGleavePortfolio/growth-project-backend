@@ -101,7 +101,7 @@ const WEIGHT = [
 const TARGETS = ['2471.1', '173.3', '247.7', '73.7'];
 // An ISO 8601 date-time is never a weight, though a clock at hh:mm:21.9xx writes "21.9" into one: each
 // becomes a space (not '', so its two sides cannot join) before the values are looked for.
-const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?/g;
+const ISO_TIME = /\d{4}-\d{2}-\d{2}T.*Z/g;
 const seen = (out: unknown, list = WEIGHT) => {
   const text = JSON.stringify(out).replace(ISO_TIME, ' ');
   return list.filter((w) => text.includes(w));
