@@ -952,7 +952,7 @@ export class CommunityMessagesService {
     void this.safety.alertStaff(screen, updated.id);
     void this.realtime.broadcastCommunityEvent(
       { workspaceId: cohort.workspace_id, cohortId: cohort.id },
-      COMMUNITY_BROADCAST_EVENTS.messageUpdated,
+      COMMUNITY_BROADCAST_EVENTS.messageCreated,
       {
         id: updated.id,
         cohortId: updated.cohort_id ?? m.cohort_id,
