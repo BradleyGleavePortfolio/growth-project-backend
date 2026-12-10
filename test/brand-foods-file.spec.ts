@@ -1,0 +1,539 @@
+// BRAND-LIST-BUILDER-BE: the brand list file (scripts/brand-foods/build.py) is checked in CI without downloading
+// anything. test/fixtures/brand-foods is a cut of USDA's Branded Foods JSON download and of the Open Food Facts CSV
+// export (scripts/brand-foods/cut-fixture.py: whole lines, unchanged). Each case runs build.py on that cut. Every
+// number a row holds is checked against its own source cells under the live import's rules (food.service.ts
+// mapUSDAFood and mapOpenFoodFactsProduct, rounded as scripts/usda-foods/build.py does, with JavaScript's own
+// Math.round), and against food-truth.ts itself; no food number is typed here.
+import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
+import { mkdtempSync, readdirSync, readFileSync, statSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { gunzipSync } from 'zlib';
+import { numbersCanBeTrue, withinHardCaps } from '../src/food/food-truth';
+
+const ROOT = join(__dirname, '..');
+const FIXTURE = join(ROOT, 'test/fixtures/brand-foods');
+const only = (dir: string) => join(FIXTURE, dir, readdirSync(join(FIXTURE, dir))[0]);
+const USDA_FILE = only('usda-branded');
+const OFF_FILE = only('off-us');
+
+type N = number | null;
+interface Row {
+  source_key: string;
+  barcode: string | null;
+  name: string;
+  brand: string | null;
+  category: string | null;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  saturated_fat_g: N;
+  fiber_g: N;
+  sugar_g: N;
+  sodium_mg: N;
+  serving_description: string | null;
+  serving_size_grams: N;
+  energy_from: string;
+  source_file_date: string;
+}
+type Example = Pick<
+  Row,
+  'source_key' | 'calories' | 'protein_g' | 'carbs_g' | 'fat_g' | 'fiber_g'
+> & { alcohol_g: N; polyols_g: N };
+interface Header {
+  files: {
+    source: string;
+    name: string;
+    url: string;
+    date: string;
+    sha256: string;
+    bytes: number;
+  }[];
+  rows: number;
+  rows_per_source: Record<string, number>;
+  left_out: Record<string, Record<string, number>>;
+  serving: Record<string, number>;
+  left_out_examples: Record<string, Example[]>;
+  size: { rows: number; row_bytes: number; postgres_estimate: { total_bytes: number[] } };
+}
+interface Built {
+  gz: Buffer;
+  header: Header;
+  rows: Row[];
+  byKey: Map<string, Row>;
+}
+
+function python(args: string[]): void {
+  const r = spawnSync('python3', ['scripts/brand-foods/build.py', ...args], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  if (r.status !== 0)
+    throw new Error(`build.py exited ${String(r.status)}: ${r.stderr}${r.error?.message ?? ''}`);
+}
+function read(path: string): Built {
+  const gz = readFileSync(path);
+  const lines = gunzipSync(gz)
+    .toString('utf8')
+    .split('\n')
+    .filter((l) => l !== '');
+  const rows = lines.slice(1).map((l) => JSON.parse(l) as Row);
+  return {
+    gz,
+    header: JSON.parse(lines[0]) as Header,
+    rows,
+    byKey: new Map(rows.map((r) => [r.source_key, r])),
+  };
+}
+function build(): Built & { path: string } {
+  const path = join(mkdtempSync(join(tmpdir(), 'brand-foods-')), 'brand-foods.jsonl.gz');
+  python([join(FIXTURE, 'usda-branded'), join(FIXTURE, 'off-us'), path]);
+  return { path, ...read(path) };
+}
+const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+
+// Each fixture food as its own source cells say, read here without build.py.
+interface Source {
+  key: string;
+  code: string;
+  us: boolean;
+  discontinued: boolean;
+  name: string;
+  kcal: [string, N][];
+  kj: [string, N];
+  protein: N;
+  carbs: N;
+  fat: N;
+  saturated: N;
+  fiber: N;
+  sugar: N[];
+  sodiumMg: N;
+  alcoholG: number;
+  polyolsG: number;
+  lastModified: number;
+  serving: { size: N; unit: string; household: string; labelKcal: N } | null;
+}
+const num = (v: unknown): N =>
+  v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v);
+interface UsdaFood {
+  fdcId: number;
+  gtinUpc?: string;
+  description?: string;
+  marketCountry?: string;
+  discontinuedDate?: string;
+  foodNutrients: { nutrient: { id: number }; amount?: number }[];
+  servingSize?: number;
+  servingSizeUnit?: string;
+  householdServingFullText?: string;
+  labelNutrients?: { calories?: { value?: number } };
+}
+const usdaFoods = readFileSync(USDA_FILE, 'utf8')
+  .split('\n')
+  .filter((l) => l.startsWith('{"'))
+  .map((l) => JSON.parse(l.replace(/,\s*$/, '')) as UsdaFood);
+const usda: Source[] = usdaFoods.map((f) => {
+  const n = (id: number) =>
+    num(f.foodNutrients.find((x) => x.nutrient.id === id && num(x.amount) !== null)?.amount);
+  return {
+    key: `usda-branded:${f.fdcId}`,
+    code: f.gtinUpc ?? '',
+    name: (f.description ?? '').trim(),
+    us: ['United States', 'US'].includes(f.marketCountry ?? ''),
+    discontinued: !!f.discontinuedDate,
+    kcal: [
+      ['1008', n(1008)],
+      ['2047', n(2047)],
+      ['2048', n(2048)],
+    ],
+    kj: ['1062', n(1062)],
+    protein: n(1003),
+    carbs: n(1005),
+    fat: n(1004),
+    saturated: n(1258),
+    fiber: n(1079),
+    sugar: [n(2000), n(1063)],
+    sodiumMg: n(1093),
+    alcoholG: n(1018) ?? 0,
+    polyolsG: n(1086) ?? 0,
+    lastModified: 0,
+    serving: {
+      size: num(f.servingSize),
+      unit: f.servingSizeUnit ?? '',
+      household: (f.householdServingFullText ?? '').trim(),
+      labelKcal: num(f.labelNutrients?.calories?.value),
+    },
+  };
+});
+const [offHead, ...offLines] = readFileSync(OFF_FILE, 'utf8')
+  .split('\n')
+  .filter((l) => l !== '');
+const offColumns = offHead.split('\t');
+const off: Source[] = offLines.map((line) => {
+  const cells = line.split('\t');
+  const c = (k: string) => cells[offColumns.indexOf(k)] ?? '';
+  return {
+    key: `off:${c('code')}`,
+    code: c('code'),
+    name: c('product_name').trim(),
+    discontinued: false,
+    us: c('countries_tags').split(',').includes('en:united-states'),
+    kcal: [['energy-kcal_100g', num(c('energy-kcal_100g'))]],
+    kj: ['energy_100g', num(c('energy_100g'))],
+    protein: num(c('proteins_100g')),
+    carbs: num(c('carbohydrates_100g')),
+    fat: num(c('fat_100g')),
+    saturated: num(c('saturated-fat_100g')),
+    fiber: num(c('fiber_100g')),
+    sugar: [num(c('sugars_100g'))],
+    // food.service.ts: sodium g x 1000 (:977); alcohol % by volume x 0.789 (:536-539).
+    sodiumMg: num(c('sodium_100g')) === null ? null : Number(c('sodium_100g')) * 1000,
+    alcoholG: (num(c('alcohol_100g')) ?? 0) * 0.789,
+    polyolsG: num(c('polyols_100g')) ?? 0,
+    lastModified: Number(c('last_modified_t')),
+    serving: null,
+  };
+});
+// A code listed twice reads as its newest line (the later line on a tie), as build.py keeps it.
+const sources = new Map<string, Source>();
+for (const s of [...usda, ...off]) {
+  if ((sources.get(s.key)?.lastModified ?? -1) <= s.lastModified) sources.set(s.key, s);
+}
+const gtin14 = (code: string) => code.replace(/^0+/, '').padStart(14, '0');
+
+// The live rules (food.service.ts :851-873, scripts/usda-foods/build.py :187-223): each figure to 0.1 with Math.round
+// (halves up), calories and sodium then whole; Energy kcal figures in order, else kJ / 4.184 (a 0 falls through).
+const tenth = (x: number) => Math.round(x * 10) / 10;
+const orNull = (x: N) => (x === null ? null : tenth(x) || null);
+function liveNumbers(s: Source) {
+  const kcal = s.kcal.find(([, v]) => v !== null && tenth(v) !== 0);
+  const sodium = s.sodiumMg === null ? 0 : tenth(s.sodiumMg);
+  return {
+    calories: kcal
+      ? Math.round(tenth(kcal[1]!))
+      : s.kj[1] !== null
+        ? Math.round(tenth(s.kj[1]) / 4.184)
+        : 0,
+    energy_from: kcal
+      ? kcal[0]
+      : s.kj[1] !== null
+        ? s.kj[0]
+        : [...s.kcal, s.kj].find(([, v]) => v !== null)![0],
+    protein_g: tenth(s.protein!),
+    carbs_g: tenth(s.carbs!),
+    fat_g: tenth(s.fat!),
+    saturated_fat_g: s.saturated === null ? null : tenth(s.saturated),
+    fiber_g: orNull(s.fiber),
+    sugar_g: s.sugar.map(orNull).find((v) => v !== null) ?? null,
+    sodium_mg: sodium ? Math.round(sodium) : null,
+  };
+}
+// The food row contract's 10% check: the label serving stays only when the source's own calories for it are within
+// 10% of calories x serving / 100; otherwise null and null.
+const UNITS: Record<string, string> = { g: 'g', GRM: 'g', GM: 'g', ml: 'ml', MLT: 'ml' };
+function servingOff(s: Source, calories: number): number | null {
+  const v = s.serving;
+  if (!v || v.labelKcal === null || !UNITS[v.unit] || !v.size || v.size <= 0) return null;
+  const expected = (calories * v.size) / 100;
+  return expected === 0
+    ? v.labelKcal === 0
+      ? 0
+      : Infinity
+    : Math.abs(v.labelKcal - expected) / expected;
+}
+
+let built: Built & { path: string };
+beforeAll(() => {
+  built = build();
+});
+const rowOf = (s: Source) => built.byKey.get(s.key);
+
+describe('scripts/brand-foods/build.py — the brand list file from USDA Branded and Open Food Facts US', () => {
+  it('line 1 names each download with its URL, date, sha256 and bytes, and every fixture food is a row or counted', () => {
+    const { header, rows } = built;
+    expect(header.files.map((f) => [f.source, f.name, f.url, f.date])).toEqual([
+      [
+        'usda-branded',
+        'FoodData_Central_branded_food_json_2026-10-29.jsonl',
+        'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_2026-10-29.zip',
+        '2026-10-29',
+      ],
+      [
+        'off',
+        'en.openfoodfacts.org.products.2026-12-08.tsv',
+        'https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz',
+        '2026-12-08',
+      ],
+    ]);
+    expect(header.files.map((f) => [f.sha256, f.bytes])).toEqual(
+      [USDA_FILE, OFF_FILE].map((p) => [sha256(readFileSync(p)), statSync(p).size]),
+    );
+    expect([header.rows, header.size.rows]).toEqual([rows.length, rows.length]);
+    const counted = (s: string) => Object.values(header.left_out[s]).reduce((a, b) => a + b, 0);
+    expect(header.rows_per_source['usda-branded'] + counted('usda-branded')).toBe(usda.length);
+    expect(header.rows_per_source.off + counted('off')).toBe(off.length);
+    expect(rows.every((r) => sources.has(r.source_key))).toBe(true);
+    for (const r of rows)
+      expect(r.source_file_date).toBe(
+        r.source_key.startsWith('off:') ? '2026-12-08' : '2026-10-29',
+      );
+    const text = gunzipSync(built.gz);
+    expect(header.size.row_bytes).toBe(text.length - text.indexOf(10) - 1);
+    expect(header.size.postgres_estimate.total_bytes.every((b) => b > 0)).toBe(true);
+  });
+
+  it('two builds of the same inputs give the same bytes: gzip mtime 0 and rows in source_key order', () => {
+    const again = build();
+    expect(sha256(again.gz)).toBe(sha256(built.gz));
+    expect(built.gz.readUInt32LE(4)).toBe(0);
+    const keys = built.rows.map((r) => r.source_key);
+    expect(keys).toEqual([...keys].sort());
+  });
+
+  // Class-first: every rule that sets a kept row's numbers or serving, both sources alike, over every kept row.
+  const CLASS: [string, (s: Source, r: Row) => unknown, (s: Source, r: Row) => unknown][] = [
+    [
+      'energy order, rounding, zero as null, OFF sodium g x 1000 (the live import)',
+      (s) => liveNumbers(s),
+      (_s, r) => ({
+        calories: r.calories,
+        energy_from: r.energy_from,
+        protein_g: r.protein_g,
+        carbs_g: r.carbs_g,
+        fat_g: r.fat_g,
+        saturated_fat_g: r.saturated_fat_g,
+        fiber_g: r.fiber_g,
+        sugar_g: r.sugar_g,
+        sodium_mg: r.sodium_mg,
+      }),
+    ],
+    [
+      'each value within 0.1 g, 1 kcal or 1 mg of its source cell',
+      () => [true, true],
+      (s, r) => {
+        const kcal =
+          r.energy_from === s.kj[0]
+            ? s.kj[1]! / 4.184
+            : s.kcal.find(([k]) => k === r.energy_from)![1]!;
+        const grams = [
+          [r.protein_g, s.protein],
+          [r.carbs_g, s.carbs],
+          [r.fat_g, s.fat],
+        ] as const;
+        return [
+          Math.abs(r.calories - kcal) <= 1,
+          grams.every(([a, b]) => Math.abs(a - b!) <= 0.1) &&
+            (r.sodium_mg === null || Math.abs(r.sodium_mg - s.sodiumMg!) <= 1),
+        ];
+      },
+    ],
+    [
+      'the label serving: kept within 10%, else null and null; in ml for an ml product',
+      (s, r) => {
+        const o = servingOff(s, r.calories);
+        if (o === null || o > 0.1) return [null, null];
+        const unit = UNITS[s.serving!.unit];
+        return [
+          unit === 'ml' ? expect.stringMatching(/\u00a0ml\)?$/) : expect.any(String),
+          tenth(s.serving!.size!),
+        ];
+      },
+      (_s, r) => [r.serving_description, r.serving_size_grams],
+    ],
+    [
+      'food-truth.ts numbersCanBeTrue holds, with the alcohol (OFF % x 0.789) and sugar alcohols the source lists',
+      () => true,
+      (s, r) => numbersCanBeTrue(r, s.alcoholG, s.polyolsG),
+    ],
+    [
+      'one barcode normal form: GTIN-14 digits, or null',
+      (s) =>
+        /^\d{8,}$/.test(s.code) && gtin14(s.code).length === 14 && !/^0+$/.test(s.code)
+          ? gtin14(s.code)
+          : null,
+      (_s, r) => r.barcode,
+    ],
+    [
+      'name and brand: the source text, spaces folded',
+      (s) => s.name.split(/\s+/).join(' '),
+      (_s, r) => r.name,
+    ],
+  ];
+  it.each(CLASS)('class rule: %s', (_name, want, got) => {
+    expect(built.rows.length).toBeGreaterThan(0);
+    for (const r of built.rows) {
+      const s = sources.get(r.source_key)!;
+      expect([r.source_key, got(s, r)]).toEqual([r.source_key, want(s, r)]);
+    }
+  });
+
+  it('half up: a figure that lands on a half rounds up as Math.round does (Python round() goes to even)', () => {
+    const half = (x: N) =>
+      x !== null && Math.abs(((x * 10) % 1) - 0.5) < 1e-9 && Math.floor(x * 10) % 2 === 0;
+    const hit = usda.filter(
+      (s) => rowOf(s) && [s.protein, s.carbs, s.fat, s.fiber, s.saturated].some(half),
+    );
+    expect(hit.length).toBeGreaterThan(0);
+    for (const s of hit) expect(rowOf(s)).toMatchObject(liveNumbers(s));
+  });
+
+  it('a label serving 10% off keeps it; one more than 10% off (under 20%) keeps null and null', () => {
+    const off = (s: Source) => (rowOf(s) ? servingOff(s, rowOf(s)!.calories) : null);
+    const near = usda.filter((s) => (off(s) ?? 0) > 0.07 && off(s)! <= 0.1);
+    const over = usda.filter((s) => (off(s) ?? 0) > 0.1 && off(s)! <= 0.2);
+    expect([near.length > 0, over.length > 0]).toEqual([true, true]);
+    for (const s of near) expect(rowOf(s)!.serving_size_grams).toBe(tenth(s.serving!.size!));
+    for (const s of over)
+      expect([rowOf(s)!.serving_description, rowOf(s)!.serving_size_grams]).toEqual([null, null]);
+    const allOver = usda.filter((s) => (off(s) ?? 0) > 0.1);
+    const s = built.header.serving;
+    const OVER = 'null: label calories more than 10% off';
+    expect(
+      (s[OVER] ?? 0) + (s[`${OVER}, label under 50 kcal (FDA rounds it to 5 kcal steps)`] ?? 0),
+    ).toBe(allOver.length);
+  });
+
+  it('an ml product: per 100 ml, the serving in ml, and the description says ml', () => {
+    const ml = usda.filter(
+      (s) => rowOf(s)?.serving_size_grams != null && UNITS[s.serving!.unit] === 'ml',
+    );
+    expect(ml.length).toBeGreaterThan(0);
+    for (const s of ml) {
+      const amount = `${tenth(s.serving!.size!)}\u00a0ml`;
+      expect(rowOf(s)!.serving_description).toBe(
+        s.serving!.household ? `${s.serving!.household} (${amount})` : amount,
+      );
+    }
+  });
+
+  it('kJ without kcal: calories are kJ / 4.184, rounded', () => {
+    const kj = [...usda, ...off].filter(
+      (s) => rowOf(s) && s.kcal.every(([, v]) => v === null) && s.kj[1] !== null,
+    );
+    expect(kj.length).toBeGreaterThan(0);
+    for (const s of kj)
+      expect([rowOf(s)!.calories, rowOf(s)!.energy_from]).toEqual([
+        Math.round(tenth(s.kj[1]!) / 4.184),
+        s.kj[0],
+      ]);
+  });
+
+  it('alcohol: a wine is kept, its alcohol (% by volume x 0.789) counted at 7 kcal a gram', () => {
+    const wine = off.filter(
+      (s) => s.alcoholG > 0 && rowOf(s) && !numbersCanBeTrue(rowOf(s)!, 0, s.polyolsG),
+    );
+    expect(wine.length).toBeGreaterThan(0);
+    for (const s of wine) expect(numbersCanBeTrue(rowOf(s)!, s.alcoholG, s.polyolsG)).toBe(true);
+  });
+
+  it('US only: OFF rows not tagged en:united-states, USDA rows sold elsewhere and discontinued ones are counted out', () => {
+    const offOut = off.filter((s) => !s.us);
+    const usdaOut = usda.filter((s) => !s.us && !s.discontinued);
+    const gone = usda.filter((s) => s.discontinued);
+    expect([offOut.length > 0, usdaOut.length > 0, gone.length > 0]).toEqual([true, true, true]);
+    for (const s of [...offOut, ...usdaOut, ...gone]) expect(rowOf(s)).toBeUndefined();
+    expect(built.header.left_out.off['not sold in the US']).toBe(offOut.length);
+    expect(built.header.left_out['usda-branded']['not sold in the US']).toBe(usdaOut.length);
+    expect(built.header.left_out['usda-branded'].discontinued).toBe(gone.length);
+  });
+
+  it('one row per barcode: a barcode in both sources keeps the USDA row, its leading zeros aside', () => {
+    const pairs = off.filter(
+      (o) =>
+        o.us &&
+        usda.some((u) => rowOf(u) && u.code !== o.code && gtin14(u.code) === gtin14(o.code)),
+    );
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const o of pairs) {
+      const u = usda.find((x) => gtin14(x.code) === gtin14(o.code))!;
+      expect([rowOf(o), rowOf(u)?.barcode]).toEqual([undefined, gtin14(o.code)]);
+    }
+    expect(built.header.left_out.off['barcode kept from USDA Branded']).toBe(pairs.length);
+    const barcodes = built.rows.map((r) => r.barcode).filter((b) => b !== null);
+    expect(new Set(barcodes).size).toBe(barcodes.length);
+  });
+
+  it('one row per code and barcode within a source: the newest stays, the older are counted out', () => {
+    const groups = new Map<string, Source[]>();
+    for (const o of off.filter((s) => s.us && /^\d{8,14}$/.test(s.code))) {
+      groups.set(gtin14(o.code), [...(groups.get(gtin14(o.code)) ?? []), o]);
+    }
+    const twins = [...groups.values()].filter((g) => g.length > 1);
+    // One barcode under two codes (leading zeros), and one code the export lists twice.
+    expect(
+      twins.some((g) => g[0].code !== g[1].code) && twins.some((g) => g[0].code === g[1].code),
+    ).toBe(true);
+    for (const g of twins) {
+      const newest = g.reduce((a, b) => (b.lastModified >= a.lastModified ? b : a));
+      const kept = built.rows.filter((r) => r.barcode === gtin14(newest.code));
+      expect(kept.map((r) => r.source_key)).toEqual([newest.key]);
+      expect(kept[0]).toMatchObject(liveNumbers(newest));
+    }
+    const older = twins.reduce((n, g) => n + g.length - 1, 0);
+    expect(built.header.left_out.off['an older row on the same code or barcode']).toBe(older);
+  });
+
+  it("over 940 kcal per 100 g: left out and counted under the cap's own rule (food-truth.ts:84)", () => {
+    const over = built.header.left_out_examples['over 940 kcal per 100 g'] ?? [];
+    expect(over.length).toBeGreaterThan(0);
+    const count = (k: string) => built.header.left_out[k]['over 940 kcal per 100 g'] ?? 0;
+    expect(count('usda-branded') + count('off')).toBe(over.length);
+    for (const e of over)
+      expect([built.byKey.has(e.source_key), withinHardCaps(e), e.calories > 940]).toEqual([
+        false,
+        false,
+        true,
+      ]);
+  });
+
+  it('no protein, carbohydrate or fat figure: left out and counted, never read as 0 g', () => {
+    const missing = [...usda, ...off].filter(
+      (s) =>
+        s.us &&
+        !s.discontinued &&
+        s.name &&
+        [...s.kcal, s.kj].some(([, v]) => v !== null) &&
+        [s.protein, s.carbs, s.fat].some((v) => v === null),
+    );
+    expect(missing.length).toBeGreaterThan(0);
+    for (const s of missing) expect(rowOf(s)).toBeUndefined();
+    const count = (k: string) =>
+      built.header.left_out[k]['no protein, carbohydrate or fat figure'] ?? 0;
+    expect(count('usda-branded') + count('off')).toBe(missing.length);
+  });
+
+  it('food-truth.ts the other way: every row left out for its numbers fails the TypeScript check', () => {
+    const refused = built.header.left_out_examples['numbers food-truth.ts refuses'] ?? [];
+    expect(refused.length).toBeGreaterThan(0);
+    for (const e of refused) {
+      expect([
+        e.source_key,
+        built.byKey.has(e.source_key),
+        numbersCanBeTrue(e, e.alcohol_g ?? 0, e.polyols_g ?? 0),
+      ]).toEqual([e.source_key, false, false]);
+    }
+  });
+
+  it('the OFF-only cut (ODbL) holds every off: row of the list and no other', () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'brand-foods-off-')), 'brand-foods-off.jsonl.gz');
+    python(['--off-only', built.path, out]);
+    const lines = gunzipSync(readFileSync(out))
+      .toString('utf8')
+      .split('\n')
+      .filter((l) => l !== '');
+    const head = JSON.parse(lines[0]) as {
+      files: { source: string }[];
+      rows: number;
+      from_list_sha256: string;
+    };
+    const want = built.rows.filter((r) => r.source_key.startsWith('off:'));
+    expect(want.length).toBeGreaterThan(0);
+    expect(lines.slice(1).map((l) => JSON.parse(l) as Row)).toEqual(want);
+    expect([head.rows, head.files.map((f) => f.source), head.from_list_sha256]).toEqual([
+      want.length,
+      ['off'],
+      sha256(built.gz),
+    ]);
+  });
+});
