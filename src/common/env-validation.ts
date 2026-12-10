@@ -2378,6 +2378,15 @@ export const ENV_RULES: EnvRule[] = [
       'SC-PUSH: space chat push (collapsing unread notification, reply and High alert priority).',
   },
   {
+    name: 'FEATURE_COMMUNITY_MENTIONS',
+    values: ['true', 'false'],
+    unsetIs: 'off',
+    tier: 'optional',
+    default: 'unset → off (only "true")',
+    reason:
+      'COMMUNITY-MENTIONS-BE: a space message stores whom it names; the Activity Mentions filter and the mention push.',
+  },
+  {
     name: 'FEATURE_MWB_AI_LIVE_CREATE',
     values: ['true', 'false'],
     unsetIs: 'off',

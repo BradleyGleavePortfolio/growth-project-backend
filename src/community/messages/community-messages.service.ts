@@ -61,6 +61,7 @@ import {
   SPACE_SAFETY_ALERT_PUSH_BODY,
 } from '../../notifications/push/lock-screen-copy';
 import { IDEMPOTENCY_KEY_REUSED, keyedMessageId } from './message-idempotency';
+import { type MessageMention, mentionsOn } from './community-message-mentions';
 
 /** SC-BE3: a photo message as the send route takes it. */
 export interface ImageSend {
@@ -232,6 +233,7 @@ export class CommunityMessagesService {
     voice?: Map<string, ChatVoiceNote>,
     chat?: ChatOf,
     images?: Map<string, ChatImage>,
+    mentions?: Map<string, MessageMention[]>,
   ): MessageRow {
     if (coachRemoved(m) && chat) return this.placeholder(m, chat, true);
     return {
@@ -255,6 +257,8 @@ export class CommunityMessagesService {
       ...(chat ? chat(m) : {}),
       // SC-BE3: only on kind 'image' rows (other shapes are unchanged).
       ...(m.kind === 'image' ? { image: (!m.deleted_at && images?.get(m.id)) || null } : {}),
+      // COMMUNITY-MENTIONS-BE: absent with the switch off (mentionsOf gives no map); none on a deleted row.
+      ...(mentions ? { mentions: (!m.deleted_at && mentions.get(m.id)) || [] } : {}),
     };
   }
 
@@ -285,6 +289,7 @@ export class CommunityMessagesService {
       voice_note: null,
       ...(withSender ? { sender: row.sender, parent: null } : {}),
       ...(m.kind === 'image' ? { image: null } : {}),
+      ...(mentionsOn() ? { mentions: [] } : {}),
       removed_at: m.deleted_at.toISOString(),
       removed_by: row.removed_by ?? { role: 'coach', user_id: m.removed_by_user_id, name: '' },
     };
@@ -340,6 +345,7 @@ export class CommunityMessagesService {
     planContext: PlanContextTag | null,
     keyedId: string | null,
     screen: CrisisScreen,
+    mentions: string[],
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     if (!communityImagesEnabled()) throw IMAGE_REJECTED('community.image.disabled');
     if (!isPublishableImageKey(image.key, user.id, cohort.id))
@@ -379,6 +385,7 @@ export class CommunityMessagesService {
       body,
       planContext,
       parent,
+      mentions,
       image: { key: image.key, width: image.width, height: image.height, sizeBytes: size },
       publish: () => images.publish(image.key),
     };
@@ -391,6 +398,22 @@ export class CommunityMessagesService {
         throw IMAGE_REJECTED('community.image.key_used');
       throw e;
     }
+  }
+
+  /**
+   * COMMUNITY-MENTIONS-BE: whom these rows name, as `user` may see them now (community-message-mentions.ts); no map
+   * (no `mentions` key) with the switch off. A deleted or removed row, or any row read from `outside` the space
+   * (Rule D), names nobody.
+   */
+  private async mentionsOf(
+    user: User,
+    cohort: CommunityCohort,
+    rows: CommunityMessage[],
+    outside = false,
+  ): Promise<Map<string, MessageMention[]> | undefined> {
+    if (!mentionsOn()) return undefined;
+    const live = outside ? [] : rows.filter((m) => !m.deleted_at).map((m) => m.id);
+    return this.repo.mentionsFor(user.id, cohort.workspace_id, live);
   }
 
   /**
@@ -603,6 +626,7 @@ export class CommunityMessagesService {
     image?: ImageSend,
     highAlert?: boolean,
     idempotencyKey?: string | null,
+    mentioned?: string[],
   ): Promise<CommunityMessageResponse & { high_alert_reach?: number; crisis_flag?: true }> {
     const cohort = await this.access.findCohort(cohortId);
     // Treat a missing cohort and an unauthorised cohort identically (404).
@@ -640,6 +664,12 @@ export class CommunityMessagesService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+    // COMMUNITY-MENTIONS-BE: only after the replay check (a resend answers what was stored, never this list); with
+    // the switch off the list is ignored and nothing is stored.
+    const mentions =
+      mentionsOn() && mentioned?.length
+        ? await this.repo.mentionable(cohort.id, user.id, mentioned)
+        : [];
     const data = {
       workspaceId: cohort.workspace_id,
       cohortId: cohort.id,
@@ -647,9 +677,20 @@ export class CommunityMessagesService {
       body,
       planContext,
       parent,
+      mentions,
     };
     const { row: created, replayed } = image
-      ? await this.createImage(user, cohort, body, parent, image, planContext, keyedId, screen)
+      ? await this.createImage(
+          user,
+          cohort,
+          body,
+          parent,
+          image,
+          planContext,
+          keyedId,
+          screen,
+          mentions,
+        )
       : keyedId
         ? await this.repo.createKeyedCohortMessage(keyedId, data)
         : { row: await this.repo.createCohortMessage(data), replayed: false };
@@ -688,7 +729,13 @@ export class CommunityMessagesService {
     // forget after the write; never blocks or fails the send.
     void this.pushCohortMessage(created, cohort.workspace_id, created.cohort_id ?? cohort.id);
     const sent = CommunityMessageResponseSchema.parse({
-      message: this.view(created, undefined, undefined, await this.imagesOf([created])),
+      message: this.view(
+        created,
+        undefined,
+        undefined,
+        await this.imagesOf([created]),
+        await this.mentionsOf(user, cohort, [created]),
+      ),
     });
     return { ...sent, ...(alert ? { high_alert_reach: alert.reach } : {}), ...crisisField(screen) };
   }
@@ -716,7 +763,13 @@ export class CommunityMessagesService {
       photo;
     if (!same) throw new ConflictException(IDEMPOTENCY_KEY_REUSED);
     const first = CommunityMessageResponseSchema.parse({
-      message: this.view(row, undefined, undefined, await this.imagesOf([row])),
+      message: this.view(
+        row,
+        undefined,
+        undefined,
+        await this.imagesOf([row]),
+        await this.mentionsOf(user, cohort, [row]),
+      ),
     });
     return {
       ...first,
@@ -787,13 +840,14 @@ export class CommunityMessagesService {
     // Block filter AFTER the cursor is computed from the unfiltered page, so
     // pagination stays stable and a hidden row never becomes the cursor.
     const visible = await this.safety.filterBlocked(user.id, rows, (m) => m.sender_id, placeOf);
-    const [voice, chat, images] = await Promise.all([
+    const [voice, chat, images, mentions] = await Promise.all([
       this.voiceOf(user, visible),
       this.chatOf(user, cohort, visible),
       this.imagesOf(visible),
+      this.mentionsOf(user, cohort, visible),
     ]);
     return MessageRowListSchema.parse({
-      messages: visible.map((m) => this.view(m, voice, chat, images)),
+      messages: visible.map((m) => this.view(m, voice, chat, images, mentions)),
       next_before: next,
     });
   }
@@ -821,12 +875,15 @@ export class CommunityMessagesService {
     if (!member && !outside) throw new NotFoundException(NOT_FOUND);
     // Two-way block: a direct id read cannot go around the list filter.
     await this.safety.assertVisibleTo(user.id, m.sender_id, NOT_FOUND, placeOf(m));
-    const [voice, chat, images] = await Promise.all([
+    const [voice, chat, images, mentions] = await Promise.all([
       this.voiceOf(user, [m]),
       this.chatOf(user, cohort, [m], outside),
       this.imagesOf([m]),
+      this.mentionsOf(user, cohort, [m], outside),
     ]);
-    return MessageRowResponseSchema.parse({ message: this.view(m, voice, chat, images) });
+    return MessageRowResponseSchema.parse({
+      message: this.view(m, voice, chat, images, mentions),
+    });
   }
 
   async edit(
@@ -892,7 +949,13 @@ export class CommunityMessagesService {
     );
     // FX-1139 (C-2): a live photo keeps its `image` on the edit answer, as on GET.
     const edited = CommunityMessageResponseSchema.parse({
-      message: this.view(updated, undefined, undefined, await this.imagesOf([updated])),
+      message: this.view(
+        updated,
+        undefined,
+        undefined,
+        await this.imagesOf([updated]),
+        await this.mentionsOf(user, cohort, [updated]),
+      ),
     });
     return { ...edited, ...crisisField(screen) };
   }
@@ -952,7 +1015,7 @@ export class CommunityMessagesService {
   ): Promise<CommunityMessageResponse> {
     const message = coachRemoved(m)
       ? this.placeholder(m, await this.chatOf(user, cohort, [m]), false)
-      : this.view(m);
+      : this.view(m, undefined, undefined, undefined, await this.mentionsOf(user, cohort, [m]));
     return MessageRowResponseSchema.parse({ message });
   }
 

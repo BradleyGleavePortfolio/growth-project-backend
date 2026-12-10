@@ -147,6 +147,7 @@ describe('COMMUNITY-ACTIVITY-BE: routes, wiring and contract', () => {
       items: [],
       next_before: null,
       unread_count: 0,
+      mentions: false,
     });
     expect(calls).toEqual(['$queryRaw']);
     const empty = service([]);
@@ -186,12 +187,24 @@ describe('COMMUNITY-ACTIVITY-BE: routes, wiring and contract', () => {
       thread_message_id: MSG,
       actor: { id: 'user-maya', name: 'Maya', is_coach: false, avatar_url: null },
     };
-    const page = { filter: 'all', items: [item], next_before: null, unread_count: 3 };
+    const page = {
+      filter: 'all',
+      items: [item],
+      next_before: null,
+      unread_count: 3,
+      mentions: true,
+    };
     expect(ActivityPageSchema.parse(page)).toEqual(page);
+    // COMMUNITY-MENTIONS-BE: every page says whether the Mentions filter is served.
+    const { mentions: _served, ...unsaid } = page;
+    expect(() => ActivityPageSchema.parse(unsaid)).toThrow();
     expect(() => ActivityPageSchema.parse({ ...page, total: 1 })).toThrow();
     expect(() =>
       ActivityPageSchema.parse({ ...page, items: [{ ...item, kind: 'reaction' }] }),
     ).toThrow();
+    expect(
+      ActivityPageSchema.parse({ ...page, items: [{ ...item, kind: 'mention' }] }).items[0].kind,
+    ).toBe('mention');
     expect(() => ActivityPageSchema.parse({ ...page, unread_count: 100 })).toThrow();
     expect(
       ActivityReadSchema.parse({ read_at: '2026-12-01T10:00:00.000Z', unread_count: 0 }),
