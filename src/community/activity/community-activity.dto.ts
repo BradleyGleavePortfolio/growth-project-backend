@@ -84,6 +84,9 @@ export const ActivityPageSchema = z
     next_before: z.string().nullable(),
     /** The Activity segment's badge: unread rows of every kind (whatever the filter), at most 99. */
     unread_count: z.number().int().min(0).max(99),
+    /** COMMUNITY-MENTIONS-BE: true while the Mentions filter is served (FEATURE_COMMUNITY_MENTIONS); the phone shows
+     *  its chip only then. */
+    mentions: z.boolean(),
   })
   .strict();
 export type ActivityPage = z.infer<typeof ActivityPageSchema>;
