@@ -331,7 +331,7 @@ def postgres_estimate(rows, text, numbers):
 
 
 def write_list(out_path, header, lines):
-    with open(out_path, 'wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0, compresslevel=9) as gz:
+    with open(out_path, 'wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, compresslevel=9) as gz:
         gz.write((json.dumps(header, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8'))
         for line in lines:
             gz.write(line.encode('utf-8') + b'\n')
