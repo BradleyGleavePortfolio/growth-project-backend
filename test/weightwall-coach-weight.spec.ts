@@ -504,3 +504,52 @@ it.each(OWN_READS)(
     expect(seen(await read(await routes({ weighIns: false })))).not.toEqual([]);
   },
 );
+
+// WEIGHTWALL-SEEN: the coach AI drafts send and store ISO times (generated_at among them) that carry the
+// clock's seconds, so at hh:mm:21.9xx a time holds "21.9", the device body fat. A time is never a weight.
+// Only Date is faked; the real clock is back after each case.
+const clockAt = (iso: string) =>
+  jest.useFakeTimers({
+    now: new Date(iso),
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'requestIdleCallback',
+      'cancelIdleCallback',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+
+describe('WEIGHTWALL a clock time is never a weight', () => {
+  afterEach(() => jest.useRealTimers());
+
+  describe.each(['2026-12-07T21:11:21.950Z', '2026-12-07T21:11:22.950Z'])('clock at %s', (now) => {
+    it.each(COACH_READS.filter(([path]) => path.startsWith('POST /coach/ai/')))(
+      '%s: a sub-coach without a delegation for the client: no weight',
+      async (_path, read) => {
+        clockAt(now);
+        expect(seen(await run(read, await routes({ weighIns: true }), SUB))).toEqual([]);
+      },
+    );
+  });
+
+  it('body fat 21.9 between two ISO times, as a device sample writes it: seen', () => {
+    const at = new Date('2026-12-07T21:11:21.950Z');
+    expect(seen({ start_at: at, value: 21.9, end_at: at })).toEqual(['21.9']);
+  });
+
+  it('the real clock is back after a frozen case', async () => {
+    const before = Date.now();
+    await new Promise((done) => setTimeout(done, 5));
+    expect(Date.now()).toBeGreaterThan(before);
+  });
+});
