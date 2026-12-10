@@ -54,13 +54,7 @@ export function keptPlaces(
   for (const p of asked) {
     const { start, length } = p;
     const end = start + length;
-    const inside =
-      Number.isInteger(start) &&
-      Number.isInteger(length) &&
-      start >= 0 &&
-      length > 1 &&
-      end <= body.length;
-    if (!inside || body[start] !== '@') continue;
+    if (body[start] !== '@') continue;
     if (body.slice(start + 1, end) !== names.get(p.user_id)) continue;
     if (kept.some((k) => start < k.start + k.length && k.start < end)) continue;
     kept.push(p);
