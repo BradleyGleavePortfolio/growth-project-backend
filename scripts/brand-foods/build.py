@@ -30,8 +30,9 @@ fixed part. Every other line is one food, sorted by source_key:
   null when the code is not 8 to 14 digits once leading zeros go), name, brand, category, calories, protein_g,
   carbs_g, fat_g, saturated_fat_g, fiber_g, sugar_g, sodium_mg (per 100 g, or 100 ml), serving_description and
   serving_size_grams (the label serving, in ml for an ml product, whose description then says ml; null and null
-  unless the label's own calories for it agree within 10% with calories x serving / 100; an Open Food Facts row is
-  always null and null, as its CSV export has no calories per serving), energy_from (the figure calories came
+  unless the label's own calories for it agree within 10% with calories x serving / 100, or when the serving is
+  under 0.05 g or ml, which would store 0; an Open Food Facts row is always null and null, as its CSV export has
+  no calories per serving), energy_from (the figure calories came
   from), source_file_date (the input's date: USDA's from its file name, Open Food Facts' from its gzip header).
 Numbers and rounding are scripts/usda-foods/build.py's (the live import's): each figure to 0.1 (JavaScript
 Math.round, halves up), calories and sodium to a whole number, a zero fibre, sugar or sodium stored as null.
@@ -143,6 +144,8 @@ def label_serving(kcal, size, unit, household, label_kcal):
     unit = UNITS.get(unit)
     if unit is None or not size or size <= 0:
         return None, None, 'serving not in g or ml'
+    if tenth(size) <= 0:
+        return None, None, 'serving under 0.05 g or ml'
     expected = kcal * size / 100
     if abs(label_kcal - expected) > SERVING_SHARE * expected:
         small = ', label under 50 kcal (FDA rounds it to 5 kcal steps)' if label_kcal < 50 else ''
