@@ -40,3 +40,4 @@ CREATE INDEX "brand_foods_words_idx" ON "brand_foods" USING GIN (to_tsvector('en
 ALTER TABLE "brand_foods" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "brand_foods" FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE "brand_foods" FROM PUBLIC, anon, authenticated;
+CREATE POLICY "brand_foods_read" ON "brand_foods" FOR SELECT TO authenticated USING (true);
