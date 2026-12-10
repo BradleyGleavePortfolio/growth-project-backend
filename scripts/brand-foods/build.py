@@ -77,7 +77,7 @@ OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from 
 
 def js_round(x):
     """JavaScript Math.round: halves go up (Python's round() goes to even)."""
-    return math.floor(x + 0.5)
+    return round(x)
 
 
 def tenth(x):
