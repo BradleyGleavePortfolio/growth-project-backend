@@ -1339,6 +1339,47 @@ const ROWS: RegisteredReader[] = [
     allNa(NA_CHECK),
   ),
 
+  // ── Public space link preview (COMMUNITY-PUBLIC-PREVIEW-BE, Style 1) ─────────────────────────────────────
+  r(
+    'community/public-spaces/community-public-preview.service.ts',
+    'CommunityPublicPreviewService.find',
+    ['CommunityMessage'],
+    'shown',
+    "a public space's link preview (GET /api/public/spaces/:token, GET /s/:token): the community coach's own top-level text posts, the latest 20, to anyone with the link, exactly as the coach typed them (#ALM-E80)",
+    {
+      block:
+        "n/a: no sign-in; every caller, signed in or not, gets what a signed-out stranger gets, and the only author read is the community's coach (a client cannot block their own coach); CommunityPublicPreviewController.get is EXEMPT in community-block-two-way.spec.ts",
+      ban: "n/a: the only author read is the community's coach (sender_id = the workspace's coach_id), who cannot be banned from his own community",
+      removed:
+        "deleted_at null and visibility 'active' (the author's delete and a coach removal both hide it)",
+      departed:
+        "n/a: the only author read is the community's coach, in his own public, active space (takesLink)",
+    },
+    {
+      covered:
+        "test/rls/community-public-preview-rls.spec.ts (live: only the coach's posts; no member's name, id, photo or words in the JSON or the page outside the coach's own text)",
+    },
+  ),
+  r(
+    'community/public-spaces/community-public-preview.service.ts',
+    'CommunityPublicPreviewService.counts',
+    ['CommunityMessage', 'CommunityResponse'],
+    'shown',
+    "the preview's reply count and reaction counts by kind under each coach post: numbers only, never who and never words",
+    {
+      block:
+        'n/a: the same numbers for every caller, signed in or not (no viewer is read), and they name no one; a signed-in viewer in a block with a replier sees the number a stranger sees',
+      ban: 'SQL: app.community_author_unbanned on each reply and each reaction',
+      removed:
+        "replies: deleted_at null and visibility 'active'; reactions: an unreact deletes the row",
+      departed: 'SQL: app.community_author_stays on each reply and each reaction',
+    },
+    {
+      covered:
+        'test/rls/community-public-preview-rls.spec.ts (live: a deleted reply and a banned member add nothing)',
+    },
+  ),
+
   // ── Community coach inbox and AI triage ──────────────────────────────────────────────────────────
   r(
     'community/inbox/community-coach-inbox.repository.ts',
