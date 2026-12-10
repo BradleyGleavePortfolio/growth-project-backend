@@ -18,10 +18,10 @@ import zipfile
 
 # USDA Branded fdcIds: a label serving kept (g), one 8% off (kept) and one 17% off (null), an ml serving with and
 # without a household measure (the first shares its barcode with an OFF row), a half to round up, discontinued,
-# sold in New Zealand, no calories, no fat figure, numbers food-truth.ts refuses, over 940 kcal, and a 7-digit code
-# (no barcode).
+# sold in New Zealand, no calories, no fat figure, numbers food-truth.ts refuses, over 940 kcal, a 7-digit code
+# (no barcode), and a 0.015 g sweetener tablet (a serving that rounds to 0 g).
 USDA = ['577616', '2756265', '2757459', '577802', '2652005', '2551708', '2539726', '2182820', '662860', '2642429',
-        '576900', '2416877', '540029']
+        '576900', '2416877', '540029', '2316052']
 # Open Food Facts codes: halves to round up, a product sold only in France, the USDA row's barcode with another
 # leading zero, two codes for one barcode, one code listed twice, kJ without kcal, wine (alcohol), no name, no
 # protein figure, numbers food-truth.ts refuses, no calories, a 16-digit code (no barcode).

@@ -234,7 +234,7 @@ function liveNumbers(s: Source) {
 const UNITS: Record<string, string> = { g: 'g', GRM: 'g', GM: 'g', ml: 'ml', MLT: 'ml' };
 function servingOff(s: Source, calories: number): number | null {
   const v = s.serving;
-  if (!v || v.labelKcal === null || !UNITS[v.unit] || !v.size || v.size <= 0) return null;
+  if (!v || v.labelKcal === null || !UNITS[v.unit] || !v.size || tenth(v.size) <= 0) return null;
   const expected = (calories * v.size) / 100;
   return expected === 0
     ? v.labelKcal === 0
@@ -392,6 +392,21 @@ describe('scripts/brand-foods/build.py — the brand list file from USDA Branded
     expect(
       (s[OVER] ?? 0) + (s[`${OVER}, label under 50 kcal (FDA rounds it to 5 kcal steps)`] ?? 0),
     ).toBe(allOver.length);
+  });
+
+  it('a label serving under 0.05 g (a 0.015 g tablet) would store 0 g: null and null, counted', () => {
+    const tiny = usda.filter(
+      (s) =>
+        rowOf(s) &&
+        s.serving?.labelKcal != null &&
+        UNITS[s.serving.unit] &&
+        s.serving.size! > 0 &&
+        tenth(s.serving.size!) === 0,
+    );
+    expect(tiny.length).toBeGreaterThan(0);
+    for (const s of tiny)
+      expect([rowOf(s)!.serving_description, rowOf(s)!.serving_size_grams]).toEqual([null, null]);
+    expect(built.header.serving['null: serving under 0.05 g or ml']).toBe(tiny.length);
   });
 
   it('an ml product: per 100 ml, the serving in ml, and the description says ml', () => {
