@@ -200,7 +200,6 @@ export class CommunitySpacePushService implements OnModuleInit {
       const mentioned = mentionsOn()
         ? (
             await this.prisma.communityMessageMention.findMany({
-              where: { message_id: m.id },
               select: { user_id: true },
             })
           ).map((r) => r.user_id)
