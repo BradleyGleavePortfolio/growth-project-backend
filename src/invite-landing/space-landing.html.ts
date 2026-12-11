@@ -51,9 +51,7 @@ export function renderSpaceLanding(view: PublicSpacePreview, links: SpaceLanding
         ? play('primary') +
           open(buildAndroidIntentUrl(links.token, links.android_package, links.play_store_url, 's'))
         : appStore + play('outline');
-  const line = [coach.role_line, coach.business_name]
-    .filter((s) => s?.trim())
-    .map((s) => escapeHtml(s ?? ''));
+  const line = [coach.role_line, coach.business_name].filter((s) => s?.trim()).map((s) => s ?? '');
   const post = view.posts[0];
   const latest = post
     ? `
@@ -71,7 +69,7 @@ export function renderSpaceLanding(view: PublicSpacePreview, links: SpaceLanding
   </section>`
     : '';
   return document(
-    escapeHtml(space.name),
+    space.name,
     links.nonce,
     `
   <header class="head">

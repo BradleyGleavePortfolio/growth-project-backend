@@ -89,7 +89,6 @@ export class CommunityPublicPreviewService {
           scope: 'cohort',
           sender_id: space.coach_id,
           parent_message_id: null,
-          plan_context_type: null,
           kind: 'text',
           deleted_at: null,
           visibility: 'active',
@@ -106,7 +105,7 @@ export class CommunityPublicPreviewService {
       shown.map((r) => r.id),
     );
     // The coach's own text goes out exactly as typed (#ALM-E80): no swap, and no post is dropped or held for it.
-    const kept = shown.map((r) => ({ ...r, text: r.body ?? '' }));
+    const kept = shown.map((r) => ({ ...r, text: (r.body ?? '').trim() }));
     const firstName = (coach.name ?? '').trim().split(/\s+/)[0] || 'Coach';
     return {
       space: {
