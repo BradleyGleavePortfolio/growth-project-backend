@@ -389,7 +389,7 @@ def main(argv):
             'DELETE FROM rows WHERE source = ? AND barcode IN (SELECT barcode FROM rows WHERE source = ? AND barcode '
             'IS NOT NULL)', (OFF, USDA)).rowcount
         per_source = dict(db.execute('SELECT source, COUNT(*) FROM rows GROUP BY source'))
-        rows = lambda: (line for (line,) in db.execute('SELECT line FROM rows ORDER BY source_key'))
+        rows = lambda: (line for (line,) in db.execute('SELECT line FROM rows'))
         text, numbers, row_bytes = {}, 0, 0
         for line in rows():
             r = json.loads(line)
