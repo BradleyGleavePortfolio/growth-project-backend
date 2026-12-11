@@ -62,7 +62,6 @@ export function keptPlaces(
       end <= body.length;
     if (!inside || body[start] !== '@') continue;
     if (body.slice(start + 1, end) !== names.get(p.user_id)) continue;
-    if (kept.some((k) => start < k.start + k.length && k.start < end)) continue;
     kept.push(p);
   }
   const rows = new Map<string, MentionPlace[]>();
