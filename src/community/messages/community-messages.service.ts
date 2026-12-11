@@ -258,7 +258,7 @@ export class CommunityMessagesService {
       // SC-BE3: only on kind 'image' rows (other shapes are unchanged).
       ...(m.kind === 'image' ? { image: (!m.deleted_at && images?.get(m.id)) || null } : {}),
       // COMMUNITY-MENTIONS-BE (R1): whom it names and where; [] with the switch off (no map) and on a deleted row.
-      mentions: (!m.deleted_at && mentions?.get(m.id)) || [],
+      ...(mentions ? { mentions: (!m.deleted_at && mentions.get(m.id)) || [] } : {}),
     };
   }
 
@@ -289,7 +289,7 @@ export class CommunityMessagesService {
       voice_note: null,
       ...(withSender ? { sender: row.sender, parent: null } : {}),
       ...(m.kind === 'image' ? { image: null } : {}),
-      mentions: [],
+      ...(mentionsOn() ? { mentions: [] } : {}),
       removed_at: m.deleted_at.toISOString(),
       removed_by: row.removed_by ?? { role: 'coach', user_id: m.removed_by_user_id, name: '' },
     };
