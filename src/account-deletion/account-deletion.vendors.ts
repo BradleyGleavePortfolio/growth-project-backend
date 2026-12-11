@@ -18,8 +18,10 @@ import { isProdLike } from '../common/env-validation';
  * stays in the pending work, like a failure, so the nightly retry erases the
  * person once the keys are set (STORE-B3). Missing keys never prove the vendor
  * was not used: work already pending stays pending, and production and
- * staging always count both as in use. Only on the first attempt, in a
- * deployment with none of the vendor's settings, does a keyless vendor count as
+ * staging always count both as in use, except Crisp while the owner's switch
+ * CRISP_ENABLED is exactly 'false' (#ALM-E86: Crisp is not used). Only on the
+ * first attempt, in a deployment with none of the vendor's settings or with
+ * that switch off for Crisp, does a keyless vendor count as
  * never used (`not_applicable`, a configuration check, not a record of use);
  * a Stripe person with no customer also completes.
  *
@@ -65,15 +67,21 @@ function vendorEnv(): Record<string, string | undefined> {
     CRISP_API_TOKEN: process.env.CRISP_API_TOKEN,
   };
 }
+/** Owner switch #ALM-E86: only the exact string 'false' says Crisp is not used; unset is on. */
+export function crispSwitchOn(): boolean {
+  return process.env.CRISP_ENABLED !== 'false';
+}
 const isSet = (name: string) => !!vendorEnv()[name]?.trim();
-const inUse = (v: KeyedVendor) => isProdLike(process.env.NODE_ENV) || IN_USE_KEYS[v].some(isSet);
+const inUse = (v: KeyedVendor) =>
+  (v !== 'crisp' || crispSwitchOn()) &&
+  (isProdLike(process.env.NODE_ENV) || IN_USE_KEYS[v].some(isSet));
 
 /**
  * Vendors that may hold people's data but cannot be asked to erase it now.
  * The app collects into PostHog and Crisp with its own keys, which the backend
  * cannot see; its release config requires both (mobile
  * scripts/validate-app-config.js), so production and staging count both as in
- * use.
+ * use, except Crisp while CRISP_ENABLED is exactly 'false' (#ALM-E86).
  */
 export function heldVendors(): KeyedVendor[] {
   return KEYED_VENDORS.filter((v) => !ERASURE_KEYS[v].every(isSet) && inUse(v));
