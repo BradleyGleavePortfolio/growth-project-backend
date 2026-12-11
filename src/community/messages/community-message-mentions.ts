@@ -51,6 +51,7 @@ export function keptPlaces(
   names: ReadonlyMap<string, string>,
 ): MentionRow[] {
   const kept: AskedPlace[] = [];
+  const chars = [...body];
   for (const p of asked) {
     const { start, length } = p;
     const end = start + length;
@@ -59,9 +60,9 @@ export function keptPlaces(
       Number.isInteger(length) &&
       start >= 0 &&
       length > 1 &&
-      end <= body.length;
-    if (!inside || body[start] !== '@') continue;
-    if (body.slice(start + 1, end) !== names.get(p.user_id)) continue;
+      end <= chars.length;
+    if (!inside || chars[start] !== '@') continue;
+    if (chars.slice(start + 1, end).join('') !== names.get(p.user_id)) continue;
     if (kept.some((k) => start < k.start + k.length && k.start < end)) continue;
     kept.push(p);
   }
