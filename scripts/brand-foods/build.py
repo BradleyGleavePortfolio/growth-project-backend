@@ -40,10 +40,10 @@ Math.round, halves up), calories and sodium to a whole number, a zero fibre, sug
 Kept: USDA rows sold in the US and not discontinued; Open Food Facts rows tagged en:united-states. Left out and
 counted: no name; no calories; no protein, carbohydrate or fat figure (never read as 0 g); over 940 kcal per 100 g;
 numbers src/food/food-truth.ts refuses; an impossible amount BRAND-TABLE-BE's loader refuses (a written sodium over
-100,000 mg, or sugar, saturated fat or fibre over 100 g; an amount at the limit is kept). Then one row per code and
-per barcode, all from one source: within a source the newest stays (USDA publicationDate, OFF last_modified_t, then
-the later line) and the older is counted out; on a barcode in both sources the USDA row stays and the OFF row is
-counted out.
+100,000 mg, or sugar, saturated fat or fibre over 100 g; an amount at the limit is kept); a name over 500 characters
+(JavaScript's length, in UTF-16 units, as that loader counts it). Then one row per code and per barcode, all from one
+source: within a source the newest stays (USDA publicationDate, OFF last_modified_t, then the later line) and the
+older is counted out; on a barcode in both sources the USDA row stays and the OFF row is counted out.
 """
 import csv
 import gzip
@@ -79,6 +79,7 @@ OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from 
 # BRAND-TABLE-BE's loader (scripts/load-brand-foods.ts) refuses these per 100 g; the written (rounded) amount is judged.
 IMPOSSIBLE = 'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g'
 LIMITS = (('sodium_mg', 100000), ('sugar_g', 100), ('saturated_fat_g', 100), ('fiber_g', 100))
+LONG_NAME, MAX_NAME = 'a name over 500 characters', 500
 
 
 def js_round(x):
@@ -89,6 +90,11 @@ def js_round(x):
 def tenth(x):
     """The live import's getNutrient: Math.round(value * 10) / 10."""
     return js_round(x * 10) / 10
+
+
+def js_length(text):
+    """JavaScript's string length, as the loader counts a name: UTF-16 units (a character outside the BMP is two)."""
+    return len(text.encode('utf-16-le', 'surrogatepass')) // 2
 
 
 def barcode(code):
@@ -187,6 +193,8 @@ def make_row(f, counts, serving, examples, by_field):
         rule = IMPOSSIBLE
         for k in over:
             count(by_field, k)
+    if rule is None and js_length(row['name']) > MAX_NAME:
+        rule = LONG_NAME
     if rule:
         examples.setdefault(rule, []).append({k: row[k] for k in ('source_key', 'calories', 'protein_g', 'carbs_g',
                                                                    'fat_g', 'fiber_g', *over)}
