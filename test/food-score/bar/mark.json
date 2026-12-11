@@ -1,0 +1,16 @@
+{
+  "about": "The food search bar's pass mark and floors, per group, counted over recorded rows (test/rls/food-bar.spec.ts).",
+  "mark": {
+    "brand": 13,
+    "store": 13,
+    "chain": 18,
+    "misspelled": 16
+  },
+  "floors": {
+    "brand": 0,
+    "store": 0,
+    "chain": 0,
+    "misspelled": 0
+  },
+  "note": "mark: the owner's bar for food search before launch (#ALM-E94, ledger 7498189078: MyFitnessPal-level food search as the bare minimum); brand 13 of 14, and store, chain and misspelled each their rows minus ceil(rows / 8) (OR-1210-13 point 5); printed beside the score, never fails the spec; below it is not \"done\" without the owner's word. floors: the score at base 06dbe5ef, which the spec fails below; raise a floor when search gets better, never lower it."
+}
