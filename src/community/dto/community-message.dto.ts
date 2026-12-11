@@ -95,7 +95,7 @@ export class CreateMessageDto {
   @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
-  mentions?: MentionPlaceDto[];
+  mentioned_user_ids?: MentionPlaceDto[];
 }
 
 /** POST /community/cohorts/:cohortId/images/upload-url — SC-BE3. */

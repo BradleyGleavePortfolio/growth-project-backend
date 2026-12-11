@@ -70,7 +70,7 @@ export class CommunityMessagesController {
       image,
       body.high_alert,
       key,
-      body.mentions,
+      body.mentioned_user_ids,
     );
   }
 
