@@ -1,0 +1,7 @@
+test/community/public-spaces/
+test/community/cohorts/
+test/community/access/
+test/community/safety/community-block-two-way.spec.ts
+test/privacy-pages-160.spec.ts
+test/trust-pages.spec.ts
+test/ls1187-policy-review.spec.ts
