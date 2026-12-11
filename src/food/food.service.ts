@@ -446,6 +446,7 @@ function rankFoodResults(
     .filter((w) => w && !brands.words.has(foldWord(w)) && !brands.storeWords.has(foldWord(w)))
     .join(' ');
   const brandNamed = (item: FoodResult) =>
+    !!item.brand_or_restaurant ||
     (!!item.brand_or_restaurant &&
       foldedWords(item.brand_or_restaurant).some((w) => brands.words.has(w))) ||
     brandOfTypedStore(item.brand_or_restaurant, brands.stores);
