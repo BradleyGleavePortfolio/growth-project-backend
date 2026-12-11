@@ -405,8 +405,6 @@ export class CommunityMessagesRepository {
           WHERE "message_id" = ${m.id}::uuid RETURNING "user_id"`;
         return m;
       }
-      await tx.communityMessageMention.deleteMany({ where: { message_id: m.id } });
-      await this.writeMentions(tx, m, cohortId, ask);
       return m;
     });
   }
