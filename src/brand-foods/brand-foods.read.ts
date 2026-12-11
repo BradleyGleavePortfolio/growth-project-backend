@@ -48,7 +48,7 @@ const COLUMNS = Prisma.sql`b."source_key", b."barcode", b."name", b."brand", b."
   b."protein_g", b."carbs_g", b."fat_g", b."saturated_fat_g", b."fiber_g", b."sugar_g", b."sodium_mg",
   b."serving_description", b."serving_size_grams", to_char(b."source_file_date", 'YYYY-MM-DD') AS "source_file_date"`;
 /** brand_foods_words_idx's expression (migration 20270502012700), so the planner uses the index. */
-const DOCUMENT = Prisma.sql`to_tsvector('english'::regconfig, b."name" || ' ' || coalesce(b."brand", ''))`;
+const DOCUMENT = Prisma.sql`to_tsvector('english'::regconfig, b."name")`;
 
 /** The typed words, lower case: runs of letters and digits, at most MAX_WORDS of the first MAX_TYPED characters. */
 export function brandSearchWords(text: string): string[] {
