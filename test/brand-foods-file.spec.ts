@@ -54,6 +54,7 @@ interface Header {
   rows: number;
   rows_per_source: Record<string, number>;
   left_out: Record<string, Record<string, number>>;
+  left_out_by_field?: Record<string, Record<string, Record<string, number>>>;
   serving: Record<string, number>;
   left_out_examples: Record<string, Example[]>;
   size: { rows: number; row_bytes: number; postgres_estimate: { total_bytes: number[] } };
@@ -516,6 +517,48 @@ describe('scripts/brand-foods/build.py — the brand list file from USDA Branded
     const count = (k: string) =>
       built.header.left_out[k]['no protein, carbohydrate or fat figure'] ?? 0;
     expect(count('usda-branded') + count('off')).toBe(missing.length);
+  });
+
+  // OR-1210-17 item 3: the brand table's loader (b#1290, scripts/load-brand-foods.ts) refuses sodium over 100,000 mg
+  // and sugar, saturated fat or fibre over 100 g per 100 g. The row's written (rounded) amount is judged, as the
+  // loader reads it; an amount at the limit itself is kept.
+  const LIMITS = { sodium_mg: 100000, sugar_g: 100, saturated_fat_g: 100, fiber_g: 100 } as const;
+  const FIELDS = Object.keys(LIMITS) as (keyof typeof LIMITS)[];
+  const IMPOSSIBLE =
+    'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g';
+  // A fixture food every earlier rule keeps: US, current, named, with energy and the three macros, numbers true.
+  const keptBefore = (s: Source) =>
+    s.us &&
+    !s.discontinued &&
+    s.name !== '' &&
+    [...s.kcal, s.kj].some(([, v]) => v !== null) &&
+    [s.protein, s.carbs, s.fat].every((v) => v !== null) &&
+    numbersCanBeTrue(liveNumbers(s), s.alcoholG, s.polyolsG);
+  const overLimit = (s: Source) => FIELDS.filter((k) => (liveNumbers(s)[k] ?? 0) > LIMITS[k]);
+
+  it('an impossible amount (sodium over 100,000 mg; sugar, saturated fat or fibre over 100 g): left out and counted by source and field; the limit itself is kept', () => {
+    const foods = [...usda, ...off].filter(keptBefore);
+    const over = foods.filter((s) => overLimit(s).length > 0);
+    const atLimit = foods.filter(
+      (s) => overLimit(s).length === 0 && FIELDS.some((k) => liveNumbers(s)[k] === LIMITS[k]),
+    );
+    expect([
+      ...['usda-branded:', 'off:'].map((p) => over.some((s) => s.key.startsWith(p))),
+      over.some((s) => overLimit(s).length > 1),
+      atLimit.length > 0,
+    ]).toEqual([true, true, true, true]);
+    for (const s of over) expect([s.key, rowOf(s)]).toEqual([s.key, undefined]);
+    for (const s of atLimit) expect([s.key, rowOf(s) !== undefined]).toEqual([s.key, true]);
+    const want: Record<string, Record<string, number>> = { 'usda-branded': {}, off: {} };
+    for (const s of over) {
+      const by = want[s.key.split(':')[0]];
+      for (const k of overLimit(s)) by[k] = (by[k] ?? 0) + 1;
+    }
+    expect(built.header.left_out_by_field?.[IMPOSSIBLE]).toEqual(want);
+    const count = (k: string) => built.header.left_out[k][IMPOSSIBLE] ?? 0;
+    expect([count('usda-branded'), count('off')]).toEqual(
+      ['usda-branded:', 'off:'].map((p) => over.filter((s) => s.key.startsWith(p)).length),
+    );
   });
 
   it('food-truth.ts the other way: every row left out for its numbers fails the TypeScript check', () => {
