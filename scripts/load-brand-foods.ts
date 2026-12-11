@@ -21,12 +21,17 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { readFileSync } from 'fs';
 import { gunzipSync } from 'zlib';
+import { ENERGY_GAP_KCAL, MAX_KCAL_PER_100G } from '../src/food/food-truth';
 
 export const BATCH_SIZE = 500;
 /** FoodService's HUNDRED_GRAMS and load-usda-foods.ts's: a food with no serving is 100 g. */
 export const HUNDRED_GRAMS = '100\u00a0g';
-/** src/food/food-truth.ts:7-9 (copied, not imported: src/food is another job's): figures a food can really have. */
-const MAX_KCAL_PER_100G = 900;
+/**
+ * Calories: src/food/food-truth.ts's own cap, imported, never copied (OR-1210-17): withinHardCaps refuses a food over
+ * MAX_KCAL_PER_100G + ENERGY_GAP_KCAL kcal per 100 g. The two bounds below stay the loader's own: 100 g a figure
+ * (food-truth.ts caps protein, carbs and fat there too, but not saturated fat, fibre or sugar) and the sodium bound.
+ */
+const KCAL_CAP = MAX_KCAL_PER_100G + ENERGY_GAP_KCAL;
 const MAX_G_PER_100G = 100;
 const MAX_SODIUM_MG_PER_100G = 100_000;
 /**
@@ -84,7 +89,7 @@ export class BadRow extends Error {
   }
 }
 
-const KEY = /^(usda-branded:[1-9]\d{0,9}|off:\d{1,14})$/;
+const KEY = /^(usda-branded:[1-9]\d{0,9}|off:\d{1,40})$/;
 const text = (v: unknown, max: number) =>
   typeof v === 'string' && v.trim() !== '' && v.length <= max;
 const figure = (v: unknown, max: number): v is number =>
@@ -111,8 +116,7 @@ function rowOf(raw: Record<string, unknown>): BrandFoodRow {
   if (!text(raw.name, 500)) fail('name is empty or not text');
   for (const k of ['brand', 'category'] as const)
     if (!(raw[k] === null || text(raw[k], 500))) fail(`${k} is not null or text`);
-  if (!figure(raw.calories, MAX_KCAL_PER_100G))
-    fail(`calories is not a number from 0 to ${MAX_KCAL_PER_100G}`);
+  if (!figure(raw.calories, KCAL_CAP)) fail(`calories is not a number from 0 to ${KCAL_CAP}`);
   for (const k of ['protein_g', 'carbs_g', 'fat_g'] as const) {
     if (!figure(raw[k], MAX_G_PER_100G)) fail(`${k} is not a number from 0 to ${MAX_G_PER_100G}`);
   }
