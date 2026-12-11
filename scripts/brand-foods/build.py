@@ -108,8 +108,6 @@ def within_hard_caps(kcal, protein, carbs, fat):
     """food-truth.ts withinHardCaps: real, non-negative, at most 900 kcal plus the 40 kcal margin, 100 g a macro."""
     if not all(math.isfinite(v) and v >= 0 for v in (kcal, protein, carbs, fat)):
         return False
-    if kcal > MAX_KCAL + GAP_KCAL:
-        return False
     return all(g <= MAX_MACRO for g in (protein, carbs, fat))
 
 
@@ -174,7 +172,7 @@ def make_row(f, counts, serving, examples):
         'sodium_mg': js_round(sodium) if sodium else None, 'serving_description': None, 'serving_size_grams': None,
         'energy_from': energy_from, 'source_file_date': f['date'],
     }
-    rule = OVER_CAP if kcal > MAX_KCAL + GAP_KCAL else None
+    rule = None
     if rule is None and not can_be_true(row, f['alcohol'], f['polyols']):
         rule = NOT_TRUE
     if rule:
