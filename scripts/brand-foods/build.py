@@ -91,7 +91,7 @@ def barcode(code):
     code = (code or '').strip()
     if not code.isdigit() or not code.isascii() or len(code) < 8 or not 1 <= len(code.lstrip('0')) <= 14:
         return None
-    return code.lstrip('0').zfill(14)
+    return code
 
 
 def calories(kcal, kj):
