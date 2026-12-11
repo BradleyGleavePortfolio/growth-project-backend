@@ -146,7 +146,7 @@ export async function mentionsFor(
       AND app.community_can_access(mm."cohort_id", mm."user_id")
       AND NOT EXISTS (SELECT 1 FROM "community_space_reads" r
                       WHERE r."cohort_id" = mm."cohort_id" AND r."user_id" = mm."user_id" AND r."left_at" IS NOT NULL)
-      AND NOT app.users_in_block(${viewerId}, mm."user_id")
+      AND NOT app.users_in_block(mm."author_id", mm."user_id")
     ORDER BY mm."created_at", mm."user_id"`;
   if (rows.length === 0) return out;
   const full = await fullNamesFor(
