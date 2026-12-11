@@ -193,8 +193,6 @@ def make_row(f, counts, serving, examples, by_field):
         rule = IMPOSSIBLE
         for k in over:
             count(by_field, k)
-    if rule is None and js_length(row['name']) > MAX_NAME:
-        rule = LONG_NAME
     if rule:
         examples.setdefault(rule, []).append({k: row[k] for k in ('source_key', 'calories', 'protein_g', 'carbs_g',
                                                                    'fat_g', 'fiber_g', *over)}
