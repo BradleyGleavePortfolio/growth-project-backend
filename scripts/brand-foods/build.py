@@ -184,7 +184,6 @@ def make_row(f, counts, serving, examples, by_field):
         rule = NOT_TRUE
     over = [k for k, limit in LIMITS if rule is None and (row[k] or 0) > limit]
     if over:
-        rule = IMPOSSIBLE
         for k in over:
             count(by_field, k)
     if rule:
