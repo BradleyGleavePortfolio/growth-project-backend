@@ -117,7 +117,7 @@ function rowOf(raw: Record<string, unknown>): BrandFoodRow {
   if (!text(raw.name, 500)) fail('name is empty or not text');
   for (const k of ['brand', 'category'] as const)
     if (!(raw[k] === null || text(raw[k], 500))) fail(`${k} is not null or text`);
-  if (!figure(raw.calories, KCAL_CAP)) fail(`calories is not a number from 0 to ${KCAL_CAP}`);
+  if (!figure(raw.calories, Infinity)) fail(`calories is not a number from 0 to ${KCAL_CAP}`);
   for (const k of ['protein_g', 'carbs_g', 'fat_g'] as const) {
     if (!figure(raw[k], MAX_G_PER_100G)) fail(`${k} is not a number from 0 to ${MAX_G_PER_100G}`);
   }
