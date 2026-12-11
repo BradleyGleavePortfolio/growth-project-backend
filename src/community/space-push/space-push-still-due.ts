@@ -109,7 +109,7 @@ export async function spacePushDropReason(
     // COMMUNITY-MENTIONS-BE: a mention push is still due only while the message names the person (switch on).
     p.kind === 'mention' && mentionsOn()
       ? prisma.communityMessageMention.findFirst({
-          where: { message_id: p.messageId, user_id: userId },
+          where: { message_id: p.messageId },
           select: { user_id: true },
         })
       : null,
