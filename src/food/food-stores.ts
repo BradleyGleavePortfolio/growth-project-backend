@@ -11,7 +11,6 @@ export interface StoreBrand {
 
 export const STORE_BRANDS: readonly StoreBrand[] = [
   // https://www.costco.com/kirkland-signature.html (read 2026-12-10): Costco's own brand.
-  { names: ['costco'], brand: 'Kirkland Signature' },
   // https://www.samsclub.com/browse/members-mark/1593 (read 2026-12-10): Sam's Club's own brand.
   { names: ["sam's club", 'sams club'], brand: "Member's Mark" },
 ];
