@@ -66,6 +66,7 @@ export function keptPlaces(
     kept.push(p);
   }
   const rows = new Map<string, MentionPlace[]>();
+  for (const p of asked) if (names.has(p.user_id)) rows.set(p.user_id, []);
   for (const { user_id, start, length } of kept)
     rows.set(user_id, [...(rows.get(user_id) ?? []), { start, length }]);
   return [...rows].map(([user_id, places]) => ({
