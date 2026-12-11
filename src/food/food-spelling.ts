@@ -180,7 +180,7 @@ export function brandedQuery(
   listedBrands: readonly (string | null)[],
 ): string | null {
   const store = storeBrandQuery(query);
-  if (store) return store;
+  if (store || query) return store ?? query;
   const listed = new Set(listedBrands.flatMap((b) => (b ? foldedWords(b) : [])));
   return [...typedBrandWords(query, vocab)].some((w) => vocab.brandWords.has(w) || listed.has(w))
     ? query
