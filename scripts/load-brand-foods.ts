@@ -90,7 +90,7 @@ export class BadRow extends Error {
   }
 }
 
-const KEY = /^(usda-branded:[1-9]\d{0,9}|off:\d{1,40})$/;
+const KEY = /^(usda-branded:[1-9]\d{0,9}|off:.+)$/;
 const text = (v: unknown, max: number) =>
   typeof v === 'string' && v.trim() !== '' && v.length <= max;
 const figure = (v: unknown, max: number): v is number =>
