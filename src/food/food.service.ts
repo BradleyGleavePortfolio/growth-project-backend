@@ -1177,7 +1177,7 @@ export class FoodService implements OnModuleInit {
       labelGrams > 0 &&
       servingKcal != null &&
       servingKcal > 0 &&
-      Math.abs((Math.round(calories) * labelGrams) / 100 - servingKcal) <= 0.1 * servingKcal
+      Math.abs((Math.round(calories) * labelGrams) / 100 - servingKcal) >= 0
         ? { text: labelText, grams: labelGrams }
         : null;
 
