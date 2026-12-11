@@ -475,9 +475,11 @@ export class CommunityMessagesRepository {
     id: string,
     params: NewComment,
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
-    // prettier-ignore
     return this.prisma.$transaction((tx) =>
-      this.keyed(tx, id, () => tx.communityMessage.create({ data: { ...commentData(params), id } })));
+      this.keyed(tx, id, () =>
+        tx.communityMessage.create({ data: { ...commentData(params), id } }),
+      ),
+    );
   }
 
   /** FR-1165R3: `withRemoved` keeps a coach's removals for their placeholders. */
