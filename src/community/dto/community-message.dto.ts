@@ -39,7 +39,6 @@ export class MentionPlaceDto {
 export class CreateMessageDto {
   // SC-BE3: a photo's caption is optional; a text message still needs a body.
   @ValidateIf((o: CreateMessageDto) => o.kind !== 'image' || o.body !== undefined)
-  @Transform(trim)
   @IsString()
   @MinLength(1, { message: 'message body must not be empty' })
   @MaxLength(4000, { message: 'message body must be 4000 characters or fewer' })
