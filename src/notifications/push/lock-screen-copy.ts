@@ -154,8 +154,10 @@ export const SAFETY_ALERT_INBOX_BODY: Readonly<Record<string, string>> = {
 // FR-1152R3 B1 (owner rule D): a public space's owner and team get their copy
 // of a photo safety alert under these lines, since the poster may be nobody's
 // client of theirs (wording rows SPACE-PUSH and SPACE-INBOX, owner rule 137-2).
-export const SPACE_SAFETY_ALERT_PUSH_BODY = 'Urgent safety alert in one of your spaces. Open TGP to see details.';
-export const SPACE_SAFETY_ALERT_INBOX_BODY = 'Urgent safety alert in one of your spaces. Tap to see details.';
+export const SPACE_SAFETY_ALERT_PUSH_BODY =
+  'Urgent safety alert in one of your spaces. Open TGP to see details.';
+export const SPACE_SAFETY_ALERT_INBOX_BODY =
+  'Urgent safety alert in one of your spaces. Tap to see details.';
 
 /** The mobile route a safety alert's push and inbox row open: that one alert. */
 export const COACH_SAFETY_ALERT_SCREEN = 'CoachSafetyAlert';
@@ -232,7 +234,9 @@ export function lockScreenCopy(
   now: Date = new Date(),
 ): LockScreenCopy {
   if (kind === NotificationKind.COMMUNITY_MESSAGE_RECEIVED && context?.spacePush) {
-    return spacePushCopy(context.spacePush);
+    const copy = spacePushCopy(context.spacePush);
+    if (context.spacePush.kind !== 'mention') return copy;
+    return { ...copy, body: `${copy.body}: ${_inboxBody}` };
   }
   if (kind === NotificationKind.BOOKING_RESCHEDULED && context?.moveRequested === true) {
     return MOVE_REQUESTED_COPY;
@@ -243,7 +247,8 @@ export function lockScreenCopy(
     typeof safety === 'string' &&
     Object.prototype.hasOwnProperty.call(SAFETY_ALERT_PUSH_BODY, safety)
   ) {
-    const body = context?.spaceAlert === true ? SPACE_SAFETY_ALERT_PUSH_BODY : SAFETY_ALERT_PUSH_BODY[safety];
+    const body =
+      context?.spaceAlert === true ? SPACE_SAFETY_ALERT_PUSH_BODY : SAFETY_ALERT_PUSH_BODY[safety];
     return { title: TEMPLATES[kind].title, body };
   }
   const timed = contextTime(context);
