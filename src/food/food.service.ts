@@ -864,7 +864,6 @@ export class FoodService implements OnModuleInit {
     let rows: VocabularyRow[] = [];
     try {
       const found = await this.prisma.foodItem.findMany({
-        where: { created_by_user_id: null },
         select: { name: true, brand_or_restaurant: true },
       });
       rows = Array.isArray(found) ? found : [];
