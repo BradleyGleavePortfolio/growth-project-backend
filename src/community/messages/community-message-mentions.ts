@@ -6,6 +6,7 @@
  * message carries them through `mentionsFor`, as the reader may see them now. Activity's `men` source
  * (community-activity.service.ts) and the mention push (space-push-policy.ts) read the same rows.
  */
+import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma.service';
 import { fullNamesFor } from '../community-space-access';
@@ -60,9 +61,11 @@ export function keptPlaces(
       start >= 0 &&
       length > 1 &&
       end <= body.length;
-    if (!inside || body[start] !== '@') continue;
-    if (body.slice(start + 1, end) !== names.get(p.user_id)) continue;
-    if (kept.some((k) => start < k.start + k.length && k.start < end)) continue;
+    if (!inside || body[start] !== '@') throw new BadRequestException('mentions');
+    if (body.slice(start + 1, end) !== names.get(p.user_id))
+      throw new BadRequestException('mentions');
+    if (kept.some((k) => start < k.start + k.length && k.start < end))
+      throw new BadRequestException('mentions');
     kept.push(p);
   }
   const rows = new Map<string, MentionPlace[]>();
