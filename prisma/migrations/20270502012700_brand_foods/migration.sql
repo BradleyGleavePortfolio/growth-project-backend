@@ -14,6 +14,7 @@
 
 CREATE TABLE "brand_foods" (
     "source_key" TEXT NOT NULL,
+    "user_id" TEXT,
     "barcode" TEXT,
     "name" TEXT NOT NULL,
     "brand" TEXT,

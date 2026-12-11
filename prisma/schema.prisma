@@ -1008,6 +1008,7 @@ model FoodItem {
 // expression index in the migration, which Prisma does not model.
 model BrandFood {
   source_key          String   @id
+  user_id             String?
   barcode             String?
   name                String
   brand               String?
