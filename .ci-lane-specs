@@ -1,0 +1,2 @@
+--config=jest.config.js
+--shard=1/4
