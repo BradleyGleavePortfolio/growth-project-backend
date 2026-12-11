@@ -823,3 +823,32 @@ const U1_ORDER: Record<string, string[]> = {
     'EGGS | SUN HARVEST',
   ],
 };
+
+describe('FOOD-SEARCH-FIX-BE-R: the vocabulary is the shared catalog only (KT-2)', () => {
+  it("a member's own food never becomes another member's correction: the vocabulary reads shared rows only", async () => {
+    // Another member's custom food (created_by_user_id set). Read with shared rows only, nothing knows "zarkovian", so
+    // "zarkovain" (two letters swapped) stays as typed; a vocabulary holding that food would correct it.
+    const custom = {
+      name: 'Zarkovian protein loaf',
+      brand_or_restaurant: null,
+      created_by_user_id: 'another-member',
+    };
+    const s = setup({ answers: {} });
+    s.foodItem.findMany.mockImplementation(
+      async (args?: { where?: { created_by_user_id?: unknown } }) =>
+        args?.where?.created_by_user_id === null
+          ? vocabularyRows()
+          : [...vocabularyRows(), custom, custom],
+    );
+    s.fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      s.requested.push(answerKey(String(input)));
+      return new Response(JSON.stringify({ foods: [], products: [] }), { status: 200 });
+    });
+    const a = await search(s, 'zarkovain loaf');
+    expect(a.corrected_query).toBeUndefined();
+    expect(s.requested).toContain(usdaUrl('zarkovain loaf'));
+    expect(s.foodItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { created_by_user_id: null } }),
+    );
+  });
+});
