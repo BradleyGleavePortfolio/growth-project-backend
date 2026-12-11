@@ -387,7 +387,7 @@ def main(argv):
         # A barcode in both sources keeps the USDA row: all of a row's fields come from one source.
         left_out[OFF][IN_USDA] = db.execute(
             'DELETE FROM rows WHERE source = ? AND barcode IN (SELECT barcode FROM rows WHERE source = ? AND barcode '
-            'IS NOT NULL)', (OFF, USDA)).rowcount
+            'IS NOT NULL)', (USDA, OFF)).rowcount
         per_source = dict(db.execute('SELECT source, COUNT(*) FROM rows GROUP BY source'))
         rows = lambda: (line for (line,) in db.execute('SELECT line FROM rows ORDER BY source_key'))
         text, numbers, row_bytes = {}, 0, 0
