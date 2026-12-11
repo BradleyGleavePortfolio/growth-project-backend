@@ -1,0 +1,365 @@
+{
+  "about": "Open Food Facts search answer for \"kirkland peanut butter\" as the food search bar saved it (growth-project-backend#1293 at 955eccdf7389cb94de3cd49062618f37481cbaf5, test/food-score/bar/answers/bodies/532a5eda2f67b9c5.br, recorded 2026-12-11T01:45:21Z, sha256 532a5eda2f67b9c5c0d84a2ed2bbca4f8c7ee9a8bfc1ac9921a784e8d29570fc), each product cut to the fields src/food/food.service.ts reads. Used by test/lo-food-search-fix-be-1-b2-store-brand-order.spec.ts only.",
+  "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20",
+  "status": 200,
+  "products": [
+    {
+      "code": "0096619555505",
+      "_id": "0096619555505",
+      "product_name": "Organic Creamy Peanut Butter",
+      "brands": "Kirkland Signature",
+      "serving_size": "1 portion (16 g)",
+      "serving_quantity": 16,
+      "nutriments": {
+        "energy-kcal_100g": 562.5,
+        "energy_100g": 1303.28,
+        "proteins_100g": 12.5,
+        "carbohydrates_100g": 10.94,
+        "fat_100g": 23.44,
+        "fiber_100g": 4.69,
+        "sugars_100g": 1.56,
+        "sodium_100g": 0.000203125,
+        "energy-kcal_serving": 90,
+        "energy_serving": 209
+      }
+    },
+    {
+      "code": "0096619450008",
+      "_id": "0096619450008",
+      "product_name": "Peanut Butter creamy natural",
+      "brands": "Kirkland Signature",
+      "serving_size": "15 g",
+      "serving_quantity": 15,
+      "nutriments": {
+        "energy-kcal_100g": 600,
+        "energy_100g": 2513.33333333333,
+        "proteins_100g": 26.6666666666667,
+        "carbohydrates_100g": 26.6666666666667,
+        "fat_100g": 46.6666666666667,
+        "fiber_100g": 6.66666666666667,
+        "sugars_100g": 6.66666666666667,
+        "sodium_100g": 0,
+        "energy-kcal_serving": 90,
+        "energy_serving": 377
+      }
+    },
+    {
+      "code": "0096619336753",
+      "_id": "0096619336753",
+      "product_name": "Peanut Butter Pretzels",
+      "brands": "Kirkland Signature",
+      "serving_size": "8 pretzels (28 g)",
+      "serving_quantity": 28,
+      "nutriments": {
+        "energy-kcal_100g": 480,
+        "energy_100g": 1942,
+        "proteins_100g": 15,
+        "carbohydrates_100g": 49,
+        "fat_100g": 22,
+        "fiber_100g": 5,
+        "sugars_100g": 4,
+        "sodium_100g": 0.814,
+        "energy-kcal_serving": 134,
+        "energy_serving": 544
+      }
+    },
+    {
+      "code": "0096619555017",
+      "_id": "0096619555017",
+      "product_name": "Organic peanut butter count",
+      "brands": "Kirkland Signature",
+      "serving_size": "1 serving (32 g)",
+      "serving_quantity": 32,
+      "nutriments": {
+        "energy-kcal_100g": 562.5,
+        "energy_100g": 2606.25,
+        "proteins_100g": 25,
+        "carbohydrates_100g": 21.875,
+        "fat_100g": 46.875,
+        "fiber_100g": 9.375,
+        "sugars_100g": 3.125,
+        "sodium_100g": 0.203125,
+        "energy-kcal_serving": 180,
+        "energy_serving": 834
+      }
+    },
+    {
+      "code": "0096619356089",
+      "_id": "0096619356089",
+      "product_name": "Chocolate Peanut Butter Chunk",
+      "brands": "Kirkland Signature",
+      "serving_size": "1 bar (60g)",
+      "serving_quantity": 60,
+      "nutriments": {
+        "energy-kcal_100g": 300,
+        "energy_100g": 1693.33333333333,
+        "proteins_100g": 35,
+        "carbohydrates_100g": 38.3333333333333,
+        "fat_100g": 10,
+        "fiber_100g": 16.6666666666667,
+        "sugars_100g": 3.33333333333333,
+        "sodium_100g": 0.25,
+        "polyols_100g": 3.33333333333333,
+        "energy-kcal_serving": 180,
+        "energy_serving": 1020
+      }
+    },
+    {
+      "code": "0096619450039",
+      "_id": "0096619450039",
+      "product_name": "Natural peanut butter",
+      "brands": "Kirkland Signature",
+      "nutriments": {
+        "energy-kcal_100g": 578.125,
+        "energy_100g": 2721.875,
+        "proteins_100g": 25,
+        "carbohydrates_100g": 21.875,
+        "fat_100g": 50,
+        "fiber_100g": 9.375,
+        "sugars_100g": 6.25,
+        "sodium_100g": 0
+      }
+    },
+    {
+      "code": "0096619480562",
+      "_id": "0096619480562",
+      "product_name": "Crema Organica de Cacahuate",
+      "brands": "Kirkland Signature",
+      "serving_size": "100 g",
+      "serving_quantity": 100,
+      "nutriments": {
+        "energy-kcal_100g": 589,
+        "energy_100g": 2642,
+        "proteins_100g": 24,
+        "carbohydrates_100g": 21,
+        "fat_100g": 49,
+        "fiber_100g": 8,
+        "sugars_100g": 5,
+        "sodium_100g": 0.2,
+        "alcohol_100g": 0,
+        "energy-kcal_serving": 589,
+        "energy_serving": 2640
+      }
+    },
+    {
+      "code": "0096619356133",
+      "_id": "0096619356133",
+      "product_name": "Protein Bar - Chocolate Peanut Butter",
+      "brands": "Kirkland Signature",
+      "serving_size": "60 g",
+      "serving_quantity": 60,
+      "nutriments": {
+        "energy-kcal_100g": 300,
+        "energy_100g": 1750,
+        "proteins_100g": 35,
+        "carbohydrates_100g": 38.3333333333333,
+        "fat_100g": 10,
+        "fiber_100g": 16.6666666666667,
+        "sugars_100g": 3.33333333333333,
+        "sodium_100g": 0.25,
+        "energy-kcal_serving": 180,
+        "energy_serving": 1050
+      }
+    },
+    {
+      "code": "0096619107971",
+      "_id": "0096619107971",
+      "product_name": "All Chocolate",
+      "brands": "Kirkland Signature",
+      "nutriments": {}
+    },
+    {
+      "code": "0096619896813",
+      "_id": "0096619896813",
+      "product_name": "Natural Creamy Peanut Butter",
+      "brands": "Kirkland Signature",
+      "serving_size": "32g",
+      "serving_quantity": 32,
+      "nutriments": {
+        "energy-kcal_100g": 625,
+        "energy_100g": 2606.25,
+        "proteins_100g": 25,
+        "carbohydrates_100g": 21.875,
+        "fat_100g": 46.875,
+        "fiber_100g": 9.375,
+        "sugars_100g": 6.25,
+        "sodium_100g": 0,
+        "energy-kcal_serving": 200,
+        "energy_serving": 834
+      }
+    },
+    {
+      "code": "0096619205851",
+      "_id": "0096619205851",
+      "product_name": "Peanut butter pretzel",
+      "brands": "Kirkland Signature",
+      "serving_size": "8 pretzels (28 g)",
+      "serving_quantity": 28,
+      "nutriments": {
+        "energy-kcal_100g": 475,
+        "energy_100g": 1987,
+        "proteins_100g": 15.7,
+        "carbohydrates_100g": 53.9,
+        "fat_100g": 22.5,
+        "sugars_100g": 3.92857142857143,
+        "sodium_100g": 0.821,
+        "energy-kcal_serving": 133,
+        "energy_serving": 556
+      }
+    },
+    {
+      "code": "0041820820867",
+      "_id": "0041820820867",
+      "product_name": "Peanut Butter Pretzels",
+      "brands": "Kirkland Signature",
+      "nutriments": {
+        "energy-kcal_100g": 464.28571428571,
+        "energy_100g": 1942,
+        "proteins_100g": 14.285714285714,
+        "carbohydrates_100g": 57.142857142857,
+        "fat_100g": 21.428571428571,
+        "fiber_100g": 3.5714285714286,
+        "sugars_100g": 3.5714285714286,
+        "sodium_100g": 0.82142857142856
+      }
+    },
+    {
+      "code": "0096619211005",
+      "_id": "0096619211005",
+      "product_name": "Chocolatey Peanut Butter Protein Bar",
+      "brands": "Kirkland Signature",
+      "serving_size": "1 bar (60 g)",
+      "serving_quantity": 60,
+      "nutriments": {
+        "energy-kcal_100g": 350,
+        "energy_100g": 1786.66666666667,
+        "proteins_100g": 36.6666666666667,
+        "carbohydrates_100g": 38.3333333333333,
+        "fat_100g": 11.6666666666667,
+        "fiber_100g": 10,
+        "sugars_100g": 8.33333333333333,
+        "sodium_100g": 0.283333333333333,
+        "energy-kcal_serving": 210,
+        "energy_serving": 1070
+      }
+    },
+    {
+      "code": "0096639555585",
+      "_id": "0096639555585",
+      "product_name": "kirkland organic peanut butter",
+      "brands": "Kirkland Signature",
+      "serving_size": "32g",
+      "serving_quantity": 32,
+      "nutriments": {
+        "energy-kcal_100g": 562.5,
+        "energy_100g": 2721.875,
+        "proteins_100g": 25,
+        "carbohydrates_100g": 21.875,
+        "fat_100g": 50,
+        "fiber_100g": 9.375,
+        "sugars_100g": 3.125,
+        "sodium_100g": 0.21875,
+        "alcohol_100g": 0,
+        "energy-kcal_serving": 180,
+        "energy_serving": 871
+      }
+    },
+    {
+      "code": "0196633829788",
+      "_id": "0196633829788",
+      "product_name": "Mixed Nut Butter with Seeds",
+      "brands": "Kirkland Signature",
+      "serving_size": "32g",
+      "serving_quantity": 32,
+      "nutriments": {
+        "energy-kcal_100g": 625,
+        "energy_100g": 907,
+        "proteins_100g": 8,
+        "carbohydrates_100g": 6,
+        "fat_100g": 17,
+        "fiber_100g": 5,
+        "sugars_100g": 1,
+        "sodium_100g": 0,
+        "energy-kcal_serving": 200,
+        "energy_serving": 290
+      }
+    },
+    {
+      "code": "0096619106578",
+      "_id": "0096619106578",
+      "product_name": "Peanut Butter Cookies",
+      "brands": "Kirkland Signature, Costco Companies Inc.",
+      "serving_size": "53 g (1 COOKIE)",
+      "serving_quantity": 53,
+      "nutriments": {
+        "energy-kcal_100g": 528,
+        "energy_100g": 2209,
+        "proteins_100g": 9.43,
+        "carbohydrates_100g": 54.72,
+        "fat_100g": 30.19,
+        "fiber_100g": 3.8,
+        "sugars_100g": 32.08,
+        "sodium_100g": 0.402336,
+        "energy-kcal_serving": 280,
+        "energy_serving": 1170
+      }
+    },
+    {
+      "code": "0096619656622",
+      "_id": "0096619656622",
+      "product_name": "HK Anderson Valencia peanut butter filled pretzel nuggets",
+      "brands": "Kirkland Signature",
+      "serving_size": "8 pretzels (28g)",
+      "serving_quantity": 28,
+      "nutriments": {
+        "energy-kcal_100g": 500,
+        "energy_100g": 2208.42,
+        "proteins_100g": 17.9,
+        "carbohydrates_100g": 46.4,
+        "fat_100g": 28.6,
+        "fiber_100g": 7.14,
+        "sugars_100g": 3.57,
+        "sodium_100g": 0.82,
+        "energy-kcal_serving": 140,
+        "energy_serving": 618
+      }
+    },
+    {
+      "code": "0096619896820",
+      "_id": "0096619896820",
+      "product_name": "Beurre d'arachide naturel",
+      "brands": "Kirkland Signature",
+      "nutriments": {
+        "energy-kcal_100g": 625,
+        "energy_100g": 2531.25,
+        "proteins_100g": 25,
+        "carbohydrates_100g": 21.875,
+        "fat_100g": 46.875,
+        "sugars_100g": 6.25,
+        "sodium_100g": 0
+      }
+    },
+    {
+      "code": "0966196566228",
+      "_id": "0966196566228",
+      "product_name": "Peanut butter pretzels",
+      "brands": "Kirkland Signature",
+      "nutriments": {
+        "energy-kcal_100g": 464,
+        "energy_100g": 1902,
+        "proteins_100g": 15,
+        "carbohydrates_100g": 49,
+        "fat_100g": 22,
+        "sugars_100g": 4,
+        "sodium_100g": 0.828
+      }
+    },
+    {
+      "code": "12616446",
+      "_id": "12616446",
+      "product_name": "Kirkland peanut butter pretzels",
+      "brands": "Kirkland Signature",
+      "nutriments": {}
+    }
+  ]
+}
