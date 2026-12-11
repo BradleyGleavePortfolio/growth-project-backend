@@ -570,7 +570,7 @@ describe('ENV_RULES hygiene', () => {
     ).toEqual([]);
   });
 
-  it('calendar flags are prod_default OFF in prod-switches.yml (must be unset or false)', () => {
+  it('calendar flags are prod_default ON in prod-switches.yml (A1.10: every v1 switch on)', () => {
     const yml = fs.readFileSync(path.join(REPO_ROOT, 'prod-switches.yml'), 'utf8');
     for (const n of [
       'GOOGLE_CALENDAR_ENABLED',
@@ -578,7 +578,7 @@ describe('ENV_RULES hygiene', () => {
       'GOOGLE_MEET_ENABLED',
     ]) {
       expect(yml).toMatch(
-        new RegExp(`- name: ${n}\\n    tier: optional\\n    prod_default: OFF\\n`),
+        new RegExp(`- name: ${n}\\n    tier: optional\\n    prod_default: ON\\n`),
       );
     }
   });

@@ -15,7 +15,13 @@ const CREATE = 'draft.create_workout_plan';
 const EDIT = 'draft.edit_workout_plan';
 const TWO_CAPS = `${CREATE},${EDIT}`;
 const PERIOD_END = new Date('2026-11-01T00:00:00.000Z');
-const NAMES = ['FEATURE_MWB_AI_LIVE_CREATE', 'AI_GATEWAY_ENABLED', 'AI_GATEWAY_PROVIDER', 'AI_GATEWAY_CAPABILITIES', 'AI_GATEWAY_REQUIRE_APPROVAL'];
+const NAMES = [
+  'FEATURE_MWB_AI_LIVE_CREATE',
+  'AI_GATEWAY_ENABLED',
+  'AI_GATEWAY_PROVIDER',
+  'AI_GATEWAY_CAPABILITIES',
+  'AI_GATEWAY_REQUIRE_APPROVAL',
+];
 const ENV_KEYS = [...NAMES, 'ANTHROPIC_API_KEY'];
 
 function budget(used: number, available: number, throws = false) {
@@ -108,7 +114,10 @@ describe('AIB-4 workout builder status', () => {
 
   it('pool used up -> no_credits, 0 percent; budget read failure -> credits null, state unchanged', async () => {
     liveEnv();
-    expect(await status(budget(500, 500))).toMatchObject({ state: 'no_credits', credits: { remaining_pct: 0 } });
+    expect(await status(budget(500, 500))).toMatchObject({
+      state: 'no_credits',
+      credits: { remaining_pct: 0 },
+    });
     expect(await status(budget(0, 500, true))).toMatchObject({
       state: 'on',
       credits: { remaining_pct: null, resets_at: null },
@@ -116,7 +125,13 @@ describe('AIB-4 workout builder status', () => {
   });
 
   it('GET /ai/gateway/status lists the two workout capabilities only while allowed', () => {
-    const gateway = new AiGatewayService(fake({}), new AiGatewayConfig(), fake({}), fake({}), fake({}));
+    const gateway = new AiGatewayService(
+      fake({}),
+      new AiGatewayConfig(),
+      fake({}),
+      fake({}),
+      fake({}),
+    );
     liveEnv();
     expect(gateway.getStatus().capabilities).toEqual(expect.arrayContaining([CREATE, EDIT]));
     delete process.env.FEATURE_MWB_AI_LIVE_CREATE;
@@ -127,34 +142,47 @@ describe('AIB-4 workout builder status', () => {
   it('the workout capabilities need a coach decision whatever AI_GATEWAY_REQUIRE_APPROVAL says', () => {
     const config = new AiGatewayConfig();
     process.env.AI_GATEWAY_REQUIRE_APPROVAL = 'draft.coach_message';
-    expect([config.requireApprovalFor(CREATE), config.requireApprovalFor(EDIT)]).toEqual([true, true]);
+    expect([config.requireApprovalFor(CREATE), config.requireApprovalFor(EDIT)]).toEqual([
+      true,
+      true,
+    ]);
     expect(config.requireApprovalFor('draft.assign_workout')).toBe(false);
   });
 });
 
 describe('AIB-4 manifest entries', () => {
   const ROOT = join(__dirname, '..');
-  const rules = fem.extractEnvRules(readFileSync(join(ROOT, 'src/common/env-validation.ts'), 'utf8'));
-  const manifest = () => fem.parseManifestText(readFileSync(join(ROOT, '.github/fly-env-desired-state.json'), 'utf8'));
+  const rules = fem.extractEnvRules(
+    readFileSync(join(ROOT, 'src/common/env-validation.ts'), 'utf8'),
+  );
+  const manifest = () =>
+    fem.parseManifestText(readFileSync(join(ROOT, '.github/fly-env-desired-state.json'), 'utf8'));
   const errors = (flags: Record<string, string>) => {
     const m = manifest();
     return fem.validateManifest({ ...m, flags: { ...m.flags, ...flags } }, rules);
   };
 
-  it('the five names are managed, hold the FLIP values (owner 2026-10-07), gated and not excluded; a comma value loads as one value', () => {
+  it('the five names are managed, hold the FLIP values (owner 2026-10-07; AI_GATEWAY_CAPABILITIES the fourth value at A1.10), gated and not excluded; a comma value loads as one value', () => {
     const m = manifest();
     const FLIPPED: Record<string, string> = {
       FEATURE_MWB_AI_LIVE_CREATE: 'true',
       AI_GATEWAY_ENABLED: 'true',
       AI_GATEWAY_PROVIDER: 'anthropic',
-      // COACH-DRAFT-CAP-BE: the third value, the two workout capabilities plus Roman's coach message drafts.
-      AI_GATEWAY_CAPABILITIES: `${TWO_CAPS},draft.coach_message`,
+      // ALL-ON-BE (A1.10, operator ruling R1): the fourth value, the two workout capabilities, the two
+      // wearable insight capabilities and Roman's coach message drafts.
+      AI_GATEWAY_CAPABILITIES: `${TWO_CAPS},wearable_insight.client,wearable_insight.coach,draft.coach_message`,
       AI_GATEWAY_REQUIRE_APPROVAL: 'unset',
     };
-    for (const n of NAMES) expect([n, m.flags[n], typeof m.gates[n], n in m.excluded]).toEqual([n, FLIPPED[n], 'string', false]);
+    for (const n of NAMES)
+      expect([n, m.flags[n], typeof m.gates[n], n in m.excluded]).toEqual([
+        n,
+        FLIPPED[n],
+        'string',
+        false,
+      ]);
     expect(fem.validateManifest(m, rules)).toEqual([]);
     // Exactly four allowed values: WEAR-AI (owner 161-1 op 1) added the second, COACH-DRAFT-CAP-BE the third and
-    // fourth (draft.coach_message); the manifest keeps the third, without the insight notes, until ALL-ON.
+    // fourth (draft.coach_message); ALL-ON-BE (A1.10) declares the fourth.
     expect(rules.get('AI_GATEWAY_CAPABILITIES')?.values).toEqual([
       TWO_CAPS,
       `${TWO_CAPS},wearable_insight.client,wearable_insight.coach`,
@@ -172,9 +200,18 @@ describe('AIB-4 manifest entries', () => {
         AI_GATEWAY_CAPABILITIES: TWO_CAPS,
       }),
     ).toEqual([]);
-    expect(errors({ AI_GATEWAY_CAPABILITIES: '*' }).join('\n')).toMatch(/flags\.AI_GATEWAY_CAPABILITIES is "\*"/);
-    expect(errors({ AI_GATEWAY_REQUIRE_APPROVAL: 'false' }).join('\n')).toMatch(/AI_GATEWAY_REQUIRE_APPROVAL is "false"/);
-    const e = errors({ FEATURE_MWB_AI_LIVE_CREATE: 'true', AI_GATEWAY_ENABLED: 'unset', AI_GATEWAY_PROVIDER: 'unset', AI_GATEWAY_CAPABILITIES: 'unset' });
+    expect(errors({ AI_GATEWAY_CAPABILITIES: '*' }).join('\n')).toMatch(
+      /flags\.AI_GATEWAY_CAPABILITIES is "\*"/,
+    );
+    expect(errors({ AI_GATEWAY_REQUIRE_APPROVAL: 'false' }).join('\n')).toMatch(
+      /AI_GATEWAY_REQUIRE_APPROVAL is "false"/,
+    );
+    const e = errors({
+      FEATURE_MWB_AI_LIVE_CREATE: 'true',
+      AI_GATEWAY_ENABLED: 'unset',
+      AI_GATEWAY_PROVIDER: 'unset',
+      AI_GATEWAY_CAPABILITIES: 'unset',
+    });
     expect(e).toHaveLength(1);
     expect(e[0]).toMatch(/^precondition mwb-ai-live-needs-gateway: .*Fix: /);
   });

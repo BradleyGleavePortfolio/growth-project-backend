@@ -1,0 +1,292 @@
+/**
+ * ALL-ON-BE (A1.10, owner 10-26: every v1 feature on at launch): the production switch list
+ * (.github/fly-env-desired-state.json) declares every v1 server switch on, the registry rows
+ * (prod-switches.yml) agree with each value, the two added names have closed rules, and the
+ * runbook carries their kill rows. Everything the owner or the operator held stays as it was at
+ * e7bc67f1. One table-driven class test (T3) covers every managed flag.
+ */
+
+import { createHash } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { ENV_RULES } from '../../src/common/env-validation';
+import * as fem from '../../scripts/fly-env/fly-env-manifest';
+import { parseRegistry, type RegistryRow } from '../prod-readiness/registry-loader';
+
+const ROOT = join(__dirname, '..', '..');
+const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
+const manifest = fem.parseManifestText(read('.github/fly-env-desired-state.json'));
+const flags = manifest.flags;
+const rulesText = read('src/common/env-validation.ts');
+const rules = fem.extractEnvRules(rulesText);
+const registryText = read('prod-switches.yml');
+const rows = new Map(parseRegistry(registryText).switches.map((r) => [r.name, r]));
+const rowLine = (n: string): number => registryText.split('\n').indexOf(`  - name: ${n}`) + 1;
+const runbook = read('docs/runbooks/launch-flags.md').split('\n');
+
+const TWO = 'draft.create_workout_plan,draft.edit_workout_plan';
+const CAPS_3 = `${TWO},draft.coach_message`;
+/** Value (4) of AI_GATEWAY_CAPABILITIES (env-validation.ts:1064, operator ruling R1). */
+const CAPS_4 = `${TWO},wearable_insight.client,wearable_insight.coach,draft.coach_message`;
+
+/** List A: [name, value at e7bc67f1, value now]. */
+const LIST_A: Array<[string, string, string]> = [
+  ['FEATURE_COMMUNITY_REALTIME', 'false', 'true'],
+  ...[
+    'VOICE_NOTES',
+    'SPACE_PUSH',
+    'ACKS',
+    'PLAN_TAGS',
+    'SEARCH',
+    'WEARABLE_PROMPTS',
+    'CHALLENGES',
+    'EVENTS',
+    'CLASSROOM_POSTS',
+  ].map((s): [string, string, string] => [`FEATURE_COMMUNITY_${s}`, 'unset', 'true']),
+  ...['COACH_REVIEWED_AT', 'FIRST_PAYMENT', 'THREE_ARC_COUNTS', 'COPY_V2', 'CRISIS_ALERT'].map(
+    (s): [string, string, string] => [`FEATURE_ROMAN_${s}`, 'unset', 'true'],
+  ),
+  ...[
+    'FEATURE_COACH_PAYMENT_ACTIONS',
+    'FEATURE_CLIENT_PATH_COPILOT',
+    'FEATURE_PLAN_RENEWAL',
+    'FEATURE_WEARABLES_CLOUD_CONNECTORS',
+    'FEATURE_GOOGLE_CALENDAR_SYNC',
+    'GOOGLE_CALENDAR_ENABLED',
+    'GOOGLE_MEET_ENABLED',
+  ].map((n): [string, string, string] => [n, 'unset', 'true']),
+  ['ZOOM_ENABLED', 'false', 'true'],
+  ['AI_GATEWAY_CAPABILITIES', CAPS_3, CAPS_4],
+];
+/** Added after RECONCILIATION_DAILY_ENABLED, in this order (notes (b); R5). */
+const ADDED: Array<[string, string]> = [
+  ['GUEST_PAY_PAGE_ENABLED', 'true'],
+  ['CRON_COACH_AI_INSIGHT', 'on'],
+];
+const ADDED_NAMES = ADDED.map(([n]) => n);
+
+/** List E in the manifest: held as at e7bc67f1 (R3, v1.1, #ALM-D84 op 3, 203-D6 f, restrictions, notes (f)). */
+const LIST_E: Record<string, string> = {
+  ...Object.fromEntries(
+    [
+      'FEATURE_COMMUNITY_IMAGES',
+      'FEATURE_COMMUNITY_DM',
+      'FEATURE_MESSAGING_SPACE_ROWS_OFF',
+      'FEATURE_COMMUNITY_TELEMETRY',
+      'FEATURE_COMMUNITY_AI_TRIAGE',
+      'FEATURE_SCOUT_INGEST',
+      'FEATURE_EXTENSION_PAIRING',
+      'FEATURE_SCOUT_RECONSTRUCT',
+      'FEATURE_CONTRACTS_ENABLED',
+      'FEATURE_CONTRACTS_DOCUSIGN_PROVIDER',
+      'FEATURE_CONTRACTS_NATIVE_CANVAS',
+      'BILLING_ENFORCEMENT',
+      'FEATURE_COMMUNITY_VOICE_NOTES_REQUIRE_ENTITLEMENT',
+      'AI_GATEWAY_REQUIRE_APPROVAL',
+      'APPLE_NONCE_REQUIRED',
+      'FEATURE_COMMUNITY_SCHEMA',
+      'SIGNUP_ROLE_CHOICE_ENABLED',
+      'COACH_WELCOME_SCHEDULER_ENABLED',
+      'WORKOUT_REMINDERS_ENABLED',
+      'FEATURE_COACH_ACCOUNT_HOLD',
+      'COACH_AI_PACK_SUCCESS_URL',
+      'COACH_AI_PACK_CANCEL_URL',
+    ].map((n) => [n, 'unset']),
+  ),
+  GDPR_SCRUB_DRY_RUN: 'false',
+  APPLE_AUDIENCES: 'com.growthproject.app',
+  AI_GATEWAY_PROVIDER: 'anthropic',
+};
+/** Names already on at e7bc67f1: unchanged. */
+const ALREADY_ON: Record<string, string> = {
+  ...Object.fromEntries(
+    [
+      'FEATURE_AI_CONSENT_LEDGER_ENABLED',
+      'FEATURE_COMMUNITY_API',
+      'FEATURE_COMMUNITY_POSTS',
+      'FEATURE_COMMUNITY_MESSAGES',
+      'FEATURE_COMMUNITY_PUSH',
+      'FEATURE_MESSAGING_CORE_V2',
+      'FEATURE_COACHLESS_HOME',
+      'FEATURE_WEARABLES_INGEST_POST',
+      'FEATURE_MWB_TEMPLATES',
+      'FEATURE_MWB_AUTOSAVE_UNDO',
+      'FEATURE_MWB_AI_LIVE_CREATE',
+      'AI_GATEWAY_ENABLED',
+      'FEATURE_NAMED_REGIMES',
+      'FEATURE_DUNNING_V2',
+      'FEATURE_COACH_CODE_TOOLS',
+      'FEATURE_COACH_BROADCASTS',
+      'FEATURE_ROMAN_CHAT_ENABLED',
+      'FEATURE_ROMAN_ADJUST_ENABLED',
+      'FEATURE_ROMAN_MEMORY',
+      'FEATURE_ROMAN_PLAYBOOK',
+      'FEATURE_ROMAN_TOOLS',
+      'RECONCILIATION_DAILY_ENABLED',
+    ].map((n) => [n, 'true']),
+  ),
+  BOOKING_REMINDERS_ENABLED: 'on',
+};
+/** Never added (#ALM-E86, R2, b#987, R3, restriction, :1395, notes (f), list F). */
+const NEVER_ADDED = [
+  'CRISP_ENABLED',
+  'FEATURE_COMMUNITY_MENTIONS',
+  'FEATURE_TEAM_MODE',
+  'GOOGLE_CALENDAR_WATCH_CHANNELS_ENABLED',
+  'COACH_CODE_GATE_ENABLED',
+  'LEGACY_PDF_RECEIPT_ENABLED',
+  'FEATURE_SCOUT_PILOT_COACH_IDS',
+  'EMAIL_DIGEST_CLIENT_DAILY_ENABLED',
+  'SFEE_SETTLEMENT_SWEEP_ENABLED',
+  'DIAGNOSTIC_AI_ENABLED',
+  'LEADERBOARD_ENABLED',
+  ...['ALLOW_SELF_SERVICE_BECOME_COACH', 'BUILD_WEEK_AUTO_START_ON_SIGNUP'],
+  ...['COACH_ONBOARDING_AUTO_START', 'METRICS_ENABLED', 'PROFILE_ENABLED', 'RATELIMIT_ENABLED'],
+  ...['BLOODWORK_STALE_DISABLED', 'CHECKOUT_RECEIPT_DISABLED', 'CHECKOUT_RECONCILE_DISABLED'],
+  ...['CRM_LEAD_SYNC_DISABLED', 'AUDIT_LOGGING_ENABLED', 'ENABLE_API_DOCS', 'HELLOSIGN_TEST_MODE'],
+  ...['COMMUNITY_CRISIS_CHECK_ENABLED', 'PTM_SCORING_ENABLED', 'COACH_EFFECTIVENESS_ENABLED'],
+  ...['COACH_ALERT_RED_TRANSITION_ENABLED', 'BUILD_WEEK_ENABLED', 'COACH_BRIEF_ENABLED'],
+  ...['COACH_BRIEF_NOTIFICATIONS_ENABLED', 'COACH_AI_BUDGET_ROLLOVER_ENABLED', 'NUDGE_ENABLED'],
+  ...['EMAIL_DIGEST_CLIENT_ENABLED', 'EMAIL_DIGEST_COACH_ENABLED', 'DRIP_DISPATCHER_ENABLED'],
+];
+/** sha256 of JSON.stringify of each block at e7bc67f1 (32 secrets, 7 excluded). */
+const BASE_SECRETS_SHA = '57c6cfa8c64b1e08f4464acc8a63a159b56c5b9420efbf121782e29afb4252a5';
+const BASE_EXCLUDED_SHA = '9b5771d34a77ae069f952c5e7fd6009e1515f07b09715753e40fc072c0342e3e';
+const sha = (o: unknown): string => createHash('sha256').update(JSON.stringify(o)).digest('hex');
+
+/** List B: registry rows OFF -> ON (A1.10; R4 for the last two). */
+const LIST_B = [
+  'FEATURE_GOOGLE_CALENDAR_SYNC',
+  'GOOGLE_CALENDAR_ENABLED',
+  'GOOGLE_MEET_ENABLED',
+  'GUEST_PAY_PAGE_ENABLED',
+  'FEATURE_COMMUNITY_ACKS',
+  'FEATURE_COMMUNITY_CHALLENGES',
+  'FEATURE_COMMUNITY_VOICE_NOTES',
+  'FEATURE_WEARABLES_CLOUD_CONNECTORS',
+  'FEATURE_AI_CONSENT_LEDGER_ENABLED',
+  'FEATURE_DUNNING_V2',
+];
+/** Registry rows that stay OFF: held by R3, v1.1 and #ALM-D84 op 3. */
+const HELD_OFF_ROWS = [
+  'FEATURE_COMMUNITY_AI_TRIAGE',
+  'FEATURE_COMMUNITY_IMAGES',
+  'FEATURE_EXTENSION_PAIRING',
+  'FEATURE_SCOUT_INGEST',
+  'FEATURE_SCOUT_RECONSTRUCT',
+];
+
+/**
+ * The WRONG half of classifySwitch (test/deploy-readiness.spec.ts:553), on a declared value: an
+ * OFF row whose value is truthy, or an ON row whose value is falsy. "unset" keeps the name off
+ * Fly, which that function reads as not set, so it is never WRONG.
+ */
+const TRUTHY = ['1', 'true', 'on', 'yes', 'enabled'];
+const FALSY = ['0', 'false', 'off', 'no', 'disabled'];
+function isWrong(row: RegistryRow, declared: string): boolean {
+  if (declared === 'unset' || declared.trim() === '') return false;
+  const v = declared.trim().toLowerCase();
+  if (row.prod_default === 'OFF') return TRUTHY.includes(v);
+  if (row.prod_default === 'ON') return FALSY.includes(v);
+  return false;
+}
+
+describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1.10)', () => {
+  it('T1 list A at target, the two adds last after RECONCILIATION_DAILY_ENABLED, each gate cites A1.10 and keeps its kill', () => {
+    const off = LIST_A.filter(([n, , to]) => flags[n] !== to).map(([n]) => [n, flags[n]]);
+    expect(off).toEqual([]);
+    expect(Object.keys(flags).slice(-3)).toEqual(['RECONCILIATION_DAILY_ENABLED', ...ADDED_NAMES]);
+    expect(ADDED.map(([n]) => [n, flags[n]])).toEqual(ADDED);
+    const gates = [...LIST_A.map(([n]) => n), ...ADDED_NAMES].filter(
+      (n) => !/A1\.10/.test(manifest.gates[n] ?? '') || !/kill: unset\b/.test(manifest.gates[n]),
+    );
+    expect(gates).toEqual([]);
+    expect(manifest.gates.FEATURE_COMMUNITY_REALTIME).toContain('#1055');
+    expect(fem.validateManifest(manifest, rules)).toEqual([]);
+  });
+
+  it('T2 list E, the names already on, the secrets and excluded blocks as at e7bc67f1; nothing else added', () => {
+    const held = { ...LIST_E, ...ALREADY_ON };
+    const moved = Object.entries(held).filter(([n, v]) => flags[n] !== v);
+    expect(moved).toEqual([]);
+    const known = [...LIST_A.map(([n]) => n), ...Object.keys(held)].sort();
+    expect(
+      Object.keys(flags)
+        .filter((n) => !ADDED_NAMES.includes(n))
+        .sort(),
+    ).toEqual(known);
+    expect(NEVER_ADDED.filter((n) => n in flags || n in manifest.gates)).toEqual([]);
+    expect([sha(manifest.secrets), sha(manifest.excluded)]).toEqual([
+      BASE_SECRETS_SHA,
+      BASE_EXCLUDED_SHA,
+    ]);
+  });
+
+  it('T3 class: no declared flag value contradicts its registry row (classifySwitch WRONG)', () => {
+    const named = Object.keys(flags).filter((n) => rows.has(n));
+    expect(named.length).toBeGreaterThan(40);
+    const wrong = named
+      .filter((n) => isWrong(rows.get(n)!, flags[n]))
+      .map((n) => `${n}="${flags[n]}" over ${rows.get(n)!.prod_default} row :${rowLine(n)}`);
+    expect(wrong).toEqual([]);
+  });
+
+  it('T4 list B rows ON with auto flip false and an A1.10 description; only the five held rows stay OFF', () => {
+    const notOn = LIST_B.filter((n) => {
+      const r = rows.get(n);
+      return (
+        !r || r.prod_default !== 'ON' || r.auto_flip_on_in_prod || !/A1\.10/.test(r.description)
+      );
+    });
+    expect(notOn).toEqual([]);
+    const offRows = [...rows.values()].filter((r) => r.prod_default === 'OFF').map((r) => r.name);
+    expect(offRows.sort()).toEqual(HELD_OFF_ROWS);
+  });
+
+  it('T5 the two added rules are closed sets with unsetIs off, one line each under the name line', () => {
+    for (const [n, values] of [
+      ['CRON_COACH_AI_INSIGHT', ['on', 'off']],
+      ['GUEST_PAY_PAGE_ENABLED', ['true', 'false']],
+    ] as const) {
+      const rule = ENV_RULES.find((r) => r.name === n);
+      expect([n, rule?.values, rule?.unsetIs]).toEqual([n, values, 'off']);
+      expect([n, rules.get(n)]).toEqual([n, { values, unsetIs: 'off' }]);
+      const quoted = values.map((v) => `'${v}'`).join(', ');
+      expect(rulesText).toContain(
+        `    name: '${n}',\n    values: [${quoted}],\n    unsetIs: 'off',\n    tier: 'optional',\n`,
+      );
+    }
+  });
+
+  it('T6 runbook: line 24 names the fourth value; the kill table ends with the two rows the CLI prints', () => {
+    expect(runbook[23]).toContain(`the manifest declares the fourth, \`${CAPS_4}\``);
+    expect(runbook[23]).not.toContain('declares the third');
+    const end = runbook.indexOf(
+      'RECONCILIATION_DAILY_ENABLED | on | fly secrets set -a backend-spring-lake-3890 RECONCILIATION_DAILY_ENABLED=false (never unset: that turns it on) | "RECONCILIATION_DAILY_ENABLED": "false"',
+    );
+    expect(end).toBeGreaterThan(0);
+    expect(runbook.slice(end + 1, end + 4)).toEqual([
+      ...ADDED_NAMES.map(
+        (n) => `${n} | off | fly secrets unset -a backend-spring-lake-3890 ${n} | "${n}": "unset"`,
+      ),
+      '```',
+    ]);
+  });
+
+  it('T7 each FEATURE_* flag is "true", unset where unset means on, or held in list E', () => {
+    const notOn = Object.entries(flags)
+      .filter(([n]) => n.startsWith('FEATURE_'))
+      .filter(([n, v]) => v !== 'true' && !(v === 'unset' && rules.get(n)?.unsetIs === 'on'))
+      .filter(([n]) => !(n in LIST_E))
+      .map(([n, v]) => `${n}=${v}`);
+    expect(notOn).toEqual([]);
+  });
+
+  it('T8 AI_GATEWAY_CAPABILITIES is value (4): values[3] of its rule, in the :1064 order', () => {
+    const values = rules.get('AI_GATEWAY_CAPABILITIES')?.values ?? [];
+    expect(values[3]).toBe(CAPS_4);
+    expect(ENV_RULES.find((r) => r.name === 'AI_GATEWAY_CAPABILITIES')?.values?.[3]).toBe(CAPS_4);
+    expect(flags.AI_GATEWAY_CAPABILITIES).toBe(values[3]);
+  });
+});
