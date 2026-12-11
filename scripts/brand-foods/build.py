@@ -161,8 +161,7 @@ def make_row(f, counts, serving, examples):
         return count(counts, NO_NAME)
     if all(v is None for _, v in f['kcal'] + [f['kj']]):
         return count(counts, NO_KCAL)
-    if any(f[m] is None for m in ('protein', 'carbs', 'fat')):
-        return count(counts, NO_MACRO)
+    f = {**f, **{m: f[m] or 0.0 for m in ('protein', 'carbs', 'fat')}}
     kcal, energy_from = calories(f['kcal'], f['kj'])
     optional = lambda v: tenth(v) or None if v is not None else None
     sodium = tenth(f['sodium_mg']) if f['sodium_mg'] is not None else 0
