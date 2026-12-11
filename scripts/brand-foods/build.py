@@ -24,8 +24,8 @@ The OFF-only cut (ODbL): the list's Open Food Facts rows alone, the part to shar
   python3 scripts/brand-foods/build.py --off-only brand-foods.jsonl.gz brand-foods-off.jsonl.gz
 
 File: gzip (mtime 0) of JSON lines. Line 1 describes the build: each input's name, URL, date, sha256 and bytes,
-rows per source, rows left out per rule, the label servings kept and dropped by reason, and the size report's
-fixed part. Every other line is one food, sorted by source_key:
+rows per source, rows left out per rule (an impossible amount's rows also by source and field), the label servings
+kept and dropped by reason, and the size report's fixed part. Every other line is one food, sorted by source_key:
   source_key ("usda-branded:<fdcId>" or "off:<code>"), barcode (digits, as GTIN-14: leading zeros added to 14;
   null when the code is not 8 to 14 digits once leading zeros go), name, brand, category, calories, protein_g,
   carbs_g, fat_g, saturated_fat_g, fiber_g, sugar_g, sodium_mg (per 100 g, or 100 ml), serving_description and
@@ -39,9 +39,11 @@ Math.round, halves up), calories and sodium to a whole number, a zero fibre, sug
 
 Kept: USDA rows sold in the US and not discontinued; Open Food Facts rows tagged en:united-states. Left out and
 counted: no name; no calories; no protein, carbohydrate or fat figure (never read as 0 g); over 940 kcal per 100 g;
-numbers src/food/food-truth.ts refuses. Then one row per code and per barcode, all from one source: within a
-source the newest stays (USDA publicationDate, OFF last_modified_t, then the later line) and the older is counted
-out; on a barcode in both sources the USDA row stays and the OFF row is counted out.
+numbers src/food/food-truth.ts refuses; an impossible amount BRAND-TABLE-BE's loader refuses (a written sodium over
+100,000 mg, or sugar, saturated fat or fibre over 100 g; an amount at the limit is kept). Then one row per code and
+per barcode, all from one source: within a source the newest stays (USDA publicationDate, OFF last_modified_t, then
+the later line) and the older is counted out; on a barcode in both sources the USDA row stays and the OFF row is
+counted out.
 """
 import csv
 import gzip
@@ -74,6 +76,9 @@ SERVING_SHARE = 0.10
 NO_NAME, NO_KCAL, NO_MACRO = 'no name', 'no calories', 'no protein, carbohydrate or fat figure'
 OVER_CAP, NOT_TRUE = 'over 940 kcal per 100 g', 'numbers food-truth.ts refuses'
 OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from USDA Branded'
+# BRAND-TABLE-BE's loader (scripts/load-brand-foods.ts) refuses these per 100 g; the written (rounded) amount is judged.
+IMPOSSIBLE = 'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g'
+LIMITS = (('sodium_mg', 100000), ('sugar_g', 100), ('saturated_fat_g', 100), ('fiber_g', 100))
 
 
 def js_round(x):
@@ -155,7 +160,7 @@ def label_serving(kcal, size, unit, household, label_kcal):
     return text, tenth(size), None
 
 
-def make_row(f, counts, serving, examples):
+def make_row(f, counts, serving, examples, by_field):
     """Every rule that sets a kept row's numbers or serving, the same for both sources. None when left out."""
     if not f['name']:
         return count(counts, NO_NAME)
@@ -177,9 +182,14 @@ def make_row(f, counts, serving, examples):
     rule = OVER_CAP if kcal > MAX_KCAL + GAP_KCAL else None
     if rule is None and not can_be_true(row, f['alcohol'], f['polyols']):
         rule = NOT_TRUE
+    over = [k for k, limit in LIMITS if rule is None and (row[k] or 0) > limit]
+    if over:
+        rule = IMPOSSIBLE
+        for k in over:
+            count(by_field, k)
     if rule:
         examples.setdefault(rule, []).append({k: row[k] for k in ('source_key', 'calories', 'protein_g', 'carbs_g',
-                                                                   'fat_g', 'fiber_g')}
+                                                                   'fat_g', 'fiber_g', *over)}
                                               | {'alcohol_g': f['alcohol'], 'polyols_g': f['polyols']})
         return count(counts, rule)
     text, grams, why = label_serving(kcal, *f['serving'])
@@ -364,7 +374,7 @@ def main(argv):
         sys.exit('usage: build.py <usda branded json zip or folder> <off csv export or folder> <out .jsonl.gz>\n'
                  '       build.py --off-only <brand list .jsonl.gz> <out .jsonl.gz>')
     started = time.monotonic()
-    left_out, serving, examples, files = {USDA: {}, OFF: {}}, {}, {}, []
+    left_out, serving, examples, files, by_field = {USDA: {}, OFF: {}}, {}, {}, [], {USDA: {}, OFF: {}}
     with tempfile.TemporaryDirectory() as tmp:
         db = sqlite3.connect(os.path.join(tmp, 'rows.db'))
         db.execute('CREATE TABLE rows (source_key TEXT, source TEXT, barcode TEXT, rank TEXT, line TEXT)')
@@ -372,7 +382,7 @@ def main(argv):
             for seq, f in enumerate(reader(path, left_out[source])):
                 if 'sha256' in f:
                     files.append(f)
-                elif row := make_row(f, left_out[source], serving, examples):
+                elif row := make_row(f, left_out[source], serving, examples, by_field[source]):
                     db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?)', (row['source_key'], source, row['barcode'],
                                f'{f["rank"]} {seq:010d}', json.dumps(row, ensure_ascii=False, separators=(',', ':'))))
         db.execute('CREATE INDEX by_barcode ON rows (source, barcode, rank)')
@@ -407,6 +417,7 @@ def main(argv):
             'rows': total,
             'rows_per_source': {USDA: per_source.get(USDA, 0), OFF: per_source.get(OFF, 0)},
             'left_out': {s: dict(sorted(c.items())) for s, c in left_out.items()},
+            'left_out_by_field': {IMPOSSIBLE: {s: dict(sorted(c.items())) for s, c in by_field.items()}},
             'serving': dict(sorted(serving.items())),
             'left_out_examples': {k: sorted(v, key=lambda e: e['source_key'])[:20] for k, v in sorted(examples.items())},
             'size': {'rows': total, 'row_bytes': row_bytes,
