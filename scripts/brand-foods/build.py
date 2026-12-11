@@ -67,7 +67,7 @@ US_MARKETS = {'United States', 'US'}
 KCAL_IDS, KJ_ID = ('1008', '2047', '2048'), '1062'
 PROTEIN, FAT, CARBS, FIBER, SODIUM, SATURATED = '1003', '1004', '1005', '1079', '1093', '1258'
 SUGARS, ALCOHOL, POLYOLS = ('2000', '1063'), '1018', '1086'
-UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'ml', 'MLT': 'ml'}
+UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'g', 'MLT': 'g'}
 # src/food/food-truth.ts:7-20 (read, never changed): the caps and the energy check.
 MAX_KCAL, MAX_MACRO, GAP_SHARE, GAP_KCAL, FIBRE_KCAL, POLYOL_KCAL = 900, 100, 0.3, 40, 2, 3
 SERVING_SHARE = 0.10
