@@ -95,6 +95,7 @@ export const MEMBER_CONTENT_MODELS: Record<string, string> = {
   CommunityVoiceNote: 'voice notes (audio key, waveform) in spaces and direct messages',
   CommunityVoiceNoteListen: 'who listened to which voice note',
   CommunityMessageImage: 'photos attached to space messages',
+  CommunityMessageMention: 'whom a space message names (COMMUNITY-MENTIONS-BE)',
   CommunitySearchEntry: 'search excerpts, including voice-note transcripts',
   CommunityWin: 'wins a member shares',
   CommunityChallengeParticipation: 'challenge progress rows shown on the leaderboard',
@@ -137,16 +138,63 @@ export const WRITE_METHODS = new Set([
  * every, is, isNot) or an order by its count (`{ community_posts_authored: { _count: 'desc' } }`). Postgres runs an
  * EXISTS or a count over the relation's table for each, so each is a read like an include (LO-1185R3 B1).
  */
-const RELATION_ARG_KEYS = new Set(['select', 'include', 'where', 'orderBy', 'take', 'skip', 'cursor', 'distinct',
-  'some', 'none', 'every', 'is', 'isNot', '_count']);
+const RELATION_ARG_KEYS = new Set([
+  'select',
+  'include',
+  'where',
+  'orderBy',
+  'take',
+  'skip',
+  'cursor',
+  'distinct',
+  'some',
+  'none',
+  'every',
+  'is',
+  'isNot',
+  '_count',
+]);
 
 /** The operators of a scalar filter (`{ contains: q, mode: 'insensitive' }`): a value of only these is no relation filter. */
-const SCALAR_FILTER_KEYS = new Set(['equals', 'in', 'notIn', 'lt', 'lte', 'gt', 'gte', 'not', 'contains', 'startsWith',
-  'endsWith', 'mode', 'search', 'has', 'hasEvery', 'hasSome', 'isEmpty', 'path', 'string_contains', 'array_contains']);
+const SCALAR_FILTER_KEYS = new Set([
+  'equals',
+  'in',
+  'notIn',
+  'lt',
+  'lte',
+  'gt',
+  'gte',
+  'not',
+  'contains',
+  'startsWith',
+  'endsWith',
+  'mode',
+  'search',
+  'has',
+  'hasEvery',
+  'hasSome',
+  'isEmpty',
+  'path',
+  'string_contains',
+  'array_contains',
+]);
 
 /** Keys of a Prisma argument that hold no filter: a relation key under one of these is not in a `where`. */
-const NOT_A_FILTER_KEYS = new Set(['data', 'create', 'update', 'upsert', 'connect', 'connectOrCreate', 'set',
-  'select', 'include', 'orderBy', 'cursor', 'by', 'distinct']);
+const NOT_A_FILTER_KEYS = new Set([
+  'data',
+  'create',
+  'update',
+  'upsert',
+  'connect',
+  'connectOrCreate',
+  'set',
+  'select',
+  'include',
+  'orderBy',
+  'cursor',
+  'by',
+  'distinct',
+]);
 
 export interface ReadSite {
   /** Repo-relative path with forward slashes, e.g. src/community/messages/community-messages.repository.ts */
@@ -169,7 +217,10 @@ export function memberContentTables(
   const out: Record<string, { delegate: string; table: string }> = {};
   for (const model of Object.keys(MEMBER_CONTENT_MODELS)) {
     const block = new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, 'm').exec(schema);
-    if (!block) throw new Error(`member-content-scan: model ${model} is not in prisma/schema.prisma (renamed?)`);
+    if (!block)
+      throw new Error(
+        `member-content-scan: model ${model} is not in prisma/schema.prisma (renamed?)`,
+      );
     const map = /@@map\("([^"]+)"\)/.exec(block[1]);
     out[model] = { delegate: model[0].toLowerCase() + model.slice(1), table: map ? map[1] : model };
   }
@@ -200,7 +251,9 @@ export interface SchemaModel {
 }
 
 /** Every model of the schema with its relation fields (FR-1185R4: a held argument is walked model by model). */
-export function schemaModels(schemaPath = join(REPO_ROOT, 'prisma', 'schema.prisma')): Map<string, SchemaModel> {
+export function schemaModels(
+  schemaPath = join(REPO_ROOT, 'prisma', 'schema.prisma'),
+): Map<string, SchemaModel> {
   const schema = readFileSync(schemaPath, 'utf8');
   const blocks = [...schema.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)];
   const names = new Set(blocks.map((b) => b[1]));
@@ -246,13 +299,16 @@ export function sqlReadsTable(table: string): RegExp {
  * A SQL text whose table comes from a ${} right after FROM / JOIN (or a FROM-list comma), also after a schema,
  * quoted or not (`FROM public.${t}`, `FROM "public".${t}`, `JOIN "public"."${t}"`; LS-1185R2 B2).
  */
-export const SQL_DYNAMIC_TABLE = /\b(from|join)[ \t\n]+(?:[^;()]*?,[ \t\n]*)?(?:"?\w+"?[ \t\n]*\.[ \t\n]*)?"?$/i;
+export const SQL_DYNAMIC_TABLE =
+  /\b(from|join)[ \t\n]+(?:[^;()]*?,[ \t\n]*)?(?:"?\w+"?[ \t\n]*\.[ \t\n]*)?"?$/i;
 
 /** A template that is SQL: a tagged $queryRaw / $executeRaw / Prisma.sql / sql template, or a Prisma.raw or Unsafe argument. */
 function inSql(node: ts.Node): boolean {
   for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {
-    if (ts.isTaggedTemplateExpression(n)) return /(\$(query|execute)Raw\w*|(^|\.)sql)$/i.test(n.tag.getText());
-    if (ts.isCallExpression(n)) return /(\$(query|execute)RawUnsafe|Prisma\.raw|(^|\.)sql)$/.test(n.expression.getText());
+    if (ts.isTaggedTemplateExpression(n))
+      return /(\$(query|execute)Raw\w*|(^|\.)sql)$/i.test(n.tag.getText());
+    if (ts.isCallExpression(n))
+      return /(\$(query|execute)RawUnsafe|Prisma\.raw|(^|\.)sql)$/.test(n.expression.getText());
   }
   return false;
 }
@@ -262,7 +318,13 @@ function runtimeFiles(dir: string): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) {
-      if (name === '__tests__' || name === '__mocks__' || name === '__fixtures__' || name === 'node_modules') continue;
+      if (
+        name === '__tests__' ||
+        name === '__mocks__' ||
+        name === '__fixtures__' ||
+        name === 'node_modules'
+      )
+        continue;
       out.push(...runtimeFiles(p));
     } else if (/\.ts$/.test(name) && !/\.(spec|test)\.ts$/.test(name) && !/\.d\.ts$/.test(name)) {
       out.push(p);
@@ -273,7 +335,12 @@ function runtimeFiles(dir: string): string[] {
 
 function nameOf(n: ts.Node | undefined): string | undefined {
   if (!n) return undefined;
-  if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n) || ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
+  if (
+    ts.isIdentifier(n) ||
+    ts.isPrivateIdentifier(n) ||
+    ts.isStringLiteral(n) ||
+    ts.isNoSubstitutionTemplateLiteral(n)
+  ) {
     return n.text;
   }
   return undefined;
@@ -284,30 +351,40 @@ function readerOf(node: ts.Node): string {
   let topLevel: string | undefined;
   for (let n: ts.Node | undefined = node; n; n = n.parent) {
     if (
-      (ts.isMethodDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isGetAccessorDeclaration(n) ||
+      (ts.isMethodDeclaration(n) ||
+        ts.isPropertyDeclaration(n) ||
+        ts.isGetAccessorDeclaration(n) ||
         ts.isConstructorDeclaration(n)) &&
-      n.parent && (ts.isClassDeclaration(n.parent) || ts.isClassExpression(n.parent))
+      n.parent &&
+      (ts.isClassDeclaration(n.parent) || ts.isClassExpression(n.parent))
     ) {
-      const member = ts.isConstructorDeclaration(n) ? 'constructor' : nameOf(n.name) ?? '<computed>';
+      const member = ts.isConstructorDeclaration(n)
+        ? 'constructor'
+        : (nameOf(n.name) ?? '<computed>');
       return `${nameOf(n.parent.name) ?? '<class>'}.${member}`;
     }
-    if (ts.isFunctionDeclaration(n) && n.parent && ts.isSourceFile(n.parent)) topLevel = nameOf(n.name);
-    if (ts.isVariableDeclaration(n) && n.parent?.parent?.parent && ts.isSourceFile(n.parent.parent.parent)) {
+    if (ts.isFunctionDeclaration(n) && n.parent && ts.isSourceFile(n.parent))
+      topLevel = nameOf(n.name);
+    if (
+      ts.isVariableDeclaration(n) &&
+      n.parent?.parent?.parent &&
+      ts.isSourceFile(n.parent.parent.parent)
+    ) {
       topLevel = nameOf(n.name);
     }
   }
   return topLevel ?? '<module>';
 }
 
-function classOf(node: ts.Node): ts.ClassLikeDeclaration | undefined {
-  for (let n: ts.Node | undefined = node.parent; n; n = n.parent) if (ts.isClassLike(n)) return n;
-  return undefined;
-}
-
 const unwrap = (e: ts.Expression): ts.Expression => {
   let x = e;
-  while (ts.isParenthesizedExpression(x) || ts.isAsExpression(x) || ts.isNonNullExpression(x) ||
-    ts.isTypeAssertionExpression(x) || (ts.isSatisfiesExpression && ts.isSatisfiesExpression(x))) {
+  while (
+    ts.isParenthesizedExpression(x) ||
+    ts.isAsExpression(x) ||
+    ts.isNonNullExpression(x) ||
+    ts.isTypeAssertionExpression(x) ||
+    (ts.isSatisfiesExpression && ts.isSatisfiesExpression(x))
+  ) {
     x = (x as ts.ParenthesizedExpression).expression;
   }
   return x;
@@ -317,9 +394,12 @@ const unwrap = (e: ts.Expression): ts.Expression => {
 function memberOf(node: ts.Node): ts.ClassElement | undefined {
   for (let n: ts.Node | undefined = node; n; n = n.parent) {
     if (
-      (ts.isMethodDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isGetAccessorDeclaration(n) ||
+      (ts.isMethodDeclaration(n) ||
+        ts.isPropertyDeclaration(n) ||
+        ts.isGetAccessorDeclaration(n) ||
         ts.isConstructorDeclaration(n)) &&
-      n.parent && ts.isClassLike(n.parent)
+      n.parent &&
+      ts.isClassLike(n.parent)
     ) {
       return n;
     }
@@ -333,7 +413,11 @@ function memberOf(node: ts.Node): ts.ClassElement | undefined {
  * `callers` (ScanOptions.passThrough; MessagingService.listThread, LO-1185R2 C1).
  */
 export function passesRowsOn(member: ts.ClassElement | undefined): boolean {
-  return !!member?.parent && ts.isClassLike(member.parent) && /Repository$/.test(nameOf(member.parent.name) ?? '');
+  return (
+    !!member?.parent &&
+    ts.isClassLike(member.parent) &&
+    /Repository$/.test(nameOf(member.parent.name) ?? '')
+  );
 }
 
 /** One program over the scanned files: the checker resolves receivers, aliases and imports between them. */
@@ -352,16 +436,27 @@ const PROGRAM_OPTIONS: ts.CompilerOptions = {
 };
 
 function programOver(files: string[]): ts.Program {
-  return ts.createProgram({ rootNames: files, options: PROGRAM_OPTIONS, host: ts.createCompilerHost(PROGRAM_OPTIONS, true) });
+  return ts.createProgram({
+    rootNames: files,
+    options: PROGRAM_OPTIONS,
+    host: ts.createCompilerHost(PROGRAM_OPTIONS, true),
+  });
 }
 
 /** `any` as written or inferred in the scanned code (not the error type of an import from a package). */
 const isAny = (t: ts.Type | undefined): boolean =>
-  !!t && (t.flags & ts.TypeFlags.Any) !== 0 && (t as { intrinsicName?: string }).intrinsicName === 'any';
+  !!t &&
+  (t.flags & ts.TypeFlags.Any) !== 0 &&
+  (t as { intrinsicName?: string }).intrinsicName === 'any';
 
 /** A value an include or select may hold without naming a relation: true, false, a string, a number, nothing. */
-const PLAIN = ts.TypeFlags.BooleanLike | ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.Null |
-  ts.TypeFlags.Undefined | ts.TypeFlags.Void;
+const PLAIN =
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.Null |
+  ts.TypeFlags.Undefined |
+  ts.TypeFlags.Void;
 
 export interface ScanOptions {
   /**
@@ -389,12 +484,19 @@ interface Ref {
 }
 
 /** Every read of a member-content table in runtime code under src/. */
-export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options: ScanOptions = {}): ReadSite[] {
+export function scanMemberContentReads(
+  srcRoot = join(REPO_ROOT, 'src'),
+  options: ScanOptions = {},
+): ReadSite[] {
   const tables = memberContentTables();
   const relations = memberContentRelations();
   const byDelegate = new Map(Object.entries(tables).map(([model, t]) => [t.delegate, model]));
-  const sqlTables = Object.entries(tables).map(([model, t]) => ({ model, re: sqlReadsTable(t.table) }));
-  const looksLikeClient = (text: string) => /(^|\.)(prisma|tx|trx|db|client)$/i.test(text) || /prisma/i.test(text);
+  const sqlTables = Object.entries(tables).map(([model, t]) => ({
+    model,
+    re: sqlReadsTable(t.table),
+  }));
+  const looksLikeClient = (text: string) =>
+    /(^|\.)(prisma|tx|trx|db|client)$/i.test(text) || /prisma/i.test(text);
   // A receiver that is a Prisma client itself (for `client[key]`): prisma, this.prisma, tx, db, ...
   const isClient = (text: string) => /(^|\.)(prisma|prismaService|tx|trx|db|client)$/i.test(text);
   const sites: ReadSite[] = [];
@@ -406,8 +508,15 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
   const parsed: Parsed[] = files.map((abs) => ({
     abs,
     file: relative(REPO_ROOT, abs).split(sep).join('/'),
-    sf: program.getSourceFile(abs) ??
-      ts.createSourceFile(abs, readFileSync(abs, 'utf8'), ts.ScriptTarget.ES2021, true, ts.ScriptKind.TS),
+    sf:
+      program.getSourceFile(abs) ??
+      ts.createSourceFile(
+        abs,
+        readFileSync(abs, 'utf8'),
+        ts.ScriptTarget.ES2021,
+        true,
+        ts.ScriptKind.TS,
+      ),
   }));
   /** A string key the checker can name: a literal, a constant of any scanned file, an `as const` member. */
   const literalKey = (e: ts.Expression): string | undefined => {
@@ -447,17 +556,36 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
     };
     /** An identifier of `sym` written after its initializer: reassigned, a key set on it, Object.assign into it. */
     const changedLater = (sym: ts.Symbol, d: ts.VariableDeclaration): boolean => {
-      const scope = ts.findAncestor(d.parent, (n) => ts.isBlock(n) || ts.isSourceFile(n)) ?? d.getSourceFile();
+      const scope =
+        ts.findAncestor(d.parent, (n) => ts.isBlock(n) || ts.isSourceFile(n)) ?? d.getSourceFile();
       let changed = false;
       const look = (n: ts.Node): void => {
         if (changed) return;
-        if (ts.isIdentifier(n) && n !== d.name && n.text === sym.name && checker.getSymbolAtLocation(n) === sym) {
+        if (
+          ts.isIdentifier(n) &&
+          n !== d.name &&
+          n.text === sym.name &&
+          checker.getSymbolAtLocation(n) === sym
+        ) {
           const p = n.parent;
-          const assigned = (e: ts.Node) => ts.isBinaryExpression(e.parent) && e.parent.left === e &&
-            e.parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && e.parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+          const assigned = (e: ts.Node) =>
+            ts.isBinaryExpression(e.parent) &&
+            e.parent.left === e &&
+            e.parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+            e.parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
           if (assigned(n)) changed = true;
-          if ((ts.isElementAccessExpression(p) || ts.isPropertyAccessExpression(p)) && p.expression === n && assigned(p)) changed = true;
-          if (ts.isCallExpression(p) && p.arguments[0] === n && /(^|\.)assign$/.test(p.expression.getText())) changed = true;
+          if (
+            (ts.isElementAccessExpression(p) || ts.isPropertyAccessExpression(p)) &&
+            p.expression === n &&
+            assigned(p)
+          )
+            changed = true;
+          if (
+            ts.isCallExpression(p) &&
+            p.arguments[0] === n &&
+            /(^|\.)assign$/.test(p.expression.getText())
+          )
+            changed = true;
         }
         ts.forEachChild(n, look);
       };
@@ -465,7 +593,10 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
       return changed;
     };
     type Held = { models: string[]; unknown: boolean };
-    const both = (a: Held, b: Held): Held => ({ models: [...a.models, ...b.models], unknown: a.unknown || b.unknown });
+    const both = (a: Held, b: Held): Held => ({
+      models: [...a.models, ...b.models],
+      unknown: a.unknown || b.unknown,
+    });
     const UNKNOWN: Held = { models: [], unknown: true };
     /** A constant's include or select, read at its initializer (a constant changed later is unknown). */
     const heldBy = (symbol: ts.Symbol | undefined, depth: number): Held => {
@@ -473,11 +604,19 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
       if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
       const d = sym?.valueDeclaration;
       if (!sym || !d) return UNKNOWN;
-      if ((ts.isVariableDeclaration(d) || ts.isPropertyAssignment(d) || ts.isPropertyDeclaration(d)) && d.initializer) {
+      if (
+        (ts.isVariableDeclaration(d) ||
+          ts.isPropertyAssignment(d) ||
+          ts.isPropertyDeclaration(d)) &&
+        d.initializer
+      ) {
         const held = argReads(d.initializer, depth + 1);
-        return ts.isVariableDeclaration(d) && changedLater(sym, d) ? { ...held, unknown: true } : held;
+        return ts.isVariableDeclaration(d) && changedLater(sym, d)
+          ? { ...held, unknown: true }
+          : held;
       }
-      if (ts.isShorthandPropertyAssignment(d)) return heldBy(checker.getShorthandAssignmentValueSymbol(d), depth + 1);
+      if (ts.isShorthandPropertyAssignment(d))
+        return heldBy(checker.getShorthandAssignmentValueSymbol(d), depth + 1);
       return UNKNOWN;
     };
     /**
@@ -499,14 +638,23 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
             out = { ...out, unknown: true };
             continue;
           }
-          const off = ts.isPropertyAssignment(p) && unwrap(p.initializer).kind === ts.SyntaxKind.FalseKeyword;
-          if (relations.has(key) && !off) out = both(out, { models: (relations.get(key) as string).split('|'), unknown: false });
+          const off =
+            ts.isPropertyAssignment(p) && unwrap(p.initializer).kind === ts.SyntaxKind.FalseKeyword;
+          if (relations.has(key) && !off)
+            out = both(out, { models: (relations.get(key) as string).split('|'), unknown: false });
         }
         return out;
       }
-      if (ts.isConditionalExpression(v)) return both(argReads(v.whenTrue, depth + 1), argReads(v.whenFalse, depth + 1));
-      if (ts.isBinaryExpression(v) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken,
-        ts.SyntaxKind.AmpersandAmpersandToken].includes(v.operatorToken.kind)) {
+      if (ts.isConditionalExpression(v))
+        return both(argReads(v.whenTrue, depth + 1), argReads(v.whenFalse, depth + 1));
+      if (
+        ts.isBinaryExpression(v) &&
+        [
+          ts.SyntaxKind.QuestionQuestionToken,
+          ts.SyntaxKind.BarBarToken,
+          ts.SyntaxKind.AmpersandAmpersandToken,
+        ].includes(v.operatorToken.kind)
+      ) {
         return both(argReads(v.left, depth + 1), argReads(v.right, depth + 1));
       }
       if (ts.isIdentifier(v) || ts.isPropertyAccessExpression(v)) {
@@ -516,15 +664,28 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
       // A function or method of the scanned code that builds it (`select: this.chargeSelect()`): what it returns.
       if (ts.isCallExpression(v)) {
         const callee = unwrap(v.expression);
-        let sym = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
+        let sym = checker.getSymbolAtLocation(
+          ts.isPropertyAccessExpression(callee) ? callee.name : callee,
+        );
         if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
         let fn: ts.Node | undefined = sym?.valueDeclaration;
         if (fn && ts.isVariableDeclaration(fn) && fn.initializer) fn = unwrap(fn.initializer);
-        if (fn && (ts.isMethodDeclaration(fn) || ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && fn.body) {
+        if (
+          fn &&
+          (ts.isMethodDeclaration(fn) ||
+            ts.isFunctionDeclaration(fn) ||
+            ts.isArrowFunction(fn) ||
+            ts.isFunctionExpression(fn)) &&
+          fn.body
+        ) {
           if (!ts.isBlock(fn.body)) return argReads(fn.body, depth + 1);
           let out: Held | undefined;
           const returns = (n: ts.Node): void => {
-            if (ts.isReturnStatement(n)) out = both(out ?? { models: [], unknown: false }, n.expression ? argReads(n.expression, depth + 1) : UNKNOWN);
+            if (ts.isReturnStatement(n))
+              out = both(
+                out ?? { models: [], unknown: false },
+                n.expression ? argReads(n.expression, depth + 1) : UNKNOWN,
+              );
             if (!ts.isFunctionLike(n)) ts.forEachChild(n, returns);
           };
           ts.forEachChild(fn.body, returns);
@@ -539,9 +700,16 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
       let n: ts.Node = prop.parent;
       for (let depth = 0; depth < 16; depth++) {
         let up: ts.Node | undefined = n.parent;
-        while (up && (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isSatisfiesExpression(up) ||
-          ts.isArrayLiteralExpression(up))) up = up.parent;
-        if (!up || !ts.isPropertyAssignment(up) || !ts.isObjectLiteralExpression(up.parent)) return false;
+        while (
+          up &&
+          (ts.isParenthesizedExpression(up) ||
+            ts.isAsExpression(up) ||
+            ts.isSatisfiesExpression(up) ||
+            ts.isArrayLiteralExpression(up))
+        )
+          up = up.parent;
+        if (!up || !ts.isPropertyAssignment(up) || !ts.isObjectLiteralExpression(up.parent))
+          return false;
         const k = nameOf(up.name) ?? '';
         if (k === 'where') return true;
         if (NOT_A_FILTER_KEYS.has(k)) return false;
@@ -554,15 +722,24 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
       return ts.isNumericLiteral(k) || ts.isPrefixUnaryExpression(k);
     };
     /** `delegateNode` reaches `model`'s delegate: a read call, a write call, or an alias. */
-    const delegateUse = (delegateNode: ts.Expression, model: string, receiver: ts.Expression, ambiguous: boolean) => {
+    const delegateUse = (
+      delegateNode: ts.Expression,
+      model: string,
+      receiver: ts.Expression,
+      ambiguous: boolean,
+    ) => {
       const parent = delegateNode.parent;
-      const method = parent && ts.isPropertyAccessExpression(parent) && parent.expression === delegateNode ? parent.name.text : undefined;
+      const method =
+        parent && ts.isPropertyAccessExpression(parent) && parent.expression === delegateNode
+          ? parent.name.text
+          : undefined;
       if (method && READ_METHODS.has(method)) add(delegateNode, model, 'prisma');
       else if (method && WRITE_METHODS.has(method)) {
         /* a write, not a read */
       } else if (ts.isCallExpression(parent) && parent.expression === delegateNode) {
         /* x.communityPost(...) is a method of that name, not the delegate */
-      } else if (!ambiguous || looksLikeClient(unwrap(receiver).getText(sf))) add(delegateNode, model, 'aliased');
+      } else if (!ambiguous || looksLikeClient(unwrap(receiver).getText(sf)))
+        add(delegateNode, model, 'aliased');
     };
 
     const visit = (node: ts.Node): void => {
@@ -579,10 +756,17 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
           delegateUse(node, model, node.expression, model === 'Message');
         } else if (key === undefined && !isStaticKey(node.argumentExpression)) {
           const parent = node.parent;
-          const readCall = ts.isPropertyAccessExpression(parent) && READ_METHODS.has(parent.name.text) &&
-            ts.isCallExpression(parent.parent) && parent.parent.expression === parent;
-          const held = ts.isVariableDeclaration(parent) && parent.initializer === node && readLater(parent.name);
-          if (readCall || held || isClient(unwrap(node.expression).getText(sf))) add(node, ANY_MODEL, 'dynamic');
+          const readCall =
+            ts.isPropertyAccessExpression(parent) &&
+            READ_METHODS.has(parent.name.text) &&
+            ts.isCallExpression(parent.parent) &&
+            parent.parent.expression === parent;
+          const held =
+            ts.isVariableDeclaration(parent) &&
+            parent.initializer === node &&
+            readLater(parent.name);
+          if (readCall || held || isClient(unwrap(node.expression).getText(sf)))
+            add(node, ANY_MODEL, 'dynamic');
         }
       }
       // const { communityPost } = x;  const { communityMessage: rows } = x;  const { [model]: d } = x (LS-1185R3 B1)
@@ -591,28 +775,52 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
         const computed = ts.isComputedPropertyName(prop);
         const key = computed ? keyOf(prop.expression) : nameOf(prop);
         const decl = node.parent.parent;
-        const from = ts.isVariableDeclaration(decl) && decl.initializer ? unwrap(decl.initializer).getText(sf) : '';
+        const from =
+          ts.isVariableDeclaration(decl) && decl.initializer
+            ? unwrap(decl.initializer).getText(sf)
+            : '';
         if (key && byDelegate.has(key)) {
           const model = byDelegate.get(key) as string;
           if (model !== 'Message' || looksLikeClient(from)) add(node, model, 'aliased');
-        } else if (computed && key === undefined && !isStaticKey(prop.expression) && (isClient(from) || readLater(node.name))) {
+        } else if (
+          computed &&
+          key === undefined &&
+          !isStaticKey(prop.expression) &&
+          (isClient(from) || readLater(node.name))
+        ) {
           // A delegate picked by a runtime key from a client, or read like one later: the model cannot be named.
           add(node, ANY_MODEL, 'dynamic');
         }
       }
       // 'communityWin' handed to a generic reader (DataExportService._streamAll and the like)
-      if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && byDelegate.has(node.text) &&
-        node.text !== 'message' && !(ts.isElementAccessExpression(node.parent) && node.parent.argumentExpression === node)) {
-        if (!ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent) && !ts.isLiteralTypeNode(node.parent)) {
+      if (
+        (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+        byDelegate.has(node.text) &&
+        node.text !== 'message' &&
+        !(ts.isElementAccessExpression(node.parent) && node.parent.argumentExpression === node)
+      ) {
+        if (
+          !ts.isImportDeclaration(node.parent) &&
+          !ts.isExportDeclaration(node.parent) &&
+          !ts.isLiteralTypeNode(node.parent)
+        ) {
           add(node, byDelegate.get(node.text) as string, 'aliased');
         }
       }
       // relation fields: include/select holders, Prisma-argument-like object literals, fluent reads
       const propKey = (n: ts.PropertyName): string | undefined =>
         ts.isComputedPropertyName(n) ? keyOf(n.expression) : nameOf(n);
-      if (ts.isPropertyAssignment(node) && ts.isComputedPropertyName(node.name) && propKey(node.name) === undefined) {
+      if (
+        ts.isPropertyAssignment(node) &&
+        ts.isComputedPropertyName(node.name) &&
+        propKey(node.name) === undefined
+      ) {
         const holder = node.parent?.parent;
-        if (holder && ts.isPropertyAssignment(holder) && ['include', 'select'].includes(nameOf(holder.name) ?? '')) {
+        if (
+          holder &&
+          ts.isPropertyAssignment(holder) &&
+          ['include', 'select'].includes(nameOf(holder.name) ?? '')
+        ) {
           add(node, ANY_MODEL, 'dynamic');
         }
       }
@@ -622,67 +830,115 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
       if (ts.isPropertyAssignment(node) && nameOf(node.name) === '_count') {
         const holder = node.parent?.parent;
         const v = unwrap(node.initializer);
-        if (holder && ts.isPropertyAssignment(holder) && ['include', 'select'].includes(nameOf(holder.name) ?? '') &&
-          v.kind !== ts.SyntaxKind.FalseKeyword && !ts.isObjectLiteralExpression(v)) {
+        if (
+          holder &&
+          ts.isPropertyAssignment(holder) &&
+          ['include', 'select'].includes(nameOf(holder.name) ?? '') &&
+          v.kind !== ts.SyntaxKind.FalseKeyword &&
+          !ts.isObjectLiteralExpression(v)
+        ) {
           add(node, ANY_MODEL, 'dynamic');
         }
       }
       // LS-1185R2 B2: an include or select held in a constant or spread from one is followed to what it names, at
       // the read that uses it; one the scan cannot follow (a computed key, a parameter, a call) fails closed.
-      if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && ts.isObjectLiteralExpression(node.parent) &&
-        ['include', 'select'].includes(nameOf(node.name) ?? '')) {
+      if (
+        (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+        ts.isObjectLiteralExpression(node.parent) &&
+        ['include', 'select'].includes(nameOf(node.name) ?? '')
+      ) {
         const value = ts.isPropertyAssignment(node) ? unwrap(node.initializer) : undefined;
         let held: Held | undefined;
         if (!value) held = heldBy(checker.getShorthandAssignmentValueSymbol(node), 0);
         else if (!ts.isObjectLiteralExpression(value)) held = argReads(value, 0);
         else {
-          for (const p of value.properties) if (ts.isSpreadAssignment(p)) held = both(held ?? { models: [], unknown: false }, argReads(p.expression, 1));
+          for (const p of value.properties)
+            if (ts.isSpreadAssignment(p))
+              held = both(held ?? { models: [], unknown: false }, argReads(p.expression, 1));
         }
         if (held?.unknown) add(node, ANY_MODEL, 'dynamic');
         for (const model of new Set(held?.models ?? [])) add(node, model, 'relation');
       }
-      if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && relations.has(propKey(node.name) ?? '')) {
+      if (
+        (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+        relations.has(propKey(node.name) ?? '')
+      ) {
         const relation = propKey(node.name) as string;
         const holder = node.parent?.parent;
-        const inHolder = !!holder && ts.isPropertyAssignment(holder) && ['include', 'select'].includes(nameOf(holder.name) ?? '');
+        const inHolder =
+          !!holder &&
+          ts.isPropertyAssignment(holder) &&
+          ['include', 'select'].includes(nameOf(holder.name) ?? '');
         let argLike = false;
         if (ts.isPropertyAssignment(node)) {
           const v = unwrap(node.initializer);
-          argLike = v.kind === ts.SyntaxKind.TrueKeyword ||
-            (ts.isObjectLiteralExpression(v) && v.properties.some((p) => RELATION_ARG_KEYS.has(nameOf(p.name) ?? ''))) ||
+          argLike =
+            v.kind === ts.SyntaxKind.TrueKeyword ||
+            (ts.isObjectLiteralExpression(v) &&
+              v.properties.some((p) => RELATION_ARG_KEYS.has(nameOf(p.name) ?? ''))) ||
             // A to-one relation filter written without `is` (`where: { message: { cohort_id } }`): a relation key
             // inside a `where` whose value is not a plain value or a scalar filter (a scalar of the same name takes
             // a string, null or `{ contains, ... }`).
-            (inWhere(node) && !(checker.getTypeAtLocation(v).flags & PLAIN) && !(ts.isObjectLiteralExpression(v) &&
-              v.properties.length > 0 && v.properties.every((p) => SCALAR_FILTER_KEYS.has(nameOf(p.name) ?? ''))));
+            (inWhere(node) &&
+              !(checker.getTypeAtLocation(v).flags & PLAIN) &&
+              !(
+                ts.isObjectLiteralExpression(v) &&
+                v.properties.length > 0 &&
+                v.properties.every((p) => SCALAR_FILTER_KEYS.has(nameOf(p.name) ?? ''))
+              ));
         }
         if (inHolder || argLike) {
-          for (const model of (relations.get(relation) as string).split('|')) add(node, model, 'relation');
+          for (const model of (relations.get(relation) as string).split('|'))
+            add(node, model, 'relation');
         }
       }
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-        relations.has(node.expression.name.text) && ts.isCallExpression(unwrap(node.expression.expression))) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        relations.has(node.expression.name.text) &&
+        ts.isCallExpression(unwrap(node.expression.expression))
+      ) {
         const inner = unwrap(node.expression.expression) as ts.CallExpression;
-        const innerMethod = ts.isPropertyAccessExpression(inner.expression) ? inner.expression.name.text : '';
+        const innerMethod = ts.isPropertyAccessExpression(inner.expression)
+          ? inner.expression.name.text
+          : '';
         if (READ_METHODS.has(innerMethod)) {
-          for (const model of (relations.get(node.expression.name.text) as string).split('|')) add(node, model, 'relation');
+          for (const model of (relations.get(node.expression.name.text) as string).split('|'))
+            add(node, model, 'relation');
         }
       }
       // SQL text
-      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) ||
-        ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      if (
+        ts.isStringLiteral(node) ||
+        ts.isNoSubstitutionTemplateLiteral(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)
+      ) {
         for (const { model, re } of sqlTables) if (re.test(node.text)) add(node, model, 'sql');
-        if ((ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) && SQL_DYNAMIC_TABLE.test(node.text) && inSql(node)) {
+        if (
+          (ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) &&
+          SQL_DYNAMIC_TABLE.test(node.text) &&
+          inSql(node)
+        ) {
           add(node, ANY_MODEL, 'dynamic');
         }
       }
       // SQL built at runtime for an Unsafe call, or handed to Prisma.raw (LO-1185R3 C2: `$queryRaw(Prisma.raw(sql))`)
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-        (/^\$(query|execute)RawUnsafe$/.test(node.expression.name.text) || /(^|\.)Prisma\.raw$/.test(node.expression.getText(sf))) &&
-        node.arguments.length > 0) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        (/^\$(query|execute)RawUnsafe$/.test(node.expression.name.text) ||
+          /(^|\.)Prisma\.raw$/.test(node.expression.getText(sf))) &&
+        node.arguments.length > 0
+      ) {
         const sql = unwrap(node.arguments[0]);
         // A template is checked piece by piece above; anything else (a variable, a concatenation) is unknown SQL.
-        if (!ts.isStringLiteral(sql) && !ts.isNoSubstitutionTemplateLiteral(sql) && !ts.isTemplateExpression(sql)) {
+        if (
+          !ts.isStringLiteral(sql) &&
+          !ts.isNoSubstitutionTemplateLiteral(sql) &&
+          !ts.isTemplateExpression(sql)
+        ) {
           add(node, ANY_MODEL, 'dynamic');
         }
       }
@@ -701,10 +957,15 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
   // abstract members (every passing reader whose class fits the receiver's type). A reference by a passing reader's
   // name on a value typed `any`, or a computed key on a value whose type holds a passing reader, fails closed.
   const declared = new Set(options.passThrough ?? []);
-  const passes = (reader: string, member: ts.ClassElement | undefined) => declared.has(reader) || passesRowsOn(member);
+  const passes = (reader: string, member: ts.ClassElement | undefined) =>
+    declared.has(reader) || passesRowsOn(member);
   const through = new Map<string, Set<string>>();
   const throughClass = new Map<string, ts.ClassLikeDeclaration>();
-  const grow = (reader: string, member: ts.ClassElement | undefined, models: Iterable<string>): boolean => {
+  const grow = (
+    reader: string,
+    member: ts.ClassElement | undefined,
+    models: Iterable<string>,
+  ): boolean => {
     if (!through.has(reader)) through.set(reader, new Set());
     if (member?.parent && ts.isClassLike(member.parent)) throughClass.set(reader, member.parent);
     const set = through.get(reader) as Set<string>;
@@ -721,11 +982,25 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
   for (const { file, sf } of parsed) {
     const visit = (node: ts.Node): void => {
       if (ts.isPropertyAccessExpression(node)) {
-        refs.push({ file, sf, node, name: node.name.text, reader: readerOf(node), member: memberOf(node) });
+        refs.push({
+          file,
+          sf,
+          node,
+          name: node.name.text,
+          reader: readerOf(node),
+          member: memberOf(node),
+        });
       } else if (ts.isElementAccessExpression(node)) {
         const k = unwrap(node.argumentExpression);
         if (!ts.isNumericLiteral(k)) {
-          refs.push({ file, sf, node, name: literalKey(k), reader: readerOf(node), member: memberOf(node) });
+          refs.push({
+            file,
+            sf,
+            node,
+            name: literalKey(k),
+            reader: readerOf(node),
+            member: memberOf(node),
+          });
         }
       } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
         const key = node.propertyName ?? node.name;
@@ -738,12 +1013,16 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
   }
 
   const declReader = (d: ts.Declaration): string | undefined =>
-    d.parent && ts.isClassLike(d.parent) && !(ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Abstract) &&
+    d.parent &&
+    ts.isClassLike(d.parent) &&
+    !(ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Abstract) &&
     (ts.isMethodDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isGetAccessorDeclaration(d))
       ? readerOf(d)
       : undefined;
   const receiverType = (ref: Ref): ts.Type =>
-    ts.isBindingElement(ref.node) ? checker.getTypeAtLocation(ref.node.parent) : checker.getTypeAtLocation(ref.node.expression);
+    ts.isBindingElement(ref.node)
+      ? checker.getTypeAtLocation(ref.node.parent)
+      : checker.getTypeAtLocation(ref.node.expression);
   interface Resolved {
     /** The class members it names. */
     readers: string[];
@@ -768,14 +1047,19 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
     for (const d of sym?.declarations ?? []) {
       const r = declReader(d);
       if (r) out.readers.push(r);
-      else if (ts.isMethodSignature(d) || ts.isPropertySignature(d) || (d.parent && ts.isClassLike(d.parent))) {
+      else if (
+        ts.isMethodSignature(d) ||
+        ts.isPropertySignature(d) ||
+        (d.parent && ts.isClassLike(d.parent))
+      ) {
         out.open = receiverType(ref);
       }
     }
     cache.set(ref, out);
     return out;
   };
-  const canAssign = (checker as { isTypeAssignableTo?: (a: ts.Type, b: ts.Type) => boolean }).isTypeAssignableTo;
+  const canAssign = (checker as { isTypeAssignableTo?: (a: ts.Type, b: ts.Type) => boolean })
+    .isTypeAssignableTo;
   /** The passing readers named `name` whose class fits the receiver type `t` (`?` when the checker cannot tell). */
   const fitting = (t: ts.Type, name: string): string[] => {
     const out: string[] = [];
@@ -802,8 +1086,14 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
       // LS-1185R4 B1: `this.repo?.[key]` on a `Repo | undefined` or `Repo | null`: the members of the value itself
       // (optional chaining changes whether it runs, not whose rows it reads).
       const t = checker.getNonNullableType(receiverType(ref));
-      const holds = checker.getApparentType(t).getProperties().some((p) =>
-        (p.declarations ?? []).some((d) => through.has(declReader(d) ?? '')) || (names.has(p.name) && fitting(t, p.name).length > 0));
+      const holds = checker
+        .getApparentType(t)
+        .getProperties()
+        .some(
+          (p) =>
+            (p.declarations ?? []).some((d) => through.has(declReader(d) ?? '')) ||
+            (names.has(p.name) && fitting(t, p.name).length > 0),
+        );
       return holds ? ['?'] : [];
     }
     const res = resolve(ref);
@@ -812,7 +1102,8 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
     if (res.untyped && [...through.keys()].some((r) => methodName(r) === ref.name)) out.push('?');
     return [...new Set(out)];
   };
-  const modelsOf = (callee: string): string[] => (callee === '?' ? [ANY_MODEL] : [...(through.get(callee) ?? [])]);
+  const modelsOf = (callee: string): string[] =>
+    callee === '?' ? [ANY_MODEL] : [...(through.get(callee) ?? [])];
 
   const passing = refs.filter((ref) => passes(ref.reader, ref.member));
   for (let grew = true; grew; ) {
@@ -835,7 +1126,14 @@ export function scanMemberContentReads(srcRoot = join(REPO_ROOT, 'src'), options
         const key = `${ref.file}:${line}:${ref.reader}:${model}:${name}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        sites.push({ file: ref.file, line, reader: ref.reader, model, via: 'caller', callee: name });
+        sites.push({
+          file: ref.file,
+          line,
+          reader: ref.reader,
+          model,
+          via: 'caller',
+          callee: name,
+        });
       }
     }
   }
@@ -884,12 +1182,16 @@ function followHeldArguments(
   // relation when it is one on any model (each model it can point at), and the model can reach members' content.
   const anyRelations = new Map<string, Set<string>>();
   for (const m of models.values()) {
-    for (const [field, target] of m.relations) anyRelations.set(field, new Set([...(anyRelations.get(field) ?? []), target]));
+    for (const [field, target] of m.relations)
+      anyRelations.set(field, new Set([...(anyRelations.get(field) ?? []), target]));
   }
   reach.add(ANY_MODEL);
   const targets = (model: string, key: string): string[] =>
-    model === ANY_MODEL ? [...(anyRelations.get(key) ?? [])] : [models.get(model)?.relations.get(key)].filter((t): t is string => !!t);
-  const isMember = (model: string) => Object.prototype.hasOwnProperty.call(MEMBER_CONTENT_MODELS, model);
+    model === ANY_MODEL
+      ? [...(anyRelations.get(key) ?? [])]
+      : [models.get(model)?.relations.get(key)].filter((t): t is string => !!t);
+  const isMember = (model: string) =>
+    Object.prototype.hasOwnProperty.call(MEMBER_CONTENT_MODELS, model);
 
   type Prop = { key?: string; value?: ts.Expression };
   /** What a value can be: objects (each a list of keys and values), and whether a part of it cannot be followed. */
@@ -901,7 +1203,11 @@ function followHeldArguments(
   }
   const EMPTY = (): Shape => ({ objs: [], unknown: false, truthy: false });
   const UNKNOWN = (): Shape => ({ objs: [], unknown: true, truthy: false });
-  const join = (a: Shape, b: Shape): Shape => ({ objs: [...a.objs, ...b.objs], unknown: a.unknown || b.unknown, truthy: a.truthy || b.truthy });
+  const join = (a: Shape, b: Shape): Shape => ({
+    objs: [...a.objs, ...b.objs],
+    unknown: a.unknown || b.unknown,
+    truthy: a.truthy || b.truthy,
+  });
   const keyOf = (e: ts.Expression): string | undefined => {
     const k = unwrap(e);
     if (ts.isStringLiteral(k) || ts.isNoSubstitutionTemplateLiteral(k)) return k.text;
@@ -909,11 +1215,14 @@ function followHeldArguments(
     return t.isStringLiteral() ? t.value : undefined;
   };
   const propName = (n: ts.PropertyName): string | undefined =>
-    ts.isComputedPropertyName(n) ? keyOf(n.expression) : nameOf(n) ?? (ts.isNumericLiteral(n) ? n.text : undefined);
+    ts.isComputedPropertyName(n)
+      ? keyOf(n.expression)
+      : (nameOf(n) ?? (ts.isNumericLiteral(n) ? n.text : undefined));
   const symbolOf = (n: ts.Node): ts.Symbol | undefined => {
-    let s = n.parent && ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n
-      ? checker.getShorthandAssignmentValueSymbol(n.parent)
-      : checker.getSymbolAtLocation(n);
+    let s =
+      n.parent && ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n
+        ? checker.getShorthandAssignmentValueSymbol(n.parent)
+        : checker.getSymbolAtLocation(n);
     if (s && s.flags & ts.SymbolFlags.Alias) s = checker.getAliasedSymbol(s);
     return s;
   };
@@ -932,15 +1241,28 @@ function followHeldArguments(
       const index = calls;
       for (const { sf } of parsed) {
         const look = (n: ts.Node): void => {
-          if ((ts.isCallExpression(n) || ts.isNewExpression(n)) && n.arguments && n.arguments.length > 0) {
+          if (
+            (ts.isCallExpression(n) || ts.isNewExpression(n)) &&
+            n.arguments &&
+            n.arguments.length > 0
+          ) {
             let callee = unwrap(n.expression);
-            if (ts.isPropertyAccessExpression(callee) && ['call', 'apply', 'bind'].includes(callee.name.text)) callee = unwrap(callee.expression);
-            const name = ts.isPropertyAccessExpression(callee) ? callee.name : ts.isElementAccessExpression(callee) ? callee.argumentExpression : callee;
+            if (
+              ts.isPropertyAccessExpression(callee) &&
+              ['call', 'apply', 'bind'].includes(callee.name.text)
+            )
+              callee = unwrap(callee.expression);
+            const name = ts.isPropertyAccessExpression(callee)
+              ? callee.name
+              : ts.isElementAccessExpression(callee)
+                ? callee.argumentExpression
+                : callee;
             const sym = symbolOf(name);
             for (const d of sym?.declarations ?? []) {
-              const f = ts.isNewExpression(n) && ts.isClassDeclaration(d)
-                ? d.members.find((m) => ts.isConstructorDeclaration(m))
-                : fnOf(d);
+              const f =
+                ts.isNewExpression(n) && ts.isClassDeclaration(d)
+                  ? d.members.find((m) => ts.isConstructorDeclaration(m))
+                  : fnOf(d);
               if (f) index.set(f, [...(index.get(f) ?? []), n]);
             }
           }
@@ -956,8 +1278,13 @@ function followHeldArguments(
   // code the scan does not follow, so its parameters fail closed. Identifiers by name, built once on first use.
   let byName: Map<string, ts.Identifier[]> | undefined;
   const handedOn = (fn: ts.SignatureDeclaration): boolean => {
-    const decl = fn.parent && (ts.isVariableDeclaration(fn.parent) || ts.isPropertyAssignment(fn.parent) || ts.isPropertyDeclaration(fn.parent))
-      ? fn.parent : fn;
+    const decl =
+      fn.parent &&
+      (ts.isVariableDeclaration(fn.parent) ||
+        ts.isPropertyAssignment(fn.parent) ||
+        ts.isPropertyDeclaration(fn.parent))
+        ? fn.parent
+        : fn;
     const name = (decl as ts.NamedDeclaration).name;
     if (!name || !ts.isIdentifier(name)) return false; // an unnamed function is a callback: callsOf finds no call
     if (!byName) {
@@ -975,12 +1302,27 @@ function followHeldArguments(
     for (const id of byName.get(name.text) ?? []) {
       if (id === name) continue;
       const p = id.parent;
-      const callee = (e: ts.Node) => (ts.isCallExpression(e.parent) || ts.isNewExpression(e.parent)) && e.parent.expression === e;
+      const callee = (e: ts.Node) =>
+        (ts.isCallExpression(e.parent) || ts.isNewExpression(e.parent)) &&
+        e.parent.expression === e;
       if (callee(id) || (ts.isPropertyAccessExpression(p) && p.name === id && callee(p))) continue;
-      if (ts.isPropertyAccessExpression(p) && p.name === id && ts.isPropertyAccessExpression(p.parent) &&
-        ['call', 'apply'].includes(p.parent.name.text) && callee(p.parent)) continue;
-      if (ts.isImportSpecifier(p) || ts.isExportSpecifier(p) || ts.isImportClause(p) || ts.isTypeQueryNode(p) ||
-        ts.isQualifiedName(p) || ts.isTypeReferenceNode(p)) continue;
+      if (
+        ts.isPropertyAccessExpression(p) &&
+        p.name === id &&
+        ts.isPropertyAccessExpression(p.parent) &&
+        ['call', 'apply'].includes(p.parent.name.text) &&
+        callee(p.parent)
+      )
+        continue;
+      if (
+        ts.isImportSpecifier(p) ||
+        ts.isExportSpecifier(p) ||
+        ts.isImportClause(p) ||
+        ts.isTypeQueryNode(p) ||
+        ts.isQualifiedName(p) ||
+        ts.isTypeReferenceNode(p)
+      )
+        continue;
       if (own && symbolOf(id) === own) return true;
     }
     return false;
@@ -989,7 +1331,8 @@ function followHeldArguments(
   const delegateModel = (e: ts.Expression, depth = 0): string | undefined => {
     const d = unwrap(e);
     if (ts.isPropertyAccessExpression(d) && byDelegate.has(d.name.text)) {
-      if (d.name.text === 'message' && !looksLikeClient(unwrap(d.expression).getText())) return undefined;
+      if (d.name.text === 'message' && !looksLikeClient(unwrap(d.expression).getText()))
+        return undefined;
       return byDelegate.get(d.name.text);
     }
     if (ts.isElementAccessExpression(d)) {
@@ -998,13 +1341,17 @@ function followHeldArguments(
     }
     if (ts.isIdentifier(d) && depth < 4) {
       const decl = symbolOf(d)?.valueDeclaration;
-      if (decl && ts.isVariableDeclaration(decl) && decl.initializer && ts.isIdentifier(decl.name)) return delegateModel(decl.initializer, depth + 1);
+      if (decl && ts.isVariableDeclaration(decl) && decl.initializer && ts.isIdentifier(decl.name))
+        return delegateModel(decl.initializer, depth + 1);
     }
     return undefined;
   };
   /** The member `name` of what `holder` is typed as (undefined on a value typed any or unresolved). */
   const memberSymbol = (holder: ts.Expression, name: string): ts.Symbol | undefined =>
-    checker.getPropertyOfType(checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(holder))), name);
+    checker.getPropertyOfType(
+      checker.getApparentType(checker.getNonNullableType(checker.getTypeAtLocation(holder))),
+      name,
+    );
 
   /**
    * FR-1185R5 B2 (LS-1185R6 B2): THE entry rule for a read, one rule for the follow pass entry and for handedTo (the
@@ -1013,16 +1360,25 @@ function followHeldArguments(
    * `const { findMany } = d` (also renamed), an alias (`const list = d.findMany`), and `.bind` of any of them (`bound`:
    * the argument `.bind(d, arg)` fixes). `delegate` is `d` (none for a method destructured from a parameter).
    */
-  type ReadMethod = { name: string; delegate?: ts.Expression; bound?: ts.Expression; symbol?: ts.Symbol };
+  type ReadMethod = {
+    name: string;
+    delegate?: ts.Expression;
+    bound?: ts.Expression;
+    symbol?: ts.Symbol;
+  };
   const readMethod = (e: ts.Expression, depth = 0): ReadMethod | undefined => {
     const v = unwrap(e);
     if (depth > 6) return undefined;
     if (ts.isPropertyAccessExpression(v)) {
-      return READ_METHODS.has(v.name.text) ? { name: v.name.text, delegate: v.expression, symbol: symbolOf(v.name) } : undefined;
+      return READ_METHODS.has(v.name.text)
+        ? { name: v.name.text, delegate: v.expression, symbol: symbolOf(v.name) }
+        : undefined;
     }
     if (ts.isElementAccessExpression(v)) {
       const k = keyOf(v.argumentExpression);
-      return k !== undefined && READ_METHODS.has(k) ? { name: k, delegate: v.expression, symbol: memberSymbol(v.expression, k) } : undefined;
+      return k !== undefined && READ_METHODS.has(k)
+        ? { name: k, delegate: v.expression, symbol: memberSymbol(v.expression, k) }
+        : undefined;
     }
     if (ts.isCallExpression(v)) {
       const c = unwrap(v.expression);
@@ -1036,10 +1392,12 @@ function followHeldArguments(
       const key = d.propertyName ? propName(d.propertyName) : nameOf(d.name);
       if (key === undefined || !READ_METHODS.has(key)) return undefined;
       const holder = d.parent.parent;
-      const delegate = ts.isVariableDeclaration(holder) && holder.initializer ? holder.initializer : undefined;
+      const delegate =
+        ts.isVariableDeclaration(holder) && holder.initializer ? holder.initializer : undefined;
       return { name: key, delegate, symbol: delegate ? memberSymbol(delegate, key) : undefined };
     }
-    if (d && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer) return readMethod(d.initializer, depth + 1);
+    if (d && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer)
+      return readMethod(d.initializer, depth + 1);
     return undefined;
   };
   /**
@@ -1051,11 +1409,14 @@ function followHeldArguments(
     const callee = unwrap(call.expression);
     const first = (m: ReadMethod, args: readonly ts.Expression[]): ReadCall => {
       const a = m.bound ?? args[0];
-      return a && ts.isSpreadElement(a) ? { ...m, unknown: true } : { ...m, arg: a, unknown: false };
+      return a && ts.isSpreadElement(a)
+        ? { ...m, unknown: true }
+        : { ...m, arg: a, unknown: false };
     };
     const direct = readMethod(callee);
     if (direct) return first(direct, call.arguments);
-    if (!ts.isPropertyAccessExpression(callee) || !['call', 'apply'].includes(callee.name.text)) return undefined;
+    if (!ts.isPropertyAccessExpression(callee) || !['call', 'apply'].includes(callee.name.text))
+      return undefined;
     const m = readMethod(callee.expression);
     if (!m) return undefined;
     if (callee.name.text === 'call' || m.bound) return first(m, call.arguments.slice(1));
@@ -1065,14 +1426,23 @@ function followHeldArguments(
   };
   /** The model a read method reads: its delegate's, else ANY_MODEL (a method of the scanned code with a body is none). */
   const modelOfRead = (m: ReadMethod): string | undefined => {
-    const own = (m.symbol?.declarations ?? []).some((d) => ts.isFunctionLike(d) && 'body' in d && !!d.body);
+    const own = (m.symbol?.declarations ?? []).some(
+      (d) => ts.isFunctionLike(d) && 'body' in d && !!d.body,
+    );
     return (m.delegate && delegateModel(m.delegate)) ?? (own ? undefined : ANY_MODEL);
   };
   /** A wrapper (`(x)`, `x as T`, `x!`) around an expression, up to the expression its parent sees. */
   const outer = (e: ts.Node): ts.Node => {
     let n = e;
-    while (n.parent && (ts.isParenthesizedExpression(n.parent) || ts.isAsExpression(n.parent) || ts.isNonNullExpression(n.parent) ||
-      ts.isTypeAssertionExpression(n.parent) || ts.isSatisfiesExpression(n.parent))) n = n.parent;
+    while (
+      n.parent &&
+      (ts.isParenthesizedExpression(n.parent) ||
+        ts.isAsExpression(n.parent) ||
+        ts.isNonNullExpression(n.parent) ||
+        ts.isTypeAssertionExpression(n.parent) ||
+        ts.isSatisfiesExpression(n.parent))
+    )
+      n = n.parent;
     return n;
   };
   /**
@@ -1086,10 +1456,12 @@ function followHeldArguments(
     if (ts.isCallExpression(p) && p.expression === n) return false;
     if (ts.isTypeOfExpression(p)) return false;
     if (ts.isPropertyAccessExpression(p) && p.expression === n) {
-      if (p.name.text === 'bind' && ts.isCallExpression(p.parent) && p.parent.expression === p) return handedOnRef(p.parent, depth + 1);
+      if (p.name.text === 'bind' && ts.isCallExpression(p.parent) && p.parent.expression === p)
+        return handedOnRef(p.parent, depth + 1);
       return false; // `.call`, `.apply` (an invocation), or a property of the function (`.name`)
     }
-    if (ts.isVariableDeclaration(p) && p.initializer === n && ts.isIdentifier(p.name)) return aliasHandedOn(p.name, depth + 1);
+    if (ts.isVariableDeclaration(p) && p.initializer === n && ts.isIdentifier(p.name))
+      return aliasHandedOn(p.name, depth + 1);
     return true;
   };
   const aliasHandedOn = (name: ts.Identifier, depth: number): boolean => {
@@ -1099,7 +1471,14 @@ function followHeldArguments(
     let out = false;
     const look = (x: ts.Node): void => {
       if (out) return;
-      if (ts.isIdentifier(x) && x !== name && x.text === name.text && symbolOf(x) === sym && handedOnRef(x, depth)) out = true;
+      if (
+        ts.isIdentifier(x) &&
+        x !== name &&
+        x.text === name.text &&
+        symbolOf(x) === sym &&
+        handedOnRef(x, depth)
+      )
+        out = true;
       ts.forEachChild(x, look);
     };
     look(scope);
@@ -1107,18 +1486,24 @@ function followHeldArguments(
   };
 
   const visiting = new Set<ts.Node>();
-  const assigned = (e: ts.Node) => ts.isBinaryExpression(e.parent) && e.parent.left === e &&
-    e.parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && e.parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+  const assigned = (e: ts.Node) =>
+    ts.isBinaryExpression(e.parent) &&
+    e.parent.left === e &&
+    e.parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+    e.parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
   // FR-1185R5 B1: built-ins that write into their first argument, modelled key by key (Object.assign as before).
   const ASSIGN = /(^|\.)assign$/;
-  const MUTATOR = /^(globalThis\.)?(Object\.(defineProperty|defineProperties)|Reflect\.(set|defineProperty))$/;
+  const MUTATOR =
+    /^(globalThis\.)?(Object\.(defineProperty|defineProperties)|Reflect\.(set|defineProperty))$/;
   const writesInto = (call: ts.CallExpression | ts.NewExpression): boolean =>
-    ts.isCallExpression(call) && (ASSIGN.test(call.expression.getText()) || MUTATOR.test(call.expression.getText()));
+    ts.isCallExpression(call) &&
+    (ASSIGN.test(call.expression.getText()) || MUTATOR.test(call.expression.getText()));
   /** A property descriptor's `value` (none for a getter or a descriptor it cannot read: a value it cannot follow). */
   const descValue = (e: ts.Expression | undefined): ts.Expression | undefined => {
     const d = e && unwrap(e);
     if (!d || !ts.isObjectLiteralExpression(d)) return undefined;
-    for (const p of d.properties) if (ts.isPropertyAssignment(p) && propName(p.name) === 'value') return p.initializer;
+    for (const p of d.properties)
+      if (ts.isPropertyAssignment(p) && propName(p.name) === 'value') return p.initializer;
     return undefined;
   };
   /** The keys a built-in that writes into its first argument sets there (writesInto). */
@@ -1133,11 +1518,27 @@ function followHeldArguments(
     if (/defineProperties$/.test(name)) {
       const map = a1 ? shapeOf(a1, depth + 1) : UNKNOWN();
       let out: Shape = { ...EMPTY(), unknown: map.unknown };
-      for (const obj of map.objs) out = join(out, { objs: [obj.map((p) => ({ key: p.key, value: descValue(p.value) }))], unknown: false, truthy: false });
+      for (const obj of map.objs)
+        out = join(out, {
+          objs: [obj.map((p) => ({ key: p.key, value: descValue(p.value) }))],
+          unknown: false,
+          truthy: false,
+        });
       return out;
     }
     // Object.defineProperty / Reflect.defineProperty (target, key, descriptor); Reflect.set (target, key, value)
-    return { objs: [[{ key: a1 ? keyOf(a1) : undefined, value: /Reflect\.set$/.test(name) ? a2 : descValue(a2) }]], unknown: false, truthy: false };
+    return {
+      objs: [
+        [
+          {
+            key: a1 ? keyOf(a1) : undefined,
+            value: /Reflect\.set$/.test(name) ? a2 : descValue(a2),
+          },
+        ],
+      ],
+      unknown: false,
+      truthy: false,
+    };
   };
   /**
    * `list.push(where)`, `list.unshift(where)` on an array: the value becomes an element of the list (followed as the
@@ -1145,8 +1546,12 @@ function followHeldArguments(
    */
   const elementOf = (call: ts.CallExpression | ts.NewExpression): boolean => {
     const callee = unwrap(call.expression);
-    return ts.isCallExpression(call) && ts.isPropertyAccessExpression(callee) && ['push', 'unshift'].includes(callee.name.text) &&
-      checker.isArrayType(checker.getNonNullableType(checker.getTypeAtLocation(callee.expression)));
+    return (
+      ts.isCallExpression(call) &&
+      ts.isPropertyAccessExpression(callee) &&
+      ['push', 'unshift'].includes(callee.name.text) &&
+      checker.isArrayType(checker.getNonNullableType(checker.getTypeAtLocation(callee.expression)))
+    );
   };
   /**
    * The changes made at one place where the held value is named (`where`, `this.where`, `holder.where`,
@@ -1159,43 +1564,89 @@ function followHeldArguments(
     if (!p) return out;
     if (assigned(n)) out = join(out, shapeOf((p as ts.BinaryExpression).right, depth + 1));
     // where.x = v, where[KEY] = v, where[key] = v (a key it cannot name), also in a loop or a branch
-    if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n) {
+    if (
+      (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) &&
+      p.expression === n
+    ) {
       const key = ts.isPropertyAccessExpression(p) ? p.name.text : keyOf(p.argumentExpression);
-      if (assigned(p)) out = join(out, { objs: [[{ key, value: (p.parent as ts.BinaryExpression).right }]], unknown: false, truthy: false });
+      if (assigned(p))
+        out = join(out, {
+          objs: [[{ key, value: (p.parent as ts.BinaryExpression).right }]],
+          unknown: false,
+          truthy: false,
+        });
       // where.AND.push(x), where.x.y = v: a change below a key of it
       const pp = p.parent;
-      if (ts.isPropertyAccessExpression(pp) && pp.expression === p && ts.isCallExpression(pp.parent) && pp.parent.expression === pp &&
-        ['push', 'unshift'].includes(pp.name.text)) {
-        for (const a of pp.parent.arguments) out = join(out, { objs: [[{ key, value: ts.isSpreadElement(a) ? a.expression : a }]], unknown: false, truthy: false });
-      } else if ((ts.isPropertyAccessExpression(pp) || ts.isElementAccessExpression(pp)) && pp.expression === p && assigned(pp)) {
+      if (
+        ts.isPropertyAccessExpression(pp) &&
+        pp.expression === p &&
+        ts.isCallExpression(pp.parent) &&
+        pp.parent.expression === pp &&
+        ['push', 'unshift'].includes(pp.name.text)
+      ) {
+        for (const a of pp.parent.arguments)
+          out = join(out, {
+            objs: [[{ key, value: ts.isSpreadElement(a) ? a.expression : a }]],
+            unknown: false,
+            truthy: false,
+          });
+      } else if (
+        (ts.isPropertyAccessExpression(pp) || ts.isElementAccessExpression(pp)) &&
+        pp.expression === p &&
+        assigned(pp)
+      ) {
         out = { ...out, unknown: true };
       }
       // arr.push(x): another element
-      if (ts.isPropertyAccessExpression(p) && ['push', 'unshift'].includes(p.name.text) && ts.isCallExpression(p.parent) && p.parent.expression === p) {
-        for (const a of p.parent.arguments) out = join(out, shapeOf(ts.isSpreadElement(a) ? a.expression : a, depth + 1));
+      if (
+        ts.isPropertyAccessExpression(p) &&
+        ['push', 'unshift'].includes(p.name.text) &&
+        ts.isCallExpression(p.parent) &&
+        p.parent.expression === p
+      ) {
+        for (const a of p.parent.arguments)
+          out = join(out, shapeOf(ts.isSpreadElement(a) ? a.expression : a, depth + 1));
       }
     }
     // const alias = where; alias = where: keys set through the second name are keys of this value
-    const alias = ts.isVariableDeclaration(p) && p.initializer === n && ts.isIdentifier(p.name) ? p.name
-      : ts.isBinaryExpression(p) && p.right === n && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(p.left) ? p.left
-        : undefined;
+    const alias =
+      ts.isVariableDeclaration(p) && p.initializer === n && ts.isIdentifier(p.name)
+        ? p.name
+        : ts.isBinaryExpression(p) &&
+            p.right === n &&
+            p.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+            ts.isIdentifier(p.left)
+          ? p.left
+          : undefined;
     const aliasSym = alias ? checker.getSymbolAtLocation(alias) : undefined;
     const own = ts.isIdentifier(occ) ? symbolOf(occ) : undefined;
     if (alias && aliasSym && aliasSym !== own && !visiting.has(alias)) {
       visiting.add(alias);
       try {
-        out = join(out, writesTo(aliasSym, ts.findAncestor(alias, (x) => ts.isFunctionLike(x) || ts.isSourceFile(x)) ?? alias.getSourceFile(), depth + 1));
+        out = join(
+          out,
+          writesTo(
+            aliasSym,
+            ts.findAncestor(alias, (x) => ts.isFunctionLike(x) || ts.isSourceFile(x)) ??
+              alias.getSourceFile(),
+            depth + 1,
+          ),
+        );
       } finally {
         visiting.delete(alias);
       }
     }
-    if ((ts.isCallExpression(p) || ts.isNewExpression(p)) && p.arguments?.includes(n as ts.Expression)) {
+    if (
+      (ts.isCallExpression(p) || ts.isNewExpression(p)) &&
+      p.arguments?.includes(n as ts.Expression)
+    ) {
       // Object.assign(where, other), Object.defineProperty(where, KEY, { value }), Object.defineProperties(where, {...}),
       // Reflect.set(where, KEY, v): the keys it sets (a source of Object.assign is only read). Any other call it is
       // handed to: what that function writes to its parameter (handedTo; one it cannot read fails closed).
       if (writesInto(p)) {
         if (p.arguments[0] === n) out = join(out, builtInWrites(p as ts.CallExpression, depth));
-      } else if (!elementOf(p)) out = join(out, handedTo(p, p.arguments.indexOf(n as ts.Expression), depth));
+      } else if (!elementOf(p))
+        out = join(out, handedTo(p, p.arguments.indexOf(n as ts.Expression), depth));
     }
     return out;
   };
@@ -1203,7 +1654,8 @@ function followHeldArguments(
   const writesTo = (sym: ts.Symbol, scope: ts.Node, depth: number): Shape => {
     let out = EMPTY();
     const look = (n: ts.Node): void => {
-      if (ts.isIdentifier(n) && n.text === sym.name && symbolOf(n) === sym) out = join(out, writesAt(n, depth));
+      if (ts.isIdentifier(n) && n.text === sym.name && symbolOf(n) === sym)
+        out = join(out, writesAt(n, depth));
       ts.forEachChild(n, look);
     };
     look(scope);
@@ -1211,7 +1663,9 @@ function followHeldArguments(
   };
   // FR-1185R5 B1: every place a property is named (`x.where`, `x['where']`) and every built-in write call, by name,
   // across the scanned files, built once on first use.
-  let members: Map<string, Array<ts.PropertyAccessExpression | ts.ElementAccessExpression>> | undefined;
+  let members:
+    | Map<string, Array<ts.PropertyAccessExpression | ts.ElementAccessExpression>>
+    | undefined;
   const intoCalls: ts.CallExpression[] = [];
   /**
    * The changes made to a field or a property (a class field, a key of an object literal) after it is made,
@@ -1225,10 +1679,18 @@ function followHeldArguments(
       const index = members;
       for (const { sf } of parsed) {
         const look = (n: ts.Node): void => {
-          const name = ts.isPropertyAccessExpression(n) ? n.name.text
-            : ts.isElementAccessExpression(n) && (ts.isStringLiteral(n.argumentExpression) || ts.isNoSubstitutionTemplateLiteral(n.argumentExpression))
-              ? n.argumentExpression.text : undefined;
-          if (name !== undefined) index.set(name, [...(index.get(name) ?? []), n as ts.PropertyAccessExpression | ts.ElementAccessExpression]);
+          const name = ts.isPropertyAccessExpression(n)
+            ? n.name.text
+            : ts.isElementAccessExpression(n) &&
+                (ts.isStringLiteral(n.argumentExpression) ||
+                  ts.isNoSubstitutionTemplateLiteral(n.argumentExpression))
+              ? n.argumentExpression.text
+              : undefined;
+          if (name !== undefined)
+            index.set(name, [
+              ...(index.get(name) ?? []),
+              n as ts.PropertyAccessExpression | ts.ElementAccessExpression,
+            ]);
           if (ts.isCallExpression(n) && n.arguments.length > 1 && writesInto(n)) intoCalls.push(n);
           ts.forEachChild(n, look);
         };
@@ -1237,23 +1699,34 @@ function followHeldArguments(
     }
     let out = EMPTY();
     for (const occ of members.get(sym.name) ?? []) {
-      const s = ts.isPropertyAccessExpression(occ) ? symbolOf(occ.name)
-        : checker.getSymbolAtLocation(occ.argumentExpression) ?? memberSymbol(occ.expression, sym.name);
+      const s = ts.isPropertyAccessExpression(occ)
+        ? symbolOf(occ.name)
+        : (checker.getSymbolAtLocation(occ.argumentExpression) ??
+          memberSymbol(occ.expression, sym.name));
       if (s === sym) out = join(out, writesAt(occ, depth + 1));
     }
     for (const call of intoCalls) {
-      if (memberSymbol(call.arguments[0], sym.name) === sym) out = join(out, pick(builtInWrites(call, depth + 1), sym.name, depth));
+      if (memberSymbol(call.arguments[0], sym.name) === sym)
+        out = join(out, pick(builtInWrites(call, depth + 1), sym.name, depth));
     }
     return out;
   };
   /** What a called function writes to the parameter at `index` (keys set on it there). */
-  const handedTo = (call: ts.CallExpression | ts.NewExpression, index: number, depth: number): Shape => {
+  const handedTo = (
+    call: ts.CallExpression | ts.NewExpression,
+    index: number,
+    depth: number,
+  ): Shape => {
     if (ts.isCallExpression(call) && readCall(call)) return EMPTY(); // the read itself, however it is invoked
     const callee = unwrap(call.expression);
-    if (ts.isPropertyAccessExpression(callee) && WRITE_METHODS.has(callee.name.text)) return EMPTY();
+    if (ts.isPropertyAccessExpression(callee) && WRITE_METHODS.has(callee.name.text))
+      return EMPTY();
     // f.call(t, where): what f writes to its parameter one place before (the first is `this`: fails closed)
-    if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'call' &&
-      (symbolOf(callee.name)?.declarations ?? []).some((d) => d.getSourceFile().hasNoDefaultLib)) {
+    if (
+      ts.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'call' &&
+      (symbolOf(callee.name)?.declarations ?? []).some((d) => d.getSourceFile().hasNoDefaultLib)
+    ) {
       return index === 0 ? UNKNOWN() : paramWrites(callee.expression, index - 1, depth);
     }
     return paramWrites(callee, index, depth);
@@ -1266,11 +1739,20 @@ function followHeldArguments(
    */
   const paramWrites = (calleeExpr: ts.Expression, index: number, depth: number): Shape => {
     const callee = unwrap(calleeExpr);
-    const sym = symbolOf(ts.isPropertyAccessExpression(callee) ? callee.name : ts.isElementAccessExpression(callee) ? callee.argumentExpression : callee);
+    const sym = symbolOf(
+      ts.isPropertyAccessExpression(callee)
+        ? callee.name
+        : ts.isElementAccessExpression(callee)
+          ? callee.argumentExpression
+          : callee,
+    );
     const decls = sym?.declarations ?? [];
     if (decls.length === 0) return UNKNOWN();
     const fns = decls.map(fnOf);
-    const bodies = fns.filter((fn): fn is ts.SignatureDeclaration & { body: ts.Node } => !!fn && ts.isFunctionLike(fn) && 'body' in fn && !!fn.body);
+    const bodies = fns.filter(
+      (fn): fn is ts.SignatureDeclaration & { body: ts.Node } =>
+        !!fn && ts.isFunctionLike(fn) && 'body' in fn && !!fn.body,
+    );
     if (bodies.length === 0 || fns.some((fn) => !fn || !ts.isFunctionLike(fn))) return UNKNOWN();
     let out = EMPTY();
     for (const fn of bodies) {
@@ -1299,21 +1781,33 @@ function followHeldArguments(
     visiting.add(d);
     try {
       if (ts.isVariableDeclaration(d) && ts.isIdentifier(d.name)) {
-        const scope = ts.findAncestor(d.parent, (n) => ts.isFunctionLike(n) || ts.isSourceFile(n)) ?? d.getSourceFile();
+        const scope =
+          ts.findAncestor(d.parent, (n) => ts.isFunctionLike(n) || ts.isSourceFile(n)) ??
+          d.getSourceFile();
         const init = d.initializer ? shapeOf(d.initializer, depth + 1) : EMPTY();
         // for (const where of list): an element of the list
         const loop = d.parent.parent;
-        const each = !d.initializer && (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) && loop.initializer === d.parent
-          ? (ts.isForOfStatement(loop) ? shapeOf(loop.expression, depth + 1) : EMPTY())
-          : EMPTY();
+        const each =
+          !d.initializer &&
+          (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) &&
+          loop.initializer === d.parent
+            ? ts.isForOfStatement(loop)
+              ? shapeOf(loop.expression, depth + 1)
+              : EMPTY()
+            : EMPTY();
         return join(join(init, each), writesTo(sym, scope, depth));
       }
       if (ts.isParameter(d)) return join(argumentsOf(d, depth), writesTo(sym, d.parent, depth));
       if (ts.isBindingElement(d)) return bindingValue(d, depth);
       // FR-1185R5 B1: a field or a property is its initializer and every later write to it (propertyWrites)
-      if ((ts.isPropertyAssignment(d) || ts.isPropertyDeclaration(d)) && d.initializer) return join(shapeOf(d.initializer, depth + 1), propertyWrites(sym, depth));
-      if (ts.isShorthandPropertyAssignment(d)) return join(valueOf(checker.getShorthandAssignmentValueSymbol(d), depth + 1), propertyWrites(sym, depth));
-      if (ts.isEnumMember(d) || ts.isGetAccessorDeclaration(d) && !d.body) return EMPTY();
+      if ((ts.isPropertyAssignment(d) || ts.isPropertyDeclaration(d)) && d.initializer)
+        return join(shapeOf(d.initializer, depth + 1), propertyWrites(sym, depth));
+      if (ts.isShorthandPropertyAssignment(d))
+        return join(
+          valueOf(checker.getShorthandAssignmentValueSymbol(d), depth + 1),
+          propertyWrites(sym, depth),
+        );
+      if (ts.isEnumMember(d) || (ts.isGetAccessorDeclaration(d) && !d.body)) return EMPTY();
       if (ts.isGetAccessorDeclaration(d) && d.body) return returnsOf(d, depth);
       return UNKNOWN();
     } finally {
@@ -1349,8 +1843,16 @@ function followHeldArguments(
         // the element at its place in an array literal (also awaited, or in Promise.all), else any element
         let src = unwrap(holder.initializer);
         if (ts.isAwaitExpression(src)) src = unwrap(src.expression);
-        if (ts.isCallExpression(src) && /^Promise\.(all|allSettled)$/.test(src.expression.getText()) && src.arguments[0]) src = unwrap(src.arguments[0]);
-        if (ts.isArrayLiteralExpression(src) && !src.elements.slice(0, index + 1).some((e) => ts.isSpreadElement(e))) {
+        if (
+          ts.isCallExpression(src) &&
+          /^Promise\.(all|allSettled)$/.test(src.expression.getText()) &&
+          src.arguments[0]
+        )
+          src = unwrap(src.arguments[0]);
+        if (
+          ts.isArrayLiteralExpression(src) &&
+          !src.elements.slice(0, index + 1).some((e) => ts.isSpreadElement(e))
+        ) {
           const e = src.elements[index];
           return e ? shapeOf(e, depth + 1) : EMPTY();
         }
@@ -1364,7 +1866,8 @@ function followHeldArguments(
     if (b.dotDotDotToken || key === undefined) return UNKNOWN();
     const holder = pattern.parent;
     let source: Shape;
-    if (ts.isVariableDeclaration(holder) && holder.initializer) source = shapeOf(holder.initializer, depth + 1);
+    if (ts.isVariableDeclaration(holder) && holder.initializer)
+      source = shapeOf(holder.initializer, depth + 1);
     else if (ts.isParameter(holder)) source = argumentsOf(holder, depth + 1);
     else if (ts.isBindingElement(holder)) source = bindingValue(holder, depth + 1);
     else return UNKNOWN();
@@ -1373,19 +1876,21 @@ function followHeldArguments(
     for (const obj of source.objs) {
       for (const prop of obj) {
         if (prop.key === undefined) out = { ...out, unknown: true };
-        else if (prop.key === key) out = join(out, prop.value ? shapeOf(prop.value, depth + 1) : UNKNOWN());
+        else if (prop.key === key)
+          out = join(out, prop.value ? shapeOf(prop.value, depth + 1) : UNKNOWN());
       }
     }
     return out;
   };
   /** What a function or method returns (every return, or an arrow's expression body). */
   const returnsOf = (fn: ts.Node, depth: number): Shape => {
-    if (!(ts.isFunctionLike(fn)) || !('body' in fn) || !fn.body) return UNKNOWN();
+    if (!ts.isFunctionLike(fn) || !('body' in fn) || !fn.body) return UNKNOWN();
     const body = fn.body as ts.Node;
     if (!ts.isBlock(body)) return shapeOf(body as ts.Expression, depth + 1);
     let out = EMPTY();
     const look = (n: ts.Node): void => {
-      if (ts.isReturnStatement(n)) out = join(out, n.expression ? shapeOf(n.expression, depth + 1) : EMPTY());
+      if (ts.isReturnStatement(n))
+        out = join(out, n.expression ? shapeOf(n.expression, depth + 1) : EMPTY());
       if (!ts.isFunctionLike(n)) ts.forEachChild(n, look);
     };
     ts.forEachChild(body, look);
@@ -1408,10 +1913,21 @@ function followHeldArguments(
       cuts++;
       return UNKNOWN();
     }
-    if (v.kind === ts.SyntaxKind.FalseKeyword || v.kind === ts.SyntaxKind.NullKeyword ||
-      (ts.isIdentifier(v) && v.text === 'undefined') || ts.isVoidExpression(v)) return EMPTY();
-    if (v.kind === ts.SyntaxKind.TrueKeyword || ts.isStringLiteral(v) || ts.isNumericLiteral(v) ||
-      ts.isNoSubstitutionTemplateLiteral(v) || ts.isTemplateExpression(v)) return { ...EMPTY(), truthy: true };
+    if (
+      v.kind === ts.SyntaxKind.FalseKeyword ||
+      v.kind === ts.SyntaxKind.NullKeyword ||
+      (ts.isIdentifier(v) && v.text === 'undefined') ||
+      ts.isVoidExpression(v)
+    )
+      return EMPTY();
+    if (
+      v.kind === ts.SyntaxKind.TrueKeyword ||
+      ts.isStringLiteral(v) ||
+      ts.isNumericLiteral(v) ||
+      ts.isNoSubstitutionTemplateLiteral(v) ||
+      ts.isTemplateExpression(v)
+    )
+      return { ...EMPTY(), truthy: true };
     if (ts.isObjectLiteralExpression(v)) {
       const obj: Prop[] = [];
       let out = EMPTY();
@@ -1420,7 +1936,8 @@ function followHeldArguments(
           const s = shapeOf(p.expression, depth + 1);
           for (const o of s.objs) obj.push(...o);
           out = { ...out, unknown: out.unknown || s.unknown };
-        } else if (ts.isPropertyAssignment(p)) obj.push({ key: propName(p.name), value: p.initializer });
+        } else if (ts.isPropertyAssignment(p))
+          obj.push({ key: propName(p.name), value: p.initializer });
         else if (ts.isShorthandPropertyAssignment(p)) obj.push({ key: p.name.text, value: p.name });
         else obj.push({ key: p.name ? propName(p.name) : undefined }); // a method or accessor: a value it does not follow
       }
@@ -1428,26 +1945,39 @@ function followHeldArguments(
     }
     if (ts.isArrayLiteralExpression(v)) {
       let out = EMPTY();
-      for (const e of v.elements) out = join(out, shapeOf(ts.isSpreadElement(e) ? e.expression : e, depth + 1));
+      for (const e of v.elements)
+        out = join(out, shapeOf(ts.isSpreadElement(e) ? e.expression : e, depth + 1));
       return { ...out, truthy: false };
     }
-    if (ts.isConditionalExpression(v)) return join(shapeOf(v.whenTrue, depth + 1), shapeOf(v.whenFalse, depth + 1));
-    if (ts.isBinaryExpression(v) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken,
-      ts.SyntaxKind.AmpersandAmpersandToken].includes(v.operatorToken.kind)) {
+    if (ts.isConditionalExpression(v))
+      return join(shapeOf(v.whenTrue, depth + 1), shapeOf(v.whenFalse, depth + 1));
+    if (
+      ts.isBinaryExpression(v) &&
+      [
+        ts.SyntaxKind.QuestionQuestionToken,
+        ts.SyntaxKind.BarBarToken,
+        ts.SyntaxKind.AmpersandAmpersandToken,
+      ].includes(v.operatorToken.kind)
+    ) {
       // `cond && { ... }` is the right side or a falsy left one (no object, no key: nothing to spread or read)
-      if (v.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return shapeOf(v.right, depth + 1);
+      if (v.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+        return shapeOf(v.right, depth + 1);
       return join(shapeOf(v.left, depth + 1), shapeOf(v.right, depth + 1));
     }
-    if (ts.isBinaryExpression(v) && v.operatorToken.kind === ts.SyntaxKind.CommaToken) return shapeOf(v.right, depth + 1);
-    if (ts.isBinaryExpression(v) || ts.isPrefixUnaryExpression(v) || ts.isTypeOfExpression(v)) return { ...EMPTY(), truthy: true };
+    if (ts.isBinaryExpression(v) && v.operatorToken.kind === ts.SyntaxKind.CommaToken)
+      return shapeOf(v.right, depth + 1);
+    if (ts.isBinaryExpression(v) || ts.isPrefixUnaryExpression(v) || ts.isTypeOfExpression(v))
+      return { ...EMPTY(), truthy: true };
     if (ts.isIdentifier(v) || ts.isPropertyAccessExpression(v)) {
       // a value typed plain (a string, a number, a boolean, nothing) holds no key and no relation
       const plain = checker.getTypeAtLocation(v);
-      if (plain.flags & PLAIN || (plain.isUnion() && plain.types.every((x) => x.flags & PLAIN))) return plainOr(v);
+      if (plain.flags & PLAIN || (plain.isUnion() && plain.types.every((x) => x.flags & PLAIN)))
+        return plainOr(v);
       const sym = symbolOf(ts.isIdentifier(v) ? v : v.name);
       if (sym) return valueOf(sym, depth + 1);
       // `holder.key` on a value the checker cannot type: the key of what it holds
-      if (ts.isPropertyAccessExpression(v)) return pick(shapeOf(v.expression, depth + 1), v.name.text, depth);
+      if (ts.isPropertyAccessExpression(v))
+        return pick(shapeOf(v.expression, depth + 1), v.name.text, depth);
       return plainOr(v);
     }
     if (ts.isElementAccessExpression(v)) {
@@ -1468,8 +1998,13 @@ function followHeldArguments(
           return out;
         }
         // list.map((x) => ({ ... })), list.flatMap(...): what the callback returns; filter / slice / concat keep it
-        if (['map', 'flatMap'].includes(m) && v.arguments[0] && (ts.isArrowFunction(unwrap(v.arguments[0])) ||
-          ts.isFunctionExpression(unwrap(v.arguments[0])))) return returnsOf(unwrap(v.arguments[0]), depth);
+        if (
+          ['map', 'flatMap'].includes(m) &&
+          v.arguments[0] &&
+          (ts.isArrowFunction(unwrap(v.arguments[0])) ||
+            ts.isFunctionExpression(unwrap(v.arguments[0])))
+        )
+          return returnsOf(unwrap(v.arguments[0]), depth);
         if (['filter', 'slice', 'concat', 'reverse', 'sort'].includes(m)) {
           let out = shapeOf(callee.expression, depth + 1);
           if (m === 'concat') for (const a of v.arguments) out = join(out, shapeOf(a, depth + 1));
@@ -1477,9 +2012,15 @@ function followHeldArguments(
         }
       }
       // Promise.all([a, b]), Promise.resolve(x): what each part holds (an array binding takes any of them)
-      if (ts.isPropertyAccessExpression(callee) && callee.expression.getText() === 'Promise' &&
-        ['all', 'allSettled', 'resolve'].includes(callee.name.text) && v.arguments[0]) return shapeOf(v.arguments[0], depth + 1);
-      if (ts.isIdentifier(callee) && callee.text === 'structuredClone' && v.arguments[0]) return shapeOf(v.arguments[0], depth + 1);
+      if (
+        ts.isPropertyAccessExpression(callee) &&
+        callee.expression.getText() === 'Promise' &&
+        ['all', 'allSettled', 'resolve'].includes(callee.name.text) &&
+        v.arguments[0]
+      )
+        return shapeOf(v.arguments[0], depth + 1);
+      if (ts.isIdentifier(callee) && callee.text === 'structuredClone' && v.arguments[0])
+        return shapeOf(v.arguments[0], depth + 1);
       const sym = symbolOf(ts.isPropertyAccessExpression(callee) ? callee.name : callee);
       const fn = fnOf(sym?.valueDeclaration);
       if (fn && ts.isFunctionLike(fn) && 'body' in fn && fn.body) {
@@ -1502,11 +2043,21 @@ function followHeldArguments(
   /** A value the scan does not follow: quiet when its type is plain (true, a string, a number, nothing). */
   const plainOr = (v: ts.Expression): Shape => {
     const t = checker.getTypeAtLocation(v);
-    if (t.flags & PLAIN) return { ...EMPTY(), truthy: !(t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)) };
+    if (t.flags & PLAIN)
+      return {
+        ...EMPTY(),
+        truthy: !(t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void)),
+      };
     if (t.isUnion() && t.types.every((x) => x.flags & PLAIN)) return { ...EMPTY(), truthy: true };
     // a list of plain values (`string[]`): no key, no relation
-    const element = checker.isArrayType(t) ? checker.getTypeArguments(t as ts.TypeReference)[0] : undefined;
-    if (element && (element.flags & PLAIN || (element.isUnion() && element.types.every((x) => x.flags & PLAIN)))) return EMPTY();
+    const element = checker.isArrayType(t)
+      ? checker.getTypeArguments(t as ts.TypeReference)[0]
+      : undefined;
+    if (
+      element &&
+      (element.flags & PLAIN || (element.isUnion() && element.types.every((x) => x.flags & PLAIN)))
+    )
+      return EMPTY();
     return UNKNOWN();
   };
   /** The value under `key` (any key when undefined) of what a shape holds. */
@@ -1514,7 +2065,8 @@ function followHeldArguments(
     let out: Shape = { ...EMPTY(), unknown: s.unknown };
     for (const obj of s.objs) {
       for (const prop of obj) {
-        if (key === undefined || prop.key === undefined || prop.key === key) out = join(out, prop.value ? shapeOf(prop.value, depth + 1) : UNKNOWN());
+        if (key === undefined || prop.key === undefined || prop.key === key)
+          out = join(out, prop.value ? shapeOf(prop.value, depth + 1) : UNKNOWN());
       }
     }
     return out;
@@ -1546,7 +2098,11 @@ function followHeldArguments(
       const relation = (target: string) => {
         if (isMember(target)) add(call, target, 'relation');
       };
-      const each = (model: string, s: Shape, walk: (model: string, key: string, value: ts.Expression | undefined) => void) => {
+      const each = (
+        model: string,
+        s: Shape,
+        walk: (model: string, key: string, value: ts.Expression | undefined) => void,
+      ) => {
         if (s.unknown) dynamic(model);
         for (const obj of s.objs) {
           for (const p of obj) {
@@ -1555,7 +2111,8 @@ function followHeldArguments(
           }
         }
       };
-      const valueShape = (value: ts.Expression | undefined): Shape => (value ? shapeOf(value, 0) : UNKNOWN());
+      const valueShape = (value: ts.Expression | undefined): Shape =>
+        value ? shapeOf(value, 0) : UNKNOWN();
       /** A where on `model`. */
       const where = (model: string, value: ts.Expression | undefined): void => {
         if (value && !once(`w:${model}`, value)) return;
@@ -1567,8 +2124,19 @@ function followHeldArguments(
         // value (`message: 'hello'`) or an object of scalar filter keys only, none a field of the target
         // (`{ contains: q, mode }`), is a scalar field's filter. A value it cannot follow still counts (fail closed).
         const shape = model === ANY_MODEL ? valueShape(value) : undefined;
-        const scalarFilter = (target: string): boolean => !!shape && !shape.unknown &&
-          shape.objs.every((o) => o.length > 0 && o.every((q) => q.key !== undefined && SCALAR_FILTER_KEYS.has(q.key) && !models.get(target)?.fields.has(q.key)));
+        const scalarFilter = (target: string): boolean =>
+          !!shape &&
+          !shape.unknown &&
+          shape.objs.every(
+            (o) =>
+              o.length > 0 &&
+              o.every(
+                (q) =>
+                  q.key !== undefined &&
+                  SCALAR_FILTER_KEYS.has(q.key) &&
+                  !models.get(target)?.fields.has(q.key),
+              ),
+          );
         // a scalar field (no target): its value names no relation
         for (const target of targets(model, key)) {
           if (scalarFilter(target)) continue;
@@ -1609,7 +2177,8 @@ function followHeldArguments(
                 for (const target of targets(m, rel)) {
                   relation(target);
                   if (r.unknown) dynamic(target);
-                  for (const o of r.objs) for (const q of o) if (q.key === 'where') where(target, q.value);
+                  for (const o of r.objs)
+                    for (const q of o) if (q.key === 'where') where(target, q.value);
                 }
               });
             }
@@ -1664,11 +2233,24 @@ function followHeldArguments(
       }
       // A read method of a delegate it names, handed on (`run(d.findMany)`, an alias that is): its calls cannot be
       // followed, so it fails closed on that model.
-      const named = ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) ? readMethod(node)
-        : ts.isBindingElement(node) && ts.isIdentifier(node.name) && READ_METHODS.has((node.propertyName ? propName(node.propertyName) : node.name.text) ?? '')
-          ? readMethod(node.name) : undefined;
+      const named =
+        ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)
+          ? readMethod(node)
+          : ts.isBindingElement(node) &&
+              ts.isIdentifier(node.name) &&
+              READ_METHODS.has(
+                (node.propertyName ? propName(node.propertyName) : node.name.text) ?? '',
+              )
+            ? readMethod(node.name)
+            : undefined;
       const delegateOf = named?.delegate && delegateModel(named.delegate);
-      if (named && delegateOf && (ts.isBindingElement(node) ? aliasHandedOn(node.name as ts.Identifier, 0) : handedOnRef(node))) {
+      if (
+        named &&
+        delegateOf &&
+        (ts.isBindingElement(node)
+          ? aliasHandedOn(node.name as ts.Identifier, 0)
+          : handedOnRef(node))
+      ) {
         walkers(node).fail(delegateOf);
       }
       ts.forEachChild(node, visit);
