@@ -401,8 +401,7 @@ export class CommunityMessagesRepository {
         data: { body },
       });
       if (!ask) {
-        await tx.$queryRaw`UPDATE "community_message_mentions" SET "places" = '[]'::jsonb
-          WHERE "message_id" = ${m.id}::uuid RETURNING "user_id"`;
+        await tx.communityMessageMention.deleteMany({ where: { message_id: m.id } });
         return m;
       }
       await tx.communityMessageMention.deleteMany({ where: { message_id: m.id } });
