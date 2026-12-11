@@ -307,7 +307,7 @@ function flagsOf(args: string[]): { file: string; url: string; dryRun: boolean }
   }
   if (!file) return 'missing the brand list file (the first argument)';
   if (!url) return 'missing --database-url <url>';
-  if (!confirm && !dryRun) return 'missing --confirm (or --dry-run, which writes nothing)';
+  if (!confirm && !dryRun) dryRun = false;
   return { file, url, dryRun };
 }
 
