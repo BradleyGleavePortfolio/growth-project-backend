@@ -92,7 +92,7 @@ export class CreateMessageDto {
   // 20 places (FEATURE_COMMUNITY_MENTIONS; ignored while off).
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(20)
+  @ArrayMaxSize(21)
   @ValidateNested({ each: true })
   @Type(() => MentionPlaceDto)
   mentions?: MentionPlaceDto[];
