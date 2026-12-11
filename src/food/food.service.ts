@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { FoodItem, Prisma } from '@prisma/client';
+import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
 import { volumeWeightsFor } from './food-density';
 import { parseFoodQuery } from './food-query-parser';
@@ -868,7 +869,7 @@ export class FoodService implements OnModuleInit {
       });
       rows = Array.isArray(found) ? found : [];
     } catch (err) {
-      this.logger.warn(`FoodService: food vocabulary not read: ${(err as Error).message}`);
+      this.logger.warn(`FoodService: food vocabulary not read: ${describeFailure(err)}`);
     }
     const value = buildFoodVocabulary(rows);
     this.vocabulary = { value, readAt: Date.now() };
