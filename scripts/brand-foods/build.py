@@ -70,7 +70,7 @@ SUGARS, ALCOHOL, POLYOLS = ('2000', '1063'), '1018', '1086'
 UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'ml', 'MLT': 'ml'}
 # src/food/food-truth.ts:7-20 (read, never changed): the caps and the energy check.
 MAX_KCAL, MAX_MACRO, GAP_SHARE, GAP_KCAL, FIBRE_KCAL, POLYOL_KCAL = 900, 100, 0.3, 40, 2, 3
-SERVING_SHARE = 0.10
+SERVING_SHARE = 0.20
 NO_NAME, NO_KCAL, NO_MACRO = 'no name', 'no calories', 'no protein, carbohydrate or fat figure'
 OVER_CAP, NOT_TRUE = 'over 940 kcal per 100 g', 'numbers food-truth.ts refuses'
 OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from USDA Branded'
