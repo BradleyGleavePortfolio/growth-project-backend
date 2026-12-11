@@ -1001,6 +1001,33 @@ model FoodItem {
   @@index([created_by_user_id])
 }
 
+// BRAND-TABLE-BE (#ALM-E94 d90 op 3): the brand food list (USDA Branded and Open Food Facts US), one row per food,
+// keyed on its source key, figures per 100 g as FoodItem names them. Server only: row security on and forced, no
+// policy, anon and authenticated revoked (migration 20270502012700). Filled only by scripts/load-brand-foods.ts, run
+// by hand; read by src/brand-foods/. The word index (brand_foods_words_idx, a GIN index over name and brand) is an
+// expression index in the migration, which Prisma does not model.
+model BrandFood {
+  source_key          String   @id
+  barcode             String?
+  name                String
+  brand               String?
+  category            String?
+  calories            Float
+  protein_g           Float
+  carbs_g             Float
+  fat_g               Float
+  saturated_fat_g     Float?
+  fiber_g             Float?
+  sugar_g             Float?
+  sodium_mg           Float?
+  serving_description String
+  serving_size_grams  Float
+  source_file_date    DateTime @db.Date
+
+  @@index([barcode])
+  @@map("brand_foods")
+}
+
 model LoggedFoodEntry {
   id                  String   @id @default(uuid())
   user_id             String
