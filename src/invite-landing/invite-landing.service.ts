@@ -204,10 +204,12 @@ export function landingPlatformFromUserAgent(ua: string | undefined): LandingPla
 // when the app is missing the browser follows S.browser_fallback_url (the
 // Play Store listing). The code was already validated by previewCode
 // (letters, digits, dashes) and is URI-encoded again here.
+// COMMUNITY-PUBLIC-PREVIEW-BE: `path` is "s" for a public space link (tgp://s/<token>).
 export function buildAndroidIntentUrl(
   code: string,
   androidPackage: string,
   playStoreUrl: string,
+  path: 'join' | 's' = 'join',
 ): string {
   const fallback = /^https?:\/\//i.test(playStoreUrl.trim())
     ? `S.browser_fallback_url=${encodeURIComponent(playStoreUrl.trim())};`
@@ -215,7 +217,7 @@ export function buildAndroidIntentUrl(
   const pkg = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(androidPackage.trim())
     ? androidPackage.trim()
     : 'com.growthproject.app';
-  return `intent://join/${encodeURIComponent(code)}#Intent;scheme=tgp;package=${pkg};${fallback}end`;
+  return `intent://${path}/${encodeURIComponent(code)}#Intent;scheme=tgp;package=${pkg};${fallback}end`;
 }
 
 // Strict allowlist for inline color values. We accept #RGB / #RRGGBB only —
@@ -226,7 +228,7 @@ function sanitizeColor(input: string | null): string | null {
   return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(input) ? input : null;
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -238,7 +240,7 @@ function escapeHtml(s: string): string {
 // Same as escapeHtml but tuned for attribute contexts. We additionally reject
 // any URL whose scheme isn't http/https/tgp — so a malformed `logo_url` cannot
 // inject `javascript:` or `data:` into an href/src.
-function escapeAttr(s: string): string {
+export function escapeAttr(s: string): string {
   const trimmed = (s || '').trim();
   const safeScheme = /^(?:https?:|tgp:|\/)/i.test(trimmed);
   const value = safeScheme ? trimmed : '#';
