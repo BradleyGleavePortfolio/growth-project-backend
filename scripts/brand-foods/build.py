@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""BRAND-LIST-BUILDER-BE (agent 203): build the brand list file from USDA Branded Foods and Open Food Facts US.
+
+One command turns two free downloads into one checked list of packaged foods, every number per 100 g (per 100 ml
+for a product USDA measures in ml). It loads nothing: a later load step reads the file. Python 3 standard library
+only. The output is the same bytes every run for the same two inputs.
+
+Downloads (read 2026-12-10):
+  USDA FoodData Central, Branded Foods, JSON zip of 2026-10-29 (195,941,393 bytes). Licence: public domain (CC0 1.0).
+    curl -LO https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_2026-10-29.zip
+    The JSON zip, not the CSV zip: only the JSON holds the label's own calories per serving (labelNutrients), which
+    the 10% check below needs.
+  Open Food Facts, the full CSV export (tab-separated, 211 columns; 1,561,805,911 bytes, gzip made 2026-12-08).
+    Licence: Open Database License 1.0 (ODbL), its contents under the Database Contents License 1.0.
+    curl -LO https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
+
+Run:
+  python3 scripts/brand-foods/build.py FoodData_Central_branded_food_json_2026-10-29.zip \\
+    en.openfoodfacts.org.products.csv.gz brand-foods.jsonl.gz
+  A folder holding one cut file runs too (test/fixtures/brand-foods/usda-branded and off-us, cut by cut-fixture.py).
+  The run prints the size report (rows, bytes, peak memory, run time, the Postgres estimate).
+
+The OFF-only cut (ODbL): the list's Open Food Facts rows alone, the part to share on request:
+  python3 scripts/brand-foods/build.py --off-only brand-foods.jsonl.gz brand-foods-off.jsonl.gz
+
+File: gzip (mtime 0) of JSON lines. Line 1 describes the build: each input's name, URL, date, sha256 and bytes,
+rows per source, rows left out per rule (an impossible amount's rows also by source and field), the label servings
+kept and dropped by reason, and the size report's fixed part. Every other line is one food, sorted by source_key:
+  source_key ("usda-branded:<fdcId>" or "off:<code>"), barcode (digits, as GTIN-14: leading zeros added to 14;
+  null when the code is not 8 to 14 digits once leading zeros go), name, brand, category, calories, protein_g,
+  carbs_g, fat_g, saturated_fat_g, fiber_g, sugar_g, sodium_mg (per 100 g, or 100 ml), serving_description and
+  serving_size_grams (the label serving, in ml for an ml product, whose description then says ml; null and null
+  unless the label's own calories for it agree within 10% with calories x serving / 100, or when the serving is
+  under 0.05 g or ml, which would store 0; an Open Food Facts row is always null and null, as its CSV export has
+  no calories per serving), energy_from (the figure calories came
+  from), source_file_date (the input's date: USDA's from its file name, Open Food Facts' from its gzip header).
+Numbers and rounding are scripts/usda-foods/build.py's (the live import's): each figure to 0.1 (JavaScript
+Math.round, halves up), calories and sodium to a whole number, a zero fibre, sugar or sodium stored as null.
+
+Kept: USDA rows sold in the US and not discontinued; Open Food Facts rows tagged en:united-states. Left out and
+counted: no name; no calories; no protein, carbohydrate or fat figure (never read as 0 g); over 940 kcal per 100 g;
+numbers src/food/food-truth.ts refuses; an impossible amount BRAND-TABLE-BE's loader refuses (a written sodium over
+100,000 mg, or sugar, saturated fat or fibre over 100 g; an amount at the limit is kept); a name over 500 characters
+(JavaScript's length, in UTF-16 units, as that loader counts it). Then one row per code and per barcode, all from one
+source: within a source the newest stays (USDA publicationDate, OFF last_modified_t, then the later line) and the
+older is counted out; on a barcode in both sources the USDA row stays and the OFF row is counted out.
+"""
+import csv
+import gzip
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import resource
+import sqlite3
+import sys
+import tempfile
+import time
+import zipfile
+
+USDA, OFF = 'usda-branded', 'off'
+USDA_URL = 'https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_{date}.zip'
+OFF_URL = 'https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz'
+LICENCE = {USDA: 'public domain (CC0 1.0)', OFF: 'ODbL 1.0 (contents DbCL 1.0)'}
+US_MARKETS = {'United States', 'US'}
+# USDA nutrient ids (scripts/usda-foods/build.py): kcal figures in the live import's order, then kJ.
+KCAL_IDS, KJ_ID = ('1008', '2047', '2048'), '1062'
+PROTEIN, FAT, CARBS, FIBER, SODIUM, SATURATED = '1003', '1004', '1005', '1079', '1093', '1258'
+SUGARS, ALCOHOL, POLYOLS = ('2000', '1063'), '1018', '1086'
+UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'ml', 'MLT': 'ml'}
+# src/food/food-truth.ts:7-20 (read, never changed): the caps and the energy check.
+MAX_KCAL, MAX_MACRO, GAP_SHARE, GAP_KCAL, FIBRE_KCAL, POLYOL_KCAL = 900, 100, 0.3, 40, 2, 3
+SERVING_SHARE = 0.10
+NO_NAME, NO_KCAL, NO_MACRO = 'no name', 'no calories', 'no protein, carbohydrate or fat figure'
+OVER_CAP, NOT_TRUE = 'over 940 kcal per 100 g', 'numbers food-truth.ts refuses'
+OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from USDA Branded'
+# BRAND-TABLE-BE's loader (scripts/load-brand-foods.ts) refuses these per 100 g; the written (rounded) amount is judged.
+IMPOSSIBLE = 'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g'
+LIMITS = (('sodium_mg', 100000), ('sugar_g', 100), ('saturated_fat_g', 100), ('fiber_g', 100))
+LONG_NAME, MAX_NAME = 'a name over 500 characters', 500
+
+
+def js_round(x):
+    """JavaScript Math.round: halves go up (Python's round() goes to even)."""
+    return math.floor(x + 0.5)
+
+
+def tenth(x):
+    """The live import's getNutrient: Math.round(value * 10) / 10."""
+    return js_round(x * 10) / 10
+
+
+def js_length(text):
+    """JavaScript's string length, as the loader counts a name: UTF-16 units (a character outside the BMP is two)."""
+    return len(text.encode('utf-16-le', 'surrogatepass')) // 2
+
+
+def barcode(code):
+    """One normal form for both sources: digits as GTIN-14. None when not 8+ digits or over 14 once zeros go."""
+    code = (code or '').strip()
+    if not code.isdigit() or not code.isascii() or len(code) < 8 or not 1 <= len(code.lstrip('0')) <= 14:
+        return None
+    return code.lstrip('0').zfill(14)
+
+
+def calories(kcal, kj):
+    """Energy kcal figures in order, else kJ / 4.184; a zero falls through, as the live import's || does."""
+    for label, v in kcal:
+        if v is not None and tenth(v):
+            return js_round(tenth(v)), label
+    if kj[1] is not None:
+        return js_round(tenth(kj[1]) / 4.184), kj[0]
+    return 0, next(label for label, v in kcal + [kj] if v is not None)
+
+
+def within_hard_caps(kcal, protein, carbs, fat):
+    """food-truth.ts withinHardCaps: real, non-negative, at most 900 kcal plus the 40 kcal margin, 100 g a macro."""
+    if not all(math.isfinite(v) and v >= 0 for v in (kcal, protein, carbs, fat)):
+        return False
+    if kcal > MAX_KCAL + GAP_KCAL:
+        return False
+    return all(g <= MAX_MACRO for g in (protein, carbs, fat))
+
+
+def can_be_true(row, alcohol_g, polyols_g):
+    """food-truth.ts numbersCanBeTrue on a per-100 g row (the spec checks every case against the TypeScript)."""
+    kcal, protein, carbs, fat = row['calories'], row['protein_g'], row['carbs_g'], row['fat_g']
+    if not within_hard_caps(kcal, protein, carbs, fat):
+        return False
+    alcohol = max(0, alcohol_g or 0)
+    listed_fibre = max(0, row['fiber_g'] or 0)
+    fibre = min(carbs, listed_fibre)
+    polyols = min(carbs - fibre, max(0, polyols_g or 0))
+    low = 4 * protein + 9 * fat + 7 * alcohol
+    high = max(low + 4 * (carbs - fibre - polyols) + FIBRE_KCAL * fibre + POLYOL_KCAL * polyols,
+               low + 4 * carbs + FIBRE_KCAL * listed_fibre)
+    near = lambda gap, bound: gap <= GAP_KCAL or gap <= GAP_SHARE * bound
+    if kcal < low:
+        return near(low - kcal, low)
+    if kcal > high:
+        return near(kcal - high, high)
+    return True
+
+
+def amount_text(value):
+    return str(int(value)) if value == int(value) else ('%f' % value).rstrip('0').rstrip('.')
+
+
+def label_serving(kcal, size, unit, household, label_kcal):
+    """The label serving, kept only when the label's own calories for it agree with kcal x size / 100 within 10%."""
+    if label_kcal is None:
+        return None, None, 'the source gives no calories per serving'
+    unit = UNITS.get(unit)
+    if unit is None or not size or size <= 0:
+        return None, None, 'serving not in g or ml'
+    if tenth(size) <= 0:
+        return None, None, 'serving under 0.05 g or ml'
+    expected = kcal * size / 100
+    if abs(label_kcal - expected) > SERVING_SHARE * expected:
+        small = ', label under 50 kcal (FDA rounds it to 5 kcal steps)' if label_kcal < 50 else ''
+        return None, None, 'label calories more than 10% off' + small
+    amount = amount_text(tenth(size)) + '\u00a0' + unit
+    text = (f'{household} ({amount})' if unit == 'ml' else household) if household else amount
+    return text, tenth(size), None
+
+
+def make_row(f, counts, serving, examples, by_field):
+    """Every rule that sets a kept row's numbers or serving, the same for both sources. None when left out."""
+    if not f['name']:
+        return count(counts, NO_NAME)
+    if all(v is None for _, v in f['kcal'] + [f['kj']]):
+        return count(counts, NO_KCAL)
+    if any(f[m] is None for m in ('protein', 'carbs', 'fat')):
+        return count(counts, NO_MACRO)
+    kcal, energy_from = calories(f['kcal'], f['kj'])
+    optional = lambda v: tenth(v) or None if v is not None else None
+    sodium = tenth(f['sodium_mg']) if f['sodium_mg'] is not None else 0
+    row = {
+        'source_key': f['key'], 'barcode': barcode(f['code']), 'name': f['name'], 'brand': f['brand'],
+        'category': f['category'], 'calories': kcal, 'protein_g': tenth(f['protein']), 'carbs_g': tenth(f['carbs']),
+        'fat_g': tenth(f['fat']), 'saturated_fat_g': tenth(f['saturated']) if f['saturated'] is not None else None,
+        'fiber_g': optional(f['fiber']), 'sugar_g': next((optional(v) for v in f['sugar'] if optional(v)), None),
+        'sodium_mg': js_round(sodium) if sodium else None, 'serving_description': None, 'serving_size_grams': None,
+        'energy_from': energy_from, 'source_file_date': f['date'],
+    }
+    rule = OVER_CAP if kcal > MAX_KCAL + GAP_KCAL else None
+    if rule is None and not can_be_true(row, f['alcohol'], f['polyols']):
+        rule = NOT_TRUE
+    over = [k for k, limit in LIMITS if rule is None and (row[k] or 0) > limit]
+    if over:
+        rule = IMPOSSIBLE
+        for k in over:
+            count(by_field, k)
+    if rule is None and js_length(row['name']) > MAX_NAME:
+        rule = LONG_NAME
+    if rule:
+        examples.setdefault(rule, []).append({k: row[k] for k in ('source_key', 'calories', 'protein_g', 'carbs_g',
+                                                                   'fat_g', 'fiber_g', *over)}
+                                              | {'alcohol_g': f['alcohol'], 'polyols_g': f['polyols']})
+        return count(counts, rule)
+    text, grams, why = label_serving(kcal, *f['serving'])
+    row['serving_description'], row['serving_size_grams'] = text, grams
+    count(serving, 'kept' if why is None else 'null: ' + why)
+    return row
+
+
+def count(counts, key):
+    counts[key] = counts.get(key, 0) + 1
+
+
+def fold(text):
+    return ' '.join((text or '').split())
+
+
+def number(v):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def one_file(path, suffixes):
+    """The download itself, or the one cut file in a fixture folder."""
+    if not os.path.isdir(path):
+        return path
+    names = sorted(n for n in os.listdir(path) if n.endswith(suffixes))
+    if len(names) != 1:
+        sys.exit(f'{path}: want one {"/".join(suffixes)} file, found {names}')
+    return os.path.join(path, names[0])
+
+
+def file_facts(path, source, date, url):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return {'source': source, 'name': os.path.basename(path), 'url': url, 'date': date, 'sha256': h.hexdigest(),
+            'bytes': os.path.getsize(path), 'licence': LICENCE[source]}
+
+
+def name_date(path):
+    m = re.search(r'(\d{4}-\d{2}-\d{2})', os.path.basename(path))
+    return m.group(1) if m else None
+
+
+def usda_food(d, date, counts):
+    """One USDA food, read for make_row; None when it is discontinued or not sold in the US (counted)."""
+    if d.get('discontinuedDate'):
+        return count(counts, 'discontinued')
+    if d.get('marketCountry') not in US_MARKETS:
+        return count(counts, 'not sold in the US')
+    n = {}
+    for x in d.get('foodNutrients') or []:
+        if number(x.get('amount')) is not None:
+            n.setdefault(str(x['nutrient']['id']), number(x['amount']))
+    m, day, y = (d.get('publicationDate') or '0/0/0').split('/')
+    return {
+        'key': f'{USDA}:{d["fdcId"]}', 'code': d.get('gtinUpc'), 'name': fold(d.get('description')),
+        'brand': fold(d.get('brandOwner')) or None, 'category': fold(d.get('brandedFoodCategory')) or None,
+        'kcal': [(i, n.get(i)) for i in KCAL_IDS], 'kj': (KJ_ID, n.get(KJ_ID)),
+        'protein': n.get(PROTEIN), 'carbs': n.get(CARBS), 'fat': n.get(FAT), 'saturated': n.get(SATURATED),
+        'fiber': n.get(FIBER), 'sugar': [n.get(i) for i in SUGARS], 'sodium_mg': n.get(SODIUM),
+        'alcohol': n.get(ALCOHOL), 'polyols': n.get(POLYOLS),
+        'serving': (number(d.get('servingSize')), d.get('servingSizeUnit'), fold(d.get('householdServingFullText')),
+                    number(((d.get('labelNutrients') or {}).get('calories') or {}).get('value'))),
+        'date': date, 'rank': f'{int(y):04d}-{int(m):02d}-{int(day):02d}',
+    }
+
+
+def off_food(r, date, counts):
+    """One Open Food Facts product, read for make_row; None when not tagged en:united-states (counted)."""
+    if 'en:united-states' not in (r['countries_tags'] or '').split(','):
+        return count(counts, 'not sold in the US')
+    v = lambda k: number(r[k])
+    times = lambda k, x: v(k) * x if v(k) is not None else None
+    return {
+        'key': f'{OFF}:{r["code"]}', 'code': r['code'], 'name': fold(r['product_name']),
+        'brand': fold((r['brands'] or '').split(',')[0]) or None, 'category': fold(r['main_category_en']) or None,
+        'kcal': [('energy-kcal_100g', v('energy-kcal_100g'))], 'kj': ('energy_100g', v('energy_100g')),
+        'protein': v('proteins_100g'), 'carbs': v('carbohydrates_100g'), 'fat': v('fat_100g'),
+        'saturated': v('saturated-fat_100g'), 'fiber': v('fiber_100g'), 'sugar': [v('sugars_100g')],
+        # The live import's OFF rules: sodium in g x 1000; alcohol % by volume x 0.789 g a ml.
+        'sodium_mg': times('sodium_100g', 1000), 'alcohol': times('alcohol_100g', 0.789),
+        'polyols': v('polyols_100g'), 'serving': (None, None, None, None),
+        'date': date, 'rank': f'{int(v("last_modified_t") or 0):012d}',
+    }
+
+
+def usda_foods(path, counts):
+    """USDA's Branded JSON: one food a line inside {"BrandedFoods": [ ... ]} (the last line also closes the list)."""
+    path = one_file(path, ('.zip', '.jsonl'))
+    date = name_date(path) or sys.exit(f'{path}: no date in the file name (USDA names each download by date)')
+    facts = file_facts(path, USDA, date, USDA_URL.format(date=date))
+    if path.endswith('.zip'):
+        z = zipfile.ZipFile(path)
+        raw = z.open(next(n for n in z.namelist() if n.endswith('.json')))
+    else:
+        raw = open(path, 'rb')
+    decode = json.JSONDecoder().raw_decode
+    with raw:
+        for line in io.TextIOWrapper(raw, encoding='utf-8'):
+            if not line.startswith('{"') or line.startswith('{"BrandedFoods"'):
+                continue
+            if (f := usda_food(decode(line)[0], date, counts)) is not None:
+                yield f
+    yield facts
+
+
+def off_foods(path, counts):
+    """The Open Food Facts CSV export: tab-separated, a header line, then one product a line."""
+    path = one_file(path, ('.gz', '.tsv'))
+    if path.endswith('.gz'):
+        with open(path, 'rb') as f:
+            mtime = int.from_bytes(f.read(8)[4:8], 'little')
+        date = time.strftime('%Y-%m-%d', time.gmtime(mtime)) if mtime else None
+        raw = gzip.open(path, 'rb')
+    else:
+        date, raw = name_date(path), open(path, 'rb')
+    facts = file_facts(path, OFF, date, OFF_URL)
+    csv.field_size_limit(1 << 30)
+    with raw:
+        for r in csv.DictReader(io.TextIOWrapper(raw, encoding='utf-8', newline=''), delimiter='\t'):
+            if (f := off_food(r, date, counts)) is not None:
+                yield f
+    yield facts
+
+
+def postgres_estimate(rows, text, numbers):
+    """BRAND-TABLE-BE's table and indexes in Postgres, estimated from the rows (the method is in the result)."""
+    page, usable = 8192, 8168
+    pages = lambda b, full=1.0: math.ceil(b / (usable * full)) * page
+    # Per row: a 32-byte tuple header with its null bitmap, a 16-byte uuid id, a 4-byte date, 8 bytes of
+    # alignment and a 4-byte line pointer; then each text value (its bytes and a 1-byte length), 8 bytes a number.
+    heap = pages(rows * (32 + 16 + 4 + 8 + 4) + sum(text.values()) + 8 * numbers)
+    btree = lambda key_bytes: pages(rows * (8 + 8 + 4) + key_bytes, 0.9)
+    indexes = {'id': btree(16 * rows), 'source_key': btree(text.get('source_key', 0)),
+               'barcode': btree(text.get('barcode', 0))}
+    search = [pages(2 * text.get('name', 0)), pages(3 * text.get('name', 0))]
+    return {
+        'method': 'heap: per row a 32-byte tuple header with its null bitmap, a 16-byte uuid id, a 4-byte date, 8 '
+                  'bytes of alignment and a 4-byte line pointer, plus each text value (its bytes and a 1-byte length) '
+                  'and 8 bytes per number present, over 8,168 usable bytes of each 8 KB page; each b-tree index '
+                  '(id, source_key, barcode): 20 bytes a row plus its key bytes, pages 90% full; a name search index '
+                  '(trigram GIN) taken as 2 to 3 times the name bytes. TOAST, free space and visibility maps left '
+                  'out (each under 1%).',
+        'heap_bytes': heap, 'btree_index_bytes': indexes, 'name_search_index_bytes': search,
+        'total_bytes': [heap + sum(indexes.values()) + s for s in search],
+    }
+
+
+def write_list(out_path, header, lines):
+    with open(out_path, 'wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0, compresslevel=9) as gz:
+        gz.write((json.dumps(header, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8'))
+        for line in lines:
+            gz.write(line.encode('utf-8') + b'\n')
+    return os.path.getsize(out_path)
+
+
+def off_only(list_path, out_path):
+    """ODbL: the list's Open Food Facts rows alone, with their own line 1."""
+    with gzip.open(list_path, 'rt', encoding='utf-8') as f:
+        files = [x for x in json.loads(f.readline())['files'] if x['source'] == OFF]
+        rows = sum(1 for line in f if line.startswith('{"source_key":"off:'))
+    cut = {
+        'about': 'The Open Food Facts rows of the brand list alone (ODbL 1.0: the OFF-derived part, shared on '
+                 'request). Made by scripts/brand-foods/build.py --off-only; do not edit by hand.',
+        'files': files, 'from_list_sha256': file_facts(list_path, OFF, None, None)['sha256'], 'rows': rows,
+    }
+    with gzip.open(list_path, 'rt', encoding='utf-8') as f:
+        next(f)
+        size = write_list(out_path, cut, (line.rstrip('\n') for line in f if line.startswith('{"source_key":"off:')))
+    print(f'{rows} Open Food Facts rows -> {out_path} ({size} bytes)')
+
+
+def main(argv):
+    if len(argv) == 4 and argv[1] == '--off-only':
+        return off_only(argv[2], argv[3])
+    if len(argv) != 4:
+        sys.exit('usage: build.py <usda branded json zip or folder> <off csv export or folder> <out .jsonl.gz>\n'
+                 '       build.py --off-only <brand list .jsonl.gz> <out .jsonl.gz>')
+    started = time.monotonic()
+    left_out, serving, examples, files, by_field = {USDA: {}, OFF: {}}, {}, {}, [], {USDA: {}, OFF: {}}
+    with tempfile.TemporaryDirectory() as tmp:
+        db = sqlite3.connect(os.path.join(tmp, 'rows.db'))
+        db.execute('CREATE TABLE rows (source_key TEXT, source TEXT, barcode TEXT, rank TEXT, line TEXT)')
+        for source, reader, path in ((USDA, usda_foods, argv[1]), (OFF, off_foods, argv[2])):
+            for seq, f in enumerate(reader(path, left_out[source])):
+                if 'sha256' in f:
+                    files.append(f)
+                elif row := make_row(f, left_out[source], serving, examples, by_field[source]):
+                    db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?)', (row['source_key'], source, row['barcode'],
+                               f'{f["rank"]} {seq:010d}', json.dumps(row, ensure_ascii=False, separators=(',', ':'))))
+        db.execute('CREATE INDEX by_barcode ON rows (source, barcode, rank)')
+        db.execute('CREATE INDEX by_key ON rows (source_key, rank)')
+        # One row per code and per barcode within a source: the newest (USDA publicationDate, OFF last_modified_t,
+        # then the later line) stays. (The 2026-12-08 OFF export lists some codes twice.)
+        for source in (USDA, OFF):
+            left_out[source][OLDER] = sum(db.execute(
+                f'DELETE FROM rows WHERE source = ? AND {col} IS NOT NULL AND EXISTS (SELECT 1 FROM rows r WHERE '
+                f'r.source = rows.source AND r.{col} = rows.{col} AND r.rank > rows.rank)', (source,)).rowcount
+                for col in ('source_key', 'barcode'))
+        # A barcode in both sources keeps the USDA row: all of a row's fields come from one source.
+        left_out[OFF][IN_USDA] = db.execute(
+            'DELETE FROM rows WHERE source = ? AND barcode IN (SELECT barcode FROM rows WHERE source = ? AND barcode '
+            'IS NOT NULL)', (OFF, USDA)).rowcount
+        per_source = dict(db.execute('SELECT source, COUNT(*) FROM rows GROUP BY source'))
+        rows = lambda: (line for (line,) in db.execute('SELECT line FROM rows ORDER BY source_key'))
+        text, numbers, row_bytes = {}, 0, 0
+        for line in rows():
+            r = json.loads(line)
+            row_bytes += len(line.encode('utf-8')) + 1
+            for k, v in r.items():
+                if isinstance(v, str):
+                    text[k] = text.get(k, 0) + len(v.encode('utf-8')) + 1
+                numbers += isinstance(v, (int, float))
+        total = sum(per_source.values())
+        header = {
+            'about': 'BRAND-LIST-BUILDER-BE (agent 203): USDA Branded Foods and Open Food Facts US packaged foods, '
+                     'per 100 g (or 100 ml), for the brand table load (BRAND-TABLE-BE). Built by '
+                     'scripts/brand-foods/build.py; do not edit by hand.',
+            'files': files,
+            'rows': total,
+            'rows_per_source': {USDA: per_source.get(USDA, 0), OFF: per_source.get(OFF, 0)},
+            'left_out': {s: dict(sorted(c.items())) for s, c in left_out.items()},
+            'left_out_by_field': {IMPOSSIBLE: {s: dict(sorted(c.items())) for s, c in by_field.items()}},
+            'serving': dict(sorted(serving.items())),
+            'left_out_examples': {k: sorted(v, key=lambda e: e['source_key'])[:20] for k, v in sorted(examples.items())},
+            'size': {'rows': total, 'row_bytes': row_bytes,
+                     'postgres_estimate': postgres_estimate(total, text, numbers)},
+        }
+        size = write_list(argv[3], header, rows())
+        db.close()
+    print(json.dumps({'rows': header['rows_per_source'], 'out': argv[3], 'gzip_bytes': size, 'row_bytes': row_bytes,
+                      'peak_memory_bytes': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+                      'run_seconds': round(time.monotonic() - started, 1),
+                      'postgres_estimate_bytes': header['size']['postgres_estimate']['total_bytes']}))
+
+
+if __name__ == '__main__':
+    main(sys.argv)
