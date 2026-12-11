@@ -36,9 +36,10 @@ const MAX_G_PER_100G = 100;
 const MAX_SODIUM_MG_PER_100G = 100_000;
 /**
  * Bytes a row takes with its three indexes, used by --dry-run while brand_foods holds fewer than 1,000 rows (then the
- * table's own figure is used): Z1's measure in rls-live-tests on 100,000 generated rows (PR body, Size).
+ * table's own figure is used): Z1's measure, 37,609,472 bytes over 100,000 generated rows, in rls-live-tests job
+ * 149490388254 at fed7b0c2 (PR body, Size).
  */
-export const CI_BYTES_PER_ROW = 520;
+export const CI_BYTES_PER_ROW = 376;
 
 /** brand_foods's columns in the migration's order, each with the type its bound value is cast to. */
 const TYPES = {
