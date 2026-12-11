@@ -2,8 +2,11 @@
  * BRAND-TABLE-BE: scripts/load-brand-foods.ts without Postgres.
  *   A1 without --database-url or --confirm it exits 2 naming the flag and opens no connection (spawned as an
  *      operator runs it, through ts-node transpile-only, against a local socket that counts connections);
- *   A2 a bad row is refused by its line number before anything is handed to the writer;
- *   A3 no write holds more rows than the set batch size, and every write is keyed on source_key.
+ *   A2 a bad row is refused by its line number before anything is handed to the writer, and a row OPERATOR RULING
+ *      OR-1210-17 admits (an off: key of up to 40 digits, calories up to 940 per 100 g) is handed to the writer;
+ *   A3 no write holds more rows than the set batch size, and every write is keyed on source_key;
+ *   A4 --dry-run on a brand_foods of fewer than 1,000 rows estimates with CI's measured 376 bytes a row (Z1) and
+ *      hands nothing to the writer.
  * The loader is loaded by a path resolved at run time, so this file compiles before the loader exists.
  */
 import { spawn } from 'child_process';
@@ -19,6 +22,8 @@ import {
 const ROOT = join(__dirname, '..', '..');
 const LOADER = 'scripts/load-brand-foods.ts';
 const SPAWN_MS = 50_000;
+/** 40 digits: the longest off: code OR-1210-17 admits. */
+const DIGITS_40 = '1234567890'.repeat(4);
 
 interface Statement {
   sql: string;
@@ -172,8 +177,8 @@ describe('BRAND-TABLE-BE: every row is checked before the first write (A2)', () 
       JSON.stringify({ ...good[0], source_key: 'usda-branded:9', calories: '59' }),
     ],
     [
-      'calories over 900 per 100 g',
-      JSON.stringify({ ...good[0], source_key: 'usda-branded:9', calories: 901 }),
+      'calories over 940 per 100 g',
+      JSON.stringify({ ...good[0], source_key: 'usda-branded:9', calories: 941 }),
     ],
     [
       'protein over 100 g per 100 g',
@@ -203,6 +208,34 @@ describe('BRAND-TABLE-BE: every row is checked before the first write (A2)', () 
       JSON.stringify({ ...good[0], source_key: 'off:9', source_file_date: '2026-13-40' }),
     ],
     ['a line that is not JSON', '{"source_key": "off:9", '],
+    [
+      'an off: key of 41 digits',
+      JSON.stringify({ ...good[0], source_key: `off:${DIGITS_40}1`, barcode: null }),
+    ],
+    [
+      'an off: key with a non-digit',
+      JSON.stringify({ ...good[0], source_key: 'off:0041234a5678', barcode: null }),
+    ],
+    [
+      'sodium over 100,000 mg per 100 g',
+      JSON.stringify({ ...good[0], source_key: 'usda-branded:9', sodium_mg: 100001 }),
+    ],
+    [
+      'sugar over 100 g per 100 g',
+      JSON.stringify({ ...good[0], source_key: 'usda-branded:9', sugar_g: 100.5 }),
+    ],
+    [
+      'saturated fat over 100 g per 100 g',
+      JSON.stringify({ ...good[0], source_key: 'usda-branded:9', saturated_fat_g: 100.5 }),
+    ],
+    [
+      'fibre over 100 g per 100 g',
+      JSON.stringify({ ...good[0], source_key: 'usda-branded:9', fiber_g: 100.5 }),
+    ],
+    [
+      'a name of 501 characters',
+      JSON.stringify({ ...good[0], source_key: 'usda-branded:9', name: 'N'.repeat(501) }),
+    ],
   ];
 
   it.each(bad)(
@@ -219,6 +252,37 @@ describe('BRAND-TABLE-BE: every row is checked before the first write (A2)', () 
       expect(log.join('\n')).toMatch(/^\[brand-foods\] FAILED: line 1203: /m);
       expect(fake.statements).toEqual([]);
       expect(fake.calls).not.toContain('inTransaction');
+    },
+  );
+
+  // OR-1210-17: what the builder's file may hold, so the loader takes it.
+  const admitted: [string, Record<string, unknown>][] = [
+    ['a row at 940 kcal per 100 g', { source_key: 'usda-branded:9', calories: 940 }],
+    [
+      "an off: key of 18 digits (the build's off:100000000002869954)",
+      { source_key: 'off:100000000002869954', barcode: null },
+    ],
+    ['an off: key of 40 digits', { source_key: `off:${DIGITS_40}`, barcode: null }],
+  ];
+
+  it.each(admitted)(
+    'A2 %s on the last line: exit 0, the row handed to the writer',
+    async (label, change) => {
+      const fake = fakeSession();
+      const log: string[] = [];
+      const file = writeGz(
+        `a2-ok-${admitted.findIndex(([l]) => l === label)}.jsonl.gz`,
+        brandListText(good, [JSON.stringify({ ...good[0], ...change })]),
+      );
+      const code = await loader().main(argv(file), fake.connect, (l) => log.push(l));
+      expect([code, log.join('\n')]).toEqual([
+        0,
+        expect.stringMatching(/^\[brand-foods\] loaded: 1202 inserted, 0 updated, 0 unchanged /m),
+      ]);
+      const last = fake.statements[fake.statements.length - 1];
+      const columns = columnsOf(last);
+      const tuple = last.values.slice(-columns.length);
+      expect(Object.fromEntries(columns.map((c, i) => [c, tuple[i]]))).toMatchObject(change);
     },
   );
 
@@ -270,5 +334,24 @@ describe('BRAND-TABLE-BE: writes come in batches of the set size, keyed on sourc
       /^\[brand-foods\] loaded: 1201 inserted, 0 updated, 0 unchanged /m,
     );
     expect(log.join('\n')).not.toContain('postgresql://fake');
+  });
+});
+
+describe("BRAND-TABLE-BE-R: --dry-run on a small brand_foods uses CI's measured bytes a row (A4)", () => {
+  it('A4 --dry-run with 0 rows in brand_foods: exit 0, 376 bytes a row (Z1), nothing handed to the writer', async () => {
+    const rows = generatedRows(100);
+    const fake = fakeSession();
+    const log: string[] = [];
+    const file = writeGz('a4.jsonl.gz', brandListText(rows));
+    const argv = ['node', LOADER, file, '--database-url', 'postgresql://fake/fake', '--dry-run'];
+    const code = await loader().main(argv, fake.connect, (l) => log.push(l));
+    expect([code, log.join('\n')]).toEqual([
+      0,
+      expect.stringContaining(
+        "[brand-foods] dry run: 100 new, 0 already in brand_foods; would add about 37600 bytes (376 bytes a row, CI's measured bytes a row); nothing written",
+      ),
+    ]);
+    expect(fake.statements).toEqual([]);
+    expect(fake.calls).not.toContain('inTransaction');
   });
 });
