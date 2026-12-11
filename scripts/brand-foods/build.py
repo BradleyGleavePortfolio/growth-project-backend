@@ -182,7 +182,7 @@ def make_row(f, counts, serving, examples, by_field):
     rule = OVER_CAP if kcal > MAX_KCAL + GAP_KCAL else None
     if rule is None and not can_be_true(row, f['alcohol'], f['polyols']):
         rule = NOT_TRUE
-    over = [k for k, limit in LIMITS if rule is None and (row[k] or 0) > limit]
+    over = [k for k, limit in LIMITS if rule is None and (row[k] or 0) >= limit]
     if over:
         rule = IMPOSSIBLE
         for k in over:
