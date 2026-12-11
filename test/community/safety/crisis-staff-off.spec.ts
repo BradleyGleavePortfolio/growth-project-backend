@@ -52,8 +52,20 @@ import {
   world,
 } from './crisis-text-world';
 
+// COMMUNITY-MENTIONS-BE-2 (fix 3): this suite's fakes are built for the mentions switch off, so it pins
+// FEATURE_COMMUNITY_MENTIONS off (the All switches on check turns every switch on): saved, removed, put back.
+const mentionsWas = process.env.FEATURE_COMMUNITY_MENTIONS;
+beforeEach(() => void delete process.env.FEATURE_COMMUNITY_MENTIONS);
+afterAll(() => {
+  if (mentionsWas === undefined) delete process.env.FEATURE_COMMUNITY_MENTIONS;
+  else process.env.FEATURE_COMMUNITY_MENTIONS = mentionsWas;
+});
+
 const CHECK = 'COMMUNITY_CRISIS_CHECK_ENABLED';
-const IMAGES = { FEATURE_COMMUNITY_IMAGES: 'true', VOICE_KEY_SIGNING_SECRET: 'crisis-staff-off-secret' };
+const IMAGES = {
+  FEATURE_COMMUNITY_IMAGES: 'true',
+  VOICE_KEY_SIGNING_SECRET: 'crisis-staff-off-secret',
+};
 /** The caption a photo message has before its edit (ordinary, and not either edit's text). */
 const PHOTO_CAPTION = 'Photo from leg day';
 const SPACE_LEAD = '4f4a2c1e-8b1f-4c55-9a0e-1f2e3d4c5b6d';
@@ -78,7 +90,11 @@ const photoRefused = (code: string, error: string, text: string) => async (w: Wo
     throw new UnprocessableEntityException({ error, code });
   });
   return w.chat
-    .send(poster, SPACE, text, undefined, undefined, { key: mintImageKey(POSTER, SPACE), width: 10, height: 10 })
+    .send(poster, SPACE, text, undefined, undefined, {
+      key: mintImageKey(POSTER, SPACE),
+      width: 10,
+      height: 10,
+    })
     .catch((e: unknown) => e);
 };
 
@@ -87,7 +103,10 @@ const captionEditRefused = (text: string) => async (w: World) => {
   Object.assign(process.env, IMAGES);
   jest.spyOn(photoCheck, 'assertCaptionAllowed').mockImplementation(async (...a) => {
     await a[2]?.();
-    throw new UnprocessableEntityException({ error: 'invalid_caption', code: 'CAPTION_NOT_ALLOWED' });
+    throw new UnprocessableEntityException({
+      error: 'invalid_caption',
+      code: 'CAPTION_NOT_ALLOWED',
+    });
   });
   const m = w.stamp({ body: PHOTO_CAPTION, kind: 'image' });
   return w.chat.edit(poster, String(m.id), text).catch((e: unknown) => e);
@@ -109,8 +128,14 @@ const CALLERS: Caller[] = [
     id: `R1 word-list refusal, from ${p.id}`,
     write: (w: World) => p.write(w, REFUSED_MATCH).catch((e: unknown) => e),
   })),
-  { id: 'R2 photo refusal, S1 PHOTO_NOT_ALLOWED', write: photoRefused('PHOTO_NOT_ALLOWED', 'invalid_image', SELF_HARM) },
-  { id: 'R2 caption refusal, S1 CAPTION_NOT_ALLOWED', write: photoRefused('CAPTION_NOT_ALLOWED', 'invalid_caption', SELF_HARM) },
+  {
+    id: 'R2 photo refusal, S1 PHOTO_NOT_ALLOWED',
+    write: photoRefused('PHOTO_NOT_ALLOWED', 'invalid_image', SELF_HARM),
+  },
+  {
+    id: 'R2 caption refusal, S1 CAPTION_NOT_ALLOWED',
+    write: photoRefused('CAPTION_NOT_ALLOWED', 'invalid_caption', SELF_HARM),
+  },
   { id: 'R2 caption refusal, S2 caption edit', write: captionEditRefused(SELF_HARM) },
 ];
 const EACH = CALLERS.map((c) => [c.id, c] as const);
@@ -118,35 +143,45 @@ const EACH = CALLERS.map((c) => [c.id, c] as const);
 // ─── O1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('O1 (#203-E34): a community crisis match tells no owner-role account, from any of the 10 callers', () => {
-  it.each(EACH)('%s: the write matched, and no inbox row, no push and no PushOutbox row for either owner-role account', async (_n, c) => {
-    const w = world();
-    const rows = jest.spyOn(w.notifications, 'createNotification');
-    const sends = jest.spyOn(w.notifications, 'sendPush');
-    const got = await c.write(w);
-    await settled();
-    expect(bodyOf(got).crisis_flag).toBe(true);
-    expect(rows).not.toHaveBeenCalled();
-    expect(sends).not.toHaveBeenCalled();
-    expect(w.inbox).toEqual([]);
-    expect(pushesOf(w)).toEqual([]);
-  });
+  it.each(EACH)(
+    '%s: the write matched, and no inbox row, no push and no PushOutbox row for either owner-role account',
+    async (_n, c) => {
+      const w = world();
+      const rows = jest.spyOn(w.notifications, 'createNotification');
+      const sends = jest.spyOn(w.notifications, 'sendPush');
+      const got = await c.write(w);
+      await settled();
+      expect(bodyOf(got).crisis_flag).toBe(true);
+      expect(rows).not.toHaveBeenCalled();
+      expect(sends).not.toHaveBeenCalled();
+      expect(w.inbox).toEqual([]);
+      expect(pushesOf(w)).toEqual([]);
+    },
+  );
 
   it.each(EACH)('%s: the owner-role accounts are not read', async (_n, c) => {
     const w = world();
     await c.write(w);
     await settled();
-    expect(w.prisma.user.findMany.mock.calls.filter(([a]) => a?.where?.role === 'owner')).toEqual([]);
+    expect(w.prisma.user.findMany.mock.calls.filter(([a]) => a?.where?.role === 'owner')).toEqual(
+      [],
+    );
   });
 
   const LOGGING: Array<[string, WorldOptions]> = [
     ['no owner-role account', { owners: [] }],
-    ['both owner-role accounts with coach_alert in-app and push off', { prefs: { coach_alert_inapp: false, coach_alert_push: false } }],
+    [
+      'both owner-role accounts with coach_alert in-app and push off',
+      { prefs: { coach_alert_inapp: false, coach_alert_push: false } },
+    ],
   ];
   const logCases = CALLERS.flatMap((c) => LOGGING.map(([n, o]) => [c.id, n, c, o] as const));
   it.each(logCases)('%s, %s: no community.crisis_alert line', async (_n, _k, c, o) => {
     const lines: string[] = [];
     for (const level of ['log', 'warn', 'error'] as const) {
-      jest.spyOn(Logger.prototype, level).mockImplementation((...m: unknown[]) => void lines.push(String(m[0])));
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((...m: unknown[]) => void lines.push(String(m[0])));
     }
     const w = world(o);
     await c.write(w);
@@ -209,7 +244,12 @@ describe('O2 (#203-E34): a staff crisis push already queued is dropped at send a
     const w = staffAlertWorld({ at: DAY });
     await queueAsMain(w);
     for (const r of w.out.rows) {
-      Object.assign(r, { attempts: 1, deferred_reason: 'provider_retry', result_code: 'retry-scheduled', not_before: DAY });
+      Object.assign(r, {
+        attempts: 1,
+        deferred_reason: 'provider_retry',
+        result_code: 'retry-scheduled',
+        not_before: DAY,
+      });
     }
     await w.delivery.drain();
     expect(w.out.rows.map((r) => [r.status, r.result_code, r.sent_at])).toEqual([
@@ -234,52 +274,77 @@ describe('O3 (guard, green at main too): what the poster gets is as at main', ()
     expect(a.crisis_flag).toBe(true);
   });
 
-  it.each(eachPath)('%s: an ordinary text gets no field, and a match is that same answer byte for byte plus the one key', async (_n, p) => {
-    const ordinary = await p.write(world(), ORDINARY);
-    const { crisis_flag, ...rest } = await p.write(world(), SELF_HARM);
-    expect(ordinary).not.toHaveProperty('crisis_flag');
-    expect(crisis_flag).toBe(true);
-    expect(masked(rest).split(SELF_HARM).join(ORDINARY)).toBe(masked(ordinary));
-  });
+  it.each(eachPath)(
+    '%s: an ordinary text gets no field, and a match is that same answer byte for byte plus the one key',
+    async (_n, p) => {
+      const ordinary = await p.write(world(), ORDINARY);
+      const { crisis_flag, ...rest } = await p.write(world(), SELF_HARM);
+      expect(ordinary).not.toHaveProperty('crisis_flag');
+      expect(crisis_flag).toBe(true);
+      expect(masked(rest).split(SELF_HARM).join(ORDINARY)).toBe(masked(ordinary));
+    },
+  );
 
-  it.each(eachPath)('R1 from %s: the 422 keeps crisis_flag: true beside the same keys', async (_n, p) => {
-    const match = asSent(await p.write(world(), REFUSED_MATCH).catch((e: unknown) => e));
-    const plain = asSent(await p.write(world(), REFUSED_ORDINARY).catch((e: unknown) => e));
-    expect([match.status, plain.status]).toEqual([422, 422]);
-    expect(match.body).toMatchObject({ code: 'community.content.rejected', error: 'content_rejected', crisis_flag: true });
-    expect(Object.keys(match.body).sort()).toEqual([...Object.keys(plain.body), 'crisis_flag'].sort());
-  });
+  it.each(eachPath)(
+    'R1 from %s: the 422 keeps crisis_flag: true beside the same keys',
+    async (_n, p) => {
+      const match = asSent(await p.write(world(), REFUSED_MATCH).catch((e: unknown) => e));
+      const plain = asSent(await p.write(world(), REFUSED_ORDINARY).catch((e: unknown) => e));
+      expect([match.status, plain.status]).toEqual([422, 422]);
+      expect(match.body).toMatchObject({
+        code: 'community.content.rejected',
+        error: 'content_rejected',
+        crisis_flag: true,
+      });
+      expect(Object.keys(match.body).sort()).toEqual(
+        [...Object.keys(plain.body), 'crisis_flag'].sort(),
+      );
+    },
+  );
 
   it.each([
     ['S1 PHOTO_NOT_ALLOWED', (t: string) => photoRefused('PHOTO_NOT_ALLOWED', 'invalid_image', t)],
-    ['S1 CAPTION_NOT_ALLOWED', (t: string) => photoRefused('CAPTION_NOT_ALLOWED', 'invalid_caption', t)],
+    [
+      'S1 CAPTION_NOT_ALLOWED',
+      (t: string) => photoRefused('CAPTION_NOT_ALLOWED', 'invalid_caption', t),
+    ],
     ['S2 caption edit CAPTION_NOT_ALLOWED', (t: string) => captionEditRefused(t)],
-  ] as const)('R2 %s: the 422 keeps its own code with crisis_flag: true beside the same keys', async (name, refusal) => {
-    const match = asSent(await refusal(SELF_HARM)(world()));
-    const plain = asSent(await refusal(ORDINARY)(world()));
-    expect([match.status, plain.status]).toEqual([422, 422]);
-    expect(match.body).toMatchObject({ code: name.split(' ').pop(), crisis_flag: true });
-    expect(Object.keys(match.body).sort()).toEqual([...Object.keys(plain.body), 'crisis_flag'].sort());
-  });
+  ] as const)(
+    'R2 %s: the 422 keeps its own code with crisis_flag: true beside the same keys',
+    async (name, refusal) => {
+      const match = asSent(await refusal(SELF_HARM)(world()));
+      const plain = asSent(await refusal(ORDINARY)(world()));
+      expect([match.status, plain.status]).toEqual([422, 422]);
+      expect(match.body).toMatchObject({ code: name.split(' ').pop(), crisis_flag: true });
+      expect(Object.keys(match.body).sort()).toEqual(
+        [...Object.keys(plain.body), 'crisis_flag'].sort(),
+      );
+    },
+  );
 
-  it.each(eachPath)('%s: COMMUNITY_CRISIS_CHECK_ENABLED "false": a match and a refused match read as main', async (_n, p) => {
-    process.env[CHECK] = 'false';
-    const w = world();
-    const a = await p.write(w, SELF_HARM);
-    const refused = asSent(await p.write(w, REFUSED_MATCH).catch((e: unknown) => e));
-    await settled();
-    expect(a).not.toHaveProperty('crisis_flag');
-    expect(refused.status).toBe(422);
-    expect(refused.body).not.toHaveProperty('crisis_flag');
-    expect(w.inbox).toEqual([]);
-    expect(pushesOf(w)).toEqual([]);
-  });
+  it.each(eachPath)(
+    '%s: COMMUNITY_CRISIS_CHECK_ENABLED "false": a match and a refused match read as main',
+    async (_n, p) => {
+      process.env[CHECK] = 'false';
+      const w = world();
+      const a = await p.write(w, SELF_HARM);
+      const refused = asSent(await p.write(w, REFUSED_MATCH).catch((e: unknown) => e));
+      await settled();
+      expect(a).not.toHaveProperty('crisis_flag');
+      expect(refused.status).toBe(422);
+      expect(refused.body).not.toHaveProperty('crisis_flag');
+      expect(w.inbox).toEqual([]);
+      expect(pushesOf(w)).toEqual([]);
+    },
+  );
 
   it("R2 S1 photo refusal: the photo safety alert still goes to the poster's coach and to the public space's side", async () => {
     const w = world();
     const alerts = { createAlert: jest.fn(async () => undefined) };
     Object.defineProperty(w.chat, 'moduleRef', {
-      value: stub<ModuleRef>({ get: (t: unknown) => (t === CoachAlertsService ? alerts : undefined) }),
+      value: stub<ModuleRef>({
+        get: (t: unknown) => (t === CoachAlertsService ? alerts : undefined),
+      }),
     });
     Object.assign(w.access, { spaceLeaders: async () => [SPACE_LEAD] });
     jest.spyOn(w.safety, 'hiddenFromViewer').mockResolvedValue(new Set());
@@ -289,7 +354,14 @@ describe('O3 (guard, green at main too): what the poster gets is as at main', ()
     const alert = { clientId: POSTER, alertType: 'community_photo_safety', severity: 'critical' };
     expect(alerts.createAlert.mock.calls).toEqual([
       [{ ...alert, coachId: 'coach-1', message: SAFETY_ALERT_PUSH_BODY.community_photo_safety }],
-      [{ ...alert, coachId: SPACE_LEAD, message: SPACE_SAFETY_ALERT_PUSH_BODY, payload: { space_id: SPACE } }],
+      [
+        {
+          ...alert,
+          coachId: SPACE_LEAD,
+          message: SPACE_SAFETY_ALERT_PUSH_BODY,
+          payload: { space_id: SPACE },
+        },
+      ],
     ]);
   });
 });
@@ -297,16 +369,32 @@ describe('O3 (guard, green at main too): what the poster gets is as at main', ()
 // ─── O4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('O4 (guard, green at main too): every other queued push is still sent by the worker', () => {
-  const OTHER_KEYS = Object.keys(SAFETY_ALERT_PUSH_BODY).filter((k) => k !== COMMUNITY_CRISIS_ALERT_KEY);
-  it('the other safety keys are Roman\'s three and the photo key', () => {
+  const OTHER_KEYS = Object.keys(SAFETY_ALERT_PUSH_BODY).filter(
+    (k) => k !== COMMUNITY_CRISIS_ALERT_KEY,
+  );
+  it("the other safety keys are Roman's three and the photo key", () => {
     expect(OTHER_KEYS.sort()).toEqual(
-      ['community_photo_safety', 'roman_crisis_reply', 'roman_eating_disorder_reply', 'roman_urgent_reply'].sort(),
+      [
+        'community_photo_safety',
+        'roman_crisis_reply',
+        'roman_eating_disorder_reply',
+        'roman_urgent_reply',
+      ].sort(),
     );
   });
 
   const ROWS: Array<[string, Record<string, unknown> | null]> = [
-    ...OTHER_KEYS.map((k) => [`safety key ${k}`, { safetyAlert: k, alertId: `alert-${k}` }] as [string, Record<string, unknown>]),
-    ['the photo safety alert\'s space copy', { safetyAlert: 'community_photo_safety', alertId: 'alert-space', spaceAlert: true }],
+    ...OTHER_KEYS.map(
+      (k) =>
+        [`safety key ${k}`, { safetyAlert: k, alertId: `alert-${k}` }] as [
+          string,
+          Record<string, unknown>,
+        ],
+    ),
+    [
+      "the photo safety alert's space copy",
+      { safetyAlert: 'community_photo_safety', alertId: 'alert-space', spaceAlert: true },
+    ],
     ['a coach_alert push with no safetyAlert', null],
   ];
   it.each(ROWS)('%s: queued, then sent', async (_n, context) => {
@@ -333,10 +421,16 @@ describe('O4 (guard, green at main too): every other queued push is still sent b
       stub({ user: { findFirst: jest.fn(async () => ({ id: STAFF_A })) } }),
     );
     const tally = { checked: 3, ok: 3, drift: 0, unknown: 0, failed: 0, stopped: null };
-    const alerted = await (cron as unknown as { alertOwner(t: typeof tally, now: Date): Promise<boolean> }).alertOwner(tally, DAY);
+    const alerted = await (
+      cron as unknown as { alertOwner(t: typeof tally, now: Date): Promise<boolean> }
+    ).alertOwner(tally, DAY);
     expect(alerted).toBe(true);
-    expect(w.inbox.map((r) => [r.user_id, r.kind, (r.payload as Row).type])).toEqual([[STAFF_A, NotificationKind.COACH_ALERT, 'money_check']]);
-    expect(w.out.rows.map((r) => [r.user_id, r.dedupe_key])).toEqual([[STAFF_A, 'money_daily:2026-06-02']]);
+    expect(w.inbox.map((r) => [r.user_id, r.kind, (r.payload as Row).type])).toEqual([
+      [STAFF_A, NotificationKind.COACH_ALERT, 'money_check'],
+    ]);
+    expect(w.out.rows.map((r) => [r.user_id, r.dedupe_key])).toEqual([
+      [STAFF_A, 'money_daily:2026-06-02'],
+    ]);
     await w.delivery.drain();
     expect(w.out.rows.map((r) => [r.status, r.result_code])).toEqual([['sent', 'sent']]);
     expect(expoOf(w)).toHaveBeenCalledTimes(1);
@@ -353,9 +447,13 @@ function storedRowWorld() {
     notification: {
       findFirst: jest.fn(async (a: { where: unknown }) => pick(a.where)[0] ?? null),
       findUnique: jest.fn(async () => null),
-      findMany: jest.fn(async (a: { where: unknown; take?: number }) => pick(a.where).slice(0, a.take ?? rows.length)),
+      findMany: jest.fn(async (a: { where: unknown; take?: number }) =>
+        pick(a.where).slice(0, a.take ?? rows.length),
+      ),
       count: jest.fn(async (a: { where: unknown }) => pick(a.where).length),
-      update: jest.fn(async (a: { where: { id: string }; data: Row }) => Object.assign(rows.find((r) => r.id === a.where.id)!, a.data)),
+      update: jest.fn(async (a: { where: { id: string }; data: Row }) =>
+        Object.assign(rows.find((r) => r.id === a.where.id)!, a.data),
+      ),
       updateMany: jest.fn(async (a: { where: unknown; data: Row }) => {
         const hit = pick(a.where);
         hit.forEach((r) => Object.assign(r, a.data));
@@ -402,7 +500,9 @@ describe('O5 (guard, green at main too): a stored staff row lists, counts and ma
   it('listed and counted unread for its recipient, and for nobody else', async () => {
     const w = storedRowWorld();
     const mine = w.store(STAFF_A, 1);
-    expect((await w.notifications.listNotifications(STAFF_A, {})).items.map((r: { id: string }) => r.id)).toEqual([mine.id]);
+    expect(
+      (await w.notifications.listNotifications(STAFF_A, {})).items.map((r: { id: string }) => r.id),
+    ).toEqual([mine.id]);
     expect((await w.notifications.listNotifications(STAFF_A, {})).unreadCount).toBe(1);
     expect(await w.notifications.getUnreadCount(STAFF_A)).toBe(1);
     for (const someone of [STAFF_B, OTHER]) {
@@ -415,7 +515,9 @@ describe('O5 (guard, green at main too): a stored staff row lists, counts and ma
     const w = storedRowWorld();
     const mine = w.store(STAFF_A, 1);
     const theirs = w.store(STAFF_B, 2);
-    await expect(w.notifications.markRead(String(theirs.id), STAFF_A)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(w.notifications.markRead(String(theirs.id), STAFF_A)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     expect(theirs.read_at).toBeNull();
     await w.notifications.markRead(String(mine.id), STAFF_A);
     expect(mine.read_at).toBeInstanceOf(Date);

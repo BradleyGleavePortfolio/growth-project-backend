@@ -30,6 +30,15 @@ import { makeUser } from './test-user.factory';
 import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import { noCommunityPush } from '../messages/community-push-test-helpers';
 
+// COMMUNITY-MENTIONS-BE-2 (fix 3): this suite's fakes are built for the mentions switch off, so it pins
+// FEATURE_COMMUNITY_MENTIONS off (the All switches on check turns every switch on): saved, removed, put back.
+const mentionsWas = process.env.FEATURE_COMMUNITY_MENTIONS;
+beforeEach(() => void delete process.env.FEATURE_COMMUNITY_MENTIONS);
+afterAll(() => {
+  if (mentionsWas === undefined) delete process.env.FEATURE_COMMUNITY_MENTIONS;
+  else process.env.FEATURE_COMMUNITY_MENTIONS = mentionsWas;
+});
+
 const COHORT = '11111111-1111-1111-1111-111111111111';
 const WORKSPACE = '22222222-2222-2222-2222-222222222222';
 const MSG_ID = '33333333-3333-3333-3333-333333333333';
@@ -89,7 +98,12 @@ describe('v3-1 cross-surface containment (Finding 1)', () => {
         updateBody: jest.fn(async (m) => m),
         softDelete: jest.fn(async (m) => m),
         // SC-BE1: the sender and reply quote of a space chat read (nothing to name here).
-        chatExtras: jest.fn(async () => ({ parents: [], coachId: null, people: new Map(), fullName: () => false })),
+        chatExtras: jest.fn(async () => ({
+          parents: [],
+          coachId: null,
+          people: new Map(),
+          fullName: () => false,
+        })),
       };
       realtime = {
         channels: { cohort: jest.fn(() => 'cohort-channel') },
