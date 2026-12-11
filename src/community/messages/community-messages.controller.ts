@@ -103,7 +103,7 @@ export class CommunityMessagesController {
     @Param('messageId') messageId: string,
     @Body() body: EditMessageDto,
   ) {
-    return this.messages.edit(req.user, messageId, body.body, body.mentions);
+    return this.messages.edit(req.user, messageId, body.body);
   }
 
   @Delete('messages/:messageId')
