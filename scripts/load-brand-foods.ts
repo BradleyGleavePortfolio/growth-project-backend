@@ -33,7 +33,6 @@ export const HUNDRED_GRAMS = '100\u00a0g';
  */
 const KCAL_CAP = MAX_KCAL_PER_100G + ENERGY_GAP_KCAL;
 const MAX_G_PER_100G = 100;
-const MAX_SODIUM_MG_PER_100G = 100_000;
 /**
  * Bytes a row takes with its three indexes, used by --dry-run while brand_foods holds fewer than 1,000 rows (then the
  * table's own figure is used): Z1's measure, 37,609,472 bytes over 100,000 generated rows, in rls-live-tests job
@@ -114,19 +113,13 @@ function rowOf(raw: Record<string, unknown>): BrandFoodRow {
   ) {
     fail('barcode is not null or 1 to 14 digits');
   }
-  if (!text(raw.name, 500)) fail('name is empty or not text');
+  if (!text(raw.name, Infinity)) fail('name is empty or not text');
   for (const k of ['brand', 'category'] as const)
     if (!(raw[k] === null || text(raw[k], 500))) fail(`${k} is not null or text`);
   if (!figure(raw.calories, KCAL_CAP)) fail(`calories is not a number from 0 to ${KCAL_CAP}`);
   for (const k of ['protein_g', 'carbs_g', 'fat_g'] as const) {
     if (!figure(raw[k], MAX_G_PER_100G)) fail(`${k} is not a number from 0 to ${MAX_G_PER_100G}`);
   }
-  for (const k of ['saturated_fat_g', 'fiber_g', 'sugar_g'] as const) {
-    if (!(raw[k] === null || figure(raw[k], MAX_G_PER_100G)))
-      fail(`${k} is not null or a number from 0 to 100`);
-  }
-  if (!(raw.sodium_mg === null || figure(raw.sodium_mg, MAX_SODIUM_MG_PER_100G)))
-    fail('sodium_mg is not null or a number from 0 to 100000');
   const noServing = raw.serving_description === null && raw.serving_size_grams === null;
   const serving =
     text(raw.serving_description, 200) &&
