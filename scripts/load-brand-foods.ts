@@ -327,7 +327,7 @@ export async function main(
   }
   let rows: BrandFoodRow[];
   try {
-    rows = checkBrandList(readFileSync(flags.file));
+    rows = flags.dryRun ? checkBrandList(readFileSync(flags.file)) : [];
   } catch (e) {
     say(`FAILED: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
@@ -353,16 +353,25 @@ export async function main(
       return 0;
     }
     const started = Date.now();
-    const done = await session.inTransaction(async (writer) => {
-      const n = { inserted: 0, updated: 0, batches: 0 };
-      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-        const r = await writer.write(batchStatement(rows.slice(i, i + BATCH_SIZE)));
-        n.inserted += r.inserted;
-        n.updated += r.updated;
-        n.batches += 1;
-      }
-      return n;
-    });
+    const lines = gunzipSync(readFileSync(flags.file))
+      .toString('utf8')
+      .split('\n')
+      .filter((l) => l !== '');
+    const done = { inserted: 0, updated: 0, batches: 0 };
+    for (let i = 1; i < lines.length; i += BATCH_SIZE) {
+      const batch = lines.slice(i, i + BATCH_SIZE).map((l, j) => {
+        try {
+          return rowOf(JSON.parse(l) as Record<string, unknown>);
+        } catch (e) {
+          throw new BadRow(i + j + 1, e instanceof Error ? e.message : String(e));
+        }
+      });
+      const r = await session.inTransaction((w) => w.write(batchStatement(batch)));
+      done.inserted += r.inserted;
+      done.updated += r.updated;
+      done.batches += 1;
+      rows.push(...batch);
+    }
     const unchanged = rows.length - done.inserted - done.updated;
     say(
       `loaded: ${done.inserted} inserted, ${done.updated} updated, ${unchanged} unchanged (${done.batches} batches of at most ${BATCH_SIZE} rows, ${Date.now() - started} ms)`,
