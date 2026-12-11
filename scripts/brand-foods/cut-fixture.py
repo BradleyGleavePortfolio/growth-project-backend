@@ -19,10 +19,11 @@ import zipfile
 # USDA Branded fdcIds: a label serving kept (g), one 8% off (kept) and one 17% off (null), an ml serving with and
 # without a household measure (the first shares its barcode with an OFF row), a half to round up, discontinued,
 # sold in New Zealand, no calories, no fat figure, numbers food-truth.ts refuses, over 940 kcal, a 7-digit code
-# (no barcode), a 0.015 g sweetener tablet (a serving that rounds to 0 g), and amounts the brand table refuses:
-# sodium just over 100,000 mg, saturated fat over 100 g, sodium and fibre both over (one row, two fields).
+# (no barcode), a 0.015 g sweetener tablet (a serving that rounds to 0 g), amounts the brand table refuses:
+# sodium just over 100,000 mg, saturated fat over 100 g, sodium and fibre both over (one row, two fields), and
+# names of 506 and 535 characters (the brand table takes 500).
 USDA = ['577616', '2756265', '2757459', '577802', '2652005', '2551708', '2539726', '2182820', '662860', '2642429',
-        '576900', '2416877', '540029', '2316052', '1891904', '2425895', '944354']
+        '576900', '2416877', '540029', '2316052', '1891904', '2425895', '944354', '2487074', '2460440']
 # Open Food Facts codes: halves to round up, a product sold only in France, the USDA row's barcode with another
 # leading zero, two codes for one barcode, one code listed twice, kJ without kcal, wine (alcohol), no name, no
 # protein figure, numbers food-truth.ts refuses, no calories, a 16-digit code (no barcode); sodium, sugar and fibre

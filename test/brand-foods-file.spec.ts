@@ -561,6 +561,21 @@ describe('scripts/brand-foods/build.py — the brand list file from USDA Branded
     );
   });
 
+  // OR-1210-17 item 4: the loader takes a name of 1 to 500 characters, counted as JavaScript counts them (UTF-16
+  // units: a character outside the BMP counts two), on the name as written (spaces folded).
+  it('a name over 500 characters (JavaScript length, as the loader counts): left out and counted', () => {
+    const LONG_NAME = 'a name over 500 characters';
+    const long = [...usda, ...off].filter(
+      (s) =>
+        keptBefore(s) && overLimit(s).length === 0 && s.name.split(/\s+/).join(' ').length > 500,
+    );
+    expect(long.length).toBeGreaterThan(0);
+    for (const s of long) expect([s.key, rowOf(s)]).toEqual([s.key, undefined]);
+    const count = (k: string) => built.header.left_out[k][LONG_NAME] ?? 0;
+    expect(count('usda-branded') + count('off')).toBe(long.length);
+    expect(built.rows.filter((r) => r.name.length > 500).map((r) => r.source_key)).toEqual([]);
+  });
+
   it('food-truth.ts the other way: every row left out for its numbers fails the TypeScript check', () => {
     const refused = built.header.left_out_examples['numbers food-truth.ts refuses'] ?? [];
     expect(refused.length).toBeGreaterThan(0);
