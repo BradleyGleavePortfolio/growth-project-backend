@@ -762,7 +762,7 @@ export class FoodService implements OnModuleInit {
     const mine = correctFoodQuery(q, vocabulary, own) !== correctFoodQuery(q, vocabulary);
     const shared =
       (!mine && cached) ||
-      (await this.searchShared(q, limit, mine ? null : cacheKey, vocabulary, own));
+      (await this.searchShared(q, limit, mine ? null : cacheKey, vocabulary, []));
     const corrected = shared.corrected_query;
     const searched = corrected ?? q;
 
