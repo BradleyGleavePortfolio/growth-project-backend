@@ -836,7 +836,7 @@ export class FoodService implements OnModuleInit {
       // searched, and that answer is cached only when this one was a real answer too. An Open Food Facts name is typed
       // by the public and keeps misspellings ("Premier protien shake"), so it keeps no word.
       const fixed = correctFoodQuery(q, vocabulary, [...own, ...local, ...usda]);
-      if (fixed)
+      if (fixed && fixed === q)
         return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
       if (brandWords)
         branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
