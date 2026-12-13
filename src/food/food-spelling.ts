@@ -156,7 +156,7 @@ export function correctFoodQuery(
   );
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fixed = pieces.map((piece) =>
-    kept.has(foldWord(piece)) ? piece : (correctWord(piece, vocab) ?? piece),
+    kept.has(`${foldWord(piece)} `) ? piece : (correctWord(piece, vocab) ?? piece),
   );
   return fixed.some((w, i) => w !== pieces[i]) ? fixed.join(' ') : null;
 }
