@@ -5,8 +5,9 @@
  * - reply: a reply in a thread they started, replied in (after their own first reply) or follow (a thread row in
  *   community_thread_prefs with state 'followed', after its since); never in a thread they muted or left;
  * - announcement: the community coach's first message in an Announcements space (never the coach's own);
- * - mention: a message that names them. COMMUNITY-MENTIONS-BE (stacked on this branch) fills the `men` source in
- *   activityCtes from its own table; until then the Mentions filter is empty.
+ * - mention: a message that names them (community_message_mentions, COMMUNITY-MENTIONS-BE), while
+ *   FEATURE_COMMUNITY_MENTIONS is on; off, the Mentions filter is empty and the page says `mentions: false`. A thread
+ *   the person muted or left hides its replies, never a mention.
  * Every row passes, in its query: the space is not archived, in a community that is not archived, opens to the
  * person now (app.community_can_access) and they have not left it; a plain chat message of that space (scope
  * cohort, no plan context: never a post comment, a DM or a challenge row), not deleted, not their own, with an
@@ -23,6 +24,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { fullNamesFor } from '../community-space-access';
+import { mentionsOn } from '../messages/community-message-mentions';
 import { memberName } from '../member-display-name';
 import { CommunitySafetyService } from '../safety/community-safety.service';
 import { UNREAD_CAP } from '../space-reads/community-space-reads.service';
@@ -115,9 +117,10 @@ export function activityCtes(
       WHERE m."scope" = 'cohort' AND m."plan_context_type" IS NULL AND m."deleted_at" IS NULL
         AND m."kind" IN ('text', 'voice', 'image') AND m."sender_id" <> ${userId}),
     "men" AS (
-      -- COMMUNITY-MENTIONS-BE: the messages that name the person (its table joined on m."id"); none until it lands.
+      -- COMMUNITY-MENTIONS-BE: the messages that name the person; none while FEATURE_COMMUNITY_MENTIONS is off.
       SELECT m.*, 'mention'::text AS "kind", 0 AS "rank" FROM "msg" m
-      WHERE ${filter}::text IN ('all', 'mentions') AND FALSE),
+      JOIN "community_message_mentions" mm ON mm."message_id" = m."id" AND mm."user_id" = ${userId}
+      WHERE ${filter}::text IN ('all', 'mentions') AND ${mentionsOn()}::boolean),
     "rep" AS (
       SELECT m.*, 'reply'::text AS "kind", 1 AS "rank"
       FROM "msg" m
@@ -220,6 +223,7 @@ export class CommunityActivityService {
         items: [],
         next_before: null,
         unread_count: 0,
+        mentions: mentionsOn(),
       });
     const rows = await activityRows(
       this.prisma,
@@ -246,6 +250,7 @@ export class CommunityActivityService {
       items,
       next_before: next,
       unread_count,
+      mentions: mentionsOn(),
     });
   }
 
