@@ -65,13 +65,19 @@ const ADDED: Array<[string, string]> = [
   ['CRON_COACH_AI_INSIGHT', 'on'],
 ];
 const ADDED_NAMES = ADDED.map(([n]) => n);
+/** Turned on at the merge-up: [name, value at 8fa0f624, value now] (#203-E145, #ALM-E88). */
+const MU_ON: Array<[string, string, string]> = [
+  ['FEATURE_COMMUNITY_MENTIONS', 'unset', 'true'],
+  ['FEATURE_COMMUNITY_DM', 'unset', 'true'],
+];
+/** Held as main declares it (#ALM-E86). */
+const MAIN_HELD: Record<string, string> = { CRISP_ENABLED: 'false' };
 
 /** List E in the manifest: held as at e7bc67f1 (R3, v1.1, #ALM-D84 op 3, 203-D6 f, restrictions, notes (f)). */
 const LIST_E: Record<string, string> = {
   ...Object.fromEntries(
     [
       'FEATURE_COMMUNITY_IMAGES',
-      'FEATURE_COMMUNITY_DM',
       'FEATURE_MESSAGING_SPACE_ROWS_OFF',
       'FEATURE_COMMUNITY_TELEMETRY',
       'FEATURE_COMMUNITY_AI_TRIAGE',
@@ -130,8 +136,6 @@ const ALREADY_ON: Record<string, string> = {
 };
 /** Never added (#ALM-E86, R2, b#987, R3, restriction, :1395, notes (f), list F). */
 const NEVER_ADDED = [
-  'CRISP_ENABLED',
-  'FEATURE_COMMUNITY_MENTIONS',
   'FEATURE_TEAM_MODE',
   'GOOGLE_CALENDAR_WATCH_CHANNELS_ENABLED',
   'COACH_CODE_GATE_ENABLED',
@@ -194,11 +198,13 @@ function isWrong(row: RegistryRow, declared: string): boolean {
 
 describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1.10)', () => {
   it('T1 list A at target, the two adds last after RECONCILIATION_DAILY_ENABLED, each gate cites A1.10 and keeps its kill', () => {
-    const off = LIST_A.filter(([n, , to]) => flags[n] !== to).map(([n]) => [n, flags[n]]);
+    const off = [...LIST_A, ...MU_ON]
+      .filter(([n, , to]) => flags[n] !== to)
+      .map(([n]) => [n, flags[n]]);
     expect(off).toEqual([]);
     expect(Object.keys(flags).slice(-3)).toEqual(['RECONCILIATION_DAILY_ENABLED', ...ADDED_NAMES]);
     expect(ADDED.map(([n]) => [n, flags[n]])).toEqual(ADDED);
-    const gates = [...LIST_A.map(([n]) => n), ...ADDED_NAMES].filter(
+    const gates = [...LIST_A.map(([n]) => n), ...MU_ON.map(([n]) => n), ...ADDED_NAMES].filter(
       (n) => !/A1\.10/.test(manifest.gates[n] ?? '') || !/kill: unset\b/.test(manifest.gates[n]),
     );
     expect(gates).toEqual([]);
@@ -207,10 +213,14 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
   });
 
   it('T2 list E, the names already on, the secrets and excluded blocks as at e7bc67f1; nothing else added', () => {
-    const held = { ...LIST_E, ...ALREADY_ON };
+    const held = { ...LIST_E, ...ALREADY_ON, ...MAIN_HELD };
     const moved = Object.entries(held).filter(([n, v]) => flags[n] !== v);
     expect(moved).toEqual([]);
-    const known = [...LIST_A.map(([n]) => n), ...Object.keys(held)].sort();
+    const known = [
+      ...LIST_A.map(([n]) => n),
+      ...MU_ON.map(([n]) => n),
+      ...Object.keys(held),
+    ].sort();
     expect(
       Object.keys(flags)
         .filter((n) => !ADDED_NAMES.includes(n))
@@ -233,7 +243,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
   });
 
   it('T4 list B rows ON with auto flip false and an A1.10 description; only the five held rows stay OFF', () => {
-    const notOn = LIST_B.filter((n) => {
+    const notOn = [...LIST_B, 'FEATURE_COMMUNITY_DM'].filter((n) => {
       const r = rows.get(n);
       return (
         !r || r.prod_default !== 'ON' || r.auto_flip_on_in_prod || !/A1\.10/.test(r.description)
