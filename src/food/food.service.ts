@@ -511,7 +511,6 @@ function rankFoodResults(
 
   scored.sort(
     (a, b) =>
-      b.brand - a.brand ||
       b.namesOther - a.namesOther ||
       b.named - a.named ||
       a.offCategory - b.offCategory ||
