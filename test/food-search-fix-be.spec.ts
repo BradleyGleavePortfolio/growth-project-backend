@@ -367,6 +367,8 @@ describe('FOOD-SEARCH-FIX-BE: W1 to W5 (red at e7bc67f1, green at the fix)', () 
       answers: {
         [usdaUrl('fairlife protein shake')]: W1_USDA,
         [offUrl('fairlife protein shake')]: offAnswer('fairlife protein shake'),
+        [usdaUrl('fairlife protien shake')]: W1_USDA,
+        [offUrl('fairlife protien shake')]: offAnswer('fairlife protien shake'),
       },
     });
     const first = await search(s, 'fairlife protien shake');
