@@ -296,11 +296,7 @@ describe('QR payload and helpers', () => {
 describe('create', () => {
   it('mints a TGP- code, unlimited and open-ended by default, with an audit row', async () => {
     const { tools, audit } = build();
-    const { code, replayed } = await tools.create(
-      coachA,
-      { label: '  Front   desk ' },
-      null,
-    );
+    const { code, replayed } = await tools.create(coachA, { label: '  Front   desk ' }, null);
     expect(replayed).toBe(false);
     expect(code.code).toMatch(/^TGP-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{7}$/);
     expect(code).toMatchObject({
