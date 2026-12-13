@@ -1,0 +1,3 @@
+test/ci/all-on-be
+test/account-deletion/vendor-erasure
+test/ci/fly-env-manifest
