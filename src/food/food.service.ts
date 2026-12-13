@@ -445,7 +445,6 @@ function rankFoodResults(
     .split(/[^\p{L}\p{N}%]+/u)
     .filter((w) => w && !brands.words.has(foldWord(w)) && !brands.storeWords.has(foldWord(w)))
     .join(' ');
-  const others = words(otherWords);
   const brandNamed = (item: FoodResult) =>
     (!!item.brand_or_restaurant &&
       foldedWords(item.brand_or_restaurant).some((w) => brands.words.has(w))) ||
@@ -455,9 +454,7 @@ function rankFoodResults(
     // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
     // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
     // and each part keeps the order below on the whole typed words.
-    const head = words(item.name.split(/,| - /)[0]);
-    const namesOther =
-      brand && others.length && sameWords(head.slice(-others.length), others) ? 1 : 0;
+    const namesOther = brand && otherWords ? matchOf(item, otherWords).score : 0;
     const { score, whole } = matchOf(item, q);
     const tier = item.basic_food && !brandInUsdaName(item) ? 2 : isBranded(item) ? 0 : 1;
     const named = whole && tier > 0 ? namesFood(item, score, q) : 0;
