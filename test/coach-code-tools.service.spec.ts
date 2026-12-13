@@ -498,6 +498,62 @@ describe('list', () => {
   });
 });
 
+describe('list tracking_note (#ALM-D97 item 17)', () => {
+  // The words as drawn on tgp-agent-context#687 (index.md:58, SERVER TEXT), given by the owner.
+  const NOTE = 'Signup counts start from the day codes were switched on for your account.';
+
+  function pushCoachLink(profiles: Row[]) {
+    profiles.push({
+      id: 'cp',
+      user_id: 'coach-a',
+      invite_code: 'GP-LNK234',
+      invite_code_package_id: null,
+      invite_code_grant_mode: 'none',
+      timezone: null,
+      created_at: new Date(),
+    });
+  }
+
+  async function headCoachWithSignups() {
+    const built = build();
+    pushCoachLink(built.profiles);
+    const { code } = await built.tools.create(coachA, { label: 'Partner' }, null);
+    await built.tools.create(coachB, { label: 'Other coach' }, null);
+    const old = new Date(Date.now() - 10 * 24 * 3600_000);
+    built.redemptions.push(
+      { coach_id: 'coach-a', code: code.code, redeemed_at: new Date() },
+      { coach_id: 'coach-a', code: code.code, redeemed_at: old },
+      { coach_id: 'coach-a', code: 'GP-LNK234', redeemed_at: new Date() },
+      { coach_id: 'coach-b', code: code.code, redeemed_at: new Date() },
+    );
+    return { tools: built.tools, code };
+  }
+
+  it('t1 a head coach with a code and signups gets the drawn sentence, exactly', async () => {
+    const { tools } = await headCoachWithSignups();
+    const result = await tools.list('coach-a');
+    expect(result.tracking_note).toBe(NOTE);
+  });
+
+  it('t2 keeps the response keys, the string type and every count', async () => {
+    const { tools, code } = await headCoachWithSignups();
+    const result = await tools.list('coach-a');
+    expect(Object.keys(result).sort()).toEqual(['codes', 'tracking_note']);
+    expect(typeof result.tracking_note).toBe('string');
+    expect(result.codes.map((v) => v.code)).toEqual(['GP-LNK234', code.code]);
+    expect(result.codes[0]).toMatchObject({ id: COACH_LINK_ID, signups_total: 1, signups_7d: 1 });
+    expect(result.codes[1]).toMatchObject({ signups_total: 2, signups_7d: 1 });
+  });
+
+  it('t3 a head coach with no codes or signups gets the same sentence, never "code tools"', async () => {
+    const { tools, profiles } = build();
+    pushCoachLink(profiles);
+    const result = await tools.list('coach-a');
+    expect(result.tracking_note).toBe(NOTE);
+    expect(result.tracking_note).not.toContain('code tools');
+  });
+});
+
 describe('signups (daily, coach time zone)', () => {
   it('buckets by local calendar day, zero-fills, splits by code and package, and matches the rows exactly', async () => {
     const { tools, redemptions, profiles, codes } = build();
