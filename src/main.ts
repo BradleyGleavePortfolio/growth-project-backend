@@ -151,6 +151,8 @@ async function bootstrap() {
       'readyz',
       'join/:code',
       'invite/:code',
+      // COMMUNITY-PUBLIC-PREVIEW-BE — a public space link's page (universal link /s/*).
+      's/:token',
       'download/ios',
       'download/android',
       'signup',
