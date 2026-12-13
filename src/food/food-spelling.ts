@@ -140,11 +140,24 @@ function correctWord(piece: string, vocab: FoodVocabulary): string | null {
   return best?.word ?? null;
 }
 
-/** The search with each unknown word corrected, lower case ("fairlife protein shake"), or null when none is. */
-export function correctFoodQuery(query: string, vocab: FoodVocabulary): string | null {
+/**
+ * The search with each unknown word corrected, lower case ("fairlife protein shake"), or null when none is.
+ * FIX-1292-1 (F1): a word a name or brand of `keptBy` holds (a row the typed words found, the member's own food) is a
+ * food or brand word ("string cheese"), kept as typed.
+ */
+export function correctFoodQuery(
+  query: string,
+  vocab: FoodVocabulary,
+  keptBy: readonly { name: string; brand_or_restaurant: string | null }[] = [],
+): string | null {
   if (!vocab.rows) return null;
+  const kept = new Set(
+    keptBy.flatMap((r) => foldedWords(`${r.name} ${r.brand_or_restaurant ?? ''}`)),
+  );
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const fixed = pieces.map((piece) => correctWord(piece, vocab) ?? piece);
+  const fixed = pieces.map((piece) =>
+    kept.has(foldWord(piece)) ? piece : (correctWord(piece, vocab) ?? piece),
+  );
   return fixed.some((w, i) => w !== pieces[i]) ? fixed.join(' ') : null;
 }
 

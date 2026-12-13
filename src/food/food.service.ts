@@ -445,13 +445,19 @@ function rankFoodResults(
     .split(/[^\p{L}\p{N}%]+/u)
     .filter((w) => w && !brands.words.has(foldWord(w)) && !brands.storeWords.has(foldWord(w)))
     .join(' ');
+  const others = words(otherWords);
   const brandNamed = (item: FoodResult) =>
     (!!item.brand_or_restaurant &&
       foldedWords(item.brand_or_restaurant).some((w) => brands.words.has(w))) ||
     brandOfTypedStore(item.brand_or_restaurant, brands.stores);
   const scored = [...byIdentity.values()].map((item) => {
     const brand = brandNamed(item) ? 1 : 0;
-    const brandScore = brand && otherWords ? matchOf(item, otherWords).score : 0;
+    // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
+    // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
+    // and each part keeps the order below on the whole typed words.
+    const head = words(item.name.split(/,| - /)[0]);
+    const namesOther =
+      brand && others.length && sameWords(head.slice(-others.length), others) ? 1 : 0;
     const { score, whole } = matchOf(item, q);
     const tier = item.basic_food && !brandInUsdaName(item) ? 2 : isBranded(item) ? 0 : 1;
     const named = whole && tier > 0 ? namesFood(item, score, q) : 0;
@@ -470,7 +476,7 @@ function rankFoodResults(
       lead,
       offCategory: 0,
       brand,
-      brandScore,
+      namesOther,
     };
   });
 
@@ -506,7 +512,7 @@ function rankFoodResults(
   scored.sort(
     (a, b) =>
       b.brand - a.brand ||
-      b.brandScore - a.brandScore ||
+      b.namesOther - a.namesOther ||
       b.named - a.named ||
       a.offCategory - b.offCategory ||
       b.group - a.group ||
@@ -750,18 +756,19 @@ export class FoodService implements OnModuleInit {
     const cached = await this.getCachedSearch(cacheKey);
     // FOOD-SEARCH-FIX-BE: a misspelled word is searched corrected; the correction rides on the cached answer.
     const vocabulary = await this.foodVocabulary();
-    const corrected = cached
-      ? cached.corrected_query
-      : (correctFoodQuery(q, vocabulary) ?? undefined);
+    const own = await ownPromise;
+    // FIX-1292-1 (F1): a word of the member's own foods is never corrected, so a shared answer (cached or not) that
+    // would correct it is not theirs: they search for themselves, and that answer is not cached.
+    const mine = correctFoodQuery(q, vocabulary, own) !== correctFoodQuery(q, vocabulary);
+    const shared =
+      (!mine && cached) ||
+      (await this.searchShared(q, limit, mine ? null : cacheKey, vocabulary, own));
+    const corrected = shared.corrected_query;
     const searched = corrected ?? q;
-    const shared = cached
-      ? cached.results
-      : await this.searchShared(searched, limit, cacheKey, vocabulary, corrected);
 
     // Own foods first on a name tie, then the same relevance order as before.
-    const own = await ownPromise;
     const results = rankFoodResults(
-      [...own, ...shared],
+      [...own, ...shared.results],
       searched,
       limit,
       new Set(own.map((item) => item.id)),
@@ -786,10 +793,13 @@ export class FoodService implements OnModuleInit {
   private async searchShared(
     q: string,
     limit: number,
-    cacheKey: string,
+    cacheKey: string | null,
     vocabulary: FoodVocabulary,
+    own: readonly FoodResult[],
     corrected?: string,
-  ): Promise<FoodResult[]> {
+  ): Promise<FoodSearchResponse> {
+    // FIX-1292-1 (F1): a search the vocabulary would correct asks for the typed words first (below).
+    const candidate = corrected === undefined && correctFoodQuery(q, vocabulary, own) !== null;
     // R4 (b#1198): set when USDA or Open Food Facts fails or times out, so the list stays out of the cache below.
     // FOOD-TRUE-BE (LO-FOOD C8): the catalog is a source too; a catalog query the database refuses finds nothing, as
     // before (and still asks USDA and Open Food Facts), and that answer is not cached either.
@@ -802,11 +812,13 @@ export class FoodService implements OnModuleInit {
     let usda: FoodResult[] = [];
     let off: FoodResult[] = [];
     let branded: FoodResult[] = [];
+    let brandWords: string | null = null;
     // FR-1212R1 (LS-1212 B1, LO-1212 B1): the catalog answers alone only when it also holds a row named for the food
     // itself; 40 rows made with it ("Bread, oatmeal", "Cookies, oatmeal") still ask USDA, as on main.
     if (catalog.whole < LOCAL_ENOUGH_WHOLE || !local.some((item) => namesTheFood(item, q))) {
-      // FOOD-SEARCH-FIX-BE: a typed brand or store also asks USDA for its Branded foods (one request more, only then).
-      const brandWords = brandedQuery(
+      // FOOD-SEARCH-FIX-BE: a typed brand or store also asks USDA for its Branded foods (one request more, only then),
+      // FIX-1292-1: once, for the words finally searched.
+      brandWords = brandedQuery(
         q,
         vocabulary,
         local.map((item) => item.brand_or_restaurant),
@@ -814,10 +826,23 @@ export class FoodService implements OnModuleInit {
       const settled = await Promise.allSettled([
         this.searchUSDA(q, 20),
         this.searchOpenFoodFacts(q, 20),
-        ...(brandWords ? [this.searchUSDA(brandWords, 20, 'Branded')] : []),
+        ...(brandWords && !candidate ? [this.searchUSDA(brandWords, 20, 'Branded')] : []),
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
       failed = failed || settled.some((r) => r.status === 'rejected');
+    }
+    if (candidate) {
+      // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
+      // searched, and that answer is cached only when this one was a real answer too. An Open Food Facts name is typed
+      // by the public and keeps misspellings ("Premier protien shake"), so it keeps no word.
+      const fixed = correctFoodQuery(q, vocabulary, [...own, ...local, ...usda]);
+      if (fixed)
+        return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
+      if (brandWords)
+        branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
+          failed = true;
+          return [];
+        });
     }
 
     // Merge: local catalog first, then USDA (reliable nutrition, its Branded foods next), then OFF (images)
@@ -829,23 +854,23 @@ export class FoodService implements OnModuleInit {
       typedBrands(q, vocabulary),
     );
 
-    // R4 (LS-FOOD B4): a failed or timed-out upstream is not an answer. Keep
-    // this list out of the cache so the next search asks again; a real
-    // (possibly empty) answer from every source is cached as before.
-    if (failed) return results;
-
-    // Cache the merged+scored shared list (sans the query echo / parsed_*
-    // fields, which are rebuilt per-call so callers with different leading
-    // quantities still see their own parse). Never holds a custom food.
-    await this.setCachedSearch(cacheKey, {
+    const answer: FoodSearchResponse = {
       results,
       suggestions: [],
       did_you_mean: corrected !== undefined,
       query: q,
       ...(corrected !== undefined ? { corrected_query: corrected } : {}),
-    });
+    };
+    // R4 (LS-FOOD B4): a failed or timed-out upstream is not an answer. Keep
+    // this list out of the cache so the next search asks again; a real
+    // (possibly empty) answer from every source is cached as before.
+    // Cache the merged+scored shared list (sans the query echo / parsed_*
+    // fields, which are rebuilt per-call so callers with different leading
+    // quantities still see their own parse). Never holds a custom food.
+    // FIX-1292-1: nor a member's own search (no key).
+    if (!failed && cacheKey) await this.setCachedSearch(cacheKey, answer);
 
-    return results;
+    return answer;
   }
 
   private async foodVocabulary(): Promise<FoodVocabulary> {
