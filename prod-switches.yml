@@ -538,10 +538,10 @@ switches:
     description: "Used in code but not in ENV_RULES yet. Owner please claim."
   - name: FEATURE_COMMUNITY_DM
     tier: optional
-    prod_default: STUB_ALLOWED
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: community
-    description: "Used in code but not in ENV_RULES yet. Owner please claim."
+    description: "Flag. Plain text one-to-one chats (CommunityDmEnabledGuard, every DM route); unset = off (only 'true'). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE) and #203-E145 (203-D95 op 1); photos, voice notes and read marks stay v1.1; the operator's Fly Env Sync applies it."
   - name: FEATURE_COMMUNITY_EVENTS
     tier: optional
     prod_default: STUB_ALLOWED
