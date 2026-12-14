@@ -1,0 +1,395 @@
+{
+  "about": "Open Food Facts search answer for \"premier protein shake\" (bar row b07) as the food search bar saved it (growth-project-backend#1293 at 955eccdf7389cb94de3cd49062618f37481cbaf5, test/food-score/bar/answers/bodies/9912667942f3b441.br, recorded 2026-12-11T01:43:38Z, sha256 9912667942f3b441a68ab9e17d1019f02ef42e458de5630d62eab75dfa0f51dd), each product cut to the fields src/food/food.service.ts reads. The bar's row b14 (\"premier protein chocolate shake\") has no saved Open Food Facts answer in that index, so this answer of the same brand's products stands in for it. Used by test/lo-1292-2-b1-brand-word-order.spec.ts only.",
+  "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
+  "status": 200,
+  "products": [
+    {
+      "code": "0643843714507",
+      "_id": "0643843714507",
+      "product_name": "Premier Protein Vanilla Shake",
+      "brands": "premier protein",
+      "serving_size": "11 fl oz",
+      "serving_quantity": 325.3085,
+      "nutriments": {
+        "energy-kcal_100g": 49.1840821866013,
+        "energy_100g": 206.573145183726,
+        "proteins_100g": 9.22201540998775,
+        "carbohydrates_100g": 0.922201540998775,
+        "fat_100g": 0.922201540998775,
+        "fiber_100g": 0,
+        "sugars_100g": 0.307400513666258,
+        "sodium_100g": 0.0768501284165646,
+        "energy-kcal_serving": 160,
+        "energy_serving": 672
+      }
+    },
+    {
+      "code": "0643843715344",
+      "_id": "0643843715344",
+      "product_name": "Chocolate Shake",
+      "brands": "premier protein",
+      "serving_size": "1 shake (325 g)",
+      "serving_quantity": 325,
+      "nutriments": {
+        "energy-kcal_100g": 51,
+        "energy_100g": 227.69,
+        "proteins_100g": 9.22,
+        "carbohydrates_100g": 1.23,
+        "fat_100g": 0.92,
+        "fiber_100g": 2,
+        "sugars_100g": 0.31,
+        "sodium_100g": 2.3e-7,
+        "energy-kcal_serving": 166,
+        "energy_serving": 740
+      }
+    },
+    {
+      "code": "0643843715351",
+      "_id": "0643843715351",
+      "product_name": "Vanilla Premier Protein Shake",
+      "brands": "premier protein",
+      "serving_size": "1 Shake (11 fl oz)",
+      "serving_quantity": 325.3085,
+      "nutriments": {
+        "energy-kcal_100g": 49.1840821866013,
+        "energy_100g": 206.573145183726,
+        "proteins_100g": 9.22201540998775,
+        "carbohydrates_100g": 0.922201540998775,
+        "fat_100g": 0.922201540998775,
+        "fiber_100g": 0,
+        "sugars_100g": 0.307400513666258,
+        "sodium_100g": 0.0768501284165646,
+        "energy-kcal_serving": 160,
+        "energy_serving": 672
+      }
+    },
+    {
+      "code": "0643843714477",
+      "_id": "0643843714477",
+      "product_name": "Chocolate Protein Shake",
+      "brands": "Premier Protein",
+      "serving_size": "1 shake (11 fl oz)",
+      "serving_quantity": 325.3085,
+      "nutriments": {
+        "energy-kcal_100g": 49.2307692307692,
+        "energy_100g": 216.923076923077,
+        "proteins_100g": 9.23076923076923,
+        "carbohydrates_100g": 1.23076923076923,
+        "fat_100g": 0.923076923076923,
+        "fiber_100g": 0.615384615384615,
+        "sugars_100g": 0.307692307692308,
+        "sodium_100g": 0.0707692307692308,
+        "energy-kcal_serving": 160,
+        "energy_serving": 706
+      }
+    },
+    {
+      "code": "0643843718581",
+      "_id": "0643843718581",
+      "product_name": "Premier Protein",
+      "brands": "Premier Protein",
+      "serving_size": "1 shake (11 fl oz)",
+      "serving_quantity": 325.3085,
+      "nutriments": {
+        "energy-kcal_100g": 49.1840821866013,
+        "energy_100g": 216.717362134712,
+        "proteins_100g": 9.22201540998775,
+        "carbohydrates_100g": 1.22960205466503,
+        "fat_100g": 0.922201540998775,
+        "fiber_100g": 0.614801027332517,
+        "sugars_100g": 0.307400513666258,
+        "sodium_100g": 0.0707021181432394,
+        "energy-kcal_serving": 160,
+        "energy_serving": 705
+      }
+    },
+    {
+      "code": "0643843716655",
+      "_id": "0643843716655",
+      "product_name": "Protein Shake Café Latte",
+      "brands": "premier protein",
+      "serving_size": "1 shake (11 fl oz)",
+      "serving_quantity": 325.3085,
+      "nutriments": {}
+    },
+    {
+      "code": "0643843714903",
+      "_id": "0643843714903",
+      "product_name": "Caramel Protein Shake",
+      "brands": "premier protein",
+      "serving_size": "1 shake (311.844 g)",
+      "serving_quantity": 311.844,
+      "nutriments": {
+        "energy-kcal_100g": 51,
+        "energy_100g": 163.540000000046,
+        "proteins_100g": 9.62,
+        "carbohydrates_100g": 6.41354540790149e-13,
+        "fat_100g": 9.62031811185223e-13,
+        "fiber_100g": 0,
+        "sugars_100g": 3.20677270395074e-13,
+        "sodium_100g": 1.12237044638276e-16,
+        "energy-kcal_serving": 159,
+        "energy_serving": 510
+      }
+    },
+    {
+      "code": "0643843716686",
+      "_id": "0643843716686",
+      "product_name": "Café Latte Protein Shake",
+      "brands": "Premier Protein",
+      "serving_size": "1 portion (11 fl oz)",
+      "serving_quantity": 325.3085,
+      "nutriments": {
+        "energy-kcal_100g": 49.1841577827782,
+        "energy_100g": 219.799279452088,
+        "proteins_100g": 9.22202958427091,
+        "carbohydrates_100g": 1.22960394456945,
+        "fat_100g": 0.922202958427091,
+        "fiber_100g": 1,
+        "sugars_100g": 0.307400986142364,
+        "sodium_100g": 0.26,
+        "energy-kcal_serving": 160,
+        "energy_serving": 715
+      }
+    },
+    {
+      "code": "0643843717157",
+      "_id": "0643843717157",
+      "product_name": "Chocolate High Protein Shake",
+      "brands": "Premier Protein",
+      "serving_size": "1 shake (340.095 g)",
+      "serving_quantity": 340.095,
+      "nutriments": {
+        "energy-kcal_100g": 49,
+        "energy_100g": 213.83,
+        "proteins_100g": 9.2,
+        "carbohydrates_100g": 1.23,
+        "fat_100g": 0.92,
+        "fiber_100g": 0.31,
+        "sugars_100g": 0.61,
+        "sodium_100g": 0.07055,
+        "energy-kcal_serving": 167,
+        "energy_serving": 727
+      }
+    },
+    {
+      "code": "0643843717898",
+      "_id": "0643843717898",
+      "product_name": "Café Latte",
+      "brands": "premier protein",
+      "serving_size": "1 shake (11.5 fl oz)",
+      "serving_quantity": 340.09525,
+      "nutriments": {
+        "energy-kcal_100g": 47.0456438306621,
+        "energy_100g": 204.942585937322,
+        "proteins_100g": 8.82105821824915,
+        "carbohydrates_100g": 1.17614109576655,
+        "fat_100g": 0.882105821824915,
+        "fiber_100g": 0.294035273941638,
+        "sugars_100g": 0.294035273941638,
+        "sodium_100g": 0.220055999017922,
+        "energy-kcal_serving": 160,
+        "energy_serving": 697
+      }
+    },
+    {
+      "code": "0643843716594",
+      "_id": "0643843716594",
+      "product_name": "Chocolate Peanut Butter Protein Shake",
+      "brands": "premier protein",
+      "serving_size": "1 shake (325 ml)",
+      "serving_quantity": 325,
+      "nutriments": {
+        "energy-kcal_100g": 49,
+        "energy_100g": 221.84,
+        "proteins_100g": 9.22,
+        "carbohydrates_100g": 1.54,
+        "fat_100g": 0.92,
+        "fiber_100g": 0.61,
+        "sugars_100g": 0.31,
+        "sodium_100g": 0.0001169,
+        "energy-kcal_serving": 159,
+        "energy_serving": 721
+      }
+    },
+    {
+      "code": "0643843715900",
+      "_id": "0643843715900",
+      "product_name": "100% Whey Protein Powder",
+      "brands": "Premier Protein",
+      "serving_size": "2 scoops (39 g)",
+      "serving_quantity": 39,
+      "nutriments": {
+        "energy-kcal_100g": 384.615384615385,
+        "energy_100g": 1628.20512820513,
+        "proteins_100g": 76.9230769230769,
+        "carbohydrates_100g": 7.69230769230769,
+        "fat_100g": 5.12820512820513,
+        "fiber_100g": 0,
+        "sugars_100g": 2.56410256410256,
+        "sodium_100g": 0.435897435897436,
+        "energy-kcal_serving": 150,
+        "energy_serving": 635
+      }
+    },
+    {
+      "code": "0643843717041",
+      "_id": "0643843717041",
+      "product_name": "Vanilla High Protein Shake",
+      "brands": "premier protein",
+      "serving_size": "1 portion (11.5 fl oz)",
+      "serving_quantity": 340.09525,
+      "nutriments": {
+        "energy-kcal_100g": 47.0456438306621,
+        "energy_100g": 197.591704088781,
+        "proteins_100g": 8.82105821824915,
+        "carbohydrates_100g": 0.882105821824915,
+        "fat_100g": 0.882105821824915,
+        "fiber_100g": 0,
+        "sugars_100g": 0.294035273941638,
+        "sodium_100g": 0.0735088184854096,
+        "energy-kcal_serving": 160,
+        "energy_serving": 672
+      }
+    },
+    {
+      "code": "0643843800712",
+      "_id": "0643843800712",
+      "product_name": "Cake Batter Protein Shake",
+      "brands": "premier protein",
+      "serving_size": "325 ml (325 ml)",
+      "serving_quantity": 325,
+      "nutriments": {
+        "energy-kcal_100g": 49.2307692307692,
+        "energy_100g": 209.230769230769,
+        "proteins_100g": 9.23076923076923,
+        "carbohydrates_100g": 0.923076923076923,
+        "fat_100g": 0.923076923076923,
+        "fiber_100g": 0.307692307692308,
+        "sugars_100g": 0.307692307692308,
+        "sodium_100g": 0.113846153846154,
+        "energy-kcal_serving": 160,
+        "energy_serving": 680
+      }
+    },
+    {
+      "code": "0643843714651",
+      "_id": "0643843714651",
+      "product_name": "Strawberries & Cream Premier Protein Shake",
+      "brands": "premier protein",
+      "serving_size": "1 bottle (11 fl oz)",
+      "serving_quantity": 325.3085,
+      "nutriments": {
+        "energy-kcal_100g": 49.1840821866013,
+        "energy_100g": 206.573145183726,
+        "proteins_100g": 9.22201540998775,
+        "carbohydrates_100g": 0.922201540998775,
+        "fat_100g": 0.922201540998775,
+        "fiber_100g": 0,
+        "sugars_100g": 0.307400513666258,
+        "sodium_100g": 0.0707021181432394,
+        "energy-kcal_serving": 160,
+        "energy_serving": 672
+      }
+    },
+    {
+      "code": "0643843714828",
+      "_id": "0643843714828",
+      "product_name": "High Protein Shake",
+      "brands": "Premier Protein",
+      "serving_size": "1 serving (325 ml)",
+      "serving_quantity": 325,
+      "nutriments": {
+        "energy-kcal_100g": 49.2307692307692,
+        "energy_100g": 206.769230769231,
+        "proteins_100g": 9.23076923076923,
+        "carbohydrates_100g": 0.923076923076923,
+        "fat_100g": 0.923076923076923,
+        "fiber_100g": 0,
+        "sugars_100g": 0.307692307692308,
+        "sodium_100g": 0.0769230769230769,
+        "energy-kcal_serving": 160,
+        "energy_serving": 672
+      }
+    },
+    {
+      "code": "0643843714484",
+      "_id": "0643843714484",
+      "product_name": "High Protein Shake",
+      "brands": "Premier Nutrition Corporation",
+      "serving_size": "1 bottle (325.308 g)",
+      "serving_quantity": 325.308,
+      "nutriments": {
+        "energy-kcal_100g": 49.1841577827782,
+        "energy_100g": 219.176903119505,
+        "proteins_100g": 9.22202958427091,
+        "carbohydrates_100g": 1.22960394456945,
+        "fat_100g": 0.922202958427091,
+        "fiber_100g": 0.922202958427091,
+        "sugars_100g": 0.307400986142364,
+        "sodium_100g": 0.0553321775056254,
+        "energy-kcal_serving": 160,
+        "energy_serving": 713
+      }
+    },
+    {
+      "code": "0643843714514",
+      "_id": "0643843714514",
+      "product_name": "Vanilla High Protein Shake",
+      "brands": "Premier Protein",
+      "serving_size": "1 shake (11 fl oz)",
+      "serving_quantity": 325.3085,
+      "nutriments": {
+        "energy-kcal_100g": 49.1840821866013,
+        "energy_100g": 206.573145183726,
+        "proteins_100g": 9.22201540998775,
+        "carbohydrates_100g": 0.922201540998775,
+        "fat_100g": 0.922201540998775,
+        "fiber_100g": 0,
+        "sugars_100g": 0.307400513666258,
+        "energy-kcal_serving": 160,
+        "energy_serving": 672
+      }
+    },
+    {
+      "code": "0643843718567",
+      "_id": "0643843718567",
+      "product_name": "Premier protein",
+      "brands": "Premier Protein",
+      "serving_size": "325 ml",
+      "serving_quantity": 325,
+      "nutriments": {
+        "energy-kcal_100g": 49.2307692307692,
+        "energy_100g": 205.846153846154,
+        "proteins_100g": 9.23076923076923,
+        "carbohydrates_100g": 1.53846153846154,
+        "fat_100g": 0.923076923076923,
+        "fiber_100g": 0.615384615384615,
+        "sugars_100g": 0.307692307692308,
+        "sodium_100g": 0.676923076923077,
+        "energy-kcal_serving": 160,
+        "energy_serving": 669
+      }
+    },
+    {
+      "code": "0643843714811",
+      "_id": "0643843714811",
+      "product_name": "Chocolate Protein Shake",
+      "brands": "Premier Protein",
+      "serving_size": "1 serving (325 g)",
+      "serving_quantity": 325,
+      "nutriments": {
+        "energy-kcal_100g": 49.2307692307692,
+        "energy_100g": 216.923076923077,
+        "proteins_100g": 9.23076923076923,
+        "carbohydrates_100g": 1.23076923076923,
+        "fat_100g": 0.923076923076923,
+        "fiber_100g": 0.615384615384615,
+        "sugars_100g": 0.307692307692308,
+        "sodium_100g": 0.0676923076923077,
+        "energy-kcal_serving": 160,
+        "energy_serving": 705
+      }
+    }
+  ]
+}
