@@ -805,9 +805,6 @@ export class FoodService implements OnModuleInit {
     // FOOD-TRUE-BE (LO-FOOD C8): the catalog is a source too; a catalog query the database refuses finds nothing, as
     // before (and still asks USDA and Open Food Facts), and that answer is not cached either.
     let failed = false;
-    // FIX-1292-2 (LS-1292-2 B1): set when the typed words' own USDA request (below) fails or times out; never when it
-    // answers no rows.
-    let usdaFailed = false;
     const catalog = await this.searchCatalog(q, LOCAL_SEARCH_TAKE, null).catch(() => {
       failed = true;
       return { rows: [], whole: 0 };
@@ -834,7 +831,6 @@ export class FoodService implements OnModuleInit {
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
       failed = failed || settled.some((r) => r.status === 'rejected');
-      usdaFailed = settled[0].status === 'rejected';
     }
     if (candidate) {
       // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
@@ -842,9 +838,12 @@ export class FoodService implements OnModuleInit {
       // by the public and keeps misspellings ("Premier protien shake"), so it keeps no word. FIX-1292-2 (LS-1292-2
       // B1): a brand word two or more of its rows share does ("Market Pantry"), and while USDA failed or timed out no
       // word is corrected (the typed answer is listed, not cached).
-      const fixed = usdaFailed
-        ? null
-        : correctFoodQuery(q, vocabulary, [...own, ...local, ...usda, ...sharedBrands(off)]);
+      const fixed = correctFoodQuery(q, vocabulary, [
+        ...own,
+        ...local,
+        ...usda,
+        ...sharedBrands(off),
+      ]);
       if (fixed)
         return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
       if (brandWords)
