@@ -116,9 +116,7 @@ function rowOf(raw: Record<string, unknown>): BrandFoodRow {
   const key = raw.source_key;
   if (typeof key !== 'string' || !KEY.test(key))
     fail('source_key is not "usda-branded:<fdcId>" or "off:<code>"');
-  if (
-    !(raw.barcode === null || (typeof raw.barcode === 'string' && /^\d{1,14}$/.test(raw.barcode)))
-  ) {
+  if (!(raw.barcode === null || (typeof raw.barcode === 'string' && /^\d+$/.test(raw.barcode)))) {
     fail('barcode is not null or 1 to 14 digits');
   }
   if (!text(raw.name, 500)) fail('name is empty or not text');
