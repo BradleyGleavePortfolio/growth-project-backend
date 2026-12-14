@@ -390,9 +390,8 @@ export async function main(
   }
   const usda = rows.filter((r) => r.source_key.startsWith('usda-branded:')).length;
   say(`file: ${rows.length} rows checked (${usda} usda-branded, ${rows.length - usda} off)`);
-  let session: BrandFoodsSession | undefined;
+  const session: BrandFoodsSession | undefined = connect(flags.url);
   try {
-    session = connect(flags.url);
     say(`database: ${await session.databaseName()}`);
     const before = await session.tableSize();
     say(sizeLine('before', before));
