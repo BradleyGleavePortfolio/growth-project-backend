@@ -355,8 +355,6 @@ function flagsOf(args: string[]): { file: string; url: string; dryRun: boolean }
     } else if (a === '--confirm') confirm = true;
     else if (a === '--dry-run') dryRun = true;
     else if (a.startsWith('-')) return `unknown flag ${a.split('=')[0]}`;
-    else if (a.includes('://'))
-      return 'the first argument is the brand list file; the database URL goes after --database-url';
     else if (file) return 'a second file (one brand list file a run)';
     else file = a;
   }
