@@ -58,6 +58,16 @@ function failedBuilderTests(source: string, vendor = vendorSource): string[] {
   });
 }
 
+/** The date literal in trust-pages.html.ts, read so the two date pins below follow it (POLICY-DATE-BE). */
+const reviewedLiteral = (source: string): string => {
+  const day = /POLICY_LAST_REVIEWED = '(\d{4}-\d{2}-\d{2})'/.exec(source)?.[1];
+  if (day === undefined)
+    throw new Error('POLICY_LAST_REVIEWED literal not found in trust-pages.html.ts');
+  return day;
+};
+const dayAfter = (day: string): string =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
 describe('LS-1187 independent policy review', () => {
   it('B2: Consumer Health sharing identifies the processor receiving health-related Community captions', () => {
     const html = renderTrustPage('consumer-health');
@@ -96,7 +106,7 @@ describe('LS-1187 independent policy review', () => {
 
   it('mutation: restoring the old date makes the date check fail', () => {
     const mutated = trustSource.replace(
-      "POLICY_LAST_REVIEWED = '2026-10-30'",
+      `POLICY_LAST_REVIEWED = '${reviewedLiteral(trustSource)}'`,
       "POLICY_LAST_REVIEWED = '2026-10-20'",
     );
     expect(mutated).not.toBe(trustSource);
@@ -117,9 +127,10 @@ describe('LS-1187 independent policy review', () => {
   });
 
   it('characterises the date test accurately: later dates are intentionally not pinned', () => {
+    const day = reviewedLiteral(trustSource);
     const mutated = trustSource.replace(
-      "POLICY_LAST_REVIEWED = '2026-10-30'",
-      "POLICY_LAST_REVIEWED = '2026-10-31'",
+      `POLICY_LAST_REVIEWED = '${day}'`,
+      `POLICY_LAST_REVIEWED = '${dayAfter(day)}'`,
     );
     expect(mutated).not.toBe(trustSource);
     expect(failedBuilderTests(mutated)).toEqual([]);
