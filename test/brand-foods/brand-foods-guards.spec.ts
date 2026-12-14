@@ -101,7 +101,7 @@ describe('BRAND-TABLE-BE G2: the migration keeps brand_foods server-only', () =>
       .replace(/^REVOKE ALL ON TABLE "brand_foods" FROM /i, '')
       .split(/\s*,\s*/)
       .map((r) => r.toLowerCase());
-    expect(from).toEqual(expect.arrayContaining(['anon', 'authenticated']));
+    expect(from).toEqual(expect.arrayContaining(['anon', 'authenticated', 'public']));
     expect(
       statements.filter((s) => /^CREATE TABLE /i.test(s)).map((s) => s.split('(')[0].trim()),
     ).toEqual(['CREATE TABLE "brand_foods"']);
