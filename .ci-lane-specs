@@ -1,0 +1,13 @@
+test/ci/all-on-be.spec.ts
+test/ci/fly-env-manifest.spec.ts
+test/prod-readiness
+test/deploy-readiness.spec.ts
+test/ai-consent/ai-consent-wiring.spec.ts
+test/aib4-workout-builder-status.spec.ts
+test/community/community-dms.e2e.spec.ts
+test/community/community-dm-rules-be.spec.ts
+test/community/dm-enabled-resolver.spec.ts
+test/community/mentions
+test/community/coach-dm-access.spec.ts
+test/community/community-dm-former-reach-be.spec.ts
+test/community/space-settings/no-member-dm-switch.spec.ts
