@@ -15,7 +15,6 @@ import {
   correctFoodQuery,
   foldWord,
   foldedWords,
-  sharedBrands,
   typedBrands,
 } from './food-spelling';
 import { brandOfTypedStore } from './food-stores';
@@ -844,7 +843,7 @@ export class FoodService implements OnModuleInit {
       // word is corrected (the typed answer is listed, not cached).
       const fixed = usdaFailed
         ? null
-        : correctFoodQuery(q, vocabulary, [...own, ...local, ...usda, ...sharedBrands(off)]);
+        : correctFoodQuery(q, vocabulary, [...own, ...local, ...usda]);
       if (fixed)
         return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
       if (brandWords)
