@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { runInNewContext } from 'vm';
 import { transpileModule, ModuleKind, ScriptTarget } from 'typescript';
-import { renderTrustPage } from '../src/public-pages/trust-pages.html';
+import { renderTrustPage, POLICY_LAST_REVIEWED } from '../src/public-pages/trust-pages.html';
 
 const root = join(__dirname, '..');
 const trustSource = readFileSync(join(root, 'src/public-pages/trust-pages.html.ts'), 'utf8');
@@ -123,5 +123,13 @@ describe('LS-1187 independent policy review', () => {
     );
     expect(mutated).not.toBe(trustSource);
     expect(failedBuilderTests(mutated)).toEqual([]);
+  });
+
+  it('the Last reviewed date is a real ISO day on or after 2026-12-13, the day b#1285 merged (OR-1210-12)', () => {
+    expect(POLICY_LAST_REVIEWED).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const day = new Date(`${POLICY_LAST_REVIEWED}T00:00:00Z`);
+    expect(Number.isNaN(day.getTime())).toBe(false);
+    expect(day.toISOString().slice(0, 10)).toBe(POLICY_LAST_REVIEWED);
+    expect(POLICY_LAST_REVIEWED >= '2026-12-13').toBe(true);
   });
 });
