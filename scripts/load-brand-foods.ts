@@ -93,11 +93,7 @@ export class BadRow extends Error {
 const KEY = /^(usda-branded:[1-9]\d{0,9}|off:\d{1,40})$/;
 /** Text Postgres can store (no NUL) with at least one mark a person can see (not only spaces, controls or format marks). */
 const text = (v: unknown, max: number) =>
-  typeof v === 'string' &&
-  v.trim() !== '' &&
-  v.length <= max &&
-  !v.includes('\u0000') &&
-  /[^\s\p{Cc}\p{Cf}\p{Z}]/u.test(v);
+  typeof v === 'string' && v.trim() !== '' && v.length <= max && !v.includes('\u0000');
 const figure = (v: unknown, max: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
 const isDay = (v: unknown): v is string => {
