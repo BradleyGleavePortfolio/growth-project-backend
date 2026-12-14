@@ -90,7 +90,7 @@ export class BadRow extends Error {
   }
 }
 
-const KEY = /^(usda-branded:[1-9]\d{0,9}|off:\d{1,40})$/;
+const KEY = /^(usda-branded:\d{1,10}|off:\d{1,40})$/;
 /** Text Postgres can store (no NUL) with at least one mark a person can see (not only spaces, controls or format marks). */
 const text = (v: unknown, max: number) =>
   typeof v === 'string' &&
