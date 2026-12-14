@@ -138,7 +138,7 @@ function rowOf(raw: Record<string, unknown>): BrandFoodRow {
   const serving =
     text(raw.serving_description, 200) &&
     figure(raw.serving_size_grams, 100_000) &&
-    raw.serving_size_grams > 0;
+    raw.serving_size_grams >= 0;
   if (!noServing && !serving)
     fail('serving_description and serving_size_grams are not both null or a serving and its grams');
   if (!text(raw.energy_from, 100)) fail('energy_from is empty');
