@@ -141,7 +141,6 @@ function rowOf(raw: Record<string, unknown>): BrandFoodRow {
     raw.serving_size_grams > 0;
   if (!noServing && !serving)
     fail('serving_description and serving_size_grams are not both null or a serving and its grams');
-  if (!text(raw.energy_from, 100)) fail('energy_from is empty');
   const day = raw.source_file_date ?? raw.source_date;
   if (!isDay(day)) fail('source_file_date is not a day (YYYY-MM-DD)');
   const pick = <T>(k: string) => raw[k] as T;
