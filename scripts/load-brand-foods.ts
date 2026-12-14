@@ -374,8 +374,7 @@ export async function main(
   connect: (url: string) => BrandFoodsSession = prismaSession,
   log: (line: string) => void = (l) => process.stdout.write(`${l}\n`),
 ): Promise<number> {
-  const say = (l: string) =>
-    log(`[brand-foods] ${/^(usage|FAILED): /.test(l) ? redact(l, argv) : l}`);
+  const say = (l: string) => log(`[brand-foods] ${l}`);
   const flags = flagsOf(argv.slice(2));
   if (typeof flags === 'string') {
     say(`usage: ${flags}`);
