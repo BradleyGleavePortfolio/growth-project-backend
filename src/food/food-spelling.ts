@@ -161,6 +161,26 @@ export function correctFoodQuery(
   return fixed.some((w, i) => w !== pieces[i]) ? fixed.join(' ') : null;
 }
 
+/** Rows that share a brand word before it holds a typed word: one row's brand is typed by the public. */
+const SHARED_BRAND_ROWS = 2;
+
+/**
+ * FIX-1292-2 (LS-1292-2 B1): the folded brand words two or more of these rows' brands hold (a row counts once per
+ * word), as rows for correctFoodQuery's keptBy. Open Food Facts rows keep a word only this way ("gardein", "pantry"):
+ * one row's brand or any name can keep a public misspelling ("Premier Protien").
+ */
+export function sharedBrands(
+  rows: readonly { brand_or_restaurant: string | null }[],
+): { name: string; brand_or_restaurant: string }[] {
+  const seen = new Map<string, number>();
+  for (const row of rows)
+    for (const w of new Set(foldedWords(row.brand_or_restaurant ?? '')))
+      seen.set(w, (seen.get(w) ?? 0) + 1);
+  return [...seen]
+    .filter(([, n]) => n >= SHARED_BRAND_ROWS)
+    .map(([w]) => ({ name: '', brand_or_restaurant: w }));
+}
+
 /** The typed words that can only name a brand: no word of an unbranded shared name. None without a vocabulary. */
 export function typedBrandWords(query: string, vocab: FoodVocabulary): Set<string> {
   if (!vocab.rows) return new Set();
