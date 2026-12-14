@@ -91,13 +91,20 @@ export class BadRow extends Error {
 }
 
 const KEY = /^(usda-branded:[1-9]\d{0,9}|off:\d{1,40})$/;
+/** Text Postgres can store (no NUL) with at least one mark a person can see (not only spaces, controls or format marks). */
 const text = (v: unknown, max: number) =>
-  typeof v === 'string' && v.trim() !== '' && v.length <= max;
+  typeof v === 'string' &&
+  v.trim() !== '' &&
+  v.length <= max &&
+  !v.includes('\u0000') &&
+  /[^\s\p{Cc}\p{Cf}\p{Z}]/u.test(v);
 const figure = (v: unknown, max: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
 const isDay = (v: unknown): v is string => {
   const d =
-    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null;
+    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !v.startsWith('0000')
+      ? new Date(`${v}T00:00:00Z`)
+      : null;
   return !!d && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 };
 
@@ -284,6 +291,52 @@ export function prismaSession(url: string): BrandFoodsSession {
 }
 
 /**
+ * W3, for usage and FAILED lines only (an error can quote what was typed): the user and password typed in any URL on
+ * the command line, raw and percent-decoded, become "[redacted]", and any URL's user and password "://[redacted]@".
+ * A password may hold a raw "@", ":" or "/", so each URL is read twice: up to the last "@" before the host's "/", and
+ * up to the last "@" of the word; a reading inside a longer one of the same part is left to the longer one. A user is
+ * redacted only where it stands as a word, so a user named "postgres" never turns "postgresql://" into noise.
+ */
+export function redact(line: string, argv: string[]): string {
+  const users: string[] = [];
+  const passwords: string[] = [];
+  const upToLastAt = (s: string) => (s.lastIndexOf('@') > 0 ? s.slice(0, s.lastIndexOf('@')) : '');
+  for (const word of argv) {
+    const value = word.startsWith('-') ? word.slice(word.indexOf('=') + 1) : word;
+    if (!value.includes('://')) continue;
+    const rest = value.slice(value.indexOf('://') + 3);
+    for (const info of [upToLastAt(rest.split(/[/?#]/)[0]), upToLastAt(rest)]) {
+      const colon = info.indexOf(':');
+      users.push(colon < 0 ? info : info.slice(0, colon));
+      passwords.push(colon < 0 ? '' : info.slice(colon + 1));
+    }
+    for (const [, key, v] of rest.matchAll(/[?&](user|password)=([^&#]*)/g))
+      (key === 'user' ? users : passwords).push(v);
+  }
+  const anyOf = (part: string[]) => {
+    const forms = new Set<string>();
+    for (const v of part.filter(
+      (v) => v && !part.some((w) => w.length > v.length && w.includes(v)),
+    )) {
+      forms.add(v);
+      try {
+        forms.add(decodeURIComponent(v));
+      } catch {
+        // A "%" that starts no escape: the raw form is the only form.
+      }
+    }
+    const sorted = [...forms].sort((a, b) => b.length - a.length);
+    return sorted.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  };
+  let out = line;
+  const password = anyOf(passwords);
+  if (password) out = out.replace(new RegExp(password, 'g'), '[redacted]');
+  const user = anyOf(users);
+  if (user) out = out.replace(new RegExp(`(?<!\\w)(?:${user})(?!\\w)`, 'g'), '[redacted]');
+  return out.replace(/:\/\/\S*@/g, '://[redacted]@');
+}
+
+/**
  * Reads the flags. A missing or unknown one is a usage error (exit 2) before any file is read or connection made; the
  * line names only that flag (the full usage is this file's docstring).
  */
@@ -301,7 +354,9 @@ function flagsOf(args: string[]): { file: string; url: string; dryRun: boolean }
       i += 1;
     } else if (a === '--confirm') confirm = true;
     else if (a === '--dry-run') dryRun = true;
-    else if (a.startsWith('-')) return `unknown flag ${a}`;
+    else if (a.startsWith('-')) return `unknown flag ${a.split('=')[0]}`;
+    else if (a.includes('://'))
+      return 'the first argument is the brand list file; the database URL goes after --database-url';
     else if (file) return 'a second file (one brand list file a run)';
     else file = a;
   }
@@ -319,7 +374,8 @@ export async function main(
   connect: (url: string) => BrandFoodsSession = prismaSession,
   log: (line: string) => void = (l) => process.stdout.write(`${l}\n`),
 ): Promise<number> {
-  const say = (l: string) => log(`[brand-foods] ${l}`);
+  const say = (l: string) =>
+    log(`[brand-foods] ${/^(usage|FAILED): /.test(l) ? redact(l, argv) : l}`);
   const flags = flagsOf(argv.slice(2));
   if (typeof flags === 'string') {
     say(`usage: ${flags}`);
@@ -334,8 +390,9 @@ export async function main(
   }
   const usda = rows.filter((r) => r.source_key.startsWith('usda-branded:')).length;
   say(`file: ${rows.length} rows checked (${usda} usda-branded, ${rows.length - usda} off)`);
-  const session = connect(flags.url);
+  let session: BrandFoodsSession | undefined;
   try {
+    session = connect(flags.url);
     say(`database: ${await session.databaseName()}`);
     const before = await session.tableSize();
     say(sizeLine('before', before));
@@ -380,7 +437,11 @@ export async function main(
     );
     return 1;
   } finally {
-    await session.close();
+    try {
+      await session?.close();
+    } catch {
+      // The run's own line (its result or its FAILED line) stands; a failed disconnect never replaces it.
+    }
   }
 }
 
@@ -388,7 +449,8 @@ if (require.main === module) {
   main(process.argv).then(
     (code) => process.exit(code),
     (e: unknown) => {
-      process.stdout.write(`[brand-foods] FAILED: ${e instanceof Error ? e.message : String(e)}\n`);
+      const why = e instanceof Error ? e.message : String(e);
+      process.stdout.write(`[brand-foods] FAILED: ${redact(why, process.argv)}\n`);
       process.exit(1);
     },
   );
