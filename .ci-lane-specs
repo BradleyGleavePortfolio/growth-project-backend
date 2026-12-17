@@ -1,0 +1,4 @@
+test/ls-1292-3-b1-class-brand-misspelling.spec.ts
+test/ls-1292-3-b1-owner-words-recorded.spec.ts
+test/ls-1292-3-b2-store-brand-off-refused.spec.ts
+test/food-search-fix-be-typed-words.spec.ts
