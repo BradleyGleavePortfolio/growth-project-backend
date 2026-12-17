@@ -222,8 +222,7 @@ export class CoachCodeToolsService {
     views.sort((a, b) => rank[a.status] - rank[b.status]);
     return {
       codes: [...(profile ? [this.coachLinkView(profile, usage, packages)] : []), ...views],
-      tracking_note:
-        'Signup counts include every signup since code tools were added to your account.',
+      tracking_note: 'Signup counts start from the day codes were switched on for your account.',
     };
   }
 

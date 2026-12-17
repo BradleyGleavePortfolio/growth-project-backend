@@ -767,6 +767,24 @@ const ROWS: RegisteredReader[] = [
       departed: PLACE_GONE,
     },
   ),
+  // COMMUNITY-MENTIONS-BE: whom each message on a page names, as the reader may see them now.
+  r(
+    'community/messages/community-message-mentions.ts',
+    'mentionsFor',
+    ['CommunityMessageMention'],
+    'shown',
+    'the people a message names (id, the name the chat shows and where its words name them) on every space message read and answer',
+    {
+      block:
+        'SQL: app.users_in_block between the reader and the person named; the message itself by its read path',
+      ban: 'SQL: app.community_can_access of the person named, now (a ban closes it)',
+      removed:
+        'live rows only: a deleted or coach-removed message answers no mentions (CommunityMessagesService.view)',
+      departed:
+        'SQL: app.community_can_access of the person named, now (moved away or removed), and not left the space (community_space_reads.left_at)',
+    },
+    { covered: 'test/rls/community-mentions-rls.spec.ts (SQL needs Postgres)' },
+  ),
   r(
     'community/messages/community-messages.repository.ts',
     'CommunityMessagesRepository.imagesFor',
@@ -936,7 +954,7 @@ const ROWS: RegisteredReader[] = [
   r(
     'community/activity/community-activity.service.ts',
     'activityCtes',
-    ['CommunityMessage'],
+    ['CommunityMessage', 'CommunityMessageMention'],
     'shown',
     'Activity rows (a one-line excerpt, the author, the space and the time) and the unread badge',
     {
@@ -1339,6 +1357,47 @@ const ROWS: RegisteredReader[] = [
     allNa(NA_CHECK),
   ),
 
+  // ── Public space link preview (COMMUNITY-PUBLIC-PREVIEW-BE, Style 1) ─────────────────────────────────────
+  r(
+    'community/public-spaces/community-public-preview.service.ts',
+    'CommunityPublicPreviewService.find',
+    ['CommunityMessage'],
+    'shown',
+    "a public space's link preview (GET /api/public/spaces/:token, GET /s/:token): the community coach's own top-level text posts, the latest 20, to anyone with the link, exactly as the coach typed them (#ALM-E80)",
+    {
+      block:
+        "n/a: no sign-in; every caller, signed in or not, gets what a signed-out stranger gets, and the only author read is the community's coach (a client cannot block their own coach); CommunityPublicPreviewController.get is EXEMPT in community-block-two-way.spec.ts",
+      ban: "n/a: the only author read is the community's coach (sender_id = the workspace's coach_id), who cannot be banned from his own community",
+      removed:
+        "deleted_at null and visibility 'active' (the author's delete and a coach removal both hide it)",
+      departed:
+        "n/a: the only author read is the community's coach, in his own public, active space (takesLink)",
+    },
+    {
+      covered:
+        "test/rls/community-public-preview-rls.spec.ts (live: only the coach's posts; no member's name, id, photo or words in the JSON or the page outside the coach's own text)",
+    },
+  ),
+  r(
+    'community/public-spaces/community-public-preview.service.ts',
+    'CommunityPublicPreviewService.counts',
+    ['CommunityMessage', 'CommunityResponse'],
+    'shown',
+    "the preview's reply count and reaction counts by kind under each coach post: numbers only, never who and never words",
+    {
+      block:
+        'n/a: the same numbers for every caller, signed in or not (no viewer is read), and they name no one; a signed-in viewer in a block with a replier sees the number a stranger sees',
+      ban: 'SQL: app.community_author_unbanned on each reply and each reaction',
+      removed:
+        "replies: deleted_at null and visibility 'active'; reactions: an unreact deletes the row",
+      departed: 'SQL: app.community_author_stays on each reply and each reaction',
+    },
+    {
+      covered:
+        'test/rls/community-public-preview-rls.spec.ts (live: a deleted reply and a banned member add nothing)',
+    },
+  ),
+
   // ── Community coach inbox and AI triage ──────────────────────────────────────────────────────────
   r(
     'community/inbox/community-coach-inbox.repository.ts',
@@ -1467,9 +1526,9 @@ const ROWS: RegisteredReader[] = [
   r(
     'community/space-push/community-space-push.service.ts',
     'CommunitySpacePushService.messageStored',
-    ['CommunityMessage'],
+    ['CommunityMessage', 'CommunityMessageMention'],
     'push',
-    'space push planning (the body is a fixed safe string)',
+    'space push planning (the body is a fixed safe string; a mention names the sender as the person named sees them)',
     {
       block: 'readers(): no reader in a block either way',
       ban: 'rowsByAuthorsWhoStay and community_can_access',
@@ -1496,7 +1555,7 @@ const ROWS: RegisteredReader[] = [
   r(
     'community/space-push/space-push-still-due.ts',
     'spacePushDropReason',
-    ['CommunityMessage'],
+    ['CommunityMessage', 'CommunityMessageMention'],
     'push',
     'a waiting push, re-planned at sending',
     {
