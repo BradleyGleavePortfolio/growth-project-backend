@@ -949,6 +949,11 @@ const EXEMPT: Record<string, string> = {
   // a package space would open to), never a name, id or post. A block hides content, not access.
   'CommunityPackageReachController.reach':
     "coach-only (the workspace's own coach): a count of his clients, no member content",
+  // COMMUNITY-PUBLIC-PREVIEW-BE: GET /public/spaces/:token needs no sign-in. It returns what anyone with a public
+  // space's link reads: the space, the coach card and the coach's own posts with counts; no member's name or words
+  // (proved live in test/rls/community-public-preview-rls.spec.ts). A block hides member content; there is none here.
+  'CommunityPublicPreviewController.get':
+    "public, no sign-in: the coach's own posts and counts anyone with the link reads; no member content",
 };
 
 function controllerFiles(dir: string): string[] {
