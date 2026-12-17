@@ -813,6 +813,8 @@ export class FoodService implements OnModuleInit {
     let off: FoodResult[] = [];
     let branded: FoodResult[] = [];
     let brandWords: string | null = null;
+    // FIX-1292-2-R (F1): USDA refused or timed out the typed words (an answer, even an empty one, is not a refusal).
+    let usdaRefused = false;
     // FR-1212R1 (LS-1212 B1, LO-1212 B1): the catalog answers alone only when it also holds a row named for the food
     // itself; 40 rows made with it ("Bread, oatmeal", "Cookies, oatmeal") still ask USDA, as on main.
     if (catalog.whole < LOCAL_ENOUGH_WHOLE || !local.some((item) => namesTheFood(item, q))) {
@@ -830,15 +832,20 @@ export class FoodService implements OnModuleInit {
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
       failed = failed || settled.some((r) => r.status === 'rejected');
+      usdaRefused = settled[0].status === 'rejected';
     }
     if (candidate) {
       // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
       // searched, and that answer is cached only when this one was a real answer too. An Open Food Facts name is typed
       // by the public and keeps misspellings ("Premier protien shake"), so it keeps no word.
-      const fixed = correctFoodQuery(q, vocabulary, [...own, ...local, ...usda]);
+      // FIX-1292-2-R (F1): a word the brands of two or more Open Food Facts rows found here hold is kept too. While
+      // USDA refused the typed words nothing could show a word is real: they are answered as typed, asked for nothing
+      // more and not cached (failed).
+      const fixed =
+        !usdaRefused && correctFoodQuery(q, vocabulary, [...own, ...local, ...usda], off);
       if (fixed)
         return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
-      if (brandWords)
+      if (brandWords && !usdaRefused)
         branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
           failed = true;
           return [];

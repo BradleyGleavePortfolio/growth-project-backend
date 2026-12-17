@@ -141,19 +141,34 @@ function correctWord(piece: string, vocab: FoodVocabulary): string | null {
 }
 
 /**
+ * FIX-1292-2-R (F1): the folded words the brands of two or more of `rows` hold ("pantry": Market Pantry's rows). One
+ * row's brand ("Premier Protien") and every name are typed by the public and keep misspellings, so they hold none.
+ */
+function sharedBrandWords(rows: readonly { brand_or_restaurant: string | null }[]): Set<string> {
+  const rowsHolding = new Map<string, number>();
+  for (const r of rows)
+    for (const w of new Set(foldedWords(r.brand_or_restaurant ?? '')))
+      rowsHolding.set(w, (rowsHolding.get(w) ?? 0) + 1);
+  return new Set([...rowsHolding].filter(([, n]) => n >= 2).map(([w]) => w));
+}
+
+/**
  * The search with each unknown word corrected, lower case ("fairlife protein shake"), or null when none is.
  * FIX-1292-1 (F1): a word a name or brand of `keptBy` holds (a row the typed words found, the member's own food) is a
- * food or brand word ("string cheese"), kept as typed.
+ * food or brand word ("string cheese"), kept as typed. FIX-1292-2-R (F1): so is a word the brands of two or more
+ * `brandRows` hold (the Open Food Facts rows the typed words found), never their names.
  */
 export function correctFoodQuery(
   query: string,
   vocab: FoodVocabulary,
   keptBy: readonly { name: string; brand_or_restaurant: string | null }[] = [],
+  brandRows: readonly { brand_or_restaurant: string | null }[] = [],
 ): string | null {
   if (!vocab.rows) return null;
-  const kept = new Set(
-    keptBy.flatMap((r) => foldedWords(`${r.name} ${r.brand_or_restaurant ?? ''}`)),
-  );
+  const kept = new Set([
+    ...keptBy.flatMap((r) => foldedWords(`${r.name} ${r.brand_or_restaurant ?? ''}`)),
+    ...sharedBrandWords(brandRows),
+  ]);
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fixed = pieces.map((piece) =>
     kept.has(foldWord(piece)) ? piece : (correctWord(piece, vocab) ?? piece),
