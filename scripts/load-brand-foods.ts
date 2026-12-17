@@ -450,7 +450,7 @@ if (require.main === module) {
     (code) => process.exit(code),
     (e: unknown) => {
       const why = e instanceof Error ? e.message : String(e);
-      process.stdout.write(`[brand-foods] FAILED: ${redact(why, process.argv)}\n`);
+      process.stdout.write(`[brand-foods] FAILED: ${why}\n`);
       process.exit(1);
     },
   );
