@@ -227,7 +227,8 @@ const NOT_FOUND = { error: 'not_found', code: 'community.space.invite_not_found'
       await spaces.update(user('A'), space.pub2, { visibility: 'clients' });
       expect(await inviteRows('pub2')).toBe(0);
       expect(await fail(join('K', old))).toEqual({ status: 404, body: NOT_FOUND });
-      await spaces.update(user('A'), space.pub2, { visibility: 'public' });
+      // FIX-1285-1: PATCH no longer makes a space public (409, public from creation only), so a direct write.
+      await prisma.$executeRaw`UPDATE "community_cohorts" SET "visibility" = 'public' WHERE "id" = ${space.pub2}::uuid`;
       expect(await fail(join('K', old))).toEqual({ status: 404, body: NOT_FOUND }); // back to public: still dead
       const fresh = await token('pub2');
       expect(fresh).not.toBe(old);
