@@ -875,7 +875,7 @@ export class FoodService implements OnModuleInit {
     // fields, which are rebuilt per-call so callers with different leading
     // quantities still see their own parse). Never holds a custom food.
     // FIX-1292-1: nor a member's own search (no key).
-    if (!failed && cacheKey) await this.setCachedSearch(cacheKey, answer);
+    if ((!failed || usdaRefused) && cacheKey) await this.setCachedSearch(cacheKey, answer);
 
     return answer;
   }
