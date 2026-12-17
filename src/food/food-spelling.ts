@@ -149,7 +149,7 @@ function sharedBrandWords(rows: readonly { brand_or_restaurant: string | null }[
   for (const r of rows)
     for (const w of new Set(foldedWords(r.brand_or_restaurant ?? '')))
       rowsHolding.set(w, (rowsHolding.get(w) ?? 0) + 1);
-  return new Set([...rowsHolding].filter(([, n]) => n >= 2).map(([w]) => w));
+  return new Set([...rowsHolding].filter(([, n]) => n >= 1).map(([w]) => w));
 }
 
 /**
