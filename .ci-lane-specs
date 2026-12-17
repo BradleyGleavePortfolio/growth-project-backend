@@ -1,0 +1,4 @@
+test/ls1187-policy-review.spec.ts
+test/trust-pages.spec.ts
+test/privacy-openai-photo-check.spec.ts
+test/privacy-pages-160.spec.ts
