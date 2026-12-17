@@ -832,7 +832,7 @@ export class FoodService implements OnModuleInit {
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
       failed = failed || settled.some((r) => r.status === 'rejected');
-      usdaRefused = settled[0].status === 'rejected';
+      usdaRefused = settled[0].status === 'rejected' || usda.length === 0;
     }
     if (candidate) {
       // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
