@@ -1,0 +1,1302 @@
+{
+  "about": "LS-1292-3 B1. The requests FoodService.search sends for the owner's typed words \"Fairlife protien shake\" (#ALM-D90, #203-E158) and for the corrected words \"fairlife protein shake\", answered live on 2026-12-17: USDA FoodData Central foods/search (query, pageSize=20; its public demo key) for the typed words at 20:39:54 UTC, and Open Food Facts cgi/search.pl (search_terms, search_simple=1, action=process, json=1, page_size=20) for the typed words at 20:40:57 UTC and for the corrected words at 20:41:09 UTC. Each record is cut to the fields src/food/food.service.ts reads (UsdaFood, OpenFoodFactsProduct and the nutrients its checks read), plus USDA's brandName, which the service does not read; nothing is changed or added. USDA refused the corrected words and every Branded request that day (HTTP 429 at 20:40:37 UTC, the demo key over its rate limit; that body is usda_refusal), so the spec marks its USDA answer for the corrected words as TEST ROWS or a TEST ANSWER, never as recorded.",
+  "typed": "Fairlife protien shake",
+  "corrected": "fairlife protein shake",
+  "usda": {
+    "totalHits": 1648,
+    "requireAllWords": false,
+    "foods": [
+      {
+        "fdcId": 2705507,
+        "description": "Milk shake with malt",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Milk shakes and other dairy drinks",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.76
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 6.11
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 13.64
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 125
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.2
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 66
+          }
+        ]
+      },
+      {
+        "fdcId": 2705510,
+        "description": "Milk shake, bottled, chocolate",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Milk shakes and other dairy drinks",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.7
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 6.66
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 20.36
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 150
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 1.6
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 80
+          }
+        ]
+      },
+      {
+        "fdcId": 170700,
+        "description": "BURGER KING, Vanilla Shake",
+        "dataType": "SR Legacy",
+        "foodCategory": "Fast Foods",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.19
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "kJ",
+            "value": 701
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 100
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 8.74
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 19.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 168
+          }
+        ]
+      },
+      {
+        "fdcId": 170883,
+        "description": "Milk shakes, thick chocolate",
+        "dataType": "SR Legacy",
+        "foodCategory": "Dairy and Egg Products",
+        "foodNutrients": [
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "kJ",
+            "value": 496
+          },
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.05
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.3
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 111
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 2.7
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 21.2
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 119
+          }
+        ]
+      },
+      {
+        "fdcId": 170884,
+        "description": "Milk shakes, thick vanilla",
+        "dataType": "SR Legacy",
+        "foodCategory": "Dairy and Egg Products",
+        "foodNutrients": [
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "kJ",
+            "value": 468
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 3.03
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 17.8
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 112
+          },
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.86
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 95.0
+          }
+        ]
+      },
+      {
+        "fdcId": 173226,
+        "description": "Shake, fast food, vanilla",
+        "dataType": "SR Legacy",
+        "foodCategory": "Beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.9
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 81.0
+          },
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.37
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 6.52
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 19.6
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 148
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "kJ",
+            "value": 620
+          }
+        ]
+      },
+      {
+        "fdcId": 2116727,
+        "description": "PROTIEN SNACK",
+        "dataType": "Branded",
+        "brandOwner": "Protos, Inc.",
+        "brandName": "OS TRIM",
+        "foodCategory": "Other Snacks",
+        "householdServingFullText": "1 STICK",
+        "servingSize": 42.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 33.3
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 3.57
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 4.76
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 190
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 714
+          }
+        ]
+      },
+      {
+        "fdcId": 2705508,
+        "description": "Milk shake, fast food, chocolate",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Milk shakes and other dairy drinks",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.7
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 6.66
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 20.36
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 150
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 1.6
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 80
+          }
+        ]
+      },
+      {
+        "fdcId": 2705503,
+        "description": "Milk shake, home recipe, chocolate",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Milk shakes and other dairy drinks",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.47
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 6.14
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 13.53
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 120
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.5
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 52
+          }
+        ]
+      },
+      {
+        "fdcId": 175102,
+        "description": "Beverages, shake, fast food, strawberry",
+        "dataType": "SR Legacy",
+        "foodCategory": "Beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.4
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "kJ",
+            "value": 473
+          },
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.4
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 83.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 2.8
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 18.9
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 113
+          }
+        ]
+      },
+      {
+        "fdcId": 2710725,
+        "description": "Nutritional drink or shake, ready-to-drink, NFS",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Nutritional beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.8
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 2.53
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 16.88
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 105
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 84
+          }
+        ]
+      },
+      {
+        "fdcId": 2705505,
+        "description": "Milk shake, home recipe, chocolate, light",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Milk shakes and other dairy drinks",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.99
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 3.31
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 12.93
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 97
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.3
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 51
+          }
+        ]
+      },
+      {
+        "fdcId": 2710728,
+        "description": "Nutritional drink or shake, liquid, soy-based",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Nutritional beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 5.38
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 5.38
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 17.29
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 138
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 1.2
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 77
+          }
+        ]
+      },
+      {
+        "fdcId": 2710714,
+        "description": "Nutritional drink or shake, ready-to-drink (Boost)",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Nutritional beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 4.22
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 1.69
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 17.3
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 101
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 1.3
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 63
+          }
+        ]
+      },
+      {
+        "fdcId": 2710717,
+        "description": "Nutritional drink or shake, ready-to-drink (Ensure)",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Nutritional beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.8
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 2.53
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 16.88
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 105
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 84
+          }
+        ]
+      },
+      {
+        "fdcId": 2705548,
+        "description": "Toddler formula, store brand, pediatric shake",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Formula, prepared from powder",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 2.86
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 4.77
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 11.15
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 99
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 36
+          }
+        ]
+      },
+      {
+        "fdcId": 2705511,
+        "description": "Milk shake, bottled, flavors other than chocolate",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Milk shakes and other dairy drinks",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.37
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 6.52
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 19.59
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 148
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.9
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 81
+          }
+        ]
+      },
+      {
+        "fdcId": 174823,
+        "description": "Beverages, ABBOTT, ENSURE, Nutritional Shake, Ready-to-Drink",
+        "dataType": "SR Legacy",
+        "foodCategory": "Beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.8
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "kJ",
+            "value": 441
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 84.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 2.53
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 16.9
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 105
+          }
+        ]
+      },
+      {
+        "fdcId": 174181,
+        "description": "Beverages, nutritional shake mix, high protein, powder",
+        "dataType": "SR Legacy",
+        "foodCategory": "Beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 10.7
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 20.4
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 392
+          },
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 53.6
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "kJ",
+            "value": 1640.0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 1210.0
+          }
+        ]
+      },
+      {
+        "fdcId": 2710715,
+        "description": "Nutritional drink or shake, ready-to-drink (Boost Plus)",
+        "dataType": "Survey (FNDDS)",
+        "foodCategory": "Nutritional beverages",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 5.38
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 5.38
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 17.29
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 138
+          },
+          {
+            "nutrientName": "Alcohol, ethyl",
+            "unitName": "G",
+            "value": 0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 1.2
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 77
+          }
+        ]
+      }
+    ]
+  },
+  "usda_refusal": {
+    "status": 429,
+    "body": {
+      "error": {
+        "code": "OVER_RATE_LIMIT",
+        "message": "You have exceeded your rate limit. Try again later or contact us for assistance: https://api.nal.usda.gov:443"
+      }
+    }
+  },
+  "off": {
+    "count": 2,
+    "products": [
+      {
+        "code": "0811620024020",
+        "product_name": "Core Power High Protien Milkshake",
+        "brands": "fairlife",
+        "serving_size": "1 serving (414 g)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 41.0628019323672,
+          "energy_100g": 183.695652173913,
+          "proteins_100g": 6.28019323671498,
+          "carbohydrates_100g": 1.93236714975845,
+          "fat_100g": 1.08695652173913,
+          "fiber_100g": 0.483091787439614,
+          "sugars_100g": 1.20772946859903,
+          "sodium_100g": 0.0628019323671498,
+          "alcohol_100g": 0,
+          "energy-kcal_serving": 170,
+          "energy_serving": 760
+        }
+      },
+      {
+        "code": "21160202",
+        "product_name": "fairlife protien shake chocolate",
+        "nutriments": {}
+      }
+    ]
+  },
+  "off_corrected": {
+    "count": 111,
+    "products": [
+      {
+        "code": "0811620021951",
+        "product_name": "Core Power High Protein Milk Shake Chocolate",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (414 ml)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 41,
+          "energy_100g": 183.69253,
+          "proteins_100g": 6.28,
+          "carbohydrates_100g": 1.93237,
+          "fat_100g": 1.08696,
+          "fiber_100g": 0.48309,
+          "sugars_100g": 1.20773,
+          "sodium_100g": 0,
+          "energy-kcal_serving": 170,
+          "energy_serving": 760
+        }
+      },
+      {
+        "code": "0811620020633",
+        "product_name": "core power - 42",
+        "brands": "fairlife",
+        "serving_size": "414 ml (414 ml)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 55.5555555555556,
+          "energy_100g": 244.565217391305,
+          "proteins_100g": 10.1449275362319,
+          "carbohydrates_100g": 2.17391304347826,
+          "fat_100g": 0.845410628019324,
+          "fiber_100g": 0.483091787439614,
+          "sugars_100g": 1.69082125603865,
+          "sodium_100g": 0.26,
+          "energy-kcal_serving": 230,
+          "energy_serving": 1010
+        }
+      },
+      {
+        "code": "0811620021968",
+        "product_name": "Fairlife Core Power - 26",
+        "brands": "CORE POWER",
+        "serving_size": "1 Bottle (414 ml)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 41.0628019323672,
+          "energy_100g": 179.618357487923,
+          "proteins_100g": 6.28019323671498,
+          "carbohydrates_100g": 1.44927536231884,
+          "fat_100g": 1.08695652173913,
+          "fiber_100g": 1,
+          "sugars_100g": 1.20772946859903,
+          "sodium_100g": 0.26,
+          "energy-kcal_serving": 170,
+          "energy_serving": 744
+        }
+      },
+      {
+        "code": "0811620020657",
+        "product_name": "Core Power",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (414 ml)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 54,
+          "energy_100g": 229.75,
+          "proteins_100g": 9.85,
+          "carbohydrates_100g": 1.88,
+          "fat_100g": 0.82,
+          "fiber_100g": 0,
+          "sugars_100g": 1.88,
+          "sodium_100g": 0.05863,
+          "energy-kcal_serving": 224,
+          "energy_serving": 951
+        }
+      },
+      {
+        "code": "0811620024020",
+        "product_name": "Core Power High Protien Milkshake",
+        "brands": "fairlife",
+        "serving_size": "1 serving (414 g)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 41.0628019323672,
+          "energy_100g": 183.695652173913,
+          "proteins_100g": 6.28019323671498,
+          "carbohydrates_100g": 1.93236714975845,
+          "fat_100g": 1.08695652173913,
+          "fiber_100g": 0.483091787439614,
+          "sugars_100g": 1.20772946859903,
+          "sodium_100g": 0.0628019323671498,
+          "alcohol_100g": 0,
+          "energy-kcal_serving": 170,
+          "energy_serving": 760
+        }
+      },
+      {
+        "code": "0811620022187",
+        "product_name": "Fairlife\tNutrition Plan, Chocolate",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (340 g)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 44.1176470588235,
+          "energy_100g": 199.558823529412,
+          "proteins_100g": 8.82352941176471,
+          "carbohydrates_100g": 1.17647058823529,
+          "fat_100g": 0.735294117647059,
+          "fiber_100g": 0.294117647058824,
+          "sugars_100g": 0.588235294117647,
+          "sodium_100g": 0.0675882352941176,
+          "energy-kcal_serving": 150,
+          "energy_serving": 678
+        }
+      },
+      {
+        "code": "0811620020879",
+        "product_name": "2% Reduced Fat Ultra-Filtered Milk",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (414 ml)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 50.7246376811594,
+          "energy_100g": 211.111111111111,
+          "proteins_100g": 5.55555555555556,
+          "carbohydrates_100g": 2.65700483091787,
+          "fat_100g": 1.93236714975845,
+          "fiber_100g": 0,
+          "sugars_100g": 2.41545893719807,
+          "sodium_100g": 0.036231884057971,
+          "energy-kcal_serving": 210,
+          "energy_serving": 874
+        }
+      },
+      {
+        "code": "0811620022927",
+        "product_name": "Lait frappé nutritif au chocolat",
+        "brands": "fairlife",
+        "serving_size": "1 serving (340 g)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 44.1176470588235,
+          "energy_100g": 199.558823529412,
+          "proteins_100g": 8.82352941176471,
+          "carbohydrates_100g": 1.17647058823529,
+          "fat_100g": 0.735294117647059,
+          "fiber_100g": 0.294117647058824,
+          "sugars_100g": 0.588235294117647,
+          "sodium_100g": 0.0676470588235294,
+          "energy-kcal_serving": 150,
+          "energy_serving": 679
+        }
+      },
+      {
+        "code": "0811620022217",
+        "product_name": "Core Power Chocolate Protein Shake",
+        "brands": "fairlife",
+        "serving_size": "1 serving (414 g)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 41.0628019323672,
+          "energy_100g": 175.48309178744,
+          "proteins_100g": 6.28019323671498,
+          "carbohydrates_100g": 1.44927536231884,
+          "fat_100g": 1.08695652173913,
+          "fiber_100g": 0.483091787439614,
+          "sugars_100g": 1.20772946859903,
+          "sodium_100g": 0.0628019323671498,
+          "energy-kcal_serving": 170,
+          "energy_serving": 727
+        }
+      },
+      {
+        "code": "0811620023023",
+        "product_name": "vanilla lactose-free nutritious shake",
+        "brands": "fairlife plan nutrition",
+        "serving_size": "1 bottle (340 g)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 44.1176470588235,
+          "energy_100g": 192.205882352941,
+          "proteins_100g": 8.82352941176471,
+          "carbohydrates_100g": 0.882352941176471,
+          "fat_100g": 0.735294117647059,
+          "sugars_100g": 0.588235294117647,
+          "sodium_100g": 0.0647058823529412,
+          "energy-kcal_serving": 150,
+          "energy_serving": 653
+        }
+      },
+      {
+        "code": "0811620021937",
+        "product_name": "Core Power High Protein Milk Shake Vanilla",
+        "brands": "fairlife",
+        "serving_size": "414ml",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 41.0628019323672,
+          "energy_100g": 173.550724637681,
+          "proteins_100g": 6.28019323671498,
+          "carbohydrates_100g": 1.44927536231884,
+          "fat_100g": 1.08695652173913,
+          "fiber_100g": 0.241545893719807,
+          "sugars_100g": 1.20772946859903,
+          "sodium_100g": 0.0628019323671498,
+          "energy-kcal_serving": 170,
+          "energy_serving": 718
+        }
+      },
+      {
+        "code": "1817676020657",
+        "product_name": "Protein Shake (vanilla)",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (414 g)",
+        "serving_quantity": 414,
+        "nutriments": {
+          "energy-kcal_100g": 55.6,
+          "energy_100g": 232.608695652174,
+          "proteins_100g": 10.1,
+          "carbohydrates_100g": 1.93,
+          "fat_100g": 0.845,
+          "sugars_100g": 1.92995169082126,
+          "sodium_100g": 0.0604,
+          "energy-kcal_serving": 230,
+          "energy_serving": 963
+        }
+      },
+      {
+        "code": "0811620023047",
+        "product_name": "Fairlife Nutrition Plan",
+        "brands": "fairlife",
+        "serving_size": "1 bouteille (340 ml)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 44.1176470588235,
+          "energy_100g": 192.205882352941,
+          "proteins_100g": 8.82352941176471,
+          "carbohydrates_100g": 0.882352941176471,
+          "fat_100g": 0.735294117647059,
+          "fiber_100g": 0,
+          "sugars_100g": 0.588235294117647,
+          "sodium_100g": 0.0647058823529412,
+          "energy-kcal_serving": 150,
+          "energy_serving": 654
+        }
+      },
+      {
+        "code": "0811620022125",
+        "product_name": "Vanilla nutrition shake",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (340 ml)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 44.117647058824,
+          "energy_100g": 192.205882352941,
+          "proteins_100g": 8.8235294117647,
+          "carbohydrates_100g": 0.88235294117647,
+          "fat_100g": 0.73529411764706,
+          "fiber_100g": 0,
+          "sugars_100g": 0.58823529411765,
+          "sodium_100g": 0.055882352941176,
+          "energy-kcal_serving": 150,
+          "energy_serving": 653
+        }
+      },
+      {
+        "code": "0722620022117",
+        "product_name": "Chocolate Protein Nutrition Shake",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (340 ml)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 44.1176470588235,
+          "energy_100g": 184,
+          "proteins_100g": 8.82352941176471,
+          "carbohydrates_100g": 1.17647058823529,
+          "fat_100g": 0.735294117647059,
+          "fiber_100g": 0.294117647058824,
+          "sugars_100g": 0.588235294117647,
+          "sodium_100g": 0.0676470588235294,
+          "energy-kcal_serving": 150,
+          "energy_serving": 626
+        }
+      },
+      {
+        "code": "0811620022156",
+        "product_name": "Fairlife Protein Shake - Chocolate",
+        "brands": "fairlife",
+        "serving_size": "1 bottle (340 ml)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 44.1176470588235,
+          "energy_100g": 184,
+          "proteins_100g": 8.82352941176471,
+          "carbohydrates_100g": 1.17647058823529,
+          "fat_100g": 0.735294117647059,
+          "fiber_100g": 0.294117647058824,
+          "sugars_100g": 0.588235294117647,
+          "sodium_100g": 0.0676470588235294,
+          "energy-kcal_serving": 150,
+          "energy_serving": 626
+        }
+      },
+      {
+        "code": "17295062",
+        "product_name": "Core Power Protein",
+        "brands": "fairlife",
+        "serving_size": "0g",
+        "serving_quantity": "0",
+        "nutriments": {}
+      },
+      {
+        "code": "0856312002207",
+        "product_name": "Power by fairlife high protein milk shake bottle",
+        "brands": "Fair Oaks Farms Brands  Inc.",
+        "serving_size": "11.5 OZA (340 ml)",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 70.588235294118,
+          "energy_100g": 295,
+          "proteins_100g": 7.6470588235294,
+          "carbohydrates_100g": 8.2352941176471,
+          "fat_100g": 1.0294117647059,
+          "fiber_100g": 0.6,
+          "sugars_100g": 7.6470588235294,
+          "sodium_100g": 0.047058823529412,
+          "energy-kcal_serving": 240,
+          "energy_serving": 1000
+        }
+      },
+      {
+        "code": "0811620020602",
+        "product_name": "High Protein Milk Shake",
+        "brands": "fairlife",
+        "serving_size": "1 BOTTLE (240 ml)",
+        "serving_quantity": 240,
+        "nutriments": {
+          "energy-kcal_100g": 54.166666666667,
+          "energy_100g": 246.666666666667,
+          "proteins_100g": 10,
+          "carbohydrates_100g": 2.5,
+          "fat_100g": 0.83333333333333,
+          "fiber_100g": 0.41666666666667,
+          "sugars_100g": 2.0833333333333,
+          "sodium_100g": 0.0625,
+          "energy-kcal_serving": 130,
+          "energy_serving": 592
+        }
+      },
+      {
+        "code": "0811620022750",
+        "product_name": "Fairlife Nutrition Plan Salted Caramel Nutrition Shake",
+        "brands": "fairlife",
+        "serving_size": "340ml",
+        "serving_quantity": 340,
+        "nutriments": {
+          "energy-kcal_100g": 150,
+          "energy_100g": 627,
+          "proteins_100g": 30,
+          "carbohydrates_100g": 3,
+          "fat_100g": 2.5,
+          "sugars_100g": 2,
+          "sodium_100g": 0.22352,
+          "energy-kcal_serving": 510,
+          "energy_serving": 2130
+        }
+      }
+    ]
+  }
+}
