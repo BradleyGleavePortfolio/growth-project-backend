@@ -842,7 +842,7 @@ export class FoodService implements OnModuleInit {
       // USDA refused the typed words nothing could show a word is real: they are answered as typed, asked for nothing
       // more and not cached (failed).
       const fixed =
-        !usdaRefused && correctFoodQuery(q, vocabulary, [...own, ...local, ...usda], off);
+        !usdaRefused && correctFoodQuery(q, vocabulary, [...own, ...local, ...usda], []);
       if (fixed)
         return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
       if (brandWords && !usdaRefused)
