@@ -592,10 +592,10 @@ switches:
     description: "Used in code but not in ENV_RULES yet. Owner please claim."
   - name: FEATURE_GOOGLE_CALENDAR_SYNC
     tier: optional
-    prod_default: ON
+    prod_default: OFF
     auto_flip_on_in_prod: false
     owner: scheduling
-    description: "Flag. Google calendar sync; unset = off (only 'true'). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. Supersedes the owner 2026-10-01 'optional integration' posture."
+    description: "Flag. Optional integration, not a launch dependency (owner 2026-10-01; TGP native scheduling is the product). Leave unset or explicitly false; shared-placeholder Fly values are cleanup candidates."
   - name: FEATURE_ROMAN_FIRST_PAYMENT
     tier: optional
     prod_default: STUB_ALLOWED
@@ -694,10 +694,10 @@ switches:
     description: "Used in code but not in ENV_RULES yet. Owner please claim."
   - name: GOOGLE_CALENDAR_ENABLED
     tier: optional
-    prod_default: ON
+    prod_default: OFF
     auto_flip_on_in_prod: false
     owner: scheduling
-    description: "Flag. Google calendar scheduling adapter; unset = stub adapter (only 'true' enables). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. Supersedes the owner 2026-10-01 'optional integration' posture."
+    description: "Flag. Optional integration, not a launch dependency (owner 2026-10-01; TGP native scheduling is the product). Leave unset or explicitly false; shared-placeholder Fly values are cleanup candidates."
   - name: GOOGLE_CALENDAR_WEBHOOK_TOKEN
     tier: optional
     prod_default: STUB_ALLOWED
@@ -718,10 +718,10 @@ switches:
     description: "Required for launch (operator 2026-10-01): Google sign-in audience allow-list for the Supabase Google provider web client. Pushed to Fly by fly-env-sync.yml."
   - name: GOOGLE_MEET_ENABLED
     tier: optional
-    prod_default: ON
+    prod_default: OFF
     auto_flip_on_in_prod: false
     owner: scheduling
-    description: "Flag. Google Meet scheduling adapter; unset = stub adapter (only 'true' enables). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it. Supersedes the owner 2026-10-01 'optional integration' posture."
+    description: "Flag. Optional integration, not a launch dependency (owner 2026-10-01; TGP native scheduling is the product). Leave unset or explicitly false; shared-placeholder Fly values are cleanup candidates."
   - name: GOOGLE_OAUTH_CLIENT_ID
     tier: optional
     prod_default: STUB_ALLOWED
@@ -754,10 +754,10 @@ switches:
     description: "R43 — stable per-deploy salt fed into sha256(lower(email) || salt) for GuestCheckoutPiiScrubService. REQUIRED in staging/production: prodHar"
   - name: GUEST_PAY_PAGE_ENABLED
     tier: optional
-    prod_default: ON
+    prod_default: OFF
     auto_flip_on_in_prod: false
     owner: billing
-    description: "GC-1 guest checkout web pay page at GET /p/:token. Unset = off (unmounted-route 404); only 'true' serves it. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
+    description: "GC-1 guest checkout web pay page at GET /p/:token. Unset = off (unmounted-route 404); only 'true' serves it. The owner turns it on."
   - name: HELLOSIGN_API_KEY
     tier: optional
     prod_default: STUB_ALLOWED
@@ -1439,10 +1439,10 @@ switches:
     description: "Photos in the space chat (SC-BE3). Read via process.env[FEATURE_COMMUNITY_IMAGES]; default OFF until the owner turns it on."
   - name: FEATURE_COMMUNITY_VOICE_NOTES
     tier: feature
-    prod_default: ON
+    prod_default: OFF
     auto_flip_on_in_prod: false
     owner: community
-    description: "Community voice-notes feature flag (v3-3). Read via process.env[FEATURE_COMMUNITY_VOICE_NOTES]; unset = off. ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it."
+    description: "Community voice-notes feature flag (v3-3). Read via process.env[FEATURE_COMMUNITY_VOICE_NOTES]; default OFF until rollout."
   - name: FEATURE_WEARABLES_CLOUD_CONNECTORS
     tier: feature
     prod_default: ON
