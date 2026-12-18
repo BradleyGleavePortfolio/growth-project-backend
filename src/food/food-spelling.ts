@@ -196,7 +196,7 @@ export function correctFoodQuery(
   if (!vocab.rows) return null;
   const words = (rows: readonly { name: string; brand_or_restaurant: string | null }[]) =>
     rows.flatMap((r) => foldedWords(`${r.name} ${r.brand_or_restaurant ?? ''}`));
-  const kept = new Set(words(keptBy));
+  const kept = new Set([...words(keptBy), ...sharedBrandWords(answered.brandRows ?? [])]);
   const held = new Set([
     ...words(answered.heldBy ?? []),
     ...sharedBrandWords(answered.brandRows ?? []),
