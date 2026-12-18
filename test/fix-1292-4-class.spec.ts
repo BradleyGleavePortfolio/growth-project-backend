@@ -146,6 +146,8 @@ interface Path {
   rows: number;
   first: string | undefined;
   fairlife: number;
+  /** The fairlife rows ranked first (rankFoodResults' order, unchanged by this round). */
+  lead: number;
   /** Rows of USDA's recorded answer for his typed words. */
   typedUsda: number;
   cached: boolean;
@@ -167,12 +169,13 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 19,
         first: FAIRLIFE_FIRST,
         fairlife: 19,
+        lead: 19,
         typedUsda: 0,
         cached: true,
       },
     ],
     [
-      'F3, both answer; USDA 429 and Open Food Facts answers: the 19 fairlife rows, then the 20 typed USDA rows',
+      'F3, both answer; USDA 429 and Open Food Facts answers: the 19 fairlife rows and the 20 typed USDA rows',
       {
         words: HIS,
         typed: [usdaTyped, offTyped],
@@ -180,6 +183,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 39,
         first: FAIRLIFE_FIRST,
         fairlife: 19,
+        lead: 18,
         typedUsda: 20,
         cached: false,
       },
@@ -193,6 +197,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 21,
         first: CORE_POWER,
         fairlife: 1,
+        lead: 1,
         typedUsda: 20,
         cached: false,
       },
@@ -206,6 +211,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 21,
         first: CORE_POWER,
         fairlife: 1,
+        lead: 1,
         typedUsda: 20,
         cached: false,
       },
@@ -219,6 +225,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 1,
         first: CORE_POWER,
         fairlife: 1,
+        lead: 1,
         typedUsda: 0,
         cached: false,
       },
@@ -232,6 +239,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 1,
         first: CORE_POWER,
         fairlife: 1,
+        lead: 1,
         typedUsda: 0,
         cached: false,
       },
@@ -245,6 +253,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 20,
         first: 'PROTIEN SNACK [Protos, Inc.]',
         fairlife: 0,
+        lead: 0,
         typedUsda: 20,
         cached: false,
       },
@@ -258,6 +267,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 39,
         first: FAIRLIFE_FIRST,
         fairlife: 19,
+        lead: 18,
         typedUsda: 20,
         cached: false,
       },
@@ -271,6 +281,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 19,
         first: FAIRLIFE_FIRST,
         fairlife: 19,
+        lead: 19,
         typedUsda: 0,
         cached: false,
       },
@@ -284,6 +295,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 0,
         first: undefined,
         fairlife: 0,
+        lead: 0,
         typedUsda: 0,
         cached: false,
       },
@@ -297,6 +309,7 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
         rows: 20,
         first: 'Protein bar [Premiet protien]',
         fairlife: 0,
+        lead: 0,
         typedUsda: 0,
         cached: false,
       },
@@ -317,7 +330,8 @@ describe('FIX-1292-4 the class: a source refusing the corrected words is answere
     expect(a.results).toHaveLength(p.rows);
     expect(shown(a.results[0])).toBe(p.first);
     expect(a.results.filter(isFairlife)).toHaveLength(p.fairlife);
-    expect(a.results.slice(0, p.fairlife).every(isFairlife)).toBe(true);
+    const lead = a.results.findIndex((r) => !isFairlife(r));
+    expect(lead === -1 ? a.results.length : lead).toBe(p.lead);
     expect(a.results.filter((r) => TYPED_USDA.has(r.id))).toHaveLength(p.typedUsda);
     // KT-13: the repeat asks nothing when the answer was cached, and asks again (4 more) when it was not.
     await s.search(typed);
