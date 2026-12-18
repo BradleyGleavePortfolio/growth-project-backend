@@ -15,6 +15,7 @@
 import type { PrismaService } from '../../prisma.service';
 import { canEnterSpace, rowsByAuthorsWhoStay } from '../community-space-access';
 import { notifySettingOf, spaceUnreadCounts } from '../space-reads/community-space-reads.service';
+import { mentionsOn } from '../messages/community-message-mentions';
 import { planSpacePush, spacePushOn, type SpacePushContext } from './space-push-policy';
 
 /** FR-1168: the thread states that stop a reply push (community_thread_prefs; THREAD_STATES in
@@ -24,8 +25,9 @@ export const QUIET_THREAD = ['muted', 'left'] as const;
 /** FR-1168R2 B1 (LS-1168R1 B1; plan 9.2 R3 and 9.5, owner #168-18): the thread states that keep this message from
  *  the reader. A muted thread stops its replies, never the coach's High alert; a thread they left stays silent,
  *  High alerts too. Used at enqueue (readers()) and at sending (spacePushDropReason), so both decide alike. */
-export const quietThreadStates = (highAlert: boolean): ReadonlyArray<(typeof QUIET_THREAD)[number]> =>
-  highAlert ? ['left'] : QUIET_THREAD;
+export const quietThreadStates = (
+  highAlert: boolean,
+): ReadonlyArray<(typeof QUIET_THREAD)[number]> => (highAlert ? ['left'] : QUIET_THREAD);
 
 export type SpacePushDropReason =
   | 'switched-off'
@@ -49,21 +51,44 @@ export async function spacePushDropReason(
   const senderId = p.senderId;
   if (!p.messageId || !senderId) return 'no-source';
   const m = await prisma.communityMessage.findFirst({
-    where: { id: p.messageId, sender_id: senderId, cohort_id: p.cohortId, scope: 'cohort', plan_context_type: null, deleted_at: null },
+    where: {
+      id: p.messageId,
+      sender_id: senderId,
+      cohort_id: p.cohortId,
+      scope: 'cohort',
+      plan_context_type: null,
+      deleted_at: null,
+    },
     select: { workspace_id: true, parent_message_id: true, high_alert: true },
   });
   if (!m) return 'message-gone';
-  const [parent, stays, open, blocks, row, cohort, thread] = await Promise.all([
+  const [parent, stays, open, blocks, row, cohort, thread, named] = await Promise.all([
     m.parent_message_id
       ? prisma.communityMessage.findFirst({
-          where: { id: m.parent_message_id, cohort_id: p.cohortId, scope: 'cohort', deleted_at: null },
+          where: {
+            id: m.parent_message_id,
+            cohort_id: p.cohortId,
+            scope: 'cohort',
+            deleted_at: null,
+          },
           select: { sender_id: true },
         })
       : null,
-    rowsByAuthorsWhoStay(prisma, userId, [p.cohortId], () => senderId, (c) => [m.workspace_id, c]),
+    rowsByAuthorsWhoStay(
+      prisma,
+      userId,
+      [p.cohortId],
+      () => senderId,
+      (c) => [m.workspace_id, c],
+    ),
     canEnterSpace(prisma, p.cohortId, userId),
     prisma.userBlock.count({
-      where: { OR: [{ blocker_id: senderId, blocked_id: userId }, { blocker_id: userId, blocked_id: senderId }] },
+      where: {
+        OR: [
+          { blocker_id: senderId, blocked_id: userId },
+          { blocker_id: userId, blocked_id: senderId },
+        ],
+      },
     }),
     prisma.communitySpaceRead.findFirst({
       where: { cohort_id: p.cohortId, user_id: userId },
@@ -73,8 +98,19 @@ export async function spacePushDropReason(
     // Replies are one level deep, so the message replied to is the thread's first message.
     m.parent_message_id
       ? prisma.communityThreadPref.findFirst({
-          where: { user_id: userId, thread_message_id: m.parent_message_id, state: { in: [...quietThreadStates(m.high_alert)] } },
+          where: {
+            user_id: userId,
+            thread_message_id: m.parent_message_id,
+            state: { in: [...quietThreadStates(m.high_alert)] },
+          },
           select: { state: true },
+        })
+      : null,
+    // COMMUNITY-MENTIONS-BE: a mention push is still due only while the message names the person (switch on).
+    p.kind === 'mention' && mentionsOn()
+      ? prisma.communityMessageMention.findFirst({
+          where: { message_id: p.messageId, user_id: userId },
+          select: { user_id: true },
         })
       : null,
   ]);
@@ -89,7 +125,12 @@ export async function spacePushDropReason(
       ? ((await spaceUnreadCounts(prisma, userId, [p.cohortId])).get(p.cohortId) ?? 0)
       : 0;
   const [again] = planSpacePush(
-    { senderId, repliedToId: parent?.sender_id ?? null, highAlert: m.high_alert },
+    {
+      senderId,
+      repliedToId: parent?.sender_id ?? null,
+      highAlert: m.high_alert,
+      mentioned: named ? [userId] : [],
+    },
     [{ userId, effectiveMode: effective_mode, unread }],
   );
   return again?.kind === p.kind ? null : 'not-planned';
