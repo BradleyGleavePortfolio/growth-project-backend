@@ -18,6 +18,12 @@ import {
   type VoiceErasureStorage,
 } from '../voice/voice-erasure';
 import { keyedWrite } from './message-idempotency';
+import {
+  type MentionAsk,
+  type MessageMention,
+  mentionRows,
+  mentionsFor,
+} from './community-message-mentions';
 
 /** A new text message in a space. */
 export interface NewCohortMessage {
@@ -31,6 +37,8 @@ export interface NewCohortMessage {
   planContext?: PlanContextTag | null;
   // SC-BE1: the thread's first message this reply answers, or none.
   parent?: { id: string; at: Date } | null;
+  // COMMUNITY-MENTIONS-BE (R1): the places it asks for; checked and written in the message's transaction.
+  mentions?: MentionAsk;
 }
 
 /** SC-BE3: a new photo message (caption in `body`) and its photo. */
@@ -40,7 +48,9 @@ export interface NewImageMessage extends NewCohortMessage {
   publish: () => Promise<void>;
 }
 
-const cohortMessageData = (params: NewCohortMessage): Prisma.CommunityMessageUncheckedCreateInput => ({
+const cohortMessageData = (
+  params: NewCohortMessage,
+): Prisma.CommunityMessageUncheckedCreateInput => ({
   workspace_id: params.workspaceId,
   cohort_id: params.cohortId,
   scope: 'cohort',
@@ -59,8 +69,11 @@ const cohortMessageData = (params: NewCohortMessage): Prisma.CommunityMessageUnc
 /** A space's client messages still waiting on a coach reply (the coach inbox message arm) that
  * `viewerId` can read (FR-1174): the authors authorsWhoLeft names for this space — moved away, banned,
  * or in a block either way with the viewer — stay out, as the inbox and getOne leave them out. */
-export async function openClientMessagesReadBy(prisma: PrismaService, cohortId: string,
-  viewerId: string): Promise<Prisma.CommunityMessageWhereInput> {
+export async function openClientMessagesReadBy(
+  prisma: PrismaService,
+  cohortId: string,
+  viewerId: string,
+): Promise<Prisma.CommunityMessageWhereInput> {
   const hidden = (await authorsWhoLeft(prisma, [cohortId], viewerId)).map(([, a]) => a);
   return {
     cohort_id: cohortId,
@@ -114,8 +127,15 @@ export class CommunityMessagesRepository {
     return clientsAmong(this.prisma, viewerId, ids);
   }
 
-  async chatExtras(viewerId: string, workspaceId: string, cohortId: string, rows: CommunityMessage[]) {
-    const ids = [...new Set(rows.flatMap((m) => (m.parent_message_id ? [m.parent_message_id] : [])))];
+  async chatExtras(
+    viewerId: string,
+    workspaceId: string,
+    cohortId: string,
+    rows: CommunityMessage[],
+  ) {
+    const ids = [
+      ...new Set(rows.flatMap((m) => (m.parent_message_id ? [m.parent_message_id] : []))),
+    ];
     const parents = ids.length
       ? await this.prisma.communityMessage.findMany({
           where: { id: { in: ids }, cohort_id: cohortId, scope: 'cohort' },
@@ -123,11 +143,20 @@ export class CommunityMessagesRepository {
       : [];
     const named = [...rows, ...parents];
     // REMOVED-BY-BE: a coach-removed row also names who removed it.
-    const removers = rows.flatMap((m) => (m.deleted_at && m.removed_by_user_id ? [[m.cohort_id, m.removed_by_user_id] as const] : []));
+    const removers = rows.flatMap((m) =>
+      m.deleted_at && m.removed_by_user_id ? [[m.cohort_id, m.removed_by_user_id] as const] : [],
+    );
     const [workspace, users, fullName] = await Promise.all([
-      this.prisma.communityWorkspace.findUnique({ where: { id: workspaceId }, select: { coach_id: true } }),
+      this.prisma.communityWorkspace.findUnique({
+        where: { id: workspaceId },
+        select: { coach_id: true },
+      }),
       this.prisma.user.findMany({
-        where: { id: { in: [...new Set([...named.map((m) => m.sender_id), ...removers.map(([, id]) => id)])] } },
+        where: {
+          id: {
+            in: [...new Set([...named.map((m) => m.sender_id), ...removers.map(([, id]) => id)])],
+          },
+        },
         select: { id: true, name: true, profile: { select: { avatar_url: true } } },
       }),
       fullNamesFor(this.prisma, viewerId, workspaceId, [
@@ -140,7 +169,54 @@ export class CommunityMessagesRepository {
   }
 
   async createCohortMessage(params: NewCohortMessage): Promise<CommunityMessage> {
-    return this.prisma.communityMessage.create({ data: cohortMessageData(params) });
+    if (!params.mentions)
+      return this.prisma.communityMessage.create({ data: cohortMessageData(params) });
+    return this.prisma.$transaction(async (tx) =>
+      this.withMentions(
+        tx,
+        params,
+        await tx.communityMessage.create({ data: cohortMessageData(params) }),
+      ),
+    );
+  }
+
+  /** COMMUNITY-MENTIONS-BE: the mention rows of a new message, in its transaction. */
+  private async withMentions(
+    tx: Prisma.TransactionClient,
+    params: NewCohortMessage,
+    m: CommunityMessage,
+  ): Promise<CommunityMessage> {
+    if (params.mentions) await this.writeMentions(tx, m, params.cohortId, params.mentions);
+    return m;
+  }
+
+  /** COMMUNITY-MENTIONS-BE (R1): the rows `ask` keeps on message `m`'s body as stored, written in `tx`. */
+  private async writeMentions(
+    tx: Prisma.TransactionClient,
+    m: CommunityMessage,
+    cohortId: string,
+    ask: MentionAsk,
+  ): Promise<void> {
+    const rows = await mentionRows(tx, cohortId, m.sender_id, m.body ?? '', ask);
+    if (rows.length === 0) return;
+    await tx.communityMessageMention.createMany({
+      data: rows.map((r) => ({
+        message_id: m.id,
+        user_id: r.user_id,
+        author_id: m.sender_id,
+        cohort_id: cohortId,
+        places: r.places,
+      })),
+    });
+  }
+
+  /** COMMUNITY-MENTIONS-BE: whom these live messages name, as the viewer may see them now. */
+  mentionsFor(
+    viewerId: string,
+    workspaceId: string,
+    messageIds: readonly string[],
+  ): Promise<Map<string, MessageMention[]>> {
+    return mentionsFor(this.prisma, viewerId, workspaceId, messageIds);
   }
 
   /**
@@ -153,7 +229,14 @@ export class CommunityMessagesRepository {
     params: NewCohortMessage,
   ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     return this.prisma.$transaction((tx) =>
-      this.keyed(tx, id, () => tx.communityMessage.create({ data: { ...cohortMessageData(params), id } })));
+      this.keyed(tx, id, async () =>
+        this.withMentions(
+          tx,
+          params,
+          await tx.communityMessage.create({ data: { ...cohortMessageData(params), id } }),
+        ),
+      ),
+    );
   }
 
   /** FX-IDEM: under the transaction lock on a keyed id, the first row with it (a replay), else `write`'s new row. */
@@ -228,15 +311,22 @@ export class CommunityMessagesRepository {
         where: { id: { in: ids }, soft_deleted_at: null },
         select: { id: true, duration_ms: true, waveform_peaks: true },
       }),
-      this.prisma.communityVoiceNoteListen.findMany({ where: { user_id: viewerId, voice_note_id: { in: ids } } }),
+      this.prisma.communityVoiceNoteListen.findMany({
+        where: { user_id: viewerId, voice_note_id: { in: ids } },
+      }),
     ]);
     const heardAt = new Map(heard.map((h) => [h.voice_note_id, h.heard_at.toISOString()]));
-    return new Map(notes.map((n) => [n.id, {
-      id: n.id,
-      duration_ms: n.duration_ms,
-      waveform_peaks: bytesToPeaks(n.waveform_peaks),
-      heard_at: heardAt.get(n.id) ?? null,
-    }]));
+    return new Map(
+      notes.map((n) => [
+        n.id,
+        {
+          id: n.id,
+          duration_ms: n.duration_ms,
+          waveform_peaks: bytesToPeaks(n.waveform_peaks),
+          heard_at: heardAt.get(n.id) ?? null,
+        },
+      ]),
+    );
   }
 
   /**
@@ -292,15 +382,32 @@ export class CommunityMessagesRepository {
     });
   }
 
+  /**
+   * An edit's words and, in its transaction, whom it names (COMMUNITY-MENTIONS-BE, R1): with `ask` the rows are the
+   * new body's, by the send's checks (an added person is never pushed: only a new message rings); without (an older
+   * build, or the switch off) the rows stay and every place is [] (raw SQL: suites that name nobody fake no table).
+   */
   async updateBody(
-    message: Pick<CommunityMessage, 'id' | 'created_at'>,
+    message: Pick<CommunityMessage, 'id' | 'created_at' | 'sender_id'>,
     body: string,
+    cohortId: string,
+    ask: MentionAsk | null,
   ): Promise<CommunityMessage> {
-    return this.prisma.communityMessage.update({
-      where: {
-        id_created_at: { id: message.id, created_at: message.created_at },
-      },
-      data: { body },
+    return this.prisma.$transaction(async (tx) => {
+      const m = await tx.communityMessage.update({
+        where: {
+          id_created_at: { id: message.id, created_at: message.created_at },
+        },
+        data: { body },
+      });
+      if (!ask) {
+        await tx.$queryRaw`UPDATE "community_message_mentions" SET "places" = '[]'::jsonb
+          WHERE "message_id" = ${m.id}::uuid RETURNING "user_id"`;
+        return m;
+      }
+      await tx.communityMessageMention.deleteMany({ where: { message_id: m.id } });
+      await this.writeMentions(tx, m, cohortId, ask);
+      return m;
     });
   }
 
@@ -334,10 +441,19 @@ export class CommunityMessagesRepository {
     const run = async (t: Prisma.TransactionClient) => {
       const hit = await t.communityMessage.updateMany({
         where: { id: message.id, created_at: message.created_at, deleted_at: null },
-        data: { deleted_at: new Date(), visibility: 'hidden', removed_by_user_id: removerId, body: null },
+        data: {
+          deleted_at: new Date(),
+          visibility: 'hidden',
+          removed_by_user_id: removerId,
+          body: null,
+        },
       });
       if (hit.count > 0 && tellAuthor) {
-        await storeRemovalNotice(t, { recipientId: message.sender_id, targetType: 'message', targetId: message.id });
+        await storeRemovalNotice(t, {
+          recipientId: message.sender_id,
+          targetType: 'message',
+          targetId: message.id,
+        });
       }
       const row = await t.communityMessage.findUnique({
         where: { id_created_at: { id: message.id, created_at: message.created_at } },
@@ -355,7 +471,11 @@ export class CommunityMessagesRepository {
   }
 
   /** SEND-ONCE-SERVER: a post's comment under an Idempotency-Key, by createKeyedCohortMessage's rule. */
-  async createKeyedComment(id: string, params: NewComment): Promise<{ row: CommunityMessage; replayed: boolean }> {
+  async createKeyedComment(
+    id: string,
+    params: NewComment,
+  ): Promise<{ row: CommunityMessage; replayed: boolean }> {
+    // prettier-ignore
     return this.prisma.$transaction((tx) =>
       this.keyed(tx, id, () => tx.communityMessage.create({ data: { ...commentData(params), id } })));
   }
@@ -366,7 +486,9 @@ export class CommunityMessagesRepository {
       where: {
         plan_context_type: COMMENT_CONTEXT_TYPE,
         plan_context_id: postId,
-        ...(withRemoved ? { OR: [{ deleted_at: null }, { removed_by_user_id: { not: null } }] } : { deleted_at: null }),
+        ...(withRemoved
+          ? { OR: [{ deleted_at: null }, { removed_by_user_id: { not: null } }] }
+          : { deleted_at: null }),
       },
       orderBy: { created_at: 'asc' },
     });
@@ -380,12 +502,25 @@ export class CommunityMessagesRepository {
   }
 
   /** FR-1144B (Sol B1): a photo under an Idempotency-Key, by createKeyedCohortMessage's rule; a replay copies nothing. */
-  async createKeyedImageMessage(id: string, params: NewImageMessage): Promise<{ row: CommunityMessage; replayed: boolean }> {
-    return this.prisma.$transaction((tx) => this.keyed(tx, id, () => this.imageRows(tx, params, id)), { timeout: 15_000 });
+  async createKeyedImageMessage(
+    id: string,
+    params: NewImageMessage,
+  ): Promise<{ row: CommunityMessage; replayed: boolean }> {
+    return this.prisma.$transaction(
+      (tx) => this.keyed(tx, id, () => this.imageRows(tx, params, id)),
+      { timeout: 15_000 },
+    );
   }
 
-  private async imageRows(tx: Prisma.TransactionClient, params: NewImageMessage, id?: string): Promise<CommunityMessage> {
-    const m = await tx.communityMessage.create({ data: { ...cohortMessageData(params), kind: 'image', ...(id ? { id } : {}) } });
+  private async imageRows(
+    tx: Prisma.TransactionClient,
+    params: NewImageMessage,
+    id?: string,
+  ): Promise<CommunityMessage> {
+    const m = await tx.communityMessage.create({
+      data: { ...cohortMessageData(params), kind: 'image', ...(id ? { id } : {}) },
+    });
+    await this.withMentions(tx, params, m);
     await tx.communityMessageImage.create({
       data: {
         message_id: m.id,
@@ -419,10 +554,16 @@ export class CommunityMessagesRepository {
     removerId: string | null = null,
   ): Promise<{ deleted: CommunityMessage; work: VoiceErasureRow[] }> {
     return this.prisma.$transaction(async (tx) => {
-      const image = await tx.communityMessageImage.findUnique({ where: { message_id: message.id } });
-      const work = image ? await recordVoiceErasures(tx, imageErasureTargets(image.storage_key), reason) : [];
+      const image = await tx.communityMessageImage.findUnique({
+        where: { message_id: message.id },
+      });
+      const work = image
+        ? await recordVoiceErasures(tx, imageErasureTargets(image.storage_key), reason)
+        : [];
       // REMOVED-BY-BE: a coach's removal keeps who and when (placeholder) and tells the author.
-      const deleted = removerId ? await this.removeByCoach(message, removerId, tx) : await this.softDelete(message, tx);
+      const deleted = removerId
+        ? await this.removeByCoach(message, removerId, tx)
+        : await this.softDelete(message, tx);
       return { deleted, work };
     });
   }
@@ -446,7 +587,13 @@ export class CommunityMessagesRepository {
  */
 export const COMMENT_CONTEXT_TYPE = 'community_post_comment';
 
-type NewComment = { workspaceId: string; cohortId: string | null; senderId: string; postId: string; body: string };
+type NewComment = {
+  workspaceId: string;
+  cohortId: string | null;
+  senderId: string;
+  postId: string;
+  body: string;
+};
 
 function commentData(params: NewComment) {
   return {

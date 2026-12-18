@@ -337,6 +337,16 @@ export const ENV_RULES: EnvRule[] = [
       'Crisp website token as "<identifier>:<key>" (Crisp: Settings > Workspace Settings > Advanced configuration > API Token). Secret. Account deletion only.',
   },
   {
+    name: 'CRISP_ENABLED',
+    values: ['true', 'false'],
+    unsetIs: 'on',
+    tier: 'optional',
+    default:
+      "on (unset = on; only the exact string 'false' turns it off: not 'FALSE', '0', 'off' or a padded value)",
+    reason:
+      "Owner switch #ALM-E86 (D88 option 1): 'false' says Crisp support chat is not used, so a first account deletion attempt without Crisp keys records crisp not_applicable and keeps no email for Crisp; deletions already pending keep retrying (LS-1182 B1). Unset or 'true' = on (Crisp counts as in use in production and staging). Read only by account-deletion.vendors.ts (crispSwitchOn).",
+  },
+  {
     name: 'PERPLEXITY_API_KEY',
     tier: 'optional',
     reason: 'Perplexity API key. AI chat falls back to a deterministic responder when unset.',
@@ -349,6 +359,8 @@ export const ENV_RULES: EnvRule[] = [
   },
   {
     name: 'CRON_COACH_AI_INSIGHT',
+    values: ['on', 'off'],
+    unsetIs: 'off',
     tier: 'optional',
     reason:
       'Feature flag — set to "on" to enable the weekly Coach AI insight digest cron. Default off so the cron is dormant in every environment until explicitly enabled.',
@@ -827,6 +839,8 @@ export const ENV_RULES: EnvRule[] = [
   },
   {
     name: 'GUEST_PAY_PAGE_ENABLED',
+    values: ['true', 'false'],
+    unsetIs: 'off',
     tier: 'optional',
     default:
       'unset \u2192 off (GET /p/:token answers the unmounted-route 404; only "true" serves the page)',
@@ -2366,6 +2380,15 @@ export const ENV_RULES: EnvRule[] = [
     default: 'unset → off (only "true")',
     reason:
       'SC-PUSH: space chat push (collapsing unread notification, reply and High alert priority).',
+  },
+  {
+    name: 'FEATURE_COMMUNITY_MENTIONS',
+    values: ['true', 'false'],
+    unsetIs: 'off',
+    tier: 'optional',
+    default: 'unset → off (only "true")',
+    reason:
+      'COMMUNITY-MENTIONS-BE: a space message stores whom it names; the Activity Mentions filter and the mention push.',
   },
   {
     name: 'FEATURE_MWB_AI_LIVE_CREATE',
