@@ -3,7 +3,8 @@
  * (.github/fly-env-desired-state.json) declares every v1 server switch on, the registry rows
  * (prod-switches.yml) agree with each value, the two added names have closed rules, and the
  * runbook carries their kill rows. Everything the owner or the operator held stays as it was at
- * e7bc67f1. One table-driven class test (T3) covers every managed flag.
+ * e7bc67f1. One table-driven class test (T3) covers every managed flag. The nine OR-1217-3 holds
+ * (#203-E159 D3; OR-1217-7 (c)) stay at main's off values, each gate saying why (T9).
  */
 
 import { createHash } from 'crypto';
@@ -32,9 +33,7 @@ const CAPS_4 = `${TWO},wearable_insight.client,wearable_insight.coach,draft.coac
 
 /** List A: [name, value at e7bc67f1, value now]. */
 const LIST_A: Array<[string, string, string]> = [
-  ['FEATURE_COMMUNITY_REALTIME', 'false', 'true'],
   ...[
-    'VOICE_NOTES',
     'SPACE_PUSH',
     'ACKS',
     'PLAN_TAGS',
@@ -47,24 +46,33 @@ const LIST_A: Array<[string, string, string]> = [
   ...['COACH_REVIEWED_AT', 'FIRST_PAYMENT', 'THREE_ARC_COUNTS', 'COPY_V2', 'CRISIS_ALERT'].map(
     (s): [string, string, string] => [`FEATURE_ROMAN_${s}`, 'unset', 'true'],
   ),
-  ...[
-    'FEATURE_COACH_PAYMENT_ACTIONS',
-    'FEATURE_CLIENT_PATH_COPILOT',
-    'FEATURE_PLAN_RENEWAL',
-    'FEATURE_WEARABLES_CLOUD_CONNECTORS',
-    'FEATURE_GOOGLE_CALENDAR_SYNC',
-    'GOOGLE_CALENDAR_ENABLED',
-    'GOOGLE_MEET_ENABLED',
-  ].map((n): [string, string, string] => [n, 'unset', 'true']),
-  ['ZOOM_ENABLED', 'false', 'true'],
+  ...['FEATURE_CLIENT_PATH_COPILOT', 'FEATURE_WEARABLES_CLOUD_CONNECTORS'].map(
+    (n): [string, string, string] => [n, 'unset', 'true'],
+  ),
   ['AI_GATEWAY_CAPABILITIES', CAPS_3, CAPS_4],
 ];
-/** Added after RECONCILIATION_DAILY_ENABLED, in this order (notes (b); R5). */
+/**
+ * Held by OR-1217-3 (#203-E159 D3; OR-1217-7 (c)): off at main's value at bc4757c1, the same as at
+ * e7bc67f1. Live chat and Zoom stay "false", as main declares them (unset and "false" are both off).
+ */
+const HELD: Record<string, string> = {
+  FEATURE_COMMUNITY_REALTIME: 'false',
+  FEATURE_COMMUNITY_VOICE_NOTES: 'unset',
+  FEATURE_COACH_PAYMENT_ACTIONS: 'unset',
+  FEATURE_GOOGLE_CALENDAR_SYNC: 'unset',
+  GOOGLE_CALENDAR_ENABLED: 'unset',
+  GOOGLE_MEET_ENABLED: 'unset',
+  ZOOM_ENABLED: 'false',
+  FEATURE_PLAN_RENEWAL: 'unset',
+};
+/** Added after RECONCILIATION_DAILY_ENABLED, in this order (notes (b); R5); the pay page held. */
 const ADDED: Array<[string, string]> = [
-  ['GUEST_PAY_PAGE_ENABLED', 'true'],
+  ['GUEST_PAY_PAGE_ENABLED', 'unset'],
   ['CRON_COACH_AI_INSIGHT', 'on'],
 ];
 const ADDED_NAMES = ADDED.map(([n]) => n);
+/** The nine OR-1217-3 holds: the eight above and the added pay page, still managed and killable. */
+const HELD_NINE: Record<string, string> = { ...HELD, GUEST_PAY_PAGE_ENABLED: 'unset' };
 /** Turned on at the merge-up: [name, value at 8fa0f624, value now] (#203-E145, #ALM-E88). */
 const MU_ON: Array<[string, string, string]> = [
   ['FEATURE_COMMUNITY_MENTIONS', 'unset', 'true'],
@@ -161,24 +169,24 @@ const sha = (o: unknown): string => createHash('sha256').update(JSON.stringify(o
 
 /** List B: registry rows OFF -> ON (A1.10; R4 for the last two). */
 const LIST_B = [
-  'FEATURE_GOOGLE_CALENDAR_SYNC',
-  'GOOGLE_CALENDAR_ENABLED',
-  'GOOGLE_MEET_ENABLED',
-  'GUEST_PAY_PAGE_ENABLED',
   'FEATURE_COMMUNITY_ACKS',
   'FEATURE_COMMUNITY_CHALLENGES',
-  'FEATURE_COMMUNITY_VOICE_NOTES',
   'FEATURE_WEARABLES_CLOUD_CONNECTORS',
   'FEATURE_AI_CONSENT_LEDGER_ENABLED',
   'FEATURE_DUNNING_V2',
 ];
-/** Registry rows that stay OFF: held by R3, v1.1 and #ALM-D84 op 3. */
+/** Registry rows that stay OFF: held by R3, v1.1, #ALM-D84 op 3 and OR-1217-3 (main's rows). */
 const HELD_OFF_ROWS = [
   'FEATURE_COMMUNITY_AI_TRIAGE',
   'FEATURE_COMMUNITY_IMAGES',
+  'FEATURE_COMMUNITY_VOICE_NOTES',
   'FEATURE_EXTENSION_PAIRING',
+  'FEATURE_GOOGLE_CALENDAR_SYNC',
   'FEATURE_SCOUT_INGEST',
   'FEATURE_SCOUT_RECONSTRUCT',
+  'GOOGLE_CALENDAR_ENABLED',
+  'GOOGLE_MEET_ENABLED',
+  'GUEST_PAY_PAGE_ENABLED',
 ];
 
 /**
@@ -197,23 +205,25 @@ function isWrong(row: RegistryRow, declared: string): boolean {
 }
 
 describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1.10)', () => {
-  it('T1 list A at target, the two adds last after RECONCILIATION_DAILY_ENABLED, each gate cites A1.10 and keeps its kill', () => {
+  it('T1 list A at target, the two adds last after RECONCILIATION_DAILY_ENABLED, each gate of a name on cites A1.10 and keeps its kill', () => {
     const off = [...LIST_A, ...MU_ON]
       .filter(([n, , to]) => flags[n] !== to)
       .map(([n]) => [n, flags[n]]);
     expect(off).toEqual([]);
     expect(Object.keys(flags).slice(-3)).toEqual(['RECONCILIATION_DAILY_ENABLED', ...ADDED_NAMES]);
     expect(ADDED.map(([n]) => [n, flags[n]])).toEqual(ADDED);
-    const gates = [...LIST_A.map(([n]) => n), ...MU_ON.map(([n]) => n), ...ADDED_NAMES].filter(
-      (n) => !/A1\.10/.test(manifest.gates[n] ?? '') || !/kill: unset\b/.test(manifest.gates[n]),
-    );
+    const gates = [...LIST_A.map(([n]) => n), ...MU_ON.map(([n]) => n), ...ADDED_NAMES]
+      .filter((n) => !(n in HELD_NINE))
+      .filter(
+        (n) => !/A1\.10/.test(manifest.gates[n] ?? '') || !/kill: unset\b/.test(manifest.gates[n]),
+      );
     expect(gates).toEqual([]);
     expect(manifest.gates.FEATURE_COMMUNITY_REALTIME).toContain('#1055');
     expect(fem.validateManifest(manifest, rules)).toEqual([]);
   });
 
-  it('T2 list E, the names already on, the secrets and excluded blocks as at e7bc67f1; nothing else added', () => {
-    const held = { ...LIST_E, ...ALREADY_ON, ...MAIN_HELD };
+  it('T2 list E, the names already on, the OR-1217-3 holds, the secrets and excluded blocks as at e7bc67f1; nothing else added', () => {
+    const held = { ...LIST_E, ...ALREADY_ON, ...MAIN_HELD, ...HELD };
     const moved = Object.entries(held).filter(([n, v]) => flags[n] !== v);
     expect(moved).toEqual([]);
     const known = [
@@ -242,7 +252,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(wrong).toEqual([]);
   });
 
-  it('T4 list B rows ON with auto flip false and an A1.10 description; only the five held rows stay OFF', () => {
+  it('T4 list B rows ON with auto flip false and an A1.10 description; only the ten held rows stay OFF', () => {
     const notOn = [...LIST_B, 'FEATURE_COMMUNITY_DM'].filter((n) => {
       const r = rows.get(n);
       return (
@@ -251,7 +261,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     });
     expect(notOn).toEqual([]);
     const offRows = [...rows.values()].filter((r) => r.prod_default === 'OFF').map((r) => r.name);
-    expect(offRows.sort()).toEqual(HELD_OFF_ROWS);
+    expect(offRows.sort()).toEqual([...HELD_OFF_ROWS].sort());
   });
 
   it('T5 the two added rules are closed sets with unsetIs off, one line each under the name line', () => {
@@ -284,11 +294,11 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     ]);
   });
 
-  it('T7 each FEATURE_* flag is "true", unset where unset means on, or held in list E', () => {
+  it('T7 each FEATURE_* flag is "true", unset where unset means on, or held in list E or by OR-1217-3', () => {
     const notOn = Object.entries(flags)
       .filter(([n]) => n.startsWith('FEATURE_'))
       .filter(([n, v]) => v !== 'true' && !(v === 'unset' && rules.get(n)?.unsetIs === 'on'))
-      .filter(([n]) => !(n in LIST_E))
+      .filter(([n]) => !(n in LIST_E) && !(n in HELD))
       .map(([n, v]) => `${n}=${v}`);
     expect(notOn).toEqual([]);
   });
@@ -298,5 +308,19 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(values[3]).toBe(CAPS_4);
     expect(ENV_RULES.find((r) => r.name === 'AI_GATEWAY_CAPABILITIES')?.values?.[3]).toBe(CAPS_4);
     expect(flags.AI_GATEWAY_CAPABILITIES).toBe(values[3]);
+  });
+
+  it('T9 the nine OR-1217-3 holds sit at the off values main declares; each gate cites OR-1217-3 and keeps its kill', () => {
+    const names = Object.keys(HELD_NINE);
+    expect(names).toHaveLength(9);
+    expect(Object.fromEntries(names.map((n) => [n, flags[n]]))).toEqual(HELD_NINE);
+    const gates = names.filter(
+      (n) =>
+        !/OR-1217-3/.test(manifest.gates[n] ?? '') ||
+        !/emergency kill: unset\b/.test(manifest.gates[n]),
+    );
+    expect(gates).toEqual([]);
+    for (const n of ['FEATURE_COMMUNITY_REALTIME', 'FEATURE_COMMUNITY_VOICE_NOTES'])
+      expect([n, manifest.gates[n]]).toEqual([n, expect.stringContaining('Q-VOICE-LIVECHAT')]);
   });
 });
