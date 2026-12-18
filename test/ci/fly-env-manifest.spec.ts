@@ -156,6 +156,7 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
   const kills = fem.killSwitches(base(), rules);
   const DEFAULTS_ON = [
     'COACH_WELCOME_SCHEDULER_ENABLED',
+    'CRISP_ENABLED',
     HOLD,
     'FEATURE_COMMUNITY_SCHEMA',
     'RECONCILIATION_DAILY_ENABLED',
@@ -206,8 +207,13 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
       require('../../src/checkout/dunning-v2/coach-account-hold') as {
         isCoachAccountHoldEnabled: () => boolean;
       };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { crispSwitchOn } = require('../../src/account-deletion/account-deletion.vendors') as {
+      crispSwitchOn: () => boolean;
+    };
     const readers: Record<string, () => boolean> = {
       COACH_WELCOME_SCHEDULER_ENABLED: isCoachWelcomeSchedulerEnabled,
+      CRISP_ENABLED: crispSwitchOn,
       // The hold rides on Dunning v2, which is on in the manifest.
       [HOLD]: () => withEnv({ FEATURE_DUNNING_V2: 'true' }, isCoachAccountHoldEnabled),
       FEATURE_COMMUNITY_SCHEMA: isCommunitySchemaEnabled,
@@ -230,10 +236,10 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
     }
   });
 
-  it('Roman switches: declared unset, killed by an unset, every reader on only for "true"', () => {
+  it('Roman switches: declared "true" (A1.10), killed by an unset, every reader on only for "true"', () => {
     for (const n of ROMAN_SWITCHES) {
       const kill = kills.find((k) => k.name === n)?.action;
-      expect([n, base().flags[n], kill]).toEqual([n, 'unset', 'unset']);
+      expect([n, base().flags[n], kill]).toEqual([n, 'true', 'unset']);
     }
     type Reader = (env: NodeJS.ProcessEnv) => boolean;
     /* eslint-disable @typescript-eslint/no-require-imports */
@@ -260,12 +266,13 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
       expect(r).toBe("process.env.FEATURE_ROMAN_FIRST_PAYMENT !== 'true') return;");
   });
 
-  it('launch switches: declared unset, gated, closed true/false, unsetIs as the code reads absent', () => {
+  it('launch switches: crisis alert and cloud connectors declared "true" (A1.10), the other six unset (plan renewal held, OR-1217-3); gated, closed true/false, unsetIs as the code reads absent', () => {
     const m = base();
+    const on = ['FEATURE_ROMAN_CRISIS_ALERT', 'FEATURE_WEARABLES_CLOUD_CONNECTORS'];
     for (const n of LAUNCH_SWITCHES)
       expect([n, m.flags[n], m.gates[n], rules.get(n)?.values, rules.get(n)?.unsetIs]).toEqual([
         n,
-        'unset',
+        on.includes(n) ? 'true' : 'unset',
         expect.stringContaining('emergency kill: '),
         ['true', 'false'],
         n === HOLD ? 'on' : 'off',
@@ -351,19 +358,18 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
     }
   });
 
-  it('launch switches: with the eight absent from Fly every row is keep and nothing is written', () => {
+  it('launch switches: with the eight absent from Fly the two declared "true" (A1.10) are set and written, the other six keep (plan renewal held, OR-1217-3)', () => {
     const p = fem.planChanges(base(), new Map(), { results: {} }, {});
     const written = new Set([...p.setFlags.map(([n]) => n), ...p.setSecrets, ...p.unset]);
+    const on = ['FEATURE_ROMAN_CRISIS_ALERT', 'FEATURE_WEARABLES_CLOUD_CONNECTORS'];
     for (const n of LAUNCH_SWITCHES)
-      expect([n, p.rows.find((r) => r.name === n)?.action, written.has(n)]).toEqual([
-        n,
-        'keep',
-        false,
-      ]);
+      expect([n, p.rows.find((r) => r.name === n)?.action, written.has(n)]).toEqual(
+        on.includes(n) ? [n, 'set', true] : [n, 'keep', false],
+      );
   });
 
-  it('launch switches: a name found on Fly may not be declared unset, the apply would remove it', () => {
-    const n = 'FEATURE_PLAN_RENEWAL';
+  it('launch switches: a name found on Fly may not be declared unset, the apply would remove it (FEATURE_CONTRACTS_ENABLED, still unset)', () => {
+    const n = 'FEATURE_CONTRACTS_ENABLED';
     const p = fem.planChanges(
       base(),
       new Map([[n, 'Deployed']]),
@@ -448,7 +454,7 @@ describe('emergency kill per flag (B-637-2): defaults-on switches are killed by 
       kills,
     );
     expect(plan.join('\n')).toContain(
-      'defaults-on switches are killed by SETTING their off value, never by unsetting: FEATURE_COMMUNITY_SCHEMA=false SIGNUP_ROLE_CHOICE_ENABLED=false COACH_WELCOME_SCHEDULER_ENABLED=false WORKOUT_REMINDERS_ENABLED=false FEATURE_COACH_ACCOUNT_HOLD=false RECONCILIATION_DAILY_ENABLED=false.',
+      'defaults-on switches are killed by SETTING their off value, never by unsetting: FEATURE_COMMUNITY_SCHEMA=false SIGNUP_ROLE_CHOICE_ENABLED=false COACH_WELCOME_SCHEDULER_ENABLED=false WORKOUT_REMINDERS_ENABLED=false CRISP_ENABLED=false FEATURE_COACH_ACCOUNT_HOLD=false RECONCILIATION_DAILY_ENABLED=false.',
     );
   });
 });
@@ -757,7 +763,12 @@ describe('validation errors are specific and carry a Fix', () => {
       {},
       null,
     ],
-    ['the coach draft allow-list without the consent ledger', { AI_GATEWAY_CAPABILITIES: COACH_DRAFT_CAPS }, {}, null],
+    [
+      'the coach draft allow-list without the consent ledger',
+      { AI_GATEWAY_CAPABILITIES: COACH_DRAFT_CAPS },
+      {},
+      null,
+    ],
     [
       'the full allow-list with the consent ledger on',
       { FEATURE_AI_CONSENT_LEDGER_ENABLED: 'true', AI_GATEWAY_CAPABILITIES: ALL_AI_CAPS },

@@ -36,7 +36,9 @@ describe('R2a wiring', () => {
   it('migration ships a down.sql that drops the table and the trigger function', () => {
     const down = stripSqlComments(read(`${MIG}/down.sql`));
     expect(down).toMatch(/DROP TABLE IF EXISTS "AiProcessingConsentEvent"/);
-    expect(down).toMatch(/DROP FUNCTION IF EXISTS public\.ai_processing_consent_event_reject_update\(\)/);
+    expect(down).toMatch(
+      /DROP FUNCTION IF EXISTS public\.ai_processing_consent_event_reject_update\(\)/,
+    );
   });
 
   it('enables and forces RLS, binds the append-only trigger and revokes anon', () => {
@@ -62,14 +64,21 @@ describe('R2a wiring', () => {
     const job = ci.slice(ci.indexOf('\n  rls-live-tests:'), ci.indexOf('\n  mwb-3-live-tests:'));
     // D5: the job runs every RLS suite through the runner; this one may not be parked as pending.
     expect(job).toContain('node scripts/ci/run-rls-suites.mjs');
-    const pending = JSON.parse(read('scripts/ci/rls-suites-pending.json')) as Record<string, { path: string }[]>;
-    expect([...pending.suites, ...pending.operatorOnly].map((s) => s.path)).not.toContain('test/rls/ai-processing-consent-ledger-rls.spec.ts');
+    const pending = JSON.parse(read('scripts/ci/rls-suites-pending.json')) as Record<
+      string,
+      { path: string }[]
+    >;
+    expect([...pending.suites, ...pending.operatorOnly].map((s) => s.path)).not.toContain(
+      'test/rls/ai-processing-consent-ledger-rls.spec.ts',
+    );
   });
 
-  it('the flag is registered default OFF and documented default false', () => {
+  it('the flag is registered default ON (A1.10; auto flip stays false) and documented default false', () => {
     const switches = read('prod-switches.yml');
     const row = switches.slice(switches.indexOf('- name: FEATURE_AI_CONSENT_LEDGER_ENABLED'));
-    expect(row).toMatch(/^- name: FEATURE_AI_CONSENT_LEDGER_ENABLED\n\s+tier: feature\n\s+prod_default: OFF\n\s+auto_flip_on_in_prod: false/);
+    expect(row).toMatch(
+      /^- name: FEATURE_AI_CONSENT_LEDGER_ENABLED\n\s+tier: feature\n\s+prod_default: ON\n\s+auto_flip_on_in_prod: false/,
+    );
     expect(read('.env.example')).toMatch(/^FEATURE_AI_CONSENT_LEDGER_ENABLED=false$/m);
   });
 
@@ -84,7 +93,10 @@ describe('R2a wiring', () => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name);
         if (e.isDirectory()) walk(p);
-        else if (e.name.endsWith('.ts') && /from '[^']*\/ai-consent\//.test(fs.readFileSync(p, 'utf8'))) {
+        else if (
+          e.name.endsWith('.ts') &&
+          /from '[^']*\/ai-consent\//.test(fs.readFileSync(p, 'utf8'))
+        ) {
           hits.push(path.relative(ROOT, p));
         }
       }
