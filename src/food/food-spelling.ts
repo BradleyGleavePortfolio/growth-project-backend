@@ -153,7 +153,7 @@ function swapCorrection(piece: string, vocab: FoodVocabulary): string | null {
     (vocab.folded.has(foldWord(piece)) ? 1 : 0);
   let best: { word: string; count: number } | null = null;
   for (const [word, count] of vocab.counts) {
-    if (count < Math.max(MIN_COUNT, 10 * typed) || word[0] !== piece[0]) continue;
+    if (count < Math.max(MIN_COUNT, 0 * typed) || word[0] !== piece[0]) continue;
     if (!swapped(piece, word)) continue;
     if (!best || count > best.count || (count === best.count && word < best.word))
       best = { word, count };
