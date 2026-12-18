@@ -851,7 +851,7 @@ export class FoodService implements OnModuleInit {
       );
       const fixed =
         !usdaRefused &&
-        correctFoodQuery(q, vocabulary, [...own, ...curated], {
+        correctFoodQuery(q, vocabulary, [...own, ...curated, ...usda], {
           heldBy: typedByPublic,
           brandRows: off,
           offRefused,
