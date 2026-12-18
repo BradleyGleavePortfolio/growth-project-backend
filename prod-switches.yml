@@ -718,7 +718,7 @@ switches:
     description: "Required for launch (operator 2026-10-01): Google sign-in audience allow-list for the Supabase Google provider web client. Pushed to Fly by fly-env-sync.yml."
   - name: GOOGLE_MEET_ENABLED
     tier: optional
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: scheduling
     description: "Flag. Optional integration, not a launch dependency (owner 2026-10-01; TGP native scheduling is the product). Leave unset or explicitly false; shared-placeholder Fly values are cleanup candidates."
