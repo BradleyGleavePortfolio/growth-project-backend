@@ -83,7 +83,7 @@
     "FEATURE_SCOUT_RECONSTRUCT": "unset",
     "FEATURE_WEARABLES_CLOUD_CONNECTORS": "true",
     "RECONCILIATION_DAILY_ENABLED": "true",
-    "GUEST_PAY_PAGE_ENABLED": "unset",
+    "GUEST_PAY_PAGE_ENABLED": "true",
     "CRON_COACH_AI_INSIGHT": "on"
   },
   "secrets": {
