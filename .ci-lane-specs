@@ -1,0 +1,4 @@
+test/ci/all-on-be.spec.ts
+test/ci/fly-env-manifest.spec.ts
+test/prod-readiness/env-registration.spec.ts
+test/deploy-readiness.spec.ts
