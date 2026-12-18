@@ -1,4 +1,6 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -11,8 +13,9 @@ import {
   Min,
   MinLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { z } from 'zod';
 import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
 
@@ -20,6 +23,17 @@ import { PlanContextTagSchema } from '../plan-context/plan-context.dto';
 // MinLength(1) check rather than slipping through as a "non-empty" string.
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
+
+/** COMMUNITY-MENTIONS-BE (R1): a place in UTF-16 code units of the trimmed body. Only its shape is checked here: a
+ * place that does not hold is dropped at the write (community-message-mentions.ts), never a 400. */
+export class MentionPlaceDto {
+  @IsString()
+  user_id!: string;
+  @IsInt()
+  start!: number;
+  @IsInt()
+  length!: number;
+}
 
 /** POST /community/cohorts/:cohortId/messages — send a cohort message. */
 export class CreateMessageDto {
@@ -73,6 +87,15 @@ export class CreateMessageDto {
   @Min(1)
   @Max(10000)
   height?: number;
+
+  // COMMUNITY-MENTIONS-BE (R1): where this text message, thread reply or photo caption names each person, at most
+  // 20 places (FEATURE_COMMUNITY_MENTIONS; ignored while off).
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => MentionPlaceDto)
+  mentions?: MentionPlaceDto[];
 }
 
 /** POST /community/cohorts/:cohortId/images/upload-url — SC-BE3. */
@@ -93,6 +116,14 @@ export class EditMessageDto {
   @MinLength(1, { message: 'message body must not be empty' })
   @MaxLength(4000, { message: 'message body must be 4000 characters or fewer' })
   body!: string;
+
+  // COMMUNITY-MENTIONS-BE (R1): the new body's places, as on the send; left out (an older build): every place [].
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => MentionPlaceDto)
+  mentions?: MentionPlaceDto[];
 }
 
 /** Cursor pagination query for message listings. */
@@ -125,6 +156,12 @@ export const MessageAckEnvelopeSchema = z
   .strict();
 
 export type MessageAckEnvelope = z.infer<typeof MessageAckEnvelopeSchema>;
+
+/** COMMUNITY-MENTIONS-BE (R1): a person a message names, and where (UTF-16 code units of the body). */
+const PlaceSchema = z.object({ start: z.number().int(), length: z.number().int() }).strict();
+const MentionSchema = z
+  .object({ id: z.string(), name: z.string(), places: z.array(PlaceSchema) })
+  .strict();
 
 /** SC-BE3: a photo with a short-lived signed read URL (null when storage cannot sign it). */
 const ChatImageSchema = z
@@ -198,6 +235,9 @@ export const CommunityMessageSchema = z
     // SC-BE3: on a live kind 'image' row, its photo with a short-lived signed
     // read URL (null when storage cannot sign it), else null.
     image: ChatImageSchema.nullable().optional(),
+    // COMMUNITY-MENTIONS-BE (R1): whom the message names and where, as this reader may see them now; [] when it
+    // names nobody, on a deleted or removed row, and while FEATURE_COMMUNITY_MENTIONS is off.
+    mentions: z.array(MentionSchema).optional(),
   })
   .strict();
 
@@ -209,9 +249,7 @@ export const CommunityMessageResponseSchema = z
   })
   .strict();
 
-export type CommunityMessageResponse = z.infer<
-  typeof CommunityMessageResponseSchema
->;
+export type CommunityMessageResponse = z.infer<typeof CommunityMessageResponseSchema>;
 
 export const CommunityMessageListResponseSchema = z
   .object({
@@ -220,6 +258,4 @@ export const CommunityMessageListResponseSchema = z
   })
   .strict();
 
-export type CommunityMessageListResponse = z.infer<
-  typeof CommunityMessageListResponseSchema
->;
+export type CommunityMessageListResponse = z.infer<typeof CommunityMessageListResponseSchema>;

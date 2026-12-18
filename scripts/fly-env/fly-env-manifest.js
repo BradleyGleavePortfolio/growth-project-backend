@@ -63,6 +63,7 @@ const COMMUNITY_SUBFLAGS = [
   'FEATURE_COMMUNITY_REALTIME',
   'FEATURE_COMMUNITY_VOICE_NOTES',
   'FEATURE_COMMUNITY_SPACE_PUSH',
+  'FEATURE_COMMUNITY_MENTIONS',
   'FEATURE_COMMUNITY_IMAGES',
   'FEATURE_COMMUNITY_DM',
   'FEATURE_COMMUNITY_ACKS',
@@ -95,13 +96,19 @@ const PRECONDITIONS = [
   {
     // AIB-4: the AI workout builder is on only when every gateway switch is.
     id: 'mwb-ai-live-needs-gateway',
-    names: ['FEATURE_MWB_AI_LIVE_CREATE', 'AI_GATEWAY_ENABLED', 'AI_GATEWAY_PROVIDER', 'AI_GATEWAY_CAPABILITIES'],
+    names: [
+      'FEATURE_MWB_AI_LIVE_CREATE',
+      'AI_GATEWAY_ENABLED',
+      'AI_GATEWAY_PROVIDER',
+      'AI_GATEWAY_CAPABILITIES',
+    ],
     check: (m) => {
       if (m.flags.FEATURE_MWB_AI_LIVE_CREATE !== 'true') return null;
       const missing = [
         m.flags.AI_GATEWAY_ENABLED !== 'true' && 'AI_GATEWAY_ENABLED "true"',
         m.flags.AI_GATEWAY_PROVIDER !== 'anthropic' && 'AI_GATEWAY_PROVIDER "anthropic"',
-        m.flags.AI_GATEWAY_CAPABILITIES === 'unset' && 'AI_GATEWAY_CAPABILITIES (a value with the two workout capabilities)',
+        m.flags.AI_GATEWAY_CAPABILITIES === 'unset' &&
+          'AI_GATEWAY_CAPABILITIES (a value with the two workout capabilities)',
       ].filter(Boolean);
       return missing.length
         ? `FEATURE_MWB_AI_LIVE_CREATE is declared "true" but ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not declared, so the builder would stay in the not-configured state. Fix: declare ${missing.join(', ')} in the same PR, or keep FEATURE_MWB_AI_LIVE_CREATE "unset".`
@@ -113,7 +120,8 @@ const PRECONDITIONS = [
     id: 'wearable-insight-needs-consent-ledger',
     names: ['AI_GATEWAY_CAPABILITIES', 'FEATURE_AI_CONSENT_LEDGER_ENABLED'],
     check: (m) =>
-      String(m.flags.AI_GATEWAY_CAPABILITIES).includes('wearable_insight.') && m.flags.FEATURE_AI_CONSENT_LEDGER_ENABLED !== 'true'
+      String(m.flags.AI_GATEWAY_CAPABILITIES).includes('wearable_insight.') &&
+      m.flags.FEATURE_AI_CONSENT_LEDGER_ENABLED !== 'true'
         ? 'AI_GATEWAY_CAPABILITIES allows the wearable insight capabilities but FEATURE_AI_CONSENT_LEDGER_ENABLED is not declared "true", so no client\'s AI grant can be read and every insight panel shows AI help is off. Fix: declare FEATURE_AI_CONSENT_LEDGER_ENABLED "true" in the same PR, or use the two-capability value.'
         : null,
   },
