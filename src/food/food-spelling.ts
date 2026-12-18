@@ -202,6 +202,7 @@ export function correctFoodQuery(
     ...sharedBrandWords(answered.brandRows ?? []),
   ]);
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (answered.offRefused) return null;
   const fixed = pieces.map((piece) => {
     if (kept.has(foldWord(piece))) return piece;
     const plain =
