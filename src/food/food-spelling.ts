@@ -203,7 +203,7 @@ export function correctFoodQuery(
   ]);
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fixed = pieces.map((piece) => {
-    if (kept.has(foldWord(piece))) return piece;
+    if (kept.has(foldWord(piece))) return swapCorrection(piece, vocab) ?? piece;
     const plain =
       answered.offRefused || held.has(foldWord(piece)) ? null : correctWord(piece, vocab);
     return plain ?? swapCorrection(piece, vocab) ?? piece;
