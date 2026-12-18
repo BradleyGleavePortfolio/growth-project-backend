@@ -1,0 +1,14 @@
+--verbose
+test/lo-1292-4-b1-corrected-phase-refused.spec.ts
+test/fix-1292-4-class.spec.ts
+test/lo-1292-3-b1-store-brand-off-refused.spec.ts
+test/ls-1292-3-b1-owner-words-recorded.spec.ts
+test/ls-1292-3-b2-store-brand-off-refused.spec.ts
+test/ls-1292-3-b1-class-brand-misspelling.spec.ts
+test/ls-1292-2-b1-store-brand-kept.spec.ts
+test/lo-food-search-fix-be-1-b1-spelling.spec.ts
+test/lo-food-search-fix-be-1-b2-store-brand-order.spec.ts
+test/ls-1292-b1-typed-words-kept.spec.ts
+test/ls-1292-b2-brand-food-first.spec.ts
+test/fix-1292-2-r-class.spec.ts
+test/fix-1292-3-class.spec.ts
