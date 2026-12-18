@@ -74,7 +74,7 @@
     "ZOOM_ENABLED": "false",
     "FEATURE_SCOUT_INGEST": "unset",
     "FEATURE_EXTENSION_PAIRING": "unset",
-    "FEATURE_PLAN_RENEWAL": "unset",
+    "FEATURE_PLAN_RENEWAL": "true",
     "FEATURE_COACH_ACCOUNT_HOLD": "unset",
     "FEATURE_CONTRACTS_ENABLED": "unset",
     "FEATURE_CONTRACTS_DOCUSIGN_PROVIDER": "unset",
