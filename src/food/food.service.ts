@@ -797,6 +797,8 @@ export class FoodService implements OnModuleInit {
     vocabulary: FoodVocabulary,
     own: readonly FoodResult[],
     corrected?: string,
+    // FIX-1292-4 (LO-1292-4 B1): in the corrected phase, the USDA and Open Food Facts rows the typed words found.
+    typed?: { usda: FoodResult[]; off: FoodResult[] },
   ): Promise<FoodSearchResponse> {
     // FIX-1292-1 (F1): a search the vocabulary would correct asks for the typed words first (below).
     const candidate = corrected === undefined && correctFoodQuery(q, vocabulary, own) !== null;
@@ -836,6 +838,10 @@ export class FoodService implements OnModuleInit {
       failed = failed || settled.some((r) => r.status === 'rejected');
       usdaRefused = settled[0].status === 'rejected';
       offRefused = settled[1].status === 'rejected';
+      // FIX-1292-4 (LO-1292-4 B1): a source that refused the corrected words is answered by the rows it gave the typed
+      // words; a source that answered them keeps its own answer. A refusal set failed, so this answer is not cached.
+      if (typed && usdaRefused) usda = typed.usda;
+      if (typed && offRefused) off = typed.off;
     }
     if (candidate) {
       // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
@@ -857,7 +863,10 @@ export class FoodService implements OnModuleInit {
           offRefused,
         });
       if (fixed)
-        return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
+        return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed, {
+          usda,
+          off,
+        });
       if (brandWords && !usdaRefused)
         branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
           failed = true;
