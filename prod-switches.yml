@@ -1439,7 +1439,7 @@ switches:
     description: "Photos in the space chat (SC-BE3). Read via process.env[FEATURE_COMMUNITY_IMAGES]; default OFF until the owner turns it on."
   - name: FEATURE_COMMUNITY_VOICE_NOTES
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: community
     description: "Community voice-notes feature flag (v3-3). Read via process.env[FEATURE_COMMUNITY_VOICE_NOTES]; default OFF until rollout."
