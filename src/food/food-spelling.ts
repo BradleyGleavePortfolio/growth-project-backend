@@ -147,6 +147,7 @@ function correctWord(piece: string, vocab: FoodVocabulary): string | null {
  */
 function swapCorrection(piece: string, vocab: FoodVocabulary): string | null {
   if (piece.length < MIN_LENGTH || !/^\p{L}+$/u.test(piece)) return null;
+  if (vocab.counts.has(piece) || vocab.folded.has(foldWord(piece))) return null;
   const typed =
     vocab.counts.get(piece) ??
     vocab.counts.get(foldWord(piece)) ??
