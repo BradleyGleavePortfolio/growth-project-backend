@@ -815,6 +815,8 @@ export class FoodService implements OnModuleInit {
     let brandWords: string | null = null;
     // FIX-1292-2-R (F1): USDA refused or timed out the typed words (an answer, even an empty one, is not a refusal).
     let usdaRefused = false;
+    // FIX-1292-3 (F2): the same for Open Food Facts: only a swap is corrected then (food-spelling.ts correctFoodQuery).
+    let offRefused = false;
     // FR-1212R1 (LS-1212 B1, LO-1212 B1): the catalog answers alone only when it also holds a row named for the food
     // itself; 40 rows made with it ("Bread, oatmeal", "Cookies, oatmeal") still ask USDA, as on main.
     if (catalog.whole < LOCAL_ENOUGH_WHOLE || !local.some((item) => namesTheFood(item, q))) {
@@ -833,6 +835,7 @@ export class FoodService implements OnModuleInit {
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
       failed = failed || settled.some((r) => r.status === 'rejected');
       usdaRefused = settled[0].status === 'rejected';
+      offRefused = settled[1].status === 'rejected';
     }
     if (candidate) {
       // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
@@ -841,8 +844,18 @@ export class FoodService implements OnModuleInit {
       // FIX-1292-2-R (F1): a word the brands of two or more Open Food Facts rows found here hold is kept too. While
       // USDA refused the typed words nothing could show a word is real: they are answered as typed, asked for nothing
       // more and not cached (failed).
+      // FIX-1292-3 (F1): only the member's own foods and curated rows (basic_food) keep a swap misspelling; a row the
+      // public typed (a USDA Branded or Survey row, a stored import) keeps a word from the other corrections only.
+      const [curated, typedByPublic] = [true, false].map((basic) =>
+        [...local, ...usda].filter((item) => item.basic_food === basic),
+      );
       const fixed =
-        !usdaRefused && correctFoodQuery(q, vocabulary, [...own, ...local, ...usda], off);
+        !usdaRefused &&
+        correctFoodQuery(q, vocabulary, [...own, ...curated], {
+          heldBy: typedByPublic,
+          brandRows: off,
+          offRefused,
+        });
       if (fixed)
         return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed);
       if (brandWords && !usdaRefused)

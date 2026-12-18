@@ -141,6 +141,27 @@ function correctWord(piece: string, vocab: FoodVocabulary): string | null {
 }
 
 /**
+ * FIX-1292-3 (F1): the word two neighbouring letters swapped from `piece` that the vocabulary holds at least ten times
+ * as often as `piece` and twice or more ("protien" -> "protein", 48 to 0), or null. A real word stays ("pinot" 3, "pinto"
+ * 15; "brine" 1, "brien" 3). It wins over a row the public typed and over a counted word.
+ */
+function swapCorrection(piece: string, vocab: FoodVocabulary): string | null {
+  if (piece.length < MIN_LENGTH || !/^\p{L}+$/u.test(piece)) return null;
+  const typed =
+    vocab.counts.get(piece) ??
+    vocab.counts.get(foldWord(piece)) ??
+    (vocab.folded.has(foldWord(piece)) ? 1 : 0);
+  let best: { word: string; count: number } | null = null;
+  for (const [word, count] of vocab.counts) {
+    if (count < Math.max(MIN_COUNT, 10 * typed) || word[0] !== piece[0]) continue;
+    if (!swapped(piece, word)) continue;
+    if (!best || count > best.count || (count === best.count && word < best.word))
+      best = { word, count };
+  }
+  return best?.word ?? null;
+}
+
+/**
  * FIX-1292-2-R (F1): the folded words the brands of two or more of `rows` hold ("pantry": Market Pantry's rows). One
  * row's brand ("Premier Protien") and every name are typed by the public and keep misspellings, so they hold none.
  */
@@ -157,22 +178,36 @@ function sharedBrandWords(rows: readonly { brand_or_restaurant: string | null }[
  * FIX-1292-1 (F1): a word a name or brand of `keptBy` holds (a row the typed words found, the member's own food) is a
  * food or brand word ("string cheese"), kept as typed. FIX-1292-2-R (F1): so is a word the brands of two or more
  * `brandRows` hold (the Open Food Facts rows the typed words found), never their names.
+ * FIX-1292-3 (F1, F2): `keptBy` is the member's own foods and curated rows (basic_food) only. A word `heldBy` (rows the
+ * public typed: USDA Branded or Survey rows, stored imports) or two `brandRows` brands hold is kept from every
+ * correction but a swap (swapCorrection), and so is every word while Open Food Facts refused the typed words
+ * (`offRefused`), since no brand row is left to hold one.
  */
 export function correctFoodQuery(
   query: string,
   vocab: FoodVocabulary,
   keptBy: readonly { name: string; brand_or_restaurant: string | null }[] = [],
-  brandRows: readonly { brand_or_restaurant: string | null }[] = [],
+  answered: {
+    heldBy?: readonly { name: string; brand_or_restaurant: string | null }[];
+    brandRows?: readonly { brand_or_restaurant: string | null }[];
+    offRefused?: boolean;
+  } = {},
 ): string | null {
   if (!vocab.rows) return null;
-  const kept = new Set([
-    ...keptBy.flatMap((r) => foldedWords(`${r.name} ${r.brand_or_restaurant ?? ''}`)),
-    ...sharedBrandWords(brandRows),
+  const words = (rows: readonly { name: string; brand_or_restaurant: string | null }[]) =>
+    rows.flatMap((r) => foldedWords(`${r.name} ${r.brand_or_restaurant ?? ''}`));
+  const kept = new Set(words(keptBy));
+  const held = new Set([
+    ...words(answered.heldBy ?? []),
+    ...sharedBrandWords(answered.brandRows ?? []),
   ]);
   const pieces = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const fixed = pieces.map((piece) =>
-    kept.has(foldWord(piece)) ? piece : (correctWord(piece, vocab) ?? piece),
-  );
+  const fixed = pieces.map((piece) => {
+    if (kept.has(foldWord(piece))) return piece;
+    const plain =
+      answered.offRefused || held.has(foldWord(piece)) ? null : correctWord(piece, vocab);
+    return plain ?? swapCorrection(piece, vocab) ?? piece;
+  });
   return fixed.some((w, i) => w !== pieces[i]) ? fixed.join(' ') : null;
 }
 
