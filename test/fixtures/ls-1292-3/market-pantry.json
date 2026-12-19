@@ -1,0 +1,1164 @@
+{
+  "about": "LS-1292-3 B2. The two requests FoodService.search sends for the typed words \"market pantry\", answered live on 2026-12-17: USDA FoodData Central foods/search (query, pageSize=20; its public demo key) at 20:50:54 UTC, and Open Food Facts cgi/search.pl (search_terms, search_simple=1, action=process, json=1, page_size=20) at 20:41:13 UTC. Each record is cut to the fields src/food/food.service.ts reads (UsdaFood, OpenFoodFactsProduct and the nutrients its checks read), plus USDA's brandName, which the service does not read; nothing is changed or added. The answers for \"market pantry peanut butter\" are LS-1292-2's (test/fixtures/ls-1292-2/market-pantry-peanut-butter.json, recorded 2026-12-14).",
+  "typed": "market pantry",
+  "usda": {
+    "totalHits": 32372,
+    "requireAllWords": false,
+    "foods": [
+      {
+        "fdcId": 2076925,
+        "description": "MARKET PANTRY, BEEF BROTH",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Canned Soup",
+        "householdServingFullText": "1 cup",
+        "servingSize": 245.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.82
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 4.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 347
+          }
+        ]
+      },
+      {
+        "fdcId": 2286956,
+        "description": "MARKET PANTRY, CHICKEN BROTH",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Canned Soup",
+        "householdServingFullText": "1 cup",
+        "servingSize": 245.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.41
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 2.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 351
+          }
+        ]
+      },
+      {
+        "fdcId": 2022516,
+        "description": "MARKET PANTRY, MOZZARELLA CHEESE",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Cheese",
+        "householdServingFullText": "1 -INCH CUBE",
+        "servingSize": 28.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 21.4
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 25.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 3.57
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 321
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 607
+          }
+        ]
+      },
+      {
+        "fdcId": 2056668,
+        "description": "MARKET PANTRY, OLIVE OIL",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Vegetable & Cooking Oils",
+        "householdServingFullText": "1 Tbsp",
+        "servingSize": 15.0,
+        "servingSizeUnit": "ml",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 93.3
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 800
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 0.0
+          }
+        ]
+      },
+      {
+        "fdcId": 2070339,
+        "description": "MARKET PANTRY, TERIYAKI MARINADE",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Seasoning Mixes, Salts, Marinades & Tenderizers",
+        "householdServingFullText": "1 Tbsp",
+        "servingSize": 15.0,
+        "servingSizeUnit": "ml",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 33.3
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 133
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 4130.0
+          }
+        ]
+      },
+      {
+        "fdcId": 2070318,
+        "description": "MARKET PANTRY, WHOLE PEPPERONCINI",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Pickles, Olives, Peppers & Relishes",
+        "householdServingFullText": "1 ONZ",
+        "servingSize": 28.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 3.57
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 18.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 1180.0
+          }
+        ]
+      },
+      {
+        "fdcId": 2048043,
+        "description": "MARKET PANTRY, 100% ORANGE JUICE",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Fruit & Vegetable Juice, Nectars & Fruit Drinks",
+        "householdServingFullText": "8 ONZ",
+        "servingSize": 240.0,
+        "servingSizeUnit": "ml",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.83
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 10.8
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 46.0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 0.0
+          }
+        ]
+      },
+      {
+        "fdcId": 2050999,
+        "description": "MARKET PANTRY, CHOCOLATE DIPPED PRETZELS",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Popcorn, Peanuts, Seeds & Related Snacks",
+        "householdServingFullText": "6 PIECES",
+        "servingSize": 30.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 6.67
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 20.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 70.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 467
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 3.3
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 567
+          }
+        ]
+      },
+      {
+        "fdcId": 488497,
+        "description": "MARKET PANTRY, CUT LEAF SPINACH",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "foodCategory": "Frozen Vegetables",
+        "householdServingFullText": "3 PORTIONS",
+        "servingSize": 75.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 2.67
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 4.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 33.0
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 1.3
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 147
+          }
+        ]
+      },
+      {
+        "fdcId": 1662991,
+        "description": "MARKET PANTRY, JUMBO FRESH EGGS",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Eggs & Egg Substitutes",
+        "householdServingFullText": "1 EGG",
+        "servingSize": 63.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 12.7
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 9.52
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 143
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 143
+          }
+        ]
+      },
+      {
+        "fdcId": 2286979,
+        "description": "MARKET PANTRY, SLICED JALAPENOS, HOT",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Pickles, Olives, Peppers & Relishes",
+        "householdServingFullText": "1 ONZ",
+        "servingSize": 28.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 3.57
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 18.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 1210.0
+          }
+        ]
+      },
+      {
+        "fdcId": 2757015,
+        "description": "Beef Stock 32oz - Market Pantry &#8482;",
+        "dataType": "Branded",
+        "brandName": "Market Pantry",
+        "foodCategory": "Herbs/Spices/Extracts",
+        "servingSize": 240.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 1.25
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 0.83
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 8.33
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 210
+          }
+        ]
+      },
+      {
+        "fdcId": 2070315,
+        "description": "MARKET PANTRY, BABY KOSHER DILLS, GARLIC",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Pickles, Olives, Peppers & Relishes",
+        "householdServingFullText": "1 ONZ",
+        "servingSize": 28.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 3.57
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 786
+          }
+        ]
+      },
+      {
+        "fdcId": 1862073,
+        "description": "MARKET PANTRY, BANANA PEPPER RINGS, MILD",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Pickles, Olives, Peppers & Relishes",
+        "householdServingFullText": "1 ONZ",
+        "servingSize": 28.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 3.57
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 1110.0
+          }
+        ]
+      },
+      {
+        "fdcId": 1897430,
+        "description": "MARKET PANTRY, CRISP WHOLE OKRA, MILD",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Pickles, Olives, Peppers & Relishes",
+        "householdServingFullText": "1 ONZ",
+        "servingSize": 28.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 3.57
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 1250.0
+          }
+        ]
+      },
+      {
+        "fdcId": 2009733,
+        "description": "MARKET PANTRY, FRUIT SNACKS, STRAWBERRY, STRAWBERRY",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Candy",
+        "householdServingFullText": "14 PIECES",
+        "servingSize": 30.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 6.67
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 73.3
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 333
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 117
+          }
+        ]
+      },
+      {
+        "fdcId": 2024313,
+        "description": "MARKET PANTRY, FRUIT SNACKS, STRAWBERRY, STRAWBERRY",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Candy",
+        "householdServingFullText": "1 POUCH",
+        "servingSize": 26.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.85
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 73.1
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 308
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 115
+          }
+        ]
+      },
+      {
+        "fdcId": 2024294,
+        "description": "MARKET PANTRY, FRUIT SNACKS, STRAWBERRY, STRAWBERRY",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Candy",
+        "householdServingFullText": "1 POUCH",
+        "servingSize": 26.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 3.85
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 73.1
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 308
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 115
+          }
+        ]
+      },
+      {
+        "fdcId": 2662066,
+        "description": "MARKET PANTRY, PIZZA BLEND SHREDDED CHEESE",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Cheese",
+        "householdServingFullText": "0.33 cup",
+        "servingSize": 34.0,
+        "servingSizeUnit": "GRM",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 23.5
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 26.5
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 5.88
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 353
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 0.0
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 647
+          }
+        ]
+      },
+      {
+        "fdcId": 2009787,
+        "description": "MARKET PANTRY, WHITE SLICED HAMBURGER BUNS",
+        "dataType": "Branded",
+        "brandOwner": "Target Stores",
+        "brandName": "MARKET PANTRY",
+        "foodCategory": "Breads & Buns",
+        "householdServingFullText": "1 BUN",
+        "servingSize": 39.0,
+        "servingSizeUnit": "g",
+        "foodNutrients": [
+          {
+            "nutrientName": "Protein",
+            "unitName": "G",
+            "value": 10.3
+          },
+          {
+            "nutrientName": "Total lipid (fat)",
+            "unitName": "G",
+            "value": 2.56
+          },
+          {
+            "nutrientName": "Carbohydrate, by difference",
+            "unitName": "G",
+            "value": 51.3
+          },
+          {
+            "nutrientName": "Energy",
+            "unitName": "KCAL",
+            "value": 282
+          },
+          {
+            "nutrientName": "Fiber, total dietary",
+            "unitName": "G",
+            "value": 2.6
+          },
+          {
+            "nutrientName": "Sodium, Na",
+            "unitName": "MG",
+            "value": 462
+          }
+        ]
+      }
+    ]
+  },
+  "off": {
+    "count": 1185,
+    "products": [
+      {
+        "code": "4088600037295",
+        "product_name": "Dried apricots",
+        "brands": "Aldi, The Foodie Market, The Pantry",
+        "serving_size": "1 serving (30 g)",
+        "serving_quantity": 30,
+        "nutriments": {
+          "energy-kcal_100g": 216.666666666667,
+          "energy_100g": 927.333333333333,
+          "proteins_100g": 2,
+          "carbohydrates_100g": 45,
+          "fat_100g": 1.66666666666667,
+          "fiber_100g": 8.33333333333333,
+          "sugars_100g": 17.3333333333333,
+          "energy-kcal_serving": 65,
+          "energy_serving": 278
+        }
+      },
+      {
+        "code": "12111886",
+        "product_name": "Wheat Sandwich Bread",
+        "brands": "Market Pantry",
+        "serving_size": "1 portion (9.922 g)",
+        "serving_quantity": 9.922,
+        "nutriments": {
+          "energy-kcal_100g": 403.144527313042,
+          "energy_100g": 1703.2856278976,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 90.7075186454344,
+          "fat_100g": 0,
+          "fiber_100g": 20.1572263656521,
+          "sugars_100g": 70.5502922797823,
+          "energy-kcal_serving": 40,
+          "energy_serving": 169
+        }
+      },
+      {
+        "code": "4099100134988",
+        "product_name": "Crispy Fried Onions",
+        "brands": "Market Pantry",
+        "nutriments": {
+          "energy-kcal_100g": 642.857142857143,
+          "energy_100g": 2578.5707,
+          "proteins_100g": 14.2857,
+          "carbohydrates_100g": 28.5714,
+          "fat_100g": 50,
+          "fiber_100g": 0,
+          "sugars_100g": 0,
+          "sodium_100g": 0.5714286
+        }
+      },
+      {
+        "code": "0085239011393",
+        "product_name": "White Sandwich Bread",
+        "brands": "Market Pantry",
+        "serving_size": "1 slice (26 g)",
+        "serving_quantity": 26,
+        "nutriments": {
+          "energy-kcal_100g": 241.379310344828,
+          "energy_100g": 1082.69230769231,
+          "proteins_100g": 7.69230769230769,
+          "carbohydrates_100g": 50,
+          "fat_100g": 1.92307692307692,
+          "fiber_100g": 3.84615384615385,
+          "sugars_100g": 3.84615384615385,
+          "sodium_100g": 0.461538461538462,
+          "energy-kcal_serving": 62.8,
+          "energy_serving": 282
+        }
+      },
+      {
+        "code": "0085239284063",
+        "product_name": "Milk",
+        "brands": "Market Pantry",
+        "serving_size": "1 portion (240 ml)",
+        "serving_quantity": 240,
+        "nutriments": {
+          "energy-kcal_100g": 54,
+          "energy_100g": 225.45,
+          "proteins_100g": 3.75,
+          "carbohydrates_100g": 5.42,
+          "fat_100g": 1.88,
+          "fiber_100g": 0,
+          "sugars_100g": 5,
+          "sodium_100g": 4.17e-5,
+          "energy-kcal_serving": 130,
+          "energy_serving": 541
+        }
+      },
+      {
+        "code": "0085239047354",
+        "product_name": "Yellow mustard",
+        "brands": "Market Pantry",
+        "serving_size": "1 tsp (5 g)",
+        "serving_quantity": 5,
+        "nutriments": {
+          "energy-kcal_100g": 20,
+          "energy_100g": 83,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 0,
+          "fat_100g": 0,
+          "sugars_100g": 0,
+          "sodium_100g": 1,
+          "energy-kcal_serving": 1,
+          "energy_serving": 4.15
+        }
+      },
+      {
+        "code": "0085239306970",
+        "product_name": "100% Whole Weat Bread",
+        "brands": "Market Pantry",
+        "serving_size": "1 slice (26 g)",
+        "serving_quantity": 26,
+        "nutriments": {
+          "energy-kcal_100g": 230.769230769231,
+          "energy_100g": 965,
+          "proteins_100g": 11.5384615384615,
+          "carbohydrates_100g": 46.1538461538462,
+          "fat_100g": 3.84615384615385,
+          "fiber_100g": 7.69230769230769,
+          "sugars_100g": 3.84615384615385,
+          "sodium_100g": 0.423076923076923,
+          "energy-kcal_serving": 60,
+          "energy_serving": 251
+        }
+      },
+      {
+        "code": "0085239060063",
+        "product_name": "Pimiento stuffed green olives",
+        "brands": "Market Pantry",
+        "serving_size": "5 OLIVES (15 g)",
+        "serving_quantity": 15,
+        "nutriments": {
+          "energy-kcal_100g": 167,
+          "energy_100g": 698,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 0,
+          "fat_100g": 16.67,
+          "sugars_100g": 0,
+          "sodium_100g": 2.2,
+          "energy-kcal_serving": 25,
+          "energy_serving": 105
+        }
+      },
+      {
+        "code": "0085239089071",
+        "product_name": "Mayonnaise",
+        "brands": "Market Pantry",
+        "serving_size": "1 Tbsp (13 g)",
+        "serving_quantity": 13,
+        "nutriments": {
+          "energy-kcal_100g": 769,
+          "energy_100g": 3217,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 0,
+          "fat_100g": 84.62,
+          "fiber_100g": 0,
+          "sugars_100g": 0,
+          "sodium_100g": 0.577,
+          "energy-kcal_serving": 100,
+          "energy_serving": 418
+        }
+      },
+      {
+        "code": "0085239407585",
+        "product_name": "Dijon Mustard",
+        "brands": "Market Pantry",
+        "serving_size": "1 tsp (5 g)",
+        "serving_quantity": 5,
+        "nutriments": {
+          "energy-kcal_100g": 0,
+          "energy_100g": 0,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 0,
+          "fat_100g": 0,
+          "sugars_100g": 0,
+          "sodium_100g": 1.5,
+          "energy-kcal_serving": 0,
+          "energy_serving": 0
+        }
+      },
+      {
+        "code": "0085239030097",
+        "product_name": "Sliced Jalapeños",
+        "brands": "Market Pantry",
+        "serving_size": "1 ONZ (28 g)",
+        "serving_quantity": 28,
+        "nutriments": {
+          "energy-kcal_100g": 18,
+          "energy_100g": 75,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 3.57,
+          "fat_100g": 0,
+          "sugars_100g": 3.57,
+          "sodium_100g": 1.786,
+          "energy-kcal_serving": 5.04,
+          "energy_serving": 21
+        }
+      },
+      {
+        "code": "0085239029701",
+        "product_name": "Mini twists pretzel",
+        "brands": "Market Pantry",
+        "serving_size": "22 pretzels (30 g)",
+        "serving_quantity": 30,
+        "nutriments": {
+          "energy-kcal_100g": 400,
+          "energy_100g": 1673,
+          "proteins_100g": 10,
+          "carbohydrates_100g": 80,
+          "fat_100g": 3.33333333333333,
+          "fiber_100g": 3.33333333333333,
+          "sugars_100g": 0,
+          "sodium_100g": 1.06666666666667,
+          "energy-kcal_serving": 120,
+          "energy_serving": 502
+        }
+      },
+      {
+        "code": "0085239029923",
+        "product_name": "Mini pizza crusts",
+        "brands": "Market Pantry",
+        "serving_size": "57 g (57 g)",
+        "serving_quantity": 57,
+        "nutriments": {
+          "energy-kcal_100g": 298,
+          "energy_100g": 1246,
+          "proteins_100g": 8.77,
+          "carbohydrates_100g": 54.39,
+          "fat_100g": 5.26,
+          "fiber_100g": 1.8,
+          "sugars_100g": 1.75,
+          "sodium_100g": 0.07,
+          "energy-kcal_serving": 170,
+          "energy_serving": 710
+        }
+      },
+      {
+        "code": "0085239113554",
+        "product_name": "Yellow Kernel Popping Corn",
+        "brands": "Market Pantry",
+        "serving_size": "1 serving (30 g)",
+        "serving_quantity": 30,
+        "nutriments": {
+          "energy-kcal_100g": 367,
+          "energy_100g": 1707.5,
+          "proteins_100g": 10,
+          "carbohydrates_100g": 73.3,
+          "fat_100g": 5,
+          "fiber_100g": 13.3,
+          "sugars_100g": 0,
+          "sodium_100g": 0,
+          "energy-kcal_serving": 110,
+          "energy_serving": 512
+        }
+      },
+      {
+        "code": "0085239174777",
+        "product_name": "Flour Tortillas 8-INCH TACO",
+        "brands": "MARKET PANTRY",
+        "serving_size": "1 Tortilla (41 g)",
+        "serving_quantity": 41,
+        "nutriments": {
+          "energy-kcal_100g": 292.682926829268,
+          "energy_100g": 1224,
+          "proteins_100g": 9.75609756097561,
+          "carbohydrates_100g": 51.219512195122,
+          "fat_100g": 6.09756097560976,
+          "fiber_100g": 4.8780487804878,
+          "sugars_100g": 2.19512195121951,
+          "sodium_100g": 0.902439024390244,
+          "energy-kcal_serving": 120,
+          "energy_serving": 502
+        }
+      },
+      {
+        "code": "0085239257647",
+        "product_name": "Light Mayo",
+        "brands": "Market Pantry",
+        "serving_size": "15g",
+        "serving_quantity": 15,
+        "nutriments": {
+          "energy-kcal_100g": 233.333333333333,
+          "energy_100g": 976.666666666667,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 6.66666666666667,
+          "fat_100g": 23.3333333333333,
+          "fiber_100g": 0,
+          "sugars_100g": 0,
+          "sodium_100g": 0.733333333333333,
+          "energy-kcal_serving": 35,
+          "energy_serving": 146
+        }
+      },
+      {
+        "code": "0085239174784",
+        "product_name": "Flour tortilla",
+        "brands": "Market Pantry",
+        "serving_size": "1 tortilla (41 g)",
+        "serving_quantity": 41,
+        "nutriments": {
+          "energy-kcal_100g": 292.68292682927,
+          "energy_100g": 1301.21951219512,
+          "proteins_100g": 9.7560975609756,
+          "carbohydrates_100g": 51.219512195122,
+          "fat_100g": 6.0975609756098,
+          "fiber_100g": 4.8780487804878,
+          "sugars_100g": 2.4390243902439,
+          "sodium_100g": 0.90243902439024,
+          "energy-kcal_serving": 120,
+          "energy_serving": 533
+        }
+      },
+      {
+        "code": "0049705683026",
+        "product_name": "Fat Free Cottage Cheese",
+        "brands": "Shurfine Market Pantry",
+        "serving_size": "1 serving (113 g)",
+        "serving_quantity": 113,
+        "nutriments": {
+          "energy-kcal_100g": 70.7964601769911,
+          "energy_100g": 300.884955752212,
+          "proteins_100g": 11.5044247787611,
+          "carbohydrates_100g": 6.19469026548673,
+          "fat_100g": 0,
+          "sugars_100g": 3.90973451327434,
+          "sodium_100g": 0.380530973451327,
+          "energy-kcal_serving": 80,
+          "energy_serving": 340
+        }
+      },
+      {
+        "code": "0085239042618",
+        "product_name": "Ketchup",
+        "brands": "Market Pantry",
+        "serving_size": "1 Tbsp (17g)",
+        "serving_quantity": 17,
+        "nutriments": {
+          "energy-kcal_100g": 118,
+          "energy_100g": 493,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 29.41,
+          "fat_100g": 0,
+          "fiber_100g": 0,
+          "sugars_100g": 23.53,
+          "sodium_100g": 0.941,
+          "energy-kcal_serving": 20.1,
+          "energy_serving": 83.8
+        }
+      },
+      {
+        "code": "0085239064504",
+        "product_name": "Pitted Large Black Ripe Olives",
+        "brands": "Market Pantry",
+        "serving_size": "4 OLIVES (15 g)",
+        "serving_quantity": 15,
+        "nutriments": {
+          "energy-kcal_100g": 133,
+          "energy_100g": 556,
+          "proteins_100g": 0,
+          "carbohydrates_100g": 0,
+          "fat_100g": 10,
+          "sodium_100g": 0.733,
+          "energy-kcal_serving": 20,
+          "energy_serving": 83.4
+        }
+      }
+    ]
+  }
+}

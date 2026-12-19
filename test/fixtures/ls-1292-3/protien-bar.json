@@ -1,0 +1,364 @@
+{
+  "about": "LS-1292-3 B1, class member 2. The Open Food Facts request FoodService.search sends for the typed words \"protien bar\" (cgi/search.pl: search_terms, search_simple=1, action=process, json=1, page_size=20), answered live on 2026-12-17 at 21:00:55 UTC. Each record is cut to the fields src/food/food.service.ts reads (OpenFoodFactsProduct and the nutriments its checks read); nothing is changed or added. USDA FoodData Central refused the same words at 21:01:57 UTC (usda_refusal: its public demo key was over its rate limit), so no USDA answer is recorded here.",
+  "typed": "protien bar",
+  "corrected": "protein bar",
+  "usda_refusal": {
+    "status": 429,
+    "body": {
+      "error": {
+        "code": "OVER_RATE_LIMIT"
+      }
+    }
+  },
+  "off": {
+    "count": 120,
+    "products": [
+      {
+        "code": "0749826003207",
+        "product_name": "Pure protien",
+        "brands": "Pure Protein",
+        "serving_size": "1 bar (50 g)",
+        "serving_quantity": 50,
+        "nutriments": {
+          "energy-kcal_100g": 400,
+          "energy_100g": 1673,
+          "proteins_100g": 40,
+          "carbohydrates_100g": 34,
+          "fat_100g": 14,
+          "fiber_100g": 2,
+          "sugars_100g": 12,
+          "sodium_100g": 0.4,
+          "energy-kcal_serving": 200,
+          "energy_serving": 836
+        }
+      },
+      {
+        "code": "0686207006153",
+        "product_name": "Crispy Dark Chocolate Almond Snack Bar",
+        "brands": "Simply Protien",
+        "serving_size": "40 g",
+        "serving_quantity": 40,
+        "nutriments": {
+          "energy-kcal_100g": 400,
+          "energy_100g": 1673,
+          "proteins_100g": 32.5,
+          "carbohydrates_100g": 42.5,
+          "fat_100g": 17.5,
+          "fiber_100g": 20,
+          "sugars_100g": 5,
+          "sodium_100g": 0.5,
+          "energy-kcal_serving": 160,
+          "energy_serving": 669
+        }
+      },
+      {
+        "code": "10607565",
+        "product_name": "Wholefood protien snack bar",
+        "nutriments": {
+          "energy-kcal_100g": 353.33333333333,
+          "energy_100g": 1478,
+          "proteins_100g": 31.222222222222,
+          "carbohydrates_100g": 37.088888888889,
+          "fat_100g": 8.8444444444444,
+          "sugars_100g": 15.088888888889,
+          "sodium_100g": 0
+        }
+      },
+      {
+        "code": "0753656719597",
+        "product_name": "Thin Mint Protien Bars",
+        "brands": "Think! High Protien",
+        "serving_size": "1 serving (60 g)",
+        "serving_quantity": 60,
+        "nutriments": {
+          "energy-kcal_100g": 366.666666666667,
+          "energy_100g": 1705,
+          "proteins_100g": 33.3333333333333,
+          "carbohydrates_100g": 40,
+          "fat_100g": 11.6666666666667,
+          "fiber_100g": 3.33333333333333,
+          "sugars_100g": 1.66666666666667,
+          "sodium_100g": 0.333333333333333,
+          "energy-kcal_serving": 220,
+          "energy_serving": 1020
+        }
+      },
+      {
+        "code": "0788434103978",
+        "product_name": "ONE S'mores",
+        "brands": "ONE",
+        "serving_size": "1 bar (60 g)",
+        "serving_quantity": 60,
+        "nutriments": {
+          "energy-kcal_100g": 350,
+          "energy_100g": 1813.33333333333,
+          "proteins_100g": 33.3333333333333,
+          "carbohydrates_100g": 41.6666666666667,
+          "fat_100g": 11.6666666666667,
+          "fiber_100g": 13.3333333333333,
+          "sugars_100g": 1.66666666666667,
+          "sodium_100g": 0.266666666666667,
+          "energy-kcal_serving": 210,
+          "energy_serving": 1090
+        }
+      },
+      {
+        "code": "0686207406144",
+        "product_name": "Snack Bar - Peanut Butter Chocolate",
+        "brands": "Simply Protein",
+        "serving_size": "1 serving (40 g)",
+        "serving_quantity": 40,
+        "nutriments": {
+          "energy-kcal_100g": 425,
+          "energy_100g": 2027.5,
+          "proteins_100g": 30,
+          "carbohydrates_100g": 37.5,
+          "fat_100g": 20,
+          "fiber_100g": 17.5,
+          "sugars_100g": 5,
+          "sodium_100g": 0.375,
+          "energy-kcal_serving": 170,
+          "energy_serving": 811
+        }
+      },
+      {
+        "code": "0628250431032",
+        "product_name": "Raspberry Apricot, Cricket protein Energy Bar",
+        "brands": "Näak",
+        "serving_size": "50 g",
+        "serving_quantity": 50,
+        "nutriments": {
+          "energy-kcal_100g": 360,
+          "energy_100g": 1680,
+          "proteins_100g": 12,
+          "carbohydrates_100g": 56,
+          "fat_100g": 12,
+          "fiber_100g": 10,
+          "sugars_100g": 28,
+          "sodium_100g": 0.36,
+          "energy-kcal_serving": 180,
+          "energy_serving": 840
+        }
+      },
+      {
+        "code": "0628250431018",
+        "product_name": "Banana Chocolate Cricket protein Energy bar",
+        "brands": "Näak",
+        "nutriments": {
+          "energy-kcal_100g": 360,
+          "energy_100g": 1634,
+          "proteins_100g": 14,
+          "carbohydrates_100g": 56,
+          "fat_100g": 12,
+          "sugars_100g": 34,
+          "sodium_100g": 0.36
+        }
+      },
+      {
+        "code": "6224010103047",
+        "product_name": "Iso whey protien bar",
+        "brands": "Zero",
+        "serving_size": "1 Bar (70 g)",
+        "serving_quantity": 70,
+        "nutriments": {
+          "energy-kcal_100g": 310,
+          "energy_100g": 1297,
+          "proteins_100g": 34.2857142857143,
+          "carbohydrates_100g": 39.2857142857143,
+          "fat_100g": 5.71428571428571,
+          "fiber_100g": 11.4285714285714,
+          "sodium_100g": 0.175714285714286,
+          "energy-kcal_serving": 217,
+          "energy_serving": 908
+        }
+      },
+      {
+        "code": "0851724008304",
+        "product_name": "Fulfil vitamin and protien bar",
+        "nutriments": {
+          "energy-kcal_100g": 400,
+          "energy_100g": 1673,
+          "proteins_100g": 37.5,
+          "carbohydrates_100g": 35,
+          "fat_100g": 17.5,
+          "fiber_100g": 0,
+          "sugars_100g": 17.5,
+          "sodium_100g": 0.2375
+        }
+      },
+      {
+        "code": "0602652434761",
+        "product_name": "Sweet & Salty Caramel Peanut Crisp",
+        "brands": "KIND PROTEIN MAX",
+        "serving_size": "1 bar (62 g)",
+        "serving_quantity": 62,
+        "nutriments": {
+          "energy-kcal_100g": 387.096774193548,
+          "energy_100g": 1619.35483870968,
+          "proteins_100g": 32.258064516129,
+          "carbohydrates_100g": 38.7096774193548,
+          "fat_100g": 20.9677419354839,
+          "fiber_100g": 16.1290322580645,
+          "sugars_100g": 1.61290322580645,
+          "sodium_100g": 0.306451612903226,
+          "energy-kcal_serving": 240,
+          "energy_serving": 1000
+        }
+      },
+      {
+        "code": "0753656719573",
+        "product_name": "Chocolate Mint Protien Bar",
+        "brands": "Think",
+        "serving_size": "1 bar (60 g)",
+        "serving_quantity": 60,
+        "nutriments": {
+          "energy-kcal_100g": 383.333333333333,
+          "energy_100g": 1603,
+          "proteins_100g": 33.3333333333333,
+          "carbohydrates_100g": 40,
+          "fat_100g": 11.6666666666667,
+          "fiber_100g": 3.33333333333333,
+          "sugars_100g": 0,
+          "sodium_100g": 0.333333333333333,
+          "energy-kcal_serving": 230,
+          "energy_serving": 962
+        }
+      },
+      {
+        "code": "9416050685356",
+        "product_name": "Protien Oat Bakes",
+        "brands": "Mother Earth",
+        "serving_size": "1 portion (40 g)",
+        "serving_quantity": 40,
+        "nutriments": {
+          "energy-kcal_100g": 455,
+          "energy_100g": 1903,
+          "proteins_100g": 17.5,
+          "carbohydrates_100g": 42.5,
+          "fat_100g": 22.75,
+          "fiber_100g": 5.25,
+          "sugars_100g": 20.5,
+          "sodium_100g": 0.3775,
+          "energy-kcal_serving": 182,
+          "energy_serving": 761
+        }
+      },
+      {
+        "code": "6224001925221",
+        "product_name": "Cookies & Cream Protien Bar",
+        "brands": "Evolve Pharma",
+        "serving_size": "70 g",
+        "serving_quantity": 70,
+        "nutriments": {
+          "energy-kcal_100g": 324.285714285714,
+          "energy_100g": 1356,
+          "proteins_100g": 34.2857142857143,
+          "carbohydrates_100g": 40,
+          "fat_100g": 7.14285714285714,
+          "fiber_100g": 12.1428571428571,
+          "sugars_100g": 2.14285714285714,
+          "sodium_100g": 0.175714285714286,
+          "energy-kcal_serving": 227,
+          "energy_serving": 949
+        }
+      },
+      {
+        "code": "0643843715191",
+        "product_name": "Protein bar",
+        "brands": "Premiet protien",
+        "serving_size": "1 BAR (72 g)",
+        "serving_quantity": 72,
+        "nutriments": {
+          "energy-kcal_100g": 403,
+          "energy_100g": 1686,
+          "proteins_100g": 41.67,
+          "carbohydrates_100g": 34.72,
+          "fat_100g": 11.11,
+          "fiber_100g": 4.2,
+          "sugars_100g": 12.5,
+          "sodium_100g": 0.556,
+          "energy-kcal_serving": 290,
+          "energy_serving": 1210
+        }
+      },
+      {
+        "code": "03805503",
+        "product_name": "12 g protien meal bars",
+        "serving_size": "1 BAR (45 g)",
+        "serving_quantity": 45,
+        "nutriments": {
+          "energy-kcal_100g": 377.77777777778,
+          "energy_100g": 1580,
+          "proteins_100g": 26.666666666667,
+          "carbohydrates_100g": 51.111111111111,
+          "fat_100g": 10,
+          "fiber_100g": 11.1,
+          "sugars_100g": 31.111111111111,
+          "sodium_100g": 0.44444444444444,
+          "energy-kcal_serving": 170,
+          "energy_serving": 711
+        }
+      },
+      {
+        "code": "0643843716853",
+        "product_name": "Premier protien chocolate brownie bar",
+        "brands": "Premier Protein",
+        "serving_size": "1 BAR (59 g)",
+        "serving_quantity": 59,
+        "nutriments": {
+          "energy-kcal_100g": 389.83050847458,
+          "energy_100g": 1631,
+          "proteins_100g": 33.898305084746,
+          "carbohydrates_100g": 33.898305084746,
+          "fat_100g": 16.949152542373,
+          "fiber_100g": 3.4,
+          "sugars_100g": 3.3898305084746,
+          "sodium_100g": 0.28813559322034,
+          "polyols_100g": 14,
+          "energy-kcal_serving": 230,
+          "energy_serving": 962
+        }
+      },
+      {
+        "code": "0645312110148",
+        "product_name": "Chocolate orange protien flapjack bar",
+        "nutriments": {
+          "energy-kcal_100g": 256,
+          "energy_100g": 959,
+          "proteins_100g": 15,
+          "carbohydrates_100g": 24,
+          "fat_100g": 8,
+          "sugars_100g": 9,
+          "sodium_100g": 0.160000002384184
+        }
+      },
+      {
+        "code": "5060119294399",
+        "product_name": "Protien bar",
+        "nutriments": {
+          "energy-kcal_100g": 361,
+          "energy_100g": 1571.79998588562,
+          "proteins_100g": 25,
+          "carbohydrates_100g": 47,
+          "fat_100g": 9.3999996185303,
+          "sugars_100g": 2.5999999046326,
+          "sodium_100g": 0.51199998855592
+        }
+      },
+      {
+        "code": "9300695007072",
+        "product_name": "Protien",
+        "brands": "Nature Valley",
+        "nutriments": {
+          "energy-kcal_100g": 485.25,
+          "energy_100g": 2030,
+          "proteins_100g": 25.5,
+          "carbohydrates_100g": 21.5,
+          "fat_100g": 30,
+          "sugars_100g": 16.5,
+          "sodium_100g": 0.39
+        }
+      }
+    ]
+  }
+}
