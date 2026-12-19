@@ -34,7 +34,11 @@ import type { CommunityNotificationsService } from '../../src/community/notifica
 import type { ExecutionContext } from '@nestjs/common';
 import { incomingLinkPath, resolveAppLink } from '../utils/phone-link-routes';
 
-const SWITCHES = ['FEATURE_COMMUNITY_DM', 'FEATURE_COMMUNITY_API', 'FEATURE_COMMUNITY_PUSH'] as const;
+const SWITCHES = [
+  'FEATURE_COMMUNITY_DM',
+  'FEATURE_COMMUNITY_API',
+  'FEATURE_COMMUNITY_PUSH',
+] as const;
 const saved: Record<string, string | undefined> = {};
 beforeAll(() => {
   for (const k of SWITCHES) {
@@ -51,8 +55,16 @@ afterAll(() => {
 
 const stub = <T>(v: unknown): T => v as T;
 
-interface Ping { people: string[]; payload: Record<string, unknown> }
-interface Push { recipientId: string; deepLink?: string; otherUserId?: string; targetId: string }
+interface Ping {
+  people: string[];
+  payload: Record<string, unknown>;
+}
+interface Push {
+  recipientId: string;
+  deepLink?: string;
+  otherUserId?: string;
+  targetId: string;
+}
 
 interface World extends AccessWorld {
   dms: CommunityDmsService;
@@ -76,9 +88,18 @@ async function world(): Promise<World> {
   const pings: Ping[] = [];
   const pushes: Push[] = [];
   const realtime = stub<CommunityRealtimeService>({
-    channels: { cohort: () => 'cohort', workspace: () => 'workspace', user: () => 'user', moderation: () => 'moderation' },
+    channels: {
+      cohort: () => 'cohort',
+      workspace: () => 'workspace',
+      user: () => 'user',
+      moderation: () => 'moderation',
+    },
     cohortShard: () => 0,
-    broadcastCommunityEvent: async (audience: { people?: string[] }, _event: string, payload: Record<string, unknown>) => {
+    broadcastCommunityEvent: async (
+      audience: { people?: string[] },
+      _event: string,
+      payload: Record<string, unknown>,
+    ) => {
       pings.push({ people: audience.people ?? [], payload });
     },
   });
@@ -88,32 +109,66 @@ async function world(): Promise<World> {
       pushes.push(p);
     },
   });
-  const dms = new CommunityDmsService(access, new CommunityDmsRepository(prisma), realtime, push, w.safety);
-  const ack = new AckService(new AckRepository(prisma), access, stub<AnalyticsService>({ capture: () => undefined }), w.safety);
-  const reactions = new CommunityReactionsService(access, new CommunityReactionsRepository(prisma), new CommunityMessagesRepository(prisma),
-    new CommunityPostsRepository(prisma), realtime, w.safety);
-  const ws = w.db.table('communityWorkspace').find((r) => r.id === w.wsId) as unknown as { dm_enabled_default: boolean };
+  const dms = new CommunityDmsService(
+    access,
+    new CommunityDmsRepository(prisma),
+    realtime,
+    push,
+    w.safety,
+  );
+  const ack = new AckService(
+    new AckRepository(prisma),
+    access,
+    stub<AnalyticsService>({ capture: () => undefined }),
+    w.safety,
+  );
+  const reactions = new CommunityReactionsService(
+    access,
+    new CommunityReactionsRepository(prisma),
+    new CommunityMessagesRepository(prisma),
+    new CommunityPostsRepository(prisma),
+    realtime,
+    w.safety,
+  );
+  const ws = w.db.table('communityWorkspace').find((r) => r.id === w.wsId) as unknown as {
+    dm_enabled_default: boolean;
+  };
   const user = (role: string, name: string, coachId: string | null) =>
     stub<User>(w.db.seed('user', { role, name, deleted_at: null, coach_id: coachId }));
   const otherCoach = w.db.table('user').find((u) => u.name === 'Coach Two') as unknown as User;
   const row = (u: User, role: string, status = 'active') => {
     w.db.seed('communityMembership', {
-      workspace_id: w.wsId, cohort_id: w.cohortId, user_id: u.id, status, role, dm_enabled: null,
+      workspace_id: w.wsId,
+      cohort_id: w.cohortId,
+      user_id: u.id,
+      status,
+      role,
+      dm_enabled: null,
       removed_at: status === 'removed' ? new Date() : null,
     });
   };
   const dm = (from: User, to: User, body = 'See you at the session') =>
     w.db.seed('communityMessage', {
-      workspace_id: w.wsId, scope: 'dm', kind: 'text', dm_key: CommunityDmsRepository.dmKey(w.wsId, from.id, to.id),
-      sender_id: from.id, recipient_user_id: to.id, body, visibility: 'active',
+      workspace_id: w.wsId,
+      scope: 'dm',
+      kind: 'text',
+      dm_key: CommunityDmsRepository.dmKey(w.wsId, from.id, to.id),
+      sender_id: from.id,
+      recipient_user_id: to.id,
+      body,
+      visibility: 'active',
     }).id as string;
   return { ...w, dms, ack, reactions, pings, pushes, ws, otherCoach, user, row, dm };
 }
 
 /** The status and code a DM call is refused with. */
 async function refusal(p: Promise<unknown>): Promise<[number, string | undefined]> {
-  const e: unknown = await p.then(() => null, (x: unknown) => x);
-  if (!(e instanceof HttpException)) throw new Error(`expected a refusal, got ${e === null ? 'success' : String(e)}`);
+  const e: unknown = await p.then(
+    () => null,
+    (x: unknown) => x,
+  );
+  if (!(e instanceof HttpException))
+    throw new Error(`expected a refusal, got ${e === null ? 'success' : String(e)}`);
   return [e.getStatus(), (e.getResponse() as { code?: string }).code];
 }
 const NOT_FOUND: [number, string] = [404, 'community.dm.not_found'];
@@ -121,7 +176,9 @@ const NOT_FOUND: [number, string] = [404, 'community.dm.not_found'];
 /** The other people of `u`'s DM list: none when the list itself answers 404 (base behaviour for the coach). */
 async function listed(w: World, u: User, limit?: string): Promise<string[]> {
   try {
-    return (await w.dms.listThreads(u, w.wsId, limit ? { limit } : {})).threads.map((t) => t.other_user_id);
+    return (await w.dms.listThreads(u, w.wsId, limit ? { limit } : {})).threads.map(
+      (t) => t.other_user_id,
+    );
   } catch (e) {
     if (e instanceof HttpException && e.getStatus() === 404) return [];
     throw e;
@@ -129,7 +186,12 @@ async function listed(w: World, u: User, limit?: string): Promise<string[]> {
 }
 
 /** open, read and send by `a` to `b` each answer `want`. */
-async function closedEveryWay(w: World, a: User, b: User, want: [number, string | undefined]): Promise<void> {
+async function closedEveryWay(
+  w: World,
+  a: User,
+  b: User,
+  want: [number, string | undefined],
+): Promise<void> {
   expect(await refusal(w.dms.openThread(a, w.wsId, b.id))).toEqual(want);
   expect(await refusal(w.dms.listThread(a, w.wsId, b.id, {}))).toEqual(want);
   expect(await refusal(w.dms.send(a, w.wsId, b.id, 'Checking in'))).toEqual(want);
@@ -154,8 +216,13 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     const fromCoach = w.dm(w.coach, w.viewer, 'Glad it helps');
     const open = await w.dms.openThread(w.coach, w.wsId, w.viewer.id);
     expect(open.thread.other_user_id).toBe(w.viewer.id);
-    expect(open.thread.thread_id).toBe(CommunityDmsRepository.dmKey(w.wsId, w.coach.id, w.viewer.id));
-    for (const [reader, other] of [[w.coach, w.viewer], [w.viewer, w.coach]] as const) {
+    expect(open.thread.thread_id).toBe(
+      CommunityDmsRepository.dmKey(w.wsId, w.coach.id, w.viewer.id),
+    );
+    for (const [reader, other] of [
+      [w.coach, w.viewer],
+      [w.viewer, w.coach],
+    ] as const) {
       const ids = (await w.dms.listThread(reader, w.wsId, other.id, {})).messages.map((m) => m.id);
       expect(ids.sort()).toEqual([fromClient, fromCoach].sort());
     }
@@ -177,12 +244,14 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     expect(w.pushes.map((p) => p.recipientId)).toEqual([w.coach.id]);
   });
 
-  it('5. the coach acknowledges and reacts to the client\'s DM to them', async () => {
+  it("5. the coach acknowledges and reacts to the client's DM to them", async () => {
     const id = w.dm(w.viewer, w.coach, 'Thanks for the plan');
     expect((await w.ack.applyTransition(w.coach, id, 'acked')).ack.state).toBe('acked');
     const state = await w.reactions.react(w.coach, 'message', id, '\u{1F44D}');
     expect(state.target_id).toBe(id);
-    expect(w.db.table('communityResponse').filter((r) => r.target_id === id && r.user_id === w.coach.id)).toHaveLength(1);
+    expect(
+      w.db.table('communityResponse').filter((r) => r.target_id === id && r.user_id === w.coach.id),
+    ).toHaveLength(1);
   });
 
   it('7. a keyed resend by the coach answers the first row, with no second ping or push (SEND-ONCE)', async () => {
@@ -195,23 +264,31 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     expect(w.pushes).toHaveLength(1);
   });
 
-  it('8. a DM between two clients of the coach: not in the coach\'s list, not in the coach\'s thread reads, no ack or reaction', async () => {
+  it("8. a DM between two clients of the coach: not in the coach's list, not in the coach's thread reads, no ack or reaction", async () => {
     const between = w.dm(w.viewer, w.control, 'See you at the session');
     const own = w.dm(w.viewer, w.coach, 'Thanks for the plan');
     expect(await listed(w, w.coach)).not.toContain(w.control.id);
     for (const client of [w.viewer, w.control]) {
-      const ids = (await w.dms.listThread(w.coach, w.wsId, client.id, {})).messages.map((m) => m.id);
+      const ids = (await w.dms.listThread(w.coach, w.wsId, client.id, {})).messages.map(
+        (m) => m.id,
+      );
       expect(ids).not.toContain(between);
       expect(ids).toEqual(client === w.viewer ? [own] : []);
     }
-    expect(await refusal(w.ack.applyTransition(w.coach, between, 'acked'))).toEqual([404, 'community.ack.message_not_found']);
-    expect(await refusal(w.reactions.react(w.coach, 'message', between, '\u{1F44D}'))).toEqual([404, 'community.reaction.target_not_found']);
+    expect(await refusal(w.ack.applyTransition(w.coach, between, 'acked'))).toEqual([
+      404,
+      'community.ack.message_not_found',
+    ]);
+    expect(await refusal(w.reactions.react(w.coach, 'message', between, '\u{1F44D}'))).toEqual([
+      404,
+      'community.reaction.target_not_found',
+    ]);
   });
 
   // #203-E49 (203-D12, COMMUNITY-DM-RULES-BE): another coach's student who holds an active row here and a DM thread
   // with this coach is, by operator ruling R-a, a former client who keeps that thread; the co-coach and assistant rows
   // stay as before.
-  it('9. a co-coach row and an assistant row: never listed, 404 both ways; another coach\'s student with a row here and a thread keeps it', async () => {
+  it("9. a co-coach row and an assistant row: never listed, 404 both ways; another coach's student with a row here and a thread keeps it", async () => {
     const theirStudent = w.user('student', 'Other Client', w.otherCoach.id);
     w.row(theirStudent, 'student');
     const coCoach = w.user('coach', 'Co Coach', null);
@@ -233,7 +310,7 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     await expect(w.dms.openThread(theirStudent, w.wsId, w.coach.id)).resolves.toBeDefined();
   });
 
-  it('10. another coach passing this community\'s id, with their own client holding an assistant row here: 404 everywhere', async () => {
+  it("10. another coach passing this community's id, with their own client holding an assistant row here: 404 everywhere", async () => {
     const theirClient = w.user('student', 'Their Client', w.otherCoach.id);
     w.row(theirClient, 'assistant');
     const id = w.dm(theirClient, w.otherCoach, 'Quick question');
@@ -243,8 +320,14 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     await closedEveryWay(w, theirClient, w.otherCoach, NOT_FOUND);
     // this community's own client cannot write to a coach who does not run it either
     await closedEveryWay(w, w.viewer, w.otherCoach, NOT_FOUND);
-    expect(await refusal(w.ack.applyTransition(w.otherCoach, id, 'acked'))).toEqual([404, 'community.ack.message_not_found']);
-    expect(await refusal(w.reactions.react(w.otherCoach, 'message', id, '\u{1F44D}'))).toEqual([404, 'community.reaction.target_not_found']);
+    expect(await refusal(w.ack.applyTransition(w.otherCoach, id, 'acked'))).toEqual([
+      404,
+      'community.ack.message_not_found',
+    ]);
+    expect(await refusal(w.reactions.react(w.otherCoach, 'message', id, '\u{1F44D}'))).toEqual([
+      404,
+      'community.reaction.target_not_found',
+    ]);
   });
 
   // #203-E49 (203-D12, COMMUNITY-DM-RULES-BE): the owner's newer rule. A client who moved to another coach and still
@@ -254,7 +337,10 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     w.dm(mover, w.coach, 'Thanks for everything');
     (mover as { coach_id: string | null }).coach_id = w.otherCoach.id;
     expect(await listed(w, w.coach)).toContain(mover.id);
-    for (const [a, b] of [[w.coach, mover], [mover, w.coach]] as const) {
+    for (const [a, b] of [
+      [w.coach, mover],
+      [mover, w.coach],
+    ] as const) {
       await expect(w.dms.openThread(a, w.wsId, b.id)).resolves.toBeDefined();
       await expect(w.dms.listThread(a, w.wsId, b.id, {})).resolves.toBeDefined();
       await expect(w.dms.send(a, w.wsId, b.id, 'Checking in')).resolves.toBeDefined();
@@ -263,7 +349,11 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
 
   it('12. a roster client who is banned, removed, or never opened Community: open, read and send 404; banned off the list', async () => {
     const banned = w.member('Banned Client');
-    w.db.seed('communityWorkspaceBan', { workspace_id: w.wsId, user_id: banned.id, lifted_at: null });
+    w.db.seed('communityWorkspaceBan', {
+      workspace_id: w.wsId,
+      user_id: banned.id,
+      lifted_at: null,
+    });
     const removed = w.user('student', 'Removed Client', w.coach.id);
     w.row(removed, 'student', 'removed');
     const noRow = w.user('student', 'New Client', w.coach.id);
@@ -278,18 +368,34 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
   it.each([
     ['the coach blocked the client', true],
     ['the client blocked the coach', false],
-  ])('13. %s: dropped from both lists; open answers 403 blocked_by_you or blocked_by_them', async (_label, coachBlocks) => {
-    w.dm(w.viewer, w.coach, 'Thanks for the plan');
-    w.db.seed('userBlock', coachBlocks
-      ? { blocker_id: w.coach.id, blocked_id: w.viewer.id }
-      : { blocker_id: w.viewer.id, blocked_id: w.coach.id });
-    expect(await listed(w, w.coach)).not.toContain(w.viewer.id);
-    expect(await listed(w, w.viewer)).not.toContain(w.coach.id);
-    const coachGets = coachBlocks ? 'community.dm.blocked_by_you' : 'community.dm.blocked_by_them';
-    const clientGets = coachBlocks ? 'community.dm.blocked_by_them' : 'community.dm.blocked_by_you';
-    expect(await refusal(w.dms.openThread(w.coach, w.wsId, w.viewer.id))).toEqual([403, coachGets]);
-    expect(await refusal(w.dms.openThread(w.viewer, w.wsId, w.coach.id))).toEqual([403, clientGets]);
-  });
+  ])(
+    '13. %s: dropped from both lists; open answers 403 blocked_by_you or blocked_by_them',
+    async (_label, coachBlocks) => {
+      w.dm(w.viewer, w.coach, 'Thanks for the plan');
+      w.db.seed(
+        'userBlock',
+        coachBlocks
+          ? { blocker_id: w.coach.id, blocked_id: w.viewer.id }
+          : { blocker_id: w.viewer.id, blocked_id: w.coach.id },
+      );
+      expect(await listed(w, w.coach)).not.toContain(w.viewer.id);
+      expect(await listed(w, w.viewer)).not.toContain(w.coach.id);
+      const coachGets = coachBlocks
+        ? 'community.dm.blocked_by_you'
+        : 'community.dm.blocked_by_them';
+      const clientGets = coachBlocks
+        ? 'community.dm.blocked_by_them'
+        : 'community.dm.blocked_by_you';
+      expect(await refusal(w.dms.openThread(w.coach, w.wsId, w.viewer.id))).toEqual([
+        403,
+        coachGets,
+      ]);
+      expect(await refusal(w.dms.openThread(w.viewer, w.wsId, w.coach.id))).toEqual([
+        403,
+        clientGets,
+      ]);
+    },
+  );
 
   it('14a. dm_enabled_default false: the coach gets 403 community.dm.disabled on every route', async () => {
     w.ws.dm_enabled_default = false;
@@ -298,10 +404,15 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     await closedEveryWay(w, w.coach, w.viewer, DISABLED);
   });
 
-  it('14b. the client\'s own dm_enabled false refuses the coach\'s send with 403', async () => {
-    const m = w.db.table('communityMembership').find((r) => r.user_id === w.viewer.id) as { dm_enabled: boolean | null };
+  it("14b. the client's own dm_enabled false refuses the coach's send with 403", async () => {
+    const m = w.db.table('communityMembership').find((r) => r.user_id === w.viewer.id) as {
+      dm_enabled: boolean | null;
+    };
     m.dm_enabled = false;
-    expect(await refusal(w.dms.send(w.coach, w.wsId, w.viewer.id, 'Glad it helps'))).toEqual([403, 'community.dm.disabled']);
+    expect(await refusal(w.dms.send(w.coach, w.wsId, w.viewer.id, 'Glad it helps'))).toEqual([
+      403,
+      'community.dm.disabled',
+    ]);
     expect(w.pushes).toHaveLength(0);
   });
 
@@ -309,7 +420,9 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     delete process.env.FEATURE_COMMUNITY_DM;
     try {
       const guard = new CommunityDmEnabledGuard();
-      const ctx = stub<ExecutionContext>({ switchToHttp: () => ({ getRequest: () => ({ user: w.coach }) }) });
+      const ctx = stub<ExecutionContext>({
+        switchToHttp: () => ({ getRequest: () => ({ user: w.coach }) }),
+      });
       let status = 0;
       try {
         guard.canActivate(ctx);
@@ -322,7 +435,7 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
     }
   });
 
-  it('15. client to client, the platform owner role and a sub-coach: today\'s answers', async () => {
+  it("15. client to client, the platform owner role and a sub-coach: today's answers", async () => {
     const sent = await w.dms.send(w.viewer, w.wsId, w.control.id, 'See you at the session');
     expect(sent.message.recipient_user_id).toBe(w.control.id);
     expect(await listed(w, w.control)).toEqual([w.viewer.id]);
@@ -355,20 +468,27 @@ describe('COACH-DM-BE part 1: the workspace coach and their own client in commun
 });
 
 describe('COACH-DM-BE part 2: the Studio list row, no new field', () => {
-  it('a coach\'s row for a roster thread carries other_user_id and last_message_at (the newest message\'s time), and nothing new', async () => {
+  it("a coach's row for a roster thread carries other_user_id and last_message_at (the newest message's time), and nothing new but DM-PARITY-READ-BE's unread_count", async () => {
     const w = await world();
     w.dm(w.viewer, w.coach, 'Thanks for the plan');
     const newest = w.dm(w.coach, w.viewer, 'Glad it helps');
-    const at = (w.db.table('communityMessage').find((m) => m.id === newest)?.created_at as Date).toISOString();
+    const at = (
+      w.db.table('communityMessage').find((m) => m.id === newest)?.created_at as Date
+    ).toISOString();
     const { threads } = await w.dms.listThreads(w.coach, w.wsId, {});
-    expect(threads).toEqual([{
-      thread_id: CommunityDmsRepository.dmKey(w.wsId, w.coach.id, w.viewer.id),
-      workspace_id: w.wsId,
-      other_user_id: w.viewer.id,
-      created_at: null,
-      last_message_at: at,
-      other_display_name: 'Viewer Member',
-    }]);
+    expect(threads).toEqual([
+      {
+        thread_id: CommunityDmsRepository.dmKey(w.wsId, w.coach.id, w.viewer.id),
+        workspace_id: w.wsId,
+        other_user_id: w.viewer.id,
+        created_at: null,
+        last_message_at: at,
+        other_display_name: 'Viewer Member',
+        // DM-PARITY-READ-BE (203-D67): the coach has no read line yet, so the viewer's one message is unread; the
+        // coach's own answer never counts.
+        unread_count: 1,
+      },
+    ]);
   });
 });
 
@@ -391,18 +511,24 @@ describe('COACH-DM-BE part 3: the DM push link is the one the phone reads', () =
     w = await world();
   });
 
-  it('3 (link). the coach\'s DM push to the client carries tgp://community/dm/<coach id>, never the thread key', async () => {
+  it("3 (link). the coach's DM push to the client carries tgp://community/dm/<coach id>, never the thread key", async () => {
     await w.dms.send(w.coach, w.wsId, w.viewer.id, 'Glad it helps');
-    expect(w.pushes.map((p) => [p.recipientId, p.deepLink])).toEqual([[w.viewer.id, `tgp://community/dm/${w.coach.id}?workspace=${w.wsId}`]]);
-    expect(w.pushes[0].deepLink).not.toContain(CommunityDmsRepository.dmKey(w.wsId, w.coach.id, w.viewer.id));
+    expect(w.pushes.map((p) => [p.recipientId, p.deepLink])).toEqual([
+      [w.viewer.id, `tgp://community/dm/${w.coach.id}?workspace=${w.wsId}`],
+    ]);
+    expect(w.pushes[0].deepLink).not.toContain(
+      CommunityDmsRepository.dmKey(w.wsId, w.coach.id, w.viewer.id),
+    );
   });
 
-  it('4 (link). the client\'s DM push to their coach carries tgp://community/dm/<client id>', async () => {
+  it("4 (link). the client's DM push to their coach carries tgp://community/dm/<client id>", async () => {
     await w.dms.send(w.viewer, w.wsId, w.coach.id, 'Thanks for the plan');
-    expect(w.pushes.map((p) => [p.recipientId, p.deepLink])).toEqual([[w.coach.id, `tgp://community/dm/${w.viewer.id}?workspace=${w.wsId}`]]);
+    expect(w.pushes.map((p) => [p.recipientId, p.deepLink])).toEqual([
+      [w.coach.id, `tgp://community/dm/${w.viewer.id}?workspace=${w.wsId}`],
+    ]);
   });
 
-  it('6. a client recipient\'s link resolves through the copied phone parse to CommunityDmThread {recipientId: sender}', async () => {
+  it("6. a client recipient's link resolves through the copied phone parse to CommunityDmThread {recipientId: sender}", async () => {
     await w.dms.send(w.coach, w.wsId, w.viewer.id, 'Glad it helps');
     await w.dms.send(w.control, w.wsId, w.viewer.id, 'See you at the session');
     expect(w.pushes.map((p) => phoneDmTarget(p.deepLink ?? ''))).toEqual([
