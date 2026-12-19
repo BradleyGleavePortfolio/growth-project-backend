@@ -1,0 +1,2027 @@
+{
+  "about": "FOOD-BAR-SET-R (agent 203, #ALM-E94 d90 op 3): the food search bar. Brand, store, restaurant chain and misspelled searches, each with the label's portion, kcal and protein as read on source.read_on, on the brand's own page or from a dated USDA FoodData Central record (source.label quotes what was read; a USDA row names USDA in source.label and portion.grams_from). kcal is the label's kcal for portion.grams. A row scores when FoodService.search's first result meets name_rule (every 'all' pattern and no 'none' pattern, case-insensitive, on name + brand) and its kcal for portion.grams is within 10% of kcal (test/rls/food-bar.spec.ts, food-score.spec.ts's grading). Protein is a label fact, not graded.",
+  "groups": {
+    "brand": "a brand's packaged food, typed with the brand's name",
+    "store": "a store's own brand, typed with the store's name (365 by Whole Foods Market; Kirkland Signature by Costco)",
+    "chain": "a restaurant chain's menu item",
+    "misspelled": "one typo of a brand, store or chain row; it carries that row's facts (misspelling_of)"
+  },
+  "portions": "A drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g. A label giving fl oz or oz only is converted (1 fl oz = 29.5735 mL, 1 oz = 28.3495 g); portion.grams_from says so.",
+  "requests": "The URLs the row's search sends, taken from the spec's stub on a dry run (bar/record.py): the 61 rows of 12-10 at base e7bc67f1, the same at base 06dbe5ef (a dry run of all 69 rows there sent the same 122 URLs; src/food/food.service.ts is the same blob at both), the 8 rows added on 12-10 by OR-1210-13 and OR-1210-14 at base 06dbe5ef. A row is recorded once each has a saved answer; the 'without outside services' row's Open Food Facts request is refused by the spec (403) and never saved.",
+  "usda_records": {
+    "branded": "Kirkland Signature rows (s13 to s15, m19): USDA FoodData Central Branded Foods, release 2026-10-29, the brand owner's label submission per record (labelNutrients and servingSize). File FoodData_Central_branded_food_json_2026-10-29.zip from https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_json_2026-10-29.zip: 195,941,393 bytes, sha256 149e0bce3477e90953d90b65b1af69b16407bfadc86926a9f4e16ba7dc227f4e, Last-Modified Wed, 28 Oct 2026 18:48:18 GMT; read with one GET at 01:37 UTC 12-11 (17:37 PST 12-10), as a stream (unzip -p, one food a line), never committed, deleted after use. It holds 143 records naming Kirkland or Costco, 142 with a serving in grams or mL and calories.",
+    "sr_legacy": "McDonald's rows (c19 to c21, m18): the USDA SR Legacy records our catalog file holds (prisma/data/usda-foods.jsonl.gz, built from FoodData_Central_sr_legacy_food_csv_2018-04.zip, release April 2018; a record carries no date of its own): kcal and protein per 100 g times the record's serving weight. The catalog has no medium fries or 10-piece record, so the nearest ones are used (OR-1210-14 point 3)."
+  },
+  "left_out": "Rows the PLAN left out because the brand's own page could not be read or gives no grams: Trader Joe's, H-E-B, In-N-Out, Walmart, Sam's Club, Meijer, Panda Express, Panera, KFC, Shake Shack, CAVA, Jersey Mike's, Dairy Queen, Raising Cane's (bot walls); Taco Bell (calories only), Kodiak (no serving grams), Domino's (per ingredient). McDonald's and Kirkland Signature are in from dated USDA records (usda_records) instead of their own pages (mcdonalds.com answers 403; costco.com renders no product data to a plain request); McDonald's medium fries and 10-piece nuggets are left out (no such record in the catalog).",
+  "rows": [
+    {
+      "id": "b01",
+      "typed": "fairlife protein shake",
+      "group": "brand",
+      "name_rule": {
+        "all": ["fairlife", "shake|nutrition plan"],
+        "none": ["core power"]
+      },
+      "portion": {
+        "text": "1 bottle (340 mL)",
+        "grams": 340,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 150,
+      "protein_g": 30,
+      "source": {
+        "url": "https://fairlife.com/nutrition-plan/chocolate/",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Plan Chocolate: Serving Size 1 bottle (340 mL); Calories 150; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protein%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:43:06Z"
+        }
+      ]
+    },
+    {
+      "id": "b02",
+      "typed": "fairlife nutrition plan vanilla",
+      "group": "brand",
+      "name_rule": {
+        "all": ["fairlife", "vanilla"],
+        "none": ["core power"]
+      },
+      "portion": {
+        "text": "1 bottle (340 mL)",
+        "grams": 340,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 150,
+      "protein_g": 30,
+      "source": {
+        "url": "https://fairlife.com/nutrition-plan/vanilla/",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Plan Vanilla: Serving Size 1 bottle (340 mL); Calories 150; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20nutrition%20plan%20vanilla&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:43:11Z"
+        }
+      ]
+    },
+    {
+      "id": "b03",
+      "typed": "core power chocolate",
+      "group": "brand",
+      "name_rule": {
+        "all": ["core power", "chocolate"],
+        "none": ["elite|42"]
+      },
+      "portion": {
+        "text": "1 bottle (14 fl oz, 414 mL)",
+        "grams": 414,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 170,
+      "protein_g": 26,
+      "source": {
+        "url": "https://fairlife.com/core-power/chocolate-protein-shake/",
+        "read_on": "2026-12-10",
+        "label": "Core Power Chocolate 26g: Serving Size 14 fl. oz. (414 mL); Calories 170; Protein 26g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20chocolate&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:43:15Z"
+        }
+      ]
+    },
+    {
+      "id": "b04",
+      "typed": "core power vanilla protein shake",
+      "group": "brand",
+      "name_rule": {
+        "all": ["core power", "vanilla"],
+        "none": ["elite|42"]
+      },
+      "portion": {
+        "text": "1 bottle (14 fl oz, 414 mL)",
+        "grams": 414,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 170,
+      "protein_g": 26,
+      "source": {
+        "url": "https://fairlife.com/core-power/vanilla-protein-shake/",
+        "read_on": "2026-12-10",
+        "label": "Core Power Vanilla 26g: Serving Size 14 fl. oz. (414 mL); Calories 170; Protein 26g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20vanilla%20protein%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20vanilla%20protein%20shake&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "b05",
+      "typed": "fairlife 2% milk",
+      "group": "brand",
+      "name_rule": {
+        "all": ["fairlife", "milk"],
+        "none": ["chocolate|whole|skim|fat free"]
+      },
+      "portion": {
+        "text": "1 cup (240 mL)",
+        "grams": 240,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 120,
+      "protein_g": 13,
+      "source": {
+        "url": "https://fairlife.com/ultra-filtered-milk/reduced-fat-2-percent-milk/",
+        "read_on": "2026-12-10",
+        "label": "2% Reduced Fat Ultra-Filtered Milk: Serving Size 1 cup (240ml); Calories 120; Protein 13g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%202%25%20milk&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%202%25%20milk&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%202%25%20milk&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:43:26Z"
+        }
+      ]
+    },
+    {
+      "id": "b06",
+      "typed": "fairlife chocolate milk",
+      "group": "brand",
+      "name_rule": {
+        "all": ["fairlife", "chocolate", "milk"],
+        "none": ["core power|nutrition plan"]
+      },
+      "portion": {
+        "text": "1 cup (240 mL)",
+        "grams": 240,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 140,
+      "protein_g": 13,
+      "source": {
+        "url": "https://fairlife.com/ultra-filtered-milk/chocolate-milk/",
+        "read_on": "2026-12-10",
+        "label": "Chocolate Ultra-Filtered Milk: Serving Size 1 cup (240ml); Calories 140; Protein 13g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20chocolate%20milk&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20chocolate%20milk&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20chocolate%20milk&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:43:31Z"
+        }
+      ]
+    },
+    {
+      "id": "b07",
+      "typed": "premier protein shake",
+      "group": "brand",
+      "name_rule": {
+        "all": ["premier", "shake|drink"],
+        "none": ["powder|bar"]
+      },
+      "portion": {
+        "text": "1 shake (11.5 fl oz, 340 mL)",
+        "grams": 340,
+        "grams_from": "label gives fl oz only: mL = fl oz x 29.5735, then 1 g per mL"
+      },
+      "kcal": 160,
+      "protein_g": 30,
+      "source": {
+        "url": "https://www.premierprotein.com/products/chocolate-shake",
+        "read_on": "2026-12-10",
+        "label": "Chocolate Protein Shake: Serving Size 1 Shake (11.5 fl oz); Calories 160; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20shake&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "b08",
+      "typed": "premier protein vanilla shake",
+      "group": "brand",
+      "name_rule": {
+        "all": ["premier", "vanilla"],
+        "none": ["powder|bar"]
+      },
+      "portion": {
+        "text": "1 shake (11.5 fl oz, 340 mL)",
+        "grams": 340,
+        "grams_from": "label gives fl oz only: mL = fl oz x 29.5735, then 1 g per mL"
+      },
+      "kcal": 160,
+      "protein_g": 30,
+      "source": {
+        "url": "https://www.premierprotein.com/products/vanilla-shake",
+        "read_on": "2026-12-10",
+        "label": "Vanilla Protein Shake: Serving Size 1 Shake (11.5 fl oz); Calories 160; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20vanilla%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:43:43Z"
+        }
+      ]
+    },
+    {
+      "id": "b09",
+      "typed": "premier protein powder chocolate",
+      "group": "brand",
+      "name_rule": {
+        "all": ["premier", "powder"],
+        "none": []
+      },
+      "portion": {
+        "text": "2 scoops (41 g)",
+        "grams": 41
+      },
+      "kcal": 150,
+      "protein_g": 30,
+      "source": {
+        "url": "https://www.premierprotein.com/products/chocolate-milkshake-powder",
+        "read_on": "2026-12-10",
+        "label": "Chocolate Milkshake Protein Powder: Serving Size 2 Scoops (41g); Calories 150; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20powder%20chocolate&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20powder%20chocolate&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "b10",
+      "typed": "quest bar chocolate chip cookie dough",
+      "group": "brand",
+      "name_rule": {
+        "all": ["quest", "cookie dough"],
+        "none": ["mini|hero|cookie(?!.*dough)"]
+      },
+      "portion": {
+        "text": "1 bar (60 g)",
+        "grams": 60
+      },
+      "kcal": 190,
+      "protein_g": 21,
+      "source": {
+        "url": "https://www.questnutrition.com/products/chocolate-chip-cookie-dough-protein-bar",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Facts table: Serving size 1 bar (60g); Calories 190; Protein 21g (the page's product data block says 200; the label table is used)"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:43:53Z"
+        }
+      ]
+    },
+    {
+      "id": "b11",
+      "typed": "quest cookies and cream protein bar",
+      "group": "brand",
+      "name_rule": {
+        "all": ["quest", "cookies? (and|&|n) cream"],
+        "none": ["mini|hero"]
+      },
+      "portion": {
+        "text": "1 bar (60 g)",
+        "grams": 60
+      },
+      "kcal": 190,
+      "protein_g": 21,
+      "source": {
+        "url": "https://www.questnutrition.com/products/cookies-cream-protein-bar",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Facts table: Serving size 1 bar (60g); Calories 190; Protein 21g (the page's product data block says 200; the label table is used)"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20cookies%20and%20cream%20protein%20bar&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20cream%20protein%20bar&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "b12",
+      "typed": "quest birthday cake bar",
+      "group": "brand",
+      "name_rule": {
+        "all": ["quest", "birthday cake"],
+        "none": ["hero|cookie"]
+      },
+      "portion": {
+        "text": "1 bar (60 g)",
+        "grams": 60
+      },
+      "kcal": 180,
+      "protein_g": 20,
+      "source": {
+        "url": "https://www.questnutrition.com/products/birthday-cake-protein-bar",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Facts table: Serving size 1 bar (60g); Calories 180; Protein 20g (the page's product data block says 170; the label table is used)"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20birthday%20cake%20bar&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:04Z"
+        }
+      ]
+    },
+    {
+      "id": "b13",
+      "typed": "chobani vanilla greek yogurt",
+      "group": "brand",
+      "name_rule": {
+        "all": ["chobani", "vanilla"],
+        "none": ["flip|drink|creamer|zero|honey"]
+      },
+      "portion": {
+        "text": "1 cup (5.3 oz, 150 g)",
+        "grams": 150,
+        "grams_from": "label gives oz only: grams = oz x 28.3495"
+      },
+      "kcal": 110,
+      "protein_g": 12,
+      "source": {
+        "url": "https://www.chobani.com/products/yogurt-greek-vanilla-cup",
+        "read_on": "2026-12-10",
+        "label": "Vanilla Greek Yogurt cup: Serving size 5.3 oz; Calories 110; Protein 12g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobani%20vanilla%20greek%20yogurt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:09Z"
+        }
+      ]
+    },
+    {
+      "id": "b14",
+      "typed": "premier protein chocolate shake",
+      "group": "brand",
+      "without_outside_services": true,
+      "note": "\"without outside services\": run with Open Food Facts refusing (403); its USDA answer is our catalog file's, as for every row",
+      "name_rule": {
+        "all": ["premier", "chocolate"],
+        "none": ["powder|bar"]
+      },
+      "portion": {
+        "text": "1 shake (11.5 fl oz, 340 mL)",
+        "grams": 340,
+        "grams_from": "label gives fl oz only: mL = fl oz x 29.5735, then 1 g per mL"
+      },
+      "kcal": 160,
+      "protein_g": 30,
+      "source": {
+        "url": "https://www.premierprotein.com/products/chocolate-shake",
+        "read_on": "2026-12-10",
+        "label": "Chocolate Protein Shake: Serving Size 1 Shake (11.5 fl oz); Calories 160; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20chocolate%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20chocolate%20shake&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "s01",
+      "typed": "whole foods greek yogurt",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "greek", "yogurt"],
+        "none": ["vanilla|honey|bar|dressing|strawberry|blueberry"]
+      },
+      "portion": {
+        "text": "3/4 cup (170 g)",
+        "grams": 170
+      },
+      "kcal": 100,
+      "protein_g": 17,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-nonfat-plain-greek-yogurt-32-oz-b0d7j7595z",
+        "read_on": "2026-12-10",
+        "label": "365 Nonfat Plain Greek Yogurt: Serving size 3/4 cup (170g); Calories 100; Protein 17g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20greek%20yogurt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "s02",
+      "typed": "365 almond milk",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "almond"],
+        "none": ["vanilla|chocolate"]
+      },
+      "portion": {
+        "text": "1 cup (240 mL)",
+        "grams": 240,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 40,
+      "protein_g": 1,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-organic-unsweetened-almond-milk-64-fz-b074h6m4m4",
+        "read_on": "2026-12-10",
+        "label": "365 Organic Unsweetened Almond Milk: Serving size 1 cup (8 fl oz/240ml); Calories 40; Protein 1g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almond%20milk&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almond%20milk&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "s03",
+      "typed": "365 cheese pizza",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "pizza"],
+        "none": ["pepperoni|sausage|blend"]
+      },
+      "portion": {
+        "text": "1 serving (113 g)",
+        "grams": 113
+      },
+      "kcal": 310,
+      "protein_g": 14,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-cheese-pizza-two-pack-25-oz-b0by1b8c4n",
+        "read_on": "2026-12-10",
+        "label": "365 Cheese Pizza Two Pack: Serving size 113g; Calories 310; Protein 14g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cheese%20pizza&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cheese%20pizza&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cheese%20pizza&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:26Z"
+        }
+      ]
+    },
+    {
+      "id": "s04",
+      "typed": "365 hummus",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "hummus"],
+        "none": ["garlic|jalape|red pepper|roasted"]
+      },
+      "portion": {
+        "text": "2 tbsp (30 g)",
+        "grams": 30
+      },
+      "kcal": 80,
+      "protein_g": 2,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-original-hummus-16-oz-b07fwj8cqq",
+        "read_on": "2026-12-10",
+        "label": "365 Original Hummus: Serving size 2 tbsp (30g); Calories 80; Protein 2g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20hummus&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:31Z"
+        }
+      ]
+    },
+    {
+      "id": "s05",
+      "typed": "365 cinnamon granola",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "granola"],
+        "none": ["bar"]
+      },
+      "portion": {
+        "text": "3/4 cup (58 g)",
+        "grams": 58
+      },
+      "kcal": 260,
+      "protein_g": 5,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-cinnamon-granola-12-oz-b0bnlv8wrb",
+        "read_on": "2026-12-10",
+        "label": "365 Cinnamon Granola: Serving size 3/4 cup (58g); Calories 260; Protein 5g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cinnamon%20granola&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:35Z"
+        }
+      ]
+    },
+    {
+      "id": "s06",
+      "typed": "365 tortilla chips",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "tortilla", "chip"],
+        "none": ["blue"]
+      },
+      "portion": {
+        "text": "1 oz (28 g)",
+        "grams": 28
+      },
+      "kcal": 130,
+      "protein_g": 2,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-365-by-whole-foods-market-organic-white-corn-tortilla-chips-12-ounce-b074h57s9z",
+        "read_on": "2026-12-10",
+        "label": "365 Organic White Corn Tortilla Chips: Serving size 1 oz (28g/about 12 chips); Calories 130; Protein 2g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20tortilla%20chips&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20tortilla%20chips&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20tortilla%20chips&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:40Z"
+        }
+      ]
+    },
+    {
+      "id": "s07",
+      "typed": "365 rolled oats",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "oat"],
+        "none": ["milk|bar|cookie"]
+      },
+      "portion": {
+        "text": "1/2 cup (40 g)",
+        "grams": 40
+      },
+      "kcal": 150,
+      "protein_g": 5,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-365-by-whole-foods-market-organic-old-fashioned-rolled-oats-18-ounce-b07nss4r6r",
+        "read_on": "2026-12-10",
+        "label": "365 Organic Old Fashioned Rolled Oats: Serving size 1/2 cup (40g); Calories 150; Protein 5g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20rolled%20oats&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20rolled%20oats&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20rolled%20oats&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:45Z"
+        }
+      ]
+    },
+    {
+      "id": "s08",
+      "typed": "365 cottage cheese",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "cottage"],
+        "none": ["low ?fat"]
+      },
+      "portion": {
+        "text": "1/2 cup (113 g)",
+        "grams": 113
+      },
+      "kcal": 110,
+      "protein_g": 12,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-365-by-whole-foods-market-organic-cottage-cheese-16-oz-b07fwc98wy",
+        "read_on": "2026-12-10",
+        "label": "365 Organic Cottage Cheese: Serving size 1/2 cup (113g); Calories 110; Protein 12g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20cheese&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20cheese&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20cheese&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:44:49Z"
+        }
+      ]
+    },
+    {
+      "id": "s09",
+      "typed": "365 vanilla ice cream",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "vanilla", "ice cream"],
+        "none": ["sandwich|bean|oat"]
+      },
+      "portion": {
+        "text": "2/3 cup (96 g)",
+        "grams": 96
+      },
+      "kcal": 200,
+      "protein_g": 4,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-vanilla-ice-cream-15-qt-b07fw2p8dg",
+        "read_on": "2026-12-10",
+        "label": "365 Vanilla Ice Cream: Serving size 2/3 cup (96g); Calories 200; Protein 4g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20vanilla%20ice%20cream&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20vanilla%20ice%20cream&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "s10",
+      "typed": "whole foods orange juice",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "orange"],
+        "none": ["pulp(?! ?free)|calcium"]
+      },
+      "portion": {
+        "text": "8 fl oz (240 mL)",
+        "grams": 240,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 110,
+      "protein_g": 2,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-no-pulp-orange-juice-52-fz-b0cxzbx3bp",
+        "read_on": "2026-12-10",
+        "label": "365 No Pulp Orange Juice: Serving size 8 fl oz (240ml); Calories 110; Protein 2g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20orange%20juice&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:45:00Z"
+        }
+      ]
+    },
+    {
+      "id": "s11",
+      "typed": "365 bean and cheese burrito",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "burrito"],
+        "none": ["breakfast|chicken"]
+      },
+      "portion": {
+        "text": "1 burrito (170 g)",
+        "grams": 170
+      },
+      "kcal": 350,
+      "protein_g": 13,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-bean-and-cheese-burrito-6-oz-b0d9kqclnr",
+        "read_on": "2026-12-10",
+        "label": "365 Bean and Cheese Burrito: Serving size 1 burrito (170g); Calories 350; Protein 13g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20bean%20and%20cheese%20burrito&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20bean%20and%20cheese%20burrito&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20bean%20and%20cheese%20burrito&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:45:04Z"
+        }
+      ]
+    },
+    {
+      "id": "s12",
+      "typed": "365 sprouted whole wheat bread",
+      "group": "store",
+      "name_rule": {
+        "all": ["365|whole foods", "bread"],
+        "none": ["honey"]
+      },
+      "portion": {
+        "text": "1 slice (36 g)",
+        "grams": 36
+      },
+      "kcal": 90,
+      "protein_g": 5,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-organic-sprouted-whole-wheat-sandwich-bread-22-oz-b0cjsq3qsn",
+        "read_on": "2026-12-10",
+        "label": "365 Organic Sprouted Whole Wheat Sandwich Bread: Serving size 1 slice (36g); Calories 90; Protein 5g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20sprouted%20whole%20wheat%20bread&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "s13",
+      "typed": "costco protein bar",
+      "group": "store",
+      "name_rule": {
+        "all": ["kirkland|costco", "protein bar"],
+        "none": ["chewy"]
+      },
+      "portion": {
+        "text": "1 bar (60 g)",
+        "grams": 60,
+        "grams_from": "USDA FoodData Central Branded record 2160566: servingSize 60 g (household \"60 g\")"
+      },
+      "kcal": 190,
+      "protein_g": 21,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/2160566/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central Branded Foods record 2160566, release 2026-10-29 (the brand owner's label submission; brand owner Costco Companies Inc., brand KIRKLAND SIGNATURE; published 10/28/2021): CHOCOLATE PEANUT BUTTER CHUNK PROTEIN BAR, CHOCOLATE PEANUT BUTTER CHUNK; servingSize 60 g (60 g); labelNutrients calories 190, protein 21 g; read from FoodData_Central_branded_food_json_2026-10-29.zip on 2026-12-10"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=costco%20protein%20bar&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:45:14Z"
+        }
+      ]
+    },
+    {
+      "id": "s14",
+      "typed": "kirkland peanut butter",
+      "group": "store",
+      "name_rule": {
+        "all": ["kirkland|costco", "peanut butter"],
+        "none": ["cup|chocolate|pretzel|cracker|cookie|bar|powder"]
+      },
+      "portion": {
+        "text": "2 tbsp (32 g)",
+        "grams": 32,
+        "grams_from": "USDA FoodData Central Branded record 2063383: servingSize 32 g (household \"2 Tbsp\")"
+      },
+      "kcal": 200,
+      "protein_g": 8,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/2063383/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central Branded Foods record 2063383, release 2026-10-29 (the brand owner's label submission; brand owner Costco Companies Inc., brand KIRKLAND SIGNATURE; published 10/28/2021): ORGANIC CREAMY PEANUT BUTTER; servingSize 32 g (2 Tbsp); labelNutrients calories 200, protein 8 g; read from FoodData_Central_branded_food_json_2026-10-29.zip on 2026-12-10"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "s15",
+      "typed": "kirkland croissant",
+      "group": "store",
+      "name_rule": {
+        "all": ["kirkland|costco", "croissant"],
+        "none": ["chocolate|almond|sandwich"]
+      },
+      "portion": {
+        "text": "1 croissant (69 g)",
+        "grams": 69,
+        "grams_from": "USDA FoodData Central Branded record 2483201: servingSize 69 g (household \"1 Croissant\")"
+      },
+      "kcal": 300,
+      "protein_g": 6,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/2483201/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central Branded Foods record 2483201, release 2026-10-29 (the brand owner's label submission; brand owner Costco Companies Inc., brand KIRKLAND SIGNATURE; published 2/16/2023): BUTTER CROISSANT, BUTTER; servingSize 69 g (1 Croissant); labelNutrients calories 300, protein 6 g; read from FoodData_Central_branded_food_json_2026-10-29.zip on 2026-12-10"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20croissant&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20croissant&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c01",
+      "typed": "chick fil a sandwich",
+      "group": "chain",
+      "name_rule": {
+        "all": ["chick", "sandwich"],
+        "none": ["spicy|deluxe|grilled|club"]
+      },
+      "portion": {
+        "text": "1 sandwich (183 g)",
+        "grams": 183
+      },
+      "kcal": 420,
+      "protein_g": 29,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Chick-fil-A Chicken Sandwich: Serving Size 183g; Calories 420; Protein 29g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20sandwich&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20sandwich&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c02",
+      "typed": "chick fil a nuggets",
+      "group": "chain",
+      "name_rule": {
+        "all": ["chick", "nugget"],
+        "none": ["grilled|12|30|mini"]
+      },
+      "portion": {
+        "text": "8 count (113 g)",
+        "grams": 113
+      },
+      "kcal": 250,
+      "protein_g": 27,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "8 ct Chick-fil-A Nuggets: Serving Size 113g; Calories 250; Protein 27g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20nuggets&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20nuggets&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:45:39Z"
+        }
+      ]
+    },
+    {
+      "id": "c03",
+      "typed": "chick fil a waffle fries",
+      "group": "chain",
+      "name_rule": {
+        "all": ["waffle", "fr(y|ies)"],
+        "none": ["large|chips"]
+      },
+      "portion": {
+        "text": "1 medium (125 g)",
+        "grams": 125
+      },
+      "kcal": 420,
+      "protein_g": 5,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Medium Chick-fil-A Waffle Potato Fries: Serving Size 125g; Calories 420; Protein 5g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20waffle%20fries&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20waffle%20fries&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c04",
+      "typed": "chick fil a spicy chicken sandwich",
+      "group": "chain",
+      "name_rule": {
+        "all": ["spicy", "chicken", "sandwich"],
+        "none": ["deluxe"]
+      },
+      "portion": {
+        "text": "1 sandwich (188 g)",
+        "grams": 188
+      },
+      "kcal": 450,
+      "protein_g": 28,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Spicy Chicken Sandwich: Serving Size 188g; Calories 450; Protein 28g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20spicy%20chicken%20sandwich&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20spicy%20chicken%20sandwich&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c05",
+      "typed": "chick fil a grilled nuggets",
+      "group": "chain",
+      "name_rule": {
+        "all": ["grilled", "nugget"],
+        "none": ["12|30"]
+      },
+      "portion": {
+        "text": "8 count (95 g)",
+        "grams": 95
+      },
+      "kcal": 130,
+      "protein_g": 25,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "8 ct Grilled Nuggets: Serving Size 95g; Calories 130; Protein 25g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20grilled%20nuggets&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20grilled%20nuggets&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20grilled%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:45:53Z"
+        }
+      ]
+    },
+    {
+      "id": "c06",
+      "typed": "chick fil a mac and cheese",
+      "group": "chain",
+      "name_rule": {
+        "all": ["mac", "chees"],
+        "none": []
+      },
+      "portion": {
+        "text": "1 medium (227 g)",
+        "grams": 227
+      },
+      "kcal": 450,
+      "protein_g": 20,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Medium Mac & Cheese: Serving Size 227g; Calories 450; Protein 20g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20mac%20and%20cheese&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20mac%20and%20cheese&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c07",
+      "typed": "chick fil a cool wrap",
+      "group": "chain",
+      "name_rule": {
+        "all": ["cool wrap"],
+        "none": []
+      },
+      "portion": {
+        "text": "1 wrap (231 g)",
+        "grams": 231
+      },
+      "kcal": 660,
+      "protein_g": 43,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Chick-fil-A Cool Wrap: Serving Size 231g; Calories 660; Protein 43g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20cool%20wrap&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20cool%20wrap&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20cool%20wrap&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:46:02Z"
+        }
+      ]
+    },
+    {
+      "id": "c08",
+      "typed": "chick fil a hash browns",
+      "group": "chain",
+      "name_rule": {
+        "all": ["hash ?brown"],
+        "none": ["large|scramble"]
+      },
+      "portion": {
+        "text": "1 small (77 g)",
+        "grams": 77
+      },
+      "kcal": 270,
+      "protein_g": 3,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Small Hash Browns: Serving Size 77g; Calories 270; Protein 3g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20hash%20browns&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20hash%20browns&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c09",
+      "typed": "chick fil a chicken biscuit",
+      "group": "chain",
+      "name_rule": {
+        "all": ["chicken", "biscuit"],
+        "none": ["spicy|egg"]
+      },
+      "portion": {
+        "text": "1 biscuit (153 g)",
+        "grams": 153
+      },
+      "kcal": 460,
+      "protein_g": 19,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Chick-fil-A Chicken Biscuit: Serving Size 153g; Calories 460; Protein 19g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20chicken%20biscuit&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20chicken%20biscuit&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c10",
+      "typed": "chick fil a egg white grill",
+      "group": "chain",
+      "name_rule": {
+        "all": ["egg white", "grill"],
+        "none": []
+      },
+      "portion": {
+        "text": "1 sandwich (172 g)",
+        "grams": 172
+      },
+      "kcal": 300,
+      "protein_g": 27,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Egg White Grill: Serving Size 172g; Calories 300; Protein 27g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20egg%20white%20grill&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20egg%20white%20grill&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c11",
+      "typed": "subway turkey sub",
+      "group": "chain",
+      "name_rule": {
+        "all": ["turkey"],
+        "none": ["ham|bacon|club"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (229 g)",
+        "grams": 229
+      },
+      "kcal": 470,
+      "protein_g": 25,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Oven-Roasted Turkey: Serving Size 229 g; Calories 470; Protein 25 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20turkey%20sub&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turkey%20sub&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c12",
+      "typed": "subway italian bmt",
+      "group": "chain",
+      "name_rule": {
+        "all": ["b\\.?m\\.?t"],
+        "none": []
+      },
+      "portion": {
+        "text": "1 6-inch sub (237 g)",
+        "grams": 237
+      },
+      "kcal": 590,
+      "protein_g": 26,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" B.M.T.: Serving Size 237 g; Calories 590; Protein 26 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20italian%20bmt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20italian%20bmt&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20italian%20bmt&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:46:26Z"
+        }
+      ]
+    },
+    {
+      "id": "c13",
+      "typed": "subway veggie delite",
+      "group": "chain",
+      "name_rule": {
+        "all": ["veggie delite"],
+        "none": ["patty"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (188 g)",
+        "grams": 188
+      },
+      "kcal": 310,
+      "protein_g": 16,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Veggie Delite: Serving Size 188 g; Calories 310; Protein 16 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20veggie%20delite&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delite&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c14",
+      "typed": "subway meatball marinara",
+      "group": "chain",
+      "name_rule": {
+        "all": ["meatball"],
+        "none": ["pepperoni"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (233 g)",
+        "grams": 233
+      },
+      "kcal": 550,
+      "protein_g": 26,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Meatball Marinara: Serving Size 233 g; Calories 550; Protein 26 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatball%20marinara&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatball%20marinara&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatball%20marinara&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:46:36Z"
+        }
+      ]
+    },
+    {
+      "id": "c15",
+      "typed": "subway tuna sub",
+      "group": "chain",
+      "name_rule": {
+        "all": ["tuna"],
+        "none": []
+      },
+      "portion": {
+        "text": "1 6-inch sub (233 g)",
+        "grams": 233
+      },
+      "kcal": 560,
+      "protein_g": 27,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Tuna: Serving Size 233 g; Calories 560; Protein 27 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20tuna%20sub&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20tuna%20sub&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c16",
+      "typed": "subway steak philly",
+      "group": "chain",
+      "name_rule": {
+        "all": ["steak"],
+        "none": ["bacon|chipotle"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (192 g)",
+        "grams": 192
+      },
+      "kcal": 510,
+      "protein_g": 28,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Steak Philly: Serving Size 192 g; Calories 510; Protein 28 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20steak%20philly&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:46:45Z"
+        }
+      ]
+    },
+    {
+      "id": "c17",
+      "typed": "subway grilled chicken sub",
+      "group": "chain",
+      "name_rule": {
+        "all": ["chicken"],
+        "none": ["bacon|ranch|teriyaki|honey|buffalo|rotisserie"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (247 g)",
+        "grams": 247
+      },
+      "kcal": 510,
+      "protein_g": 31,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Grilled Chicken: Serving Size 247 g; Calories 510; Protein 31 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20grilled%20chicken%20sub&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20grilled%20chicken%20sub&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c18",
+      "typed": "subway roast beef sub",
+      "group": "chain",
+      "name_rule": {
+        "all": ["roast beef"],
+        "none": []
+      },
+      "portion": {
+        "text": "1 6-inch sub (244 g)",
+        "grams": 244
+      },
+      "kcal": 490,
+      "protein_g": 30,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Roast Beef: Serving Size 244 g; Calories 490; Protein 30 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20roast%20beef%20sub&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20roast%20beef%20sub&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "c19",
+      "typed": "big mac",
+      "group": "chain",
+      "name_rule": {
+        "all": ["mcdonald", "big mac"],
+        "none": ["without|sauce"]
+      },
+      "portion": {
+        "text": "1 item (7.6 oz, 219 g)",
+        "grams": 219,
+        "grams_from": "USDA SR Legacy record 170720's serving weight: \"1 item 7.6 oz\" = 219 g"
+      },
+      "kcal": 563,
+      "protein_g": 25.8,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/170720/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central SR Legacy record 170720 (release April 2018, as held in our catalog file prisma/data/usda-foods.jsonl.gz; the record carries no date of its own): McDONALD'S, BIG MAC; 257 kcal and 11.8 g protein per 100 g; serving \"1 item 7.6 oz\" 219 g, so 563 kcal and 25.8 g protein"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=big%20mac&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:46:59Z"
+        }
+      ]
+    },
+    {
+      "id": "c20",
+      "typed": "mcdonalds small fries",
+      "group": "chain",
+      "name_rule": {
+        "all": ["mcdonald", "fries"],
+        "none": ["medium|large|sweet"]
+      },
+      "portion": {
+        "text": "1 small serving (71 g)",
+        "grams": 71,
+        "grams_from": "USDA SR Legacy record 170721's serving weight: \"1 small serving\" = 71 g"
+      },
+      "kcal": 229,
+      "protein_g": 2.4,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/170721/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central SR Legacy record 170721 (release April 2018, as held in our catalog file prisma/data/usda-foods.jsonl.gz; the record carries no date of its own): McDONALD'S, french fries; 323 kcal and 3.4 g protein per 100 g; serving \"1 small serving\" 71 g, so 229 kcal and 2.4 g protein"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%20small%20fries&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%20small%20fries&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%20small%20fries&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:47:04Z"
+        }
+      ]
+    },
+    {
+      "id": "c21",
+      "typed": "mcdonalds 4 piece nuggets",
+      "group": "chain",
+      "name_rule": {
+        "all": ["mcdonald", "nugget"],
+        "none": ["sauce"]
+      },
+      "portion": {
+        "text": "4 pieces (64 g)",
+        "grams": 64,
+        "grams_from": "USDA SR Legacy record 173297's serving weight: \"4 pieces\" = 64 g"
+      },
+      "kcal": 193,
+      "protein_g": 10.1,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/173297/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central SR Legacy record 173297 (release April 2018, as held in our catalog file prisma/data/usda-foods.jsonl.gz; the record carries no date of its own): McDONALD'S, Chicken McNUGGETS; 302 kcal and 15.8 g protein per 100 g; serving \"4 pieces\" 64 g, so 193 kcal and 10.1 g protein"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%204%20piece%20nuggets&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%204%20piece%20nuggets&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%204%20piece%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:47:08Z"
+        }
+      ]
+    },
+    {
+      "id": "m01",
+      "typed": "premier protien shake",
+      "group": "misspelled",
+      "misspelling_of": "b07",
+      "name_rule": {
+        "all": ["premier", "shake|drink"],
+        "none": ["powder|bar"]
+      },
+      "portion": {
+        "text": "1 shake (11.5 fl oz, 340 mL)",
+        "grams": 340,
+        "grams_from": "label gives fl oz only: mL = fl oz x 29.5735, then 1 g per mL"
+      },
+      "kcal": 160,
+      "protein_g": 30,
+      "source": {
+        "url": "https://www.premierprotein.com/products/chocolate-shake",
+        "read_on": "2026-12-10",
+        "label": "Chocolate Protein Shake: Serving Size 1 Shake (11.5 fl oz); Calories 160; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protien%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m02",
+      "typed": "fairlife protien shake",
+      "group": "misspelled",
+      "misspelling_of": "b01",
+      "name_rule": {
+        "all": ["fairlife", "shake|nutrition plan"],
+        "none": ["core power"]
+      },
+      "portion": {
+        "text": "1 bottle (340 mL)",
+        "grams": 340,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 150,
+      "protein_g": 30,
+      "source": {
+        "url": "https://fairlife.com/nutrition-plan/chocolate/",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Plan Chocolate: Serving Size 1 bottle (340 mL); Calories 150; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protien%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protien%20shake&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m03",
+      "typed": "core powr chocolate",
+      "group": "misspelled",
+      "misspelling_of": "b03",
+      "name_rule": {
+        "all": ["core power", "chocolate"],
+        "none": ["elite|42"]
+      },
+      "portion": {
+        "text": "1 bottle (14 fl oz, 414 mL)",
+        "grams": 414,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 170,
+      "protein_g": 26,
+      "source": {
+        "url": "https://fairlife.com/core-power/chocolate-protein-shake/",
+        "read_on": "2026-12-10",
+        "label": "Core Power Chocolate 26g: Serving Size 14 fl. oz. (414 mL); Calories 170; Protein 26g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20powr%20chocolate&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20powr%20chocolate&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m04",
+      "typed": "qwest bar chocolate chip cookie dough",
+      "group": "misspelled",
+      "misspelling_of": "b10",
+      "name_rule": {
+        "all": ["quest", "cookie dough"],
+        "none": ["mini|hero|cookie(?!.*dough)"]
+      },
+      "portion": {
+        "text": "1 bar (60 g)",
+        "grams": 60
+      },
+      "kcal": 190,
+      "protein_g": 21,
+      "source": {
+        "url": "https://www.questnutrition.com/products/chocolate-chip-cookie-dough-protein-bar",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Facts table: Serving size 1 bar (60g); Calories 190; Protein 21g (the page's product data block says 200; the label table is used)"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=qwest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:47:28Z"
+        }
+      ]
+    },
+    {
+      "id": "m05",
+      "typed": "quest cookies and creme protein bar",
+      "group": "misspelled",
+      "misspelling_of": "b11",
+      "name_rule": {
+        "all": ["quest", "cookies? (and|&|n) cream"],
+        "none": ["mini|hero"]
+      },
+      "portion": {
+        "text": "1 bar (60 g)",
+        "grams": 60
+      },
+      "kcal": 190,
+      "protein_g": 21,
+      "source": {
+        "url": "https://www.questnutrition.com/products/cookies-cream-protein-bar",
+        "read_on": "2026-12-10",
+        "label": "Nutrition Facts table: Serving size 1 bar (60g); Calories 190; Protein 21g (the page's product data block says 200; the label table is used)"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20cookies%20and%20creme%20protein%20bar&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20creme%20protein%20bar&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m06",
+      "typed": "chobanni vanilla greek yogurt",
+      "group": "misspelled",
+      "misspelling_of": "b13",
+      "name_rule": {
+        "all": ["chobani", "vanilla"],
+        "none": ["flip|drink|creamer|zero|honey"]
+      },
+      "portion": {
+        "text": "1 cup (5.3 oz, 150 g)",
+        "grams": 150,
+        "grams_from": "label gives oz only: grams = oz x 28.3495"
+      },
+      "kcal": 110,
+      "protein_g": 12,
+      "source": {
+        "url": "https://www.chobani.com/products/yogurt-greek-vanilla-cup",
+        "read_on": "2026-12-10",
+        "label": "Vanilla Greek Yogurt cup: Serving size 5.3 oz; Calories 110; Protein 12g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobanni%20vanilla%20greek%20yogurt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobanni%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m07",
+      "typed": "premier protein powdr chocolate",
+      "group": "misspelled",
+      "misspelling_of": "b09",
+      "name_rule": {
+        "all": ["premier", "powder"],
+        "none": []
+      },
+      "portion": {
+        "text": "2 scoops (41 g)",
+        "grams": 41
+      },
+      "kcal": 150,
+      "protein_g": 30,
+      "source": {
+        "url": "https://www.premierprotein.com/products/chocolate-milkshake-powder",
+        "read_on": "2026-12-10",
+        "label": "Chocolate Milkshake Protein Powder: Serving Size 2 Scoops (41g); Calories 150; Protein 30g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20powdr%20chocolate&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20powdr%20chocolate&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m08",
+      "typed": "chik fil a sandwich",
+      "group": "misspelled",
+      "misspelling_of": "c01",
+      "name_rule": {
+        "all": ["chick", "sandwich"],
+        "none": ["spicy|deluxe|grilled|club"]
+      },
+      "portion": {
+        "text": "1 sandwich (183 g)",
+        "grams": 183
+      },
+      "kcal": 420,
+      "protein_g": 29,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Chick-fil-A Chicken Sandwich: Serving Size 183g; Calories 420; Protein 29g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chik%20fil%20a%20sandwich&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chik%20fil%20a%20sandwich&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chik%20fil%20a%20sandwich&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:47:48Z"
+        }
+      ]
+    },
+    {
+      "id": "m09",
+      "typed": "chick fila nuggets",
+      "group": "misspelled",
+      "misspelling_of": "c02",
+      "name_rule": {
+        "all": ["chick", "nugget"],
+        "none": ["grilled|12|30|mini"]
+      },
+      "portion": {
+        "text": "8 count (113 g)",
+        "grams": 113
+      },
+      "kcal": 250,
+      "protein_g": 27,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Chick-fil-A Nuggets (8 ct): Serving Size 113g; Calories 250; Protein 27g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fila%20nuggets&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:47:52Z"
+        }
+      ]
+    },
+    {
+      "id": "m10",
+      "typed": "chick fil a wafle fries",
+      "group": "misspelled",
+      "misspelling_of": "c03",
+      "name_rule": {
+        "all": ["waffle", "fr(y|ies)"],
+        "none": ["large|chips"]
+      },
+      "portion": {
+        "text": "1 medium (125 g)",
+        "grams": 125
+      },
+      "kcal": 420,
+      "protein_g": 5,
+      "source": {
+        "url": "https://www.chick-fil-a.com/nutrition-allergens",
+        "read_on": "2026-12-10",
+        "label": "Medium Chick-fil-A Waffle Potato Fries: Serving Size 125g; Calories 420; Protein 5g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20wafle%20fries&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20wafle%20fries&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m11",
+      "typed": "subway turky sub",
+      "group": "misspelled",
+      "misspelling_of": "c11",
+      "name_rule": {
+        "all": ["turkey"],
+        "none": ["ham|bacon|club"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (229 g)",
+        "grams": 229
+      },
+      "kcal": 470,
+      "protein_g": 25,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Oven-Roasted Turkey: Serving Size 229 g; Calories 470; Protein 25 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20turky%20sub&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:48:02Z"
+        }
+      ]
+    },
+    {
+      "id": "m12",
+      "typed": "subway meatbal marinara",
+      "group": "misspelled",
+      "misspelling_of": "c14",
+      "name_rule": {
+        "all": ["meatball"],
+        "none": ["pepperoni"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (233 g)",
+        "grams": 233
+      },
+      "kcal": 550,
+      "protein_g": 26,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Meatball Marinara: Serving Size 233 g; Calories 550; Protein 26 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatbal%20marinara&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatbal%20marinara&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m13",
+      "typed": "subway itallian bmt",
+      "group": "misspelled",
+      "misspelling_of": "c12",
+      "name_rule": {
+        "all": ["b\\.?m\\.?t"],
+        "none": []
+      },
+      "portion": {
+        "text": "1 6-inch sub (237 g)",
+        "grams": 237
+      },
+      "kcal": 590,
+      "protein_g": 26,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" B.M.T.: Serving Size 237 g; Calories 590; Protein 26 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20itallian%20bmt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20itallian%20bmt&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m14",
+      "typed": "subway veggie delight",
+      "group": "misspelled",
+      "misspelling_of": "c13",
+      "name_rule": {
+        "all": ["veggie delite"],
+        "none": ["patty"]
+      },
+      "portion": {
+        "text": "1 6-inch sub (188 g)",
+        "grams": 188
+      },
+      "kcal": 310,
+      "protein_g": 16,
+      "source": {
+        "url": "https://media.subway.com/dam/urn:aaid:aem:f20a4541-8c88-496b-940d-4aa8318cae26/original/as/us-nutrition-en.pdf",
+        "read_on": "2026-12-10",
+        "label": "U.S. Nutrition Information, October 2026: 6\" Veggie Delite: Serving Size 188 g; Calories 310; Protein 16 g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20veggie%20delight&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delight&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m15",
+      "typed": "whole foods greek yougurt",
+      "group": "misspelled",
+      "misspelling_of": "s01",
+      "name_rule": {
+        "all": ["365|whole foods", "greek", "yogurt"],
+        "none": ["vanilla|honey|bar|dressing|strawberry|blueberry"]
+      },
+      "portion": {
+        "text": "3/4 cup (170 g)",
+        "grams": 170
+      },
+      "kcal": 100,
+      "protein_g": 17,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-nonfat-plain-greek-yogurt-32-oz-b0d7j7595z",
+        "read_on": "2026-12-10",
+        "label": "365 Nonfat Plain Greek Yogurt: Serving size 3/4 cup (170g); Calories 100; Protein 17g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20greek%20yougurt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yougurt&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yougurt&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:48:20Z"
+        }
+      ]
+    },
+    {
+      "id": "m16",
+      "typed": "365 almon milk",
+      "group": "misspelled",
+      "misspelling_of": "s02",
+      "name_rule": {
+        "all": ["365|whole foods", "almond"],
+        "none": ["vanilla|chocolate"]
+      },
+      "portion": {
+        "text": "1 cup (240 mL)",
+        "grams": 240,
+        "grams_from": "a drink label gives mL, not grams: grams = mL (1 g per mL), as Open Food Facts and USDA give a drink per 100 mL or 100 g"
+      },
+      "kcal": 40,
+      "protein_g": 1,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-organic-unsweetened-almond-milk-64-fz-b074h6m4m4",
+        "read_on": "2026-12-10",
+        "label": "365 Organic Unsweetened Almond Milk: Serving size 1 cup (8 fl oz/240ml); Calories 40; Protein 1g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almon%20milk&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almon%20milk&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m17",
+      "typed": "365 cottage chese",
+      "group": "misspelled",
+      "misspelling_of": "s08",
+      "name_rule": {
+        "all": ["365|whole foods", "cottage"],
+        "none": ["low ?fat"]
+      },
+      "portion": {
+        "text": "1/2 cup (113 g)",
+        "grams": 113
+      },
+      "kcal": 110,
+      "protein_g": 12,
+      "source": {
+        "url": "https://www.wholefoodsmarket.com/product/365-by-whole-foods-market-365-by-whole-foods-market-organic-cottage-cheese-16-oz-b07fwc98wy",
+        "read_on": "2026-12-10",
+        "label": "365 Organic Cottage Cheese: Serving size 1/2 cup (113g); Calories 110; Protein 12g"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20chese&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:48:29Z"
+        }
+      ]
+    },
+    {
+      "id": "m18",
+      "typed": "big mak",
+      "group": "misspelled",
+      "misspelling_of": "c19",
+      "name_rule": {
+        "all": ["mcdonald", "big mac"],
+        "none": ["without|sauce"]
+      },
+      "portion": {
+        "text": "1 item (7.6 oz, 219 g)",
+        "grams": 219,
+        "grams_from": "USDA SR Legacy record 170720's serving weight: \"1 item 7.6 oz\" = 219 g"
+      },
+      "kcal": 563,
+      "protein_g": 25.8,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/170720/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central SR Legacy record 170720 (release April 2018, as held in our catalog file prisma/data/usda-foods.jsonl.gz; the record carries no date of its own): McDONALD'S, BIG MAC; 257 kcal and 11.8 g protein per 100 g; serving \"1 item 7.6 oz\" 219 g, so 563 kcal and 25.8 g protein"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=big%20mak&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mak&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": true
+    },
+    {
+      "id": "m19",
+      "typed": "kirkand peanut butter",
+      "group": "misspelled",
+      "misspelling_of": "s14",
+      "name_rule": {
+        "all": ["kirkland|costco", "peanut butter"],
+        "none": ["cup|chocolate|pretzel|cracker|cookie|bar|powder"]
+      },
+      "portion": {
+        "text": "2 tbsp (32 g)",
+        "grams": 32,
+        "grams_from": "USDA FoodData Central Branded record 2063383: servingSize 32 g (household \"2 Tbsp\")"
+      },
+      "kcal": 200,
+      "protein_g": 8,
+      "source": {
+        "url": "https://fdc.nal.usda.gov/food-details/2063383/nutrients",
+        "read_on": "2026-12-10",
+        "label": "USDA FoodData Central Branded Foods record 2063383, release 2026-10-29 (the brand owner's label submission; brand owner Costco Companies Inc., brand KIRKLAND SIGNATURE; published 10/28/2021): ORGANIC CREAMY PEANUT BUTTER; servingSize 32 g (2 Tbsp); labelNutrients calories 200, protein 8 g; read from FoodData_Central_branded_food_json_2026-10-29.zip on 2026-12-10"
+      },
+      "requests": [
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkand%20peanut%20butter&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkand%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20"
+      ],
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkand%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-11T01:48:38Z"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1306 @@
+{
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almon%20milk&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almon%20milk&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almond%20milk&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almond%20milk&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20bean%20and%20cheese%20burrito&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20bean%20and%20cheese%20burrito&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cheese%20pizza&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cheese%20pizza&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cinnamon%20granola&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cinnamon%20granola&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20cheese&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20cheese&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20chese&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20chese&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20hummus&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20hummus&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20rolled%20oats&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20rolled%20oats&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20sprouted%20whole%20wheat%20bread&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20sprouted%20whole%20wheat%20bread&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20tortilla%20chips&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20tortilla%20chips&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20vanilla%20ice%20cream&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20vanilla%20ice%20cream&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=big%20mac&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=big%20mac&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/3c5e81abc0b64ee4.br",
+    "body_encoding": "br",
+    "body_sha256": "3c5e81abc0b64ee40f6c35b704b76923ed98f75478ffcc1778442c4b4ced1bf8",
+    "body_bytes": 1195,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=big%20mak&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=big%20mak&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20chicken%20biscuit&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20chicken%20biscuit&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20cool%20wrap&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20cool%20wrap&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20egg%20white%20grill&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20egg%20white%20grill&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20grilled%20nuggets&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20grilled%20nuggets&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20hash%20browns&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20hash%20browns&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/8245621b5bf1a86e.br",
+    "body_encoding": "br",
+    "body_sha256": "8245621b5bf1a86e2529933b3dad1509b63ee8781ab50fc9cff0e2fc922236f6",
+    "body_bytes": 602,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20mac%20and%20cheese&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20mac%20and%20cheese&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20nuggets&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20nuggets&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20sandwich&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20sandwich&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/91d7d969aa460363.br",
+    "body_encoding": "br",
+    "body_sha256": "91d7d969aa460363b89b27e48611d8aa85f940a62413c41cc6f745c62343a457",
+    "body_bytes": 608,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20spicy%20chicken%20sandwich&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20spicy%20chicken%20sandwich&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20waffle%20fries&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20waffle%20fries&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20wafle%20fries&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fil%20a%20wafle%20fries&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fila%20nuggets&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fila%20nuggets&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chik%20fil%20a%20sandwich&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chik%20fil%20a%20sandwich&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobani%20vanilla%20greek%20yogurt&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobani%20vanilla%20greek%20yogurt&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/fe17bddce1344db2.br",
+    "body_encoding": "br",
+    "body_sha256": "fe17bddce1344db2257e787a049a6916d2429a0f7b2f18f9f19efe035e61b1d8",
+    "body_bytes": 625,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobanni%20vanilla%20greek%20yogurt&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobanni%20vanilla%20greek%20yogurt&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20chocolate&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20chocolate&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20vanilla%20protein%20shake&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20vanilla%20protein%20shake&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20powr%20chocolate&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20powr%20chocolate&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=costco%20protein%20bar&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=costco%20protein%20bar&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%202%25%20milk&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%202%25%20milk&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20chocolate%20milk&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20chocolate%20milk&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20nutrition%20plan%20vanilla&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20nutrition%20plan%20vanilla&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protein%20shake&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protein%20shake&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protien%20shake&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protien%20shake&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkand%20peanut%20butter&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkand%20peanut%20butter&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20croissant&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20croissant&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%204%20piece%20nuggets&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%204%20piece%20nuggets&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%20small%20fries&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%20small%20fries&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20chocolate%20shake&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20chocolate%20shake&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20powder%20chocolate&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20powder%20chocolate&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20powdr%20chocolate&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20powdr%20chocolate&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20shake&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20shake&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20vanilla%20shake&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20vanilla%20shake&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protien%20shake&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protien%20shake&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20birthday%20cake%20bar&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20birthday%20cake%20bar&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20cookies%20and%20cream%20protein%20bar&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20cookies%20and%20cream%20protein%20bar&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:57Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20cookies%20and%20creme%20protein%20bar&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20cookies%20and%20creme%20protein%20bar&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=qwest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=qwest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20grilled%20chicken%20sub&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20grilled%20chicken%20sub&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20italian%20bmt&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20italian%20bmt&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20itallian%20bmt&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20itallian%20bmt&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatbal%20marinara&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatbal%20marinara&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatball%20marinara&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatball%20marinara&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/8309f5798e4983d4.br",
+    "body_encoding": "br",
+    "body_sha256": "8309f5798e4983d4f8c295c9c36c3bc4e1640f6edffb56229a621f912b9ebcf2",
+    "body_bytes": 635,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20roast%20beef%20sub&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20roast%20beef%20sub&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/21014c001c7fea66.br",
+    "body_encoding": "br",
+    "body_sha256": "21014c001c7fea6674e5643c3b3518c9093ec931b2e420f24c2307b53bf169a2",
+    "body_bytes": 639,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20steak%20philly&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20steak%20philly&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20tuna%20sub&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20tuna%20sub&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/850094fd5d0e19df.br",
+    "body_encoding": "br",
+    "body_sha256": "850094fd5d0e19dff628ec4c5ca75a0c87b7b66f5e1c2f747f5cd6a12e7b8914",
+    "body_bytes": 634,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20turkey%20sub&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20turkey%20sub&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/7d131eb1211b6f9a.br",
+    "body_encoding": "br",
+    "body_sha256": "7d131eb1211b6f9a3c53638536e4182b59d34ba30e2d906cacc18ffe98d8bc94",
+    "body_bytes": 641,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20turky%20sub&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20turky%20sub&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20veggie%20delight&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20veggie%20delight&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20veggie%20delite&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20veggie%20delite&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:59Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20greek%20yogurt&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20greek%20yogurt&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20greek%20yougurt&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20greek%20yougurt&pageSize=20",
+    "recorded_at": "2026-12-11T01:43:00Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20orange%20juice&pageSize=20": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20orange%20juice&pageSize=20",
+    "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almon%20milk&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almon%20milk&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:48:25Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almond%20milk&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almond%20milk&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:44:22Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/b3e90a003126449d.br",
+    "body_encoding": "br",
+    "body_sha256": "b3e90a003126449d4ed8bbe6e242d7d12d813ac7c4c35947ab201f674db225e7",
+    "body_bytes": 347989,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:45:09Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/f1e62944acf12e87.br",
+    "body_encoding": "br",
+    "body_sha256": "f1e62944acf12e87dbcaef7d2815a909f11840f85a40bf0b6f40175b4f5836d5",
+    "body_bytes": 38052,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20vanilla%20ice%20cream&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20vanilla%20ice%20cream&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:44:55Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/5a1f780eb64af4e8.br",
+    "body_encoding": "br",
+    "body_sha256": "5a1f780eb64af4e8c7bbcdab31ff0eb71be92d5e2ec05f3516432c0db1ab6093",
+    "body_bytes": 160199,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mak&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mak&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:48:34Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20chicken%20biscuit&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20chicken%20biscuit&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:12Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/bd35e42384c4ef52.br",
+    "body_encoding": "br",
+    "body_sha256": "bd35e42384c4ef5284685968e3475286e9d4681f8b0d203416b66fc85a9edb15",
+    "body_bytes": 14318,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20egg%20white%20grill&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20egg%20white%20grill&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:16Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20hash%20browns&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20hash%20browns&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:07Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20mac%20and%20cheese&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20mac%20and%20cheese&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:45:58Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20sandwich&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20sandwich&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:45:34Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/c8d4879db799f528.br",
+    "body_encoding": "br",
+    "body_sha256": "c8d4879db799f5282da96918596cad85a388266c8701537d0edba879a891d30e",
+    "body_bytes": 60704,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20spicy%20chicken%20sandwich&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20spicy%20chicken%20sandwich&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:45:48Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20waffle%20fries&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20waffle%20fries&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:45:44Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/b5ca82ed591144b8.br",
+    "body_encoding": "br",
+    "body_sha256": "b5ca82ed591144b8ee828894db949a2f6be4ad88792f5495861547faf8c619e1",
+    "body_bytes": 74509,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20wafle%20fries&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20wafle%20fries&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:47:57Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobanni%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobanni%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:47:39Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20vanilla%20protein%20shake&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20vanilla%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:43:21Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/d646060868e89aac.br",
+    "body_encoding": "br",
+    "body_sha256": "d646060868e89aaca36ec67f9d77903673aebc8acbeccaec7c8a8e1654168252",
+    "body_bytes": 173959,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20powr%20chocolate&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20powr%20chocolate&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:47:24Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protien%20shake&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protien%20shake&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:47:19Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/98966e9c5ae57b48.br",
+    "body_encoding": "br",
+    "body_sha256": "98966e9c5ae57b485f0959fa6243484c310c19b4be40086fd5efb9cce4ccc7fc",
+    "body_bytes": 51486,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20croissant&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20croissant&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:45:28Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/cb686dd32aedcbba.br",
+    "body_encoding": "br",
+    "body_sha256": "cb686dd32aedcbba124a08bb216ff3703eaeda6e36a57bb5266d47f665bf5c94",
+    "body_bytes": 544114,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:45:21Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/532a5eda2f67b9c5.br",
+    "body_encoding": "br",
+    "body_sha256": "532a5eda2f67b9c5c0d84a2ed2bbca4f8c7ee9a8bfc1ac9921a784e8d29570fc",
+    "body_bytes": 677539,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20powder%20chocolate&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20powder%20chocolate&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:43:48Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/cdf5ec687a45f12b.br",
+    "body_encoding": "br",
+    "body_sha256": "cdf5ec687a45f12bbf7590f2d17aa1dedb37aaf11c0969c0589fc56368e781c1",
+    "body_bytes": 150666,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20powdr%20chocolate&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20powdr%20chocolate&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:47:43Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20shake&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:43:38Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/9912667942f3b441.br",
+    "body_encoding": "br",
+    "body_sha256": "9912667942f3b441a68ab9e17d1019f02ef42e458de5630d62eab75dfa0f51dd",
+    "body_bytes": 1048207,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:47:14Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/f9658bf317f9f488.br",
+    "body_encoding": "br",
+    "body_sha256": "f9658bf317f9f488d4031f572dcdd0236af75521a68863b89117d68f30ae7cb4",
+    "body_bytes": 150916,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20cream%20protein%20bar&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20cream%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:43:59Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/d17253488ad8fa75.br",
+    "body_encoding": "br",
+    "body_sha256": "d17253488ad8fa754370dcaf0a0b4433cec7ae1a6a6141bd825d62d1b8939f2e",
+    "body_bytes": 203204,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20creme%20protein%20bar&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20creme%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:47:33Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/436a755c28d30ae6.br",
+    "body_encoding": "br",
+    "body_sha256": "436a755c28d30ae6bf4cad8cc0ad14b1215fd53aef545e3df4e2d6eddbc93edd",
+    "body_bytes": 42037,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20grilled%20chicken%20sub&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20grilled%20chicken%20sub&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:50Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20itallian%20bmt&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20itallian%20bmt&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:48:11Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatbal%20marinara&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatbal%20marinara&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:48:06Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20roast%20beef%20sub&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20roast%20beef%20sub&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:54Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20tuna%20sub&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20tuna%20sub&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:40Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turkey%20sub&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turkey%20sub&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:21Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/fcdf7806480a7d02.br",
+    "body_encoding": "br",
+    "body_sha256": "fcdf7806480a7d02f98eceb90bcadb34548fd99d69540fc2c2f758b34d2017d0",
+    "body_bytes": 61137,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delight&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delight&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:48:15Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delite&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delite&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:46:31Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/872ac8bd3227d906.br",
+    "body_encoding": "br",
+    "body_sha256": "872ac8bd3227d9069b396e1fc23e4144e129119a490e827e980826dac385ec67",
+    "body_bytes": 96629,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-11T01:44:16Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/04ae60a12296d683.br",
+    "body_encoding": "br",
+    "body_sha256": "04ae60a12296d683c998bf1254fb45abc9d2136ad393c42176d595e9d348d3e6",
+    "body_bytes": 715757,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  }
+}
