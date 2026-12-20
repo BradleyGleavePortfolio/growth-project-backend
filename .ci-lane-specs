@@ -1,0 +1,4 @@
+test/ci/switch-on-be.spec.ts
+test/switch-on-be-paths.spec.ts
+test/ci/all-on-be.spec.ts
+test/ci/fly-env-manifest.spec.ts
