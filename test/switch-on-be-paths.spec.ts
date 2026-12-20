@@ -842,7 +842,7 @@ describe('SWITCH-ON-BE PR-1: live chat sends on the private per-person topic', (
     createdAt: '2026-10-02T00:00:00.000Z',
   };
 
-  it('a ping to a person opens their private topic and sends the event', async () => {
+  function harness() {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const channels: { topic: string; config: unknown; httpSend: jest.Mock }[] = [];
     const client = {
@@ -868,6 +868,11 @@ describe('SWITCH-ON-BE PR-1: live chat sends on the private per-person topic', (
       communityWorkspace: { findUnique: jest.fn(async () => null) },
     };
     const realtime = new CommunityRealtimeService(supabase, analytics, stub<PrismaService>(prisma));
+    return { channels, client, prisma, realtime };
+  }
+
+  it('a ping to a person opens their private topic and sends the event', async () => {
+    const { channels, client, realtime } = harness();
 
     await realtime.broadcastCommunityEvent({ people: ['p-1'] }, EVENT, PAYLOAD, META);
 
@@ -876,5 +881,15 @@ describe('SWITCH-ON-BE PR-1: live chat sends on the private per-person topic', (
     ]);
     expect(channels[0].httpSend).toHaveBeenCalledWith(EVENT, PAYLOAD, { timeout: 1500 });
     expect(client.removeChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it("with the switch at 'false' a new message sends no ping", async () => {
+    process.env.FEATURE_COMMUNITY_REALTIME = 'false';
+    const { client, prisma, realtime } = harness();
+
+    await realtime.broadcastCommunityEvent({ people: ['p-1'] }, EVENT, PAYLOAD, META);
+
+    expect(client.channel).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 });
