@@ -1146,7 +1146,12 @@ export class AuthService {
       );
       invite_attach_error = INVITE_ATTACH_ERROR.COACH_CANNOT_REDEEM;
     } else if (inviteCode) {
-      const attach = await this.tryAttachInviteCode('googleAuth', user.id, inviteCode, coachSharingNotice);
+      const attach = await this.tryAttachInviteCode(
+        'googleAuth',
+        user.id,
+        inviteCode,
+        coachSharingNotice,
+      );
       invite_attached = attach.invite_attached;
       invite_attach_error = attach.invite_attach_error;
       invite_grant = attach.invite_grant;
@@ -1361,7 +1366,12 @@ export class AuthService {
       );
       invite_attach_error = INVITE_ATTACH_ERROR.COACH_CANNOT_REDEEM;
     } else if (inviteCode) {
-      const attach = await this.tryAttachInviteCode('appleAuth', user.id, inviteCode, coachSharingNotice);
+      const attach = await this.tryAttachInviteCode(
+        'appleAuth',
+        user.id,
+        inviteCode,
+        coachSharingNotice,
+      );
       invite_attached = attach.invite_attached;
       invite_attach_error = attach.invite_attach_error;
       invite_grant = attach.invite_grant;
@@ -1385,7 +1395,11 @@ export class AuthService {
       targetId: user.id,
       ip: ctx.ip ?? null,
       userAgent: ctx.userAgent ?? null,
-      metadata: { is_new_user: isNewUser, invite_attached, invite_attach_error: invite_attach_error ?? null },
+      metadata: {
+        is_new_user: isNewUser,
+        invite_attached,
+        invite_attach_error: invite_attach_error ?? null,
+      },
     });
 
     return {
@@ -1513,11 +1527,9 @@ export class AuthService {
   // Anonymous (anon-key) client for the one-shot recovery calls: password
   // reset and signup confirmation resend share this one construction.
   private anonAuthClient() {
-    return createClient(
-      process.env.SUPABASE_URL || '',
-      process.env.SUPABASE_ANON_KEY || '',
-      { realtime: { transport: WS as any } },
-    );
+    return createClient(process.env.SUPABASE_URL || '', process.env.SUPABASE_ANON_KEY || '', {
+      realtime: { transport: WS as any },
+    });
   }
 
   async resendVerification(email: string) {

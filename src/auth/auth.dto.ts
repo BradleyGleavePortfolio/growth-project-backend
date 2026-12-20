@@ -40,7 +40,7 @@ const INTENDED_ROLE_API = {
 
 export class RegisterDto {
   @ApiProperty({ example: 'jane@example.com', format: 'email' })
-  @Transform(({ value }) => typeof value === 'string' ? normalizeEmail(value) : value)
+  @Transform(({ value }) => (typeof value === 'string' ? normalizeEmail(value) : value))
   @IsEmail()
   email!: string;
 
@@ -76,7 +76,7 @@ export class RegisterDto {
 
 export class LoginDto {
   @ApiProperty({ example: 'jane@example.com', format: 'email' })
-  @Transform(({ value }) => typeof value === 'string' ? normalizeEmail(value) : value)
+  @Transform(({ value }) => (typeof value === 'string' ? normalizeEmail(value) : value))
   @IsEmail()
   email!: string;
 
@@ -263,7 +263,9 @@ export class AppleAuthDto {
  * present (defence in depth behind the ValidateIf pair) or when both are
  * present and disagree (an ambiguous body is never silently resolved).
  */
-export function resolveAppleIdentityToken(dto: Pick<AppleAuthDto, 'token' | 'identity_token'>): string {
+export function resolveAppleIdentityToken(
+  dto: Pick<AppleAuthDto, 'token' | 'identity_token'>,
+): string {
   const a = dto.identity_token;
   const b = dto.token;
   if (a && b && a !== b) {
@@ -341,7 +343,7 @@ export class ValidateInviteCodePublicDto {
 
 export class ForgotPasswordDto {
   @ApiProperty({ example: 'jane@example.com', format: 'email' })
-  @Transform(({ value }) => typeof value === 'string' ? normalizeEmail(value) : value)
+  @Transform(({ value }) => (typeof value === 'string' ? normalizeEmail(value) : value))
   @IsEmail()
   email!: string;
 }
@@ -364,7 +366,7 @@ export class BecomeCoachDto {
 // flow falls back to ordinary register + later attach.
 export class SignupWithCodeDto {
   @ApiProperty({ example: 'jane@example.com', format: 'email' })
-  @Transform(({ value }) => typeof value === 'string' ? normalizeEmail(value) : value)
+  @Transform(({ value }) => (typeof value === 'string' ? normalizeEmail(value) : value))
   @IsEmail()
   email!: string;
 
