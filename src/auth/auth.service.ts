@@ -14,7 +14,7 @@ import {
 import { createClient } from '@supabase/supabase-js';
 // Named import (not `import ws from 'ws'`) — see supabase.service.ts for why.
 import { WebSocket as WS } from 'ws';
-import { Prisma } from '@prisma/client';
+import { Prisma, type User } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   InviteCodesService,
@@ -203,6 +203,20 @@ type SignupProvider = 'email' | 'google' | 'apple';
 // audit-row IP. The OAuth coach-signup ceiling must never key on the
 // client-controlled first X-Forwarded-For hop.
 type AuditCtx = { ip?: string | null; userAgent?: string | null; throttleIp?: string | null };
+
+// POST /auth/google answers. `account_exists` is set only when the app sent
+// `create_account: false` (#ALM-E109); the check answer has no user.
+type GoogleSignInAnswer = {
+  access_token: string;
+  is_new_user: boolean;
+  invite_attached: boolean;
+  invite_attach_error?: InviteAttachErrorCode;
+  invite_grant?: AttachGrant;
+  invite_join?: JoinOutcome;
+  account_exists?: true;
+  user: Pick<User, 'id' | 'email' | 'name' | 'role' | 'coach_id'>;
+};
+type GoogleAccountCheckAnswer = { access_token: string; is_new_user: false; account_exists: false };
 
 @Injectable()
 export class AuthService {
@@ -1014,16 +1028,37 @@ export class AuthService {
       // when the server advertises it here (absent = no sentence, no grant).
       coach_sharing_notice: COACH_SHARING_NOTICE_VERSION,
       coach_sharing_notice_field: COACH_SHARING_NOTICE_FIELD,
+      // #ALM-E109: /auth/google accepts `create_account: false` (an old
+      // server answers 400 to the field, so the app sends it only when true).
+      provider_account_check: true,
     };
   }
 
+  // Without create_account the answer always carries the user (callers and
+  // tests read it); with it, the no-account check answer may come back.
+  googleAuth(
+    token: string,
+    inviteCode?: string,
+    intendedRole?: IntendedRole,
+    ctx?: AuditCtx,
+    coachSharingNotice?: string,
+  ): Promise<GoogleSignInAnswer>;
+  googleAuth(
+    token: string,
+    inviteCode?: string,
+    intendedRole?: IntendedRole,
+    ctx?: AuditCtx,
+    coachSharingNotice?: string,
+    createAccount?: boolean,
+  ): Promise<GoogleSignInAnswer | GoogleAccountCheckAnswer>;
   async googleAuth(
     token: string,
     inviteCode?: string,
     intendedRole?: IntendedRole,
     ctx: AuditCtx = {},
     coachSharingNotice?: string,
-  ) {
+    createAccount?: boolean,
+  ): Promise<GoogleSignInAnswer | GoogleAccountCheckAnswer> {
     intendedRole = this.effectiveIntendedRole(intendedRole);
     this.assertRoleChoiceCompatibleWithInviteCode(intendedRole, inviteCode);
     // The mobile app uses Supabase OAuth flow (expo-auth-session).
@@ -1102,6 +1137,11 @@ export class AuthService {
           data: { supabase_id: supaUser.id },
         });
       } else {
+        // #ALM-E109: the app asks first and onboards before creating. Nothing
+        // is written, sent, attached or counted (no coach slot) on this answer.
+        if (createAccount === false) {
+          return { access_token: token, is_new_user: false, account_exists: false };
+        }
         // C13: brand-new row — the only branch where intended_role applies.
         // Grok B5: a new COACH consumes a per-IP slot that login success
         // never resets (client creates are not counted — group QR intake).
@@ -1169,6 +1209,7 @@ export class AuthService {
       ...(invite_attach_error ? { invite_attach_error } : {}),
       ...(invite_grant ? { invite_grant } : {}),
       ...(invite_join ? { invite_join } : {}),
+      ...(createAccount === false ? { account_exists: true } : {}),
       user: {
         id: user.id,
         email: user.email,

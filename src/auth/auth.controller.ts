@@ -221,6 +221,7 @@ export class AuthController {
       // C13-C1): the coach-signup ceiling keys on the trusted Fly-Client-IP.
       { ...auditContext(req), throttleIp: extractIp(req) },
       body.coach_sharing_notice,
+      body.create_account,
     );
     // C14 fix round: no reset of any per-IP window on success (Opus C14-A1).
     return result;

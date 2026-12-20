@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEmail,
   IsIn,
   IsOptional,
@@ -117,6 +118,14 @@ export class GoogleAuthDto {
   // Coach sharing at join (src/consent/coach-sharing-notice.ts).
   @CoachSharingNoticeProperty()
   coach_sharing_notice?: string;
+
+  // #ALM-E109: false asks whether an account exists without creating one.
+  @ApiPropertyOptional({
+    description: 'false: answer account_exists and create nothing. Default true.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  create_account?: boolean;
 }
 
 // Partner launch C02 — the mobile Sign in with Apple body (growth-project-mobile
