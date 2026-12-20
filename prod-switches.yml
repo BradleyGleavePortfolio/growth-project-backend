@@ -754,10 +754,10 @@ switches:
     description: "R43 — stable per-deploy salt fed into sha256(lower(email) || salt) for GuestCheckoutPiiScrubService. REQUIRED in staging/production: prodHar"
   - name: GUEST_PAY_PAGE_ENABLED
     tier: optional
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: billing
-    description: "GC-1 guest checkout web pay page at GET /p/:token. Unset = off (unmounted-route 404); only 'true' serves it. The owner turns it on."
+    description: "GC-1 guest checkout web pay page at GET /p/:token. Unset = off (unmounted-route 404); only 'true' serves it. ON in production by #203-E183 (owner 12-18: card payments on in v1; undoes OR-1217-3's hold) and A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE); the operator's Fly Env Sync applies it on the owner's click."
   - name: HELLOSIGN_API_KEY
     tier: optional
     prod_default: STUB_ALLOWED
@@ -1439,10 +1439,10 @@ switches:
     description: "Photos in the space chat (SC-BE3). Read via process.env[FEATURE_COMMUNITY_IMAGES]; default OFF until the owner turns it on."
   - name: FEATURE_COMMUNITY_VOICE_NOTES
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: community
-    description: "Community voice-notes feature flag (v3-3). Read via process.env[FEATURE_COMMUNITY_VOICE_NOTES]; default OFF until rollout."
+    description: "Community voice notes (v3-3). Read via process.env[FEATURE_COMMUNITY_VOICE_NOTES]; unset = off (only 'true'). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE), #203-E181 (owner 12-18: voice notes on in v1, Android included) and #ALM-E116 (owner 12-20: free for every member; FEATURE_COMMUNITY_VOICE_NOTES_REQUIRE_ENTITLEMENT stays unset); the operator's Fly Env Sync applies it."
   - name: FEATURE_WEARABLES_CLOUD_CONNECTORS
     tier: feature
     prod_default: ON

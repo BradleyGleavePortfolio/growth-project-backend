@@ -354,7 +354,7 @@ appearance:{theme:'stripe',variables:{colorPrimary:'#2C4A36',colorText:'#1A1A18'
 if(c.mode!=='setup')o.amount=c.amount;el=stripe.elements(o);
 var pe=el.create('payment',{fields:{billingDetails:{name:'never',email:'never'}},wallets:{applePay:'never',googlePay:'never',link:'never'}});
 pe.on('loaderror',function(){b.disabled=true;m.textContent=c.copy.failed});pe.mount('#card');
-var x=el.create('expressCheckout',{emailRequired:false,phoneNumberRequired:true,billingAddressRequired:true,buttonHeight:48,paymentMethods:{link:'never',paypal:'never',amazonPay:'never'}});
+var x=el.create('expressCheckout',{emailRequired:false,phoneNumberRequired:true,billingAddressRequired:true,buttonHeight:48,paymentMethods:{link:'never',paypal:'never',amazonPay:'never',googlePay:'never'}});
 x.on('ready',function(e){if(e.availablePaymentMethods)$('or').hidden=false;else $('express').hidden=true});
 x.on('loaderror',function(){$('express').hidden=true});
 x.on('confirm',async function(e){var bd=e.billingDetails||{},name=(bd.name||nm.value).trim(),phone=(bd.phone||ph.value).trim();
