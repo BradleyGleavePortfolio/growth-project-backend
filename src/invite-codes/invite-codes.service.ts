@@ -105,14 +105,16 @@ export function isCoachLikeRole(role: string | null | undefined): boolean {
   return !!role && COACH_LIKE_ROLES.has(role);
 }
 
-export function coachCannotRedeemBody(): { code: typeof INVITE_ATTACH_COACH_CANNOT_REDEEM; message: string } {
+export function coachCannotRedeemBody(): {
+  code: typeof INVITE_ATTACH_COACH_CANNOT_REDEEM;
+  message: string;
+} {
   return {
     code: INVITE_ATTACH_COACH_CANNOT_REDEEM,
     message:
       'Coach accounts cannot redeem a client invite code. Your role was fixed when the account was created; ask the platform owner if it needs to change.',
   };
 }
-
 
 /**
  * True when `value` is a well-formed invite code (shape only — no DB lookup).
@@ -229,7 +231,8 @@ class LinkAlreadyRotated extends Error {}
 function linkRotationConflict(): ConflictException {
   return new ConflictException({
     code: 'code_rotation_conflict',
-    message: 'Your coach link was just changed on another device. Refresh your codes to see the current link.',
+    message:
+      'Your coach link was just changed on another device. Refresh your codes to see the current link.',
   });
 }
 
@@ -262,7 +265,10 @@ function coachNotAcceptingClients(): BadRequestException {
 }
 
 /** A single-recipient invite redeemed by someone else (case and spaces ignored). */
-function intendedRecipientMismatch(intended: string | null, email: string | null | undefined): boolean {
+function intendedRecipientMismatch(
+  intended: string | null,
+  email: string | null | undefined,
+): boolean {
   if (!intended) return false;
   return (email ?? '').toLowerCase().trim() !== intended.toLowerCase().trim();
 }
@@ -344,7 +350,10 @@ export async function paidJoinAllowed(
     if (profile?.user) {
       if (profile.user.role !== 'coach') return false;
       coachId = profile.user.id;
-      picked = { package_id: profile.invite_code_package_id, grant_mode: profile.invite_code_grant_mode };
+      picked = {
+        package_id: profile.invite_code_package_id,
+        grant_mode: profile.invite_code_grant_mode,
+      };
     } else {
       const row = await prisma.inviteCode.findUnique({
         where: { code },
@@ -819,7 +828,11 @@ export class InviteCodesService {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const current = await tx.coachProfile.findUnique({ where: { user_id: coachId } });
-          if (!current) throw new NotFoundException({ code: 'coach_profile_missing', message: 'Coach profile not found' });
+          if (!current)
+            throw new NotFoundException({
+              code: 'coach_profile_missing',
+              message: 'Coach profile not found',
+            });
           if (expectedCode && current.invite_code !== expectedCode) throw new LinkAlreadyRotated();
           const now = new Date();
           const archived = await tx.inviteCode.create({
@@ -849,7 +862,11 @@ export class InviteCodesService {
             throw linkRotationConflict();
           }
           const profile = await tx.coachProfile.findUnique({ where: { user_id: coachId } });
-          if (!profile) throw new NotFoundException({ code: 'coach_profile_missing', message: 'Coach profile not found' });
+          if (!profile)
+            throw new NotFoundException({
+              code: 'coach_profile_missing',
+              message: 'Coach profile not found',
+            });
           return { profile, previous: archived, replayed: false, successorCode: next };
         });
       } catch (err) {
@@ -857,9 +874,17 @@ export class InviteCodesService {
           // Nothing is written: the archived row of the expected code names its successor.
           const previous = await this.prisma.inviteCode.findUnique({
             where: { code: expectedCode },
-            select: { id: true, code: true, expires_at: true, revoked: true, coach_id: true, successor_code: true },
+            select: {
+              id: true,
+              code: true,
+              expires_at: true,
+              revoked: true,
+              coach_id: true,
+              successor_code: true,
+            },
           });
-          if (!previous || previous.coach_id !== coachId || !previous.successor_code) throw linkRotationConflict();
+          if (!previous || previous.coach_id !== coachId || !previous.successor_code)
+            throw linkRotationConflict();
           const profile = await this.getOrCreateDefaultForCoach(coachId);
           return { profile, previous, replayed: true, successorCode: previous.successor_code };
         }
@@ -882,7 +907,10 @@ export class InviteCodesService {
     for (let attempt = 0; attempt < MAX_GENERATION_ATTEMPTS; attempt++) {
       const candidate = this.generateCode();
       const [profile, row] = await Promise.all([
-        this.prisma.coachProfile.findUnique({ where: { invite_code: candidate }, select: { id: true } }),
+        this.prisma.coachProfile.findUnique({
+          where: { invite_code: candidate },
+          select: { id: true },
+        }),
         this.prisma.inviteCode.findUnique({ where: { code: candidate }, select: { id: true } }),
       ]);
       if (!profile && !row) return candidate;
@@ -1054,7 +1082,9 @@ export class InviteCodesService {
         // not re-emitted. Attach state cannot change here, so there is
         // nothing for the lifecycle rules to protect; any GRANT attached to
         // the code is authorised separately and strictly (C01).
-        this.logger.debug(`attach no-op: user=${userId} already attached to coach=${target.coachId}`);
+        this.logger.debug(
+          `attach no-op: user=${userId} already attached to coach=${target.coachId}`,
+        );
         const { grant, join } = await this.joinAfterReplay(userId, target);
         return {
           role: me.role,
@@ -1096,7 +1126,8 @@ export class InviteCodesService {
           where: { id: target.rowId },
           select: { intended_email: true },
         });
-        if (intendedRecipientMismatch(row?.intended_email ?? null, me.email)) throw intendedEmailMismatch();
+        if (intendedRecipientMismatch(row?.intended_email ?? null, me.email))
+          throw intendedEmailMismatch();
       }
       const join = await this.withQuote(userId, plan);
       return { role: me.role, coach_id: null, already_attached: false, join };
@@ -1183,7 +1214,12 @@ export class InviteCodesService {
         // with the link itself. No notice -> no grant (today's behaviour).
         if (sharingNotice) {
           await grantCoachSharingAtJoinTx(tx, this.audit, userId, coachId, sharingNotice);
-          return { role: 'student', coach_id: coachId, already_attached: false, coach_sharing_granted: true };
+          return {
+            role: 'student',
+            coach_id: coachId,
+            already_attached: false,
+            coach_sharing_granted: true,
+          };
         }
         return { role: 'student', coach_id: coachId, already_attached: false };
       });
@@ -1258,7 +1294,10 @@ export class InviteCodesService {
     target: AttachTarget,
   ): Promise<{ grant: AttachGrant | null; join: JoinOutcome | null }> {
     if (!this.grants) {
-      return { grant: await this.grantAfterAttach(userId, target.coachId, target.code, 'replay'), join: null };
+      return {
+        grant: await this.grantAfterAttach(userId, target.coachId, target.code, 'replay'),
+        join: null,
+      };
     }
     const plan = await this.planJoin(target, userId);
     // A replay stays the idempotent success (SOL-C03-B1); nothing is published or granted for a
@@ -1389,7 +1428,8 @@ export class InviteCodesService {
     const lifecycle = inviteCodeRowLifecycle(current);
     if (lifecycle) throw inviteCodeLifecycleRefusal(lifecycle);
     // Validate intended recipient — prevents forwarded-code abuse.
-    if (intendedRecipientMismatch(current.intended_email, redeemerEmailRaw)) throw intendedEmailMismatch();
+    if (intendedRecipientMismatch(current.intended_email, redeemerEmailRaw))
+      throw intendedEmailMismatch();
     const bumped = await tx.inviteCode.updateMany({
       where: {
         id: inviteCodeRowId,
@@ -1404,7 +1444,9 @@ export class InviteCodesService {
       // Lost the last seat (or a revoke) to a concurrent request: classify
       // from a fresh read so the client sees the real reason.
       const after = await tx.inviteCode.findUnique({ where: { id: inviteCodeRowId } });
-      throw inviteCodeLifecycleRefusal(after ? (inviteCodeRowLifecycle(after) ?? 'max_uses_reached') : null);
+      throw inviteCodeLifecycleRefusal(
+        after ? (inviteCodeRowLifecycle(after) ?? 'max_uses_reached') : null,
+      );
     }
     if (!current.accepted_by_user_id) {
       await tx.inviteCode.updateMany({

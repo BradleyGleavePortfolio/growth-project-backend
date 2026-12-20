@@ -113,7 +113,8 @@ export function joinGrantMode(
   pkg: CoachPackage,
   picked: { package_id: string | null; grant_mode: InviteGrantMode } | null,
 ): InviteGrantMode {
-  if (picked && picked.package_id === pkg.id && picked.grant_mode !== 'none') return picked.grant_mode;
+  if (picked && picked.package_id === pkg.id && picked.grant_mode !== 'none')
+    return picked.grant_mode;
   return isFreeOffer(pkg) ? 'free' : 'none';
 }
 
