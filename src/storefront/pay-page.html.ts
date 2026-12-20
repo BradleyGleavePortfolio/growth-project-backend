@@ -51,12 +51,14 @@ export const PAY_PAGE_COPY = {
   oneCoach: (coach: string) =>
     `A TGP Fitness account has one coach at a time, and yours is ${coach}. This package is added to what you already have with them.`,
   nextH: 'What happens next',
-  nextSteps: 'After you pay, open the TGP Fitness app and log in as usual. The package shows under Your plans.',
+  nextSteps:
+    'After you pay, open the TGP Fitness app and log in as usual. The package shows under Your plans.',
   checkFailed: "We couldn't check that email. Check your connection, then try again.",
   badCode: 'Enter the 6-digit code from the email.',
   resent: 'We sent a new code. Use the newest email.',
   confirmedH: 'Your email is confirmed',
-  confirmed: 'Your TGP Fitness account is set up. Download the app, then log in to start with your coach.',
+  confirmed:
+    'Your TGP Fitness account is set up. Download the app, then log in to start with your coach.',
   appStore: 'Download on the App Store',
   loginWith: 'Log in with',
   loginEmailUnknown: 'the email you paid with',
@@ -67,10 +69,12 @@ export const PAY_PAGE_COPY = {
     "Your account is still there. Download the TGP Fitness app, tap Forgot password? on the login screen and enter the email you paid with. We'll email you a new link.",
   // WEB-BUYER-FLOW (owner #172-7 op 1): the confirm page asks for the
   // password. Wording: PR table WBF-W*.
-  pwIntro: "Set a password to finish your account. You'll use it with this email to log in to the app.",
+  pwIntro:
+    "Set a password to finish your account. You'll use it with this email to log in to the app.",
   pwLabel: 'Password',
   pwHint: 'At least 8 characters, one uppercase letter, one number and one special character.',
-  pwRule: 'Password must be at least 8 characters with one uppercase letter, one number, and one special character.',
+  pwRule:
+    'Password must be at least 8 characters with one uppercase letter, one number, and one special character.',
   pwSave: 'Set password',
   pwSavedH: 'Your password is set',
   pwFailed: "We couldn't save your password. Check your connection, then try again.",
@@ -100,7 +104,12 @@ export const shortDate = (iso: string) => buyerChargeDay(iso, 'short');
 const longDate = (iso: string) => buyerChargeDay(iso, 'long');
 
 export function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /** The words the page shows for this package: the app's planTerms wording, from server amounts only. */
@@ -140,7 +149,10 @@ export function renderPayPage(p: PublicPackageData, ctx: PayPageContext): string
   // W2 first, then the coach's description, one bullet per line (the board's list).
   const included = [
     PAY_PAGE_COPY.oneToOne(coach),
-    ...(p.description ?? '').split('\n').map((l) => l.trim()).filter(Boolean),
+    ...(p.description ?? '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean),
   ];
   const avatar =
     p.coach.avatar_url && /^https:\/\//i.test(p.coach.avatar_url)
