@@ -34,6 +34,14 @@
  *     fly or flyctl command line.
  * R10 (LO N7, LS N8) STRIPE_WEBHOOK_SECRET_NEXT stays unset in steady state, is
  *     present on production today, and clearing it waits for its path.
+ *
+ * Fix round 1 (FIX-1312-1; audits LO 7912424403, LS 7912571710; B1 itself is
+ * test/btest-ls-1312-r1.spec.ts). R3 now pins the order that ends with Fly
+ * Deploy and the 200 check (C1). R11: the screen guard before every click that
+ * shows a secret, then never paste and clear the clipboard. R12: what waits for
+ * the deploy. R13: the live switch starts with the publishable key's path and
+ * skips what is live. R14: refunds, Stripe's last Rotate click, Now only for a
+ * leak, operator-only smoke, SENTRY_DSN. R15: one source of truth (C6, C7).
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -196,18 +204,27 @@ describe('STRIPE-DOCS-FOLLOWUP-BE: every owner Stripe step can be followed as wr
       ['connect-setup step 6', flat(connectStep6())],
     ];
     for (const [where, text] of places) {
+      // FIX-1312-1 (both seats' C1; LO N1): the order is pinned, not the
+      // merge sentence, so it stays true once b#1311 merges. It ends with the
+      // operator's Fly Deploy of main (Env Sync's restart keeps the running
+      // build, and production's has no reader for the Connect secret) and the
+      // 200 check in destination 2's Event deliveries.
       const at = positions(text, [
         /Add destination 2 \(Connected accounts, \*\*Snapshot\*\*\)/,
         /Save its signing secret as the `production-secrets` environment secret `STRIPE_CONNECT_WEBHOOK_SECRET`/,
         /tell the operator/,
-        /The operator runs \*\*Fly Env Sync \(operator\)\*\*/,
-        /once the line that lets it copy `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges only after step 2/,
-        /Stripe retries each one for up to 3 days in live mode/,
+        /The operator runs \*\*Fly Env Sync \(operator\)\*\* the same day/,
+        /`deploy_staged=true`/,
+        /The operator runs \*\*Fly Deploy\*\*/,
+        /destination 2's \*\*Event deliveries\*\*/,
+        /`200`/,
       ]);
       inOrder(where, at);
       // b#1311's gate merges its line only after the secret is saved; a step
       // that waits for that merge first would never start.
       expect([where, /Start only once the operator says/.test(text)]).toEqual([where, false]);
+      // Env Sync alone does not end the 400s, and live mode sends no test event.
+      expect([where, /none is lost|Until step 3|test event/i.test(text)]).toEqual([where, false]);
     }
     expect(flat(setup)).not.toMatch(/Land it before adding destination 2/);
     expect(flat(setup)).not.toMatch(/set it right after adding destination 2/);
@@ -375,5 +392,208 @@ describe('STRIPE-DOCS-FOLLOWUP-BE: every owner Stripe step can be followed as wr
     expect(next).toMatch(/in steady state it stays unset/);
     expect(next).toMatch(/Production holds it today \(the Fly names list of 2026-11-05/);
     expect(next).toMatch(/Clearing it waits for its house path[^.]*pending/);
+  });
+
+  // ---- Fix round 1 (FIX-1312-1) ----
+  const rotation = read('docs/runbooks/secrets-rotation.md');
+  const rotateKey = () => flat(section(rotation, /^### STRIPE_SECRET_KEY/));
+  const leakKey = () => {
+    const doc = read('docs/runbooks/incident-secrets-leak.md');
+    const start = doc.indexOf('**Stripe key compromised:**');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const next = doc.indexOf('\n**', start + 1);
+    return flat(doc.slice(start, next === -1 ? undefined : next));
+  };
+  const makeKey = () => flat(section(setup, /^#### Make the live secret key/));
+  const liveSteps = () => steps(section(setup, /^#### The live switch/)).map(flat);
+  const GUARD = [
+    /no one else (?:can see|sees|seeing) the screen/,
+    /nothing (?:is )?recording or sharing it/,
+    /remote session/,
+  ];
+  /** Every half of the screen guard comes before the click that shows a secret. */
+  function guardFirst(where: string, text: string, shows: RegExp): void {
+    const at = positions(text, [...GUARD, shows]);
+    const click = at[at.length - 1];
+    expect([where, at.slice(0, -1).every((g) => g < click)]).toEqual([where, true]);
+  }
+
+  it('R11 every step that shows a Stripe secret puts the screen guard before its click, then never paste and clear the clipboard', () => {
+    guardFirst('Make the live secret key', makeKey(), /\*\*Create secret key\*\*/);
+    guardFirst('secrets-rotation STRIPE_SECRET_KEY', rotateKey(), /\*\*Rotate key\*\*/);
+    guardFirst('incident Stripe key compromised', leakKey(), /\*\*Rotate key\*\*/);
+    guardFirst('7.1', flat(section(setup, /^### 7\.1 /)), /\*\*Roll secret\*\*/);
+    guardFirst('7.2', flat(section(setup, /^### 7\.2 /)), /\*\*Roll secret\*\*/);
+    // The live key is made in live mode, never in a sandbox (LS o1).
+    inOrder(
+      'live mode first',
+      positions(makeKey(), [/switch it to live mode/, /\*\*Create secret key\*\*/]),
+    );
+    // After the save: the value leaves the clipboard (LO N3), and every line
+    // that names chat says never (LO mLO6, LO N4).
+    for (const [where, text, saved] of [
+      ['Make the live secret key', makeKey(), /environment secret `STRIPE_SECRET_KEY`/],
+      ['secrets-rotation', rotateKey(), /environment secret `STRIPE_SECRET_KEY`/],
+      ['incident', leakKey(), /environment secret `STRIPE_SECRET_KEY`/],
+      ['stripe-setup 2.2 step 7', flat(step2(7)), /Copy the value straight into/],
+      ['connect-setup step 6', flat(connectStep6()), /Copy the value straight into/],
+    ] as const) {
+      inOrder(where, positions(text, [saved, /clipboard/]));
+      expect([where, text]).toEqual([
+        where,
+        expect.stringMatching(/Never paste [^.]*\bchat\b[^.]*\bemail\b[^.]*\bdocument\b/),
+      ]);
+      for (const s of text.split(/(?<=[.:])\s+/).filter((x) => /\bchat\b/.test(x)))
+        expect([where, s, /\bNever\b/.test(s)]).toEqual([where, s, true]);
+    }
+    expect(leakKey()).toMatch(/`production-secrets`/);
+    expect(leakKey()).toContain('/settings/environments');
+    // A signing secret goes to the environment, never a repository secret (LS o2).
+    for (const [where, text] of [
+      ['stripe-setup 2.2 step 7', flat(step2(7))],
+      ['connect-setup step 6', flat(connectStep6())],
+    ]) {
+      expect([where, /repository secret|secrets\/actions/i.test(text)]).toEqual([where, false]);
+      expect([where, text]).toEqual([where, expect.stringMatching(/`production-secrets`/)]);
+    }
+    expect(flat(step2(7))).toMatch(/Copy the value straight into[^.]*`production-secrets`/);
+  });
+
+  it('R12 until the deploy nothing claims the 400s are over; the live switch and deploy-runbook end with Fly Deploy and the 200 checks', () => {
+    const goesLive = flat(section(setup, /^#### Destination 2 goes live/));
+    // What happens meanwhile (LO C1, LS N4): no money stops, alerts wait, a
+    // missed event is resent by hand, and who does it.
+    expect(goesLive).toMatch(/[Nn]o money stops/);
+    expect(goesLive).toMatch(/payout[^.]*alerts?/);
+    expect(goesLive).toMatch(/operator resends[^.]*\*\*Resend\*\*/);
+    expect(flat(steps(section(setup, /^## 9\. /))[1] ?? '')).toMatch(/\*\*Resend\*\*/);
+    const live = liveSteps();
+    const set = live.findIndex((s) => /runs \*\*Fly Secrets Set \(operator\)\*\*/.test(s));
+    const deploy = live.findIndex((s) => /runs \*\*Fly Deploy\*\*/.test(s));
+    const check = live.findIndex((s) => /\*\*Event deliveries\*\*[^.]*`200`/.test(s));
+    expect([set >= 0 && deploy > set && check > deploy, check]).toEqual([true, live.length - 1]);
+    expect(live[check]).toMatch(/both/);
+    expect(flat(section(setup, /^#### The live switch/))).not.toMatch(
+      /both signing secrets go live in one restart/,
+    );
+    const runbook6 = flat(section(read('docs/deploy-runbook.md'), /^## 6\. Stripe/));
+    expect(runbook6).not.toMatch(/no separate deploy is needed/);
+    inOrder(
+      'deploy-runbook 6',
+      positions(runbook6, [/\*\*Fly Secrets Set \(operator\)\*\*/, /\*\*Fly Deploy\*\*/, /`200`/]),
+    );
+  });
+
+  it('R13 the live switch starts with the publishable key path, checks the price line and SENTRY_DSN, and skips what is already live', () => {
+    const live = liveSteps();
+    // First step, before anything is saved: wait for the publishable key's path
+    // (LO C2, LS C2, mLO2, o3).
+    expect(live[0]).toMatch(/`STRIPE_PUBLISHABLE_KEY`/);
+    expect(live[0]).toMatch(/Do not start until the operator says[^.]*merged/);
+    const firstSave = live.findIndex((s) =>
+      /environment secret|Make the live secret key|Add destination|adds live destination/.test(s),
+    );
+    const preflight = live.findIndex(
+      (s) => /`STRIPE_PRICE_ID_FITNESS`[^.]*mode/.test(s) && /`SENTRY_DSN`/.test(s),
+    );
+    expect([firstSave > 0, preflight > 0, preflight < firstSave]).toEqual([true, true, true]);
+    // Its coming path is Fly Secrets Set from production-secrets, with a mode
+    // check, in the same run as the secret key; not an Env Sync line (LS N8).
+    const row = section(setup, /^### Setting production values/)
+      .split('\n')
+      .find((l) => l.startsWith('| `STRIPE_PUBLISHABLE_KEY`')) as string;
+    expect(row).toMatch(/\*\*Fly Secrets Set \(operator\)\*\*[^|]*mode check/);
+    expect(row).not.toMatch(/Env Sync/);
+    expect(live[0]).toMatch(/Fly Secrets Set \(operator\)[^.]*`production-secrets`[^.]*mode check/);
+    expect(live.join(' ')).not.toMatch(/Env Sync[^.]*`STRIPE_PUBLISHABLE_KEY`/);
+    // Production's mode is told by links, and what is done is skipped, never
+    // doubled (LS C3, LO N2, LS N5).
+    const intro = flat(section(setup, /^#### The live switch/).split(/\n1\. /)[0]);
+    expect(intro).toContain('https://dashboard.stripe.com/apikeys');
+    expect(intro).toContain('https://dashboard.stripe.com/webhooks');
+    expect(intro).toMatch(/request logs/);
+    expect(intro).toMatch(/[Ss]kip[^.]*already done[^.]*never[^.]*twice/);
+    const d2 = live.find((s) => /Destination 2 goes live/.test(s)) as string;
+    expect(d2).toMatch(/already/);
+    expect(d2).toMatch(/[Ss]kip|Unless/);
+    // The hard-coded price is named, never repeated.
+    const wf = read('.github/workflows/fly-secrets-set.yml');
+    const price = (wf.match(/STRIPE_PRICE_ID_FITNESS=([A-Za-z0-9_]+)/) as RegExpMatchArray)[1];
+    expect(price.length).toBeGreaterThan(10);
+    expect([setup.includes(price), connect.includes(price)]).toEqual([false, false]);
+  });
+
+  it('R14 refunds are written; each rotate step ends with the last Rotate click; Now only for a leak; operator-only smoke; SENTRY_DSN', () => {
+    expect(makeKey()).toMatch(/refunds \((?:create|write)/);
+    const lost = flat(
+      steps(section(setup, /^#### Make the live secret key/)).find((s) => /lost/.test(s)) ?? '',
+    );
+    for (const [where, text] of [
+      ['Make the live secret key, key lost', lost],
+      ['secrets-rotation', rotateKey()],
+      ['incident', leakKey()],
+    ]) {
+      inOrder(
+        where,
+        positions(text, [
+          /\*\*Rotate key\*\*/,
+          /\*\*Rotate API key\*\*/,
+          /\*\*Add a note\*\*/,
+          /click \*\*Rotate\*\*/,
+          /leave the page/,
+        ]),
+      );
+    }
+    // A routine rotation never picks Now (LO mLO1); section 7 and the incident
+    // runbook agree that a leak is the one case for now (LS N3).
+    expect(rotateKey()).toMatch(/never \*\*Now\*\*/);
+    expect(flat(section(setup, /^## 7\. /))).toMatch(/one case[^.]*\bnow\b[^.]*leak/);
+    expect(leakKey()).toMatch(/`docs\/stripe-setup\.md` section 7[^.]*\bnow\b/);
+    // The smoke uses API calls and a terminal: operator only (LO N6).
+    expect(connect).toMatch(/^## End-to-end smoke \(operator only/m);
+    // SENTRY_DSN goes through the environment and Fly Secrets Set (LS N2).
+    const sentry = flat(section(rotation, /^### SENTRY_DSN/));
+    expect(sentry).not.toMatch(/flyctl/);
+    expect(sentry).toMatch(/`production-secrets`/);
+    expect(sentry).toMatch(/\*\*Fly Secrets Set \(operator\)\*\*/);
+  });
+
+  it('R15 one source of truth: README, deploy readiness and deploy-runbook point at section 3; same-name repository secrets are deleted', () => {
+    // C7: after the environment secret is saved, delete a same-name repository secret.
+    const howTo = flat(section(setup, /^### Setting production values/));
+    inOrder(
+      'repository secrets',
+      positions(howTo, [
+        /\*\*Add environment secret\*\*/,
+        /settings\/secrets\/actions/,
+        /\*\*Repository secrets\*\*[^.]*`STRIPE_`/,
+        /delete/,
+      ]),
+    );
+    const pointer = /`?docs\/stripe-setup\.md`? section 3/;
+    // C6: the README fill-in rows.
+    const fill = section(read('README.md'), /^## Operator Fill-Ins Required/).split('\n');
+    for (const name of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET']) {
+      const r = fill.find((l) => l.startsWith(`| \`${name}\` |`)) as string;
+      expect([name, pointer.test(r), /production-secrets/.test(r)]).toEqual([name, true, true]);
+      expect([name, /restricted key|Developers →|Fly secret \(app/.test(r)]).toEqual([name, false]);
+    }
+    // deploy-readiness KEY GAPS: never run a Stripe line.
+    const keyGaps = read('docs/runbooks/deploy-readiness.md')
+      .split('\n')
+      .find((l) => l.includes('**KEY GAPS N**')) as string;
+    expect(keyGaps).toMatch(pointer);
+    expect(keyGaps).toMatch(/production-secrets/);
+    // deploy-runbook: the env matrix row and 7b.
+    const runbook = read('docs/deploy-runbook.md');
+    const row = runbook
+      .split('\n')
+      .find((l) => l.startsWith('| `STRIPE_WEBHOOK_SECRET`')) as string;
+    expect(row).toMatch(pointer);
+    expect(row).not.toMatch(/Developers → Webhooks/);
+    const b7 = flat(section(runbook, /^## 7b\. /));
+    expect(b7).not.toMatch(/Add three Actions secrets|GitHub Actions secret of the same name/);
+    expect(b7).toMatch(pointer);
+    expect(b7).toMatch(/`production-secrets` environment secret/);
   });
 });
