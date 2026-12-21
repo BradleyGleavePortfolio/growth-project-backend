@@ -66,6 +66,33 @@ hierarchy. Every authenticated request in the API passes through this module.
    The gate is intentionally fail-closed — a misconfigured deploy that
    drops the env var keeps the hole shut.
 
+## Sign-in answers
+
+`POST /auth/login`, `POST /auth/google` and `POST /auth/apple` answer the
+same `user`: `{ id, email, name, role, coach_id, profile }`. `profile` is
+the user's saved `UserProfile` row, or `null` when there is none (a new
+account, or a client who has not saved setup yet). The app reads
+`profile.onboardingCompleted` to know that a returning client already
+finished setup, so a sign-in with Google or Apple does not start the setup
+questions again (SIGNIN-PROFILE-BE). Google and Apple read the profile once,
+after the last write to the user row (create, link, invite attach).
+`GET /auth/me` answers the same `profile`, plus `subscription_tier`.
+
+- `/auth/google` answers `access_token` (the caller's own Supabase session
+  token, echoed back); `/auth/apple` answers a new Supabase session
+  (`access_token`, `refresh_token`). Both answer `is_new_user` and
+  `invite_attached`, plus `invite_attach_error`, `invite_grant` and
+  `invite_join` when they apply.
+- `create_account` (Google only): `/auth/google` with `create_account: false`
+  signs an existing account in as usual plus `account_exists: true`. When no
+  account matches, it answers only `access_token`, `is_new_user: false` and
+  `account_exists: false`, with no `user`, and writes nothing. Omitted,
+  `true` and `null` create the account as before. `/auth/apple` refuses the
+  field (400).
+- `provider_account_check` (Google only): `GET /auth/signup-policy` answers
+  `provider_account_check: true` to say that `/auth/google` takes
+  `create_account`. `/auth/apple` does not.
+
 ## app_open PTM signal
 
 `JwtAuthGuard` is the canonical emit site for the `app_open` signal
