@@ -92,9 +92,7 @@ points at the same server endpoint as destination 1 of the same Stripe mode,
 server reads only snapshot events.
 
 Destination 2 goes live in one order, the same as `docs/stripe-setup.md`
-section 2.2 and section 3 ("Destination 2 goes live"). Start only once the
-operator says **Fly Env Sync (operator)** can copy
-`STRIPE_CONNECT_WEBHOOK_SECRET`, then:
+section 2.2 and section 3 ("Destination 2 goes live"):
 
 1. Add destination 2 (Connected accounts, **Snapshot**) at
    <https://dashboard.stripe.com/webhooks>, as `docs/stripe-setup.md` section
@@ -114,9 +112,12 @@ operator says **Fly Env Sync (operator)** can copy
      page.
    - Never paste it into
      chat, a PR, a ticket or a command line.
+   - Then tell the operator it is saved.
 3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
-   apply with `deploy_staged=true` (at the live switch, `docs/stripe-setup.md`
-   section 3 "The live switch" says the order). Until then the server refuses
+   apply with `deploy_staged=true`, once the line that lets it copy
+   `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges only after
+   step 2 (at the live switch, `docs/stripe-setup.md` section 3 "The live
+   switch" says the order). Until then the server refuses
    destination 2's events with a 400; Stripe retries each one for up to 3 days
    in live mode, so none is lost.
 

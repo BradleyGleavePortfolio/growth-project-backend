@@ -134,14 +134,15 @@ Dashboard names are the ones Stripe's webhooks guide
    and the team tier prices `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`,
    `STRIPE_PRICE_ENTERPRISE` and `STRIPE_PRICE_STAFF_SEAT`, section 8) and
    `STRIPE_CUSTOMER_PORTAL_LOGIN_URL`. Destination 2 goes live in one order,
-   the same here, in section 3 and in `docs/connect-setup.md` step 6. Start
-   only once the operator says **Fly Env Sync (operator)** can copy
-   `STRIPE_CONNECT_WEBHOOK_SECRET`, then:
+   the same here, in section 3 and in `docs/connect-setup.md` step 6:
    1. Add destination 2 (Connected accounts, **Snapshot**), steps 1 to 6.
    2. Save its signing secret as the `production-secrets` environment secret
-      `STRIPE_CONNECT_WEBHOOK_SECRET`, as step 7 says.
+      `STRIPE_CONNECT_WEBHOOK_SECRET`, as step 7 says, and tell the operator
+      it is saved.
    3. The operator runs **Fly Env Sync (operator)** the same day (section 3
-      says how). Until then the server refuses destination 2's events with a
+      says how), once the line that lets it copy
+      `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges only after
+      step 2. Until then the server refuses destination 2's events with a
       400; Stripe retries each one for up to 3 days in live mode, so none is
       lost.
 
@@ -402,16 +403,18 @@ a custom key's. A narrower key is a later operator job.
 #### Destination 2 goes live
 
 One order, the same in section 2.2 step 8 and in `docs/connect-setup.md`
-step 6. Start only once the operator says **Fly Env Sync (operator)** can copy
-`STRIPE_CONNECT_WEBHOOK_SECRET` (its manifest line is merged), then:
+step 6:
 
 1. Add destination 2 (Connected accounts, **Snapshot**), section 2.2 steps 1
    to 6.
 2. Save its signing secret as the `production-secrets` environment secret
-   `STRIPE_CONNECT_WEBHOOK_SECRET`, as section 2.2 step 7 says.
+   `STRIPE_CONNECT_WEBHOOK_SECRET`, as section 2.2 step 7 says, and tell the
+   operator it is saved.
 3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
-   apply with `deploy_staged=true` (one rolling restart). At the live switch,
-   its steps 6 and 7 do this instead.
+   apply with `deploy_staged=true` (one rolling restart), once the line that
+   lets it copy `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges
+   only after step 2, because every plan fails while the secret is missing.
+   At the live switch, its steps 6 and 7 do this instead.
 
 Until step 3 the server refuses destination 2's events with a 400; Stripe
 retries each one for up to 3 days in live mode, so none is lost.
