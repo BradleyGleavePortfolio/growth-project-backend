@@ -46,10 +46,7 @@ export class PayoutsV2WebhookController {
   @Public()
   @Post('stripe-connect')
   @HttpCode(HttpStatus.OK)
-  async handle(
-    @Req() req: Request,
-    @Headers('stripe-signature') signature: string,
-  ) {
+  async handle(@Req() req: Request, @Headers('stripe-signature') signature: string) {
     const secrets = resolveStripeWebhookSecrets();
     if (secrets.length === 0) {
       // Fail loudly rather than silently accept unsigned events.

@@ -51,10 +51,7 @@ export class StripeWebhookController {
   @Throttle({ default: { ttl: 60_000, limit: 500 } })
   @Post('stripe')
   @HttpCode(HttpStatus.OK)
-  async stripe(
-    @Req() req: Request,
-    @Headers('stripe-signature') signature: string,
-  ) {
+  async stripe(@Req() req: Request, @Headers('stripe-signature') signature: string) {
     // Dual-secret support: STRIPE_WEBHOOK_SECRET is the steady-state secret;
     // STRIPE_WEBHOOK_SECRET_NEXT is the incoming secret during a zero-
     // downtime rotation. A signature is accepted if it verifies under any
@@ -102,7 +99,9 @@ export class StripeWebhookController {
       throw new BadRequestException('Malformed Stripe event');
     }
 
-    const result = await this.billing.handleEvent(event as Parameters<BillingService['handleEvent']>[0]);
+    const result = await this.billing.handleEvent(
+      event as Parameters<BillingService['handleEvent']>[0],
+    );
     return result;
   }
 }
