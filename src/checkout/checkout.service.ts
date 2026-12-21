@@ -42,7 +42,8 @@ import {
   resumeWindowStart,
 } from './subscription-plan';
 import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
-import { keyOtherPlan } from './subscription-errors';
+import { inProgress, keyOtherPlan } from './subscription-errors';
+import { errorLabel } from './error-label';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
 import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
 
@@ -1052,10 +1053,20 @@ export class CheckoutService {
     replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>,
     ephemeralIdempotencyKey: string,
   ) {
-    const ephemeralKey = await this.stripeConnect.createEphemeralKey(
-      replay.customer_id,
-      ephemeralIdempotencyKey,
-    );
+    let ephemeralKey: { secret: string };
+    try {
+      ephemeralKey = await this.stripeConnect.createEphemeralKey(
+        replay.customer_id,
+        ephemeralIdempotencyKey,
+      );
+    } catch (err) {
+      // LO-1320-1 C2 = LS-1320-1 C2: this attempt's own payment may already have gone through, so
+      // never the first attempt's "nothing was charged" answer: the existing 503 PAYMENT_IN_PROGRESS.
+      this.logger.warn(
+        `billing.payment_replay_key_failed purchase=${row.id} error=${errorLabel(err)}`,
+      );
+      throw inProgress(false);
+    }
     // It may have finished while the key was minted: then its own answer, never its sheet.
     const now = await this.prisma.clientPurchase.findUnique({
       where: { idempotency_key: row.idempotency_key },
