@@ -29,11 +29,7 @@ import { INVITE_CODE_PATTERN } from '../invite-codes/invite-codes.service';
 // scheme and https so Stripe cannot be tricked into redirecting to arbitrary
 // origins. This is an allow-list, not a regex: the value must START with one
 // of these prefixes.
-const ALLOWED_URL_PREFIXES = [
-  'growthproject://',
-  'com.growthproject.app://',
-  'https://',
-] as const;
+const ALLOWED_URL_PREFIXES = ['growthproject://', 'com.growthproject.app://', 'https://'] as const;
 
 function isAllowedUrl(url: string | undefined): boolean {
   if (!url) return true; // undefined is fine — we use the env default
@@ -72,7 +68,8 @@ export class CreatePaymentIntentDto {
   @IsUUID()
   idempotency_key!: string;
 
-  // B-PACKAGE-135 — a coachless client's join code: buys only its paid package.
+  // B-PACKAGE-135, #ALM-E109 — a coachless client's join code: buys any package the server lists
+  // for that code's coach.
   @IsOptional()
   @IsString()
   @MaxLength(32)
@@ -107,15 +104,15 @@ export class CheckoutController {
       limit: THROTTLER_ROUTE_LIMITS.CHECKOUT_MINT_PER_HOUR,
     },
   })
-  async createSession(
-    @Request() req: AuthedRequest,
-    @Body() body: CreateCheckoutDto,
-  ) {
+  async createSession(@Request() req: AuthedRequest, @Body() body: CreateCheckoutDto) {
     // Double-check URL allow-list (belt-and-suspenders; class-validator
     // Matches decorator above is the first gate).
     if (!isAllowedUrl(body.success_url) || !isAllowedUrl(body.cancel_url)) {
       throw new HttpException(
-        { error: 'INVALID_URL', message: 'Redirect URLs must use the growthproject:// scheme or https://' },
+        {
+          error: 'INVALID_URL',
+          message: 'Redirect URLs must use the growthproject:// scheme or https://',
+        },
         400,
       );
     }
@@ -138,10 +135,7 @@ export class CheckoutController {
       limit: THROTTLER_ROUTE_LIMITS.CHECKOUT_MINT_PER_HOUR,
     },
   })
-  async createPaymentIntent(
-    @Request() req: AuthedRequest,
-    @Body() body: CreatePaymentIntentDto,
-  ) {
+  async createPaymentIntent(@Request() req: AuthedRequest, @Body() body: CreatePaymentIntentDto) {
     try {
       return await this.checkout.createPaymentIntentForClient(req.user.id, body);
     } catch (err) {
@@ -166,7 +160,7 @@ export class CheckoutController {
       cursor,
       limit: limit ? parseInt(limit, 10) : undefined,
     });
-    const next_cursor = hasMore ? items[items.length - 1]?.id ?? null : null;
+    const next_cursor = hasMore ? (items[items.length - 1]?.id ?? null) : null;
     return { purchases: items, next_cursor };
   }
 
@@ -190,7 +184,9 @@ export class CheckoutController {
     // transition window so neither side breaks.
     // RENEWAL-BE: with FEATURE_PLAN_RENEWAL on, the caller's renewal state with
     // their current coach (none | ended | revoked, popup_due). Off: no key.
-    const renewal = isPlanRenewalEnabled() ? await this.checkout.planRenewal(req.user.id, coachUserId) : undefined;
+    const renewal = isPlanRenewalEnabled()
+      ? await this.checkout.planRenewal(req.user.id, coachUserId)
+      : undefined;
     return { active, entitlement_active: active, ...(renewal ? { renewal } : {}) };
   }
 
@@ -247,10 +243,7 @@ export class CheckoutController {
   @Roles('student', 'coach', 'owner')
   @Get('sessions/:sessionId/confirm')
   @SkipClientEntitlement()
-  async confirmSession(
-    @Param('sessionId') sessionId: string,
-    @Request() req: AuthedRequest,
-  ) {
+  async confirmSession(@Param('sessionId') sessionId: string, @Request() req: AuthedRequest) {
     try {
       return await this.checkout.confirmSession(sessionId, req.user.id);
     } catch (err) {
@@ -284,18 +277,14 @@ export class CheckoutController {
   @Roles('student', 'coach', 'owner')
   @Get('purchases/:purchaseId/drops')
   @SkipClientEntitlement()
-  async listPurchaseDrops(
-    @Request() req: AuthedRequest,
-    @Param('purchaseId') purchaseId: string,
-  ) {
+  async listPurchaseDrops(@Request() req: AuthedRequest, @Param('purchaseId') purchaseId: string) {
     return this.checkout.listDropsForBuyer(req.user.id, purchaseId);
   }
 
   private mapStripeError(err: unknown): HttpException {
     if (err instanceof HttpException) return err;
     if (err instanceof StripeConnectApiError) {
-      const status =
-        err.httpStatus >= 400 && err.httpStatus < 600 ? err.httpStatus : 502;
+      const status = err.httpStatus >= 400 && err.httpStatus < 600 ? err.httpStatus : 502;
       return new HttpException(
         {
           error: 'STRIPE_CHECKOUT_ERROR',
@@ -335,7 +324,7 @@ export class CoachPurchasesController {
       cursor,
       limit: limit ? parseInt(limit, 10) : undefined,
     });
-    const next_cursor = hasMore ? items[items.length - 1]?.id ?? null : null;
+    const next_cursor = hasMore ? (items[items.length - 1]?.id ?? null) : null;
     return { purchases: items, next_cursor };
   }
 }

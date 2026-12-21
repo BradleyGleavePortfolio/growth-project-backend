@@ -22,15 +22,15 @@ model is intentionally simple to keep the per-seat-billing decision in
 human hands (OWNERs decide who goes live; coaches do not self-serve plan
 changes).
 
-| Field         | Value                                       |
-| ------------- | ------------------------------------------- |
-| Product name  | **Coach SaaS — Flat Plan**                  |
-| Description   | Per-coach platform fee, billed monthly.     |
-| Tax behavior  | Inclusive (or per Stripe Tax config)        |
-| Price         | **$300.00 USD / month**, recurring          |
-| Billing       | Monthly, charge automatically               |
-| Trial         | None at the price level (set per-coach via `start-subscription`) |
-| Metadata      | `plan_tier=flat_300`                        |
+| Field        | Value                                                            |
+| ------------ | ---------------------------------------------------------------- |
+| Product name | **Coach SaaS — Flat Plan**                                       |
+| Description  | Per-coach platform fee, billed monthly.                          |
+| Tax behavior | Inclusive (or per Stripe Tax config)                             |
+| Price        | **$300.00 USD / month**, recurring                               |
+| Billing      | Monthly, charge automatically                                    |
+| Trial        | None at the price level (set per-coach via `start-subscription`) |
+| Metadata     | `plan_tier=flat_300`                                             |
 
 The `metadata.plan_tier` value is read by `BillingService.applySubscription`
 indirectly through `stripe_price_id` on `CoachSubscription` — keep it stable
@@ -59,42 +59,106 @@ Repeat sections 2.1–2.5 once per environment (staging and production are
 > verticals use the same flat $300 price; leave `STRIPE_PRICE_ID_FINANCE`
 > unset until a second price is actually created.
 
-### 2.2 Configure the webhook endpoint
+### 2.2 Configure the webhook event destinations
 
-1. Stripe dashboard → **Developers → Webhooks → + Add endpoint**.
-2. Endpoint URL:
-   - Production: `https://api.thegrowthproject.app/api/v1/webhooks/stripe`
-   - Staging: `https://api-staging.thegrowthproject.app/api/v1/webhooks/stripe`
-   - (Substitute your actual API host. The path is fixed:
-     `/api/v1/webhooks/stripe`.)
-3. API version: pin to a specific version (e.g. `2024-09-30.acacia`). Do
-   **not** track `latest`; locked versions prevent silent payload-shape
-   regressions.
-4. Events to send — select exactly:
-   - `checkout.session.completed` (AI credit pack refills: the pack is added
-     to the coach's AI pool only from this event; hosted coach-package
-     checkouts complete from it too)
-   - `checkout.session.expired` (closes an abandoned checkout instead of
-     leaving it pending: a refill becomes `failed`, a package purchase
-     becomes `expired`)
-   - `customer.subscription.created`
-   - `customer.subscription.updated`
-   - `customer.subscription.deleted`
-   - `customer.subscription.trial_will_end` (package free trials: sends the
-     "your free trial ends on" notice three days before the first charge; a
-     10-minute reconciler also records any notice this event missed, so a
-     missing event delays nothing beyond one sweep)
-   - `invoice.paid`
-   - `invoice.payment_failed`
-   - `customer.updated`
-   - `setup_intent.succeeded` (native package trials: the card a client
-     saves for a trial is made the subscription's default from this event)
-5. Save the endpoint. Copy the **Signing secret** (`whsec_...`) — this
-   becomes `STRIPE_WEBHOOK_SECRET`.
+Coach payments use separate charges and transfers: the client pays on the
+platform account (with the coach's account as `on_behalf_of`), and the server
+then transfers the coach's share. So the charge, checkout, invoice, refund,
+dispute and transfer events happen on the platform account, while each coach's
+account changes and bank payouts happen on that coach's connected account.
+Stripe sends those two groups through two different event destinations, and
+each destination has its own signing secret. Both point at the same server
+endpoint, path `/api/v1/webhooks/stripe` (production on Fly:
+`https://backend-spring-lake-3890.fly.dev/api/v1/webhooks/stripe`).
 
-> Any other event type the webhook receives is dropped through the
-> `default` case in `BillingService.handleEvent` and logged. Adding more
-> events is safe but unnecessary; subscribing to fewer breaks the mirror.
+`test/stripe-ready-be-webhooks.spec.ts` fails when server code acts on an
+event type this section does not list. An event type the server does not
+handle is acknowledged and logged, so sending extra types is harmless;
+leaving one out stops what it drives.
+
+Steps, once per Stripe mode (test, then live), in the Stripe Dashboard:
+
+1. **Developers**, then **Webhooks**, then **Add destination** (older
+   Dashboards: **Add endpoint**).
+2. Events from: **Your account** for destination 1; **Connected accounts**
+   for destination 2 (older Dashboards: "Listen to events on Connected
+   accounts").
+3. API version: pin `2024-09-30.acacia`, the version the server sends
+   (`src/billing/stripe-api.service.ts`). Do **not** track `latest`.
+4. Select exactly the events listed for that destination below.
+5. Destination type **Webhook endpoint**, endpoint URL as above.
+6. Destination 1's signing secret is `STRIPE_WEBHOOK_SECRET` on the server;
+   destination 2's is `STRIPE_CONNECT_WEBHOOK_SECRET`. The owner sets each
+   on the server the same way, and no one shares a signing secret in chat, a
+   PR or a ticket. With `STRIPE_CONNECT_WEBHOOK_SECRET` unset the server
+   checks only the platform secret, so destination 2's events are refused.
+7. These server values must all come from the same Stripe mode (test or
+   live) and are changed together: `STRIPE_SECRET_KEY`,
+   `STRIPE_PUBLISHABLE_KEY` (the server hands it to the app and to the web
+   pay page with every client payment), `STRIPE_WEBHOOK_SECRET`,
+   `STRIPE_CONNECT_WEBHOOK_SECRET` and, during a signing-secret rotation
+   ("Webhook secret rotation", section 6), `STRIPE_WEBHOOK_SECRET_NEXT`.
+   Destination 2's events get a 400 until `STRIPE_CONNECT_WEBHOOK_SECRET` is
+   set, so set it right after adding destination 2.
+
+#### Destination 1: Your account (platform events)
+
+One event per line; the reason follows each.
+
+- `checkout.session.completed`: a hosted package checkout or an AI credit
+  pack completes; the purchase activates and the coach's share is settled.
+- `checkout.session.async_payment_succeeded`: a delayed payment method
+  settled; the held purchase activates once.
+- `checkout.session.async_payment_failed`: a delayed payment failed; the held
+  purchase is closed.
+- `checkout.session.expired`: closes an abandoned checkout (a refill becomes
+  `failed`, a package purchase becomes `expired`).
+- `payment_intent.succeeded`: in-app and web pay page payments activate and
+  settle; a guest purchase converts.
+- `payment_intent.payment_failed`: a failed in-app, guest or renewal payment.
+- `payment_intent.requires_action`: logged only (3D Secure in progress);
+  optional.
+- `setup_intent.succeeded`: a trial card is saved and made the subscription's
+  default.
+- `invoice.paid`: a renewal is paid; access extends and the coach's share is
+  settled.
+- `invoice.payment_succeeded`: the same as `invoice.paid` (Stripe sends one
+  or the other; the server treats them the same).
+- `invoice.payment_failed`: a renewal failed; the payment retry steps start.
+- `customer.subscription.created`: package plans and the coach plan mirror.
+- `customer.subscription.updated`: the same mirror.
+- `customer.subscription.deleted`: a plan ended or was canceled.
+- `customer.subscription.trial_will_end`: the "your free trial ends on"
+  notice three days before the first charge (a 10-minute reconciler records
+  any notice this event missed).
+- `customer.updated`: the saved default card.
+- `charge.refunded`: a refund reverses the coach's share and ends access as
+  the refund rules say.
+- `charge.refund.updated`: a refund's later status (older event name).
+- `refund.updated`: a refund's later status.
+- `charge.dispute.created`: a dispute pauses access and moves the coach's
+  share.
+- `charge.dispute.updated`: a dispute's status changed.
+- `charge.dispute.closed`: a dispute ended; a won dispute restores access.
+- `transfer.reversed`: a transfer to a coach was reversed.
+- `transfer.failed`: a head-coach split transfer failed and the coach is
+  told. Stripe's current event list may not offer it; if the Dashboard does
+  not, skip it.
+
+#### Destination 2: Connected accounts (events on each coach's Stripe account)
+
+- `account.updated`: a coach's account status (can take charges, can be
+  paid out, what Stripe still needs); this is what turns Get paid to ready.
+- `capability.updated`: the same status, when one capability changes.
+- `account.application.deauthorized`: a coach disconnected TGP from their
+  Stripe account; charges stop at once.
+- `payout.paid`: a coach's bank payout landed.
+- `payout.failed`: a coach's bank payout failed; the coach is told.
+- `payout.canceled`: a coach's bank payout was canceled; the coach is told.
+
+Not needed for coach payments: `/api/v1/webhooks/payouts-v2/stripe-connect`
+(Bank-Account Payouts v2, off) and `/api/v1/webhooks/talent-marketplace/connect`
+(talent marketplace). Add no destination for them.
 
 ### 2.3 Configure the Customer Portal
 
@@ -155,15 +219,15 @@ See §5. Do this **before** flipping `BILLING_ENFORCEMENT=enforce`.
 
 Listed in `.env.example`. Production values go in `fly secrets set`.
 
-| Var                          | Required in prod | Source / format         | Example (placeholder)     |
-| ---------------------------- | ---------------- | ----------------------- | ------------------------- |
-| `STRIPE_SECRET_KEY`          | Yes              | Stripe dashboard → Developers → API keys → Secret key | `sk_live_xxx` |
-| `STRIPE_WEBHOOK_SECRET`      | Yes              | Endpoint signing secret | `whsec_xxx`               |
-| `STRIPE_PRICE_ID_FITNESS`    | Yes              | Product price id        | `price_xxx`               |
-| `STRIPE_PRICE_ID_FINANCE`    | No               | Future second vertical  | (unset)                   |
-| `STRIPE_BILLING_PORTAL_RETURN_URL` | No         | URL Stripe redirects coaches back to after the portal session | `https://console.thegrowthproject.app/billing` |
-| `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | No (recommended) | Stripe dashboard → Settings → Billing → Customer portal → Login link | `https://billing.stripe.com/p/login/...` |
-| `BILLING_ENFORCEMENT`        | Yes (after rollout) | `observe` (default) or `enforce` | `enforce`        |
+| Var                                | Required in prod    | Source / format                                                      | Example (placeholder)                          |
+| ---------------------------------- | ------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
+| `STRIPE_SECRET_KEY`                | Yes                 | Stripe dashboard → Developers → API keys → Secret key                | `sk_live_xxx`                                  |
+| `STRIPE_WEBHOOK_SECRET`            | Yes                 | Endpoint signing secret                                              | `whsec_xxx`                                    |
+| `STRIPE_PRICE_ID_FITNESS`          | Yes                 | Product price id                                                     | `price_xxx`                                    |
+| `STRIPE_PRICE_ID_FINANCE`          | No                  | Future second vertical                                               | (unset)                                        |
+| `STRIPE_BILLING_PORTAL_RETURN_URL` | No                  | URL Stripe redirects coaches back to after the portal session        | `https://console.thegrowthproject.app/billing` |
+| `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | No (recommended)    | Stripe dashboard → Settings → Billing → Customer portal → Login link | `https://billing.stripe.com/p/login/...`       |
+| `BILLING_ENFORCEMENT`              | Yes (after rollout) | `observe` (default) or `enforce`                                     | `enforce`                                      |
 
 Behavior when unset:
 
@@ -351,11 +415,11 @@ The flat `$300` plan above is the legacy single-tier SKU. Team Mode adds three
 canonical tiers consumed by `TeamModeTierResolverService` for the per-coach
 tier gate and the staff-seat billing posture:
 
-| Tier         | Public price (from /llms.txt) | Env var                    |
-| ------------ | ----------------------------- | -------------------------- |
-| Growth       | $1,079 / month                | `STRIPE_PRICE_GROWTH`      |
-| Pro          | $2,499 / month                | `STRIPE_PRICE_PRO`         |
-| Enterprise   | $6,225 / month                | `STRIPE_PRICE_ENTERPRISE`  |
+| Tier       | Public price (from /llms.txt) | Env var                   |
+| ---------- | ----------------------------- | ------------------------- |
+| Growth     | $1,079 / month                | `STRIPE_PRICE_GROWTH`     |
+| Pro        | $2,499 / month                | `STRIPE_PRICE_PRO`        |
+| Enterprise | $6,225 / month                | `STRIPE_PRICE_ENTERPRISE` |
 
 Provision each tier as a separate Stripe Product (or as three prices on a
 shared product) and copy the resulting `price_...` ids into Fly secrets.
@@ -390,7 +454,7 @@ disruptive:
    endpoint to **Disabled**. New deliveries stop arriving; the mirror
    freezes at the last accepted event. No application changes needed.
 3. **Disable Stripe entirely.** `fly secrets unset STRIPE_SECRET_KEY
-   STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID_FITNESS`. The webhook endpoint
+STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID_FITNESS`. The webhook endpoint
    returns `400`, and `start-subscription` / `portal-session` return
    `STRIPE_NOT_CONFIGURED`. Existing mirror rows remain readable; the
    coach console renders the empty billing state.
@@ -418,7 +482,7 @@ disruptive:
 - **Duplicate billing.** Should not happen — `Invoice.stripe_invoice_id`
   is `@unique` and `StripeProcessedEvent.stripe_event_id` is the primary
   key. Confirm by `SELECT count(*), stripe_invoice_id FROM "Invoice"
-  GROUP BY 2 HAVING count(*) > 1`. If duplicates exist, file an incident
+GROUP BY 2 HAVING count(*) > 1`. If duplicates exist, file an incident
   — the schema makes this a hard error.
 
 ---

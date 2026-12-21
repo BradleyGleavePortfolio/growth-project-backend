@@ -1147,13 +1147,19 @@ switches:
     prod_default: STUB_ALLOWED
     auto_flip_on_in_prod: false
     owner: billing
-    description: "Used in code but not in ENV_RULES yet. Owner please claim."
+    description: "Stripe Connect onboarding refresh address (a coach whose link expired). Leave unset in production: the server builds https://<FLY_APP_NAME>.fly.dev/api/v1/connect/onboarding/refresh (STRIPE-READY-BE, src/connect/connect-onboarding-urls.ts). A set value wins, https only; neither = 503 on the onboarding-link routes."
   - name: STRIPE_CONNECT_RETURN_URL
     tier: optional
     prod_default: STUB_ALLOWED
     auto_flip_on_in_prod: false
     owner: billing
-    description: "Used in code but not in ENV_RULES yet. Owner please claim."
+    description: "Stripe Connect onboarding return address (a coach who finished Express onboarding). Leave unset in production: the server builds https://<FLY_APP_NAME>.fly.dev/api/v1/connect/onboarding/return (STRIPE-READY-BE, src/connect/connect-onboarding-urls.ts). A set value wins, https only; neither = 503 on the onboarding-link routes."
+  - name: STRIPE_CONNECT_WEBHOOK_SECRET
+    tier: optional
+    prod_default: STUB_ALLOWED
+    auto_flip_on_in_prod: false
+    owner: billing
+    description: "Signing secret of the Stripe event destination that listens to connected accounts (account.updated, capability.updated, account.application.deauthorized, payout.*; docs/stripe-setup.md 2.2). Same /api/v1/webhooks/stripe endpoint. Unset = only STRIPE_WEBHOOK_SECRET (and _NEXT) are checked. Owner-set like STRIPE_WEBHOOK_SECRET; never logged."
   - name: STRIPE_CUSTOMER_PORTAL_LOGIN_URL
     tier: optional
     prod_default: STUB_ALLOWED

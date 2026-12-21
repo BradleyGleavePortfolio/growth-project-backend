@@ -45,7 +45,10 @@ describe('AuthController google/apple wiring (Opus C5 / Grok B1, B5)', () => {
       googleAuth: jest.fn(async () => result),
       appleAuth: jest.fn(async () => result),
     };
-    const loginThrottleReset: any = { resetLoginCounters: jest.fn(), clearAccountFailures: jest.fn() };
+    const loginThrottleReset: any = {
+      resetLoginCounters: jest.fn(),
+      clearAccountFailures: jest.fn(),
+    };
     const inviteCodes: any = {};
     const controller = new AuthController(auth, inviteCodes, loginThrottleReset);
     const req: any = {
@@ -66,6 +69,7 @@ describe('AuthController google/apple wiring (Opus C5 / Grok B1, B5)', () => {
       'coach',
       expect.objectContaining({ ip: '203.0.113.9', userAgent: 'growth-mobile/1.0' }),
       undefined, // coach_sharing_notice (B-SHARE-127): not sent
+      undefined, // create_account (GOOGLE-SIGNIN-DIRECT-BE): not sent
     );
     expect(loginThrottleReset.resetLoginCounters).not.toHaveBeenCalled();
   });

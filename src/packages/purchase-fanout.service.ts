@@ -199,7 +199,10 @@ export class PurchaseFanoutService {
 
   // HOUSE-JOIN-BE — the former coach's sessions a house coach move ended in
   // the tx; their audit and calendar clean-up run after commit (flushAlerts).
-  private readonly pendingMoveCancels = new Map<string, { clientId: string; cancelled: MoveCancelledSession[] }>();
+  private readonly pendingMoveCancels = new Map<
+    string,
+    { clientId: string; cancelled: MoveCancelledSession[] }
+  >();
 
   constructor(
     @Optional() private readonly resolvers?: AssignableAssetResolverRegistry,
@@ -226,8 +229,9 @@ export class PurchaseFanoutService {
     });
 
     // B-PACKAGE-135 — a paid join completes here: a coachless buyer could only
-    // check out their join code's package (paidJoinAllowed), so this makes them
-    // that coach's client in this tx; a coached client is left alone.
+    // check out a package the server lists for their join code's coach
+    // (paidJoinAllowed, #ALM-E109), so this makes them that coach's client in
+    // this tx; a coached client is left alone.
     const inApp = ctx.entrypoint === 'in_app_hosted' || ctx.entrypoint === 'in_app_ps';
     if (inApp && ctx.clientId && ctx.coachId && typeof tx.user?.updateMany === 'function') {
       // Owner 61a: only the purchase that attaches tells the coach about a
@@ -242,7 +246,8 @@ export class PurchaseFanoutService {
       // coach, so a flagged consultation alerts them once (a replay moves
       // nothing: cancelled is null).
       if (cancelled) await alertCoachOfFlaggedJoinTx(tx, ctx.clientId, ctx.coachId);
-      if (cancelled?.length) this.pendingMoveCancels.set(purchase.id, { clientId: ctx.clientId, cancelled });
+      if (cancelled?.length)
+        this.pendingMoveCancels.set(purchase.id, { clientId: ctx.clientId, cancelled });
     }
 
     // Defensive: legacy unit-test wiring may pass a minimal stub that
@@ -263,9 +268,7 @@ export class PurchaseFanoutService {
     if (!purchaseRow) {
       // Should never happen — entitlement just wrote it. Treat as a
       // wiring bug.
-      throw new Error(
-        `PurchaseFanout: ClientPurchase ${purchase.id} not found inside tx`,
-      );
+      throw new Error(`PurchaseFanout: ClientPurchase ${purchase.id} not found inside tx`);
     }
     const purchaseTime = ctx.purchaseTime ?? purchaseRow.created_at ?? new Date();
 
@@ -335,7 +338,8 @@ export class PurchaseFanoutService {
     // A plan that is not live delivers nothing inline; its drops stay pending and the dispatcher
     // (dueWhere, same rule) delivers them once the plan is live again.
     const live =
-      purchaseRow.entitlement_active !== false && isLiveAccess({ ...purchaseRow, entitlement_active: true }, now);
+      purchaseRow.entitlement_active !== false &&
+      isLiveAccess({ ...purchaseRow, entitlement_active: true }, now);
     const dueNow = persisted.filter(
       (d) =>
         live &&
@@ -570,7 +574,9 @@ export class PurchaseFanoutService {
     if (moved && this.sessions) {
       void this.sessions
         .finishMoveCancels(moved.clientId, moved.cancelled, 'student')
-        .catch(() => this.logger.warn(`house move: session clean-up failed client=${moved.clientId}`));
+        .catch(() =>
+          this.logger.warn(`house move: session clean-up failed client=${moved.clientId}`),
+        );
     }
   }
 
@@ -630,12 +636,13 @@ export class PurchaseFanoutService {
       | 'grant_revoked',
     tx?: TxOrPrisma | Prisma.TransactionClient,
   ): Promise<number> {
-    const db: { scheduledDrop: Prisma.TransactionClient['scheduledDrop'] } | undefined =
-      (tx as TxOrPrisma | undefined)?.scheduledDrop
-        ? (tx as TxOrPrisma)
-        : this.prisma
-          ? (this.prisma as unknown as TxOrPrisma)
-          : undefined;
+    const db: { scheduledDrop: Prisma.TransactionClient['scheduledDrop'] } | undefined = (
+      tx as TxOrPrisma | undefined
+    )?.scheduledDrop
+      ? (tx as TxOrPrisma)
+      : this.prisma
+        ? (this.prisma as unknown as TxOrPrisma)
+        : undefined;
     if (!db || !db.scheduledDrop) {
       this.logger.warn(
         `cancelPendingForPurchase: no scheduledDrop client available (purchase=${clientPurchaseId}, reason=${reason}) — skipping`,
@@ -684,10 +691,11 @@ export class PurchaseFanoutService {
     clientPurchaseId: string,
     tx?: TxOrPrisma | Prisma.TransactionClient,
   ): Promise<number> {
-    const db: { scheduledDrop: Prisma.TransactionClient['scheduledDrop'] } | undefined =
-      (tx as TxOrPrisma | undefined)?.scheduledDrop
-        ? (tx as TxOrPrisma)
-        : this.prisma;
+    const db: { scheduledDrop: Prisma.TransactionClient['scheduledDrop'] } | undefined = (
+      tx as TxOrPrisma | undefined
+    )?.scheduledDrop
+      ? (tx as TxOrPrisma)
+      : this.prisma;
     if (!db || !db.scheduledDrop) {
       this.logger.warn(
         `restoreAfterPaymentRecovered: no scheduledDrop client available (purchase=${clientPurchaseId}) — skipping`,
@@ -813,7 +821,6 @@ export class PurchaseFanoutService {
       }
     })();
   }
-
 }
 
 // PR-15A helper — format integer minor-unit amounts as a human string

@@ -42,6 +42,7 @@ import {
   resumeWindowStart,
 } from './subscription-plan';
 import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
+import { keyOtherPlan } from './subscription-errors';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
 
 // CheckoutService — Stripe Checkout session minting + ClientPurchase row
@@ -328,6 +329,27 @@ export function packageQuote(
     if (err instanceof ConflictException) return null;
     throw err;
   }
+}
+
+const quoteLog = new Logger('PackageQuote');
+
+/**
+ * CODE-PACKAGES-FOLLOWUP-BE — a list's quotes, each row on its own: a row whose quote throws (a
+ * cadence that overflows a date, for one) is left out with one warning naming only its package
+ * id, so one malformed package never fails the rest. The quote rule stays the caller's.
+ */
+export function quoteEach<T extends { id: string }>(
+  rows: readonly T[],
+  quoteOf: (row: T) => ChargeQuote | null,
+): Array<{ row: T; quote: ChargeQuote | null }> {
+  return rows.flatMap((row) => {
+    try {
+      return [{ row, quote: quoteOf(row) }];
+    } catch {
+      quoteLog.warn(`package quote failed, left out of the list: package=${row.id}`);
+      return [];
+    }
+  });
 }
 
 @Injectable()
@@ -689,8 +711,8 @@ export class CheckoutService {
       });
     }
 
-    // Hard-block unassigned clients, except a paid join (B-PACKAGE-135): only
-    // the paid package their coach code carries (entitlement attaches them).
+    // Hard-block unassigned clients, except a paid join (B-PACKAGE-135, #ALM-E109):
+    // any package the server lists for that code's coach (entitlement attaches them).
     if (!client.coach_id && !(await paidJoinAllowed(this.prisma, client, pkg, input.join_code))) {
       throw new NotFoundException({
         error: 'PACKAGE_NOT_FOUND',
@@ -759,6 +781,10 @@ export class CheckoutService {
     // holds credentials; only a pending or failed-and-retryable payment
     // resumes.
     if (existing && existing.client_user_id === client.id) {
+      // A key belongs to the package it started, as on subscription-intent (B-679-2).
+      if (existing.package_id !== pkg.id || existing.coach_user_id !== pkg.coach_id) {
+        throw keyOtherPlan();
+      }
       const replay = classifyPaymentReplay(existing);
       if (replay.kind === 'finished') throw replay.error;
       if (replay.kind === 'resume') return this.resumedPayment(replay);
@@ -846,8 +872,7 @@ export class CheckoutService {
       if (winner === null) {
         throw new ServiceUnavailableException({
           error: 'PAYMENT_RETRY',
-          message:
-            'The previous attempt for this payment failed. Please try again.',
+          message: 'The previous attempt for this payment failed. Please try again.',
         });
       }
       // B-661-2: the winner's payment may have finished (and its credentials
@@ -1181,9 +1206,7 @@ export class CheckoutService {
     return { items: await keepMoneyRecordsOnly(this.prisma, coachUserId, items), hasMore };
   }
 
-  async createBillingPortalSession(
-    clientUserId: string,
-  ): Promise<{ url: string }> {
+  async createBillingPortalSession(clientUserId: string): Promise<{ url: string }> {
     this.assertReady();
 
     const customer = await this.prisma.connectCustomer.findUnique({
@@ -1196,7 +1219,8 @@ export class CheckoutService {
       });
     }
 
-    const returnUrl = process.env.STRIPE_BILLING_PORTAL_RETURN_URL ?? 'com.growthproject.app://settings';
+    const returnUrl =
+      process.env.STRIPE_BILLING_PORTAL_RETURN_URL ?? 'com.growthproject.app://settings';
     const session = await this.stripeConnect.createBillingPortalSession({
       customerId: customer.stripe_customer_id,
       returnUrl,
@@ -1298,9 +1322,7 @@ export class CheckoutService {
   // never touches Stripe synchronously on this read path. Returns the
   // default card metadata (single source of truth for the mobile billing
   // screen). Phase 4 will add multi-card listing if needed.
-  async getSavedPaymentMethodForClient(
-    clientUserId: string,
-  ): Promise<{
+  async getSavedPaymentMethodForClient(clientUserId: string): Promise<{
     stripe_customer_id: string | null;
     default_card: {
       brand: string;
@@ -1445,10 +1467,7 @@ export class CheckoutService {
   // is responsible for the guard.
   async ensureRecurringPriceForPackage(pkg: CoachPackage): Promise<string> {
     if (pkg.recurring_stripe_price_id) return pkg.recurring_stripe_price_id;
-    if (
-      pkg.recurring_amount_cents == null ||
-      !pkg.recurring_interval
-    ) {
+    if (pkg.recurring_amount_cents == null || !pkg.recurring_interval) {
       throw new Error(
         `ensureRecurringPriceForPackage called on package ${pkg.id} without recurring companion`,
       );
