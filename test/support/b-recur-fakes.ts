@@ -98,6 +98,50 @@ export function matchWhere(row: Row, where: Row = {}): boolean {
   return test === undefined || test(row);
 }
 
+// FIX-1320-2 (LS-1320-2 N1): a findMany or findFirst orderBy is read as PostgreSQL orders the rows,
+// so a spec reads what the database reads. Before, only an object `{ created_at: 'desc' }` was
+// ordered and any other orderBy (a list, another field, 'asc') came back as inserted.
+// - An object or a list of objects, each `{ field: 'asc' | 'desc' }` or
+//   `{ field: { sort, nulls } }`: the rows are ordered by each key in turn, so a later key breaks
+//   the ties of the ones before it (the tie-break the code gives).
+// - NULL sorts last ascending and first descending (PostgreSQL's default), unless `nulls` says.
+// - Rows equal on every key keep their insertion order: PostgreSQL promises no order there, and a
+//   spec must not depend on one.
+// - `take` (findMany) and the first row (findFirst) are taken after the order.
+type OrderKey = { field: string; desc: boolean; nullsFirst: boolean };
+
+function orderKeys(orderBy?: Row | Row[]): OrderKey[] {
+  return [orderBy ?? []].flat().flatMap((item: Row) =>
+    Object.entries(item)
+      .filter(([, how]) => how !== undefined)
+      .map(([field, how]) => {
+        const sort = typeof how === 'string' ? how : how.sort;
+        const desc = sort === 'desc';
+        const nulls = typeof how === 'object' && how.nulls ? how.nulls : desc ? 'first' : 'last';
+        return { field, desc, nullsFirst: nulls === 'first' };
+      }),
+  );
+}
+
+const sortValue = (v: any) => (v instanceof Date ? v.getTime() : v);
+
+function compareRows(a: Row, b: Row, keys: OrderKey[]): number {
+  for (const { field, desc, nullsFirst } of keys) {
+    const aNull = a[field] === null || a[field] === undefined;
+    const bNull = b[field] === null || b[field] === undefined;
+    if (aNull || bNull) {
+      if (aNull && bNull) continue;
+      return aNull === nullsFirst ? -1 : 1;
+    }
+    const x = sortValue(a[field]);
+    const y = sortValue(b[field]);
+    if (x === y) continue;
+    const up = x < y ? -1 : 1;
+    return desc ? -up : up;
+  }
+  return 0;
+}
+
 // Prisma refuses a findUnique whose unique fields are all undefined.
 const PURCHASE_UNIQUE = [
   'id',
@@ -121,10 +165,10 @@ export function makeFakePrisma() {
   const customers: Row[] = [];
   let seq = 0;
   let chain: Promise<unknown> = Promise.resolve();
-  const order = (rows: Row[], orderBy?: Row) =>
-    orderBy?.created_at === 'desc'
-      ? [...rows].sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
-      : rows;
+  const order = (rows: Row[], orderBy?: Row | Row[]) => {
+    const keys = orderKeys(orderBy);
+    return keys.length === 0 ? rows : [...rows].sort((a, b) => compareRows(a, b, keys));
+  };
   const prisma: any = {
     _users: users,
     _packages: packages,

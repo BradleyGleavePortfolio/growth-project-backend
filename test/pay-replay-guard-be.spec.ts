@@ -17,6 +17,7 @@
 // CheckoutService as the app wires them.
 import { HttpException } from '@nestjs/common';
 import type { ClientPurchase, CoachPackage, ConnectCustomer } from '@prisma/client';
+import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-handler.service';
 import { CheckoutService } from '../src/checkout/checkout.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
 import { StripeConnectApiError } from '../src/connect/stripe-connect-api.service';
@@ -94,7 +95,6 @@ function world() {
   prisma._packages.push(
     ...[SUB_A, SUB_B, ONCE_A, ONCE_B, THEIRS, ONCE_C, ONCE_D, ONCE_E].map((p) => ({ ...p })),
   );
-  orderAsPostgres(prisma);
   for (const coach of [COACH, OTHER_COACH]) {
     prisma._accounts.push({
       coach_user_id: coach,
@@ -264,36 +264,6 @@ function world() {
     betweenReadAndLock,
     paymentReads,
   };
-}
-
-/**
- * FIX-1320-1: the shared fake (test/support/b-recur-fakes.ts) orders a findMany only by an object
- * `{ created_at: 'desc' }` and returns any other order (a list, another key) as inserted. Here a
- * purchase findMany with an order is ordered as PostgreSQL orders it: each orderBy key in turn
- * ('desc' newest first), then `take`.
- */
-function orderAsPostgres(prisma: ReturnType<typeof makeFakePrisma>) {
-  const real = prisma.clientPurchase.findMany.getMockImplementation();
-  prisma.clientPurchase.findMany.mockImplementation(async (args: Record<string, unknown> = {}) => {
-    const keys = [args.orderBy ?? []]
-      .flat()
-      .flatMap((o) => Object.entries(o as Record<string, 'asc' | 'desc'>));
-    if (keys.length === 0) return real(args);
-    const rows: Array<Record<string, unknown>> = await real({
-      ...args,
-      orderBy: undefined,
-      take: undefined,
-    });
-    const at = (v: unknown) => (v instanceof Date ? v.getTime() : Number(v));
-    rows.sort((a, b) => {
-      for (const [k, dir] of keys) {
-        const d = at(a[k]) - at(b[k]);
-        if (d !== 0) return dir === 'desc' ? -d : d;
-      }
-      return 0;
-    });
-    return typeof args.take === 'number' ? rows.slice(0, args.take) : rows;
-  });
 }
 
 /** What a start settles with: 'started' (a payment came back), or the refusal's status and body. */
@@ -790,8 +760,9 @@ describe('FIX-1320-1 B2 (LS-1320-1 B2) — no payable sheet while an older attem
   });
 
   // LO-1310-1 C3 (Not fixed here): subscription-intent's re-check under its lock holds an attempt the
-  // first read did not clear. These pin that the B2 change reads the same attempts as before when
-  // nothing was handed out since, so that wrong 503 is not more frequent.
+  // first read did not clear. FIX-1320-1 pinned that the B2 change read the same attempts as before
+  // when nothing was handed out since. FIX-1320-2 (LS-1320-2 B1) reads every attempt in the window
+  // (at most UNCLEAR_ATTEMPT_READ_LIMIT, ten), so with four the read is all four, oldest last.
   describe('LO-1310-1 C3 is not more frequent', () => {
     /** Four one-time attempts with coach C, a minute apart, sheets closed (none can charge). */
     const fourClosed = async (w: ReturnType<typeof world>) => {
@@ -811,14 +782,14 @@ describe('FIX-1320-1 B2 (LS-1320-1 B2) — no payable sheet while an older attem
       ['a renewing start', SUB_A],
       ['a one-time start', ONCE_E],
     ])(
-      'four attempts created hours ago and none handed out since: %s reads the same newest three as before and starts',
+      'four attempts created hours ago and none handed out since: %s reads all four, the most recently written first, and starts',
       async (_kind, p) => {
         const w = world();
-        const [, pb, pc, pd] = await fourClosed(w);
+        const [pa, pb, pc, pd] = await fourClosed(w);
         later(5 * HOUR);
         const readsBefore = w.paymentReads().length;
         expect(await outcome(w.start(p, KEY('f')))).toBe('started');
-        expect(w.paymentReads().slice(readsBefore)).toEqual([pd, pc, pb]);
+        expect(w.paymentReads().slice(readsBefore)).toEqual([pd, pc, pb, pa]);
       },
     );
 
@@ -849,6 +820,262 @@ describe('FIX-1320-1 B2 (LS-1320-1 B2) — no payable sheet while an older attem
       expect(first === 'started' || (first as { status?: number }).status === 503).toBe(true);
       expect(await outcome(w.start(SUB_A, KEY('f')))).toBe('started');
     });
+  });
+});
+
+// FIX-1320-2 (LS-1320-2 B1), ported from btest/LS-1320-r2 at 2fa4a738 (test/btest-ls-1320r2.spec.ts;
+// the btest file itself is not added): the real webhook handler on the same database double.
+type HookDeps = ConstructorParameters<typeof CheckoutWebhookHandlerService>;
+type HookArgs = Parameters<CheckoutWebhookHandlerService['handle']>;
+
+/** The real webhook handler on the same database double (wired as b-recur-subscription-webhooks wires it). */
+function webhooks(prisma: HookDeps[0]) {
+  return new CheckoutWebhookHandlerService(
+    prisma,
+    stub<HookDeps[1]>({ retrieveSubscription: jest.fn(), retrievePaymentIntent: jest.fn() }),
+    stub<HookDeps[2]>({
+      onChargeSucceeded: jest.fn(async () => ({
+        charge_id: null,
+        ledger_entries: 0,
+        transfer_enqueued: false,
+      })),
+    }),
+    stub<HookDeps[3]>({
+      recordFailure: jest.fn(),
+      recordResolution: jest.fn(async () => null),
+      terminate: jest.fn(async () => null),
+    }),
+    undefined,
+    stub<HookDeps[5]>({
+      onPurchaseEntitled: jest.fn(async () => undefined),
+      cancelPendingForPurchase: jest.fn(async () => 0),
+    }),
+  );
+}
+let eventSeq = 0;
+/** Stripe's payment_intent.payment_failed for a card declined on that PaymentIntent's sheet. */
+const declined = (paymentIntentId: string) =>
+  stub<HookArgs[0]>({
+    id: `evt_fix_1320_2_decline_${(eventSeq += 1)}`,
+    type: 'payment_intent.payment_failed',
+    data: {
+      object: {
+        id: paymentIntentId,
+        last_payment_error: { message: 'Your card was declined.' },
+        metadata: {},
+      },
+    },
+  });
+
+describe('FIX-1320-2 B1 (LS-1320-2 B1) — the hold reads every attempt with the coach that may still charge, whatever wrote its row last', () => {
+  /** A (package A) opened first; B, C, D (three other packages of the coach) opened after it. */
+  async function fourAttempts(w: ReturnType<typeof world>) {
+    await w.start(ONCE_A, KEY('a'));
+    for (const [p, k] of [
+      [ONCE_B, 'b'],
+      [ONCE_C, 'c'],
+      [ONCE_D, 'd'],
+    ] as const) {
+      later(MINUTE);
+      // Each sheet opened, a card declined on it, the sheet closed.
+      await w.start(p, KEY(k));
+    }
+    later(MINUTE);
+    // The Plans screen kept A's key: A's sheet again (none of the others may charge), and A is paid.
+    expect(await outcome(w.start(ONCE_A, KEY('a')))).toBe('started');
+    w.card(KEY('a'), 'succeeded'); // its payment_intent.succeeded is not in yet
+    later(MINUTE);
+  }
+
+  it('B1 A reopened and paid (its success event not in); the late decline events of B, C and D land; a new key for package A is held, no second PaymentIntent', async () => {
+    const w = world();
+    const hook = webhooks(w.prisma);
+    await fourAttempts(w);
+    // The three earlier declines reach the server only now (Stripe retries a failed delivery).
+    for (const k of ['b', 'c', 'd']) {
+      const paymentIntentId = String(w.attempt(KEY(k)).stripe_payment_intent_id);
+      expect(await hook.handle(declined(paymentIntentId), w.prisma)).toMatchObject({
+        claimed: true,
+      });
+      expect(w.attempt(KEY(k)).status).toBe('payment_failed');
+    }
+    later(SECOND);
+    const before = w.writes();
+    // Another surface sends a new key for package A while A's payment went through.
+    expect(await outcome(w.start(ONCE_A, KEY('f')))).toEqual(HELD);
+    expect(w.writes()).toEqual(before);
+  });
+
+  it('B1 control: the same with no late decline events is held', async () => {
+    const w = world();
+    await fourAttempts(w);
+    const before = w.writes();
+    expect(await outcome(w.start(ONCE_A, KEY('f')))).toEqual(HELD);
+    expect(w.writes()).toEqual(before);
+  });
+});
+
+// LO-1310-1 C3: a wrong 503 for a client with many open attempts with one coach in a day. With every
+// attempt in the window read, the shape C3 named (an unread attempt slides into the read under
+// subscription-intent's lock) cannot happen up to ten attempts. Past ten, nothing is read and every
+// start with that coach is held (the existing 503: nothing charged, try again later) until an
+// attempt leaves the window, 24 hours after its last write, or is paid.
+describe('FIX-1320-2 — how often a start is held because the client has many attempts with the coach (LO-1310-1 C3)', () => {
+  const FIVE = [ONCE_A, ONCE_B, ONCE_C, ONCE_D, ONCE_E];
+  /** `n` one-time attempts with coach C, a minute apart, sheets closed (none can charge). */
+  const closed = async (w: ReturnType<typeof world>, n: number) => {
+    const keys = 'ghijklmnopq'.slice(0, n).split('');
+    for (const [i, k] of keys.entries()) {
+      expect(await outcome(w.start(FIVE[i % FIVE.length], KEY(k)))).toBe('started');
+      later(MINUTE);
+    }
+    return keys.map((k) => String(w.attempt(KEY(k)).stripe_payment_intent_id));
+  };
+
+  it("C3's own shape with four attempts (a cleared attempt leaves between the read and the lock): the first tap starts", async () => {
+    const w = world();
+    const keys = await closed(w, 4);
+    expect(keys).toHaveLength(4);
+    later(2 * HOUR);
+    // The retire step (B-673-3) ends one of the attempts the read cleared, before the lock.
+    w.betweenReadAndLock(() => {
+      w.attempt(KEY('j')).status = 'expired';
+    });
+    expect(await outcome(w.start(SUB_A, KEY('f')))).toBe('started');
+  });
+
+  it.each([
+    ['a renewing start', SUB_A],
+    ['a one-time start', ONCE_E],
+  ])(
+    'ten attempts with the coach in the window: %s reads all ten, the most recently written first, and starts',
+    async (_kind, p) => {
+      const w = world();
+      const ids = await closed(w, 10);
+      later(HOUR);
+      const readsBefore = w.paymentReads().length;
+      expect(await outcome(w.start(p, KEY('f')))).toBe('started');
+      expect(w.paymentReads().slice(readsBefore)).toEqual([...ids].reverse());
+    },
+  );
+
+  it.each([
+    ['a renewing start', SUB_A],
+    ['a one-time start', ONCE_E],
+  ])(
+    'eleven attempts with the coach in the window: %s is held with no Stripe read and nothing written, and starts once the oldest leaves the window',
+    async (_kind, p) => {
+      const w = world();
+      const ids = await closed(w, 11);
+      later(HOUR);
+      const before = w.writes();
+      const readsBefore = w.paymentReads().length;
+      expect(await outcome(w.start(p, KEY('f')))).toEqual(HELD);
+      expect(w.writes()).toEqual(before);
+      expect(w.paymentReads().slice(readsBefore)).toEqual([]);
+      // The same tap an hour later: still held (nothing it did kept an attempt in the window).
+      later(HOUR);
+      expect(await outcome(w.start(p, KEY('f')))).toEqual(HELD);
+      // 24 hours after the oldest attempt's last write, ten are left in the window.
+      jest.setSystemTime(new Date(NOW.getTime() + 24 * HOUR + 30 * SECOND));
+      const readsThen = w.paymentReads().length;
+      expect(await outcome(w.start(p, KEY('f')))).toBe('started');
+      expect(w.paymentReads().slice(readsThen)).toEqual(ids.slice(1).reverse());
+    },
+  );
+});
+
+describe('FIX-1320-2 (c) (LS-1320-2 N2) — the replay key write holds on the status alone', () => {
+  // A refund or a dispute event keeps the secret (refund-dispute-handler.service.ts writes only the
+  // status), so only the write's status condition keeps the key off that row.
+  it.each(['refunded', 'disputed'])(
+    'one-time: %s (secret kept) after the re-read, before the write: no key written, PAYMENT_REFUNDED_OR_IN_REVIEW, no sheet',
+    async (status) => {
+      const w = world();
+      const first = await w.start(ONCE_A, KEY('a'));
+      later(61 * MINUTE);
+      const landed = w.webhookBeforeReplayWrite(KEY('a'), { status });
+      const res = await outcome(w.start(ONCE_A, KEY('a')));
+      expect(landed()).toBe(true);
+      expect(w.attempt(KEY('a'))).toMatchObject({
+        status,
+        stripe_client_secret: first.client_secret,
+        stripe_ephemeral_key: first.ephemeral_key,
+      });
+      expect(res).toEqual({
+        status: 409,
+        body: expect.objectContaining({ error: 'PAYMENT_REFUNDED_OR_IN_REVIEW' }),
+      });
+    },
+  );
+});
+
+describe('FIX-1320-2 (b) (LS-1320-2 N1) — the shared fake orders rows as PostgreSQL does', () => {
+  const at = (minutes: number) => new Date(NOW.getTime() + minutes * MINUTE);
+  /** Rows inserted out of every order below. */
+  const rows = () => {
+    const prisma = makeFakePrisma();
+    prisma._purchases.push(
+      { id: 'r1', created_at: at(1), updated_at: at(9), current_period_end: null },
+      { id: 'r4', created_at: at(4), updated_at: at(4), current_period_end: at(20) },
+      { id: 'r2', created_at: at(2), updated_at: at(5), current_period_end: at(30) },
+      { id: 'r3', created_at: at(3), updated_at: at(9), current_period_end: null },
+    );
+    return prisma;
+  };
+  const ids = (list: Array<{ id: string }>) => list.map((r) => r.id);
+
+  it("the guard's list orderBy: the most recently written first, equal writes by the newest created, then take", async () => {
+    const prisma = rows();
+    const read = await prisma.clientPurchase.findMany({
+      where: {},
+      orderBy: [{ updated_at: 'desc' }, { created_at: 'desc' }],
+      take: 3,
+    });
+    expect(ids(read)).toEqual(['r3', 'r1', 'r2']);
+  });
+
+  it('ascending, and an object orderBy on another field', async () => {
+    const prisma = rows();
+    expect(
+      ids(await prisma.clientPurchase.findMany({ where: {}, orderBy: { created_at: 'asc' } })),
+    ).toEqual(['r1', 'r2', 'r3', 'r4']);
+    expect(
+      ids(
+        await prisma.clientPurchase.findMany({
+          where: {},
+          orderBy: [{ updated_at: 'asc' }, { created_at: 'asc' }],
+        }),
+      ),
+    ).toEqual(['r4', 'r2', 'r1', 'r3']);
+  });
+
+  it('NULL last ascending and first descending, unless nulls says; equal rows keep their insertion order', async () => {
+    const prisma = rows();
+    const by = (orderBy: unknown) =>
+      prisma.clientPurchase.findMany({ where: {}, orderBy }).then(ids);
+    expect(await by({ current_period_end: 'asc' })).toEqual(['r4', 'r2', 'r1', 'r3']);
+    expect(await by({ current_period_end: 'desc' })).toEqual(['r1', 'r3', 'r2', 'r4']);
+    expect(await by({ current_period_end: { sort: 'asc', nulls: 'first' } })).toEqual([
+      'r1',
+      'r3',
+      'r4',
+      'r2',
+    ]);
+  });
+
+  it('findFirst takes the first row of the order', async () => {
+    const prisma = rows();
+    const first = await prisma.clientPurchase.findFirst({
+      where: {},
+      orderBy: [{ updated_at: 'desc' }, { created_at: 'desc' }],
+    });
+    expect(first.id).toBe('r3');
+    const oldest = await prisma.clientPurchase.findFirst({
+      where: {},
+      orderBy: { created_at: 'asc' },
+    });
+    expect(oldest.id).toBe('r1');
   });
 });
 
