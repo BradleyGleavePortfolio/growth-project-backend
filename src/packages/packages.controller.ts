@@ -28,7 +28,12 @@ import { CreatePackageDto, UpdatePackageDto } from './packages.dto';
 import { PackageValidationFilter } from './package-validation.filter';
 import { PackageIdempotencyFilter } from './package-idempotency.filter';
 import { TrialUsageService } from './trials/trial-usage.service';
-import { isFreePackage, packageQuote, resumableAttempts } from '../checkout/checkout.service';
+import {
+  isFreePackage,
+  packageQuote,
+  quoteEach,
+  resumableAttempts,
+} from '../checkout/checkout.service';
 import {
   freeTrialPackage,
   houseJoinFrom,
@@ -293,12 +298,15 @@ export class ClientPackagesController {
     const now = new Date();
     const ids = rows.map((row) => row.id);
     const open = await resumableAttempts(this.prisma, req.user.id, ids, now);
+    // CODE-PACKAGES-FOLLOWUP-BE — a row whose quote throws is left out; the rest still answer.
+    const quoteOf = (row: (typeof rows)[number]) =>
+      packageQuote(row, offers.get(row.id), now, open.get(row.id));
     return {
-      packages: rows.map((row) => {
-        const offer = offers.get(row.id);
-        const quote = packageQuote(row, offer, now, open.get(row.id));
-        return { ...row, trial_offer: offer, quote };
-      }),
+      packages: quoteEach(rows, quoteOf).map(({ row, quote }) => ({
+        ...row,
+        trial_offer: offers.get(row.id),
+        quote,
+      })),
     };
   }
 

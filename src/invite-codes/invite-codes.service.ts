@@ -43,7 +43,7 @@ import {
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { TrialUsageService } from '../packages/trials/trial-usage.service';
 import { joinCoachFor } from '../packages/coach-selling';
-import { packageQuote, resumableAttempts } from '../checkout/checkout.service';
+import { packageQuote, quoteEach, resumableAttempts } from '../checkout/checkout.service';
 
 type ValidationSuccess = {
   valid: true;
@@ -1354,8 +1354,10 @@ export class InviteCodesService {
     const quoteOf = (r: CoachPackage) => packageQuote(r, offers.get(r.id), now, open.get(r.id));
     return {
       ...plan.join,
+      // The join's own package keeps today's rule: quoted first, and a throw fails the join.
       package: { ...plan.join.package, quote: quoteOf(plan.pkg) },
-      options: plan.options.map((r) => ({ ...view(r), quote: quoteOf(r) })),
+      // Any other option whose quote throws is left out; the rest still answer.
+      options: quoteEach(plan.options, quoteOf).map(({ row, quote }) => ({ ...view(row), quote })),
     };
   }
 
