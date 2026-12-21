@@ -30,15 +30,13 @@ function makePrismaStub() {
   return {
     _accounts: accounts,
     user: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        users.find((u) => u.id === where.id) ?? null,
-      ),
+      findUnique: jest.fn(async ({ where }: any) => users.find((u) => u.id === where.id) ?? null),
     },
     connectAccount: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        accounts.find((a) =>
-          Object.entries(where).every(([k, v]) => (a as any)[k] === v),
-        ) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          accounts.find((a) => Object.entries(where).every(([k, v]) => (a as any)[k] === v)) ??
+          null,
       ),
       create: jest.fn(async ({ data }: any) => {
         const row = {
@@ -81,8 +79,9 @@ describe('ConnectService', () => {
   const ORIGINAL = { ...process.env };
   beforeEach(() => {
     process.env.STRIPE_SECRET_KEY = 'sk_test_abc123';
-    process.env.STRIPE_CONNECT_REFRESH_URL = 'growthproject://connect/refresh';
-    process.env.STRIPE_CONNECT_RETURN_URL = 'growthproject://connect/return';
+    // STRIPE-READY-BE: https only (an app-scheme link is refused with 503).
+    process.env.STRIPE_CONNECT_REFRESH_URL = 'https://app.example.org/connect/refresh';
+    process.env.STRIPE_CONNECT_RETURN_URL = 'https://app.example.org/connect/return';
   });
   afterEach(() => {
     for (const k of [
@@ -188,8 +187,8 @@ describe('ConnectService', () => {
     const form = new URLSearchParams(init.body as string);
     expect(form.get('account')).toBe('acct_abc');
     expect(form.get('type')).toBe('account_onboarding');
-    expect(form.get('refresh_url')).toBe('growthproject://connect/refresh');
-    expect(form.get('return_url')).toBe('growthproject://connect/return');
+    expect(form.get('refresh_url')).toBe('https://app.example.org/connect/refresh');
+    expect(form.get('return_url')).toBe('https://app.example.org/connect/return');
   });
 
   it('createOnboardingLink fails 503 when refresh URL env is unset', async () => {
@@ -234,9 +233,7 @@ describe('ConnectService', () => {
       updated_at: new Date(),
     });
     const svc = new ConnectService(prisma as any, new FakeStripeConnect());
-    await expect(svc.createDashboardLoginLink('coach-1')).rejects.toMatchObject(
-      { status: 409 },
-    );
+    await expect(svc.createDashboardLoginLink('coach-1')).rejects.toMatchObject({ status: 409 });
   });
 
   it('createDashboardLoginLink returns the Stripe login URL once onboarded', async () => {
@@ -383,10 +380,7 @@ describe('ConnectService', () => {
       });
     }
 
-    function makeController(
-      prisma: ReturnType<typeof makePrismaStub>,
-      stripe: FakeStripeConnect,
-    ) {
+    function makeController(prisma: ReturnType<typeof makePrismaStub>, stripe: FakeStripeConnect) {
       const state = new ConnectModuleState();
       state.ready = true;
       return new ConnectController(state, makeService(prisma, stripe));
@@ -418,9 +412,7 @@ describe('ConnectService', () => {
         is_fully_onboarded: true,
       });
       expect(stripe.fetchImpl).toHaveBeenCalledTimes(1);
-      expect(String(stripe.fetchImpl.mock.calls[0][0])).toContain(
-        '/accounts/acct_abc',
-      );
+      expect(String(stripe.fetchImpl.mock.calls[0][0])).toContain('/accounts/acct_abc');
       expect(prisma._accounts[0]).toMatchObject({
         charges_enabled: true,
         payouts_enabled: true,
@@ -493,9 +485,7 @@ describe('StripeConnectApiService.requireSecret', () => {
   it('throws when STRIPE_SECRET_KEY has the wrong shape', () => {
     process.env.STRIPE_SECRET_KEY = 'pk_test_clearly_a_pub_key';
     const svc = new StripeConnectApiService();
-    expect(() => svc.requireSecret()).toThrow(
-      /does not look like a Stripe secret key/,
-    );
+    expect(() => svc.requireSecret()).toThrow(/does not look like a Stripe secret key/);
   });
 
   it('accepts sk_test_* and sk_live_* keys', () => {

@@ -220,8 +220,13 @@ function makePrisma(seed: {
       findFirst: jest.fn(
         async ({ where }: { where: { coach_id: string } }) =>
           [...packages.values()].find(
-            (p) => p.coach_id === where.coach_id && p.is_active && !p.archived_at && !!p.published_at,
+            (p) =>
+              p.coach_id === where.coach_id && p.is_active && !p.archived_at && !!p.published_at,
           ) ?? null,
+      ),
+      // #ALM-E109 findJoinOptions: the coach's usable packages (seed order = oldest first).
+      findMany: jest.fn(async ({ where }: { where: Where }) =>
+        [...packages.values()].filter((p) => matches(p, where)),
       ),
       create: jest.fn(async ({ data }: { data: Omit<PkgRow, 'id' | 'duration_periods'> }) => {
         const row: PkgRow = { id: `pkg-new-${packages.size}`, duration_periods: null, ...data };
@@ -743,7 +748,7 @@ describe('C01 — grant on attach via a bound code; paywall honours it without S
     expect(prisma._purchases).toHaveLength(0);
   });
 
-  it('a binding to an archived package falls back to the coach\'s first usable package (B-PACKAGE-135)', async () => {
+  it("a binding to an archived package falls back to the coach's first usable package (B-PACKAGE-135)", async () => {
     const prisma = fixtures();
     const { grants, inviteCodes } = await build(prisma);
     await grants.setBinding(coachActor, {
@@ -1235,13 +1240,16 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
       },
     });
     expect(prisma._users.get('client-1')?.coach_id).toBe(COACH);
-    expect(prisma._purchases[0]).toMatchObject({ package_id: PKG_FREE, source: GRANT_SOURCE.INVITE_FREE });
+    expect(prisma._purchases[0]).toMatchObject({
+      package_id: PKG_FREE,
+      source: GRANT_SOURCE.INVITE_FREE,
+    });
     expect(prisma.inviteRedemption.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ package_id: PKG_FREE }),
     });
   });
 
-  it('paid: checkout_required, NOT attached (no seat, no ledger); checkout allowed for that package only; the purchase attaches', async () => {
+  it("paid: checkout_required, NOT attached (no seat, no ledger); checkout allowed for the coach's paid packages; the purchase attaches", async () => {
     const prisma = fixtures();
     const { inviteCodes } = await build(prisma);
     bindRow(prisma, PKG_PAID);
@@ -1266,20 +1274,30 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
 
     const db = asPrisma(prisma);
     const me = { email: 'c1@example.com' };
-    expect(await paidJoinAllowed(db, me, { id: PKG_PAID, coach_id: COACH }, 'gp-row001')).toBe(true);
-    expect(await paidJoinAllowed(db, me, { id: PKG_PARTNER, coach_id: COACH }, 'GP-ROW001')).toBe(false);
+    expect(await paidJoinAllowed(db, me, { id: PKG_PAID, coach_id: COACH }, 'gp-row001')).toBe(
+      true,
+    );
+    expect(await paidJoinAllowed(db, me, { id: PKG_PARTNER, coach_id: COACH }, 'GP-ROW001')).toBe(
+      true,
+    );
     expect(await paidJoinAllowed(db, me, { id: PKG_PAID, coach_id: COACH }, undefined)).toBe(false);
-    expect(await paidJoinAllowed(db, me, { id: PKG_FREE, coach_id: COACH }, PARTNER_CODE)).toBe(false);
-    expect(await paidJoinAllowed(db, me, { id: PKG_OTHER, coach_id: OTHER_COACH }, 'GP-ROW001')).toBe(
+    expect(await paidJoinAllowed(db, me, { id: PKG_FREE, coach_id: COACH }, PARTNER_CODE)).toBe(
       false,
     );
+    expect(
+      await paidJoinAllowed(db, me, { id: PKG_OTHER, coach_id: OTHER_COACH }, 'GP-ROW001'),
+    ).toBe(false);
 
     // The purchase's entitlement (in-app PaymentSheet) attaches; other entrypoints and coached clients do not.
     const fanout = new PurchaseFanoutService();
     const tx = { purchaseFanout: { upsert: jest.fn(async () => ({})) }, user: prisma.user };
     const entitle = (clientId: string, entrypoint: 'in_app_ps' | 'invite_grant') =>
-      // @ts-expect-error partial transaction client — the paid-join attach reads only these two delegates
-      fanout.onPurchaseEntitled({ id: `cp-${clientId}` }, { entrypoint, coachId: COACH, clientId }, tx);
+      fanout.onPurchaseEntitled(
+        { id: `cp-${clientId}` },
+        { entrypoint, coachId: COACH, clientId },
+        // @ts-expect-error partial transaction client — the paid-join attach reads only these two delegates
+        tx,
+      );
     await entitle('client-2', 'invite_grant');
     await entitle('client-other', 'in_app_ps');
     await entitle('client-1', 'in_app_ps');
@@ -1289,7 +1307,11 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
 
     prisma._purchases.push(paidRow('client-1', PKG_PAID));
     const again = await inviteCodes.attachUserToCoachByCode('client-1', 'GP-ROW001');
-    expect(again).toMatchObject({ coach_id: COACH, already_attached: true, join: { status: 'granted' } });
+    expect(again).toMatchObject({
+      coach_id: COACH,
+      already_attached: true,
+      join: { status: 'granted' },
+    });
   });
 
   it('paid: a single-recipient code still refuses anyone else', async () => {
@@ -1297,21 +1319,33 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
     const { inviteCodes } = await build(prisma);
     bindRow(prisma, PKG_PAID);
     prisma._codes[0].intended_email = 'someone@example.com';
-    await expect(inviteCodes.attachUserToCoachByCode('client-1', 'GP-ROW001')).rejects.toMatchObject({
+    await expect(
+      inviteCodes.attachUserToCoachByCode('client-1', 'GP-ROW001'),
+    ).rejects.toMatchObject({
       response: { code: 'invite_intended_email_mismatch' },
     });
     expect(
-      await paidJoinAllowed(asPrisma(prisma), { email: 'c1@example.com' }, { id: PKG_PAID, coach_id: COACH }, 'GP-ROW001'),
+      await paidJoinAllowed(
+        asPrisma(prisma),
+        { email: 'c1@example.com' },
+        { id: PKG_PAID, coach_id: COACH },
+        'GP-ROW001',
+      ),
     ).toBe(false);
   });
 
-  it('TM-P1: a paid join is allowed whatever the coach\'s old subscription row says (missing or canceled)', async () => {
+  it("TM-P1: a paid join is allowed whatever the coach's old subscription row says (missing or canceled)", async () => {
     const prisma = fixtures();
     bindRow(prisma, PKG_PAID);
     for (const sub of [null, { status: 'canceled' }]) {
       prisma.coachSubscription.findUnique.mockResolvedValue(sub);
       expect(
-        await paidJoinAllowed(asPrisma(prisma), { email: 'c1@example.com' }, { id: PKG_PAID, coach_id: COACH }, 'GP-ROW001'),
+        await paidJoinAllowed(
+          asPrisma(prisma),
+          { email: 'c1@example.com' },
+          { id: PKG_PAID, coach_id: COACH },
+          'GP-ROW001',
+        ),
       ).toBe(true);
     }
     expect(prisma.coachSubscription.findUnique).not.toHaveBeenCalled();
@@ -1320,14 +1354,18 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
   it('zero packages: one free "Getting started" package is created for the coach, then reused', async () => {
     const prisma = fixtures();
     const { inviteCodes } = await build(prisma);
-    for (const id of [PKG_PARTNER, PKG_FREE, PKG_PAID]) (await pkgRow(prisma, id)).is_active = false;
+    for (const id of [PKG_PARTNER, PKG_FREE, PKG_PAID])
+      (await pkgRow(prisma, id)).is_active = false;
 
     const a = await inviteCodes.attachUserToCoachByCode('client-1', PARTNER_CODE);
     const b = await inviteCodes.attachUserToCoachByCode('client-2', PARTNER_CODE);
     expect(a).toMatchObject({
       coach_id: COACH,
       grant: { status: 'created' },
-      join: { status: 'granted', package: { name: GETTING_STARTED_PACKAGE_NAME, amount_cents: 0, is_free: true } },
+      join: {
+        status: 'granted',
+        package: { name: GETTING_STARTED_PACKAGE_NAME, amount_cents: 0, is_free: true },
+      },
     });
     expect(b.join?.package.id).toBe(a.join?.package.id);
     expect(prisma.coachPackage.create).toHaveBeenCalledTimes(1); // reused, not re-created

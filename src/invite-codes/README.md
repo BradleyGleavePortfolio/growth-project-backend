@@ -27,11 +27,11 @@ back to `InviteCode` rows.
 
 ## Key files
 
-| File | What it owns |
-|---|---|
+| File                         | What it owns                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `invite-codes.controller.ts` | `/coach/invite-codes*`, `/coaches/me/invite-link*`, `/invite/:code/preview`, `/auth/attach-coach-code` |
-| `invite-codes.service.ts` | Code generation, validate / preview, atomic attach, default-link create / regenerate |
-| `invite-codes.dto.ts` | `CreateInviteCodeDto` |
+| `invite-codes.service.ts`    | Code generation, validate / preview, atomic attach, default-link create / regenerate                   |
+| `invite-codes.dto.ts`        | `CreateInviteCodeDto`                                                                                  |
 
 ## Code shape
 
@@ -55,24 +55,24 @@ no fresh budget.
 
 ### Coach (authenticated)
 
-| Method | Path | Behavior |
-|---|---|---|
-| `POST` | `/coach/invite-codes` | Create a multi-use, optionally-expiring code |
-| `GET` | `/coach/invite-codes` | List the caller's codes |
-| `DELETE` | `/coach/invite-codes/:id` | Revoke (IDOR-checked) |
-| `GET` | `/coaches/me/invite-link` | Get the default per-coach link (lazy create) |
-| `POST` | `/coaches/me/invite-link/regenerate` | Rotate the default link; the old code is archived revoked, so a new signup with it gets `code_revoked` |
+| Method   | Path                                 | Behavior                                                                                               |
+| -------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/coach/invite-codes`                | Create a multi-use, optionally-expiring code                                                           |
+| `GET`    | `/coach/invite-codes`                | List the caller's codes                                                                                |
+| `DELETE` | `/coach/invite-codes/:id`            | Revoke (IDOR-checked)                                                                                  |
+| `GET`    | `/coaches/me/invite-link`            | Get the default per-coach link (lazy create)                                                           |
+| `POST`   | `/coaches/me/invite-link/regenerate` | Rotate the default link; the old code is archived revoked, so a new signup with it gets `code_revoked` |
 
 ### Public
 
-| Method | Path | Behavior |
-|---|---|---|
-| `GET` | `/invite/:code/preview` | Coach card for a valid code; `{valid:false}` otherwise |
+| Method | Path                    | Behavior                                               |
+| ------ | ----------------------- | ------------------------------------------------------ |
+| `GET`  | `/invite/:code/preview` | Coach card for a valid code; `{valid:false}` otherwise |
 
 ### Authenticated user (any role except OWNER)
 
-| Method | Path | Behavior |
-|---|---|---|
+| Method | Path                      | Behavior                                       |
+| ------ | ------------------------- | ---------------------------------------------- |
 | `POST` | `/auth/attach-coach-code` | Atomically link the caller to a coach via code |
 
 The canonical attach path on the auth controller
@@ -90,6 +90,7 @@ consultation's `headline` (K1 headline, else the K1 `bio`) and `specialties`
 `InviteCode` invites alike; `null` and `[]` when the coach never answered.
 
 Both refuse:
+
 - Codes owned by a user whose role is no longer `coach` (defense
   against post-demotion redemption).
 
@@ -147,6 +148,12 @@ JOINQUOTE: a paid join's `join.package.quote` is what that checkout charges this
 rule of the client package reads: their trial offer and the attempt the checkout would resume), read fresh on
 every call; `null` when granted. Tests: `test/joinquote-144-join-quote.spec.ts`.
 
+#ALM-E109: a paid join (`checkout_required`) also carries `join.options`, every package that code may buy:
+`join.package` first (equal to it), then the coach's other usable paid packages oldest first (`created_at`,
+`id`), each with its quote. Free packages are not listed (they take the grant path) and a granted answer has no
+`options`. `paidJoinAllowed` accepts any listed package (`isJoinOption`); a re-entry that holds any listed
+package is granted with the package held. Tests: `test/code-packages-pick-be.spec.ts`.
+
 Tests: `test/invite-attach-idempotent-replay.spec.ts`,
 `test/select-role-canonical-attach.spec.ts`,
 `test/invite-attach-reliability.spec.ts`.
@@ -158,13 +165,13 @@ is `JwtAuthGuard + CoachGuard`, `@Roles('coach','owner')`, tenancy from
 `req.user.id` only, and answers `404 coach_code_tools_disabled` while the
 flag is off. `:id` is an `InviteCode` id or the literal `coach-link`.
 
-| Method | Path | Behavior |
-|---|---|---|
-| `GET` | `/coach/codes` | Coach link first, then shareable codes (no single-recipient invites) with status (`active`, `retiring`, `revoked`, `expired`, `used_up`), `join_url` = `qr_payload` (`https://app.trygrowthproject.com/join/<code>`), package, lineage and exact ledger usage (`signups_total`, `signups_7d`) |
-| `POST` | `/coach/codes` | Create a `TGP-XXXXXXX` code (unlimited, no expiry unless set; optional label, `max_uses`, `expires_at`, package + grant mode checked by `InviteGrantService.assertBindablePackage` and written in the same INSERT as the code). `Idempotency-Key` header (8-128 visible characters, else `400 idempotency_key_invalid`): a retry returns the first code (`replayed: true`) |
-| `POST` | `/coach/codes/:id/rotate` | New code with the same settings, linked by `rotated_from_id`; the old one is revoked now (`grace_hours` 0, default) or keeps working until `now + grace_hours` (max 168). A retried rotate returns the existing successor. `coach-link` requires `expected_code` (the link on screen), archives the old link code as an InviteCode row (with `successor_code`) so it keeps resolving, and a retry returns the first successor without writing |
-| `POST` | `/coach/codes/:id/revoke` | Turn a code off (idempotent). The coach link can only be rotated (`409 coach_link_not_revocable`) |
-| `GET` | `/coach/codes/signups?days=30` | Exact daily signups (1-90 days) in the coach's time zone (`CoachProfile.timezone`, else `America/Los_Angeles`), zero-filled, overall / `by_code` / `by_package`, with `unusual_today` (today >= 3 and >= 3x the trailing 7-day average) to catch a leaked code |
+| Method | Path                           | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------ | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/coach/codes`                 | Coach link first, then shareable codes (no single-recipient invites) with status (`active`, `retiring`, `revoked`, `expired`, `used_up`), `join_url` = `qr_payload` (`https://app.trygrowthproject.com/join/<code>`), package, lineage and exact ledger usage (`signups_total`, `signups_7d`)                                                                                                                                                 |
+| `POST` | `/coach/codes`                 | Create a `TGP-XXXXXXX` code (unlimited, no expiry unless set; optional label, `max_uses`, `expires_at`, package + grant mode checked by `InviteGrantService.assertBindablePackage` and written in the same INSERT as the code). `Idempotency-Key` header (8-128 visible characters, else `400 idempotency_key_invalid`): a retry returns the first code (`replayed: true`)                                                                    |
+| `POST` | `/coach/codes/:id/rotate`      | New code with the same settings, linked by `rotated_from_id`; the old one is revoked now (`grace_hours` 0, default) or keeps working until `now + grace_hours` (max 168). A retried rotate returns the existing successor. `coach-link` requires `expected_code` (the link on screen), archives the old link code as an InviteCode row (with `successor_code`) so it keeps resolving, and a retry returns the first successor without writing |
+| `POST` | `/coach/codes/:id/revoke`      | Turn a code off (idempotent). The coach link can only be rotated (`409 coach_link_not_revocable`)                                                                                                                                                                                                                                                                                                                                             |
+| `GET`  | `/coach/codes/signups?days=30` | Exact daily signups (1-90 days) in the coach's time zone (`CoachProfile.timezone`, else `America/Los_Angeles`), zero-filled, overall / `by_code` / `by_package`, with `unusual_today` (today >= 3 and >= 3x the trailing 7-day average) to catch a leaked code                                                                                                                                                                                |
 
 Team Mode (`resolveTeamAttribution`, as the legacy create): an active team
 sub-coach's codes are stored under the head coach with `invited_by_user_id` =
@@ -208,33 +215,33 @@ collapsed to `{ valid: false }`.
 
 ## Environment variables
 
-| Var | Purpose |
-|---|---|
+| Var                      | Purpose                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `PUBLIC_INVITE_BASE_URL` | Base URL surfaced on `/coaches/me/invite-link` (defaults to `https://app.tgp.com/join`). Required in prod/staging. |
 
 ## Failure modes
 
 - `expires_at` in the past on create → 400 `expires_at must be in the
-  future`.
+future`.
 - 10 consecutive unique-constraint collisions on code generation →
   500 `Could not generate a unique invite code`. Astronomically
   unlikely; means the unique index or random source is broken.
 - Concurrent redemption race lost → 400 `Invalid or expired invite
-  code`. The user can retry — the redemption is atomic per request.
+code`. The user can retry — the redemption is atomic per request.
 - Coach has been demoted → preview / validate return
   `{ valid: false }`. Existing students keep their `coach_id`; only
   new redemptions are blocked.
 
 ## Tests
 
-| File | Covers |
-|---|---|
-| `test/invite-codes.service.spec.ts` | Mint, validate, preview, attach, race-loss, expired/revoked/max-uses, OWNER refusal |
-| `test/invite-codes.controller.spec.ts` | Route guards, preview public path, IDOR on revoke |
+| File                                   | Covers                                                                              |
+| -------------------------------------- | ----------------------------------------------------------------------------------- |
+| `test/invite-codes.service.spec.ts`    | Mint, validate, preview, attach, race-loss, expired/revoked/max-uses, OWNER refusal |
+| `test/invite-codes.controller.spec.ts` | Route guards, preview public path, IDOR on revoke                                   |
 
 ## Operational notes
 
-- Rotating a coach's default link via `regenerate` does *not* break
+- Rotating a coach's default link via `regenerate` does _not_ break
   existing clients on that coach's roster — `coach_id` on the
   `User` row is the durable link. Only future redemptions of the old
   code stop resolving.
