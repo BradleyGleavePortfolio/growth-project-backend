@@ -146,8 +146,9 @@ describe('STRIPE-WEBHOOK-GUARD-BE: the Stripe webhook checks the event API versi
     );
     expect(err).toBeInstanceOf(BadRequestException);
     expect((err as BadRequestException).getStatus()).toBe(400);
-    expect(handleEvent).not.toHaveBeenCalled();
+    // The dedup row first: a check placed after handleEvent fails here.
     expect(dedupRows).toHaveLength(0);
+    expect(handleEvent).not.toHaveBeenCalled();
     const lines = logLines(errorLog, REFUSED);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(JSON.stringify(apiVersion));
