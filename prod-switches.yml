@@ -1433,10 +1433,10 @@ switches:
     description: "Community schema-readiness master switch (v1-1). Read via process.env[FEATURE_COMMUNITY_SCHEMA_ENV]; ON unless explicitly 'false'."
   - name: FEATURE_COMMUNITY_IMAGES
     tier: feature
-    prod_default: OFF
+    prod_default: ON
     auto_flip_on_in_prod: false
     owner: community
-    description: "Photos in the space chat (SC-BE3). Read via process.env[FEATURE_COMMUNITY_IMAGES]; default OFF until the owner turns it on."
+    description: "Photos in the space chat (SC-BE3). Read via process.env[FEATURE_COMMUNITY_IMAGES]; unset = off (only 'true'). ON in production by A1.10 (owner 10-26: every v1 feature flipped on for launch; ALL-ON-BE), #ALM-E121 (owner 12-20: photos are v1) and #ALM-E116 (owner 12-20: switch-on approved in advance); every photo passes the photo check first (PHOTO_CHECK_OPENAI_API_KEY, live since 12-10); the operator's Fly Env Sync applies it."
   - name: FEATURE_COMMUNITY_VOICE_NOTES
     tier: feature
     prod_default: ON
