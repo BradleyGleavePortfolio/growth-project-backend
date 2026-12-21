@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import type { PlanRenewal } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
@@ -57,7 +63,9 @@ export class PlanRenewalService {
     if (!isPlanRenewalEnabled() || this.running) return;
     this.running = true;
     try {
-      this.logger.log(JSON.stringify({ event: 'plan_renewal.sweep_completed', ...(await this.runSweep()) }));
+      this.logger.log(
+        JSON.stringify({ event: 'plan_renewal.sweep_completed', ...(await this.runSweep()) }),
+      );
     } catch (err: unknown) {
       this.logger.error(`plan renewal sweep failed: ${dunningErrorCode(err)}`);
     } finally {
@@ -70,7 +78,11 @@ export class PlanRenewalService {
     const out = { opened: 0, pushed: 0, stopped: 0 };
     if (!isPlanRenewalEnabled()) return out;
     out.opened = await this.openEnded(now);
-    const active = await this.prisma.planRenewal.findMany({ where: { status: 'active' }, orderBy: { ended_at: 'asc' }, take: BATCH });
+    const active = await this.prisma.planRenewal.findMany({
+      where: { status: 'active' },
+      orderBy: { ended_at: 'asc' },
+      take: BATCH,
+    });
     for (const row of active) {
       const result = await this.advance(row, now);
       if (result !== 'idle') out[result] += 1;
@@ -88,8 +100,14 @@ export class PlanRenewalService {
     const ended = await this.prisma.clientPurchase.findMany({
       where: { plan_renewal: { is: null }, ...endedPlanWhere(since, now) },
       select: {
-        id: true, client_user_id: true, coach_user_id: true, billing_type: true, access_expires_at: true,
-        canceled_at: true, current_period_end: true, cancel_at_period_end: true,
+        id: true,
+        client_user_id: true,
+        coach_user_id: true,
+        billing_type: true,
+        access_expires_at: true,
+        canceled_at: true,
+        current_period_end: true,
+        cancel_at_period_end: true,
       },
       orderBy: { created_at: 'desc' },
       take: BATCH,
@@ -102,14 +120,18 @@ export class PlanRenewalService {
       if (await planRenewalBlock(this.prisma, p.client_user_id, p.coach_user_id, now)) continue;
       const latest = await latestPlanEnd(this.prisma, p.client_user_id, p.coach_user_id);
       if (latest && latest > endedAt) continue;
-      if (await this.prisma.planRenewal.count({ where: { ...pair, ended_at: { gte: endedAt } } })) continue;
+      if (await this.prisma.planRenewal.count({ where: { ...pair, ended_at: { gte: endedAt } } }))
+        continue;
       // Only older ends are superseded: a second machine never stops the row another one just opened (round 2 C1).
       const [, made] = await this.prisma.$transaction([
         this.prisma.planRenewal.updateMany({
           where: { ...pair, status: 'active', ended_at: { lt: endedAt } },
           data: { status: 'stopped', stop_reason: 'superseded' },
         }),
-        this.prisma.planRenewal.createMany({ data: [{ purchase_id: p.id, ...pair, ended_at: endedAt }], skipDuplicates: true }),
+        this.prisma.planRenewal.createMany({
+          data: [{ purchase_id: p.id, ...pair, ended_at: endedAt }],
+          skipDuplicates: true,
+        }),
       ]);
       opened += made.count;
     }
@@ -132,7 +154,11 @@ export class PlanRenewalService {
     if (step === undefined || step <= row.pushed_step) return 'idle';
     // A step the sweep never saw on its day (flag off, server down), or whose notification quiet hours would hold
     // past its day, is skipped, never sent late or together with the next one.
-    const deliverAt = quietHoursFor({ kind: NotificationKind.PLAN_RENEWAL, timeZone: tz, now }).deliverAt;
+    const deliverAt = quietHoursFor({
+      kind: NotificationKind.PLAN_RENEWAL,
+      timeZone: tz,
+      now,
+    }).deliverAt;
     const send = day === step && planRenewalDay(row.ended_at, deliverAt, tz) === step;
     const last = step === PLAN_RENEWAL_LAST_DAY;
     return this.prisma.$transaction(async (tx): Promise<'idle' | 'pushed'> => {
@@ -160,14 +186,25 @@ export class PlanRenewalService {
   }
 
   /** POST /v1/checkout/renewal/popup-ack: the client saw the pop-up for local `day` (0, 1 or 7). */
-  async ackPopup(userId: string, day: number, now = new Date()): Promise<{ renewal: PlanRenewalView }> {
+  async ackPopup(
+    userId: string,
+    day: number,
+    now = new Date(),
+  ): Promise<{ renewal: PlanRenewalView }> {
     if (!PLAN_RENEWAL_STEP_DAYS.includes(day)) {
-      throw new BadRequestException(refusal('PLAN_RENEWAL_STEP_INVALID', 'The pop-up step must be 0, 1 or 7.'));
+      throw new BadRequestException(
+        refusal('PLAN_RENEWAL_STEP_INVALID', 'The pop-up step must be 0, 1 or 7.'),
+      );
     }
     const current = await loadPlanRenewal(this.prisma, userId, undefined, now);
-    if (!current.row) throw new NotFoundException(refusal('PLAN_RENEWAL_NOT_FOUND', 'There is no plan renewal running for this account.'));
+    if (!current.row)
+      throw new NotFoundException(
+        refusal('PLAN_RENEWAL_NOT_FOUND', 'There is no plan renewal running for this account.'),
+      );
     if (day > current.day) {
-      throw new ConflictException(refusal('PLAN_RENEWAL_STEP_NOT_REACHED', 'That pop-up is not due yet.'));
+      throw new ConflictException(
+        refusal('PLAN_RENEWAL_STEP_NOT_REACHED', 'That pop-up is not due yet.'),
+      );
     }
     await this.prisma.planRenewal.updateMany({
       where: { id: current.row.id, popup_acked_step: { lt: day } },
