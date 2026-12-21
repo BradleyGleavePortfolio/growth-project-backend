@@ -33,6 +33,16 @@
  *    section 6 step 4, rotation through the production-secrets environment,
  *    the 400 row, README's deploy step, a value seen mid-switch, links in
  *    connect-setup steps 2 to 5, and the disconnect record after PR #1315.
+ *
+ * Fix round 1 (FIX-1321-1, operator DECISION after review round 1):
+ * LS-B1a, LS-B1b (copied from btest/LS-1321-r1 at 0b93e77d) and LO-B1a
+ *    (copied from btest/LO-1321-r1b at ea0a14d0): the PR #1316 fix saves a
+ *    replacement's secret only for a destination whose secret production
+ *    holds now, and makes the replacement in the replaced one's Stripe mode.
+ * LO-C3, LO-C2, LS-C6, LS-C3, LS-C5, LS-C2: one case per small item; LS C1
+ *    widens V6's extra list.
+ * PINS-1 to PINS-3 (LO C1, LS C4): the version rule is read from every
+ *    sentence, so each meaning mutation the seats listed goes red.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -111,6 +121,17 @@ function beforeStep1(where: string, text: string): string {
   return text.slice(0, at);
 }
 
+/** Markdown with the blockquote marker taken off each line. */
+const unquote = (s: string): string => s.replace(/^>[ \t]?/gm, '');
+
+/** Paragraphs and list items of a Markdown text, each made flat. */
+function blocks(text: string): string[] {
+  return text
+    .split(/\n[ \t]*\n|\n(?=[ \t]*(?:\d+\.|-) )/)
+    .map(flat)
+    .filter((b) => b.trim() !== '');
+}
+
 const WORKBENCH = 'https://dashboard.stripe.com/workbench/overview';
 const WEBHOOKS = 'https://dashboard.stripe.com/webhooks';
 const TEST_WEBHOOKS = 'https://dashboard.stripe.com/test/webhooks';
@@ -126,10 +147,15 @@ function stripeIdColumns(): Map<string, string[]> {
     const m = line.match(/^model (\w+) \{/);
     if (m) model = m[1];
     const f = line.match(/^\s+([a-z_]*stripe_[a-z_]*(?:id|account))\s/);
-    // Two more columns hold a Stripe id without "stripe" in the name.
+    // Five more columns hold a Stripe id without "stripe" in the name
+    // (LS-1321-1 C1, LO-1321-1b N1); `CronLease.cursor` holds one in its row
+    // `sfee-invoice-backfill-cursor` (the paid-invoice backfill's last invoice).
     const extra =
       (model === 'ChargeSettlement' && /^\s+reconcile_dispute_id\s/.test(line)) ||
-      (model === 'ClientBillingOperation' && /^\s+setup_intent_id\s/.test(line));
+      (model === 'ClientBillingOperation' && /^\s+setup_intent_id\s/.test(line)) ||
+      (model === 'CronLease' && /^\s+cursor\s/.test(line)) ||
+      (model === 'ConnectCustomer' && /^\s+default_payment_method_id\s/.test(line)) ||
+      (model === 'ChargeDispute' && /^\s+balance_transaction_id\s/.test(line));
     const name = f ? f[1] : extra ? line.trim().split(/\s+/)[0] : null;
     if (model && name) out.set(model, [...(out.get(model) ?? []), name]);
   }
@@ -494,5 +520,228 @@ describe('STRIPE-DOCS-FOLLOWUP-2-BE: the live mode steps stay true after PR #131
       const s = sentenceWith(where, text, /disconnect/);
       expect([where, s]).toEqual([where, expect.stringMatching(/PR #1315/)]);
     }
+  });
+
+  // Fix round 1. The three B cases are the seats' B-tests, copied as normal
+  // tests (the btest branches are never merged).
+  const check1316 = () => section(setup, /^#### .*PR #1316 deploys/);
+
+  it('LS-B1a (btest/LS-1321-r1 B1a) the sentence that sends the replacement secret through section 7 holds only for a destination whose secret production holds now', () => {
+    const sentences = sentencesOf(flat(check1316()));
+    const save = sentences.find((s) => /section 7/.test(s) && /signing secret/.test(s));
+    expect([save !== undefined]).toEqual([true]);
+    expect([save, /production (?:holds|already holds|uses)/.test(save as string)]).toEqual([
+      save,
+      true,
+    ]);
+  });
+
+  it('LS-B1b (btest/LS-1321-r1 B1b) a destination whose secret production does not hold gets no secret saved, live destination 1 before the live switch and a test mode destination after it named', () => {
+    const text = flat(check1316());
+    const rule = sentencesOf(text).find(
+      (s) =>
+        /(?:does not|doesn't) (?:hold|use)/.test(s) &&
+        /no (?:signing )?secret|not saved|saves? no|never saved/.test(s),
+    );
+    expect([rule !== undefined]).toEqual([true]);
+    expect(text).toMatch(
+      /live destination 1[^.]*before the live switch|before the live switch[^.]*live destination 1/,
+    );
+    expect(text).toMatch(
+      /test mode destination[^.]*after the live switch|after the live switch[^.]*test mode destination/,
+    );
+  });
+
+  it('LO-B1a (btest/LO-1321-r1b B1a) the check reads test mode destinations too, so the fix order says which mode a replacement is made in', () => {
+    const raw = check1316();
+    expect(flat(raw)).toMatch(/https:\/\/dashboard\.stripe\.com\/test\/webhooks/);
+    const at = raw.indexOf('If one does not pass');
+    expect(at).toBeGreaterThan(0);
+    const fix = steps(raw.slice(at)).map(flat);
+    const replacement = fix.find((s) => /[Mm]ake the replacement/.test(s)) ?? '';
+    expect(replacement).toMatch(/[Mm]ake the replacement/);
+    expect([replacement.slice(0, 80), /same (?:Stripe )?mode|test mode/.test(replacement)]).toEqual(
+      [replacement.slice(0, 80), true],
+    );
+  });
+
+  it('LO-C3 "Make the live secret key" step 9 starts with step 1\'s screen check, so every path into it (live switch steps 10 and 13) is guarded', () => {
+    const keySteps = steps(section(setup, /^#### Make the live secret key/)).map(flat);
+    const roll = keySteps.find((s) => /\*\*Rotate key\*\*/.test(s)) ?? '';
+    inOrder('step 9', positions(roll, [/step 1's check/, /see the screen/, /\*\*Rotate key\*\*/]));
+    // The live switch sends the owner to that step to roll the key.
+    for (const n of [10, 13])
+      expect([n, /"Make the live secret key" step 9/.test(live()[n - 1] ?? '')]).toEqual([n, true]);
+  });
+
+  it('LO-C2 every Fly Deploy step of the Stripe docs that may carry PR #1316 deploys it only after "Before PR #1316 deploys" passed', () => {
+    const places: Array<[string, string]> = [
+      ['stripe-setup', setup.replace(check1316(), '')],
+      ['connect-setup', connect],
+      ['deploy-runbook section 6', section(runbook, /^## 6\. Stripe/)],
+    ];
+    let seen = 0;
+    for (const [where, text] of places)
+      for (const b of blocks(text).filter((x) => /runs (?:the )?\*\*Fly Deploy\*\*/.test(x))) {
+        seen += 1;
+        expect([where, b.slice(0, 70), /only after "Before PR #1316 deploys"/.test(b)]).toEqual([
+          where,
+          b.slice(0, 70),
+          true,
+        ]);
+      }
+    expect(seen).toBeGreaterThanOrEqual(7);
+  });
+
+  it('LS-C6 a destination page that shows no API version does not pass, and the owner tells the operator', () => {
+    const list = steps(check1316()).map(flat);
+    const read = list.find((s) => /read its API version/.test(s)) ?? '';
+    const none = sentenceWith('check step 2', read, /no API version/);
+    holdsAll('no API version', none, [/does not pass/, /tell the operator/]);
+  });
+
+  it("LS-C3 the stop at the default version check names the operator's next read, and the owner makes no destination until then", () => {
+    for (const [where, text] of [
+      ['connect-setup step 5', connectStep(5)],
+      ['stripe-setup 2.2 before step 1', s22Lead()],
+    ]) {
+      const until = sentenceWith(where, text, /no destination until/);
+      holdsAll(where, until, [/[Tt]he operator/, /\breads\b/, /nothing saved|without saving/]);
+      inOrder(
+        where,
+        positions(text, [/(?:does not|doesn't) end in `\.acacia`/, /no destination until/]),
+      );
+    }
+  });
+
+  it("LS-C5 the operator's Stripe API create call: its secret is never printed or kept, rolled with the expiry now before anything is saved, and its live key is a stop settled with the owner", () => {
+    for (const [where, text] of [
+      ['stripe-setup "Before PR #1316 deploys"', flat(check1316())],
+      ['connect-setup step 5', connectStep(5)],
+    ]) {
+      expect([where, /through Stripe's API|Stripe's API can set/.test(text)]).toEqual([
+        where,
+        true,
+      ]);
+      const answer = sentenceWith(where, text, /never prints or keeps/);
+      holdsAll(where, answer, [
+        /\banswer\b/,
+        /\brolls?\b/,
+        /expiry now/,
+        /before anything is saved/,
+        /section 7/,
+      ]);
+      const key = sentenceWith(where, text, /live key/);
+      holdsAll(where, key, [/\bstop\b/, /settles?[^.]*owner/]);
+    }
+  });
+
+  it("LS-C2 deploy-runbook section 6: the portal-session call makes no customer; the owner's start-subscription does", () => {
+    const r6 = flat(section(runbook, /^## 6\. Stripe/));
+    const portal = sentencesOf(r6).filter((x) => /portal-session/.test(x));
+    expect(portal.length).toBeGreaterThan(0);
+    for (const s of portal) expect([s, /makes none|makes no customer/.test(s)]).toEqual([s, true]);
+    holdsAll('start-subscription', sentenceWith('deploy-runbook 6', r6, /start-subscription/), [
+      /customer/,
+      /\bowner\b/,
+    ]);
+  });
+
+  /** Both owner Stripe docs, flat, blockquote markers off. */
+  const bothDocs = (): Array<[string, string]> => [
+    ['stripe-setup', flat(unquote(setup))],
+    ['connect-setup', flat(unquote(connect))],
+  ];
+
+  it('PINS-1 (LO C1 M1 M3 M8 M10, LS C4 Y1 Y2 Y3 Y9) a version is picked or passes only in `.acacia`: another family or the latest is named only to refuse it, and no sentence upgrades a version', () => {
+    const otherFamily = /`\.(?!acacia`)[a-z]+`|\d{4}-\d{2}-\d{2}\.(?!acacia\b)[a-z]+/;
+    for (const [where, text] of bothDocs())
+      for (const s of sentencesOf(text)) {
+        const rules: Array<[string, boolean]> = [
+          // Y1: another family is named only to refuse it.
+          ['family', !otherFamily.test(s) || /\b400\b|refuse|[Nn]ever/.test(s)],
+          // M1, M3, M8, M10, Y2, Y3: the latest version is named only to
+          // refuse it, or as what Stripe offers.
+          ['latest', !/\blatest\b/.test(s) || /\b400\b|refuse|[Nn]ever|\boffers?\b/.test(s)],
+          // Y9, M8: nothing upgrades or changes a version, except to forbid it.
+          [
+            'change',
+            !/\bupgrad|\bchang\w*\b[^.]*\bversion\b|\bversion\b[^.]*\bchang/.test(s) ||
+              /[Nn]ever|without the operator|[Cc]hange nothing/.test(s),
+          ],
+          // M10, Y2: a version passes only when it ends in `.acacia`.
+          ['passes', !/\bpasses\b[^.]*\bversion\b/.test(s) || /`\.acacia`/.test(s)],
+          // Y1: a version is picked only when it ends in `.acacia`.
+          [
+            'pick',
+            !/\bpick\b[^.]*\bversion\b|\bversion\b[^.]*\bpick\b/.test(s) ||
+              /[Nn]ever pick/.test(s) ||
+              /`\.acacia`/.test(s),
+          ],
+        ];
+        for (const [rule, ok] of rules)
+          expect([where, rule, s.slice(0, 120), ok]).toEqual([where, rule, s.slice(0, 120), true]);
+      }
+  });
+
+  it('PINS-2 (LO C1 M2 M4, LS C4 Y4 Y5 Y6 Y7 Y10 Y11) the check is before the deploy and before either destination; the resend, the stop, older versions, test mode destination 2, the live mode read and a network error keep their meaning', () => {
+    // M2: the check comes before the deploy.
+    expect(sentenceWith('check', flat(check1316()), /\*\*Fly Deploy\*\*/)).toMatch(
+      /\b[Bb]efore\b[^.]*\*\*Fly Deploy\*\*/,
+    );
+    for (const [where, text] of [
+      ['connect-setup step 5', connectStep(5)],
+      ['stripe-setup 2.2 before step 1', s22Lead()],
+    ]) {
+      // M4: the default version check comes before either destination.
+      expect([where, /before (?:making )?either destination/.test(text)]).toEqual([where, true]);
+      expect([where, /\bafter\b[^.]*destinations? (?:is|are) made/.test(text)]).toEqual([
+        where,
+        false,
+      ]);
+      // Y5: the stop also holds when no version shows (Default).
+      const stop = sentenceWith(where, text, /(?:does not|doesn't) end in `\.acacia`/);
+      expect([where, stop]).toEqual([where, expect.stringMatching(/no version shows \(Default\)/)]);
+      // Y10: the default is read in live mode for production.
+      for (const s of sentencesOf(text).filter((x) => /sandbox or test mode|switch it to/.test(x)))
+        expect([where, s, /switch it to live mode/.test(s)]).toEqual([where, s, true]);
+    }
+    // Y4: every CLI resend of an event names the new destination, never the old one.
+    const resends = [...flat(setup + connect + runbook).matchAll(/`stripe events resend <[^`]*`/g)];
+    expect(resends.length).toBeGreaterThan(0);
+    for (const [r] of resends)
+      expect([r, /--webhook-endpoint=<[^>]*\bnew\b[^>]*>/.test(r) && !/\bold\b/.test(r)]).toEqual([
+        r,
+        true,
+      ]);
+    // Y6: an older version with no family is taken, with a warning.
+    const older = sentenceWith('connect step 5', connectStep(5), /older version/);
+    holdsAll('older version', older, [/\btaken\b/, /warning/]);
+    expect(older).not.toMatch(/refused/);
+    // Y7: a destination 2 made in test mode sends only test mode events.
+    for (const [where, text] of bothDocs())
+      for (const s of sentencesOf(text).filter((x) => /made in test mode/.test(x)))
+        expect([where, s, /made in test mode sends only test mode events/.test(s)]).toEqual([
+          where,
+          s,
+          true,
+        ]);
+    // Y11: a network error means the operator restarts; no key is rolled for it.
+    for (const [where, text] of bothDocs())
+      for (const s of sentencesOf(text).filter((x) => /network error/.test(x)))
+        expect([where, s, /operator restarts/.test(s) && !/\broll/.test(s)]).toEqual([
+          where,
+          s,
+          true,
+        ]);
+  });
+
+  it('PINS-3 (LS C4 W-after) no destination 2 lead-in ties its steps to production holding live values, even beside "whatever"', () => {
+    for (const [where, lead] of leadIns())
+      for (const p of [
+        /production (?:holds|has|runs) live (?:values|keys?|mode)/,
+        /\bafter the operator (?:confirms|checks|says)/,
+      ])
+        expect([where, String(p), p.test(lead)]).toEqual([where, String(p), false]);
   });
 });
