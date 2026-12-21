@@ -134,7 +134,9 @@ describe('R1-1 a trial attempt after its $0 trial invoice (status trialing, no c
     await svc.createSubscriptionIntent(CLIENT, { package_id: PKG, idempotency_key: KEY1 });
     prisma._purchases[0].status = 'trialing';
     await svc.createSubscriptionIntent(CLIENT, { package_id: PKG2, idempotency_key: KEY2 });
-    expect(stripe.cancelSubscription).toHaveBeenCalledWith(prisma._purchases[0].stripe_subscription_id);
+    expect(stripe.cancelSubscription).toHaveBeenCalledWith(
+      prisma._purchases[0].stripe_subscription_id,
+    );
     expect(prisma._purchases[0].status).toBe('expired');
     expect(stripe.createSubscription.mock.calls[1][0].trialPeriodDays).toBe(14);
   });
@@ -393,7 +395,10 @@ describe('R1-6 abandoned trial attempts older than 23 h', () => {
     carded.created_at = new Date(Date.now() - 30 * HOUR);
     // This one saved its card; only its webhook is late. Never cancel it.
     // B-RECUR5B-117: the attach also clears the trial's cancel at period end (#679 round 5).
-    Object.assign(stripe._subs.get(carded.stripe_subscription_id), { default_payment_method: 'pm_card', cancel_at_period_end: false });
+    Object.assign(stripe._subs.get(carded.stripe_subscription_id), {
+      default_payment_method: 'pm_card',
+      cancel_at_period_end: false,
+    });
     await svc.createSubscriptionIntent(CLIENT, { package_id: PKG2, idempotency_key: KEY3 });
     expect(stripe.cancelSubscription).not.toHaveBeenCalledWith(carded.stripe_subscription_id);
     expect(carded.status).toBe('pending');
