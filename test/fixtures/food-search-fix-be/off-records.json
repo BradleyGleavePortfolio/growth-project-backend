@@ -1,0 +1,576 @@
+{
+  "about": "FOOD-SEARCH-FIX-BE: Open Food Facts records, recorded 2026-12-10 (read_at per record), cut to the fields FoodService reads. The app's own search URL (world.openfoodfacts.org/cgi/search.pl) answered this sandbox 503 (\"Page accessible to users with an Open Food Facts account\") on 2026-12-10, so each search below lists the codes Open Food Facts' search service (search.openfoodfacts.org) returned for the same words, in its order, and each product is Open Food Facts' own product record for that code (api/v2/product). The specs build the cgi/search.pl answer shape ({ products }) from them.",
+  "searches": {
+    "fairlife protien shake": {
+      "source_url": "https://search.openfoodfacts.org/search?q=fairlife%20protien%20shake&page_size=20",
+      "read_at": "2026-12-10T19:55:11Z",
+      "codes": ["21160202"]
+    },
+    "fairlife protein shake": {
+      "source_url": "https://search.openfoodfacts.org/search?q=fairlife%20protein%20shake&page_size=20",
+      "read_at": "2026-12-10T19:55:11Z",
+      "codes": [
+        "3818970000350",
+        "0049000551365",
+        "38986253",
+        "0811620022156",
+        "86200240",
+        "0000980250057",
+        "9186574386366",
+        "0551620021451",
+        "0856312002207",
+        "0322170756380"
+      ]
+    },
+    "fairlife": {
+      "source_url": "https://search.openfoodfacts.org/search?q=fairlife&page_size=20",
+      "read_at": "2026-12-10T19:55:11Z",
+      "codes": [
+        "0811690029598",
+        "11593126",
+        "96356340",
+        "04757839",
+        "0559400669671",
+        "22154071",
+        "0049000550122",
+        "0008116200279",
+        "0041755002383",
+        "0056312002771",
+        "0796410002795",
+        "0811620020367",
+        "0811620024167",
+        "3818970000350",
+        "0811620023047",
+        "0811620027960",
+        "0025000002795",
+        "0049000551365",
+        "0811620021739",
+        "0811620022194"
+      ]
+    },
+    "costco protein bar": {
+      "source_url": "https://search.openfoodfacts.org/search?q=costco%20protein%20bar&page_size=20",
+      "read_at": "2026-12-10T19:55:11Z",
+      "codes": ["0842096120015"]
+    }
+  },
+  "products": {
+    "0000980250057": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0000980250057.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0000980250057",
+      "product_name": "Fairlife Chocolate Protein Shake",
+      "nutriments": {}
+    },
+    "0008116200279": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0008116200279.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0008116200279",
+      "product_name": "Chocolate Milk Fairlife",
+      "brands": "fairlife",
+      "serving_size": "1 cup (1 cup)",
+      "serving_quantity": 240,
+      "nutriments": {
+        "energy-kcal_100g": 58.3333333333333,
+        "energy_100g": 256.875,
+        "proteins_100g": 5.41666666666667,
+        "carbohydrates_100g": 5.41666666666667,
+        "fat_100g": 1.875,
+        "fiber_100g": 0.416666666666667,
+        "sugars_100g": 5,
+        "sodium_100g": 0.116666666666667,
+        "energy-kcal_serving": 140,
+        "energy_serving": 616
+      }
+    },
+    "0025000002795": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0025000002795.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0025000002795",
+      "product_name": "Fairlife Chocolate Milk",
+      "brands": "fairlife",
+      "serving_size": "1 portion (240 ml)",
+      "serving_quantity": 240,
+      "nutriments": {
+        "energy-kcal_100g": 140,
+        "energy_100g": 616.5,
+        "proteins_100g": 13,
+        "carbohydrates_100g": 13,
+        "fat_100g": 4.5,
+        "fiber_100g": 1,
+        "sugars_100g": 12,
+        "sodium_100g": 0.28,
+        "energy-kcal_serving": 336,
+        "energy_serving": 1480
+      }
+    },
+    "0041755002383": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0041755002383.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0041755002383",
+      "product_name": "fairlife fat free",
+      "brands": "fairlife",
+      "serving_size": "1 portion (240 ml)",
+      "serving_quantity": 240,
+      "nutriments": {
+        "energy-kcal_100g": 33.3333333333333,
+        "energy_100g": 139,
+        "proteins_100g": 5.41666666666667,
+        "carbohydrates_100g": 2.5,
+        "fat_100g": 0,
+        "fiber_100g": 0,
+        "sugars_100g": 2.5,
+        "sodium_100g": 0.05,
+        "energy-kcal_serving": 80,
+        "energy_serving": 334
+      }
+    },
+    "0049000550122": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0049000550122.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0049000550122",
+      "product_name": "Fairlife Yogurt",
+      "nutriments": {
+        "energy-kcal_100g": 70.588235294118,
+        "energy_100g": 295,
+        "proteins_100g": 8.2352941176471,
+        "carbohydrates_100g": 9.4117647058824,
+        "fat_100g": 1.7647058823529,
+        "fiber_100g": 0,
+        "sugars_100g": 4.1176470588235
+      }
+    },
+    "0049000551365": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0049000551365.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0049000551365",
+      "product_name": "Fairlife Protein Shake",
+      "nutriments": {
+        "energy-kcal_100g": 150,
+        "energy_100g": 678.5,
+        "proteins_100g": 30,
+        "carbohydrates_100g": 4,
+        "fat_100g": 2.5,
+        "fiber_100g": 1,
+        "sugars_100g": 2,
+        "sodium_100g": 0.072463768115944
+      }
+    },
+    "0056312002771": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0056312002771.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0056312002771",
+      "product_name": "fairlife chocolate milk",
+      "brands": "fairlife",
+      "serving_size": "1 portion (1 cup)",
+      "serving_quantity": 240,
+      "nutriments": {
+        "energy-kcal_100g": 50,
+        "energy_100g": 203.958333333333,
+        "proteins_100g": 5.41666666666667,
+        "carbohydrates_100g": 2.5,
+        "fat_100g": 1.875,
+        "sugars_100g": 2.5,
+        "sodium_100g": 0.05,
+        "energy-kcal_serving": 120,
+        "energy_serving": 489
+      }
+    },
+    "0322170756380": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0322170756380.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0322170756380",
+      "product_name": "Fairlife core power high protein milk shake",
+      "nutriments": {
+        "energy-kcal_100g": 44.117647058824,
+        "energy_100g": 184,
+        "proteins_100g": 8.8235294117647,
+        "carbohydrates_100g": 1.1764705882353,
+        "fat_100g": 0.73529411764706,
+        "fiber_100g": 0.29411764705882,
+        "sugars_100g": 0.58823529411765,
+        "sodium_100g": 0.067647058823528
+      }
+    },
+    "04757839": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/04757839.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "04757839",
+      "product_name": "Fairlife",
+      "nutriments": {
+        "energy-kcal_100g": 50,
+        "energy_100g": 209,
+        "proteins_100g": 5.4166666666667,
+        "carbohydrates_100g": 2.5,
+        "fat_100g": 1.875,
+        "fiber_100g": 0,
+        "sugars_100g": 2.5,
+        "sodium_100g": 0.05
+      }
+    },
+    "0551620021451": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0551620021451.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0551620021451",
+      "product_name": "Fairlife core power chocolate protein shake",
+      "brands": "Fair life",
+      "serving_size": "414.0g",
+      "serving_quantity": 414,
+      "nutriments": {
+        "energy-kcal_100g": 23000,
+        "energy_100g": 101250,
+        "proteins_100g": 4200,
+        "carbohydrates_100g": 900,
+        "fat_100g": 350,
+        "fiber_100g": 200,
+        "sugars_100g": 700,
+        "energy-kcal_serving": 95200,
+        "energy_serving": 419000
+      }
+    },
+    "0559400669671": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0559400669671.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0559400669671",
+      "product_name": "Fairlife",
+      "brands": "fairlife",
+      "serving_size": "414.0g",
+      "serving_quantity": 414,
+      "nutriments": {
+        "energy-kcal_100g": 41.0628019323672,
+        "energy_100g": 183.695652173913,
+        "proteins_100g": 6.28019323671498,
+        "carbohydrates_100g": 1.93236714975845,
+        "fat_100g": 1.08695652173913,
+        "fiber_100g": 0.483091787439614,
+        "sugars_100g": 1.20772946859903,
+        "energy-kcal_serving": 170,
+        "energy_serving": 760
+      }
+    },
+    "0796410002795": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0796410002795.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0796410002795",
+      "product_name": "Fairlife Chocolate Milk",
+      "brands": "fairlife",
+      "serving_size": "1 portion (240 ml)",
+      "serving_quantity": 240,
+      "nutriments": {
+        "energy-kcal_100g": 58.3333333333333,
+        "energy_100g": 244,
+        "proteins_100g": 5.41666666666667,
+        "carbohydrates_100g": 5.41666666666667,
+        "fat_100g": 1.875,
+        "fiber_100g": 0.416666666666667,
+        "sugars_100g": 5,
+        "sodium_100g": 0.116666666666667,
+        "energy-kcal_serving": 140,
+        "energy_serving": 586
+      }
+    },
+    "0811620020367": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811620020367.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811620020367",
+      "product_name": "Fairlife Chocolate Milk",
+      "nutriments": {
+        "energy-kcal_100g": 60.386473429952,
+        "energy_100g": 252,
+        "proteins_100g": 5.5555555555556,
+        "carbohydrates_100g": 5.3140096618357,
+        "fat_100g": 1.9323671497585,
+        "fiber_100g": 0.24154589371981,
+        "sugars_100g": 5.0724637681159,
+        "sodium_100g": 0.084541062801932
+      }
+    },
+    "0811620021739": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811620021739.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811620021739",
+      "product_name": "fairlife nutrition plan",
+      "nutriments": {
+        "energy-kcal_100g": 44.117647058824,
+        "energy_100g": 184,
+        "proteins_100g": 8.8235294117647,
+        "carbohydrates_100g": 1.1764705882353,
+        "fat_100g": 0.73529411764706,
+        "fiber_100g": 0.29411764705882,
+        "sugars_100g": 0.58823529411765,
+        "sodium_100g": 0.067647058823528
+      }
+    },
+    "0811620022156": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811620022156.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811620022156",
+      "product_name": "Fairlife Protein Shake - Chocolate",
+      "brands": "fairlife",
+      "serving_size": "1 bottle (340 ml)",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 44.1176470588235,
+        "energy_100g": 184,
+        "proteins_100g": 8.82352941176471,
+        "carbohydrates_100g": 1.17647058823529,
+        "fat_100g": 0.735294117647059,
+        "fiber_100g": 0.294117647058824,
+        "sugars_100g": 0.588235294117647,
+        "sodium_100g": 0.0676470588235294,
+        "energy-kcal_serving": 150,
+        "energy_serving": 626
+      }
+    },
+    "0811620022194": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811620022194.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811620022194",
+      "product_name": "Fairlife protein drink",
+      "brands": "fairlife",
+      "serving_size": "1 serving (340 g)",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 44.1176,
+        "energy_100g": 184,
+        "proteins_100g": 8.82352941176471,
+        "carbohydrates_100g": 1.17647058823529,
+        "fat_100g": 0.735294117647059,
+        "fiber_100g": 0.294117647058824,
+        "sugars_100g": 0.588235294117647,
+        "sodium_100g": 0.0676470588235294,
+        "energy-kcal_serving": 150,
+        "energy_serving": 626
+      }
+    },
+    "0811620023047": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811620023047.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811620023047",
+      "product_name": "Fairlife Nutrition Plan",
+      "brands": "fairlife",
+      "serving_size": "1 bouteille (340 ml)",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 44.1176470588235,
+        "energy_100g": 192.205882352941,
+        "proteins_100g": 8.82352941176471,
+        "carbohydrates_100g": 0.882352941176471,
+        "fat_100g": 0.735294117647059,
+        "fiber_100g": 0,
+        "sugars_100g": 0.588235294117647,
+        "sodium_100g": 0.0647058823529412,
+        "energy-kcal_serving": 150,
+        "energy_serving": 653
+      }
+    },
+    "0811620024167": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811620024167.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811620024167",
+      "product_name": "Fairlife Ultrafiltered Milk",
+      "brands": "Core  Power",
+      "serving_size": "1 bottle (414 ml)",
+      "serving_quantity": 414,
+      "nutriments": {
+        "energy-kcal_100g": 41,
+        "energy_100g": 173.66,
+        "proteins_100g": 6.28,
+        "carbohydrates_100g": 1.45,
+        "fat_100g": 1.09,
+        "fiber_100g": 0.24,
+        "sugars_100g": 1.21,
+        "sodium_100g": 0.00027,
+        "energy-kcal_serving": 170,
+        "energy_serving": 719
+      }
+    },
+    "0811620027960": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811620027960.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811620027960",
+      "product_name": "Fairlife core power",
+      "brands": "fairlife",
+      "serving_size": "414.0g",
+      "serving_quantity": 414,
+      "nutriments": {
+        "energy-kcal_100g": 170,
+        "energy_100g": 718.5,
+        "proteins_100g": 26,
+        "carbohydrates_100g": 6,
+        "fat_100g": 4.5,
+        "fiber_100g": 1,
+        "sugars_100g": 5,
+        "sodium_100g": 0.102362204724409,
+        "energy-kcal_serving": 704,
+        "energy_serving": 2970
+      }
+    },
+    "0811690029598": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0811690029598.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0811690029598",
+      "product_name": "Fairlife",
+      "serving_size": "340.0g",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 44.1176470588235,
+        "energy_100g": 199.558823529412,
+        "proteins_100g": 8.82352941176471,
+        "carbohydrates_100g": 1.17647058823529,
+        "fat_100g": 0.735294117647059,
+        "fiber_100g": 0.294117647058824,
+        "sugars_100g": 0.588235294117647,
+        "energy-kcal_serving": 150,
+        "energy_serving": 679
+      }
+    },
+    "0842096120015": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0842096120015.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0842096120015",
+      "product_name": "Organic Protein Bars Variety Pack, Costco",
+      "brands": "Aloha",
+      "nutriments": {
+        "energy-kcal_100g": 428.57142857143,
+        "energy_100g": 1793,
+        "proteins_100g": 25,
+        "carbohydrates_100g": 42.857142857143,
+        "fat_100g": 21.428571428571,
+        "fiber_100g": 17.857142857143,
+        "sugars_100g": 8.9285714285714,
+        "sodium_100g": 0.160714285714292
+      }
+    },
+    "0856312002207": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/0856312002207.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "0856312002207",
+      "product_name": "Power by fairlife high protein milk shake bottle",
+      "brands": "Fair Oaks Farms Brands  Inc.",
+      "serving_size": "11.5 OZA (340 ml)",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 70.588235294118,
+        "energy_100g": 295,
+        "proteins_100g": 7.6470588235294,
+        "carbohydrates_100g": 8.2352941176471,
+        "fat_100g": 1.0294117647059,
+        "fiber_100g": 0.6,
+        "sugars_100g": 7.6470588235294,
+        "sodium_100g": 0.047058823529412,
+        "energy-kcal_serving": 240,
+        "energy_serving": 1000
+      }
+    },
+    "11593126": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/11593126.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "11593126",
+      "product_name": "fairlife",
+      "nutriments": {}
+    },
+    "21160202": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/21160202.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "21160202",
+      "product_name": "fairlife protien shake chocolate",
+      "nutriments": {}
+    },
+    "22154071": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/22154071.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "22154071",
+      "product_name": "fairlife",
+      "nutriments": {}
+    },
+    "3818970000350": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/3818970000350.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "3818970000350",
+      "product_name": "Fairlife protein  shake",
+      "serving_size": "340.0g",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 150,
+        "energy_100g": 616.5,
+        "proteins_100g": 30,
+        "carbohydrates_100g": 3,
+        "fat_100g": 1.5,
+        "energy-kcal_serving": 510,
+        "energy_serving": 2100
+      }
+    },
+    "38986253": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/38986253.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "38986253",
+      "product_name": "Fairlife vanilla protein shake",
+      "brands": "fairlife",
+      "serving_size": "340g",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 44.11765,
+        "energy_100g": 184,
+        "proteins_100g": 8.82353,
+        "carbohydrates_100g": 0.88235295,
+        "fat_100g": 0.73529416,
+        "fiber_100g": 0,
+        "sugars_100g": 0.5882353,
+        "sodium_100g": 0.055882353,
+        "energy-kcal_serving": 150,
+        "energy_serving": 626
+      }
+    },
+    "86200240": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/86200240.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "86200240",
+      "product_name": "Fairlife Protein shake Vanilla",
+      "brands": "fairlife",
+      "serving_size": "1 bottle (340 ml)",
+      "serving_quantity": 340,
+      "nutriments": {
+        "energy-kcal_100g": 44.1176470588235,
+        "energy_100g": 192.205882352941,
+        "proteins_100g": 8.82352941176471,
+        "carbohydrates_100g": 0.882352941176471,
+        "fat_100g": 0.735294117647059,
+        "sugars_100g": 0.588235294117647,
+        "sodium_100g": 0.0647058823529412,
+        "energy-kcal_serving": 150,
+        "energy_serving": 653
+      }
+    },
+    "9186574386366": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/9186574386366.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "9186574386366",
+      "product_name": "fairlife chocolate protein shake",
+      "nutriments": {
+        "energy-kcal_100g": 41,
+        "energy_100g": 182.07,
+        "proteins_100g": 8.14,
+        "carbohydrates_100g": 1.09,
+        "fat_100g": 0.68,
+        "sugars_100g": 1.60091170564932e-13
+      }
+    },
+    "96356340": {
+      "source_url": "https://world.openfoodfacts.org/api/v2/product/96356340.json",
+      "read_at": "2026-12-10T19:55:11Z",
+      "code": "96356340",
+      "product_name": "Fairlife",
+      "nutriments": {
+        "energy-kcal_100g": 44.117647058824,
+        "energy_100g": 184,
+        "proteins_100g": 8.8235294117647,
+        "carbohydrates_100g": 1.1764705882353,
+        "fat_100g": 0.73529411764706,
+        "fiber_100g": 0.29411764705882,
+        "sugars_100g": 0.58823529411765,
+        "sodium_100g": 0.067647058823528
+      }
+    }
+  }
+}
