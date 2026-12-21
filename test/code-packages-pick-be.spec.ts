@@ -13,7 +13,7 @@ import type { CoachPackage, ConnectCustomer } from '@prisma/client';
 import { CheckoutService, quoteEach } from '../src/checkout/checkout.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
 import { keyOtherPlan } from '../src/checkout/subscription-errors';
-import { reservedMarker } from '../src/checkout/subscription-plan';
+import { reservedMarker, retryMarker } from '../src/checkout/subscription-plan';
 import { InviteCodesService, paidJoinAllowed } from '../src/invite-codes/invite-codes.service';
 import { ClientPackagesController } from '../src/packages/packages.controller';
 import { TrialCheckoutCapability } from '../src/packages/trials/trial-checkout-capability';
@@ -890,4 +890,59 @@ describe('MONEY-FOLLOWUP-BE — a quote bug shows, and one key never pays for tw
       expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1);
     },
   );
+
+  // PACKAGE-PAY-GUARD-BE (LS-1308-1 C1, LO-1308-1 N1) — F5 and F6 pin the check only in front of the
+  // payment hand-back. These pin it in front of the other harms too: each turns red when the check
+  // moves below the finished answer (M-A), below the late claim (M-B), or below the terms check and
+  // the mint (M-B2).
+  describe('PACKAGE-PAY-GUARD-BE — the key check comes right after each wait, before any other answer', () => {
+    const paid = {
+      status: 'paid',
+      entitlement_active: true,
+      stripe_client_secret: null,
+      stripe_ephemeral_key: null,
+    };
+
+    it("L1 payment-intent's race loser, the winner a paid P2 and this request for P4: keyOtherPlan, never P2's finished answer (M-A)", async () => {
+      const w = world([P1, P2, P3, P4]);
+      lostRaceTo(w, paid);
+      expectKeyOtherPlan(await settle(w.checkout(P4, LINK)));
+      expect(w.piStripe.createPaymentIntent).not.toHaveBeenCalled();
+      // The winner's own package still gets its finished answer.
+      const own = world([P1, P2, P3, P4]);
+      lostRaceTo(own, paid);
+      const done = await settle(own.checkout(P2, LINK));
+      expect(done).toBeInstanceOf(ConflictException);
+      expect((done as ConflictException).getResponse()).toMatchObject({
+        error: 'PAYMENT_ALREADY_COMPLETE',
+      });
+    });
+
+    it("L2 subscription-intent's replay wait returns P3's trial attempt, at other terms: keyOtherPlan, and P3's attempt is not retired (M-B2)", async () => {
+      const { w, winner } = await keyReservedAgain(P3, {}, 2);
+      expectKeyOtherPlan(await settle(w.checkout(P1, LINK)));
+      expect(w.stripe.cancelSubscription).not.toHaveBeenCalled();
+      expect(w.stripe.cancelSetupIntent).not.toHaveBeenCalled();
+      const after = w.prisma._purchases.find((r: { id: string }) => r.id === winner.id);
+      expect(after).toMatchObject({
+        status: winner.status,
+        stripe_client_secret: winner.stripe_client_secret,
+      });
+    });
+
+    it("L3 subscription-intent's replay wait returns TWIN unbound, marked for retry: keyOtherPlan, TWIN's marker untouched, nothing minted (M-B, M-B2)", async () => {
+      const key = `sub-${CLIENT}-${KEY}`;
+      const unbound = {
+        stripe_subscription_id: null,
+        stripe_client_secret: null,
+        stripe_ephemeral_key: null,
+        stripe_checkout_session_id: retryMarker(key),
+      };
+      const { w, winner } = await keyReservedAgain(TWIN, unbound, 2);
+      expectKeyOtherPlan(await settle(w.checkout(P1, LINK)));
+      const after = w.prisma._purchases.find((r: { id: string }) => r.id === winner.id);
+      expect(after).toMatchObject(unbound);
+      expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1); // TWIN's own, before the swap
+    });
+  });
 });
