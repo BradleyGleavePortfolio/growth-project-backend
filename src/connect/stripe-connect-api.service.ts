@@ -130,19 +130,22 @@ export interface StripeSubscriptionObject {
 export interface StripeSubscriptionCheckoutObject extends StripeSubscriptionObject {
   trial_end?: number | null;
   default_payment_method?: string | null;
-  latest_invoice?: {
-    id?: string;
-    amount_due?: number;
-    status?: string;
-    payment_intent?:
-      | {
-          id?: string;
-          client_secret?: string;
-          status?: string;
-        }
-      | string
-      | null;
-  } | string | null;
+  latest_invoice?:
+    | {
+        id?: string;
+        amount_due?: number;
+        status?: string;
+        payment_intent?:
+          | {
+              id?: string;
+              client_secret?: string;
+              status?: string;
+            }
+          | string
+          | null;
+      }
+    | string
+    | null;
   pending_setup_intent?:
     | {
         id?: string;
