@@ -3,7 +3,7 @@ import { JwksVerifierService } from '../auth/jwks.service';
 import { ConnectController } from './connect.controller';
 import { ConnectOnboardingReturnController } from './connect-onboarding-return.controller';
 import { ConnectModuleState } from './connect.module-state';
-import { resolveConnectOnboardingUrl } from './connect-onboarding-urls';
+import { type ConnectOnboardingUrl, resolveConnectOnboardingUrl } from './connect-onboarding-urls';
 import { ConnectService } from './connect.service';
 import { ChargeSettlementService } from './fees/charge-settlement.service';
 import { FeePolicyService } from './fees/fee-policy.service';
@@ -101,18 +101,26 @@ export class ConnectModule implements OnModuleInit {
     // as the link routes (connect-onboarding-urls.ts): unset addresses are
     // built from FLY_APP_NAME, so this warns only when neither is usable. No
     // value is logged.
-    for (const name of ['STRIPE_CONNECT_REFRESH_URL', 'STRIPE_CONNECT_RETURN_URL'] as const) {
-      const resolved = resolveConnectOnboardingUrl(name);
-      if (resolved.ok) continue;
-      this.logger.warn(
-        resolved.problem === 'missing'
-          ? `${name} is unset and FLY_APP_NAME is not usable — POST /coach/connect/onboarding-link and POST /v1/connect/accounts/onboarding-link will return 503 until one is set.`
-          : `${name} is not an https URL — POST /coach/connect/onboarding-link and POST /v1/connect/accounts/onboarding-link will return 503 until it is fixed or unset.`,
-      );
-    }
+    this.warnUnusableAddress(
+      'STRIPE_CONNECT_REFRESH_URL',
+      resolveConnectOnboardingUrl('STRIPE_CONNECT_REFRESH_URL'),
+    );
+    this.warnUnusableAddress(
+      'STRIPE_CONNECT_RETURN_URL',
+      resolveConnectOnboardingUrl('STRIPE_CONNECT_RETURN_URL'),
+    );
 
     this.state.ready = true;
     this.state.reason = null;
     this.logger.log('Stripe Connect platform check passed — routes enabled.');
+  }
+
+  private warnUnusableAddress(name: string, resolved: ConnectOnboardingUrl): void {
+    if (resolved.ok) return;
+    this.logger.warn(
+      resolved.problem === 'missing'
+        ? `${name} is unset and FLY_APP_NAME is not usable — POST /coach/connect/onboarding-link and POST /v1/connect/accounts/onboarding-link will return 503 until one is set.`
+        : `${name} is not an https URL — POST /coach/connect/onboarding-link and POST /v1/connect/accounts/onboarding-link will return 503 until it is fixed or unset.`,
+    );
   }
 }

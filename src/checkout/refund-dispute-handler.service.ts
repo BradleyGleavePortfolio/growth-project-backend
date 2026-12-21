@@ -2350,6 +2350,7 @@ export class RefundDisputeHandlerService {
 
   private async onPayoutEvent(event: {
     type: string;
+    account?: string | null;
     data: { object: Record<string, unknown> };
   }): Promise<{ claimed: boolean; reason?: string }> {
     const payout = event.data.object as {
@@ -2357,10 +2358,15 @@ export class RefundDisputeHandlerService {
       amount?: number;
       arrival_date?: number;
       failure_message?: string | null;
-      account?: string | null; // connected account id (on Connect webhook)
+      account?: string | null;
     };
     if (!payout?.id) return { claimed: false };
-    const accountId = payout.account;
+    // STRIPE-READY-BE: an event from a "Connected accounts" destination names
+    // the coach's account on the event itself (event.account); the Payout
+    // object has no account field. The object is still read for older shapes.
+    const accountId =
+      (typeof event.account === 'string' && event.account ? event.account : null) ??
+      (typeof payout.account === 'string' && payout.account ? payout.account : null);
     if (!accountId) {
       // Payouts from the platform account, not a connected coach — ignore.
       return { claimed: false, reason: 'platform_payout' };

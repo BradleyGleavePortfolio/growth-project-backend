@@ -6,7 +6,6 @@ import {
   StripeConnectApiService,
 } from '../connect/stripe-connect-api.service';
 import { ConnectModuleState } from '../connect/connect.module-state';
-import { requireConnectOnboardingUrls } from '../connect/connect-onboarding-urls';
 import { PayoutReadinessService } from '../connect/fees/payout-readiness.service';
 import { AdminAnalyticsService } from '../checkout/admin-analytics.service';
 import { readRequirements, type ParsedRequirements } from '../coach-money/coach-money.service';
@@ -271,26 +270,11 @@ export class CoachConnectService {
   // POST /coach/connect/onboarding-link — Stripe-hosted onboarding URL.
   async createOnboardingLink(coachUserId: string): Promise<OnboardingLink> {
     this.assertConnectReady();
-    // STRIPE-READY-BE: check both Stripe return addresses before a Stripe
-    // Express account is made, so a missing or bad setting never leaves an
-    // unused account behind (503, nothing made).
-    requireConnectOnboardingUrls();
-    // Reuse the existing service so the row is lazily created if
-    // missing (the legacy flow required a separate `/create` call).
-    let row = await this.prisma.connectAccount.findUnique({
-      where: { coach_user_id: coachUserId },
-    });
-    if (!row) {
-      const user = await this.prisma.user.findUnique({
-        where: { id: coachUserId },
-        select: { email: true },
-      });
-      const view = await this.connect.createAccountForCoach(coachUserId, {
-        email: user?.email ?? undefined,
-      });
-      row = view;
-    }
-    const link = await this.connect.createOnboardingLink(coachUserId);
+    // The coach's Express account is made lazily when missing (the legacy
+    // flow required a separate `/create` call). STRIPE-READY-BE: ConnectService
+    // checks both Stripe return addresses before it makes the account, so a
+    // missing or bad setting never leaves an unused account behind (503).
+    const link = await this.connect.createOnboardingLink(coachUserId, { createIfMissing: true });
     return {
       url: link.url,
       expires_at: new Date(link.expires_at * 1000).toISOString(),

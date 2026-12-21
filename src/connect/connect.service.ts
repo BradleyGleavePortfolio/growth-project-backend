@@ -77,12 +77,21 @@ export class ConnectService {
   }
 
   // Mint a one-time hosted onboarding link. Caller (mobile app) opens it.
-  async createOnboardingLink(coachUserId: string): Promise<{ url: string; expires_at: number }> {
+  // `createIfMissing` (the Get paid route): make the coach's Express account
+  // first when there is none, after the address check below.
+  async createOnboardingLink(
+    coachUserId: string,
+    opts: { createIfMissing?: boolean } = {},
+  ): Promise<{ url: string; expires_at: number }> {
     // STRIPE-READY-BE: the addresses first (built from FLY_APP_NAME when unset,
     // connect-onboarding-urls.ts), so a missing or bad one answers 503 before
-    // anything else is read or made.
+    // anything is read or made: never an unused Express account.
     const { refreshUrl, returnUrl } = requireConnectOnboardingUrls();
-    const row = await this.requireRow(coachUserId);
+    const row =
+      opts.createIfMissing &&
+      !(await this.prisma.connectAccount.findUnique({ where: { coach_user_id: coachUserId } }))
+        ? await this.createAccountForCoach(coachUserId)
+        : await this.requireRow(coachUserId);
     // Idempotency key bucketed per coach + connected account + 5-minute window
     // so retried RPC calls (mobile flaky network) reuse the same Stripe row.
     // Stripe account_links expire in ~5 min so a fresh bucket every 5 min keeps
