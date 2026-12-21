@@ -143,14 +143,23 @@ export function verifyStripeSignature(opts: {
   throw new StripeSignatureError('No matching signature');
 }
 
-// Resolve the configured webhook secrets from env. Supports two shapes:
+// Resolve the configured webhook secrets from env. Supports three shapes:
 //   - STRIPE_WEBHOOK_SECRET (single — legacy / steady state)
 //   - STRIPE_WEBHOOK_SECRET_NEXT (the incoming secret during rotation)
+//   - STRIPE_CONNECT_WEBHOOK_SECRET (STRIPE-READY-BE, optional): the signing
+//     secret of the second Stripe event destination, the one that listens to
+//     connected accounts (account.*, capability.updated, payout.*). Stripe
+//     gives that destination its own secret; unset = only the platform
+//     secrets above are checked.
 // Both may be set during a rotation window; either alone is also valid.
 // Returns the ordered, de-duplicated, trim-cleaned list. Empty strings are
 // stripped so a half-set env var does not bypass HMAC verification.
 export function resolveStripeWebhookSecrets(env: NodeJS.ProcessEnv = process.env): string[] {
-  const candidates = [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_WEBHOOK_SECRET_NEXT]
+  const candidates = [
+    env.STRIPE_WEBHOOK_SECRET,
+    env.STRIPE_WEBHOOK_SECRET_NEXT,
+    env.STRIPE_CONNECT_WEBHOOK_SECRET,
+  ]
     .map((s) => (typeof s === 'string' ? s.trim() : ''))
     .filter((s) => s.length > 0);
   return Array.from(new Set(candidates));

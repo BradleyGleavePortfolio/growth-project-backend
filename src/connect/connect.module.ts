@@ -3,6 +3,7 @@ import { JwksVerifierService } from '../auth/jwks.service';
 import { ConnectController } from './connect.controller';
 import { ConnectOnboardingReturnController } from './connect-onboarding-return.controller';
 import { ConnectModuleState } from './connect.module-state';
+import { resolveConnectOnboardingUrl } from './connect-onboarding-urls';
 import { ConnectService } from './connect.service';
 import { ChargeSettlementService } from './fees/charge-settlement.service';
 import { FeePolicyService } from './fees/fee-policy.service';
@@ -94,18 +95,19 @@ export class ConnectModule implements OnModuleInit {
       return;
     }
 
-    // Required URL env vars are validated at link-creation time (so the
-    // module can still serve GET /v1/connect/accounts/me as a status read
-    // even before deep links are configured). The check below is a soft
-    // warning so the operator sees it in the boot log.
-    if (!process.env.STRIPE_CONNECT_REFRESH_URL?.trim()) {
+    // The return and refresh addresses are checked at link-creation time (so
+    // the module can still serve GET /v1/connect/accounts/me as a status read
+    // without them). STRIPE-READY-BE: the boot log reads the same resolution
+    // as the link routes (connect-onboarding-urls.ts): unset addresses are
+    // built from FLY_APP_NAME, so this warns only when neither is usable. No
+    // value is logged.
+    for (const name of ['STRIPE_CONNECT_REFRESH_URL', 'STRIPE_CONNECT_RETURN_URL'] as const) {
+      const resolved = resolveConnectOnboardingUrl(name);
+      if (resolved.ok) continue;
       this.logger.warn(
-        'STRIPE_CONNECT_REFRESH_URL is unset — POST /v1/connect/accounts/onboarding-link will return 503 until it is set.',
-      );
-    }
-    if (!process.env.STRIPE_CONNECT_RETURN_URL?.trim()) {
-      this.logger.warn(
-        'STRIPE_CONNECT_RETURN_URL is unset — POST /v1/connect/accounts/onboarding-link will return 503 until it is set.',
+        resolved.problem === 'missing'
+          ? `${name} is unset and FLY_APP_NAME is not usable — POST /coach/connect/onboarding-link and POST /v1/connect/accounts/onboarding-link will return 503 until one is set.`
+          : `${name} is not an https URL — POST /coach/connect/onboarding-link and POST /v1/connect/accounts/onboarding-link will return 503 until it is fixed or unset.`,
       );
     }
 

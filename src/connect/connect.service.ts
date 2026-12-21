@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { ConnectAccount } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { requireConnectOnboardingUrls } from './connect-onboarding-urls';
 import { StripeConnectApiError, StripeConnectApiService } from './stripe-connect-api.service';
 
 // ConnectService is the system of record for ConnectAccount rows.
@@ -77,15 +78,11 @@ export class ConnectService {
 
   // Mint a one-time hosted onboarding link. Caller (mobile app) opens it.
   async createOnboardingLink(coachUserId: string): Promise<{ url: string; expires_at: number }> {
+    // STRIPE-READY-BE: the addresses first (built from FLY_APP_NAME when unset,
+    // connect-onboarding-urls.ts), so a missing or bad one answers 503 before
+    // anything else is read or made.
+    const { refreshUrl, returnUrl } = requireConnectOnboardingUrls();
     const row = await this.requireRow(coachUserId);
-    const refreshUrl = this.requireUrlEnv(
-      'STRIPE_CONNECT_REFRESH_URL',
-      process.env.STRIPE_CONNECT_REFRESH_URL,
-    );
-    const returnUrl = this.requireUrlEnv(
-      'STRIPE_CONNECT_RETURN_URL',
-      process.env.STRIPE_CONNECT_RETURN_URL,
-    );
     // Idempotency key bucketed per coach + connected account + 5-minute window
     // so retried RPC calls (mobile flaky network) reuse the same Stripe row.
     // Stripe account_links expire in ~5 min so a fresh bucket every 5 min keeps
@@ -270,19 +267,6 @@ export class ConnectService {
       });
     }
     return row;
-  }
-
-  private requireUrlEnv(name: string, value: string | undefined): string {
-    const v = (value ?? '').trim();
-    if (!v) {
-      throw new StripeConnectApiError(
-        `${name} is unset — Stripe Connect onboarding links cannot be issued. Set it in env (mobile deep link or HTTPS URL).`,
-        503,
-        'configuration_missing',
-        'configuration_error',
-      );
-    }
-    return v;
   }
 
   private extractDisabledReason(account: {
