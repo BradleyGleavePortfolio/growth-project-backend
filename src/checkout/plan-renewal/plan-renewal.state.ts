@@ -1,4 +1,5 @@
 import type { ClientPurchase, PlanRenewal, Prisma, PrismaClient } from '@prisma/client';
+import { isConnectAccountReadyForSale } from '../../connect/connect-readiness';
 import { firstNameOf } from '../../engagement/welcome-template';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import {
@@ -264,7 +265,23 @@ export const readPlanRenewal = async (
   now?: Date,
 ): Promise<PlanRenewalView> => (await loadPlanRenewal(db, userId, coachUserId, now)).view;
 
-/** Push worker send-time check: a renewal push goes out only while the sequence still runs. */
+/**
+ * STRIPE-RENEWAL-HOLD-BE (b#1298 C8, LS C2): renewal nudges ask the client to pay the coach, so
+ * they wait while the coach cannot take a sale (isConnectAccountReadyForSale, the one readiness
+ * rule). Waiting never stops the sequence: the coach can still become ready.
+ */
+export async function planRenewalCoachReady(db: Db, coachUserId: string): Promise<boolean> {
+  const account = await db.connectAccount.findUnique({ where: { coach_user_id: coachUserId } });
+  return account !== null && isConnectAccountReadyForSale(account);
+}
+
+/** Push worker send-time check: a renewal push goes out only while the sequence runs and the coach is ready. */
 export async function planRenewalPushStillDue(db: Db, userId: string): Promise<boolean> {
-  return isPlanRenewalEnabled() && (await readPlanRenewal(db, userId)).state === 'ended';
+  if (!isPlanRenewalEnabled()) return false;
+  const view = await readPlanRenewal(db, userId);
+  return (
+    view.state === 'ended' &&
+    view.coach !== null &&
+    (await planRenewalCoachReady(db, view.coach.id))
+  );
 }

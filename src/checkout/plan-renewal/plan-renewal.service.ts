@@ -28,6 +28,7 @@ import {
   loadPlanRenewal,
   planEndedAt,
   planRenewalBlock,
+  planRenewalCoachReady,
   PlanRenewalView,
 } from './plan-renewal.state';
 
@@ -47,6 +48,8 @@ const refusal = (code: string, message: string) => ({ code, error: code, message
  * could only land on a later local day (quiet hours) is claimed and skipped,
  * so two steps never arrive together. planRenewalBlock is re-checked right
  * before it goes out (the push worker through planRenewalPushStillDue).
+ * STRIPE-RENEWAL-HOLD-BE: each notification also waits while the coach cannot
+ * take payments (planRenewalCoachReady), in the sweep and in the push worker.
  */
 @Injectable()
 export class PlanRenewalService {
@@ -160,6 +163,11 @@ export class PlanRenewalService {
       now,
     }).deliverAt;
     const send = day === step && planRenewalDay(row.ended_at, deliverAt, tz) === step;
+    // STRIPE-RENEWAL-HOLD-BE: a step due today waits, unclaimed, while the coach cannot take
+    // payments, and goes out if the coach is ready before its day ends. A step whose day passed is
+    // still claimed without a send (above), so a coach who is ready again sets off no old nudges and
+    // the sequence still ends after Day 7.
+    if (send && !(await planRenewalCoachReady(this.prisma, row.coach_user_id))) return 'idle';
     const last = step === PLAN_RENEWAL_LAST_DAY;
     return this.prisma.$transaction(async (tx): Promise<'idle' | 'pushed'> => {
       const won = await tx.planRenewal.updateMany({
