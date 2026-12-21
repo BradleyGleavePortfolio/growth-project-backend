@@ -40,7 +40,10 @@ export interface AttemptReads {
 export interface UnclearAttemptScope {
   clientId: string;
   coachId: string;
-  except: Prisma.ClientPurchaseWhereInput;
+  /** payment-intent: this request's own key (its replays have their own answers). */
+  exceptKey?: string;
+  /** subscription-intent: this package (decide's step 2 reuses its open attempt). */
+  exceptPackageId?: string;
 }
 
 // Cannot charge any more: the card sheet that could pay it is closed. requires_action too: only that
@@ -78,7 +81,9 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
             { idempotency_key: { startsWith: `sub-${clientId}-` } },
           ],
         },
-        scope.except,
+        // A literal where (KT-2's scan reads it): an unset key or package filters nothing.
+        { idempotency_key: { not: scope.exceptKey } },
+        { package_id: { not: scope.exceptPackageId } },
       ],
     },
     orderBy: { created_at: 'desc' },

@@ -878,7 +878,7 @@ export class CheckoutService {
       {
         clientId: client.id,
         coachId: coach.id,
-        except: { idempotency_key: { not: purchaseIdempotencyKey } },
+        exceptKey: purchaseIdempotencyKey,
       },
     );
 

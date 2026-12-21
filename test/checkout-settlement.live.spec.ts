@@ -9,6 +9,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-handler.service';
 import { CheckoutService } from '../src/checkout/checkout.service';
+import * as startGuard from '../src/checkout/unclear-attempt-guard';
 import {
   StripeConnectApiService,
   type StripeSubscriptionCheckoutObject,
@@ -337,6 +338,11 @@ liveDescribe('#661 settlement on real PostgreSQL', () => {
     let replies = deferred();
     let reached = deferred();
     const splits = { onChargeSucceeded: jest.fn() };
+    // PACKAGE-PAY-GUARD-BE: this case builds many in-flight starts of one client and package on
+    // purpose. The start guard runs on each, on this database, and holds each later one (an earlier
+    // start may still charge); the case sets that hold aside to reach the webhook's owner query.
+    const guard = startGuard.refuseWhileAttemptUnclear;
+    const holds: unknown[] = [];
     const deliverOrdered = async (e: Ev) => {
       const pre = await ordered.prefetchForOuterTx(e);
       return inTx((tx) => ordered.handle(e, legalOrder(tx), pre));
@@ -362,6 +368,14 @@ liveDescribe('#661 settlement on real PostgreSQL', () => {
         await replies.opened;
         const own = `pi_own_${idempotencyKey.slice(-6)}`;
         return { id: own, client_secret: `${own}_secret_l661` };
+      });
+      jest.spyOn(startGuard, 'refuseWhileAttemptUnclear').mockImplementation(async (...args) => {
+        try {
+          return await guard(...args);
+        } catch (e) {
+          holds.push(e);
+          return new Map();
+        }
       });
       ordered = new CheckoutWebhookHandlerService(
         legalOrder(prisma),
@@ -442,6 +456,10 @@ liveDescribe('#661 settlement on real PostgreSQL', () => {
             adoptions.push(adoption);
             await Promise.race([held.opened, adoption]);
           }
+          // PACKAGE-PAY-GUARD-BE: every start after the first was held (503 PAYMENT_IN_PROGRESS).
+          const guarded = holds.splice(0);
+          expect(guarded.length).toBeGreaterThanOrEqual(count - 1);
+          for (const e of guarded) expect(e).toBeInstanceOf(ServiceUnavailableException);
           release.open();
           await Promise.all(adoptions);
           const completed = ev('checkout.session.completed', `cs_${owner}`, {

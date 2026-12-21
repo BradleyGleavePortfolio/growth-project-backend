@@ -330,7 +330,7 @@ export class SubscriptionCheckoutService {
     const unclear: UnclearAttemptScope = {
       clientId: client.id,
       coachId: coach.id,
-      except: { package_id: { not: pkg.id } },
+      exceptPackageId: pkg.id,
     };
     const cleared = await refuseWhileAttemptUnclear(
       this.prisma,
