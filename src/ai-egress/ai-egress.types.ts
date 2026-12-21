@@ -75,7 +75,10 @@ export type AiDataSubject =
     };
 
 /** The reasons whose prompt is a coach's own text or business: they need `coachId`. */
-export const COACH_NO_CLIENT_DATA_REASONS: readonly NoClientDataReason[] = ['coach_own_scope', 'coach_business_metrics'];
+export const COACH_NO_CLIENT_DATA_REASONS: readonly NoClientDataReason[] = [
+  'coach_own_scope',
+  'coach_business_metrics',
+];
 
 /** A coach audience or coach reason must name the coach (`coachId`); without it the send is refused. */
 export function needsCoachGrant(subject: AiDataSubject): boolean {
@@ -115,6 +118,8 @@ export function noClientDataSubject(reason: NoClientDataReason, coachId?: string
  */
 export type AiEgressSurface =
   | 'roman.chat'
+  // ROMAN-HEALTH-BE: Roman's boot and 15-minute model probe (fixed "ping").
+  | 'roman.health_probe'
   // R11-00: Roman v1.1 background work (memory; coach playbook builds).
   | 'roman.memory'
   | 'roman.playbook'

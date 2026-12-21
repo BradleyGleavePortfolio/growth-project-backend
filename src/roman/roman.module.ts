@@ -49,6 +49,8 @@ import { CoachModule } from '../coach/coach.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { RomanContextInvalidationInterceptor } from './context/roman-context-invalidation';
 import { CopilotTurnService } from '../copilot/copilot-turn';
+import { RomanHealthController } from './health/roman-health.controller';
+import { RomanModelHealthService } from './health/roman-model-health.service';
 
 @Module({
   // CoachAlertsService: the coach alert after an urgent-symptoms reply.
@@ -60,12 +62,14 @@ import { CopilotTurnService } from '../copilot/copilot-turn';
   // RomanUsageController: GET /me/roman/usage, the client's daily Roman counts.
   // RomanMessageReportController: POST /roman/messages/:id/report (ROMAN-HOLD-BE), also not behind
   // the chat flag: a client who can see a Roman reply can always report it.
+  // RomanHealthController: GET /health/roman (ROMAN-HEALTH-BE), public and not behind the flag.
   controllers: [
     RomanController,
     RomanChatsController,
     RomanMessageReportController,
     RomanContextController,
     RomanUsageController,
+    RomanHealthController,
   ],
   // RomanErasureSweep runs regardless of FEATURE_ROMAN_CHAT_ENABLED: finishing
   // the erasure of chats a client deleted is a privacy duty, not a chat feature.
@@ -106,6 +110,8 @@ import { CopilotTurnService } from '../copilot/copilot-turn';
     RomanNotesScheduler,
     // COPILOT-BE2: Path Copilot turns (numbered facts, the suggestion row, the message views).
     CopilotTurnService,
+    // ROMAN-HEALTH-BE: the model probe behind GET /health/roman (no model call while the flag is off).
+    RomanModelHealthService,
     // ROMANCACHE: every successful app write drops the writer's Roman context
     // memo (and their clients', for a coach) before the response is sent.
     { provide: APP_INTERCEPTOR, useClass: RomanContextInvalidationInterceptor },
