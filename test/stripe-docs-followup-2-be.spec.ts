@@ -563,6 +563,20 @@ describe('STRIPE-DOCS-FOLLOWUP-2-BE: the live mode steps stay true after PR #131
     expect([replacement.slice(0, 80), /same (?:Stripe )?mode|test mode/.test(replacement)]).toEqual(
       [replacement.slice(0, 80), true],
     );
+    // Added by FIX-1321-1: (a)'s case list in the same step also says "test
+    // mode", so the replacement's own sentence and the operator's API call
+    // must name the mode themselves (undoing (b) alone then goes red).
+    const own = sentencesOf(replacement);
+    const made = own.find((s) => /[Mm]ake the replacement/.test(s)) ?? '';
+    expect([made.slice(0, 80), /same (?:Stripe )?mode/.test(made)]).toEqual([
+      made.slice(0, 80),
+      true,
+    ]);
+    const api = own.find((s) => /through Stripe's API/.test(s)) ?? '';
+    expect([api.slice(0, 80), /through Stripe's API in that mode/.test(api)]).toEqual([
+      api.slice(0, 80),
+      true,
+    ]);
   });
 
   it('LO-C3 "Make the live secret key" step 9 starts with step 1\'s screen check, so every path into it (live switch steps 10 and 13) is guarded', () => {
