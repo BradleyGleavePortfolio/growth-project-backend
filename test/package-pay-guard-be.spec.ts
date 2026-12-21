@@ -6,12 +6,12 @@
 // the existing 503 PAYMENT_IN_PROGRESS until Stripe shows the earlier attempt cannot charge.
 // Both checkouts run for real here, on one Stripe double, with the subscription checkout built on
 // the real CheckoutService as the app wires them.
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import type { ClientPurchase, CoachPackage, ConnectCustomer } from '@prisma/client';
 import { CheckoutService } from '../src/checkout/checkout.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
 import { StripeConnectApiError } from '../src/connect/stripe-connect-api.service';
-import { reservedMarker } from '../src/checkout/subscription-plan';
+import { reservedMarker, retryMarker } from '../src/checkout/subscription-plan';
 import { makeFakePrisma, makeFakeStripe } from './support/b-recur-fakes';
 import { stub } from './utils/trial-fakes';
 
@@ -176,7 +176,7 @@ function world() {
     subscriptions: stripe.createSubscription.mock.calls.length,
     ephemeralKeys: stripe.createEphemeralKey.mock.calls.length,
   });
-  return { prisma, stripe, start, attempt, card, subscription, coachedBy, writes };
+  return { prisma, stripe, oneTime, start, attempt, card, subscription, coachedBy, writes };
 }
 
 type World = ReturnType<typeof world>;
@@ -359,8 +359,13 @@ describe('PACKAGE-PAY-GUARD-BE — an unclear payment with a coach holds a secon
     const first = await w.start(ONCE_B, KEY_B);
     expect(await outcome(w.start(ONCE_B, KEY_B2))).toBe('started');
     expect(w.stripe.createPaymentIntent).toHaveBeenCalledTimes(2);
-    // The same key is the same attempt: its payment comes back, never a hold, never a new one.
+    // LS-1310-1 B1: while KEY_B2's payment may still charge, KEY_B's own payment is held too
+    // (a payable sheet is never handed out then); never a new payment.
     w.card(KEY_B2, 'processing');
+    expect(await outcome(w.start(ONCE_B, KEY_B))).toEqual(HELD);
+    expect(w.stripe.createPaymentIntent).toHaveBeenCalledTimes(2);
+    // The same key is the same attempt: once KEY_B2 cannot charge, its payment comes back, never a new one.
+    w.card(KEY_B2, 'requires_payment_method');
     await expect(w.start(ONCE_B, KEY_B)).resolves.toEqual(first);
     expect(w.stripe.createPaymentIntent).toHaveBeenCalledTimes(2);
   });
@@ -440,4 +445,263 @@ describe('PACKAGE-PAY-GUARD-BE — an unclear payment with a coach holds a secon
       }
     },
   );
+});
+
+// Fix round 1 (AUDIT LS 7911654873 and LO 7911596571 on b#1310; operator ruling OR-1221-F1).
+describe('PACKAGE-PAY-GUARD-BE fix round 1 — every route that hands out a way to pay is held, and the reads are pinned', () => {
+  /** An attempt row of this client with this coach, written straight into the database double. */
+  const attemptRow = (w: World, over: Record<string, unknown>) => {
+    const at = new Date(Date.now() - MINUTE);
+    const key = `pi-${CLIENT}-${KEY_B}`;
+    const row = {
+      id: 'cp-crafted',
+      client_user_id: CLIENT,
+      coach_user_id: COACH,
+      package_id: ONCE_B.id,
+      amount_cents: 1900,
+      currency: 'usd',
+      billing_type: 'one_time',
+      stripe_checkout_session_id: `pi-reserved-${key}`,
+      stripe_payment_intent_id: null,
+      stripe_subscription_id: null,
+      stripe_customer_id: null,
+      stripe_client_secret: null,
+      stripe_ephemeral_key: null,
+      stripe_destination_account: `acct_${COACH.slice(0, 4)}`,
+      checkout_terms: null,
+      status: 'pending',
+      entitlement_active: false,
+      trial_days: null,
+      trial_started_at: null,
+      idempotency_key: key,
+      created_at: at,
+      updated_at: at,
+      ...over,
+    };
+    w.prisma._purchases.push(row);
+    return row;
+  };
+  const timedOut = () =>
+    new StripeConnectApiError('Stripe request timed out', 503, 'request_timeout', null);
+  const missing = (what: string) =>
+    new StripeConnectApiError(`No such ${what}`, 404, 'resource_missing', 'invalid_request_error');
+  /** The ids-only line a hold logs (LS-1310-1 N2). */
+  const heldLines = (log: jest.SpyInstance) =>
+    log.mock.calls
+      .map(([m]) => String(m))
+      .filter((m) => m.startsWith('billing.payment_start_held'));
+  /**
+   * Between the guard's read (outside the lock) and decide's re-check (under it), a row changes:
+   * `change` runs inside ensureCustomer, which sits between the two.
+   */
+  const betweenReadAndLock = (w: World, change: () => void) =>
+    jest.mocked(w.oneTime.ensureCustomer).mockImplementationOnce(async () => {
+      change();
+      return stub<ConnectCustomer>({ client_user_id: CLIENT, stripe_customer_id: 'cus_1' });
+    });
+  /** B's subscription reservation: its create ended unclear 3 minutes ago (no Stripe id, cleared). */
+  const unboundB = (w: World) => {
+    const key = `sub-${CLIENT}-${KEY_B}`;
+    const at = new Date(Date.now() - 3 * MINUTE);
+    return attemptRow(w, {
+      id: 'cp-unbound-b',
+      package_id: SUB_B.id,
+      billing_type: 'recurring',
+      amount_cents: 7900,
+      stripe_checkout_session_id: retryMarker(key),
+      stripe_customer_id: 'cus_1',
+      idempotency_key: key,
+      created_at: at,
+      updated_at: at,
+    });
+  };
+
+  describe('B1 (LS-1310-1) a replay of an earlier key hands out a sheet or mints only while nothing else with the coach may charge', () => {
+    it('subscription-intent: a replay that would claim its unclear create and mint it is held, and the attempt is left unclaimed', async () => {
+      const w = world();
+      w.stripe.createSubscription.mockRejectedValueOnce(timedOut());
+      expect(await outcome(w.start(SUB_A, KEY_A))).toMatchObject({ status: 503 });
+      const marker = retryMarker(w.attempt(KEY_A).idempotency_key);
+      expect(w.attempt(KEY_A).stripe_checkout_session_id).toBe(marker);
+      later(3 * MINUTE); // A's create is no longer in flight: it cannot charge
+      expect(await outcome(w.start(ONCE_B, KEY_B))).toBe('started');
+      w.card(KEY_B, 'processing');
+      const before = w.writes();
+      expect(await outcome(w.start(SUB_A, KEY_A))).toEqual(HELD); // at 9da844ad: claimed and minted
+      expect(w.writes()).toEqual(before);
+      expect(w.attempt(KEY_A).stripe_checkout_session_id).toBe(marker);
+      // Once B cannot charge, A's own key finishes A's own attempt, as today.
+      w.card(KEY_B, 'canceled');
+      expect(await outcome(w.start(SUB_A, KEY_A))).toBe('started');
+      expect(w.attempt(KEY_A).stripe_subscription_id).toEqual(expect.any(String));
+    });
+
+    it('subscription-intent: a replay of a bound attempt with no stored sheet (its ephemeral key failed) is held before a fresh sheet is handed out', async () => {
+      const w = world();
+      w.stripe.createEphemeralKey.mockRejectedValueOnce(timedOut());
+      expect(await outcome(w.start(SUB_A, KEY_A))).toMatchObject({ status: 503 });
+      expect(w.attempt(KEY_A)).toMatchObject({ stripe_client_secret: null });
+      expect(w.attempt(KEY_A).stripe_subscription_id).toEqual(expect.any(String));
+      expect(await outcome(w.start(ONCE_B, KEY_B))).toBe('started'); // A awaits its card: cannot charge
+      w.card(KEY_B, 'processing');
+      const before = w.writes();
+      expect(await outcome(w.start(SUB_A, KEY_A))).toEqual(HELD); // at 9da844ad: A's sheet comes back
+      expect(w.writes()).toEqual(before);
+      w.card(KEY_B, 'canceled');
+      expect(await outcome(w.start(SUB_A, KEY_A))).toBe('started');
+      expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1);
+    });
+
+    it('payment-intent: a replay whose own payment is finished still gets that answer, not the hold', async () => {
+      const w = world();
+      await w.start(ONCE_A, KEY_A);
+      Object.assign(w.attempt(KEY_A), { status: 'paid', entitlement_active: true }); // the webhook
+      expect(await outcome(w.start(ONCE_B, KEY_B))).toBe('started');
+      w.card(KEY_B, 'processing');
+      expect(await outcome(w.start(ONCE_A, KEY_A))).toEqual({
+        status: 409,
+        body: expect.objectContaining({ error: 'PAYMENT_ALREADY_COMPLETE' }),
+      });
+    });
+
+    it('subscription-intent: a replay whose own plan was paid a moment ago (before the webhook) still gets that answer, not the hold', async () => {
+      const w = world();
+      await w.start(SUB_A, KEY_A);
+      expect(await outcome(w.start(ONCE_B, KEY_B))).toBe('started');
+      w.card(KEY_B, 'processing');
+      w.subscription(KEY_A, 'active'); // A was paid in its own sheet; the webhook is on its way
+      expect(await outcome(w.start(SUB_A, KEY_A))).toEqual({
+        status: 409,
+        body: expect.objectContaining({ error: 'SUBSCRIPTION_ALREADY_ACTIVE' }),
+      });
+    });
+  });
+
+  it('B2 (LS-1310-1) under the lock: a one-time attempt of this package that started after the read holds a subscription for it', async () => {
+    const w = world();
+    const b = w.prisma._packages.find((p: CoachPackage) => p.id === ONCE_B.id);
+    Object.assign(b, { billing_type: 'recurring', interval: 'month' }); // the coach made B renewing
+    betweenReadAndLock(w, () => attemptRow(w, { id: 'cp-once-b', updated_at: new Date() }));
+    const before = w.writes();
+    expect(await outcome(w.start(b, KEY_B2))).toEqual(HELD);
+    expect(w.writes()).toEqual({ ...before, attempts: before.attempts + 1 }); // only that one-time row
+  });
+
+  it.each([
+    [
+      'one-time B: its PaymentIntent',
+      ONCE_B,
+      (w: World): void =>
+        w.stripe.retrievePaymentIntent.mockRejectedValue(missing('payment_intent')),
+    ],
+    [
+      'subscription B: its subscription',
+      SUB_B,
+      (w: World): void =>
+        w.stripe.retrieveSubscriptionForCheckout.mockRejectedValue(missing('subscription')),
+    ],
+  ] as const)(
+    'C (LS C1 = LO C2) %s is gone from Stripe (404 resource_missing, C-679-3): it cannot charge, so A starts',
+    async (_n, b, gone) => {
+      for (const a of [ONCE_A, SUB_A]) {
+        const w = world();
+        await w.start(b, KEY_B);
+        gone(w);
+        expect(await outcome(w.start(a, KEY_A))).toBe('started');
+      }
+    },
+  );
+
+  it.each(['requires_action', 'requires_confirmation'] as const)(
+    'L1 (LO N1) one-time B %s: only its closed sheet could finish it, so it cannot charge and A starts',
+    async (state) => {
+      for (const a of [ONCE_A, SUB_A]) {
+        const w = world();
+        await w.start(ONCE_B, KEY_B);
+        w.stripe._intents.get(w.attempt(KEY_B).stripe_payment_intent_id).status = state;
+        expect(await outcome(w.start(a, KEY_A))).toBe('started');
+      }
+    },
+  );
+
+  it('L5 (LO N1, LS X1) an older attempt that may charge behind a newer one that cannot is still read', async () => {
+    const w = world();
+    await w.start(ONCE_B, KEY_B); // B's sheet opened, then closed
+    later(MINUTE);
+    expect(await outcome(w.start(ONCE_A, KEY_A))).toBe('started'); // newer; its sheet closed too
+    w.card(KEY_B, 'processing'); // B's card result came in late: it may charge
+    later(MINUTE);
+    expect(await outcome(w.start(SUB_A, KEY_B2))).toEqual(HELD);
+  });
+
+  it('L6 (LO N1, LS X3) under the lock: an attempt whose Stripe id moved after the read holds the start', async () => {
+    const w = world();
+    const b = unboundB(w);
+    betweenReadAndLock(w, () => Object.assign(b, { stripe_subscription_id: 'sub_bound_late' }));
+    const before = w.writes();
+    expect(await outcome(w.start(SUB_A, KEY_A))).toEqual(HELD);
+    expect(w.writes()).toEqual(before);
+  });
+
+  it('L7 (LO N1) only in-app attempts are read: a hosted Checkout row with this coach holds nothing (LS N4 is a follow-up)', async () => {
+    for (const a of [ONCE_A, SUB_A]) {
+      const w = world();
+      attemptRow(w, {
+        idempotency_key: `purchase-${CLIENT}-${ONCE_B.id}-20261221`,
+        stripe_checkout_session_id: 'cs_hosted_1',
+      });
+      expect(await outcome(w.start(a, KEY_A))).toBe('started');
+    }
+  });
+
+  it.each([
+    ['granted (entitlement_active)', { entitlement_active: true }],
+    ['a started trial (trial_started_at)', { trial_started_at: new Date('2026-12-21T11:00:00Z') }],
+  ] as const)(
+    'L8 (LO N1) an attempt already %s is never read, even with an open status: A starts',
+    async (_n, over) => {
+      for (const a of [ONCE_A, SUB_A]) {
+        const w = world();
+        attemptRow(w, { stripe_payment_intent_id: 'pi_crafted', ...over });
+        w.stripe._intents.set('pi_crafted', {
+          id: 'pi_crafted',
+          client_secret: 'pi_crafted_secret_x',
+          status: 'succeeded',
+        });
+        expect(await outcome(w.start(a, KEY_A))).toBe('started');
+      }
+    },
+  );
+
+  it('X2 (LS N7) a payment that may charge holds for hours, not minutes: still held at 5 and at 23 hours', async () => {
+    const w = world();
+    await w.start(ONCE_B, KEY_B);
+    w.card(KEY_B, 'processing');
+    later(5 * HOUR);
+    expect(await outcome(w.start(ONCE_A, KEY_A))).toEqual(HELD);
+    later(18 * HOUR);
+    expect(await outcome(w.start(SUB_A, KEY_B2))).toEqual(HELD);
+  });
+
+  it('N2 (LS-1310-1) a hold logs one line with ids only: the attempt, client, coach and package', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const w = world();
+    await w.start(ONCE_B, KEY_B);
+    w.card(KEY_B, 'processing');
+    expect(await outcome(w.start(SUB_A, KEY_A))).toEqual(HELD);
+    expect(heldLines(log)).toEqual([
+      `billing.payment_start_held purchase=${w.attempt(KEY_B).id} client=${CLIENT} coach=${COACH} package=${ONCE_B.id}`,
+    ]);
+  });
+
+  it('N2 (LS-1310-1) a hold under the lock logs the same ids-only line', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const w = world();
+    const b = unboundB(w);
+    betweenReadAndLock(w, () => Object.assign(b, { stripe_subscription_id: 'sub_bound_late' }));
+    expect(await outcome(w.start(SUB_A, KEY_A))).toEqual(HELD);
+    expect(heldLines(log)).toEqual([
+      `billing.payment_start_held purchase=${b.id} client=${CLIENT} coach=${COACH} package=${SUB_B.id}`,
+    ]);
+  });
 });
