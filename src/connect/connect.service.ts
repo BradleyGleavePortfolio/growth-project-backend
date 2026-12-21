@@ -185,6 +185,9 @@ export class ConnectService {
       );
       return null;
     }
+    // OR-1221-K1: as refreshNotReady, a disconnected row stays as it is, so a
+    // late Stripe answer never turns charges or payouts back on.
+    if (row.deauthorized_at) return row;
     let stripeAccount;
     try {
       stripeAccount = await this.stripeConnect.retrieveAccount(stripeAccountId);
