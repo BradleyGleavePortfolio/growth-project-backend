@@ -1,0 +1,533 @@
+/**
+ * DEAUTH-MONEY-BE F1 (ruling OR-1221-K1): a coach who disconnects TGP from Stripe
+ * (account.application.deauthorized sets ConnectAccount.deauthorized_at) leaves clients on
+ * monthly plans, and Stripe does not cancel those subscriptions ("Subscriptions aren't
+ * automatically canceled when you disconnect from the platform. You must cancel the
+ * subscription after disconnection."). The 5-minute plan step ends each one the way a client's
+ * own cancel does: renewal off and access to the end of the paid period; in dunning, or when the
+ * renewal invoice is an unpaid draft Stripe cannot charge, the unpaid invoice voided and the plan
+ * ended now. Nothing is sent. In memory: the dunning FakePrisma (plus the two relations the
+ * where-clause walks) and the stateful fake Stripe (plus draft invoices and resume).
+ */
+import { Logger } from '@nestjs/common';
+import { ClientBillingReconciler } from '../src/checkout/client-billing.reconciler';
+import { ClientBillingService } from '../src/checkout/client-billing.service';
+import { DunningService } from '../src/checkout/dunning.service';
+import { DunningEscalationClassifier } from '../src/checkout/dunning-v2/dunning-escalation.classifier';
+import { DunningV2Dispatcher } from '../src/checkout/dunning-v2/dunning-v2.dispatcher';
+import { DunningV2Renderer } from '../src/checkout/dunning-v2/dunning-v2.renderer';
+import { DunningV2Service } from '../src/checkout/dunning-v2/dunning-v2.service';
+import { DunningV2Telemetry } from '../src/checkout/dunning-v2/dunning-v2.telemetry';
+import { planView } from '../src/checkout/subscription-plan';
+import { StripeConnectApiError } from '../src/connect/stripe-connect-api.service';
+import { FakePrisma, type FakeModelName } from './support/dunning-v2-fake-prisma';
+import { FakeStripeBilling } from './support/fake-stripe-billing';
+
+type Row = Record<string, unknown>;
+type Ended = { ended: number; ended_now: number; failed: number };
+
+const DAY = 86_400_000;
+const PERIOD_END = new Date(Date.now() + 20 * DAY);
+const sec = (d: Date) => Math.floor(d.getTime() / 1000);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const stub = (v: unknown): any => v;
+
+/** The dunning fake plus ClientPurchase.coach -> User and User.connect_account -> ConnectAccount. */
+class DeauthFakePrisma extends FakePrisma {
+  private static readonly REL: Record<
+    string,
+    Record<string, { model: FakeModelName; local: string; foreign: string }>
+  > = {
+    clientPurchase: { coach: { model: 'user', local: 'coach_user_id', foreign: 'id' } },
+    user: { connect_account: { model: 'connectAccount', local: 'id', foreign: 'coach_user_id' } },
+  };
+
+  override matches(model: string, row: Row, where: Row | undefined): boolean {
+    const rels = DeauthFakePrisma.REL[model];
+    if (!where || !rels) return super.matches(model, row, where);
+    const rest: Row = {};
+    for (const [key, cond] of Object.entries(where)) {
+      const rel = rels[key];
+      if (!rel || cond === undefined) {
+        rest[key] = cond;
+        continue;
+      }
+      const related = this.store[rel.model].find((r) => r[rel.foreign] === row[rel.local]);
+      // Prisma: a to-one filter is `{ is: X }` or a bare X; null means "no related row".
+      const c = cond as Row | null;
+      const inner = c !== null && 'is' in c ? (c.is as Row | null) : c;
+      if (inner === null ? !!related : !related || !this.matches(rel.model, related, inner)) {
+        return false;
+      }
+    }
+    return super.matches(model, row, rest);
+  }
+}
+
+/** The fake Stripe plus a renewal left as a draft, finalize (auto_advance=false) and resume. */
+class DeauthStripe extends FakeStripeBilling {
+  /** Errors the next finalize calls fail with before Stripe does anything. */
+  readonly finalizeErrors: StripeConnectApiError[] = [];
+
+  addDraft(id: string, subscription: string, amountDue: number): void {
+    this.addInvoice({ id, subscription, amount_due: amountDue });
+    Object.assign(this.invoices.get(id) as object, { status: 'draft' });
+  }
+
+  async finalizeInvoice(invoiceId: string): Promise<{ id?: string; status?: string }> {
+    this.calls.push({ op: 'finalizeInvoice', args: invoiceId });
+    const err = this.finalizeErrors.shift();
+    if (err) throw err;
+    const inv = this.invoices.get(invoiceId);
+    if (!inv || String(inv.status) !== 'draft') {
+      throw new StripeConnectApiError(
+        'This invoice is already finalized.',
+        400,
+        null,
+        'invalid_request_error',
+      );
+    }
+    inv.status = 'open'; // auto_advance=false: finalized, no payment attempted
+    return { id: inv.id, status: inv.status };
+  }
+
+  async resumeSubscription(args: { subscriptionId: string; idempotencyKey: string }) {
+    this.calls.push({ op: 'resumeSubscription', key: args.idempotencyKey, args });
+    const sub = this.subs.get(args.subscriptionId);
+    if (!sub)
+      throw new StripeConnectApiError(
+        'No such subscription',
+        404,
+        'resource_missing',
+        'invalid_request_error',
+      );
+    sub.cancel_at_period_end = false;
+    return { ...sub };
+  }
+
+  writes(): string[] {
+    const reads = new Set(['retrieveSubscription', 'retrieveInvoice', 'listOpenInvoices']);
+    return this.calls.map((c) => c.op).filter((op) => !reads.has(op));
+  }
+}
+
+function world() {
+  const fake = new DeauthFakePrisma();
+  const prisma = fake.client();
+  const stripe = new DeauthStripe();
+  const push = jest.fn(async () => true);
+  const email = jest.fn(async () => ({ ok: true }));
+  const createNotification = jest.fn(async () => ({ id: 'n-1' }));
+  const telemetry = new DunningV2Telemetry();
+  const dispatcher = new DunningV2Dispatcher(
+    new DunningEscalationClassifier(),
+    new DunningV2Renderer(),
+    telemetry,
+    stub({ pushToUser: push, pushToCoach: push, createNotification }),
+    stub({ send: email }),
+    stub({ emit: jest.fn(async () => undefined) }),
+  );
+  const v2 = new DunningV2Service(prisma, telemetry, dispatcher, stub(stripe));
+  const v1 = new DunningService(prisma, stub(stripe));
+  const billing = new ClientBillingService(prisma, stub(stripe), v1, v2, undefined);
+  const reconciler = new ClientBillingReconciler(billing);
+  for (const id of ['coach-1', 'coach-2', 'coach-3']) {
+    fake.seed('user', { id, role: 'coach', deletion_confirmed_at: null, deleted_at: null });
+  }
+  // coach-1 and coach-2 have a Stripe account; coach-3 never connected one.
+  fake.seed('connectAccount', {
+    id: 'ca-1',
+    coach_user_id: 'coach-1',
+    stripe_account_id: 'acct_c1',
+    deauthorized_at: null,
+  });
+  fake.seed('connectAccount', {
+    id: 'ca-2',
+    coach_user_id: 'coach-2',
+    stripe_account_id: 'acct_c2',
+    deauthorized_at: null,
+  });
+  return { fake, stripe, billing, reconciler, push, email, createNotification };
+}
+type World = ReturnType<typeof world>;
+
+let created = 0;
+/** A paid monthly plan: its Stripe subscription's latest invoice is paid. */
+function plan(w: World, id: string, over: Row = {}): void {
+  created += 1;
+  const sub = `sub_${id}`;
+  w.fake.seed('clientPurchase', {
+    id,
+    client_user_id: `client-${id}`,
+    coach_user_id: 'coach-1',
+    package_id: 'pkg-1',
+    status: 'active',
+    entitlement_active: true,
+    billing_type: 'recurring',
+    amount_cents: 4_900,
+    currency: 'usd',
+    stripe_subscription_id: sub,
+    current_period_end: PERIOD_END,
+    access_expires_at: PERIOD_END,
+    cancel_at_period_end: false,
+    canceled_at: null,
+    moved_away_at: null,
+    renewal_off_for_deletion_at: null,
+    created_at: new Date(Date.UTC(2026, 9, 1) + created * 1_000),
+    ...over,
+  });
+  w.stripe.subs.set(sub, {
+    id: sub,
+    status: String(over.status ?? 'active'),
+    customer: 'cus_client',
+    current_period_end: sec(PERIOD_END),
+    default_payment_method: 'pm_1',
+    cancel_at_period_end: over.cancel_at_period_end === true,
+    latest_invoice: null,
+  });
+  w.stripe.addInvoice({
+    id: `in_${id}_paid`,
+    subscription: sub,
+    amount_due: 4_900,
+    status: 'paid',
+    amount_paid: 4_900,
+    amount_remaining: 0,
+  });
+}
+
+const disconnect = (w: World, coach = 'coach-1') => {
+  Object.assign(w.fake.find('connectAccount', { coach_user_id: coach }) as Row, {
+    deauthorized_at: new Date(),
+  });
+};
+const purchase = (w: World, id: string) => w.fake.find('clientPurchase', { id }) as Row;
+const snapshot = (w: World) => JSON.stringify(w.fake.rows('clientPurchase'));
+
+/** The new step, read by name so this file also runs at main, where it does not exist yet. */
+function endDisconnected(billing: ClientBillingService): Promise<Ended> {
+  const step = Reflect.get(billing, 'endPlansOfDisconnectedCoaches') as
+    | ((this: ClientBillingService) => Promise<Ended>)
+    | undefined;
+  if (typeof step !== 'function') {
+    throw new Error('ClientBillingService.endPlansOfDisconnectedCoaches does not exist');
+  }
+  return step.call(billing);
+}
+
+function nothingSent(w: World): void {
+  expect(w.push).not.toHaveBeenCalled();
+  expect(w.email).not.toHaveBeenCalled();
+  expect(w.createNotification).not.toHaveBeenCalled();
+  expect(w.fake.writes.filter((x) => x.model === 'notification' && x.op !== 'updateMany')).toEqual(
+    [],
+  );
+}
+
+/** A renewal Stripe could not collect: past_due, its open invoice the latest, a dunning cycle open. */
+function inDunning(w: World, id: string): void {
+  plan(w, id, { status: 'past_due' });
+  w.stripe.addInvoice({ id: `in_${id}_renewal`, subscription: `sub_${id}`, amount_due: 4_900 });
+  w.fake.seed('dunningState', {
+    id: `ds-${id}`,
+    purchase_id: id,
+    status: 'active',
+    last_failure_reason: 'card_declined',
+    client_canceled_at: null,
+    abandoned_at: null,
+    locked_out_at: null,
+    next_attempt_at: null,
+    cancel_scheduled_at: null,
+    updated_at: new Date(),
+  });
+}
+
+beforeEach(() => {
+  jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('F1: the plans of a coach who disconnected Stripe stop renewing', () => {
+  it('p1: an active monthly plan: renewal off once, access to the end of the paid period, the mark untouched, nothing sent', async () => {
+    const w = world();
+    plan(w, 'p1');
+    disconnect(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 1, ended_now: 0, failed: 0 });
+    expect(w.stripe.writes()).toEqual(['setCancelAtPeriodEnd']);
+    expect(w.stripe.subs.get('sub_p1')).toMatchObject({
+      status: 'active',
+      cancel_at_period_end: true,
+    });
+    expect(purchase(w, 'p1')).toMatchObject({
+      status: 'active',
+      entitlement_active: true,
+      cancel_at_period_end: true,
+      current_period_end: PERIOD_END,
+      access_expires_at: PERIOD_END,
+      canceled_at: null,
+      renewal_off_for_deletion_at: null,
+    });
+    // What the phone reads: no next charge, access ends at the period end
+    // ("Ends <date>. Nothing more is charged.").
+    expect(planView(stub(purchase(w, 'p1')), null)).toMatchObject({
+      state: 'active',
+      cancel_at_period_end: true,
+      next_charge_at: null,
+      access_ends_at: PERIOD_END.toISOString(),
+    });
+    expect(w.stripe.charges).toEqual([]);
+    nothingSent(w);
+  });
+
+  it('p2: the same plan on a second run: no second Stripe call', async () => {
+    const w = world();
+    plan(w, 'p2');
+    disconnect(w);
+    await endDisconnected(w.billing);
+    const calls = w.stripe.calls.length;
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 0, failed: 0 });
+    expect(w.stripe.calls.length).toBe(calls);
+  });
+
+  it('p3: a plan in dunning: the open invoice is voided and the plan ends now, exactly as the client ending it would', async () => {
+    const w = world();
+    inDunning(w, 'p3');
+    disconnect(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 1, failed: 0 });
+
+    const own = world();
+    inDunning(own, 'p3');
+    expect((await own.billing.cancelPlan('client-p3', 'p3')).outcome).toBe('ended');
+
+    expect(w.stripe.writes()).toEqual(['voidInvoice', 'cancelSubscription']);
+    expect(w.stripe.calls.map((c) => c.op)).toEqual(own.stripe.calls.map((c) => c.op));
+    expect(w.stripe.invoices.get('in_p3_renewal')?.status).toBe('void');
+    expect(w.stripe.subs.get('sub_p3')?.status).toBe('canceled');
+    const shape = (x: World) => {
+      const p = purchase(x, 'p3');
+      const ds = x.fake.find('dunningState', { purchase_id: 'p3' }) as Row;
+      return {
+        status: p.status,
+        entitlement_active: p.entitlement_active,
+        cancel_at_period_end: p.cancel_at_period_end,
+        canceled_at: p.canceled_at instanceof Date,
+        access_ended: (p.access_expires_at as Date).getTime() <= Date.now(),
+        dunning: ds.status,
+        client_canceled: ds.client_canceled_at instanceof Date,
+        renewal_off_for_deletion_at: p.renewal_off_for_deletion_at,
+      };
+    };
+    expect(shape(w)).toEqual(shape(own));
+    expect(shape(w)).toMatchObject({
+      status: 'canceled',
+      entitlement_active: false,
+      access_ended: true,
+      dunning: 'abandoned',
+    });
+    // The phone reads an ended plan ("This plan has ended. Nothing more is charged.").
+    expect(planView(stub(purchase(w, 'p3')), null)).toMatchObject({
+      state: 'ended',
+      next_charge_at: null,
+      can_resume: false,
+    });
+    expect(w.stripe.charges).toEqual([]);
+    nothingSent(w);
+  });
+
+  describe('p4: the renewal invoice is an unpaid draft Stripe cannot charge', () => {
+    const drafted = () => {
+      const w = world();
+      plan(w, 'p4');
+      w.stripe.addDraft('in_p4_draft', 'sub_p4', 4_900);
+      disconnect(w);
+      return w;
+    };
+    const endedNow = (w: World) => {
+      expect(w.stripe.subs.get('sub_p4')?.status).toBe('canceled');
+      expect(w.stripe.callsOf('setCancelAtPeriodEnd')).toEqual([]);
+      const p = purchase(w, 'p4');
+      expect(p).toMatchObject({
+        status: 'canceled',
+        entitlement_active: false,
+        cancel_at_period_end: false,
+      });
+      // Not the end of a period the client never paid for.
+      expect((p.access_expires_at as Date).getTime()).toBeLessThanOrEqual(Date.now());
+      expect(w.stripe.charges).toEqual([]);
+      nothingSent(w);
+    };
+
+    it('the draft is finalized without a payment attempt, voided, and the plan ends now', async () => {
+      const w = drafted();
+      expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 1, failed: 0 });
+      expect(w.stripe.writes()).toEqual(['finalizeInvoice', 'voidInvoice', 'cancelSubscription']);
+      expect(w.stripe.invoices.get('in_p4_draft')?.status).toBe('void');
+      endedNow(w);
+    });
+
+    it('Stripe refuses to finalize it (it cannot charge it either): the plan still ends now', async () => {
+      const w = drafted();
+      w.stripe.finalizeErrors.push(
+        new StripeConnectApiError(
+          'The account is not connected to your platform.',
+          400,
+          null,
+          'invalid_request_error',
+        ),
+      );
+      expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 1, failed: 0 });
+      expect(w.stripe.writes()).toEqual(['finalizeInvoice', 'cancelSubscription']);
+      endedNow(w);
+    });
+
+    it('Stripe is unavailable: the row is counted failed, nothing changes, and the next run ends it', async () => {
+      const w = drafted();
+      w.stripe.finalizeErrors.push(
+        new StripeConnectApiError('Stripe API timed out', 503, 'request_timeout', 'api_error'),
+      );
+      const before = snapshot(w);
+      expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 0, failed: 1 });
+      expect(snapshot(w)).toBe(before);
+      expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 1, failed: 0 });
+      endedNow(w);
+    });
+  });
+
+  it('p5: a coach still connected, and a coach who never connected: nothing changes', async () => {
+    const w = world();
+    plan(w, 'p5a', { coach_user_id: 'coach-2' });
+    plan(w, 'p5b', { coach_user_id: 'coach-3' });
+    inDunning(w, 'p5c');
+    Object.assign(purchase(w, 'p5c'), { coach_user_id: 'coach-2' });
+    const before = snapshot(w);
+    await w.reconciler.handleMovedPlans();
+    await w.reconciler.handleMovedPlans();
+    expect(w.stripe.calls).toEqual([]);
+    expect(snapshot(w)).toBe(before);
+  });
+
+  it('p6: a plan the client already cancelled, a canceled plan, a one-time purchase and a plan without a subscription: untouched', async () => {
+    const w = world();
+    plan(w, 'p6a', { cancel_at_period_end: true });
+    plan(w, 'p6b', { status: 'canceled', entitlement_active: false, canceled_at: new Date() });
+    plan(w, 'p6c', { billing_type: 'one_time', status: 'paid', stripe_subscription_id: null });
+    plan(w, 'p6d', { stripe_subscription_id: null });
+    disconnect(w);
+    const before = snapshot(w);
+    await w.reconciler.handleMovedPlans();
+    expect(w.stripe.calls).toEqual([]);
+    expect(snapshot(w)).toBe(before);
+  });
+
+  it('p7: a Stripe error on one row: that row is counted failed and retried next run; the others still end', async () => {
+    const w = world();
+    for (const id of ['p7a', 'p7b', 'p7c']) plan(w, id);
+    disconnect(w);
+    const real = w.stripe.setCancelAtPeriodEnd.bind(w.stripe);
+    let failOnce = true;
+    jest.spyOn(w.stripe, 'setCancelAtPeriodEnd').mockImplementation(async (args) => {
+      if (args.subscriptionId === 'sub_p7b' && failOnce) {
+        failOnce = false;
+        throw new StripeConnectApiError(
+          'Stripe API timed out',
+          503,
+          'request_timeout',
+          'api_error',
+        );
+      }
+      return real(args);
+    });
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 2, ended_now: 0, failed: 1 });
+    expect(['p7a', 'p7b', 'p7c'].map((id) => purchase(w, id).cancel_at_period_end)).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 1, ended_now: 0, failed: 0 });
+    expect(purchase(w, 'p7b').cancel_at_period_end).toBe(true);
+    expect(w.stripe.subs.get('sub_p7b')?.cancel_at_period_end).toBe(true);
+  });
+});
+
+describe('p8: the 5-minute plan step runs it', () => {
+  const zero = { ended: 0, ended_now: 0, failed: 0 };
+  const fakeBilling = (order: string[]) => ({
+    endPlansLeftByMove: jest.fn(async () => (order.push('move'), { ended: 0, failed: 0 })),
+    syncPlansOfLeavingCoaches: jest.fn(
+      async () => (order.push('leaving'), { ended: 0, resumed: 0, failed: 0 }),
+    ),
+    endPlansOfDisconnectedCoaches: jest.fn(async () => (order.push('disconnected'), zero)),
+  });
+  const lines = (spy: jest.SpyInstance) => spy.mock.calls.map(([m]) => String(m)).join('\n');
+
+  it('after the leaving-coach step, and logs a line only when something changed', async () => {
+    const order: string[] = [];
+    const billing = fakeBilling(order);
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const reconciler = new ClientBillingReconciler(stub(billing));
+    await reconciler.handleMovedPlans();
+    expect(order).toEqual(['move', 'leaving', 'disconnected']);
+    expect(lines(log)).not.toContain('disconnected_coach');
+
+    billing.endPlansOfDisconnectedCoaches.mockResolvedValueOnce({
+      ended: 2,
+      ended_now: 1,
+      failed: 1,
+    });
+    await reconciler.handleMovedPlans();
+    expect(lines(log)).toContain(
+      '{"event":"client_billing.disconnected_coach_plans_completed","ended":2,"ended_now":1,"failed":1}',
+    );
+  });
+
+  it('one step throwing does not stop the others, and the next run still goes', async () => {
+    const order: string[] = [];
+    const billing = fakeBilling(order);
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const reconciler = new ClientBillingReconciler(stub(billing));
+    billing.endPlansLeftByMove.mockRejectedValueOnce(new Error('db down'));
+    await reconciler.handleMovedPlans();
+    expect(order).toContain('disconnected');
+
+    order.length = 0;
+    billing.endPlansOfDisconnectedCoaches.mockRejectedValueOnce(new Error('db down'));
+    await expect(reconciler.handleMovedPlans()).resolves.toBeUndefined();
+    expect(order).toEqual(['move', 'leaving', 'disconnected']);
+    expect(lines(error)).toContain('disconnected coach plans: fatal error');
+
+    order.length = 0;
+    await reconciler.handleMovedPlans();
+    expect(order).toEqual(['move', 'leaving', 'disconnected']);
+  });
+});
+
+describe('p9: a leaving coach who also disconnected', () => {
+  it('the plan ends once, and staying never turns renewal back on while the account is disconnected', async () => {
+    // At main: the leaving-coach step turns renewal off and marks the plan; when the coach
+    // then cancels the deletion its "back" step resumes the subscription, so the plan of a
+    // disconnected coach renews again.
+    const w = world();
+    plan(w, 'p9');
+    Object.assign(w.fake.find('user', { id: 'coach-1' }) as Row, {
+      deletion_confirmed_at: new Date(),
+    });
+    disconnect(w);
+    await w.reconciler.handleMovedPlans();
+    expect(purchase(w, 'p9').cancel_at_period_end).toBe(true);
+
+    // The coach cancels the deletion; the Stripe account stays disconnected.
+    Object.assign(w.fake.find('user', { id: 'coach-1' }) as Row, { deletion_confirmed_at: null });
+    await w.reconciler.handleMovedPlans();
+    await w.reconciler.handleMovedPlans();
+    expect(w.stripe.callsOf('resumeSubscription')).toEqual([]);
+    expect(w.stripe.callsOf('setCancelAtPeriodEnd')).toHaveLength(1);
+    expect(w.stripe.subs.get('sub_p9')?.cancel_at_period_end).toBe(true);
+    expect(purchase(w, 'p9')).toMatchObject({
+      status: 'active',
+      cancel_at_period_end: true,
+      renewal_off_for_deletion_at: null,
+    });
+    nothingSent(w);
+  });
+});
