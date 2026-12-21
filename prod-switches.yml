@@ -1159,7 +1159,7 @@ switches:
     prod_default: STUB_ALLOWED
     auto_flip_on_in_prod: false
     owner: billing
-    description: "Signing secret of the Stripe event destination that listens to connected accounts (account.updated, capability.updated, account.application.deauthorized, payout.*; docs/stripe-setup.md 2.2). Same /api/v1/webhooks/stripe endpoint. Unset = only STRIPE_WEBHOOK_SECRET (and _NEXT) are checked. Owner-set like STRIPE_WEBHOOK_SECRET; never logged."
+    description: "Signing secret of the Stripe event destination that listens to connected accounts (account.updated, capability.updated, account.application.deauthorized, payout.*; docs/stripe-setup.md 2.2). Same /api/v1/webhooks/stripe endpoint. Unset = only STRIPE_WEBHOOK_SECRET (and _NEXT) are checked. Owner-saved like STRIPE_WEBHOOK_SECRET, as an environment secret in production-secrets, but copied to Fly by Fly Env Sync (a github-secret manifest row), not by fly-secrets-set.yml; never logged."
   - name: STRIPE_CUSTOMER_PORTAL_LOGIN_URL
     tier: optional
     prod_default: STUB_ALLOWED

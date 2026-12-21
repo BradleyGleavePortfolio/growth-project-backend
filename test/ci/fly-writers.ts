@@ -30,24 +30,34 @@ export function workflowTexts(root: string): Record<string, string> {
   return out;
 }
 
+/** A Fly secrets write: `flyctl secrets set` or `flyctl secrets import` (or `fly ...`). */
+const WRITE_CALL = /\b(?:fly|flyctl) secrets (?:set|import)\b/;
+/** NAME= in every form a run: script writes it: NAME=..., "NAME=...", 'NAME=...' or (NAME=... */
+const NAME_EQ = /(?:^|[\s"'(])([A-Z][A-Z0-9_]*)=/g;
+
 /**
- * The Fly names each workflow writes, by file, from the workflows' own text. Fly Env Sync is left
- * out: it writes the manifest's names (manifestWrites).
+ * The Fly names each workflow writes, by file, from the workflows' own text: every NAME= in a step
+ * whose run: script calls `secrets set` or `secrets import` (the call's own arguments, an args
+ * array it expands, or the NAME=value lines it pipes to `secrets import`), quoted or not. Comment
+ * lines are skipped. Fly Env Sync is left out: it writes the manifest's names (manifestWrites).
  */
 export function namesWrittenByWorkflows(texts: Record<string, string>): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  const text = texts['fly-secrets-set.yml'];
-  if (text === undefined) return out;
-  const wf = parseYaml(text) as { jobs: Record<string, { steps?: Step[] }> };
-  const names = new Set<string>();
-  for (const job of Object.values(wf.jobs))
-    for (const s of job.steps ?? []) {
-      const run = s.run ?? '';
-      const at = run.indexOf('flyctl secrets set');
-      if (at < 0) continue;
-      for (const m of run.slice(at).matchAll(/(?:^|\s)([A-Z][A-Z0-9_]*)=/g)) names.add(m[1]);
-    }
-  out['fly-secrets-set.yml'] = [...names].sort();
+  for (const [file, text] of Object.entries(texts)) {
+    if (file === ENV_SYNC) continue;
+    const wf = parseYaml(text) as { jobs?: Record<string, { steps?: Step[] }> } | null;
+    const names = new Set<string>();
+    for (const job of Object.values(wf?.jobs ?? {}))
+      for (const s of job.steps ?? []) {
+        const run = (s.run ?? '')
+          .split('\n')
+          .filter((l) => !/^\s*#/.test(l))
+          .join('\n');
+        if (!WRITE_CALL.test(run)) continue;
+        for (const m of run.matchAll(NAME_EQ)) names.add(m[1]);
+      }
+    if (names.size > 0) out[file] = [...names].sort();
+  }
   return out;
 }
 

@@ -5,9 +5,34 @@
  * forms.
  */
 
-/** Every form of the canary that counts as a leak. */
+/**
+ * The base64 text that a canary always produces when it starts `skip` bytes into a 3-byte group,
+ * whatever bytes come before or after it: the groups made of canary bytes only.
+ */
+function base64Core(canary: Buffer, skip: number, url: boolean): string {
+  const padded = Buffer.concat([Buffer.alloc(skip), canary]);
+  const full = Math.floor(padded.length / 3);
+  const first = skip === 0 ? 0 : 1;
+  if (full - first < 1) return '';
+  const core = padded.subarray(first * 3, full * 3).toString(url ? 'base64url' : 'base64');
+  return core;
+}
+
+/**
+ * Every form of the canary that counts as a leak: as is, hex (lower and upper case) and base64
+ * (standard and URL-safe) at each of the three byte alignments, so the canary is caught inside a
+ * longer encoded value too (b#1311 LO C2).
+ */
 export function leakForms(canary: string): string[] {
-  return [canary];
+  const b = Buffer.from(canary, 'utf8');
+  const hex = b.toString('hex');
+  const forms = new Set<string>([canary, hex, hex.toUpperCase()]);
+  for (const skip of [0, 1, 2])
+    for (const url of [false, true]) {
+      const core = base64Core(b, skip, url);
+      if (core.length >= 4) forms.add(core);
+    }
+  return [...forms];
 }
 
 /** Every leaked form found in the text, as "<canary> (<form>)"; [] when nothing leaked. */

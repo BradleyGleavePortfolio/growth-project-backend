@@ -17,12 +17,13 @@ Each entry is on its own line, so every flip is a one-line diff. Duplicate keys,
 
 Preconditions are checked on the manifest alone, so they fail the PR's tests and the plan before anything is written:
 
-- `FEATURE_MWB_AUTOSAVE_UNDO=true` needs `MWB_AUTOSAVE_LOCK_TOKEN_SECRET` declared `github-secret` (64+ hex characters: `openssl rand -hex 32 | gh secret set MWB_AUTOSAVE_LOCK_TOKEN_SECRET`) or `present`.
+- `FEATURE_MWB_AUTOSAVE_UNDO=true` needs `MWB_AUTOSAVE_LOCK_TOKEN_SECRET` declared `github-secret` (64+ hex characters: `openssl rand -hex 32 | gh secret set MWB_AUTOSAVE_LOCK_TOKEN_SECRET --env production-secrets`) or `present`.
 - Every community surface flag (`FEATURE_COMMUNITY_POSTS`, `_MESSAGES`, `_PUSH`, `_REALTIME`, `_VOICE_NOTES`, `_DM` and the others) needs `FEATURE_COMMUNITY_API=true`.
 - `FEATURE_COMMUNITY_API=true` needs `FEATURE_COMMUNITY_SCHEMA` to be `true` or `unset` (unset means on).
 - `FEATURE_COMMUNITY_VOICE_NOTES_REQUIRE_ENTITLEMENT=true` needs `FEATURE_COMMUNITY_VOICE_NOTES=true`.
 - `FEATURE_MWB_AI_LIVE_CREATE=true` needs `AI_GATEWAY_ENABLED=true`, `AI_GATEWAY_PROVIDER=anthropic` and `AI_GATEWAY_CAPABILITIES` declared (its four settable values are `draft.create_workout_plan,draft.edit_workout_plan`, the same plus `wearable_insight.client,wearable_insight.coach`, the same two plus `draft.coach_message`, and all five; the manifest declares the fourth, `draft.create_workout_plan,draft.edit_workout_plan,wearable_insight.client,wearable_insight.coach,draft.coach_message`; `*` is outside the closed set).
-- A `github-secret` source must be set and non-blank. `GOOGLE_CLIENT_IDS` must be a comma list with no empty entry. `SUPABASE_SERVICE_ROLE_KEY` must be an `sb_secret_` key and `SUPABASE_ANON_KEY` an `sb_publishable_` key (letters, digits, `_` and `-` after the prefix; no spaces, no legacy `eyJ...` JWT).
+- A `github-secret` source must be set and non-blank. `GOOGLE_CLIENT_IDS` must be a comma list with no empty entry. `SUPABASE_SERVICE_ROLE_KEY` must be an `sb_secret_` key and `SUPABASE_ANON_KEY` an `sb_publishable_` key (letters, digits, `_` and `-` after the prefix; no spaces, no legacy `eyJ...` JWT). `STRIPE_CONNECT_WEBHOOK_SECRET` must be one Stripe signing secret: Stripe's signing-secret prefix, then no space or line break inside (spaces or a line break around it are trimmed, as the server does), so a pasted API key, publishable key or two-line paste fails the plan.
+- Every such failure says where to fix it: the environment secret in `production-secrets` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments), never a repository secret.
 
 ## 1. Flip: one PR per flip
 
@@ -252,9 +253,18 @@ To rotate later, update the GitHub secret and repeat steps 2-4, then delete the 
 1. The owner adds destination 2 in Stripe and saves its signing secret as the GitHub environment secret `STRIPE_CONNECT_WEBHOOK_SECRET` in `production-secrets` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments, open production-secrets, then "Add environment secret"). It comes from the same Stripe mode (test or live) as `STRIPE_SECRET_KEY`. No one shares it in chat, a PR or a ticket.
 2. Only then the PR that declares the line merges. Merged before step 1, every plan fails closed on this row.
 3. Run plan (the row reads `set`, `not on Fly`), then apply with `confirm=SET` and `deploy_staged=true`; the owner approves each run.
-4. A Stripe test event sent to destination 2 gets a 2xx.
+4. A Fly Deploy of a main commit that holds b#1300 (STRIPE-READY-BE, the code that reads this secret) must be live before step 5. Production builds older than b#1300 never read this name, so Connect events still get a 400 there. Saving and applying the secret earlier is harmless.
+5. The operator checks the proof in Stripe: destination 2's event deliveries show 200 for a test event, or for the next Connect event where Stripe offers no test send (live mode).
 
-To rotate, follow `docs/stripe-setup.md` section 6 (Webhook secret rotation) for this secret: roll it in Stripe with the old secret kept active, update the GitHub environment secret, then repeat step 3 before the old one expires. Never set it with `flyctl`: the next apply copies the GitHub secret back. `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` stay with `fly-secrets-set.yml` (one writer per Fly name).
+To rotate, follow `docs/stripe-setup.md` section 6 (Webhook secret rotation) for this secret: roll it in Stripe with the old secret kept active, update the GitHub environment secret, then repeat step 3 before the old one expires. Never set it with `flyctl`: the next apply copies the GitHub secret back. `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET` stay with `fly-secrets-set.yml` (one writer per Fly name; `test/ci/stripe-publishable-path-be.spec.ts` Q3 fails on a second writer in any workflow).
+
+**Stripe API keys: STRIPE_PUBLISHABLE_KEY with STRIPE_SECRET_KEY (STRIPE-PUBLISHABLE-PATH-BE, #ALM-E130).** These two are not in the manifest. **Fly Secrets Set (operator)** (`.github/workflows/fly-secrets-set.yml`) owns them, with `STRIPE_WEBHOOK_SECRET` and `SENTRY_DSN`, and writes them in one flyctl call, so the two keys always change together. Its first check stops the run before anything is written unless the publishable key is one line with the test-mode or live-mode publishable prefix (a secret or restricted key is refused) and both keys are from the same Stripe mode. A publishable key from one mode with a secret key from the other breaks every card sheet. The check never prints a value or part of one.
+
+1. The owner saves `STRIPE_PUBLISHABLE_KEY` as a GitHub environment secret in `production-secrets` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments, open production-secrets, then "Add environment secret"). It is the publishable key from the same Stripe mode as the `STRIPE_SECRET_KEY` the server holds today.
+2. Only then the PR that adds it merges. Merged before step 1, every Fly Secrets Set run fails closed on the missing name. No run is needed until a key changes.
+3. The switch to live mode: the owner saves the live secret key, the live publishable key and the live signing secrets (`STRIPE_WEBHOOK_SECRET`, and `STRIPE_CONNECT_WEBHOOK_SECRET` above) in `production-secrets`. Then the operator runs Fly Secrets Set (`confirm=SET`) and Fly Env Sync (plan, then apply with `deploy_staged=true`); the owner approves each run. A live test event and a live card sheet prove it.
+
+Never set these with `flyctl` by hand: the next Fly Secrets Set run writes the GitHub secrets back.
 
 ## Notes and limits
 
