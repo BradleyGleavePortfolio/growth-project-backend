@@ -19,6 +19,7 @@ import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { PrismaService } from '../src/prisma.service';
 import { PartialRefundDecisionService } from '../src/regimes/partial-refund-decision.service';
 import { clearSpentPaymentCredentials } from '../scripts/clear-spent-payment-credentials';
+import { matchWhere } from './support/b-recur-fakes';
 import { bootstrapTestSchema } from './utils/bootstrap-test-schema';
 import { resetPublicSchema } from './utils/reset-public-schema';
 
@@ -966,5 +967,276 @@ liveDescribe('#661 credentials at rest on real PostgreSQL (B-661-14 / B-661-15, 
         reused: true,
       });
     });
+  });
+
+  // btest LO-1310-2 (AUDIT LO round 2 on b#1310). Red at 133278ab. Moved here in fix round 2 from
+  // test/btest-lo-1310r2.live.spec.ts, which mwb-3-live-tests did not run; this file's database,
+  // schema and connection replace that file's own.
+  // The guard's read where (unclear-attempt-guard.ts:93-98) has `package_id: { not: undefined }`
+  // inside an OR when no package is left out (payment-intent, and every same-key replay). Prisma
+  // leaves the undefined filter out and drops that OR member, so the OR Prisma sends is only
+  // `idempotency_key LIKE 'pi-<client>-%'`: a renewing attempt is never read on those paths.
+  describe('LO-1310-2 B1 on PostgreSQL — with no package left out, the guard reads a renewing attempt', () => {
+    const [CLIENT, COACH, ONCE_A, SUB_B] = ['lo2-client', 'lo2-coach', 'lo2-once-a', 'lo2-sub-b'];
+    const KEY_A = '00000000-0000-4000-8000-00000000000a';
+    const KEY_A2 = '00000000-0000-4000-8000-0000000000a2';
+
+    class StripeStub extends StripeConnectApiService {
+      createPaymentIntent = jest.fn(async () => ({
+        id: 'pi_new',
+        client_secret: 'pi_new_secret_x',
+      }));
+      createEphemeralKey = jest.fn(async () => ({ secret: 'ek_new_secret_x' }));
+      // One-time A's own PaymentIntent: its sheet was closed, so it cannot charge.
+      retrievePaymentIntent = jest.fn(async (id: string) => ({
+        id,
+        status: 'requires_payment_method',
+      }));
+    }
+
+    let checkout: CheckoutService;
+    const stripe = new StripeStub();
+    beforeAll(async () => {
+      await prisma.user.create({
+        data: { id: COACH, supabase_id: COACH, email: `${COACH}@example.test`, name: COACH },
+      });
+      await prisma.user.create({
+        data: {
+          id: CLIENT,
+          supabase_id: CLIENT,
+          email: `${CLIENT}@example.test`,
+          name: CLIENT,
+          coach_id: COACH,
+        },
+      });
+      const published_at = new Date('2026-09-01');
+      await prisma.coachPackage.create({
+        data: { id: ONCE_A, coach_id: COACH, name: 'One-time A', amount_cents: 9900, published_at },
+      });
+      await prisma.coachPackage.create({
+        data: {
+          id: SUB_B,
+          coach_id: COACH,
+          name: 'Renewing B',
+          amount_cents: 7900,
+          billing_type: 'recurring',
+          interval: 'month',
+          published_at,
+        },
+      });
+      await prisma.connectAccount.create({
+        data: {
+          coach_user_id: COACH,
+          stripe_account_id: 'acct_lo2',
+          charges_enabled: true,
+          payouts_enabled: true,
+          details_submitted: true,
+        },
+      });
+      await prisma.connectCustomer.create({
+        data: { client_user_id: CLIENT, stripe_customer_id: 'cus_lo2' },
+      });
+      // Renewing B: its subscription is bound, and its first payment's card result is unclear.
+      await prisma.clientPurchase.create({
+        data: {
+          id: 'lo2-row-sub-b',
+          client_user_id: CLIENT,
+          coach_user_id: COACH,
+          package_id: SUB_B,
+          amount_cents: 7900,
+          billing_type: 'recurring',
+          stripe_checkout_session_id: 'sub_lo2_b',
+          stripe_subscription_id: 'sub_lo2_b',
+          stripe_customer_id: 'cus_lo2',
+          idempotency_key: `sub-${CLIENT}-${'b'.repeat(8)}`,
+          status: 'incomplete',
+        },
+      });
+      type Deps = ConstructorParameters<typeof CheckoutService>;
+      checkout = new CheckoutService(
+        prisma,
+        stripe,
+        wire<Deps[2]>({
+          getById: (id: string) => prisma.coachPackage.findUnique({ where: { id } }),
+        }),
+        wire<Deps[3]>({ ready: true, reason: null }),
+        wire<Deps[4]>({
+          planFor: async () => ({ application_fee_cents: 100, head_coach_split_cents: 0 }),
+        }),
+        wire<Deps[5]>({ evaluate: async () => ({ ok: true }) }),
+      );
+      // SubscriptionCheckoutService's readCheckoutState for B, as the app wires it: 'processing'.
+      checkout.useSubscriptionRead(async () => 'processing');
+    });
+
+    it('one-time A with a new key while renewing B may still charge: 503 PAYMENT_IN_PROGRESS, no PaymentIntent (held at 9da844ad)', async () => {
+      const start = checkout.createPaymentIntentForClient(CLIENT, {
+        package_id: ONCE_A,
+        idempotency_key: KEY_A2,
+      });
+      await expect(start).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(stripe.createPaymentIntent).not.toHaveBeenCalled();
+    });
+
+    it("one-time A's kept key (LS-1310-1 B1) while renewing B may still charge: 503, A's sheet is not handed back", async () => {
+      await prisma.clientPurchase.create({
+        data: {
+          id: 'lo2-row-once-a',
+          client_user_id: CLIENT,
+          coach_user_id: COACH,
+          package_id: ONCE_A,
+          amount_cents: 9900,
+          stripe_checkout_session_id: 'pi_lo2_a',
+          stripe_payment_intent_id: 'pi_lo2_a',
+          stripe_customer_id: 'cus_lo2',
+          stripe_client_secret: 'pi_lo2_a_secret_x',
+          stripe_ephemeral_key: 'ek_lo2_a_secret_x',
+          idempotency_key: `pi-${CLIENT}-${KEY_A}`,
+          status: 'pending',
+        },
+      });
+      const replay = checkout.createPaymentIntentForClient(CLIENT, {
+        package_id: ONCE_A,
+        idempotency_key: KEY_A,
+      });
+      await expect(replay).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it("a renewing replay's read (its own key left out, no package left out) holds while renewing B may still charge", async () => {
+      const read = startGuard.refuseWhileAttemptUnclear(
+        prisma,
+        {
+          paymentIntent: async (id) => ({ id, status: 'requires_payment_method' }),
+          subscription: async () => 'processing',
+        },
+        { clientId: CLIENT, coachId: COACH, exceptKey: `sub-${CLIENT}-${'a'.repeat(8)}` },
+      );
+      await expect(read).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  // PACKAGE-PAY-GUARD-BE fix round 2 (LS-1310-2 C1, LO-1310-2 C1): every guard spec runs on the
+  // in-memory fake in test/support/b-recur-fakes.ts, so the fake must read a where as Prisma 6.19.3
+  // reads it on PostgreSQL. Each where below runs on this database and through the fake's
+  // matchWhere over the same rows: the two must agree, and the database's answer is pinned.
+  describe('fix round 2: the test fake reads a where as Prisma does', () => {
+    const [C3, K3, P1, P2] = ['fake-pin-client', 'fake-pin-coach', 'fake-pin-p1', 'fake-pin-p2'];
+    const [ONCE, SUB_P1, SUB_P2] = ['fake-pin-once', 'fake-pin-sub-p1', 'fake-pin-sub-p2'];
+    const ALL = [ONCE, SUB_P1, SUB_P2];
+    const ONE_TIME = { idempotency_key: { startsWith: `pi-${C3}-` } };
+    const UNSET = { package_id: { not: undefined } };
+    let rows: Array<Record<string, unknown> & { id: string }> = [];
+    const ids = (list: Array<{ id: unknown }>) => list.map((r) => String(r.id)).sort();
+    const attempt = (id: string, package_id: string, key: string) =>
+      prisma.clientPurchase.create({
+        data: {
+          id,
+          client_user_id: C3,
+          coach_user_id: K3,
+          package_id,
+          amount_cents: 4900,
+          billing_type: key.startsWith('sub-') ? 'recurring' : 'one_time',
+          stripe_checkout_session_id: `cs_${id}`,
+          stripe_payment_intent_id: key.startsWith('pi-') ? `pi_${id}` : null,
+          stripe_subscription_id: key.startsWith('sub-') ? `sub_${id}` : null,
+          idempotency_key: key,
+          status: 'pending',
+        },
+      });
+    beforeAll(async () => {
+      for (const id of [C3, K3]) {
+        await prisma.user.create({
+          data: { id, supabase_id: id, email: `${id}@example.test`, name: id },
+        });
+      }
+      for (const id of [P1, P2]) {
+        await prisma.coachPackage.create({
+          data: { id, coach_id: K3, name: id, amount_cents: 4900 },
+        });
+      }
+      await attempt(ONCE, P1, `pi-${C3}-a`);
+      await attempt(SUB_P1, P1, `sub-${C3}-b`);
+      await attempt(SUB_P2, P2, `sub-${C3}-c`);
+      rows = await prisma.clientPurchase.findMany();
+    });
+
+    it.each<[string, Prisma.ClientPurchaseWhereInput, string[]]>([
+      [
+        'an OR member whose only filter is undefined drops out (the B)',
+        { OR: [UNSET, ONE_TIME] },
+        [ONCE],
+      ],
+      ['an OR left with no member matches nothing at the top', { OR: [UNSET] }, []],
+      ['inside AND, an OR left with no member filters nothing', { AND: [{ OR: [UNSET] }] }, ALL],
+      ['an AND member whose only filter is undefined filters nothing', { AND: [UNSET] }, ALL],
+      [
+        'a NOT member whose only filter is undefined drops out',
+        { NOT: [UNSET, ONE_TIME] },
+        [SUB_P1, SUB_P2],
+      ],
+      [
+        'an undefined value filters nothing',
+        { package_id: undefined, idempotency_key: { not: undefined } },
+        ALL,
+      ],
+      [
+        'beside an undefined operator, the other operators hold',
+        { package_id: { not: undefined, in: [P2] } },
+        [SUB_P2],
+      ],
+      [
+        'a nested not of undefined drops out',
+        { OR: [{ package_id: { not: { not: undefined } } }, ONE_TIME] },
+        [ONCE],
+      ],
+      [
+        'no package left out (the fix): not "" keeps every row',
+        { OR: [{ package_id: { not: '' } }, ONE_TIME] },
+        ALL,
+      ],
+      [
+        'package P1 left out (the fix): only its subscription attempt is left out',
+        { OR: [{ package_id: { not: P1 } }, ONE_TIME] },
+        [ONCE, SUB_P2],
+      ],
+    ])('%s', async (_case, where, read) => {
+      const whole: Prisma.ClientPurchaseWhereInput = { client_user_id: C3, ...where };
+      const onDb = await prisma.clientPurchase.findMany({ where: whole, select: { id: true } });
+      expect(ids(rows.filter((row) => matchWhere(row, whole)))).toEqual(ids(onDb));
+      expect(ids(onDb)).toEqual(read);
+    });
+
+    it.each<
+      [string, Pick<startGuard.UnclearAttemptScope, 'exceptKey' | 'exceptPackageId'>, string[]]
+    >([
+      ['payment-intent: its own key left out', { exceptKey: `pi-${C3}-new` }, ALL],
+      ['a same-key replay: its own key left out', { exceptKey: `sub-${C3}-b` }, [ONCE, SUB_P2]],
+      ['subscription-intent: package P1 left out', { exceptPackageId: P1 }, [ONCE, SUB_P2]],
+    ])(
+      "the guard's own read, %s: the fake reads what the database reads",
+      async (_case, left, read) => {
+        const wheres: Prisma.ClientPurchaseWhereInput[] = [];
+        const db = {
+          clientPurchase: {
+            findMany: (args: Prisma.ClientPurchaseFindManyArgs) => {
+              wheres.push(args.where ?? {});
+              return prisma.clientPurchase.findMany(args);
+            },
+          },
+        };
+        const cleared = await startGuard.refuseWhileAttemptUnclear(
+          wire<Parameters<typeof startGuard.refuseWhileAttemptUnclear>[0]>(db),
+          {
+            paymentIntent: async (id) => ({ id, status: 'canceled' }),
+            subscription: async () => 'ended',
+          },
+          { clientId: C3, coachId: K3, ...left },
+        );
+        expect(wheres).toHaveLength(1);
+        const inFake = rows.filter((row) => matchWhere(row, wheres[0]));
+        expect(ids([...cleared.keys()].map((id) => ({ id })))).toEqual(ids(inFake));
+        expect(ids([...cleared.keys()].map((id) => ({ id })))).toEqual(read);
+      },
+    );
   });
 });

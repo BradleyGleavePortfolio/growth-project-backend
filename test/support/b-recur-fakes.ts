@@ -1,6 +1,6 @@
 // B-RECUR — in-memory doubles for the native subscription checkout specs.
 // A small Prisma double with the where-operators the checkout uses
-// ({ not }, { in }, { startsWith }, { gt }, OR), a serializing
+// ({ not }, { in }, { startsWith }, { gt }, { lt }, { lte }, AND, OR, NOT), a serializing
 // $transaction (models the per-(client, coach) advisory lock), and a
 // Stripe double that records every write so specs can prove "no duplicate
 // Stripe objects".
@@ -12,33 +12,100 @@
 import { StripeConnectApiError } from '../../src/connect/stripe-connect-api.service';
 
 type Row = Record<string, any>;
+type Test = (actual: any) => boolean;
 
-function matchValue(actual: any, cond: any): boolean {
-  if (cond === null) return actual === null || actual === undefined;
-  if (cond instanceof Date) return actual instanceof Date && actual.getTime() === cond.getTime();
-  if (typeof cond === 'object' && !Array.isArray(cond)) {
-    if ('not' in cond) {
-      if (cond.not === null) return actual !== null && actual !== undefined;
-      return actual !== cond.not;
-    }
-    if ('in' in cond) return cond.in.includes(actual);
-    if ('startsWith' in cond)
-      return typeof actual === 'string' && actual.startsWith(cond.startsWith);
-    if ('gt' in cond) return actual != null && actual > cond.gt;
-    if ('lte' in cond) return actual != null && actual <= cond.lte;
-    if ('lt' in cond) return actual != null && actual < cond.lt;
-    return false;
+// PACKAGE-PAY-GUARD-BE fix round 2 (LS-1310-2 C1, LO-1310-2 C1): a where is read as Prisma 6.19.3
+// reads it on PostgreSQL (seen in its query log, and pinned against the database by "the test
+// fake reads a where as Prisma does" in test/checkout-settlement.live.spec.ts):
+// - an undefined filter value is left out: `{ a: undefined }` and `{ a: { not: undefined } }`
+//   filter nothing, and every operator left in a field filter must hold;
+// - a where inside AND, OR or NOT that is left with no condition drops out of its list, and a list
+//   left with no member filters nothing there. So `OR: [{ a: { not: undefined } }, B]` is B alone,
+//   never "every row";
+// - at the top of the where, an OR left with no member matches nothing (1=0).
+// Not modelled (as before): NULL in a comparison (`{ not: 'x' }` skips a NULL row on PostgreSQL)
+// and operators not listed below (they match nothing).
+
+/** One operator of a field filter, or undefined when Prisma leaves it out. */
+function operatorTest(op: string, value: any): Test | undefined {
+  if (value === undefined) return undefined;
+  switch (op) {
+    case 'not':
+      if (value === null) return (actual) => actual !== null && actual !== undefined;
+      if (typeof value === 'object' && !(value instanceof Date) && !Array.isArray(value)) {
+        const inner = fieldTest(value);
+        return inner && ((actual) => !inner(actual));
+      }
+      return (actual) => actual !== value;
+    case 'in':
+      return (actual) => value.includes(actual);
+    case 'startsWith':
+      return (actual) => typeof actual === 'string' && actual.startsWith(value);
+    case 'gt':
+      return (actual) => actual != null && actual > value;
+    case 'lte':
+      return (actual) => actual != null && actual <= value;
+    case 'lt':
+      return (actual) => actual != null && actual < value;
+    default:
+      return () => false;
   }
-  return actual === cond;
+}
+
+/** One field's filter, or undefined when Prisma sends no condition for it. */
+function fieldTest(cond: any): Test | undefined {
+  if (cond === undefined) return undefined;
+  if (cond === null) return (actual) => actual === null || actual === undefined;
+  if (cond instanceof Date) {
+    return (actual) => actual instanceof Date && actual.getTime() === cond.getTime();
+  }
+  if (typeof cond !== 'object' || Array.isArray(cond)) return (actual) => actual === cond;
+  const tests = Object.entries(cond)
+    .map(([op, value]) => operatorTest(op, value))
+    .filter((t): t is Test => t !== undefined);
+  return tests.length === 0 ? undefined : (actual) => tests.every((t) => t(actual));
+}
+
+/** A where, or undefined when Prisma sends no condition for it. */
+function whereTest(where: any, top: boolean): ((row: Row) => boolean) | undefined {
+  const tests: Array<(row: Row) => boolean> = [];
+  for (const [key, value] of Object.entries(where ?? {})) {
+    if (value === undefined) continue;
+    if (key !== 'AND' && key !== 'OR' && key !== 'NOT') {
+      const field = fieldTest(value);
+      if (field) tests.push((row) => field(row[key]));
+      continue;
+    }
+    if (key === 'OR' && !Array.isArray(value)) throw new Error('Prisma: OR takes a list');
+    const members = (Array.isArray(value) ? value : [value])
+      .map((member) => whereTest(member, false))
+      .filter((t): t is (row: Row) => boolean => t !== undefined);
+    if (members.length === 0) {
+      if (top && key === 'OR') tests.push(() => false);
+    } else if (key === 'AND') {
+      tests.push((row) => members.every((t) => t(row)));
+    } else if (key === 'OR') {
+      tests.push((row) => members.some((t) => t(row)));
+    } else {
+      tests.push((row) => !members.some((t) => t(row)));
+    }
+  }
+  return tests.length === 0 ? undefined : (row) => tests.every((t) => t(row));
 }
 
 export function matchWhere(row: Row, where: Row = {}): boolean {
-  return Object.entries(where).every(([k, v]) => {
-    if (k === 'OR') return (v as Row[]).some((c) => matchWhere(row, c));
-    if (k === 'AND') return (v as Row[]).every((c) => matchWhere(row, c));
-    return matchValue(row[k], v);
-  });
+  const test = whereTest(where, true);
+  return test === undefined || test(row);
 }
+
+// Prisma refuses a findUnique whose unique fields are all undefined.
+const PURCHASE_UNIQUE = [
+  'id',
+  'stripe_checkout_session_id',
+  'stripe_subscription_id',
+  'idempotency_key',
+  'contract_envelope_id',
+];
 
 function uniqueViolation(): Error {
   const err: any = new Error('Unique constraint failed');
@@ -103,6 +170,9 @@ export function makeFakePrisma() {
     },
     clientPurchase: {
       findUnique: jest.fn(async ({ where }: any) => {
+        if (!PURCHASE_UNIQUE.some((k) => where?.[k] !== undefined)) {
+          throw new Error('Prisma: findUnique needs at least one unique field');
+        }
         const row = purchases.find((p) => matchWhere(p, where));
         return row ? { ...row } : null;
       }),
