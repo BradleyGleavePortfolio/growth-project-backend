@@ -267,9 +267,10 @@ function world() {
 }
 
 /**
- * FIX-1320-1: the shared fake (test/support/b-recur-fakes.ts) orders a findMany only by created_at
- * and returns any other order as inserted. Here a purchase findMany is ordered as PostgreSQL orders
- * it: each orderBy key in turn ('desc' newest first), then `take`.
+ * FIX-1320-1: the shared fake (test/support/b-recur-fakes.ts) orders a findMany only by an object
+ * `{ created_at: 'desc' }` and returns any other order (a list, another key) as inserted. Here a
+ * purchase findMany with an order is ordered as PostgreSQL orders it: each orderBy key in turn
+ * ('desc' newest first), then `take`.
  */
 function orderAsPostgres(prisma: ReturnType<typeof makeFakePrisma>) {
   const real = prisma.clientPurchase.findMany.getMockImplementation();
@@ -277,7 +278,7 @@ function orderAsPostgres(prisma: ReturnType<typeof makeFakePrisma>) {
     const keys = [args.orderBy ?? []]
       .flat()
       .flatMap((o) => Object.entries(o as Record<string, 'asc' | 'desc'>));
-    if (keys.every(([k]) => k === 'created_at')) return real(args);
+    if (keys.length === 0) return real(args);
     const rows: Array<Record<string, unknown>> = await real({
       ...args,
       orderBy: undefined,
