@@ -36,6 +36,9 @@ returned.
 
 ### 2. Complete the platform profile
 
+Open <https://dashboard.stripe.com/connect/registration> (Stripe's platform
+profile page) and fill it in:
+
 - Business name: `The Growth Project, LLC`
 - Industry: `Health & Fitness`
 - Description: `Personal training and coaching marketplace`
@@ -44,18 +47,24 @@ returned.
 
 > [screenshot placeholder] platform-profile.png
 
-### 3. Branding (Connect → Settings → Branding)
+### 3. Branding
 
 Coaches see this branding inside the Stripe Express onboarding webview.
+Open <https://dashboard.stripe.com/account/applications/settings> (Connect
+settings: the onboarding form's brand name, color and icon):
 
 - Upload the TGP logo (square, ≥ 128×128 px, transparent background).
 - Set primary brand color to the TGP teal (hex value lives in
   `docs/brand.md`).
-- Optionally upload an icon for the Express Dashboard tab.
+- Optionally upload an icon for the Express Dashboard tab, at
+  <https://dashboard.stripe.com/settings/connect/express-dashboard/branding>.
 
 > [screenshot placeholder] branding.png
 
-### 4. Express accounts (Connect → Settings → Express)
+### 4. Express accounts
+
+Open <https://dashboard.stripe.com/account/applications/settings/express>
+(Stripe's Express configuration page):
 
 - Toggle **Allow Express accounts** on.
 - Default country: `US` (Phase 1 scope is US-only; international is a
@@ -66,17 +75,39 @@ Coaches see this branding inside the Stripe Express onboarding webview.
 
 > [screenshot placeholder] express-toggle.png
 
-### 5. Confirm API version
+### 5. Check the account's default API version (change nothing)
 
-Stripe Dashboard → **Developers → API version**.
+Since PR #1316, the server takes only events whose API version is in its
+pinned family, `.acacia` (its own version is `2024-09-30.acacia`,
+`STRIPE_API_VERSION` in `src/billing/stripe-api.service.ts`). A destination
+on any other version from 2024-09-30 on (each such version ends in a family
+name, such as `.basil`, `.clover` or `.endive`) gets a 400 on every event,
+with the log line `stripe_webhook_api_version_refused`. An older version with
+no family name is still taken, with a warning in the log, and the operator
+rules on it. Stripe fixes a destination's version when the destination is
+made, and its Dashboard offers a new destination only the account's default
+version or the latest one (`2026-12-16.endive` on 2026-12-21, which the
+server refuses; Stripe's webhooks and versioning guides, checked
+2026-12-21).
 
-Confirm the dashboard API version matches the version pinned in
-`src/billing/stripe-api.service.ts` (currently
-`STRIPE_API_VERSION = '2024-09-30.acacia'`). If they differ, leave the
-dashboard pinned to the backend's version — moving the dashboard alone
-will not break anything (webhooks carry the version we requested), but
-operators reading the dashboard will see slightly different payload
-shapes.
+So before making either destination (`docs/stripe-setup.md` section 2.2, and
+step 6 below), in the mode of the destination (live mode for production):
+
+1. Open <https://dashboard.stripe.com/workbench/overview>. If the page shows a
+   sandbox or test mode, switch it to live mode.
+2. Under **API versions**, read the version marked (Default). Change nothing.
+3. If it ends in `.acacia`, pick it as the API version of each destination
+   you make.
+4. If it does not end in `.acacia`, or no version shows (Default), stop: make
+   no destination and tell the operator which version it shows.
+
+The owner runs no API call and no command line for this: the operator
+decides how such a destination is made (Stripe's API can set another
+version; in live mode that is a call the operator makes only after the
+owner's go-ahead). Never change a destination's API version or the account's
+default API version without the operator: a destination that uses the
+default follows it, and every event of a destination outside `.acacia` then
+gets a 400.
 
 ### 6. Webhook destination for connected accounts
 
