@@ -215,3 +215,44 @@ describe('STRIPE-READY-BE STRIPE_CONNECT_WEBHOOK_SECRET (second accepted signing
     expect(row?.tier).toBe('optional');
   });
 });
+
+describe('STRIPE-READY-BE a connected-account payout event names its account on the envelope', () => {
+  // Stripe puts the coach's connected account id on the event (event.account),
+  // not on the Payout object, for events from a "Connected accounts" destination.
+  async function onPayout(event: Record<string, unknown>) {
+    const { RefundDisputeHandlerService } =
+      await import('../src/checkout/refund-dispute-handler.service');
+    const recordPayoutEvent = jest.fn(async () => null);
+    const svc = Object.create(RefundDisputeHandlerService.prototype) as Record<string, unknown>;
+    svc.payoutReadiness = { recordPayoutEvent };
+    const out = await (svc.onPayoutEvent as (e: unknown) => Promise<unknown>).call(svc, event);
+    return { out, recordPayoutEvent };
+  }
+
+  it('P1 payout.paid with the account on the envelope updates that coach payout mirror', async () => {
+    const { out, recordPayoutEvent } = await onPayout({
+      id: 'evt_test_p1',
+      type: 'payout.paid',
+      account: 'acct_test_coach1',
+      data: { object: { id: 'po_test_1', amount: 5000, arrival_date: 1_900_000_000 } },
+    });
+    expect(out).toEqual({ claimed: true });
+    expect(recordPayoutEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stripe_account_id: 'acct_test_coach1',
+        payout_id: 'po_test_1',
+        status: 'paid',
+      }),
+    );
+  });
+
+  it('P2 a payout with no connected account anywhere is the platform own payout: ignored', async () => {
+    const { out, recordPayoutEvent } = await onPayout({
+      id: 'evt_test_p2',
+      type: 'payout.paid',
+      data: { object: { id: 'po_test_2', amount: 5000 } },
+    });
+    expect(out).toEqual({ claimed: false, reason: 'platform_payout' });
+    expect(recordPayoutEvent).not.toHaveBeenCalled();
+  });
+});
