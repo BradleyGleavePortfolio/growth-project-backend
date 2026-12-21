@@ -940,7 +940,7 @@ export class SubscriptionCheckoutService {
    */
   private async storeCredentials(
     row: ClientPurchase,
-    sub: StripeSubscriptionCheckoutObject,
+    sub: Pick<StripeSubscriptionCheckoutObject, 'id'>,
     clientSecret: string,
     ephemeralKey: string,
   ): Promise<ClientPurchase | null> {
@@ -1046,7 +1046,25 @@ export class SubscriptionCheckoutService {
         throw attemptExpired('timed_out');
       }
       await holdWhileUnclear();
-      return intentResult(cur, pkg, true);
+      // OR-1221-J1 part 2: the stored sheet with a new card key (the stored one may have expired),
+      // under the key finishBound minted it with; a failed mint answers as finishBound's does.
+      let ephemeral: { secret: string };
+      try {
+        ephemeral = await this.stripe.createEphemeralKey(
+          cur.stripe_customer_id ?? '',
+          `tgp-${cur.idempotency_key}-ephkey`,
+        );
+      } catch (err) {
+        throw stripeFailure(err);
+      }
+      const stored = await this.storeCredentials(
+        cur,
+        { id: cur.stripe_subscription_id },
+        cur.stripe_client_secret,
+        ephemeral.secret,
+      );
+      if (!stored) throw attemptExpired('timed_out');
+      return intentResult(stored, pkg, true);
     }
     let sub: StripeSubscriptionCheckoutObject;
     try {

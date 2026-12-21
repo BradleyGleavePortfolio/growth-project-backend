@@ -26,11 +26,24 @@ const logger = new Logger('UnclearAttemptGuard');
  * Attempts created in the last 24 hours are read: Stripe expires an unpaid `incomplete`
  * subscription after 23 hours (OPEN_ATTEMPT_MAX_AGE_MS), and a card result that is still unclear
  * (processing, or paid before the webhook) settles within minutes. An older attempt holds nothing.
+ *
+ * LS-1320-1 B2: a one-time PaymentIntent never expires, so a same-key replay can hand an older
+ * one-time attempt's sheet out again, and it can be paid from then on. Every hand-out writes the
+ * attempt's row (the first answer, the replay's new card key), so a one-time attempt written in
+ * the last 24 hours is read too. A subscription attempt is not handed out again 23 hours after
+ * it was created (its `incomplete` subscription has expired, and a trial attempt that old is
+ * retired, FIX998B), so it keeps its creation time.
  */
 export const UNCLEAR_ATTEMPT_WINDOW_MS = 24 * 3600 * 1000;
 
-/** At most this many of the newest such attempts are read from Stripe per start. */
-export const UNCLEAR_ATTEMPT_READ_LIMIT = 3;
+/**
+ * LS-1320-2 B1: every such attempt in the window is read, whatever wrote its row last (a hand-out,
+ * or a Stripe event that lands late, such as a decline). At most this many are read from Stripe
+ * per start; when more are in the window, the start is held with no Stripe read (the existing 503:
+ * nothing is charged, and the client tries again later), so no attempt that may still charge is
+ * ever left unread. A held start writes nothing, so the count falls as attempts leave the window.
+ */
+export const UNCLEAR_ATTEMPT_READ_LIMIT = 10;
 
 /** How a checkout reads an earlier attempt from Stripe. */
 export interface AttemptReads {
@@ -73,6 +86,7 @@ type Db = Pick<Prisma.TransactionClient, 'clientPurchase'>;
 
 function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurchase[]> {
   const { clientId } = scope;
+  const since = new Date(Date.now() - UNCLEAR_ATTEMPT_WINDOW_MS);
   return db.clientPurchase.findMany({
     where: {
       client_user_id: clientId,
@@ -80,12 +94,18 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
       entitlement_active: false,
       trial_started_at: null,
       status: { in: [...OPEN_ATTEMPT_STATUSES] },
-      created_at: { gt: new Date(Date.now() - UNCLEAR_ATTEMPT_WINDOW_MS) },
       AND: [
         {
           OR: [
             { idempotency_key: { startsWith: `pi-${clientId}-` } },
             { idempotency_key: { startsWith: `sub-${clientId}-` } },
+          ],
+        },
+        // The window (above): created in it, or a one-time attempt handed out in it.
+        {
+          OR: [
+            { created_at: { gt: since } },
+            { updated_at: { gt: since }, idempotency_key: { startsWith: `pi-${clientId}-` } },
           ],
         },
         // A literal where (KT-2's scan reads it). An unset key filters nothing here: Prisma leaves
@@ -102,8 +122,10 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
         },
       ],
     },
-    orderBy: { created_at: 'desc' },
-    take: UNCLEAR_ATTEMPT_READ_LIMIT,
+    // The order only decides which is read first: the most recently written, then the newest
+    // created. One row past the limit tells the start that not every attempt can be read.
+    orderBy: [{ updated_at: 'desc' }, { created_at: 'desc' }],
+    take: UNCLEAR_ATTEMPT_READ_LIMIT + 1,
   });
 }
 
@@ -145,6 +167,14 @@ function held(row: ClientPurchase, scope: UnclearAttemptScope) {
   return inProgress(false);
 }
 
+/** More attempts in the window than the read limit: held unread, one ids-only line, the same 503. */
+function heldUnread(scope: UnclearAttemptScope) {
+  logger.log(
+    `billing.payment_start_held_over_read_limit client=${scope.clientId} coach=${scope.coachId} limit=${UNCLEAR_ATTEMPT_READ_LIMIT}`,
+  );
+  return inProgress(false);
+}
+
 /**
  * Outside any lock: refuse while one of this client's unfinished attempts with this coach may still
  * charge. Returns each attempt read with the Stripe id it was cleared at, for the re-check below.
@@ -154,15 +184,21 @@ export async function refuseWhileAttemptUnclear(
   reads: AttemptReads,
   scope: UnclearAttemptScope,
 ): Promise<Map<string, string | null>> {
+  const rows = await unclearAttempts(db, scope);
+  // LS-1320-2 B1: an attempt left unread could be the one that may still charge.
+  if (rows.length > UNCLEAR_ATTEMPT_READ_LIMIT) throw heldUnread(scope);
   const cleared = new Map<string, string | null>();
-  for (const row of await unclearAttempts(db, scope)) {
+  for (const row of rows) {
     if (await mayStillCharge(row, reads)) throw held(row, scope);
     cleared.set(row.id, stripeIdOf(row));
   }
   return cleared;
 }
 
-/** Under the per-(client, coach) lock: an attempt the read above did not clear holds the start. */
+/**
+ * Under the per-(client, coach) lock: an attempt the read above did not clear holds the start (so
+ * does a row past the read limit: the read above cleared at most that many).
+ */
 export async function refuseAttemptStartedSince(
   tx: Db,
   cleared: Map<string, string | null>,

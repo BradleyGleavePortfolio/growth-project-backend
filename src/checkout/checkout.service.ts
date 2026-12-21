@@ -42,7 +42,8 @@ import {
   resumeWindowStart,
 } from './subscription-plan';
 import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
-import { keyOtherPlan } from './subscription-errors';
+import { inProgress, keyOtherPlan } from './subscription-errors';
+import { errorLabel } from './error-label';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
 import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
 
@@ -824,7 +825,12 @@ export class CheckoutService {
         // LS-1310-1 B1: a kept key hands its payable sheet back only while no other attempt with
         // this coach may still charge (the plans screen keeps one key per package).
         await this.refuseWhileUnclear(client.id, pkg.coach_id, purchaseIdempotencyKey);
-        return this.resumedPayment(replay);
+        // OR-1221-J1 part 2: a new card key under the first answer's own key (below).
+        return this.resumeWithFreshKey(
+          existing,
+          replay,
+          `stripe-idempotency-${client.id}-${input.idempotency_key}-ephkey`,
+        );
       }
     }
 
@@ -1033,6 +1039,60 @@ export class CheckoutService {
       },
       { clientId, coachId, exceptKey },
     );
+  }
+
+  /**
+   * OR-1221-J1 part 2: a same-key replay hands back the stored PaymentIntent with a NEW card key
+   * for the stored customer, never the stored one (Stripe expires it after about an hour). The
+   * mint sends the attempt's first Idempotency-Key (R19); createEphemeralKey's 30-minute bucket
+   * (#1317) makes a tap an hour later a new key, while replays seconds apart still collapse. A
+   * failed mint answers the existing 503 PAYMENT_IN_PROGRESS, not the first attempt's error (this
+   * attempt's own payment may already have gone through, so never "nothing was charged"); the
+   * attempt, its PaymentIntent and its stored credentials stay. The key is written only while the
+   * attempt can still be resumed with that secret; otherwise its finished answer, no key.
+   */
+  private async resumeWithFreshKey(
+    row: ClientPurchase,
+    replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>,
+    ephemeralIdempotencyKey: string,
+  ) {
+    let ephemeralKey: { secret: string };
+    try {
+      ephemeralKey = await this.stripeConnect.createEphemeralKey(
+        replay.customer_id,
+        ephemeralIdempotencyKey,
+      );
+    } catch (err) {
+      // LO-1320-1 C2 = LS-1320-1 C2: this attempt's own payment may already have gone through, so
+      // never the first attempt's "nothing was charged" answer: the existing 503 PAYMENT_IN_PROGRESS.
+      this.logger.warn(
+        `billing.payment_replay_key_failed purchase=${row.id} error=${errorLabel(err)}`,
+      );
+      throw inProgress(false);
+    }
+    // It may have finished while the key was minted: then its own answer, never its sheet.
+    const now = await this.prisma.clientPurchase.findUnique({
+      where: { idempotency_key: row.idempotency_key },
+    });
+    const again = now ? classifyPaymentReplay(now) : null;
+    if (again?.kind !== 'resume') throw finishedPaymentReplay(now?.status ?? 'expired');
+    // LS-1320-1 B1: written only while it is still resumable with that secret. A payment that
+    // finished after the re-read (its webhook erased the credentials) gets its own answer, no key.
+    const stored = await this.prisma.clientPurchase.updateMany({
+      where: {
+        id: row.id,
+        status: { in: [...RESUMABLE_STATUSES] },
+        stripe_client_secret: again.client_secret,
+      },
+      data: { stripe_ephemeral_key: ephemeralKey.secret },
+    });
+    if (stored.count !== 1) {
+      const after = await this.prisma.clientPurchase.findUnique({
+        where: { idempotency_key: row.idempotency_key },
+      });
+      throw finishedPaymentReplay(after?.status ?? 'expired');
+    }
+    return this.resumedPayment({ ...again, ephemeral_key: ephemeralKey.secret });
   }
 
   private resumedPayment(replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>): {
