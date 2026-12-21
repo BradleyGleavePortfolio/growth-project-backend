@@ -2,10 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { PayoutSnapshot } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
-import {
-  StripeConnectApiError,
-  StripeConnectApiService,
-} from '../stripe-connect-api.service';
+import { StripeConnectApiError, StripeConnectApiService } from '../stripe-connect-api.service';
 
 // PayoutReadinessService — answers "can this coach actually receive
 // money right now?" by polling Stripe's Balance + Payouts APIs scoped to
@@ -124,10 +121,7 @@ export class PayoutReadinessService {
     });
     const now = Date.now();
     const fresh =
-      cached &&
-      !opts.forceRefresh &&
-      cached.stale_after &&
-      cached.stale_after.getTime() > now;
+      cached && !opts.forceRefresh && cached.stale_after && cached.stale_after.getTime() > now;
     if (fresh && cached) {
       return this.toView(cached, /*stale=*/ false);
     }
@@ -139,9 +133,7 @@ export class PayoutReadinessService {
       return this.toView(refreshed, /*stale=*/ false);
     } catch (err) {
       const msg = (err as Error).message ?? 'unknown';
-      this.logger.warn(
-        `PayoutReadinessService refresh failed coach=${coachUserId}: ${msg}`,
-      );
+      this.logger.warn(`PayoutReadinessService refresh failed coach=${coachUserId}: ${msg}`);
       if (cached) return this.toView(cached, /*stale=*/ true);
       // No cache yet — synthesize a "stripe_unreachable" view so the UI
       // can render something instead of erroring out.
@@ -154,10 +146,7 @@ export class PayoutReadinessService {
 
   // Force a refresh and persist. Used on webhook receipt and by the
   // periodic sweeper.
-  async refresh(
-    coachUserId: string,
-    stripeAccountId: string,
-  ): Promise<PayoutSnapshot> {
+  async refresh(coachUserId: string, stripeAccountId: string): Promise<PayoutSnapshot> {
     // Pull account flags + balance + last payout in parallel — three
     // independent reads.
     const [account, balance, payouts] = await Promise.all([
@@ -172,8 +161,7 @@ export class PayoutReadinessService {
     const available = pickCurrency(balance.available, 'usd');
     const pending = pickCurrency(balance.pending, 'usd');
     const reserved = pickCurrency(
-      (balance.connect_reserved as Array<{ amount: number; currency: string }>) ??
-        [],
+      (balance.connect_reserved as Array<{ amount: number; currency: string }>) ?? [],
       'usd',
     );
     // in_transit is the sum of all payouts in `pending|in_transit` state.
@@ -226,32 +214,27 @@ export class PayoutReadinessService {
 
     const lastPayout = payouts.data?.[0] ?? null;
 
-    const snapshot = await this.upsertSnapshot(
-      coachUserId,
-      stripeAccountId,
-      {
-        readiness_status: readiness,
-        charges_enabled: chargesEnabled,
-        payouts_enabled: payoutsEnabled,
-        details_submitted: detailsSubmitted,
-        requirements_due:
-          requirements && typeof requirements === 'object' && !Array.isArray(requirements)
-            ? (requirements as object)
-            : null,
-        disabled_reason: disabledReason,
-        available_cents: available,
-        pending_cents: pending,
-        in_transit_cents: inTransitCents,
-        reserved_cents: reserved,
-        raw_balance: balance as unknown as object,
-        last_payout_stripe_id: lastPayout?.id ?? null,
-        last_payout_amount_cents:
-          typeof lastPayout?.amount === 'number' ? lastPayout.amount : null,
-        last_payout_status: lastPayout?.status ?? null,
-        last_payout_arrival_at: toDate(lastPayout?.arrival_date ?? null),
-        last_payout_failure_message: lastPayout?.failure_message ?? null,
-      },
-    );
+    const snapshot = await this.upsertSnapshot(coachUserId, stripeAccountId, {
+      readiness_status: readiness,
+      charges_enabled: chargesEnabled,
+      payouts_enabled: payoutsEnabled,
+      details_submitted: detailsSubmitted,
+      requirements_due:
+        requirements && typeof requirements === 'object' && !Array.isArray(requirements)
+          ? (requirements as object)
+          : null,
+      disabled_reason: disabledReason,
+      available_cents: available,
+      pending_cents: pending,
+      in_transit_cents: inTransitCents,
+      reserved_cents: reserved,
+      raw_balance: balance as unknown as object,
+      last_payout_stripe_id: lastPayout?.id ?? null,
+      last_payout_amount_cents: typeof lastPayout?.amount === 'number' ? lastPayout.amount : null,
+      last_payout_status: lastPayout?.status ?? null,
+      last_payout_arrival_at: toDate(lastPayout?.arrival_date ?? null),
+      last_payout_failure_message: lastPayout?.failure_message ?? null,
+    });
     return snapshot;
   }
 
@@ -275,10 +258,7 @@ export class PayoutReadinessService {
       where: { coach_user_id: account.coach_user_id },
     });
     const eventTime = args.arrival_at?.getTime() ?? Date.now();
-    if (
-      current?.last_payout_arrival_at &&
-      current.last_payout_arrival_at.getTime() > eventTime
-    ) {
+    if (current?.last_payout_arrival_at && current.last_payout_arrival_at.getTime() > eventTime) {
       // Keep the existing more-recent record; touch refreshed_at so the
       // UI knows we processed the event.
       return this.prisma.payoutSnapshot.update({
@@ -318,9 +298,7 @@ export class PayoutReadinessService {
       } catch (err) {
         failed += 1;
         if (err instanceof StripeConnectApiError) {
-          this.logger.warn(
-            `sweep refresh failed coach=${row.coach_user_id}: ${err.message}`,
-          );
+          this.logger.warn(`sweep refresh failed coach=${row.coach_user_id}: ${err.message}`);
         } else {
           this.logger.warn(
             `sweep refresh failed coach=${row.coach_user_id}: ${(err as Error).message}`,
@@ -430,10 +408,7 @@ export class PayoutReadinessService {
     };
   }
 
-  private emptyView(
-    coachUserId: string,
-    status: PayoutReadinessStatus,
-  ): PayoutReadinessView {
+  private emptyView(coachUserId: string, status: PayoutReadinessStatus): PayoutReadinessView {
     return {
       coach_user_id: coachUserId,
       stripe_account_id: null,
