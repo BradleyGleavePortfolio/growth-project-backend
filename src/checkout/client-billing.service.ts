@@ -2106,8 +2106,9 @@ export class ClientBillingService {
    * OR-1221-K1 (DEAUTH-MONEY-BE): Stripe does not cancel a subscription when its coach disconnects
    * TGP (account.application.deauthorized sets ConnectAccount.deauthorized_at), so each plan of a
    * disconnected coach goes through the client's own cancel: renewal off and access to the end of
-   * the paid period (option A); in dunning, or when the renewal invoice is an unpaid draft Stripe
-   * cannot charge, the unpaid invoice voided and the plan ended now (2A). Like a client's own
+   * the paid period (option A); in dunning, or when the renewal invoice is unpaid with money due
+   * (a draft Stripe cannot charge, or open), the unpaid invoice voided and the plan ended now (2A);
+   * a renewal payment still in flight is left for the next run. Like a client's own
    * cancel it clears a COACH-GONE-DELIVERY mark and never sets one, so a coach who stays never
    * turns renewal back on. A reconnect does not either. No refund; nothing is sent to anyone.
    * Never throws: a failed row is tried again on the next run.
@@ -2132,11 +2133,15 @@ export class ClientBillingService {
     });
     for (const row of rows) {
       try {
-        const draft =
-          !row.cancel_at_period_end && !isDelinquent(row) && (await this.fenceRenewalDraft(row));
-        const res = draft
-          ? await this.runDunningCancel(row)
-          : await this.cancelPlan(row.client_user_id, row.id);
+        const fence =
+          !row.cancel_at_period_end && !isDelinquent(row)
+            ? await this.fenceRenewalDraft(row)
+            : 'none';
+        if (fence === 'in_flight') continue;
+        const res =
+          fence === 'end_now'
+            ? await this.runDunningCancel(row)
+            : await this.cancelPlan(row.client_user_id, row.id);
         if (res.outcome === 'scheduled') out.ended += 1;
         else out.ended_now += 1;
         this.logEvent('billing.disconnected_coach_plan_ended', {
@@ -2155,18 +2160,35 @@ export class ClientBillingService {
   }
 
   /**
-   * OR-1221-K1: true when the subscription's latest invoice is an unpaid renewal draft. The draft
-   * is finalized with no payment attempt (auto_advance=false, as the B-707-1 trial fence does) so
-   * the 2A cancel voids it. A draft Stripe refuses to finalize cannot be charged by Stripe either,
-   * so the plan still ends now; any other failure throws and the row is tried again.
+   * OR-1221-K1: 'end_now' when the subscription's latest invoice is an unpaid renewal with money
+   * due, as a draft or already open, so the 2A cancel voids it and ends the plan now. A draft is
+   * finalized with no payment attempt (auto_advance=false, as the B-707-1 trial fence does). An
+   * open one (FIX-1318-1, LS C1 = LO C1: an earlier run finalized it and its cancel then failed,
+   * or Stripe finalized it) is not finalized again. A draft Stripe refuses to finalize cannot be
+   * charged by Stripe either, so the plan still ends now; any other failure throws and the row is
+   * tried again. 'in_flight' when the open invoice's payment is still processing or awaiting
+   * capture: nothing is voided and the row waits for the next run. 'none' for $0, paid, void,
+   * uncollectible or no invoice: the client's own cancel decides.
    */
-  private async fenceRenewalDraft(purchase: ClientPurchase): Promise<boolean> {
+  private async fenceRenewalDraft(
+    purchase: ClientPurchase,
+  ): Promise<'end_now' | 'in_flight' | 'none'> {
     const sub = await this.stripe.retrieveSubscription(purchase.stripe_subscription_id as string);
     const latest = sub.latest_invoice as string | { id?: string } | null | undefined;
     const latestId = typeof latest === 'string' ? latest : (latest?.id ?? null);
-    if (!latestId) return false;
+    if (!latestId) return 'none';
     const inv = await this.stripe.retrieveInvoice(latestId);
-    if (inv.status !== 'draft' || this.dueCents(inv) === 0) return false;
+    if (this.dueCents(inv) === 0) return 'none';
+    if (inv.status === 'open') {
+      // retrieveInvoice expands payment_intent.
+      const pi = typeof inv.payment_intent === 'object' ? inv.payment_intent?.status : undefined;
+      if (pi !== 'processing' && pi !== 'requires_capture') return 'end_now';
+      this.logger.log(
+        `disconnected coach: renewal payment in flight, left for the next run purchase=${purchase.id} payment=${pi}`,
+      );
+      return 'in_flight';
+    }
+    if (inv.status !== 'draft') return 'none';
     try {
       await this.stripe.finalizeInvoice(inv.id);
     } catch (err) {
@@ -2177,7 +2199,7 @@ export class ClientBillingService {
         `disconnected coach: draft not finalized purchase=${purchase.id}: ${dunningErrorCode(err)}`,
       );
     }
-    return true;
+    return 'end_now';
   }
 
   /**
