@@ -10,8 +10,9 @@
  * sheet answer 503, which is the failure the mode check exists to stop.
  *
  * The check in fly-secrets-set.yml accepts a restricted key of either mode (its own Q2 pins two
- * such pass cases) and a secret key with a trailing space, carriage return or line break, because
- * only the prefix is matched and only the publishable key is checked for whitespace.
+ * such pass cases), a secret key with a trailing space, carriage return or line break, and a live
+ * and a test secret key pasted on two lines (read as live), because only the prefix is matched and
+ * only the publishable key is checked for whitespace.
  *
  * Each case first proves that the server refuses (or accepts) the value, then runs the job's real
  * check step, read from the workflow file, the way GitHub runs a step with no shell: key.
@@ -102,6 +103,11 @@ describe('LS-1313 r1 B1: the mode check refuses every STRIPE_SECRET_KEY the serv
     ['a live secret key with a trailing space', 'live', `${key('sk', 'live')} `],
     ['a live secret key with a trailing CRLF', 'live', `${key('sk', 'live')}\r\n`],
     ['a test secret key with a trailing tab', 'test', `${key('sk', 'test')}\t`],
+    [
+      'a live and a test secret key on two lines',
+      'live',
+      `${key('sk', 'live')}\n${key('sk', 'test')}`,
+    ],
   ])(
     '%s in STRIPE_SECRET_KEY: the server refuses it, so the check must stop the run',
     (_label, mode, secret) => {
