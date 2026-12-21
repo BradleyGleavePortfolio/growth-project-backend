@@ -37,9 +37,11 @@ const logger = new Logger('UnclearAttemptGuard');
 export const UNCLEAR_ATTEMPT_WINDOW_MS = 24 * 3600 * 1000;
 
 /**
- * At most this many such attempts are read from Stripe per start: the most recently written
- * (handed out). While one may still charge, the hold hands out nothing else with the coach, so it
- * stays among them (LS-1320-1 B2).
+ * LS-1320-2 B1: every such attempt in the window is read, whatever wrote its row last (a hand-out,
+ * or a Stripe event that lands late, such as a decline). At most this many are read from Stripe
+ * per start; when more are in the window, the start is held with no Stripe read (the existing 503:
+ * nothing is charged, and the client tries again later), so no attempt that may still charge is
+ * ever left unread. A held start writes nothing, so the count falls as attempts leave the window.
  */
 export const UNCLEAR_ATTEMPT_READ_LIMIT = 10;
 
@@ -120,7 +122,8 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
         },
       ],
     },
-    // The most recently handed out first; equal write times fall back to the newest created.
+    // The order only decides which is read first: the most recently written, then the newest
+    // created. One row past the limit tells the start that not every attempt can be read.
     orderBy: [{ updated_at: 'desc' }, { created_at: 'desc' }],
     take: UNCLEAR_ATTEMPT_READ_LIMIT + 1,
   });
@@ -192,7 +195,10 @@ export async function refuseWhileAttemptUnclear(
   return cleared;
 }
 
-/** Under the per-(client, coach) lock: an attempt the read above did not clear holds the start. */
+/**
+ * Under the per-(client, coach) lock: an attempt the read above did not clear holds the start (so
+ * does a row past the read limit: the read above cleared at most that many).
+ */
 export async function refuseAttemptStartedSince(
   tx: Db,
   cleared: Map<string, string | null>,

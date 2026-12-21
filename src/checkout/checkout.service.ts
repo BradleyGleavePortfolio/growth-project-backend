@@ -1046,7 +1046,10 @@ export class CheckoutService {
    * for the stored customer, never the stored one (Stripe expires it after about an hour). The
    * mint sends the attempt's first Idempotency-Key (R19); createEphemeralKey's 30-minute bucket
    * (#1317) makes a tap an hour later a new key, while replays seconds apart still collapse. A
-   * failed mint throws as the first attempt's does; the attempt and its PaymentIntent stay.
+   * failed mint answers the existing 503 PAYMENT_IN_PROGRESS, not the first attempt's error (this
+   * attempt's own payment may already have gone through, so never "nothing was charged"); the
+   * attempt, its PaymentIntent and its stored credentials stay. The key is written only while the
+   * attempt can still be resumed with that secret; otherwise its finished answer, no key.
    */
   private async resumeWithFreshKey(
     row: ClientPurchase,
