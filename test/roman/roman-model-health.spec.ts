@@ -10,7 +10,7 @@
  */
 jest.mock('@sentry/node', () => ({ captureException: jest.fn(), captureMessage: jest.fn() }));
 
-import { INestApplication, Logger, type Type } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as Sentry from '@sentry/node';
 import { CacheControlInterceptor } from '../../src/common/cache-control.interceptor';
@@ -30,43 +30,14 @@ import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
 import { RomanModule } from '../../src/roman/roman.module';
 import { egressWithGrants } from '../ai-egress/ai-egress.fakes';
 
-// Tests first: the two modules under test arrive in the next commit. Until
-// then they are loaded by path with their contract written out here, so this
-// file type-checks on main and fails at run time (red at main).
-type RomanHealthStatus = 'off' | 'unconfigured' | 'starting' | 'ready' | 'down';
-interface RomanHealthSnapshot {
-  status: RomanHealthStatus;
-  enabled: boolean;
-  model: string;
-  probedAt: Date | null;
-}
-interface RomanModelHealthServiceContract {
-  probe(): Promise<RomanHealthSnapshot>;
-  snapshot(): RomanHealthSnapshot;
-  liveProbesAllowed(): boolean;
-  onApplicationBootstrap(): void;
-  onModuleDestroy(): void;
-}
-const {
+import { RomanHealthController } from '../../src/roman/health/roman-health.controller';
+import {
   ROMAN_HEALTH_PROBE_MAX_TOKENS,
   ROMAN_HEALTH_PROBE_TEXT,
   ROMAN_HEALTH_PROBE_TIMEOUT_MS,
   ROMAN_HEALTH_REPROBE_MS,
   RomanModelHealthService,
-} = jest.requireActual<{
-  ROMAN_HEALTH_PROBE_MAX_TOKENS: number;
-  ROMAN_HEALTH_PROBE_TEXT: string;
-  ROMAN_HEALTH_PROBE_TIMEOUT_MS: number;
-  ROMAN_HEALTH_REPROBE_MS: number;
-  RomanModelHealthService: Type<RomanModelHealthServiceContract> &
-    (new (
-      egress: AiEgressService,
-      client: AnthropicHandle | null,
-    ) => RomanModelHealthServiceContract);
-}>('../../src/roman/health/roman-model-health.service');
-const { RomanHealthController } = jest.requireActual<{ RomanHealthController: Type<unknown> }>(
-  '../../src/roman/health/roman-health.controller',
-);
+} from '../../src/roman/health/roman-model-health.service';
 
 const SENTINEL = 'SYNTHETIC_UPSTREAM_DETAIL_0000';
 const OK_MESSAGE = {
@@ -315,7 +286,7 @@ describe('Roman model health probe', () => {
 describe('GET /health/roman', () => {
   let app: INestApplication;
   let baseUrl: string;
-  let svc: RomanModelHealthServiceContract;
+  let svc: RomanModelHealthService;
   let fake: ReturnType<typeof fakeClient>;
 
   async function boot(handle: AnthropicHandle | null): Promise<void> {
