@@ -877,3 +877,109 @@ describe('p13: the renewal-off log line says why (LO N1)', () => {
     expect(purchase(own, 'p13')).toEqual(purchase(w, 'p13'));
   });
 });
+
+// FIX-1318-2 (B2 of round 2): "Connect Stripe again" (b#1319, CONNECT-FOLLOWUP-BE) moves the
+// coach's SAME ConnectAccount row to a new Express account: the account id changes,
+// deauthorized_at goes back to null, and charges, payouts and details stay false until onboarding
+// is done. A plan sold before keeps the old account (stripe_destination_account, its
+// on_behalf_of), which Stripe never charges again. Simulated with fixtures only.
+describe('p14: plans still billing on behalf of the old account after "Connect Stripe again"', () => {
+  const onOld = { stripe_destination_account: 'acct_c1' };
+  /** What b#1319's swap writes to the row. */
+  const reconnect = (w: World, coach = 'coach-1', account = 'acct_c1_new') =>
+    Object.assign(w.fake.find('connectAccount', { coach_user_id: coach }) as Row, {
+      stripe_account_id: account,
+      deauthorized_at: null,
+      charges_enabled: false,
+      payouts_enabled: false,
+      details_submitted: false,
+      disabled_reason: 'requirements.past_due',
+    });
+
+  it('p14a: a plan F1 had not reached when the coach reconnected: renewal off on the next run, once', async () => {
+    const w = world();
+    plan(w, 'p14a', onOld);
+    disconnect(w);
+    reconnect(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 1, ended_now: 0, failed: 0 });
+    expect(w.stripe.writes()).toEqual(['setCancelAtPeriodEnd']);
+    renewalOff(w, 'p14a');
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 0, failed: 0 });
+    expect(w.stripe.writes()).toEqual(['setCancelAtPeriodEnd']);
+  });
+
+  it('p14b: a renewal Stripe left as a draft on the old account: voided and the plan ends now', async () => {
+    const w = world();
+    plan(w, 'p14b', onOld);
+    disconnect(w);
+    reconnect(w);
+    w.stripe.addDraft('in_p14b_draft', 'sub_p14b', 4_900);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 1, failed: 0 });
+    expect(w.stripe.writes()).toEqual(['finalizeInvoice', 'voidInvoice', 'cancelSubscription']);
+    expect(w.stripe.invoices.get('in_p14b_draft')?.status).toBe('void');
+    endedNow(w, 'p14b');
+  });
+
+  it('p14c: Keep my plan after the reconnect: renewal goes off again on the next run', async () => {
+    const w = world();
+    plan(w, 'p14c', onOld);
+    disconnect(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 1, ended_now: 0, failed: 0 });
+    reconnect(w);
+    await w.stripe.resumeSubscription({ subscriptionId: 'sub_p14c', idempotencyKey: 'keep-p14c' });
+    Object.assign(purchase(w, 'p14c'), { cancel_at_period_end: false });
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 1, ended_now: 0, failed: 0 });
+    expect(w.stripe.subs.get('sub_p14c')?.cancel_at_period_end).toBe(true);
+    renewalOff(w, 'p14c');
+  });
+
+  it('p14d: of 101 plans the first run ends 100; after the reconnect the next run still ends the last', async () => {
+    const w = world();
+    for (let i = 0; i <= 100; i += 1) plan(w, `p14d-${i}`, onOld);
+    disconnect(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 100, ended_now: 0, failed: 0 });
+    expect(purchase(w, 'p14d-100').cancel_at_period_end).toBe(false);
+    reconnect(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 1, ended_now: 0, failed: 0 });
+    expect(purchase(w, 'p14d-100').cancel_at_period_end).toBe(true);
+  });
+
+  it('p14e: both picks share one limit of 100 per run, each oldest first', async () => {
+    const w = world();
+    const base = Date.UTC(2026, 10, 1);
+    // coach-1 disconnected (first pick); coach-2 reconnected (second pick), seeded newest first.
+    for (let i = 0; i < 60; i += 1) plan(w, `p14e-a${i}`, { created_at: new Date(base + i) });
+    for (let i = 59; i >= 0; i -= 1) {
+      plan(w, `p14e-b${i}`, {
+        coach_user_id: 'coach-2',
+        stripe_destination_account: 'acct_c2',
+        created_at: new Date(base + 1_000 + i),
+      });
+    }
+    disconnect(w);
+    reconnect(w, 'coach-2', 'acct_c2_new');
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 100, ended_now: 0, failed: 0 });
+    const off = (p: string) =>
+      w.fake
+        .rows('clientPurchase')
+        .filter((r) => String(r.id).startsWith(p) && r.cancel_at_period_end === true)
+        .map((r) => r.id);
+    expect(off('p14e-a')).toHaveLength(60);
+    expect(off('p14e-b').sort()).toEqual(Array.from({ length: 40 }, (_, i) => `p14e-b${i}`).sort());
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 20, ended_now: 0, failed: 0 });
+    expect(off('p14e-b')).toHaveLength(60);
+  });
+
+  it('p14f control: a plan sold on the new account, or on the account its coach still has, is left alone', async () => {
+    const w = world();
+    plan(w, 'p14f-new', { stripe_destination_account: 'acct_c1_new' });
+    plan(w, 'p14f-same', { coach_user_id: 'coach-2', stripe_destination_account: 'acct_c2' });
+    plan(w, 'p14f-none', { coach_user_id: 'coach-2' });
+    disconnect(w);
+    reconnect(w);
+    const before = snapshot(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 0, failed: 0 });
+    expect(w.stripe.calls).toEqual([]);
+    expect(snapshot(w)).toBe(before);
+  });
+});
