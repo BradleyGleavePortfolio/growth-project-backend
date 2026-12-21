@@ -121,8 +121,10 @@ Dashboard names are the ones Stripe's webhooks guide
      reveal** on an existing destination's page): click it only when
      no one else can see the screen and nothing is recording or sharing it.
    - Copy the value straight into the GitHub environment secret of the same
-     name in the `production-secrets` environment (section 3, "Setting
-     production values"), then leave the page.
+     name in the `production-secrets` environment
+     (<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
+     then `production-secrets`; section 3, "Setting production values", says
+     more), then leave the page.
    - Never paste a signing secret into
      chat, a PR, a ticket or a command line.
 8. These server values must all come from the same Stripe mode (test or
