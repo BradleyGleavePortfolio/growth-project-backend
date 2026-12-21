@@ -197,11 +197,12 @@ Fly copies this value from the GitHub Actions secret of the same name through Fl
 
 **How to rotate:** no command line; the value goes only into the GitHub environment secret.
 
-1. Open https://dashboard.stripe.com/apikeys in live mode, open the secret key's menu (three dots), then click **Rotate key**.
-2. Pick an expiration that leaves time for step 4 (both keys work until then, up to 7 days). **Now** deletes the old key at once: only for a leak (`docs/runbooks/incident-secrets-leak.md`).
-3. Stripe shows the new key only once. With no one else seeing the screen and nothing recording or sharing it, copy it straight into the `production-secrets` environment secret `STRIPE_SECRET_KEY` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments), then leave the page. Never paste it into chat, a PR, a ticket or a command line.
-4. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
-5. At the expiration picked in step 2, the old key stops working.
+1. Only when no one else can see the screen and nothing is recording or sharing it (no screen share, recording or remote session is on; Stripe shows the new key at once): open https://dashboard.stripe.com/apikeys in live mode, open the secret key's menu (three dots), then click **Rotate key**.
+2. Pick an expiration that leaves time for step 5 (both keys work until then, up to 7 days), never **Now**: Now deletes the old key at once, and every Stripe call fails until step 5. The one case for Now is a leak (`docs/runbooks/incident-secrets-leak.md`). Then click **Rotate API key**.
+3. Click the new key to copy it (Stripe shows it only once) and paste it straight into the `production-secrets` environment secret `STRIPE_SECRET_KEY` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments). Never paste it into chat, a PR, a ticket or a command line, or into an email or a document.
+4. Back on Stripe's page, in **Add a note**, write where the key is saved (for example, GitHub production-secrets), click **Rotate**, then leave the page. Copy any plain word so the key leaves the clipboard.
+5. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
+6. At the expiration picked in step 2, the old key stops working.
 
 **What breaks if it's wrong:** All Stripe calls fail. Billing endpoints return 500.
 
@@ -233,15 +234,12 @@ Fly copies this value from the GitHub Actions secret of the same name through Fl
 | **Tier**         | Standard                                                                                                               |
 | **Who knows it** | Bradley + anyone with Sentry dashboard access                                                                          |
 
-**How to rotate:**
+**How to rotate:** no command line; Fly Secrets Set (operator) rewrites `SENTRY_DSN` from the environment secret on every run, so a value set any other way is overwritten.
 
 1. Go to Sentry dashboard → your project → Settings → Client Keys (DSN)
 2. Generate a new DSN (or revoke the current one and get the new value)
-3. Set it in Fly:
-
-```sh
-flyctl secrets set SENTRY_DSN="https://xxx@yyy.ingest.sentry.io/zzz" -a backend-spring-lake-3890
-```
+3. Save it as the `production-secrets` environment secret `SENTRY_DSN` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments, the pencil next to it).
+4. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
 
 **What breaks if it's wrong:** Errors stop being reported to Sentry. The app continues to work normally.
 

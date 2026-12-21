@@ -125,8 +125,9 @@ Dashboard names are the ones Stripe's webhooks guide
      (<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
      then `production-secrets`; section 3, "Setting production values", says
      more), then leave the page.
+   - After saving, copy any plain word so the secret leaves the clipboard.
    - Never paste a signing secret into
-     chat, a PR, a ticket or a command line.
+     chat, a PR, a ticket or a command line, or into an email or a document.
 8. These server values must all come from the same Stripe mode (test or
    live) and are changed together: `STRIPE_SECRET_KEY`,
    `STRIPE_PUBLISHABLE_KEY` (the server hands it to the app and to the web
@@ -142,11 +143,18 @@ Dashboard names are the ones Stripe's webhooks guide
       `STRIPE_CONNECT_WEBHOOK_SECRET`, as step 7 says, and tell the operator
       it is saved.
    3. The operator runs **Fly Env Sync (operator)** the same day (section 3
-      says how), once the line that lets it copy
-      `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges only after
-      step 2. Until then the server refuses destination 2's events with a
-      400; Stripe retries each one for up to 3 days in live mode, so none is
-      lost.
+      says how): plan, then apply with `deploy_staged=true`. Its line for
+      `STRIPE_CONNECT_WEBHOOK_SECRET` merges only after step 2.
+   4. The operator runs **Fly Deploy** for the `main` head (after the
+      backup): step 3 only restarts the build production already runs, and a
+      build from before PR #1300 does not read
+      `STRIPE_CONNECT_WEBHOOK_SECRET`.
+   5. The operator opens destination 2's **Event deliveries** tab and checks
+      that new events show `200`.
+
+   Until step 4 the server refuses destination 2's events with a 400;
+   section 3 ("Destination 2 goes live") says what waits and how a missed
+   event is sent again.
 
 #### Destination 1: Your account (platform events)
 
@@ -313,7 +321,12 @@ chat, a PR or a ticket. Each value goes in as a GitHub environment secret of
 the same name in the `production-secrets` environment: open
 <https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
 click `production-secrets`, then **Add environment secret** (for a value that
-is already there, the pencil next to it). An operator workflow that runs in
+is already there, the pencil next to it). Once it is saved there, open
+<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/secrets/actions>
+(Settings, Secrets and variables, Actions) and look at the **Repository
+secrets** list for any `STRIPE_` name: delete each one whose
+`production-secrets` twin is saved, because a repository secret reaches any
+workflow on any branch with no approval. An operator workflow that runs in
 that environment, and waits for the owner's approval on each run, then copies
 it to the Fly app:
 
@@ -322,7 +335,7 @@ it to the Fly app:
 | `STRIPE_SECRET_KEY`                | **Fly Secrets Set (operator)**                                  |
 | `STRIPE_WEBHOOK_SECRET`            | **Fly Secrets Set (operator)**                                  |
 | `STRIPE_CONNECT_WEBHOOK_SECRET`    | **Fly Env Sync (operator)**, once its manifest line is merged   |
-| `STRIPE_PUBLISHABLE_KEY`           | nothing yet: its Fly Env Sync line is pending (an operator job) |
+| `STRIPE_PUBLISHABLE_KEY`           | pending: **Fly Secrets Set (operator)** and a Stripe mode check |
 | `STRIPE_WEBHOOK_SECRET_NEXT`       | nothing yet: pending; it stays unset (section 7)                |
 | Team tier prices (section 8)       | nothing yet: needs a **Fly Env Sync (operator)** line for each  |
 | `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | nothing yet: needs a **Fly Env Sync (operator)** line           |
@@ -335,7 +348,12 @@ it to the Fly app:
   `PUBLIC_WEB_SIGNUP_URL`, `APP_STORE_URL` and `PLAY_STORE_URL`,
   `CORS_ORIGINS` and `STRIPE_PRICE_ID_FITNESS`. Then it restarts the machines
   at once. So if section 2.1 made a different price, or a fixed value is out
-  of date, that workflow line changes first (an operator job).
+  of date, that workflow line changes first (an operator job). It stops
+  before writing anything if one of its three environment secrets is
+  missing. `STRIPE_PUBLISHABLE_KEY` has no path yet: an operator job
+  (STRIPE-PUBLISHABLE-PATH-BE, PR #1313) makes this workflow copy it from
+  the `production-secrets` environment in the same run as
+  `STRIPE_SECRET_KEY`, with a check that both keys are the same mode.
 - **Fly Env Sync (operator)** (`docs/runbooks/launch-flags.md`) copies a name
   only when `.github/fly-env-desired-state.json` declares it `github-secret`
   and `.github/workflows/fly-env-sync.yml` passes that environment secret in.
@@ -352,32 +370,36 @@ it to the Fly app:
 #### Make the live secret key
 
 Stripe has no live secret key until one is made, and it shows the key only
-once, when it is made (Stripe's API keys guide, checked 2026-12-21). Make it
-at the live switch (below), in one sitting:
+once, the moment it is made (Stripe's API keys guide, checked 2026-12-21).
+Make it at the live switch (below), in one sitting:
 
-1. Open <https://dashboard.stripe.com/apikeys>. If the page shows a sandbox or
+1. Before the first click: no one else can see the screen and nothing is
+   recording or sharing it (no screen share, recording or remote session is
+   on). Stripe shows the key as soon as step 6 makes it.
+2. Open <https://dashboard.stripe.com/apikeys>. If the page shows a sandbox or
    test mode, switch it to live mode.
-2. Click **Create secret key**.
-3. When Stripe asks how the key will be used, pick building your own
+3. Click **Create secret key**.
+4. When Stripe asks how the key will be used, pick building your own
    integration.
-4. Permissions: **Full access** (why: below). Not **Full access (except
+5. Permissions: **Full access** (why: below). Not **Full access (except
    sensitive permissions)**: Stripe leaves out creating connected accounts and
    money leaving the account, and this server needs both.
-5. Name it `TGP production server`, then click **Create key**.
-6. Stripe now shows the key only once. Only when no one else can see the
-   screen and nothing is recording or sharing it:
-   - Click the key to copy it.
-   - Paste it straight into the `production-secrets` environment secret
-     `STRIPE_SECRET_KEY` (above).
-   - Leave the page.
-   - Never paste it into chat, a PR, a ticket or a command line.
-7. If the key is lost before it is saved: on the same page, open the key's
-   menu (three dots), pick **Rotate key** with the expiry **Now**, and save
-   the new key the same way.
-8. Keep the modes together: `STRIPE_PUBLISHABLE_KEY` (the live **Publishable
-   key** on the same page), this key and both signing secrets must be from the
-   same mode and change together (section 2.2 step 8, and "The live switch"
-   below).
+6. Name it `TGP production server`, then click **Create key**.
+7. Click the key to copy it and paste it straight into the
+   `production-secrets` environment secret `STRIPE_SECRET_KEY` (above). Never
+   paste it into chat, a PR, a ticket or a command line, or into an email or
+   a document.
+8. After saving, copy any plain word so the key leaves the clipboard, then
+   leave the page.
+9. If the key is lost before it is saved: on the same page, open the key's
+   menu (three dots), pick **Rotate key**, the expiration **Now**, then
+   **Rotate API key**. Save the new key as steps 7 and 8 say, but before
+   leaving the page, in **Add a note** write where it is saved (for example,
+   GitHub production-secrets), then click **Rotate**, then leave the page.
+10. Keep the modes together: `STRIPE_PUBLISHABLE_KEY` (the live **Publishable
+    key** on the same page), this key and both signing secrets must be from the
+    same mode and change together (section 2.2 step 8, and "The live switch"
+    below).
 
 Why **Full access**: the server calls Stripe
 (`src/billing/stripe-api.service.ts`,
@@ -390,8 +412,8 @@ Why **Full access**: the server calls Stripe
   also elevated risk; and, on a coach's account, its balance, balance history
   and payouts (read).
 - Payments: customers, payment methods, payment intents, setup intents,
-  ephemeral keys, Checkout Sessions, charges (read), refunds and disputes
-  (read).
+  ephemeral keys, Checkout Sessions, charges (read), refunds (create and
+  read) and disputes (read).
 - Billing: products, prices, subscriptions, subscription items, invoices
   (read, finalize, pay, void, mark uncollectible) and Customer Portal
   sessions.
@@ -405,7 +427,11 @@ a custom key's. A narrower key is a later operator job.
 #### Destination 2 goes live
 
 One order, the same in section 2.2 step 8 and in `docs/connect-setup.md`
-step 6:
+step 6. On its own (before the live switch) only when production already holds
+live values ("The live switch" says how to tell); otherwise the live switch
+does steps 1 and 2. Skip a step that is already done; never do one twice (a
+second destination 2 replaces the saved secret, and the first one then fails
+every event).
 
 1. Add destination 2 (Connected accounts, **Snapshot**), section 2.2 steps 1
    to 6.
@@ -413,39 +439,82 @@ step 6:
    `STRIPE_CONNECT_WEBHOOK_SECRET`, as section 2.2 step 7 says, and tell the
    operator it is saved.
 3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
-   apply with `deploy_staged=true` (one rolling restart), once the line that
-   lets it copy `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges
-   only after step 2, because every plan fails while the secret is missing.
-   At the live switch, its steps 6 and 7 do this instead.
+   apply with `deploy_staged=true` (one rolling restart). Its line for
+   `STRIPE_CONNECT_WEBHOOK_SECRET` merges only after step 2, because every
+   plan fails while the secret is missing. At the live switch, its steps 8
+   to 11 do steps 3 to 5.
+4. The operator runs **Fly Deploy** for the `main` head (the batch deploy,
+   after the backup, `docs/deploy-runbook.md`). Step 3 only restarts the
+   build production already runs, and a build from before PR #1300 does not
+   read `STRIPE_CONNECT_WEBHOOK_SECRET` (on 2026-12-21 production still ran
+   such a build).
+   Skip this step only when production already runs `main` from PR #1300 on.
+5. The operator opens destination 2's **Event deliveries** tab
+   (<https://dashboard.stripe.com/webhooks>, then destination 2) and checks
+   that new events show `200`. In live mode this waits for a real event,
+   such as a coach's account change.
 
-Until step 3 the server refuses destination 2's events with a 400; Stripe
-retries each one for up to 3 days in live mode, so none is lost.
+Until step 4 the server refuses destination 2's events with a 400. No money
+stops: payments, transfers and refunds come through destination 1 and the
+server's own calls to Stripe, and the server also reads each coach's account
+status from Stripe itself. What waits for step 4: the payout failed and payout
+canceled alerts to the coach, and recording a coach who disconnects TGP from
+their Stripe account. Stripe retries each refused event for up to 3 days in
+live mode, so do steps 2 to 4 within that time. An event older than that, or one that came
+while the destination was disabled (section 9 step 2), is not sent again by
+itself: the operator resends it from that destination's **Event deliveries**
+tab (open the event, then **Resend**; up to 15 days after the event).
 
 #### The live switch (test mode to live mode)
 
-The values of section 2.2 step 8 change together, so the switch is one
-sitting that ends in one restart. Events Stripe sends to the live
-destinations before step 7 get a 400 and are retried for up to 3 days, so do
-steps 1 to 7 the same day.
+The values of section 2.2 step 8 change together, in one sitting that ends in
+one restart and one deploy. Production's Stripe mode cannot be read from
+names, so first look at what is already live, by links only: on
+<https://dashboard.stripe.com/apikeys> in live mode, a secret key whose menu
+(three dots), **View request logs**, shows recent requests is the key
+production uses; on <https://dashboard.stripe.com/webhooks> in live mode, a
+destination for the production address whose **Event deliveries** show `200`
+is live. Skip each step below that is already done, and never do one twice: a
+second live key or destination replaces a value that works. Events Stripe
+sends to a live destination before steps 9 and 10 get a 400 and are retried
+for up to 3 days, so do steps 3 to 11 the same day.
 
-1. The owner makes the live secret key ("Make the live secret key", above).
-2. The owner adds live destination 1 (section 2.2 steps 1 to 6).
-3. The owner saves destination 1's signing secret as the `production-secrets`
+1. Do not start until the operator says the publishable key's path is merged
+   (pending, PR #1313: Fly Secrets Set (operator) copies
+   `STRIPE_PUBLISHABLE_KEY` from the `production-secrets` environment in the
+   same run as `STRIPE_SECRET_KEY`, with a mode check), unless production
+   already holds the live publishable key. A live secret key with a test
+   publishable key fails every client payment, and every Fly Secrets Set run
+   copies whatever is saved, so nothing is saved before this.
+2. Before anything is saved, the operator checks that the hard-coded
+   `STRIPE_PRICE_ID_FITNESS` line of the Fly Secrets Set workflow is a live
+   mode price (if not, that line changes first, section 3), and that the
+   `production-secrets` environment holds `SENTRY_DSN` (Fly Secrets Set stops
+   without it).
+3. Unless a live secret key is already in use, the owner makes one ("Make the
+   live secret key", above).
+4. Unless live destination 1 already exists, the owner adds it (section 2.2
+   steps 1 to 6).
+5. The owner saves destination 1's signing secret as the `production-secrets`
    environment secret `STRIPE_WEBHOOK_SECRET` (section 2.2 step 7).
-4. The owner does steps 1 and 2 of "Destination 2 goes live" (above).
-5. `STRIPE_PUBLISHABLE_KEY` must go live in the same restart, and no house
-   path copies it yet (pending, an operator job). The switch waits here until
-   it has one, unless production already holds the live publishable key: a
-   live secret key with a test publishable key fails every client payment.
-6. The operator runs **Fly Env Sync (operator)**: plan, then apply without
-   `deploy_staged`. It only stages the Env Sync values
-   (`STRIPE_CONNECT_WEBHOOK_SECRET`, and `STRIPE_PUBLISHABLE_KEY` once it has
-   its line); nothing restarts yet.
-7. The operator runs **Fly Secrets Set (operator)**. It writes
-   `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` and restarts the machines
-   at once, and a restarted machine also takes every value staged in step 6
-   (Fly's secrets guide), so the keys and both signing secrets go live in one
-   restart.
+6. Unless live destination 2 already exists, the owner does steps 1 and 2 of
+   "Destination 2 goes live" (above); if it does, skip this step.
+7. The owner saves the live **Publishable key** (same API keys page) as the
+   `production-secrets` environment secret `STRIPE_PUBLISHABLE_KEY`.
+8. The operator runs **Fly Env Sync (operator)**: plan, then apply without
+   `deploy_staged`. It only stages `STRIPE_CONNECT_WEBHOOK_SECRET`; nothing
+   restarts yet.
+9. The operator runs **Fly Secrets Set (operator)**. It writes
+   `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET`
+   and restarts the machines at once, and a restarted machine also takes
+   every value staged in step 8 (Fly's secrets guide): one restart for all of
+   one mode.
+10. The operator runs **Fly Deploy** for the `main` head (after the backup),
+    unless production already runs `main` from PR #1300 on: a build from
+    before it does not read `STRIPE_CONNECT_WEBHOOK_SECRET` ("Destination 2
+    goes live" step 4).
+11. The operator checks that both live destinations' **Event deliveries**
+    show `200`.
 
 ### Setting staging secrets
 
@@ -603,11 +672,16 @@ per active secret (Stripe's webhooks guide, checked 2026-12-21), and the
 server tries every configured secret against every signature
 (`src/billing/stripe-signature.ts`). So the server's old value keeps working
 until the new one is live, as long as the new one is live before the old one
-expires.
+expires. So a routine roll always keeps the old secret for a while: the one
+case for expiring it now is a leaked secret
+(`docs/runbooks/incident-secrets-leak.md`).
 
 ### 7.1 Destination 1 (Your account): `STRIPE_WEBHOOK_SECRET`
 
-1. Open <https://dashboard.stripe.com/webhooks>, click destination 1 (Your
+1. Only when no one else can see the screen and nothing is recording or
+   sharing it (no screen share, recording or remote session is on; Stripe's
+   guide does not say whether **Roll secret** shows the new secret at once):
+   open <https://dashboard.stripe.com/webhooks>, click destination 1 (Your
    account), open its menu (three dots), then click **Roll secret**.
 2. For destination 1's current secret, pick a delayed expiry of at least a
    day (Stripe allows up to 7 days), never the choice that expires it now:
@@ -622,7 +696,10 @@ expires.
 
 ### 7.2 Destination 2 (Connected accounts): `STRIPE_CONNECT_WEBHOOK_SECRET`
 
-1. Open <https://dashboard.stripe.com/webhooks>, click destination 2
+1. Only when no one else can see the screen and nothing is recording or
+   sharing it (no screen share, recording or remote session is on; Stripe's
+   guide does not say whether **Roll secret** shows the new secret at once):
+   open <https://dashboard.stripe.com/webhooks>, click destination 2
    (Connected accounts), open its menu (three dots), then click **Roll
    secret**.
 2. For destination 2's current secret, pick a delayed expiry of at least a
@@ -705,6 +782,9 @@ disruptive:
 2. **Disable the webhook endpoint.** In the Stripe dashboard, set the
    endpoint to **Disabled**. New deliveries stop arriving; the mirror
    freezes at the last accepted event. No application changes needed.
+   Stripe does not send those events again by itself: once the destination
+   is on again, the operator resends each one from its **Event deliveries**
+   tab (open the event, then **Resend**; up to 15 days after the event).
 3. **Disable Stripe entirely.** No house path removes the Stripe values
    from production yet: Fly Secrets Set (operator) only writes them, and
    removing them through Fly Env Sync (operator) needs their manifest lines

@@ -1,6 +1,6 @@
 # The Growth Project, Backend
 
-
+<!-- prettier-ignore-start -->
 > Status: pre-TestFlight audit complete; Connect Phase 1 (Express account + onboarding links + webhook mirror) landed; client checkout/payouts still absent; see /CONNECT_MASTER_PLAN.md
 
 ## Placeholders / TODO env vars
@@ -2043,8 +2043,8 @@ Operator-action checklist for the TestFlight / production launch. This is the su
 | `STRIPE_PRICE_ENTERPRISE` | `src/team-mode/tier-resolver.service.ts:62` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Products → Enterprise tier → copy price ID. |
 | `STRIPE_PRICE_STAFF_SEAT` | `src/team-mode/team-mode.service.ts:131` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Products → per-seat staff add-on → copy price ID. |
 | `STRIPE_PRICE_ID_FITNESS` | `src/billing/owner-billing.controller.ts:102` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Products → legacy fitness solo tier → copy price ID. |
-| `STRIPE_SECRET_KEY` | `src/billing/stripe-api.service.ts:86` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Developers → API keys → restricted key with `billing_portal:write`, `subscriptions:write`, `customers:write`. |
-| `STRIPE_WEBHOOK_SECRET` | `src/billing/stripe-webhook.controller.ts:53` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Developers → Webhooks → endpoint signing secret `whsec_XXX`. |
+| `STRIPE_SECRET_KEY` | `src/billing/stripe-api.service.ts:86` | `production-secrets` GitHub environment secret; the operator's **Fly Secrets Set (operator)** run copies it to Fly | The live secret key with **Full access**, made as `docs/stripe-setup.md` section 3 ("Make the live secret key") says. Never typed on a command line. |
+| `STRIPE_WEBHOOK_SECRET` | `src/billing/stripe-webhook.controller.ts:53` | `production-secrets` GitHub environment secret; the operator's **Fly Secrets Set (operator)** run copies it to Fly | Signing secret of Stripe event destination 1 (Your account), as `docs/stripe-setup.md` section 3 says (the destination itself: section 2.2). Never typed on a command line. |
 | `FINANCE_API_BASE_URL` | `src/insights/finance-insights.client.ts:38` | Fly secret (app: `backend-spring-lake-3890`) | Fly URL of the finance app: `https://tgp-finance-api.fly.dev`. |
 | `FINANCE_SERVICE_TOKEN` | `src/insights/finance-insights.client.ts:39` | Fly secret (app: `backend-spring-lake-3890`) | 256-bit random hex: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Must match `FEDERATION_SERVICE_TOKEN` byte-for-byte on the finance Fly app. |
 | `DATABASE_URL` | `src/prisma.service.ts:9` | Fly secret (app: `backend-spring-lake-3890`) | Supabase dashboard → Settings → Database → Connection pooler (session mode, port 5432). Append `?connection_limit=10&pool_timeout=10`. |
@@ -2295,3 +2295,5 @@ The canonical reference lives in
 Design rationale and the operator-locked decisions live in
 [ADR-0002](docs/architecture/adr-0002-talent-marketplace-rebuild.md). The apply
 funnel (TM-5) is merge-ready (PR #435), awaiting operator PII sign-off.
+
+<!-- prettier-ignore-end -->

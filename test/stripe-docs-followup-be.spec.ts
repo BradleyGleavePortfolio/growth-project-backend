@@ -591,7 +591,8 @@ describe('STRIPE-DOCS-FOLLOWUP-BE: every owner Stripe step can be followed as wr
       .find((l) => l.startsWith('| `STRIPE_WEBHOOK_SECRET`')) as string;
     expect(row).toMatch(pointer);
     expect(row).not.toMatch(/Developers → Webhooks/);
-    const b7 = flat(section(runbook, /^## 7b\. /));
+    // 7b's own text; 7b.1 is the Apple workflow.
+    const b7 = flat(section(runbook, /^## 7b\. /).split(/^### 7b\.1 /m)[0]);
     expect(b7).not.toMatch(/Add three Actions secrets|GitHub Actions secret of the same name/);
     expect(b7).toMatch(pointer);
     expect(b7).toMatch(/`production-secrets` environment secret/);

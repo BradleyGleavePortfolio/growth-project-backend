@@ -92,7 +92,8 @@ points at the same server endpoint as destination 1 of the same Stripe mode,
 server reads only snapshot events.
 
 Destination 2 goes live in one order, the same as `docs/stripe-setup.md`
-section 2.2 and section 3 ("Destination 2 goes live"):
+section 2.2 and section 3 ("Destination 2 goes live", which also says what
+waits until step 4 and how a missed event is sent again):
 
 1. Add destination 2 (Connected accounts, **Snapshot**) at
    <https://dashboard.stripe.com/webhooks>, as `docs/stripe-setup.md` section
@@ -110,16 +111,19 @@ section 2.2 and section 3 ("Destination 2 goes live"):
      and nothing is recording or sharing it.
    - Copy the value straight into that environment secret, then leave the
      page.
-   - Never paste it into
-     chat, a PR, a ticket or a command line.
+   - After saving, copy any plain word so the secret leaves the clipboard.
+   - Never paste it into chat, a PR, a ticket or a command line, or into an
+     email or a document.
    - Then tell the operator it is saved.
 3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
-   apply with `deploy_staged=true`, once the line that lets it copy
-   `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges only after
-   step 2 (at the live switch, `docs/stripe-setup.md` section 3 "The live
-   switch" says the order). Until then the server refuses
-   destination 2's events with a 400; Stripe retries each one for up to 3 days
-   in live mode, so none is lost.
+   apply with `deploy_staged=true`. Its line for
+   `STRIPE_CONNECT_WEBHOOK_SECRET` merges only after step 2 (at the live
+   switch, `docs/stripe-setup.md` section 3 "The live switch" says the order).
+4. The operator runs **Fly Deploy** for the `main` head (after the backup):
+   step 3 only restarts the build production already runs, and a build from
+   before PR #1300 refuses destination 2's events with a 400.
+5. The operator opens destination 2's **Event deliveries** tab and checks that
+   new events show `200`.
 
 These server values must all come from the same Stripe mode (test or live)
 and are changed together: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
@@ -178,7 +182,9 @@ If the platform probe fails, the log instead contains:
   visit https://dashboard.stripe.com/connect/overview and click "Get started".
 ```
 
-## End-to-end smoke (Bradley, in staging)
+## End-to-end smoke (operator only, in staging)
+
+Not an owner step: it uses API calls and a terminal.
 
 1. Create a test coach in staging (via the existing OWNER onboarding
    surface).
