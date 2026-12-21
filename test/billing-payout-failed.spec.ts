@@ -1,5 +1,6 @@
 import { BillingService } from '../src/billing/billing.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
+import { notificationTableFrom } from './support/notification-table';
 
 // B7 — Stripe `payout.failed` / `payout.canceled` webhook handling.
 //
@@ -47,11 +48,17 @@ function makePrisma(opts: { snapshot?: any | null } = {}) {
         return data;
       }),
     },
+    // No ConnectAccount row unless a case adds one: the handler then reads
+    // the cached row by account, as these cases were written.
+    connectAccount: { findUnique: jest.fn(async () => null) },
     payoutSnapshot: {
       findFirst: jest.fn(async ({ where }: any) =>
         snapshotRow && snapshotRow.stripe_account_id === where.stripe_account_id
           ? snapshotRow
           : null,
+      ),
+      findUnique: jest.fn(async ({ where }: any) =>
+        snapshotRow && snapshotRow.coach_user_id === where.coach_user_id ? snapshotRow : null,
       ),
       // Faithfully models real Prisma/SQL evaluation of the WHERE clause so a
       // nullable `NOT` predicate reproduces the production NULL hazard the
@@ -102,6 +109,8 @@ function makePrisma(opts: { snapshot?: any | null } = {}) {
 }
 
 function makeService(prisma: any, notifications: any) {
+  // The alert rows NotificationsService writes, read back by the handler.
+  prisma.notification = notificationTableFrom(notifications.createNotification);
   return new BillingService(
     prisma,
     { capture: jest.fn(), identify: jest.fn() } as any,
