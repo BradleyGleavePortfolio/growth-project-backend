@@ -1056,20 +1056,16 @@ export class CheckoutService {
       replay.customer_id,
       ephemeralIdempotencyKey,
     );
-    const stored = await this.prisma.clientPurchase.updateMany({
-      where: {
-        id: row.id,
-        status: { in: [...RESUMABLE_STATUSES] },
-        stripe_client_secret: replay.client_secret,
-      },
+    // It may have finished while the key was minted: then its own answer, never its sheet.
+    const now = await this.prisma.clientPurchase.findUnique({ where: { id: row.id } });
+    const again = now ? classifyPaymentReplay(now) : null;
+    if (again?.kind === 'finished') throw again.error;
+    if (again?.kind !== 'resume') throw finishedPaymentReplay(now?.status ?? 'expired');
+    await this.prisma.clientPurchase.update({
+      where: { id: row.id },
       data: { stripe_ephemeral_key: ephemeralKey.secret },
     });
-    if (stored.count !== 1) {
-      // It finished while the key was minted: its own answer, never its sheet.
-      const now = await this.prisma.clientPurchase.findUnique({ where: { id: row.id } });
-      throw finishedPaymentReplay(now?.status ?? 'expired');
-    }
-    return this.resumedPayment({ ...replay, ephemeral_key: ephemeralKey.secret });
+    return this.resumedPayment({ ...again, ephemeral_key: ephemeralKey.secret });
   }
 
   private resumedPayment(replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>): {

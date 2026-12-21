@@ -913,7 +913,8 @@ describe('CheckoutService.createPaymentIntentForClient — IDOR + idempotency', 
     });
 
     expect(stripe.createPaymentIntent).toHaveBeenCalledTimes(1);
-    expect(stripe.createEphemeralKey).toHaveBeenCalledTimes(1);
+    // PAY-REPLAY-GUARD-BE (OR-1221-J1 part 2): the replay mints a fresh card key.
+    expect(stripe.createEphemeralKey).toHaveBeenCalledTimes(2);
     expect(second.client_secret).toBe(first.client_secret);
     expect(prisma._purchases).toHaveLength(1);
   });
