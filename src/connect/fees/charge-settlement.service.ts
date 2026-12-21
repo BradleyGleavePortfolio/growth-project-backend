@@ -713,21 +713,24 @@ export class ChargeSettlementService {
       // explicit false counts, so a row without the readiness fields keeps today's path, as does
       // a head coach with no row, no account or a disconnected one (the rule above).
       // FIX-1318-3 (round 3 B1): those columns default to false, so a false field alone is not a
-      // reconnect. Hold only when the account changed: an earlier transfer to the head coach went
-      // to another account than the row has now. Every other head coach keeps main's path.
+      // reconnect. Hold only when the account changed. DEAUTH-HOLD-FIX-BE (LS round 4 B1): the
+      // change ends once the head coach is paid on the new account, so only the head coach's most
+      // recent transfer counts: hold while it went to another account than the row has now. A
+      // head coach never paid, or last paid on this account, keeps main's path.
       if (
         headAccount?.stripe_account_id &&
         !headAccount.deauthorized_at &&
         (headAccount.charges_enabled === false ||
           headAccount.payouts_enabled === false ||
           headAccount.details_submitted === false) &&
-        (await this.prisma.connectTransfer.findFirst({
-          where: {
-            destination_user_id: headCoachId,
-            destination_stripe_account_id: { not: headAccount.stripe_account_id },
-          },
-          select: { id: true },
-        }))
+        ((
+          await this.prisma.connectTransfer.findFirst({
+            where: { destination_user_id: headCoachId },
+            orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+            select: { destination_stripe_account_id: true },
+          })
+        )?.destination_stripe_account_id ?? headAccount.stripe_account_id) !==
+          headAccount.stripe_account_id
       ) {
         return this.markAwaiting(
           row,
