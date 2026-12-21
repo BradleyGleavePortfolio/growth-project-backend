@@ -518,6 +518,19 @@ describe('s9: the guards of the head-coach hold (LS N6)', () => {
     expect(stripe.netTo(HEAD_R3_ACCT)).toBe(500);
     expect(stripe.netTo('acct_head_r3_old')).toBe(0);
   });
+
+  it('s9e: only an explicit false counts: a row without the readiness fields keeps the split after an earlier transfer to another account (round 2 MG)', async () => {
+    const { db, stripe, svc, purchase } = setup({ head: 'connected' });
+    paidBefore(db, HEAD, 'acct_head_old');
+    stripe.charges.set('ch_team', makeCharge({ id: 'ch_team', amount: 10_000, fee: 320 }));
+    const out = await svc.settleCharge({
+      purchase: { ...purchase, amount_cents: 10_000 },
+      charge_id: 'ch_team',
+    });
+    expect(out.status).toBe('settled');
+    expect(stripe.netTo('acct_coach')).toBe(8_980);
+    expect(stripe.netTo('acct_head')).toBe(500);
+  });
 });
 
 describe('s5: the settlement fakes compare an empty date the way Postgres does', () => {
