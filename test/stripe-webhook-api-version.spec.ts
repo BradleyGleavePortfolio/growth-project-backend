@@ -137,6 +137,8 @@ describe('STRIPE-WEBHOOK-GUARD-BE: the Stripe webhook checks the event API versi
     spy.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(code));
 
   async function expectRefused(apiVersion: string) {
+    errorLog.mockClear();
+    warnLog.mockClear();
     const { controller, handleEvent, dedupRows } = makeController();
     const err = await deliver(controller, event(apiVersion)).then(
       () => null,

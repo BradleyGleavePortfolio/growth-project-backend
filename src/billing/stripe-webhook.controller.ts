@@ -19,6 +19,30 @@ import {
   verifyStripeSignature,
 } from './stripe-signature';
 
+// Must match the version the server pins in src/connect/stripe-connect-api.service.ts.
+const ACCEPTED_STRIPE_API_FAMILY = { name: 'acacia', firstVersion: '2024-09-30' } as const;
+
+const STRIPE_API_VERSION_SHAPE =
+  /^(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?:\.([a-z]+))?$/;
+
+// accepted: the acacia family. old: a dated version with no family, older
+// than acacia (Stripe's naming before 2024-09-30), taken with a warning so a
+// destination still on it keeps working. refused: any other family, a dated
+// version from 2024-09-30 on with no family, or a malformed string.
+function stripeApiVersionVerdict(version: string): 'accepted' | 'old' | 'refused' {
+  const match = STRIPE_API_VERSION_SHAPE.exec(version);
+  if (!match) return 'refused';
+  const [, date, family] = match;
+  const accepted = ACCEPTED_STRIPE_API_FAMILY;
+  if (family !== undefined) return family === accepted.name ? 'accepted' : 'refused';
+  return date < accepted.firstVersion ? 'old' : 'refused';
+}
+
+// A short quoted value for a log line (the event body is never logged).
+function logValue(value: unknown): string {
+  return JSON.stringify(typeof value === 'string' ? value.slice(0, 64) : String(value));
+}
+
 // POST /v1/webhooks/stripe — receives Stripe webhook events.
 //
 // The endpoint is @Public() because Stripe is not a Supabase user. Security
@@ -89,7 +113,7 @@ export class StripeWebhookController {
       throw err;
     }
 
-    let event: { id?: string; type?: string; data?: { object?: unknown } };
+    let event: { id?: string; type?: string; api_version?: unknown; data?: { object?: unknown } };
     try {
       event = JSON.parse(raw);
     } catch {
@@ -97,6 +121,20 @@ export class StripeWebhookController {
     }
     if (!event?.id || !event?.type || !event?.data) {
       throw new BadRequestException('Malformed Stripe event');
+    }
+
+    // STRIPE-WEBHOOK-GUARD-BE (OR-1221-G1): a Stripe destination renders each
+    // event in its own API version. An event of another family is refused
+    // here, before handleEvent writes its dedup row, so it is never claimed
+    // silently; Stripe retries a 400 for days, so it is not lost.
+    if (typeof event.api_version === 'string') {
+      const verdict = stripeApiVersionVerdict(event.api_version);
+      const fields = `version=${logValue(event.api_version)} type=${logValue(event.type)}`;
+      if (verdict === 'refused') {
+        this.logger.error(`stripe_webhook_api_version_refused ${fields}`);
+        throw new BadRequestException('Stripe event API version not accepted');
+      }
+      if (verdict === 'old') this.logger.warn(`stripe_webhook_api_version_old ${fields}`);
     }
 
     const result = await this.billing.handleEvent(

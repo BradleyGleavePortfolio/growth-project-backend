@@ -81,6 +81,7 @@ export class PayoutsV2WebhookController {
     let event: {
       id?: string;
       type?: string;
+      account?: unknown;
       data?: { object?: { id?: string; account?: string } };
     };
     try {
@@ -93,8 +94,13 @@ export class PayoutsV2WebhookController {
     }
 
     const obj = event.data.object ?? {};
+    // STRIPE-WEBHOOK-GUARD-BE (F3): a Payout has no account field; a Connect
+    // event names the coach's account on the event itself.
     const result = await this.payoutRouting.routePayoutWebhook({
-      connectedAccountId: obj.account ?? null,
+      connectedAccountId:
+        typeof event.account === 'string' && event.account.startsWith('acct_')
+          ? event.account
+          : (obj.account ?? null),
       payoutId: obj.id ?? '',
       eventType: event.type,
     });
