@@ -29,6 +29,11 @@ import {
   refuseKeyOfOtherPackage,
 } from './checkout.service';
 import { errorLabel } from './error-label';
+import {
+  refuseAttemptStartedSince,
+  refuseWhileAttemptUnclear,
+  type UnclearAttemptScope,
+} from './unclear-attempt-guard';
 import { houseJoinToBuy } from './plan-renewal/house-join';
 import {
   CreateFailed,
@@ -171,6 +176,9 @@ export class SubscriptionCheckoutService {
     @Optional() private readonly connect?: ConnectService,
   ) {
     trialCheckout?.register(SUBSCRIPTION_CHECKOUT_OWNER);
+    // PACKAGE-PAY-GUARD-BE: payment-intent's guard reads a subscription attempt as this checkout
+    // does. Optional: hand-built test wiring passes a partial CheckoutService.
+    checkout.useSubscriptionRead?.((row) => this.readCheckoutState(row));
   }
 
   // ── POST /v1/checkout/subscription-intent ──────────────────────────────
@@ -316,6 +324,23 @@ export class SubscriptionCheckoutService {
       coach: { id: coach.id, email: coach.email, name: coach.name ?? '' },
     });
 
+    // PACKAGE-PAY-GUARD-BE: no start while an earlier payment of this client with this coach, for
+    // another package, may still charge (this package's own open attempt is decide's step 2).
+    // Before any Stripe write; decide reads the rows again under its lock.
+    const unclear: UnclearAttemptScope = {
+      clientId: client.id,
+      coachId: coach.id,
+      except: { package_id: { not: pkg.id } },
+    };
+    const cleared = await refuseWhileAttemptUnclear(
+      this.prisma,
+      {
+        paymentIntent: (id) => this.stripe.retrievePaymentIntent(id),
+        subscription: (row) => this.readCheckoutState(row),
+      },
+      unclear,
+    );
+
     // Customer before the lock: the webhook's metadata fallback binds a
     // subscription to a pending row by (package, client, coach, customer).
     const customer = await this.checkout.ensureCustomer(client.id, client.email, client.name);
@@ -351,6 +376,8 @@ export class SubscriptionCheckoutService {
         destination: connectAccount.stripe_account_id,
         renewalCents: offeredPrice.amount_cents,
         contractEnvelopeId: gate.coachEnvelopeId ?? null,
+        unclear,
+        cleared,
       });
       if (decision.kind === 'included') throw alreadyIncluded(decision.purchase);
       if (decision.kind === 'active') throw alreadyActive(decision.purchase);
@@ -554,6 +581,8 @@ export class SubscriptionCheckoutService {
     destination: string;
     renewalCents: number;
     contractEnvelopeId: string | null;
+    unclear: UnclearAttemptScope;
+    cleared: Map<string, string | null>;
   }): Promise<Decision> {
     return this.prisma.$transaction(async (tx: Tx): Promise<Decision> => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_SUBSCRIPTION_CHECKOUT}::int4, hashtext(${`${args.clientId}:${args.coachId}`}))`;
@@ -583,6 +612,10 @@ export class SubscriptionCheckoutService {
         orderBy: { created_at: 'desc' },
       });
       if (live) return { kind: 'active', purchase: live };
+
+      // PACKAGE-PAY-GUARD-BE: another package's attempt that started (or moved on Stripe) after
+      // the guard's read outside this lock holds this start too.
+      await refuseAttemptStartedSince(tx, args.cleared, args.unclear);
 
       // 2. An open attempt for the same package (any key, B-679-1: any age;
       //    an unresolved attempt is never replaced by elapsed time) -> reuse it.

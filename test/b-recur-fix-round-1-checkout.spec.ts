@@ -148,6 +148,14 @@ describe('R1-1 a trial attempt after its $0 trial invoice (status trialing, no c
     prisma._purchases[0].status = 'trialing';
     const sub = stripe._subs.get(prisma._purchases[0].stripe_subscription_id);
     Object.assign(sub, { default_payment_method: 'pm_card', cancel_at_period_end: false });
+    // PACKAGE-PAY-GUARD-BE: a saved trial card is a plan start, so another package of this coach
+    // waits for the webhook (503 PAYMENT_IN_PROGRESS) ...
+    const held = await codeOf(
+      svc.createSubscriptionIntent(CLIENT, { package_id: PKG2, idempotency_key: KEY2 }),
+    );
+    expect(held).toMatchObject({ status: 503, body: { code: 'PAYMENT_IN_PROGRESS' } });
+    // ... which starts the trial; then the other package starts, without a trial.
+    Object.assign(prisma._purchases[0], { entitlement_active: true, trial_started_at: new Date() });
     await svc.createSubscriptionIntent(CLIENT, { package_id: PKG2, idempotency_key: KEY2 });
     expect(stripe.cancelSubscription).not.toHaveBeenCalled();
     expect(stripe.createSubscription.mock.calls[1][0].trialPeriodDays).toBeUndefined();

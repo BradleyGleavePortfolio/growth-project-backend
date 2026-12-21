@@ -1,0 +1,144 @@
+// PACKAGE-PAY-GUARD-BE (LS-1087-1 C1; #ALM-E130, #ALM-E128 item 23) — a client never starts a
+// second payment with a coach while an earlier card result with that coach is still unclear.
+//
+// The phone's "Check again" lock lives in the screen: "Not now" and a reopen forget it and send new
+// keys, so the client could start another package of the same coach (or, on payment-intent, the
+// same one-time package again) while the first payment still goes through. So before either in-app
+// checkout reserves a new attempt, it reads this client's unfinished attempts with that coach and
+// asks Stripe whether each may still charge. While one may, the start answers the existing 503
+// PAYMENT_IN_PROGRESS (inProgress(false)): nothing is reserved and nothing is sent to Stripe, and the
+// phone shows its own "still being set up" notice on both payment steps. Stripe is read outside any
+// lock; under the per-(client, coach) lock the rows are read again, and an attempt that read did not
+// clear holds the start too.
+import type { ClientPurchase, Prisma } from '@prisma/client';
+import { inProgress } from './subscription-errors';
+import {
+  OPEN_ATTEMPT_STATUSES,
+  STALE_RESERVATION_MS,
+  type CheckoutState,
+} from './subscription-plan';
+
+/**
+ * Attempts created in the last 24 hours are read: Stripe expires an unpaid `incomplete`
+ * subscription after 23 hours (OPEN_ATTEMPT_MAX_AGE_MS), and a card result that is still unclear
+ * (processing, or paid before the webhook) settles within minutes. An older attempt holds nothing.
+ */
+export const UNCLEAR_ATTEMPT_WINDOW_MS = 24 * 3600 * 1000;
+
+/** At most this many of the newest such attempts are read from Stripe per start. */
+export const UNCLEAR_ATTEMPT_READ_LIMIT = 3;
+
+/** How a checkout reads an earlier attempt from Stripe. */
+export interface AttemptReads {
+  /** A one-time attempt: its PaymentIntent (retrievePaymentIntent). */
+  paymentIntent(id: string): Promise<{ [k: string]: unknown }>;
+  /** A subscription attempt: the subscription checkout's own "Check again" read (readCheckoutState). */
+  subscription(row: ClientPurchase): Promise<CheckoutState | null>;
+}
+
+/** The earlier attempts a start reads, with this request's own key or package left out. */
+export interface UnclearAttemptScope {
+  clientId: string;
+  coachId: string;
+  except: Prisma.ClientPurchaseWhereInput;
+}
+
+// Cannot charge any more: the card sheet that could pay it is closed. requires_action too: only that
+// sheet could finish the card check.
+const PI_CANNOT_CHARGE = new Set([
+  'requires_payment_method',
+  'requires_confirmation',
+  'requires_action',
+  'canceled',
+]);
+// readCheckoutState: 'paid', 'processing', 'card_saved' (a trial start) and 'unknown' may still charge.
+const SUBSCRIPTION_CANNOT_CHARGE = new Set<CheckoutState | null>([
+  'ended',
+  'awaiting_card',
+  'awaiting_payment',
+  null,
+]);
+
+type Db = Pick<Prisma.TransactionClient, 'clientPurchase'>;
+
+function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurchase[]> {
+  const { clientId } = scope;
+  return db.clientPurchase.findMany({
+    where: {
+      client_user_id: clientId,
+      coach_user_id: scope.coachId,
+      entitlement_active: false,
+      trial_started_at: null,
+      status: { in: [...OPEN_ATTEMPT_STATUSES] },
+      created_at: { gt: new Date(Date.now() - UNCLEAR_ATTEMPT_WINDOW_MS) },
+      AND: [
+        {
+          OR: [
+            { idempotency_key: { startsWith: `pi-${clientId}-` } },
+            { idempotency_key: { startsWith: `sub-${clientId}-` } },
+          ],
+        },
+        scope.except,
+      ],
+    },
+    orderBy: { created_at: 'desc' },
+    take: UNCLEAR_ATTEMPT_READ_LIMIT,
+  });
+}
+
+const isSubscriptionAttempt = (row: ClientPurchase) => row.idempotency_key.startsWith('sub-');
+
+/** The attempt's Stripe object: its subscription, or its one-time PaymentIntent. */
+function stripeIdOf(row: ClientPurchase): string | null {
+  return isSubscriptionAttempt(row) ? row.stripe_subscription_id : row.stripe_payment_intent_id;
+}
+
+async function mayStillCharge(row: ClientPurchase, reads: AttemptReads): Promise<boolean> {
+  const id = stripeIdOf(row);
+  // No Stripe id yet: its Stripe call is in flight, unless the reservation was last written longer
+  // ago than STALE_RESERVATION_MS (every Stripe call is bounded, so that request died uncharged).
+  if (!id) {
+    return !(
+      row.updated_at instanceof Date &&
+      Date.now() - row.updated_at.getTime() >= STALE_RESERVATION_MS
+    );
+  }
+  try {
+    if (isSubscriptionAttempt(row)) {
+      return !SUBSCRIPTION_CANNOT_CHARGE.has(await reads.subscription(row));
+    }
+    const pi = await reads.paymentIntent(id);
+    return !(typeof pi.status === 'string' && PI_CANNOT_CHARGE.has(pi.status));
+  } catch {
+    // Unreadable: it may still charge. A wait is better than a second charge.
+    return true;
+  }
+}
+
+/**
+ * Outside any lock: refuse while one of this client's unfinished attempts with this coach may still
+ * charge. Returns each attempt read with the Stripe id it was cleared at, for the re-check below.
+ */
+export async function refuseWhileAttemptUnclear(
+  db: Db,
+  reads: AttemptReads,
+  scope: UnclearAttemptScope,
+): Promise<Map<string, string | null>> {
+  const cleared = new Map<string, string | null>();
+  for (const row of await unclearAttempts(db, scope)) {
+    if (await mayStillCharge(row, reads)) throw inProgress(false);
+    cleared.set(row.id, stripeIdOf(row));
+  }
+  return cleared;
+}
+
+/** Under the per-(client, coach) lock: an attempt the read above did not clear holds the start. */
+export async function refuseAttemptStartedSince(
+  tx: Db,
+  cleared: Map<string, string | null>,
+  scope: UnclearAttemptScope,
+): Promise<void> {
+  for (const row of await unclearAttempts(tx, scope)) {
+    if (cleared.get(row.id) !== stripeIdOf(row)) throw inProgress(false);
+  }
+}

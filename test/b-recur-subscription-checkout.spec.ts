@@ -417,12 +417,17 @@ describe('free trials (OR-113-2)', () => {
     prisma._packages.push(
       recurringPkg({ id: PKG2, trial_days: 14, stripe_price_id: 'price_rec_b' }),
     );
-    await Promise.all([
+    const both = await Promise.allSettled([
       svc.createSubscriptionIntent(CLIENT, { package_id: PKG, idempotency_key: KEY1 }),
       svc.createSubscriptionIntent(CLIENT, { package_id: PKG2, idempotency_key: KEY2 }),
     ]);
     const trials = stripe.createSubscription.mock.calls.filter((c: any[]) => c[0].trialPeriodDays);
     expect(trials).toHaveLength(1);
+    // PACKAGE-PAY-GUARD-BE: the start that lost the lock finds the other plan's attempt in flight
+    // and waits (503 PAYMENT_IN_PROGRESS) instead of starting a second plan with this coach.
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const held = both.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(held.reason.getResponse()).toMatchObject({ code: 'PAYMENT_IN_PROGRESS' });
   });
 
   it('a combo (one-time + recurring) package never starts a trial', async () => {

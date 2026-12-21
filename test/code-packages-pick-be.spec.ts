@@ -223,17 +223,6 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
       head_coach_id: null,
     })),
   };
-  type SubDeps = ConstructorParameters<typeof SubscriptionCheckoutService>;
-  const capability = new TrialCheckoutCapability();
-  const subscriptions = new SubscriptionCheckoutService(
-    prisma,
-    stripe,
-    stub<SubDeps[2]>(packages),
-    stub<SubDeps[3]>({ ready: true }),
-    stub<SubDeps[4]>(feePolicy),
-    stub<SubDeps[5]>(helpers),
-    capability,
-  );
   const piStripe: any = {
     createPaymentIntent: jest.fn(async () => ({ id: 'pi_1', client_secret: 'pi_1_secret' })),
     createEphemeralKey: jest.fn(async () => ({ secret: 'ek_1' })),
@@ -250,6 +239,22 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
   jest
     .spyOn(oneTime, 'ensureCustomer')
     .mockResolvedValue(stub<ConnectCustomer>({ stripe_customer_id: 'cus_1' }));
+  type SubDeps = ConstructorParameters<typeof SubscriptionCheckoutService>;
+  const capability = new TrialCheckoutCapability();
+  const subscriptions = new SubscriptionCheckoutService(
+    prisma,
+    stripe,
+    stub<SubDeps[2]>(packages),
+    stub<SubDeps[3]>({ ready: true }),
+    stub<SubDeps[4]>(feePolicy),
+    // PACKAGE-PAY-GUARD-BE: as in the app, payment-intent reads a subscription attempt through
+    // the subscription checkout (useSubscriptionRead).
+    stub<SubDeps[5]>({
+      ...helpers,
+      useSubscriptionRead: oneTime.useSubscriptionRead.bind(oneTime),
+    }),
+    capability,
+  );
 
   const trials = new TrialUsageService(prisma, capability);
   const grants = {

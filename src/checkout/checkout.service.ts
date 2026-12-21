@@ -44,6 +44,7 @@ import {
 import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
 import { keyOtherPlan } from './subscription-errors';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
+import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
 
 // CheckoutService — Stripe Checkout session minting + ClientPurchase row
 // lifecycle. This is the entry point clients hit to actually buy a package.
@@ -394,6 +395,14 @@ export class CheckoutService {
     // @Optional() only for hand-built test wiring.
     @Optional() private readonly connect?: ConnectService,
   ) {}
+
+  // PACKAGE-PAY-GUARD-BE: payment-intent's guard reads a subscription attempt with the subscription
+  // checkout's own readCheckoutState, which SubscriptionCheckoutService hands over when it is built.
+  // Until then (hand-built test wiring) such an attempt reads 'unknown' and holds the start.
+  private subscriptionRead: AttemptReads['subscription'] = () => Promise.resolve('unknown');
+  useSubscriptionRead(read: AttemptReads['subscription']): void {
+    this.subscriptionRead = read;
+  }
 
   // B-CONNECT-126: payout gate row. Ready by the one readiness rule
   // (HOLD-FU-BE, LS-1195 C1: payouts, details and the disabled reason, not
@@ -855,6 +864,23 @@ export class CheckoutService {
       pkg,
       coach: { id: coach.id, email: coach.email, name: coach.name ?? '' },
     });
+
+    // PACKAGE-PAY-GUARD-BE: no second start while an earlier payment of this client with this coach
+    // may still charge: any package, this one under another key included (a reopen sends a new key).
+    // This key's own replays were answered above, or wait for their winner below.
+    // Payment-intent takes no lock here (as before): the reservation stays the single-flight gate.
+    await refuseWhileAttemptUnclear(
+      this.prisma,
+      {
+        paymentIntent: (id) => this.stripeConnect.retrievePaymentIntent(id),
+        subscription: (row) => this.subscriptionRead(row),
+      },
+      {
+        clientId: client.id,
+        coachId: coach.id,
+        except: { idempotency_key: { not: purchaseIdempotencyKey } },
+      },
+    );
 
     // Reserve the idempotency key BEFORE any Stripe call. The unique
     // constraint on `idempotency_key` is the single-flight gate. The
