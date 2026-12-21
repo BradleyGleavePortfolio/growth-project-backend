@@ -2371,6 +2371,14 @@ export class RefundDisputeHandlerService {
       // Payouts from the platform account, not a connected coach — ignore.
       return { claimed: false, reason: 'platform_payout' };
     }
+    // FIX-1300-1 (B1): one writer per event. payout.failed and payout.canceled
+    // belong to BillingService.applyPayoutFailed, which runs after this in the
+    // same delivery, records the status and reason, and sends the coach's
+    // "Bank payout failed" COACH_ALERT. Mirroring them here first made it see
+    // the payout as already terminal and skip the alert.
+    if (event.type !== 'payout.paid') {
+      return { claimed: false, reason: 'payout_failure_recorded_by_billing' };
+    }
     const status = (event.type.split('.').pop() ?? 'paid') as string;
     await this.payoutReadiness.recordPayoutEvent({
       stripe_account_id: accountId,
