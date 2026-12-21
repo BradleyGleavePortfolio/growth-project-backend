@@ -77,7 +77,8 @@ export class CreateSubscriptionIntentDto {
   @Matches(SHARE_TOKEN_REGEX)
   share_token?: string;
 
-  // B-PACKAGE-135 — a coachless client's join code: buys only its paid package.
+  // B-PACKAGE-135, #ALM-E109 — a coachless client's join code: buys any package the server lists
+  // for that code's coach.
   @IsOptional()
   @IsString()
   @MaxLength(32)
