@@ -8,11 +8,13 @@
 // path with no `options`; the house coach takes the same path. These specs
 // run the real attach path, the real join checkouts and a mock Stripe, on
 // the world of test/joinquote-144-join-quote.spec.ts.
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import type { CoachPackage, ConnectCustomer } from '@prisma/client';
 import { CheckoutService } from '../src/checkout/checkout.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
+import { keyOtherPlan } from '../src/checkout/subscription-errors';
 import { InviteCodesService, paidJoinAllowed } from '../src/invite-codes/invite-codes.service';
+import { ClientPackagesController } from '../src/packages/packages.controller';
 import { TrialCheckoutCapability } from '../src/packages/trials/trial-checkout-capability';
 import { TrialUsageService } from '../src/packages/trials/trial-usage.service';
 import {
@@ -86,8 +88,19 @@ const THEIRS = pkg('p-theirs', '2025-01-01', { coach_id: OTHER_COACH, amount_cen
 // Seeded out of age order, so only the read's order can put P1 first.
 const ALL = [P3, FREE, ARCHIVED, P1, GATED, INACTIVE, P2, DRAFT];
 
-const byAge = (a: CoachPackage, b: CoachPackage) =>
-  a.created_at.getTime() - b.created_at.getTime() || a.id.localeCompare(b.id);
+/** Prisma's orderBy, each key in the direction it asks (C1 on b#1297: a reversed read must show). */
+const byOrder = (orderBy: object | object[]) => (a: CoachPackage, b: CoachPackage) => {
+  for (const [key, dir] of [orderBy].flat().flatMap((o) => Object.entries(o))) {
+    const x: unknown = Reflect.get(a, key);
+    const y: unknown = Reflect.get(b, key);
+    const c =
+      x instanceof Date && y instanceof Date
+        ? x.getTime() - y.getTime()
+        : String(x).localeCompare(String(y));
+    if (c !== 0) return dir === 'desc' ? -c : c;
+  }
+  return 0;
+};
 const quoteOf = (due: number, next: string | null, trialEnd: string | null) => ({
   due_today_cents: due,
   currency: 'usd',
@@ -177,13 +190,13 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
     }),
   };
   prisma.coachSubscription = { findUnique: jest.fn(async () => ({ status: 'active' })) };
-  // Package reads as Prisma answers them: plain keys, NOT, and created_at / id order.
+  // Package reads as Prisma answers them: plain keys, NOT, and orderBy in the direction it asks.
   const read = ({ where, orderBy }: any): CoachPackage[] => {
     const { NOT, ...plain } = where ?? {};
     const hits = prisma._packages.filter(
       (p: CoachPackage) => matchWhere(p, plain) && !(NOT && matchWhere(p, NOT)),
     );
-    return orderBy ? [...hits].sort(byAge) : hits;
+    return orderBy ? [...hits].sort(byOrder(orderBy)) : hits;
   };
   prisma.coachPackage.findFirst = jest.fn(async (args: any) => read(args)[0] ?? null);
   prisma.coachPackage.findMany = jest.fn(async (args: any) => read(args));
@@ -271,7 +284,7 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
   const gate = (p: Pick<CoachPackage, 'id' | 'coach_id'>, joinCode: string | undefined) =>
     paidJoinAllowed(prisma, { email: `${CLIENT}-email` }, p, joinCode);
   const offers = jest.spyOn(trials, 'offersForClient');
-  return { prisma, stripe, piStripe, join, checkout, gate, offers };
+  return { prisma, stripe, piStripe, join, checkout, gate, offers, trials };
 }
 
 beforeEach(() => {
@@ -450,5 +463,116 @@ describe('CODE-PACKAGES-PICK-BE — a paid join lists every usable paid package 
     });
     expect(res.join).not.toHaveProperty('options');
     expect(w.offers).not.toHaveBeenCalled();
+  });
+});
+
+// CODE-PACKAGES-FOLLOWUP-BE (C3 and N3 of the LS AUDIT on b#1297) — one package whose quote throws
+// (a cadence that overflows a date; the DTO checks only that the count is at least 1) is left out
+// of a paid join's options and of the coached package list, so the coach's other packages still
+// answer. The join's own package keeps today's rule. Payment-intent refuses a key that started
+// another package, as subscription-intent already does.
+describe('CODE-PACKAGES-FOLLOWUP-BE — one malformed package never breaks the rest', () => {
+  // The LS probe: year x 1,000,000 makes chargeQuote throw RangeError (Invalid time value).
+  const BAD = pkg('p-bad-cadence', '2026-01-20', { interval: 'year', interval_count: 1_000_000 });
+  const quiet = () => jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  const warnedAbout = (warn: ReturnType<typeof quiet>, id: string) =>
+    warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes(id));
+
+  it.each([LINK, ROW])(
+    'q1 %s: a new paid join answers with the two good options and no error',
+    async (joinCode) => {
+      const w = world([P1, BAD, P2]);
+      const warn = quiet();
+      const res = await w.join(joinCode);
+      expect(res).toMatchObject({
+        coach_id: null,
+        join: { status: 'checkout_required', package: { id: P1.id, quote: QUOTE[P1.id] } },
+      });
+      expect(ids(res.join)).toEqual([P1.id, P2.id]);
+      expect(optionsOf(res.join)?.[1]).toMatchObject({ is_free: false, quote: QUOTE[P2.id] });
+      // One warning line, naming the package id only (no client or coach).
+      const lines = warnedAbout(warn, BAD.id);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).not.toContain(CLIENT);
+      expect(lines[0]).not.toContain(COACH);
+    },
+  );
+
+  it('q2 a re-entry that holds no listed package: the same answer, no error', async () => {
+    const w = world([P1, BAD, P2]);
+    const me = w.prisma._users.find((u: { id: string }) => u.id === CLIENT);
+    me.coach_id = COACH;
+    quiet();
+    const res = await w.join(LINK);
+    expect(res).toMatchObject({
+      coach_id: COACH,
+      already_attached: true,
+      join: { status: 'checkout_required', package: { id: P1.id, quote: QUOTE[P1.id] } },
+    });
+    expect(ids(res.join)).toEqual([P1.id, P2.id]);
+  });
+
+  it('q3 the coached package list returns the good rows and leaves out the bad one', async () => {
+    const w = world([P1, BAD, P2]);
+    const me = w.prisma._users.find((u: { id: string }) => u.id === CLIENT);
+    me.coach_id = COACH;
+    type Deps = ConstructorParameters<typeof ClientPackagesController>;
+    const listed = [P2, BAD, P1]; // listPublicForCoach answers newest first
+    const catalog = new ClientPackagesController(
+      stub<Deps[0]>({ listPublicForCoach: jest.fn(async () => listed) }),
+      stub<Deps[1]>(w.prisma),
+      w.trials,
+    );
+    const warn = quiet();
+    const res = await catalog.list(
+      stub<Parameters<ClientPackagesController['list']>[0]>({
+        user: { id: CLIENT, coach_id: COACH },
+      }),
+    );
+    expect(res.packages.map((p) => p.id)).toEqual([P2.id, P1.id]);
+    expect(res.packages.map((p) => p.quote)).toEqual([QUOTE[P2.id], QUOTE[P1.id]]);
+    expect(warnedAbout(warn, BAD.id)).toHaveLength(1);
+  });
+
+  it("q4 only the join's own package is bad: the answer is exactly main's (pinned; a follow-up)", async () => {
+    const OLDEST = pkg('p-bad-oldest', '2025-12-15', {
+      interval: 'year',
+      interval_count: 1_000_000,
+    });
+    const cases: Array<[CoachPackage[], Record<string, unknown>, string]> = [
+      [[OLDEST, P1, P2], {}, LINK], // the oldest usable package is the default
+      [[OLDEST, P1, P2], {}, ROW],
+      [[P1, BAD, P2], { package_id: BAD.id }, ROW], // the code picked it
+    ];
+    for (const [rows, code, joinCode] of cases) {
+      await expect(world(rows, code).join(joinCode)).rejects.toBeInstanceOf(RangeError);
+    }
+  });
+
+  it('q6 payment-intent: a key that started another package is refused as on subscription-intent; the same package replays', async () => {
+    const P4 = pkg('p4-once', '2026-02-10', {
+      billing_type: 'one_time',
+      interval: null,
+      amount_cents: 1900,
+    });
+    const w = world([P1, P2, P3, P4]);
+    const refusal = keyOtherPlan();
+    const refusedWith = async (p: Promise<unknown>) => {
+      const err: unknown = await p.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(ConflictException);
+      expect((err as ConflictException).getResponse()).toEqual(refusal.getResponse());
+    };
+    // subscription-intent today: the key that started P1 never starts P3.
+    await w.checkout(P1, LINK);
+    await refusedWith(w.checkout(P3, LINK));
+    // payment-intent: the same.
+    const first = await w.checkout(P2, LINK);
+    await refusedWith(w.checkout(P4, LINK));
+    // The same key for the same package still replays, with no second PaymentIntent.
+    await expect(w.checkout(P2, LINK)).resolves.toEqual(first);
+    expect(w.piStripe.createPaymentIntent).toHaveBeenCalledTimes(1);
   });
 });

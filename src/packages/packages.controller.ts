@@ -28,7 +28,12 @@ import { CreatePackageDto, UpdatePackageDto } from './packages.dto';
 import { PackageValidationFilter } from './package-validation.filter';
 import { PackageIdempotencyFilter } from './package-idempotency.filter';
 import { TrialUsageService } from './trials/trial-usage.service';
-import { isFreePackage, packageQuote, resumableAttempts } from '../checkout/checkout.service';
+import {
+  isFreePackage,
+  packageQuote,
+  quoteEach,
+  resumableAttempts,
+} from '../checkout/checkout.service';
 import {
   freeTrialPackage,
   houseJoinFrom,
@@ -119,20 +124,25 @@ export class CoachPackagesController {
     @Res({ passthrough: true }) res: { setHeader(name: string, value: string): void },
   ) {
     const coachId = await this.packages.resolveSellingCoachId(req.user.id);
-    const { pkg, replayed } = await this.packages.createIdempotent(coachId, {
-      name: body.name,
-      description: body.description,
-      amount_cents: body.amount_cents,
-      currency: body.currency,
-      trial_days: body.trial_days,
-      billing_type: body.billing_type as 'one_time' | 'recurring',
-      interval: body.billing_interval as 'week' | 'month' | 'year' | null | undefined,
-      interval_count: body.billing_interval_count,
-      duration_periods: body.duration_periods,
-      recurring_amount_cents: body.recurring_amount_cents,
-      recurring_interval: body.recurring_interval as 'week' | 'month' | 'year' | null | undefined,
-      recurring_interval_count: body.recurring_interval_count,
-    }, idempotencyKey, req.user.id);
+    const { pkg, replayed } = await this.packages.createIdempotent(
+      coachId,
+      {
+        name: body.name,
+        description: body.description,
+        amount_cents: body.amount_cents,
+        currency: body.currency,
+        trial_days: body.trial_days,
+        billing_type: body.billing_type as 'one_time' | 'recurring',
+        interval: body.billing_interval as 'week' | 'month' | 'year' | null | undefined,
+        interval_count: body.billing_interval_count,
+        duration_periods: body.duration_periods,
+        recurring_amount_cents: body.recurring_amount_cents,
+        recurring_interval: body.recurring_interval as 'week' | 'month' | 'year' | null | undefined,
+        recurring_interval_count: body.recurring_interval_count,
+      },
+      idempotencyKey,
+      req.user.id,
+    );
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
     return pkg;
   }
@@ -288,12 +298,15 @@ export class ClientPackagesController {
     const now = new Date();
     const ids = rows.map((row) => row.id);
     const open = await resumableAttempts(this.prisma, req.user.id, ids, now);
+    // CODE-PACKAGES-FOLLOWUP-BE — a row whose quote throws is left out; the rest still answer.
+    const quoteOf = (row: (typeof rows)[number]) =>
+      packageQuote(row, offers.get(row.id), now, open.get(row.id));
     return {
-      packages: rows.map((row) => {
-        const offer = offers.get(row.id);
-        const quote = packageQuote(row, offer, now, open.get(row.id));
-        return { ...row, trial_offer: offer, quote };
-      }),
+      packages: quoteEach(rows, quoteOf).map(({ row, quote }) => ({
+        ...row,
+        trial_offer: offers.get(row.id),
+        quote,
+      })),
     };
   }
 

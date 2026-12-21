@@ -150,7 +150,9 @@ every call; `null` when granted. Tests: `test/joinquote-144-join-quote.spec.ts`.
 
 #ALM-E109: a paid join (`checkout_required`) also carries `join.options`, every package that code may buy:
 `join.package` first (equal to it), then the coach's other usable paid packages oldest first (`created_at`,
-`id`), each with its quote. Free packages are not listed (they take the grant path) and a granted answer has no
+`id`), each with its quote. An option whose quote throws (a malformed cadence) is left out with one warning line
+and the others still answer (`quoteEach`, CODE-PACKAGES-FOLLOWUP-BE); a throw on `join.package` itself still
+fails the join, as before. Free packages are not listed (they take the grant path) and a granted answer has no
 `options`. `paidJoinAllowed` accepts any listed package (`isJoinOption`); a re-entry that holds any listed
 package is granted with the package held. Tests: `test/code-packages-pick-be.spec.ts`.
 
