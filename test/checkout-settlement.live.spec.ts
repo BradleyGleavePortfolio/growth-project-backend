@@ -9,6 +9,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-handler.service';
 import { CheckoutService } from '../src/checkout/checkout.service';
+import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
 import * as startGuard from '../src/checkout/unclear-attempt-guard';
 import {
   StripeConnectApiService,
@@ -777,6 +778,193 @@ liveDescribe('#661 credentials at rest on real PostgreSQL (B-661-14 / B-661-15, 
       matched: 0,
       cleared: 0,
       applied: true,
+    });
+  });
+
+  // btest LS-1310-2 (AUDIT LS round 2 on b#1310, PACKAGE-PAY-GUARD-BE). Red at 133278ab.
+  // The fix round's B2 where puts `{ package_id: { not: scope.exceptPackageId } }` inside an OR.
+  // Prisma drops a filter whose only operator is undefined, and in an OR it drops that branch
+  // instead of matching every row. So on PostgreSQL a scope without exceptPackageId (payment-intent,
+  // and every same-key replay) reads only one-time (`pi-`) attempts, never a subscription attempt.
+  // The in-memory fake (test/support/b-recur-fakes.ts) matches every row there, so the jest
+  // cases stay green. Real CheckoutService and SubscriptionCheckoutService on this database;
+  // only Stripe is a double.
+  describe('LS-1310-2: on PostgreSQL a subscription attempt that may still charge holds the other routes', () => {
+    const [C2, K2] = ['ls1310r2-client', 'ls1310r2-coach'];
+    const [ONCE_A, SUB_A, SUB_B] = ['ls1310r2-once-a', 'ls1310r2-sub-a', 'ls1310r2-sub-b'];
+    const KEY_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const KEY_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const stub = new StripeStub();
+    // The first payment of each subscription, by subscription id.
+    const firstPayment: Record<string, string> = {};
+    let checkout: CheckoutService;
+    let subscriptions: SubscriptionCheckoutService;
+    let createPaymentIntent: jest.SpyInstance;
+    const code = (p: Promise<unknown>) =>
+      p.then(
+        () => 'started',
+        (e: unknown) => {
+          const body = (e as { getResponse?: () => unknown }).getResponse?.();
+          return (body as { error?: string } | undefined)?.error ?? String(e);
+        },
+      );
+    // Subscription B, another package of the same coach, started with its own key.
+    const subscriptionB = (created_at = new Date()) =>
+      prisma.clientPurchase.create({
+        data: {
+          id: 'ls1310r2-b',
+          client_user_id: C2,
+          coach_user_id: K2,
+          package_id: SUB_B,
+          amount_cents: 7900,
+          billing_type: 'recurring',
+          stripe_checkout_session_id: 'sub_ls1310r2_b',
+          stripe_subscription_id: 'sub_ls1310r2_b',
+          stripe_customer_id: 'cus_ls1310r2',
+          stripe_client_secret: 'pi_ls1310r2_b_secret_x',
+          status: 'incomplete',
+          idempotency_key: `sub-${C2}-${KEY_B}`,
+          created_at,
+        },
+      });
+
+    beforeAll(async () => {
+      for (const id of [C2, K2]) {
+        await prisma.user.create({
+          data: { id, supabase_id: id, email: `${id}@example.test`, name: id },
+        });
+      }
+      await prisma.user.update({ where: { id: C2 }, data: { coach_id: K2 } });
+      const published = new Date();
+      await prisma.coachPackage.create({
+        data: {
+          id: ONCE_A,
+          coach_id: K2,
+          name: 'Once A',
+          amount_cents: 9900,
+          published_at: published,
+        },
+      });
+      for (const [id, amount_cents] of [
+        [SUB_A, 4900],
+        [SUB_B, 7900],
+      ] as const) {
+        await prisma.coachPackage.create({
+          data: {
+            id,
+            coach_id: K2,
+            name: id,
+            amount_cents,
+            billing_type: 'recurring',
+            interval: 'month',
+            published_at: published,
+          },
+        });
+      }
+      await prisma.connectAccount.create({
+        data: {
+          coach_user_id: K2,
+          stripe_account_id: 'acct_ls1310r2',
+          charges_enabled: true,
+          payouts_enabled: true,
+          details_submitted: true,
+        },
+      });
+      await prisma.connectCustomer.create({
+        data: { client_user_id: C2, stripe_customer_id: 'cus_ls1310r2' },
+      });
+      jest.spyOn(stub, 'createEphemeralKey').mockResolvedValue({ secret: 'ek_ls1310r2_secret' });
+      createPaymentIntent = jest
+        .spyOn(stub, 'createPaymentIntent')
+        .mockResolvedValue({ id: 'pi_ls1310r2_new', client_secret: 'pi_ls1310r2_new_secret_x' });
+      jest.spyOn(stub, 'retrieveSubscriptionForCheckout').mockImplementation(
+        async (id: string) =>
+          ({
+            id,
+            status: 'incomplete',
+            latest_invoice: {
+              id: `in_${id}`,
+              status: 'open',
+              payment_intent: { id: `pi_${id}`, status: firstPayment[id] },
+            },
+          }) as unknown as StripeSubscriptionCheckoutObject,
+      );
+      type Deps = ConstructorParameters<typeof CheckoutService>;
+      const packages = {
+        getById: (id: string) => prisma.coachPackage.findUnique({ where: { id } }),
+      };
+      const ready = { ready: true, reason: null };
+      const fees = {
+        planFor: async () => ({ application_fee_cents: 100, head_coach_split_cents: 0 }),
+      };
+      checkout = new CheckoutService(
+        prisma,
+        stub,
+        wire<Deps[2]>(packages),
+        wire<Deps[3]>(ready),
+        wire<Deps[4]>(fees),
+        wire<Deps[5]>({ evaluate: async () => ({ ok: true }) }),
+      );
+      // As the app wires it: this hands payment-intent its read of a subscription attempt.
+      subscriptions = new SubscriptionCheckoutService(
+        prisma,
+        stub,
+        wire<Deps[2]>(packages),
+        wire<Deps[3]>(ready),
+        wire<Deps[4]>(fees),
+        checkout,
+      );
+    });
+    beforeEach(async () => {
+      await prisma.clientPurchase.deleteMany({ where: { client_user_id: C2 } });
+      createPaymentIntent.mockClear();
+    });
+    afterAll(() => jest.restoreAllMocks());
+
+    it('payment-intent: one-time A with a new key is held while subscription B may still charge (processing), and starts once B cannot', async () => {
+      await subscriptionB();
+      firstPayment.sub_ls1310r2_b = 'processing';
+      const start = () =>
+        checkout.createPaymentIntentForClient(C2, { package_id: ONCE_A, idempotency_key: KEY_A });
+      expect(await code(start())).toBe('PAYMENT_IN_PROGRESS');
+      expect(createPaymentIntent).not.toHaveBeenCalled();
+      // Once B cannot charge, A starts as today.
+      firstPayment.sub_ls1310r2_b = 'requires_payment_method';
+      expect(await code(start())).toBe('started');
+      expect(createPaymentIntent).toHaveBeenCalledTimes(1);
+    });
+
+    it('subscription-intent: renewing A replayed with its kept key is held while subscription B may still charge, and replays once B cannot', async () => {
+      await prisma.clientPurchase.create({
+        data: {
+          id: 'ls1310r2-a',
+          client_user_id: C2,
+          coach_user_id: K2,
+          package_id: SUB_A,
+          amount_cents: 4900,
+          billing_type: 'recurring',
+          stripe_checkout_session_id: 'sub_ls1310r2_a',
+          stripe_subscription_id: 'sub_ls1310r2_a',
+          stripe_customer_id: 'cus_ls1310r2',
+          stripe_client_secret: 'pi_ls1310r2_a_secret_x',
+          stripe_ephemeral_key: 'ek_ls1310r2_a',
+          status: 'incomplete',
+          idempotency_key: `sub-${C2}-${KEY_A}`,
+          created_at: new Date(Date.now() - 60_000),
+        },
+      });
+      firstPayment.sub_ls1310r2_a = 'requires_payment_method';
+      await subscriptionB();
+      firstPayment.sub_ls1310r2_b = 'processing';
+      const replay = () =>
+        subscriptions.createSubscriptionIntent(C2, { package_id: SUB_A, idempotency_key: KEY_A });
+      expect(await code(replay())).toBe('PAYMENT_IN_PROGRESS');
+      // Once B cannot charge, A's kept key gets its own payment back, as today.
+      firstPayment.sub_ls1310r2_b = 'requires_payment_method';
+      await expect(replay()).resolves.toMatchObject({
+        client_secret: 'pi_ls1310r2_a_secret_x',
+        reused: true,
+      });
     });
   });
 });
