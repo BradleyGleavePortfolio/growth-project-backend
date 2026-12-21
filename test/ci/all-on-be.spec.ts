@@ -3,8 +3,10 @@
  * (.github/fly-env-desired-state.json) declares every v1 server switch on, the registry rows
  * (prod-switches.yml) agree with each value, the two added names have closed rules, and the
  * runbook carries their kill rows. Everything the owner or the operator held stays as it was at
- * e7bc67f1. One table-driven class test (T3) covers every managed flag. The nine OR-1217-3 holds
- * (#203-E159 D3; OR-1217-7 (c)) stay at main's off values, each gate saying why (T9).
+ * e7bc67f1. One table-driven class test (T3) covers every managed flag. SWITCH-ON-BE turned five of
+ * the nine OR-1217-3 holds on (#203-E181, #203-E182, #203-E183, #ALM-E116): live chat, voice notes,
+ * coach payment actions, plan renewal and the pay page. The other four (#203-E159 D3; OR-1217-7 (c))
+ * stay at main's off values, each gate saying why (T9).
  */
 
 import { createHash } from 'crypto';
@@ -52,27 +54,30 @@ const LIST_A: Array<[string, string, string]> = [
   ['AI_GATEWAY_CAPABILITIES', CAPS_3, CAPS_4],
 ];
 /**
- * Held by OR-1217-3 (#203-E159 D3; OR-1217-7 (c)): off at main's value at bc4757c1, the same as at
- * e7bc67f1. Live chat and Zoom stay "false", as main declares them (unset and "false" are both off).
+ * Still held by OR-1217-3 (#203-E159 D3; OR-1217-7 (c)): off at main's value at bc4757c1, the same
+ * as at e7bc67f1. Zoom stays "false", as main declares it (unset and "false" are both off).
  */
 const HELD: Record<string, string> = {
-  FEATURE_COMMUNITY_REALTIME: 'false',
-  FEATURE_COMMUNITY_VOICE_NOTES: 'unset',
-  FEATURE_COACH_PAYMENT_ACTIONS: 'unset',
   FEATURE_GOOGLE_CALENDAR_SYNC: 'unset',
   GOOGLE_CALENDAR_ENABLED: 'unset',
   GOOGLE_MEET_ENABLED: 'unset',
   ZOOM_ENABLED: 'false',
-  FEATURE_PLAN_RENEWAL: 'unset',
 };
-/** Added after RECONCILIATION_DAILY_ENABLED, in this order (notes (b); R5); the pay page held. */
+/** Turned on by SWITCH-ON-BE: [name, value at 354e3bb1, value now] (#203-E181, #203-E182, #203-E183, #ALM-E116). */
+const SWITCH_ON: Array<[string, string, string]> = [
+  ['FEATURE_COMMUNITY_REALTIME', 'false', 'true'],
+  ['FEATURE_COMMUNITY_VOICE_NOTES', 'unset', 'true'],
+  ['FEATURE_COACH_PAYMENT_ACTIONS', 'unset', 'true'],
+  ['FEATURE_PLAN_RENEWAL', 'unset', 'true'],
+];
+/** Added after RECONCILIATION_DAILY_ENABLED, in this order (notes (b); R5); the pay page on (SWITCH-ON-BE). */
 const ADDED: Array<[string, string]> = [
-  ['GUEST_PAY_PAGE_ENABLED', 'unset'],
+  ['GUEST_PAY_PAGE_ENABLED', 'true'],
   ['CRON_COACH_AI_INSIGHT', 'on'],
 ];
 const ADDED_NAMES = ADDED.map(([n]) => n);
-/** The nine OR-1217-3 holds: the eight above and the added pay page, still managed and killable. */
-const HELD_NINE: Record<string, string> = { ...HELD, GUEST_PAY_PAGE_ENABLED: 'unset' };
+/** The four OR-1217-3 holds left after SWITCH-ON-BE, still managed and killable. */
+const HELD_FOUR: Record<string, string> = { ...HELD };
 /** Turned on at the merge-up: [name, value at 8fa0f624, value now] (#203-E145, #ALM-E88). */
 const MU_ON: Array<[string, string, string]> = [
   ['FEATURE_COMMUNITY_MENTIONS', 'unset', 'true'],
@@ -175,18 +180,19 @@ const LIST_B = [
   'FEATURE_AI_CONSENT_LEDGER_ENABLED',
   'FEATURE_DUNNING_V2',
 ];
-/** Registry rows that stay OFF: held by R3, v1.1, #ALM-D84 op 3 and OR-1217-3 (main's rows). */
+/**
+ * Registry rows that stay OFF: held by R3, v1.1, #ALM-D84 op 3 and OR-1217-3 (main's rows). The
+ * voice notes and pay page rows went ON with SWITCH-ON-BE.
+ */
 const HELD_OFF_ROWS = [
   'FEATURE_COMMUNITY_AI_TRIAGE',
   'FEATURE_COMMUNITY_IMAGES',
-  'FEATURE_COMMUNITY_VOICE_NOTES',
   'FEATURE_EXTENSION_PAIRING',
   'FEATURE_GOOGLE_CALENDAR_SYNC',
   'FEATURE_SCOUT_INGEST',
   'FEATURE_SCOUT_RECONSTRUCT',
   'GOOGLE_CALENDAR_ENABLED',
   'GOOGLE_MEET_ENABLED',
-  'GUEST_PAY_PAGE_ENABLED',
 ];
 
 /**
@@ -206,14 +212,19 @@ function isWrong(row: RegistryRow, declared: string): boolean {
 
 describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1.10)', () => {
   it('T1 list A at target, the two adds last after RECONCILIATION_DAILY_ENABLED, each gate of a name on cites A1.10 and keeps its kill', () => {
-    const off = [...LIST_A, ...MU_ON]
+    const off = [...LIST_A, ...MU_ON, ...SWITCH_ON]
       .filter(([n, , to]) => flags[n] !== to)
       .map(([n]) => [n, flags[n]]);
     expect(off).toEqual([]);
     expect(Object.keys(flags).slice(-3)).toEqual(['RECONCILIATION_DAILY_ENABLED', ...ADDED_NAMES]);
     expect(ADDED.map(([n]) => [n, flags[n]])).toEqual(ADDED);
-    const gates = [...LIST_A.map(([n]) => n), ...MU_ON.map(([n]) => n), ...ADDED_NAMES]
-      .filter((n) => !(n in HELD_NINE))
+    const gates = [
+      ...LIST_A.map(([n]) => n),
+      ...MU_ON.map(([n]) => n),
+      ...SWITCH_ON.map(([n]) => n),
+      ...ADDED_NAMES,
+    ]
+      .filter((n) => !(n in HELD_FOUR))
       .filter(
         (n) => !/A1\.10/.test(manifest.gates[n] ?? '') || !/kill: unset\b/.test(manifest.gates[n]),
       );
@@ -229,6 +240,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     const known = [
       ...LIST_A.map(([n]) => n),
       ...MU_ON.map(([n]) => n),
+      ...SWITCH_ON.map(([n]) => n),
       ...Object.keys(held),
     ].sort();
     expect(
@@ -252,8 +264,9 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(wrong).toEqual([]);
   });
 
-  it('T4 list B rows ON with auto flip false and an A1.10 description; only the ten held rows stay OFF', () => {
-    const notOn = [...LIST_B, 'FEATURE_COMMUNITY_DM'].filter((n) => {
+  it('T4 list B rows ON with auto flip false and an A1.10 description; only the eight held rows stay OFF', () => {
+    const switched = ['FEATURE_COMMUNITY_VOICE_NOTES', 'GUEST_PAY_PAGE_ENABLED'];
+    const notOn = [...LIST_B, 'FEATURE_COMMUNITY_DM', ...switched].filter((n) => {
       const r = rows.get(n);
       return (
         !r || r.prod_default !== 'ON' || r.auto_flip_on_in_prod || !/A1\.10/.test(r.description)
@@ -310,17 +323,15 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(flags.AI_GATEWAY_CAPABILITIES).toBe(values[3]);
   });
 
-  it('T9 the nine OR-1217-3 holds sit at the off values main declares; each gate cites OR-1217-3 and keeps its kill', () => {
-    const names = Object.keys(HELD_NINE);
-    expect(names).toHaveLength(9);
-    expect(Object.fromEntries(names.map((n) => [n, flags[n]]))).toEqual(HELD_NINE);
+  it('T9 the four OR-1217-3 holds left sit at the off values main declares; each gate cites OR-1217-3 and keeps its kill', () => {
+    const names = Object.keys(HELD_FOUR);
+    expect(names).toHaveLength(4);
+    expect(Object.fromEntries(names.map((n) => [n, flags[n]]))).toEqual(HELD_FOUR);
     const gates = names.filter(
       (n) =>
         !/OR-1217-3/.test(manifest.gates[n] ?? '') ||
         !/emergency kill: unset\b/.test(manifest.gates[n]),
     );
     expect(gates).toEqual([]);
-    for (const n of ['FEATURE_COMMUNITY_REALTIME', 'FEATURE_COMMUNITY_VOICE_NOTES'])
-      expect([n, manifest.gates[n]]).toEqual([n, expect.stringContaining('Q-VOICE-LIVECHAT')]);
   });
 });
