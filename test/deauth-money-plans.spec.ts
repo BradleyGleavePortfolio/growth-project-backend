@@ -983,3 +983,31 @@ describe('p14: plans still billing on behalf of the old account after "Connect S
     expect(snapshot(w)).toBe(before);
   });
 });
+
+describe('p15: the fence cases LS N1 found unpinned (round 2 MY5, MY7, MY8)', () => {
+  it.each(['requires_action', 'requires_confirmation'])(
+    'an open renewal whose payment is %s is not in flight: voided and the plan ends now',
+    async (piStatus) => {
+      const w = world();
+      plan(w, 'p15a');
+      openRenewal(w, 'p15a', 4_900, piStatus);
+      disconnect(w);
+      expect(await endDisconnected(w.billing)).toEqual({ ended: 0, ended_now: 1, failed: 0 });
+      expect(w.stripe.writes()).toEqual(['voidInvoice', 'cancelSubscription']);
+      endedNow(w, 'p15a');
+    },
+  );
+
+  it.each([
+    ['an uncollectible latest invoice', { status: 'uncollectible' }],
+    ['an open invoice with nothing remaining (amount_due set)', { amount_remaining: 0 }],
+  ])('%s is not fenced: renewal off, the period kept, the invoice left alone', async (_n, over) => {
+    const w = world();
+    plan(w, 'p15b');
+    Object.assign(openRenewal(w, 'p15b', 4_900), over);
+    disconnect(w);
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 1, ended_now: 0, failed: 0 });
+    expect(w.stripe.writes()).toEqual(['setCancelAtPeriodEnd']);
+    renewalOff(w, 'p15b');
+  });
+});
