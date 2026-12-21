@@ -88,11 +88,15 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
             { idempotency_key: { startsWith: `sub-${clientId}-` } },
           ],
         },
-        // A literal where (KT-2's scan reads it): an unset key or package filters nothing.
+        // A literal where (KT-2's scan reads it). An unset key filters nothing here: Prisma leaves
+        // an undefined filter out, and at this level that leaves every row in.
         { idempotency_key: { not: scope.exceptKey } },
         {
+          // Inside an OR, Prisma drops a member whose filter is undefined (LS-1310-2 B3, LO-1310-2
+          // B1), so an unset package compares with '' instead: package_id is NOT NULL and a
+          // package id is never empty, so no attempt is left out.
           OR: [
-            { package_id: { not: scope.exceptPackageId } },
+            { package_id: { not: scope.exceptPackageId ?? '' } },
             { idempotency_key: { startsWith: `pi-${clientId}-` } },
           ],
         },
