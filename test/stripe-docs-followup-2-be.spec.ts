@@ -43,6 +43,15 @@
  *    widens V6's extra list.
  * PINS-1 to PINS-3 (LO C1, LS C4): the version rule is read from every
  *    sentence, so each meaning mutation the seats listed goes red.
+ *
+ * Fix round 2 (FIX-1321-2, operator DECISION after review round 2):
+ * R2-a (copied from btest/LO-1321-r2 at 13de32f3, case B1): fix step 1 sends
+ *    a replacement's roll and save through section 7 on the webhooks page of
+ *    its own Stripe mode.
+ * R2-b, R2-c, R2-e, R2-f: one case per item that changes doc text (LS C2;
+ *    LS C3 = LO C2; LO C3 = LS N2; LS N4, LS N5, LO N2).
+ * PINS-4, and LO-C2 and PINS-1 widened (LS C1, LO C1): each meaning mutation
+ *    the seats listed (LS Z1, Z2, Z3, Z5, Z7, Z8; LO L3, L7, L8) goes red.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -595,14 +604,14 @@ describe('STRIPE-DOCS-FOLLOWUP-2-BE: the live mode steps stay true after PR #131
       ['deploy-runbook section 6', section(runbook, /^## 6\. Stripe/)],
     ];
     let seen = 0;
+    // Fix round 2 (LS Z3): the deploy waits until the check has passed, not
+    // until it started; the check's name may carry a pointer before "passed".
+    const waits =
+      /only after "Before PR #1316 deploys"(?: \([^)]*\)| in `[^`]+` section \d+)? passed\b/;
     for (const [where, text] of places)
       for (const b of blocks(text).filter((x) => /runs (?:the )?\*\*Fly Deploy\*\*/.test(x))) {
         seen += 1;
-        expect([where, b.slice(0, 70), /only after "Before PR #1316 deploys"/.test(b)]).toEqual([
-          where,
-          b.slice(0, 70),
-          true,
-        ]);
+        expect([where, b.slice(0, 70), waits.test(b)]).toEqual([where, b.slice(0, 70), true]);
       }
     expect(seen).toBeGreaterThanOrEqual(7);
   });
@@ -675,8 +684,15 @@ describe('STRIPE-DOCS-FOLLOWUP-2-BE: the live mode steps stay true after PR #131
           // Y1: another family is named only to refuse it.
           ['family', !otherFamily.test(s) || /\b400\b|refuse|[Nn]ever/.test(s)],
           // M1, M3, M8, M10, Y2, Y3: the latest version is named only to
-          // refuse it, or as what Stripe offers.
-          ['latest', !/\blatest\b/.test(s) || /\b400\b|refuse|[Nn]ever|\boffers?\b/.test(s)],
+          // refuse it, or as what Stripe offers. Fix round 2 (LS Z7): read
+          // clause by clause, so "offers" elsewhere in the sentence never
+          // lets a destination go in on the latest version.
+          [
+            'latest',
+            s
+              .split(/[;:,()]/)
+              .every((c) => !/\blatest\b/.test(c) || /\b400\b|refuse|[Nn]ever|\boffers?\b/.test(c)),
+          ],
           // Y9, M8: nothing upgrades or changes a version, except to forbid it.
           [
             'change',
@@ -757,5 +773,169 @@ describe('STRIPE-DOCS-FOLLOWUP-2-BE: the live mode steps stay true after PR #131
         /\bafter the operator (?:confirms|checks|says)/,
       ])
         expect([where, String(p), p.test(lead)]).toEqual([where, String(p), false]);
+  });
+
+  // Fix round 2. R2-a is the seat's B-test, copied as a normal test (the
+  // btest branch is never merged); it reads the doc this spec already holds.
+  /** Fix step 1 of "Before PR #1316 deploys", the step that makes the replacement, flat. */
+  const fixStep1 = (): string => {
+    const raw = check1316();
+    const at = raw.indexOf('If one does not pass');
+    expect(at).toBeGreaterThan(0);
+    return (
+      steps(raw.slice(at))
+        .map(flat)
+        .find((s) => /[Mm]ake the replacement/.test(s)) ?? ''
+    );
+  };
+  /** The clauses of a flat text: each sentence cut at its semicolons. */
+  const clausesOf = (text: string): string[] => sentencesOf(text).flatMap((s) => s.split(/;\s+/));
+  /** The two places where the operator makes a destination through Stripe's API. */
+  const apiPaths = (): Array<[string, string]> => [
+    ['stripe-setup fix step 1', fixStep1()],
+    ['connect-setup step 5', connectStep(5)],
+  ];
+
+  it('R2-a (btest/LO-1321-r2 B1) every sentence of fix step 1 that sends the replacement through section 7 names its own mode or page, or section 7 names the test mode page', () => {
+    const TEST_PAGE = /dashboard\.stripe\.com\/test\/webhooks/;
+    /** Words that tie a step to the destination's own Stripe mode. */
+    const OWN_MODE = /\b(?:its own|that|its) (?:Stripe )?mode\b/;
+    const check = check1316();
+    const at = check.indexOf('If one does not pass');
+    expect(at).toBeGreaterThan(0);
+    const replacement =
+      steps(check.slice(at))
+        .map(flat)
+        .find((s) => /[Mm]ake the replacement/.test(s)) ?? '';
+    // Fix round 1 (b): a replacement can be a test mode one.
+    expect(replacement).toMatch(TEST_PAGE);
+    const viaSection7 = sentencesOf(replacement).filter((s) => /\bsection 7\b/.test(s));
+    expect(viaSection7.length).toBeGreaterThan(0);
+    // Section 7's own steps open the live mode page and name no test mode one.
+    const seven = flat(section(setup, /^## 7\. /));
+    const sevenHasTestPage = TEST_PAGE.test(seven);
+    for (const s of viaSection7) {
+      const ownMode = TEST_PAGE.test(s) || OWN_MODE.test(s);
+      expect([s.slice(0, 100), sevenHasTestPage || ownMode]).toEqual([s.slice(0, 100), true]);
+    }
+  });
+
+  it("R2-b (LS C2) the roll of a destination the operator made through Stripe's API is section 7 steps 1 and 2 only, with the expiry now this once, and saves nothing", () => {
+    for (const [where, text] of apiPaths()) {
+      const roll = sentenceWith(where, text, /never prints or keeps/);
+      holdsAll(where, roll, [
+        /\bsection 7 steps 1 and 2 only\b/,
+        /\bexpiry now\b[^.]*\bthis once\b/,
+        /\b(?:this|that) roll saves nothing\b/,
+      ]);
+      // Section 7 in full goes on to save the secret and ask for a run.
+      expect([where, /section 7 for its destination/.test(roll)]).toEqual([where, false]);
+    }
+    // The round 1 (a) rule still decides whether a secret is saved.
+    expect(sentenceWith('fix step 1', fixStep1(), /signing secret goes in/)).toMatch(
+      /only when production holds the old destination's secret now/,
+    );
+  });
+
+  it('R2-c (LS C3 = LO C2) live switch step 6 and section 7 say which destination: the enabled one on `.acacia`, never a disabled one', () => {
+    const which = [/\bthe enabled one\b/, /`\.acacia`/, /\bnever a disabled one\b/];
+    const step6 = live().find((s) => /environment secret `STRIPE_WEBHOOK_SECRET`/.test(s)) ?? '';
+    holdsAll('live switch step 6', step6, [/^6\. /, ...which]);
+    for (const [n, heading] of [
+      ['7.1', /^### 7\.1 /],
+      ['7.2', /^### 7\.2 /],
+    ] as const) {
+      const clicks = steps(section(setup, heading))
+        .map(flat)
+        .filter((s) => /\bclick destination [12]\b/.test(s));
+      expect([n, clicks.length]).toEqual([n, 1]);
+      for (const s of clicks) holdsAll(n, s, which);
+    }
+  });
+
+  it('R2-e (LO C3 = LS N2) every sentence that says a test mode destination never points at production names the one exception, fix step 1 of "Before PR #1316 deploys"', () => {
+    const found: string[] = [];
+    for (const [where, text] of bothDocs())
+      for (const s of sentencesOf(text).filter(
+        (x) => /[Tt]est[- ]mode destinations?\b/.test(x) && /\bnever\b[^.]*\bproduction\b/.test(x),
+      )) {
+        found.push(where);
+        holdsAll(where, s, [/\bfix step 1\b/, /"Before PR #1316 deploys"/]);
+      }
+    // stripe-setup 2.2's lead and live switch step 11; connect-setup's note.
+    expect(found.filter((w) => w === 'stripe-setup').length).toBeGreaterThanOrEqual(2);
+    expect(found.filter((w) => w === 'connect-setup').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('R2-f (LS N4, LS N5, LO N2) the resend is a live mode call only for a live replacement; the replacement gets exactly the events section 2.2 step 5 lists; the key stop names a test key too', () => {
+    const raw = check1316();
+    const fix = steps(raw.slice(raw.indexOf('If one does not pass'))).map(flat);
+    // LS N4: "a live mode call" is said only of a live mode resend.
+    const resend = fix.find((s) => /stripe events resend/.test(s)) ?? '';
+    const liveCall = sentencesOf(resend).filter((s) => /\blive mode call\b/.test(s));
+    expect(liveCall.length).toBeGreaterThan(0);
+    for (const s of liveCall)
+      expect([s, /\b[Ff]or a live mode (?:replacement|destination)\b/.test(s)]).toEqual([s, true]);
+    // LS N5: section 2.2's list, not a copy of the old destination's events.
+    const made = sentenceWith('fix step 1', fixStep1(), /[Mm]ake the replacement/);
+    holdsAll('fix step 1', made, [/\bexactly the events\b/, /\bsection 2\.2 step 5\b/]);
+    expect(made).not.toMatch(/\bthe same events\b/);
+    // LO N2: the API call's key is a stop in test mode too.
+    for (const [where, text] of apiPaths()) {
+      const key = sentenceWith(where, text, /\bstop the operator settles\b/);
+      holdsAll(where, key, [/\blive key\b/, /\btest (?:mode )?key\b/]);
+      expect([where, /^In live mode\b/.test(key)]).toEqual([where, false]);
+    }
+  });
+
+  it('PINS-4 (LS Z1 Z2 Z5 Z8, LO L3 L7 L8) fix step 1 keeps its rules: whose secret is saved, which destinations save none, the mode and page of the replacement, the go-ahead, and one expiry for the roll', () => {
+    const step = fixStep1();
+    const clauses = clausesOf(step);
+    // Z1: a secret is saved for destination 1 of the mode production holds,
+    // never of either mode.
+    const save = sentenceWith('fix step 1', step, /signing secret goes in/);
+    expect(save).toMatch(/\bdestination 1 of the (?:Stripe )?mode production holds\b/);
+    expect(save).not.toMatch(/\b(?:either|both|any|every|each) (?:Stripe )?modes?\b/);
+    // Z2: a test mode destination after the live switch gets no replacement
+    // and no secret.
+    const after = clauses.filter((c) =>
+      /\btest mode destination\b[^;]*\bafter the live switch\b/.test(c),
+    );
+    expect(after.length).toBeGreaterThan(0);
+    for (const c of after)
+      expect([c, /\bno replacement\b/.test(c) && !/\bsection 7\b|\bgoes in\b/.test(c)]).toEqual([
+        c,
+        true,
+      ]);
+    // L3: live destination 1 before the live switch: the live switch's step 6
+    // saves its secret, nothing now.
+    const live1 = clauses.filter((c) =>
+      /\blive destination 1\b[^;]*\bbefore the live switch\b/.test(c),
+    );
+    expect(live1.length).toBeGreaterThan(0);
+    for (const c of live1)
+      expect([c, /\bstep 6\b/.test(c) && !/\bnow\b|\bsection 7\b/.test(c)]).toEqual([c, true]);
+    // Z5: the owner makes the replacement in the replaced one's mode.
+    const owner = clauses.find((c) => /\b[Tt]he owner makes it\b/.test(c)) ?? '';
+    expect(owner).toMatch(/\bin (?:that|its own|the same) (?:Stripe )?mode\b/);
+    expect(owner).not.toMatch(/\bin live mode\b/);
+    // L7: a test mode replacement is made on the test mode page, not in live mode.
+    const made = sentenceWith('fix step 1', step, /[Mm]ake the replacement/);
+    expect(made).toMatch(/\btest mode one on <https:\/\/dashboard\.stripe\.com\/test\/webhooks>/);
+    for (const m of made.matchAll(/\bin live mode\b/g))
+      expect([made.slice(Math.max(0, (m.index ?? 0) - 4), m.index)]).toEqual(['not ']);
+    // L8: the operator's call in live mode waits for the owner's go-ahead.
+    const api = sentenceWith('fix step 1', step, /through Stripe's API/);
+    expect(api).toMatch(/\bin live mode only after the owner's go-ahead\b/);
+    expect(api).not.toMatch(/\bwithout\b[^.]*\bowner\b/);
+    // Z8: the API answer's secret is rolled with the expiry now and no other.
+    for (const [where, text] of apiPaths()) {
+      const roll = sentenceWith(where, text, /never prints or keeps/);
+      holdsAll(where, roll, [/\bexpiry now\b/]);
+      expect([where, /\bdelayed\b|\bdays?\b|\bhours?\b|\bexpiry now,? or\b/.test(roll)]).toEqual([
+        where,
+        false,
+      ]);
+    }
   });
 });
