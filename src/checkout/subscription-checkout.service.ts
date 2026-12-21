@@ -32,6 +32,7 @@ import { errorLabel } from './error-label';
 import {
   refuseAttemptStartedSince,
   refuseWhileAttemptUnclear,
+  type AttemptReads,
   type UnclearAttemptScope,
 } from './unclear-attempt-guard';
 import { houseJoinToBuy } from './plan-renewal/house-join';
@@ -178,7 +179,7 @@ export class SubscriptionCheckoutService {
     trialCheckout?.register(SUBSCRIPTION_CHECKOUT_OWNER);
     // PACKAGE-PAY-GUARD-BE: payment-intent's guard reads a subscription attempt as this checkout
     // does. Optional: hand-built test wiring passes a partial CheckoutService.
-    checkout.useSubscriptionRead?.((row) => this.readCheckoutState(row));
+    checkout.useSubscriptionRead?.((row) => this.readCheckoutState(row, true));
   }
 
   // ── POST /v1/checkout/subscription-intent ──────────────────────────────
@@ -276,7 +277,16 @@ export class SubscriptionCheckoutService {
       if (replay.package_id !== pkg.id || replay.coach_user_id !== pkg.coach_id) {
         throw keyOtherPlan();
       }
-      return this.replayAttempt(replay, pkg, pkgTrial, offeredPrice);
+      // LS-1310-1 B1: a kept key mints or hands out its sheet only while no other attempt with this
+      // coach may still charge (read at most once per request; its finished answers come first).
+      let unclearRead: Promise<unknown> | undefined;
+      const holdWhileUnclear = () =>
+        (unclearRead ??= refuseWhileAttemptUnclear(this.prisma, this.attemptReads(), {
+          clientId: client.id,
+          coachId: pkg.coach_id,
+          exceptKey: purchaseKey,
+        }));
+      return this.replayAttempt(replay, pkg, pkgTrial, offeredPrice, holdWhileUnclear);
     }
 
     // R1-2 — already included (invite grant, free claim, one-time purchase):
@@ -332,14 +342,7 @@ export class SubscriptionCheckoutService {
       coachId: coach.id,
       exceptPackageId: pkg.id,
     };
-    const cleared = await refuseWhileAttemptUnclear(
-      this.prisma,
-      {
-        paymentIntent: (id) => this.stripe.retrievePaymentIntent(id),
-        subscription: (row) => this.readCheckoutState(row),
-      },
-      unclear,
-    );
+    const cleared = await refuseWhileAttemptUnclear(this.prisma, this.attemptReads(), unclear);
 
     // Customer before the lock: the webhook's metadata fallback binds a
     // subscription to a pending row by (package, client, coach, customer).
@@ -458,8 +461,14 @@ export class SubscriptionCheckoutService {
    * Stripe; Stripe then sends customer.subscription.updated and the webhook
    * grants the trial. Never grants access itself; a Stripe failure answers
    * 'unknown' and the webhook path stays the source of truth.
+   *
+   * `missingEnds` (the start guard only, C-679-3): Stripe has no such object
+   * (404 resource_missing), so the attempt cannot charge: 'ended'.
    */
-  private async readCheckoutState(row: ClientPurchase): Promise<CheckoutState | null> {
+  private async readCheckoutState(
+    row: ClientPurchase,
+    missingEnds = false,
+  ): Promise<CheckoutState | null> {
     if (row.entitlement_active || row.trial_started_at || !row.stripe_subscription_id) return null;
     if (ENDED_ATTEMPT_STATUSES.has(row.status)) return null;
     if (!this.state.ready) return 'unknown';
@@ -497,9 +506,18 @@ export class SubscriptionCheckoutService {
         return 'awaiting_payment';
       return 'unknown';
     } catch (err) {
+      if (missingEnds && isResourceMissing(err)) return 'ended';
       this.logger.warn(`checkout state read skipped purchase=${row.id} error=${errorLabel(err)}`);
       return 'unknown';
     }
+  }
+
+  /** PACKAGE-PAY-GUARD-BE: how the start guard reads an earlier attempt from Stripe. */
+  private attemptReads(): AttemptReads {
+    return {
+      paymentIntent: (id) => this.stripe.retrievePaymentIntent(id),
+      subscription: (row) => this.readCheckoutState(row, true),
+    };
   }
 
   // ── POST /v1/checkout/subscriptions/:id/resume ─────────────────────────
@@ -869,6 +887,7 @@ export class SubscriptionCheckoutService {
     pkg: CoachPackage,
     ephemeralKeyBase: string,
     reusedFlag: boolean,
+    beforeSheet?: () => Promise<unknown>,
   ): Promise<SubscriptionIntentResult> {
     let secret: ReturnType<typeof sheetSecret>;
     try {
@@ -877,6 +896,8 @@ export class SubscriptionCheckoutService {
       throw stripeFailure(err);
     }
     if (secret) {
+      // LS-1310-1 B1: a replay hands out a payable sheet only while nothing else may charge.
+      await beforeSheet?.();
       let ephemeral: { secret: string };
       try {
         ephemeral = await this.stripe.createEphemeralKey(
@@ -961,6 +982,7 @@ export class SubscriptionCheckoutService {
     pkg: CoachPackage,
     pkgTrial: number,
     offered: PlanPrice,
+    holdWhileUnclear: () => Promise<unknown>,
   ): Promise<SubscriptionIntentResult> {
     let cur = row;
     let claimed = false;
@@ -969,7 +991,7 @@ export class SubscriptionCheckoutService {
       !cur.stripe_client_secret &&
       !ENDED_ATTEMPT_STATUSES.has(cur.status)
     ) {
-      const own = await this.claimUnbound(cur);
+      const own = await this.claimUnbound(cur, holdWhileUnclear);
       if (own) {
         cur = own;
         claimed = true;
@@ -980,7 +1002,7 @@ export class SubscriptionCheckoutService {
         refuseKeyOfOtherPackage(winner, row.client_user_id, pkg);
         cur = winner;
         if (!cur.stripe_subscription_id && !ENDED_ATTEMPT_STATUSES.has(cur.status)) {
-          const late = await this.claimUnbound(cur);
+          const late = await this.claimUnbound(cur, holdWhileUnclear);
           if (!late) throw inProgress(false);
           cur = late;
           claimed = true;
@@ -995,7 +1017,10 @@ export class SubscriptionCheckoutService {
       if ((await this.retireAttempt(cur)) === 'settled') throw alreadyActive(cur);
       throw attemptExpired('terms_changed');
     }
-    if (claimed || !cur.stripe_subscription_id) return this.mintSubscription(cur, pkg, true);
+    if (claimed || !cur.stripe_subscription_id) {
+      await holdWhileUnclear();
+      return this.mintSubscription(cur, pkg, true);
+    }
 
     // FIX998B — one reuse rule with the quote: a trial attempt past the window is
     // retired as R1-6 does for a new key (never once a card was saved); the app
@@ -1020,6 +1045,7 @@ export class SubscriptionCheckoutService {
         await this.expireAttempt(cur.id);
         throw attemptExpired('timed_out');
       }
+      await holdWhileUnclear();
       return intentResult(cur, pkg, true);
     }
     let sub: StripeSubscriptionCheckoutObject;
@@ -1031,7 +1057,7 @@ export class SubscriptionCheckoutService {
       await this.expireAttempt(cur.id);
       throw attemptExpired('timed_out');
     }
-    return this.finishBound(cur, sub, pkg, `tgp-${cur.idempotency_key}`, true);
+    return this.finishBound(cur, sub, pkg, `tgp-${cur.idempotency_key}`, true, holdWhileUnclear);
   }
 
   /**
@@ -1040,7 +1066,10 @@ export class SubscriptionCheckoutService {
    * than STALE_RESERVATION_MS). Atomic: exactly one request wins and resends
    * the pinned request. null = not claimable (still in flight, bound, ended).
    */
-  private async claimUnbound(row: ClientPurchase): Promise<ClientPurchase | null> {
+  private async claimUnbound(
+    row: ClientPurchase,
+    beforeClaim?: () => Promise<unknown>,
+  ): Promise<ClientPurchase | null> {
     if (row.stripe_subscription_id || row.stripe_client_secret) return null;
     if (row.entitlement_active || row.status !== 'pending') return null;
     const key = row.idempotency_key;
@@ -1050,6 +1079,8 @@ export class SubscriptionCheckoutService {
       row.updated_at instanceof Date &&
       Date.now() - row.updated_at.getTime() > STALE_RESERVATION_MS;
     if (marker !== retryMarker(key) && !stale) return null;
+    // LS-1310-1 B1: a replay's claim leads to a mint; it waits before the row is touched.
+    await beforeClaim?.();
     const res = await this.prisma.clientPurchase.updateMany({
       where: {
         id: row.id,

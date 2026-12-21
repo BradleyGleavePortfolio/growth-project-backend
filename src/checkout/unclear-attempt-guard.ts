@@ -10,13 +10,17 @@
 // phone shows its own "still being set up" notice on both payment steps. Stripe is read outside any
 // lock; under the per-(client, coach) lock the rows are read again, and an attempt that read did not
 // clear holds the start too.
+import { Logger } from '@nestjs/common';
 import type { ClientPurchase, Prisma } from '@prisma/client';
 import { inProgress } from './subscription-errors';
 import {
   OPEN_ATTEMPT_STATUSES,
   STALE_RESERVATION_MS,
+  isResourceMissing,
   type CheckoutState,
 } from './subscription-plan';
+
+const logger = new Logger('UnclearAttemptGuard');
 
 /**
  * Attempts created in the last 24 hours are read: Stripe expires an unpaid `incomplete`
@@ -40,9 +44,12 @@ export interface AttemptReads {
 export interface UnclearAttemptScope {
   clientId: string;
   coachId: string;
-  /** payment-intent: this request's own key (its replays have their own answers). */
+  /** This request's own key: an attempt never waits for itself. */
   exceptKey?: string;
-  /** subscription-intent: this package (decide's step 2 reuses its open attempt). */
+  /**
+   * subscription-intent: this package's subscription attempts (decide's step 2 reuses its open
+   * attempt). A one-time payment of this package is still read (LS-1310-1 B2).
+   */
   exceptPackageId?: string;
 }
 
@@ -83,7 +90,12 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
         },
         // A literal where (KT-2's scan reads it): an unset key or package filters nothing.
         { idempotency_key: { not: scope.exceptKey } },
-        { package_id: { not: scope.exceptPackageId } },
+        {
+          OR: [
+            { package_id: { not: scope.exceptPackageId } },
+            { idempotency_key: { startsWith: `pi-${clientId}-` } },
+          ],
+        },
       ],
     },
     orderBy: { created_at: 'desc' },
@@ -114,10 +126,19 @@ async function mayStillCharge(row: ClientPurchase, reads: AttemptReads): Promise
     }
     const pi = await reads.paymentIntent(id);
     return !(typeof pi.status === 'string' && PI_CANNOT_CHARGE.has(pi.status));
-  } catch {
-    // Unreadable: it may still charge. A wait is better than a second charge.
-    return true;
+  } catch (err) {
+    // C-679-3: Stripe has no such PaymentIntent (404 resource_missing), so it cannot charge.
+    // Anything else unreadable may still charge: a wait is better than a second charge.
+    return !isResourceMissing(err);
   }
+}
+
+/** The hold: one ids-only line (no email, name, amount, secret, key or Stripe id), then the 503. */
+function held(row: ClientPurchase, scope: UnclearAttemptScope) {
+  logger.log(
+    `billing.payment_start_held purchase=${row.id} client=${scope.clientId} coach=${scope.coachId} package=${row.package_id}`,
+  );
+  return inProgress(false);
 }
 
 /**
@@ -131,7 +152,7 @@ export async function refuseWhileAttemptUnclear(
 ): Promise<Map<string, string | null>> {
   const cleared = new Map<string, string | null>();
   for (const row of await unclearAttempts(db, scope)) {
-    if (await mayStillCharge(row, reads)) throw inProgress(false);
+    if (await mayStillCharge(row, reads)) throw held(row, scope);
     cleared.set(row.id, stripeIdOf(row));
   }
   return cleared;
@@ -144,6 +165,6 @@ export async function refuseAttemptStartedSince(
   scope: UnclearAttemptScope,
 ): Promise<void> {
   for (const row of await unclearAttempts(tx, scope)) {
-    if (cleared.get(row.id) !== stripeIdOf(row)) throw inProgress(false);
+    if (cleared.get(row.id) !== stripeIdOf(row)) throw held(row, scope);
   }
 }

@@ -820,7 +820,12 @@ export class CheckoutService {
       }
       const replay = classifyPaymentReplay(existing);
       if (replay.kind === 'finished') throw replay.error;
-      if (replay.kind === 'resume') return this.resumedPayment(replay);
+      if (replay.kind === 'resume') {
+        // LS-1310-1 B1: a kept key hands its payable sheet back only while no other attempt with
+        // this coach may still charge (the plans screen keeps one key per package).
+        await this.refuseWhileUnclear(client.id, pkg.coach_id, purchaseIdempotencyKey);
+        return this.resumedPayment(replay);
+      }
     }
 
     const coach = await this.prisma.user.findUnique({
@@ -869,18 +874,7 @@ export class CheckoutService {
     // may still charge: any package, this one under another key included (a reopen sends a new key).
     // This key's own replays were answered above, or wait for their winner below.
     // Payment-intent takes no lock here (as before): the reservation stays the single-flight gate.
-    await refuseWhileAttemptUnclear(
-      this.prisma,
-      {
-        paymentIntent: (id) => this.stripeConnect.retrievePaymentIntent(id),
-        subscription: (row) => this.subscriptionRead(row),
-      },
-      {
-        clientId: client.id,
-        coachId: coach.id,
-        exceptKey: purchaseIdempotencyKey,
-      },
-    );
+    await this.refuseWhileUnclear(client.id, coach.id, purchaseIdempotencyKey);
 
     // Reserve the idempotency key BEFORE any Stripe call. The unique
     // constraint on `idempotency_key` is the single-flight gate. The
@@ -1027,6 +1021,18 @@ export class CheckoutService {
       }
       throw err;
     }
+  }
+
+  /** PACKAGE-PAY-GUARD-BE: 503 while another attempt of this client with this coach may charge. */
+  private async refuseWhileUnclear(clientId: string, coachId: string, exceptKey: string) {
+    await refuseWhileAttemptUnclear(
+      this.prisma,
+      {
+        paymentIntent: (id) => this.stripeConnect.retrievePaymentIntent(id),
+        subscription: (row) => this.subscriptionRead(row),
+      },
+      { clientId, coachId, exceptKey },
+    );
   }
 
   private resumedPayment(replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>): {
