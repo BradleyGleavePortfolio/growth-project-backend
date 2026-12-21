@@ -41,7 +41,7 @@ export const UNCLEAR_ATTEMPT_WINDOW_MS = 24 * 3600 * 1000;
  * (handed out). While one may still charge, the hold hands out nothing else with the coach, so it
  * stays among them (LS-1320-1 B2).
  */
-export const UNCLEAR_ATTEMPT_READ_LIMIT = 3;
+export const UNCLEAR_ATTEMPT_READ_LIMIT = 10;
 
 /** How a checkout reads an earlier attempt from Stripe. */
 export interface AttemptReads {
@@ -122,7 +122,7 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
     },
     // The most recently handed out first; equal write times fall back to the newest created.
     orderBy: [{ updated_at: 'desc' }, { created_at: 'desc' }],
-    take: UNCLEAR_ATTEMPT_READ_LIMIT,
+    take: UNCLEAR_ATTEMPT_READ_LIMIT + 1,
   });
 }
 
@@ -164,6 +164,14 @@ function held(row: ClientPurchase, scope: UnclearAttemptScope) {
   return inProgress(false);
 }
 
+/** More attempts in the window than the read limit: held unread, one ids-only line, the same 503. */
+function heldUnread(scope: UnclearAttemptScope) {
+  logger.log(
+    `billing.payment_start_held_over_read_limit client=${scope.clientId} coach=${scope.coachId} limit=${UNCLEAR_ATTEMPT_READ_LIMIT}`,
+  );
+  return inProgress(false);
+}
+
 /**
  * Outside any lock: refuse while one of this client's unfinished attempts with this coach may still
  * charge. Returns each attempt read with the Stripe id it was cleared at, for the re-check below.
@@ -173,8 +181,11 @@ export async function refuseWhileAttemptUnclear(
   reads: AttemptReads,
   scope: UnclearAttemptScope,
 ): Promise<Map<string, string | null>> {
+  const rows = await unclearAttempts(db, scope);
+  // LS-1320-2 B1: an attempt left unread could be the one that may still charge.
+  if (rows.length > UNCLEAR_ATTEMPT_READ_LIMIT) throw heldUnread(scope);
   const cleared = new Map<string, string | null>();
-  for (const row of await unclearAttempts(db, scope)) {
+  for (const row of rows) {
     if (await mayStillCharge(row, reads)) throw held(row, scope);
     cleared.set(row.id, stripeIdOf(row));
   }
