@@ -711,8 +711,8 @@ export class CheckoutService {
       });
     }
 
-    // Hard-block unassigned clients, except a paid join (B-PACKAGE-135): only
-    // the paid package their coach code carries (entitlement attaches them).
+    // Hard-block unassigned clients, except a paid join (B-PACKAGE-135, #ALM-E109):
+    // any package the server lists for that code's coach (entitlement attaches them).
     if (!client.coach_id && !(await paidJoinAllowed(this.prisma, client, pkg, input.join_code))) {
       throw new NotFoundException({
         error: 'PACKAGE_NOT_FOUND',

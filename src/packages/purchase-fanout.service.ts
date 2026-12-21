@@ -229,8 +229,9 @@ export class PurchaseFanoutService {
     });
 
     // B-PACKAGE-135 — a paid join completes here: a coachless buyer could only
-    // check out their join code's package (paidJoinAllowed), so this makes them
-    // that coach's client in this tx; a coached client is left alone.
+    // check out a package the server lists for their join code's coach
+    // (paidJoinAllowed, #ALM-E109), so this makes them that coach's client in
+    // this tx; a coached client is left alone.
     const inApp = ctx.entrypoint === 'in_app_hosted' || ctx.entrypoint === 'in_app_ps';
     if (inApp && ctx.clientId && ctx.coachId && typeof tx.user?.updateMany === 'function') {
       // Owner 61a: only the purchase that attaches tells the coach about a

@@ -187,7 +187,8 @@ export class SubscriptionCheckoutService {
     if (!pkg || !pkg.is_active || pkg.archived_at || !pkg.published_at) {
       throw packageUnavailable();
     }
-    // B-PACKAGE-135 — a coachless client may buy only their join code's paid package.
+    // B-PACKAGE-135, #ALM-E109 — a coachless client may buy any package the server lists for
+    // their join code's coach.
     // HOUSE-JOIN-BE — a coached client, their coach's or (house door) the house coach's
     // (never a package with a free trial, #166-6).
     const ownCoachPackage = client.coach_id
