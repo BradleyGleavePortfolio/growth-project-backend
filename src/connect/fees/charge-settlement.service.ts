@@ -14,6 +14,7 @@ import {
   type ChargeAdjustments,
   type ChargeSplit,
 } from '../../payouts-v2/platform-fee.service';
+import { isConnectAccountReadyForSale } from '../connect-readiness';
 import {
   StripeConnectApiService,
   type StripeBalanceTransactionObject,
@@ -677,6 +678,23 @@ export class ChargeSettlementService {
         row,
         chargeId,
         "The selling coach's Stripe account is disconnected; the payout waits until they reconnect.",
+      );
+    }
+    // FIX-1318-2 (B1): "Connect Stripe again" moves the row to a new Express account and clears
+    // deauthorized_at before that account can take a transfer. A sale made on the old account
+    // (stripe_destination_account, its on_behalf_of) waits until the new one is ready by the one
+    // readiness rule; the sweeper retries the row, and the next run after it reads ready pays the
+    // normal split. Only when the account changed: a sale on the seller's current account is
+    // unchanged.
+    if (
+      purchase.stripe_destination_account &&
+      purchase.stripe_destination_account !== seller.stripe_account_id &&
+      !isConnectAccountReadyForSale(seller)
+    ) {
+      return this.markAwaiting(
+        row,
+        chargeId,
+        "The selling coach's new Stripe account cannot take payouts yet; the payout waits until it can.",
       );
     }
 
