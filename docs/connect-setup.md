@@ -108,15 +108,17 @@ step 6 below), in the mode of the destination (live mode for production):
 The owner runs no API call and no command line for this: the operator
 decides how such a destination is made (Stripe's API can set another
 version; in live mode that is a call the operator makes only after the
-owner's go-ahead). In live mode, which live key that call uses is a stop the
-operator settles with the owner first, never a pasted key. The call's answer
-holds the new destination's secret: the operator never prints or keeps it,
-and before anything is saved the owner rolls it with the expiry now
-(`docs/stripe-setup.md` section 7 for its destination, its screen check
-first; nothing uses it yet). Never change a destination's API version or the
-account's default API version without the operator: a destination that uses
-the default follows it, and every event of a destination outside `.acacia`
-then gets a 400.
+owner's go-ahead). Which secret key that call uses (a live key in live mode,
+a test key in test mode) is a stop the operator settles with the owner first,
+never a pasted key. The call's answer holds the new destination's secret: the
+operator never prints or keeps it, and before anything is saved the owner
+rolls it with the expiry now, this once (`docs/stripe-setup.md` section 7
+steps 1 and 2 only, for the new destination, on the webhooks page of its own
+mode, <https://dashboard.stripe.com/test/webhooks> for a test mode one; its
+screen check first; this roll saves nothing, and nothing uses it yet). Never
+change a destination's API version or the account's default API version
+without the operator: a destination that uses the default follows it, and
+every event of a destination outside `.acacia` then gets a 400.
 
 ### 6. Webhook destination for connected accounts
 
@@ -202,8 +204,11 @@ the bank in that time is not a fault.
 > Test mode and live mode use the same endpoint path but never the same
 > server. The production server holds live values and gets only the live-mode
 > destinations; test-mode destinations point at a server that holds test
-> values, never at production (`docs/stripe-setup.md` section 2.2). The server
-> does not read `livemode`: its signing secrets decide which events it takes.
+> values, never at production (`docs/stripe-setup.md` section 2.2), except a
+> test mode replacement that fix step 1 of "Before PR #1316 deploys"
+> (`docs/stripe-setup.md` section 3) makes while production holds test values.
+> The server does not read `livemode`: its signing secrets decide which events
+> it takes.
 > A destination 2 made in live mode also sends the test mode events of
 > connected accounts, signed with its live secret (Stripe's Connect webhooks
 > guide, checked 2026-12-21: a production Connect destination receives "both

@@ -76,10 +76,13 @@ server that holds that mode's values.
 The production server (Fly:
 `https://backend-spring-lake-3890.fly.dev/api/v1/webhooks/stripe`) holds live
 values, so it gets only the live-mode destinations. Test-mode destinations must
-never point at the production server. Point them at a server that holds test
-values: a staging server, if one is set up (this repo defines only the
-production Fly app, in `fly.toml`), or test on a local server with the Stripe
-CLI instead (section 5.2), which needs no test-mode destination.
+never point at the production server, with one exception: while production
+holds test values, fix step 1 of "Before PR #1316 deploys" (section 3) can
+make a test mode replacement that points at it, and the live switch's step 11
+disables it. Point them at a server that holds test values: a staging
+server, if one is set up (this repo defines only the production Fly app, in
+`fly.toml`), or test on a local server with the Stripe CLI instead (section
+5.2), which needs no test-mode destination.
 
 `test/stripe-ready-be-webhooks.spec.ts` fails when server code acts on an
 event type this section does not list. An event type the server does not
@@ -573,28 +576,33 @@ in this order, never another:
 1. Make the replacement first: a new destination in the same Stripe mode as
    the one it replaces (a test mode one on
    <https://dashboard.stripe.com/test/webhooks>, not in live mode), with the
-   same Events from, the same events and the production address, on a
-   version that ends in `.acacia`. The owner makes it with section 2.2's
-   steps 1 to 6 in that mode only when the account's default version ends in
-   `.acacia` (section 2.2, the check before step 1); otherwise the operator
-   makes it through Stripe's API in that mode, in live mode only after the
-   owner's go-ahead. In live mode, which live key that call uses is a stop
-   the operator settles with the owner first, never a pasted key. The call's
+   same Events from, exactly the events section 2.2 step 5 lists for it and
+   the production address, on a version that ends in `.acacia`. The owner
+   makes it with section 2.2's steps 1 to 6 in that mode only when the
+   account's default version ends in `.acacia` (section 2.2, the check before
+   step 1); otherwise the operator makes it through Stripe's API in that
+   mode, in live mode only after the owner's go-ahead. Which secret key that
+   call uses (a live key in live mode, a test key in test mode) is a stop the
+   operator settles with the owner first, never a pasted key. The call's
    answer holds the new destination's secret: the operator never prints or
    keeps it, and before anything is saved the owner rolls it with the expiry
-   now (section 7 for its destination, its screen check first; nothing uses
-   it yet). Its signing secret goes in as section 7 says for its destination
-   only when production holds the old destination's secret now: destination
-   1 of the Stripe mode production holds, or live destination 2. A
-   destination whose secret production does not hold gets no secret saved
-   now, as its events already get a 400: a test mode destination 2 once live
-   destination 2 is in, and any test mode destination after the live switch,
-   need no replacement (step 3 disables them); live destination 1 before the
-   live switch gets its replacement, whose secret the live switch's step 6
-   saves. When a secret was saved, the operator checks that the new
-   destination's **Event deliveries** show Delivered (open one: `200`); the
-   old destination's events then get a 400 (their secret is no longer
-   saved), while the new one carries the same events.
+   now, this once (section 7 steps 1 and 2 only, for the new destination, on
+   the webhooks page of its own mode, its screen check first; this roll saves
+   nothing, and nothing uses it yet). Its signing secret goes in as section 7
+   says for the new destination, on the webhooks page of its own mode
+   (<https://dashboard.stripe.com/test/webhooks> for a test mode one; section
+   7's links open the live mode page), only when production holds the old
+   destination's secret now: destination 1 of the Stripe mode production
+   holds, or live destination 2. A destination whose secret production does
+   not hold gets no secret saved now, as its events already get a 400: a
+   test mode destination 2 once live destination 2 is in, and any test mode
+   destination after the live switch, need no replacement (step 3 disables
+   them); live destination 1 before the live switch gets its replacement,
+   whose secret the live switch's step 6 saves. When a secret was saved, the
+   operator checks that the new destination's **Event deliveries** show
+   Delivered (open one: `200`); the old destination's events then get a 400
+   (their secret is no longer saved), while the new one carries the same
+   events.
 2. The operator resends the events the server refused for their version, if
    PR #1316 was already deployed. No Stripe page says which destination a
    Dashboard **Resend** goes to, so it is not used for this. The dependable
@@ -602,10 +610,10 @@ in this order, never another:
    `stripe events resend <event id> --webhook-endpoint=<new destination id>`,
    with `--live` in live mode and `--account=<coach account id>` for a
    destination 2 event, up to 30 days after the event (Stripe's CLI
-   reference, checked 2026-12-21). It is a live mode call: the operator runs
-   it only after the owner's go-ahead, never as an owner step, then checks
-   that the new destination's **Event deliveries** show those events
-   Delivered.
+   reference, checked 2026-12-21). For a live mode replacement it is a live
+   mode call, which the operator runs only after the owner's go-ahead. It is
+   never an owner step: the operator runs it, then checks that the new
+   destination's **Event deliveries** show those events Delivered.
 3. Only then the owner disables the old destination: on its page, open its
    menu (three dots) and disable it. Never disable it first: Stripe stops
    retrying a disabled destination's events, and does not send again an event
@@ -717,7 +725,9 @@ days, so do steps 4 to 13 the same day.
    coaches their share.
 5. Unless live destination 1 already exists, the owner adds it (section 2.2
    steps 1 to 6).
-6. The owner saves destination 1's signing secret as the `production-secrets`
+6. On <https://dashboard.stripe.com/webhooks> in live mode, the owner clicks
+   destination 1 (Your account; the enabled one on `.acacia`, never a
+   disabled one) and saves its signing secret as the `production-secrets`
    environment secret `STRIPE_WEBHOOK_SECRET` (section 2.2 step 7;
    <https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>).
 7. Unless live destination 2 already exists ("Destination 2 goes live", done
@@ -757,7 +767,9 @@ days, so do steps 4 to 13 the same day.
     production address: open <https://dashboard.stripe.com/test/webhooks> (or
     the sandbox's webhooks page), click that destination, open its menu
     (three dots) and disable it (section 9 step 2). Test mode destinations
-    never point at production (section 2.2).
+    never point at production (section 2.2), except a test mode replacement
+    from fix step 1 of "Before PR #1316 deploys" (above), which this step
+    disables too.
 12. The operator runs **Fly Deploy** for the `main` head (after the backup),
     unless production already runs `main` from PR #1300 on: a build from
     before it does not read `STRIPE_CONNECT_WEBHOOK_SECRET` ("Destination 2
@@ -948,7 +960,8 @@ case for expiring it now is a leaked secret
    sharing it (no screen share, recording or remote session is on; Stripe's
    guide does not say whether **Roll secret** shows the new secret at once):
    open <https://dashboard.stripe.com/webhooks>, click destination 1 (Your
-   account), open its menu (three dots), then click **Roll secret**.
+   account; the enabled one on `.acacia`, never a disabled one), open its
+   menu (three dots), then click **Roll secret**.
 2. For destination 1's current secret, pick a delayed expiry of at least a
    day (Stripe allows up to 7 days), never the choice that expires it now:
    with now, destination 1's events fail until the new value is live.
@@ -967,8 +980,8 @@ case for expiring it now is a leaked secret
    sharing it (no screen share, recording or remote session is on; Stripe's
    guide does not say whether **Roll secret** shows the new secret at once):
    open <https://dashboard.stripe.com/webhooks>, click destination 2
-   (Connected accounts), open its menu (three dots), then click **Roll
-   secret**.
+   (Connected accounts; the enabled one on `.acacia`, never a disabled one),
+   open its menu (three dots), then click **Roll secret**.
 2. For destination 2's current secret, pick a delayed expiry of at least a
    day (Stripe allows up to 7 days), never the choice that expires it now:
    with now, destination 2's events fail until the new value is live.
