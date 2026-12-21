@@ -1456,7 +1456,12 @@ export class ClientBillingService {
 
   // ── 4. Cancel: 2A in dunning, option A otherwise ──────────────────────────
 
-  async cancelPlan(clientUserId: string, purchaseId: string): Promise<CancelPlanResult> {
+  /** `cause` is set only by F1 (LO N1): it labels the renewal-off log line, nothing else. */
+  async cancelPlan(
+    clientUserId: string,
+    purchaseId: string,
+    cause?: 'coach_disconnected',
+  ): Promise<CancelPlanResult> {
     const purchase = await this.prisma.clientPurchase.findFirst({
       where: { id: purchaseId, client_user_id: clientUserId },
       include: { dunning: true },
@@ -1498,12 +1503,15 @@ export class ClientBillingService {
     }
     // A previous 2A request recorded its intent but did not finish: resume.
     if (pending || purchase.dunning?.client_canceled_at) return this.runDunningCancel(purchase);
-    if (!isDelinquent(purchase)) return this.cancelAtPeriodEnd(purchase);
+    if (!isDelinquent(purchase)) return this.cancelAtPeriodEnd(purchase, cause);
     return this.runDunningCancel(purchase);
   }
 
   /** Owner 13:43 option A: access through the paid period, no refund. */
-  private async cancelAtPeriodEnd(purchase: ClientPurchase): Promise<CancelPlanResult> {
+  private async cancelAtPeriodEnd(
+    purchase: ClientPurchase,
+    cause?: 'coach_disconnected',
+  ): Promise<CancelPlanResult> {
     let periodEnd = purchase.current_period_end ?? purchase.access_expires_at;
     if (!purchase.cancel_at_period_end) {
       try {
@@ -1529,6 +1537,7 @@ export class ClientBillingService {
       this.logEvent(`billing.${cancelCause(purchase)}_cancel_scheduled`, {
         purchase_id: purchase.id,
         access_ends_at: periodEnd?.toISOString() ?? null,
+        ...(cause ? { cause } : {}),
       });
     }
     return this.scheduledResult(purchase, periodEnd, false);
@@ -2141,7 +2150,7 @@ export class ClientBillingService {
         const res =
           fence === 'end_now'
             ? await this.runDunningCancel(row)
-            : await this.cancelPlan(row.client_user_id, row.id);
+            : await this.cancelPlan(row.client_user_id, row.id, 'coach_disconnected');
         if (res.outcome === 'scheduled') out.ended += 1;
         else out.ended_now += 1;
         this.logEvent('billing.disconnected_coach_plan_ended', {

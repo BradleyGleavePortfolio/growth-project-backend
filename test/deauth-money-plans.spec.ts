@@ -846,3 +846,34 @@ describe('p12: the guards LS N2 found unpinned', () => {
     },
   );
 });
+
+describe('p13: the renewal-off log line says why (LO N1)', () => {
+  it('F1 adds cause coach_disconnected; a client ending the plan writes the same event without it', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const scheduled = () =>
+      log.mock.calls
+        .map(([m]) => String(m))
+        .filter((m) => m.startsWith('{"event":"billing.client_cancel_scheduled"'))
+        .map((m) => JSON.parse(m) as Row);
+    const line = {
+      event: 'billing.client_cancel_scheduled',
+      purchase_id: 'p13',
+      access_ends_at: PERIOD_END.toISOString(),
+    };
+
+    const at = { created_at: new Date(Date.UTC(2026, 9, 1)) };
+    const w = world();
+    plan(w, 'p13', at);
+    disconnect(w);
+    await endDisconnected(w.billing);
+    expect(scheduled()).toEqual([{ ...line, cause: 'coach_disconnected' }]);
+
+    log.mockClear();
+    const own = world();
+    plan(own, 'p13', at);
+    await own.billing.cancelPlan('client-p13', 'p13');
+    expect(scheduled()).toEqual([line]);
+    // The rows the two paths write are the same.
+    expect(purchase(own, 'p13')).toEqual(purchase(w, 'p13'));
+  });
+});
