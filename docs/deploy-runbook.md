@@ -570,17 +570,20 @@ Full setup lives in `docs/stripe-setup.md`. Operational summary:
      operator runs **Fly Env Sync (operator)** apply
      (staged), then **Fly Secrets Set (operator)**, whose one restart takes
      every value.
-  2. Then confirm every CoachProfile has a Stripe Customer in live mode (the
-     mirror creates one on the first portal-session call for a coach with no
-     saved customer id; a saved test mode id is ruled on in step 1 first;
-     OWNER can trigger this manually).
+  2. Then confirm every CoachProfile has a Stripe Customer in live mode: a
+     coach with no saved customer id gets one when the owner starts the
+     coach's plan (start-subscription); the portal-session call makes none.
+     A saved test mode id is ruled on in step 1 first.
   3. The live destinations point at the production API host
      (`docs/stripe-setup.md` section 2.2).
   4. Env-validation re-runs on that restart. Then the operator runs **Fly
      Deploy** for the `main` head (after the backup) unless production
      already runs `main` from PR #1300 on (a build from before it does not
-     read `STRIPE_CONNECT_WEBHOOK_SECRET`), and checks that both live
-     destinations' **Event deliveries** in Stripe show Delivered (open one:
+     read `STRIPE_CONNECT_WEBHOOK_SECRET`; a head that holds PR #1316,
+     which production does not run yet, is deployed only after "Before PR
+     #1316 deploys" in `docs/stripe-setup.md` section 3 passed), and checks
+     that both live destinations' **Event deliveries** in Stripe show
+     Delivered (open one:
      `200`) and that the boot log shows
      `Stripe Connect platform check passed` (`docs/connect-setup.md`
      step 8). Destination 2's first live event may come later, on the day

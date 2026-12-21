@@ -93,9 +93,13 @@ production: if the page shows a sandbox or test mode, switch it to live mode)
 and, under **API versions**, read the version marked (Default). If it ends in
 `.acacia`, pick it as the API version of each destination (step 4). If it does
 not end in `.acacia`, or no version shows (Default), stop: make no destination
-and tell the operator which version it shows. The owner runs no API call and
-no command line for this; `docs/connect-setup.md` step 5 says why (since PR
-#1316 the server takes only the `.acacia` family).
+and tell the operator which version it shows. The operator then reads which
+versions the API version choice of step 4 offers in live mode (read only,
+nothing saved; Stripe offers the account's default and the latest) and rules
+on the way on; the owner makes no destination until the operator has ruled.
+The owner runs no API call and no command line for this;
+`docs/connect-setup.md` step 5 says why (since PR #1316 the server takes only
+the `.acacia` family).
 
 Steps, in the Stripe Dashboard, once per Stripe mode and its own server: live
 mode for production; test mode only for a server that holds test values. The
@@ -184,7 +188,9 @@ Dashboard names are the ones Stripe's webhooks guide
    4. The operator runs **Fly Deploy** for the `main` head (after the
       backup): step 3 only restarts the build production already runs, and a
       build from before PR #1300 does not read
-      `STRIPE_CONNECT_WEBHOOK_SECRET`.
+      `STRIPE_CONNECT_WEBHOOK_SECRET`. A head that holds PR #1316, which
+      production does not run yet, is deployed only after "Before PR #1316
+      deploys" (section 3) passed.
    5. The operator opens destination 2's **Event deliveries** tab and checks
       that new events show Delivered (open one: `200`).
 
@@ -448,7 +454,10 @@ Make it at the live switch (below), in one sitting:
    step 10 has passed, no server uses this key yet: do that runbook's steps 1
    to 3 (roll and save), ask for no separate workflow run, and the switch's
    own step 10 carries it.
-9. If the key is lost before it is saved: on the same page, open the key's
+9. To roll the key (it is lost before it is saved, or the live switch's step
+   10 or 13 sends you here), first do step 1's check: no one else can see the
+   screen and nothing is recording or sharing it. Then, on
+   <https://dashboard.stripe.com/apikeys> in live mode, open the key's
    menu (three dots), pick **Rotate key**, the expiration **Now**, then
    **Rotate API key**. Save the new key as steps 7 and 8 say, but before
    leaving the page, in **Add a note** write where it is saved (for example,
@@ -509,7 +518,9 @@ and the first one then fails every event).
    before the live switch, and the live switch's wait for PR #1313 (its first
    step) ends after it.
 4. The operator runs **Fly Deploy** for the `main` head (the batch deploy,
-   after the backup, `docs/deploy-runbook.md`). Step 3 only restarts the
+   after the backup, `docs/deploy-runbook.md`). A head that holds PR #1316,
+   which production does not run yet, is deployed only after "Before PR
+   #1316 deploys" (below) passed. Step 3 only restarts the
    build production already runs, and a build from before PR #1300 does not
    read `STRIPE_CONNECT_WEBHOOK_SECRET` (on 2026-12-21 production still ran
    such a build).
@@ -550,7 +561,8 @@ the operator deploys only when every one passes:
    webhooks page). In each, click every destination whose endpoint is the
    production address: destination 1 (Events from **Your account**) and
    destination 2 (Events from **Connected accounts**).
-2. On each destination's page, read its API version. Change nothing.
+2. On each destination's page, read its API version. Change nothing. If the
+   page shows no API version, it does not pass: tell the operator.
 3. Tell the operator, for each destination, its mode, its Events from and its
    API version (a version is not secret). It passes when the version ends in
    `.acacia`.
@@ -558,16 +570,31 @@ the operator deploys only when every one passes:
 If one does not pass, the operator does not deploy PR #1316, and the fix goes
 in this order, never another:
 
-1. Make the replacement first: a new destination with the same Events from,
-   the same events and the production address, on a version that ends in
-   `.acacia`. The owner makes it with section 2.2's steps only when the
-   account's default version ends in `.acacia` (section 2.2, the check before
-   step 1); otherwise the operator makes it through Stripe's API, a live mode
-   call, only after the owner's go-ahead. Its signing secret goes in as
-   section 7 says for its destination, and the operator checks that its
-   **Event deliveries** show Delivered (open one: `200`). The old
-   destination's events then get a 400 (their secret is no longer saved),
-   while the new one carries the same events.
+1. Make the replacement first: a new destination in the same Stripe mode as
+   the one it replaces (a test mode one on
+   <https://dashboard.stripe.com/test/webhooks>, not in live mode), with the
+   same Events from, the same events and the production address, on a
+   version that ends in `.acacia`. The owner makes it with section 2.2's
+   steps 1 to 6 in that mode only when the account's default version ends in
+   `.acacia` (section 2.2, the check before step 1); otherwise the operator
+   makes it through Stripe's API in that mode, in live mode only after the
+   owner's go-ahead. In live mode, which live key that call uses is a stop
+   the operator settles with the owner first, never a pasted key. The call's
+   answer holds the new destination's secret: the operator never prints or
+   keeps it, and before anything is saved the owner rolls it with the expiry
+   now (section 7 for its destination, its screen check first; nothing uses
+   it yet). Its signing secret goes in as section 7 says for its destination
+   only when production holds the old destination's secret now: destination
+   1 of the Stripe mode production holds, or live destination 2. A
+   destination whose secret production does not hold gets no secret saved
+   now, as its events already get a 400: a test mode destination 2 once live
+   destination 2 is in, and any test mode destination after the live switch,
+   need no replacement (step 3 disables them); live destination 1 before the
+   live switch gets its replacement, whose secret the live switch's step 6
+   saves. When a secret was saved, the operator checks that the new
+   destination's **Event deliveries** show Delivered (open one: `200`); the
+   old destination's events then get a 400 (their secret is no longer
+   saved), while the new one carries the same events.
 2. The operator resends the events the server refused for their version, if
    PR #1316 was already deployed. No Stripe page says which destination a
    Dashboard **Resend** goes to, so it is not used for this. The dependable
@@ -633,7 +660,7 @@ days, so do steps 4 to 13 the same day.
    - `TeamSubCoachAssignment`: `stripe_subscription_item_id`
    - `CoachPackage`: `stripe_price_id`, `stripe_product_id`, `recurring_stripe_price_id`
    - `GuestCheckout`: `stripe_payment_intent_id`, `stripe_customer_id`, `stripe_subscription_id`
-   - `ConnectCustomer`: `stripe_customer_id`
+   - `ConnectCustomer`: `stripe_customer_id`, `default_payment_method_id`
    - `ClientPurchase`: `stripe_checkout_session_id`, `stripe_payment_intent_id`, `stripe_subscription_id`, `stripe_customer_id`, `stripe_destination_account`
    - `PackageTrialNotice`: `stripe_event_id`
    - `PackageTrialConflict`: `stripe_subscription_id`
@@ -648,9 +675,10 @@ days, so do steps 4 to 13 the same day.
    - `PayoutMethod`: `stripe_external_account_id`
    - `ChargeRefund`: `stripe_refund_id`, `stripe_charge_id`, `transfer_reversal_stripe_id`
    - `PartialRefundDecision`: `stripe_refund_id`
-   - `ChargeDispute`: `stripe_dispute_id`, `stripe_charge_id`, `transfer_reversal_stripe_id`
+   - `ChargeDispute`: `stripe_dispute_id`, `stripe_charge_id`, `transfer_reversal_stripe_id`, `balance_transaction_id`
    - `CoachCreditPackPurchase`: `stripe_checkout_session_id`, `stripe_invoice_id`, `stripe_payment_intent_id`
    - `MarketplaceConnectEvent`: `stripe_event_id`, `stripe_account_id`
+   - `CronLease`: `cursor` of the row `sfee-invoice-backfill-cursor` (the last Stripe invoice id the paid-invoice backfill read)
 
    The server reuses a saved id with no mode check (`ensureCustomer` and
    `ensurePriceForPackage` in `src/checkout/checkout.service.ts`,
@@ -733,7 +761,9 @@ days, so do steps 4 to 13 the same day.
 12. The operator runs **Fly Deploy** for the `main` head (after the backup),
     unless production already runs `main` from PR #1300 on: a build from
     before it does not read `STRIPE_CONNECT_WEBHOOK_SECRET` ("Destination 2
-    goes live" step 4).
+    goes live" step 4). A head that holds PR #1316, which production does
+    not run yet, is deployed only after "Before PR #1316 deploys" (above)
+    passed.
 13. The operator checks that both live destinations' **Event deliveries**
     show Delivered (open one: `200`), and reads the boot log for
     `Stripe Connect platform check passed` (`docs/connect-setup.md` step 8).
@@ -1035,7 +1065,9 @@ disruptive:
    needs a new key ("Make the live secret key", section 3).
 4. **Roll back the deploy.** The operator reverts the change on `main` and
    runs **Fly Deploy** for the new `main` head (the forward-only house path,
-   `.github/workflows/fly-deploy.yml`). The mirror tables remain (Prisma
+   `.github/workflows/fly-deploy.yml`). A head that holds PR #1316, which
+   production does not run yet, is deployed only after "Before PR #1316
+   deploys" (section 3) passed. The mirror tables remain (Prisma
    migrations are forward-compatible) but the routes disappear.
 
 > Do **not** drop the mirror tables on rollback — they are the only

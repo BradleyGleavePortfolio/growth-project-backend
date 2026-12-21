@@ -99,15 +99,24 @@ step 6 below), in the mode of the destination (live mode for production):
 3. If it ends in `.acacia`, pick it as the API version of each destination
    you make.
 4. If it does not end in `.acacia`, or no version shows (Default), stop: make
-   no destination and tell the operator which version it shows.
+   no destination and tell the operator which version it shows. The operator
+   then reads which versions a new destination's API version choice offers
+   in live mode (`docs/stripe-setup.md` section 2.2; read only, nothing
+   saved; Stripe offers the account's default and the latest) and rules on
+   the way on; the owner makes no destination until the operator has ruled.
 
 The owner runs no API call and no command line for this: the operator
 decides how such a destination is made (Stripe's API can set another
 version; in live mode that is a call the operator makes only after the
-owner's go-ahead). Never change a destination's API version or the account's
-default API version without the operator: a destination that uses the
-default follows it, and every event of a destination outside `.acacia` then
-gets a 400.
+owner's go-ahead). In live mode, which live key that call uses is a stop the
+operator settles with the owner first, never a pasted key. The call's answer
+holds the new destination's secret: the operator never prints or keeps it,
+and before anything is saved the owner rolls it with the expiry now
+(`docs/stripe-setup.md` section 7 for its destination, its screen check
+first; nothing uses it yet). Never change a destination's API version or the
+account's default API version without the operator: a destination that uses
+the default follows it, and every event of a destination outside `.acacia`
+then gets a 400.
 
 ### 6. Webhook destination for connected accounts
 
@@ -168,7 +177,9 @@ it now, whatever Stripe mode production holds:
    goes live" step 3).
 4. The operator runs **Fly Deploy** for the `main` head (after the backup):
    step 3 only restarts the build production already runs, and a build from
-   before PR #1300 refuses destination 2's events with a 400.
+   before PR #1300 refuses destination 2's events with a 400. A head that
+   holds PR #1316, which production does not run yet, is deployed only after
+   "Before PR #1316 deploys" (`docs/stripe-setup.md` section 3) passed.
 5. The operator opens destination 2's **Event deliveries** tab and checks that
    new events show Delivered (open one: `200`).
 
@@ -222,8 +233,10 @@ The owner runs no command here. The server checks that Connect is on only
 when it starts, so the operator restarts it the house way: the **Fly Secrets
 Set (operator)** run of the live switch (`docs/stripe-setup.md` section 3)
 restarts it, and otherwise the operator runs the **Fly Deploy** workflow for
-the current `main` head (after the backup, `docs/deploy-runbook.md`). Then the
-operator reads the boot log.
+the current `main` head (after the backup, `docs/deploy-runbook.md`). A head
+that holds PR #1316, which production does not run yet, is deployed only
+after "Before PR #1316 deploys" (`docs/stripe-setup.md` section 3) passed.
+Then the operator reads the boot log.
 
 Expected boot log line:
 
