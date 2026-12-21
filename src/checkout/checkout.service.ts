@@ -1057,7 +1057,9 @@ export class CheckoutService {
       ephemeralIdempotencyKey,
     );
     // It may have finished while the key was minted: then its own answer, never its sheet.
-    const now = await this.prisma.clientPurchase.findUnique({ where: { id: row.id } });
+    const now = await this.prisma.clientPurchase.findUnique({
+      where: { idempotency_key: row.idempotency_key },
+    });
     const again = now ? classifyPaymentReplay(now) : null;
     if (again?.kind === 'finished') throw again.error;
     if (again?.kind !== 'resume') throw finishedPaymentReplay(now?.status ?? 'expired');
