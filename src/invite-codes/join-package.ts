@@ -10,6 +10,7 @@ import { isFreeOffer } from '../packages/packages.service';
 // no signed coach agreement needed. Free (a $0 package, or a free / prepaid
 // code) -> granted at once via the $0 grant path; paid -> the existing in-app
 // checkout, coachless until the purchase's entitlement attaches them.
+// #ALM-E109: a paid join also lists the coach's other usable paid packages (`options`) to pick.
 
 export const GETTING_STARTED_PACKAGE_NAME = 'Getting started';
 
@@ -48,6 +49,11 @@ export type JoinOutcome = {
   coach: { id: string; first_name: string };
   /** The stored code; the app sends it as `join_code` to the checkout for a paid join. */
   code: string;
+  /**
+   * #ALM-E109 — checkout_required only: every package this code may buy, `package` first, then
+   * the coach's other usable paid packages oldest first, each with its quote. Absent when granted.
+   */
+  options?: JoinPackageView[];
 };
 
 function usable(pkg: CoachPackage | null, coachId: string): pkg is CoachPackage {
@@ -82,6 +88,24 @@ export async function findJoinPackage(
     orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
   });
   return usable(first, coachId) ? first : null;
+}
+
+/** #ALM-E109 — a package a paid join lists and its checkout accepts: usable and not free. */
+export function isJoinOption(pkg: CoachPackage | null, coachId: string): boolean {
+  return usable(pkg, coachId) && !isFreeOffer(pkg);
+}
+
+/** #ALM-E109 — a paid join's options: its package, then the coach's others, oldest first. */
+export async function findJoinOptions(
+  db: PackageDb,
+  coachId: string,
+  first: CoachPackage,
+): Promise<CoachPackage[]> {
+  const rows = await db.coachPackage.findMany({
+    where: { coach_id: coachId, is_active: true, archived_at: null, published_at: { not: null } },
+    orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+  });
+  return [first, ...rows.filter((r) => r.id !== first.id && isJoinOption(r, coachId))];
 }
 
 /** Step 3: the coach's free "Getting started" package, published so it can be joined at once. */

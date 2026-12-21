@@ -224,6 +224,10 @@ function makePrisma(seed: {
               p.coach_id === where.coach_id && p.is_active && !p.archived_at && !!p.published_at,
           ) ?? null,
       ),
+      // #ALM-E109 findJoinOptions: the coach's usable packages (seed order = oldest first).
+      findMany: jest.fn(async ({ where }: { where: Where }) =>
+        [...packages.values()].filter((p) => matches(p, where)),
+      ),
       create: jest.fn(async ({ data }: { data: Omit<PkgRow, 'id' | 'duration_periods'> }) => {
         const row: PkgRow = { id: `pkg-new-${packages.size}`, duration_periods: null, ...data };
         packages.set(row.id, row);
@@ -1245,7 +1249,7 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
     });
   });
 
-  it('paid: checkout_required, NOT attached (no seat, no ledger); checkout allowed for that package only; the purchase attaches', async () => {
+  it("paid: checkout_required, NOT attached (no seat, no ledger); checkout allowed for the coach's paid packages; the purchase attaches", async () => {
     const prisma = fixtures();
     const { inviteCodes } = await build(prisma);
     bindRow(prisma, PKG_PAID);
@@ -1274,7 +1278,7 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
       true,
     );
     expect(await paidJoinAllowed(db, me, { id: PKG_PARTNER, coach_id: COACH }, 'GP-ROW001')).toBe(
-      false,
+      true,
     );
     expect(await paidJoinAllowed(db, me, { id: PKG_PAID, coach_id: COACH }, undefined)).toBe(false);
     expect(await paidJoinAllowed(db, me, { id: PKG_FREE, coach_id: COACH }, PARTNER_CODE)).toBe(

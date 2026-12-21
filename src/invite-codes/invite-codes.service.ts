@@ -28,7 +28,9 @@ import {
 import {
   coachFirstName,
   createGettingStartedPackage,
+  findJoinOptions,
   findJoinPackage,
+  isJoinOption,
   joinGrantMode,
   joinPackageView,
   type JoinOutcome,
@@ -332,7 +334,8 @@ export function inviteCodeRowLifecycle(
  * B-PACKAGE-135 — the checkout's one exception to "buy only from your own
  * coach": a client with NO coach may buy the PAID package their coach code
  * carries (a code that takes a new signup, for this person; no coach plan
- * check, owner TM-P1). Else false: the caller keeps its non-leaking 404.
+ * check, owner TM-P1), or (#ALM-E109) any other package that join lists
+ * (isJoinOption). Else false: the caller keeps its non-leaking 404.
  */
 export async function paidJoinAllowed(
   prisma: PrismaService,
@@ -367,7 +370,9 @@ export async function paidJoinAllowed(
     }
     if (coachId !== pkg.coach_id) return false;
     const joinPkg = await findJoinPackage(prisma, coachId, picked.package_id);
-    return !!joinPkg && joinPkg.id === pkg.id && joinGrantMode(joinPkg, picked) === 'none';
+    if (!joinPkg || joinGrantMode(joinPkg, picked) !== 'none') return false;
+    if (joinPkg.id === pkg.id) return true;
+    return isJoinOption(await prisma.coachPackage.findUnique({ where: { id: pkg.id } }), coachId);
   }
   return false;
 }
@@ -388,6 +393,8 @@ type AttachTarget = { code: string; packageId: string | null; grantMode: InviteG
 type JoinPlan = {
   join: JoinOutcome;
   pkg: CoachPackage;
+  /** #ALM-E109 — a paid join's options (`pkg` first); [] when granted. */
+  options: CoachPackage[];
   binding: CodeBinding & { package_id: string };
 };
 
@@ -1270,6 +1277,7 @@ export class InviteCodesService {
     const mode = joinGrantMode(pkg, picked);
     return {
       pkg,
+      options: mode === 'none' ? await findJoinOptions(this.prisma, target.coachId, pkg) : [],
       binding: {
         kind: target.kind,
         coach_id: target.coachId,
@@ -1312,11 +1320,21 @@ export class InviteCodesService {
       });
       return { grant: outcome ? { ...outcome, package_id: plan.pkg.id } : null, join: plan.join };
     }
+    // #ALM-E109: any of the join's options held = granted, answered with the package held.
     const held = await this.prisma.clientPurchase.findFirst({
-      where: { client_user_id: userId, package_id: plan.pkg.id, entitlement_active: true },
-      select: { id: true },
+      where: {
+        client_user_id: userId,
+        package_id: { in: plan.options.map((o) => o.id) },
+        entitlement_active: true,
+      },
+      select: { package_id: true },
+      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
     });
-    if (held) return { grant: null, join: { ...plan.join, status: 'granted' } };
+    const heldPkg = held && plan.options.find((o) => o.id === held.package_id);
+    if (heldPkg) {
+      const pkg = joinPackageView(heldPkg, 'none');
+      return { grant: null, join: { ...plan.join, status: 'granted', package: pkg } };
+    }
     return { grant: null, join: await this.withQuote(userId, plan) };
   }
 
@@ -1327,12 +1345,18 @@ export class InviteCodesService {
    * needs a coach, like the join checkout. Read fresh on every call.
    */
   private async withQuote(userId: string, plan: JoinPlan): Promise<JoinOutcome> {
-    if (!this.trials) return plan.join;
+    const view = (r: CoachPackage) => joinPackageView(r, 'none');
+    if (!this.trials) return { ...plan.join, options: plan.options.map(view) };
     const now = new Date();
-    const offers = await this.trials.offersForClient(userId, [plan.pkg]);
-    const open = await resumableAttempts(this.prisma, userId, [plan.pkg.id], now);
-    const quote = packageQuote(plan.pkg, offers.get(plan.pkg.id), now, open.get(plan.pkg.id));
-    return { ...plan.join, package: { ...plan.join.package, quote } };
+    const offers = await this.trials.offersForClient(userId, plan.options);
+    const ids = plan.options.map((r) => r.id);
+    const open = await resumableAttempts(this.prisma, userId, ids, now);
+    const quoteOf = (r: CoachPackage) => packageQuote(r, offers.get(r.id), now, open.get(r.id));
+    return {
+      ...plan.join,
+      package: { ...plan.join.package, quote: quoteOf(plan.pkg) },
+      options: plan.options.map((r) => ({ ...view(r), quote: quoteOf(r) })),
+    };
   }
 
   /** C01 — post-commit, never-throwing grant for a bound code. */
