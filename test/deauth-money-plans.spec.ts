@@ -27,7 +27,8 @@ type Row = Record<string, unknown>;
 type Ended = { ended: number; ended_now: number; failed: number };
 
 const DAY = 86_400_000;
-const PERIOD_END = new Date(Date.now() + 20 * DAY);
+// Whole seconds, as Stripe returns a period end.
+const PERIOD_END = new Date(Math.floor((Date.now() + 20 * DAY) / 1000) * 1000);
 const sec = (d: Date) => Math.floor(d.getTime() / 1000);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const stub = (v: unknown): any => v;
@@ -491,7 +492,10 @@ describe('p8: the 5-minute plan step runs it', () => {
     expect(order).toContain('disconnected');
 
     order.length = 0;
-    billing.endPlansOfDisconnectedCoaches.mockRejectedValueOnce(new Error('db down'));
+    billing.endPlansOfDisconnectedCoaches.mockImplementationOnce(async () => {
+      order.push('disconnected');
+      throw new Error('db down');
+    });
     await expect(reconciler.handleMovedPlans()).resolves.toBeUndefined();
     expect(order).toEqual(['move', 'leaving', 'disconnected']);
     expect(lines(error)).toContain('disconnected coach plans: fatal error');
