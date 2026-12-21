@@ -1,0 +1,5 @@
+test/auth-google-account-check.spec.ts
+test/c13-fix-round.spec.ts
+test/auth-signup-role-choice.spec.ts
+test/auth-apple.spec.ts
+test/auth-apple-mobile-contract.spec.ts
