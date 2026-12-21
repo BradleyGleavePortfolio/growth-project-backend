@@ -38,9 +38,18 @@ function stripeApiVersionVerdict(version: string): 'accepted' | 'old' | 'refused
   return date < accepted.firstVersion ? 'old' : 'refused';
 }
 
-// A short quoted value for a log line (the event body is never logged).
+// A short quoted value for a log line (the event body is never logged): any
+// type is cut to 64 characters, and a value with no text form (a signed body
+// can hold an object whose toString is not a function) is named by its type,
+// so the line never throws and never runs long (LS-1316-1 N2).
 function logValue(value: unknown): string {
-  return JSON.stringify(typeof value === 'string' ? value.slice(0, 64) : String(value));
+  let text: string;
+  try {
+    text = typeof value === 'string' ? value : String(value);
+  } catch {
+    text = `[${Array.isArray(value) ? 'array' : typeof value}]`;
+  }
+  return JSON.stringify(text.slice(0, 64));
 }
 
 // POST /v1/webhooks/stripe — receives Stripe webhook events.
