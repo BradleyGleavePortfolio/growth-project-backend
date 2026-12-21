@@ -311,10 +311,12 @@ export class ConnectService {
     }
   }
 
-  // Called on account.application.deauthorized. The row stays but is marked
-  // deauthorized; the coach must reconnect (a new create call wipes the
-  // timestamp via createAccountForCoach upgrade flow, but for v1 the owner
-  // intervenes manually).
+  // Called on account.application.deauthorized. The row stays, marked
+  // deauthorized, with charges and payouts off; Stripe reads no longer write
+  // to it (syncFromStripe's guard and writeMirror's condition, LS-1319-1 C1).
+  // While it is marked, the coach's money is held and plans end (the
+  // DEAUTH-MONEY-BE job). "Connect Stripe again" (createOnboardingLink) makes
+  // the coach a new Express account and moves the row to it, clearing the mark.
   async markDeauthorized(stripeAccountId: string): Promise<void> {
     const row = await this.prisma.connectAccount.findUnique({
       where: { stripe_account_id: stripeAccountId },
