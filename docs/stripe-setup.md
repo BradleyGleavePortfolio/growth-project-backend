@@ -92,11 +92,14 @@ Steps, once per Stripe mode (test, then live), in the Stripe Dashboard:
    on the server the same way, and no one shares a signing secret in chat, a
    PR or a ticket. With `STRIPE_CONNECT_WEBHOOK_SECRET` unset the server
    checks only the platform secret, so destination 2's events are refused.
-7. The three server values `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and
-   `STRIPE_CONNECT_WEBHOOK_SECRET` must all come from the same Stripe mode
-   (test or live) and are changed together; destination 2's events get a 400
-   until `STRIPE_CONNECT_WEBHOOK_SECRET` is set, so set it right after adding
-   destination 2.
+7. These server values must all come from the same Stripe mode (test or
+   live) and are changed together: `STRIPE_SECRET_KEY`,
+   `STRIPE_PUBLISHABLE_KEY` (the server hands it to the app and to the web
+   pay page with every client payment), `STRIPE_WEBHOOK_SECRET`,
+   `STRIPE_CONNECT_WEBHOOK_SECRET` and, during a signing-secret rotation
+   ("Webhook secret rotation", section 6), `STRIPE_WEBHOOK_SECRET_NEXT`.
+   Destination 2's events get a 400 until `STRIPE_CONNECT_WEBHOOK_SECRET` is
+   set, so set it right after adding destination 2.
 
 #### Destination 1: Your account (platform events)
 

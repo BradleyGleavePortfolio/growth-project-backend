@@ -90,6 +90,15 @@ signing secret is `STRIPE_CONNECT_WEBHOOK_SECRET` on the server (the owner
 sets it the same way as `STRIPE_WEBHOOK_SECRET`; no one shares it in chat, a
 PR or a ticket).
 
+These server values must all come from the same Stripe mode (test or live)
+and are changed together: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
+`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` and, during a
+signing-secret rotation, `STRIPE_WEBHOOK_SECRET_NEXT` (`docs/stripe-setup.md`
+section 2.2 step 7).
+
+Stripe usually holds a new connected account's first payout for some days, so
+a coach's first payout that has not reached the bank yet is not a fault.
+
 > Test mode and live mode webhooks both route through the same backend
 > endpoint. Both modes process identically — `livemode` is intentionally
 > not branched on.
