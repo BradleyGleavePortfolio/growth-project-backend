@@ -334,9 +334,11 @@ export function packageQuote(
 const quoteLog = new Logger('PackageQuote');
 
 /**
- * CODE-PACKAGES-FOLLOWUP-BE — a list's quotes, each row on its own: a row whose quote throws (a
- * cadence that overflows a date, for one) is left out with one warning naming only its package
- * id, so one malformed package never fails the rest. The quote rule stays the caller's.
+ * CODE-PACKAGES-FOLLOWUP-BE — a list's quotes, each row on its own: a row whose quote overflows a
+ * date (RangeError, a malformed cadence) is left out with one warning naming only its package id
+ * and the error's class, so one malformed package never fails the rest. MONEY-FOLLOWUP-BE: any
+ * other error still fails the list, so a later bug shows instead of a package quietly missing.
+ * The quote rule stays the caller's.
  */
 export function quoteEach<T extends { id: string }>(
   rows: readonly T[],
@@ -345,11 +347,33 @@ export function quoteEach<T extends { id: string }>(
   return rows.flatMap((row) => {
     try {
       return [{ row, quote: quoteOf(row) }];
-    } catch {
-      quoteLog.warn(`package quote failed, left out of the list: package=${row.id}`);
+    } catch (err) {
+      if (!(err instanceof RangeError)) throw err;
+      quoteLog.warn(
+        `package quote failed, left out of the list: package=${row.id} error=${err.name}`,
+      );
       return [];
     }
   });
+}
+
+/**
+ * MONEY-FOLLOWUP-BE (b#1305 follow-up 6) — a key belongs to the client and the package it started
+ * (B-679-2). A row read back after waiting for a race's winner that another package (or coach, or
+ * client) holds under this key is answered keyOtherPlan(), never with that row's payment.
+ */
+export function refuseKeyOfOtherPackage(
+  row: Pick<ClientPurchase, 'client_user_id' | 'package_id' | 'coach_user_id'>,
+  clientId: string,
+  pkg: Pick<CoachPackage, 'id' | 'coach_id'>,
+): void {
+  if (
+    row.client_user_id !== clientId ||
+    row.package_id !== pkg.id ||
+    row.coach_user_id !== pkg.coach_id
+  ) {
+    throw keyOtherPlan();
+  }
 }
 
 @Injectable()
@@ -875,6 +899,8 @@ export class CheckoutService {
           message: 'The previous attempt for this payment failed. Please try again.',
         });
       }
+      // MONEY-FOLLOWUP-BE: the winner may have started another package with this key.
+      refuseKeyOfOtherPackage(winner, client.id, pkg);
       // B-661-2: the winner's payment may have finished (and its credentials
       // been erased) while this request waited: answer that, never "in
       // progress", and never return credentials of a finished payment.

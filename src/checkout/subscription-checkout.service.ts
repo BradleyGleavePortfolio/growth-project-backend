@@ -22,7 +22,12 @@ import {
 } from '../packages/trials/trial-checkout-capability';
 import { PrismaService } from '../prisma.service';
 import { paidJoinAllowed } from '../invite-codes/invite-codes.service';
-import { CheckoutService, isFreePackage, isRecurringPackage } from './checkout.service';
+import {
+  CheckoutService,
+  isFreePackage,
+  isRecurringPackage,
+  refuseKeyOfOtherPackage,
+} from './checkout.service';
 import { errorLabel } from './error-label';
 import { houseJoinToBuy } from './plan-renewal/house-join';
 import {
@@ -938,6 +943,8 @@ export class SubscriptionCheckoutService {
       } else {
         const winner = await this.waitForSecret(cur.idempotency_key);
         if (!winner) throw inProgress(true);
+        // MONEY-FOLLOWUP-BE: the key may have been reserved again, for another package.
+        refuseKeyOfOtherPackage(winner, row.client_user_id, pkg);
         cur = winner;
         if (!cur.stripe_subscription_id && !ENDED_ATTEMPT_STATUSES.has(cur.status)) {
           const late = await this.claimUnbound(cur);
@@ -1153,6 +1160,8 @@ export class SubscriptionCheckoutService {
       // Stripe: wait for it and return the same Subscription.
       const winner = await this.waitForSecret(cur.idempotency_key);
       if (!winner || ENDED_ATTEMPT_STATUSES.has(winner.status)) return null;
+      // MONEY-FOLLOWUP-BE: the key may have been reserved again, for another package.
+      refuseKeyOfOtherPackage(winner, clientId, pkg);
       if (winner.stripe_client_secret && winner.stripe_subscription_id) {
         return intentResult(winner, pkg, true);
       }
