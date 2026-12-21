@@ -1,8 +1,5 @@
 import { AuthService } from '../src/auth/auth.service';
-import {
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { AnalyticsService } from '../src/analytics/analytics.service';
 
 // AuthService.appleAuth (POST /auth/apple).
@@ -36,7 +33,7 @@ const makeAnalyticsMock = () =>
     capture: jest.fn(),
     identify: jest.fn(),
     onModuleDestroy: jest.fn(),
-  } as unknown as AnalyticsService);
+  }) as unknown as AnalyticsService;
 
 const makeAuditMock = () =>
   ({ write: jest.fn(async () => {}), list: jest.fn(async () => []) }) as any;
@@ -100,8 +97,7 @@ jest.mock('@supabase/supabase-js', () => {
     createClient: jest.fn(() => ({
       auth: {
         // Filled in per test via (service as any)._supaForTest.
-        signInWithIdToken: (...args: any[]) =>
-          (globalThis as any).__appleSupaSignIn?.(...args),
+        signInWithIdToken: (...args: any[]) => (globalThis as any).__appleSupaSignIn?.(...args),
         // googleAuth path also creates clients — provide a no-op default.
         getUser: jest.fn(),
         signInWithPassword: jest.fn(),
@@ -119,9 +115,9 @@ describe('AuthService.appleAuth', () => {
 
   it('returns 503 when APPLE_AUDIENCES is not configured', async () => {
     const { service } = buildService({ configured: false });
-    await expect(
-      service.appleAuth('any-token'),
-    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.appleAuth('any-token')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
   });
 
   it('rejects tokens that fail local jose verification with 401 (no Supabase round-trip)', async () => {
@@ -132,9 +128,7 @@ describe('AuthService.appleAuth', () => {
     const supaSignIn = jest.fn();
     (globalThis as any).__appleSupaSignIn = supaSignIn;
 
-    await expect(service.appleAuth('forged-token')).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    await expect(service.appleAuth('forged-token')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(supaSignIn).not.toHaveBeenCalled();
     expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
   });
@@ -159,14 +153,13 @@ describe('AuthService.appleAuth', () => {
       error: { message: 'invalid token' },
     });
 
-    await expect(service.appleAuth('token')).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    await expect(service.appleAuth('token')).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('creates a new user on first contact and returns tokens + is_new_user=true', async () => {
-    const { service, appleVerifierMock, prismaMock, analyticsMock } =
-      buildService({ configured: true });
+    const { service, appleVerifierMock, prismaMock, analyticsMock } = buildService({
+      configured: true,
+    });
     appleVerifierMock.verify.mockResolvedValue({
       sub: 'apple-sub-1',
       email: 'jane@example.com',
@@ -315,8 +308,9 @@ describe('AuthService.appleAuth', () => {
   });
 
   it('attaches an invite code in the same call when supplied', async () => {
-    const { service, appleVerifierMock, prismaMock, inviteCodesMock } =
-      buildService({ configured: true });
+    const { service, appleVerifierMock, prismaMock, inviteCodesMock } = buildService({
+      configured: true,
+    });
     appleVerifierMock.verify.mockResolvedValue({
       sub: 'apple-sub-1',
       email: 'jane@example.com',
@@ -355,17 +349,15 @@ describe('AuthService.appleAuth', () => {
     inviteCodesMock.attachUserToCoachByCode.mockResolvedValue({});
 
     const result = await service.appleAuth('token', 'Jane Doe', 'GP-ABC123');
-    expect(inviteCodesMock.attachUserToCoachByCode).toHaveBeenCalledWith(
-      'local-1',
-      'GP-ABC123',
-    );
+    expect(inviteCodesMock.attachUserToCoachByCode).toHaveBeenCalledWith('local-1', 'GP-ABC123');
     expect(result.invite_attached).toBe(true);
     expect(result.user.coach_id).toBe('coach-1');
   });
 
   it('returns invite_attached=false (non-fatal) when invite code attach fails', async () => {
-    const { service, appleVerifierMock, prismaMock, inviteCodesMock } =
-      buildService({ configured: true });
+    const { service, appleVerifierMock, prismaMock, inviteCodesMock } = buildService({
+      configured: true,
+    });
     appleVerifierMock.verify.mockResolvedValue({
       sub: 'apple-sub-1',
       email: 'jane@example.com',
@@ -391,9 +383,7 @@ describe('AuthService.appleAuth', () => {
       coach_id: null,
       supabase_id: 'supa-user-1',
     });
-    inviteCodesMock.attachUserToCoachByCode.mockRejectedValue(
-      new Error('not found'),
-    );
+    inviteCodesMock.attachUserToCoachByCode.mockRejectedValue(new Error('not found'));
 
     const result = await service.appleAuth('token', 'Jane Doe', 'GP-NOPE');
     expect(result.invite_attached).toBe(false);
@@ -457,9 +447,7 @@ describe('AuthService.getSignupPolicy — google provider (Audit #4 P1)', () => 
     const prismaMock: any = { user: { findUnique: jest.fn() } };
     const googleVerifierMock = {
       isConfigured: jest.fn(() => googleConfigured),
-      getAudiences: jest.fn(() =>
-        googleConfigured ? ['test.apps.googleusercontent.com'] : [],
-      ),
+      getAudiences: jest.fn(() => (googleConfigured ? ['test.apps.googleusercontent.com'] : [])),
       verify: jest.fn(),
     } as any;
     return new AuthService(
