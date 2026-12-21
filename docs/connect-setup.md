@@ -15,8 +15,7 @@ plan (`/CONNECT_MASTER_PLAN.md`). Phase 1 ships:
 - Stripe webhook handlers for `account.updated`, `capability.updated`,
   `account.application.deauthorized`.
 
-The backend will refuse to register the routes (every endpoint returns
-503) until the Stripe Connect platform itself is enabled. This is the
+The backend will refuse to register the routes (every endpoint returns 503) until the Stripe Connect platform itself is enabled. This is the
 "real or flagged, never fake" gate — no mocked Connect state is ever
 returned.
 
@@ -79,34 +78,38 @@ will not break anything (webhooks carry the version we requested), but
 operators reading the dashboard will see slightly different payload
 shapes.
 
-### 6. Webhook endpoint — add Connect events
+### 6. Webhook destination for connected accounts
 
-The backend already exposes a single Stripe webhook endpoint at
-`POST /api/v1/webhooks/stripe` with HMAC signature verification and
-dual-secret support (see `docs/stripe-setup.md` §6).
-
-Phase 1 adds three event types. In Stripe Dashboard →
-**Developers → Webhooks → [the TGP endpoint] → Add events**, subscribe
-to:
-
-- `account.updated`
-- `capability.updated`
-- `account.application.deauthorized`
+Coach account events (`account.updated`, `capability.updated`,
+`account.application.deauthorized`) and coach bank payouts (`payout.*`)
+happen on each coach's connected account, so the platform destination never
+receives them. Add the second event destination, **Connected accounts**,
+exactly as `docs/stripe-setup.md` section 2.2 lists it (destination 2). It
+points at the same endpoint, `POST /api/v1/webhooks/stripe`, and its own
+signing secret is `STRIPE_CONNECT_WEBHOOK_SECRET` on the server (the owner
+sets it the same way as `STRIPE_WEBHOOK_SECRET`; no one shares it in chat, a
+PR or a ticket).
 
 > Test mode and live mode webhooks both route through the same backend
 > endpoint. Both modes process identically — `livemode` is intentionally
 > not branched on.
 
-### 7. Set the Fly secrets
+### 7. Return and refresh addresses: nothing to set
 
-```bash
-fly secrets set \
-  STRIPE_CONNECT_REFRESH_URL=https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/refresh \
-  STRIPE_CONNECT_RETURN_URL=https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/return
-```
+The server builds both Stripe Connect addresses itself from the Fly app name
+(`FLY_APP_NAME`, which Fly sets on every machine), so the owner sets nothing:
 
-(Use `https://` URLs in dev if you're hitting the backend from a
-browser; the Stripe-hosted onboarding webview accepts any absolute URL.)
+- return: `https://<FLY_APP_NAME>.fly.dev/api/v1/connect/onboarding/return`
+- refresh: `https://<FLY_APP_NAME>.fly.dev/api/v1/connect/onboarding/refresh`
+
+In production that is `https://backend-spring-lake-3890.fly.dev/...`. Both
+pages hand the coach straight back to the app
+(`tgp://connect/onboarding/return` and `tgp://connect/onboarding/refresh`).
+`STRIPE_CONNECT_RETURN_URL` and `STRIPE_CONNECT_REFRESH_URL` stay unset; a
+value set there wins, but only an https URL (anything else answers 503). With
+neither a setting nor `FLY_APP_NAME` (local runs, tests), the onboarding-link
+routes answer 503 `configuration_missing` as before. One resolver serves the
+boot check and both routes: `src/connect/connect-onboarding-urls.ts`.
 
 ### 8. Redeploy and verify
 

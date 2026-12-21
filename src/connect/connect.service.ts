@@ -1,15 +1,8 @@
-import {
-  ConflictException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { ConnectAccount } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import {
-  StripeConnectApiError,
-  StripeConnectApiService,
-} from './stripe-connect-api.service';
+import { requireConnectOnboardingUrls } from './connect-onboarding-urls';
+import { StripeConnectApiError, StripeConnectApiService } from './stripe-connect-api.service';
 
 // ConnectService is the system of record for ConnectAccount rows.
 //
@@ -76,8 +69,7 @@ export class ConnectService {
         charges_enabled: !!stripeAccount.charges_enabled,
         payouts_enabled: !!stripeAccount.payouts_enabled,
         details_submitted: !!stripeAccount.details_submitted,
-        requirements_due:
-          (stripeAccount.requirements as object | null | undefined) ?? undefined,
+        requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
         disabled_reason: this.extractDisabledReason(stripeAccount),
       },
     });
@@ -85,18 +77,21 @@ export class ConnectService {
   }
 
   // Mint a one-time hosted onboarding link. Caller (mobile app) opens it.
+  // `createIfMissing` (the Get paid route): make the coach's Express account
+  // first when there is none, after the address check below.
   async createOnboardingLink(
     coachUserId: string,
+    opts: { createIfMissing?: boolean } = {},
   ): Promise<{ url: string; expires_at: number }> {
-    const row = await this.requireRow(coachUserId);
-    const refreshUrl = this.requireUrlEnv(
-      'STRIPE_CONNECT_REFRESH_URL',
-      process.env.STRIPE_CONNECT_REFRESH_URL,
-    );
-    const returnUrl = this.requireUrlEnv(
-      'STRIPE_CONNECT_RETURN_URL',
-      process.env.STRIPE_CONNECT_RETURN_URL,
-    );
+    // STRIPE-READY-BE: the addresses first (built from FLY_APP_NAME when unset,
+    // connect-onboarding-urls.ts), so a missing or bad one answers 503 before
+    // anything is read or made: never an unused Express account.
+    const { refreshUrl, returnUrl } = requireConnectOnboardingUrls();
+    const row =
+      opts.createIfMissing &&
+      !(await this.prisma.connectAccount.findUnique({ where: { coach_user_id: coachUserId } }))
+        ? await this.createAccountForCoach(coachUserId)
+        : await this.requireRow(coachUserId);
     // Idempotency key bucketed per coach + connected account + 5-minute window
     // so retried RPC calls (mobile flaky network) reuse the same Stripe row.
     // Stripe account_links expire in ~5 min so a fresh bucket every 5 min keeps
@@ -115,9 +110,7 @@ export class ConnectService {
   // Mint an Express Dashboard login link. Stripe rejects this until the
   // account has `charges_enabled: true`, so we pre-check and throw a clean
   // 409 instead of bubbling Stripe's 400.
-  async createDashboardLoginLink(
-    coachUserId: string,
-  ): Promise<{ url: string }> {
+  async createDashboardLoginLink(coachUserId: string): Promise<{ url: string }> {
     const row = await this.requireRow(coachUserId);
     if (!row.charges_enabled) {
       throw new ConflictException({
@@ -135,9 +128,7 @@ export class ConnectService {
   // the same write the account.updated webhook makes, so the coach's screen
   // and the checkout payout gate agree even if that webhook never arrives
   // (B-COND-1). A failed Stripe read keeps the saved status.
-  async getStatusForCoach(
-    coachUserId: string,
-  ): Promise<ConnectAccountView | null> {
+  async getStatusForCoach(coachUserId: string): Promise<ConnectAccountView | null> {
     const row = await this.prisma.connectAccount.findUnique({
       where: { coach_user_id: coachUserId },
     });
@@ -245,8 +236,7 @@ export class ConnectService {
         charges_enabled: !!stripeAccount.charges_enabled,
         payouts_enabled: !!stripeAccount.payouts_enabled,
         details_submitted: !!stripeAccount.details_submitted,
-        requirements_due:
-          (stripeAccount.requirements as object | null | undefined) ?? undefined,
+        requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
         disabled_reason: this.extractDisabledReason(stripeAccount),
       },
     });
@@ -261,9 +251,7 @@ export class ConnectService {
       where: { stripe_account_id: stripeAccountId },
     });
     if (!row) {
-      this.logger.warn(
-        `markDeauthorized: no ConnectAccount mirror for ${stripeAccountId}`,
-      );
+      this.logger.warn(`markDeauthorized: no ConnectAccount mirror for ${stripeAccountId}`);
       return;
     }
     await this.prisma.connectAccount.update({
@@ -290,22 +278,9 @@ export class ConnectService {
     return row;
   }
 
-  private requireUrlEnv(name: string, value: string | undefined): string {
-    const v = (value ?? '').trim();
-    if (!v) {
-      throw new StripeConnectApiError(
-        `${name} is unset — Stripe Connect onboarding links cannot be issued. Set it in env (mobile deep link or HTTPS URL).`,
-        503,
-        'configuration_missing',
-        'configuration_error',
-      );
-    }
-    return v;
-  }
-
-  private extractDisabledReason(
-    account: { requirements?: Record<string, unknown> | null },
-  ): string | null {
+  private extractDisabledReason(account: {
+    requirements?: Record<string, unknown> | null;
+  }): string | null {
     const req = account.requirements;
     if (!req || typeof req !== 'object') return null;
     const r = (req as Record<string, unknown>)['disabled_reason'];

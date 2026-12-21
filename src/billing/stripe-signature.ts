@@ -83,10 +83,7 @@ export function verifyStripeSignature(opts: {
   // Normalize: merge single + plural inputs into one ordered, de-duplicated
   // list. Empty strings are dropped so a half-rotated env (secrets=[real, ''])
   // doesn't accidentally accept all signatures via the empty-secret HMAC.
-  const candidateSecrets = [
-    ...(opts.secret ? [opts.secret] : []),
-    ...(opts.secrets ?? []),
-  ]
+  const candidateSecrets = [...(opts.secret ? [opts.secret] : []), ...(opts.secrets ?? [])]
     .map((s) => s?.trim())
     .filter((s): s is string => !!s && s.length > 0);
   // Preserve first-seen order while de-duplicating.
@@ -126,9 +123,7 @@ export function verifyStripeSignature(opts: {
   // n is the number of configured secrets (<=2 in practice) and m is the
   // number of v1 entries (1 in practice).
   for (const secret of uniqueSecrets) {
-    const expected = createHmac('sha256', secret)
-      .update(signedPayload, 'utf8')
-      .digest('hex');
+    const expected = createHmac('sha256', secret).update(signedPayload, 'utf8').digest('hex');
     const expectedBuf = Buffer.from(expected, 'hex');
     for (const v1 of v1List) {
       let candidateBuf: Buffer;
@@ -148,16 +143,23 @@ export function verifyStripeSignature(opts: {
   throw new StripeSignatureError('No matching signature');
 }
 
-// Resolve the configured webhook secrets from env. Supports two shapes:
+// Resolve the configured webhook secrets from env. Supports three shapes:
 //   - STRIPE_WEBHOOK_SECRET (single — legacy / steady state)
 //   - STRIPE_WEBHOOK_SECRET_NEXT (the incoming secret during rotation)
+//   - STRIPE_CONNECT_WEBHOOK_SECRET (STRIPE-READY-BE, optional): the signing
+//     secret of the second Stripe event destination, the one that listens to
+//     connected accounts (account.*, capability.updated, payout.*). Stripe
+//     gives that destination its own secret; unset = only the platform
+//     secrets above are checked.
 // Both may be set during a rotation window; either alone is also valid.
 // Returns the ordered, de-duplicated, trim-cleaned list. Empty strings are
 // stripped so a half-set env var does not bypass HMAC verification.
-export function resolveStripeWebhookSecrets(
-  env: NodeJS.ProcessEnv = process.env,
-): string[] {
-  const candidates = [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_WEBHOOK_SECRET_NEXT]
+export function resolveStripeWebhookSecrets(env: NodeJS.ProcessEnv = process.env): string[] {
+  const candidates = [
+    env.STRIPE_WEBHOOK_SECRET,
+    env.STRIPE_WEBHOOK_SECRET_NEXT,
+    env.STRIPE_CONNECT_WEBHOOK_SECRET,
+  ]
     .map((s) => (typeof s === 'string' ? s.trim() : ''))
     .filter((s) => s.length > 0);
   return Array.from(new Set(candidates));

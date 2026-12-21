@@ -229,6 +229,13 @@ export const ENV_RULES: EnvRule[] = [
       'Incoming Stripe webhook signing secret during a zero-downtime rotation. When set alongside STRIPE_WEBHOOK_SECRET, a webhook request is accepted if it verifies under EITHER secret. Leave unset in steady state. See docs/stripe-setup.md §6 for the rotation runbook.',
   },
   {
+    name: 'STRIPE_CONNECT_WEBHOOK_SECRET',
+    tier: 'optional',
+    default: 'unset → only STRIPE_WEBHOOK_SECRET (and _NEXT) are checked',
+    reason:
+      'STRIPE-READY-BE: signing secret of the second Stripe event destination, the one that listens to connected accounts (account.updated, capability.updated, account.application.deauthorized, payout.paid/failed/canceled; docs/stripe-setup.md 2.2). It points at the same /api/v1/webhooks/stripe endpoint; a request is accepted if it verifies under any configured secret. Never logged.',
+  },
+  {
     name: 'STRIPE_PRICE_ID_FITNESS',
     tier: 'feature',
     reason:
@@ -1861,8 +1868,10 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'FLY_APP_NAME',
     tier: 'optional',
-    default: 'unset → SOC2 snapshot omits app/releases',
-    reason: 'Fly app name (set by Fly at runtime) for the SOC2 evidence snapshot.',
+    default:
+      'unset → SOC2 snapshot omits app/releases, and the Stripe Connect return and refresh addresses are not built',
+    reason:
+      'Fly app name (set by Fly at runtime) for the SOC2 evidence snapshot, and the host of the Stripe Connect return and refresh addresses when STRIPE_CONNECT_RETURN_URL / STRIPE_CONNECT_REFRESH_URL are unset.',
   },
   {
     name: 'FLY_MACHINE_ID',
@@ -1893,14 +1902,18 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'STRIPE_CONNECT_REFRESH_URL',
     tier: 'feature',
-    default: 'unset → POST /v1/connect/accounts/onboarding-link returns 503',
-    reason: 'Stripe Connect onboarding refresh URL.',
+    default:
+      'unset → built from FLY_APP_NAME: https://<FLY_APP_NAME>.fly.dev/api/v1/connect/onboarding/refresh; with neither, both onboarding-link routes return 503',
+    reason:
+      'Stripe Connect onboarding refresh URL (where Stripe sends a coach whose link expired). https only; a set value wins over the built one, any other value is refused (503). One resolver: src/connect/connect-onboarding-urls.ts.',
   },
   {
     name: 'STRIPE_CONNECT_RETURN_URL',
     tier: 'feature',
-    default: 'unset → POST /v1/connect/accounts/onboarding-link returns 503',
-    reason: 'Stripe Connect onboarding return URL.',
+    default:
+      'unset → built from FLY_APP_NAME: https://<FLY_APP_NAME>.fly.dev/api/v1/connect/onboarding/return; with neither, both onboarding-link routes return 503',
+    reason:
+      'Stripe Connect onboarding return URL (where Stripe sends a coach after Express onboarding). https only; a set value wins over the built one, any other value is refused (503). One resolver: src/connect/connect-onboarding-urls.ts.',
   },
   {
     name: 'STRIPE_PRICE_GROWTH',
