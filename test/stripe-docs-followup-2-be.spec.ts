@@ -1,0 +1,498 @@
+/**
+ * STRIPE-DOCS-FOLLOWUP-2-BE (item 23, #ALM-E130, #ALM-E128, #ALM-E129): the
+ * Stripe steps the owner follows to switch payments to live mode stay true
+ * after PR #1316 (the server takes only events of its pinned API version
+ * family) and the third review round of PR #1312. Doc pins only; no product
+ * code changes.
+ *
+ * V1 (b#1316 follow-up 3) connect-setup step 5 no longer says a version move
+ *    "will not break anything": the server takes only its pinned family, any
+ *    other version gets a 400 on every event, and the owner never changes a
+ *    destination's or the account's default version without the operator.
+ * V2 (LO-1316-2 N1, LS-1316-1 C2/C3) the account's default API version is
+ *    checked, by a direct link, before either destination is made; in the
+ *    family it is picked, otherwise the owner stops and tells the operator.
+ *    stripe-setup 2.2's API version step and each destination 2 order agree.
+ * V3 (b#1316 owner check) before PR #1316 deploys, every destination that
+ *    sends to production reads the pinned family; the fix order is a
+ *    replacement first, then the resend, then the old one disabled; a resend
+ *    by Stripe's CLI is an operator step with the owner's go-ahead.
+ * V4 (LS-1312-3 C3, LO-1312-3 N4) destination 2's true mode rule; live mode
+ *    in 2.2 step 1; live switch step 9's skip names step 7; destination 2's
+ *    last check names a time and a person.
+ * V5 (LO-1312-3 C1, LS-1312-3 C1) the refusal remedies point at the right
+ *    fix; no live switch sentence can be read as expiring other live keys.
+ * V6 (LS-1312-3 C2, LO-1312-3 N1) the test-mode ids check names every table
+ *    and column that holds a Stripe id, with a count each.
+ * V7 (LS-1312-3 C5, LO-1312-3 N2) live switch step 1 names PR #1313's own
+ *    save and has no way to start without the mode check.
+ * V8 (LO-1312-3 C2, LS-1312-3 C4) the meaning mutations that stayed green
+ *    (W-when, W-after, ids-nowait, restricted-ok, X1, X1b, X2, X3, X4, X9,
+ *    X10, X11, X12) now go red.
+ * V9 (N items, Stripe lines only) platform-not-enabled remedy, deploy-runbook
+ *    section 6 step 4, rotation through the production-secrets environment,
+ *    the 400 row, README's deploy step, a value seen mid-switch, links in
+ *    connect-setup steps 2 to 5, and the disconnect record after PR #1315.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+/** Markdown with every run of whitespace made one space, so wrapping never matters. */
+const flat = (s: string): string => s.replace(/\s+/g, ' ');
+
+/** The text of one Markdown section, heading included, to the next heading of the same or a higher level. */
+function section(doc: string, heading: RegExp): string {
+  const lines = doc.split('\n');
+  const start = lines.findIndex((l) => heading.test(l));
+  expect([String(heading), start >= 0]).toEqual([String(heading), true]);
+  const level = (lines[start].match(/^#+/) as RegExpMatchArray)[0].length;
+  const end = lines.findIndex(
+    (l, i) =>
+      i > start && /^#+ /.test(l) && (l.match(/^#+/) as RegExpMatchArray)[0].length <= level,
+  );
+  return lines.slice(start, end === -1 ? undefined : end).join('\n');
+}
+
+/** The top-level numbered steps of a Markdown text, each with its indented lines. */
+function steps(text: string): string[] {
+  const out: string[] = [];
+  let cur: string[] | null = null;
+  for (const line of text.split('\n')) {
+    if (/^\d+\. /.test(line)) {
+      if (cur) out.push(cur.join('\n'));
+      cur = [line];
+    } else if (cur && (line === '' || /^\s/.test(line))) {
+      cur.push(line);
+    } else if (cur) {
+      out.push(cur.join('\n'));
+      cur = null;
+    }
+  }
+  if (cur) out.push(cur.join('\n'));
+  return out;
+}
+
+/** Index of each pattern in `text`; each must be found. */
+function positions(text: string, patterns: RegExp[]): number[] {
+  return patterns.map((p) => {
+    const at = text.search(p);
+    expect([String(p), at >= 0]).toEqual([String(p), true]);
+    return at;
+  });
+}
+
+/** The positions rise: the patterns appear in the order given. */
+function inOrder(where: string, at: number[]): void {
+  expect([where, at]).toEqual([where, [...at].sort((a, b) => a - b)]);
+}
+
+/** Whole sentences of a flat text: split only after a full stop. */
+const sentencesOf = (text: string): string[] => text.split(/(?<=\.)\s+(?=[A-Z(`"*])/);
+
+/** The one whole sentence that holds a pattern's first match; it must be found. */
+function sentenceWith(where: string, text: string, p: RegExp): string {
+  const s = sentencesOf(text).find((x) => p.test(x));
+  expect([where, String(p), s !== undefined]).toEqual([where, String(p), true]);
+  return s as string;
+}
+
+/** Every pattern matches the text. */
+function holdsAll(where: string, text: string, patterns: RegExp[]): void {
+  for (const p of patterns)
+    expect([where, String(p), p.test(text)]).toEqual([where, String(p), true]);
+}
+
+/** The text of a destination 2 place before its step 1. */
+function beforeStep1(where: string, text: string): string {
+  const at = text.search(/\b1\. Add destination 2/);
+  expect([where, at > 0]).toEqual([where, true]);
+  return text.slice(0, at);
+}
+
+const WORKBENCH = 'https://dashboard.stripe.com/workbench/overview';
+const WEBHOOKS = 'https://dashboard.stripe.com/webhooks';
+const TEST_WEBHOOKS = 'https://dashboard.stripe.com/test/webhooks';
+/** A command a doc could put in an owner step. */
+const COMMAND = /`(?:stripe|curl|fly|flyctl|gh) [a-z-]/;
+
+/** Every column of prisma/schema.prisma that holds a Stripe id, by model. */
+function stripeIdColumns(): Map<string, string[]> {
+  const schema = read('prisma/schema.prisma');
+  const out = new Map<string, string[]>();
+  let model = '';
+  for (const line of schema.split('\n')) {
+    const m = line.match(/^model (\w+) \{/);
+    if (m) model = m[1];
+    const f = line.match(/^\s+([a-z_]*stripe_[a-z_]*(?:id|account))\s/);
+    // Two more columns hold a Stripe id without "stripe" in the name.
+    const extra =
+      (model === 'ChargeSettlement' && /^\s+reconcile_dispute_id\s/.test(line)) ||
+      (model === 'ClientBillingOperation' && /^\s+setup_intent_id\s/.test(line));
+    const name = f ? f[1] : extra ? line.trim().split(/\s+/)[0] : null;
+    if (model && name) out.set(model, [...(out.get(model) ?? []), name]);
+  }
+  return out;
+}
+
+describe('STRIPE-DOCS-FOLLOWUP-2-BE: the live mode steps stay true after PR #1316 and round 3', () => {
+  const setup = read('docs/stripe-setup.md');
+  const connect = read('docs/connect-setup.md');
+  const runbook = read('docs/deploy-runbook.md');
+  const readme = read('README.md');
+  const s22 = () => section(setup, /^### 2\.2 /);
+  const step2 = (n: number) => flat(steps(s22())[n - 1] ?? '');
+  /** The text of 2.2 before its own step 1. */
+  const s22Lead = () => flat(s22().split(/\n1\. /)[0]);
+  const connectStep = (n: number) => flat(section(connect, new RegExp(`^### ${n}\\. `)));
+  const goesLive = () => flat(section(setup, /^#### Destination 2 goes live/));
+  const liveRaw = () => steps(section(setup, /^#### The live switch/));
+  const live = () => liveRaw().map(flat);
+  const setIndex = (l: string[]) =>
+    l.findIndex((s) => /runs \*\*Fly Secrets Set \(operator\)\*\*/.test(s));
+  /** Each destination 2 order, from its step 1 to its end, as numbered items. */
+  const orders = (): Array<[string, string[]]> => {
+    const items = (raw: string) =>
+      raw
+        .slice(raw.search(/\n\s*1\. Add destination 2/))
+        .split(/\n(?=\s*\d+\. )/)
+        .map(flat)
+        .filter((s) => /^\s*\d+\. /.test(s));
+    return [
+      ['stripe-setup 2.2 step 8', items(steps(s22())[7] ?? '')],
+      ['stripe-setup section 3', items(section(setup, /^#### Destination 2 goes live/))],
+      ['connect-setup step 6', items(section(connect, /^### 6\. /))],
+    ];
+  };
+  const leadIns = (): Array<[string, string]> => [
+    ['stripe-setup 2.2 step 8', beforeStep1('2.2 step 8', step2(8))],
+    ['stripe-setup section 3', beforeStep1('section 3', goesLive())],
+    ['connect-setup step 6', beforeStep1('connect step 6', connectStep(6))],
+  ];
+
+  it('V1 connect-setup step 5: only the pinned family is taken, any other version is a 400 on every event, no version change without the operator', () => {
+    const step5 = connectStep(5);
+    expect(step5).not.toMatch(/will not break anything/);
+    expect(step5).not.toMatch(/webhooks carry the version we requested/);
+    expect(step5).toMatch(/`2024-09-30\.acacia`/);
+    const only = sentenceWith('connect step 5', step5, /takes only events/);
+    holdsAll('family', only, [/\bfamily\b/, /`\.acacia`/, /PR #1316/]);
+    const other = sentenceWith('connect step 5', step5, /any other (?:API )?version/);
+    holdsAll('400', other, [/\b400\b/, /every event/]);
+    const never = sentenceWith('connect step 5', step5, /[Nn]ever change/);
+    holdsAll('never change', never, [
+      /destination's (?:API )?version/,
+      /account's default (?:API )?version/,
+      /without the operator/,
+    ]);
+  });
+
+  it('V2 the default API version is checked by link before either destination is made; in the family it is picked, otherwise the owner stops', () => {
+    const places: Array<[string, string]> = [
+      ['connect-setup step 5', connectStep(5)],
+      ['stripe-setup 2.2 before step 1', s22Lead()],
+    ];
+    for (const [where, text] of places) {
+      holdsAll(where, text, [new RegExp(WORKBENCH.replace(/[./]/g, '\\$&')), /\(Default\)/]);
+      const pick = sentenceWith(where, text, /If it ends in `\.acacia`/);
+      holdsAll(where, pick, [/\bpick it\b/, /each destination/]);
+      const stop = sentenceWith(where, text, /(?:does not|doesn't) end in `\.acacia`/);
+      holdsAll(where, stop, [/\bstop\b/, /no destination/, /tell the operator/]);
+      expect([where, text]).toEqual([where, expect.stringMatching(/no API call and no command/)]);
+      expect([where, COMMAND.test(text)]).toEqual([where, false]);
+    }
+    // The check comes before the first destination is made in each doc.
+    const c = connect.indexOf(WORKBENCH);
+    expect([c > 0, c < connect.search(/^### 6\. /m)]).toEqual([true, true]);
+    const s = s22();
+    expect([s.indexOf(WORKBENCH) > 0, s.indexOf(WORKBENCH) < s.search(/\n1\. /)]).toEqual([
+      true,
+      true,
+    ]);
+    // 2.2's API version step says the same: the default when in the family,
+    // never the latest, otherwise stop.
+    const step4 = step2(4);
+    holdsAll('2.2 step 4', step4, [
+      /`2024-09-30\.acacia`/,
+      /ends in `\.acacia`/,
+      /\bstop\b/,
+      /tell the operator/,
+      /[Nn]ever[^.]*latest/,
+    ]);
+    // Each destination 2 order says it at its step 1 (the stop goes to the
+    // operator without the words R3 keeps for step 2).
+    for (const [where, list] of orders()) {
+      holdsAll(where, list[0] ?? '', [/`\.acacia`/, /\bstop\b/, /operator/]);
+      expect([where, /tell the operator/.test(list[0] ?? '')]).toEqual([where, false]);
+    }
+  });
+
+  it('V3 before PR #1316 deploys, every destination that sends to production reads the family; the fix is replacement, resend, then disable', () => {
+    const raw = section(setup, /^#### .*PR #1316 deploys/);
+    const text = flat(raw);
+    holdsAll('owner check', text, [
+      new RegExp(WEBHOOKS.replace(/[./]/g, '\\$&') + '\\b'),
+      new RegExp(TEST_WEBHOOKS.replace(/[./]/g, '\\$&')),
+      /\*\*Your account\*\*/,
+      /\*\*Connected accounts\*\*/,
+      /`2024-09-30\.acacia`/,
+      /production address/,
+      /stripe_webhook_api_version_refused/,
+    ]);
+    const deploy = sentenceWith('owner check', text, /\*\*Fly Deploy\*\*/);
+    expect(deploy).toMatch(/every one|all of them|each one/);
+    // The fix order: a replacement on the right version first, then the
+    // resend, then the old destination disabled; never disabled first.
+    inOrder(
+      'fix order',
+      positions(text, [
+        /[Mm]ake the replacement[^.]*first/,
+        /stripe events resend/,
+        /disables? the old destination/,
+      ]),
+    );
+    expect(text).toMatch(/[Nn]ever disable[^.]*first/);
+    expect(text).toMatch(/[Nn]o Stripe page says which destination[^.]*\*\*Resend\*\*/);
+    // A CLI resend is the operator's, a live mode call, with the owner's
+    // go-ahead first; no owner step holds a command.
+    const list = steps(raw).map(flat);
+    const resend = list.find((s) => /stripe events resend/.test(s)) as string;
+    holdsAll('resend step', resend, [/^\d+\. The operator/, /owner's go-ahead/, /live mode/]);
+    for (const s of list.filter((x) => COMMAND.test(x)))
+      expect([s.slice(0, 60), /^\d+\. The operator/.test(s)]).toEqual([s.slice(0, 60), true]);
+    // Section 10's 4xx row and deploy-runbook's 400 row name the refusal.
+    const row10 = flat(section(setup, /^## 10\. /));
+    expect(sentenceWith('section 10', row10, /api_version_refused/)).toMatch(/PR #1316/);
+  });
+
+  it('V4 destination 2 mode rule, live mode at 2.2 step 1, step 9 skips only with step 7, and the last check names a time and a person', () => {
+    // Stripe's Connect webhooks guide: a live mode Connect destination also
+    // gets connected accounts' test mode events; a sandbox needs its own.
+    for (const [where, text] of [
+      ['stripe-setup 2.2', flat(s22())],
+      ['connect-setup step 6', connectStep(6)],
+    ] as const) {
+      expect([where, text]).toEqual([
+        where,
+        expect.stringMatching(
+          /[Dd]estination 2 made in live mode also (?:sends|gets)[^.]*test mode events/,
+        ),
+      ]);
+      expect([where, text]).toEqual([where, expect.stringMatching(/sandbox[^.]*its own/)]);
+    }
+    // The safety reason in "Destination 2 goes live" covers test mode events too.
+    expect(beforeStep1('section 3', goesLive())).toMatch(/test mode event/);
+    // 2.2 step 1 (used by "Destination 2 goes live") switches to live mode.
+    expect(step2(1)).toMatch(/sandbox or test mode[^.]*switch it to live mode/);
+    for (const [where, list] of orders())
+      expect([where, list[0] ?? '']).toEqual([where, expect.stringMatching(/live mode/)]);
+    // Step 9's skip names step 7 (X10).
+    const l = live();
+    const sync = l.findIndex((s) => /\*\*Fly Env Sync \(operator\)\*\*/.test(s));
+    const skips = sentencesOf(l[sync] ?? '').filter((s) => /\b[Ss]kip/.test(s));
+    expect(skips.length).toBeGreaterThan(0);
+    for (const s of skips) expect([s, /only when step 7 was skipped/.test(s)]).toEqual([s, true]);
+    // Destination 2's first live check: who and when.
+    for (const [where, text] of [
+      ['live switch last step', l[l.length - 1] ?? ''],
+      ['"Destination 2 goes live" step 5', orders()[1][1][4] ?? ''],
+    ]) {
+      const s = sentenceWith(where, text, /first coach/);
+      holdsAll(where, s, [
+        /[Tt]he operator/,
+        /on the day/,
+        /destination 2's \*\*Event deliveries\*\*/,
+      ]);
+    }
+  });
+
+  it('V5 each refusal remedy points at the fix that works; no sentence reads as expiring other live keys', () => {
+    const l = live();
+    const set = setIndex(l);
+    const step10 = l[set] ?? '';
+    expect(step10).not.toMatch(/from the page the error names \(step 4 or step 8/);
+    expect(
+      sentenceWith('step 10', step10, /`STRIPE_PUBLISHABLE_KEY`[^.]*saves that key again/),
+    ).toMatch(/https:\/\/dashboard\.stripe\.com\/apikeys/);
+    const secret = sentenceWith('step 10', step10, /never shows[^.]*again/);
+    holdsAll('step 10 secret key', secret, [
+      /`STRIPE_SECRET_KEY`/,
+      /"Make the live secret key" step 9/,
+    ]);
+    // Step 13: the reason in the log picks the fix; "platform not enabled"
+    // with any other answer is Connect, never a new key (LS N1).
+    const last = l[l.length - 1] ?? '';
+    expect(last).not.toMatch(/Then the owner makes a new key/);
+    const platform = sentenceWith('step 13', last, /platform not enabled/);
+    holdsAll('platform not enabled', platform, [/connect-setup\.md`? steps 1 to 4/, /no new key/]);
+    // Step 4: no other key is saved as the secret key, and none is expired.
+    const keyStep = l.find((s) => /Make the live secret key/.test(s)) as string;
+    expect(keyStep).not.toMatch(/Keep no other key/);
+    expect(keyStep).toMatch(/(?:Do not|never) (?:expire|delete)[^.]*another[^.]*key/i);
+    // X4: no live switch sentence tells anyone to expire or delete other keys.
+    for (const s of sentencesOf(l.join(' ')).filter((x) =>
+      /\b(?:expire|delete)\b[^.]*\b(?:other|another)\b[^.]*\bkeys?\b/i.test(x),
+    ))
+      expect([s, /\b(?:not|never)\b/i.test(s)]).toEqual([s, true]);
+  });
+
+  it('V6 the test mode ids check names every table and column that holds a Stripe id, with a count each', () => {
+    const l = live();
+    const at = l.findIndex((s) => /saved while production held test values/.test(s));
+    expect(at).toBeGreaterThanOrEqual(0);
+    const raw = liveRaw()[at];
+    expect(flat(raw)).toMatch(/count of rows/);
+    expect(flat(raw)).toMatch(/`prisma\/schema\.prisma`/);
+    const named = new Map<string, string[]>();
+    for (const b of raw
+      .split(/\n\s+- /)
+      .slice(1)
+      .map(flat)) {
+      const m = b.match(/^`(\w+)`: (.*)$/);
+      if (m) named.set(m[1], m[2].match(/`(\w+)`/g)?.map((x) => x.slice(1, -1)) ?? []);
+    }
+    const want = stripeIdColumns();
+    expect(want.size).toBeGreaterThanOrEqual(26);
+    for (const [model, cols] of want)
+      expect([model, cols.filter((c) => !(named.get(model) ?? []).includes(c))]).toEqual([
+        model,
+        [],
+      ]);
+  });
+
+  it('V7 live switch step 1 names PR #1313 own save and has no way to start without the mode check', () => {
+    const first = live()[0] ?? '';
+    expect(first).not.toMatch(/unless production already holds the live publishable key/);
+    expect(first).not.toMatch(/so nothing is saved before this\./);
+    const own = sentenceWith('step 1', first, /launch-flags\.md/);
+    holdsAll('step 1', own, [/PR #1313/, /publishable key/, /mode production holds now/]);
+    expect(first).toMatch(/not a step of this switch/);
+    expect(first).toMatch(/no value of this switch is saved before this step/);
+  });
+
+  it('V8 the meaning mutations of round 3 go red: holds in lead-ins, one exception, the ruling step, saves before the run, restricted keys, leaks', () => {
+    for (const [where, lead] of leadIns()) {
+      // X1, LO B1: a plain now, whatever mode production holds.
+      expect([where, lead]).toEqual([
+        where,
+        expect.stringMatching(/\bnow\b[^.]*whatever (?:Stripe )?mode production holds/),
+      ]);
+      // X1b: the live switch is named only as "before the live switch".
+      for (const m of lead.matchAll(/live switch/gi))
+        expect([where, lead.slice(Math.max(0, (m.index ?? 0) - 11), m.index)]).toEqual([
+          where,
+          'before the ',
+        ]);
+      // W-when, W-after: a sentence that ties the steps to production's live
+      // values must say "whatever".
+      for (const s of lead
+        .split(/(?<=[.;:])\s+/)
+        .filter((x) => /production[^.;]*\blive (?:values|mode|keys?)\b/i.test(x)))
+        expect([where, s, /whatever/.test(s)]).toEqual([where, s, true]);
+    }
+    // X2: the one exception names exactly one value.
+    for (const [where, text] of [
+      ['stripe-setup 2.2 step 8', step2(8)],
+      ['connect-setup step 6', connectStep(6)],
+    ]) {
+      const ex = sentenceWith(where, text, /[Oo]ne exception/);
+      expect([where, [...new Set(ex.match(/`STRIPE_[A-Z_]+`/g) ?? [])]]).toEqual([
+        where,
+        ['`STRIPE_CONNECT_WEBHOOK_SECRET`'],
+      ]);
+    }
+    const l = live();
+    const set = setIndex(l);
+    expect(set).toBeGreaterThan(0);
+    // X3, ids-nowait: the ids ruling holds the Fly Secrets Set step itself.
+    const ids = l.find((s) => /saved while production held test values/.test(s)) as string;
+    const waits = ids.match(/step (\d+) waits for a ruling/);
+    expect([waits?.[1]]).toEqual([String(set + 1)]);
+    // X12, X11: destination 1's secret and the publishable key are saved
+    // before the run that writes them.
+    for (const name of ['STRIPE_WEBHOOK_SECRET', 'STRIPE_PUBLISHABLE_KEY']) {
+      const at = l.findIndex((s) => new RegExp(`environment secret \`${name}\``).test(s));
+      expect([name, at >= 0 && at < set]).toEqual([name, true]);
+    }
+    // restricted-ok: every sentence of step 4 that names a restricted key
+    // says it turns Connect off.
+    const keyStep = l.find((s) => /Make the live secret key/.test(s)) as string;
+    const restricted = sentencesOf(keyStep).filter((s) => /restricted/.test(s));
+    expect(restricted.length).toBeGreaterThan(0);
+    for (const s of restricted) expect([s, /turns Connect off/.test(s)]).toEqual([s, true]);
+    // X9: a seen value is rolled at once, in every place that says so.
+    const makeKey = flat(section(setup, /^#### Make the live secret key/));
+    for (const [where, text] of [
+      ['stripe-setup 2.2 step 7', step2(7)],
+      ['connect-setup step 6', connectStep(6)],
+      ['Make the live secret key', makeKey],
+    ]) {
+      const leak = sentenceWith(where, text, /treat it as leaked/);
+      expect([where, leak]).toEqual([where, expect.stringMatching(/at once/)]);
+    }
+  });
+
+  it('V9 round 3 notes on Stripe lines: remedies, deploy-runbook, rotation path, README, mid-switch leaks, links, disconnects', () => {
+    // LO N3, LS N2: deploy-runbook section 6 step 4 reads the boot log and
+    // says destination 2's first live event may come later.
+    const r6 = flat(section(runbook, /^## 6\. Stripe/));
+    holdsAll('deploy-runbook 6', r6, [
+      /Stripe Connect platform check passed/,
+      /show Delivered/,
+      /first live event[^.]*later/,
+    ]);
+    // LO N6, LS N5: a Stripe rotation reaches Fly only through the
+    // production-secrets environment secret; the 400 row names both secrets
+    // and the version refusal.
+    const corollary = flat(
+      runbook.slice(runbook.indexOf('The corollary:'), runbook.indexOf('The corollary:') + 900),
+    );
+    expect(corollary).not.toMatch(/update the GitHub Actions secret of the same name/);
+    holdsAll('deploy-runbook corollary', corollary, [
+      /`production-secrets` environment secret/,
+      /repository secret/,
+      /\*\*Fly Secrets Set \(operator\)\*\*/,
+    ]);
+    const row400 = runbook.split('\n').find((x) => /Stripe webhooks 400-ing/.test(x)) as string;
+    holdsAll('deploy-runbook 400 row', row400, [
+      /`STRIPE_WEBHOOK_SECRET`/,
+      /`STRIPE_CONNECT_WEBHOOK_SECRET`/,
+      /stripe_webhook_api_version_refused/,
+    ]);
+    const deployStep = flat(section(readme, /^## Deployment/));
+    expect(deployStep).not.toMatch(/against the GitHub Actions secret store/);
+    expect(deployStep).toMatch(/Fly Secrets Set \(operator\)[^.]*`production-secrets`/);
+    // LS N3: a value seen during the live switch is rolled and saved, with no
+    // separate workflow run; the switch's own run carries it.
+    const makeKey = flat(section(setup, /^#### Make the live secret key/));
+    for (const [where, text] of [
+      ['stripe-setup 2.2 step 7', step2(7)],
+      ['connect-setup step 6', connectStep(6)],
+      ['Make the live secret key', makeKey],
+    ]) {
+      const mid = sentenceWith(where, text, /[Dd]uring the live switch/);
+      holdsAll(where, mid, [
+        /\broll/,
+        /\bsave/,
+        /no separate workflow run/,
+        /step 10/,
+        /carries it/,
+      ]);
+    }
+    // LO N8: connect-setup steps 2 to 5 open their screens by direct link.
+    for (const n of [2, 3, 4, 5])
+      expect([n, /<https:\/\/dashboard\.stripe\.com\/[^>\s]+>/.test(connectStep(n))]).toEqual([
+        n,
+        true,
+      ]);
+    // LO N7: recording a coach who disconnects needs PR #1315 deployed.
+    for (const [where, text] of [
+      ['"Destination 2 goes live"', goesLive()],
+      ['2.2 destination 2 list', flat(section(setup, /^#### Destination 2: Connected accounts/))],
+    ]) {
+      const s = sentenceWith(where, text, /disconnect/);
+      expect([where, s]).toEqual([where, expect.stringMatching(/PR #1315/)]);
+    }
+  });
+});
