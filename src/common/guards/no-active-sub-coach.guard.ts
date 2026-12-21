@@ -15,7 +15,14 @@ export class NoActiveSubCoachGuard implements CanActivate {
     const isActiveSub = await this.prisma.teamSubCoachAssignment.count({
       where: { sub_coach_id: user.id, archived_at: null },
     });
-    if (isActiveSub > 0) throw new ForbiddenException({ kind: 'sub_coach_billing_blocked', message: 'Sub-coaches cannot access billing or financial surfaces.' });
+    // `code` is what reaches the phone: HttpExceptionFilter keeps only its
+    // envelope and drops `kind` (LS-1085-3 C1).
+    if (isActiveSub > 0)
+      throw new ForbiddenException({
+        kind: 'sub_coach_billing_blocked',
+        code: 'sub_coach_billing_blocked',
+        message: 'Sub-coaches cannot access billing or financial surfaces.',
+      });
     return true;
   }
 }
