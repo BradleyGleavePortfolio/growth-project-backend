@@ -681,7 +681,10 @@ describe('LS-1319-1 X6: the older create route and the log line', () => {
     await controller.onboardingLink(req, {});
     const [line] = lines('CONNECT_RECONNECTED_NEW_ACCOUNT');
     expect(line).not.toContain('saved-email-value');
-    expect(line).not.toMatch(/sk_|rk_|whsec_|pk_/);
+    // Nothing but the closed code, the coach id and two account ids.
+    expect(line).toMatch(
+      /^createOnboardingLink: code=CONNECT_RECONNECTED_NEW_ACCOUNT coach=[0-9a-f-]{36} old=acct_\w+ new=acct_\w+$/,
+    );
     expect(line).toContain(`old=${OLD}`);
     expect(line).toContain(`new=${stripe._made[0]}`);
   });
