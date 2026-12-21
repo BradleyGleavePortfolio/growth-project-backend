@@ -10,10 +10,7 @@ import { PayoutReadinessService } from './fees/payout-readiness.service';
 import { ReconciliationService } from './fees/reconciliation.service';
 import { SplitLedgerService } from './fees/split-ledger.service';
 import { TransferOrchestratorService } from './fees/transfer-orchestrator.service';
-import {
-  StripeConnectApiError,
-  StripeConnectApiService,
-} from './stripe-connect-api.service';
+import { StripeConnectApiError, StripeConnectApiService } from './stripe-connect-api.service';
 
 // Phase 1 Connect module — Stripe Express account creation, onboarding/login
 // links, and webhook-driven mirror. See /CONNECT_MASTER_PLAN.md §Phase 1.
@@ -90,7 +87,7 @@ export class ConnectModule implements OnModuleInit {
       const msg =
         err instanceof StripeConnectApiError
           ? err.message
-          : (err as Error)?.message ?? 'Stripe Connect platform check failed';
+          : ((err as Error)?.message ?? 'Stripe Connect platform check failed');
       this.logger.warn(`Connect routes disabled: ${msg}`);
       this.state.ready = false;
       this.state.reason = msg;

@@ -22,15 +22,15 @@ model is intentionally simple to keep the per-seat-billing decision in
 human hands (OWNERs decide who goes live; coaches do not self-serve plan
 changes).
 
-| Field         | Value                                       |
-| ------------- | ------------------------------------------- |
-| Product name  | **Coach SaaS — Flat Plan**                  |
-| Description   | Per-coach platform fee, billed monthly.     |
-| Tax behavior  | Inclusive (or per Stripe Tax config)        |
-| Price         | **$300.00 USD / month**, recurring          |
-| Billing       | Monthly, charge automatically               |
-| Trial         | None at the price level (set per-coach via `start-subscription`) |
-| Metadata      | `plan_tier=flat_300`                        |
+| Field        | Value                                                            |
+| ------------ | ---------------------------------------------------------------- |
+| Product name | **Coach SaaS — Flat Plan**                                       |
+| Description  | Per-coach platform fee, billed monthly.                          |
+| Tax behavior | Inclusive (or per Stripe Tax config)                             |
+| Price        | **$300.00 USD / month**, recurring                               |
+| Billing      | Monthly, charge automatically                                    |
+| Trial        | None at the price level (set per-coach via `start-subscription`) |
+| Metadata     | `plan_tier=flat_300`                                             |
 
 The `metadata.plan_tier` value is read by `BillingService.applySubscription`
 indirectly through `stripe_price_id` on `CoachSubscription` — keep it stable
@@ -155,15 +155,15 @@ See §5. Do this **before** flipping `BILLING_ENFORCEMENT=enforce`.
 
 Listed in `.env.example`. Production values go in `fly secrets set`.
 
-| Var                          | Required in prod | Source / format         | Example (placeholder)     |
-| ---------------------------- | ---------------- | ----------------------- | ------------------------- |
-| `STRIPE_SECRET_KEY`          | Yes              | Stripe dashboard → Developers → API keys → Secret key | `sk_live_xxx` |
-| `STRIPE_WEBHOOK_SECRET`      | Yes              | Endpoint signing secret | `whsec_xxx`               |
-| `STRIPE_PRICE_ID_FITNESS`    | Yes              | Product price id        | `price_xxx`               |
-| `STRIPE_PRICE_ID_FINANCE`    | No               | Future second vertical  | (unset)                   |
-| `STRIPE_BILLING_PORTAL_RETURN_URL` | No         | URL Stripe redirects coaches back to after the portal session | `https://console.thegrowthproject.app/billing` |
-| `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | No (recommended) | Stripe dashboard → Settings → Billing → Customer portal → Login link | `https://billing.stripe.com/p/login/...` |
-| `BILLING_ENFORCEMENT`        | Yes (after rollout) | `observe` (default) or `enforce` | `enforce`        |
+| Var                                | Required in prod    | Source / format                                                      | Example (placeholder)                          |
+| ---------------------------------- | ------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
+| `STRIPE_SECRET_KEY`                | Yes                 | Stripe dashboard → Developers → API keys → Secret key                | `sk_live_xxx`                                  |
+| `STRIPE_WEBHOOK_SECRET`            | Yes                 | Endpoint signing secret                                              | `whsec_xxx`                                    |
+| `STRIPE_PRICE_ID_FITNESS`          | Yes                 | Product price id                                                     | `price_xxx`                                    |
+| `STRIPE_PRICE_ID_FINANCE`          | No                  | Future second vertical                                               | (unset)                                        |
+| `STRIPE_BILLING_PORTAL_RETURN_URL` | No                  | URL Stripe redirects coaches back to after the portal session        | `https://console.thegrowthproject.app/billing` |
+| `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | No (recommended)    | Stripe dashboard → Settings → Billing → Customer portal → Login link | `https://billing.stripe.com/p/login/...`       |
+| `BILLING_ENFORCEMENT`              | Yes (after rollout) | `observe` (default) or `enforce`                                     | `enforce`                                      |
 
 Behavior when unset:
 
@@ -351,11 +351,11 @@ The flat `$300` plan above is the legacy single-tier SKU. Team Mode adds three
 canonical tiers consumed by `TeamModeTierResolverService` for the per-coach
 tier gate and the staff-seat billing posture:
 
-| Tier         | Public price (from /llms.txt) | Env var                    |
-| ------------ | ----------------------------- | -------------------------- |
-| Growth       | $1,079 / month                | `STRIPE_PRICE_GROWTH`      |
-| Pro          | $2,499 / month                | `STRIPE_PRICE_PRO`         |
-| Enterprise   | $6,225 / month                | `STRIPE_PRICE_ENTERPRISE`  |
+| Tier       | Public price (from /llms.txt) | Env var                   |
+| ---------- | ----------------------------- | ------------------------- |
+| Growth     | $1,079 / month                | `STRIPE_PRICE_GROWTH`     |
+| Pro        | $2,499 / month                | `STRIPE_PRICE_PRO`        |
+| Enterprise | $6,225 / month                | `STRIPE_PRICE_ENTERPRISE` |
 
 Provision each tier as a separate Stripe Product (or as three prices on a
 shared product) and copy the resulting `price_...` ids into Fly secrets.
@@ -390,7 +390,7 @@ disruptive:
    endpoint to **Disabled**. New deliveries stop arriving; the mirror
    freezes at the last accepted event. No application changes needed.
 3. **Disable Stripe entirely.** `fly secrets unset STRIPE_SECRET_KEY
-   STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID_FITNESS`. The webhook endpoint
+STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID_FITNESS`. The webhook endpoint
    returns `400`, and `start-subscription` / `portal-session` return
    `STRIPE_NOT_CONFIGURED`. Existing mirror rows remain readable; the
    coach console renders the empty billing state.
@@ -418,7 +418,7 @@ disruptive:
 - **Duplicate billing.** Should not happen — `Invoice.stripe_invoice_id`
   is `@unique` and `StripeProcessedEvent.stripe_event_id` is the primary
   key. Confirm by `SELECT count(*), stripe_invoice_id FROM "Invoice"
-  GROUP BY 2 HAVING count(*) > 1`. If duplicates exist, file an incident
+GROUP BY 2 HAVING count(*) > 1`. If duplicates exist, file an incident
   — the schema makes this a hard error.
 
 ---

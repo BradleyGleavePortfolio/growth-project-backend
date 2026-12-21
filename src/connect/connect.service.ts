@@ -1,15 +1,7 @@
-import {
-  ConflictException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { ConnectAccount } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import {
-  StripeConnectApiError,
-  StripeConnectApiService,
-} from './stripe-connect-api.service';
+import { StripeConnectApiError, StripeConnectApiService } from './stripe-connect-api.service';
 
 // ConnectService is the system of record for ConnectAccount rows.
 //
@@ -76,8 +68,7 @@ export class ConnectService {
         charges_enabled: !!stripeAccount.charges_enabled,
         payouts_enabled: !!stripeAccount.payouts_enabled,
         details_submitted: !!stripeAccount.details_submitted,
-        requirements_due:
-          (stripeAccount.requirements as object | null | undefined) ?? undefined,
+        requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
         disabled_reason: this.extractDisabledReason(stripeAccount),
       },
     });
@@ -85,9 +76,7 @@ export class ConnectService {
   }
 
   // Mint a one-time hosted onboarding link. Caller (mobile app) opens it.
-  async createOnboardingLink(
-    coachUserId: string,
-  ): Promise<{ url: string; expires_at: number }> {
+  async createOnboardingLink(coachUserId: string): Promise<{ url: string; expires_at: number }> {
     const row = await this.requireRow(coachUserId);
     const refreshUrl = this.requireUrlEnv(
       'STRIPE_CONNECT_REFRESH_URL',
@@ -115,9 +104,7 @@ export class ConnectService {
   // Mint an Express Dashboard login link. Stripe rejects this until the
   // account has `charges_enabled: true`, so we pre-check and throw a clean
   // 409 instead of bubbling Stripe's 400.
-  async createDashboardLoginLink(
-    coachUserId: string,
-  ): Promise<{ url: string }> {
+  async createDashboardLoginLink(coachUserId: string): Promise<{ url: string }> {
     const row = await this.requireRow(coachUserId);
     if (!row.charges_enabled) {
       throw new ConflictException({
@@ -135,9 +122,7 @@ export class ConnectService {
   // the same write the account.updated webhook makes, so the coach's screen
   // and the checkout payout gate agree even if that webhook never arrives
   // (B-COND-1). A failed Stripe read keeps the saved status.
-  async getStatusForCoach(
-    coachUserId: string,
-  ): Promise<ConnectAccountView | null> {
+  async getStatusForCoach(coachUserId: string): Promise<ConnectAccountView | null> {
     const row = await this.prisma.connectAccount.findUnique({
       where: { coach_user_id: coachUserId },
     });
@@ -245,8 +230,7 @@ export class ConnectService {
         charges_enabled: !!stripeAccount.charges_enabled,
         payouts_enabled: !!stripeAccount.payouts_enabled,
         details_submitted: !!stripeAccount.details_submitted,
-        requirements_due:
-          (stripeAccount.requirements as object | null | undefined) ?? undefined,
+        requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
         disabled_reason: this.extractDisabledReason(stripeAccount),
       },
     });
@@ -261,9 +245,7 @@ export class ConnectService {
       where: { stripe_account_id: stripeAccountId },
     });
     if (!row) {
-      this.logger.warn(
-        `markDeauthorized: no ConnectAccount mirror for ${stripeAccountId}`,
-      );
+      this.logger.warn(`markDeauthorized: no ConnectAccount mirror for ${stripeAccountId}`);
       return;
     }
     await this.prisma.connectAccount.update({
@@ -303,9 +285,9 @@ export class ConnectService {
     return v;
   }
 
-  private extractDisabledReason(
-    account: { requirements?: Record<string, unknown> | null },
-  ): string | null {
+  private extractDisabledReason(account: {
+    requirements?: Record<string, unknown> | null;
+  }): string | null {
     const req = account.requirements;
     if (!req || typeof req !== 'object') return null;
     const r = (req as Record<string, unknown>)['disabled_reason'];

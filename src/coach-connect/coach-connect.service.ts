@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { ConnectService } from '../connect/connect.service';
 import {
@@ -272,9 +268,7 @@ export class CoachConnectService {
   }
 
   // POST /coach/connect/onboarding-link — Stripe-hosted onboarding URL.
-  async createOnboardingLink(
-    coachUserId: string,
-  ): Promise<OnboardingLink> {
+  async createOnboardingLink(coachUserId: string): Promise<OnboardingLink> {
     this.assertConnectReady();
     // Reuse the existing service so the row is lazily created if
     // missing (the legacy flow required a separate `/create` call).
@@ -299,10 +293,7 @@ export class CoachConnectService {
   }
 
   // GET /coach/connect/payouts — recent payouts from Stripe.
-  async listPayouts(
-    coachUserId: string,
-    limit = 10,
-  ): Promise<CoachConnectPayout[]> {
+  async listPayouts(coachUserId: string, limit = 10): Promise<CoachConnectPayout[]> {
     const row = await this.prisma.connectAccount.findUnique({
       where: { coach_user_id: coachUserId },
     });
@@ -322,12 +313,8 @@ export class CoachConnectService {
           amount: (snap.last_payout_amount_cents ?? 0) / 100,
           currency: snap.currency,
           status: this.normalizePayoutStatus(snap.last_payout_status),
-          arrival_date:
-            snap.last_payout_arrival_at?.toISOString() ??
-            new Date(0).toISOString(),
-          created_at:
-            snap.last_payout_arrival_at?.toISOString() ??
-            new Date(0).toISOString(),
+          arrival_date: snap.last_payout_arrival_at?.toISOString() ?? new Date(0).toISOString(),
+          created_at: snap.last_payout_arrival_at?.toISOString() ?? new Date(0).toISOString(),
           // C-676-2: the mirror keeps no failure_code, so no free text either.
           description: payoutReason(
             this.normalizePayoutStatus(snap.last_payout_status),
@@ -353,9 +340,7 @@ export class CoachConnectService {
           : new Date(0).toISOString(),
         created_at:
           typeof (p as Record<string, unknown>)['created'] === 'number'
-            ? new Date(
-                ((p as Record<string, unknown>)['created'] as number) * 1000,
-              ).toISOString()
+            ? new Date(((p as Record<string, unknown>)['created'] as number) * 1000).toISOString()
             : new Date(0).toISOString(),
         // C-332-14 / C-676-2: the app shows a failed payout's description as
         // its reason, so it carries app copy for Stripe's failure_code.
@@ -367,9 +352,7 @@ export class CoachConnectService {
       }));
     } catch (err) {
       if (err instanceof StripeConnectApiError) {
-        this.logger.warn(
-          `listPayouts: Stripe rejected for coach=${coachUserId}: ${err.message}`,
-        );
+        this.logger.warn(`listPayouts: Stripe rejected for coach=${coachUserId}: ${err.message}`);
         throw err;
       }
       throw err;
@@ -377,9 +360,7 @@ export class CoachConnectService {
   }
 
   // GET /coach/connect/packages — packages with active subscriber count.
-  async listPackages(
-    coachUserId: string,
-  ): Promise<CoachConnectPackage[]> {
+  async listPackages(coachUserId: string): Promise<CoachConnectPackage[]> {
     const packages = await this.prisma.coachPackage.findMany({
       where: { coach_id: coachUserId, archived_at: null },
       orderBy: { created_at: 'desc' },
@@ -410,15 +391,9 @@ export class CoachConnectService {
       type: p.billing_type === 'recurring' ? 'recurring' : 'one_time',
       price: p.amount_cents / 100,
       currency: p.currency,
-      interval:
-        p.billing_type === 'recurring'
-          ? p.interval === 'year'
-            ? 'year'
-            : 'month'
-          : null,
+      interval: p.billing_type === 'recurring' ? (p.interval === 'year' ? 'year' : 'month') : null,
       active: p.is_active,
-      active_subscribers:
-        p.billing_type === 'recurring' ? countByPackage.get(p.id) ?? 0 : 0,
+      active_subscribers: p.billing_type === 'recurring' ? (countByPackage.get(p.id) ?? 0) : 0,
     }));
   }
 
@@ -448,8 +423,7 @@ export class CoachConnectService {
     });
     const mrr =
       activeRecurring.reduce((acc, p) => {
-        const monthly =
-          p.package?.interval === 'year' ? p.amount_cents / 12 : p.amount_cents;
+        const monthly = p.package?.interval === 'year' ? p.amount_cents / 12 : p.amount_cents;
         return acc + monthly;
       }, 0) / 100;
 
@@ -519,9 +493,7 @@ export class CoachConnectService {
       sub_coach_revenue_30d: subCoachRevenue30d,
       sub_coach_churn_30d: subCoachChurn30d,
       sub_coach_acquisition_30d: subCoachAcquisition30d,
-      total_revenue:
-        (lifetime.as_seller.posted_cents + lifetime.as_head_coach.posted_cents) /
-        100,
+      total_revenue: (lifetime.as_seller.posted_cents + lifetime.as_head_coach.posted_cents) / 100,
       generated_at: now.toISOString(),
     };
   }
@@ -532,9 +504,7 @@ export class CoachConnectService {
     if (!this.state.ready) {
       throw new ServiceUnavailableException({
         error: 'CONNECT_NOT_CONFIGURED',
-        message:
-          this.state.reason ??
-          'Stripe Connect is not configured on this environment.',
+        message: this.state.reason ?? 'Stripe Connect is not configured on this environment.',
       });
     }
   }
@@ -554,9 +524,7 @@ export class CoachConnectService {
     return [...out];
   }
 
-  private normalizePayoutStatus(
-    raw: string | null | undefined,
-  ): CoachConnectPayout['status'] {
+  private normalizePayoutStatus(raw: string | null | undefined): CoachConnectPayout['status'] {
     const allowed: CoachConnectPayout['status'][] = [
       'pending',
       'in_transit',

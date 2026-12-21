@@ -15,8 +15,7 @@ plan (`/CONNECT_MASTER_PLAN.md`). Phase 1 ships:
 - Stripe webhook handlers for `account.updated`, `capability.updated`,
   `account.application.deauthorized`.
 
-The backend will refuse to register the routes (every endpoint returns
-503) until the Stripe Connect platform itself is enabled. This is the
+The backend will refuse to register the routes (every endpoint returns 503) until the Stripe Connect platform itself is enabled. This is the
 "real or flagged, never fake" gate — no mocked Connect state is ever
 returned.
 
