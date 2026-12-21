@@ -20,11 +20,17 @@
  * R8  two due rows for clients of one not-ready coach in one sweep: one Stripe
  *     account read (the real ConnectService and its 60 s cooldown); when Stripe says
  *     ready, the fresh row is saved, so the push worker's saved-row check agrees.
+ * R9  (wiring) the app hands the sweep the real ConnectService: PlanRenewalModule
+ *     imports ConnectModule and ConnectService is the service's third argument
+ *     (without them the optional argument would be empty and nothing re-read).
  */
 import { Logger } from '@nestjs/common';
+import { MODULE_METADATA } from '@nestjs/common/constants';
 import type { ConnectAccount, PlanRenewal } from '@prisma/client';
+import { PlanRenewalModule } from '../src/checkout/plan-renewal/plan-renewal.module';
 import { PlanRenewalService } from '../src/checkout/plan-renewal/plan-renewal.service';
 import { planRenewalPushStillDue } from '../src/checkout/plan-renewal/plan-renewal.state';
+import { ConnectModule } from '../src/connect/connect.module';
 import { ConnectService } from '../src/connect/connect.service';
 import {
   StripeConnectApiError,
@@ -328,4 +334,12 @@ describe('STRIPE-RENEWAL-REFRESH-BE the renewal sweep re-reads a not-ready coach
       expect(s.retrieveAccount).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('R9 (wiring) the app hands the sweep the real ConnectService', () => {
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, PlanRenewalModule)).toContain(
+      ConnectModule,
+    );
+    const params: unknown[] = Reflect.getMetadata('design:paramtypes', PlanRenewalService) ?? [];
+    expect(params[2]).toBe(ConnectService);
+  });
 });

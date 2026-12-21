@@ -3,9 +3,11 @@
  * renewal nudges never reach clients of a coach whose Stripe account cannot
  * take charges, and start again once the coach is ready.
  *
- * H1-H4  the sweep's step notification (Day 0, 1, 7) is held while the coach
- *        is not ready (no account, charges off, payouts off, details missing,
- *        a Stripe hold, disconnected); nothing is claimed for a step due today.
+ * H1-H3  the sweep's step notification (Day 0, 1, 7) goes out for a ready coach
+ *        (H1) and is held while the coach is not ready (H2: no account, charges
+ *        off, payouts off, details missing, a Stripe hold, disconnected); nothing
+ *        is claimed for a step due today, and the hold never stops the sequence
+ *        (H3). There is no H4.
  * H5     the coach becomes ready again later the same day: the held step goes out.
  * H6     a step whose day passed while the coach was not ready is never sent late.
  * H7     the push worker's send-time check drops a queued renewal push once the
