@@ -68,9 +68,9 @@ Note: This will log out all users immediately. That is the correct behavior duri
 
 **Stripe key compromised:** (no command line)
 
-1. Only when no one else can see the screen and nothing is recording or sharing it (no screen share, recording or remote session is on; Stripe shows the new key at once): open https://dashboard.stripe.com/apikeys in live mode, open the secret key's menu (three dots), click **Rotate key**, pick the expiration **Now** (a leak is the one case for Now: the old key is deleted at once, and Stripe calls fail until step 4), then click **Rotate API key**.
+1. Only when no one else can see the screen and nothing is recording or sharing it (no screen share, recording or remote session is on; Stripe shows the new key at once): open https://dashboard.stripe.com/apikeys in live mode, open the menu (three dots) of the secret key named `TGP production server`, click **Rotate key**, pick the expiration **Now** (a leak is the one case for Now: the old key is deleted at once, and Stripe calls fail until step 4), then click **Rotate API key**.
 2. Click the new key to copy it (Stripe shows it only once) and paste it straight into the `production-secrets` environment secret `STRIPE_SECRET_KEY` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments). Never paste it into chat, a PR, a ticket or a command line, or into an email or a document.
-3. Back on Stripe's page, in **Add a note**, write where the key is saved, click **Rotate**, then leave the page. Copy any plain word so the key leaves the clipboard.
+3. Back on Stripe's page, in **Add a note**, write where the key is saved, click **Rotate**, then leave the page. Copy any plain word so the key leaves the clipboard, and clear clipboard history as `docs/stripe-setup.md` section 2.2 step 7 says.
 4. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
 5. A leaked signing secret: roll it as `docs/stripe-setup.md` section 7 says for its destination, with the same screen guard, but with the expiry set to now (section 7: a leak is the one case for now). Destination 1 goes into `STRIPE_WEBHOOK_SECRET` through **Fly Secrets Set (operator)**, destination 2 into `STRIPE_CONNECT_WEBHOOK_SECRET` through **Fly Env Sync (operator)** with `deploy_staged=true`.
 

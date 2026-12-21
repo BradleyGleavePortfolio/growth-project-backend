@@ -556,15 +556,19 @@ Full setup lives in `docs/stripe-setup.md`. Operational summary:
   production.
 - **Console live-mode switch.** When ready to flip the coach console
   from test to live:
-  1. Confirm every CoachProfile has a Stripe Customer in live mode (the
-     mirror creates one on the first portal-session call; OWNER can
-     trigger this manually).
-  2. Follow `docs/stripe-setup.md` section 3, "The live switch": the owner
-     makes the live secret key and both live-mode event destinations and
-     saves each value as a `production-secrets` environment secret (no
-     command line); the operator runs **Fly Env Sync (operator)** apply
+  1. Follow `docs/stripe-setup.md` section 3, "The live switch": it starts
+     only once PR #1313 (the publishable key's path) is merged, then the
+     operator checks the price line, `SENTRY_DSN`, and any Stripe ids saved
+     while production held test values (a ruling before the switch); the
+     owner makes the live secret key and live destination 1 (destination 2
+     is live before this, "Destination 2 goes live") and saves each value as
+     a `production-secrets` environment secret (no command line); the
+     operator runs **Fly Env Sync (operator)** apply
      (staged), then **Fly Secrets Set (operator)**, whose one restart takes
      every value.
+  2. Then confirm every CoachProfile has a Stripe Customer in live mode (the
+     mirror creates one on the first portal-session call; OWNER can
+     trigger this manually).
   3. The live destinations point at the production API host
      (`docs/stripe-setup.md` section 2.2).
   4. Env-validation re-runs on that restart. Then the operator runs **Fly

@@ -197,10 +197,10 @@ Fly copies this value from the GitHub Actions secret of the same name through Fl
 
 **How to rotate:** no command line; the value goes only into the GitHub environment secret.
 
-1. Only when no one else can see the screen and nothing is recording or sharing it (no screen share, recording or remote session is on; Stripe shows the new key at once): open https://dashboard.stripe.com/apikeys in live mode, open the secret key's menu (three dots), then click **Rotate key**.
+1. Only when no one else can see the screen and nothing is recording or sharing it (no screen share, recording or remote session is on; Stripe shows the new key at once): open https://dashboard.stripe.com/apikeys in live mode, open the menu (three dots) of the secret key named `TGP production server`, then click **Rotate key**.
 2. Pick an expiration that leaves time for step 5 (both keys work until then, up to 7 days), never **Now**: Now deletes the old key at once, and every Stripe call fails until step 5. The one case for Now is a leak (`docs/runbooks/incident-secrets-leak.md`). Then click **Rotate API key**.
 3. Click the new key to copy it (Stripe shows it only once) and paste it straight into the `production-secrets` environment secret `STRIPE_SECRET_KEY` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments). Never paste it into chat, a PR, a ticket or a command line, or into an email or a document.
-4. Back on Stripe's page, in **Add a note**, write where the key is saved (for example, GitHub production-secrets), click **Rotate**, then leave the page. Copy any plain word so the key leaves the clipboard.
+4. Back on Stripe's page, in **Add a note**, write where the key is saved (for example, GitHub production-secrets), click **Rotate**, then leave the page. Copy any plain word so the key leaves the clipboard, and clear clipboard history as `docs/stripe-setup.md` section 2.2 step 7 says. If anyone else may have seen the key, or a screen share, recording or remote session was on, treat it as leaked: tell the operator it was seen (never the key) and follow `docs/runbooks/incident-secrets-leak.md` ("Stripe key compromised") at once.
 5. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
 6. At the expiration picked in step 2, the old key stops working.
 
