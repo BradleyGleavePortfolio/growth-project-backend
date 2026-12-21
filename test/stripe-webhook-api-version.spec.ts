@@ -2,8 +2,14 @@
 // must refuse, with a 400 and one closed-code error log, a signed event that
 // Stripe rendered in an API family other than the one the server pins
 // (2024-09-30.acacia), BEFORE BillingService.handleEvent writes its
-// StripeProcessedEvent dedup row. Stripe retries a 400 for days, so a refused
-// event is not lost: it arrives again once the destination's version is fixed.
+// StripeProcessedEvent dedup row, so it is never claimed silently. A refused
+// event does not come back by itself: a destination's version is set only when
+// it is created (docs.stripe.com/upgrades), so a fix is a new destination;
+// Stripe's retries go to the old destination in its old version and are
+// refused again; once the old one is disabled Stripe does not re-send events
+// that got a 400 (docs.stripe.com/webhooks/versioning). Refused events come
+// back only by a rollback of this check inside Stripe's retry window or a
+// manual resend from the Dashboard.
 // An older dated version with no family name is accepted with one warning
 // (operator amendment to OR-1221-G1: refusing it would refuse every event if a
 // destination were still on an older version). Events below use Stripe's real

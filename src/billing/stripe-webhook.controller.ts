@@ -135,7 +135,14 @@ export class StripeWebhookController {
     // STRIPE-WEBHOOK-GUARD-BE (OR-1221-G1): a Stripe destination renders each
     // event in its own API version. An event of another family is refused
     // here, before handleEvent writes its dedup row, so it is never claimed
-    // silently; Stripe retries a 400 for days, so it is not lost.
+    // silently. It does not come back by itself: a destination's version is
+    // set only when it is created (docs.stripe.com/upgrades), so a fix is a
+    // new destination with its own signing secret; Stripe's retries go to the
+    // old destination in its old version and are refused again; and once the
+    // old one is disabled Stripe does not re-send events that got a 400
+    // (docs.stripe.com/webhooks/versioning). Refused events come back only by
+    // a rollback of this check inside Stripe's retry window or a manual
+    // resend from the Dashboard.
     if (typeof event.api_version === 'string') {
       const verdict = stripeApiVersionVerdict(event.api_version);
       const fields = `version=${logValue(event.api_version)} type=${logValue(event.type)}`;
