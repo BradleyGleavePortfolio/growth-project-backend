@@ -30,10 +30,24 @@ export function workflowTexts(root: string): Record<string, string> {
   return out;
 }
 
-/** A Fly secrets write: `flyctl secrets set` or `flyctl secrets import` (or `fly ...`). */
-const WRITE_CALL = /\b(?:fly|flyctl) secrets (?:set|import)\b/;
+/**
+ * A Fly secrets write: `flyctl secrets set` or `flyctl secrets import` (or `fly ...`), with any run
+ * of spaces or tabs between the words and any flags (a flag's value included) between the binary
+ * and `secrets` (fix round 1, LS C1 and LO N1). Line continuations are joined first (joinedRun).
+ */
+const WRITE_CALL =
+  /\b(?:fly|flyctl)(?:[ \t]+-{1,2}[A-Za-z][\w-]*(?:=\S*|[ \t]+(?!-|secrets\b)\S+)?)*[ \t]+secrets[ \t]+(?:set|import)\b/;
 /** NAME= in every form a run: script writes it: NAME=..., "NAME=...", 'NAME=...' or (NAME=... */
 const NAME_EQ = /(?:^|[\s"'(])([A-Z][A-Z0-9_]*)=/g;
+
+/** A run: script without its comment lines, each line continuation joined into one line. */
+export function joinedRun(run: string): string {
+  return run
+    .split('\n')
+    .filter((l) => !/^\s*#/.test(l))
+    .join('\n')
+    .replace(/\\\r?\n/g, ' ');
+}
 
 /**
  * The Fly names each workflow writes, by file, from the workflows' own text: every NAME= in a step
@@ -49,10 +63,7 @@ export function namesWrittenByWorkflows(texts: Record<string, string>): Record<s
     const names = new Set<string>();
     for (const job of Object.values(wf?.jobs ?? {}))
       for (const s of job.steps ?? []) {
-        const run = (s.run ?? '')
-          .split('\n')
-          .filter((l) => !/^\s*#/.test(l))
-          .join('\n');
+        const run = joinedRun(s.run ?? '');
         if (!WRITE_CALL.test(run)) continue;
         for (const m of run.matchAll(NAME_EQ)) names.add(m[1]);
       }

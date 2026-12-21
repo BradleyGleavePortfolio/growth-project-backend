@@ -45,14 +45,29 @@ export interface LeakOptions {
   window?: number;
 }
 
-/** Every leaked form found in the text, as "<canary> (<form>)"; [] when nothing leaked. */
+/** Every run of `n` characters in a row of the value (the value itself when it is shorter). */
+export function windowsOf(value: string, n: number): string[] {
+  if (value.length <= n) return [value];
+  const out = new Set<string>();
+  for (let i = 0; i + n <= value.length; i++) out.add(value.slice(i, i + n));
+  return [...out];
+}
+
+/**
+ * Every leak found in the text, as "<canary> (<form>)" or "<part> (part <window>)"; [] when
+ * nothing leaked. Each form is looked for in the text as it is and with all whitespace removed,
+ * so a value printed in pieces across lines (`fold -w 12`, a wrapped log line) is still found.
+ */
 export function leaksIn(
   text: string,
   canaries: readonly string[],
-  _options: LeakOptions = {},
+  options: LeakOptions = {},
 ): string[] {
+  const flat = text.replace(/\s+/g, '');
+  const found = (f: string): boolean => text.includes(f) || flat.includes(f);
   const out: string[] = [];
-  for (const c of canaries)
-    for (const f of leakForms(c)) if (text.includes(f)) out.push(`${c} (${f})`);
+  for (const c of canaries) for (const f of leakForms(c)) if (found(f)) out.push(`${c} (${f})`);
+  for (const p of options.parts ?? [])
+    for (const w of windowsOf(p, options.window ?? 6)) if (found(w)) out.push(`${p} (part ${w})`);
   return out;
 }
