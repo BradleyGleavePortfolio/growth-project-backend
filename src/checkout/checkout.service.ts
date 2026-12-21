@@ -1061,7 +1061,6 @@ export class CheckoutService {
       where: { idempotency_key: row.idempotency_key },
     });
     const again = now ? classifyPaymentReplay(now) : null;
-    if (again?.kind === 'finished') throw again.error;
     if (again?.kind !== 'resume') throw finishedPaymentReplay(now?.status ?? 'expired');
     await this.prisma.clientPurchase.update({
       where: { id: row.id },
