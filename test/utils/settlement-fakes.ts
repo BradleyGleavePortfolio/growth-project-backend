@@ -35,6 +35,10 @@ function matchValue(value: unknown, cond: unknown): boolean {
   if ('in' in c) return Array.isArray(c.in) && c.in.includes(value);
   if ('notIn' in c) return Array.isArray(c.notIn) && !c.notIn.includes(value);
   if ('startsWith' in c) return typeof value === 'string' && value.startsWith(String(c.startsWith));
+  // OR-1221-K1: as in Postgres, NULL satisfies no range comparison (cmp() alone
+  // orders '' before any date, so NULL passed lte and lt). cmp() itself keeps
+  // ordering rows for orderBy exactly as before.
+  if (value == null && ('gt' in c || 'gte' in c || 'lt' in c || 'lte' in c)) return false;
   let ok = true;
   if ('gt' in c) ok = ok && cmp(value, c.gt) > 0;
   if ('gte' in c) ok = ok && cmp(value, c.gte) >= 0;
