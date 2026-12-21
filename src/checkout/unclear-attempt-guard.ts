@@ -26,10 +26,21 @@ const logger = new Logger('UnclearAttemptGuard');
  * Attempts created in the last 24 hours are read: Stripe expires an unpaid `incomplete`
  * subscription after 23 hours (OPEN_ATTEMPT_MAX_AGE_MS), and a card result that is still unclear
  * (processing, or paid before the webhook) settles within minutes. An older attempt holds nothing.
+ *
+ * LS-1320-1 B2: a one-time PaymentIntent never expires, so a same-key replay can hand an older
+ * one-time attempt's sheet out again, and it can be paid from then on. Every hand-out writes the
+ * attempt's row (the first answer, the replay's new card key), so a one-time attempt written in
+ * the last 24 hours is read too. A subscription attempt is not handed out again 23 hours after
+ * it was created (its `incomplete` subscription has expired, and a trial attempt that old is
+ * retired, FIX998B), so it keeps its creation time.
  */
 export const UNCLEAR_ATTEMPT_WINDOW_MS = 24 * 3600 * 1000;
 
-/** At most this many of the newest such attempts are read from Stripe per start. */
+/**
+ * At most this many such attempts are read from Stripe per start: the most recently written
+ * (handed out). While one may still charge, the hold hands out nothing else with the coach, so it
+ * stays among them (LS-1320-1 B2).
+ */
 export const UNCLEAR_ATTEMPT_READ_LIMIT = 3;
 
 /** How a checkout reads an earlier attempt from Stripe. */
@@ -73,6 +84,7 @@ type Db = Pick<Prisma.TransactionClient, 'clientPurchase'>;
 
 function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurchase[]> {
   const { clientId } = scope;
+  const since = new Date(Date.now() - UNCLEAR_ATTEMPT_WINDOW_MS);
   return db.clientPurchase.findMany({
     where: {
       client_user_id: clientId,
@@ -80,12 +92,18 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
       entitlement_active: false,
       trial_started_at: null,
       status: { in: [...OPEN_ATTEMPT_STATUSES] },
-      created_at: { gt: new Date(Date.now() - UNCLEAR_ATTEMPT_WINDOW_MS) },
       AND: [
         {
           OR: [
             { idempotency_key: { startsWith: `pi-${clientId}-` } },
             { idempotency_key: { startsWith: `sub-${clientId}-` } },
+          ],
+        },
+        // The window (above): created in it, or a one-time attempt handed out in it.
+        {
+          OR: [
+            { created_at: { gt: since } },
+            { updated_at: { gt: since }, idempotency_key: { startsWith: `pi-${clientId}-` } },
           ],
         },
         // A literal where (KT-2's scan reads it). An unset key filters nothing here: Prisma leaves
@@ -102,7 +120,8 @@ function unclearAttempts(db: Db, scope: UnclearAttemptScope): Promise<ClientPurc
         },
       ],
     },
-    orderBy: { created_at: 'desc' },
+    // The most recently handed out first; equal write times fall back to the newest created.
+    orderBy: [{ updated_at: 'desc' }, { created_at: 'desc' }],
     take: UNCLEAR_ATTEMPT_READ_LIMIT,
   });
 }
