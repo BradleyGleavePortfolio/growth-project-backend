@@ -707,6 +707,24 @@ export class ChargeSettlementService {
       const headAccount = await this.prisma.connectAccount.findUnique({
         where: { coach_user_id: headCoachId },
       });
+      // FIX-1318-2 (LO C1): a connected head coach whose account cannot take payouts yet (a new
+      // account after "Connect Stripe again") holds the whole settlement, like the seller hold:
+      // the head coach's share waits and never goes to the sub-coach or anyone else. Only an
+      // explicit false counts, so a row without the readiness fields keeps today's path, as does
+      // a head coach with no row, no account or a disconnected one (the rule above).
+      if (
+        headAccount?.stripe_account_id &&
+        !headAccount.deauthorized_at &&
+        (headAccount.charges_enabled === false ||
+          headAccount.payouts_enabled === false ||
+          headAccount.details_submitted === false)
+      ) {
+        return this.markAwaiting(
+          row,
+          chargeId,
+          "The head coach's new Stripe account cannot take payouts yet; the payout waits until it can.",
+        );
+      }
       headAccountId = headAccount?.deauthorized_at
         ? null
         : (headAccount?.stripe_account_id ?? null);
