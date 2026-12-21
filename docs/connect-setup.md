@@ -129,7 +129,8 @@ it now, whatever Stripe mode production holds:
 
 1. Add destination 2 (Connected accounts, **Snapshot**) at
    <https://dashboard.stripe.com/webhooks>, as `docs/stripe-setup.md` section
-   2.2 lists it.
+   2.2 lists it, in live mode, with the API version step 5 above found ending
+   in `.acacia`; if step 5 said stop, stop here and report it to the operator.
 2. Save its signing secret as the `production-secrets` environment secret
    `STRIPE_CONNECT_WEBHOOK_SECRET`
    (<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
@@ -155,12 +156,16 @@ it now, whatever Stripe mode production holds:
    - If anyone else may have seen the value, or a screen share, recording or
      remote session was on, treat it as leaked: tell the operator it was seen
      (never the value) and roll it at once, as step 5 of "Stripe key
-     compromised" in `docs/runbooks/incident-secrets-leak.md` says.
+     compromised" in `docs/runbooks/incident-secrets-leak.md` says. During
+     the live switch (`docs/stripe-setup.md` section 3), roll it and save the
+     new value the same way, but ask for no separate workflow run: the
+     switch's own step 9 or step 10 carries it.
    - Then tell the operator it is saved.
 3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
    apply with `deploy_staged=true`. Its line for
-   `STRIPE_CONNECT_WEBHOOK_SECRET` merges only after step 2 (at the live
-   switch, `docs/stripe-setup.md` section 3 "The live switch" says the order).
+   `STRIPE_CONNECT_WEBHOOK_SECRET` (PR #1311) merges only after step 2, and
+   before the live switch (`docs/stripe-setup.md` section 3, "Destination 2
+   goes live" step 3).
 4. The operator runs **Fly Deploy** for the `main` head (after the backup):
    step 3 only restarts the build production already runs, and a build from
    before PR #1300 refuses destination 2's events with a 400.
@@ -188,6 +193,11 @@ the bank in that time is not a fault.
 > destinations; test-mode destinations point at a server that holds test
 > values, never at production (`docs/stripe-setup.md` section 2.2). The server
 > does not read `livemode`: its signing secrets decide which events it takes.
+> A destination 2 made in live mode also sends the test mode events of
+> connected accounts, signed with its live secret (Stripe's Connect webhooks
+> guide, checked 2026-12-21: a production Connect destination receives "both
+> live and test webhooks"), so production takes those too; one made in test
+> mode sends only test mode events, and a sandbox needs its own destination.
 
 ### 7. Return and refresh addresses: nothing to set
 

@@ -86,6 +86,17 @@ event type this section does not list. An event type the server does not
 handle is acknowledged and logged, so sending extra types is harmless;
 leaving one out stops what it drives.
 
+First, once per Stripe mode and before either destination is made, check the
+account's default API version (change nothing): open
+<https://dashboard.stripe.com/workbench/overview> in that mode (live mode for
+production: if the page shows a sandbox or test mode, switch it to live mode)
+and, under **API versions**, read the version marked (Default). If it ends in
+`.acacia`, pick it as the API version of each destination (step 4). If it does
+not end in `.acacia`, or no version shows (Default), stop: make no destination
+and tell the operator which version it shows. The owner runs no API call and
+no command line for this; `docs/connect-setup.md` step 5 says why (since PR
+#1316 the server takes only the `.acacia` family).
+
 Steps, in the Stripe Dashboard, once per Stripe mode and its own server: live
 mode for production; test mode only for a server that holds test values. The
 Dashboard names are the ones Stripe's webhooks guide
@@ -94,7 +105,8 @@ Dashboard names are the ones Stripe's webhooks guide
 1. Open <https://dashboard.stripe.com/webhooks> (**Workbench**, then the
    **Webhooks** tab), then **Create an event destination** (older Dashboards:
    **Developers**, then **Webhooks**, then **Add destination** or **Add
-   endpoint**).
+   endpoint**). For production, if the page shows a sandbox or test mode,
+   switch it to live mode first.
 2. Events from: **Your account** for destination 1; **Connected accounts**
    for destination 2 (older Dashboards: "Listen to events on Connected
    accounts").
@@ -103,9 +115,13 @@ Dashboard names are the ones Stripe's webhooks guide
    no `data`, and this server reads only snapshot events: it answers an event
    without `data` with a 400 ("Malformed Stripe event"), so every event of a
    Thin destination would be refused.
-4. API version (Stripe asks for it on a Snapshot destination): pin
-   `2024-09-30.acacia`, the version the server sends
-   (`src/billing/stripe-api.service.ts`). Do **not** track `latest`.
+4. API version (Stripe asks for it on a Snapshot destination): pick the
+   account's default version when it ends in `.acacia` (the check before step
+   1; the server's own is `2024-09-30.acacia`,
+   `src/billing/stripe-api.service.ts`). Never pick the latest version
+   (`2026-12-16.endive` on 2026-12-21): since PR #1316 the server answers
+   every event of a version outside `.acacia` with a 400. If the default does
+   not end in `.acacia`, stop and tell the operator; make no destination.
 5. Select exactly the events listed for that destination below.
 6. Destination type **Webhook endpoint**, endpoint URL of the server that
    holds this mode's values (live mode: the production address above).
@@ -137,7 +153,10 @@ Dashboard names are the ones Stripe's webhooks guide
    - If anyone else may have seen the value, or a screen share, recording or
      remote session was on, treat it as leaked: tell the operator it was
      seen (never the value) and roll it at once, as step 5 of "Stripe key
-     compromised" in `docs/runbooks/incident-secrets-leak.md` says.
+     compromised" in `docs/runbooks/incident-secrets-leak.md` says. During
+     the live switch (section 3), roll it and save the new value the same
+     way, but ask for no separate workflow run: the switch's own step 9 or
+     step 10 carries it.
 8. These server values must all come from the same Stripe mode (test or
    live) and are changed together: `STRIPE_SECRET_KEY`,
    `STRIPE_PUBLISHABLE_KEY` (the server hands it to the app and to the web
@@ -152,7 +171,10 @@ Dashboard names are the ones Stripe's webhooks guide
    "Destination 2 goes live", says why that is safe). Destination 2 goes live
    in one order, the same here, in section 3 and in `docs/connect-setup.md`
    step 6:
-   1. Add destination 2 (Connected accounts, **Snapshot**), steps 1 to 6.
+   1. Add destination 2 (Connected accounts, **Snapshot**), steps 1 to 6, in
+      live mode, with the API version the check before step 1 found ending
+      in `.acacia`; if that check said stop, stop here and report it to the
+      operator.
    2. Save its signing secret as the `production-secrets` environment secret
       `STRIPE_CONNECT_WEBHOOK_SECRET`, as step 7 says, and tell the operator
       it is saved.
@@ -220,10 +242,19 @@ One event per line; the reason follows each.
   paid out, what Stripe still needs); this is what turns Get paid to ready.
 - `capability.updated`: the same status, when one capability changes.
 - `account.application.deauthorized`: a coach disconnected TGP from their
-  Stripe account; charges stop at once.
+  Stripe account; charges stop at once, and the server records the disconnect
+  once PR #1315 is deployed (before that it reads no account from this event
+  and records nothing).
 - `payout.paid`: a coach's bank payout landed.
 - `payout.failed`: a coach's bank payout failed; the coach is told.
 - `payout.canceled`: a coach's bank payout was canceled; the coach is told.
+
+A destination 2 made in live mode also sends the test mode events of
+connected accounts, signed with its live secret (Stripe's Connect webhooks
+guide, checked 2026-12-21: a production Connect destination receives "both
+live and test webhooks"); one made in test mode sends only test mode events,
+and a sandbox needs its own destination. The server does not read
+`livemode`, so production takes both.
 
 Not needed for coach payments: `/api/v1/webhooks/payouts-v2/stripe-connect`
 (Bank-Account Payouts v2, off) and `/api/v1/webhooks/talent-marketplace/connect`
@@ -413,7 +444,10 @@ Make it at the live switch (below), in one sitting:
    If anyone else may have seen the key, or a screen share, recording or
    remote session was on, treat it as leaked: tell the operator it was seen
    (never the key) and follow `docs/runbooks/incident-secrets-leak.md`
-   ("Stripe key compromised") at once.
+   ("Stripe key compromised") at once. During the live switch, before its
+   step 10 has passed, no server uses this key yet: do that runbook's steps 1
+   to 3 (roll and save), ask for no separate workflow run, and the switch's
+   own step 10 carries it.
 9. If the key is lost before it is saved: on the same page, open the key's
    menu (three dots), pick **Rotate key**, the expiration **Now**, then
    **Rotate API key**. Save the new key as steps 7 and 8 say, but before
@@ -454,12 +488,17 @@ step 6. The owner does it now, whatever Stripe mode production holds, before
 the live switch. This is safe: the server checks no Stripe mode on these
 events, and while production holds test values a live event names a coach
 account the server never made, so the server answers it and changes no coach,
-client or package record and sends no alert. Skip a step that is already
+client or package record and sends no alert. A test mode event of a coach
+account also comes through it (destination 2 made in live mode sends those
+too, section 2.2), and the server handles it as that account's own event, as
+a test mode destination 2 would. Skip a step that is already
 done; never do one twice (a second destination 2 replaces the saved secret,
 and the first one then fails every event).
 
 1. Add destination 2 (Connected accounts, **Snapshot**), section 2.2 steps 1
-   to 6.
+   to 6, in live mode, with the API version section 2.2's check found ending
+   in `.acacia`; if that check said stop, stop here and report it to the
+   operator.
 2. Save its signing secret as the `production-secrets` environment secret
    `STRIPE_CONNECT_WEBHOOK_SECRET`, as section 2.2 step 7 says, and tell the
    operator it is saved.
@@ -477,21 +516,74 @@ and the first one then fails every event).
    Skip this step only when production already runs `main` from PR #1300 on.
 5. The operator opens destination 2's **Event deliveries** tab
    (<https://dashboard.stripe.com/webhooks>, then destination 2) and checks
-   that new events show Delivered (open one: `200`). In live mode this waits
-   for a real event, such as a coach's account change. While production holds
-   test values no coach has a live Stripe account, so the first live event,
-   and this check, come after the live switch (its last step).
+   that new events show Delivered (open one: `200`). In live mode this needs
+   a real event, such as a coach's account change. While production holds
+   test values no coach has a live Stripe account, so the first live event
+   comes after the live switch: the operator checks destination 2's **Event
+   deliveries** on the day the first coach finishes live onboarding, and
+   treats a delivery that is not Delivered as section 10's first row.
 
 Until step 4 the server refuses destination 2's events with a 400. No money
 stops: payments, transfers and refunds come through destination 1 and the
 server's own calls to Stripe, and the server also reads each coach's account
 status from Stripe itself. What waits for step 4: the payout failed and payout
 canceled alerts to the coach, and recording a coach who disconnects TGP from
-their Stripe account. Stripe retries each refused event for up to 3 days in
+their Stripe account, which also needs PR #1315 deployed (before it the
+server reads no account from that event and records nothing). Stripe retries each refused event for up to 3 days in
 live mode, so do steps 2 to 4 within that time. An event older than that, or one that came
 while the destination was disabled (section 9 step 2), is not sent again by
 itself: the operator resends it from that destination's **Event deliveries**
 tab (open the event, then **Resend**; up to 15 days after the event).
+
+#### Before PR #1316 deploys: every destination on the server's API version
+
+PR #1316 makes the server answer with a 400 every event whose API version is
+outside its pinned family, `.acacia` (its own version is `2024-09-30.acacia`;
+log line `stripe_webhook_api_version_refused`), and Stripe fixes a
+destination's version when the destination is made. So before the operator
+runs **Fly Deploy** for a `main` head that holds PR #1316, the owner checks
+every destination that sends to the production address, by links only, and
+the operator deploys only when every one passes:
+
+1. Open <https://dashboard.stripe.com/webhooks> (live mode), then
+   <https://dashboard.stripe.com/test/webhooks> (test mode, or the sandbox's
+   webhooks page). In each, click every destination whose endpoint is the
+   production address: destination 1 (Events from **Your account**) and
+   destination 2 (Events from **Connected accounts**).
+2. On each destination's page, read its API version. Change nothing.
+3. Tell the operator, for each destination, its mode, its Events from and its
+   API version (a version is not secret). It passes when the version ends in
+   `.acacia`.
+
+If one does not pass, the operator does not deploy PR #1316, and the fix goes
+in this order, never another:
+
+1. Make the replacement first: a new destination with the same Events from,
+   the same events and the production address, on a version that ends in
+   `.acacia`. The owner makes it with section 2.2's steps only when the
+   account's default version ends in `.acacia` (section 2.2, the check before
+   step 1); otherwise the operator makes it through Stripe's API, a live mode
+   call, only after the owner's go-ahead. Its signing secret goes in as
+   section 7 says for its destination, and the operator checks that its
+   **Event deliveries** show Delivered (open one: `200`). The old
+   destination's events then get a 400 (their secret is no longer saved),
+   while the new one carries the same events.
+2. The operator resends the events the server refused for their version, if
+   PR #1316 was already deployed. No Stripe page says which destination a
+   Dashboard **Resend** goes to, so it is not used for this. The dependable
+   way is Stripe's CLI with the new destination named:
+   `stripe events resend <event id> --webhook-endpoint=<new destination id>`,
+   with `--live` in live mode and `--account=<coach account id>` for a
+   destination 2 event, up to 30 days after the event (Stripe's CLI
+   reference, checked 2026-12-21). It is a live mode call: the operator runs
+   it only after the owner's go-ahead, never as an owner step, then checks
+   that the new destination's **Event deliveries** show those events
+   Delivered.
+3. Only then the owner disables the old destination: on its page, open its
+   menu (three dots) and disable it. Never disable it first: Stripe stops
+   retrying a disabled destination's events, and does not send again an event
+   that got a 400 once its destination is disabled (Stripe's versioning and
+   webhooks guides, checked 2026-12-21).
 
 #### The live switch (test mode to live mode)
 
@@ -512,10 +604,13 @@ days, so do steps 4 to 13 the same day.
 1. Do not start until the operator says the publishable key's path is merged
    (pending, PR #1313: Fly Secrets Set (operator) copies
    `STRIPE_PUBLISHABLE_KEY` from the `production-secrets` environment in the
-   same run as `STRIPE_SECRET_KEY`, with a mode check), unless production
-   already holds the live publishable key. A live secret key with a test
-   publishable key fails every client payment, and every Fly Secrets Set run
-   copies whatever is saved, so nothing is saved before this. PR #1313 merges
+   same run as `STRIPE_SECRET_KEY`, with a mode check). PR #1313 itself
+   merges only after the owner saves the publishable key of the Stripe mode
+   production holds now, as `docs/runbooks/launch-flags.md` ("Stripe API
+   keys", PR #1313) says; that save is not a step of this switch. A live
+   secret key with a test publishable key fails every client payment, and
+   every Fly Secrets Set run copies whatever is saved, so no value of this
+   switch is saved before this step. PR #1313 merges
    after PR #1311, which merges after the owner saved destination 2's signing
    secret, so destination 2 is in before this wait ends.
 2. Before anything is saved, the operator checks that the hard-coded
@@ -526,27 +621,67 @@ days, so do steps 4 to 13 the same day.
    <https://dashboard.stripe.com/products> for the price id the operator
    gives; a test mode price is not found there.
 3. The operator checks, before anything is saved, whether production holds
-   Stripe ids saved while production held test values (by table and count
-   only): customers (`ConnectCustomer`), coach Stripe accounts
-   (`ConnectAccount`), and package prices and products (`CoachPackage`). The
-   server reuses a saved id with no mode check (`ensureCustomer` and
+   Stripe ids saved while production held test values, by table and count
+   only: for each column below (every column of `prisma/schema.prisma` that
+   holds a Stripe id), the count of rows where it is not empty.
+   - `CoachProfile`: `stripe_customer_id`, `stripe_subscription_id`
+   - `CoachSubscription`: `stripe_customer_id`, `stripe_subscription_id`, `stripe_price_id`
+   - `Invoice`: `stripe_invoice_id`, `stripe_customer_id`
+   - `PaymentFailure`: `stripe_invoice_id`, `stripe_event_id`
+   - `StripeProcessedEvent`: `stripe_event_id`
+   - `ConnectAccount`: `stripe_account_id`
+   - `TeamSubCoachAssignment`: `stripe_subscription_item_id`
+   - `CoachPackage`: `stripe_price_id`, `stripe_product_id`, `recurring_stripe_price_id`
+   - `GuestCheckout`: `stripe_payment_intent_id`, `stripe_customer_id`, `stripe_subscription_id`
+   - `ConnectCustomer`: `stripe_customer_id`
+   - `ClientPurchase`: `stripe_checkout_session_id`, `stripe_payment_intent_id`, `stripe_subscription_id`, `stripe_customer_id`, `stripe_destination_account`
+   - `PackageTrialNotice`: `stripe_event_id`
+   - `PackageTrialConflict`: `stripe_subscription_id`
+   - `SplitLedgerEntry`: `payee_stripe_account_id`, `stripe_charge_id`, `stripe_application_fee_id`, `stripe_transfer_id`
+   - `ConnectTransfer`: `destination_stripe_account_id`, `source_stripe_charge_id`, `stripe_transfer_id`
+   - `TransferReversalOp`: `stripe_reversal_id`
+   - `ChargeSettlement`: `stripe_charge_id`, `stripe_balance_transaction_id`, `stripe_invoice_id`, `reconcile_dispute_id`
+   - `PayoutAdjustmentNotice`: `stripe_charge_id`
+   - `ClientBillingOperation`: `setup_intent_id`
+   - `DunningDisputeObligation`: `stripe_dispute_id`, `stripe_charge_id`
+   - `PayoutSnapshot`: `stripe_account_id`, `last_payout_stripe_id`
+   - `PayoutMethod`: `stripe_external_account_id`
+   - `ChargeRefund`: `stripe_refund_id`, `stripe_charge_id`, `transfer_reversal_stripe_id`
+   - `PartialRefundDecision`: `stripe_refund_id`
+   - `ChargeDispute`: `stripe_dispute_id`, `stripe_charge_id`, `transfer_reversal_stripe_id`
+   - `CoachCreditPackPurchase`: `stripe_checkout_session_id`, `stripe_invoice_id`, `stripe_payment_intent_id`
+   - `MarketplaceConnectEvent`: `stripe_event_id`, `stripe_account_id`
+
+   The server reuses a saved id with no mode check (`ensureCustomer` and
    `ensurePriceForPackage` in `src/checkout/checkout.service.ts`,
-   `createOnboardingLink` in `src/connect/connect.service.ts`), and in live
-   mode Stripe answers a test mode id with a 404: that client cannot pay, that
-   package cannot be bought, and that coach cannot onboard or be paid, while
-   both destinations still show Delivered. If it holds any, the operator
-   lists them, and step 10 waits for a ruling on them (clear them so they are
-   made again in live mode, or keep them off). It also checks whether
+   `createOnboardingLink` in `src/connect/connect.service.ts`, and the portal
+   session reads the saved customer of `CoachSubscription` or `CoachProfile`,
+   section 2.3), and in live mode Stripe answers a test mode id with a 404:
+   that client cannot pay, that package cannot be bought, that coach cannot
+   onboard or be paid, and the sweepers that retry settlements and transfers
+   fail on it, while both destinations still show Delivered. If it holds
+   any, the operator lists them by table and count, and step 10 waits for a
+   ruling on them (clear them so they are made again in live mode, or keep
+   them off). A kept test mode `ConnectAccount` row also keeps getting that
+   account's test mode events, because destination 2 made in live mode sends
+   those too (section 2.2). The same ruling covers the team tier prices
+   (`STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_ENTERPRISE`,
+   `STRIPE_PRICE_STAFF_SEAT`, section 8) and
+   `STRIPE_CUSTOMER_PORTAL_LOGIN_URL`, the values of section 2.2 step 8 that
+   no other step of this switch changes. It also checks whether
    production holds `STRIPE_WEBHOOK_SECRET_NEXT` (by its name only: it may
    hold a test mode secret, which the server still accepts after the switch)
    and rules on it the same way.
+
 4. Unless the live secret key named `TGP production server` is already saved
    as the `production-secrets` environment secret `STRIPE_SECRET_KEY`
    (<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
    then `production-secrets`), the owner makes one ("Make the live secret
-   key", above; its review shows **Full access**). Keep no other key: a
-   restricted key (made from a template, custom permissions or "except
-   sensitive permissions") turns Connect off. Then, on
+   key", above; its review shows **Full access**). Save no other key as
+   `STRIPE_SECRET_KEY`: a restricted key (made from a template, custom
+   permissions or "except sensitive permissions") turns Connect off. Do not
+   expire or delete another live key here: something else may still use it
+   (the request logs above show which keys are in use). Then, on
    <https://dashboard.stripe.com/apikeys> in live mode, open that key's menu
    (three dots): if it offers **Restore access**, click it, then **Restore**.
    Stripe limits a key that has made no transfer or payout, and changed no
@@ -570,17 +705,26 @@ days, so do steps 4 to 13 the same day.
 9. The operator runs **Fly Env Sync (operator)**: plan, then apply without
    `deploy_staged`. It only stages `STRIPE_CONNECT_WEBHOOK_SECRET`, whose line
    (PR #1311) is merged by now (step 1's PR #1313 merges after it); nothing
-   restarts yet. Skip it when "Destination 2 goes live" step 3 already put
-   that secret on Fly.
+   restarts yet. Skip it only when step 7 was skipped and no destination 2
+   signing secret was saved during this sitting: then "Destination 2 goes
+   live" step 3 already put the live secret on Fly.
 10. The operator runs **Fly Secrets Set (operator)**. It writes
     `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET`
     and restarts the machines at once, and a restarted machine also takes
     every value staged in step 9 (Fly's secrets guide): one restart for all of
     one mode. If the run stops with an error that names a key, nothing was
-    written to Fly and nothing restarted: the owner saves that key again from
-    the page the error names (step 4 or step 8: same Stripe account, live
-    mode, no space before or after), and the operator runs this step again.
-    Step 11 waits until this step has passed.
+    written to Fly and nothing restarted, and the fix depends on the key. For
+    `STRIPE_PUBLISHABLE_KEY`, the owner saves that key again from
+    <https://dashboard.stripe.com/apikeys> in live mode (the same Stripe
+    account as step 4's key, no space before or after), as step 8 says. For
+    `STRIPE_SECRET_KEY`, Stripe never shows a live secret key again, so the
+    owner rolls `TGP production server` as "Make the live secret key" step 9
+    says and saves the new key; when the error says it is not a full secret
+    key, the owner makes a Full access key instead (step 4). An error that
+    names both keys means their modes differ: the owner saves the live
+    publishable key again first, and if the same error comes back, rolls the
+    secret key as above. Then the operator runs this step again. Step 11
+    waits until this step has passed.
 11. The owner disables any destination in test mode whose endpoint is the
     production address: open <https://dashboard.stripe.com/test/webhooks> (or
     the sandbox's webhooks page), click that destination, open its menu
@@ -593,12 +737,20 @@ days, so do steps 4 to 13 the same day.
 13. The operator checks that both live destinations' **Event deliveries**
     show Delivered (open one: `200`), and reads the boot log for
     `Stripe Connect platform check passed` (`docs/connect-setup.md` step 8).
-    A `Connect routes disabled` line means the server refused the secret key
-    or Connect is not on: no coach can onboard or be paid and no card sheet
-    opens, though both destinations still show Delivered. Then the owner
-    makes a new key ("Make the live secret key") and the operator runs step
-    10 again. Destination 2's first live event comes only once a coach has a
-    live Stripe account, so its check may come after this sitting.
+    A `Connect routes disabled` line means no coach can onboard or be paid
+    and no card sheet opens, though both destinations still show Delivered;
+    the reason after its colon picks the fix. A secret key that does not look
+    right, or a Stripe answer about the key, means the owner rolls the key
+    ("Make the live secret key" step 9) and the operator runs step 10 again.
+    "Stripe Connect platform not enabled" with any other Stripe answer means
+    Connect is not on in live mode: the owner does `docs/connect-setup.md`
+    steps 1 to 4 in live mode, with no new key, then the operator restarts
+    the server as `docs/connect-setup.md` step 8 says. No Stripe answer at
+    all (a network error) means the operator restarts once and reads the log
+    again. Destination 2's first live event comes only once a coach has a
+    live Stripe account: the operator checks destination 2's **Event
+    deliveries** on the day the first coach finishes live onboarding, and
+    treats a delivery that is not Delivered as section 10's first row.
 
 ### Setting staging secrets
 
@@ -899,7 +1051,10 @@ disruptive:
 - **Webhook deliveries failing (4xx in Stripe dashboard).** Check that the
   failing destination's signing secret is on the server: destination 1's in
   `STRIPE_WEBHOOK_SECRET`, destination 2's in `STRIPE_CONNECT_WEBHOOK_SECRET`.
-  Stripe rotates secrets when an endpoint is recreated.
+  Stripe rotates secrets when an endpoint is recreated. Since PR #1316, a 400
+  with the log line `stripe_webhook_api_version_refused` means the
+  destination's API version is outside `.acacia`: section 3, "Before PR #1316
+  deploys", says the fix.
 - **Coach blocked unexpectedly.** Unblock with section 9 step 1 (Fly Env
   Sync apply with `deploy_staged=true`); investigate the
   `CoachSubscription.status` for the coach and resend the most recent
