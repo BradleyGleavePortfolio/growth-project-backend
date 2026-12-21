@@ -79,7 +79,12 @@ export class AuthController {
   @ApiResponse({ status: 429, description: 'Rate limit exceeded.' })
   @Public()
   @Post('register')
-  @Throttle({ [THROTTLER_NAMES.AUTH_SIGNUP]: { ttl: 3_600_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_SIGNUP_PER_HOUR } })
+  @Throttle({
+    [THROTTLER_NAMES.AUTH_SIGNUP]: {
+      ttl: 3_600_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_SIGNUP_PER_HOUR,
+    },
+  })
   async register(@Body() body: RegisterDto, @Request() req: AuditableRequest) {
     return this.authService.register(body, auditContext(req));
   }
@@ -101,8 +106,14 @@ export class AuthController {
   // budget). Sized for a room on one network; guessing against one account is
   // bounded by the per-account failure lock below, whatever the IP.
   @Throttle({
-    [THROTTLER_NAMES.AUTH_LOGIN_PER_MIN]: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_LOGIN_PER_MIN },
-    [THROTTLER_NAMES.AUTH_LOGIN_PER_HOUR]: { ttl: 3_600_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_LOGIN_PER_HOUR },
+    [THROTTLER_NAMES.AUTH_LOGIN_PER_MIN]: {
+      ttl: 60_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_LOGIN_PER_MIN,
+    },
+    [THROTTLER_NAMES.AUTH_LOGIN_PER_HOUR]: {
+      ttl: 3_600_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_LOGIN_PER_HOUR,
+    },
   })
   @HttpCode(HttpStatus.OK)
   async login(@Body() body: LoginDto, @Request() req: AuditableRequest) {
@@ -117,7 +128,7 @@ export class AuthController {
       'Same as /auth/login (proxies Supabase signInWithPassword, returns ' +
       'Supabase access/refresh tokens verbatim) but tagged source=extension ' +
       'in the audit log. Rate-limited 5/min and AUTH_LOGIN_PER_HOUR per IP, ' +
-      'and shares /auth/login\'s per-account failure lock (429 while locked).',
+      "and shares /auth/login's per-account failure lock (429 while locked).",
   })
   @ApiResponse({ status: 200, description: 'Authenticated session.' })
   @ApiResponse({ status: 401, description: 'Invalid credentials.' })
@@ -190,8 +201,14 @@ export class AuthController {
   // C14 fix round: own per-IP buckets (provider-signed tokens; nothing to
   // guess), sized for a 40-person room on one Wi-Fi, never reset.
   @Throttle({
-    [THROTTLER_NAMES.AUTH_OAUTH_PER_MIN]: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_MIN },
-    [THROTTLER_NAMES.AUTH_OAUTH_PER_HOUR]: { ttl: 3_600_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_HOUR },
+    [THROTTLER_NAMES.AUTH_OAUTH_PER_MIN]: {
+      ttl: 60_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_MIN,
+    },
+    [THROTTLER_NAMES.AUTH_OAUTH_PER_HOUR]: {
+      ttl: 3_600_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_HOUR,
+    },
   })
   @HttpCode(HttpStatus.OK)
   async googleAuth(@Body() body: GoogleAuthDto, @Request() req: AuditableRequest) {
@@ -204,6 +221,7 @@ export class AuthController {
       // C13-C1): the coach-signup ceiling keys on the trusted Fly-Client-IP.
       { ...auditContext(req), throttleIp: extractIp(req) },
       body.coach_sharing_notice,
+      body.create_account,
     );
     // C14 fix round: no reset of any per-IP window on success (Opus C14-A1).
     return result;
@@ -227,8 +245,14 @@ export class AuthController {
   // C14 fix round: own per-IP buckets (provider-signed tokens; nothing to
   // guess), sized for a 40-person room on one Wi-Fi, never reset.
   @Throttle({
-    [THROTTLER_NAMES.AUTH_OAUTH_PER_MIN]: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_MIN },
-    [THROTTLER_NAMES.AUTH_OAUTH_PER_HOUR]: { ttl: 3_600_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_HOUR },
+    [THROTTLER_NAMES.AUTH_OAUTH_PER_MIN]: {
+      ttl: 60_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_MIN,
+    },
+    [THROTTLER_NAMES.AUTH_OAUTH_PER_HOUR]: {
+      ttl: 3_600_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_OAUTH_PER_HOUR,
+    },
   })
   @HttpCode(HttpStatus.OK)
   async appleAuth(@Body() body: AppleAuthDto, @Request() req: AuditableRequest) {
@@ -257,7 +281,10 @@ export class AuthController {
   // dedicated per-IP bucket (a group room behind one NAT). `default` still
   // applies at its anonymous baseline.
   @Throttle({
-    [THROTTLER_NAMES.PUBLIC_READS]: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.PUBLIC_READS_PER_MIN },
+    [THROTTLER_NAMES.PUBLIC_READS]: {
+      ttl: 60_000,
+      limit: THROTTLER_ROUTE_LIMITS.PUBLIC_READS_PER_MIN,
+    },
   })
   @HttpCode(HttpStatus.OK)
   async getSignupPolicy() {
@@ -303,7 +330,12 @@ export class AuthController {
     const code = body.invite_code ?? body.coach_code;
     const run = () => this.authService.selectRole(req.user.id, body.role, code);
     if (!code) return run();
-    return this.loginThrottleReset.guardInviteCodeLookup(extractIp(req), run, undefined, req.user.id);
+    return this.loginThrottleReset.guardInviteCodeLookup(
+      extractIp(req),
+      run,
+      undefined,
+      req.user.id,
+    );
   }
 
   @ApiOperation({
@@ -368,7 +400,8 @@ export class AuthController {
 
   @ApiOperation({
     summary: 'Request another signup confirmation link',
-    description: 'Anonymous submission response; never confirms account existence or email delivery.',
+    description:
+      'Anonymous submission response; never confirms account existence or email delivery.',
   })
   @ApiResponse({ status: 200, description: 'Verification request submitted.' })
   @ApiResponse({ status: 429, description: 'Rate limit exceeded.' })
@@ -376,7 +409,8 @@ export class AuthController {
   @Post('resend-verification')
   @Throttle({
     [THROTTLER_NAMES.AUTH_CONFIRMATION_RESEND]: {
-      ttl: 3_600_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_CONFIRMATION_RESEND_PER_HOUR,
+      ttl: 3_600_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_CONFIRMATION_RESEND_PER_HOUR,
     },
   })
   @HttpCode(HttpStatus.OK)
@@ -430,7 +464,10 @@ export class AuthController {
   // on the storefront join route for the same isolation).
   @SkipThrottle(SIGNUP_WITH_CODE_SKIP_THROTTLERS)
   @Throttle({
-    [THROTTLER_NAMES.AUTH_SIGNUP]: { ttl: 3_600_000, limit: THROTTLER_ROUTE_LIMITS.AUTH_SIGNUP_PER_HOUR },
+    [THROTTLER_NAMES.AUTH_SIGNUP]: {
+      ttl: 3_600_000,
+      limit: THROTTLER_ROUTE_LIMITS.AUTH_SIGNUP_PER_HOUR,
+    },
     [THROTTLER_NAMES.AUTH_SIGNUP_WITH_CODE]: {
       ttl: 3_600_000,
       limit: THROTTLER_ROUTE_LIMITS.AUTH_SIGNUP_WITH_CODE_PER_HOUR,
