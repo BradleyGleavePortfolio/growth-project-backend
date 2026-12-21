@@ -89,17 +89,41 @@ points at the same server endpoint as destination 1 of the same Stripe mode,
 `POST /api/v1/webhooks/stripe`, and its own signing secret is
 `STRIPE_CONNECT_WEBHOOK_SECRET` on the server. Its payload format is
 **Snapshot**, never **Thin**, as `docs/stripe-setup.md` section 2.2 says: the
-server reads only snapshot events. The owner takes its signing secret the same
-way as `STRIPE_WEBHOOK_SECRET`: click **Reveal secret** only when
-no one else can see the screen and nothing is recording or sharing it, copy
-the value straight into the `production-secrets` environment secret of the
-same name, then leave the page. Never paste it into
-chat, a PR, a ticket or a command line.
+server reads only snapshot events.
+
+Destination 2 goes live in one order, the same as `docs/stripe-setup.md`
+section 2.2 and section 3 ("Destination 2 goes live"). Start only once the
+operator says **Fly Env Sync (operator)** can copy
+`STRIPE_CONNECT_WEBHOOK_SECRET`, then:
+
+1. Add destination 2 (Connected accounts, **Snapshot**) at
+   <https://dashboard.stripe.com/webhooks>, as `docs/stripe-setup.md` section
+   2.2 lists it.
+2. Save its signing secret as the `production-secrets` environment secret
+   `STRIPE_CONNECT_WEBHOOK_SECRET`
+   (<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
+   then `production-secrets`, then **Add environment secret**). Take the signing
+   secret this way:
+   - If the page offers a way to copy the secret without showing it, use
+     that and do not click **Reveal secret**.
+   - Only when the page offers no such way (Stripe's guide shows the secret
+     only after **Reveal secret**, or **Click to reveal** on an existing
+     destination's page): click it only when no one else can see the screen
+     and nothing is recording or sharing it.
+   - Copy the value straight into that environment secret, then leave the
+     page.
+   - Never paste it into
+     chat, a PR, a ticket or a command line.
+3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
+   apply with `deploy_staged=true` (at the live switch, `docs/stripe-setup.md`
+   section 3 "The live switch" says the order). Until then the server refuses
+   destination 2's events with a 400; Stripe retries each one for up to 3 days
+   in live mode, so none is lost.
 
 These server values must all come from the same Stripe mode (test or live)
 and are changed together: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
-`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`, during a
-signing-secret rotation `STRIPE_WEBHOOK_SECRET_NEXT`, the coach plan price ids
+`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`,
+`STRIPE_WEBHOOK_SECRET_NEXT` when it holds a value, the coach plan price ids
 (`STRIPE_PRICE_ID_FITNESS`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`,
 `STRIPE_PRICE_ENTERPRISE`, `STRIPE_PRICE_STAFF_SEAT`) and
 `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` (`docs/stripe-setup.md` section 2.2 step 8).
@@ -131,11 +155,14 @@ neither a setting nor `FLY_APP_NAME` (local runs, tests), the onboarding-link
 routes answer 503 `configuration_missing` as before. One resolver serves the
 boot check and both routes: `src/connect/connect-onboarding-urls.ts`.
 
-### 8. Redeploy and verify
+### 8. Restart and verify (operator)
 
-```bash
-fly deploy --build-arg GIT_SHA=$(git rev-parse HEAD)
-```
+The owner runs no command here. The server checks that Connect is on only
+when it starts, so the operator restarts it the house way: the **Fly Secrets
+Set (operator)** run of the live switch (`docs/stripe-setup.md` section 3)
+restarts it, and otherwise the operator runs the **Fly Deploy** workflow for
+the current `main` head (after the backup, `docs/deploy-runbook.md`). Then the
+operator reads the boot log.
 
 Expected boot log line:
 

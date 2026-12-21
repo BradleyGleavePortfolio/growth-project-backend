@@ -548,8 +548,9 @@ Then run the manual QA sweep in `docs/e2e-qa-runbook.md`.
 Full setup lives in `docs/stripe-setup.md`. Operational summary:
 
 - **Staging = test mode.** Use `sk_test_…`, a separate Stripe account,
-  `whsec_…` from the test-mode webhook endpoint. `bin/stripe listen
---forward-to <staging>/api/v1/webhooks/stripe` is fine for spot-checks.
+  `whsec_…` from the test-mode webhook endpoint. `stripe listen
+--all-snapshot --forward-to <staging>/api/v1/webhooks/stripe` (Stripe CLI
+  1.51.0 or later) is fine for spot-checks.
 - **Production = live mode.** A separate Stripe account, `sk_live_…`,
   separate webhook endpoint. Never reuse a staging signing secret in
   production.
@@ -558,10 +559,15 @@ Full setup lives in `docs/stripe-setup.md`. Operational summary:
   1. Confirm every CoachProfile has a Stripe Customer in live mode (the
      mirror creates one on the first portal-session call; OWNER can
      trigger this manually).
-  2. Set `STRIPE_*` Fly secrets to live values.
-  3. Update the webhook endpoint URL in the Stripe live dashboard to
-     the production API host.
-  4. Re-deploy the backend so env-validation re-runs.
+  2. Follow `docs/stripe-setup.md` section 3, "The live switch": the owner
+     makes the live secret key and both live-mode event destinations and
+     saves each value as a `production-secrets` environment secret (no
+     command line); the operator runs **Fly Env Sync (operator)** apply
+     (staged), then **Fly Secrets Set (operator)**, whose one restart takes
+     every value.
+  3. The live destinations point at the production API host
+     (`docs/stripe-setup.md` section 2.2).
+  4. Env-validation re-runs on that restart; no separate deploy is needed.
   5. Set `BILLING_ENFORCEMENT=enforce` only after the first invoices
      succeed and `CoachSubscription` rows are present for every coach.
 
