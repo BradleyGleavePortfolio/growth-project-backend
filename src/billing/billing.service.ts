@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  HttpException,
-  Injectable,
-  Logger,
-  Optional,
-} from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CoachTier, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { StripeApiError, StripeApiService } from './stripe-api.service';
@@ -119,9 +113,7 @@ export class BillingService {
   // pre-resolve miss degrades cleanly to the legacy in-tx lookup. The
   // method is only called when the event type is payment_intent.succeeded
   // and the metadata flag identifies a guest-checkout PI.
-  private async preResolveReceiptUrl(
-    event: StripeEvent,
-  ): Promise<{
+  private async preResolveReceiptUrl(event: StripeEvent): Promise<{
     id: string;
     chargeId: string | null;
     receiptUrl: string | null;
@@ -213,8 +205,7 @@ export class BillingService {
     // Guard the method reference: legacy/unit-test wiring may stub
     // checkoutWebhooks with only a `handle` fn and no prefetch method.
     const checkoutPrefetch =
-      this.checkoutWebhooks &&
-      typeof this.checkoutWebhooks.prefetchForOuterTx === 'function'
+      this.checkoutWebhooks && typeof this.checkoutWebhooks.prefetchForOuterTx === 'function'
         ? await this.checkoutWebhooks.prefetchForOuterTx(event)
         : undefined;
 
@@ -254,7 +245,9 @@ export class BillingService {
     // delivers the subscription/invoice event first (or the PI event is
     // lost). Computed inside the try block once we know the event id,
     // captured here so the post-commit fire-and-forget can see it.
-    const guestSubFallbackRef: { value: { guest_checkout_id: string; payment_intent_id: string } | null } = {
+    const guestSubFallbackRef: {
+      value: { guest_checkout_id: string; payment_intent_id: string } | null;
+    } = {
       value: null,
     };
     // S-FEE — guest PaymentIntent whose conversion this delivery drove. The
@@ -268,7 +261,11 @@ export class BillingService {
     const guestConversionRef: {
       value: {
         paymentIntentId: string;
-        chargeInfo: { chargeId: string | null; receiptUrl: string | null; preResolveAttempted: boolean };
+        chargeInfo: {
+          chargeId: string | null;
+          receiptUrl: string | null;
+          preResolveAttempted: boolean;
+        };
       } | null;
     } = { value: null };
 
@@ -301,11 +298,7 @@ export class BillingService {
         // retry safe. See PR9_BUILD_REPORT for the atomicity contract.
         let claimedByCheckout = false;
         if (this.checkoutWebhooks) {
-          const result = await this.checkoutWebhooks.handle(
-            event,
-            tx,
-            checkoutPrefetch,
-          );
+          const result = await this.checkoutWebhooks.handle(event, tx, checkoutPrefetch);
           claimedByCheckout = !!result.claimed;
           if (result.claimed && result.purchase_id) {
             dripAlertPurchaseId = result.purchase_id;
@@ -411,9 +404,7 @@ export class BillingService {
             // GuestCheckout stays pending, ClientPurchase is never created,
             // entitlement never flips, fan-out never fires.
             let guestRouteHit =
-              !!this.guestCheckout &&
-              !!pi?.id &&
-              !!pi.metadata?.[GUEST_CHECKOUT_METADATA_KEY];
+              !!this.guestCheckout && !!pi?.id && !!pi.metadata?.[GUEST_CHECKOUT_METADATA_KEY];
             if (!guestRouteHit && this.guestCheckout && pi?.id) {
               try {
                 const sentinel = await this.prisma.guestCheckout.findUnique({
@@ -464,7 +455,11 @@ export class BillingService {
                 preResolveAttempted = true;
               }
               const chargeInfo = { chargeId, receiptUrl, preResolveAttempted };
-              const claimed = await this.guestCheckout.handlePaymentSucceeded(pi.id, chargeInfo, tx);
+              const claimed = await this.guestCheckout.handlePaymentSucceeded(
+                pi.id,
+                chargeInfo,
+                tx,
+              );
               if (claimed === true) {
                 guestConversionRef.value = { paymentIntentId: pi.id, chargeInfo };
               }
@@ -481,9 +476,7 @@ export class BillingService {
             // succeeded branch uses, so recurring guest failures route to
             // handlePaymentFailed instead of silently leaking pending rows.
             let guestRouteHit =
-              !!this.guestCheckout &&
-              !!pi?.id &&
-              !!pi.metadata?.[GUEST_CHECKOUT_METADATA_KEY];
+              !!this.guestCheckout && !!pi?.id && !!pi.metadata?.[GUEST_CHECKOUT_METADATA_KEY];
             if (!guestRouteHit && this.guestCheckout && pi?.id) {
               try {
                 const sentinel = await this.prisma.guestCheckout.findUnique({
@@ -529,9 +522,7 @@ export class BillingService {
             await this.guestCheckout.handleChargeRefunded(
               charge.payment_intent,
               typeof charge.amount === 'number' ? charge.amount : 0,
-              typeof charge.amount_refunded === 'number'
-                ? charge.amount_refunded
-                : 0,
+              typeof charge.amount_refunded === 'number' ? charge.amount_refunded : 0,
             );
             break;
           }
@@ -872,10 +863,7 @@ export class BillingService {
       // converted. paid / converted / refunded / disputed are already
       // post-conversion; pending/conversion_failed_retryable are the
       // states where running handlePaymentSucceeded is meaningful.
-      if (
-        sentinel.status !== 'pending' &&
-        sentinel.status !== 'conversion_failed_retryable'
-      ) {
+      if (sentinel.status !== 'pending' && sentinel.status !== 'conversion_failed_retryable') {
         return null;
       }
       return {
@@ -929,10 +917,7 @@ export class BillingService {
     return new Date(seconds * 1000);
   }
 
-  private async applySubscription(
-    event: StripeEvent,
-    tx: Prisma.TransactionClient,
-  ) {
+  private async applySubscription(event: StripeEvent, tx: Prisma.TransactionClient) {
     const sub = event.data.object as {
       id?: string;
       customer?: string;
@@ -990,9 +975,7 @@ export class BillingService {
           status,
           // Set tier per status: pro on active/trialing, free on canceled/
           // incomplete_expired, schema-default 'free' on first create otherwise.
-          ...(tierForActiveSubscription !== undefined
-            ? { tier: tierForActiveSubscription }
-            : {}),
+          ...(tierForActiveSubscription !== undefined ? { tier: tierForActiveSubscription } : {}),
           current_period_end: this.toDate(sub.current_period_end),
           trial_end: this.toDate(sub.trial_end ?? null),
           cancel_at_period_end: !!sub.cancel_at_period_end,
@@ -1005,9 +988,7 @@ export class BillingService {
           // Set tier per status: active|trialing → pro, canceled|
           // incomplete_expired → free, past_due/incomplete → no change
           // (leave existing tier value unchanged in the DB).
-          ...(tierForActiveSubscription !== undefined
-            ? { tier: tierForActiveSubscription }
-            : {}),
+          ...(tierForActiveSubscription !== undefined ? { tier: tierForActiveSubscription } : {}),
           current_period_end: this.toDate(sub.current_period_end),
           trial_end: this.toDate(sub.trial_end ?? null),
           cancel_at_period_end: !!sub.cancel_at_period_end,
@@ -1015,9 +996,7 @@ export class BillingService {
       });
     }
     if (!coachId) {
-      this.logger.warn(
-        `Subscription ${sub.id} for unknown customer ${sub.customer}`,
-      );
+      this.logger.warn(`Subscription ${sub.id} for unknown customer ${sub.customer}`);
       return;
     }
     this.analytics.capture(coachId, Events.SUBSCRIPTION_UPDATED, {
@@ -1046,10 +1025,7 @@ export class BillingService {
     });
   }
 
-  private async applySubscriptionDeleted(
-    event: StripeEvent,
-    tx: Prisma.TransactionClient,
-  ) {
+  private async applySubscriptionDeleted(event: StripeEvent, tx: Prisma.TransactionClient) {
     const sub = event.data.object as { id?: string; customer?: string };
     const coachId = await this.resolveCoachByCustomer(sub?.customer, tx);
     if (!coachId) return;
@@ -1092,10 +1068,7 @@ export class BillingService {
     });
   }
 
-  private async applyInvoicePaid(
-    event: StripeEvent,
-    tx: Prisma.TransactionClient,
-  ) {
+  private async applyInvoicePaid(event: StripeEvent, tx: Prisma.TransactionClient) {
     const inv = event.data.object as {
       id?: string;
       customer?: string;
@@ -1172,10 +1145,7 @@ export class BillingService {
     });
   }
 
-  private async applyInvoicePaymentFailed(
-    event: StripeEvent,
-    tx: Prisma.TransactionClient,
-  ) {
+  private async applyInvoicePaymentFailed(event: StripeEvent, tx: Prisma.TransactionClient) {
     const inv = event.data.object as {
       id?: string;
       customer?: string;
@@ -1281,26 +1251,19 @@ export class BillingService {
     }
   }
 
-  private async applyCustomerUpdated(
-    event: StripeEvent,
-    tx: Prisma.TransactionClient,
-  ) {
+  private async applyCustomerUpdated(event: StripeEvent, tx: Prisma.TransactionClient) {
     const cus = event.data.object as {
       id?: string;
       email?: string | null;
       invoice_settings?: {
-        default_payment_method?:
-          | string
-          | { card?: { last4?: string } }
-          | null;
+        default_payment_method?: string | { card?: { last4?: string } } | null;
       };
     };
     if (!cus?.id) return;
     const coachId = await this.resolveCoachByCustomer(cus.id, tx);
     if (!coachId) return;
     const dpm = cus.invoice_settings?.default_payment_method;
-    const last4 =
-      dpm && typeof dpm === 'object' ? dpm.card?.last4 ?? null : null;
+    const last4 = dpm && typeof dpm === 'object' ? (dpm.card?.last4 ?? null) : null;
     await tx.coachSubscription.updateMany({
       where: { coach_id: coachId },
       data: {
@@ -1328,12 +1291,10 @@ export class BillingService {
       typeof obj?.id === 'string' && obj.id.startsWith('acct_')
         ? obj.id
         : typeof obj?.account === 'string'
-        ? obj.account
-        : null;
+          ? obj.account
+          : null;
     if (!accountId) {
-      this.logger.warn(
-        `Connect event ${event.id} (${event.type}) missing account id`,
-      );
+      this.logger.warn(`Connect event ${event.id} (${event.type}) missing account id`);
       return;
     }
     if (!this.connect) {
@@ -1369,12 +1330,10 @@ export class BillingService {
       typeof obj?.id === 'string' && obj.id.startsWith('acct_')
         ? obj.id
         : typeof obj?.account === 'string'
-        ? obj.account
-        : null;
+          ? obj.account
+          : null;
     if (!accountId) {
-      this.logger.warn(
-        `Connect deauthorized event ${event.id} missing account id`,
-      );
+      this.logger.warn(`Connect deauthorized event ${event.id} missing account id`);
       return;
     }
     if (!this.connect) {
@@ -1426,10 +1385,7 @@ export class BillingService {
   // updateMany with a WHERE-guard on status != 'failed' so the second
   // write is a no-op and we only emit COACH_ALERT when the status flip
   // actually happened (count > 0).
-  private async applyTransferFailed(
-    event: StripeEvent,
-    tx: Prisma.TransactionClient,
-  ) {
+  private async applyTransferFailed(event: StripeEvent, tx: Prisma.TransactionClient) {
     const transfer = event.data.object as {
       id?: string;
       amount?: number;
@@ -1439,9 +1395,7 @@ export class BillingService {
       failure_code?: string | null;
     };
     if (!transfer?.id) {
-      this.logger.warn(
-        `transfer.failed event ${event.id} missing transfer id — skipping`,
-      );
+      this.logger.warn(`transfer.failed event ${event.id} missing transfer id — skipping`);
       return;
     }
     const row = await tx.connectTransfer.findFirst({
@@ -1477,8 +1431,7 @@ export class BillingService {
         last_attempt_at: new Date(),
       },
     });
-    const amountCents =
-      typeof transfer.amount === 'number' ? transfer.amount : row.amount_cents;
+    const amountCents = typeof transfer.amount === 'number' ? transfer.amount : row.amount_cents;
     const coachId = row.destination_user_id ?? null;
     this.logger.warn(
       `transfer.failed event=${event.id} transfer=${transfer.id} coach=${coachId ?? 'unknown'} amount_cents=${amountCents} reason=${failureReason ?? 'unknown'}`,
@@ -1556,10 +1509,7 @@ export class BillingService {
   // (last_payout_stripe_id != this payout OR last_payout_status not
   // already this terminal status); a second write returns count=0 and
   // we skip the COACH_ALERT so the coach is not pinged twice.
-  private async applyPayoutFailed(
-    event: StripeEvent,
-    tx: Prisma.TransactionClient,
-  ) {
+  private async applyPayoutFailed(event: StripeEvent, tx: Prisma.TransactionClient) {
     const payout = event.data.object as {
       id?: string;
       amount?: number;
@@ -1574,12 +1524,9 @@ export class BillingService {
     const accountId =
       (typeof (event as { account?: unknown }).account === 'string'
         ? (event as { account?: string }).account
-        : null) ??
-      (typeof payout?.account === 'string' ? payout.account : null);
+        : null) ?? (typeof payout?.account === 'string' ? payout.account : null);
     if (!payout?.id) {
-      this.logger.warn(
-        `${event.type} event ${event.id} missing payout id — skipping`,
-      );
+      this.logger.warn(`${event.type} event ${event.id} missing payout id — skipping`);
       return;
     }
     if (!accountId) {
@@ -1606,9 +1553,7 @@ export class BillingService {
         .filter((s): s is string => typeof s === 'string' && s.length > 0)
         .join(': ') || null;
     const amountCents =
-      typeof payout.amount === 'number'
-        ? payout.amount
-        : row.last_payout_amount_cents ?? 0;
+      typeof payout.amount === 'number' ? payout.amount : (row.last_payout_amount_cents ?? 0);
     // Idempotency is decided in TypeScript, NOT via a nullable Prisma `NOT`
     // predicate. The guarded columns last_payout_stripe_id and
     // last_payout_status are nullable; a SQL `NOT (col = ? AND col2 = ?)`
@@ -1619,8 +1564,7 @@ export class BillingService {
     // same-payout same-terminal-status replay is a true no-op, while a
     // different payout or a first-ever NULL-snapshot failure records + alerts.
     const alreadyTerminal =
-      row.last_payout_stripe_id === payout.id &&
-      row.last_payout_status === terminalStatus;
+      row.last_payout_stripe_id === payout.id && row.last_payout_status === terminalStatus;
     if (alreadyTerminal) return;
     await tx.payoutSnapshot.updateMany({
       where: { id: row.id },
@@ -1703,10 +1647,7 @@ export class BillingService {
   }> {
     if (!this.stripeApi || !this.stripeApi.isConfigured()) {
       const fallbackUrl = process.env.STRIPE_CUSTOMER_PORTAL_LOGIN_URL?.trim();
-      if (
-        fallbackUrl &&
-        /^https:\/\/billing\.stripe\.com\/p\/login\//.test(fallbackUrl)
-      ) {
+      if (fallbackUrl && /^https:\/\/billing\.stripe\.com\/p\/login\//.test(fallbackUrl)) {
         return { url: fallbackUrl, fallback: true, coachId };
       }
       throw new BadRequestException({
