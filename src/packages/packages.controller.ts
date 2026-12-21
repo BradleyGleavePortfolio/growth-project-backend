@@ -119,20 +119,25 @@ export class CoachPackagesController {
     @Res({ passthrough: true }) res: { setHeader(name: string, value: string): void },
   ) {
     const coachId = await this.packages.resolveSellingCoachId(req.user.id);
-    const { pkg, replayed } = await this.packages.createIdempotent(coachId, {
-      name: body.name,
-      description: body.description,
-      amount_cents: body.amount_cents,
-      currency: body.currency,
-      trial_days: body.trial_days,
-      billing_type: body.billing_type as 'one_time' | 'recurring',
-      interval: body.billing_interval as 'week' | 'month' | 'year' | null | undefined,
-      interval_count: body.billing_interval_count,
-      duration_periods: body.duration_periods,
-      recurring_amount_cents: body.recurring_amount_cents,
-      recurring_interval: body.recurring_interval as 'week' | 'month' | 'year' | null | undefined,
-      recurring_interval_count: body.recurring_interval_count,
-    }, idempotencyKey, req.user.id);
+    const { pkg, replayed } = await this.packages.createIdempotent(
+      coachId,
+      {
+        name: body.name,
+        description: body.description,
+        amount_cents: body.amount_cents,
+        currency: body.currency,
+        trial_days: body.trial_days,
+        billing_type: body.billing_type as 'one_time' | 'recurring',
+        interval: body.billing_interval as 'week' | 'month' | 'year' | null | undefined,
+        interval_count: body.billing_interval_count,
+        duration_periods: body.duration_periods,
+        recurring_amount_cents: body.recurring_amount_cents,
+        recurring_interval: body.recurring_interval as 'week' | 'month' | 'year' | null | undefined,
+        recurring_interval_count: body.recurring_interval_count,
+      },
+      idempotencyKey,
+      req.user.id,
+    );
     if (replayed) res.setHeader('Idempotent-Replayed', 'true');
     return pkg;
   }

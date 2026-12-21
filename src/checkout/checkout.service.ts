@@ -846,8 +846,7 @@ export class CheckoutService {
       if (winner === null) {
         throw new ServiceUnavailableException({
           error: 'PAYMENT_RETRY',
-          message:
-            'The previous attempt for this payment failed. Please try again.',
+          message: 'The previous attempt for this payment failed. Please try again.',
         });
       }
       // B-661-2: the winner's payment may have finished (and its credentials
@@ -1181,9 +1180,7 @@ export class CheckoutService {
     return { items: await keepMoneyRecordsOnly(this.prisma, coachUserId, items), hasMore };
   }
 
-  async createBillingPortalSession(
-    clientUserId: string,
-  ): Promise<{ url: string }> {
+  async createBillingPortalSession(clientUserId: string): Promise<{ url: string }> {
     this.assertReady();
 
     const customer = await this.prisma.connectCustomer.findUnique({
@@ -1196,7 +1193,8 @@ export class CheckoutService {
       });
     }
 
-    const returnUrl = process.env.STRIPE_BILLING_PORTAL_RETURN_URL ?? 'com.growthproject.app://settings';
+    const returnUrl =
+      process.env.STRIPE_BILLING_PORTAL_RETURN_URL ?? 'com.growthproject.app://settings';
     const session = await this.stripeConnect.createBillingPortalSession({
       customerId: customer.stripe_customer_id,
       returnUrl,
@@ -1298,9 +1296,7 @@ export class CheckoutService {
   // never touches Stripe synchronously on this read path. Returns the
   // default card metadata (single source of truth for the mobile billing
   // screen). Phase 4 will add multi-card listing if needed.
-  async getSavedPaymentMethodForClient(
-    clientUserId: string,
-  ): Promise<{
+  async getSavedPaymentMethodForClient(clientUserId: string): Promise<{
     stripe_customer_id: string | null;
     default_card: {
       brand: string;
@@ -1445,10 +1441,7 @@ export class CheckoutService {
   // is responsible for the guard.
   async ensureRecurringPriceForPackage(pkg: CoachPackage): Promise<string> {
     if (pkg.recurring_stripe_price_id) return pkg.recurring_stripe_price_id;
-    if (
-      pkg.recurring_amount_cents == null ||
-      !pkg.recurring_interval
-    ) {
+    if (pkg.recurring_amount_cents == null || !pkg.recurring_interval) {
       throw new Error(
         `ensureRecurringPriceForPackage called on package ${pkg.id} without recurring companion`,
       );
