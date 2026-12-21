@@ -1062,10 +1062,22 @@ export class CheckoutService {
     });
     const again = now ? classifyPaymentReplay(now) : null;
     if (again?.kind !== 'resume') throw finishedPaymentReplay(now?.status ?? 'expired');
-    await this.prisma.clientPurchase.update({
-      where: { id: row.id },
+    // LS-1320-1 B1: written only while it is still resumable with that secret. A payment that
+    // finished after the re-read (its webhook erased the credentials) gets its own answer, no key.
+    const stored = await this.prisma.clientPurchase.updateMany({
+      where: {
+        id: row.id,
+        status: { in: [...RESUMABLE_STATUSES] },
+        stripe_client_secret: again.client_secret,
+      },
       data: { stripe_ephemeral_key: ephemeralKey.secret },
     });
+    if (stored.count !== 1) {
+      const after = await this.prisma.clientPurchase.findUnique({
+        where: { idempotency_key: row.idempotency_key },
+      });
+      throw finishedPaymentReplay(after?.status ?? 'expired');
+    }
     return this.resumedPayment({ ...again, ephemeral_key: ephemeralKey.secret });
   }
 
