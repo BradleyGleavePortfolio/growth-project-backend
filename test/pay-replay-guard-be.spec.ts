@@ -69,6 +69,10 @@ const SUB_B = pkg('pkg-sub-b', { amount_cents: 7900 });
 const ONCE_A = pkg('pkg-once-a', { ...once, amount_cents: 9900 });
 const ONCE_B = pkg('pkg-once-b', { ...once, amount_cents: 1900 });
 const THEIRS = pkg('pkg-theirs', { ...once, coach_id: OTHER_COACH, amount_cents: 2900 });
+// FIX-1320-1: three more one-time packages of coach C, for the five-attempt cases (LS-1320-1 B2).
+const ONCE_C = pkg('pkg-once-c', { ...once, amount_cents: 2100 });
+const ONCE_D = pkg('pkg-once-d', { ...once, amount_cents: 2200 });
+const ONCE_E = pkg('pkg-once-e', { ...once, amount_cents: 2300 });
 
 /** What a start hands the phone's card sheet (both checkouts). */
 interface Sheet {
@@ -87,7 +91,10 @@ function world() {
     { id: COACH, email: 'coach-email', name: 'Sam', role: 'coach', coach_id: null },
     { id: OTHER_COACH, email: 'other-email', name: 'Alex', role: 'coach', coach_id: null },
   );
-  prisma._packages.push(...[SUB_A, SUB_B, ONCE_A, ONCE_B, THEIRS].map((p) => ({ ...p })));
+  prisma._packages.push(
+    ...[SUB_A, SUB_B, ONCE_A, ONCE_B, THEIRS, ONCE_C, ONCE_D, ONCE_E].map((p) => ({ ...p })),
+  );
+  orderAsPostgres(prisma);
   for (const coach of [COACH, OTHER_COACH]) {
     prisma._accounts.push({
       coach_user_id: coach,
@@ -203,6 +210,46 @@ function world() {
   /** The Idempotency-Key of every card key mint so far, in order. */
   const mintKeys = (): string[] =>
     stripe.createEphemeralKey.mock.calls.map((c: unknown[]) => String(c[1]));
+  /**
+   * LS-1320-1 B1: a webhook that lands right before the replay's first write of the attempt row
+   * after its card key mint (update or updateMany). Returns whether it landed.
+   */
+  const webhookBeforeReplayWrite = (key: string, after: Record<string, unknown>) => {
+    let armed = false;
+    let landed = false;
+    const mint = stripe.createEphemeralKey.getMockImplementation();
+    stripe.createEphemeralKey.mockImplementationOnce(async (...args: unknown[]) => {
+      const res = await mint(...args);
+      armed = true;
+      return res;
+    });
+    const land = () => {
+      if (!armed) return;
+      armed = false;
+      landed = true;
+      Object.assign(attempt(key), after);
+    };
+    for (const op of ['update', 'updateMany'] as const) {
+      const real = prisma.clientPurchase[op].getMockImplementation();
+      prisma.clientPurchase[op].mockImplementation(async (args: unknown) => {
+        land();
+        return real(args);
+      });
+    }
+    return () => landed;
+  };
+  /**
+   * Between the guard's read (outside the lock) and subscription-intent's re-check under its lock,
+   * something changes: ensureCustomer runs between the two.
+   */
+  const betweenReadAndLock = (change: () => void) =>
+    jest.mocked(oneTime.ensureCustomer).mockImplementationOnce(async () => {
+      change();
+      return stub<ConnectCustomer>({ client_user_id: CLIENT, stripe_customer_id: 'cus_1' });
+    });
+  /** The PaymentIntent ids the guard read from Stripe so far, in order. */
+  const paymentReads = (): string[] =>
+    stripe.retrievePaymentIntent.mock.calls.map((c: unknown[]) => String(c[0]));
   return {
     prisma,
     stripe,
@@ -213,7 +260,39 @@ function world() {
     soldAs,
     writes,
     mintKeys,
+    webhookBeforeReplayWrite,
+    betweenReadAndLock,
+    paymentReads,
   };
+}
+
+/**
+ * FIX-1320-1: the shared fake (test/support/b-recur-fakes.ts) orders a findMany only by created_at
+ * and returns any other order as inserted. Here a purchase findMany is ordered as PostgreSQL orders
+ * it: each orderBy key in turn ('desc' newest first), then `take`.
+ */
+function orderAsPostgres(prisma: ReturnType<typeof makeFakePrisma>) {
+  const real = prisma.clientPurchase.findMany.getMockImplementation();
+  prisma.clientPurchase.findMany.mockImplementation(async (args: Record<string, unknown> = {}) => {
+    const keys = [args.orderBy ?? []]
+      .flat()
+      .flatMap((o) => Object.entries(o as Record<string, 'asc' | 'desc'>));
+    if (keys.every(([k]) => k === 'created_at')) return real(args);
+    const rows: Array<Record<string, unknown>> = await real({
+      ...args,
+      orderBy: undefined,
+      take: undefined,
+    });
+    const at = (v: unknown) => (v instanceof Date ? v.getTime() : Number(v));
+    rows.sort((a, b) => {
+      for (const [k, dir] of keys) {
+        const d = at(a[k]) - at(b[k]);
+        if (d !== 0) return dir === 'desc' ? -d : d;
+      }
+      return 0;
+    });
+    return typeof args.take === 'number' ? rows.slice(0, args.take) : rows;
+  });
 }
 
 /** What a start settles with: 'started' (a payment came back), or the refusal's status and body. */
@@ -357,7 +436,7 @@ describe('OR-1221-J1 part 2 — a same-key replay gets a fresh card key for the 
     expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1);
   });
 
-  it('k5 one-time: the mint fails at Stripe: the same failure a first attempt answers, nothing payable, the attempt and its PaymentIntent kept', async () => {
+  it('k5 one-time: the mint fails at Stripe: a first attempt answers as today; the replay answers the existing 503 PAYMENT_IN_PROGRESS (FIX-1320-1 C2), nothing payable, the attempt and its PaymentIntent kept', async () => {
     const w = world();
     const first = await w.start(ONCE_A, KEY_A);
     // Today's first attempt with a failed key mint: the Stripe error itself (the controller maps it).
@@ -365,9 +444,9 @@ describe('OR-1221-J1 part 2 — a same-key replay gets a fresh card key for the 
     w.stripe.createEphemeralKey.mockRejectedValueOnce(firstAttemptFailure);
     await expect(w.start(ONCE_B, KEY_B)).rejects.toBe(firstAttemptFailure);
     later(61 * MINUTE);
-    const replayFailure = stripeDown();
-    w.stripe.createEphemeralKey.mockRejectedValueOnce(replayFailure);
-    await expect(w.start(ONCE_A, KEY_A)).rejects.toBe(replayFailure);
+    // A replay's own payment may already have gone through, so never "nothing was charged" (C2).
+    w.stripe.createEphemeralKey.mockRejectedValueOnce(stripeDown());
+    expect(await outcome(w.start(ONCE_A, KEY_A))).toEqual(HELD);
     // A's PaymentIntent exists on Stripe, so its attempt stays; the next tap mints again.
     expect(w.attempt(KEY_A)).toMatchObject({
       status: 'pending',
@@ -570,4 +649,236 @@ describe('LO-1090-1 follow-up 1 — a replay never hands back a payable sheet wh
     expect(await outcome(w.start(SUB_A, KEY_A))).toEqual(HELD);
     expect(w.writes()).toEqual(before);
   });
+});
+
+// FIX-1320-1 (fix round 1 of b#1320): AUDIT LS 7924499751 B1, B2 and C1, AUDIT LO 7924247419 C1
+// and C2. The B cases are ported from btest/LS-1320-r1 (8a0c27d9, test/btest-ls-1320r1.spec.ts).
+// payment_intent.succeeded on a one-time row (checkout-webhook-handler): paid, entitled, and the
+// cached sheet credentials erased (B-SECRETS-3).
+const SUCCEEDED_WEBHOOK = {
+  status: 'paid',
+  entitlement_active: true,
+  stripe_client_secret: null,
+  stripe_ephemeral_key: null,
+};
+const HOUR = 60 * MINUTE;
+const KEY = (c: string) =>
+  `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
+
+describe('FIX-1320-1 B1 (LS-1320-1 B1 = LO-1320-1 C1) — a replay never writes a card key onto a payment that finished', () => {
+  it('B1a one-time: paid (webhook) after the re-read, before the write: no key on the paid row, its finished answer, no sheet', async () => {
+    const w = world();
+    await w.start(ONCE_A, KEY('a'));
+    later(61 * MINUTE);
+    const landed = w.webhookBeforeReplayWrite(KEY('a'), SUCCEEDED_WEBHOOK);
+    const res = await outcome(w.start(ONCE_A, KEY('a')));
+    expect(landed()).toBe(true);
+    expect(w.attempt(KEY('a'))).toMatchObject({
+      status: 'paid',
+      stripe_client_secret: null,
+      stripe_ephemeral_key: null,
+    });
+    expect(res).toEqual({
+      status: 409,
+      body: expect.objectContaining({ error: 'PAYMENT_ALREADY_COMPLETE' }),
+    });
+  });
+
+  it('B1b one-time resume of a declined card: paid on the retry (webhook) after the re-read, before the write: no key on the paid row', async () => {
+    const w = world();
+    await w.start(ONCE_A, KEY('a'));
+    w.attempt(KEY('a')).status = 'payment_failed';
+    later(61 * MINUTE);
+    const landed = w.webhookBeforeReplayWrite(KEY('a'), SUCCEEDED_WEBHOOK);
+    const res = await outcome(w.start(ONCE_A, KEY('a')));
+    expect(landed()).toBe(true);
+    expect(w.attempt(KEY('a')).stripe_ephemeral_key).toBeNull();
+    expect(res).toEqual({
+      status: 409,
+      body: expect.objectContaining({ error: 'PAYMENT_ALREADY_COMPLETE' }),
+    });
+  });
+});
+
+describe('FIX-1320-1 C1 (LS-1320-1 C1) — the CONTRACT renewing rows "granted" and "ended" while the key is minted', () => {
+  it('renewing: granted before the write: SUBSCRIPTION_ALREADY_ACTIVE, no key written', async () => {
+    const w = world();
+    const first = await w.start(SUB_A, KEY('a'));
+    later(61 * MINUTE);
+    const landed = w.webhookBeforeReplayWrite(KEY('a'), {
+      status: 'active',
+      entitlement_active: true,
+    });
+    const res = await outcome(w.start(SUB_A, KEY('a')));
+    expect(landed()).toBe(true);
+    expect(w.attempt(KEY('a')).stripe_ephemeral_key).toBe(first.ephemeral_key);
+    expect(res).toEqual({
+      status: 409,
+      body: expect.objectContaining({ code: 'SUBSCRIPTION_ALREADY_ACTIVE' }),
+    });
+  });
+
+  it('renewing: ended before the write: SUBSCRIPTION_ATTEMPT_EXPIRED, no key written, no sheet', async () => {
+    const w = world();
+    const first = await w.start(SUB_A, KEY('a'));
+    later(61 * MINUTE);
+    const landed = w.webhookBeforeReplayWrite(KEY('a'), { status: 'expired' });
+    const res = await outcome(w.start(SUB_A, KEY('a')));
+    expect(landed()).toBe(true);
+    expect(w.attempt(KEY('a')).stripe_ephemeral_key).toBe(first.ephemeral_key);
+    expect(res).toEqual({
+      status: 409,
+      body: expect.objectContaining({ code: 'SUBSCRIPTION_ATTEMPT_EXPIRED' }),
+    });
+  });
+});
+
+describe('FIX-1320-1 B2 (LS-1320-1 B2) — no payable sheet while an older attempt with the coach that a replay handed out again may still charge', () => {
+  const FIVE = [ONCE_A, ONCE_B, ONCE_C, ONCE_D, ONCE_E];
+
+  it('B2a replay: A opened, then B, C, D, E opened and closed; A reopened and paid (webhook not in): B again is held', async () => {
+    const w = world();
+    await w.start(FIVE[0], KEY('a'));
+    for (const [i, k] of [
+      [1, 'b'],
+      [2, 'c'],
+      [3, 'd'],
+      [4, 'e'],
+    ] as const) {
+      later(MINUTE);
+      await w.start(FIVE[i], KEY(k));
+    }
+    later(MINUTE);
+    // A's sheet again (same key): none of the others may charge, so A's sheet opens.
+    expect(await outcome(w.start(FIVE[0], KEY('a')))).toBe('started');
+    w.card(KEY('a'), 'succeeded');
+    later(MINUTE);
+    // B again with its own key: A was handed out last, so the hold reads it.
+    expect(await outcome(w.start(FIVE[1], KEY('b')))).toEqual(HELD);
+  });
+
+  it('B2b replay: A opened yesterday (key kept), B opened today; A reopened 25 hours later and paid: B again is held', async () => {
+    const w = world();
+    await w.start(FIVE[0], KEY('a'));
+    later(25 * HOUR);
+    await w.start(FIVE[1], KEY('b'));
+    // With this PR (and b#1317) A's reopened sheet gets a live card key, so it can be paid now.
+    expect(await outcome(w.start(FIVE[0], KEY('a')))).toBe('started');
+    w.card(KEY('a'), 'succeeded');
+    later(MINUTE);
+    // B again: A was handed out a minute ago, inside the window.
+    expect(await outcome(w.start(FIVE[1], KEY('b')))).toEqual(HELD);
+  });
+
+  it('B2c a new start: A opened, then B, C, D opened and closed; A reopened and paid: a start of E is held', async () => {
+    const w = world();
+    await w.start(FIVE[0], KEY('a'));
+    for (const [i, k] of [
+      [1, 'b'],
+      [2, 'c'],
+      [3, 'd'],
+    ] as const) {
+      later(MINUTE);
+      await w.start(FIVE[i], KEY(k));
+    }
+    later(MINUTE);
+    expect(await outcome(w.start(FIVE[0], KEY('a')))).toBe('started');
+    w.card(KEY('a'), 'succeeded');
+    later(MINUTE);
+    expect(await outcome(w.start(FIVE[4], KEY('e')))).toEqual(HELD);
+  });
+
+  // LO-1310-1 C3 (Not fixed here): subscription-intent's re-check under its lock holds an attempt the
+  // first read did not clear. These pin that the B2 change reads the same attempts as before when
+  // nothing was handed out since, so that wrong 503 is not more frequent.
+  describe('LO-1310-1 C3 is not more frequent', () => {
+    /** Four one-time attempts with coach C, a minute apart, sheets closed (none can charge). */
+    const fourClosed = async (w: ReturnType<typeof world>) => {
+      for (const [i, k] of [
+        [0, 'a'],
+        [1, 'b'],
+        [2, 'c'],
+        [3, 'd'],
+      ] as const) {
+        await w.start(FIVE[i], KEY(k));
+        later(MINUTE);
+      }
+      return ['a', 'b', 'c', 'd'].map((k) => w.attempt(KEY(k)).stripe_payment_intent_id);
+    };
+
+    it.each([
+      ['a renewing start', SUB_A],
+      ['a one-time start', ONCE_E],
+    ])(
+      'four attempts created hours ago and none handed out since: %s reads the same newest three as before and starts',
+      async (_kind, p) => {
+        const w = world();
+        const [, pb, pc, pd] = await fourClosed(w);
+        later(5 * HOUR);
+        const readsBefore = w.paymentReads().length;
+        expect(await outcome(w.start(p, KEY('f')))).toBe('started');
+        expect(w.paymentReads().slice(readsBefore)).toEqual([pd, pc, pb]);
+      },
+    );
+
+    it.each([
+      ['a renewing start', SUB_A],
+      ['a one-time start', ONCE_E],
+    ])(
+      'four attempts created more than a day ago and none handed out since: %s reads none of them and starts',
+      async (_kind, p) => {
+        const w = world();
+        await fourClosed(w);
+        later(25 * HOUR);
+        const readsBefore = w.paymentReads().length;
+        expect(await outcome(w.start(p, KEY('f')))).toBe('started');
+        expect(w.paymentReads().slice(readsBefore)).toEqual([]);
+      },
+    );
+
+    it('its own shape (a cleared attempt leaves between the read and the lock): at most the one wrong 503, the next tap starts', async () => {
+      const w = world();
+      await fourClosed(w);
+      later(2 * HOUR);
+      // The retire step (B-673-3) ends one of the three the read cleared, before the lock.
+      w.betweenReadAndLock(() => {
+        w.attempt(KEY('d')).status = 'expired';
+      });
+      const first = await outcome(w.start(SUB_A, KEY('f')));
+      expect(first === 'started' || (first as { status?: number }).status === 503).toBe(true);
+      expect(await outcome(w.start(SUB_A, KEY('f')))).toBe('started');
+    });
+  });
+});
+
+describe('FIX-1320-1 C2 (LO-1320-1 C2 = LS-1320-1 C2) — a one-time replay whose card key mint fails never says nothing was charged', () => {
+  it.each([
+    ['a Stripe 500', () => stripeDown()],
+    [
+      'a Stripe 429',
+      () =>
+        new StripeConnectApiError('Too many requests', 429, 'rate_limit', 'invalid_request_error'),
+    ],
+    ['a network error', () => new Error('socket hang up')],
+  ])(
+    'd %s on the replay mint: the existing 503 PAYMENT_IN_PROGRESS, the stored key kept, and a first attempt still answers as today',
+    async (_kind, failure) => {
+      const w = world();
+      // A first attempt's failed mint keeps today's answer (the error itself; no secret went out).
+      const firstAttemptFailure = failure();
+      w.stripe.createEphemeralKey.mockRejectedValueOnce(firstAttemptFailure);
+      await expect(w.start(ONCE_B, KEY_B)).rejects.toBe(firstAttemptFailure);
+      later(3 * MINUTE); // B's reservation is no longer in flight: it cannot charge
+      const first = await w.start(ONCE_A, KEY_A);
+      w.card(KEY_A, 'succeeded'); // its own payment went through; the webhook is not in yet
+      later(61 * MINUTE);
+      w.stripe.createEphemeralKey.mockRejectedValueOnce(failure());
+      expect(await outcome(w.start(ONCE_A, KEY_A))).toEqual(HELD);
+      expect(w.attempt(KEY_A)).toMatchObject({
+        status: 'pending',
+        stripe_client_secret: first.client_secret,
+        stripe_ephemeral_key: first.ephemeral_key,
+      });
+    },
+  );
 });

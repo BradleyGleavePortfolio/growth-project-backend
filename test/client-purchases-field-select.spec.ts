@@ -157,6 +157,8 @@ function buildPrisma() {
       }),
       // PAY-REPLAY-GUARD-BE: the replay stores its fresh card key.
       update: jest.fn(async () => ({})),
+      // FIX-1320-1: it stores it only while the row is still resumable (one row written).
+      updateMany: jest.fn(async () => ({ count: 1 })),
     },
     user: {
       findUnique: jest.fn(async () => ({

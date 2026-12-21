@@ -212,6 +212,17 @@ function makePrismaStub() {
         Object.assign(row, data, { updated_at: new Date() });
         return { ...row };
       }),
+      // PAY-REPLAY-GUARD-BE (FIX-1320-1): the replay stores its card key only while the row is
+      // still resumable (equal fields, and `{ in: [...] }`).
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const rows = purchases.filter((p) =>
+          Object.entries(where).every(([k, v]: [string, any]) =>
+            v && typeof v === 'object' && Array.isArray(v.in) ? v.in.includes(p[k]) : p[k] === v,
+          ),
+        );
+        rows.forEach((row) => Object.assign(row, data, { updated_at: new Date() }));
+        return { count: rows.length };
+      }),
       delete: jest.fn(async ({ where }: any) => {
         const idx = purchases.findIndex((p) =>
           where.id
