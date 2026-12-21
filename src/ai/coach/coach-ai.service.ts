@@ -37,6 +37,7 @@ import {
 } from '../../ai-credits/ai-credits.constants';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import { aiProgramStartIso } from './ai-program-start';
+import { aiWeekNotes } from './ai-week-notes';
 import { WorkoutContextService, WorkoutContextV2 } from '../context/workout-context.service';
 import {
   applyProgramSafety,
@@ -55,6 +56,9 @@ const INSIGHT_SHARING_SCOPES: readonly string[] = [
   ConsentScope.FITNESS_WORKOUTS,
   ConsentScope.FITNESS_HABITS_PROGRESS,
 ];
+
+/** One AI day made into a plan: 0-based week and day offsets, and its week's note to the client (AI-WEEK-NOTE-BE). */
+type DayPlan = { id: string; week_index: number; day_index: number; client_note?: string };
 
 /** COACH-AI-GATE-130 — which of the client's logs they share with the coach (Settings > Privacy > Coach sharing). */
 export interface CoachSharing {
@@ -759,12 +763,14 @@ export class CoachAIService {
   private async materializeWorkoutProgram(
     coachId: string,
     draft: { generatedPayload: Prisma.JsonValue; clientId: string },
-  ): Promise<Array<{ id: string; week_index: number; day_index: number }>> {
+  ): Promise<DayPlan[]> {
     const { payload, days } = this.workoutProgramDays(draft);
+    // AI-WEEK-NOTE-BE (item 29, ALM-D124): each day carries its week's note as the coach day note.
+    const weekNotes = aiWeekNotes(draft.generatedPayload);
     // Materialize ALL days as individual WorkoutPlan records under the coach
     // (visible in the coach's plan library). The caller assigns them to the
     // client; the first plan's id becomes the draft's approvedAsId.
-    const created: Array<{ id: string; week_index: number; day_index: number }> = [];
+    const created: DayPlan[] = [];
     for (const day of days) {
       const dayLabel = `W${day.week}D${day.day}`;
       const planName =
@@ -791,10 +797,13 @@ export class CoachAIService {
           })),
         );
       }
+      const week_index = Math.max(0, Math.trunc(Number(day.week) || 1) - 1);
+      const client_note = weekNotes.get(week_index + 1);
       created.push({
         id: plan.id,
-        week_index: Math.max(0, Math.trunc(Number(day.week) || 1) - 1),
+        week_index,
         day_index: Math.max(0, Math.trunc(Number(day.day) || 1) - 1),
+        ...(client_note ? { client_note } : {}),
       });
     }
     return created;

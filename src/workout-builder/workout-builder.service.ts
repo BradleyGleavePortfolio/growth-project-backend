@@ -1640,15 +1640,17 @@ export class WorkoutBuilderService {
   /**
    * B-AIASSIGN-125: the same fan-out for an explicit list of plans that are
    * not rows of one WorkoutProgram (Coach AI approve creates one plan per AI
-   * day). `week_index` / `day_index` are 0-based offsets. Runs inside the
-   * caller's transaction; the caller owns the tenancy check, the exactly-once
-   * fence and the push (`notifyProgramAssigned` after commit).
+   * day). `week_index` / `day_index` are 0-based offsets; `client_note`, when
+   * set, is that day's coach note to the client (AI-WEEK-NOTE-BE: the draft's
+   * week note). Runs inside the caller's transaction; the caller owns the
+   * tenancy check, the exactly-once fence and the push (`notifyProgramAssigned`
+   * after commit).
    */
   async writePlanAssignmentsInTx(
     tx: Prisma.TransactionClient,
     coachId: string,
     clientId: string,
-    plans: Array<{ id: string; week_index: number; day_index: number }>,
+    plans: Array<{ id: string; week_index: number; day_index: number; client_note?: string }>,
     startDate: string,
   ): Promise<Array<{ id: string }>> {
     if (plans.length === 0) {
@@ -1660,7 +1662,12 @@ export class WorkoutBuilderService {
   /** Shared by assignProgramToClient and writeProgramAssignmentsInTx; every day gets `scheduledTime` (C2-C0). */
   private async fanOutProgramPlans(
     tx: Prisma.TransactionClient,
-    plans: Array<{ id: string; week_index: number | null; day_index: number | null }>,
+    plans: Array<{
+      id: string;
+      week_index: number | null;
+      day_index: number | null;
+      client_note?: string;
+    }>,
     coachId: string,
     clientId: string,
     startDateIso: string,
@@ -1680,6 +1687,7 @@ export class WorkoutBuilderService {
           assigned_by_coach_id: coachId,
           scheduled_for: scheduledFor,
           scheduled_time: scheduledTime,
+          ...(plan.client_note ? { client_note: plan.client_note } : {}),
         },
       });
       await this.writeAssignmentSnapshot(tx, assignment.id, plan.id);
