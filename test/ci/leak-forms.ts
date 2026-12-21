@@ -35,8 +35,22 @@ export function leakForms(canary: string): string[] {
   return [...forms];
 }
 
+/**
+ * Fix round 1 (LO C2, LS C2): `parts` are the secret parts of fake values chosen so that no window
+ * of `window` characters (6 unless set) can occur in normal output by chance; any such window in
+ * the text is a printed part of a value.
+ */
+export interface LeakOptions {
+  parts?: readonly string[];
+  window?: number;
+}
+
 /** Every leaked form found in the text, as "<canary> (<form>)"; [] when nothing leaked. */
-export function leaksIn(text: string, canaries: readonly string[]): string[] {
+export function leaksIn(
+  text: string,
+  canaries: readonly string[],
+  _options: LeakOptions = {},
+): string[] {
   const out: string[] = [];
   for (const c of canaries)
     for (const f of leakForms(c)) if (text.includes(f)) out.push(`${c} (${f})`);

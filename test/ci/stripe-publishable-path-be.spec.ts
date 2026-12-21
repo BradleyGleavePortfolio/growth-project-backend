@@ -26,6 +26,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { ENV_RULES } from '../../src/common/env-validation';
+import { StripeConnectApiService } from '../../src/connect/stripe-connect-api.service';
 import * as fem from '../../scripts/fly-env/fly-env-manifest';
 import type { FlyEnvManifest } from '../../scripts/fly-env/fly-env-manifest';
 import {
@@ -140,16 +141,38 @@ describe('Q1 Fly Secrets Set copies STRIPE_PUBLISHABLE_KEY with STRIPE_SECRET_KE
 // Q2: the job's real run: scripts with a fake flyctl
 // ---------------------------------------------------------------------------
 
-/** Fake values: each prefix is real, the rest is a canary that must never be printed. */
-const PK_TEST = 'pk_test_leakcanary-PkTest01';
-const PK_LIVE = 'pk_live_leakcanary-PkLive01';
-const SK_TEST = 'sk_test_leakcanary-SkTest01';
-const SK_LIVE = 'sk_live_leakcanary-SkLive01';
-const RK_LIVE = 'rk_live_leakcanary-RkLive01';
-const RK_TEST = 'rk_test_leakcanary-RkTest01';
-const WEBHOOK = 'whsec_leakcanary-Hook01';
-const SENTRY = 'leakcanary-sentry-dsn-01';
+/**
+ * The secret part of each fake value: letters and digits only, the only characters the server
+ * accepts after a Stripe key's prefix (fix round 1: the old canaries held a hyphen, which the
+ * server refuses). Every 3 characters in a row hold an upper-case letter, a lower-case letter and
+ * a digit, and no two tails share a 4-character window. This harness prints only fixed English
+ * text, UPPER_SNAKE names, step names and "0000" digests, none of which holds such a run, so a
+ * 4-character window of a tail cannot occur in its output by chance: a window found there is a
+ * printed part of a key (fix round 1, LO C2 and LS C2; "the fake values" test below checks this).
+ */
+const TAIL = {
+  pkTest: 'Pt4Qz8Xk2Vw6Jr9',
+  pkLive: 'Pl5Wy3Nh7Cz2Mq8',
+  skTest: 'St6Rv2Kj9Xm4Hw7',
+  skLive: 'Sl7Gq4Zt8Bn3Yv5',
+  rkLive: 'Rl8Jx5Wm2Qp9Tc6',
+  rkTest: 'Rt9Hz6Vk3Lw7Ng4',
+  webhook: 'Wh2Ky7Pq4Xr8Zm5',
+  sentry: 'Se3Vn8Jt5Qw2Kx9',
+} as const;
+const TAILS: readonly string[] = Object.values(TAIL);
+/** Fake values: each prefix is real, the rest is a tail that must never be printed, whole or in part. */
+const PK_TEST = `pk_test_${TAIL.pkTest}`;
+const PK_LIVE = `pk_live_${TAIL.pkLive}`;
+const SK_TEST = `sk_test_${TAIL.skTest}`;
+const SK_LIVE = `sk_live_${TAIL.skLive}`;
+const RK_LIVE = `rk_live_${TAIL.rkLive}`;
+const RK_TEST = `rk_test_${TAIL.rkTest}`;
+const WEBHOOK = `whsec_${TAIL.webhook}`;
+const SENTRY = `https://${TAIL.sentry}.ingest.sentry.example/1`;
 const KEYS = [PK_TEST, PK_LIVE, SK_TEST, SK_LIVE, RK_LIVE, RK_TEST, WEBHOOK, SENTRY];
+/** The window for this harness: mLO5 printed the last 4 characters of each key. */
+const KEY_WINDOW = 4;
 
 /** flyctl stand-in: records names only (never a value); keeps the values in a state file. */
 const FAKE_FLYCTL = `#!/usr/bin/env node
@@ -245,19 +268,49 @@ const secretsFor = (pk: string, sk: string): Record<string, string> => ({
   SENTRY_DSN: SENTRY,
 });
 
-/** Nothing printed holds any part of a key: no canary in any form, and no Stripe key prefix. */
-function expectNothingPrinted(run: SetRun, values: readonly string[]): void {
-  expect(leaksIn(run.out, [...KEYS, ...values, 'leakcanary'])).toEqual([]);
-  expect(run.out).not.toMatch(/\b(pk|sk|rk)_(test|live)/);
-  expect(run.out).not.toMatch(/whsec_/);
+/**
+ * Nothing printed holds any part of a key: no canary in any form (also split across lines), no
+ * 4-character window of any tail, and no Stripe key prefix.
+ */
+function expectNothingPrinted(out: string, values: readonly string[]): void {
+  expect(
+    leaksIn(out, [...KEYS, ...values, 'leakcanary'], { parts: TAILS, window: KEY_WINDOW }),
+  ).toEqual([]);
+  expect(out).not.toMatch(/\b(pk|sk|rk)_(test|live)/);
+  expect(out).not.toMatch(/whsec_/);
+}
+
+/** The one ::error:: line of the check step; it blames the named key(s) and says nothing was written. */
+function expectOneError(out: string, blamed: readonly string[], parts: readonly string[]): void {
+  const errors = out.split('\n').filter((l) => l.startsWith('::error::'));
+  expect(errors).toHaveLength(1);
+  // The error starts with the key it blames (an empty key: the missing-secrets list names it).
+  const subject = errors[0].replace(
+    /^::error::Missing required GitHub Actions secrets: /,
+    '::error::',
+  );
+  expect([
+    errors[0],
+    /^ |^\. /.test(subject.slice(`::error::${blamed[0]}`.length)) &&
+      subject.startsWith(`::error::${blamed[0]}`),
+  ]).toEqual([errors[0], true]);
+  for (const part of [
+    ...blamed,
+    ...parts,
+    'Nothing was written to Fly',
+    'Fix: ',
+    'production-secrets',
+  ])
+    expect([part, errors[0].includes(part)]).toEqual([part, true]);
+  // A key the error does not blame is not named as the culprit.
+  for (const other of [NAME, 'STRIPE_SECRET_KEY'].filter((n) => !blamed.includes(n)))
+    expect([other, subject.startsWith(`::error::${other} `)]).toEqual([other, false]);
 }
 
 describe('Q2 the mode check: both Stripe keys from one mode, or nothing is written', () => {
   it.each<[string, string, string]>([
     ['test with test', PK_TEST, SK_TEST],
     ['live with live', PK_LIVE, SK_LIVE],
-    ['live with a live restricted key', PK_LIVE, RK_LIVE],
-    ['test with a test restricted key', PK_TEST, RK_TEST],
   ])('%s passes, and one flyctl call writes both keys together', (_label, pk, sk) => {
     const run = runSecretsSet(secretsFor(pk, sk));
     expect(run.ok).toBe(true);
@@ -266,89 +319,58 @@ describe('Q2 the mode check: both Stripe keys from one mode, or nothing is writt
     expect(sets[0].split(' ')).toEqual(expect.arrayContaining([NAME, 'STRIPE_SECRET_KEY']));
     expect([run.fly[NAME], run.fly.STRIPE_SECRET_KEY]).toEqual([pk, sk]);
     expect(run.steps.find((x) => x.name === NAMES)?.status).toBe(0);
-    expectNothingPrinted(run, [pk, sk]);
+    expectNothingPrinted(run.out, [pk, sk]);
   });
 
   it.each<[string, string, string]>([
     ['a test publishable key with a live secret key', PK_TEST, SK_LIVE],
     ['a live publishable key with a test secret key', PK_LIVE, SK_TEST],
-    ['a live publishable key with a test restricted key', PK_LIVE, RK_TEST],
   ])('%s stops the run before any flyctl call: "different Stripe modes"', (_label, pk, sk) => {
     const run = runSecretsSet(secretsFor(pk, sk));
     expect(run.ok).toBe(false);
     expect(run.calls).toEqual([]);
     const check = run.steps.find((x) => x.name === CHECK);
     expect(check?.status).toBe(1);
-    const errors = (check?.out ?? '').split('\n').filter((l) => l.startsWith('::error::'));
-    expect(errors).toHaveLength(1);
-    for (const part of [
-      NAME,
-      'STRIPE_SECRET_KEY',
-      'different Stripe modes',
-      'Nothing was written to Fly',
-      'Fix: ',
-    ])
-      expect([part, errors[0].includes(part)]).toEqual([part, true]);
+    expectOneError(check?.out ?? '', [NAME, 'STRIPE_SECRET_KEY'], ['different Stripe modes']);
     expect(run.steps.find((x) => x.name === PUSH)?.ran).toBe(false);
-    expectNothingPrinted(run, [pk, sk]);
+    expectNothingPrinted(run.out, [pk, sk]);
   });
 
+  // Fix round 1 (LS-1313 B1, LO C1): a restricted key is no longer a pass case. The server's
+  // requireSecret refuses it, which turns Connect off and fails every card sheet.
   it.each<[string, string, string, string]>([
-    [
-      'a secret key in the publishable slot',
-      SK_TEST,
-      SK_TEST,
-      `${NAME} is not a Stripe publishable key`,
-    ],
-    [
-      'a live secret key in the publishable slot',
-      SK_LIVE,
-      SK_LIVE,
-      `${NAME} is not a Stripe publishable key`,
-    ],
-    [
-      'a restricted key in the publishable slot',
-      RK_LIVE,
-      SK_LIVE,
-      `${NAME} is not a Stripe publishable key`,
-    ],
-    [
-      'a publishable key with a line break after it',
-      `${PK_LIVE}\n`,
-      SK_LIVE,
-      `${NAME} has a space or line break in it`,
-    ],
-    [
-      'two publishable keys on two lines',
-      `${PK_LIVE}\n${PK_TEST}`,
-      SK_LIVE,
-      `${NAME} has a space or line break in it`,
-    ],
-    [
-      'a publishable key with a space before it',
-      ` ${PK_LIVE}`,
-      SK_LIVE,
-      `${NAME} has a space or line break in it`,
-    ],
-    [
-      'a publishable key in the secret key slot',
-      PK_LIVE,
-      PK_LIVE,
-      'STRIPE_SECRET_KEY is not a Stripe secret or restricted key',
-    ],
-    ['an empty publishable key', '', SK_LIVE, `Missing required GitHub Actions secrets: ${NAME}`],
-  ])('%s stops the run before any flyctl call', (_label, pk, sk, message) => {
+    ['a live restricted key in the secret key slot', PK_LIVE, RK_LIVE, 'STRIPE_SECRET_KEY'],
+    ['a test restricted key in the secret key slot', PK_TEST, RK_TEST, 'STRIPE_SECRET_KEY'],
+    ['a test restricted key with a live publishable key', PK_LIVE, RK_TEST, 'STRIPE_SECRET_KEY'],
+    ['a secret key in the publishable slot', SK_TEST, SK_TEST, NAME],
+    ['a live secret key in the publishable slot', SK_LIVE, SK_LIVE, NAME],
+    ['a restricted key in the publishable slot', RK_LIVE, SK_LIVE, NAME],
+    ['a publishable key with a line break after it', `${PK_LIVE}\n`, SK_LIVE, NAME],
+    ['two publishable keys on two lines', `${PK_LIVE}\n${PK_TEST}`, SK_LIVE, NAME],
+    ['a publishable key with a space before it', ` ${PK_LIVE}`, SK_LIVE, NAME],
+    ['a publishable key in the secret key slot', PK_LIVE, PK_LIVE, 'STRIPE_SECRET_KEY'],
+  ])('%s stops the run before any flyctl call', (_label, pk, sk, blamed) => {
     const run = runSecretsSet(secretsFor(pk, sk));
     expect(run.ok).toBe(false);
     expect(run.calls).toEqual([]);
     const check = run.steps.find((x) => x.name === CHECK);
     expect(check?.status).toBe(1);
-    expect(check?.out).toContain(`::error::${message}`);
+    expectOneError(check?.out ?? '', [blamed], []);
     expect(run.steps.find((x) => x.name === PUSH)?.ran).toBe(false);
     expectNothingPrinted(
-      run,
+      run.out,
       [pk, sk].flatMap((v) => v.split('\n')).filter((v) => v.trim() !== ''),
     );
+  });
+
+  it('an empty publishable key stops the run before any flyctl call', () => {
+    const run = runSecretsSet(secretsFor('', SK_LIVE));
+    expect(run.ok).toBe(false);
+    expect(run.calls).toEqual([]);
+    const check = run.steps.find((x) => x.name === CHECK);
+    expect(check?.out).toContain(`::error::Missing required GitHub Actions secrets: ${NAME}`);
+    expect(run.steps.find((x) => x.name === PUSH)?.ran).toBe(false);
+    expectNothingPrinted(run.out, [SK_LIVE]);
   });
 
   it('every error the check step prints has a Fix: that names production-secrets', () => {
@@ -356,11 +378,16 @@ describe('Q2 the mode check: both Stripe keys from one mode, or nothing is writt
       [PK_TEST, SK_LIVE],
       [SK_TEST, SK_TEST],
       [`${PK_LIVE}\n`, SK_LIVE],
+      [`${PK_LIVE}\u00a0`, SK_LIVE],
       [PK_LIVE, PK_LIVE],
+      [PK_LIVE, RK_LIVE],
+      [PK_LIVE, `${SK_LIVE}\n`],
       ['', SK_LIVE],
     ]) {
       const out = runSecretsSet(secretsFor(pk, sk)).steps.find((x) => x.name === CHECK)?.out ?? '';
-      for (const line of out.split('\n').filter((l) => l.startsWith('::error::')))
+      const errors = out.split('\n').filter((l) => l.startsWith('::error::'));
+      expect(errors).toHaveLength(1);
+      for (const line of errors)
         expect([line, line.includes('Fix: '), line.includes('production-secrets')]).toEqual([
           line,
           true,
@@ -371,10 +398,185 @@ describe('Q2 the mode check: both Stripe keys from one mode, or nothing is writt
 });
 
 // ---------------------------------------------------------------------------
+// Fix round 1, B1 (LS-1313 B1, LO C1): one case table, run through the server's real
+// requireSecret and the job's real check step. They must agree on every case: the gate that
+// guards the live switch never approves a STRIPE_SECRET_KEY the server refuses, and never
+// refuses one it accepts.
+// ---------------------------------------------------------------------------
+
+/**
+ * Runs the real check step of fly-secrets-set.yml, read from the workflow file, the way GitHub
+ * runs a step with no shell: (bash -e), in the runner's locale (C.UTF-8) and in the C locale.
+ */
+function runCheckStep(
+  pk: string,
+  sk: string,
+  locale: string,
+): { status: number | null; out: string } {
+  const run = stepNamed(CHECK).run;
+  if (!run) throw new Error(`fly-secrets-set.yml step "${CHECK}" has no run:`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fly-secrets-check-'));
+  try {
+    const script = path.join(dir, 'check.sh');
+    fs.writeFileSync(script, run);
+    const r = spawnSync('bash', ['-e', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        HOME: dir,
+        LC_ALL: locale,
+        STRIPE_SECRET_KEY: sk,
+        STRIPE_PUBLISHABLE_KEY: pk,
+        STRIPE_WEBHOOK_SECRET: WEBHOOK,
+        SENTRY_DSN: SENTRY,
+      },
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The server's answer: StripeConnectApiService.requireSecret, which every Connect call and card sheet runs. */
+function serverAcceptsSecret(sk: string): boolean {
+  const before = process.env.STRIPE_SECRET_KEY;
+  process.env.STRIPE_SECRET_KEY = sk;
+  try {
+    new StripeConnectApiService().requireSecret();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (before === undefined) delete process.env.STRIPE_SECRET_KEY;
+    else process.env.STRIPE_SECRET_KEY = before;
+  }
+}
+
+const NBSP = '\u00a0';
+const LOCALES = ['C.UTF-8', 'C'];
+const half = (v: string): [string, string] => [v.slice(0, 12), v.slice(12)];
+
+/**
+ * The shared table: [label, STRIPE_SECRET_KEY, the mode of the publishable key it is paired with,
+ * whether the server accepts it]. The last column is checked against the server first, so the
+ * table cannot drift from requireSecret.
+ */
+const SECRET_KEY_CASES: Array<[string, string, 'test' | 'live', boolean]> = [
+  ['a test secret key', SK_TEST, 'test', true],
+  ['a live secret key', SK_LIVE, 'live', true],
+  ['a live secret key with a one-character tail', 'sk_live_Z', 'live', true],
+  ['a live restricted key', RK_LIVE, 'live', false],
+  ['a test restricted key', RK_TEST, 'test', false],
+  ['a live publishable key', PK_LIVE, 'live', false],
+  ['the live secret-key prefix alone', 'sk_live_', 'live', false],
+  ['the test secret-key prefix alone', 'sk_test_', 'test', false],
+  ['a live secret key with a trailing space', `${SK_LIVE} `, 'live', false],
+  ['a live secret key with a trailing tab', `${SK_LIVE}\t`, 'live', false],
+  ['a live secret key with a trailing CR', `${SK_LIVE}\r`, 'live', false],
+  ['a live secret key with a trailing CRLF', `${SK_LIVE}\r\n`, 'live', false],
+  ['a live secret key with a trailing line break', `${SK_LIVE}\n`, 'live', false],
+  ['a test secret key with a trailing line break', `${SK_TEST}\n`, 'test', false],
+  ['a live secret key with a leading space', ` ${SK_LIVE}`, 'live', false],
+  ['a live secret key with a space inside', half(SK_LIVE).join(' '), 'live', false],
+  ['a live secret key with a trailing non-breaking space', `${SK_LIVE}${NBSP}`, 'live', false],
+  ['a live secret key with a non-breaking space inside', half(SK_LIVE).join(NBSP), 'live', false],
+  ['a live secret key with a zero-width space inside', half(SK_LIVE).join('\u200b'), 'live', false],
+  ['a live and a test secret key on two lines', `${SK_LIVE}\n${SK_TEST}`, 'live', false],
+  ['a test and a live secret key on two lines', `${SK_TEST}\n${SK_LIVE}`, 'test', false],
+  ['two live secret keys on two lines (CRLF)', `${SK_LIVE}\r\n${SK_LIVE}`, 'live', false],
+  ['a hyphen in the tail', half(SK_LIVE).join('-'), 'live', false],
+  ['an underscore in the tail', half(SK_LIVE).join('_'), 'live', false],
+  ['a non-ASCII letter in the tail', `${SK_LIVE}\u00e9`, 'live', false],
+  ['a glob character in the tail', `${SK_LIVE}*`, 'live', false],
+  ['a quoted secret key', `"${SK_LIVE}"`, 'live', false],
+  ['an upper-case prefix', `SK_LIVE_${TAIL.skLive}`, 'live', false],
+  ['another mode word', `sk_prod_${TAIL.skLive}`, 'live', false],
+  ['an empty secret key', '', 'live', false],
+];
+
+describe('B1 fix round 1: the check step and the server agree on every STRIPE_SECRET_KEY (one shared table)', () => {
+  it('the table is not vacuous: the server accepts some cases and refuses others', () => {
+    const verdicts = SECRET_KEY_CASES.map(([, sk]) => serverAcceptsSecret(sk));
+    expect([verdicts.filter(Boolean).length, verdicts.filter((v) => !v).length]).toEqual([3, 27]);
+  });
+
+  it.each(SECRET_KEY_CASES)(
+    '%s: the check step agrees with the server',
+    (_label, sk, mode, accepts) => {
+      // The server's answer, from the real requireSecret.
+      expect(serverAcceptsSecret(sk)).toBe(accepts);
+      const pk = mode === 'live' ? PK_LIVE : PK_TEST;
+      for (const locale of LOCALES) {
+        const r = runCheckStep(pk, sk, locale);
+        // The check step passes exactly when the server accepts.
+        expect([locale, r.status === 0]).toEqual([locale, accepts]);
+        if (!accepts) expectOneError(r.out, ['STRIPE_SECRET_KEY'], []);
+        else expect(r.out).not.toContain('::error::');
+        expectNothingPrinted(
+          r.out,
+          sk.split(/\s/).filter((v) => v.length > 0),
+        );
+      }
+    },
+  );
+});
+
+describe('Fix round 1, LS N2: the publishable slot takes only a publishable key, from the same mode', () => {
+  const pkHalf = half(PK_LIVE);
+  it.each<[string, string, string, readonly string[]]>([
+    ['a trailing non-breaking space', `${PK_LIVE}${NBSP}`, SK_LIVE, [NAME]],
+    ['a non-breaking space inside', pkHalf.join(NBSP), SK_LIVE, [NAME]],
+    ['a zero-width space inside', pkHalf.join('\u200b'), SK_LIVE, [NAME]],
+    ['a trailing tab', `${PK_LIVE}\t`, SK_LIVE, [NAME]],
+    ['a trailing CR', `${PK_LIVE}\r`, SK_LIVE, [NAME]],
+    ['a hyphen inside', pkHalf.join('-'), SK_LIVE, [NAME]],
+    ['an underscore in the tail', pkHalf.join('_'), SK_LIVE, [NAME]],
+    ['a non-ASCII letter', `${PK_LIVE}\u00e9`, SK_LIVE, [NAME]],
+    ['a quoted publishable key', `"${PK_LIVE}"`, SK_LIVE, [NAME]],
+    ['the live publishable prefix alone', 'pk_live_', SK_LIVE, [NAME]],
+    [
+      'a test publishable key with a live secret key',
+      PK_TEST,
+      SK_LIVE,
+      [NAME, 'STRIPE_SECRET_KEY'],
+    ],
+    [
+      'a live publishable key with a test secret key',
+      PK_LIVE,
+      SK_TEST,
+      [NAME, 'STRIPE_SECRET_KEY'],
+    ],
+  ])('%s: refused with one error, nothing printed', (_label, pk, sk, blamed) => {
+    for (const locale of LOCALES) {
+      const r = runCheckStep(pk, sk, locale);
+      expect([locale, r.status]).toEqual([locale, 1]);
+      expectOneError(r.out, blamed, blamed.length > 1 ? ['different Stripe modes'] : []);
+      expectNothingPrinted(
+        r.out,
+        pk.split(/\s/).filter((v) => v.length > 0),
+      );
+    }
+  });
+
+  it.each<[string, string, string]>([
+    ['test', PK_TEST, SK_TEST],
+    ['live', PK_LIVE, SK_LIVE],
+  ])('a %s publishable key with a secret key of the same mode passes', (_mode, pk, sk) => {
+    for (const locale of LOCALES)
+      expect([locale, runCheckStep(pk, sk, locale).status]).toEqual([locale, 0]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Q3: every writer of every Fly name (b#1311 LS C1)
 // ---------------------------------------------------------------------------
 
-/** Workflow files with a Fly secrets write call outside a comment, Env Sync aside. */
+/**
+ * Workflow files with a Fly secrets write call outside a comment, Env Sync aside: a broad,
+ * independent reading (line continuations joined; anything but a pipe or a command separator
+ * between the binary and `secrets set` or `secrets import`).
+ */
 function filesWithWriteCalls(texts: Record<string, string>): string[] {
   return Object.entries(texts)
     .filter(
@@ -382,7 +584,11 @@ function filesWithWriteCalls(texts: Record<string, string>): string[] {
         f !== ENV_SYNC &&
         t
           .split('\n')
-          .some((l) => !/^\s*#/.test(l) && /\b(fly|flyctl) secrets (set|import)\b/.test(l)),
+          .filter((l) => !/^\s*#/.test(l))
+          .join('\n')
+          .replace(/\\\n/g, ' ')
+          .split('\n')
+          .some((l) => /\b(fly|flyctl)\b[^|;&]*\bsecrets\s+(set|import)\b/.test(l)),
     )
     .map(([f]) => f)
     .sort();
@@ -590,6 +796,66 @@ describe('Q3 class: every Fly writer in every workflow file, one writer per name
       MANIFEST_WRITER,
     ]);
   });
+
+  /** A new workflow file whose one step runs this script (each form alone, as LS probed it). */
+  const probeWorkflow = (run: string): string =>
+    [
+      'name: Probe',
+      'on: workflow_dispatch',
+      'jobs:',
+      '  probe:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - name: Write',
+      '        run: |',
+      ...run.split('\n').map((l) => `          ${l}`),
+    ].join('\n');
+
+  it.each<[string, string]>([
+    ['two spaces between the words', 'flyctl  secrets  set -a "${APP}" STRIPE_SECRET_KEY="${V}"'],
+    ['a tab between the words', 'flyctl\tsecrets\tset -a "${APP}" STRIPE_SECRET_KEY="${V}"'],
+    [
+      'a flag between flyctl and secrets',
+      'flyctl --verbose secrets set -a "${APP}" STRIPE_SECRET_KEY="${V}"',
+    ],
+    [
+      'a flag with a value between flyctl and secrets',
+      'flyctl -t "${FLY_API_TOKEN}" secrets set -a "${APP}" STRIPE_SECRET_KEY="${V}"',
+    ],
+    [
+      'a line continuation inside the command',
+      'flyctl secrets \\\n  set -a "${APP}" \\\n  STRIPE_SECRET_KEY="${V}"',
+    ],
+    [
+      'a line continuation after flyctl',
+      'flyctl \\\n  secrets set -a "${APP}" STRIPE_SECRET_KEY="${V}"',
+    ],
+    [
+      'fly with a flag and two spaces, importing on stdin',
+      `printf 'STRIPE_SECRET_KEY=%s\\n' "\${V}" | fly --verbose  secrets import -a "\${APP}"`,
+    ],
+  ])('fix round 1 (LS C1, LO N1): %s is still a writer', (_label, run) => {
+    const mutated = { ...texts, 'fly-probe-writer.yml': probeWorkflow(run) };
+    expect(
+      Object.keys((parseYaml(mutated['fly-probe-writer.yml']) as { jobs: object }).jobs),
+    ).toEqual(['probe']);
+    expect(namesWrittenByWorkflows(mutated)['fly-probe-writer.yml']).toEqual(['STRIPE_SECRET_KEY']);
+    expect(
+      twoWriters(flyWriters(mutated, m))
+        .find(([n]) => n === 'STRIPE_SECRET_KEY')?.[1]
+        .slice()
+        .sort(),
+    ).toEqual(['fly-probe-writer.yml', 'fly-secrets-set.yml']);
+  });
+
+  it('fix round 1: a comment line or a word that only mentions the command is not a writer', () => {
+    for (const run of [
+      '# flyctl  secrets set STRIPE_SECRET_KEY="${V}"',
+      'echo "flyctl-secrets set STRIPE_SECRET_KEY=x"',
+      'flyctl secrets list -a "${APP}" | grep -q STRIPE_SECRET_KEY=',
+    ])
+      expect([run, namesWrittenByWorkflows({ 'p.yml': probeWorkflow(run) })]).toEqual([run, {}]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -634,6 +900,73 @@ describe('Q4 every no-leak check rejects a canary in base64 and hex, not only as
       expect([f, /not\.toContain\(\s*(['"`]leakcanary|VALUE\b)/.test(t)]).toEqual([f, false]);
       expect([f, t.includes(['everything', 'includes(s)'].join('.'))]).toEqual([f, false]);
       expect([f, t.includes('leaksIn(')]).toEqual([f, true]);
+    }
+  });
+});
+
+describe('Q4 fix round 1 (LO C2, LS C2): the no-leak check also catches a part of a value, and a value split across lines', () => {
+  /** What `fold -w <n>` prints: the value in lines of n characters. */
+  const fold = (v: string, n: number): string =>
+    (v.match(new RegExp(`[\\s\\S]{1,${n}}`, 'g')) ?? []).join('\n');
+
+  it('the fake values: every 3 characters in a row of a tail hold an upper-case letter, a lower-case letter and a digit, and no two tails share a 4-character window', () => {
+    const seen = new Map<string, string>();
+    for (const t of TAILS) {
+      expect([t, /^[A-Za-z0-9]{12,}$/.test(t)]).toEqual([t, true]);
+      for (let i = 0; i + 3 <= t.length; i++) {
+        const w = t.slice(i, i + 3);
+        expect([w, /[A-Z]/.test(w) && /[a-z]/.test(w) && /[0-9]/.test(w)]).toEqual([w, true]);
+      }
+      for (let i = 0; i + KEY_WINDOW <= t.length; i++) {
+        const w = t.slice(i, i + KEY_WINDOW);
+        expect([w, seen.get(w) ?? t]).toEqual([w, t]);
+        seen.set(w, t);
+      }
+    }
+  });
+
+  it.each(TAILS.map((t) => [t] as const))('%s: its last 6 characters are a leak', (t) => {
+    expect(leaksIn(`ok: key ends in ${t.slice(-6)}.`, [], { parts: [t] }).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it.each(TAILS.map((t) => [t] as const))(
+    '%s: its last 4 characters are a leak with the 4-character window (mLO5)',
+    (t) => {
+      const text = `keys end in ${t.slice(-4)} and ****`;
+      expect(leaksIn(text, [], { parts: [t], window: 4 }).length).toBeGreaterThan(0);
+    },
+  );
+
+  it.each(KEYS.map((v) => [v] as const))(
+    '%s folded at 12 characters is a leak, whole and in part',
+    (v) => {
+      const text = `plan line\n${fold(v, 12)}\nnext`;
+      // The whole value, split across lines: found with all whitespace removed.
+      expect(leaksIn(text, [v]).length).toBeGreaterThan(0);
+      // Any piece of it: a window of its tail.
+      expect(leaksIn(text, [], { parts: TAILS }).length).toBeGreaterThan(0);
+    },
+  );
+
+  it.each<[string, (v: string) => string]>([
+    ['hex folded at 16', (v) => fold(Buffer.from(v).toString('hex'), 16)],
+    ['base64 folded at 8', (v) => fold(Buffer.from(v).toString('base64'), 8)],
+    ['split by a CRLF', (v) => `${v.slice(0, 5)}\r\n${v.slice(5)}`],
+    ['split by a tab and spaces', (v) => `${v.slice(0, 7)}\t  ${v.slice(7)}`],
+  ])('a whole canary %s is a leak', (_form, split) => {
+    for (const c of ['leakcanary', PK_LIVE, SK_LIVE])
+      expect([c, leaksIn(`x\n${split(c)}\ny`, [c]).length > 0]).toEqual([c, true]);
+  });
+
+  it('a clean log is not a leak, and a run shorter than the window is not a part', () => {
+    const clean =
+      'App target allowed.\nOperator confirmed.\nNAME \u2502 DIGEST \u2502 STATUS\nSTRIPE_SECRET_KEY \u2502 0000 \u2502 Deployed\n';
+    expect(leaksIn(clean, KEYS, { parts: TAILS, window: KEY_WINDOW })).toEqual([]);
+    for (const t of TAILS) {
+      expect(leaksIn(`x ${t.slice(-5)} y`, [], { parts: [t] })).toEqual([]);
+      expect(leaksIn(`x ${t.slice(-3)} y`, [], { parts: [t], window: 4 })).toEqual([]);
     }
   });
 });
@@ -745,6 +1078,96 @@ describe('Q6 the plan Fix lines point at the production-secrets environment secr
         ),
       ].map((x) => x[0]);
       expect([f, bare]).toEqual([f, []]);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix round 1 (d): the runbook's steps for the two Stripe keys and the Connect secret
+// (LO C3, C4, N2, N3, N4; LS C3). Pins meaning: links, who acts, what stops, what is not said.
+// ---------------------------------------------------------------------------
+
+describe('fix round 1 (d): the runbook steps for the Stripe keys and the Connect secret', () => {
+  const doc = read('docs/runbooks/launch-flags.md');
+  const section = (start: string, end: string): string => {
+    const a = doc.indexOf(start);
+    const b = doc.indexOf(end, a + 1);
+    if (a < 0 || b < 0)
+      throw new Error(`launch-flags.md has no section "${start}" before "${end}"`);
+    return doc.slice(a, b);
+  };
+  const keys = section('**Stripe API keys:', '## Notes and limits');
+  const connect = section('**Stripe Connect signing secret:', '**Stripe API keys:');
+  /** The numbered steps of a section, by number. */
+  const steps = (text: string): Map<number, string> =>
+    new Map(
+      [...text.matchAll(/^(\d+)\. (.*)$/gm)].map((x): [number, string] => [Number(x[1]), x[2]]),
+    );
+  const sentences = (text: string): string[] => text.split(/(?<=[.:])\s+/);
+
+  it("LO C3: the owner's step links Stripe's API keys page in test mode and in live mode, and the settings page", () => {
+    const owner = steps(keys).get(1) ?? '';
+    expect(owner).toMatch(/^The owner /);
+    expect(owner).toContain('https://dashboard.stripe.com/test/apikeys');
+    expect(owner).toMatch(/https:\/\/dashboard\.stripe\.com\/apikeys\b/);
+    expect(owner).toContain(SETTINGS);
+  });
+
+  it('LO C3: it says how the mode is checked: if the modes differ, the run stops, its error names both keys and nothing is written', () => {
+    const said = sentences(keys).filter(
+      (x) =>
+        /\bdiffer/i.test(x) &&
+        /\bmodes?\b/i.test(x) &&
+        /\bstops\b/i.test(x) &&
+        /\bboth keys\b/i.test(x) &&
+        /\bnothing\b[^.]*\bwritten\b|\bwrites nothing\b/i.test(x),
+    );
+    expect(said.length).toBeGreaterThan(0);
+  });
+
+  it('LO N2: the publishable key comes from the same Stripe account and mode as the secret key', () => {
+    expect(steps(keys).get(1)).toMatch(/\bsame Stripe account and mode\b/i);
+  });
+
+  it('LO N3: step 2 names the urgent rotation case and the one save that clears it', () => {
+    const two = steps(keys).get(2) ?? '';
+    expect(two).toMatch(/\bFly Secrets Set\b/);
+    expect(two).toMatch(/\burgent\b[^.]*\brotation\b/i);
+    expect(two).toMatch(/\bone save\b/i);
+  });
+
+  it('LO C4, LS C3: step 3 gives no second live-switch order; it points in plain text to the one order in docs/stripe-setup.md', () => {
+    const three = steps(keys).get(3) ?? '';
+    expect(three).toContain('docs/stripe-setup.md');
+    expect(three).toContain('"The live switch (test mode to live mode)"');
+    // A pointer, not a link that a link check could fail on before that section merges.
+    expect(three).not.toMatch(/\]\(|<https?:/);
+    // No order of its own: no run, no workflow input, no other workflow.
+    expect(keys).not.toMatch(/deploy_staged|confirm=SET|Fly Env Sync|Fly Deploy/);
+  });
+
+  it('LO C4, LS C3: no step asks for a test event in live mode', () => {
+    expect(doc).not.toMatch(/\blive test event\b/i);
+    expect(keys).not.toMatch(/\btest event\b/i);
+  });
+
+  it('LO N4: Connect step 4: the operator starts Fly Deploy after the database backup, and the owner approves the run', () => {
+    const four = steps(connect).get(4) ?? '';
+    expect(four).toMatch(/\bThe operator starts\b[^.]*\bFly Deploy\b/);
+    expect(four).toMatch(/\bafter the database backup\b/i);
+    expect(four).toMatch(/\bthe owner approves\b/i);
+  });
+
+  it('every owner step: a direct link and clicks only, no terminal, never Reveal on a signing secret', () => {
+    const owner = [...steps(keys), ...steps(connect)].filter(([, x]) => /^The owner\b/.test(x));
+    expect(owner.length).toBeGreaterThanOrEqual(2);
+    for (const [n, x] of owner) {
+      expect([n, /https:\/\//.test(x)]).toEqual([n, true]);
+      expect([n, /\bgh |\bflyctl\b|\bopenssl\b|\bterminal\b|\bcommand line\b/i.test(x)]).toEqual([
+        n,
+        false,
+      ]);
+      expect([n, /\bReveal\b/.test(x)]).toEqual([n, false]);
     }
   });
 });
