@@ -369,7 +369,9 @@ export class PayoutReadinessService {
           : (patch.raw_balance as Prisma.InputJsonValue);
     const common = {
       stripe_account_id: stripeAccountId,
-      // Only a read from Stripe moves the refresh times (undefined = untouched).
+      // A mirrored payout event (readFromStripe false) leaves the refresh times
+      // untouched (undefined); every other write sets them: a read from
+      // Stripe, and getForCoach's deauthorized write.
       refreshed_at: opts.readFromStripe ? refreshedAt : undefined,
       stale_after: opts.readFromStripe ? staleAfter : undefined,
       readiness_status: patch.readiness_status,

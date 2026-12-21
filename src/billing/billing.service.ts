@@ -1578,7 +1578,8 @@ export class BillingService {
     // first-ever / no-prior-value snapshot would match 0 rows and the failed
     // payout would be silently swallowed (no record, no COACH_ALERT) while
     // the webhook is still marked complete. Compare here instead so a genuine
-    // same-payout same-terminal-status replay is a true no-op, while a
+    // same-payout same-terminal-status replay skips only the row write (the
+    // payoutAlertSent check below still runs, so the alert goes out once), while a
     // different payout or a first-ever NULL-snapshot failure records + alerts.
     const alreadyTerminal =
       row.last_payout_stripe_id === payout.id && row.last_payout_status === terminalStatus;
