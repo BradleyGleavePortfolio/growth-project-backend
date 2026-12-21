@@ -83,7 +83,11 @@ const REFUND_FIRST_PASS_MS = 60_000;
 export const REFUND_TRANSFER_REVERSAL_REVIEW_CODE = 'REFUND_TRANSFER_REVERSAL_REVIEW';
 export const REFUND_TRANSFER_REVERSAL_RUNBOOK = 'docs/runbooks/refund-transfer-reversal-review.md';
 export type RefundTransferReversalOutcome =
-  'reversed' | 'nothing_owed' | 'already_done' | 'pending' | 'needs_review';
+  | 'reversed'
+  | 'nothing_owed'
+  | 'already_done'
+  | 'pending'
+  | 'needs_review';
 
 // B-641-11 (Sol): Stripe error codes a transfer reversal can answer with.
 // Anything else logs as `other`; an error's name or message never reaches a
@@ -491,7 +495,8 @@ export class RefundDisputeHandlerService {
       if (!this.dunningV2) {
         throw new ServiceUnavailableException({
           code: 'REFUND_PAUSE_UNAVAILABLE',
-          message: 'The refund was recorded, but the plan pause could not be completed. Refresh the plan before restarting it.',
+          message:
+            'The refund was recorded, but the plan pause could not be completed. Refresh the plan before restarting it.',
         });
       }
       await this.dunningV2.pauseAfterFullRefund(purchase.id);
@@ -515,13 +520,15 @@ export class RefundDisputeHandlerService {
       }
     });
     if (purchase.billing_type === 'recurring' && purchase.status !== 'refunded') {
-      await this.notifications.createNotification({
-        user_id: purchase.client_user_id,
-        kind: NotificationKind.DUNNING_BLOCKER,
-        body: 'A full refund was completed for this plan. Access to the plan has ended and billing is paused. The coach decides whether to restart it.',
-        payload: { event: 'full_refund_paused', purchase_id: purchase.id },
-        channel: 'inapp',
-      }).catch(() => this.logger.warn(`refund pause notice deferred purchase=${purchase.id}`));
+      await this.notifications
+        .createNotification({
+          user_id: purchase.client_user_id,
+          kind: NotificationKind.DUNNING_BLOCKER,
+          body: 'A full refund was completed for this plan. Access to the plan has ended and billing is paused. The coach decides whether to restart it.',
+          payload: { event: 'full_refund_paused', purchase_id: purchase.id },
+          channel: 'inapp',
+        })
+        .catch(() => this.logger.warn(`refund pause notice deferred purchase=${purchase.id}`));
     }
   }
 
@@ -591,7 +598,10 @@ export class RefundDisputeHandlerService {
     // through THIS event (never resent): book it like charge.refunded (first
     // success time in posted_at, ledger reversal once, coach alert once).
     // B-641-7: also re-enter while the head-coach transfer is still owed.
-    if (refund.status === 'succeeded' && !(existing.ledger_reversed && existing.transfer_reversed)) {
+    if (
+      refund.status === 'succeeded' &&
+      !(existing.ledger_reversed && existing.transfer_reversed)
+    ) {
       const purchase = await this.prisma.clientPurchase.findUnique({
         where: { id: existing.purchase_id },
       });
@@ -1001,7 +1011,8 @@ export class RefundDisputeHandlerService {
     });
     try {
       const res =
-        (unproven && (await this.reversalStripeHolds(unproven, { kind: 'refund', id: refundRowId }, key))) ||
+        (unproven &&
+          (await this.reversalStripeHolds(unproven, { kind: 'refund', id: refundRowId }, key))) ||
         (await this.transfers.reverse({ ...send, idempotency_key: key, purpose: 'legacy' }));
       return await this.recordHeadCoachReversed(
         res,
@@ -1041,7 +1052,10 @@ export class RefundDisputeHandlerService {
     await this.prisma.$transaction(async (tx) => {
       if (!(await claim(tx, op?.stripe_reversal_id ?? undefined))) return;
       if (op && entryId) {
-        await this.ledger.postReversalSource({ entry_id: entryId, source, cents: op.amount_cents }, tx);
+        await this.ledger.postReversalSource(
+          { entry_id: entryId, source, cents: op.amount_cents },
+          tx,
+        );
       }
     });
     return op ? 'reversed' : 'nothing_owed';
@@ -1213,10 +1227,7 @@ export class RefundDisputeHandlerService {
             },
           ],
         },
-        orderBy: [
-          { transfer_reversal_last_attempt_at: { sort: 'asc', nulls: 'first' } },
-          ...order,
-        ],
+        orderBy: [{ transfer_reversal_last_attempt_at: { sort: 'asc', nulls: 'first' } }, ...order],
         take: limit,
       });
       for (const row of rows) {
@@ -1622,7 +1633,6 @@ export class RefundDisputeHandlerService {
     });
   }
 
-
   // A276 P0-2 (refix) — single source of truth for the post-conversion
   // refund COACH_ALERT envelope. Pulled out so both the webhook path
   // (upsertAndApplyRefund) and any future admin-initiated refund path
@@ -1821,7 +1831,8 @@ export class RefundDisputeHandlerService {
     }
     try {
       const res =
-        (unproven && (await this.reversalStripeHolds(unproven, { kind: 'dispute', id: row.id }, key))) ||
+        (unproven &&
+          (await this.reversalStripeHolds(unproven, { kind: 'dispute', id: row.id }, key))) ||
         (await this.transfers.reverse({ ...send, idempotency_key: key, purpose: 'legacy' }));
       return await this.recordHeadCoachReversed(
         res,
@@ -1854,7 +1865,6 @@ export class RefundDisputeHandlerService {
       })
       .then((r) => r.count === 1);
   }
-
 
   // --- Dispute pipeline ---
 
@@ -2282,7 +2292,11 @@ export class RefundDisputeHandlerService {
         // Stripe moved money no event explains: alert (ids and cents only).
         const owed =
           (await this.prisma.chargeRefund.count({
-            where: { purchase_id: row.purchase_id, ledger_reversed: true, transfer_reversed: false },
+            where: {
+              purchase_id: row.purchase_id,
+              ledger_reversed: true,
+              transfer_reversed: false,
+            },
           })) +
           (await this.prisma.chargeDispute.count({
             where: { purchase_id: row.purchase_id, ...DISPUTE_TRANSFER_OWED },
@@ -2511,7 +2525,7 @@ export class RefundDisputeHandlerService {
     // Judge cumulative successful refunds against THIS charge, not the
     // purchase's first-period price. Both entry points use the same
     // entitlement/guest/drop transaction and recurring billing pause.
-    if (outcome.row.status === 'succeeded' && await this.coversCharge(chargeId)) {
+    if (outcome.row.status === 'succeeded' && (await this.coversCharge(chargeId))) {
       await this.revokeFullyRefunded(purchase);
     }
     // A276 P0-2 (refix) — admin-initiated refund: re-read the purchase
