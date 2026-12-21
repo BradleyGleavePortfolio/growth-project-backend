@@ -506,6 +506,13 @@ describe('STRIPE-DOCS-FOLLOWUP-BE: every owner Stripe step can be followed as wr
     expect(row).not.toMatch(/Env Sync/);
     expect(live[0]).toMatch(/Fly Secrets Set \(operator\)[^.]*`production-secrets`[^.]*mode check/);
     expect(live.join(' ')).not.toMatch(/Env Sync[^.]*`STRIPE_PUBLISHABLE_KEY`/);
+    // 2.2 step 8 keeps both keys in one mode (mLO5); 7.2 keeps destination 2's
+    // secret out of destination 1's name (mLO3).
+    const s22 = flat(section(setup, /^### 2\.2 /));
+    expect(s22).toMatch(/same Stripe mode[^.]*`STRIPE_SECRET_KEY`[^.]*`STRIPE_PUBLISHABLE_KEY`/);
+    const s72 = flat(section(setup, /^### 7\.2 /));
+    expect(s72).toMatch(/Never into `STRIPE_WEBHOOK_SECRET`: that value stays destination 1's/);
+    expect(s72).not.toMatch(/(?:put|save|paste)[^.]*destination 2[^.]*`STRIPE_WEBHOOK_SECRET`/);
     // Production's mode is told by links, and what is done is skipped, never
     // doubled (LS C3, LO N2, LS N5).
     const intro = flat(section(setup, /^#### The live switch/).split(/\n1\. /)[0]);
