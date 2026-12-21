@@ -15,7 +15,9 @@
  *     2's secret never in STRIPE_WEBHOOK_SECRET; stopping part way works only
  *     while Stripe still accepts the old secret.
  * R3  (LO C3, LS C3) One order for destination 2, the same in section 2.2
- *     step 8, section 3 and connect-setup step 6.
+ *     step 8, section 3 and connect-setup step 6. The owner saves the secret
+ *     first: the Connect path PR (b#1311) merges only after that, so no step
+ *     may wait for that merge before the owner starts.
  * R4  (LO C4) A step that makes the live secret key, with the key type and why
  *     (from the server's own Stripe calls), and the env table row to match.
  * R5  (LO C5) No owner step holds a fly or flyctl command; connect-setup step 8
@@ -195,13 +197,17 @@ describe('STRIPE-DOCS-FOLLOWUP-BE: every owner Stripe step can be followed as wr
     ];
     for (const [where, text] of places) {
       const at = positions(text, [
-        /once the operator says \*\*Fly Env Sync \(operator\)\*\* can copy `STRIPE_CONNECT_WEBHOOK_SECRET`/,
         /Add destination 2 \(Connected accounts, \*\*Snapshot\*\*\)/,
         /Save its signing secret as the `production-secrets` environment secret `STRIPE_CONNECT_WEBHOOK_SECRET`/,
+        /tell the operator/,
         /The operator runs \*\*Fly Env Sync \(operator\)\*\*/,
+        /once the line that lets it copy `STRIPE_CONNECT_WEBHOOK_SECRET` is merged; that line merges only after step 2/,
         /Stripe retries each one for up to 3 days in live mode/,
       ]);
       inOrder(where, at);
+      // b#1311's gate merges its line only after the secret is saved; a step
+      // that waits for that merge first would never start.
+      expect([where, /Start only once the operator says/.test(text)]).toEqual([where, false]);
     }
     expect(flat(setup)).not.toMatch(/Land it before adding destination 2/);
     expect(flat(setup)).not.toMatch(/set it right after adding destination 2/);
