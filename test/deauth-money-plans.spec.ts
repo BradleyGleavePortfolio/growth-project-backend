@@ -1011,3 +1011,75 @@ describe('p15: the fence cases LS N1 found unpinned (round 2 MY5, MY7, MY8)', ()
     renewalOff(w, 'p15b');
   });
 });
+
+describe('p16: the second pick reads every page of connected accounts (LS C1)', () => {
+  it('450 connected coaches: replaced accounts on pages 1 and 3 are both found, oldest first across pages; healthy plans on page 2 are never touched', async () => {
+    const w = world();
+    const base = Date.UTC(2026, 8, 1);
+    const coach = (i: number) => `pc-${String(i).padStart(3, '0')}`;
+    // With coach-1 and coach-2 the connected accounts are 452, read 200 per page by coach id:
+    // pc-005 is on page 1, pc-250 on page 2 and pc-440 on page 3.
+    for (let i = 0; i < 450; i += 1) {
+      w.fake.seed('user', {
+        id: coach(i),
+        role: 'coach',
+        deletion_confirmed_at: null,
+        deleted_at: null,
+      });
+      w.fake.seed('connectAccount', {
+        id: `ca-${coach(i)}`,
+        coach_user_id: coach(i),
+        stripe_account_id: `acct_${coach(i)}`,
+        deauthorized_at: null,
+      });
+    }
+    // Healthy and oldest of all: 30 plans on the account pc-250 still has.
+    for (let i = 0; i < 30; i += 1) {
+      plan(w, `p16-h${i}`, {
+        coach_user_id: coach(250),
+        stripe_destination_account: `acct_${coach(250)}`,
+        created_at: new Date(base + i),
+      });
+    }
+    // Page 3 (pc-440) holds the older replaced-account plans, page 1 (pc-005) the newer ones.
+    for (let i = 0; i < 60; i += 1) {
+      plan(w, `p16-c${i}`, {
+        coach_user_id: coach(440),
+        stripe_destination_account: `acct_${coach(440)}`,
+        created_at: new Date(base + 1_000 + i),
+      });
+      plan(w, `p16-a${i}`, {
+        coach_user_id: coach(5),
+        stripe_destination_account: `acct_${coach(5)}`,
+        created_at: new Date(base + 10_000 + i),
+      });
+    }
+    for (const i of [5, 440]) {
+      Object.assign(w.fake.find('connectAccount', { coach_user_id: coach(i) }) as Row, {
+        stripe_account_id: `acct_${coach(i)}_new`,
+        charges_enabled: false,
+        payouts_enabled: false,
+        details_submitted: false,
+      });
+    }
+    const off = (p: string) =>
+      w.fake
+        .rows('clientPurchase')
+        .filter((r) => String(r.id).startsWith(p) && r.cancel_at_period_end === true)
+        .map((r) => String(r.id))
+        .sort();
+    const ids = (p: string, n: number) => Array.from({ length: n }, (_, i) => `${p}${i}`).sort();
+
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 100, ended_now: 0, failed: 0 });
+    expect(off('p16-c')).toEqual(ids('p16-c', 60));
+    expect(off('p16-a')).toEqual(ids('p16-a', 40));
+    expect(off('p16-h')).toEqual([]);
+
+    expect(await endDisconnected(w.billing)).toEqual({ ended: 20, ended_now: 0, failed: 0 });
+    expect(off('p16-a')).toEqual(ids('p16-a', 60));
+    expect(off('p16-h')).toEqual([]);
+    for (let i = 0; i < 30; i += 1) {
+      expect(w.stripe.subs.get(`sub_p16-h${i}`)?.cancel_at_period_end).toBe(false);
+    }
+  });
+});

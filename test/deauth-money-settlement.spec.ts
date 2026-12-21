@@ -304,9 +304,27 @@ describe('s6: a held payout after "Connect Stripe again" moved the seller to a n
   });
 });
 
+/** FIX-1318-3: a transfer the coach was paid before, on the account given (an older sale's leg). */
+const paidBefore = (db: { transfers: Row[] }, coach: string, account: string) =>
+  db.transfers.push({
+    id: `tr-before-${account}`,
+    purchase_id: 'cp-before',
+    settlement_id: null,
+    kind: 'head_coach_split',
+    destination_user_id: coach,
+    destination_stripe_account_id: account,
+    amount_cents: 245,
+    currency: 'usd',
+    status: 'succeeded',
+    idempotency_key: `tgp-before-${account}`,
+    created_at: new Date('2026-09-01T12:00:00Z'),
+  });
+
 describe('s7: a head coach moved to a new account that cannot take payouts yet (LO C1)', () => {
   it('the whole settlement waits, the head share never goes to the sub-coach; once ready both are paid', async () => {
     const { db, stripe, svc, purchase, age } = setup({ head: 'disconnected' });
+    // FIX-1318-3: the head coach was paid a split on the old account before "Connect Stripe again".
+    paidBefore(db, HEAD, 'acct_head');
     const head = db.accounts.find((a) => a.coach_user_id === HEAD) as Row;
     swapToNewAccount(head, 'acct_head_new');
     Object.assign(purchase, { amount_cents: 10_000 });
@@ -316,7 +334,7 @@ describe('s7: a head coach moved to a new account that cannot take payouts yet (
       reason: HEAD_HELD,
     });
     expect(stripe.createTransfer).not.toHaveBeenCalled();
-    expect(db.transfers).toEqual([]);
+    expect(db.transfers.map((t) => t.id)).toEqual(['tr-before-acct_head']);
     expect(db.ledger).toEqual([]);
 
     onboarded(head);
@@ -325,6 +343,180 @@ describe('s7: a head coach moved to a new account that cannot take payouts yet (
     expect(stripe.netTo('acct_coach')).toBe(8_980);
     expect(stripe.netTo('acct_head_new')).toBe(500);
     expect(stripe.netTo('acct_head')).toBe(0);
+  });
+});
+
+// FIX-1318-3 (round 3 B1, AUDIT LO 7926338318 and AUDIT LS 7926531491): ConnectAccount's readiness
+// columns are NOT NULL with default false, so "a readiness field reads false" alone is not a
+// reconnect. The head-coach hold applies only when the head coach's account changed: an earlier
+// transfer to the head coach went to another account than the one the row has now. Every other
+// head coach keeps main's path. These rows are shaped as Prisma returns them (every column).
+const SUB_R3 = 'sub-r3';
+const HEAD_R3 = 'head-r3';
+const SUB_R3_ACCT = 'acct_sub_r3';
+const HEAD_R3_ACCT = 'acct_head_r3';
+const READY: Row = {
+  charges_enabled: true,
+  payouts_enabled: true,
+  details_submitted: true,
+  disabled_reason: null,
+};
+const accountRow = (coach: string, account: string, over: Row = {}): Row => ({
+  coach_user_id: coach,
+  stripe_account_id: account,
+  country: 'US',
+  default_currency: 'usd',
+  ...READY,
+  requirements_due: null,
+  deauthorized_at: null,
+  ...over,
+});
+
+/** A ready sub-coach selling 100.00 on its own account, under a head coach whose row is given. */
+function team(head: Row, opts: { headTakesTransfers?: boolean; paidBeforeOn?: string } = {}) {
+  const { prisma, db } = makeSettlementPrisma();
+  const stripe = new FakeStripe();
+  if (opts.headTakesTransfers === false) {
+    // Like Stripe: a transfer to an account whose transfers capability is not active is refused.
+    const send = stripe.createTransfer.getMockImplementation();
+    stripe.createTransfer.mockImplementation(async (args) => {
+      if (args.destination === HEAD_R3_ACCT) {
+        if (args.beforeSend) args.beforeSend();
+        throw new StripeConnectApiError(
+          'Your destination account needs to have at least one of the following capabilities enabled: transfers.',
+          400,
+          'insufficient_capabilities_for_transfer',
+          'invalid_request_error',
+        );
+      }
+      return (send as NonNullable<typeof send>)(args);
+    });
+  }
+  const feePolicy = new FeePolicyService(asPrisma(prisma));
+  const ledger = new SplitLedgerService(asPrisma(prisma));
+  const transfers = new TransferOrchestratorService(asPrisma(prisma), stripe, ledger);
+  const svc = new ChargeSettlementService(asPrisma(prisma), stripe, feePolicy, ledger, transfers);
+  db.accounts.push(accountRow(SUB_R3, SUB_R3_ACCT));
+  db.accounts.push(accountRow(HEAD_R3, HEAD_R3_ACCT, head));
+  db.assignments.push({
+    sub_coach_id: SUB_R3,
+    head_coach_id: HEAD_R3,
+    archived_at: null,
+    created_at: new Date('2026-01-01T00:00:00Z'),
+  });
+  if (opts.paidBeforeOn) paidBefore(db, HEAD_R3, opts.paidBeforeOn);
+  const purchase = {
+    id: 'cp-r3',
+    coach_user_id: SUB_R3,
+    client_user_id: 'client-r3',
+    package_id: 'pkg-r3',
+    amount_cents: 10_000,
+    currency: 'usd',
+    billing_type: 'recurring',
+    status: 'active',
+    source: null,
+    stripe_payment_intent_id: null,
+    stripe_subscription_id: 'sub_r3',
+    stripe_destination_account: SUB_R3_ACCT,
+    created_at: new Date('2026-10-01T12:00:00Z'),
+  } as Row as ClientPurchase;
+  db.purchases.push(purchase as Row);
+  stripe.charges.set('ch_r3', makeCharge({ id: 'ch_r3', amount: 10_000, fee: 320 }));
+  const settle = () => svc.settleCharge({ purchase, charge_id: 'ch_r3' });
+  return { db, stripe, svc, purchase, settle };
+}
+const NEVER_ONBOARDED: Row = {
+  charges_enabled: false,
+  payouts_enabled: false,
+  details_submitted: false,
+  disabled_reason: 'requirements.past_due',
+};
+
+describe('s8: a ready sub-coach is paid now when the head coach account never changed (round 3 B1)', () => {
+  describe('ported from btest/LO-1318-r3 (test/btest-lo-1318-r3-head-hold.spec.ts)', () => {
+    it('s8a: the head coach started payout setup and never finished (no reconnect): the sub-coach is paid now, as at round 2', async () => {
+      const { db, stripe, settle } = team(NEVER_ONBOARDED);
+      expect((await settle()).status).toBe('settled');
+      expect(db.settlements[0]).toMatchObject({ status: 'settled' });
+      expect(stripe.netTo(SUB_R3_ACCT)).toBeGreaterThanOrEqual(8_980);
+    });
+
+    it('s8b: a ready head coach whose payouts Stripe turned off (no reconnect): the sub-coach is paid now, as at round 2', async () => {
+      const { db, stripe, settle } = team({ payouts_enabled: false });
+      expect((await settle()).status).toBe('settled');
+      expect(db.settlements[0]).toMatchObject({ status: 'settled' });
+      expect(stripe.netTo(SUB_R3_ACCT)).toBeGreaterThanOrEqual(8_980);
+    });
+
+    it('s8c control: a ready head coach, both legs paid on the first settle', async () => {
+      const { stripe, settle } = team({});
+      expect((await settle()).status).toBe('settled');
+      expect(stripe.netTo(SUB_R3_ACCT)).toBe(8_980);
+      expect(stripe.netTo(HEAD_R3_ACCT)).toBe(500);
+    });
+  });
+
+  describe('ported from btest/LS-1318-r3 (test/ls-1318-r3-head-hold.spec.ts)', () => {
+    it('s8d: the head coach started payout setup and never finished it: the sub-coach is paid 8,980 now, as at main', async () => {
+      const { stripe, settle } = team(NEVER_ONBOARDED, { headTakesTransfers: false });
+      expect((await settle()).status).not.toBe('awaiting_fee');
+      expect(stripe.netTo(SUB_R3_ACCT)).toBe(8_980);
+    });
+
+    it('s8e: the head coach is onboarded and Stripe paused only its payouts: both are paid now (8,980 and 500), as at main', async () => {
+      const { stripe, settle } = team({ payouts_enabled: false });
+      expect((await settle()).status).toBe('settled');
+      expect(stripe.netTo(SUB_R3_ACCT)).toBe(8_980);
+      expect(stripe.netTo(HEAD_R3_ACCT)).toBe(500);
+    });
+
+    it('s8f control: a ready head coach, both paid now (unchanged)', async () => {
+      const { stripe, settle } = team({});
+      expect((await settle()).status).toBe('settled');
+      expect(stripe.netTo(SUB_R3_ACCT)).toBe(8_980);
+      expect(stripe.netTo(HEAD_R3_ACCT)).toBe(500);
+    });
+  });
+});
+
+describe('s9: the guards of the head-coach hold (LS N6)', () => {
+  it('s9a: a disconnected head coach (the row markDeauthorized writes) is not held, even after an earlier transfer to another account: the sub-coach keeps the split', async () => {
+    const { db, stripe, settle } = team(
+      { deauthorized_at: new Date(), charges_enabled: false, payouts_enabled: false },
+      { paidBeforeOn: 'acct_head_r3_old' },
+    );
+    expect((await settle()).status).toBe('settled');
+    expect(stripe.netTo(SUB_R3_ACCT)).toBe(9_480);
+    expect(stripe.netTo(HEAD_R3_ACCT)).toBe(0);
+    expect(db.settlements[0]).toMatchObject({ head_coach_bps: 0, head_coach_user_id: null });
+  });
+
+  it.each(['charges_enabled', 'payouts_enabled', 'details_submitted'])(
+    's9b: after an earlier transfer to another account, %s false on its own holds the whole settlement',
+    async (field) => {
+      const { db, stripe, settle } = team({ [field]: false }, { paidBeforeOn: 'acct_head_r3_old' });
+      expect(await settle()).toMatchObject({ status: 'awaiting_fee', reason: HEAD_HELD });
+      expect(db.settlements[0]).toMatchObject({ status: 'awaiting_fee', last_error: HEAD_HELD });
+      expect(stripe.createTransfer).not.toHaveBeenCalled();
+      expect(db.ledger).toEqual([]);
+    },
+  );
+
+  it('s9c: an earlier transfer to the same account as now is no change: not held, the split goes as at main', async () => {
+    const { stripe, settle } = team(NEVER_ONBOARDED, { paidBeforeOn: HEAD_R3_ACCT });
+    expect((await settle()).status).toBe('settled');
+    expect(stripe.netTo(SUB_R3_ACCT)).toBe(8_980);
+    expect(stripe.createTransfer.mock.calls.map((c) => c[0].destination).sort()).toEqual(
+      [HEAD_R3_ACCT, SUB_R3_ACCT].sort(),
+    );
+  });
+
+  it('s9d: a ready head coach with an earlier transfer to another account is paid the split now (no hold)', async () => {
+    const { stripe, settle } = team({}, { paidBeforeOn: 'acct_head_r3_old' });
+    expect((await settle()).status).toBe('settled');
+    expect(stripe.netTo(SUB_R3_ACCT)).toBe(8_980);
+    expect(stripe.netTo(HEAD_R3_ACCT)).toBe(500);
+    expect(stripe.netTo('acct_head_r3_old')).toBe(0);
   });
 });
 
