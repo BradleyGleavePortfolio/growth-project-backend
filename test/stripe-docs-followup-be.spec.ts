@@ -917,9 +917,12 @@ describe('STRIPE-DOCS-FOLLOWUP-BE: every owner Stripe step can be followed as wr
       where,
       sentenceAt(flat(raw), /destination 2's \*\*Event deliveries\*\*/),
     ]);
-    checks.push(['the live switch', live[live.length - 1]]);
-    checks.push(['7.1', flat(steps(section(setup, /^### 7\.1 /))[4] ?? '')]);
-    checks.push(['7.2', flat(steps(section(setup, /^### 7\.2 /))[4] ?? '')]);
+    // The sentence that names the list, not the whole step: a later
+    // sentence may say Delivered for another reason.
+    const listSentence = (text: string) => sentenceAt(text, /Event deliveries\*\*/);
+    checks.push(['the live switch', listSentence(live[live.length - 1])]);
+    checks.push(['7.1', listSentence(flat(steps(section(setup, /^### 7\.1 /))[4] ?? ''))]);
+    checks.push(['7.2', listSentence(flat(steps(section(setup, /^### 7\.2 /))[4] ?? ''))]);
     for (const [where, text] of checks)
       expect([where, /Delivered/.test(text)]).toEqual([where, true]);
   });
