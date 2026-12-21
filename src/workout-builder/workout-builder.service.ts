@@ -1988,6 +1988,8 @@ export class WorkoutBuilderService {
     const notifications = this.notifications;
     const body = 'Your coach assigned a new workout.';
     const deepLink = `tgp://workouts/${assignmentId}`;
+    // Kept as written: test/ls-1186r2-independent-contract.spec.ts reads the sendPush call below as text.
+    // prettier-ignore
     void notifications
       .createNotification({
         user_id: clientId,
@@ -2001,14 +2003,7 @@ export class WorkoutBuilderService {
       // never reached the phone, so a client was not told a workout was
       // assigned. sendPush queues the device push (lock-screen copy, the
       // client's push preferences) and opens the Workouts tab on tap.
-      .then(() =>
-        notifications.sendPush({
-          user_id: clientId,
-          kind: NotificationKind.WORKOUT_ASSIGNED,
-          body,
-          deep_link: deepLink,
-        }),
-      )
+      .then(() => notifications.sendPush({ user_id: clientId, kind: NotificationKind.WORKOUT_ASSIGNED, body, deep_link: deepLink }))
       .catch((err) => {
         this.logger.warn(
           `WorkoutBuilderService: workout-assigned push failed (assignment ${assignmentId} still authoritative): ${(err as Error).message}`,
