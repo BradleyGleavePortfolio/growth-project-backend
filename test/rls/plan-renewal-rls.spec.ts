@@ -149,6 +149,18 @@ const DAY = PLAN_RENEWAL_DAY_MS;
         VALUES (${u[k]}, ${supa[k]}, ${`renew-${u[k]}@example.test`}, ${names[k] ?? `Person ${k}`},
           ${isCoach(k) ? 'coach' : 'student'}::"Role", ${coachOf[k] ? u[coachOf[k]] : null})`;
     }
+    // STRIPE-RENEWAL-HOLD-BE: coaches K, L and H can take payments (renewal nudges wait while a coach cannot).
+    for (const k of 'KLH') {
+      await prisma.connectAccount.create({
+        data: {
+          coach_user_id: u[k],
+          stripe_account_id: `acct_renew_${u[k]}`,
+          charges_enabled: true,
+          payouts_enabled: true,
+          details_submitted: true,
+        },
+      });
+    }
     // A lives in New York and J in Tokyo (the zones the phones supplied); everyone else's zone is unknown (UTC days).
     for (const [who, timezone] of [
       ['A', 'America/New_York'],

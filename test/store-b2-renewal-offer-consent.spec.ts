@@ -236,6 +236,16 @@ describe('STORE-B2: the sweep marks Day 1 and Day 7 as offers, Day 0 as the noti
     const tx = { planRenewal: { updateMany: jest.fn(async () => ({ count: 1 })) } };
     const prisma = {
       planRenewal: { updateMany: jest.fn(async () => ({ count: 0 })) },
+      // STRIPE-RENEWAL-HOLD-BE: the coach can take payments (renewal nudges wait while a coach cannot).
+      connectAccount: {
+        findUnique: jest.fn(async () => ({
+          charges_enabled: true,
+          payouts_enabled: true,
+          details_submitted: true,
+          disabled_reason: null,
+          deauthorized_at: null,
+        })),
+      },
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const service = new PlanRenewalService(
