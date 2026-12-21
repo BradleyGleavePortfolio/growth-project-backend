@@ -824,7 +824,12 @@ export class CheckoutService {
         // LS-1310-1 B1: a kept key hands its payable sheet back only while no other attempt with
         // this coach may still charge (the plans screen keeps one key per package).
         await this.refuseWhileUnclear(client.id, pkg.coach_id, purchaseIdempotencyKey);
-        return this.resumedPayment(replay);
+        // OR-1221-J1 part 2: a new card key under the first answer's own key (below).
+        return this.resumeWithFreshKey(
+          existing,
+          replay,
+          `stripe-idempotency-${client.id}-${input.idempotency_key}-ephkey`,
+        );
       }
     }
 
@@ -1033,6 +1038,38 @@ export class CheckoutService {
       },
       { clientId, coachId, exceptKey },
     );
+  }
+
+  /**
+   * OR-1221-J1 part 2: a same-key replay hands back the stored PaymentIntent with a NEW card key
+   * for the stored customer, never the stored one (Stripe expires it after about an hour). The
+   * mint sends the attempt's first Idempotency-Key (R19); createEphemeralKey's 30-minute bucket
+   * (#1317) makes a tap an hour later a new key, while replays seconds apart still collapse. A
+   * failed mint throws as the first attempt's does; the attempt and its PaymentIntent stay.
+   */
+  private async resumeWithFreshKey(
+    row: ClientPurchase,
+    replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>,
+    ephemeralIdempotencyKey: string,
+  ) {
+    const ephemeralKey = await this.stripeConnect.createEphemeralKey(
+      replay.customer_id,
+      ephemeralIdempotencyKey,
+    );
+    const stored = await this.prisma.clientPurchase.updateMany({
+      where: {
+        id: row.id,
+        status: { in: [...RESUMABLE_STATUSES] },
+        stripe_client_secret: replay.client_secret,
+      },
+      data: { stripe_ephemeral_key: ephemeralKey.secret },
+    });
+    if (stored.count !== 1) {
+      // It finished while the key was minted: its own answer, never its sheet.
+      const now = await this.prisma.clientPurchase.findUnique({ where: { id: row.id } });
+      throw finishedPaymentReplay(now?.status ?? 'expired');
+    }
+    return this.resumedPayment({ ...replay, ephemeral_key: ephemeralKey.secret });
   }
 
   private resumedPayment(replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>): {
