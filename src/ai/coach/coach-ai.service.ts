@@ -14,9 +14,17 @@ import { ClientContextService } from '../context/client-context.service';
 import { CoachAIStateService } from './coach-ai-state.service';
 import { clientDataSubject } from '../../ai-egress/ai-egress.types';
 import { COACH_AI_CAPABILITIES, COACH_AI_MODEL, coachAiCostCents } from './coach-ai.constants';
-import { WorkoutProgramPrompt, WorkoutProgramInput, WorkoutProgramPayload } from '../prompts/workout-program.prompt';
+import {
+  WorkoutProgramPrompt,
+  WorkoutProgramInput,
+  WorkoutProgramPayload,
+} from '../prompts/workout-program.prompt';
 import { MealPlanPrompt, MealPlanInput, MealPlanPayload } from '../prompts/meal-plan.prompt';
-import { ClientInsightPrompt, ClientInsightInput, ClientInsightPayload } from '../prompts/client-insight.prompt';
+import {
+  ClientInsightPrompt,
+  ClientInsightInput,
+  ClientInsightPayload,
+} from '../prompts/client-insight.prompt';
 import { ClientContext } from '../context/client-context.types';
 import { MealPlansService } from '../../meal-plans/meal-plans.service';
 import { WorkoutBuilderService } from '../../workout-builder/workout-builder.service';
@@ -29,8 +37,12 @@ import {
 } from '../../ai-credits/ai-credits.constants';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import { aiProgramStartIso } from './ai-program-start';
+import { aiWeekNotes } from './ai-week-notes';
 import { WorkoutContextService, WorkoutContextV2 } from '../context/workout-context.service';
-import { applyProgramSafety, toInjuryAreas } from '../gateway/workout-builder/training-substitutions';
+import {
+  applyProgramSafety,
+  toInjuryAreas,
+} from '../gateway/workout-builder/training-substitutions';
 import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { coachSharingCheck } from '../../consent/coach-sharing-gate';
 import { lockClientsForDraftWrite } from '../../coach/moved-client-drafts';
@@ -45,8 +57,16 @@ const INSIGHT_SHARING_SCOPES: readonly string[] = [
   ConsentScope.FITNESS_HABITS_PROGRESS,
 ];
 
+/** One AI day made into a plan: 0-based week and day offsets, and its week's note to the client (AI-WEEK-NOTE-BE). */
+type DayPlan = { id: string; week_index: number; day_index: number; client_note?: string };
+
 /** COACH-AI-GATE-130 — which of the client's logs they share with the coach (Settings > Privacy > Coach sharing). */
-export interface CoachSharing { weighIns: boolean; food: boolean; workouts: boolean; checkIns: boolean }
+export interface CoachSharing {
+  weighIns: boolean;
+  food: boolean;
+  workouts: boolean;
+  checkIns: boolean;
+}
 
 /**
  * COACH-AI-GATE-130 — the snapshot a Coach AI draft may send and store: each log the client keeps from the
@@ -54,32 +74,58 @@ export interface CoachSharing { weighIns: boolean; food: boolean; workouts: bool
  */
 export function coachScopedContext(ctx: ClientContext, s: CoachSharing): ClientContext {
   if (s.weighIns && s.food && s.workouts && s.checkIns) return ctx;
-  const noFood = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, remaining_calories: null, remaining_protein_g: null, pct_calories: null };
+  const noFood = {
+    calories: 0,
+    protein_g: 0,
+    carbs_g: 0,
+    fat_g: 0,
+    remaining_calories: null,
+    remaining_protein_g: null,
+    pct_calories: null,
+  };
   return {
     ...ctx,
-    profile: s.weighIns ? ctx.profile : { ...ctx.profile, height_cm: null, current_weight_lbs: null, target_weight_lbs: null },
+    profile: s.weighIns
+      ? ctx.profile
+      : { ...ctx.profile, height_cm: null, current_weight_lbs: null, target_weight_lbs: null },
     weight_trend_90d: s.weighIns ? ctx.weight_trend_90d : [],
     today: s.food ? ctx.today : { date: ctx.today.date, ...noFood },
-    food_log_totals_last_7d: s.food ? ctx.food_log_totals_last_7d : { days_logged: 0, avg_calories: 0, avg_protein_g: 0, avg_carbs_g: 0, avg_fat_g: 0 },
+    food_log_totals_last_7d: s.food
+      ? ctx.food_log_totals_last_7d
+      : { days_logged: 0, avg_calories: 0, avg_protein_g: 0, avg_carbs_g: 0, avg_fat_g: 0 },
     recent_workout_assignments: s.workouts ? ctx.recent_workout_assignments : [],
     recent_check_ins: s.checkIns ? ctx.recent_check_ins : [],
   };
 }
 
 /** COACH-AI-GATE-130 — the same for the workout context: logged sets and adherence (Workouts), check-ins. */
-export function coachScopedWorkoutContext(w: WorkoutContextV2 | null, s: CoachSharing): WorkoutContextV2 | null {
+export function coachScopedWorkoutContext(
+  w: WorkoutContextV2 | null,
+  s: CoachSharing,
+): WorkoutContextV2 | null {
   const c = w?.client;
   if (!w || !c || (s.workouts && s.checkIns)) return w;
   const { history_6w, adherence_pct_4w, check_ins } = c;
   return {
     ...w,
-    client: { ...c, ...(s.workouts ? { history_6w, adherence_pct_4w } : { history_6w: [], adherence_pct_4w: null }), check_ins: s.checkIns ? check_ins : [] },
+    client: {
+      ...c,
+      ...(s.workouts
+        ? { history_6w, adherence_pct_4w }
+        : { history_6w: [], adherence_pct_4w: null }),
+      check_ins: s.checkIns ? check_ins : [],
+    },
   };
 }
 
 /** COACH-AI-GATE-130 — tells the model the empty fields are private, not missing. Empty when all is shared. */
 export function notSharedNote(s: CoachSharing): string {
-  const labels = [s.weighIns ? '' : 'weigh-ins', s.food ? '' : 'food logs', s.workouts ? '' : 'workout logs', s.checkIns ? '' : 'check-ins and habits'];
+  const labels = [
+    s.weighIns ? '' : 'weigh-ins',
+    s.food ? '' : 'food logs',
+    s.workouts ? '' : 'workout logs',
+    s.checkIns ? '' : 'check-ins and habits',
+  ];
   const list = labels.filter(Boolean).join(', ');
   if (!list) return '';
   return `\n\nNOT_SHARED_WITH_COACH: ${list}. The client keeps these from the coach, so those fields are empty because they are not shared, not because nothing was logged. Do not describe, estimate or guess them.`;
@@ -128,8 +174,12 @@ export class CoachAIService {
   private async coachSharing(coachId: string, clientId: string): Promise<CoachSharing> {
     const sharing = await coachSharingCheck(this.consent, this.prisma, coachId);
     const on = async (scope: string) => (await sharing(scope, [clientId])).length === 1;
-    const [weighIns, food, workouts, checkIns] = await Promise.all([on(ConsentScope.FITNESS_BODY_METRICS),
-      on(ConsentScope.FITNESS_FOOD_MACROS), on(ConsentScope.FITNESS_WORKOUTS), on(ConsentScope.FITNESS_HABITS_PROGRESS)]);
+    const [weighIns, food, workouts, checkIns] = await Promise.all([
+      on(ConsentScope.FITNESS_BODY_METRICS),
+      on(ConsentScope.FITNESS_FOOD_MACROS),
+      on(ConsentScope.FITNESS_WORKOUTS),
+      on(ConsentScope.FITNESS_HABITS_PROGRESS),
+    ]);
     return { weighIns, food, workouts, checkIns };
   }
 
@@ -234,7 +284,11 @@ export class CoachAIService {
    * rather than leaking whether the client exists. `tx`: a draft write's
    * transaction, so the re-check reads on the connection that holds the lock.
    */
-  private async assertCoachOwnsClient(coachId: string, clientId: string, tx?: Prisma.TransactionClient): Promise<void> {
+  private async assertCoachOwnsClient(
+    coachId: string,
+    clientId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
     try {
       await this.workouts.assertCanAccessClient(coachId, clientId, tx);
     } catch {
@@ -244,7 +298,10 @@ export class CoachAIService {
 
   /** The same gate as a yes/no, for reads that must hide rather than refuse. */
   private reachesClient(coachId: string, clientId: string): Promise<boolean> {
-    return this.assertCoachOwnsClient(coachId, clientId).then(() => true, () => false);
+    return this.assertCoachOwnsClient(coachId, clientId).then(
+      () => true,
+      () => false,
+    );
   }
 
   async generateWorkoutProgram(
@@ -256,20 +313,24 @@ export class CoachAIService {
     const budgetCoachId = await this.assertBudget(coachId, COACH_AI_CAPABILITIES.WORKOUT_PROGRAM);
     const sharing = await this.coachSharing(coachId, input.clientId);
     const ctx = coachScopedContext(await this.ctxSvc.build(input.clientId, coachId), sharing);
-    const workoutCtx = coachScopedWorkoutContext(await this.loadWorkoutContext(coachId, input.clientId), sharing);
+    const workoutCtx = coachScopedWorkoutContext(
+      await this.loadWorkoutContext(coachId, input.clientId),
+      sharing,
+    );
     const injuries = workoutCtx?.client?.injuries ?? toInjuryAreas(ctx.profile?.injuries);
     const prompt = WorkoutProgramPrompt;
     const result = await this.anthropic.completeStructured<WorkoutProgramPayload>(
       {
         system: prompt.system,
-        user: prompt.buildUser(ctx, {
-          weeks: input.weeks,
-          daysPerWeek: input.daysPerWeek,
-          focus: input.focus,
-          notes: input.notes,
-          injuryAreas: injuries,
-          workoutContext: workoutCtx ?? undefined,
-        }) + notSharedNote(sharing),
+        user:
+          prompt.buildUser(ctx, {
+            weeks: input.weeks,
+            daysPerWeek: input.daysPerWeek,
+            focus: input.focus,
+            notes: input.notes,
+            injuryAreas: injuries,
+            workoutContext: workoutCtx ?? undefined,
+          }) + notSharedNote(sharing),
       },
       prompt.validate,
       {
@@ -285,11 +346,29 @@ export class CoachAIService {
     );
     // B-AIB3-126 — server-side pass: injury substitutions + hard bounds, before the draft is stored or shown.
     if (Array.isArray(result.data?.days)) {
-      const lastWeightById = new Map((workoutCtx?.client?.history_6w ?? []).flatMap((h) => (h.last_weight_lbs ? [[h.id, h.last_weight_lbs] as const] : [])));
-      const report = applyProgramSafety(result.data.days, { injuries, coachText: `${input.focus ?? ''} ${input.notes ?? ''}`, lastWeightById });
-      const list = (rows: Array<{ name: string; area: string }>) => [...new Set(rows.map((r) => `${r.name} (${r.area.replace(/_/g, ' ')})`))].slice(0, 5).join(', ');
-      const notes = [result.data.coach_notes ?? '', report.removed.length ? `Removed for the client's limitations: ${list(report.removed)}.` : '',
-        report.kept.length ? `Kept at the coach's request despite the client's limitations: ${list(report.kept)}.` : ''];
+      const lastWeightById = new Map(
+        (workoutCtx?.client?.history_6w ?? []).flatMap((h) =>
+          h.last_weight_lbs ? [[h.id, h.last_weight_lbs] as const] : [],
+        ),
+      );
+      const report = applyProgramSafety(result.data.days, {
+        injuries,
+        coachText: `${input.focus ?? ''} ${input.notes ?? ''}`,
+        lastWeightById,
+      });
+      const list = (rows: Array<{ name: string; area: string }>) =>
+        [...new Set(rows.map((r) => `${r.name} (${r.area.replace(/_/g, ' ')})`))]
+          .slice(0, 5)
+          .join(', ');
+      const notes = [
+        result.data.coach_notes ?? '',
+        report.removed.length
+          ? `Removed for the client's limitations: ${list(report.removed)}.`
+          : '',
+        report.kept.length
+          ? `Kept at the coach's request despite the client's limitations: ${list(report.kept)}.`
+          : '',
+      ];
       result.data.coach_notes = notes.filter(Boolean).join(' ');
     }
     await this.recordSpend(
@@ -326,7 +405,8 @@ export class CoachAIService {
     const result = await this.anthropic.completeStructured<MealPlanPayload>(
       {
         system: prompt.system,
-        user: prompt.buildUser(ctx, { days: input.days, notes: input.notes }) + notSharedNote(sharing),
+        user:
+          prompt.buildUser(ctx, { days: input.days, notes: input.notes }) + notSharedNote(sharing),
       },
       prompt.validate,
       {
@@ -418,10 +498,7 @@ export class CoachAIService {
   // single client. Used by the mobile "pending AI drafts" inbox and the
   // post-timeout poll so coaches can recover orphaned drafts when the 120-
   // second mobile timeout fires before the backend finishes generating.
-  async listDrafts(
-    coachId: string,
-    opts: { clientId?: string; limit?: number } = {},
-  ) {
+  async listDrafts(coachId: string, opts: { clientId?: string; limit?: number } = {}) {
     const take = Math.min(Math.max(opts.limit ?? 50, 1), 200);
     const drafts = await this.prisma.aIDraft.findMany({
       where: {
@@ -467,14 +544,28 @@ export class CoachAIService {
     // FR-1141 (Sol B4): an insight written before a block, either way, may quote that chat; it comes
     // back without content while the block stands, and whole again once it is lifted.
     const blocked = await this.prisma.userBlock.findFirst({
-      where: { created_at: { gt: draft.createdAt }, OR: [{ blocker_id: coachId, blocked_id: draft.clientId }, { blocker_id: draft.clientId, blocked_id: coachId }] },
+      where: {
+        created_at: { gt: draft.createdAt },
+        OR: [
+          { blocker_id: coachId, blocked_id: draft.clientId },
+          { blocker_id: draft.clientId, blocked_id: coachId },
+        ],
+      },
       select: { id: true },
     });
     if (blocked) return { ...draft, generatedPayload: null };
-    const caller = await this.prisma.user.findUnique({ where: { id: coachId }, select: { role: true } });
+    const caller = await this.prisma.user.findUnique({
+      where: { id: coachId },
+      select: { role: true },
+    });
     if (caller?.role === 'owner') return draft;
     const withdrawn = await this.prisma.clientCoachConsent.findFirst({
-      where: { coach_id: coachId, client_id: draft.clientId, scope: { in: [...INSIGHT_SHARING_SCOPES] }, revoked_at: { gt: draft.createdAt } },
+      where: {
+        coach_id: coachId,
+        client_id: draft.clientId,
+        scope: { in: [...INSIGHT_SHARING_SCOPES] },
+        revoked_at: { gt: draft.createdAt },
+      },
       select: { id: true },
     });
     return withdrawn ? { ...draft, generatedPayload: null } : draft;
@@ -524,7 +615,11 @@ export class CoachAIService {
     // themselves don't carry payload but they were the basis for follow-on
     // recon. See QA P0-A2.
     // A draft about a client who has since moved to another coach is just as missing.
-    if (!draft || draft.coachId !== coachId || !(await this.reachesClient(coachId, draft.clientId))) {
+    if (
+      !draft ||
+      draft.coachId !== coachId ||
+      !(await this.reachesClient(coachId, draft.clientId))
+    ) {
       throw new NotFoundException('Draft not found');
     }
     return draft;
@@ -541,10 +636,13 @@ export class CoachAIService {
         : {}),
       ...patch,
     };
-    return this.shareSafe(coachId, await this.prisma.aIDraft.update({
-      where: { id: draftId },
-      data: { generatedPayload: merged as unknown as Prisma.InputJsonValue },
-    }));
+    return this.shareSafe(
+      coachId,
+      await this.prisma.aIDraft.update({
+        where: { id: draftId },
+        data: { generatedPayload: merged as unknown as Prisma.InputJsonValue },
+      }),
+    );
   }
 
   async rejectDraft(coachId: string, draftId: string, reason: string) {
@@ -552,10 +650,13 @@ export class CoachAIService {
     if (draft.status !== 'DRAFT') {
       throw new BadRequestException(`Cannot reject a draft in status=${draft.status}`);
     }
-    return this.shareSafe(coachId, await this.prisma.aIDraft.update({
-      where: { id: draftId },
-      data: { status: 'REJECTED', rejectionReason: reason },
-    }));
+    return this.shareSafe(
+      coachId,
+      await this.prisma.aIDraft.update({
+        where: { id: draftId },
+        data: { status: 'REJECTED', rejectionReason: reason },
+      }),
+    );
   }
 
   async approveDraft(coachId: string, draftId: string) {
@@ -570,10 +671,13 @@ export class CoachAIService {
     if (draft.type === 'MEAL_PLAN') {
       approvedAsId = await this.materializeMealPlan(coachId, draft);
     }
-    return this.shareSafe(coachId, await this.prisma.aIDraft.update({
-      where: { id: draftId },
-      data: { status: 'APPROVED', approvedAsId },
-    }));
+    return this.shareSafe(
+      coachId,
+      await this.prisma.aIDraft.update({
+        where: { id: draftId },
+        data: { status: 'APPROVED', approvedAsId },
+      }),
+    );
   }
 
   /**
@@ -586,10 +690,7 @@ export class CoachAIService {
    * conditional DRAFT -> APPROVED claim: the second request replays the
    * finished result instead of assigning the program twice.
    */
-  private async approveWorkoutProgram(
-    coachId: string,
-    draft: AIDraft,
-  ) {
+  private async approveWorkoutProgram(coachId: string, draft: AIDraft) {
     const dayCount = this.workoutProgramDays(draft).days.length;
     if (draft.status !== 'DRAFT') return this.replayWorkoutApproval(coachId, draft.id, dayCount);
 
@@ -630,7 +731,9 @@ export class CoachAIService {
           data: { status: 'DRAFT' },
         })
         .catch((releaseErr: unknown) =>
-          this.logger.warn(`approve claim release failed for draft ${draft.id}: ${String(releaseErr)}`),
+          this.logger.warn(
+            `approve claim release failed for draft ${draft.id}: ${String(releaseErr)}`,
+          ),
         );
       throw err;
     }
@@ -660,17 +763,18 @@ export class CoachAIService {
   private async materializeWorkoutProgram(
     coachId: string,
     draft: { generatedPayload: Prisma.JsonValue; clientId: string },
-  ): Promise<Array<{ id: string; week_index: number; day_index: number }>> {
+  ): Promise<DayPlan[]> {
     const { payload, days } = this.workoutProgramDays(draft);
+    // AI-WEEK-NOTE-BE (item 29, ALM-D124): each day carries its week's note as the coach day note.
+    const weekNotes = aiWeekNotes(draft.generatedPayload);
     // Materialize ALL days as individual WorkoutPlan records under the coach
     // (visible in the coach's plan library). The caller assigns them to the
     // client; the first plan's id becomes the draft's approvedAsId.
-    const created: Array<{ id: string; week_index: number; day_index: number }> = [];
+    const created: DayPlan[] = [];
     for (const day of days) {
       const dayLabel = `W${day.week}D${day.day}`;
-      const planName = (
-        `${payload.summary?.slice(0, 40) || 'AI program'} – ${day.name || dayLabel}`
-      ).slice(0, 100);
+      const planName =
+        `${payload.summary?.slice(0, 40) || 'AI program'} – ${day.name || dayLabel}`.slice(0, 100);
       const plan = await this.workouts.createPlan(coachId, {
         name: planName,
         type: (day.type as WorkoutType) || WorkoutType.strength,
@@ -693,10 +797,13 @@ export class CoachAIService {
           })),
         );
       }
+      const week_index = Math.max(0, Math.trunc(Number(day.week) || 1) - 1);
+      const client_note = weekNotes.get(week_index + 1);
       created.push({
         id: plan.id,
-        week_index: Math.max(0, Math.trunc(Number(day.week) || 1) - 1),
+        week_index,
         day_index: Math.max(0, Math.trunc(Number(day.day) || 1) - 1),
+        ...(client_note ? { client_note } : {}),
       });
     }
     return created;
@@ -727,11 +834,9 @@ export class CoachAIService {
     // can render meals grouped by day (H2 fix). The shape mirrors
     // MealPlanDay from the prompt: { day, meals[{ slot, items[] }], daily_totals }.
     const created = await this.mealPlans.createForClient(coachId, draft.clientId, {
-      title: (payload.summary?.slice(0, 60) || 'AI-generated meal plan'),
+      title: payload.summary?.slice(0, 60) || 'AI-generated meal plan',
       notes: payload.coach_notes ?? undefined,
-      items: items.length
-        ? items
-        : [{ name: 'AI meal plan (no items materialized)' }],
+      items: items.length ? items : [{ name: 'AI meal plan (no items materialized)' }],
       days: payload.days,
     });
     return created.id;
@@ -740,12 +845,17 @@ export class CoachAIService {
   // ─── Helpers ──────────────────────────────────────────────────────────────
 
   /** B-AIB3-126 — context v2 is additive: when it cannot be read the program is still generated from the base context. */
-  private async loadWorkoutContext(coachId: string, clientId: string): Promise<WorkoutContextV2 | null> {
+  private async loadWorkoutContext(
+    coachId: string,
+    clientId: string,
+  ): Promise<WorkoutContextV2 | null> {
     if (!this.workoutContext) return null;
     try {
       return await this.workoutContext.build({ coachId, clientId });
     } catch (err) {
-      this.logger.warn(`Workout context v2 unavailable (err=${err instanceof Error ? err.name : 'unknown'})`);
+      this.logger.warn(
+        `Workout context v2 unavailable (err=${err instanceof Error ? err.name : 'unknown'})`,
+      );
       return null;
     }
   }
