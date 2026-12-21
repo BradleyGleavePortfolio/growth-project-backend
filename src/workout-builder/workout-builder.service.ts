@@ -965,21 +965,41 @@ export class WorkoutBuilderService {
    * write never returns the day's logged results, which follow the client's
    * Workouts sharing switch. Anyone else: 403.
    */
-  async updateAssignment(userId: string, assignmentId: string, dto: UpdateAssignmentDto, now = new Date()) {
-    const sent = [dto.scheduled_for != null, dto.skip != null, dto.client_note !== undefined, dto.scheduled_time !== undefined].filter(Boolean).length;
-    if (sent !== 1) throw new BadRequestException('Send exactly one of scheduled_for, skip, client_note, scheduled_time');
-    const a = await this.prisma.clientWorkoutAssignment.findUnique({ where: { id: assignmentId }, select: { client_id: true } });
+  async updateAssignment(
+    userId: string,
+    assignmentId: string,
+    dto: UpdateAssignmentDto,
+    now = new Date(),
+  ) {
+    const sent = [
+      dto.scheduled_for != null,
+      dto.skip != null,
+      dto.client_note !== undefined,
+      dto.scheduled_time !== undefined,
+    ].filter(Boolean).length;
+    if (sent !== 1)
+      throw new BadRequestException(
+        'Send exactly one of scheduled_for, skip, client_note, scheduled_time',
+      );
+    const a = await this.prisma.clientWorkoutAssignment.findUnique({
+      where: { id: assignmentId },
+      select: { client_id: true },
+    });
     if (!a) throw new NotFoundException('Assignment not found');
     if (dto.client_note !== undefined || dto.scheduled_time !== undefined) {
       await this.assertCanAccessClient(userId, a.client_id);
       const where = { id: assignmentId };
       if (dto.scheduled_time !== undefined) {
         return this.prisma.clientWorkoutAssignment.update({
-          where, data: { scheduled_time: dto.scheduled_time }, select: { id: true, scheduled_time: true },
+          where,
+          data: { scheduled_time: dto.scheduled_time },
+          select: { id: true, scheduled_time: true },
         });
       }
       return this.prisma.clientWorkoutAssignment.update({
-        where, data: { client_note: dto.client_note?.trim() || null }, select: { id: true, client_note: true },
+        where,
+        data: { client_note: dto.client_note?.trim() || null },
+        select: { id: true, client_note: true },
       });
     }
     if (a.client_id !== userId) throw new ForbiddenException('Access denied');
@@ -1056,7 +1076,11 @@ export class WorkoutBuilderService {
    * `tx`: a caller's transaction (a draft write's re-check, owner decision
    * 17); every read then runs on its connection.
    */
-  async assertCanAccessClient(actingUserId: string, clientId: string, tx?: Prisma.TransactionClient) {
+  async assertCanAccessClient(
+    actingUserId: string,
+    clientId: string,
+    tx?: Prisma.TransactionClient,
+  ) {
     const db: Prisma.TransactionClient = tx ?? this.prisma;
     const client = await db.user.findUnique({
       where: { id: clientId },
@@ -1076,7 +1100,8 @@ export class WorkoutBuilderService {
         : await this.subCoachScope.canAccessClient(actingUserId, clientId);
       if (ok) return;
       // COACH-GONE-DELIVERY: a deleted coach's paid workout drop still reaches its buyer.
-      if ((await this.subCoachScope.deliversForGoneCoach?.(actingUserId, clientId, db)) === true) return;
+      if ((await this.subCoachScope.deliversForGoneCoach?.(actingUserId, clientId, db)) === true)
+        return;
     }
     throw new ForbiddenException('Client does not belong to this coach');
   }
@@ -1561,7 +1586,14 @@ export class WorkoutBuilderService {
         }
 
         const created = await this.prisma.$transaction((tx) =>
-          this.fanOutProgramPlans(tx, plans, coachId, dto.client_id, dto.start_date, dto.scheduled_time),
+          this.fanOutProgramPlans(
+            tx,
+            plans,
+            coachId,
+            dto.client_id,
+            dto.start_date,
+            dto.scheduled_time,
+          ),
         );
 
         // One push for the whole program (avoid N notifications).
@@ -1769,7 +1801,12 @@ export class WorkoutBuilderService {
     opts: { expectedFingerprint: string; sets: ReadonlyMap<number, number> },
   ): Promise<
     | { ok: false; reason: 'not_found' | 'started' | 'changed' | 'invalid' }
-    | { ok: true; before: AssignmentExerciseRow[]; after: AssignmentExerciseRow[]; fingerprint: string }
+    | {
+        ok: true;
+        before: AssignmentExerciseRow[];
+        after: AssignmentExerciseRow[];
+        fingerprint: string;
+      }
   > {
     const cur = await this.readAssignmentPrescription(tx, assignmentId);
     if (!cur.ok) return cur;
@@ -1785,7 +1822,12 @@ export class WorkoutBuilderService {
       where: { assignment_id: assignmentId },
       data: { exercises_json: this.serialiseExerciseRows(after) },
     });
-    return { ok: true, before: cur.exercises, after, fingerprint: fingerprintAssignmentRows(after) };
+    return {
+      ok: true,
+      before: cur.exercises,
+      after,
+      fingerprint: fingerprintAssignmentRows(after),
+    };
   }
 
   /** B-REV0-126: append a 'manual_edit' revision snapshotting the rows just saved and point the plan's head at it. */
@@ -1951,7 +1993,14 @@ export class WorkoutBuilderService {
       // never reached the phone, so a client was not told a workout was
       // assigned. sendPush queues the device push (lock-screen copy, the
       // client's push preferences) and opens the Workouts tab on tap.
-      .then(() => notifications.sendPush({ user_id: clientId, kind: NotificationKind.WORKOUT_ASSIGNED, body, deep_link: deepLink }))
+      .then(() =>
+        notifications.sendPush({
+          user_id: clientId,
+          kind: NotificationKind.WORKOUT_ASSIGNED,
+          body,
+          deep_link: deepLink,
+        }),
+      )
       .catch((err) => {
         this.logger.warn(
           `WorkoutBuilderService: workout-assigned push failed (assignment ${assignmentId} still authoritative): ${(err as Error).message}`,
@@ -1992,7 +2041,9 @@ export interface RomanAdjustedSet {
  * are listed; when two decisions touch the same exercise the later one wins.
  * Malformed rows are skipped. Empty when nothing was applied.
  */
-export function romanAdjustedSets(rows: readonly AppliedAdjustmentRow[] | undefined): RomanAdjustedSet[] {
+export function romanAdjustedSets(
+  rows: readonly AppliedAdjustmentRow[] | undefined,
+): RomanAdjustedSet[] {
   const byOrder = new Map<number, RomanAdjustedSet>();
   const ordered = [...(rows ?? [])].sort(
     (a, b) => (a.decided_at?.getTime() ?? 0) - (b.decided_at?.getTime() ?? 0),
@@ -2011,10 +2062,17 @@ export function romanAdjustedSets(rows: readonly AppliedAdjustmentRow[] | undefi
       if (typeof after !== 'number' || !Number.isInteger(after) || after < 1) continue;
       if (after === before) continue;
       const sets_before = typeof before === 'number' && Number.isInteger(before) ? before : null;
-      byOrder.set(order, { order, sets: after, sets_before: byOrder.get(order)?.sets_before ?? sets_before, client_reason });
+      byOrder.set(order, {
+        order,
+        sets: after,
+        sets_before: byOrder.get(order)?.sets_before ?? sets_before,
+        client_reason,
+      });
     }
   }
-  return [...byOrder.values()].filter((r) => r.sets !== r.sets_before).sort((a, b) => a.order - b.order);
+  return [...byOrder.values()]
+    .filter((r) => r.sets !== r.sets_before)
+    .sort((a, b) => a.order - b.order);
 }
 
 /** One exercise row of an assignment snapshot (MWB-1 `exercises_json`). */
@@ -2040,12 +2098,18 @@ export function parseAssignmentRows(json: unknown): AssignmentExerciseRow[] {
   for (const r of json) {
     if (!r || typeof r !== 'object') continue;
     const o = r as Record<string, unknown>;
-    if (typeof o.exercise_external_id !== 'string' || typeof o.order !== 'number' || typeof o.sets !== 'number') continue;
+    if (
+      typeof o.exercise_external_id !== 'string' ||
+      typeof o.order !== 'number' ||
+      typeof o.sets !== 'number'
+    )
+      continue;
     out.push({
       exercise_external_id: o.exercise_external_id,
       order: o.order,
       sets: o.sets,
-      reps_or_duration_seconds: typeof o.reps_or_duration_seconds === 'number' ? o.reps_or_duration_seconds : 0,
+      reps_or_duration_seconds:
+        typeof o.reps_or_duration_seconds === 'number' ? o.reps_or_duration_seconds : 0,
       weight_lbs: typeof o.weight_lbs === 'number' ? o.weight_lbs : null,
       rest_seconds: typeof o.rest_seconds === 'number' ? o.rest_seconds : null,
       superset_group_id: typeof o.superset_group_id === 'string' ? o.superset_group_id : null,
@@ -2061,6 +2125,15 @@ export function parseAssignmentRows(json: unknown): AssignmentExerciseRow[] {
 export function fingerprintAssignmentRows(rows: readonly AssignmentExerciseRow[]): string {
   const canon = [...rows]
     .sort((a, b) => a.order - b.order)
-    .map((r) => [r.order, r.exercise_external_id, r.sets, r.reps_or_duration_seconds, r.weight_lbs, r.rest_seconds, r.superset_group_id, r.notes]);
+    .map((r) => [
+      r.order,
+      r.exercise_external_id,
+      r.sets,
+      r.reps_or_duration_seconds,
+      r.weight_lbs,
+      r.rest_seconds,
+      r.superset_group_id,
+      r.notes,
+    ]);
   return createHash('sha256').update(JSON.stringify(canon)).digest('hex');
 }
