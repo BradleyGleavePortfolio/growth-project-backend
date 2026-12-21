@@ -110,6 +110,17 @@ const PAID_SUB_STATUSES: ReadonlySet<string> = new Set(['active', 'trialing']);
  */
 const MOVED_PLAN_END_STATUSES = ['active', 'trialing', 'past_due', 'unpaid'];
 
+/** OR-1221-K1 (F1): a plan the disconnected-coach step ends, and how many per run. */
+const RENEWING_PLAN_WHERE = {
+  billing_type: 'recurring',
+  stripe_subscription_id: { not: null },
+  status: { in: MOVED_PLAN_END_STATUSES },
+  OR: [{ cancel_at_period_end: false }, { renewal_off_for_deletion_at: { not: null } }],
+} satisfies Prisma.ClientPurchaseWhereInput;
+const DISCONNECTED_PLANS_PER_RUN = 100;
+/** FIX-1318-2: connected accounts read per page when looking for a replaced account. */
+const CONNECTED_ACCOUNTS_PAGE = 200;
+
 export type CardUpdateOutcome =
   | 'paid' // every approved open invoice is paid
   | 'saved' // the card is saved; nothing was owed (or nothing payable here)
@@ -2131,15 +2142,15 @@ export class ClientBillingService {
     const rows = await this.prisma.clientPurchase.findMany({
       where: {
         coach: { connect_account: { is: { deauthorized_at: { not: null } } } },
-        billing_type: 'recurring',
-        stripe_subscription_id: { not: null },
-        status: { in: MOVED_PLAN_END_STATUSES },
-        OR: [{ cancel_at_period_end: false }, { renewal_off_for_deletion_at: { not: null } }],
+        ...RENEWING_PLAN_WHERE,
       },
       include: { dunning: true },
       orderBy: { created_at: 'asc' },
-      take: 100,
+      take: DISCONNECTED_PLANS_PER_RUN,
     });
+    // FIX-1318-2 (B2): then the plans still billing on behalf of an account their coach replaced
+    // ("Connect Stripe again"), in what is left of the same limit. Same path for every row.
+    rows.push(...(await this.plansOnReplacedAccounts(DISCONNECTED_PLANS_PER_RUN - rows.length)));
     for (const row of rows) {
       try {
         const fence =
@@ -2166,6 +2177,53 @@ export class ClientBillingService {
       }
     }
     return out;
+  }
+
+  /**
+   * FIX-1318-2 (B2): "Connect Stripe again" (CONNECT-FOLLOWUP-BE) moves the coach's row to a new
+   * Express account and clears deauthorized_at, but a plan sold before still bills on behalf of
+   * the old, closed account (stripe_destination_account, its on_behalf_of), and Stripe leaves its
+   * renewals as drafts it never charges. Those are the renewing plans of a connected coach whose
+   * sale account is set and is not the coach's current account; oldest first, at most `take`.
+   * Prisma cannot compare two columns, so each page of connected accounts goes into the plan
+   * query as values: the query returns only such plans, and a plan sold on the coach's current
+   * account (or with no account recorded) is never read. This also catches Keep my plan after
+   * the reconnect.
+   */
+  private async plansOnReplacedAccounts(take: number): Promise<PurchaseWithDunning[]> {
+    if (take <= 0) return [];
+    const found: PurchaseWithDunning[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const accounts = await this.prisma.connectAccount.findMany({
+        where: { deauthorized_at: null, ...(after ? { coach_user_id: { gt: after } } : {}) },
+        select: { coach_user_id: true, stripe_account_id: true },
+        orderBy: { coach_user_id: 'asc' },
+        take: CONNECTED_ACCOUNTS_PAGE,
+      });
+      if (accounts.length === 0) break;
+      const plans = await this.prisma.clientPurchase.findMany({
+        where: {
+          ...RENEWING_PLAN_WHERE,
+          stripe_destination_account: { not: null },
+          AND: [
+            {
+              OR: accounts.map((a) => ({
+                coach_user_id: a.coach_user_id,
+                NOT: { stripe_destination_account: a.stripe_account_id },
+              })),
+            },
+          ],
+        },
+        include: { dunning: true },
+        orderBy: { created_at: 'asc' },
+        take,
+      });
+      found.push(...plans);
+      if (accounts.length < CONNECTED_ACCOUNTS_PAGE) break;
+      after = accounts[accounts.length - 1].coach_user_id;
+    }
+    return found.sort((a, b) => a.created_at.getTime() - b.created_at.getTime()).slice(0, take);
   }
 
   /**
