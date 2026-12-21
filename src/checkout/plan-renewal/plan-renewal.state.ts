@@ -1,4 +1,5 @@
 import type { ClientPurchase, PlanRenewal, Prisma, PrismaClient } from '@prisma/client';
+import { isConnectAccountReadyForSale } from '../../connect/connect-readiness';
 import { firstNameOf } from '../../engagement/welcome-template';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import {
@@ -54,7 +55,11 @@ const REVOKED = 'revoked';
 
 export type PlanEndFields = Pick<
   ClientPurchase,
-  'billing_type' | 'access_expires_at' | 'canceled_at' | 'current_period_end' | 'cancel_at_period_end'
+  | 'billing_type'
+  | 'access_expires_at'
+  | 'canceled_at'
+  | 'current_period_end'
+  | 'cancel_at_period_end'
 >;
 const PLAN_END_SELECT = {
   status: true,
@@ -85,11 +90,19 @@ export function planEndedAt(p: PlanEndFields): Date | null {
  */
 export const endedPlanWhere = (since: Date, now: Date): Prisma.ClientPurchaseWhereInput => ({
   OR: [
-    { billing_type: 'one_time', status: { in: ['paid', 'active'] }, entitlement_active: true, access_expires_at: { gt: since, lte: now } },
+    {
+      billing_type: 'one_time',
+      status: { in: ['paid', 'active'] },
+      entitlement_active: true,
+      access_expires_at: { gt: since, lte: now },
+    },
     {
       billing_type: 'recurring',
       status: 'canceled',
-      OR: [{ cancel_at_period_end: true, current_period_end: { gt: since, lte: now } }, { canceled_at: { gt: since } }],
+      OR: [
+        { cancel_at_period_end: true, current_period_end: { gt: since, lte: now } },
+        { canceled_at: { gt: since } },
+      ],
     },
   ],
 });
@@ -118,20 +131,36 @@ export async function planRenewalBlock(
   const [client, plans, reversed, dunning] = await Promise.all([
     db.user.findUnique({
       where: { id: clientUserId },
-      select: { role: true, coach_id: true, archived_at: true, deleted_at: true, deletion_scheduled_at: true },
+      select: {
+        role: true,
+        coach_id: true,
+        archived_at: true,
+        deleted_at: true,
+        deletion_scheduled_at: true,
+      },
     }),
     pairPlans(db, clientUserId, coachUserId),
     db.clientPurchase.count({
-      where: { ...pair, OR: [{ status: { in: MONEY_REVERSED } }, { refunds: { some: {} } }, { disputes: { some: {} } }] },
+      where: {
+        ...pair,
+        OR: [
+          { status: { in: MONEY_REVERSED } },
+          { refunds: { some: {} } },
+          { disputes: { some: {} } },
+        ],
+      },
     }),
     // A cycle that was never recovered (LO B1): a recovered one keeps resolved_at when a later normal
     // end relabels it abandoned, and every reopen clears resolved_at.
     db.dunningState.count({ where: { purchase: pair, resolved_at: null } }),
   ]);
-  if (!client || client.role !== 'student' || client.deleted_at || client.deletion_scheduled_at) return 'account';
+  if (!client || client.role !== 'student' || client.deleted_at || client.deletion_scheduled_at)
+    return 'account';
   if (client.coach_id !== coachUserId) return 'moved';
   if (client.archived_at) return 'archived';
-  if (plans.some((p) => p.entitlement_active && (!p.access_expires_at || p.access_expires_at > now))) {
+  if (
+    plans.some((p) => p.entitlement_active && (!p.access_expires_at || p.access_expires_at > now))
+  ) {
     return 'active_plan';
   }
   if (plans[0]?.status === REVOKED) return 'revoked';
@@ -143,7 +172,11 @@ export async function planRenewalBlock(
 /** Every plan between the client and the coach, newest first. */
 async function pairPlans(db: Db, clientUserId: string, coachUserId: string) {
   const rows = await db.clientPurchase.findMany({
-    where: { client_user_id: clientUserId, coach_user_id: coachUserId, status: { notIn: NEVER_A_PLAN } },
+    where: {
+      client_user_id: clientUserId,
+      coach_user_id: coachUserId,
+      status: { notIn: NEVER_A_PLAN },
+    },
     orderBy: { created_at: 'desc' },
     select: PLAN_END_SELECT,
   });
@@ -155,7 +188,11 @@ async function pairPlans(db: Db, clientUserId: string, coachUserId: string) {
  * A revoked grant's unused expiry is not an end (round 2 B1); a client whose latest grant was revoked is
  * stopped by planRenewalBlock ('revoked').
  */
-export async function latestPlanEnd(db: Db, clientUserId: string, coachUserId: string): Promise<Date | null> {
+export async function latestPlanEnd(
+  db: Db,
+  clientUserId: string,
+  coachUserId: string,
+): Promise<Date | null> {
   let latest: Date | null = null;
   for (const p of await pairPlans(db, clientUserId, coachUserId)) {
     const end = p.status === REVOKED ? null : planEndedAt(p);
@@ -168,7 +205,10 @@ export async function latestPlanEnd(db: Db, clientUserId: string, coachUserId: s
  * TGP's house coach (HOUSE_COACH_USER_ID), never offered to that coach's own client or when unset or not a coach.
  * Only this coach gets full_name (his name is on the house pages); the client's own coach stays first-name only.
  */
-export async function planRenewalHouseCoach(db: Db, coachUserId: string): Promise<PlanRenewalHouseCoach | null> {
+export async function planRenewalHouseCoach(
+  db: Db,
+  coachUserId: string,
+): Promise<PlanRenewalHouseCoach | null> {
   const id = houseCoachUserId();
   if (!id || id === coachUserId) return null;
   const house = await db.user.findFirst({
@@ -188,7 +228,10 @@ export async function loadPlanRenewal(
   now = new Date(),
 ): Promise<{ view: PlanRenewalView; row: PlanRenewal | null; day: number }> {
   const none = { view: NO_RENEWAL, row: null, day: -1 };
-  const me = await db.user.findUnique({ where: { id: userId }, select: { role: true, coach_id: true } });
+  const me = await db.user.findUnique({
+    where: { id: userId },
+    select: { role: true, coach_id: true },
+  });
   const coachId = me?.role === 'student' ? me.coach_id : null;
   if (!coachId || (coachUserId && coachUserId !== coachId)) return none;
   const block = await planRenewalBlock(db, userId, coachId, now);
@@ -215,10 +258,30 @@ export async function loadPlanRenewal(
   return { view, row, day };
 }
 
-export const readPlanRenewal = async (db: Db, userId: string, coachUserId?: string, now?: Date): Promise<PlanRenewalView> =>
-  (await loadPlanRenewal(db, userId, coachUserId, now)).view;
+export const readPlanRenewal = async (
+  db: Db,
+  userId: string,
+  coachUserId?: string,
+  now?: Date,
+): Promise<PlanRenewalView> => (await loadPlanRenewal(db, userId, coachUserId, now)).view;
 
-/** Push worker send-time check: a renewal push goes out only while the sequence still runs. */
+/**
+ * STRIPE-RENEWAL-HOLD-BE (b#1298 C8, LS C2): renewal nudges ask the client to pay the coach, so
+ * they wait while the coach cannot take a sale (isConnectAccountReadyForSale, the one readiness
+ * rule). Waiting never stops the sequence: the coach can still become ready.
+ */
+export async function planRenewalCoachReady(db: Db, coachUserId: string): Promise<boolean> {
+  const account = await db.connectAccount.findUnique({ where: { coach_user_id: coachUserId } });
+  return account !== null && isConnectAccountReadyForSale(account);
+}
+
+/** Push worker send-time check: a renewal push goes out only while the sequence runs and the coach is ready. */
 export async function planRenewalPushStillDue(db: Db, userId: string): Promise<boolean> {
-  return isPlanRenewalEnabled() && (await readPlanRenewal(db, userId)).state === 'ended';
+  if (!isPlanRenewalEnabled()) return false;
+  const view = await readPlanRenewal(db, userId);
+  return (
+    view.state === 'ended' &&
+    view.coach !== null &&
+    (await planRenewalCoachReady(db, view.coach.id))
+  );
 }

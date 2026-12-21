@@ -32,9 +32,9 @@ function makePrisma(opts: { snapshot?: any | null } = {}) {
     _processed: processed,
     _snapshot: snapshotRow,
     stripeProcessedEvent: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        processed.find((e) => e.stripe_event_id === where.stripe_event_id) ??
-        null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          processed.find((e) => e.stripe_event_id === where.stripe_event_id) ?? null,
       ),
       updateMany: jest.fn(async () => ({ count: 1 })),
       create: jest.fn(async ({ data }: any) => {
@@ -160,9 +160,7 @@ describe('BillingService — payout.failed / payout.canceled (B7)', () => {
     expect(prisma._snapshot.last_payout_status).toBe('failed');
     expect(prisma._snapshot.last_payout_stripe_id).toBe('po_123');
     expect(prisma._snapshot.last_payout_amount_cents).toBe(5000);
-    expect(prisma._snapshot.last_payout_failure_message).toContain(
-      'account_closed',
-    );
+    expect(prisma._snapshot.last_payout_failure_message).toContain('account_closed');
     // The coach is alerted via the existing COACH_ALERT kind.
     expect(notifications.createNotification).toHaveBeenCalledTimes(1);
     const arg = notifications.createNotification.mock.calls[0][0];
@@ -170,9 +168,7 @@ describe('BillingService — payout.failed / payout.canceled (B7)', () => {
     expect(arg.kind).toBe(NotificationKind.COACH_ALERT);
     expect(arg.payload.event).toBe('payout_failed');
     // The default "ignoring unhandled" log line must NOT be hit.
-    const ignored = ignoreSpy.mock.calls.some((c) =>
-      String(c[0]).includes('Ignoring unhandled'),
-    );
+    const ignored = ignoreSpy.mock.calls.some((c) => String(c[0]).includes('Ignoring unhandled'));
     expect(ignored).toBe(false);
     // The coach is NEVER marked paid — no subscription/invoice writes.
     expect(prisma.coachSubscription.upsert).not.toHaveBeenCalled();
@@ -183,9 +179,7 @@ describe('BillingService — payout.failed / payout.canceled (B7)', () => {
     const svc = makeService(prisma, notifications);
     await svc.handleEvent(payoutEvent('evt_po_c', 'payout.canceled'));
     expect(prisma._snapshot.last_payout_status).toBe('canceled');
-    expect(notifications.createNotification.mock.calls[0][0].payload.event).toBe(
-      'payout_canceled',
-    );
+    expect(notifications.createNotification.mock.calls[0][0].payload.event).toBe('payout_canceled');
   });
 
   it('is idempotent across a duplicate event id (replay = no-op)', async () => {
@@ -232,9 +226,7 @@ describe('BillingService — payout.failed / payout.canceled (B7)', () => {
     });
     const svc = makeService(prisma, notifications);
 
-    const result = await svc.handleEvent(
-      payoutEvent('evt_po_null', 'payout.failed'),
-    );
+    const result = await svc.handleEvent(payoutEvent('evt_po_null', 'payout.failed'));
 
     expect(result.processed).toBe(true);
     // Failure is persisted on the snapshot (NOT swallowed).
@@ -243,9 +235,7 @@ describe('BillingService — payout.failed / payout.canceled (B7)', () => {
     expect(prisma._snapshot.last_payout_amount_cents).toBe(5000);
     // Coach is alerted exactly once.
     expect(notifications.createNotification).toHaveBeenCalledTimes(1);
-    expect(notifications.createNotification.mock.calls[0][0].user_id).toBe(
-      'coach-null',
-    );
+    expect(notifications.createNotification.mock.calls[0][0].user_id).toBe('coach-null');
     expect(notifications.createNotification.mock.calls[0][0].kind).toBe(
       NotificationKind.COACH_ALERT,
     );
@@ -280,13 +270,55 @@ describe('BillingService — payout.failed / payout.canceled (B7)', () => {
     );
   });
 
-  it('does not throw (and skips) when no PayoutSnapshot exists for the account', async () => {
+  it('a coach account with no PayoutSnapshot row yet gets the row, the failure recorded and one alert', async () => {
+    // STRIPE-PAYOUT-FIRST-FAIL-BE: this case used to skip (no record, no
+    // alert), so a coach whose first payout failed was never told. The account
+    // belongs to a coach (ConnectAccount row), so the row is made and the
+    // failure handled as for any coach. An account that matches no coach still
+    // skips: test/stripe-payout-first-fail-be.spec.ts F4.
     prisma = makePrisma({ snapshot: null });
+    const rows: any[] = [];
+    prisma.connectAccount = {
+      findUnique: jest.fn(async ({ where }: any) =>
+        where.stripe_account_id === 'acct_abc'
+          ? { id: 'ca_1', coach_user_id: 'coach-first', stripe_account_id: 'acct_abc' }
+          : null,
+      ),
+    };
+    const insert = (data: any) => {
+      const row = {
+        id: 'snap_made',
+        last_payout_stripe_id: null,
+        last_payout_amount_cents: null,
+        last_payout_status: null,
+        last_payout_failure_message: null,
+        currency: 'usd',
+        stale_after: null,
+        ...data,
+      };
+      rows.push(row);
+      return { ...row };
+    };
+    prisma.payoutSnapshot.create = jest.fn(async ({ data }: any) => insert(data));
+    prisma.payoutSnapshot.upsert = jest.fn(async ({ create }: any) => insert(create));
+    prisma.payoutSnapshot.updateMany = jest.fn(async ({ where, data }: any) => {
+      const row = rows.find((r) => r.id === where.id);
+      if (!row) return { count: 0 };
+      Object.assign(row, data);
+      return { count: 1 };
+    });
     const svc = makeService(prisma, notifications);
-    const result = await svc.handleEvent(
-      payoutEvent('evt_po_nosnap', 'payout.failed'),
-    );
+    const result = await svc.handleEvent(payoutEvent('evt_po_nosnap', 'payout.failed'));
     expect(result.processed).toBe(true);
-    expect(notifications.createNotification).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].coach_user_id).toBe('coach-first');
+    expect(rows[0].stripe_account_id).toBe('acct_abc');
+    expect(rows[0].last_payout_status).toBe('failed');
+    expect(rows[0].last_payout_failure_message).toContain('account_closed');
+    expect(notifications.createNotification).toHaveBeenCalledTimes(1);
+    expect(notifications.createNotification.mock.calls[0][0].user_id).toBe('coach-first');
+    expect(notifications.createNotification.mock.calls[0][0].kind).toBe(
+      NotificationKind.COACH_ALERT,
+    );
   });
 });

@@ -15,7 +15,10 @@ import { PlanRenewalService } from '../src/checkout/plan-renewal/plan-renewal.se
 import { UpdateNotificationPreferencesDto } from '../src/notifications/notifications.dto';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
-import { ExpoPushClient, PushDeliveryService } from '../src/notifications/push/push-delivery.service';
+import {
+  ExpoPushClient,
+  PushDeliveryService,
+} from '../src/notifications/push/push-delivery.service';
 import { muteAllStops, pushAllowedByPreferences } from '../src/notifications/push/push-preferences';
 import { pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
@@ -58,7 +61,10 @@ function pushWorld() {
     send: jest.fn(async (m: unknown[]) => m.map((_x, i) => ({ status: 'ok', id: `ticket-${i}` }))),
     getReceipts: jest.fn(async () => ({})),
   });
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), client);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    client,
+  );
   delivery.autoDrain = false;
   const svc = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
@@ -95,12 +101,22 @@ describe('STORE-B2: the gate rule (enqueue and send time share it)', () => {
     expect(pushAllowedByPreferences(undefined, PLAN_RENEWAL, OFFER)).toBe(false);
     expect(pushAllowedByPreferences({}, PLAN_RENEWAL, OFFER)).toBe(false);
     expect(pushAllowedByPreferences({ plan_renewal_push: true }, PLAN_RENEWAL, OFFER)).toBe(false);
-    expect(pushAllowedByPreferences({ plan_renewal_offers_opt_in_at: null }, PLAN_RENEWAL, OFFER)).toBe(false);
-    expect(pushAllowedByPreferences({ plan_renewal_offers_opt_in_at: true }, PLAN_RENEWAL, OFFER)).toBe(false);
-    expect(pushAllowedByPreferences({ plan_renewal_offers_opt_in_at: YES }, PLAN_RENEWAL, OFFER)).toBe(true);
+    expect(
+      pushAllowedByPreferences({ plan_renewal_offers_opt_in_at: null }, PLAN_RENEWAL, OFFER),
+    ).toBe(false);
+    expect(
+      pushAllowedByPreferences({ plan_renewal_offers_opt_in_at: true }, PLAN_RENEWAL, OFFER),
+    ).toBe(false);
+    expect(
+      pushAllowedByPreferences({ plan_renewal_offers_opt_in_at: YES }, PLAN_RENEWAL, OFFER),
+    ).toBe(true);
     // The yes is the offers' own switch: an old "plan renewal reminders" off does not undo a later yes.
     expect(
-      pushAllowedByPreferences({ plan_renewal_push: false, plan_renewal_offers_opt_in_at: YES }, PLAN_RENEWAL, OFFER),
+      pushAllowedByPreferences(
+        { plan_renewal_push: false, plan_renewal_offers_opt_in_at: YES },
+        PLAN_RENEWAL,
+        OFFER,
+      ),
     ).toBe(true);
   });
 
@@ -121,12 +137,16 @@ describe('STORE-B2: the gate rule (enqueue and send time share it)', () => {
   });
 
   it('every other kind is unchanged by the yes or its absence', () => {
-    for (const kind of [NotificationKind.MESSAGE_RECEIVED, NotificationKind.TRIAL_ENDING, NotificationKind.WORKOUT_REMINDER]) {
-      expect([kind, pushAllowedByPreferences({}, kind), pushAllowedByPreferences({ muted: true }, kind)]).toEqual([
+    for (const kind of [
+      NotificationKind.MESSAGE_RECEIVED,
+      NotificationKind.TRIAL_ENDING,
+      NotificationKind.WORKOUT_REMINDER,
+    ]) {
+      expect([
         kind,
-        true,
-        kind === NotificationKind.TRIAL_ENDING,
-      ]);
+        pushAllowedByPreferences({}, kind),
+        pushAllowedByPreferences({ muted: true }, kind),
+      ]).toEqual([kind, true, kind === NotificationKind.TRIAL_ENDING]);
     }
   });
 });
@@ -216,6 +236,16 @@ describe('STORE-B2: the sweep marks Day 1 and Day 7 as offers, Day 0 as the noti
     const tx = { planRenewal: { updateMany: jest.fn(async () => ({ count: 1 })) } };
     const prisma = {
       planRenewal: { updateMany: jest.fn(async () => ({ count: 0 })) },
+      // STRIPE-RENEWAL-HOLD-BE: the coach can take payments (renewal nudges wait while a coach cannot).
+      connectAccount: {
+        findUnique: jest.fn(async () => ({
+          charges_enabled: true,
+          payouts_enabled: true,
+          details_submitted: true,
+          disabled_reason: null,
+          deauthorized_at: null,
+        })),
+      },
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const service = new PlanRenewalService(
@@ -252,17 +282,24 @@ describe('STORE-B2: the in-app yes (PATCH /notifications/preferences plan_renewa
     const prisma = {
       notificationPreferences: {
         findUnique: jest.fn(async () => stored),
-        update: jest.fn(async (a: { data: Record<string, unknown> }) => (stored = { ...stored, ...a.data })),
+        update: jest.fn(
+          async (a: { data: Record<string, unknown> }) => (stored = { ...stored, ...a.data }),
+        ),
         create: jest.fn(async (a: { data: Record<string, unknown> }) => (stored = { ...a.data })),
       },
     };
-    const svc = new NotificationsService(stub<ConstructorParameters<typeof NotificationsService>[0]>(prisma));
+    const svc = new NotificationsService(
+      stub<ConstructorParameters<typeof NotificationsService>[0]>(prisma),
+    );
     return { svc, prisma, get: () => stored };
   }
 
   it('everyone starts at no: the defaults have no yes, and the Day 0 switch stays on', async () => {
     const { svc } = prefsWorld(null);
-    expect(await svc.getPreferences('u')).toMatchObject({ plan_renewal_offers_opt_in_at: null, plan_renewal_push: true });
+    expect(await svc.getPreferences('u')).toMatchObject({
+      plan_renewal_offers_opt_in_at: null,
+      plan_renewal_push: true,
+    });
   });
 
   it('yes stores the time of the yes; yes again keeps the first time; no clears it', async () => {
@@ -278,12 +315,21 @@ describe('STORE-B2: the in-app yes (PATCH /notifications/preferences plan_renewa
   });
 
   it('a PATCH without it leaves the yes alone, and the yes never changes plan_renewal_push', async () => {
-    const w = prefsWorld({ user_id: 'u', plan_renewal_push: false, plan_renewal_offers_opt_in_at: YES });
+    const w = prefsWorld({
+      user_id: 'u',
+      plan_renewal_push: false,
+      plan_renewal_offers_opt_in_at: YES,
+    });
     await w.svc.updatePreferences('u', patch({ message_push: false }));
     expect(w.get()).toMatchObject({ plan_renewal_offers_opt_in_at: YES, plan_renewal_push: false });
     await w.svc.updatePreferences('u', patch({ plan_renewal_offers: false }));
-    expect(w.get()).toMatchObject({ plan_renewal_offers_opt_in_at: null, plan_renewal_push: false });
-    const writes = w.prisma.notificationPreferences.update.mock.calls.map((c) => Object.keys(c[0].data));
+    expect(w.get()).toMatchObject({
+      plan_renewal_offers_opt_in_at: null,
+      plan_renewal_push: false,
+    });
+    const writes = w.prisma.notificationPreferences.update.mock.calls.map((c) =>
+      Object.keys(c[0].data),
+    );
     expect(writes).toEqual([['message_push'], ['plan_renewal_offers_opt_in_at']]);
   });
 
@@ -293,7 +339,11 @@ describe('STORE-B2: the in-app yes (PATCH /notifications/preferences plan_renewa
     expect(await validate(ok, opts)).toEqual([]);
     const bad = plainToInstance(UpdateNotificationPreferencesDto, { plan_renewal_offers: 'yes' });
     expect((await validate(bad, opts)).map((e) => e.property)).toEqual(['plan_renewal_offers']);
-    const stored = plainToInstance(UpdateNotificationPreferencesDto, { plan_renewal_offers_opt_in_at: new Date().toISOString() });
-    expect((await validate(stored, opts)).map((e) => e.property)).toEqual(['plan_renewal_offers_opt_in_at']);
+    const stored = plainToInstance(UpdateNotificationPreferencesDto, {
+      plan_renewal_offers_opt_in_at: new Date().toISOString(),
+    });
+    expect((await validate(stored, opts)).map((e) => e.property)).toEqual([
+      'plan_renewal_offers_opt_in_at',
+    ]);
   });
 });
