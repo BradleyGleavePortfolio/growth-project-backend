@@ -38,7 +38,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protein%20shake&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
@@ -402,7 +402,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobani%20vanilla%20greek%20yogurt&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
@@ -852,7 +852,8 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20&dataType=Branded"
       ],
       "recorded": true
     },
@@ -878,7 +879,8 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20croissant&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20croissant&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkland%20croissant&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20croissant&pageSize=20&dataType=Branded"
       ],
       "recorded": true
     },
@@ -1201,7 +1203,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20italian%20bmt&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20italian%20bmt&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20italian%20bmt&search_simple=1&action=process&json=1&page_size=20",
@@ -1264,6 +1266,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatball%20marinara&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:46:36Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatball%20marinara&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-21T04:13:47Z"
         }
       ]
     },
@@ -1496,7 +1503,9 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protien%20shake&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20shake&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
     },
@@ -1523,7 +1532,9 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protien%20shake&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protien%20shake&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protien%20shake&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20protein%20shake&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
     },
@@ -1636,7 +1647,9 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobanni%20vanilla%20greek%20yogurt&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobanni%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobanni%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=chobani%20vanilla%20greek%20yogurt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
     },
@@ -1813,9 +1826,18 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatbal%20marinara&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatbal%20marinara&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatbal%20marinara&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20meatball%20marinara&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatball%20marinara&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": true
+      "recorded": false,
+      "not_saved": [
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20meatball%20marinara&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-21T04:13:47Z"
+        }
+      ]
     },
     {
       "id": "m13",
@@ -1839,7 +1861,9 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20itallian%20bmt&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20itallian%20bmt&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20itallian%20bmt&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20italian%20bmt&pageSize=20",
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20italian%20bmt&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
     },

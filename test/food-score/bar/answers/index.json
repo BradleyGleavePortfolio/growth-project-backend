@@ -479,10 +479,34 @@
     "body_bytes": 26,
     "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
   },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20croissant&pageSize=20&dataType=Branded": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20croissant&pageSize=20&dataType=Branded",
+    "recorded_at": "2026-12-21T04:13:31Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
   "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20": {
     "method": "GET",
     "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20",
     "recorded_at": "2026-12-11T01:42:58Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20&dataType=Branded": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20peanut%20butter&pageSize=20&dataType=Branded",
+    "recorded_at": "2026-12-21T04:13:31Z",
     "status": 200,
     "content_type": "application/json",
     "body_file": "bodies/eb550d317282cea8.br",
@@ -1009,6 +1033,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-21T04:13:42Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/878c3f4a3d8710c5.br",
+    "body_encoding": "br",
+    "body_sha256": "878c3f4a3d8710c5c434f057634959d60c2c33bb68cb9cb42d850fe93fadbc0b",
+    "body_bytes": 844990,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobanni%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobanni%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
@@ -1047,6 +1085,20 @@
     "body_encoding": "br",
     "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
     "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-21T04:13:35Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/55c4f728dbe6efa6.br",
+    "body_encoding": "br",
+    "body_sha256": "55c4f728dbe6efa618ee6c73dc9c92991c853cee25627b65b9ceef751c0ed0ec",
+    "body_bytes": 671240,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
     }
@@ -1187,6 +1239,20 @@
     "body_encoding": "br",
     "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
     "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20italian%20bmt&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20italian%20bmt&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-21T04:13:52Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/1abd8dd699cf3e50.br",
+    "body_encoding": "br",
+    "body_sha256": "1abd8dd699cf3e5064460f9cc416eb589508f91b6b956e646e19ce01a450513b",
+    "body_bytes": 69721,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
     }
