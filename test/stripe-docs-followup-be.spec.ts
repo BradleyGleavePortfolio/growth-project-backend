@@ -1,0 +1,373 @@
+/**
+ * STRIPE-DOCS-FOLLOWUP-BE (item 23, #ALM-E130): every Stripe step the owner
+ * follows in docs/stripe-setup.md and docs/connect-setup.md can be followed as
+ * written, and no doc puts a Stripe value on a command line. Doc pins only; no
+ * product code changes. Findings from the b#1309 round 1 audits (LO, LS):
+ *
+ * R1  (LO C1, LS C1, LS C5) Both signing secret steps first say to use a way
+ *     that copies the secret without showing it, if the page offers one, and
+ *     only otherwise Reveal; both keep "nothing is recording or sharing it",
+ *     "then leave the page" and "never paste" into chat, a PR or a ticket.
+ * R2  (LO C2, LS C2, LO N6) Section 7 rotates one named destination at a time:
+ *     destination 1 into STRIPE_WEBHOOK_SECRET through Fly Secrets Set,
+ *     destination 2 into STRIPE_CONNECT_WEBHOOK_SECRET through Fly Env Sync
+ *     apply with deploy_staged=true; a delayed expiry, never now; destination
+ *     2's secret never in STRIPE_WEBHOOK_SECRET; stopping part way works only
+ *     while Stripe still accepts the old secret.
+ * R3  (LO C3, LS C3) One order for destination 2, the same in section 2.2
+ *     step 8, section 3 and connect-setup step 6.
+ * R4  (LO C4) A step that makes the live secret key, with the key type and why
+ *     (from the server's own Stripe calls), and the env table row to match.
+ * R5  (LO C5) No owner step holds a fly or flyctl command; connect-setup step 8
+ *     names the Fly Deploy workflow the operator runs.
+ * R6  (LS C4) Every Fly Env Sync apply that must take effect now says
+ *     deploy_staged=true; the live switch stages Env Sync first, then runs Fly
+ *     Secrets Set, so all of one mode goes live in one restart.
+ * R7  (LO N1, LS N3, LO N2, LS N4) Section 3: a new Env Sync path is four lines
+ *     in two files; Fly Secrets Set also rewrites its fixed values and
+ *     SENTRY_DSN and restarts at once.
+ * R8  (LO N5, LS N6) 5.1: Stripe CLI 1.51.0 or later; 5.2: what really ends
+ *     the CLI's signing secret.
+ * R9  (LO N8, LS N7, b#1309 follow-up 6) No doc puts a Stripe value on a
+ *     fly or flyctl command line.
+ * R10 (LO N7, LS N8) STRIPE_WEBHOOK_SECRET_NEXT stays unset in steady state, is
+ *     present on production today, and clearing it waits for its path.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+/** Markdown with every run of whitespace made one space, so wrapping never matters. */
+const flat = (s: string) => s.replace(/\s+/g, ' ');
+
+/** The text of one Markdown section, heading included, to the next heading of the same or a higher level. */
+function section(doc: string, heading: RegExp): string {
+  const lines = doc.split('\n');
+  const start = lines.findIndex((l) => heading.test(l));
+  expect([String(heading), start >= 0]).toEqual([String(heading), true]);
+  const level = (lines[start].match(/^#+/) as RegExpMatchArray)[0].length;
+  const end = lines.findIndex(
+    (l, i) =>
+      i > start && /^#+ /.test(l) && (l.match(/^#+/) as RegExpMatchArray)[0].length <= level,
+  );
+  return lines.slice(start, end === -1 ? undefined : end).join('\n');
+}
+
+/** The top-level numbered steps of a Markdown text, each with its indented lines. */
+function steps(text: string): string[] {
+  const out: string[] = [];
+  let cur: string[] | null = null;
+  for (const line of text.split('\n')) {
+    if (/^\d+\. /.test(line)) {
+      if (cur) out.push(cur.join('\n'));
+      cur = [line];
+    } else if (cur && (line === '' || /^\s/.test(line))) {
+      cur.push(line);
+    } else if (cur) {
+      out.push(cur.join('\n'));
+      cur = null;
+    }
+  }
+  if (cur) out.push(cur.join('\n'));
+  return out;
+}
+
+/** Index of each pattern in `text`; each must be found. */
+function positions(text: string, patterns: RegExp[]): number[] {
+  return patterns.map((p) => {
+    const at = text.search(p);
+    expect([String(p), at >= 0]).toEqual([String(p), true]);
+    return at;
+  });
+}
+
+/** The positions rise: the patterns appear in the order given. */
+function inOrder(where: string, at: number[]): void {
+  expect([where, at]).toEqual([where, [...at].sort((a, b) => a - b)]);
+}
+
+function mdFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`;
+    if (e.isDirectory()) out.push(...mdFiles(rel));
+    else if (e.name.endsWith('.md')) out.push(rel);
+  }
+  return out;
+}
+
+describe('STRIPE-DOCS-FOLLOWUP-BE: every owner Stripe step can be followed as written', () => {
+  const setup = read('docs/stripe-setup.md');
+  const connect = read('docs/connect-setup.md');
+  const step2 = (n: number) => steps(section(setup, /^### 2\.2 /))[n - 1] ?? '';
+  const connectStep6 = () => section(connect, /^### 6\. /);
+
+  it('R1 both signing secret steps copy without showing first, and Reveal only when the page offers no other way', () => {
+    const places: Array<[string, string]> = [
+      ['stripe-setup 2.2 step 7', flat(step2(7))],
+      ['connect-setup step 6', flat(connectStep6())],
+    ];
+    for (const [where, text] of places) {
+      expect([where, text]).toEqual([where, expect.stringMatching(/signing secret/)]);
+      const [copyFirst, fallback, safe] = positions(text, [
+        /copy (?:the|this) secret without showing it/,
+        /Only when the page offers no such way/,
+        /no one else can see the screen and nothing is recording or sharing it/,
+      ]);
+      // The copy-without-showing way comes first; Reveal is only the fallback.
+      expect([where, copyFirst < fallback, fallback < safe]).toEqual([where, true, true]);
+      expect([where, text.indexOf('Reveal secret') > copyFirst]).toEqual([where, true]);
+      expect([where, text]).toEqual([
+        where,
+        expect.stringMatching(/use that and do not click \*\*Reveal secret\*\*/),
+      ]);
+      expect([where, text]).toEqual([where, expect.stringMatching(/then leave the page/)]);
+      expect([where, text]).toEqual([
+        where,
+        expect.stringMatching(/Never paste [^.]*into chat, a PR, a ticket/),
+      ]);
+    }
+  });
+
+  it('R2 section 7 rotates one named destination at a time, each into its own value, with a delayed expiry', () => {
+    const rotation = section(setup, /^## 7\. /);
+    const d1 = section(setup, /^### 7\.1 /);
+    const d2 = section(setup, /^### 7\.2 /);
+    expect(d1.split('\n')[0]).toMatch(/Destination 1 \(Your account\).*`STRIPE_WEBHOOK_SECRET`/);
+    expect(d2.split('\n')[0]).toMatch(
+      /Destination 2 \(Connected accounts\).*`STRIPE_CONNECT_WEBHOOK_SECRET`/,
+    );
+    for (const [name, text, own] of [
+      ['7.1', d1, /destination 1/],
+      ['7.2', d2, /destination 2/],
+    ] as const) {
+      const list = steps(text);
+      expect([name, list.length >= 4]).toEqual([name, true]);
+      // Every step names its destination.
+      for (const s of list)
+        expect([name, own.test(s), s.slice(0, 60)]).toEqual([name, true, s.slice(0, 60)]);
+      const f = flat(text);
+      expect([name, f]).toEqual([name, expect.stringMatching(/\*\*Roll secret\*\*/)]);
+      expect([name, f]).toEqual([name, expect.stringMatching(/pick a delayed expiry/)]);
+      expect([name, f]).toEqual([
+        name,
+        expect.stringMatching(/never the choice that expires it now/),
+      ]);
+      // The steps do not use the NEXT slot.
+      expect([name, f.includes('STRIPE_WEBHOOK_SECRET_NEXT')]).toEqual([name, false]);
+    }
+    const f1 = flat(d1);
+    inOrder(
+      '7.1',
+      positions(f1, [
+        /\*\*Roll secret\*\*/,
+        /environment secret `STRIPE_WEBHOOK_SECRET`/,
+        /run \*\*Fly Secrets Set \(operator\)\*\*/,
+      ]),
+    );
+    const f2 = flat(d2);
+    inOrder(
+      '7.2',
+      positions(f2, [
+        /\*\*Roll secret\*\*/,
+        /environment secret `STRIPE_CONNECT_WEBHOOK_SECRET`/,
+        /run \*\*Fly Env Sync \(operator\)\*\*: plan, then apply with `deploy_staged=true`/,
+      ]),
+    );
+    expect(f2).not.toMatch(/run \*\*Fly Secrets Set/);
+    // Destination 2's secret never goes in STRIPE_WEBHOOK_SECRET: every sentence
+    // of 7.2 that names that value says it stays destination 1's.
+    const named = f2.split(/(?<=[.:])\s+/).filter((s) => s.includes('`STRIPE_WEBHOOK_SECRET`'));
+    expect(named.length).toBeGreaterThan(0);
+    for (const s of named) expect([s, /^Never\b|stays destination 1's/.test(s)]).toEqual([s, true]);
+    // The old one-slot steps are gone, and stopping part way has its limit.
+    const r = flat(rotation);
+    expect(r).not.toMatch(/declare `STRIPE_WEBHOOK_SECRET_NEXT` unset, and copy both/);
+    expect(r).toMatch(/only while Stripe still accepts the old secret/);
+  });
+
+  it('R3 destination 2 has one order, the same in section 2.2 step 8, section 3 and connect-setup step 6', () => {
+    const places: Array<[string, string]> = [
+      ['stripe-setup 2.2 step 8', flat(step2(8))],
+      ['stripe-setup section 3', flat(section(setup, /^#### Destination 2 goes live/))],
+      ['connect-setup step 6', flat(connectStep6())],
+    ];
+    for (const [where, text] of places) {
+      const at = positions(text, [
+        /once the operator says \*\*Fly Env Sync \(operator\)\*\* can copy `STRIPE_CONNECT_WEBHOOK_SECRET`/,
+        /Add destination 2 \(Connected accounts, \*\*Snapshot\*\*\)/,
+        /Save its signing secret as the `production-secrets` environment secret `STRIPE_CONNECT_WEBHOOK_SECRET`/,
+        /The operator runs \*\*Fly Env Sync \(operator\)\*\*/,
+        /Stripe retries each one for up to 3 days in live mode/,
+      ]);
+      inOrder(where, at);
+    }
+    expect(flat(setup)).not.toMatch(/Land it before adding destination 2/);
+    expect(flat(setup)).not.toMatch(/set it right after adding destination 2/);
+  });
+
+  it('R4 a step makes the live secret key: where, shown once, straight into STRIPE_SECRET_KEY, Full access and why', () => {
+    const make = section(setup, /^#### Make the live secret key/);
+    const f = flat(make);
+    expect(f).toContain('https://dashboard.stripe.com/apikeys');
+    expect(f).toMatch(/\*\*Create secret key\*\*/);
+    expect(f).toMatch(/shows the key only once/);
+    expect(f).toMatch(/environment secret `STRIPE_SECRET_KEY`/);
+    expect(f).toMatch(/Never paste [^.]*into chat, a PR, a ticket/);
+    expect(f).toMatch(/Permissions: \*\*Full access\*\*/);
+    expect(f).toMatch(
+      /Not \*\*Full access \(except sensitive permissions\)\*\*[^.]*creating connected accounts/,
+    );
+    // Same mode, changed together.
+    expect(f).toMatch(/`STRIPE_PUBLISHABLE_KEY`[^.]*both signing secrets[^.]*same mode/);
+    // The reason names every Stripe resource the server calls, so a new call
+    // cannot slip past the key's permissions unnamed.
+    const docWord: Record<string, RegExp> = {
+      account_links: /onboarding links/,
+      accounts: /Express account/,
+      balance: /balance/,
+      balance_transactions: /balance history/,
+      billing_portal: /Customer Portal sessions/,
+      charges: /charges/,
+      checkout: /Checkout Sessions/,
+      customers: /customers/,
+      disputes: /disputes/,
+      ephemeral_keys: /ephemeral keys/,
+      invoices: /invoices/,
+      payment_intents: /payment intents/,
+      payment_methods: /payment methods/,
+      payouts: /payouts/,
+      prices: /prices/,
+      products: /products/,
+      refunds: /refunds/,
+      setup_intents: /setup intents/,
+      subscription_items: /subscription items/,
+      subscriptions: /subscriptions/,
+      transfers: /transfers/,
+    };
+    const called = new Set<string>();
+    for (const file of [
+      'src/billing/stripe-api.service.ts',
+      'src/connect/stripe-connect-api.service.ts',
+    ]) {
+      for (const m of read(file).matchAll(/(?:[`']|\$\{STRIPE_API_BASE\})\/([a-z_]+)/g)) {
+        called.add(m[1]);
+      }
+    }
+    expect(called.size).toBeGreaterThan(15);
+    const unnamed = [...called].filter((r) => !docWord[r] || !docWord[r].test(f));
+    expect(unnamed).toEqual([]);
+    // The env table's source line points at that step.
+    const row = section(setup, /^## 3\. /)
+      .split('\n')
+      .find((l) => l.startsWith('| `STRIPE_SECRET_KEY`')) as string;
+    expect(row).toMatch(/Make the live secret key/);
+    expect(row).not.toMatch(/Developers → API keys/);
+  });
+
+  it('R5 no owner step holds a fly or flyctl command; connect-setup step 8 names Fly Deploy, run by the operator', () => {
+    const flyCommand = /\b(?:fly|flyctl) (?:deploy|secrets|releases|ssh|machine|apps|logs|scale)\b/;
+    const owner = section(connect, /^## Owner-only Stripe Dashboard steps/);
+    expect(owner).not.toMatch(flyCommand);
+    expect(owner).not.toMatch(/```(?:bash|sh)\b/);
+    const step8 = flat(section(connect, /^### 8\. /));
+    expect(step8).toMatch(/\*\*Fly Deploy\*\*/);
+    expect(step8).toMatch(/The owner runs no command here/);
+    expect(setup).not.toMatch(flyCommand);
+  });
+
+  it('R6 every Fly Env Sync apply that must work now says deploy_staged=true; the live switch is one restart', () => {
+    const f = flat(setup);
+    expect(f).not.toMatch(/plan and apply/);
+    for (const m of f.matchAll(/\bthen apply\b[^.]*/g)) {
+      expect([m[0], /deploy_staged/.test(m[0])]).toEqual([m[0], true]);
+    }
+    const nowApply = /plan, then apply with `deploy_staged=true`/;
+    expect(flat(steps(section(setup, /^## 4\. /))[6] ?? '')).toMatch(nowApply);
+    expect(flat(steps(section(setup, /^## 9\. /))[0] ?? '')).toMatch(nowApply);
+    expect(flat(section(setup, /^#### Destination 2 goes live/))).toMatch(nowApply);
+    // The live switch: Env Sync stages first, then Fly Secrets Set restarts once.
+    const live = section(setup, /^#### The live switch/);
+    const list = steps(live).map(flat);
+    const sync = list.findIndex((s) => /\*\*Fly Env Sync \(operator\)\*\*/.test(s));
+    const set = list.findIndex((s) => /\*\*Fly Secrets Set \(operator\)\*\*/.test(s));
+    expect([sync >= 0, set > sync]).toEqual([true, true]);
+    expect(list[sync]).toMatch(/apply without `deploy_staged`/);
+    expect(list[set]).toMatch(/restarts the machines at once/);
+    expect(flat(live)).toMatch(/one restart/);
+  });
+
+  it('R7 section 3: a new Env Sync path is four lines in two files; Fly Secrets Set rewrites its fixed values and restarts', () => {
+    const howTo = flat(section(setup, /^### Setting production values/));
+    expect(howTo).not.toMatch(/two-line change/);
+    expect(howTo).toMatch(/four lines in two files/);
+    expect(howTo).toMatch(/its `secrets` line and its `gates` line/);
+    expect(howTo).toMatch(
+      /one source line in each of the two source blocks of `\.github\/workflows\/fly-env-sync\.yml`/,
+    );
+    expect(howTo).toMatch(/restarts the machines at once/);
+    // Every name the Fly Secrets Set run writes is named in section 3.
+    const wf = read('.github/workflows/fly-secrets-set.yml');
+    const call = wf.slice(wf.indexOf('flyctl secrets set -a'));
+    const written = [...call.slice(0, call.indexOf('\n\n')).matchAll(/^\s+([A-Z_]+)=/gm)].map(
+      (m) => m[1],
+    );
+    expect(written).toEqual(
+      expect.arrayContaining(['CORS_ORIGINS', 'SENTRY_DSN', 'STRIPE_SECRET_KEY']),
+    );
+    expect(written.filter((n) => !howTo.includes(`\`${n}\``))).toEqual([]);
+  });
+
+  it('R8 5.1 names the Stripe CLI version; 5.2 says what really ends the CLI signing secret', () => {
+    expect(flat(section(setup, /^### 5\.1 /))).toMatch(/Stripe CLI 1\.51\.0 or later/);
+    const local = flat(section(setup, /^### 5\.2 /));
+    expect(local).not.toMatch(/stops working when the CLI stops/);
+    expect(local).toMatch(/does not change when `stripe listen` restarts/);
+    expect(local).toMatch(/only while it runs/);
+  });
+
+  it('R9 no doc puts a Stripe value on a production fly or flyctl command line', () => {
+    // Each fly or flyctl secrets command, its backslash-continued lines joined,
+    // must name no STRIPE_ value unless it targets the placeholder staging app
+    // (test-mode skeletons; this repo defines no staging app and no house path
+    // for one). A live key, quoted on any line, is refused everywhere.
+    const bad: string[] = [];
+    for (const file of mdFiles('docs')) {
+      const lines = read(file).split('\n');
+      lines.forEach((line, i) => {
+        if (/STRIPE_\w+="?(?:sk|rk|pk)_live_/.test(line)) bad.push(`${file}:${i + 1} (live key)`);
+        if (!/\b(?:fly|flyctl) secrets (?:set|unset)\b/.test(line)) return;
+        let command = line;
+        for (let j = i; /\\\s*`?$/.test(lines[j]) && j + 1 < lines.length; j++) {
+          command += `\n${lines[j + 1]}`;
+        }
+        if (/STRIPE_/.test(command) && !/-a <staging-app>/.test(command)) {
+          bad.push(`${file}:${i + 1}`);
+        }
+      });
+    }
+    expect(bad).toEqual([]);
+    const liveSwitch = flat(section(read('docs/deploy-runbook.md'), /^## 6\. Stripe/));
+    expect(liveSwitch).not.toMatch(/Set `STRIPE_\*` Fly secrets/);
+    expect(liveSwitch).toMatch(/\*\*Fly Secrets Set \(operator\)\*\*/);
+    const rotation = read('docs/runbooks/secrets-rotation.md');
+    expect(flat(section(rotation, /^### STRIPE_SECRET_KEY/))).toMatch(
+      /\*\*Fly Secrets Set \(operator\)\*\*/,
+    );
+    expect(flat(section(rotation, /^### STRIPE_WEBHOOK_SECRET/))).toMatch(
+      /`docs\/stripe-setup\.md` section 7/,
+    );
+    expect(flat(read('docs/runbooks/incident-secrets-leak.md'))).toMatch(
+      /\*\*Fly Secrets Set \(operator\)\*\*/,
+    );
+  });
+
+  it('R10 STRIPE_WEBHOOK_SECRET_NEXT stays unset in steady state, is on production today, and its clearing is pending', () => {
+    const next = flat(section(setup, /^### 7\.4 /));
+    expect(next).toMatch(/`STRIPE_WEBHOOK_SECRET_NEXT`/);
+    expect(next).toMatch(/in steady state it stays unset/);
+    expect(next).toMatch(/Production holds it today \(the Fly names list of 2026-11-05/);
+    expect(next).toMatch(/Clearing it waits for its house path[^.]*pending/);
+  });
+});
