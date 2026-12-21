@@ -281,7 +281,15 @@ describe('GOOGLE-SIGNIN-DIRECT-BE: create_account false and an account exists (W
       is_new_user: false,
       invite_attached: false,
       account_exists: true,
-      user: { id: 'u-g', email: 'g@example.test', name: 'G', role: 'student', coach_id: 'coach-1' },
+      // SIGNIN-PROFILE-BE: the answer carries the saved profile (none here).
+      user: {
+        id: 'u-g',
+        email: 'g@example.test',
+        name: 'G',
+        role: 'student',
+        coach_id: 'coach-1',
+        profile: null,
+      },
     });
     expect(prisma.user.create).not.toHaveBeenCalled();
     expect(prisma.user.update).not.toHaveBeenCalled();
@@ -390,6 +398,8 @@ describe('GOOGLE-SIGNIN-DIRECT-BE: create_account omitted or true (U1, today)', 
           name: 'G User',
           role: 'student',
           coach_id: null,
+          // SIGNIN-PROFILE-BE: a new account has no saved profile yet.
+          profile: null,
         },
       });
       expect(prisma.user.create).toHaveBeenCalledWith({

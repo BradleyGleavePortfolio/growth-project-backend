@@ -201,6 +201,8 @@ describe('AuthService.appleAuth', () => {
         name: 'Jane Doe',
         role: 'student',
         coach_id: null,
+        // SIGNIN-PROFILE-BE: a new account has no saved profile yet.
+        profile: null,
       },
     });
     // First-contact full_name from the SDK is what gets persisted (Apple
