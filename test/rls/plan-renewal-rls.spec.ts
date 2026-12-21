@@ -309,7 +309,7 @@ const DAY = PLAN_RENEWAL_DAY_MS;
 
   it('flag off: a sweep opens and sends nothing', async () => {
     process.env.FEATURE_PLAN_RENEWAL = 'false';
-    expect(await sweep(0)).toEqual({ opened: 0, pushed: 0, stopped: 0 });
+    expect(await sweep(0)).toEqual({ opened: 0, pushed: 0, stopped: 0, held: 0 });
     expect(
       await prisma.planRenewal.count({ where: { client_user_id: { in: Object.values(u) } } }),
     ).toBe(0);

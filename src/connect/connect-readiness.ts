@@ -11,8 +11,10 @@ import type { ConnectService } from './connect.service';
 //
 // HOLD-FU-BE (LS-1195 C1): the one readiness rule. The share link (public
 // GET and guest checkout POST), both client checkout paths (Checkout
-// Session and PaymentSheet), the native subscription start and the PF-7
-// renewal hold all read this predicate, never `charges_enabled` alone.
+// Session and PaymentSheet), the native subscription start, the PF-7
+// renewal hold and the plan-renewal nudges (the hourly sweep and the push
+// worker's send-time check) all read this predicate, never
+// `charges_enabled` alone.
 export interface ReadinessAccount {
   charges_enabled: boolean;
   payouts_enabled: boolean;
@@ -38,7 +40,8 @@ export function isConnectAccountReadyForCheckout(
 // predicate above is re-read from Stripe once through b#821's
 // ConnectService.refreshNotReady (60 s per-account cooldown; deauthorized
 // rows untouched; any failure returns the saved row) before the buyer is
-// refused. A ready row makes no Stripe call.
+// refused, and before the plan-renewal sweep holds a nudge
+// (STRIPE-RENEWAL-REFRESH-BE). A ready row makes no Stripe call.
 export async function readinessRow(
   row: ConnectAccount,
   connect: ConnectService | undefined,

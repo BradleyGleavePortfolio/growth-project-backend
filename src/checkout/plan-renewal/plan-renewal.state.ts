@@ -1,5 +1,6 @@
 import type { ClientPurchase, PlanRenewal, Prisma, PrismaClient } from '@prisma/client';
-import { isConnectAccountReadyForSale } from '../../connect/connect-readiness';
+import { isConnectAccountReadyForSale, readinessRow } from '../../connect/connect-readiness';
+import type { ConnectService } from '../../connect/connect.service';
 import { firstNameOf } from '../../engagement/welcome-template';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import {
@@ -269,10 +270,19 @@ export const readPlanRenewal = async (
  * STRIPE-RENEWAL-HOLD-BE (b#1298 C8, LS C2): renewal nudges ask the client to pay the coach, so
  * they wait while the coach cannot take a sale (isConnectAccountReadyForSale, the one readiness
  * rule). Waiting never stops the sequence: the coach can still become ready.
+ * STRIPE-RENEWAL-REFRESH-BE (b#1303 LO C1, LS C2): given `connect` (the sweep), a saved row that is
+ * not ready is re-read from Stripe first through readinessRow, as the buy paths do, so a stale row
+ * does not hold nudges a buy would allow. Without it (the push worker) only the saved row is read.
  */
-export async function planRenewalCoachReady(db: Db, coachUserId: string): Promise<boolean> {
+export async function planRenewalCoachReady(
+  db: Db,
+  coachUserId: string,
+  connect?: ConnectService,
+): Promise<boolean> {
   const account = await db.connectAccount.findUnique({ where: { coach_user_id: coachUserId } });
-  return account !== null && isConnectAccountReadyForSale(account);
+  if (account === null) return false;
+  if (isConnectAccountReadyForSale(account)) return true;
+  return isConnectAccountReadyForSale(await readinessRow(account, connect));
 }
 
 /** Push worker send-time check: a renewal push goes out only while the sequence runs and the coach is ready. */
