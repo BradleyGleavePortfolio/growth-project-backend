@@ -1494,7 +1494,9 @@ export class BillingService {
   //   1. Resolves the connected account id (payout events arrive with
   //      the account on the event envelope; we also accept it on the
   //      object for safety) and finds the cached PayoutSnapshot row,
-  //      which is keyed by stripe_account_id.
+  //      which is keyed by stripe_account_id. A coach with no row yet (a
+  //      first payout that fails) gets one made from the coach's
+  //      ConnectAccount (makePayoutSnapshotForCoachAccount).
   //   2. Records the failure on the snapshot: last_payout_status =
   //      'failed'/'canceled', last_payout_failure_message, and mirrors
   //      the payout id/amount so the coach/admin UI reads the failure
@@ -1535,15 +1537,16 @@ export class BillingService {
       );
       return;
     }
-    const row = await tx.payoutSnapshot.findFirst({
-      where: { stripe_account_id: accountId },
-    });
+    const row =
+      (await tx.payoutSnapshot.findFirst({
+        where: { stripe_account_id: accountId },
+      })) ?? (await this.makePayoutSnapshotForCoachAccount(tx, accountId));
     if (!row) {
-      // No cached snapshot for this account — could predate the snapshot
-      // mirror or belong to an account we don't track. Log and move on;
-      // never throw, or Stripe retries an event we cannot reconcile.
+      // The account belongs to no coach (no ConnectAccount row), so there is
+      // no one to tell. Log and move on; never throw, or Stripe retries an
+      // event we cannot reconcile.
       this.logger.warn(
-        `${event.type} event=${event.id} payout=${payout.id} account=${accountId}: no matching PayoutSnapshot row`,
+        `${event.type} event=${event.id} payout=${payout.id} account=${accountId}: no coach Connect account and no PayoutSnapshot row`,
       );
       return;
     }
@@ -1612,6 +1615,30 @@ export class BillingService {
         `coach ${event.type} notification failed payout=${payout.id} coach=${coachId}: ${(err as Error).message}`,
       );
     }
+  }
+
+  // STRIPE-PAYOUT-FIRST-FAIL-BE: a coach's PayoutSnapshot row is made only by
+  // a payout-readiness read, the stale sweep or a mirrored payout.paid, so a
+  // new coach whose first payout fails may have none yet. Make it here, in the
+  // webhook transaction, from the coach's ConnectAccount: the coach and the
+  // account, the fields PayoutReadinessService.recordPayoutEvent writes for
+  // them (its helper writes outside this transaction). The readiness columns
+  // keep their schema defaults and stale_after stays null, because nothing
+  // here was read from Stripe: the next payout-readiness read or stale sweep
+  // refreshes them from Stripe. Keyed by coach_user_id (unique), so a row left
+  // on an older Stripe account of the same coach is moved, never duplicated.
+  // Null when the account belongs to no coach.
+  private async makePayoutSnapshotForCoachAccount(tx: Prisma.TransactionClient, accountId: string) {
+    const account = await tx.connectAccount.findUnique({
+      where: { stripe_account_id: accountId },
+      select: { coach_user_id: true },
+    });
+    if (!account) return null;
+    return tx.payoutSnapshot.upsert({
+      where: { coach_user_id: account.coach_user_id },
+      create: { coach_user_id: account.coach_user_id, stripe_account_id: accountId },
+      update: { stripe_account_id: accountId, stale_after: null },
+    });
   }
 
   // Read-only helpers used by /v1/coach/me/billing.
