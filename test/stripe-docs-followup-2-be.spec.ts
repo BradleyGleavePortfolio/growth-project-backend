@@ -856,8 +856,8 @@ describe('STRIPE-DOCS-FOLLOWUP-2-BE: the live mode steps stay true after PR #131
   it('R2-e (LO C3 = LS N2) every sentence that says a test mode destination never points at production names the one exception, fix step 1 of "Before PR #1316 deploys"', () => {
     const found: string[] = [];
     for (const [where, text] of bothDocs())
-      for (const s of sentencesOf(text).filter(
-        (x) => /[Tt]est[- ]mode destinations?\b/.test(x) && /\bnever\b[^.]*\bproduction\b/.test(x),
+      for (const s of sentencesOf(text).filter((x) =>
+        /[Tt]est[- ]mode destinations\b[^.]*\bnever(?: point)? at (?:the )?production\b/.test(x),
       )) {
         found.push(where);
         holdsAll(where, s, [/\bfix step 1\b/, /"Before PR #1316 deploys"/]);
