@@ -104,8 +104,15 @@ export function parseControllerSource(sourceText: string, fileName: string): Par
           const normalized = normalizePath(`/api/${mounted}`);
           const target = httpMethod.expression;
           const method = ts.isIdentifier(target) ? target.text.toUpperCase() : '';
-          const openToEveryClient = classOpen || decoratorCallNamed(member, OPEN_MARKER_NAMES) !== undefined;
-          routes.push({ method, normalized, controller: className, file: fileName, openToEveryClient });
+          const openToEveryClient =
+            classOpen || decoratorCallNamed(member, OPEN_MARKER_NAMES) !== undefined;
+          routes.push({
+            method,
+            normalized,
+            controller: className,
+            file: fileName,
+            openToEveryClient,
+          });
         }
         parsed.push({ className, prefix, file: fileName, routes });
       }
@@ -195,6 +202,7 @@ const EXPECTED_REACHABLE_WHILE_LOCKED: readonly string[] = [
   'coach/me/billing/portal-session', // the Stripe portal a locked coach needs
   'health',
   'health/deep',
+  'health/roman', // RomanHealthController — public liveness of Roman's model (ROMAN-HEALTH-BE), like health/deep
   'healthz',
   'me/ai-consent', // AiConsentController GET — read AI consent (privacy, #622)
   'me/ai-consent/roman', // AiConsentController POST grant / DELETE withdraw
@@ -384,9 +392,15 @@ describe('DunningLockoutGuard allow-list vs the real mounted route table', () =>
     // AI guidance is marked open to every client but stays locked here.
     const ai = table.routes.filter((r) => r.openToEveryClient && r.normalized.startsWith('ai/'));
     expect(ai.length).toBeGreaterThan(0);
-    expect(ai.some((r) => isBasicFunctionWhileLocked(r.openToEveryClient, r.normalized))).toBe(false);
+    expect(ai.some((r) => isBasicFunctionWhileLocked(r.openToEveryClient, r.normalized))).toBe(
+      false,
+    );
     // An unmarked route is never opened by the marker rule, whatever its path.
-    expect(table.routes.some((r) => !r.openToEveryClient && isBasicFunctionWhileLocked(false, r.normalized))).toBe(false);
+    expect(
+      table.routes.some(
+        (r) => !r.openToEveryClient && isBasicFunctionWhileLocked(false, r.normalized),
+      ),
+    ).toBe(false);
   });
 
   // Lens A P1-1 — the positional second-segment match admitted any route whose
