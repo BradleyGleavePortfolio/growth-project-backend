@@ -359,10 +359,13 @@ describe('GOOGLE-SIGNIN-DIRECT-BE: create_account false and an account exists (W
 });
 
 describe('GOOGLE-SIGNIN-DIRECT-BE: create_account omitted or true (U1, today)', () => {
-  // t3 x2
+  // t3 x3. The null row is LS-1296-1 C1 / LO-1296-1 C1 (SIGNIN-PROFILE-BE
+  // part 2): the pipe lets `create_account: null` through (t7 accept), and the
+  // service treats it as omitted, never as the check.
   it.each([
     ['omitted', undefined],
     ['true', true],
+    ['null', null],
   ])(
     't3 (%s): a new Google account is created exactly as today, with no account_exists key',
     async (_label, createAccount) => {
@@ -375,7 +378,7 @@ describe('GOOGLE-SIGNIN-DIRECT-BE: create_account omitted or true (U1, today)', 
         undefined,
         {},
         undefined,
-        createAccount,
+        createAccount as boolean | undefined,
       );
       expect(res).toEqual({
         access_token: 'tok',
@@ -395,6 +398,39 @@ describe('GOOGLE-SIGNIN-DIRECT-BE: create_account omitted or true (U1, today)', 
       expect(deps.analytics.capture).toHaveBeenCalledTimes(1);
     },
   );
+
+  // t3c (LS-1296-1 C1 / LO-1296-1 C1, SIGNIN-PROFILE-BE part 2): the same
+  // through the controller. A body with `create_account: null` gives the
+  // answer, the writes and the event of a body without the field.
+  it('t3c: create_account null through the controller is the same as omitted', async () => {
+    const throughController = async (body: Record<string, unknown>) => {
+      const prisma = buildPrisma();
+      const deps = buildService(prisma);
+      withAdmin(deps.service, googleSupaUser('sup-t3c', 't3c@example.test'));
+      const loginThrottleReset: any = {
+        resetLoginCounters: jest.fn(),
+        clearAccountFailures: jest.fn(),
+      };
+      const controller = new AuthController(deps.service, {} as any, loginThrottleReset);
+      const req: any = {
+        ip: '203.0.113.9',
+        headers: { 'user-agent': 'growth-mobile/1.0' },
+        socket: { remoteAddress: '203.0.113.9' },
+      };
+      const res = await controller.googleAuth(body as unknown as GoogleAuthDto, req);
+      return { res, prisma, deps };
+    };
+    const omitted = await throughController({ token: 'tok' });
+    const asNull = await throughController({ token: 'tok', create_account: null });
+    expect(asNull.res).toEqual(omitted.res);
+    expect(asNull.res).toMatchObject({ is_new_user: true, user: { email: 't3c@example.test' } });
+    expect(asNull.res).not.toHaveProperty('account_exists');
+    expect(asNull.prisma._users).toEqual(omitted.prisma._users);
+    expect(asNull.prisma.user.create.mock.calls).toEqual(omitted.prisma.user.create.mock.calls);
+    expect(asNull.deps.analytics.capture.mock.calls).toEqual(
+      omitted.deps.analytics.capture.mock.calls,
+    );
+  });
 
   // t4 x2
   it('t4a: a token that is not from Google is 401 with create_account false', async () => {
