@@ -233,7 +233,11 @@ export interface SweepSummary {
 }
 
 export type SettleStatus =
-  'skipped_free' | 'awaiting_fee' | 'settled' | 'already_settled' | 'legacy_destination';
+  | 'skipped_free'
+  | 'awaiting_fee'
+  | 'settled'
+  | 'already_settled'
+  | 'legacy_destination';
 
 export interface SettleOutcome {
   status: SettleStatus;
@@ -245,7 +249,12 @@ export interface SettleOutcome {
 }
 
 export type AdjustOutcome =
-  'adjusted' | 'unchanged' | 'no_settlement' | 'legacy' | 'deferred' | 'skipped_free';
+  | 'adjusted'
+  | 'unchanged'
+  | 'no_settlement'
+  | 'legacy'
+  | 'deferred'
+  | 'skipped_free';
 
 /** One applyAdjustments run: `flagged` is set when the run itself raised the retry flag. */
 interface AdjustRun {
@@ -661,17 +670,28 @@ export class ChargeSettlementService {
         'The selling coach has no connected Stripe account; the payout waits until they finish payout setup.',
       );
     }
+    // OR-1221-K1: Stripe refuses a transfer to a disconnected account, so the
+    // payout waits (the sweeper retries it) until the coach reconnects.
+    if (seller.deauthorized_at) {
+      return this.markAwaiting(
+        row,
+        chargeId,
+        "The selling coach's Stripe account is disconnected; the payout waits until they reconnect.",
+      );
+    }
 
     // Head-coach split applies only when the head coach can be paid. If the
-    // head coach has no connected account the sub-coach keeps the split (TGP
-    // never keeps more than its own fee).
+    // head coach has no connected account (or disconnected it, OR-1221-K1) the
+    // sub-coach keeps the split (TGP never keeps more than its own fee).
     const headCoachId = await this.feePolicy.resolveHeadCoachId(purchase.coach_user_id);
     let headAccountId: string | null = null;
     if (headCoachId && policy.head_coach_split_bps > 0) {
       const headAccount = await this.prisma.connectAccount.findUnique({
         where: { coach_user_id: headCoachId },
       });
-      headAccountId = headAccount?.stripe_account_id ?? null;
+      headAccountId = headAccount?.deauthorized_at
+        ? null
+        : (headAccount?.stripe_account_id ?? null);
       if (!headAccountId) {
         this.logger.warn(
           `settleCharge: head coach ${headCoachId} has no connected account; sub-coach ${purchase.coach_user_id} keeps the split for charge=${chargeId}`,
@@ -938,7 +958,9 @@ export class ChargeSettlementService {
         if (chargeId) outcomes.push(await this.settleCharge({ purchase, charge_id: chargeId }));
       }
     } catch (err) {
-      this.logger.warn(`SFEE_SETTLEMENT_FAILED purchase=${purchase.id}: ${settlementFailureCode(err)}`);
+      this.logger.warn(
+        `SFEE_SETTLEMENT_FAILED purchase=${purchase.id}: ${settlementFailureCode(err)}`,
+      );
     }
     return outcomes;
   }
