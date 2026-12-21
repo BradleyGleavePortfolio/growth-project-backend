@@ -1,8 +1,4 @@
-import {
-  ConflictException,
-  NotFoundException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { CheckoutService, finishedPaymentReplay } from '../src/checkout/checkout.service';
 import { ConnectModuleState } from '../src/connect/connect.module-state';
 import { ConnectService } from '../src/connect/connect.service';
@@ -49,11 +45,9 @@ class StripeStub extends StripeConnectApiService {
     currency: args.currency,
     customer: args.customer,
   }));
-  createEphemeralKey = jest.fn(
-    async (_customerId: string, _idempotencyKey: string) => ({
-      secret: 'ek_test_secret',
-    }),
-  );
+  createEphemeralKey = jest.fn(async (_customerId: string, _idempotencyKey: string) => ({
+    secret: 'ek_test_secret',
+  }));
 }
 
 function makePrismaStub() {
@@ -69,22 +63,21 @@ function makePrismaStub() {
     _accounts: accounts,
     _users: users,
     user: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        users.find((u) => u.id === where.id) ?? null,
-      ),
+      findUnique: jest.fn(async ({ where }: any) => users.find((u) => u.id === where.id) ?? null),
     },
     coachPackage: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        packages.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => packages.find((p) => p.id === where.id) ?? null,
       ),
-      findFirst: jest.fn(async ({ where }: any) =>
-        packages.find(
-          (p) =>
-            p.id === where.id &&
-            (where.coach_id === undefined || p.coach_id === where.coach_id) &&
-            p.is_active !== false &&
-            !p.archived_at,
-        ) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) =>
+          packages.find(
+            (p) =>
+              p.id === where.id &&
+              (where.coach_id === undefined || p.coach_id === where.coach_id) &&
+              p.is_active !== false &&
+              !p.archived_at,
+          ) ?? null,
       ),
       update: jest.fn(async ({ where, data }: any) => {
         const row = packages.find((p) => p.id === where.id);
@@ -93,17 +86,19 @@ function makePrismaStub() {
       }),
     },
     connectAccount: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        accounts.find((a) => a.coach_user_id === where.coach_user_id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          accounts.find((a) => a.coach_user_id === where.coach_user_id) ?? null,
       ),
     },
     connectCustomer: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        customers.find((c) =>
-          where.client_user_id
-            ? c.client_user_id === where.client_user_id
-            : c.stripe_customer_id === where.stripe_customer_id,
-        ) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          customers.find((c) =>
+            where.client_user_id
+              ? c.client_user_id === where.client_user_id
+              : c.stripe_customer_id === where.stripe_customer_id,
+          ) ?? null,
       ),
       create: jest.fn(async ({ data }: any) => {
         if (customers.some((c) => c.client_user_id === data.client_user_id)) {
@@ -118,14 +113,15 @@ function makePrismaStub() {
       update: jest.fn(),
     },
     clientPurchase: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        purchases.find((p) =>
-          where.idempotency_key
-            ? p.idempotency_key === where.idempotency_key
-            : where.stripe_checkout_session_id
-              ? p.stripe_checkout_session_id === where.stripe_checkout_session_id
-              : p.id === where.id,
-        ) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          purchases.find((p) =>
+            where.idempotency_key
+              ? p.idempotency_key === where.idempotency_key
+              : where.stripe_checkout_session_id
+                ? p.stripe_checkout_session_id === where.stripe_checkout_session_id
+                : p.id === where.id,
+          ) ?? null,
       ),
       findFirst: jest.fn(async ({ where }: any) => {
         return (
@@ -163,9 +159,7 @@ function makePrismaStub() {
         );
       }),
       upsert: jest.fn(async ({ where, create, update }: any) => {
-        const existing = purchases.find(
-          (p) => p.idempotency_key === where.idempotency_key,
-        );
+        const existing = purchases.find((p) => p.idempotency_key === where.idempotency_key);
         if (existing) {
           Object.assign(existing, update, { updated_at: new Date() });
           return { ...existing };
@@ -204,9 +198,11 @@ function makePrismaStub() {
       }),
       update: jest.fn(async ({ where, data }: any) => {
         const row = purchases.find((p) =>
-          where.id ? p.id === where.id :
-          where.idempotency_key ? p.idempotency_key === where.idempotency_key :
-          false,
+          where.id
+            ? p.id === where.id
+            : where.idempotency_key
+              ? p.idempotency_key === where.idempotency_key
+              : false,
         );
         if (!row) {
           const err: any = new Error('Row not found');
@@ -218,9 +214,11 @@ function makePrismaStub() {
       }),
       delete: jest.fn(async ({ where }: any) => {
         const idx = purchases.findIndex((p) =>
-          where.id ? p.id === where.id :
-          where.idempotency_key ? p.idempotency_key === where.idempotency_key :
-          false,
+          where.id
+            ? p.id === where.id
+            : where.idempotency_key
+              ? p.idempotency_key === where.idempotency_key
+              : false,
         );
         if (idx === -1) {
           const err: any = new Error('Row not found');
@@ -231,9 +229,7 @@ function makePrismaStub() {
         return { ...row };
       }),
       findMany: jest.fn(async ({ where }: any) =>
-        purchases.filter((p) =>
-          Object.entries(where).every(([k, v]) => p[k] === v),
-        ),
+        purchases.filter((p) => Object.entries(where).every(([k, v]) => p[k] === v)),
       ),
     },
   };
@@ -247,24 +243,27 @@ function makeService(gateStub?: { evaluate: (...a: any[]) => Promise<any> }) {
   prisma._feePolicies = [];
   prisma._teamAssignments = [];
   prisma.feePolicy = {
-    findUnique: jest.fn(async ({ where }: any) =>
-      prisma._feePolicies.find((p: any) => p.coach_id === where.coach_id) ?? null,
+    findUnique: jest.fn(
+      async ({ where }: any) =>
+        prisma._feePolicies.find((p: any) => p.coach_id === where.coach_id) ?? null,
     ),
     upsert: jest.fn(),
   };
   prisma.teamSubCoachAssignment = {
     findFirst: jest.fn(async ({ where }: any) => {
       const row = prisma._teamAssignments.find(
-        (a: any) =>
-          a.sub_coach_id === where.sub_coach_id && a.archived_at == null,
+        (a: any) => a.sub_coach_id === where.sub_coach_id && a.archived_at == null,
       );
       return row ?? null;
     }),
   };
   const stripe = new StripeStub();
-  const packages = new PackagesService(prisma as any, {
-    getHeadCoachIdForSubCoach: async () => null,
-  } as any);
+  const packages = new PackagesService(
+    prisma as any,
+    {
+      getHeadCoachIdForSubCoach: async () => null,
+    } as any,
+  );
   const state = new ConnectModuleState();
   state.ready = true;
   const feePolicy = new FeePolicyService(prisma as any);
@@ -661,9 +660,7 @@ describe('CheckoutService.hasActiveEntitlement', () => {
       entitlement_active: true,
       access_expires_at: null,
     });
-    expect(
-      await svc.hasActiveEntitlement('c1', { coachUserId: 'coach-1' }),
-    ).toBe(true);
+    expect(await svc.hasActiveEntitlement('c1', { coachUserId: 'coach-1' })).toBe(true);
   });
 
   it('returns true for active purchase with future expiry', async () => {
@@ -676,9 +673,7 @@ describe('CheckoutService.hasActiveEntitlement', () => {
       entitlement_active: true,
       access_expires_at: new Date(Date.now() + 86400000),
     });
-    expect(await svc.hasActiveEntitlement('c1', { packageId: 'pkg-1' })).toBe(
-      true,
-    );
+    expect(await svc.hasActiveEntitlement('c1', { packageId: 'pkg-1' })).toBe(true);
   });
 
   it('returns false for expired purchase', async () => {
@@ -691,9 +686,7 @@ describe('CheckoutService.hasActiveEntitlement', () => {
       entitlement_active: true,
       access_expires_at: new Date(Date.now() - 86400000),
     });
-    expect(await svc.hasActiveEntitlement('c1', { packageId: 'pkg-1' })).toBe(
-      false,
-    );
+    expect(await svc.hasActiveEntitlement('c1', { packageId: 'pkg-1' })).toBe(false);
   });
 
   it('returns false for entitlement_active=false', async () => {
@@ -706,9 +699,7 @@ describe('CheckoutService.hasActiveEntitlement', () => {
       entitlement_active: false,
       access_expires_at: null,
     });
-    expect(await svc.hasActiveEntitlement('c1', { packageId: 'pkg-1' })).toBe(
-      false,
-    );
+    expect(await svc.hasActiveEntitlement('c1', { packageId: 'pkg-1' })).toBe(false);
   });
 });
 
@@ -731,10 +722,12 @@ function replayError(
   clientId: string,
   key: string,
 ): Promise<ReplayRejection | null> {
-  return svc.createPaymentIntentForClient(clientId, { package_id: 'pkg-x', idempotency_key: key }).then(
-    () => null,
-    (e: ReplayRejection) => e,
-  );
+  return svc
+    .createPaymentIntentForClient(clientId, { package_id: 'pkg-x', idempotency_key: key })
+    .then(
+      () => null,
+      (e: ReplayRejection) => e,
+    );
 }
 
 function seedSoloCoachFixture(prisma: any) {
@@ -809,7 +802,7 @@ describe('CheckoutService.createPaymentIntentForClient — IDOR + idempotency', 
     expect(prisma._purchases[0].stripe_client_secret).toBe(out.client_secret);
   });
 
-  it('cross-coach IDOR: client assigned to Coach C trying to buy Coach B\'s package → NotFoundException, Stripe NOT called', async () => {
+  it("cross-coach IDOR: client assigned to Coach C trying to buy Coach B's package → NotFoundException, Stripe NOT called", async () => {
     const { svc, prisma, stripe } = makeService();
     seedSoloCoachFixture(prisma);
     // A second coach the client is actually assigned to.
@@ -882,7 +875,9 @@ describe('CheckoutService.createPaymentIntentForClient — IDOR + idempotency', 
         ...(join_code ? { join_code } : {}),
       });
 
-    await expect(buy('44444444-4444-4444-8444-444444444444')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(buy('44444444-4444-4444-8444-444444444444')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     await expect(buy('55555555-5555-4555-8555-555555555555', 'GP-OTHER')).rejects.toBeInstanceOf(
       NotFoundException,
     );
@@ -891,7 +886,10 @@ describe('CheckoutService.createPaymentIntentForClient — IDOR + idempotency', 
     const out = await buy('66666666-6666-4666-8666-666666666666', 'gp-coachx');
     expect(out.client_secret).toMatch(/^pi_test_secret_/);
     expect(prisma._purchases).toHaveLength(1);
-    expect(prisma._purchases[0]).toMatchObject({ client_user_id: 'client-join', package_id: 'pkg-x' });
+    expect(prisma._purchases[0]).toMatchObject({
+      client_user_id: 'client-join',
+      package_id: 'pkg-x',
+    });
   });
 
   it('duplicate idempotency key: Stripe called once, both calls return same client_secret', async () => {
@@ -998,7 +996,12 @@ describe('CheckoutService.createPaymentIntentForClient — IDOR + idempotency', 
   it('B-661-1 (control): a failed payment that holds its credentials resumes the same PaymentIntent', async () => {
     const { svc, prisma, stripe } = makeService();
     seedSoloCoachFixture(prisma);
-    prisma._users.push({ id: 'client-retry', email: 'r@x.com', name: 'Retry', coach_id: 'coach-x' });
+    prisma._users.push({
+      id: 'client-retry',
+      email: 'r@x.com',
+      name: 'Retry',
+      coach_id: 'coach-x',
+    });
     const key = '88888888-8888-4888-8888-888888888888';
     const first = await svc.createPaymentIntentForClient('client-retry', {
       package_id: 'pkg-x',
@@ -1093,7 +1096,7 @@ describe('CheckoutService.createPaymentIntentForClient — IDOR + idempotency', 
 // reach Stripe.
 // ──────────────────────────────────────────────────────────────────────
 describe('CheckoutService.createCheckoutForClient — IDOR hard-block', () => {
-  it('cross-coach: client assigned to Coach A cannot create a Checkout Session for Coach B\'s package', async () => {
+  it("cross-coach: client assigned to Coach A cannot create a Checkout Session for Coach B's package", async () => {
     const { svc, prisma, stripe } = makeService();
     prisma._packages.push({
       id: 'pkg-b',
@@ -1218,12 +1221,8 @@ describe('CheckoutService.createPaymentIntentForClient — concurrency-safe idem
 
     // The unique constraint on idempotency_key is the single-flight gate:
     // exactly one request reaches Stripe.
-    expect(
-      (stripe.createPaymentIntent as jest.Mock).mock.calls.length,
-    ).toBeLessThanOrEqual(1);
-    expect(
-      (stripe.createEphemeralKey as jest.Mock).mock.calls.length,
-    ).toBeLessThanOrEqual(1);
+    expect((stripe.createPaymentIntent as jest.Mock).mock.calls.length).toBeLessThanOrEqual(1);
+    expect((stripe.createEphemeralKey as jest.Mock).mock.calls.length).toBeLessThanOrEqual(1);
     // Both callers must see the same client_secret regardless of who won.
     expect(a.client_secret).toBe(b.client_secret);
     expect(a.client_secret).toMatch(/^pi_test_secret_/);
@@ -1387,14 +1386,16 @@ describe('CheckoutService.createPaymentIntentForClient — B-661-2 race loser vs
   ) {
     const real = prisma.clientPurchase.findUnique.getMockImplementation();
     let reads = 0;
-    prisma.clientPurchase.findUnique.mockImplementation(async (args: { where: { idempotency_key?: string } }) => {
-      const out = await real(args);
-      if (args.where.idempotency_key === `pi-client-race-${key}`) {
-        reads += 1;
-        if (reads === n) settle();
-      }
-      return out;
-    });
+    prisma.clientPurchase.findUnique.mockImplementation(
+      async (args: { where: { idempotency_key?: string } }) => {
+        const out = await real(args);
+        if (args.where.idempotency_key === `pi-client-race-${key}`) {
+          reads += 1;
+          if (reads === n) settle();
+        }
+        return out;
+      },
+    );
   }
 
   it('the payment settles and its credentials are erased while the loser polls: 409 PAYMENT_ALREADY_COMPLETE at once, never PAYMENT_IN_PROGRESS', async () => {
@@ -1505,7 +1506,6 @@ describe('CheckoutService.createPaymentIntentForClient — EphemeralKey idempote
 // ──────────────────────────────────────────────────────────────────────
 describe('CheckoutController — payment-intent throttle metadata', () => {
   it('exposes a per-user throttle on POST /v1/checkout/payment-intent', () => {
-
     const { CheckoutController } = require('../src/checkout/checkout.controller');
     // @nestjs/throttler stores limit/ttl under `THROTTLER:LIMIT<name>` /
     // `THROTTLER:TTL<name>` keyed by the family name. Main uses the
@@ -1533,7 +1533,9 @@ describe('B-CONNECT-126 one-time Buy gate', () => {
     base.prisma._accounts[0].charges_enabled = chargesEnabled;
     type Where = { where: { stripe_account_id: string }; data?: Record<string, unknown> };
     const find = ({ where }: Where) =>
-      base.prisma._accounts.find((a: Where['where']) => a.stripe_account_id === where.stripe_account_id);
+      base.prisma._accounts.find(
+        (a: Where['where']) => a.stripe_account_id === where.stripe_account_id,
+      );
     const connectPrisma = {
       connectAccount: {
         findUnique: jest.fn(async (args: Where) => find(args) ?? null),
@@ -1555,7 +1557,12 @@ describe('B-CONNECT-126 one-time Buy gate', () => {
       });
     return { ...base, svc, buy };
   }
-  const approved = { id: 'acct_coach_x', charges_enabled: true, payouts_enabled: true, details_submitted: true };
+  const approved = {
+    id: 'acct_coach_x',
+    charges_enabled: true,
+    payouts_enabled: true,
+    details_submitted: true,
+  };
 
   it('saved row not ready + Stripe approved -> the client gets a PaymentSheet', async () => {
     const retrieve = jest.fn(async () => approved);
@@ -1576,7 +1583,12 @@ describe('B-CONNECT-126 one-time Buy gate', () => {
   });
 
   it("Stripe timeout -> today's 409 COACH_NOT_PAYOUT_READY, no PaymentIntent", async () => {
-    const timeout = new StripeConnectApiError('timed out', 503, 'request_timeout', 'api_connection_error');
+    const timeout = new StripeConnectApiError(
+      'timed out',
+      503,
+      'request_timeout',
+      'api_connection_error',
+    );
     const { buy, stripe } = build(jest.fn(async () => Promise.reject(timeout)));
     const err = await buy().then(
       () => null,
@@ -1610,7 +1622,9 @@ describe('HOLD-FU-BE one readiness rule at both checkout entry paths', () => {
     Object.assign(base.prisma._accounts[0], READY, saved);
     type Where = { where: { stripe_account_id: string }; data?: Record<string, unknown> };
     const find = ({ where }: Where) =>
-      base.prisma._accounts.find((a: Where['where']) => a.stripe_account_id === where.stripe_account_id);
+      base.prisma._accounts.find(
+        (a: Where['where']) => a.stripe_account_id === where.stripe_account_id,
+      );
     const connectPrisma = {
       connectAccount: {
         findUnique: jest.fn(async (args: Where) => find(args) ?? null),
@@ -1618,7 +1632,12 @@ describe('HOLD-FU-BE one readiness rule at both checkout entry paths', () => {
       },
     };
     // Stripe still says what the saved row says (disabled reason under requirements).
-    const stillSo = { id: 'acct_coach_x', ...READY, ...saved, requirements: { disabled_reason: saved.disabled_reason ?? null } };
+    const stillSo = {
+      id: 'acct_coach_x',
+      ...READY,
+      ...saved,
+      requirements: { disabled_reason: saved.disabled_reason ?? null },
+    };
     const retrieve = retrieveAccount ?? jest.fn(async () => stillSo);
     const connect: ConnectService = Reflect.construct(ConnectService, [
       connectPrisma,
@@ -1643,24 +1662,30 @@ describe('HOLD-FU-BE one readiness rule at both checkout entry paths', () => {
     );
   }
 
-  it.each(NOT_READY)('PaymentSheet path: charges on but %s -> 409 COACH_NOT_PAYOUT_READY, no PaymentIntent', async (_label, saved) => {
-    const { sheet, stripe, retrieve } = build(saved);
-    const err = await errorOf(sheet());
-    expect(err).toBeInstanceOf(ConflictException);
-    expect(err?.getResponse()).toMatchObject({ error: 'COACH_NOT_PAYOUT_READY' });
-    expect(stripe.createPaymentIntent).not.toHaveBeenCalled();
-    // The payout gate's refresh ran: the not-ready row was re-read once.
-    expect(retrieve).toHaveBeenCalledWith('acct_coach_x');
-  });
+  it.each(NOT_READY)(
+    'PaymentSheet path: charges on but %s -> 409 COACH_NOT_PAYOUT_READY, no PaymentIntent',
+    async (_label, saved) => {
+      const { sheet, stripe, retrieve } = build(saved);
+      const err = await errorOf(sheet());
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err?.getResponse()).toMatchObject({ error: 'COACH_NOT_PAYOUT_READY' });
+      expect(stripe.createPaymentIntent).not.toHaveBeenCalled();
+      // The payout gate's refresh ran: the not-ready row was re-read once.
+      expect(retrieve).toHaveBeenCalledWith('acct_coach_x');
+    },
+  );
 
-  it.each(NOT_READY)('Checkout Session path: charges on but %s -> 409 COACH_NOT_PAYOUT_READY, no session', async (_label, saved) => {
-    const { session, stripe, retrieve } = build(saved);
-    const err = await errorOf(session());
-    expect(err).toBeInstanceOf(ConflictException);
-    expect(err?.getResponse()).toMatchObject({ error: 'COACH_NOT_PAYOUT_READY' });
-    expect(stripe.createCheckoutSession).not.toHaveBeenCalled();
-    expect(retrieve).toHaveBeenCalledWith('acct_coach_x');
-  });
+  it.each(NOT_READY)(
+    'Checkout Session path: charges on but %s -> 409 COACH_NOT_PAYOUT_READY, no session',
+    async (_label, saved) => {
+      const { session, stripe, retrieve } = build(saved);
+      const err = await errorOf(session());
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err?.getResponse()).toMatchObject({ error: 'COACH_NOT_PAYOUT_READY' });
+      expect(stripe.createCheckoutSession).not.toHaveBeenCalled();
+      expect(retrieve).toHaveBeenCalledWith('acct_coach_x');
+    },
+  );
 
   it('refresh: charges on, payouts off saved, Stripe now ready -> re-read once and the sale starts', async () => {
     const retrieve = jest.fn(async () => ({ id: 'acct_coach_x', ...READY }));
