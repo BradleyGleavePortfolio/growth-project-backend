@@ -294,7 +294,8 @@ describe('B-680-2: a late or settled decline never opens dunning', () => {
     await expect(h.deliver(declined())).resolves.toMatchObject({
       reason: 'first_attempt_declined',
     });
-    expect(h.row()).toMatchObject({ status: 'pending', last_error: 'Your card was declined.' });
+    // C-690-1 (LS-1316-1 C4): a decline code, never Stripe's message (no code here: the fallback).
+    expect(h.row()).toMatchObject({ status: 'pending', last_error: 'invoice_payment_failed' });
     expect(h.dunning.recordFailure).not.toHaveBeenCalled();
   });
 });

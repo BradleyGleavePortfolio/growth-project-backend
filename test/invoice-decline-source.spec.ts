@@ -171,11 +171,11 @@ describe('F2: a renewal decline keeps its real reason (acacia invoice shape)', (
     });
   });
 
-  it('(d1, failed before) a declined first attempt keeps the PaymentIntent message', async () => {
+  it('(d1, failed before) a declined first attempt stores the decline code, never the message (C-690-1: the client reads last_error)', async () => {
     const h = harness(FIRST_ATTEMPT);
     const result = await h.deliver(failedEvent({ billing_reason: 'subscription_create' }));
     expect(result).toMatchObject({ reason: 'first_attempt_declined' });
-    expect(h.row().last_error).toBe('Your card has insufficient funds.');
+    expect(h.row().last_error).toBe('card_declined');
     expect(h.dunning.recordFailure).not.toHaveBeenCalled();
   });
 
@@ -244,6 +244,37 @@ describe('F2: a renewal decline keeps its real reason (acacia invoice shape)', (
     expect(h.row().last_error).toBe(FALLBACK);
     expect(h.reason()).toMatchObject({ reason: 'Your card was declined.' });
   });
+
+  // LO-1316-1 C2: Stripe says a decline message can be shown to users only
+  // for card errors; any other type carries developer text that can name
+  // object ids. The coach card shows the dunning reason, else last_error
+  // (coach-money.service.ts getAttention), so neither may hold that text.
+  it.each([
+    ['api_error', null, 'pi_fakeapierr1'],
+    ['invalid_request_error', 'resource_missing', 'pm_fakeinvalid2'],
+    ['idempotency_error', 'idempotency_key_in_use', 'pi_fakeidem3'],
+  ])(
+    '(d5, failed before) a decline of type %s: its message never reaches the coach card or last_error; the code or the fallback shows',
+    async (type, code, objectId) => {
+      const error = { type, code, message: `The request failed for ${objectId}.` };
+      const h = harness();
+      h.setInvoice(liveInvoice(expandedIntent(error)));
+      const pre = await h.svc.prefetchForOuterTx(failedEvent());
+      expect(pre.failedInvoiceDecline).toEqual({ code, decline_code: null, message: null });
+      await h.deliver(failedEvent());
+      expect(h.row().status).toBe('past_due');
+      expect(h.row().last_error).toBe(code ?? FALLBACK);
+      expect(h.reason()).toMatchObject({ reason: null });
+      const coachCard = String(h.reason()?.reason ?? h.row().last_error);
+      expect(coachCard).toBe(code ?? FALLBACK);
+      expect(coachCard).not.toContain(objectId);
+
+      const first = harness(FIRST_ATTEMPT);
+      first.setInvoice(liveInvoice(expandedIntent(error)));
+      await first.deliver(failedEvent({ billing_reason: 'subscription_create' }));
+      expect(first.row().last_error).toBe(code ?? FALLBACK);
+    },
+  );
 
   it('(d4) the prefetch makes no extra Stripe call: one invoice read, one subscription read, nothing else', async () => {
     const h = harness();

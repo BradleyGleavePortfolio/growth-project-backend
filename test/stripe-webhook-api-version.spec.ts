@@ -136,11 +136,13 @@ describe('STRIPE-WEBHOOK-GUARD-BE: the Stripe webhook checks the event API versi
   const logLines = (spy: jest.SpyInstance, code: string): string[] =>
     spy.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(code));
 
-  async function expectRefused(apiVersion: string) {
+  // A signed event that must be refused: 400, no handleEvent, no dedup row,
+  // exactly one closed-code error line (returned), no warning.
+  async function refusedLine(evt: Row): Promise<string> {
     errorLog.mockClear();
     warnLog.mockClear();
     const { controller, handleEvent, dedupRows } = makeController();
-    const err = await deliver(controller, event(apiVersion)).then(
+    const err = await deliver(controller, evt).then(
       () => null,
       (e: unknown) => e,
     );
@@ -151,12 +153,17 @@ describe('STRIPE-WEBHOOK-GUARD-BE: the Stripe webhook checks the event API versi
     expect(handleEvent).not.toHaveBeenCalled();
     const lines = logLines(errorLog, REFUSED);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(JSON.stringify(apiVersion));
-    expect(lines[0]).toContain('invoice.paid');
     // Never the body: no invoice, customer or subscription id in the line.
     expect(lines[0]).not.toContain('in_api_version_1');
     expect(lines[0]).not.toContain('cus_api_version_1');
     expect(logLines(warnLog, OLD)).toHaveLength(0);
+    return lines[0];
+  }
+
+  async function expectRefused(apiVersion: string) {
+    const line = await refusedLine(event(apiVersion));
+    expect(line).toContain(JSON.stringify(apiVersion));
+    expect(line).toContain('invoice.paid');
   }
 
   async function expectAccepted(evt: Row) {
@@ -201,14 +208,30 @@ describe('STRIPE-WEBHOOK-GUARD-BE: the Stripe webhook checks the event API versi
     },
   );
 
-  it('(v3) the version the server pins for its own Stripe calls is accepted (drift guard)', async () => {
-    const src = readFileSync(
-      join(__dirname, '..', 'src', 'connect', 'stripe-connect-api.service.ts'),
-      'utf8',
-    );
-    const pinned = /const STRIPE_API_VERSION = '([^']+)'/.exec(src)?.[1];
-    expect(pinned).toBe('2024-09-30.acacia');
-    await expectAccepted(event(pinned));
+  it('(v3) every version the server pins for its own Stripe calls is the accepted one (drift guard)', async () => {
+    const read = (...parts: string[]) =>
+      readFileSync(join(__dirname, '..', 'src', ...parts), 'utf8');
+    const files = [
+      read('connect', 'stripe-connect-api.service.ts'),
+      read('billing', 'stripe-api.service.ts'),
+      read('payouts-v2', 'stripe-connect.provider.ts'),
+    ];
+    const pins: string[] = [];
+    for (const src of files) {
+      // The file's pinned constant ...
+      const constant = /STRIPE_API_VERSION = '([^']+)'/.exec(src)?.[1];
+      expect(constant).toBeDefined();
+      pins.push(constant ?? '');
+      // ... and every Stripe-Version header: a literal is a pin of its own
+      // (the ephemeral key call today); otherwise it must send the constant.
+      for (const [, value] of src.matchAll(/'Stripe-Version':\s*([^,\n]+)/g)) {
+        if (value.startsWith("'")) pins.push(value.slice(1, -1));
+        else expect(value).toMatch(/(^|\.)STRIPE_API_VERSION$/);
+      }
+    }
+    expect(pins.length).toBeGreaterThanOrEqual(3);
+    expect(pins).toEqual(pins.map(() => '2024-09-30.acacia'));
+    await expectAccepted(event(pins[0]));
   });
 
   it.each([
@@ -229,6 +252,40 @@ describe('STRIPE-WEBHOOK-GUARD-BE: the Stripe webhook checks the event API versi
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain(JSON.stringify(apiVersion));
       expect(lines[0]).toContain('invoice.paid');
+    },
+  );
+
+  // LS-1316-1 C1: the end anchor, every event type (not invoices only) and the
+  // log cut, each pinned by a case.
+  it.each([
+    ['an extra part after the family', '2024-09-30.acacia.x', 'invoice.paid'],
+    ['acacia with a trailing newline', '2024-09-30.acacia\n', 'invoice.paid'],
+    ['a refused version on a PaymentIntent event', '2025-03-31.basil', 'payment_intent.succeeded'],
+    ['a refused version on a payout event', '2025-03-31.basil', 'payout.paid'],
+    ['a 200-character version', `2025-03-31.${'b'.repeat(189)}`, 'invoice.paid'],
+  ])('(v7) %s is refused, with one short log line', async (_label, apiVersion, type) => {
+    const line = await refusedLine({ ...event(apiVersion), type });
+    expect(line).toContain(`version=${JSON.stringify(apiVersion.slice(0, 64))}`);
+    expect(line).toContain(`type=${JSON.stringify(type)}`);
+    expect(line).not.toContain('\n');
+    expect(line.length).toBeLessThan(200);
+  });
+
+  // LS-1316-1 N2: the log value never throws and never runs long, whatever
+  // the type of the value, so a signed body with a non-string type gets the
+  // 400, not a 500.
+  it.each([
+    ['a 5,000-item array', Array.from({ length: 5000 }, () => 'invoice.paid')],
+    ['an object whose toString is not a function', { toString: 'invoice.paid' }],
+    ['a nested array holding such an object', [[['invoice.paid', { toString: 1 }]]]],
+    ['a number', 20240930],
+  ])(
+    '(v8) a refused version with a type that is %s gets the 400 and one short log line',
+    async (_label, type) => {
+      const line = await refusedLine({ ...event('2025-03-31.basil'), type });
+      expect(line).toContain(`version=${JSON.stringify('2025-03-31.basil')}`);
+      expect(line).not.toContain('\n');
+      expect(line.length).toBeLessThan(200);
     },
   );
 
