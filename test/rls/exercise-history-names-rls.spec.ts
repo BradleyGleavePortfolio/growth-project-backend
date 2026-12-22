@@ -297,9 +297,20 @@ const OTHERS: Logged[] = [
   });
 
   it('one read more for a row of the list, none for another name, nothing written', async () => {
+    // The query log arrives a little later than the answers: wait until a query of our own is in it.
+    const logCaughtUp = async () => {
+      const mark = `mark ${randomUUID()}`;
+      await db.$queryRawUnsafe(`SELECT '${mark}'::text AS mark`);
+      for (let i = 0; i < 200 && !queries.some((q) => q.includes(mark)); i++) {
+        await new Promise((done) => setTimeout(done, 10));
+      }
+      expect(queries.some((q) => q.includes(mark))).toBe(true);
+    };
     const readsFor = async (name: string) => {
+      await logCaughtUp();
       queries.length = 0;
       await direct('B', { name });
+      await logCaughtUp();
       expect(queries.filter((q) => !/^SELECT/i.test(q))).toEqual([]);
       const sets = queries.filter((q) => q.includes('FROM "public"."ExerciseSet"'));
       // Every read of sets is held to one person's workouts.
