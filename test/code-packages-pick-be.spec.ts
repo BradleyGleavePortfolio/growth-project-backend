@@ -10,13 +10,14 @@
 // the world of test/joinquote-144-join-quote.spec.ts.
 import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import type { CoachPackage, ConnectCustomer } from '@prisma/client';
-import { CheckoutService } from '../src/checkout/checkout.service';
+import { CheckoutService, quoteEach } from '../src/checkout/checkout.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
 import { keyOtherPlan } from '../src/checkout/subscription-errors';
+import { reservedMarker, retryMarker } from '../src/checkout/subscription-plan';
 import { InviteCodesService, paidJoinAllowed } from '../src/invite-codes/invite-codes.service';
 import { ClientPackagesController } from '../src/packages/packages.controller';
 import { TrialCheckoutCapability } from '../src/packages/trials/trial-checkout-capability';
-import { TrialUsageService } from '../src/packages/trials/trial-usage.service';
+import { type TrialOffer, TrialUsageService } from '../src/packages/trials/trial-usage.service';
 import {
   makeCheckoutHelpers,
   makeFakePrisma,
@@ -222,17 +223,6 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
       head_coach_id: null,
     })),
   };
-  type SubDeps = ConstructorParameters<typeof SubscriptionCheckoutService>;
-  const capability = new TrialCheckoutCapability();
-  const subscriptions = new SubscriptionCheckoutService(
-    prisma,
-    stripe,
-    stub<SubDeps[2]>(packages),
-    stub<SubDeps[3]>({ ready: true }),
-    stub<SubDeps[4]>(feePolicy),
-    stub<SubDeps[5]>(helpers),
-    capability,
-  );
   const piStripe: any = {
     createPaymentIntent: jest.fn(async () => ({ id: 'pi_1', client_secret: 'pi_1_secret' })),
     createEphemeralKey: jest.fn(async () => ({ secret: 'ek_1' })),
@@ -249,6 +239,22 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
   jest
     .spyOn(oneTime, 'ensureCustomer')
     .mockResolvedValue(stub<ConnectCustomer>({ stripe_customer_id: 'cus_1' }));
+  type SubDeps = ConstructorParameters<typeof SubscriptionCheckoutService>;
+  const capability = new TrialCheckoutCapability();
+  const subscriptions = new SubscriptionCheckoutService(
+    prisma,
+    stripe,
+    stub<SubDeps[2]>(packages),
+    stub<SubDeps[3]>({ ready: true }),
+    stub<SubDeps[4]>(feePolicy),
+    // PACKAGE-PAY-GUARD-BE: as in the app, payment-intent reads a subscription attempt through
+    // the subscription checkout (useSubscriptionRead).
+    stub<SubDeps[5]>({
+      ...helpers,
+      useSubscriptionRead: oneTime.useSubscriptionRead.bind(oneTime),
+    }),
+    capability,
+  );
 
   const trials = new TrialUsageService(prisma, capability);
   const grants = {
@@ -284,7 +290,7 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
   const gate = (p: Pick<CoachPackage, 'id' | 'coach_id'>, joinCode: string | undefined) =>
     paidJoinAllowed(prisma, { email: `${CLIENT}-email` }, p, joinCode);
   const offers = jest.spyOn(trials, 'offersForClient');
-  return { prisma, stripe, piStripe, join, checkout, gate, offers, trials };
+  return { prisma, stripe, piStripe, join, checkout, gate, offers, trials, subscriptions };
 }
 
 beforeEach(() => {
@@ -574,5 +580,374 @@ describe('CODE-PACKAGES-FOLLOWUP-BE — one malformed package never breaks the r
     // The same key for the same package still replays, with no second PaymentIntent.
     await expect(w.checkout(P2, LINK)).resolves.toEqual(first);
     expect(w.piStripe.createPaymentIntent).toHaveBeenCalledTimes(1);
+  });
+});
+
+// MONEY-FOLLOWUP-BE (#ALM-E130, #ALM-E128 item 23) — the should-fix items the checkers of b#1305 and
+// b#1306 left on the paths clients pay through. F1 (LS-1305-1 C1, LO-1305-1 N2): only the date
+// overflow (RangeError) is left out of the two lists, with its class on the warning line; any other
+// error in a row's quote fails the answer, as before b#1305. F2 (LS-1305-1 N1): payment-intent's key
+// check sits above the finished-payment answer. F3 (LS-1305-1 N2): the id tie-break of the join's
+// reads. F5 (b#1305 follow-up 6) and F6: when two packages raced for one key, the loser never gets
+// the other package's payment, on payment-intent and on subscription-intent's waits.
+describe('MONEY-FOLLOWUP-BE — a quote bug shows, and one key never pays for two packages', () => {
+  const BAD = pkg('p-bad-cadence', '2026-01-20', { interval: 'year', interval_count: 1_000_000 });
+  const P4 = pkg('p4-once', '2026-02-10', {
+    billing_type: 'one_time',
+    interval: null,
+    amount_cents: 1900,
+  });
+  // Another package of coach C at P1's exact terms ($49 a month, no trial).
+  const TWIN = pkg('p1-twin', '2026-01-05');
+  const OTHER_CLIENT = '66666666-6666-4666-8666-666666666666';
+  const KEY2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const LINE = 'package quote failed, left out of the list: package=';
+  const quiet = () => jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  const lines = (warn: ReturnType<typeof quiet>) =>
+    warn.mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith(LINE));
+  /** What a promise settles with: its value, or the error it rejects with. */
+  const settle = (p: Promise<unknown>) =>
+    p.then(
+      (v) => v,
+      (e: unknown) => e,
+    );
+  const expectKeyOtherPlan = (got: unknown) => {
+    expect(got).toBeInstanceOf(ConflictException);
+    expect((got as ConflictException).getResponse()).toEqual(keyOtherPlan().getResponse());
+  };
+  /** P2's trial offer for this client reads with a TypeError: a stand-in for a later bug in a quote. */
+  const brokenOffer = (w: ReturnType<typeof world>) =>
+    w.offers.mockImplementation(async (...args) => {
+      const offers = await TrialUsageService.prototype.offersForClient.apply(w.trials, args);
+      const broken = {
+        get available(): boolean {
+          throw new TypeError('a later bug');
+        },
+      };
+      offers.set(P2.id, stub<TrialOffer>(broken));
+      return offers;
+    });
+  /** GET /v1/clients/me/coach/packages for this client, coached by C, whose read answers `listed`. */
+  const coachedList = (w: ReturnType<typeof world>, listed: CoachPackage[]) => {
+    const me = w.prisma._users.find((u: { id: string }) => u.id === CLIENT);
+    me.coach_id = COACH;
+    type Deps = ConstructorParameters<typeof ClientPackagesController>;
+    const catalog = new ClientPackagesController(
+      stub<Deps[0]>({ listPublicForCoach: jest.fn(async () => listed) }),
+      stub<Deps[1]>(w.prisma),
+      w.trials,
+    );
+    return catalog.list(
+      stub<Parameters<ClientPackagesController['list']>[0]>({
+        user: { id: CLIENT, coach_id: COACH },
+      }),
+    );
+  };
+
+  it.each([
+    ['TypeError', new TypeError('a later bug')],
+    ['plain Error', new Error('a later bug')],
+  ])('F1 quoteEach rethrows a %s from a row quote; no row is left out quietly', (_n, err) => {
+    const warn = quiet();
+    const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const quoteOf = (r: { id: string }) => {
+      if (r.id === 'b') throw err;
+      return null;
+    };
+    expect(() => quoteEach(rows, quoteOf)).toThrow(err);
+    expect(lines(warn)).toEqual([]);
+  });
+
+  it('F1 quoteEach still leaves out a RangeError row; its one warning line names the class', () => {
+    const warn = quiet();
+    const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const out = quoteEach(rows, (r) => {
+      if (r.id === 'b') throw new RangeError('Invalid time value');
+      return QUOTE[P1.id];
+    });
+    expect(out.map((o) => o.row.id)).toEqual(['a', 'c']);
+    expect(lines(warn)).toEqual([`${LINE}b error=RangeError`]);
+  });
+
+  it.each(['the paid join', 'the coached list'])(
+    'F1 through %s: a TypeError in another package quote fails the answer, never a shorter list',
+    async (route) => {
+      const w = world([P1, P2, P3]);
+      brokenOffer(w);
+      const warn = quiet();
+      const answer = route === 'the paid join' ? w.join(LINK) : coachedList(w, [P3, P2, P1]);
+      await expect(answer).rejects.toBeInstanceOf(TypeError);
+      expect(lines(warn)).toEqual([]);
+    },
+  );
+
+  it.each(['the paid join', 'the coached list'])(
+    'F1 through %s: the date overflow is still left out, with RangeError and no person on the line',
+    async (route) => {
+      const w = world([P1, BAD, P2]);
+      const warn = quiet();
+      const answer =
+        route === 'the paid join'
+          ? (await w.join(LINK)).join
+          : { options: (await coachedList(w, [P2, BAD, P1])).packages };
+      expect(ids(answer)?.sort()).toEqual([P1.id, P2.id]);
+      expect(lines(warn)).toEqual([`${LINE}${BAD.id} error=RangeError`]);
+    },
+  );
+
+  it('F2 payment-intent: a key whose P2 payment finished, sent again for P4, answers keyOtherPlan, not the finished answer', async () => {
+    const w = world([P1, P2, P3, P4]);
+    await w.checkout(P2, LINK);
+    const attempt = w.prisma._purchases.find(
+      (r: { idempotency_key: string }) => r.idempotency_key === `pi-${CLIENT}-${KEY}`,
+    );
+    Object.assign(attempt, {
+      status: 'paid',
+      entitlement_active: true,
+      stripe_client_secret: null,
+      stripe_ephemeral_key: null,
+    });
+    expectKeyOtherPlan(await settle(w.checkout(P4, LINK)));
+    // The same key for P2 itself still gets the finished answer.
+    const done = await settle(w.checkout(P2, LINK));
+    expect(done).toBeInstanceOf(ConflictException);
+    expect((done as ConflictException).getResponse()).toMatchObject({
+      error: 'PAYMENT_ALREADY_COMPLETE',
+    });
+    expect(w.piStripe.createPaymentIntent).toHaveBeenCalledTimes(1);
+  });
+
+  it("F3 two usable packages made at the same instant: the join's reads break the tie by id, ascending; the coached list keeps its read's order", async () => {
+    // Older than P1, and seeded b before a, so only the reads' `id: 'asc'` can put a first.
+    const TIE_A = pkg('p-tie-a', '2025-12-20');
+    const TIE_B = pkg('p-tie-b', '2025-12-20');
+    const rows = [TIE_B, P2, TIE_A, P1];
+    // The default package (findJoinPackage, join-package.ts:88): the oldest usable, a before b.
+    const link = await world(rows).join(LINK);
+    expect(link.join).toMatchObject({ status: 'checkout_required', package: { id: TIE_A.id } });
+    expect(ids(link.join)).toEqual([TIE_A.id, TIE_B.id, P1.id, P2.id]);
+    // The options after a picked package (findJoinOptions, join-package.ts:106): a before b.
+    const picked = await world(rows, { package_id: P2.id }).join(ROW);
+    expect(picked.join).toMatchObject({ package: { id: P2.id } });
+    expect(ids(picked.join)).toEqual([P2.id, TIE_A.id, TIE_B.id, P1.id]);
+    // The coached list adds no order of its own: listPublicForCoach orders by created_at only.
+    const listed = await coachedList(world(rows), [P2, TIE_B, TIE_A, P1]);
+    expect(listed.packages.map((p) => p.id)).toEqual([P2.id, TIE_B.id, TIE_A.id, P1.id]);
+  });
+
+  /**
+   * F5: payment-intent's race loser. The winner's reservation under this client's key is in the
+   * table, but this request's pre-read ran before that INSERT landed: it loses the INSERT and waits
+   * for the winner (the B-661-2 house pattern in test/checkout.service.spec.ts).
+   */
+  const lostRaceTo = (w: ReturnType<typeof world>, over: Record<string, unknown>) => {
+    const key = `pi-${CLIENT}-${KEY}`;
+    w.prisma._purchases.push({
+      id: 'cp-winner',
+      client_user_id: CLIENT,
+      coach_user_id: COACH,
+      package_id: P2.id,
+      amount_cents: 9900,
+      currency: 'usd',
+      billing_type: 'one_time',
+      stripe_checkout_session_id: 'pi_winner',
+      stripe_payment_intent_id: 'pi_winner',
+      stripe_customer_id: 'cus_winner',
+      stripe_client_secret: 'pi_winner_secret',
+      stripe_ephemeral_key: 'ek_winner',
+      status: 'pending',
+      entitlement_active: false,
+      idempotency_key: key,
+      created_at: NOW,
+      ...over,
+    });
+    const real = w.prisma.clientPurchase.findUnique.getMockImplementation();
+    let reads = 0;
+    w.prisma.clientPurchase.findUnique.mockImplementation(
+      async (args: { where: { idempotency_key?: string } }) =>
+        args.where.idempotency_key === key && ++reads === 1 ? null : real(args),
+    );
+  };
+
+  it.each([
+    ['P2, and this request is for P4', P4, {}],
+    ['P2 under another coach id, and this request is for P2', P2, { coach_user_id: OTHER_COACH }],
+    ['P2 for another client, and this request is for P2', P2, { client_user_id: OTHER_CLIENT }],
+  ])(
+    "F5 payment-intent's race loser, the winner's row is %s: keyOtherPlan, never the winner's payment",
+    async (_n, p, over) => {
+      const w = world([P1, P2, P3, P4]);
+      lostRaceTo(w, over);
+      expectKeyOtherPlan(await settle(w.checkout(p, LINK)));
+      expect(w.prisma.clientPurchase.create).toHaveBeenCalledTimes(1); // the lost INSERT
+      expect(w.piStripe.createPaymentIntent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("F5 (control) payment-intent's race loser for the winner's own package still gets its payment", async () => {
+    const w = world([P1, P2, P3, P4]);
+    lostRaceTo(w, {});
+    await expect(w.checkout(P2, LINK)).resolves.toEqual({
+      client_secret: 'pi_winner_secret',
+      ephemeral_key: 'ek_winner',
+      customer_id: 'cus_winner',
+      publishable_key: expect.any(String),
+    });
+    expect(w.prisma.clientPurchase.create).toHaveBeenCalledTimes(1);
+    expect(w.piStripe.createPaymentIntent).not.toHaveBeenCalled();
+  });
+
+  /**
+   * F6: subscription-intent's waits for a winner (replayAttempt and tryReuse). The row under
+   * `sub-<client>-<KEY>` is a P1 reservation still talking to Stripe. Right before the waiter's
+   * first poll that reservation is gone (dropped after a failure before Stripe) and the key holds
+   * `made`'s attempt instead: reserved and created on Stripe by subscription-intent itself.
+   */
+  const keyReservedAgain = async (
+    made: CoachPackage,
+    over: Record<string, unknown>,
+    firstPoll: number,
+  ) => {
+    const w = world([P1, P2, P3, TWIN]);
+    await w.checkout(made, LINK);
+    const key = `sub-${CLIENT}-${KEY}`;
+    const at = w.prisma._purchases.findIndex(
+      (r: { idempotency_key: string }) => r.idempotency_key === key,
+    );
+    const winner = { ...w.prisma._purchases[at], ...over };
+    w.prisma._purchases[at] = {
+      ...winner,
+      id: 'cp-in-flight',
+      package_id: P1.id,
+      coach_user_id: COACH,
+      stripe_checkout_session_id: reservedMarker(key),
+      stripe_subscription_id: null,
+      stripe_client_secret: null,
+      stripe_ephemeral_key: null,
+      checkout_terms: null,
+      status: 'pending',
+      updated_at: new Date(),
+    };
+    const real = w.prisma.clientPurchase.findUnique.getMockImplementation();
+    let reads = 0;
+    w.prisma.clientPurchase.findUnique.mockImplementation(
+      async (args: { where: { idempotency_key?: string } }) => {
+        if (args.where.idempotency_key === key && ++reads === firstPoll) {
+          w.prisma._purchases[at] = winner;
+        }
+        return real(args);
+      },
+    );
+    return { w, winner: { ...winner } };
+  };
+  type Route = [string, number, (w: ReturnType<typeof world>) => Promise<unknown>];
+  const ROUTES: Route[] = [
+    // The fast path reads the key once; the wait's first poll is the second read.
+    ['the same key again (replayAttempt)', 2, (w) => w.checkout(P1, LINK)],
+    // A new key finds the in-flight P1 attempt as the open attempt; the wait's poll is the first read.
+    [
+      'a new key (tryReuse)',
+      1,
+      (w) =>
+        w.subscriptions.createSubscriptionIntent(CLIENT, {
+          package_id: P1.id,
+          idempotency_key: KEY2,
+          join_code: LINK,
+        }),
+    ],
+  ];
+
+  it.each(
+    ROUTES.flatMap(([route, firstPoll, send]) => [
+      [route, 'TWIN', firstPoll, send, TWIN, {}] as const,
+      [
+        route,
+        'P1 under another coach id',
+        firstPoll,
+        send,
+        P1,
+        { coach_user_id: OTHER_COACH },
+      ] as const,
+    ]),
+  )(
+    "F6 subscription-intent's wait on %s returns %s's attempt: keyOtherPlan, and that attempt is left alone",
+    async (_route, _made, firstPoll, send, made, over) => {
+      const { w, winner } = await keyReservedAgain(made, over, firstPoll);
+      expectKeyOtherPlan(await settle(send(w)));
+      expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1); // the winner's own
+      expect(w.stripe.cancelSubscription).not.toHaveBeenCalled();
+      expect(w.stripe.voidInvoice).not.toHaveBeenCalled();
+      const after = w.prisma._purchases.find((r: { id: string }) => r.id === winner.id);
+      expect(after).toMatchObject({
+        status: winner.status,
+        stripe_client_secret: winner.stripe_client_secret,
+      });
+    },
+  );
+
+  it.each(ROUTES)(
+    "F6 (control) subscription-intent's wait on %s returns P1's own attempt: its payment, as today",
+    async (_route, firstPoll, send) => {
+      const { w, winner } = await keyReservedAgain(P1, {}, firstPoll);
+      await expect(send(w)).resolves.toMatchObject({
+        client_secret: winner.stripe_client_secret,
+      });
+      expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // PACKAGE-PAY-GUARD-BE (LS-1308-1 C1, LO-1308-1 N1) — F5 and F6 pin the check only in front of the
+  // payment hand-back. These pin it in front of the other harms too: each turns red when the check
+  // moves below the finished answer (M-A), below the late claim (M-B), or below the terms check and
+  // the mint (M-B2).
+  describe('PACKAGE-PAY-GUARD-BE — the key check comes right after each wait, before any other answer', () => {
+    const paid = {
+      status: 'paid',
+      entitlement_active: true,
+      stripe_client_secret: null,
+      stripe_ephemeral_key: null,
+    };
+
+    it("L1 payment-intent's race loser, the winner a paid P2 and this request for P4: keyOtherPlan, never P2's finished answer (M-A)", async () => {
+      const w = world([P1, P2, P3, P4]);
+      lostRaceTo(w, paid);
+      expectKeyOtherPlan(await settle(w.checkout(P4, LINK)));
+      expect(w.piStripe.createPaymentIntent).not.toHaveBeenCalled();
+      // The winner's own package still gets its finished answer.
+      const own = world([P1, P2, P3, P4]);
+      lostRaceTo(own, paid);
+      const done = await settle(own.checkout(P2, LINK));
+      expect(done).toBeInstanceOf(ConflictException);
+      expect((done as ConflictException).getResponse()).toMatchObject({
+        error: 'PAYMENT_ALREADY_COMPLETE',
+      });
+    });
+
+    it("L2 subscription-intent's replay wait returns P3's trial attempt, at other terms: keyOtherPlan, and P3's attempt is not retired (M-B2)", async () => {
+      const { w, winner } = await keyReservedAgain(P3, {}, 2);
+      expectKeyOtherPlan(await settle(w.checkout(P1, LINK)));
+      expect(w.stripe.cancelSubscription).not.toHaveBeenCalled();
+      expect(w.stripe.cancelSetupIntent).not.toHaveBeenCalled();
+      const after = w.prisma._purchases.find((r: { id: string }) => r.id === winner.id);
+      expect(after).toMatchObject({
+        status: winner.status,
+        stripe_client_secret: winner.stripe_client_secret,
+      });
+    });
+
+    it("L3 subscription-intent's replay wait returns TWIN unbound, marked for retry: keyOtherPlan, TWIN's marker untouched, nothing minted (M-B, M-B2)", async () => {
+      const key = `sub-${CLIENT}-${KEY}`;
+      const unbound = {
+        stripe_subscription_id: null,
+        stripe_client_secret: null,
+        stripe_ephemeral_key: null,
+        stripe_checkout_session_id: retryMarker(key),
+      };
+      const { w, winner } = await keyReservedAgain(TWIN, unbound, 2);
+      expectKeyOtherPlan(await settle(w.checkout(P1, LINK)));
+      const after = w.prisma._purchases.find((r: { id: string }) => r.id === winner.id);
+      expect(after).toMatchObject(unbound);
+      expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1); // TWIN's own, before the swap
+    });
   });
 });

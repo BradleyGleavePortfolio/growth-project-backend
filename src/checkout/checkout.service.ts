@@ -42,8 +42,10 @@ import {
   resumeWindowStart,
 } from './subscription-plan';
 import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
-import { keyOtherPlan } from './subscription-errors';
+import { inProgress, keyOtherPlan } from './subscription-errors';
+import { errorLabel } from './error-label';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
+import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
 
 // CheckoutService — Stripe Checkout session minting + ClientPurchase row
 // lifecycle. This is the entry point clients hit to actually buy a package.
@@ -334,9 +336,11 @@ export function packageQuote(
 const quoteLog = new Logger('PackageQuote');
 
 /**
- * CODE-PACKAGES-FOLLOWUP-BE — a list's quotes, each row on its own: a row whose quote throws (a
- * cadence that overflows a date, for one) is left out with one warning naming only its package
- * id, so one malformed package never fails the rest. The quote rule stays the caller's.
+ * CODE-PACKAGES-FOLLOWUP-BE — a list's quotes, each row on its own: a row whose quote overflows a
+ * date (RangeError, a malformed cadence) is left out with one warning naming only its package id
+ * and the error's class, so one malformed package never fails the rest. MONEY-FOLLOWUP-BE: any
+ * other error still fails the list, so a later bug shows instead of a package quietly missing.
+ * The quote rule stays the caller's.
  */
 export function quoteEach<T extends { id: string }>(
   rows: readonly T[],
@@ -345,11 +349,33 @@ export function quoteEach<T extends { id: string }>(
   return rows.flatMap((row) => {
     try {
       return [{ row, quote: quoteOf(row) }];
-    } catch {
-      quoteLog.warn(`package quote failed, left out of the list: package=${row.id}`);
+    } catch (err) {
+      if (!(err instanceof RangeError)) throw err;
+      quoteLog.warn(
+        `package quote failed, left out of the list: package=${row.id} error=${err.name}`,
+      );
       return [];
     }
   });
+}
+
+/**
+ * MONEY-FOLLOWUP-BE (b#1305 follow-up 6) — a key belongs to the client and the package it started
+ * (B-679-2). A row read back after waiting for a race's winner that another package (or coach, or
+ * client) holds under this key is answered keyOtherPlan(), never with that row's payment.
+ */
+export function refuseKeyOfOtherPackage(
+  row: Pick<ClientPurchase, 'client_user_id' | 'package_id' | 'coach_user_id'>,
+  clientId: string,
+  pkg: Pick<CoachPackage, 'id' | 'coach_id'>,
+): void {
+  if (
+    row.client_user_id !== clientId ||
+    row.package_id !== pkg.id ||
+    row.coach_user_id !== pkg.coach_id
+  ) {
+    throw keyOtherPlan();
+  }
 }
 
 @Injectable()
@@ -370,6 +396,14 @@ export class CheckoutService {
     // @Optional() only for hand-built test wiring.
     @Optional() private readonly connect?: ConnectService,
   ) {}
+
+  // PACKAGE-PAY-GUARD-BE: payment-intent's guard reads a subscription attempt with the subscription
+  // checkout's own readCheckoutState, which SubscriptionCheckoutService hands over when it is built.
+  // Until then (hand-built test wiring) such an attempt reads 'unknown' and holds the start.
+  private subscriptionRead: AttemptReads['subscription'] = () => Promise.resolve('unknown');
+  useSubscriptionRead(read: AttemptReads['subscription']): void {
+    this.subscriptionRead = read;
+  }
 
   // B-CONNECT-126: payout gate row. Ready by the one readiness rule
   // (HOLD-FU-BE, LS-1195 C1: payouts, details and the disabled reason, not
@@ -787,7 +821,17 @@ export class CheckoutService {
       }
       const replay = classifyPaymentReplay(existing);
       if (replay.kind === 'finished') throw replay.error;
-      if (replay.kind === 'resume') return this.resumedPayment(replay);
+      if (replay.kind === 'resume') {
+        // LS-1310-1 B1: a kept key hands its payable sheet back only while no other attempt with
+        // this coach may still charge (the plans screen keeps one key per package).
+        await this.refuseWhileUnclear(client.id, pkg.coach_id, purchaseIdempotencyKey);
+        // OR-1221-J1 part 2: a new card key under the first answer's own key (below).
+        return this.resumeWithFreshKey(
+          existing,
+          replay,
+          `stripe-idempotency-${client.id}-${input.idempotency_key}-ephkey`,
+        );
+      }
     }
 
     const coach = await this.prisma.user.findUnique({
@@ -832,6 +876,12 @@ export class CheckoutService {
       coach: { id: coach.id, email: coach.email, name: coach.name ?? '' },
     });
 
+    // PACKAGE-PAY-GUARD-BE: no second start while an earlier payment of this client with this coach
+    // may still charge: any package, this one under another key included (a reopen sends a new key).
+    // This key's own replays were answered above, or wait for their winner below.
+    // Payment-intent takes no lock here (as before): the reservation stays the single-flight gate.
+    await this.refuseWhileUnclear(client.id, coach.id, purchaseIdempotencyKey);
+
     // Reserve the idempotency key BEFORE any Stripe call. The unique
     // constraint on `idempotency_key` is the single-flight gate. The
     // `stripe_checkout_session_id` column is also unique and required —
@@ -875,6 +925,8 @@ export class CheckoutService {
           message: 'The previous attempt for this payment failed. Please try again.',
         });
       }
+      // MONEY-FOLLOWUP-BE: the winner may have started another package with this key.
+      refuseKeyOfOtherPackage(winner, client.id, pkg);
       // B-661-2: the winner's payment may have finished (and its credentials
       // been erased) while this request waited: answer that, never "in
       // progress", and never return credentials of a finished payment.
@@ -975,6 +1027,72 @@ export class CheckoutService {
       }
       throw err;
     }
+  }
+
+  /** PACKAGE-PAY-GUARD-BE: 503 while another attempt of this client with this coach may charge. */
+  private async refuseWhileUnclear(clientId: string, coachId: string, exceptKey: string) {
+    await refuseWhileAttemptUnclear(
+      this.prisma,
+      {
+        paymentIntent: (id) => this.stripeConnect.retrievePaymentIntent(id),
+        subscription: (row) => this.subscriptionRead(row),
+      },
+      { clientId, coachId, exceptKey },
+    );
+  }
+
+  /**
+   * OR-1221-J1 part 2: a same-key replay hands back the stored PaymentIntent with a NEW card key
+   * for the stored customer, never the stored one (Stripe expires it after about an hour). The
+   * mint sends the attempt's first Idempotency-Key (R19); createEphemeralKey's 30-minute bucket
+   * (#1317) makes a tap an hour later a new key, while replays seconds apart still collapse. A
+   * failed mint answers the existing 503 PAYMENT_IN_PROGRESS, not the first attempt's error (this
+   * attempt's own payment may already have gone through, so never "nothing was charged"); the
+   * attempt, its PaymentIntent and its stored credentials stay. The key is written only while the
+   * attempt can still be resumed with that secret; otherwise its finished answer, no key.
+   */
+  private async resumeWithFreshKey(
+    row: ClientPurchase,
+    replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>,
+    ephemeralIdempotencyKey: string,
+  ) {
+    let ephemeralKey: { secret: string };
+    try {
+      ephemeralKey = await this.stripeConnect.createEphemeralKey(
+        replay.customer_id,
+        ephemeralIdempotencyKey,
+      );
+    } catch (err) {
+      // LO-1320-1 C2 = LS-1320-1 C2: this attempt's own payment may already have gone through, so
+      // never the first attempt's "nothing was charged" answer: the existing 503 PAYMENT_IN_PROGRESS.
+      this.logger.warn(
+        `billing.payment_replay_key_failed purchase=${row.id} error=${errorLabel(err)}`,
+      );
+      throw inProgress(false);
+    }
+    // It may have finished while the key was minted: then its own answer, never its sheet.
+    const now = await this.prisma.clientPurchase.findUnique({
+      where: { idempotency_key: row.idempotency_key },
+    });
+    const again = now ? classifyPaymentReplay(now) : null;
+    if (again?.kind !== 'resume') throw finishedPaymentReplay(now?.status ?? 'expired');
+    // LS-1320-1 B1: written only while it is still resumable with that secret. A payment that
+    // finished after the re-read (its webhook erased the credentials) gets its own answer, no key.
+    const stored = await this.prisma.clientPurchase.updateMany({
+      where: {
+        id: row.id,
+        status: { in: [...RESUMABLE_STATUSES] },
+        stripe_client_secret: again.client_secret,
+      },
+      data: { stripe_ephemeral_key: ephemeralKey.secret },
+    });
+    if (stored.count !== 1) {
+      const after = await this.prisma.clientPurchase.findUnique({
+        where: { idempotency_key: row.idempotency_key },
+      });
+      throw finishedPaymentReplay(after?.status ?? 'expired');
+    }
+    return this.resumedPayment({ ...again, ephemeral_key: ephemeralKey.secret });
   }
 
   private resumedPayment(replay: Extract<PaymentReplayAnswer, { kind: 'resume' }>): {
