@@ -1,11 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
-import {
-  PTM_WINDOWS,
-  type PtmFactor,
-  type PtmScoreResult,
-  type PtmSignalTypeT,
-} from './ptm.types';
+import { PTM_WINDOWS, type PtmFactor, type PtmScoreResult, type PtmSignalTypeT } from './ptm.types';
 
 /**
  * PtmHeuristicService — Phase 1B rule-based scoring engine.
@@ -101,11 +96,7 @@ export class PtmHeuristicService {
       });
     }
 
-    const coachNoteAge = await this.latestSignalAge(
-      userId,
-      'coach_note_received',
-      now,
-    );
+    const coachNoteAge = await this.latestSignalAge(userId, 'coach_note_received', now);
     if (coachNoteAge >= PTM_WINDOWS.COACH_NOTE_GAP_DAYS) {
       factors.push({
         key: 'coach_note_gap_10d',
@@ -156,11 +147,7 @@ export class PtmHeuristicService {
       });
     }
 
-    const workoutAge = await this.latestSignalAge(
-      userId,
-      'workout_logged',
-      now,
-    );
+    const workoutAge = await this.latestSignalAge(userId, 'workout_logged', now);
     if (workoutAge >= PTM_WINDOWS.WORKOUT_SKIP_DAYS) {
       factors.push({
         key: 'workout_skip_10d',
@@ -366,10 +353,7 @@ export class PtmHeuristicService {
   // Pull last 3 weight_logged signals and return the average delta sign
   // if it matches the user's GoalType (fat_loss => negative average).
   // Returns the avg-delta when the factor should fire, else null.
-  private async evaluateWeightTrendAligned(
-    userId: string,
-    now: Date,
-  ): Promise<number | null> {
+  private async evaluateWeightTrendAligned(userId: string, now: Date): Promise<number | null> {
     const profile = await this.prisma.userProfile.findUnique({
       where: { user_id: userId },
       select: { goal_type: true },
