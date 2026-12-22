@@ -99,17 +99,29 @@ export function makeWorld(
   type W = { where?: Record<string, unknown> };
   const where = <R extends object>(xs: R[], w: W['where']) =>
     xs.filter((r) => matches(fakeOf<Record<string, unknown>>(r), w));
+  // EXERCISE-HISTORY-2-BE: the names one person saved sets with, then the text asked for or one of those names. These
+  // rows hold no saved id, so an id finds none of them.
+  type Named = { exercise_name?: { contains?: string; in?: string[] } };
+  const setsOf = (workout: W['where']) =>
+    where(
+      rows.exerciseSets.map((r) => ({ ...r, ...r.workout })),
+      workout,
+    );
+  const named = (r: { exercise_name: string }, { exercise_name: n }: Named) =>
+    (n?.contains !== undefined &&
+      r.exercise_name.toLowerCase().includes(n.contains.toLowerCase())) ||
+    (n?.in ?? []).includes(r.exercise_name);
   p.exerciseSet = {
-    findMany: jest.fn(
-      async (a: { where: { exercise_name: { contains: string }; workout: W['where'] } }) =>
-        where(
-          rows.exerciseSets.map((r) => ({ ...r, ...r.workout })),
-          a.where.workout,
-        )
-          .filter((r) =>
-            r.exercise_name.toLowerCase().includes(a.where.exercise_name.contains.toLowerCase()),
-          )
-          .sort((x, y) => +y.workout.date - +x.workout.date),
+    groupBy: jest.fn(async (a: { where: { workout: W['where'] } }) =>
+      setsOf(a.where.workout).map((r) => ({
+        exercise_name: r.exercise_name,
+        exercise_external_id: null,
+      })),
+    ),
+    findMany: jest.fn(async (a: { where: Named & { OR?: Named[]; workout: W['where'] } }) =>
+      setsOf(a.where.workout)
+        .filter((r) => (a.where.OR ?? [a.where]).some((n) => named(r, n)))
+        .sort((x, y) => +y.workout.date - +x.workout.date),
     ),
   };
   p.romanClientNote = { findMany: jest.fn(async (a: W) => where(rows.notes, a.where)) };
