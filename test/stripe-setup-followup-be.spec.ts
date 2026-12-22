@@ -450,11 +450,19 @@ function payoutEvent(id: string, type: 'payout.failed' | 'payout.canceled', payo
 
 describe('STRIPE-SETUP-FOLLOWUP-BE G3: a different failed payout of the same coach alerts again', () => {
   it.each([
-    ['payout.failed', 'payout_failed', 'failed'],
-    ['payout.canceled', 'payout_canceled', 'was canceled'],
+    [
+      'payout.failed',
+      'payout_failed',
+      'Bank payout failed: $50.00 did not reach your bank. This bank account cannot take payouts. Add a different bank account in Stripe.',
+    ],
+    [
+      'payout.canceled',
+      'payout_canceled',
+      'Bank payout was canceled: $50.00 did not reach your bank. Reason: account_closed: The bank account has been closed..',
+    ],
   ] as const)(
     '%s for payout A alerts once; the same outcome for payout B alerts once more, naming B',
-    async (type, alertEvent, verb) => {
+    async (type, alertEvent, body) => {
       const { billing, notifications } = payoutWorld();
 
       await billing.handleEvent(payoutEvent('evt_test_g3_a', type, 'po_test_a'));
@@ -474,7 +482,7 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G3: a different failed payout of the same coa
         expect.objectContaining({
           user_id: COACH,
           kind: NotificationKind.COACH_ALERT,
-          body: `Bank payout ${verb}: $50.00 did not reach your bank. Reason: account_closed: The bank account has been closed..`,
+          body,
           payload: expect.objectContaining({
             event: alertEvent,
             stripe_payout_id: 'po_test_b',
