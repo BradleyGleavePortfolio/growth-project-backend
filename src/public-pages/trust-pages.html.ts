@@ -97,9 +97,10 @@ export const COMMUNITY_VISIBILITY_TEXT =
 // and no way to leave such a space. An author's delete hides a post, a group message and a
 // photo's caption (softDelete, softDeleteImage) and keeps the words until the account deletion
 // (account-deletion.manifest.ts); it erases the photo and recording files and the shared win.
-// A message deleted in the coaching chat loses its words at once (message-actions.service.ts).
+// A message deleted in the coaching chat loses its words at once (message-actions.service.ts), but a
+// copy can stay: the coach's daily brief (CoachBrief), and AI drafts (AiActionDraft, AIDraft).
 export const COMMUNITY_DELETE_TEXT =
-  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased, and so are the words of a message you delete in a coaching chat.';
+  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.';
 // The review queue (community-moderation.service.ts listFlagged): the coach and the TGP team;
 // in a public space also the coach and team who run it (listForRuleDReader).
 export const COMMUNITY_REPORT_TEXT =
@@ -278,8 +279,9 @@ function privacyContent(): TrustPageContent {
           // The nightly score: src/coach/coach-effectiveness.service.ts (three parts).
           // The setup answers: src/coach/consultation. Name and business name stand on the
           // invite page (src/invite-landing), name, photo and bio on the package's web page
-          // (src/storefront/pay-page.html.ts).
-          'If you coach — your answers to the coach setup questions, such as your business name, bio and specialties (anyone with your invite link or a link to one of your packages can see your name, photo, business name and bio); the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish their first 90 days and message with you. The app does not show it; the TGP team can see it, and you can ask us for yours.',
+          // (src/storefront/pay-page.html.ts), headline and specialties on the card behind an
+          // invite code (src/invite-codes, previewCode).
+          'If you coach — your answers to the coach setup questions, such as your business name, bio and specialties (anyone with your invite link or a link to one of your packages can see your name, photo, business name, headline, bio and specialties); the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish their first 90 days and message with you. The app does not show it; the TGP team can see it, and you can ask us for yours.',
           'Payments — card details are entered into Stripe’s checkout and are collected by Stripe. We receive and store payment status, amounts, currency, the package or subscription purchased, refunds, invoices, billing email, and your card brand, last four digits and expiry month. For coaches we also store Stripe payout status and amounts, the bank name and last four digits of the payout account, and AI-credit balances and spending. We never receive or store full card or bank account numbers.',
           'Support — emails you send us.',
           'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached. The analytics events include when you open or start a checkout and, for coaches, invoice amounts.',
@@ -396,8 +398,9 @@ function privacyContent(): TrustPageContent {
           'Roman’s summary of a coach’s methods — kept with the head coach’s account until that account is deleted.',
           'Food search results — 24 hours in our cache.',
           'Payment, invoice and tax records — as long as the law requires.',
-          // guest-checkout.service.ts PII_RETENTION_MS, guest-checkout-pii-scrub.service.ts.
-          'Details from a web purchase you did not finish — up to 13 months.',
+          // guest-checkout.service.ts PII_RETENTION_MS, guest-checkout-pii-scrub.service.ts. Stripe:
+          // the billing details of every Pay (pay-page.html.ts) and the customer of a plan or trial.
+          'Details from a web purchase you did not finish — up to 13 months in our records. If you pressed Pay, Stripe keeps its own copy, which you can ask us to delete.',
           'Security and audit logs — as long as needed to protect the service and meet legal duties.',
           'Backups — database backups and copies are never kept more than six months after a confirmed deletion request. Copies of the database made before an update to the service are deleted 30 days after the update is verified, and never kept beyond 90 days.',
           'Error reports in Sentry — 90 days.',
@@ -451,7 +454,7 @@ function privacyContent(): TrustPageContent {
         ],
         paragraphs: [],
         closing: [
-          `To exercise any right, email ${SUPPORT_EMAIL} from the address on your account. No account? If a coach invited you, or you left details on a coach’s web page, email us from that address. We may ask you to confirm your identity, we never require you to create a new account, and we respond within 30 days. Where privacy laws give you more rights (for example in Washington, California, the UK or the EEA), we honour them. If we decline a request you can appeal, as described in the Consumer Health Data Privacy Policy.`,
+          `To exercise any right, email ${SUPPORT_EMAIL} from the address on your account. No account? If a coach invited you, you left details on a coach’s web page, or you started a purchase on the web, email us from that address. We may ask you to confirm your identity, we never require you to create a new account, and we respond within 30 days. Where privacy laws give you more rights (for example in Washington, California, the UK or the EEA), we honour them. If we decline a request you can appeal, as described in the Consumer Health Data Privacy Policy.`,
         ],
       },
       {
