@@ -906,6 +906,14 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
       `EF ${word(492, 'y')}`,
     ],
     [
+      'split: 500, one over uses the brandName alone, the maker inside it',
+      'RICE',
+      'Acme',
+      `ACME ${word(495)}`,
+      `ACME ${word(495)}`,
+      'ZZ',
+    ],
+    [
       'filler: a pack name that says there is none',
       'PINEAPPLE',
       'Dole Packaged Foods, LLC',
