@@ -122,8 +122,7 @@ export class ConnectController {
   private mapStripeError(err: unknown): HttpException {
     if (err instanceof HttpException) return err;
     if (err instanceof StripeConnectApiError) {
-      const status =
-        err.httpStatus >= 400 && err.httpStatus < 600 ? err.httpStatus : 502;
+      const status = err.httpStatus >= 400 && err.httpStatus < 600 ? err.httpStatus : 502;
       return new HttpException(
         {
           error: 'STRIPE_CONNECT_ERROR',
