@@ -38,7 +38,8 @@ import { NotificationsService } from './notifications.service';
  *                                    the List-Unsubscribe target (RFC 8058: the mail
  *                                    app POSTs "List-Unsubscribe=One-Click"), and the
  *                                    confirm page's button.
- * The token alone names the user (see digest-links.ts); nothing else is read.
+ * The token alone names the user (see digest-links.ts). For a deleted account
+ * nothing is written, and the page is the same.
  */
 @ApiTags('public-pages')
 @Controller()
@@ -69,16 +70,13 @@ export class DigestUnsubscribeController {
     const check = verifyUnsubscribeToken(token);
     if (!check.ok) return this.refuse(res, check.reason, token);
     const field = UNSUBSCRIBE_KINDS[check.kind];
-    await this.notifications.updatePreferences(
-      check.userId,
-      { [field]: false },
-      {
-        ip: req.ip ?? null,
-        userAgent: req.headers['user-agent'] ?? null,
-        actorRole: 'email_unsubscribe_link',
-      },
-    );
-    this.logger.log(`email unsubscribe: user=${check.userId} kind=${check.kind}`);
+    const saved = await this.notifications.turnEmailOff(check.userId, field, {
+      ip: req.ip ?? null,
+      userAgent: req.headers['user-agent'] ?? null,
+      actorRole: 'email_unsubscribe_link',
+    });
+    if (saved) this.logger.log(`email unsubscribe: user=${check.userId} kind=${check.kind}`);
+    // The same answer either way: the page never tells that an account is deleted.
     return this.send(res, HttpStatus.OK, 'done', check.kind);
   }
 
