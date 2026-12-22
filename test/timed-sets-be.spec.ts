@@ -330,8 +330,8 @@ describe('the AI writers keep seconds', () => {
     ).toThrow();
   });
 
-  it('the AI program: a row the model marks seconds keeps it; no unit or any other reads reps', () => {
-    const day = (unit?: unknown) => ({
+  it('the AI program: a row the model marks seconds keeps it; no unit or any other reads as our list has it, else reps', () => {
+    const day = (unit?: unknown, name = 'Plank') => ({
       weeks: 1,
       days_per_week: 1,
       days: [
@@ -343,8 +343,8 @@ describe('the AI writers keep seconds', () => {
           duration_estimate_minutes: 30,
           exercises: [
             {
-              exercise_external_id: 'plank',
-              name: 'Plank',
+              exercise_external_id: 'x',
+              name,
               order: 1,
               sets: 3,
               reps_or_duration_seconds: 45,
@@ -357,8 +357,11 @@ describe('the AI writers keep seconds', () => {
     });
     const unitIn = (raw: unknown) => WorkoutProgramPrompt.validate(raw).days[0].exercises[0].unit;
     expect(unitIn(day('seconds'))).toBe('seconds');
-    expect(unitIn(day())).toBe('reps');
-    expect(unitIn(day('minutes'))).toBe('reps');
+    // OWN-LIST-BE: our list says a plank is held for seconds.
+    expect(unitIn(day())).toBe('seconds');
+    expect(unitIn(day('minutes'))).toBe('seconds');
+    expect(unitIn(day('reps'))).toBe('reps');
+    expect(unitIn(day(undefined, 'My Own Move'))).toBe('reps');
     expect(WorkoutProgramPrompt.system).toContain('"unit": "reps" | "seconds"');
   });
 });

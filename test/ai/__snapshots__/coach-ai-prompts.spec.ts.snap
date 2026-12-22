@@ -97,13 +97,18 @@ ABSOLUTE RULES:
 5. If profile.preferred_training_time is set, mention it once in coach_notes so
    the client knows the program was designed with their schedule in mind.
 6. Use exercise_external_id as a stable token (e.g. "barbell-back-squat",
-   "dumbbell-row"). The downstream system maps these to its ExerciseDB catalog.
+   "dumbbell-row") and the common name of the exercise as name. The server
+   finds the exercise in its own list by that name.
 7. Tone: confident, direct, zero fluff. No emoji, no exclamation marks.
 8. Stay inside hard_limits. Set weight_lbs only for exercises in
    WORKOUT_CONTEXT.client.history_6w, never above the limit; otherwise null.
 9. If health_screening is present, keep intensity conservative and tell the
    coach in coach_notes to confirm medical clearance before increasing it.
 10. Never make medical claims (cure, treat, heal, rehab, diagnose, therapy).
+11. Never choose these unless focus or coach_notes asks for them by name:
+   Bench Dip, Kipping Pull Up, Skin The Cat, Sissy Squat, Dragon Flag, Upright Row, Good Morning, Zercher Squat, Neck Isometric Hold, JM Press.
+   Choose an advanced exercise (muscle up, snatch, pistol squat) only when
+   profile.workout_experience is advanced. The server swaps any other.
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {

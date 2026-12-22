@@ -593,7 +593,6 @@ const LEGACY_EXCEPTION_TEXT: Readonly<Record<string, number>> = {
   'src/diagnostic/ai-roadmap.service.ts': 1,
   'src/diagnostic/diagnostic.service.ts': 1,
   'src/exercise-catalog/exercise-video-provider.service.ts': 11,
-  'src/exercise-library/exercise-library.service.ts': 1,
   'src/filters/http-exception.filter.ts': 1,
   'src/first-win/first-win.service.ts': 1,
   'src/food/food.service.ts': 1,

@@ -1,8 +1,7 @@
 /**
- * Unit tests for ExerciseLibraryService.
+ * Unit tests for ExerciseLibraryService: one exercise by an outside id.
  * The HTTP client (fetch) is mocked via jest.spyOn so no real network calls
- * are made.  Redis is not injected — the service falls back to the in-memory
- * LRU cache automatically.
+ * are made.  Everything else is in test/exercise-own-list.spec.ts.
  */
 
 import { Test, TestingModule } from '@nestjs/testing';
@@ -44,7 +43,6 @@ describe('ExerciseLibraryService', () => {
             get: (key: string) => {
               if (key === 'EXERCISEDB_API_KEY') return 'test-key';
               if (key === 'EXERCISEDB_API_HOST') return undefined; // use default
-              if (key === 'REDIS_URL') return undefined; // no Redis
               return undefined;
             },
           },
@@ -53,52 +51,10 @@ describe('ExerciseLibraryService', () => {
     }).compile();
 
     service = module.get<ExerciseLibraryService>(ExerciseLibraryService);
-    // Bypass Redis init (onModuleInit would attempt a connection)
-    await service.onModuleInit();
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
-  });
-
-  describe('searchExercises', () => {
-    it('returns paginated results for a name query', async () => {
-      const mockFetchSpy = mockFetch([MOCK_EXERCISE, MOCK_EXERCISE, MOCK_EXERCISE]);
-
-      const result = await service.searchExercises({ q: 'bench press', limit: 2 });
-
-      expect(mockFetchSpy).toHaveBeenCalledTimes(1);
-      const calledUrl = mockFetchSpy.mock.calls[0][0] as string;
-      expect(calledUrl).toContain('/exercises/name/bench%20press');
-
-      expect(result.items).toHaveLength(2);
-      expect(result.total).toBe(3);
-      expect(result.nextCursor).not.toBeNull();
-    });
-
-    it('serves subsequent requests from cache without calling fetch', async () => {
-      const spy = mockFetch([MOCK_EXERCISE]);
-      await service.searchExercises({ q: 'bench press', limit: 10 });
-      await service.searchExercises({ q: 'bench press', limit: 10 });
-
-      expect(spy).toHaveBeenCalledTimes(1); // second call hits cache
-    });
-
-    it('filters by muscleGroup when q is absent', async () => {
-      const spy = mockFetch([MOCK_EXERCISE]);
-      await service.searchExercises({ muscleGroup: 'chest', limit: 10 });
-
-      expect(spy.mock.calls[0][0]).toContain('/exercises/bodyPart/chest');
-    });
-
-    it('returns empty page when API returns empty array', async () => {
-      mockFetch([]);
-      const result = await service.searchExercises({ q: 'nonexistent' });
-
-      expect(result.items).toHaveLength(0);
-      expect(result.total).toBe(0);
-      expect(result.nextCursor).toBeNull();
-    });
   });
 
   describe('getExerciseById', () => {
