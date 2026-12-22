@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { randomBytes } from 'crypto';
 import { Public } from '../common/decorators/public.decorator';
+import { appDownloadUrl } from '../common/store-links';
 import { InviteLandingService, landingPlatformFromUserAgent } from './invite-landing.service';
 import { LoginThrottleResetService, extractIp } from '../throttler/login-throttle-reset.service';
 
@@ -84,21 +85,18 @@ export class InviteLandingController {
       return;
     }
 
-    const base =
-      process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join';
+    const base = process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join';
     // tgp:// is the custom scheme the app registers; it opens the installed
     // app on CreateAccount with the code filled in (or stores the code for a
     // signed-in user). The universal link (base/<code>) is the URL coaches
     // share; when a visitor sees this page the OS already declined to open
     // the app for it, so it is not offered again as a button (B-LINKS-123).
     const deepLink = `tgp://join/${code}`;
-    // Until the App Store listing exists, APP_STORE_URL points at the durable
-    // /download/ios status page. The old unset fallback (`.../id0`) was a
-    // dead App Store link; fall back to the status page on the same host.
-    const appStore = process.env.APP_STORE_URL || `${publicOrigin(base)}/download/ios`;
-    const playStore =
-      process.env.PLAY_STORE_URL ||
-      'https://play.google.com/store/apps/details?id=com.growthproject.app';
+    // Without a usable setting both buttons lead to our own download pages on
+    // the same host, which send a person on once the listing is set.
+    const origin = publicOrigin(base);
+    const appStore = appDownloadUrl('ios', process.env.APP_STORE_URL, origin);
+    const playStore = appDownloadUrl('android', process.env.PLAY_STORE_URL, origin);
     const androidPackage =
       (process.env.ANDROID_PACKAGE_NAME ?? '').trim() || 'com.growthproject.app';
     const nonce = landingNonce();

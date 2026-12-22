@@ -7,14 +7,14 @@ shipping a new universal-link config.
 
 ## Routes
 
-| Method | Path | Auth | Response |
-| --- | --- | --- | --- |
-| GET | `/join/:code` | public | `text/html` landing |
-| GET | `/invite/:code` | public | `text/html` landing (alias of `/join/:code`) |
-| GET | `/api/invite/:code/preview` | public | `application/json` preview (existing route) |
-| POST | `/api/auth/validate-invite-code` | public | `application/json` preview (existing route) |
-| POST | `/api/auth/attach-invite-code` | JWT | atomic attach (existing route) |
-| POST | `/api/auth/signup-with-code` | public | register + attach (existing route) |
+| Method | Path                             | Auth   | Response                                     |
+| ------ | -------------------------------- | ------ | -------------------------------------------- |
+| GET    | `/join/:code`                    | public | `text/html` landing                          |
+| GET    | `/invite/:code`                  | public | `text/html` landing (alias of `/join/:code`) |
+| GET    | `/api/invite/:code/preview`      | public | `application/json` preview (existing route)  |
+| POST   | `/api/auth/validate-invite-code` | public | `application/json` preview (existing route)  |
+| POST   | `/api/auth/attach-invite-code`   | JWT    | atomic attach (existing route)               |
+| POST   | `/api/auth/signup-with-code`     | public | register + attach (existing route)           |
 
 The two HTML routes are mounted **outside** the `/api` global prefix (see
 `src/main.ts` `setGlobalPrefix exclude`) so they match the universal-link
@@ -76,12 +76,12 @@ listing. Set the real listing URLs as Fly secrets once the stores are live.
 
 ## Configuration
 
-| Env var | Default | Purpose |
-| --- | --- | --- |
-| `PUBLIC_INVITE_BASE_URL` | `https://app.tgp.com/join` | universal-link base used to build CTA hrefs and to mint default invite-link URLs in `GET /coaches/me/invite-link` |
-| `PUBLIC_WEB_SIGNUP_URL` | `PUBLIC_INVITE_BASE_URL` | "Continue without a code" target on the invite-unavailable page |
-| `APP_STORE_URL` | `<invite host>/download/ios` | iOS App Store listing URL |
-| `PLAY_STORE_URL` | placeholder | Google Play listing URL |
+| Env var                  | Default                          | Purpose                                                                                                           |
+| ------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_INVITE_BASE_URL` | `https://app.tgp.com/join`       | universal-link base used to build CTA hrefs and to mint default invite-link URLs in `GET /coaches/me/invite-link` |
+| `PUBLIC_WEB_SIGNUP_URL`  | `PUBLIC_INVITE_BASE_URL`         | "Continue without a code" target on the invite-unavailable page                                                   |
+| `APP_STORE_URL`          | `<invite host>/download/ios`     | iOS App Store listing URL                                                                                         |
+| `PLAY_STORE_URL`         | `<invite host>/download/android` | Google Play listing URL                                                                                           |
 
 These are read on every request — change them as Fly secrets without a
 redeploy.
