@@ -178,7 +178,10 @@ it attaches to Node's `http` module before any request arrives).
   event identifiers, release/environment, and allowlisted application tags
   (including request correlation and the HTTP route template). Automatically
   enriched request URLs, queries, headers, bodies, transaction names, breadcrumbs,
-  contexts, users and extras are not forwarded on these error events.
+  contexts and users are not forwarded on these error events. Extras are dropped
+  too, except the row ids and words listed by name in `money-alert-fields.ts`;
+  a fingerprint passes only when all its parts are on that list (the money
+  alerts, `docs/runbooks/money-alerts.md`).
   This boundary does not sanitize arbitrary exception/message text, source
   context in stack frames, sampled transactions/spans, or attachments. It is
   not a claim of universal telemetry privacy; those surfaces require separate
