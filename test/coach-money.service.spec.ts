@@ -701,8 +701,18 @@ describe('PF-5-BE: Money tells card tries apart from reminders, and unpaid stays
   // every row sends the unknown form and the phone shows no "Try n of m".
   it.each([
     ['one failure, reminder step 3 (step is not a try)', dunning(), 0, 0],
-    ["Stripe's invoice attempt count is a schedule counter, not tries", dunning({ last_attempt_number: 3 }), 0, 0],
-    ['no bank try known (a refund or dispute hold)', dunning({ failure_count: 0, last_failure_reason: 'charge_refunded' }), 0, 0],
+    [
+      "Stripe's invoice attempt count is a schedule counter, not tries",
+      dunning({ last_attempt_number: 3 }),
+      0,
+      0,
+    ],
+    [
+      'no bank try known (a refund or dispute hold)',
+      dunning({ failure_count: 0, last_failure_reason: 'charge_refunded' }),
+      0,
+      0,
+    ],
     ['no dunning row', null, 0, 0],
   ])('%s', async (_label, d, attempt, max) => {
     const p = buildPrisma();
@@ -729,8 +739,16 @@ describe('PF-5-BE: Money tells card tries apart from reminders, and unpaid stays
   it.each([
     ['unpaid with an earlier paid slice', { status: 'unpaid' }, 'failed'],
     ['past_due with an earlier paid slice', { status: 'past_due' }, 'failed'],
-    ['unpaid, fully refunded', { status: 'unpaid', refunds: [{ amount_cents: 4900, status: 'succeeded' }] }, 'refunded'],
-    ['unpaid, open dispute', { status: 'unpaid', disputes: [{ status: 'needs_response', amount_cents: 4900 }] }, 'disputed'],
+    [
+      'unpaid, fully refunded',
+      { status: 'unpaid', refunds: [{ amount_cents: 4900, status: 'succeeded' }] },
+      'refunded',
+    ],
+    [
+      'unpaid, open dispute',
+      { status: 'unpaid', disputes: [{ status: 'needs_response', amount_cents: 4900 }] },
+      'disputed',
+    ],
     ['canceled with no paid slice', { status: 'canceled', splits: [] }, 'canceled'],
   ])('charge state: %s', async (_label, over, state) => {
     const p = buildPrisma();
@@ -849,10 +867,17 @@ describe('C-641-3 — held from next sale (seam for backend #627)', () => {
     const p = buildPrisma();
     expect(payeeRecoveryReader(p)).toBeNull();
     expect(await svc(p).heldFromNextSale(COACH, 'usd')).toBeNull();
+    // COACH-NET-BE: the summary's net reads the same table, with the sale each debt is for.
+    const row = {
+      id: 'pr-1',
+      currency: 'usd',
+      created_at: new Date('2026-09-10T00:00:00Z'),
+      settlement: { purchase_id: 'p1', stripe_charge_id: 'ch_1', purchase: null },
+    };
     const findMany = jest.fn(async (_args?: unknown) => [
-      { amount_cents: 300, collected_cents: 100 },
-      { amount_cents: 1500, collected_cents: 0 },
-      { amount_cents: 200, collected_cents: 250 },
+      { amount_cents: 300, collected_cents: 100, ...row },
+      { amount_cents: 1500, collected_cents: 0, ...row },
+      { amount_cents: 200, collected_cents: 250, ...row },
     ]);
     const withModel = { ...p, payeeRecovery: { findMany } };
     expect(await svc(withModel).heldFromNextSale(COACH, 'usd')).toBe(1700);
@@ -1327,7 +1352,12 @@ describe('B-332-2 — every charge names the cadence it bills at (S-COACH-3)', (
     ['yearly', { interval: 'year', interval_count: 1 }, 'year', 1],
     [
       'combo package bills at the companion interval',
-      { interval: null, recurring_amount_cents: 2900, recurring_interval: 'week', recurring_interval_count: 2 },
+      {
+        interval: null,
+        recurring_amount_cents: 2900,
+        recurring_interval: 'week',
+        recurring_interval_count: 2,
+      },
       'week',
       2,
     ],
@@ -1359,7 +1389,12 @@ describe('B-332-2 — every charge names the cadence it bills at (S-COACH-3)', (
     const p = buildPrisma();
     await svc(p).listCharges(COACH, { status: 'all' });
     const sel = JSON.stringify(p.clientPurchase.findMany.mock.calls[0][0]);
-    for (const col of ['interval', 'interval_count', 'recurring_interval', 'recurring_interval_count']) {
+    for (const col of [
+      'interval',
+      'interval_count',
+      'recurring_interval',
+      'recurring_interval_count',
+    ]) {
       expect(sel).toContain(`"${col}":true`);
     }
   });
