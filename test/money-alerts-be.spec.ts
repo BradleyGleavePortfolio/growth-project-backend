@@ -317,6 +317,15 @@ describe('nothing else gets out with them', () => {
     expect((await events())[0]).not.toHaveProperty('extra');
   });
 
+  it('b6 one of our ids in capitals is the same id: it passes, in the fingerprint too', async () => {
+    const id = EXTRA.toUpperCase();
+    alert({ extra: { paid_twice_id: id }, fingerprint: ['one-time-paid-twice', id] });
+    expect((await events())[0]).toMatchObject({
+      extra: { paid_twice_id: id },
+      fingerprint: ['one-time-paid-twice', id],
+    });
+  });
+
   it('b5 a database failure keeps its closed form: no fingerprint, no ids', async () => {
     const failed = new Prisma.PrismaClientValidationError('private', { clientVersion: 'test' });
     Sentry.captureException(failed, {
@@ -404,5 +413,28 @@ describe('the list and the code stay together', () => {
 
   it('e2 both pages an alert can name are in the repository', () => {
     for (const page of [PAGE, REFUND_PAGE]) expect(existsSync(join(ROOT, page))).toBe(true);
+  });
+
+  // MONEY-ALERTS-2-BE: what the page tells a person to look for is what the server writes.
+  const text = (path: string) => readFileSync(join(ROOT, path), 'utf8').replace(/\s+/g, ' ');
+
+  it('e3 the page quotes how the transfer of a sale names the payment and the team share', () => {
+    const transfers = text('src/connect/fees/transfer-orchestrator.service.ts');
+    for (const words of ['TGP coach payout for charge', 'TGP head-coach split for purchase']) {
+      expect(transfers).toContain(`\`${words} \${`);
+      expect(text(PAGE)).toContain(`"${words}"`);
+    }
+  });
+
+  it('e4 the page names the two trial alerts, and the page it sends a person to has both', () => {
+    const [trials, setup] = [
+      'src/packages/trials/trial-conflict.service.ts',
+      'docs/stripe-setup.md',
+    ];
+    for (const code of ['TRIAL_CONFLICT_CANCEL_FAILING', 'TRIAL_CONFLICT_SUPERSEDED']) {
+      expect(text(trials)).toContain(`code: '${code}'`);
+      for (const page of [setup, PAGE]) expect(text(page)).toContain(`\`${code}\``);
+    }
+    expect(text(PAGE)).toContain('(../stripe-setup.md)');
   });
 });

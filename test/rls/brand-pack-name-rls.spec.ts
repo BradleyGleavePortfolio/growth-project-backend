@@ -4,6 +4,7 @@
  * loaded). The name on a pack finds its food, and so does its maker.
  * The fixture's KIRKLAND and WHOLE FOODS MARKET rows are left out of the list for their long name and their amounts,
  * so this file gives each a short name and the nutrients of a fixture food that is kept; their brands are USDA's own.
+ * BRAND-LOAD-2-BE: a list with odd cells and with names that say there is no brand goes the same way, --dry-run first.
  * Gate: TEST_DATABASE_URL (CI=true without it fails).
  */
 import { spawnSync } from 'child_process';
@@ -39,8 +40,21 @@ function run(command: string, args: string[]): string {
   return r.stdout;
 }
 
-/** The fixture's list, its KIRKLAND and WHOLE FOODS MARKET foods made ones the list keeps. */
-function buildList(): string {
+/** The loader, as a person runs it on this test's database. */
+const load = (list: string, flag: '--dry-run' | '--confirm') =>
+  run('node', [
+    '-r',
+    'ts-node/register/transpile-only',
+    'scripts/load-brand-foods.ts',
+    list,
+    '--database-url',
+    DB_URL,
+    flag,
+  ]);
+
+/** The fixture's list, its KIRKLAND and WHOLE FOODS MARKET foods made ones the list keeps; or a list of these foods
+ * in place of the fixture's USDA ones, each on the nutrients of a fixture food that is kept. */
+function buildList(own?: Record<string, unknown>[]): string {
   const dir = mkdtempSync(join(tmpdir(), 'brand-pack-name-rls-'));
   const [name] = readdirSync(join(FIXTURE, 'usda-branded'));
   const foods = readFileSync(join(FIXTURE, 'usda-branded', name), 'utf8')
@@ -49,11 +63,15 @@ function buildList(): string {
     .map((l) => JSON.parse(l.replace(/,\s*$/, '')) as UsdaFood);
   const kept = foods.find((f) => f.fdcId === 577616) as UsdaFood & { foodNutrients: unknown };
   const short: Record<number, string> = { 2487074: 'EUROPEAN COOKIES', 2425895: 'CHICKEN DIP' };
-  const lines = foods.map((f) =>
-    JSON.stringify(
-      short[f.fdcId] ? { ...f, description: short[f.fdcId], foodNutrients: kept.foodNutrients } : f,
-    ),
-  );
+  const lines = own
+    ? own.map((f) => JSON.stringify({ ...kept, gtinUpc: undefined, ...f }))
+    : foods.map((f) =>
+        JSON.stringify(
+          short[f.fdcId]
+            ? { ...f, description: short[f.fdcId], foodNutrients: kept.foodNutrients }
+            : f,
+        ),
+      );
   mkdirSync(join(dir, 'usda'));
   writeFileSync(join(dir, 'usda', name), `${lines.join('\n')}\n`);
   const out = join(dir, 'list.jsonl.gz');
@@ -67,13 +85,7 @@ function buildList(): string {
     const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     let loaded = '';
     beforeAll(() => {
-      const args = [buildList(), '--database-url', DB_URL, '--confirm'];
-      loaded = run('node', [
-        '-r',
-        'ts-node/register/transpile-only',
-        'scripts/load-brand-foods.ts',
-        ...args,
-      ]);
+      loaded = load(buildList(), '--confirm');
     }, STEP_MS);
     afterAll(() => prisma.$disconnect());
 
@@ -93,6 +105,47 @@ function buildList(): string {
     ])('"%s" finds %s', async (typed, key) => {
       expect((await searchBrandFoods(prisma, typed)).map((r) => r.source_key)).toEqual([key]);
     });
+
+    it(
+      'a list with odd cells and names that say there is no brand: --dry-run writes nothing, then it loads',
+      async () => {
+        const usda = (n: number, more: object) => ({
+          fdcId: 9200000 + n,
+          brandOwner: 'Acme',
+          ...more,
+        });
+        const list = buildList([
+          usda(1, { description: 'PURE COCOA PROTEIN BAR', brandName: 'PURE PROTEIN' }),
+          usda(2, { description: 'ZERO\u0000NUTS', brandName: 'GOLD\u0000LEAF \ud83c' }),
+          usda(3, { description: 'PLAIN NUTS', brandName: 365, subbrandName: ['X'] }),
+          // Names no person will put into NO_BRAND; then a maker that is in it (BRAND-LOAD-3-BE).
+          usda(4, { description: 'LONE NUTS', brandName: 'NO TEST BRAND', brandOwner: 'TEST N/A' }),
+          usda(5, { description: 'BARE NUTS', brandName: 'N.A.', brandOwner: 'N/A' }),
+        ]);
+        const own = () =>
+          prisma.brandFood.count({ where: { source_key: { contains: ':920000' } } });
+        const dry = load(list, '--dry-run');
+        expect(dry).toMatch(/file: 17 rows checked \(5 usda-branded, 12 off\)/);
+        expect(dry).toMatch(/dry run: 6 new, 11 already in brand_foods; .*; nothing written/);
+        expect(await own()).toBe(0);
+        expect(load(list, '--confirm')).toMatch(/loaded: 6 inserted, 0 updated, 11 unchanged/);
+        expect(await own()).toBe(5);
+        const found = async (typed: string) =>
+          (await searchBrandFoods(prisma, typed)).map((r) => [r.source_key, r.name, r.brand]);
+        expect(await found('pure protein')).toEqual([
+          ['usda-branded:9200001', 'PURE COCOA PROTEIN BAR', 'PURE PROTEIN, Acme'],
+        ]);
+        expect(await found('goldleaf')).toEqual([
+          ['usda-branded:9200002', 'ZERONUTS', 'GOLDLEAF, Acme'],
+        ]);
+        expect(await found('plain nuts')).toEqual([['usda-branded:9200003', 'PLAIN NUTS', 'Acme']]);
+        expect(await found('lone nuts')).toEqual([
+          ['usda-branded:9200004', 'LONE NUTS', 'NO TEST BRAND, TEST N/A'],
+        ]);
+        expect(await found('bare nuts')).toEqual([['usda-branded:9200005', 'BARE NUTS', 'N.A.']]);
+      },
+      STEP_MS,
+    );
 
     it('a pack name split in two (KIRKLAND, SIGNATURE): "costco" and "kirkland signature" both find its row', async () => {
       const keys = async (typed: string) =>
