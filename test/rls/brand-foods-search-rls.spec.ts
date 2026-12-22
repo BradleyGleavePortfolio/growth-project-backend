@@ -3,7 +3,9 @@
  * with the shared catalog production holds and real rows of the brand list (test/fixtures/brand-foods-search).
  *   P1 the 100 plain foods of test/food-score/foods.json: with the list loaded the same requests go out and a plain
  *      food keeps first place; P2 the same with both outside sources refusing; P3 a brand's food the catalog holds
- *      keeps the first place it has without the list, before and after one log of a list row;
+ *      keeps the first place it has without the list, before and after one log of a list row; P4 a small word and a
+ *      count in front, P5 a last word half typed, as the phone asks: today's first food; P6 the small words the service
+ *      knows are the ones Postgres drops;
  *   B1 both sources refusing: a brand's and a store's food is found first; B2 "market pantry" and "fairlife protien
  *      shake"; B3 a plain food typed as a chain sells it too; B4 odd input is only words;
  *   L1 a found list food is stored and read back; L2 saves at once store one row; L3 another member's own food with the
@@ -18,9 +20,10 @@ import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { brotliDecompressSync } from 'zlib';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { loadUsdaFoods, parseUsdaFoods } from '../../scripts/load-usda-foods';
 import { searchBrandFoods } from '../../src/brand-foods/brand-foods.read';
+import * as food from '../../src/food/food.service';
 import { FoodService, type FoodResult } from '../../src/food/food.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { emptyList, loadListRows } from '../fixtures/brand-foods-search/list-rows';
@@ -348,6 +351,65 @@ const shown = (f?: FoodResult) =>
     },
     60_000,
   );
+
+  const asTyped: [string, string[]][] = [
+    [
+      'P4 a small word and a count in front name no food',
+      ['1 cup of cottage cheese', 'a banana', 'an avocado', 'a bagel'],
+    ],
+    [
+      'P5 the last word half typed, as the phone asks',
+      [
+        'chick fil a sandwi',
+        '80 20 ground bee',
+        'ground chic',
+        'tuna in wat',
+        'chobani vanilla greek yog',
+      ],
+    ],
+  ];
+  it.each(
+    asTyped.flatMap(([name, typed]) =>
+      (['empty', 'refuse'] as const).map((mode) => [name, mode, typed] as const),
+    ),
+  )(
+    '%s: the same first food with the list loaded (sources: %s)',
+    async (_name, mode, typed) => {
+      sources = mode;
+      const firsts = async () => {
+        const rows: [string, ReturnType<typeof shown>][] = [];
+        for (const q of typed) rows.push([q, shown(await firstOf(q))]);
+        return rows;
+      };
+      await emptyList(prisma);
+      const today = await firsts();
+      expect(today.every(([, f]) => f)).toBe(true);
+      await loadListRows(prisma);
+      expect(await firsts()).toEqual(today);
+    },
+    60_000,
+  );
+
+  it('P6 the small words the service knows are the ones the word search drops', async () => {
+    await loadListRows(prisma);
+    const known = [...(stub<{ SMALL_WORDS?: ReadonlySet<string> }>(food).SMALL_WORDS ?? [])].sort();
+    const dropped = async (words: Prisma.Sql) =>
+      (
+        await prisma.$queryRaw<{ w: string }[]>`
+          SELECT w FROM (${words}) t(w) WHERE to_tsquery('english', w || ':*')::text = '' ORDER BY w COLLATE "C"`
+      ).map((r) => r.w);
+    expect(await dropped(Prisma.sql`SELECT unnest(${known}::text[])`)).toEqual(known);
+    // Every word of the catalog and the list, at every letter it is typed with.
+    const typed = Prisma.sql`
+      SELECT DISTINCT left(w, n) FROM (
+        SELECT DISTINCT unnest(regexp_split_to_array(lower(name || ' ' || coalesce(brand, '')), '[^[:alnum:]]+')) w
+        FROM (SELECT name, brand FROM brand_foods
+              UNION ALL SELECT name, brand_or_restaurant FROM "FoodItem") f
+      ) x, generate_series(1, length(w)) n`;
+    const found = await dropped(typed);
+    expect(found.length).toBeGreaterThan(60);
+    expect(found.filter((w) => !known.includes(w))).toEqual([]);
+  }, 60_000);
 
   it('L5 a list food logged while its own product page answers stays a list row for everybody', async () => {
     sources = 'refuse';

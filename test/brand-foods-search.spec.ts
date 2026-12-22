@@ -121,12 +121,17 @@ const wordsOf = (text: unknown) =>
       .match(/[\p{L}\p{Nd}]+/gu) ?? []
   ).map((w) => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
 
+/** Some of the small words Postgres' word search drops from what is typed (all of them: the Postgres spec, P6). */
+const DROPPED = /^(an?|and|be|it|just|no|of|own|s|so|the|to|up|with)(:\*)?$/;
+
 /** What the brand list answers one statement: by key, or every typed word (a last "word:*" as a start). */
 function answerList(list: Json[], sql: Prisma.Sql): Json[] {
   if (/"source_key" = \?/.test(sql.sql))
     return list.filter((r) => sql.values.includes(r.source_key));
   const typed = sql.values.find((v) => typeof v === 'string');
-  const pieces = String(typed).split(' & ');
+  const pieces = String(typed)
+    .split(' & ')
+    .filter((p) => !DROPPED.test(p));
   return list.filter((r) => {
     const held = wordsOf(`${r.name} ${r.brand ?? ''}`);
     return pieces.every((p) =>
@@ -1565,6 +1570,146 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     );
   });
 
+  /**
+   * The phone searches while a member types (600 ms after a letter), so the last word is often half typed. The word
+   * search reads it as the start of a word, and reads no small word ("of", "with"); the row that is first today is read
+   * the same way. The rows are rows of the catalog, of USDA Branded and of the real list, and a few made up.
+   */
+  const asTyped: [string, string, 'USDA' | 'catalog', Food, Food[]][] = [
+    [
+      'the last word half typed',
+      "dave's killer brea",
+      'USDA',
+      starts[1][2],
+      [["Dave's killer bread", "Dave's", HUNDRED, 100, 70]],
+    ],
+    ['the last word half typed', 'cracker barrel chedd', 'USDA', starts[3][2], starts[3][3]],
+    ['the last word half typed', 'birds eye brocc', 'USDA', starts[4][2], starts[4][3]],
+    [
+      'the last word half typed',
+      'chick fil a sandwi',
+      'catalog',
+      ['CHICK-FIL-A, chicken sandwich', null, '1 sandwich', 187, 249],
+      [['Chick-Fil-A, Spicy Sandwich', 'Chick-Fil-A', HUNDRED, 100, 451]],
+    ],
+    [
+      'the last word half typed',
+      '80 20 ground bee',
+      'catalog',
+      ['Beef, ground, 80% lean meat / 20% fat, raw', null, HUNDRED, 100, 243],
+      [['80 20 Ground Beef Patties', 'Meijer', HUNDRED, 100, 301]],
+    ],
+    [
+      'the last word half typed',
+      'ground chic',
+      'catalog',
+      ['Chicken, ground, raw', null, '4 oz crumbled', 113, 143],
+      [['ground chicken', "Nature's Basket", HUNDRED, 100, 140]],
+    ],
+    [
+      'the last word half typed',
+      'past',
+      'catalog',
+      ['Pasta, dry', null, '2 oz dry (56g)', 56, 371],
+      [['PAST. FRZN CRABMEAT', 'PACKERS, Beaver Street Fisheries Inc.', '2 oz', 96, 62]],
+    ],
+    [
+      'two letters of the last word',
+      'a pl',
+      'catalog',
+      ['Plums, raw', null, '1 cup, sliced', 165, 46],
+      [['PL A PLUM BAR', 'Northpeak', '1 bar', 40, 345]],
+    ],
+    [
+      'a small word',
+      'a banana',
+      'catalog',
+      ['Banana, raw', null, '1 medium (118g)', 118, 89],
+      [['Pera banana', 'Frulla', HUNDRED, 100, 69]],
+    ],
+    [
+      'a small word',
+      'cup of coffee',
+      'USDA',
+      ['COFFEE K-CUP PODS', "Eight O'Clock Coffee", '1 K-Cup pod', 9.4, 0],
+      [
+        [
+          'LAYERS OF CRUSHED COOKIE CRUMBLES, COFFEE ICE CREAM AND FUDGE DESSERT CUPS, MISSISSIPPI MUD PIE',
+          "FRIENDLY'S",
+          '1 dessert cup',
+          172,
+          256,
+        ],
+      ],
+    ],
+    [
+      'a small word',
+      'stick of butter',
+      'USDA',
+      ['BUTTER STICKS, SALTED', 'Weis Markets, Inc.', '1 Tbsp', 14, 714],
+      [
+        [
+          'BLEND OF BUTTER TOFFEE PEANUTS, CAJUN SESAME STICKS & ALMONDS TRAIL MIX, CAJUN',
+          'GREAT VALUE',
+          '0.25 cup',
+          30,
+          533,
+        ],
+      ],
+    ],
+    [
+      'a small word on the way to a longer one ("be", "beef")',
+      '80 20 ground be',
+      'catalog',
+      ['Beef, ground, 80% lean meat / 20% fat, raw', null, HUNDRED, 100, 243],
+      [
+        ['80 20 Ground Beef', 'Signature Select', '4 Serving (112 g)', 112, 250],
+        ['80 20 GROUND BEEF PATTIES', 'Be Well Foods', '4 oz', 113, 250],
+      ],
+    ],
+    [
+      'a count in front',
+      '2 scrambled eggs',
+      'USDA',
+      ['Egg, whole, cooked, scrambled', '', '1 large', 61, 149],
+      [['IHOP, 2 Scrambled Eggs', 'IHOP', HUNDRED, 100, 221]],
+    ],
+    [
+      'a count in front',
+      "2 denny's boiled eggs",
+      'USDA',
+      ["EGGS, BOILED, DENNY'S STYLE", 'Northpeak', '2 eggs', 100, 155],
+      [["Denny's, 2 Eggs, Boiled", "Denny's", HUNDRED, 100, 155]],
+    ],
+    [
+      'an ending ("mixed", "mix")',
+      'mixed nuts',
+      'USDA',
+      ['NUT MIX, SALTED', 'Northpeak', '1/4 cup', 28, 600],
+      [['Mixed Nuts', 'Mixed Nuts', HUNDRED, 100, 600]],
+    ],
+    [
+      'words after the eighth, which no search reads',
+      "dave's killer bread 21 whole grains and seeds thin sliced",
+      'USDA',
+      ["DAVE'S KILLER BREAD, 21 WHOLE GRAINS AND SEEDS", 'Avb Corp.', '1 SLICE', 45, 267],
+      [['21 WHOLE GRAINS AND SEEDS', "DAVE'S KILLER BREAD, Avb Corp.", '1 SLICE', 28, 250]],
+    ],
+  ];
+  it.each(asTyped)(
+    '%s: "%s" starts with the %s row of today',
+    async (_why, typed, from, row, rows) => {
+      const today: Setup =
+        from === 'USDA'
+          ? { usda: [usdaRow(row)], off: 'refused' }
+          : { catalog: [catalogRow(row)], off: 'refused' };
+      expect(await first(today, typed)).toBe(`usda_${TODAY}`);
+      const a = ids(await search(setup({ ...today, list: rows.map(listed) }), typed));
+      expect(a).toEqual(expect.arrayContaining(['usda_90']));
+      expect(a[0]).toBe(`usda_${TODAY}`);
+    },
+  );
+
   it.each([
     ['land o lakes butter', 'BUTTER', "Land O'Lakes, Inc."],
     ["land o'lakes butter", 'BUTTER', 'LAND O LAKES'],
@@ -1573,11 +1718,15 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     ["dave's killer bread", 'WHITE BREAD', 'Daves Killer Bread'],
     ['kit kat bar', 'KITKAT, WAFER BAR', 'The Hershey Company'],
     ['cheezits', 'CHEEZ-IT, BAKED SNACK', 'Kellogg Company'],
+    ['cheezi', 'CHEEZ-IT, BAKED SNACK', 'Kellogg Company'],
     ['7 up', '7UP, LEMON LIME SODA', 'Keurig Dr Pepper'],
     ['ben and jerrys cherry garcia', 'CHERRY GARCIA ICE CREAM', "Ben & Jerry's"],
     ['haagen dazs creme brulee', 'Cr\u00e8me br\u00fbl\u00e9e ice cream', 'H\u00e4agen-Dazs'],
     ['oreo cookie', 'OREO, SANDWICH COOKIES', 'Mondelez Global LLC'],
     ['snack sandwiches', 'SNACK, HAM SANDWICH', 'Northpeak'],
+    ['iced tea lemon', 'ICE TEA, LEMON', 'Northpeak'],
+    ['whipping cream', 'WHIPPED CREAM', 'Northpeak'],
+    ['chopped salad kit', 'CHOP SALAD KIT', 'Northpeak'],
     ['costco protein bar', 'CRISPY PROTEIN BAR', 'Kirkland Signature'],
     ["sam's club trail mix", 'SWEET TRAIL MIX', 'Member\u2019s Mark'],
   ])('"%s" is held by "%s" of %s, however it is written', async (typed, name, brand) => {
@@ -1618,6 +1767,75 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
       'special k',
       ['SPECIAL CEREAL', 'Northpeak', '1 cup', 30, 380],
       ['SPECIAL K, CEREAL', 'Kellogg Company US', '1 cup', 31, 380],
+    ],
+    // A small word, a count in front or two letters at the end count when a listed row is written with them.
+    [
+      'just egg',
+      ['Egg white, raw', '', '1 large', 33, 52],
+      ['Just Egg', 'Eat Just', '3 tbsp', 46, 130],
+    ],
+    [
+      "nature's own bread",
+      ['ALL NATURE BREAD', 'Northpeak', '1 slice', 26, 260],
+      ['BREAD, HONEY OAT', "NATURE'S OWN, Flowers Foods, Inc.", '1 slice', 26, 269],
+    ],
+    [
+      'alani nu',
+      ['PURIFIED WATER', 'Alani Nutrition LLC', '12 fl oz', 355, 1],
+      ['Cherry Bomb', 'Alani Nu', '1 can', 355, 3],
+    ],
+    [
+      '7 up',
+      ['TURKEY, 93% LEAN, 7% FAT', 'Northpeak', '4 oz', 113, 150],
+      ['Lemon Lime Soda', '7 Up', '1 can', 355, 39],
+    ],
+    [
+      '5 gum',
+      ['GUM', 'Northpeak', '1 piece', 2, 300],
+      ['5 GUM, RAIN', 'Wrigley', '1 stick', 2, 300],
+    ],
+    [
+      '365 almond milk',
+      ['ALMOND DRINK WITH MILK', 'Northpeak', '1 cup', 240, 15],
+      ['365 ALMOND MILK', 'Whole Foods Market', '1 cup', 240, 15],
+    ],
+    // A number at the end or inside a word is what is asked for; only the last word is held by a word it starts.
+    [
+      'core power 42',
+      ['CORE POWER, VANILLA', 'fairlife', '1 bottle', 414, 41],
+      ['CORE POWER ELITE, 42 G PROTEIN', 'fairlife', '1 bottle', 414, 56],
+    ],
+    [
+      '5hour energy',
+      ['ENERGY DRINK', 'Northpeak', '1 can', 355, 45],
+      ['EXTRA STRENGTH 5HOUR ENERGY', 'Living Essentials', '1 bottle', 57, 7],
+    ],
+    [
+      'dr pepper zero',
+      ['PEPPER, ZERO', 'Northpeak', '1 can', 355, 1],
+      ['ZERO SUGAR SODA', 'Dr Pepper', '1 can', 355, 1],
+    ],
+    // "Fried" is not "fries", and "red" is not "rings", whatever the ending.
+    [
+      'northpeak waffle fries',
+      ['WAFFLE FRIED CHIPS', 'Northpeak', '1 bag', 43, 512],
+      ['NORTHPEAK, WAFFLE POTATO FRIES', 'Northpeak', '1 serving', 125, 330],
+    ],
+    [
+      'onion rings',
+      ['ONIONS, RED', 'Northpeak', '1 onion', 100, 40],
+      ['ONION RINGS', 'Northpeak', '6 rings', 85, 330],
+    ],
+    [
+      'ham sandwich',
+      ['HAMBURGER SANDWICH', 'Northpeak', '1 sandwich', 150, 250],
+      ['HAM & CHEESE SANDWICH', 'Northpeak', '1 sandwich', 150, 250],
+    ],
+    // Only Costco's own rows hold the store typed.
+    [
+      'costco protein bar',
+      ['PROTEIN BAR', 'Northpeak', '1 bar', 60, 380],
+      ['CRISPY PROTEIN BAR', 'Kirkland Signature', '1 bar', 60, 380],
     ],
   ])(
     '"%s": no row of today holds all the words, so the list row that does is first',
@@ -1735,6 +1953,59 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
       const after = setup({ ...live, catalog: [...catalog, ...before.stored] });
       expect(ids(await search(after, typed))).toEqual([first, 'stored-1']);
     });
+  });
+
+  it('a USDA food keeps the brand the list gave it, so the next member still finds it by that brand', async () => {
+    // The list writes the pack's brand and then the maker; the live page is stored with the maker alone.
+    const chili: Setup = {
+      list: [
+        listRow('usda-branded:501', 'CHUNKY BEEF CHILI', 'HORMEL CHILI, Hormel Foods Corporation', {
+          serving_description: '1 cup (236g)',
+          serving_size_grams: 236,
+        }),
+        listRow('off:0000000000072', 'Cilantro Lime Chili with Beans', 'Hormel Chili'),
+      ],
+      usda: 'refused',
+      off: 'refused',
+      usdaDetail: usdaFood(501, 'CHUNKY BEEF CHILI', 'Hormel Foods Corporation', {
+        brandName: 'HORMEL CHILI',
+        servingSize: 236,
+        servingSizeUnit: 'g',
+        householdServingFullText: '1 cup (236g)',
+      }),
+    };
+    const before = setup(chili);
+    expect(ids(await search(before, 'hormel chili'))).toEqual(['usda_501', 'off_0000000000072']);
+    const id = await before.service.resolveOrImportId('usda_501', VIEWER);
+    const after = setup({ ...chili, catalog: before.stored });
+    expect(ids(await search(after, 'hormel chili'))).toEqual([id, 'off_0000000000072']);
+  });
+
+  it("the food stored from its own page has the list's brand, and the page's when the list has none", async () => {
+    const brands = async (usda: string | null, off: string | null) => {
+      const s = setup({
+        ...live,
+        list: [
+          { ...BAR, brand: usda },
+          { ...OFF_BAR, brand: off },
+        ],
+      });
+      await s.service.resolveOrImportId('usda_501', VIEWER);
+      await s.service.lookupByBarcode('0012345678912', VIEWER);
+      return s.stored.map((r) => r.brand_or_restaurant);
+    };
+    expect(await brands('NORTHPEAK, Big Foods Company', 'Northpeak Bars')).toEqual([
+      'NORTHPEAK, Big Foods Company',
+      'Northpeak Bars',
+    ]);
+    expect(await brands(null, null)).toEqual(['Northpeak Foods', 'Northpeak']);
+  });
+
+  it('the list is asked for the code that was typed, whatever way the product page writes it', async () => {
+    const offDetail = offProduct('12345678912', 'Oat Bar', 'Northpeak');
+    const s = setup({ offDetail, list: [OFF_BAR] });
+    await s.service.resolveOrImportId('off_0012345678912', VIEWER);
+    expect(s.stored.map((r) => r.tags)).toEqual([[...offTags, 'truth:brand-list']]);
   });
 
   const live: Setup = {
