@@ -44,18 +44,18 @@ export const LEADERBOARD_NAME_REJECTED = {
 const SCORE_TTL_MS = 60 * 60 * 1_000; // 1 hour
 
 // Component weights must sum to 1.0.
-const W_CHECKIN   = 0.30;
-const W_WORKOUT   = 0.25;
-const W_MEAL      = 0.20;
+const W_CHECKIN = 0.3;
+const W_WORKOUT = 0.25;
+const W_MEAL = 0.2;
 const W_COACH_MSG = 0.15;
-const W_STREAK    = 0.10;
+const W_STREAK = 0.1;
 
 // Denominators / targets (all are "ideal" values for a 30-day window).
-const CHECKIN_DENOM   = 30;   // 1 check-in per day
-const WORKOUT_TARGET  = 12;   // ~3 workouts/week × 4 weeks
-const MEAL_DENOM      = 90;   // 3 meals/day × 30 days
-const COACH_MSG_DENOM = 10;   // 10 messages to coach in 30 days
-const STREAK_DENOM    = 30;   // 30-day streak = perfect
+const CHECKIN_DENOM = 30; // 1 check-in per day
+const WORKOUT_TARGET = 12; // ~3 workouts/week × 4 weeks
+const MEAL_DENOM = 90; // 3 meals/day × 30 days
+const COACH_MSG_DENOM = 10; // 10 messages to coach in 30 days
+const STREAK_DENOM = 30; // 30-day streak = perfect
 
 interface ScoreCacheEntry {
   score: number;
@@ -163,7 +163,7 @@ export class LeaderboardService {
       if (!member.show_on_leaderboard) continue;
       const score = await this.getCachedScore(member.id);
       scored.push({
-        userId:      member.id,
+        userId: member.id,
         displayName: this.resolveDisplayName(member),
         score,
       });
@@ -197,11 +197,11 @@ export class LeaderboardService {
       const prev = this.prevCache.get(item.userId);
       entries.push({
         rank,
-        userId:       item.userId,
-        displayName:  item.displayName,
+        userId: item.userId,
+        displayName: item.displayName,
         combinedScore: item.score,
-        weekDelta:    prev !== undefined ? item.score - prev : null,
-        isRequester:  item.userId === requesterId,
+        weekDelta: prev !== undefined ? item.score - prev : null,
+        isRequester: item.userId === requesterId,
       });
     }
 
@@ -210,10 +210,8 @@ export class LeaderboardService {
     // Build the explicit viewer object from the DB field.
     const viewer: LeaderboardViewer = {
       is_opted_in: requesterIsOptedIn,
-      rank:  requesterIsOptedIn ? (selfEntry?.rank ?? null) : null,
-      score: requesterIsOptedIn
-        ? (selfEntry?.combinedScore ?? null)
-        : requesterScoreForViewer,
+      rank: requesterIsOptedIn ? (selfEntry?.rank ?? null) : null,
+      score: requesterIsOptedIn ? (selfEntry?.combinedScore ?? null) : requesterScoreForViewer,
     };
 
     return {
@@ -227,21 +225,15 @@ export class LeaderboardService {
    * Opt a user in or out of the leaderboard.
    * Clears the cache on opt-out so a stale score is never served.
    */
-  async setOptIn(
-    userId: string,
-    enabled: boolean,
-    displayName?: string,
-  ): Promise<void> {
+  async setOptIn(userId: string, enabled: boolean, displayName?: string): Promise<void> {
     if (enabled && !checkCommunityText(displayName).allowed) {
       throw new UnprocessableEntityException(LEADERBOARD_NAME_REJECTED);
     }
     await this.prisma.user.update({
       where: { id: userId },
       data: {
-        show_on_leaderboard:      enabled,
-        leaderboard_display_name: enabled
-          ? (displayName?.trim() ?? null)
-          : null,
+        show_on_leaderboard: enabled,
+        leaderboard_display_name: enabled ? (displayName?.trim() ?? null) : null,
       },
     });
 
@@ -315,7 +307,7 @@ export class LeaderboardService {
     // Count distinct check-in signals in last 30 days.
     const checkinCount = await this.prisma.clientSignal.count({
       where: {
-        user_id:     userId,
+        user_id: userId,
         signal_type: 'checkin_streak',
         recorded_at: { gte: since },
       },
@@ -324,7 +316,7 @@ export class LeaderboardService {
     // Count workout_logged signals.
     const workoutCount = await this.prisma.clientSignal.count({
       where: {
-        user_id:     userId,
+        user_id: userId,
         signal_type: 'workout_logged',
         recorded_at: { gte: since },
       },
@@ -333,7 +325,7 @@ export class LeaderboardService {
     // Count meal_logged signals.
     const mealCount = await this.prisma.clientSignal.count({
       where: {
-        user_id:     userId,
+        user_id: userId,
         signal_type: 'meal_logged',
         recorded_at: { gte: since },
       },
@@ -342,24 +334,24 @@ export class LeaderboardService {
     // Count message_sent signals (client → coach).
     const msgCount = await this.prisma.clientSignal.count({
       where: {
-        user_id:     userId,
+        user_id: userId,
         signal_type: 'message_sent',
         recorded_at: { gte: since },
       },
     });
 
-    const checkinRate  = Math.min(checkinCount / CHECKIN_DENOM,   1.0);
-    const workoutRate  = Math.min(workoutCount / WORKOUT_TARGET,  1.0);
-    const mealRate     = Math.min(mealCount    / MEAL_DENOM,      1.0);
-    const coachMsgRate = Math.min(msgCount     / COACH_MSG_DENOM, 1.0);
-    const streakRate   = Math.min((currentStreak ?? 0) / STREAK_DENOM, 1.0);
+    const checkinRate = Math.min(checkinCount / CHECKIN_DENOM, 1.0);
+    const workoutRate = Math.min(workoutCount / WORKOUT_TARGET, 1.0);
+    const mealRate = Math.min(mealCount / MEAL_DENOM, 1.0);
+    const coachMsgRate = Math.min(msgCount / COACH_MSG_DENOM, 1.0);
+    const streakRate = Math.min((currentStreak ?? 0) / STREAK_DENOM, 1.0);
 
     const raw =
-      checkinRate  * W_CHECKIN   +
-      workoutRate  * W_WORKOUT   +
-      mealRate     * W_MEAL      +
+      checkinRate * W_CHECKIN +
+      workoutRate * W_WORKOUT +
+      mealRate * W_MEAL +
       coachMsgRate * W_COACH_MSG +
-      streakRate   * W_STREAK;
+      streakRate * W_STREAK;
 
     return Math.round(raw * 100);
   }
