@@ -12,11 +12,7 @@ import * as Handlebars from 'handlebars';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { ProviderFailure, describeFailure, providerErrorCode } from '../observability/log-pii';
-import {
-  EmailTemplateKey,
-  SendEmailInput,
-  SendEmailResult,
-} from './email.types';
+import { EmailTemplateKey, SendEmailInput, SendEmailResult } from './email.types';
 import {
   DEV_EMAIL_FROM_ADDRESS,
   EMAIL_FROM_ENV,
@@ -57,8 +53,7 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   'coach-invites-client': '{{coach_name}} invited you to The Growth Project',
   'payment-reminder': 'Your subscription payment is due soon',
   'payment-failed': 'We could not process your payment',
-  'coach-onboarding-welcome':
-    'Welcome to The Growth Project, Coach {{coach_name}}',
+  'coach-onboarding-welcome': 'Welcome to The Growth Project, Coach {{coach_name}}',
   'client-onboarding-welcome': 'Welcome to The Growth Project',
   'weekly-digest': 'Your weekly Growth Project summary',
   'payment-receipt': 'Receipt for your Growth Project subscription',
@@ -78,8 +73,7 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   // S-FEE round 5 (OR-111-1) — the notice's own title (plain, no exclamation).
   'coach-payout-adjustment': '{{#if subject}}{{subject}}{{else}}A change to your payouts{{/if}}',
   // S-DUNNING-R2 — the dispatcher passes a per-step `subject`.
-  'dunning-v2-client':
-    '{{#if subject}}{{subject}}{{else}}About your Growth Project payment{{/if}}',
+  'dunning-v2-client': '{{#if subject}}{{subject}}{{else}}About your Growth Project payment{{/if}}',
   'dunning-v2-coach':
     '{{#if clientName}}A payment from {{clientName}} needs attention{{else}}A client payment needs attention{{/if}}',
   // B-REPORTALERT-125 — ReportAlertService passes the subject (self-harm first).
@@ -128,10 +122,7 @@ const isSingleAddress = (v: string | null | undefined): v is string =>
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private readonly templates = new Map<string, HandlebarsTemplateDelegate>();
-  private readonly subjectTemplates = new Map<
-    EmailTemplateKey,
-    HandlebarsTemplateDelegate
-  >();
+  private readonly subjectTemplates = new Map<EmailTemplateKey, HandlebarsTemplateDelegate>();
   private transport: EmailTransport | null = null;
   private transportKind: 'resend' | 'log' = 'log';
   private fromAddress: string = DEV_EMAIL_FROM_ADDRESS;
@@ -152,9 +143,7 @@ export class EmailService {
   ): { html: string; subject: string } {
     const tpl = this.templates.get(template);
     if (!tpl) {
-      throw new InternalServerErrorException(
-        `Email template not found: ${template}`,
-      );
+      throw new InternalServerErrorException(`Email template not found: ${template}`);
     }
     const subjectTpl = this.subjectTemplates.get(template);
     const html = tpl(data);
@@ -203,13 +192,8 @@ export class EmailService {
         select: { id: true },
       });
     } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
-        this.logger.log(
-          `email send skipped: idempotency hit key=${input.idempotencyKey}`,
-        );
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        this.logger.log(`email send skipped: idempotency hit key=${input.idempotencyKey}`);
         return {
           status: 'skipped',
           providerMessageId: null,
@@ -374,16 +358,12 @@ export class EmailService {
     } catch (err) {
       // Audit-style: never let log-finalize failure mask the real send
       // outcome. Best-effort write; error makes Sentry via global logger.
-      this.logger.error(
-        `email send log finalize failed row=${rowId}: ${describeFailure(err)}`,
-      );
+      this.logger.error(`email send log finalize failed row=${rowId}: ${describeFailure(err)}`);
     }
   }
 
   private _initTransport(): void {
-    const kind = (
-      this.config.get<string>('EMAIL_TRANSPORT') ?? 'log'
-    ).toLowerCase();
+    const kind = (this.config.get<string>('EMAIL_TRANSPORT') ?? 'log').toLowerCase();
 
     if (kind === 'log') {
       this.transportKind = 'log';

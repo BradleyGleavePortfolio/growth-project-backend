@@ -169,14 +169,10 @@ export class PtmRecomputeService {
   // Walk the eligible set in CHUNK_SIZE batches. A failure on one user
   // is logged and counted but does not abort the run — the cron is
   // best-effort, and the next tick will retry naturally.
-  async recomputeBatch(
-    options: RecomputeBatchOptions = {},
-  ): Promise<RecomputeBatchReport> {
+  async recomputeBatch(options: RecomputeBatchOptions = {}): Promise<RecomputeBatchReport> {
     const now = options.now ?? new Date();
     const limit = resolveLimit(options.limit);
-    const since = new Date(
-      now.getTime() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * DAY_MS,
-    );
+    const since = new Date(now.getTime() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * DAY_MS);
 
     const eligibleRows = await this.prisma.clientSignal.findMany({
       where: { recorded_at: { gte: since } },
@@ -199,9 +195,7 @@ export class PtmRecomputeService {
           errors += 1;
           const msg = err instanceof Error ? err.message : String(err);
           // Never include PII (no email, no name) — user_id only.
-          this.logger.error(
-            `PTM recompute failed (user=${userId}): ${msg}`,
-          );
+          this.logger.error(`PTM recompute failed (user=${userId}): ${msg}`);
         }
       }
       if (i + CHUNK_SIZE < userIds.length) {
@@ -219,10 +213,7 @@ export class PtmRecomputeService {
   // Single source of truth for prediction writes. APPEND-ONLY: callers
   // never UPDATE; every recompute creates a fresh row so the admin
   // "score history" drawer can show drift over time.
-  private async persist(
-    userId: string,
-    result: PtmScoreResult,
-  ): Promise<PtmPrediction> {
+  private async persist(userId: string, result: PtmScoreResult): Promise<PtmPrediction> {
     const basis: PtmPredictionBasisT = result.basis;
     return this.prisma.ptmPrediction.create({
       data: {

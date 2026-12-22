@@ -35,8 +35,8 @@ function makeTxBundle(state: MockTxState) {
       }),
     },
     clientPurchase: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        state.purchases.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => state.purchases.find((p) => p.id === where.id) ?? null,
       ),
     },
     coachPackageContent: {
@@ -53,8 +53,7 @@ function makeTxBundle(state: MockTxState) {
         for (const row of data) {
           const existing = state.drops.find(
             (d) =>
-              d.client_purchase_id === row.client_purchase_id &&
-              d.content_id === row.content_id,
+              d.client_purchase_id === row.client_purchase_id && d.content_id === row.content_id,
           );
           if (existing) continue;
           state.drops.push({ id: `drop_${state.drops.length}`, ...row });
@@ -79,8 +78,8 @@ function makeTxBundle(state: MockTxState) {
       }),
     },
     coachPackage: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        state.packages.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => state.packages.find((p) => p.id === where.id) ?? null,
       ),
     },
     dripResolverMarker: {
@@ -103,8 +102,8 @@ function makeTxBundle(state: MockTxState) {
       }),
     },
     user: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        state.users.find((u) => u.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => state.users.find((u) => u.id === where.id) ?? null,
       ),
     },
   };
@@ -113,9 +112,11 @@ function makeTxBundle(state: MockTxState) {
 
 function makeNotifications() {
   return {
-    createNotification: jest.fn(async (_input: unknown): Promise<unknown> => ({
-      id: 'notif_1',
-    })),
+    createNotification: jest.fn(
+      async (_input: unknown): Promise<unknown> => ({
+        id: 'notif_1',
+      }),
+    ),
     sendPush: jest.fn(async () => undefined),
   };
 }
@@ -153,16 +154,8 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     const state = baseState();
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(
-      undefined,
-      undefined,
-      notifications as never,
-    );
-    await svc.onPurchaseEntitled(
-      { id: 'pur_1' },
-      { entrypoint: 'in_app_hosted' },
-      tx,
-    );
+    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
     // One in-app row + one push row + one push send.
@@ -191,28 +184,16 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     const state = baseState();
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(
-      undefined,
-      undefined,
-      notifications as never,
-    );
+    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
 
     // First commit.
-    await svc.onPurchaseEntitled(
-      { id: 'pur_1' },
-      { entrypoint: 'in_app_hosted' },
-      tx,
-    );
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
     const firstCount = notifications.sendPush.mock.calls.length;
 
     // Stripe replay — same purchase id, same tx state already has marker.
-    await svc.onPurchaseEntitled(
-      { id: 'pur_1' },
-      { entrypoint: 'in_app_hosted' },
-      tx,
-    );
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
 
@@ -224,17 +205,9 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     const state = baseState();
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(
-      undefined,
-      undefined,
-      notifications as never,
-    );
+    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
 
-    await svc.onPurchaseEntitled(
-      { id: 'pur_1' },
-      { entrypoint: 'in_app_hosted' },
-      tx,
-    );
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     // Caller's tx rolled back — simulate the discardPending hook
     // (BillingService catch block) clearing the bucket.
     svc.discardPendingAlerts('pur_1');
@@ -253,16 +226,8 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     state.users[0] = { id: 'buyer_1', name: '', email: 'guest@example.com' };
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(
-      undefined,
-      undefined,
-      notifications as never,
-    );
-    await svc.onPurchaseEntitled(
-      { id: 'pur_1' },
-      { entrypoint: 'storefront_guest' },
-      tx,
-    );
+    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'storefront_guest' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
     const calls = notifications.createNotification.mock.calls.filter(
@@ -284,16 +249,8 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
     notifications.createNotification = jest.fn(async (_input: unknown): Promise<unknown> => null);
-    const svc = new PurchaseFanoutService(
-      undefined,
-      undefined,
-      notifications as never,
-    );
-    await svc.onPurchaseEntitled(
-      { id: 'pur_1' },
-      { entrypoint: 'in_app_hosted' },
-      tx,
-    );
+    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
     // A null return from createNotification (= prefs OFF) MUST NOT throw.

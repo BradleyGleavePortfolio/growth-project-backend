@@ -1213,7 +1213,8 @@ export class DunningV2Service {
         data: { status: 'canceled', next_attempt_at: null },
       });
       await tx.clientPurchase.update({
-        where: { id: purchaseId }, data: { entitlement_active: false },
+        where: { id: purchaseId },
+        data: { entitlement_active: false },
       });
     });
     await this.confirmDisputePause(purchaseId, now);
@@ -1941,9 +1942,12 @@ export class DunningV2Service {
       }),
     ]);
     const enteredAt = row.entered_at as Date;
-    const kind = row.last_failure_reason === FULL_REFUND_PAUSE_REASON
-      ? 'refund'
-      : row.last_failure_reason === DUNNING_V2_REVERSAL_REASON ? 'dispute' : 'payment';
+    const kind =
+      row.last_failure_reason === FULL_REFUND_PAUSE_REASON
+        ? 'refund'
+        : row.last_failure_reason === DUNNING_V2_REVERSAL_REASON
+          ? 'dispute'
+          : 'payment';
     const state = row.locked_out_at && !lockWaived ? 'locked' : 'past_due';
     if (kind === 'dispute' || kind === 'refund') {
       // R-DISPUTE-PAUSE: access ended at once, billing is paused, the coach
