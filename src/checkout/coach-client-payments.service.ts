@@ -73,7 +73,12 @@ const IN_FLIGHT_REFUND = new Set(['pending', 'requires_action']);
 const PLAN_LIMIT = 50;
 
 export type CoachPlanBilling =
-  'one_time' | 'running' | 'paused' | 'paused_by_refund_or_dispute' | 'ended' | 'unknown';
+  | 'one_time'
+  | 'running'
+  | 'paused'
+  | 'paused_by_refund_or_dispute'
+  | 'ended'
+  | 'unknown';
 export type CoachClientPlanView = ReturnType<typeof planView>;
 type Action = 'refund' | 'pause' | 'resume' | 'cancel';
 
@@ -339,7 +344,8 @@ export class CoachClientPaymentsService {
   private failure(err: unknown, action: Action): HttpException {
     if (err instanceof HttpException) return err;
     const s = err instanceof StripeConnectApiError ? err.httpStatus : 0;
-    if (s >= 400 && s < 500 && s !== 429) {
+    // PAY-WORDS-BE: a 409 is a second tap while the first still runs, so its result is not known.
+    if (s >= 400 && s < 500 && s !== 409 && s !== 429) {
       this.logger.warn(`coach payments ${action} refused by Stripe (${s})`);
       return new ConflictException(
         coded(
