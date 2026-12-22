@@ -206,9 +206,7 @@ async function joiningAndBooking(name: string) {
     stub({ code: 'TGP-ABC', coach_name: name, deep_link_url: 'x', app_store_url: 'x', nonce: 'n' }),
   );
   const actor = stub<Parameters<SchedulingAccessService['listBookableCoaches']>[0]>(person(name));
-  const mine = make(ClientPackagesController, null, db(users(coach)));
   return {
-    myCoach: (await mine.coachProfile(stub({ user: person(name) }))).name,
     invitePage: [/<h1>(.*?)<\/h1>/, /<title>.* (\S+ \S+)<\/title>/].map((re) => re.exec(page)?.[1]),
     codeCard: (await make(CoachCodeLookupService, db(users(coach))).coachCard('co1'))?.name,
     coachesToBook: pick(
@@ -298,14 +296,12 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
     'joining and booking',
     joiningAndBooking,
     {
-      myCoach: 'Your coach',
       invitePage: ["Your coach's coaching", 'Your coach'],
       codeCard: 'Your coach',
       coachesToBook: ['Your coach'],
       session: [null, null],
     },
     {
-      myCoach: 'Sam Lee',
       invitePage: ["Sam Lee's coaching", 'Sam Lee'],
       codeCard: 'Sam Lee',
       coachesToBook: ['Sam Lee'],
@@ -325,3 +321,18 @@ describe.each(CASES)('NAME-SOURCE-BE readers: %s', (_what, read, nameless, named
     expect(await read('Sam Lee')).toEqual(named);
   });
 });
+
+// About 20 phone screens read the client's own coach here and draw the first word ("Message Sam").
+// The empty name goes through as it is: the phone has its own words for it, and any words from here
+// would read "Message Your".
+it.each(['', 'Sam Lee'])(
+  "the client's own coach comes back with the saved name: '%s'",
+  async (name) => {
+    const mine = make(
+      ClientPackagesController,
+      null,
+      db(users(person(name, { id: 'co1', role: 'coach' }))),
+    );
+    await expect(mine.coachProfile(stub({ user: person(name) }))).resolves.toMatchObject({ name });
+  },
+);
