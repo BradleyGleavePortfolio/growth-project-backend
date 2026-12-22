@@ -872,7 +872,7 @@ describe('EXERCISE-HISTORY-UNIT-BE', () => {
     }
   });
 
-  it("U8: tenancy and query unchanged: another member's plank never appears; the where and orderBy are as before", async () => {
+  it("U8: tenancy: another member's plank never appears; the where is held to the member, the orderBy is as before", async () => {
     const logs = withHistory();
     await logs.post(
       OTHER,
@@ -887,7 +887,12 @@ describe('EXERCISE-HISTORY-UNIT-BE', () => {
     expect(logs.store.prisma.exerciseSet.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          exercise_name: { equals: 'PLANK', mode: 'insensitive' },
+          // EXERCISE-HISTORY-BE: Plank is a row of our list, so this member's own saved names of it count too.
+          OR: [
+            { exercise_name: { equals: 'PLANK', mode: 'insensitive' } },
+            { exercise_name: { in: ['Plank'] } },
+            { exercise_external_id: { in: [] } },
+          ],
           workout: { user_id: HER },
         },
         orderBy: [{ workout: { date: 'asc' } }, { workout: { created_at: 'asc' } }, { id: 'asc' }],

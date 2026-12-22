@@ -7,6 +7,7 @@ import { summarizeExerciseSet } from '../roman/tools/roman-exercise-history';
 import { visibleAssignmentExercises } from '../workout-builder/assignment-exercises';
 import { unitOf } from '../workout-builder/plan-exercise-fields';
 import { romanAdjustedSets } from '../workout-builder/workout-builder.service';
+import { setsOfSameExercise } from './same-exercise';
 import {
   ExerciseHistoryQueryDto,
   CreateExerciseSetDto,
@@ -259,8 +260,9 @@ export class WorkoutService {
    * TRAIN-BE2 (Coach's page, plan C2): each time the caller logged one exercise, over all their
    * history, for the exercise detail's Best ever, Since week 1 and Your history. Sets logged under
    * the catalog id match by id; sets logged without one (before the column, or by an older app)
-   * match by name, case-insensitive. Each session carries every coach comment on its workout, a
-   * former coach's included: history follows the client.
+   * match by name, case-insensitive. EXERCISE-HISTORY-BE: when our own list holds the exercise, sets
+   * saved under any other name or id of it count too (setsOfSameExercise). Each session carries every
+   * coach comment on its workout, a former coach's included: history follows the client.
    */
   async getExerciseHistory(userId: string, q: ExerciseHistoryQueryDto) {
     const byName = { exercise_name: { equals: q.name ?? '', mode: 'insensitive' as const } };
@@ -268,12 +270,13 @@ export class WorkoutService {
     const match: Prisma.ExerciseSetWhereInput = q.exercise_id
       ? { OR: [{ exercise_external_id: q.exercise_id }, ...legacy] }
       : byName;
+    const sameExercise = await setsOfSameExercise(this.prisma, userId, q);
     const comments = {
       orderBy: { created_at: 'asc' },
       select: { body: true, coach: { select: { name: true } } },
     } as const;
     const rows = await this.prisma.exerciseSet.findMany({
-      where: { ...match, workout: { user_id: userId } },
+      where: { OR: [match, ...sameExercise], workout: { user_id: userId } },
       orderBy: [{ workout: { date: 'asc' } }, { workout: { created_at: 'asc' } }, { id: 'asc' }],
       select: {
         exercise_name: true,
