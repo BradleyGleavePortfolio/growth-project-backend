@@ -220,8 +220,8 @@ describe("EXERCISE-HISTORY-2-BE: what Roman's exercise tool asks for", () => {
     ]);
   });
 
-  it.each(['squat', 'bench', 'row', 'press', 'lats', 'traps', 'sled drag march'])(
-    '"%s" fits many rows or none: the text alone, as before, and no read more',
+  it.each(['press', 'lats', 'traps', 'hams', 'sled drag march'])(
+    '"%s" is the name of no row: the text alone, as before, and no read more',
     async (exercise) => {
       const { groupBy, where } = await asked(exercise);
       expect(where).toEqual([
@@ -233,41 +233,73 @@ describe("EXERCISE-HISTORY-2-BE: what Roman's exercise tool asks for", () => {
 
   const holds = (text: string) => ({ exercise_name: { contains: text, mode: 'insensitive' } });
 
-  it.each([
-    ['Squats', 'squat'],
-    ['benches', 'bench'],
-    ['Rows', 'row'],
-    ['flyes', 'flye'],
-    ['House squats', 'House squat'],
-  ])('EXERCISE-HISTORY-3-BE: "%s" asks what "%s" asks', async (plural, one) => {
-    const { groupBy, where } = await asked(plural);
-    expect(where).toEqual([{ ...holds(one), workout: own }]);
-    expect(groupBy).not.toHaveBeenCalled();
-  });
-
-  it('EXERCISE-HISTORY-3-BE: a plural that does not hold its singular is asked as typed too', async () => {
-    expect((await asked('flies')).where).toEqual([
-      { OR: [holds('fly'), holds('flies')], workout: own },
-    ]);
-  });
+  /** Names in which a word starts with the text. */
+  const starts = (text: string) => [
+    { exercise_name: { startsWith: text, mode: 'insensitive' } },
+    holds(` ${text}`),
+    holds(`-${text}`),
+  ];
+  const among = (names: string[], ids: string[] = []) => [
+    { exercise_name: { in: names } },
+    { exercise_external_id: { in: ids } },
+  ];
 
   it.each([
-    ['Skullcrusher', 'Skullcrusher', 'Lying Triceps Extension', 'Tricep Pushdown'],
-    ['deadlifts', 'deadlift', 'Conventional Deadlift', 'Romanian Deadlift'],
-    ['Crunch', 'Crunch', 'ab crunch', 'Bicycle Crunch'],
-    ['thruster', 'thruster', 'Barbell Thruster', 'Front Squat'],
-    ['dips', 'dip', 'Parallel bar dip', 'Bench Dip'],
+    ['squat', ['Barbell Squat'], ['barbell-back-squat']],
+    ['bench', ['Barbell Chest Press'], []],
+    ['row', ['Bent Over Row'], []],
+  ])(
+    'EXERCISE-HISTORY-3-BE: "%s" fits many rows and names one: the text, and the sets of that row',
+    async (exercise, names, ids) => {
+      const { groupBy, where } = await asked(exercise, exercise === 'squat' ? [] : names);
+      expect(where).toEqual([{ OR: [holds(exercise), ...among(names, ids)], workout: own }]);
+      expect(groupBy).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ['Squats', 'squat', among(['Barbell Squat'], ['barbell-back-squat'])],
+    ['benches', 'bench', among([])],
+    ['Rows', 'row', among([])],
+    ['flyes', 'flye', []],
+    ['flies', 'fly', []],
+    ['chins', 'chin', []],
+    ['House squats', 'House squat', []],
+    // The name of a row this person has no set of.
+    ['leg curls', 'leg curl', among([])],
+  ])(
+    'EXERCISE-HISTORY-3-BE: "%s" is asked as typed, and as "%s" where a word starts',
+    async (plural, one, row) => {
+      const { where } = await asked(plural);
+      expect(where).toEqual([{ OR: [holds(plural), ...starts(one), ...row], workout: own }]);
+    },
+  );
+
+  it.each(['back squats', 'Back-Squats'])(
+    'EXERCISE-HISTORY-3-BE: "%s", with a set of that row saved, stays as typed',
+    async (exercise) => {
+      expect((await asked(exercise)).where).toEqual([
+        {
+          OR: [holds(exercise), ...among(['Barbell Squat'], ['barbell-back-squat'])],
+          workout: own,
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ['Skullcrusher', [], 'Lying Triceps Extension', 'Tricep Pushdown'],
+    ['deadlifts', starts('deadlift'), 'Conventional Deadlift', 'Romanian Deadlift'],
+    ['Crunch', [], 'ab crunch', 'Bicycle Crunch'],
+    ['thruster', [], 'Barbell Thruster', 'Front Squat'],
+    ['dips', starts('dip'), 'Parallel bar dip', 'Bench Dip'],
   ])(
     'EXERCISE-HISTORY-3-BE: "%s" is the whole name of a row: its other names too',
-    async (exercise, text, other, notThis) => {
+    async (exercise, singular, other, notThis) => {
       const { groupBy, where } = await asked(exercise, [other, notThis]);
       expect(where).toEqual([
         {
-          OR: [
-            holds(text),
-            { exercise_name: { in: [other] } },
-            { exercise_external_id: { in: [] } },
-          ],
+          OR: [holds(exercise), ...singular, ...among([other])],
           workout: own,
         },
       ]);

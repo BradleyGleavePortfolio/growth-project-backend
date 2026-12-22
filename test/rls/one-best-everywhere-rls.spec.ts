@@ -342,7 +342,7 @@ const SETS: Record<string, Logged[]> = {
       ]);
     });
 
-    it('a word that fits many rows finds every name that holds it, as before', async () => {
+    it('a word that fits many rows finds every name that holds it', async () => {
       const names = async (who: string, asked: string) =>
         (await roman(who, asked)).sessions.map((s) => s.exercise);
       expect(await names('LOOK_ALIKE', 'row')).toEqual([
@@ -350,12 +350,13 @@ const SETS: Record<string, Logged[]> = {
         'Dumbbell Row',
         'Barbell Row',
       ]);
-      // The set saved as "Exercise 1" is a back squat by its id alone: the word does not find it.
+      // The word is a name of the back squat too, so the set saved as "Exercise 1" under its id is there.
       expect(await names('YEAR', 'squat')).toEqual([
         'Back Squat',
         'Back Squat',
         'BB  squats!',
         'Barbell Squat',
+        'Exercise 1',
       ]);
       expect(await names('BY_HAND', 'sled')).toEqual(['my sled drag', 'My sled drag']);
     });
