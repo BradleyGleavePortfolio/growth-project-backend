@@ -3,9 +3,25 @@ import { ConfigService } from '@nestjs/config';
 import { FoodItem, Prisma } from '@prisma/client';
 import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
+import type { BrandFood } from '../brand-foods/brand-foods.read';
+import {
+  brandFoodId,
+  brandFoodKey,
+  LIST_TAG,
+  brandListUnread,
+  listTags,
+  notYetListed,
+  readBrandFood,
+  readBrandList,
+  sharedFoodId,
+  storedFromList,
+  withBarcode,
+  zeroCanBeTrue,
+} from './food-brand-list';
 import { volumeWeightsFor } from './food-density';
 import { parseFoodQuery } from './food-query-parser';
 import {
+  COMPANY_WORDS,
   FoodVocabulary,
   NO_BRANDS,
   TypedBrands,
@@ -47,6 +63,9 @@ export interface FoodSearchResponse {
   corrected_query?: string;
 }
 
+/** BRAND-FOODS-BE: the shared answer as it is kept: which rows came from our own brand list, for the ranking only. */
+type SharedAnswer = FoodSearchResponse & { list_ids?: string[] };
+
 interface UsdaNutrient {
   nutrientName?: string;
   name?: string;
@@ -67,6 +86,8 @@ interface UsdaFood {
   servingSizeUnit?: string;
   /** 'Foundation', 'SR Legacy', 'Survey (FNDDS)', 'Branded'. */
   dataType?: string;
+  /** The barcode on a Branded food's package. */
+  gtinUpc?: string;
 }
 
 interface UsdaSearchResponse {
@@ -293,7 +314,10 @@ function matchOf(item: FoodResult, rawQuery: string): { score: number; whole: bo
   const text = item.name.toLowerCase();
   if (text.includes(rawQuery.toLowerCase().trim())) return { score: 20, whole };
   if (q.every((w) => text.includes(w))) return { score: 15, whole };
-  const tags = (item.tags || []).filter((t) => !t.startsWith(TRUTH_TAG_PREFIX));
+  // FIX-1343-2: a stored copy of a brand list row keeps its category as a tag; the list's own row has none to match.
+  const tags = storedFromList(item)
+    ? []
+    : (item.tags || []).filter((t) => !t.startsWith(TRUTH_TAG_PREFIX));
   const aliases = words([...tags, ...(item.search_aliases || [])].join(' '));
   return { score: q.some((w) => aliases.includes(w)) ? 10 : 5, whole };
 }
@@ -410,6 +434,9 @@ const builtIn = (item: FoodResult) => ((item.tags ?? []).includes(SEED_TAG) ? 1 
  * FOOD-SEARCH-FIX-BE: ahead of all of those, a row whose brand a typed word names ("fairlife"), or the brand of a typed
  * store ("costco": Kirkland Signature), then among those the row that best matches the other typed words ("protein
  * shake"). With no typed brand word the order is as before.
+ * BRAND-FOODS-BE, FIX-1343-1: `fromList` are the ids of our own brand list's rows (each a packaged food, whether its
+ * source names a brand or not). They never change the order of the other rows: each is placed among them
+ * (placeListRows). With no list row the order is as before.
  */
 function rankFoodResults(
   items: FoodResult[],
@@ -417,6 +444,7 @@ function rankFoodResults(
   limit: number,
   own: ReadonlySet<string> = new Set(),
   brands: TypedBrands = NO_BRANDS,
+  fromList: ReadonlySet<string> = new Set(),
 ): FoodResult[] {
   const byIdentity = new Map<string, FoodResult>();
   // FOOD-TRUE-BE (LO-FOOD C9): one food from two sources shows once. A name plus brand already listed from another
@@ -445,21 +473,32 @@ function rankFoodResults(
     .split(/[^\p{L}\p{N}%]+/u)
     .filter((w) => w && !brands.words.has(foldWord(w)) && !brands.storeWords.has(foldWord(w)))
     .join(' ');
-  const others = words(otherWords);
+  const otherWordsTyped = words(otherWords);
   const brandNamed = (item: FoodResult) =>
     (!!item.brand_or_restaurant &&
       foldedWords(item.brand_or_restaurant).some((w) => brands.words.has(w))) ||
     brandOfTypedStore(item.brand_or_restaurant, brands.stores);
-  const scored = [...byIdentity.values()].map((item) => {
+  const tierOf = (item: FoodResult) =>
+    item.basic_food && !brandInUsdaName(item)
+      ? 2
+      : isBranded(item) || fromList.has(item.id)
+        ? 0
+        : 1;
+  const listed = [...byIdentity.values()];
+  const scored = listed.map((item): Scored => {
     const brand = brandNamed(item) ? 1 : 0;
     // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
     // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
     // and each part keeps the order below on the whole typed words.
     const head = words(item.name.split(/,| - /)[0]);
     const namesOther =
-      brand && others.length && sameWords(head.slice(-others.length), others) ? 1 : 0;
+      brand &&
+      otherWordsTyped.length > 0 &&
+      sameWords(head.slice(-otherWordsTyped.length), otherWordsTyped)
+        ? 1
+        : 0;
     const { score, whole } = matchOf(item, q);
-    const tier = item.basic_food && !brandInUsdaName(item) ? 2 : isBranded(item) ? 0 : 1;
+    const tier = tierOf(item);
     const named = whole && tier > 0 ? namesFood(item, score, q) : 0;
     // FR-1212R1 (LO-1212 B3): a whole-word unbranded row whose first comma part holds a typed word ("Milk, ...",
     // "Beans, snap, green, ...") comes before one holding the words only in a later part ("Egg custards, dry mix,
@@ -509,26 +548,194 @@ function rankFoodResults(
     s.offCategory = s.named === 2 && category && own && category !== own ? 1 : 0;
   }
 
+  // The row that names and matches the food best; 0 when only the name's length and letters are left to tell.
+  const byMatch = (a: Scored, b: Scored) =>
+    b.named - a.named ||
+    a.offCategory - b.offCategory ||
+    b.group - a.group ||
+    b.lead - a.lead ||
+    b.score - a.score ||
+    // FR-1198R3 (LO-1198R3 C2): the row named exactly the query before a row
+    // whose head only is the query (ahead of the plain form), and a built-in
+    // row before a USDA row (ahead of the length tiebreak).
+    wholeName(b.item, qWords) - wholeName(a.item, qWords) ||
+    plainForm(b.item) - plainForm(a.item) ||
+    builtIn(b.item) - builtIn(a.item);
+  const byName = (a: Scored, b: Scored) =>
+    a.item.name.length - b.item.name.length || a.item.name.localeCompare(b.item.name);
   scored.sort(
-    (a, b) =>
-      b.brand - a.brand ||
-      b.namesOther - a.namesOther ||
-      b.named - a.named ||
-      a.offCategory - b.offCategory ||
-      b.group - a.group ||
-      b.lead - a.lead ||
-      b.score - a.score ||
-      // FR-1198R3 (LO-1198R3 C2): the row named exactly the query before a row
-      // whose head only is the query (ahead of the plain form), and a built-in
-      // row before a USDA row (ahead of the length tiebreak).
-      wholeName(b.item, qWords) - wholeName(a.item, qWords) ||
-      plainForm(b.item) - plainForm(a.item) ||
-      builtIn(b.item) - builtIn(a.item) ||
-      a.item.name.length - b.item.name.length ||
-      a.item.name.localeCompare(b.item.name),
+    (a, b) => b.brand - a.brand || b.namesOther - a.namesOther || byMatch(a, b) || byName(a, b),
   );
+  const ranked = fromList.size
+    ? placeListRows(scored, { q, qWords, otherWordsTyped, brands, fromList, byMatch, byName })
+    : scored;
+  return ranked.slice(0, limit).map((s) => s.item);
+}
 
-  return scored.slice(0, limit).map((s) => s.item);
+interface Scored {
+  item: FoodResult;
+  score: number;
+  named: number;
+  tier: number;
+  whole: boolean;
+  group: number;
+  lead: number;
+  offCategory: number;
+  brand: number;
+  namesOther: number;
+}
+
+/**
+ * FIX-1343-2: whether a row's name and brand together hold every word of `typed`, as a person reads them: "90/10" is in
+ * "90% lean meat / 10% fat", "cookie" in "COOKIES", and a brand is the same with or without its accents, its apostrophe
+ * or its "and", in one word or in two ("land o lakes", "Land O'Lakes"; "7 up", "7UP"; "ben and jerrys", "Ben & Jerry's").
+ * A typed store is held by a row of its own brand ("costco", Kirkland Signature), as everywhere in the search.
+ */
+function holdsEveryWord(typed: string, brands: TypedBrands): (item: FoodResult) => boolean {
+  const read = (text: string) =>
+    text
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w && w !== 'and');
+  // Each word alone and joined to the next one, without the endings that only say how many.
+  const forms = (list: string[]) =>
+    list.map((w, i) =>
+      [w, w + (list[i + 1] ?? '')].map((f) =>
+        foldWord(f)
+          .replace(/(ie|y)$/, 'i')
+          .replace(/e$/, ''),
+      ),
+    );
+  const wanted = forms(read(typed));
+  return ({ name, brand_or_restaurant: brand }) => {
+    const store = brandOfTypedStore(brand, brands.stores) ? [...brands.storeWords] : [];
+    const held = new Set(forms(read([name, brand ?? '', ...store].join(' '))).flat());
+    return wanted.every((w, i) => [...w, wanted[i - 1]?.[1] ?? ''].some((f) => held.has(f)));
+  };
+}
+
+/**
+ * FIX-1343-1, FIX-1343-2: where our own brand list's rows stand. The list adds foods; it never makes a search start worse
+ * than it does without it. The other rows keep the order they have without the list, and a list row stands behind:
+ *  - the first of them, when it holds every typed word (holdsEveryWord);
+ *  - the last of them that is as good a match or better;
+ *  - when it has no portion of its own (Open Food Facts: "100 g", numbers the public typed), every one of them that has
+ *    a portion and holds every typed word.
+ * What is typed as a brand counts wherever a row writes it: in the brand, in the brand's part before the first comma
+ * without its company words ("Chicken of the Sea International"), or in the food's name ("ARCHER FARMS, TRAIL MIX", sold
+ * by Target Stores). A run of two or more typed words is a brand when a row's brand is those words ("market pantry"),
+ * unless a basic or plain food holds every typed word. Of list rows with one name and brand, the one nearest the middle
+ * of their calories goes first.
+ */
+function placeListRows(
+  scored: Scored[],
+  o: {
+    q: string;
+    qWords: string[];
+    otherWordsTyped: string[];
+    brands: TypedBrands;
+    fromList: ReadonlySet<string>;
+    byMatch: (a: Scored, b: Scored) => number;
+    byName: (a: Scored, b: Scored) => number;
+  },
+): Scored[] {
+  const holdsTyped = holdsEveryWord(o.q, o.brands);
+  const others = scored.filter((s) => !o.fromList.has(s.item.id));
+  const knownFood = others.some((s) => (s.item.basic_food || s.tier > 0) && holdsTyped(s.item));
+
+  /** The brand's own words when all of them, two or more, are typed as a run; else none. */
+  const brandRun = (item: FoodResult): string[] => {
+    const run = words((item.brand_or_restaurant ?? '').split(',')[0]);
+    const isTyped = () => !knownFood && run.length > 1 && containsRun(o.qWords, run);
+    while (run.length > 1 && !isTyped() && COMPANY_WORDS.has(run[run.length - 1])) run.pop();
+    return isTyped() ? run : [];
+  };
+  const runs = scored.map((s) => brandRun(s.item)).filter((run) => run.length);
+  const holdsBrand = (text: string | null) =>
+    foldedWords(text ?? '').some((w) => o.brands.words.has(w)) ||
+    brandOfTypedStore(text, o.brands.stores);
+  const placed = scored.map((s) => {
+    const { item } = s;
+    const own = brandRun(item);
+    const parts = item.name.split(/,| - /);
+    const inName = (r: string[]) => parts.some((part) => containsRun(words(part), r));
+    const run = own.length ? own : (runs.find(inName) ?? []);
+    // The whole brand typed, then a word of it, then the brand in the name only.
+    const inBrand = own.length ? 2 : Number(holdsBrand(item.brand_or_restaurant));
+    const typedBrand = inBrand > 0 || run.length > 0 || holdsBrand(item.name);
+    // The food itself, without a first part that is only the brand: 2 when it is the other typed words, 1 when it ends
+    // with them (or when only the brand is typed).
+    const rest = o.otherWordsTyped.filter((w) => !run.includes(w));
+    const onlyBrand = (part: string) =>
+      (holdsBrand(part) || (run.length > 0 && containsRun(words(part), run))) &&
+      !words(part).some((w) => rest.includes(w));
+    const food = words(parts.find((part) => !onlyBrand(part)) ?? parts[0]).filter(
+      (w) => !run.includes(w) && !o.brands.words.has(w),
+    );
+    const names = !typedBrand
+      ? 0
+      : !rest.length
+        ? Math.sign(run.length)
+        : sameWords(food, rest)
+          ? 2
+          : Number(sameWords(food.slice(-rest.length), rest));
+    return { s, typedBrand: Number(typedBrand), names, inBrand };
+  });
+  type Placed = (typeof placed)[number];
+  const better = (a: Placed, b: Placed) =>
+    b.typedBrand - a.typedBrand ||
+    b.names - a.names ||
+    b.inBrand - a.inBrand ||
+    o.byMatch(a.s, b.s);
+
+  const rest = placed.filter((p) => !o.fromList.has(p.s.item.id));
+  const list = nearestMiddleFirst(
+    placed
+      .filter((p) => o.fromList.has(p.s.item.id))
+      .sort((a, b) => better(a, b) || o.byName(a.s, b.s)),
+    scored.map((s) => s.item),
+    (p) => p.s.item,
+  );
+  const lastOf = (test: (p: Placed) => boolean) =>
+    rest.reduce((last, p, i) => (test(p) ? i : last), -1);
+  const first = others.length > 0 && holdsTyped(others[0].item) ? 0 : -1;
+  const lastPortion = lastOf(({ s }) => hasPortion(s.item) && holdsTyped(s.item));
+  const behind = list.map((p) =>
+    Math.max(
+      first,
+      lastOf((other) => better(other, p) <= 0),
+      hasPortion(p.s.item) ? -1 : lastPortion,
+    ),
+  );
+  return [-1, ...rest.keys()].flatMap((at) => [
+    ...(at < 0 ? [] : [rest[at].s]),
+    ...list.filter((_, i) => behind[i] === at).map((p) => p.s),
+  ]);
+}
+
+/** A portion of its own: any serving but the 100 g a row gets when its source gives none. */
+const hasPortion = (item: Pick<FoodResult, 'serving_description'>) =>
+  !/^100\s*g$/i.test(item.serving_description.trim());
+
+/** `list` with the rows of one name and brand put, in the places they hold, nearest the middle of their calories first. */
+function nearestMiddleFirst<T>(list: T[], all: FoodResult[], itemOf: (t: T) => FoodResult): T[] {
+  const groupOf = (item: FoodResult) =>
+    [item.name, item.brand_or_restaurant ?? ''].map((t) => words(t).join(' ')).join('|');
+  const groups = new Map<string, number[]>();
+  for (const item of all)
+    groups.set(groupOf(item), [...(groups.get(groupOf(item)) ?? []), Number(item.calories)]);
+  const offMiddle = (t: T) => {
+    const kcal = [...(groups.get(groupOf(itemOf(t))) ?? [])].sort((a, b) => a - b);
+    const middle = (kcal[(kcal.length - 1) >> 1] + kcal[kcal.length >> 1]) / 2;
+    return Math.abs(Number(itemOf(t).calories) - middle);
+  };
+  const queues = new Map<string, T[]>();
+  for (const t of list)
+    queues.set(groupOf(itemOf(t)), [...(queues.get(groupOf(itemOf(t))) ?? []), t]);
+  for (const queue of queues.values()) queue.sort((a, b) => offMiddle(a) - offMiddle(b));
+  return list.map((t) => queues.get(groupOf(itemOf(t)))?.shift() ?? t);
 }
 
 // 24h TTL on cached search results — USDA/OFF data is effectively static at
@@ -542,7 +749,13 @@ const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 // holds no USDA Branded row stored before FIX-1222 with a 0 g macro and keeps foods whose fibre sits outside
 // their carbohydrate, so a v5 answer (which may show the one and hide the other) is never served. v7
 // (FOOD-SEARCH-FIX-BE): an answer holds the correction, brand order and label servings, so a v6 answer is never served.
-const SEARCH_CACHE_KEY_PREFIX = 'food:search:v7:';
+// v8 (BRAND-FOODS-BE): an answer holds the brand list's foods and always SHARED_ANSWER_ROWS rows.
+const SEARCH_CACHE_KEY_PREFIX = 'food:search:v8:';
+/**
+ * BRAND-FOODS-BE: the rows a kept answer holds, GET /foods/search's own default. The cache key holds only the words, so
+ * a 20-row search must not leave 20 rows for the next 50-row one; search() cuts to the caller's own limit.
+ */
+const SHARED_ANSWER_ROWS = 50;
 // R2's label "100 g", with a no-break space so the number and unit stay on one line.
 export const HUNDRED_GRAMS = '100\u00a0g';
 
@@ -672,10 +885,7 @@ export class FoodService implements OnModuleInit {
    * In-process fallback cache for environments without Redis (unit tests, dev
    * boxes without a local Redis). Capped at 200 entries.
    */
-  private readonly memoryCache = new Map<
-    string,
-    { value: FoodSearchResponse; expiresAt: number }
-  >();
+  private readonly memoryCache = new Map<string, { value: SharedAnswer; expiresAt: number }>();
   private readonly memoryCacheMax = 200;
 
   /**
@@ -720,6 +930,8 @@ export class FoodService implements OnModuleInit {
    */
   async search(query: string, limit: number, viewerId: string): Promise<FoodSearchResponse> {
     const rawQ = (query || '').trim();
+    // FIX-1343-1: a limit that is not a number reads as the default, so no search is kept empty for everybody.
+    if (!Number.isFinite(limit)) limit = SHARED_ANSWER_ROWS;
 
     if (!rawQ || rawQ.length < 2) {
       const defaults = await this.prisma.foodItem.findMany({
@@ -735,7 +947,9 @@ export class FoodService implements OnModuleInit {
       });
       return {
         // FOOD-TRUE-BE: a shared row whose numbers cannot be true is left out; the caller's own foods are theirs.
-        results: defaults.filter((row) => storedRowShows(row)).map(this.toResult),
+        results: defaults
+          .filter((row) => storedRowShows(row) && !storedFromList(row))
+          .map(this.toResult),
         suggestions: [],
         did_you_mean: false,
         query: rawQ,
@@ -762,7 +976,13 @@ export class FoodService implements OnModuleInit {
     const mine = correctFoodQuery(q, vocabulary, own) !== correctFoodQuery(q, vocabulary);
     const shared =
       (!mine && cached) ||
-      (await this.searchShared(q, limit, mine ? null : cacheKey, vocabulary, own));
+      (await this.searchShared(
+        q,
+        Math.max(limit, SHARED_ANSWER_ROWS),
+        mine ? null : cacheKey,
+        vocabulary,
+        own,
+      ));
     const corrected = shared.corrected_query;
     const searched = corrected ?? q;
 
@@ -773,6 +993,7 @@ export class FoodService implements OnModuleInit {
       limit,
       new Set(own.map((item) => item.id)),
       typedBrands(searched, vocabulary),
+      new Set(shared.list_ids ?? []),
     );
 
     return {
@@ -788,7 +1009,8 @@ export class FoodService implements OnModuleInit {
 
   /**
    * The shared local catalog, then USDA + OpenFoodFacts only for gaps (FOOD-USDA-BE U4), ranked and cached. When the
-   * catalog has LOCAL_ENOUGH_WHOLE rows holding every typed word as a whole word, it answers alone.
+   * catalog has LOCAL_ENOUGH_WHOLE rows holding every typed word as a whole word, it answers alone. BRAND-FOODS-BE:
+   * when it does not, our own brand list is read too, so a brand is found when a live source refuses.
    */
   private async searchShared(
     q: string,
@@ -798,8 +1020,9 @@ export class FoodService implements OnModuleInit {
     own: readonly FoodResult[],
     corrected?: string,
     // FIX-1292-4 (LO-1292-4 B1): in the corrected phase, the USDA and Open Food Facts rows the typed words found.
-    typed?: { usda: FoodResult[]; off: FoodResult[] },
-  ): Promise<FoodSearchResponse> {
+    // BRAND-FOODS-BE: and the brand list's.
+    typed?: { usda: FoodResult[]; off: FoodResult[]; list: BrandFood[] },
+  ): Promise<SharedAnswer> {
     // FIX-1292-1 (F1): a search the vocabulary would correct asks for the typed words first (below).
     const candidate = corrected === undefined && correctFoodQuery(q, vocabulary, own) !== null;
     // R4 (b#1198): set when USDA or Open Food Facts fails or times out, so the list stays out of the cache below.
@@ -810,10 +1033,13 @@ export class FoodService implements OnModuleInit {
       failed = true;
       return { rows: [], whole: 0 };
     });
-    const local = catalog.rows;
+    // FIX-1343-1: a stored food that came from the brand list is a list row in every rule below, not a catalog row.
+    const local = catalog.rows.filter((item) => !storedFromList(item));
     let usda: FoodResult[] = [];
     let off: FoodResult[] = [];
     let branded: FoodResult[] = [];
+    let list: BrandFood[] = [];
+    let listed = false;
     let brandWords: string | null = null;
     // FIX-1292-2-R (F1): USDA refused or timed out the typed words (an answer, even an empty one, is not a refusal).
     let usdaRefused = false;
@@ -829,12 +1055,19 @@ export class FoodService implements OnModuleInit {
         vocabulary,
         local.map((item) => item.brand_or_restaurant),
       );
+      listed = true;
+      const listRead = readBrandList(this.prisma, q).catch(() => {
+        // As a live source that refused: these rows are missing, so the answer is not cached.
+        failed = true;
+        return typed?.list ?? [];
+      });
       const settled = await Promise.allSettled([
         this.searchUSDA(q, 20),
         this.searchOpenFoodFacts(q, 20),
         ...(brandWords && !candidate ? [this.searchUSDA(brandWords, 20, 'Branded')] : []),
       ]);
       [usda, off, branded = []] = settled.map((r) => (r.status === 'fulfilled' ? r.value : []));
+      list = await listRead;
       failed = failed || settled.some((r) => r.status === 'rejected');
       usdaRefused = settled[0].status === 'rejected';
       offRefused = settled[1].status === 'rejected';
@@ -843,6 +1076,16 @@ export class FoodService implements OnModuleInit {
       if (typed && usdaRefused) usda = typed.usda;
       if (typed && offRefused) off = typed.off;
     }
+    // BRAND-FOODS-BE: one food shows once, so the list adds only what the catalog and the live sources did not list. A
+    // stored copy of a list row stands in for that row, and shows only where the list is read.
+    const fromList = () =>
+      notYetListed(
+        [
+          ...(listed ? catalog.rows.filter(storedFromList) : []),
+          ...list.flatMap((row) => this.mapBrandFood(row) ?? []),
+        ],
+        [...local, ...usda, ...branded, ...off],
+      );
     if (candidate) {
       // FIX-1292-1 (F1): a typed word a catalog or USDA row found here holds is kept; only the rest is corrected and
       // searched, and that answer is cached only when this one was a real answer too. An Open Food Facts name is typed
@@ -852,20 +1095,27 @@ export class FoodService implements OnModuleInit {
       // more and not cached (failed).
       // FIX-1292-3 (F1): only the member's own foods and curated rows (basic_food) keep a swap misspelling; a row the
       // public typed (a USDA Branded or Survey row, a stored import) keeps a word from the other corrections only.
+      // BRAND-FOODS-BE: the brand list's USDA rows count as USDA rows, its Open Food Facts rows as those.
+      // FIX-1343-2: by their brand alone: USDA's own misspelled names ("GREEK YOUGURT") would keep "greek yougurt" from
+      // the correction it gets without the list, and it would start with that row, not with Greek yogurt.
+      const [listOff, listUsda] = [true, false].map((isOff) =>
+        fromList().filter((item) => /\boff[_:]/.test([item.id, ...item.tags].join(' ')) === isOff),
+      );
       const [curated, typedByPublic] = [true, false].map((basic) =>
         [...local, ...usda].filter((item) => item.basic_food === basic),
       );
       const fixed =
         !usdaRefused &&
         correctFoodQuery(q, vocabulary, [...own, ...curated], {
-          heldBy: typedByPublic,
-          brandRows: off,
+          heldBy: [...typedByPublic, ...listUsda.map((item) => ({ ...item, name: '' }))],
+          brandRows: [...off, ...listOff],
           offRefused,
         });
       if (fixed)
         return this.searchShared(fixed, limit, failed ? null : cacheKey, vocabulary, own, fixed, {
           usda,
           off,
+          list,
         });
       if (brandWords && !usdaRefused)
         branded = await this.searchUSDA(brandWords, 20, 'Branded').catch(() => {
@@ -874,16 +1124,20 @@ export class FoodService implements OnModuleInit {
         });
     }
 
-    // Merge: local catalog first, then USDA (reliable nutrition, its Branded foods next), then OFF (images)
+    // Merge: local catalog first, then USDA (reliable nutrition, its Branded foods next), then OFF (images), then
+    // our own brand list.
+    const listRows = fromList();
     const results = rankFoodResults(
-      [...local, ...usda, ...branded, ...off],
+      [...local, ...usda, ...branded, ...off, ...listRows],
       q,
       limit,
       undefined,
       typedBrands(q, vocabulary),
+      new Set(listRows.map((item) => item.id)),
     );
 
-    const answer: FoodSearchResponse = {
+    const answer: SharedAnswer = {
+      list_ids: listRows.map((item) => item.id),
       results,
       suggestions: [],
       did_you_mean: corrected !== undefined,
@@ -919,9 +1173,10 @@ export class FoodService implements OnModuleInit {
     try {
       const found = await this.prisma.foodItem.findMany({
         where: { created_by_user_id: null },
-        select: { name: true, brand_or_restaurant: true },
+        select: { name: true, brand_or_restaurant: true, tags: true },
       });
-      rows = Array.isArray(found) ? found : [];
+      // FIX-1343-1: a stored copy of a brand list row teaches the search no word, as the list itself does not.
+      rows = Array.isArray(found) ? found.filter((row) => !storedFromList(row)) : [];
     } catch (err) {
       this.logger.warn(`FoodService: food vocabulary not read: ${describeFailure(err)}`);
     }
@@ -934,11 +1189,11 @@ export class FoodService implements OnModuleInit {
   }
 
   /** Redis GET with in-memory fallback. Returns null on miss or any error. */
-  private async getCachedSearch(key: string): Promise<FoodSearchResponse | null> {
+  private async getCachedSearch(key: string): Promise<SharedAnswer | null> {
     try {
       if (this.redis) {
         const raw = await this.redis.get(key);
-        if (raw) return JSON.parse(raw) as FoodSearchResponse;
+        if (raw) return JSON.parse(raw) as SharedAnswer;
         return null;
       }
       const entry = this.memoryCache.get(key);
@@ -954,7 +1209,7 @@ export class FoodService implements OnModuleInit {
   }
 
   /** Redis SETEX with in-memory fallback. Failures are non-fatal. */
-  private async setCachedSearch(key: string, value: FoodSearchResponse): Promise<void> {
+  private async setCachedSearch(key: string, value: SharedAnswer): Promise<void> {
     try {
       if (this.redis) {
         await this.redis.set(key, JSON.stringify(value), 'PX', SEARCH_CACHE_TTL_MS);
@@ -1001,7 +1256,8 @@ export class FoodService implements OnModuleInit {
    * The pg_trgm similarity query that stood here is gone: production and CI have no pg_trgm extension, so it failed
    * on every search, and its ILIKE fallback failed too (SELECT DISTINCT with an ORDER BY outside the select list), so
    * the shared catalog answered no search at all. No extension is needed now.
-   * `whole` counts the rows that hold every typed word as a whole word, for U4.
+   * `whole` counts the rows that hold every typed word as a whole word, for U4. FIX-1343-1: a stored copy of a brand list
+   * row comes last and is not counted, so it never takes a catalog row's place.
    */
   private async searchCatalog(
     query: string,
@@ -1035,7 +1291,8 @@ export class FoodService implements OnModuleInit {
              OR lower(f."name") LIKE lower(${contains})
              OR lower(coalesce(f."brand_or_restaurant", '')) LIKE lower(${contains})
              OR EXISTS (SELECT 1 FROM unnest(f."search_aliases") a WHERE lower(a) LIKE lower(${contains})))
-      ORDER BY word_match,
+      ORDER BY CASE WHEN f."tags" @> ARRAY[${LIST_TAG}]::text[] THEN 1 ELSE 0 END,
+               word_match,
                CASE WHEN numnode(to_tsquery('english', ${lead})) > 0
                          AND to_tsvector('english'::regconfig, split_part(f."name", ',', 1)) @@ to_tsquery('english', ${lead})
                     THEN 0 ELSE 1 END,
@@ -1056,7 +1313,7 @@ export class FoodService implements OnModuleInit {
           );
     return {
       rows: kept.map(this.toResult),
-      whole: kept.filter((r) => Number(r.word_match) === 0).length,
+      whole: kept.filter((r) => Number(r.word_match) === 0 && !storedFromList(r)).length,
     };
   }
 
@@ -1146,7 +1403,7 @@ export class FoodService implements OnModuleInit {
       (typeof food.foodCategory === 'string'
         ? food.foodCategory
         : food.foodCategory?.description) || 'generic';
-    return {
+    const mapped: FoodResult = {
       id: `usda_${food.fdcId}`,
       name: food.description.trim(),
       brand_or_restaurant: food.brandOwner?.trim() || null,
@@ -1169,6 +1426,7 @@ export class FoodService implements OnModuleInit {
       ...portionFields(servingDesc, food.servingSize || 100, category, food.description),
       basic_food: food.dataType === 'Foundation' || food.dataType === 'SR Legacy',
     };
+    return withBarcode(mapped, food.gtinUpc);
   }
 
   /**
@@ -1264,6 +1522,48 @@ export class FoodService implements OnModuleInit {
     };
   }
 
+  /**
+   * BRAND-FOODS-BE: a brand list row as the phone knows a USDA or Open Food Facts food, per 100 g. Null when its key is
+   * neither source's, or its numbers cannot be true (the list holds no alcohol, so wines and spirits are left out), or
+   * it says 0 for everything and is no food that can be (zeroCanBeTrue).
+   */
+  private mapBrandFood(row: BrandFood): FoodResult | null {
+    const id = brandFoodId(row.source_key);
+    if (!id) return null;
+    const isOff = id.startsWith('off_');
+    // 'generic' has no density, so an Open Food Facts row gets no cup weight from its category, as when it is live.
+    const category = (!isOff && row.category) || 'generic';
+    const grams = Number(row.serving_size_grams);
+    // The loader writes 100 g for a food whose label serving is missing or unproven, so 100 g is no label serving.
+    const label = !(row.serving_description === HUNDRED_GRAMS && grams === 100);
+    const optional = (v: number | null) => (v != null ? Number(v) : null);
+    const mapped: FoodResult = {
+      id,
+      name: row.name,
+      brand_or_restaurant: row.brand,
+      category,
+      serving_description: row.serving_description,
+      serving_size_grams: grams,
+      calories: Number(row.calories),
+      protein_g: Number(row.protein_g),
+      carbs_g: Number(row.carbs_g),
+      fat_g: Number(row.fat_g),
+      fiber_g: optional(row.fiber_g),
+      sugar_g: optional(row.sugar_g),
+      sodium_mg: optional(row.sodium_mg),
+      tags: [],
+      search_aliases: [],
+      image_url: null,
+      nutrient_basis: 'PER_100G',
+      ...portionFields(row.serving_description, grams, category, row.name),
+      basic_food: false,
+      ...(label ? { label_serving: true } : {}),
+    };
+    const zero = !mapped.calories && !mapped.protein_g && !mapped.carbs_g && !mapped.fat_g;
+    if (!numbersCanBeTrue(mapped) || (zero && !zeroCanBeTrue(row))) return null;
+    return withBarcode(mapped, row.barcode);
+  }
+
   /** Another person's custom food reads as not found (null), like a missing id. */
   async getById(id: string, viewerId: string) {
     const item = await this.prisma.foodItem.findUnique({ where: { id } });
@@ -1331,13 +1631,13 @@ export class FoodService implements OnModuleInit {
     if (!id) throw new Error('food_item_id is required');
 
     if (id.startsWith('usda_')) {
-      const fdcId = id.slice(5);
-      return this.upsertFromUSDA(fdcId);
+      return this.orFromBrandList(id, null, () => this.upsertFromUSDA(id.slice(5)));
     }
 
     if (id.startsWith('off_')) {
-      const code = id.slice(4);
-      return this.upsertFromOpenFoodFacts(code, viewerId);
+      return this.orFromBrandList(id, null, () =>
+        this.upsertFromOpenFoodFacts(id.slice(4), viewerId),
+      );
     }
 
     // Assume real uuid — verify it exists to surface a clean 404 before the FK explodes.
@@ -1346,9 +1646,88 @@ export class FoodService implements OnModuleInit {
     if (!existing || !canSeeFood(existing, viewerId)) throw new Error(`FoodItem ${id} not found`);
     // FIX-1222 (LS-1222 B4), FIX-1222R2 (LS-1222R2 B1, LO-1222R2 B1): a saved id (recents, repeat, favourites, saved
     // meals) passes the same numbers check as its usda_ or off_ id and never newly logs a missing macro as 0 g.
-    if (!(await this.heldUsable(existing, this.sourceFor(existing))))
-      throw new Error(`FoodItem ${id} not found`);
-    return existing.id;
+    const source =
+      (existing.tags ?? []).find((t) => /^(usda|off):/.test(t)) ?? `off:${existing.barcode ?? ''}`;
+    return this.orFromBrandList(source, existing, async () => {
+      if (!(await this.heldUsable(existing, this.sourceFor(existing))))
+        throw new Error(`FoodItem ${id} not found`);
+      return existing.id;
+    });
+  }
+
+  /**
+   * BRAND-FOODS-BE: the live source first, as before; our own brand list's row when the live source fails, has no such
+   * food or gives numbers that cannot be true. When the list has none either, what the live source threw is thrown: "not
+   * found" is final for the phone (log.service.ts resolveFood) and anything else is tried again, so a "not found" is not
+   * passed on while the list could not be read.
+   */
+  private async orFromBrandList(
+    source: string,
+    held: FoodItem | null,
+    live: () => Promise<string>,
+  ): Promise<string> {
+    try {
+      return await live();
+    } catch (err) {
+      const key = brandFoodKey(source);
+      const stored = key
+        ? await this.storeFromBrandList(key, held).catch((unread: unknown) => {
+            const final = err instanceof Error && /not found/i.test(err.message);
+            throw final && brandListUnread(unread) ? unread : err;
+          })
+        : null;
+      if (stored) return stored;
+      throw err;
+    }
+  }
+
+  /**
+   * The shared food for a brand list key, stored now when no row holds it. A row already stored is never changed: it is
+   * used only when its own numbers pass with what the list says (heldRowConfirmed), as with a live source.
+   */
+  private async storeFromBrandList(key: string, held: FoodItem | null): Promise<string | null> {
+    const code = key.startsWith('off:') ? key.slice(4) : null;
+    const tag = code !== null ? key : `usda:${key.slice('usda-branded:'.length)}`;
+    const existing =
+      held ??
+      (code !== null
+        ? await this.prisma.foodItem.findUnique({ where: { barcode: code } })
+        : await this.prisma.foodItem.findFirst({
+            where: { tags: { has: tag }, created_by_user_id: null },
+          }));
+    // Another person's own food, or stored numbers that cannot be true: the list changes neither.
+    if (existing && (existing.created_by_user_id || this.storedTruth(existing) === 'held'))
+      return null;
+    const row = await readBrandFood(this.prisma, key);
+    const food = row && this.mapBrandFood(row);
+    if (!food) return null;
+    if (existing) {
+      const { protein_g, carbs_g, fat_g } = food;
+      const listed = { protein_g, carbs_g, fat_g, alcoholG: 0, polyolsG: 0 };
+      return heldRowConfirmed(existing, listed, BASIC_TAG) ? existing.id : null;
+    }
+    const evidence = [...evidenceTags(0), ...listTags(row)];
+    return code !== null
+      ? this.storeOffFood(code, food, evidence)
+      : this.storeUsdaFood(tag, food, evidence);
+  }
+
+  /**
+   * FIX-1343-2: the tags a food gets when its own source answered the log ('usda:<id>', 'off:<code>'): the list's when
+   * the list holds it, so it stays a list row for everybody. A list that cannot be read stops no log: the food is stored
+   * without them, as a catalog row, and the log line says so.
+   */
+  private async tagsIfListed(source: string): Promise<string[]> {
+    try {
+      const key = brandFoodKey(source);
+      const row = key && (await readBrandFood(this.prisma, key));
+      return row ? listTags(row) : [];
+    } catch (err) {
+      this.logger.warn(
+        `FoodService: brand list not read, food stored untagged: ${describeFailure(err)}`,
+      );
+      return [];
+    }
   }
 
   /**
@@ -1467,13 +1846,23 @@ export class FoodService implements OnModuleInit {
     const mapped = this.mapUSDAFood(food);
     // FOOD-TRUE-BE: the stored import keeps search's rules; such a food is not stored and reads as not found.
     if (!usdaNumbersUsable(food, mapped)) throw new Error(`USDA food ${fdcId} not found`);
-    // Guard against mid-flush races: if two concurrent flush calls try to
-    // create the same USDA item, the second create will throw a unique
-    // constraint violation on the tags GIN index (not available as a Prisma
-    // upsert key). Catch that case and fall back to a fresh findFirst.
+    const evidence = [...evidenceTags(usdaAlcoholG(food)), ...(await this.tagsIfListed(tag))];
+    return this.storeUsdaFood(tag, mapped, evidence);
+  }
+
+  /**
+   * Stores a USDA food (live, or from our brand list) as a shared row. Two saves at the same time store one row: the id
+   * comes from the tag (sharedFoodId), so the second create is refused (P2002) and reads the first one's row.
+   */
+  private async storeUsdaFood(
+    tag: string,
+    mapped: FoodResult,
+    evidence: string[],
+  ): Promise<string> {
     try {
       const created = await this.prisma.foodItem.create({
         data: {
+          id: sharedFoodId(tag),
           name: mapped.name,
           brand_or_restaurant: mapped.brand_or_restaurant,
           category: 'generic',
@@ -1493,7 +1882,7 @@ export class FoodService implements OnModuleInit {
             ...(mapped.category !== 'generic' ? [`${CATEGORY_TAG}${mapped.category}`] : []),
             ...(mapped.basic_food ? [BASIC_TAG] : []),
             // FIX-1222 (LS-1222 B2, LO-1222 B1): checked, and the alcohol USDA listed, so a later read passes too.
-            ...evidenceTags(usdaAlcoholG(food)),
+            ...evidence,
           ],
           search_aliases: [],
           image_url: mapped.image_url,
@@ -1536,10 +1925,19 @@ export class FoodService implements OnModuleInit {
     // carbs or fat, or whose numbers cannot be true, is not stored as 0 g and reads as not found.
     if (!offNumbersUsable(product, mapped))
       throw new Error(`OpenFoodFacts product ${code} not found`);
+    const listed = await this.tagsIfListed(`off:${code}`);
+    return this.storeOffFood(code, mapped, [...evidenceTags(offAlcoholG(product)), ...listed]);
+  }
 
-    // upsert on barcode (unique) — no-op update so a race just returns the
-    // existing row's id rather than throwing a unique constraint violation.
-    const upserted = await this.prisma.foodItem.upsert({
+  /** Stores an Open Food Facts food (live, or from our brand list) as a shared row, once per barcode. */
+  private async storeOffFood(
+    code: string,
+    mapped: FoodResult,
+    evidence: string[],
+  ): Promise<string> {
+    // upsert on barcode (unique) with a no-op update. Two saves at the same time can still both insert, and Postgres
+    // refuses one (P2002): that one reads the row the other stored.
+    const save = this.prisma.foodItem.upsert({
       where: { barcode: code },
       create: {
         name: mapped.name,
@@ -1555,14 +1953,21 @@ export class FoodService implements OnModuleInit {
         sugar_g: mapped.sugar_g,
         sodium_mg: mapped.sodium_mg,
         // FIX-1222 (LS-1222 B2, LO-1222 B1): checked, and the alcohol the label listed, so a later read passes too.
-        tags: [`off:${code}`, ...evidenceTags(offAlcoholG(product))],
+        tags: [`off:${code}`, ...evidence],
         search_aliases: [],
         image_url: mapped.image_url,
         barcode: code,
       },
       update: {}, // no-op if the row already exists
     });
-    return upserted.id;
+    const stored = await save.catch(async (err: unknown) => {
+      const race =
+        (err as { code?: string }).code === 'P2002' &&
+        (await this.prisma.foodItem.findUnique({ where: { barcode: code } }));
+      if (race && race.created_by_user_id === null) return race;
+      throw err;
+    });
+    return stored.id;
   }
 
   /** Normalize a raw DB row or Prisma object to FoodResult shape */
@@ -1600,6 +2005,8 @@ export class FoodService implements OnModuleInit {
       nutrient_basis: item.nutrient_basis ?? 'PER_100G',
       ...portionFields(item.serving_description, grams, category, item.name),
       basic_food: tags.includes(SEED_TAG) || tags.includes(BASIC_TAG),
+      // FIX-1343-2: a stored copy of a brand list row stands in for it, so it keeps the label's portion on the phone.
+      ...(storedFromList(item) && hasPortion({ serving_description: serving }) ? { label_serving: true } : {}),
     };
   };
 }
