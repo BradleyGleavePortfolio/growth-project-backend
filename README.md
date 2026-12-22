@@ -1,6 +1,6 @@
 # The Growth Project, Backend
 
-
+<!-- prettier-ignore-start -->
 > Status: pre-TestFlight audit complete; Connect Phase 1 (Express account + onboarding links + webhook mirror) landed; client checkout/payouts still absent; see /CONNECT_MASTER_PLAN.md
 
 ## Placeholders / TODO env vars
@@ -19,15 +19,15 @@ PRs #198 and #199.
 | `IOS_BUNDLE_ID` | Bundle ID emitted in the AASA file. Defaults to `com.growthproject.app` if unset; override only if a separate TestFlight bundle is used. | `com.growthproject.app` |
 | `ANDROID_PACKAGE_NAME` | Package name emitted in `/.well-known/assetlinks.json`. Defaults to `com.growthproject.app`; override only if a separate Play track uses a different package. | `com.growthproject.app` |
 | `ANDROID_CERT_SHA256_FINGERPRINTS` | Comma-separated SHA-256 fingerprints of every Android signing cert (debug + Play upload + Play app-signing). Without this the assetlinks file omits the cert array and Android Intent links degrade. Pull from `keytool -list -v` or Play Console → App integrity. | `AA:BB:CC:…,DD:EE:FF:…` |
-| `STRIPE_WEBHOOK_SECRET_NEXT` | New: dual-secret rotation. Set the *next* webhook secret here, swap Stripe Dashboard to the new endpoint secret, then promote `STRIPE_WEBHOOK_SECRET_NEXT` to `STRIPE_WEBHOOK_SECRET` and clear this var. Leave unset in normal operation. | `whsec_…` |
+| `STRIPE_WEBHOOK_SECRET_NEXT` | Leave unset. Webhook secret rotation does not use it: `docs/stripe-setup.md` section 7 (7.4 says why production still holds it). | (unset) |
 | `FINANCE_SERVICE_TOKEN_NEXT` | New: dual-secret rotation for the inbound federation bearer (`POST /api/admin/federation/ptm-signal`). Mirrors the `STRIPE_WEBHOOK_SECRET_NEXT` pattern. Rotation playbook: (1) generate `openssl rand -hex 32`, set this var on the fitness backend and set `FINANCE_SERVICE_TOKEN=<new>` on the finance backend, deploy both; (2) confirm `event=federation.auth.next-secret-used` in fitness logs; (3) promote — set `FINANCE_SERVICE_TOKEN=<new>` on fitness and clear `FINANCE_SERVICE_TOKEN_NEXT`, redeploy. Leave unset in normal operation. | 256-bit random hex |
 | `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_ENTERPRISE`, `STRIPE_PRICE_STAFF_SEAT` | Canonical price IDs for the three coach tiers + the per-staff add-on. The new tier-resolver smoke test refuses to boot if any of these are missing or duplicated. Source of truth lives in Stripe Dashboard. | `price_…` |
 | `STRIPE_BILLING_PORTAL_RETURN_URL`, `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | Used by the new cancel-subscription / portal flow shipped in PR #199. | `https://app.trygrowthproject.com/account/billing` |
 | `REDIS_URL` | **Production refuses to boot without this.** Pre-Connect cleanup hardened `assertEnv()` AND `buildThrottlerOptions` to throw when `NODE_ENV=production` and `REDIS_URL` is missing — a single-machine in-memory throttler cannot defend a multi-machine Fly deploy. Dev/test still fall back to in-memory. | `rediss://default:PASSWORD@<host>:6379` |
 | `SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE` | DSN is required for error reporting; sample rate defaults to `0.1`. Release tag is now set from `GIT_SHA` in `src/instrument.ts` (falls back to `RELEASE_VERSION`). | `https://…@o…ingest.sentry.io/…` |
 | `GIT_SHA` | Sentry release tag for the running image. Wired through `fly.toml` `[build.args]` → Dockerfile `ARG/ENV GIT_SHA` → `src/instrument.ts`. Pass on every deploy: `fly deploy --build-arg GIT_SHA=$(git rev-parse HEAD)`. Without it, falls back to `RELEASE_VERSION` and finally to no release. | `3ec015bd…` (40-char SHA) |
-| `STRIPE_CONNECT_REFRESH_URL` | **Connect Phase 1.** HTTPS landing (S-COACH) that hands the coach back to the app at tgp://connect/onboarding/refresh when the link expired. `/v1/connect/accounts/onboarding-link` returns 503 when unset. | `https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/refresh` |
-| `STRIPE_CONNECT_RETURN_URL` | **Connect Phase 1.** HTTPS landing (S-COACH) that hands the coach back to the app at tgp://connect/onboarding/return after Express onboarding. Same 503 if unset. | `https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/return` |
+| `STRIPE_CONNECT_REFRESH_URL` | **Connect Phase 1.** Leave unset: the server builds this HTTPS landing from `FLY_APP_NAME` (`docs/connect-setup.md` step 7). It hands the coach back to the app at tgp://connect/onboarding/refresh when the link expired. | `https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/refresh` |
+| `STRIPE_CONNECT_RETURN_URL` | **Connect Phase 1.** Leave unset: the server builds this HTTPS landing from `FLY_APP_NAME` (`docs/connect-setup.md` step 7). It hands the coach back to the app at tgp://connect/onboarding/return after Express onboarding. | `https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/return` |
 
 For every other env var the backend reads at boot, see `.env.example`
 (top to bottom is grouped by subsystem; the audit added inline comments
@@ -37,41 +37,14 @@ rotation playbook.
 
 ## Stripe Connect setup (one-time, by owner)
 
-Phase 1 of the Connect master plan (see `/CONNECT_MASTER_PLAN.md`) is
-deployable, but **the routes return 503 until the platform itself has
-Connect enabled**. The backend will refuse to register `/v1/connect/*`
-on boot if the platform-enabled probe fails, and the boot log will print
-the exact next step. Full step-by-step also in `docs/connect-setup.md`.
-
-1. Visit https://dashboard.stripe.com/connect/overview.
-2. Click **Get started** and choose **Platform or marketplace**.
-3. Complete the platform profile:
-   - Business name: `The Growth Project, LLC`
-   - Industry: `Health & Fitness`
-   - Description: `Personal training and coaching marketplace`.
-4. Stripe Dashboard → **Connect → Settings → Branding** — upload the TGP
-   logo, set the primary brand color. This is what coaches see inside
-   the Express onboarding webview.
-5. Stripe Dashboard → **Connect → Settings → Express** — toggle
-   **Allow Express accounts** on.
-6. Confirm the Connect API version matches the main Stripe API version
-   pinned in `src/billing/stripe-api.service.ts`
-   (`STRIPE_API_VERSION = '2024-09-30.acacia'`). Stripe Dashboard →
-   **Developers → API version**.
-7. On Fly, set `STRIPE_CONNECT_REFRESH_URL` and `STRIPE_CONNECT_RETURN_URL`:
-   ```
-   fly secrets set \
-     STRIPE_CONNECT_REFRESH_URL=https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/refresh \
-     STRIPE_CONNECT_RETURN_URL=https://backend-spring-lake-3890.fly.dev/api/v1/connect/onboarding/return
-   ```
-8. Confirm the existing Stripe webhook endpoint is subscribed to:
-   - `account.updated`
-   - `capability.updated`
-   - `account.application.deauthorized`
-   (already on the existing customer.subscription / invoice events.)
-9. Redeploy. The boot log will print
-   `Stripe Connect platform check passed — routes enabled.` if step 1–5
-   are complete; otherwise the warning line says exactly what is missing.
+The owner's Connect steps live in two places only, with direct links and no
+command: `docs/connect-setup.md` (turn Connect on, branding, Express, the
+second event destination and the restart check) and `docs/stripe-setup.md`
+(section 2.2 for both event destinations, section 3 for the keys and the
+live switch). The routes stay off until the platform has Connect on; the boot
+log says what is missing. The return and refresh addresses stay unset: the
+server builds them (`docs/connect-setup.md` step 7). Coach account events go
+to destination 2 (Connected accounts), never to destination 1.
 
 Connect uses **Stripe Express** (not Standard) — Express does NOT need
 `STRIPE_CONNECT_CLIENT_ID`; OAuth is only for Standard accounts. The
@@ -2043,8 +2016,8 @@ Operator-action checklist for the TestFlight / production launch. This is the su
 | `STRIPE_PRICE_ENTERPRISE` | `src/team-mode/tier-resolver.service.ts:62` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Products → Enterprise tier → copy price ID. |
 | `STRIPE_PRICE_STAFF_SEAT` | `src/team-mode/team-mode.service.ts:131` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Products → per-seat staff add-on → copy price ID. |
 | `STRIPE_PRICE_ID_FITNESS` | `src/billing/owner-billing.controller.ts:102` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Products → legacy fitness solo tier → copy price ID. |
-| `STRIPE_SECRET_KEY` | `src/billing/stripe-api.service.ts:86` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Developers → API keys → restricted key with `billing_portal:write`, `subscriptions:write`, `customers:write`. |
-| `STRIPE_WEBHOOK_SECRET` | `src/billing/stripe-webhook.controller.ts:53` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Developers → Webhooks → endpoint signing secret `whsec_XXX`. |
+| `STRIPE_SECRET_KEY` | `src/billing/stripe-api.service.ts:86` | `production-secrets` GitHub environment secret; the operator's **Fly Secrets Set (operator)** run copies it to Fly | The live secret key with **Full access**, made as `docs/stripe-setup.md` section 3 ("Make the live secret key") says. Never typed on a command line. |
+| `STRIPE_WEBHOOK_SECRET` | `src/billing/stripe-webhook.controller.ts:53` | `production-secrets` GitHub environment secret; the operator's **Fly Secrets Set (operator)** run copies it to Fly | Signing secret of Stripe event destination 1 (Your account), as `docs/stripe-setup.md` section 3 says (the destination itself: section 2.2). Never typed on a command line. |
 | `FINANCE_API_BASE_URL` | `src/insights/finance-insights.client.ts:38` | Fly secret (app: `backend-spring-lake-3890`) | Fly URL of the finance app: `https://tgp-finance-api.fly.dev`. |
 | `FINANCE_SERVICE_TOKEN` | `src/insights/finance-insights.client.ts:39` | Fly secret (app: `backend-spring-lake-3890`) | 256-bit random hex: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Must match `FEDERATION_SERVICE_TOKEN` byte-for-byte on the finance Fly app. |
 | `DATABASE_URL` | `src/prisma.service.ts:9` | Fly secret (app: `backend-spring-lake-3890`) | Supabase dashboard → Settings → Database → Connection pooler (session mode, port 5432). Append `?connection_limit=10&pool_timeout=10`. |
@@ -2295,3 +2268,5 @@ The canonical reference lives in
 Design rationale and the operator-locked decisions live in
 [ADR-0002](docs/architecture/adr-0002-talent-marketplace-rebuild.md). The apply
 funnel (TM-5) is merge-ready (PR #435), awaiting operator PII sign-off.
+
+<!-- prettier-ignore-end -->
