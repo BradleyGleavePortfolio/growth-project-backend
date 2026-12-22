@@ -28,11 +28,13 @@ const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
 // The owner's words, copied exactly (PERM-W1, PERM-W2; owner 10-29 ~19:07 PDT).
 const PERM_W1 =
   'I agree to the Terms of Service, Privacy Policy, Consumer Health Data Privacy Policy, community guidelines and training waiver. TGP Fitness and my coach may collect and use what I share, including health data I connect, to coach me. Photos I post in Community are checked for safety by OpenAI. TGP Fitness may send me plan renewal offers, which I can turn off in Settings.';
-const PERM_W2 = "Nothing is sent until you continue. Roman's AI is a separate choice the first time you open Roman.";
+const PERM_W2 =
+  "Nothing is sent until you continue. Roman's AI is a separate choice the first time you open Roman.";
 
 // Mobile pins (src/lib/consultation/copy.ts, STORE-E4): CONSENT_COPY_SHA256_V19 / _V18_COACH_FREE.
 const MOBILE_V19_SHA256 = '0959f38db47448d99d943c995b0a857454d181f3ec803e96967882b3d575ccea';
-const MOBILE_V18_COACH_FREE_SHA256 = '9350dfbed5f332e0e99ea4e554731d0e8876ea5581873d6c984be3d23a149e99';
+const MOBILE_V18_COACH_FREE_SHA256 =
+  '9350dfbed5f332e0e99ea4e554731d0e8876ea5581873d6c984be3d23a149e99';
 
 describe('STORE-E4: the one-box "Before we start" versions', () => {
   it('v19 is paragraphs 1-3 of v11, the PERM-W1 box and the PERM-W2 footer, with no box 2', () => {
@@ -59,7 +61,9 @@ describe('STORE-E4: the one-box "Before we start" versions', () => {
   });
 
   it('each full screen text hashes to its pin, and each pin equals the mobile pin', () => {
-    expect(sha(consultConsentScreenText(CONSULT_CONSENT_COPY_V19))).toBe(CONSULT_CONSENT_V19_TEXT_SHA256);
+    expect(sha(consultConsentScreenText(CONSULT_CONSENT_COPY_V19))).toBe(
+      CONSULT_CONSENT_V19_TEXT_SHA256,
+    );
     expect(CONSULT_CONSENT_V19_TEXT_SHA256).toBe(MOBILE_V19_SHA256);
     expect(sha(consultConsentScreenText(CONSULT_CONSENT_COPY_V18_COACH_FREE))).toBe(
       CONSULT_CONSENT_V18_COACH_FREE_TEXT_SHA256,
@@ -69,7 +73,9 @@ describe('STORE-E4: the one-box "Before we start" versions', () => {
       ['Before we start', ...CONSULT_CONSENT_COPY_V11.paragraphs, PERM_W1, PERM_W2].join('\n\n'),
     );
     expect(CONSULT_CONSENT_COPIES[CONSULT_CONSENT_V19].text_sha256).toBe(MOBILE_V19_SHA256);
-    expect(CONSULT_CONSENT_COPIES[CONSULT_CONSENT_V18_COACH_FREE].text_sha256).toBe(MOBILE_V18_COACH_FREE_SHA256);
+    expect(CONSULT_CONSENT_COPIES[CONSULT_CONSENT_V18_COACH_FREE].text_sha256).toBe(
+      MOBILE_V18_COACH_FREE_SHA256,
+    );
   });
 
   it('the policy-facing text never calls the box "consent" (RCW 19.373.010(6)(b)(i))', () => {
@@ -92,15 +98,24 @@ describe('STORE-E4: the one-box "Before we start" versions', () => {
       agreed_at: '2026-10-30T08:00:00.000Z',
       text_sha256,
     });
-    expect(currentConsentVersionOf(p0(CONSULT_CONSENT_V19, MOBILE_V19_SHA256), {})).toBe(CONSULT_CONSENT_V19);
-    expect(currentConsentVersionOf(p0(CONSULT_CONSENT_V18_COACH_FREE, MOBILE_V18_COACH_FREE_SHA256), {})).toBe(
-      CONSULT_CONSENT_V18_COACH_FREE,
+    expect(currentConsentVersionOf(p0(CONSULT_CONSENT_V19, MOBILE_V19_SHA256), {})).toBe(
+      CONSULT_CONSENT_V19,
     );
-    expect(currentConsentVersionOf(p0(CONSULT_CONSENT_V19, MOBILE_V18_COACH_FREE_SHA256), {})).toBeNull();
     expect(
-      currentConsentVersionOf(p0(CONSULT_CONSENT_V19, CONSULT_CONSENT_COPIES['consult-consent-v18'].text_sha256), {}),
+      currentConsentVersionOf(p0(CONSULT_CONSENT_V18_COACH_FREE, MOBILE_V18_COACH_FREE_SHA256), {}),
+    ).toBe(CONSULT_CONSENT_V18_COACH_FREE);
+    expect(
+      currentConsentVersionOf(p0(CONSULT_CONSENT_V19, MOBILE_V18_COACH_FREE_SHA256), {}),
     ).toBeNull();
-    expect(currentConsentVersionOf({ ...p0(CONSULT_CONSENT_V19, MOBILE_V19_SHA256), agreed: false }, {})).toBeNull();
+    expect(
+      currentConsentVersionOf(
+        p0(CONSULT_CONSENT_V19, CONSULT_CONSENT_COPIES['consult-consent-v18'].text_sha256),
+        {},
+      ),
+    ).toBeNull();
+    expect(
+      currentConsentVersionOf({ ...p0(CONSULT_CONSENT_V19, MOBILE_V19_SHA256), agreed: false }, {}),
+    ).toBeNull();
   });
 
   it('only the two one-box versions carry the plan renewal offers yes', () => {
@@ -108,7 +123,9 @@ describe('STORE-E4: the one-box "Before we start" versions', () => {
       [CONSULT_CONSENT_V18_COACH_FREE, CONSULT_CONSENT_V19].sort(),
     );
     for (const [version, { copy }] of Object.entries(CONSULT_CONSENT_COPIES)) {
-      expect(CONSULT_CONSENT_PLAN_OFFER_VERSIONS.has(version)).toBe(copy.box1Label.includes('plan renewal offers'));
+      expect(CONSULT_CONSENT_PLAN_OFFER_VERSIONS.has(version)).toBe(
+        copy.box1Label.includes('plan renewal offers'),
+      );
     }
   });
 });
