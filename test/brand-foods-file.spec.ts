@@ -6,9 +6,9 @@
 // Math.round), and against food-truth.ts itself; no food number is typed here.
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
-import { mkdtempSync, readdirSync, readFileSync, statSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { gunzipSync } from 'zlib';
 import { numbersCanBeTrue, withinHardCaps } from '../src/food/food-truth';
 
@@ -607,6 +607,233 @@ describe('scripts/brand-foods/build.py — the brand list file from USDA Branded
       want.length,
       ['off'],
       sha256(built.gz),
+    ]);
+  });
+});
+
+// BRAND-PACK-NAME-BE: USDA names a food's maker (brandOwner) and the name on its pack (brandName). The row's brand
+// holds both, so a search for either finds it; the maker's words always stay (food-stores.ts reads "costco" there).
+describe('build.py: the brand of a USDA row keeps the name on the pack with its maker', () => {
+  type Food = UsdaFood & { brandOwner?: string; brandName?: string };
+  const foods = usdaFoods as Food[];
+  /** build.py on these USDA foods (and the fixture's Open Food Facts file). */
+  function buildOf(list: Food[]): Built {
+    const dir = mkdtempSync(join(tmpdir(), 'brand-pack-name-'));
+    const usdaDir = join(dir, 'usda');
+    mkdirSync(usdaDir);
+    writeFileSync(
+      join(usdaDir, basename(USDA_FILE)),
+      list.map((f) => `${JSON.stringify(f)}\n`).join(''),
+    );
+    python([usdaDir, join(FIXTURE, 'off-us'), join(dir, 'out.jsonl.gz')]);
+    return read(join(dir, 'out.jsonl.gz'));
+  }
+  const word = (n: number, letter = 'x') => letter.repeat(n);
+
+  // [case, food name, brandOwner, brandName, the row's brand]
+  type Case = [string, string, string | undefined, string | undefined, string | null];
+  const CASES: Case[] = [
+    [
+      'both: a maker and a pack name',
+      'COOKIES',
+      'Costco Companies Inc.',
+      'KIRKLAND',
+      'KIRKLAND, Costco Companies Inc.',
+    ],
+    [
+      'both: spaces folded',
+      'DIP',
+      ' Wells  Select ',
+      ' WHOLE   FOODS MARKET ',
+      'WHOLE FOODS MARKET, Wells Select',
+    ],
+    [
+      'both: the food name holds only one of its words',
+      'PANTRY BREAD',
+      'Target Stores',
+      'MARKET PANTRY',
+      'MARKET PANTRY, Target Stores',
+    ],
+    [
+      'both: the food name holds it only inside a longer word',
+      'SILKY TOFU',
+      'Danone US, LLC',
+      'SILK',
+      'SILK, Danone US, LLC',
+    ],
+    [
+      'both: the maker shares one word, so each name stays whole',
+      'CHEESE',
+      'Kraft Foods',
+      'KRAFT SINGLES',
+      'KRAFT SINGLES, Kraft Foods',
+    ],
+    [
+      'both: a comma at the end of the pack name is not doubled',
+      'TABLETS',
+      'TC Heartland LLC',
+      'SPLENDA,',
+      'SPLENDA, TC Heartland LLC',
+    ],
+    [
+      'in the food name, in any case: the maker alone',
+      'Splenda Naturals Packets',
+      'TC Heartland LLC',
+      'SPLENDA',
+      'TC Heartland LLC',
+    ],
+    [
+      'in the maker, in any case: the maker alone',
+      'OLIVES',
+      'The Kroger Co.',
+      'KROGER',
+      'The Kroger Co.',
+    ],
+    [
+      'the maker is inside the pack name: written once',
+      'TUNA',
+      'Bumble Bee',
+      'BUMBLE BEE FOODS',
+      'BUMBLE BEE FOODS',
+    ],
+    ['no maker', 'Oat, Original', '', 'Pacific', 'Pacific'],
+    ['no maker, the pack name also in the food name', 'Lattini Milk', '  ', 'Lattini', 'Lattini'],
+    ['no brandOwner field', 'OAT DRINK', undefined, 'Pacific', 'Pacific'],
+    ['a maker that is only marks', 'OAT DRINK', '-', 'Pacific', 'Pacific'],
+    ['no brandName field', 'RICE', 'ATRY', undefined, 'ATRY'],
+    ['an empty brandName', 'RICE', 'ATRY', '', 'ATRY'],
+    ['a brandName of spaces', 'RICE', 'ATRY', '   ', 'ATRY'],
+    ['a brandName that is only marks', 'RICE', 'ATRY', '***', 'ATRY'],
+    ['only marks and no maker', 'RICE', '', '***', null],
+    ['neither', 'RICE', undefined, undefined, null],
+    [
+      '500: exactly at the limit',
+      'RICE',
+      word(248),
+      word(250, 'y'),
+      `${word(250, 'y')}, ${word(248)}`,
+    ],
+    [
+      '500: one over drops the last words of the pack name, never the maker',
+      'RICE',
+      word(248),
+      `AB ${word(248, 'y')}`,
+      `AB, ${word(248)}`,
+    ],
+    [
+      '500: no room for the pack name leaves the maker alone',
+      'RICE',
+      word(499),
+      'SPLENDA',
+      word(499),
+    ],
+    [
+      '500: a long pack name with no maker is cut at a whole word',
+      'RICE',
+      '',
+      `AB ${word(498, 'y')}`,
+      'AB',
+    ],
+    [
+      '500: a maker that is too long alone is cut at a whole word',
+      'RICE',
+      `AB ${word(498)}`,
+      '',
+      'AB',
+    ],
+    [
+      '500: the maker inside a pack name that is too long still stays',
+      'RICE',
+      'Acme',
+      `BEST ${word(495, 'y')} ACME`,
+      'BEST, Acme',
+    ],
+    [
+      '500: counted as JavaScript counts (a letter outside the BMP is two)',
+      'RICE',
+      word(248),
+      `AB ${'\u{20000}'.repeat(124)}`,
+      `AB, ${word(248)}`,
+    ],
+    [
+      'letters: an accent, in the maker in another case',
+      'CHOCOLATE',
+      'Nestl\u00e9 USA',
+      'NESTL\u00c9',
+      'Nestl\u00e9 USA',
+    ],
+    [
+      'letters: another alphabet',
+      'KEFIR',
+      'Lifeway Foods',
+      '\u041f\u0440\u043e\u0441\u0442\u043e',
+      '\u041f\u0440\u043e\u0441\u0442\u043e, Lifeway Foods',
+    ],
+    [
+      'letters: a name with no spaces between words',
+      'TEA',
+      'ITO EN',
+      '\u304a\u30fc\u3044\u304a\u8336',
+      '\u304a\u30fc\u3044\u304a\u8336, ITO EN',
+    ],
+    ['marks: an ampersand and an apostrophe', 'CANDY', 'Mars Inc.', "M&M'S", "M&M'S, Mars Inc."],
+    [
+      'marks: an apostrophe in the maker',
+      'SNACK',
+      "Sam's Club",
+      "MEMBER'S MARK",
+      "MEMBER'S MARK, Sam's Club",
+    ],
+  ];
+  let brands: Map<string, string | null>;
+  const idOf = (i: number) => 9000001 + i;
+  beforeAll(() => {
+    // A fixture food that is kept, renamed for each case; no code, so no two share a barcode.
+    const base = foods.find((f) => f.fdcId === 2316052)!;
+    const list = CASES.map(([, description, brandOwner, brandName], i) => ({
+      ...base,
+      fdcId: idOf(i),
+      gtinUpc: undefined,
+      description,
+      brandOwner,
+      brandName,
+    }));
+    brands = new Map(buildOf(list).rows.map((r) => [r.source_key, r.brand]));
+  });
+  it.each(CASES.map((c, i) => [c[0], i] as const))('brand: %s', (_name, i) => {
+    expect(brands.get(`usda-branded:${idOf(i)}`)).toBe(CASES[i][4]);
+  });
+
+  it('the fixture: a pack name found nowhere else is in the brand, and a food with no maker has its pack name', () => {
+    const brandOf = (id: number) => built.byKey.get(`usda-branded:${id}`)?.brand;
+    expect([2316052, 2551708, 2652005, 2756265, 2757459, 577616].map(brandOf)).toEqual([
+      'SPLENDA, TC Heartland LLC',
+      'The Kroger Co.',
+      'Dry Soda Co.',
+      'Lattini',
+      'Pacific',
+      'ATRY',
+    ]);
+  });
+
+  it('nothing but the brand changes: the same foods with no brandName give the same rows, order and counts', () => {
+    const without = buildOf(foods.map((f) => ({ ...f, brandName: undefined })));
+    const rest = (b: Built) => b.rows.map((r) => ({ ...r, brand: null }));
+    expect(rest(built)).toEqual(rest(without));
+    const counts = ({ header: h }: Built) => [
+      h.rows,
+      h.rows_per_source,
+      h.left_out,
+      h.left_out_by_field,
+      h.left_out_examples,
+      h.serving,
+    ];
+    expect(counts(built)).toEqual(counts(without));
+    const changed = built.rows.filter((r, i) => r.brand !== without.rows[i].brand);
+    expect(changed.map((r) => r.source_key)).toEqual([
+      'usda-branded:2316052',
+      'usda-branded:2756265',
+      'usda-branded:2757459',
     ]);
   });
 });
