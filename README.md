@@ -1189,8 +1189,10 @@ The deploy contract lives in
 2. **Set Fly secrets**. Use the variable matrix above. For
    production, push the credentialled subset via the operator
    workflow `Fly Secrets Set (operator)` so values do not sit in an
-   operator's terminal history; the workflow drives `fly secrets
-   set` against the GitHub Actions secret store. The remaining
+   operator's terminal history; the workflow reads the
+   `production-secrets` environment secrets (an environment secret
+   wins over a repository secret of the same name) and writes them
+   to Fly. The remaining
    vendor credentials (`DATABASE_URL`, `SUPABASE_*`, `USDA_API_KEY`,
    `PERPLEXITY_API_KEY`, `POSTHOG_KEY`, `POSTHOG_HOST`) are pushed
    from a trusted shell.
