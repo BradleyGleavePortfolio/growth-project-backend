@@ -905,6 +905,20 @@
       "User-Agent": "food-search-test/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:37:24Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20",
@@ -945,6 +959,20 @@
     "body_bytes": 160199,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:33:18Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/799b86ee7b454aa9.br",
+    "body_encoding": "br",
+    "body_sha256": "799b86ee7b454aa9d346f0e24321f311d66635d2436407bf0806096c66179a5f",
+    "body_bytes": 377422,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mak&search_simple=1&action=process&json=1&page_size=20": {
@@ -1071,6 +1099,20 @@
     "body_bytes": 73,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:35:52Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20": {
@@ -1339,6 +1381,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:34:50Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20grilled%20chicken%20sub&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20grilled%20chicken%20sub&search_simple=1&action=process&json=1&page_size=20",
@@ -1449,6 +1505,20 @@
     "body_bytes": 61137,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:36:23Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delight&search_simple=1&action=process&json=1&page_size=20": {
