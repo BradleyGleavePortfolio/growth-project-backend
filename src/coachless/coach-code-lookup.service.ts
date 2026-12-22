@@ -3,7 +3,6 @@ import { PrismaService } from '../prisma.service';
 import { inviteCodeLookupCandidates } from '../invite-codes/invite-codes.service';
 import { COACHLESS_ERROR, type CoachlessErrorCode } from './coachless.errors';
 import { publicCoachCardFields } from '../coach/consultation/coach-consultation.vocab';
-import { personName } from '../common/person-name';
 
 /** A code resolved to its coach WITHOUT applying lifecycle rules. */
 export type ResolvedCoachCode =
@@ -118,7 +117,7 @@ export class CoachCodeLookupService {
     if (!coach || coach.role !== 'coach') return null;
     return {
       id: coach.id,
-      name: personName(coach.name, 'Your coach'),
+      name: coach.name,
       photo_url: coach.profile?.avatar_url ?? null,
       business_name: coach.coach_profile?.business_name ?? null,
       bio: coach.coach_profile?.bio ?? null,

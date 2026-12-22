@@ -6,7 +6,8 @@
  * e7bc67f1. One table-driven class test (T3) covers every managed flag. SWITCH-ON-BE turned five of
  * the nine OR-1217-3 holds on (#203-E181, #203-E182, #203-E183, #ALM-E116): live chat, voice notes,
  * coach payment actions, plan renewal and the pay page. The other four (#203-E159 D3; OR-1217-7 (c))
- * stay at main's off values, each gate saying why (T9).
+ * stay at main's off values, each gate saying why (T9). PHOTOS-ON-BE turned space chat photos on
+ * (#ALM-E121, #ALM-E116) and rewrote the photo check key's excluded note (the key is live on Fly).
  */
 
 import { createHash } from 'crypto';
@@ -78,6 +79,8 @@ const ADDED: Array<[string, string]> = [
 const ADDED_NAMES = ADDED.map(([n]) => n);
 /** The four OR-1217-3 holds left after SWITCH-ON-BE, still managed and killable. */
 const HELD_FOUR: Record<string, string> = { ...HELD };
+/** Turned on by PHOTOS-ON-BE: [name, value at e9fe907a, value now] (#ALM-E121, #ALM-E116). */
+const PHOTOS_ON: Array<[string, string, string]> = [['FEATURE_COMMUNITY_IMAGES', 'unset', 'true']];
 /** Turned on at the merge-up: [name, value at 8fa0f624, value now] (#203-E145, #ALM-E88). */
 const MU_ON: Array<[string, string, string]> = [
   ['FEATURE_COMMUNITY_MENTIONS', 'unset', 'true'],
@@ -90,7 +93,6 @@ const MAIN_HELD: Record<string, string> = { CRISP_ENABLED: 'false' };
 const LIST_E: Record<string, string> = {
   ...Object.fromEntries(
     [
-      'FEATURE_COMMUNITY_IMAGES',
       'FEATURE_MESSAGING_SPACE_ROWS_OFF',
       'FEATURE_COMMUNITY_TELEMETRY',
       'FEATURE_COMMUNITY_AI_TRIAGE',
@@ -167,9 +169,12 @@ const NEVER_ADDED = [
   ...['COACH_BRIEF_NOTIFICATIONS_ENABLED', 'COACH_AI_BUDGET_ROLLOVER_ENABLED', 'NUDGE_ENABLED'],
   ...['EMAIL_DIGEST_CLIENT_ENABLED', 'EMAIL_DIGEST_COACH_ENABLED', 'DRIP_DISPATCHER_ENABLED'],
 ];
-/** sha256 of JSON.stringify of each block at e7bc67f1 (32 secrets, 7 excluded). */
+/**
+ * sha256 of JSON.stringify of each block: the 32 secrets as at e7bc67f1; the 7 excluded as at
+ * e7bc67f1 but the photo check key's note, which PHOTOS-ON-BE rewrote (test/ci/photos-on-be.spec.ts PH4).
+ */
 const BASE_SECRETS_SHA = '57c6cfa8c64b1e08f4464acc8a63a159b56c5b9420efbf121782e29afb4252a5';
-const BASE_EXCLUDED_SHA = '9b5771d34a77ae069f952c5e7fd6009e1515f07b09715753e40fc072c0342e3e';
+const BASE_EXCLUDED_SHA = 'b3da129a506f38184755f7b027fc9b437916a9f8fbecf58c33ae8f324ccca320';
 const sha = (o: unknown): string => createHash('sha256').update(JSON.stringify(o)).digest('hex');
 
 /** List B: registry rows OFF -> ON (A1.10; R4 for the last two). */
@@ -181,12 +186,11 @@ const LIST_B = [
   'FEATURE_DUNNING_V2',
 ];
 /**
- * Registry rows that stay OFF: held by R3, v1.1, #ALM-D84 op 3 and OR-1217-3 (main's rows). The
- * voice notes and pay page rows went ON with SWITCH-ON-BE.
+ * Registry rows that stay OFF: held by v1.1, #ALM-D84 op 3 and OR-1217-3 (main's rows). The
+ * voice notes and pay page rows went ON with SWITCH-ON-BE, the photos row with PHOTOS-ON-BE.
  */
 const HELD_OFF_ROWS = [
   'FEATURE_COMMUNITY_AI_TRIAGE',
-  'FEATURE_COMMUNITY_IMAGES',
   'FEATURE_EXTENSION_PAIRING',
   'FEATURE_GOOGLE_CALENDAR_SYNC',
   'FEATURE_SCOUT_INGEST',
@@ -212,7 +216,7 @@ function isWrong(row: RegistryRow, declared: string): boolean {
 
 describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1.10)', () => {
   it('T1 list A at target, the two adds last after RECONCILIATION_DAILY_ENABLED, each gate of a name on cites A1.10 and keeps its kill', () => {
-    const off = [...LIST_A, ...MU_ON, ...SWITCH_ON]
+    const off = [...LIST_A, ...MU_ON, ...SWITCH_ON, ...PHOTOS_ON]
       .filter(([n, , to]) => flags[n] !== to)
       .map(([n]) => [n, flags[n]]);
     expect(off).toEqual([]);
@@ -222,6 +226,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
       ...LIST_A.map(([n]) => n),
       ...MU_ON.map(([n]) => n),
       ...SWITCH_ON.map(([n]) => n),
+      ...PHOTOS_ON.map(([n]) => n),
       ...ADDED_NAMES,
     ]
       .filter((n) => !(n in HELD_FOUR))
@@ -233,7 +238,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(fem.validateManifest(manifest, rules)).toEqual([]);
   });
 
-  it('T2 list E, the names already on, the OR-1217-3 holds, the secrets and excluded blocks as at e7bc67f1; nothing else added', () => {
+  it('T2 list E, the names already on, the OR-1217-3 holds, the secrets and excluded blocks as at e7bc67f1 (the key note aside); nothing else added', () => {
     const held = { ...LIST_E, ...ALREADY_ON, ...MAIN_HELD, ...HELD };
     const moved = Object.entries(held).filter(([n, v]) => flags[n] !== v);
     expect(moved).toEqual([]);
@@ -241,6 +246,7 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
       ...LIST_A.map(([n]) => n),
       ...MU_ON.map(([n]) => n),
       ...SWITCH_ON.map(([n]) => n),
+      ...PHOTOS_ON.map(([n]) => n),
       ...Object.keys(held),
     ].sort();
     expect(
@@ -264,8 +270,12 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
     expect(wrong).toEqual([]);
   });
 
-  it('T4 list B rows ON with auto flip false and an A1.10 description; only the eight held rows stay OFF', () => {
-    const switched = ['FEATURE_COMMUNITY_VOICE_NOTES', 'GUEST_PAY_PAGE_ENABLED'];
+  it('T4 list B rows ON with auto flip false and an A1.10 description; only the seven held rows stay OFF', () => {
+    const switched = [
+      'FEATURE_COMMUNITY_VOICE_NOTES',
+      'GUEST_PAY_PAGE_ENABLED',
+      'FEATURE_COMMUNITY_IMAGES',
+    ];
     const notOn = [...LIST_B, 'FEATURE_COMMUNITY_DM', ...switched].filter((n) => {
       const r = rows.get(n);
       return (

@@ -7,7 +7,6 @@ import {
   schedulingError,
 } from './scheduling.types';
 import type { ActorContext } from './scheduling.types';
-import { personName } from '../common/person-name';
 
 // S-SCHED-2 (T4): the single answer to "which coaches may this person see and
 // book with?" for the scheduling surface.
@@ -115,7 +114,7 @@ export class SchedulingAccessService {
       if (!u) continue;
       out.push({
         coach_id: u.id,
-        name: personName(u.name, 'Your coach'),
+        name: u.name,
         avatar_url: u.profile?.avatar_url ?? null,
         timezone: u.coach_profile?.timezone ?? DEFAULT_COACH_TIMEZONE,
         relationship: id === actor.coach_id ? 'head_coach' : 'sub_coach',

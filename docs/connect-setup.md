@@ -85,23 +85,30 @@ Coach account events (`account.updated`, `capability.updated`,
 happen on each coach's connected account, so the platform destination never
 receives them. Add the second event destination, **Connected accounts**,
 exactly as `docs/stripe-setup.md` section 2.2 lists it (destination 2). It
-points at the same endpoint, `POST /api/v1/webhooks/stripe`, and its own
-signing secret is `STRIPE_CONNECT_WEBHOOK_SECRET` on the server (the owner
-sets it the same way as `STRIPE_WEBHOOK_SECRET`; no one shares it in chat, a
-PR or a ticket).
+points at the same server endpoint as destination 1 of the same Stripe mode,
+`POST /api/v1/webhooks/stripe`, and its own signing secret is
+`STRIPE_CONNECT_WEBHOOK_SECRET` on the server. The owner sets it the same way
+as `STRIPE_WEBHOOK_SECRET`: copy the signing secret with its copy button
+straight into the server setting; never click Reveal, and never paste it into
+chat, a PR or a ticket.
 
 These server values must all come from the same Stripe mode (test or live)
 and are changed together: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
-`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET` and, during a
-signing-secret rotation, `STRIPE_WEBHOOK_SECRET_NEXT` (`docs/stripe-setup.md`
-section 2.2 step 7).
+`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`, during a
+signing-secret rotation `STRIPE_WEBHOOK_SECRET_NEXT`, the coach plan price ids
+(`STRIPE_PRICE_ID_FITNESS`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`,
+`STRIPE_PRICE_ENTERPRISE`, `STRIPE_PRICE_STAFF_SEAT`) and
+`STRIPE_CUSTOMER_PORTAL_LOGIN_URL` (`docs/stripe-setup.md` section 2.2 step 7).
 
-Stripe usually holds a new connected account's first payout for some days, so
-a coach's first payout that has not reached the bank yet is not a fault.
+Stripe usually completes a new connected account's first payout 7 to 14 days
+after its first live payment, so a coach's first payout that has not reached
+the bank in that time is not a fault.
 
-> Test mode and live mode webhooks both route through the same backend
-> endpoint. Both modes process identically — `livemode` is intentionally
-> not branched on.
+> Test mode and live mode use the same endpoint path but never the same
+> server. The production server holds live values and gets only the live-mode
+> destinations; test-mode destinations point at a server that holds test
+> values, never at production (`docs/stripe-setup.md` section 2.2). The server
+> does not read `livemode`: its signing secrets decide which events it takes.
 
 ### 7. Return and refresh addresses: nothing to set
 

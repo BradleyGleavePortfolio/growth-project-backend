@@ -205,14 +205,8 @@ async function joiningAndBooking(name: string) {
   const page = make(InviteLandingService).renderValid(
     stub({ code: 'TGP-ABC', coach_name: name, deep_link_url: 'x', app_store_url: 'x', nonce: 'n' }),
   );
-  const actor = stub<Parameters<SchedulingAccessService['listBookableCoaches']>[0]>(person(name));
   return {
     invitePage: [/<h1>(.*?)<\/h1>/, /<title>.* (\S+ \S+)<\/title>/].map((re) => re.exec(page)?.[1]),
-    codeCard: (await make(CoachCodeLookupService, db(users(coach))).coachCard('co1'))?.name,
-    coachesToBook: pick(
-      await make(SchedulingAccessService, db(users(coach))).listBookableCoaches(actor),
-      'name',
-    ),
     session: [view.coach_name, view.client_name],
   };
 }
@@ -297,14 +291,10 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
     joiningAndBooking,
     {
       invitePage: ["Your coach's coaching", 'Your coach'],
-      codeCard: 'Your coach',
-      coachesToBook: ['Your coach'],
       session: [null, null],
     },
     {
       invitePage: ["Sam Lee's coaching", 'Sam Lee'],
-      codeCard: 'Sam Lee',
-      coachesToBook: ['Sam Lee'],
       session: ['Sam Lee', 'Sam Lee'],
     },
   ],
@@ -322,17 +312,35 @@ describe.each(CASES)('NAME-SOURCE-BE readers: %s', (_what, read, nameless, named
   });
 });
 
-// About 20 phone screens read the client's own coach here and draw the first word ("Message Sam").
-// The empty name goes through as it is: the phone has its own words for it, and any words from here
-// would read "Message Your".
-it.each(['', 'Sam Lee'])(
-  "the client's own coach comes back with the saved name: '%s'",
-  async (name) => {
-    const mine = make(
-      ClientPackagesController,
-      null,
-      db(users(person(name, { id: 'co1', role: 'coach' }))),
-    );
-    await expect(mine.coachProfile(stub({ user: person(name) }))).resolves.toMatchObject({ name });
-  },
-);
+// The phone has its own words for a coach with no name, so these three send '' as it is. Most of its
+// screens take the first word ("Message Sam"), so words from here would read "Message Your".
+const COACH_READS: Array<[string, (coach: object) => Promise<string | undefined>]> = [
+  [
+    'the own coach, GET /v1/clients/me/coach',
+    async (coach) =>
+      (
+        await make(ClientPackagesController, null, db(users(coach))).coachProfile(
+          stub({ user: person('Jo Smith') }),
+        )
+      ).name,
+  ],
+  [
+    'the coaches to book with, GET /scheduling/my-coaches',
+    async (coach) =>
+      (
+        await make(SchedulingAccessService, db(users(coach))).listBookableCoaches(
+          stub(person('Jo Smith')),
+        )
+      )[0]?.name,
+  ],
+  [
+    'the coach card of a code, POST /coachless/coach-code/check and /redeem',
+    async (coach) => (await make(CoachCodeLookupService, db(users(coach))).coachCard('co1'))?.name,
+  ],
+];
+
+describe.each(COACH_READS)('NAME-SOURCE-BE, %s', (_what, read) => {
+  it.each(['', 'Sam Lee'])("sends the saved name as it is: '%s'", async (name) => {
+    expect(await read(person(name, { id: 'co1', role: 'coach' }))).toBe(name);
+  });
+});

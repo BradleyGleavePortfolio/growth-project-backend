@@ -256,7 +256,7 @@ export class ClientPackagesController {
     }
     return {
       id: coach.id,
-      name: coach.name ?? 'Your coach',
+      name: coach.name,
       avatar_url: coach.profile?.avatar_url ?? null,
     };
   }
@@ -298,7 +298,8 @@ export class ClientPackagesController {
     const now = new Date();
     const ids = rows.map((row) => row.id);
     const open = await resumableAttempts(this.prisma, req.user.id, ids, now);
-    // CODE-PACKAGES-FOLLOWUP-BE — a row whose quote throws is left out; the rest still answer.
+    // CODE-PACKAGES-FOLLOWUP-BE — a row whose quote overflows a date (RangeError) is left out;
+    // the rest still answer. Any other error fails the list (MONEY-FOLLOWUP-BE).
     const quoteOf = (row: (typeof rows)[number]) =>
       packageQuote(row, offers.get(row.id), now, open.get(row.id));
     return {
