@@ -96,6 +96,7 @@ function world() {
     update: jest.fn(async () => ({})),
   };
 
+  let pages = 0;
   const statuses = new Map<string, string>();
   const stripe = {
     createPaymentIntent: jest.fn(async () => {
@@ -105,7 +106,10 @@ function world() {
     }),
     retrievePaymentIntent: jest.fn(async (id: string) => ({ id, status: statuses.get(id) })),
     createEphemeralKey: jest.fn(async () => ({ secret: 'ephemeral_x' })),
-    createCheckoutSession: jest.fn(async () => ({ id: 'cs_1', url: 'https://pay.example.com' })),
+    createCheckoutSession: jest.fn(async () => {
+      pages += 1;
+      return { id: `cs_${pages}`, url: 'https://pay.example.com' };
+    }),
   };
   const fees = { planFor: async () => ({ application_fee_cents: 1, head_coach_split_cents: 0 }) };
   // Reflect.construct keeps the partial doubles untyped without a banned cast.
@@ -353,5 +357,13 @@ describe('PAY-ONCE-BE - the web pay page form', () => {
     expect(w.prisma.clientPurchase.findFirst).not.toHaveBeenCalled();
     expect(await answer(w.webForm({ proven: true }))).toBe('started');
     expect(w.prisma.clientPurchase.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('w4 a repeating plan on the web does not read the rule', async () => {
+    const w = world();
+    // Whatever the monthly start does next (it needs more of Stripe than this double has).
+    await w.webForm({ proven: true, package_id: 'pkg-monthly' }).catch(() => undefined);
+    expect(w.prisma.guestCheckout.create).toHaveBeenCalledTimes(1);
+    expect(w.prisma.clientPurchase.findFirst).not.toHaveBeenCalled();
   });
 });

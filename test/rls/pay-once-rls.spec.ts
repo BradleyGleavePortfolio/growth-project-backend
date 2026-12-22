@@ -86,7 +86,7 @@ function stripeDouble() {
   const api = {
     createCustomer: async () => ({ id: `cus_${randomUUID()}` }),
     createProduct: async () => ({ id: `prod_${randomUUID()}` }),
-    createPrice: async () => ({ id: `one_price_${randomUUID()}` }),
+    createPrice: async () => ({ id: `price-${randomUUID()}` }),
     createEphemeralKey: async () => ({ secret: 'ephemeral_x' }),
     createPaymentIntent: async (a: Json) =>
       once(a.idempotencyKey, 'pi', {

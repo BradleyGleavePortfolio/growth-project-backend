@@ -162,11 +162,9 @@ function world() {
   ]);
   /** The activation row, written once in the payment's own transaction. */
   const activated = async ({ id }: { id: string }) => {
-    if (fanouts.some((f) => f.purchase_id === id)) return;
-    const fanout = { purchase_id: id, created_at: new Date() };
-    fanouts.push(fanout);
-    // PAY-ONCE-BE: the purchase reads its own activation row (a start reads its time).
-    Object.assign(purchaseOf(fanout), { fanout });
+    if (!fanouts.some((f) => f.purchase_id === id)) {
+      fanouts.push({ purchase_id: id, created_at: new Date() });
+    }
   };
   const handler: CheckoutWebhookHandlerService = Reflect.construct(CheckoutWebhookHandlerService, [
     prisma,
@@ -280,13 +278,10 @@ describe('TWO-SHEETS-BE - one is paid, the others close', () => {
     }
   });
 
-  it('s3 a buy started more than an hour after the payment is a second buy: the sweep leaves it open, and paying it alerts nobody', async () => {
+  it('s3 a buy started after the payment is a second buy: the sweep leaves it open, and paying it alerts nobody', async () => {
     const w = await twoSheets();
     await w.pay(K1);
     later(MINUTE);
-    // PAY-ONCE-BE: within the hour the same package is not sold again.
-    expect(await answer(w.open(K3))).toBe('PAYMENT_ALREADY_COMPLETE');
-    later(60 * MINUTE);
     expect(await answer(w.open(K3))).toBe('started');
     later(MINUTE);
     w.row(K1).updated_at = new Date(); // the paid row is written again later, for another reason

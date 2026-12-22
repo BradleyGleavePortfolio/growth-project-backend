@@ -134,6 +134,8 @@ function project(row: Row, select: Row | undefined): Row {
 function buildPrisma() {
   return {
     clientPurchase: {
+      // PAY-ONCE-BE: nothing was paid in the last hour.
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(
         async (args: {
           where: Row;
