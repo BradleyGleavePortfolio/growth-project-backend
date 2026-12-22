@@ -1,4 +1,5 @@
-import { APP_STORE_URL_DEFAULT, PAY_PAGE_COPY, doc, esc, shortDate } from './pay-page.html';
+import { appDownloadUrl } from '../common/store-links';
+import { PAY_PAGE_COPY, doc, esc, shortDate } from './pay-page.html';
 
 // GC-2 — what /p/:token/done shows after Stripe sends the buyer back (card or
 // wallet). Same document, tokens and classes as the pay page; the few extra
@@ -126,15 +127,14 @@ const EXTRA_CSS = `.tick{display:block;width:3.5rem;height:3.5rem;margin:.5rem 0
 .done .btn{padding:.5rem 1rem;text-align:center}.steps .btn{margin:.75rem 0 0}.done .who{margin-top:1rem}.done .who strong{overflow-wrap:anywhere}a.link{display:inline-block;margin-top:1rem;min-height:2.75rem;padding:.5rem 0;color:var(--forest);text-decoration:underline;text-underline-offset:.2em}
 @media (prefers-reduced-motion:reduce){.tick path,.wait{animation:none}}`;
 
-function store(appStoreUrl: string): string {
-  const href = /^https:\/\//i.test(appStoreUrl) ? appStoreUrl : APP_STORE_URL_DEFAULT;
-  return `<a class="btn" href="${esc(href)}">${PAY_PAGE_COPY.appStore}</a>`;
+function store(appStoreUrl: string | undefined): string {
+  return `<a class="btn" href="${esc(appDownloadUrl('ios', appStoreUrl))}">${PAY_PAGE_COPY.appStore}</a>`;
 }
 
 const TICK =
   '<svg class="tick" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><circle cx="28" cy="28" r="26"/><path d="M17 29l7 7 15-16"/></svg>';
 
-function body(v: PayDoneView, appStoreUrl: string): string {
+function body(v: PayDoneView, appStoreUrl: string | undefined): string {
   switch (v.kind) {
     case 'paid': {
       const who = `<p class="who"><span>${PAY_PAGE_COPY.loginWith}</span><strong>${esc(v.email)}</strong></p>`;
@@ -180,7 +180,11 @@ function body(v: PayDoneView, appStoreUrl: string): string {
 }
 
 /** The return page for one state. The confirming state reloads via the Refresh header. */
-export function renderPayDonePage(v: PayDoneView, nonce: string, appStoreUrl: string): string {
+export function renderPayDonePage(
+  v: PayDoneView,
+  nonce: string,
+  appStoreUrl: string | undefined,
+): string {
   const forget =
     v.kind === 'failed' || v.kind === 'cancelled' ? `\n${forgetSpentKey(v.spent, nonce)}` : '';
   return doc(

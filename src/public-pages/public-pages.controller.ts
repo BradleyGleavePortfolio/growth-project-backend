@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
+import { storeListing } from '../common/store-links';
 import {
   renderBillingUpdateCardPage,
   renderDownloadPage,
@@ -23,8 +24,9 @@ import { renderHelpPage, type HelpPage } from './help-pages.html';
 // The point of these routes is to give the operator real URLs they can
 // commit to Fly secrets without inventing Apple/Google identifiers that
 // don't resolve. Once the store listings are live, the operator just
-// updates the secret values and the invite-landing controller starts
-// pointing at the real URLs without a code change.
+// updates the secret values: the emails and pages written from then on carry
+// the real URLs, and the two download pages send everybody who follows an
+// older link on to the listing (sendDownload), without a code change.
 //
 // Mounted outside the `/api` prefix (see main.ts setGlobalPrefix
 // `exclude`) so that, when DNS for app.trygrowthproject.com points at
@@ -43,14 +45,14 @@ export class PublicPagesController {
   @Get('download/ios')
   @Throttle({ default: { ttl: 60000, limit: 60 } })
   iosDownload(@Res() res: Response) {
-    return this.send(res, renderDownloadPage('ios'));
+    return this.sendDownload(res, 'ios', process.env.APP_STORE_URL);
   }
 
   @Public()
   @Get('download/android')
   @Throttle({ default: { ttl: 60000, limit: 60 } })
   androidDownload(@Res() res: Response) {
-    return this.send(res, renderDownloadPage('android'));
+    return this.sendDownload(res, 'android', process.env.PLAY_STORE_URL);
   }
 
   // S-DUNNING-R2 (OR-110-2) — target of the "Update card" button in every
@@ -230,6 +232,16 @@ export class PublicPagesController {
   @Throttle({ default: { ttl: 60000, limit: 60 } })
   helpDeleteAccount(@Res() res: Response) {
     return this.sendHelp(res, 'delete-account');
+  }
+
+  // STORE-LINKS-BE - a real listing in the setting: straight to the store. A
+  // 302, and stored for five minutes at most like the page itself, so a
+  // changed setting reaches everybody within that time in both directions.
+  private sendDownload(res: Response, platform: DownloadPlatform, setting: string | undefined) {
+    const listing = storeListing(platform, setting);
+    if (!listing) return this.send(res, renderDownloadPage(platform));
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.redirect(HttpStatus.FOUND, listing);
   }
 
   private send(res: Response, html: string) {

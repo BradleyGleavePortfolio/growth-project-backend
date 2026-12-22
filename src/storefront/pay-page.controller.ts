@@ -17,7 +17,6 @@ import {
   storefrontJoinIpTracker,
 } from './storefront-public.controller';
 import {
-  APP_STORE_URL_DEFAULT,
   PAY_PAGE_COPY,
   renderConfirmedPage,
   renderPayPage,
@@ -90,7 +89,7 @@ export class PayPageController {
     // here: app download + login email. No package lookup (the link must
     // still work if the coach later stops selling it).
     if (confirmed === '1') {
-      const store = this.config.get<string>('APP_STORE_URL') ?? APP_STORE_URL_DEFAULT;
+      const store = this.config.get<string>('APP_STORE_URL');
       res
         .status(200)
         .set(payPageHeaders(nonce))
@@ -157,7 +156,7 @@ export class PayPageController {
       query,
     );
     const status = view.kind === 'unknown' ? 404 : view.kind === 'unavailable' ? 503 : 200;
-    const store = this.config.get<string>('APP_STORE_URL') ?? APP_STORE_URL_DEFAULT;
+    const store = this.config.get<string>('APP_STORE_URL');
     res.status(status).set(payPageHeaders(nonce));
     if (refresh) res.set('Refresh', `${PAY_DONE_REFRESH_SECONDS}; url=${refresh}`);
     res.type('html').send(renderPayDonePage(view, nonce, store));

@@ -76,12 +76,12 @@ listing. Set the real listing URLs as Fly secrets once the stores are live.
 
 ## Configuration
 
-| Env var                  | Default                      | Purpose                                                                                                           |
-| ------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_INVITE_BASE_URL` | `https://app.tgp.com/join`   | universal-link base used to build CTA hrefs and to mint default invite-link URLs in `GET /coaches/me/invite-link` |
-| `PUBLIC_WEB_SIGNUP_URL`  | `PUBLIC_INVITE_BASE_URL`     | "Continue without a code" target on the invite-unavailable page                                                   |
-| `APP_STORE_URL`          | `<invite host>/download/ios` | iOS App Store listing URL                                                                                         |
-| `PLAY_STORE_URL`         | placeholder                  | Google Play listing URL                                                                                           |
+| Env var                  | Default                          | Purpose                                                                                                           |
+| ------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_INVITE_BASE_URL` | `https://app.tgp.com/join`       | universal-link base used to build CTA hrefs and to mint default invite-link URLs in `GET /coaches/me/invite-link` |
+| `PUBLIC_WEB_SIGNUP_URL`  | `PUBLIC_INVITE_BASE_URL`         | "Continue without a code" target on the invite-unavailable page                                                   |
+| `APP_STORE_URL`          | `<invite host>/download/ios`     | iOS App Store listing URL                                                                                         |
+| `PLAY_STORE_URL`         | `<invite host>/download/android` | Google Play listing URL                                                                                           |
 
 These are read on every request — change them as Fly secrets without a
 redeploy.

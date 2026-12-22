@@ -17,6 +17,7 @@ import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
 import { Expo } from 'expo-server-sdk';
 import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import type { UNSUBSCRIBE_KINDS, UnsubscribeKind } from './digest-links';
 import {
   UpdateNotificationPreferencesDto,
   GetNotificationsQueryDto,
@@ -293,6 +294,27 @@ export class NotificationsService implements OnModuleInit {
     return prefs;
   }
 
+  /**
+   * STORE-LINKS-BE: the unsubscribe link of an email, which stays valid for 60
+   * days and needs no sign-in. A deleted account (`deleted_at` set, or no row)
+   * gets no preferences row and no audit row; answers whether it was saved. A
+   * deletion that is only asked for leaves `deleted_at` empty, so that person's
+   * choice is still saved.
+   */
+  async turnEmailOff(
+    userId: string,
+    field: (typeof UNSUBSCRIBE_KINDS)[UnsubscribeKind],
+    auditCtx: { ip: string | null; userAgent: string | null; actorRole: string },
+  ): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { deleted_at: true },
+    });
+    if (!user || user.deleted_at) return false;
+    await this.updatePreferences(userId, { [field]: false }, auditCtx);
+    return true;
+  }
+
   async updatePreferences(
     userId: string,
     data: UpdateNotificationPreferencesDto,
@@ -384,24 +406,32 @@ export class NotificationsService implements OnModuleInit {
       Object.entries(fields).filter(([, v]) => v !== undefined),
     );
 
-    const existing = await this.prisma.notificationPreferences.findUnique({
-      where: { user_id: userId },
+    const save = async () => {
+      const existing = await this.prisma.notificationPreferences.findUnique({
+        where: { user_id: userId },
+      });
+      // STORE-B2 (App Store 4.5.4): the in-app yes to renewal offers is the time the person turned the switch on
+      // (kept when it is already on); turning it off clears it. Absent from the PATCH, it is left as it is.
+      if (data.plan_renewal_offers !== undefined) {
+        (definedFields as Record<string, unknown>).plan_renewal_offers_opt_in_at =
+          data.plan_renewal_offers ? (existing?.plan_renewal_offers_opt_in_at ?? new Date()) : null;
+      }
+      const result = existing
+        ? await this.prisma.notificationPreferences.update({
+            where: { user_id: userId },
+            data: definedFields,
+          })
+        : await this.prisma.notificationPreferences.create({
+            data: { user_id: userId, ...definedFields },
+          });
+      return { existing, result };
+    };
+    // Two first saves at once both find no row; the unique user_id refuses the
+    // second insert (P2002). Saved once more, it updates the row now there.
+    const { existing, result } = await save().catch((err: unknown) => {
+      if ((err as { code?: unknown } | null)?.code !== 'P2002') throw err;
+      return save();
     });
-    // STORE-B2 (App Store 4.5.4): the in-app yes to renewal offers is the time the person turned the switch on
-    // (kept when it is already on); turning it off clears it. Absent from the PATCH, it is left as it is.
-    if (data.plan_renewal_offers !== undefined) {
-      (definedFields as Record<string, unknown>).plan_renewal_offers_opt_in_at =
-        data.plan_renewal_offers ? (existing?.plan_renewal_offers_opt_in_at ?? new Date()) : null;
-    }
-
-    const result = existing
-      ? await this.prisma.notificationPreferences.update({
-          where: { user_id: userId },
-          data: definedFields,
-        })
-      : await this.prisma.notificationPreferences.create({
-          data: { user_id: userId, ...definedFields },
-        });
 
     // Audit: log preference change. Fire-and-forget so a log write cannot
     // block or fail the primary preference update. Metadata captures only
