@@ -1,4 +1,6 @@
 import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
+import { NotificationsService } from '../src/notifications/notifications.service';
+import { SUPPORT_EMAIL } from '../src/public-pages/trust-pages.html';
 
 function makePrismaStub() {
   const purchases: any[] = [];
@@ -884,7 +886,7 @@ describe('RefundDisputeHandlerService', () => {
       expect(call.user_id).toBe('coach-1');
       expect(call.kind).toBe('coach_alert');
       expect(call.deep_link).toBe('tgp://coach/billing/disputes');
-      expect(call.body).toMatch(/payment dispute or inquiry opened/);
+      expect(call.body).toMatch(/^A client's bank opened a dispute or inquiry about a payment\./);
       expect(call.payload).toMatchObject({
         event: 'dispute_opened',
         purchase_id: 'p_alert',
@@ -1282,6 +1284,144 @@ describe('RefundDisputeHandlerService', () => {
       });
       // Still just the one notification from the created event.
       expect(notifications.createNotification).toHaveBeenCalledTimes(1);
+    });
+
+    // DISPUTE-WORDS-BE (owner #ALM-E166): coach payments are charged on TGP's
+    // own Stripe account, so TGP answers the bank and the coach emails proof.
+    describe('DISPUTE-WORDS-BE: the alert says TGP answers the bank and asks for proof', () => {
+      const PROOF =
+        "A client's bank opened a dispute or inquiry about a payment. TGP answers the bank for you. " +
+        'Email proof of your coaching, such as the program you built or session dates, to ' +
+        `${SUPPORT_EMAIL} as soon as you can.`;
+      const NOW = new Date('2026-12-22T12:00:00Z');
+      const JAN_4 = Date.parse('2027-01-04T23:59:59Z') / 1000;
+
+      beforeEach(() => jest.useFakeTimers({ now: NOW }));
+      afterEach(() => jest.useRealTimers());
+
+      const opened = (over: Record<string, unknown> = {}, type = 'charge.dispute.created') => ({
+        id: `evt_words_${type}`,
+        type,
+        data: {
+          object: {
+            id: 'dp_words',
+            charge: 'ch_alert',
+            status: 'needs_response',
+            amount: 29_700,
+            currency: 'usd',
+            reason: 'fraudulent',
+            evidence_details: { due_by: JAN_4 },
+            ...over,
+          },
+        },
+      });
+      const alertOf = async (
+        object: Record<string, unknown> = {},
+        prefs?: () => Promise<unknown>,
+      ) => {
+        const { svc, prisma, notifications } = makeServices();
+        seedPurchase(prisma, { client_user_id: 'client-77', client: { name: 'Sam Rivers' } });
+        if (prefs) (prisma as any).notificationPreferences = { findUnique: jest.fn(prefs) };
+        await svc.handle(opened(object));
+        expect(notifications.createNotification).toHaveBeenCalledTimes(1);
+        return notifications.createNotification.mock.calls[0][0];
+      };
+
+      it.each([
+        ['a dispute', 'needs_response'],
+        ['an inquiry', 'warning_needs_response'],
+      ])('%s with a due date: the exact words end with the deadline', async (_name, status) => {
+        const alert = await alertOf({ status });
+        expect(alert.body).toBe(`${PROOF} The bank's deadline is Jan 4.`);
+      });
+
+      it.each([
+        [
+          'the coach saved a zone',
+          async () => ({ timezone: 'America/Los_Angeles', timezone_updated_at: NOW }),
+          'Jan 4',
+        ],
+        ['no saved zone reads UTC', async () => null, 'Jan 5'],
+        [
+          'a failed zone read still sends, in UTC',
+          async () => {
+            throw new Error('db down');
+          },
+          'Jan 5',
+        ],
+      ])('the deadline is the day in the coach time zone: %s', async (_name, prefs, day) => {
+        const due = Date.parse('2027-01-05T04:59:59Z') / 1000;
+        const alert = await alertOf({ evidence_details: { due_by: due } }, prefs);
+        expect(alert.body).toBe(`${PROOF} The bank's deadline is ${day}.`);
+      });
+
+      it.each([
+        ['no due date', { evidence_details: { due_by: null } }],
+        ['no evidence details', { evidence_details: undefined }],
+        ['a due date already past', { evidence_details: { due_by: NOW.getTime() / 1000 - 1 } }],
+        ['a due date that is now', { evidence_details: { due_by: NOW.getTime() / 1000 } }],
+      ])('%s: the deadline sentence is left out', async (_name, object) => {
+        expect((await alertOf(object)).body).toBe(PROOF);
+      });
+
+      it('kind, recipient, payload, deep link and channel are unchanged', async () => {
+        const { body: _body, sender_words: _whole, ...rest } = await alertOf();
+        expect(rest).toEqual({
+          user_id: 'coach-1',
+          kind: 'coach_alert',
+          payload: {
+            event: 'dispute_opened',
+            purchase_id: 'p_alert',
+            stripe_dispute_id: 'dp_words',
+            stripe_charge_id: 'ch_alert',
+            reason: 'fraudulent',
+            amount_cents: 29_700,
+            evidence_due_by: '2027-01-04T23:59:59.000Z',
+          },
+          deep_link: 'tgp://coach/billing/disputes',
+          channel: 'inapp',
+        });
+      });
+
+      it('the body names no client, no amount, no reason and no Stripe place to answer', async () => {
+        const { body } = await alertOf();
+        expect(body).toContain('TGP answers the bank for you.');
+        expect(body).not.toMatch(
+          /Sam|Rivers|client-77|297|\$|usd|fraudulent|dp_words|ch_alert|Stripe/i,
+        );
+      });
+
+      it('a second delivery and a later update send nothing more', async () => {
+        const { svc, prisma, notifications } = makeServices();
+        seedPurchase(prisma);
+        await svc.handle(opened());
+        await svc.handle(opened());
+        await svc.handle(opened({ status: 'under_review' }, 'charge.dispute.updated'));
+        expect(notifications.createNotification).toHaveBeenCalledTimes(1);
+        expect(notifications.createNotification.mock.calls[0][0].body).toContain(
+          'TGP answers the bank for you.',
+        );
+      });
+
+      it('the inbox row keeps the whole sentence, past the 160-character cut', async () => {
+        const create = jest.fn(async ({ data }: any) => data);
+        const inbox = new NotificationsService({
+          notificationPreferences: { findUnique: async () => null },
+          notification: { create },
+        } as any);
+        await inbox.createNotification(await alertOf());
+        const row = create.mock.calls[0][0].data;
+        expect(row.body).toBe(`${PROOF} The bank's deadline is Jan 4.`);
+        expect(row.body.length).toBeGreaterThan(160);
+      });
+
+      it('a failed send is caught: the dispute row stays and the event is claimed', async () => {
+        const { svc, prisma, notifications } = makeServices();
+        seedPurchase(prisma);
+        notifications.createNotification.mockRejectedValueOnce(new Error('inbox down'));
+        await expect(svc.handle(opened())).resolves.toMatchObject({ claimed: true });
+        expect(prisma._disputes).toHaveLength(1);
+      });
     });
 
     it('admin-initiated refund emits a COACH_ALERT once', async () => {

@@ -15,6 +15,7 @@ import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { CheckoutService } from '../src/checkout/checkout.service';
 import { FeePolicyService } from '../src/connect/fees/fee-policy.service';
+import { SUPPORT_EMAIL } from '../src/public-pages/trust-pages.html';
 
 // R43 — GuestCheckoutService tests. Prisma, Stripe, and Supabase are all
 // mocked. We test: package resolution, idempotency (replay path), Stripe
@@ -1408,7 +1409,13 @@ describe('GuestCheckoutService', () => {
         user_id: 'coach-1',
         kind: 'coach_alert',
       });
-      expect(notif.body).toContain('Chargeback');
+      // DISPUTE-WORDS-BE: TGP answers the bank; this path has no due date.
+      expect(notif.body).toBe(
+        "A client's bank opened a dispute or inquiry about a payment. TGP answers the bank for you. " +
+          'Email proof of your coaching, such as the program you built or session dates, to ' +
+          `${SUPPORT_EMAIL} as soon as you can.`,
+      );
+      expect(notif.sender_words).toBe(true); // longer than the inbox's 160-character cut
       expect(notif.payload).toMatchObject({
         event: 'dispute_opened',
         payment_intent_id: 'pi_disp',
