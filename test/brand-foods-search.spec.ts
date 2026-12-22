@@ -1397,3 +1397,65 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
     expect(s.listReads).toHaveLength(0);
   });
 });
+
+/** LS-1343 round 2, B1: red at 598e9d88, on the "answers" half only. */
+describe('BRAND-FOODS-BE: one log of a list food while its own product page answers', () => {
+  // Label numbers of the kind the list holds; the page gives the same numbers as the list.
+  const beef = { calories: 170, protein_g: 20, carbs_g: 0, fat_g: 10 };
+  const burger = { calories: 228, protein_g: 11, carbs_g: 20, fat_g: 11.5 };
+  const spread = { calories: 600, protein_g: 22, carbs_g: 22, fat_g: 48 };
+  const page = (code: string, name: string, brand: string, n: typeof beef) =>
+    offProduct(code, name, brand, {
+      nutriments: {
+        'energy-kcal_100g': n.calories,
+        proteins_100g: n.protein_g,
+        carbohydrates_100g: n.carbs_g,
+        fat_100g: n.fat_g,
+      },
+    });
+  const plainBeef = storedRow('plain', 'Beef, ground, 90% lean meat / 10% fat, raw', null, {
+    ...beef,
+    tags: ['usda:7', 'basic-food'],
+  });
+  const chainBurger = storedRow('usda-own', "McDONALD'S, BIG MAC", null, {
+    ...burger,
+    serving_description: '1 item',
+    serving_size_grams: 219,
+    tags: ['usda:8', 'usda-category:Fast Foods', 'basic-food'],
+  });
+  const jif = usdaFood(93, 'JIF, CREAMY PEANUT BUTTER', 'The J.M. Smucker Company', {
+    servingSize: 33,
+    servingSizeUnit: 'g',
+    householdServingFullText: '2 Tbsp',
+  });
+  const vocabulary = [{ name: 'Peanut butter, smooth', brand_or_restaurant: null }];
+  const cases: [string, string, [string, string, typeof beef], Setup, string][] = [
+    ['ground beef 90/10', 'plain', ['90 10 Ground Beef', 'The Kwikery', beef], {}, 'plain'],
+    ['big mac', 'chain', ['Big Mac', "McDonald's", burger], {}, 'usda-own'],
+    ['jif peanut butter', 'USDA', ['Peanut Butter', 'Jif', spread], { vocabulary }, 'usda_93'],
+  ];
+  const code = '0000000000071';
+
+  describe.each(['refuses', 'answers'] as const)('the page %s', (state) => {
+    it.each(cases)('"%s" still starts with the %s row', async (typed, _kind, food, more, first) => {
+      const [name, brand, numbers] = food;
+      const list = [listRow(`off:${code}`, name, brand, numbers)];
+      const live: Setup = {
+        ...more,
+        list,
+        off: 'refused',
+        usda: first === 'usda_93' ? [jif] : [],
+        offDetail: state === 'answers' ? page(code, name, brand, numbers) : 'refused',
+      };
+      const catalog = { plain: [plainBeef], 'usda-own': [chainBurger] }[first] ?? [];
+      const before = setup({ ...live, catalog });
+      expect(ids(await search(before, typed))).toEqual([first, `off_${code}`]);
+      // One member taps the second row.
+      await before.service.resolveOrImportId(`off_${code}`, VIEWER);
+      expect(before.stored).toHaveLength(1);
+      // What every member finds from then on.
+      const after = setup({ ...live, catalog: [...catalog, ...before.stored] });
+      expect(ids(await search(after, typed))).toEqual([first, 'stored-1']);
+    });
+  });
+});
