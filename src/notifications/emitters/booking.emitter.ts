@@ -51,6 +51,11 @@ export type BookingRecipientRole = 'client' | 'coach';
 
 interface BaseBookingPayload {
   sessionId: string;
+  /**
+   * ACCOUNT-DATA-BE: the person this notice names. Stored in the row, so the
+   * deletion of their account finds it (the session forgets its client).
+   */
+  otherUserId?: string | null;
   /** Appointment type name, e.g. "Quick Q/A Call". Null for untyped legacy sessions. */
   sessionTypeName?: string | null;
 }
@@ -215,6 +220,7 @@ export class BookingEmitter {
       title: 'New session request',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -240,6 +246,7 @@ export class BookingEmitter {
         ? `${p.clientDisplayName} booked ${what} on ${formatWhen(p.scheduledAt, tz)}.`
         : `${p.clientDisplayName} booked ${what}. Open the session to see the time.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -269,6 +276,7 @@ export class BookingEmitter {
       title: 'Session confirmed',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://client/sessions/${p.sessionId}`,
       payload: {
         coachDisplayName: p.coachDisplayName,
@@ -294,6 +302,7 @@ export class BookingEmitter {
       title: 'Session request declined',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://client/sessions/${p.sessionId}`,
       payload: {
         coachDisplayName: p.coachDisplayName,
@@ -321,6 +330,7 @@ export class BookingEmitter {
         ? `${p.cancellingPartyDisplayName} cancelled the ${what} on ${formatWhen(p.scheduledAt, tz)}.${next}`
         : `${p.cancellingPartyDisplayName} cancelled your upcoming ${what}.${next}`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
       payload: {
         cancellingPartyDisplayName: p.cancellingPartyDisplayName,
@@ -346,6 +356,7 @@ export class BookingEmitter {
         ? `${p.reschedulerDisplayName} moved your ${what} to ${formatWhen(p.newScheduledAt, tz)}.`
         : `${p.reschedulerDisplayName} moved your ${what} to a new time. Open the session to see it.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
       payload: {
         reschedulerDisplayName: p.reschedulerDisplayName,
@@ -377,6 +388,7 @@ export class BookingEmitter {
         p.rescheduleEventId ??
         `${p.oldScheduledAt.toISOString()}>${p.newScheduledAt.toISOString()}`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -411,6 +423,7 @@ export class BookingEmitter {
         ? `Your ${what} with ${p.clientDisplayName} on ${formatWhen(p.scheduledAt, tz)} has no call link yet. Add one so they can join.`
         : `Your upcoming ${what} with ${p.clientDisplayName} has no call link yet. Add one so they can join.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -434,6 +447,7 @@ export class BookingEmitter {
         ? `${p.coachDisplayName} added the call link for your ${what} on ${formatWhen(p.scheduledAt, tz)}.`
         : `${p.coachDisplayName} added the call link for your upcoming ${what}.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://client/sessions/${p.sessionId}`,
       payload: {
         coachDisplayName: p.coachDisplayName,
@@ -461,6 +475,7 @@ export class BookingEmitter {
       title: 'Session request closed',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink:
         p.recipientRole === 'client'
           ? `tgp://client/sessions/${p.sessionId}`
@@ -514,6 +529,7 @@ export class BookingEmitter {
           : 'Session starting soon',
       body: `${lead}${tail}`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
       payload: {
         otherPartyDisplayName: p.otherPartyDisplayName,
@@ -535,6 +551,7 @@ export class BookingEmitter {
     title: string;
     body: string;
     sessionId: string;
+    otherUserId?: string | null;
     deepLink: string;
     payload: Record<string, unknown>;
     skipInApp?: boolean;
@@ -566,6 +583,7 @@ export class BookingEmitter {
           payload: {
             ...args.payload,
             sessionId: args.sessionId,
+            ...(args.otherUserId ? { otherUserId: args.otherUserId } : {}),
             title: args.title,
             recipientRole: args.role,
             actionScreen,

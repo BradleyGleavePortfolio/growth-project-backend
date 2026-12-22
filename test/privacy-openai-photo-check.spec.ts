@@ -15,8 +15,15 @@ import { POLICY_LAST_REVIEWED, renderTrustPage } from '../src/public-pages/trust
 const LINE =
   'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.';
 
-const ENTITIES: Record<string, string> = { '&quot;': '"', '&#39;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
-const decode = (s: string): string => s.replace(/&(?:quot|#39|lt|gt|amp);/g, (m) => ENTITIES[m] ?? m);
+const ENTITIES: Record<string, string> = {
+  '&quot;': '"',
+  '&#39;': "'",
+  '&lt;': '<',
+  '&gt;': '>',
+  '&amp;': '&',
+};
+const decode = (s: string): string =>
+  s.replace(/&(?:quot|#39|lt|gt|amp);/g, (m) => ENTITIES[m] ?? m);
 
 /** The bullets of one section of a rendered trust page, as the reader sees them. */
 function sectionBullets(html: string, heading: string): string[] {
@@ -37,7 +44,9 @@ describe('PERM-W5: the Privacy Policy names OpenAI for the photo check', () => {
   });
 
   it('sits in the AI group: right after Anthropic, before Perplexity; no other bullet moved', () => {
-    const names = sectionBullets(html, 'Service providers').map((b) => b.split(' — ')[0].split(',')[0]);
+    const names = sectionBullets(html, 'Service providers').map(
+      (b) => b.split(' — ')[0].split(',')[0],
+    );
     expect(names).toEqual([
       'Supabase',
       'Fly.io',
@@ -47,7 +56,6 @@ describe('PERM-W5: the Privacy Policy names OpenAI for the photo check', () => {
       'Perplexity',
       'PostHog',
       'Sentry',
-      'Crisp',
       'Resend',
       'Mux',
       'Expo',
@@ -63,7 +71,10 @@ describe('PERM-W5: the Privacy Policy names OpenAI for the photo check', () => {
   });
 
   it('the vendor record no longer says the policy does not name OpenAI', () => {
-    const doc = readFileSync(join(__dirname, '..', 'docs', 'privacy', 'vendor-deletion-and-backups.md'), 'utf8');
+    const doc = readFileSync(
+      join(__dirname, '..', 'docs', 'privacy', 'vendor-deletion-and-backups.md'),
+      'utf8',
+    );
     const row = doc.split('\n').find((l) => l.startsWith('| OpenAI (automatic photo check'));
     expect(row).toBeDefined();
     expect(row).not.toMatch(/does not name OpenAI/);

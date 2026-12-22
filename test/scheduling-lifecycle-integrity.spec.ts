@@ -693,7 +693,13 @@ describe('ownership (T4)', () => {
 
   it('my-coaches keeps offering the welcome call after a cancelled, missed or unanswered one', async () => {
     const { svc, db } = harness();
-    for (const [i, status] of ['canceled', 'no_show', 'declined', 'expired', 'requested'].entries()) {
+    for (const [i, status] of [
+      'canceled',
+      'no_show',
+      'declined',
+      'expired',
+      'requested',
+    ].entries()) {
       db.addSession({
         id: `w-${status}`,
         coach_id: 'coach-1',
@@ -1179,6 +1185,51 @@ describe('lifecycle rules', () => {
     expect(f.code).toBe('INVALID_MEETING_LINK');
     const cleared = await svc.updateSessionType(COACH, 'st-w', { default_meeting_url: '' });
     expect(cleared.default_meeting_url).toBeNull();
+  });
+
+  it('ACCOUNT-DATA-BE: every booking notification carries the id of the person it names', async () => {
+    const { svc, notifications, reminder, db } = harness();
+    const quick = await svc.requestSession(CLIENT, request(CLIENT, 'st-q', TUE_1000, TUE_1015));
+    await svc.approveSession(COACH, quick.id);
+    await svc.rescheduleSession(COACH, quick.id, { start_at: TUE_1100, end_at: TUE_1115 });
+    await svc.rescheduleSession(CLIENT, quick.id, { start_at: TUE_1000, end_at: TUE_1015 });
+    await svc.cancelSession(CLIENT, quick.id, {});
+    const again = await svc.requestSession(CLIENT, request(CLIENT, 'st-q', TUE_1000, TUE_1015));
+    await svc.declineSession(COACH, again.id);
+    const instant = await svc.requestSession(
+      CLIENT,
+      request(CLIENT, 'st-open', TUE_1000, TUE_1030),
+    );
+    await svc.attachManualVideoLink(COACH, instant.id, {
+      video_url: 'https://meet.example.com/kim',
+    });
+    await svc.rescheduleSession(CLIENT, instant.id, { start_at: TUE_1100, end_at: TUE_1130 });
+    await svc.cancelSession(COACH, instant.id, {});
+    for (const [id, minutes] of [
+      ['r1', 60],
+      ['r24', 24 * 60],
+    ] as const) {
+      const start_at = new Date(NOW.getTime() + minutes * 60_000);
+      db.addSession({
+        id,
+        coach_id: 'coach-1',
+        client_id: 'client-1',
+        session_type_id: 'st-q',
+        status: 'scheduled',
+        start_at,
+        end_at: new Date(start_at.getTime() + 15 * 60_000),
+      });
+    }
+    await withReminders(async () => {
+      await reminder.runOneHourReminderSweep();
+      await reminder.runTwentyFourHourReminderSweep();
+    });
+    expect(new Set(notifications.rows.map((r) => r.kind)).size).toBe(9);
+    for (const r of notifications.rows) {
+      expect(r.payload).toMatchObject({
+        otherUserId: r.user_id === 'client-1' ? 'coach-1' : 'client-1',
+      });
+    }
   });
 
   it('every booking notification is plain: no exclamation marks, bounded length', async () => {
@@ -1714,7 +1765,11 @@ describe('S-SCHED-3 B-634-2: reminder delivery is recoverable and channel-aware'
       await reminder.runOneHourReminderSweep();
     });
     // The muted client keeps the in-app reminder; only the push is muted.
-    expect(remindersFor(notifications).map((r) => r.user_id).sort()).toEqual(['client-1', 'coach-1']);
+    expect(
+      remindersFor(notifications)
+        .map((r) => r.user_id)
+        .sort(),
+    ).toEqual(['client-1', 'coach-1']);
     expect(notifications.sendPush).toHaveBeenCalledTimes(1);
     expect(db.deliveryLogs.map((l) => [l.user_id, l.status, l.attempts])).toEqual([
       ['client-1', 'sent', 1],

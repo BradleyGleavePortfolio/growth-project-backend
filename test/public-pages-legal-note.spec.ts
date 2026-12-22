@@ -180,11 +180,22 @@ const UNFINISHED_PAGE = new RegExp(
   'i',
 );
 
+// Read as words, so a line split by tags is found, and raw, so a line inside a tag is.
+const unfinished = (html: string): string =>
+  (UNFINISHED_PAGE.exec(words(html)) ?? UNFINISHED_PAGE.exec(html))?.[0] ?? 'nothing';
+
 describe('no public page says our own words are unfinished or not reviewed (LEGAL-NOTE-BE)', () => {
   it.each(Object.keys(PAGES))('%s', (page) => {
-    const text = words(PAGES[page]);
-    expect(text.length).toBeGreaterThan(40);
-    expect(UNFINISHED_PAGE.exec(text)?.[0] ?? 'nothing').toBe('nothing');
+    expect(words(PAGES[page]).length).toBeGreaterThan(40);
+    expect(unfinished(PAGES[page])).toBe('nothing');
+  });
+
+  it.each([
+    '<p>Counsel <em>review</em> is <b>recommended</b>.</p>',
+    '<meta name="description" content="A company-drafted statement of practice." />',
+    '<p title="Ask a lawyer first">Privacy</p>',
+  ])('the search finds, in the page source: %s', (html) => {
+    expect(unfinished(html)).not.toBe('nothing');
   });
 
   it.each([
