@@ -245,14 +245,24 @@ describe('the page keeps every answer whole, because the bank takes only one', (
       /Search Stripe for the client's email\..*the client's other payments too\..*Paid twice for one package.*\(money-alerts\.md#a-client-paid-twice\)/,
     ],
     [
-      'paid twice, money of either one refunded: not accepted, that refund goes with the proof',
+      'a refund in progress counts as a refund',
       () => section(2),
-      /Money of either one was refunded: do not accept\. That refund is proof\. Go on, and send it with the coach's proof/,
+      /look for an earlier refund\. One in progress counts too\./,
     ],
     [
-      'paid twice, nothing refunded: accepted, or an inquiry refunded, and never the other payment too',
+      'paid twice, one refunded, being refunded or lost before: nothing more goes back',
       () => section(2),
-      /never refund the other payment too: .*Nothing was refunded: the client is right\. Accept the dispute, or refund an inquiry in full/,
+      /one payment goes back, never both: - One was refunded, is being refunded or lost a dispute: do not accept, do not refund\./,
+    ],
+    [
+      'paid twice, both disputed: one is accepted, never both, and the other one is answered',
+      () => section(2),
+      /Both are disputed: accept one, never both\. Go on, and answer the other\./,
+    ],
+    [
+      'paid twice and none of these: accepted, or an inquiry refunded',
+      () => section(2),
+      /None of these: the client is right\. Accept the dispute, or refund an inquiry in full in the Dashboard/,
     ],
     [
       'no alert: a second sale or the next month of a plan is not taken for paid twice',
