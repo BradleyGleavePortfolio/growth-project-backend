@@ -70,9 +70,12 @@ interface Built {
 }
 
 function python(args: string[]): string {
+  // A screen that is not UTF-8: the report still prints every name as it stands.
+  const env = { ...process.env, PYTHONIOENCODING: 'ascii' };
   const r = spawnSync('python3', ['scripts/brand-foods/build.py', ...args], {
     cwd: ROOT,
     encoding: 'utf8',
+    env,
   });
   if (r.status !== 0)
     throw new Error(`build.py exited ${String(r.status)}: ${r.stderr}${r.error?.message ?? ''}`);
@@ -1233,6 +1236,7 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         // Not in it: a name with one word more, one this script already reads as empty, and foods the list drops.
         acme('NO BRAND BAKERY'),
         acme(FILLER, { brandOwner: FILLER }),
+        acme('NOT A', { subbrandName: 'BRANDED ITEM' }),
         acme('GENERIC', { discontinuedDate: '1/1/2020' }),
         acme('GENERIC', { ...twins, publicationDate: '1/1/2020' }),
         acme('GOLD', { ...twins, publicationDate: '1/1/2021' }),

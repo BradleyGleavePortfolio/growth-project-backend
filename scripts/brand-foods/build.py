@@ -288,8 +288,7 @@ def pack_names(first, second):
         return first or second, first or second
     if set(words(second)) <= set(words(first)):
         return first, first
-    joined = brand_text(second if holds(second, first) else f'{first} {second}')
-    return joined, joined and first
+    return brand_text(second if holds(second, first) else f'{first} {second}'), first
 
 
 def holds(text, part):
