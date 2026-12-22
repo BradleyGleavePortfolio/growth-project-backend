@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  Inject,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -26,6 +27,7 @@ import {
   InboxPinDto,
   InboxQueryDto,
   ListThreadQueryDto,
+  MarkDoneDto,
   MarkReadDto,
   MuteThreadDto,
   VoiceUploadRequestDto,
@@ -36,6 +38,7 @@ import { MessageActionsService } from './message-actions.service';
 import { MessagingInboxService } from './messaging-inbox.service';
 import { MessagingCoreV2Guard } from './messaging-core.feature';
 import { resolveIdempotencyKey } from './messaging-idempotency';
+import { UnansweredService } from './unanswered';
 import { THROTTLER_NAMES } from '../throttler/throttler.config';
 
 // Coach-authenticated messaging endpoints. Mounted under /coach so they sit
@@ -49,6 +52,10 @@ import { THROTTLER_NAMES } from '../throttler/throttler.config';
 @Roles('coach')
 @UseGuards(JwtAuthGuard, CoachGuard)
 export class CoachMessagingController {
+  // NEEDS-ANSWER-BE. A property, so whoever builds this controller by hand for the chat routes stays as it is.
+  @Inject(UnansweredService)
+  private readonly unanswered!: UnansweredService;
+
   constructor(
     private messaging: MessagingService,
     private actions: MessageActionsService,
@@ -124,9 +131,25 @@ export class CoachMessagingController {
     });
   }
 
+  // NEEDS-ANSWER-BE: Done, this client needs no answer to the messages the coach saw.
+  @Post('clients/:client_id/messages/done')
+  async markDone(
+    @Request() req: AuthedRequest,
+    @Param('client_id') clientId: string,
+    @Body() body: MarkDoneDto,
+  ) {
+    const thread = await this.messaging.resolveThreadForCoach(req.user.id, clientId);
+    return this.unanswered.done(thread, body.up_to_message_id);
+  }
+
+  // Unread numbers (the Messages badge) and, beside them, who waits for an answer (Needs you, Home).
   @Get('messages/unread-count')
   async unreadCount(@Request() req: AuthedRequest) {
-    return this.messaging.unreadCountForCoach(req.user.id);
+    const [unread, unanswered_by_client] = await Promise.all([
+      this.messaging.unreadCountForCoach(req.user.id),
+      this.unanswered.byClient(req.user.id),
+    ]);
+    return { ...unread, unanswered_by_client };
   }
 
   // ---- A3-MSG-CORE (FEATURE_MESSAGING_CORE_V2, default OFF → 503) ----
@@ -135,7 +158,7 @@ export class CoachMessagingController {
   @Get('messages/inbox')
   @UseGuards(MessagingCoreV2Guard)
   async inboxList(@Request() req: AuthedRequest, @Query() query: InboxQueryDto) {
-    return this.inbox.inboxForCoach(req.user.id, query);
+    return this.unanswered.onInbox(req.user.id, await this.inbox.inboxForCoach(req.user.id, query));
   }
 
   @Get('clients/:client_id/messages/pins')

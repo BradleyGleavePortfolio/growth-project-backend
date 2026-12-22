@@ -34,6 +34,7 @@ import { usableTimeZone } from '../../notifications/local-time';
 import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { coachSharingCheck } from '../../consent/coach-sharing-gate';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
+import { unansweredByClient } from '../../messaging/unanswered';
 import {
   COACH_ACCOUNT_HOLD_REASON,
   coachAccountWaitingLine,
@@ -1233,6 +1234,9 @@ export class CoachBriefService {
       sharing(ConsentScope.FITNESS_BODY_METRICS, clientIds),
       sharing(ConsentScope.FITNESS_WORKOUTS, clientIds),
     ]);
+    // NEEDS-ANSWER-BE: who waits for an answer, read or not: the one rule of the
+    // coach's Needs you list, over this brief's own clients.
+    const waiting = Object.values(await unansweredByClient(this.prisma, coachId, clientIds));
 
     const [
       checkedInToday,
@@ -1242,7 +1246,7 @@ export class CoachBriefService {
       renewalsUpcoming7d,
       dunningInProgressRaw,
       flaggedWeightRaw,
-      unreadMessagesRaw,
+      waitingMessagesRaw,
       missingCheckinRaw,
       reviewRaw,
       joinedRaw,
@@ -1317,30 +1321,20 @@ export class CoachBriefService {
           LIMIT ${BRIEF_ROWS_PER_KIND}
         `,
       ),
+      // The words of each waiting client's newest waiting message. The rule names
+      // the messages; what the brief quotes stays inside its own threads.
       // P1-5: messaging threads are stored under the HEAD coach's
-      // namespace (coach_id = head_coach_id). In sub-coach mode, the
-      // sub-coach's id is not the thread's coach_id, so filtering by
-      // coach_id = sub-coach-id returns zero rows for every assigned
-      // client. Scope by client_id IN clientIds AND sender_id != coachId
-      // instead so the sub-coach actually sees their assigned-client
-      // inbound messages. Owner 4b: only the client's current thread (the
-      // one MessagingService opens). A moved client's thread with a former
-      // coach stays with that coach: solo mode reads coach_id = coachId,
-      // sub-coach mode reads threads of a head coach who hands them clients.
+      // namespace (coach_id = head_coach_id), so a sub-coach's read asks by
+      // client and by the head coaches who hand them clients. Owner 4b: a moved
+      // client's thread with a former coach stays with that coach.
       this.prisma.coachMessage.findMany({
         where: {
+          id: { in: waiting.map((w) => w.last_message_id) },
           client_id: { in: clientIds },
           ...ownThreads(coachId, briefMode),
           // COUNT-DELETED-BE: a deleted message, or one whose author is in a
-          // block with this coach either way (LS-1197 B1), is no unread thread.
+          // block with this coach either way (LS-1197 B1), is quoted nowhere.
           ...countedMessagesFor(coachId),
-          read_at: null,
-          // The message is unread by anyone with coach-side access AND
-          // the sender is NOT the coach reading this brief — i.e. the
-          // message came from the client (or another sub-coach acting
-          // on the thread). NOT(sender=coach) tolerates the SetNull on
-          // sender_id by treating null senders as not-coach (rare edge
-          // after GDPR scrub).
           NOT: { sender_id: coachId },
         },
         select: {
@@ -1352,9 +1346,8 @@ export class CoachBriefService {
           created_at: true,
         },
         orderBy: { created_at: 'desc' },
-        // ROMAN-EXTRAS-BE2: the newest unread line of each thread, so one busy
-        // client never pushes other clients' threads past the cap (one per
-        // client is picked below).
+        // ROMAN-EXTRAS-BE2: one line of each thread, so one busy client never
+        // pushes other clients' threads past the cap.
         distinct: ['client_id', 'coach_id'],
         take: BRIEF_ROWS_PER_KIND,
       }),
@@ -1415,8 +1408,7 @@ export class CoachBriefService {
 
     const checkedInCount = checkedInToday.length;
 
-    // Group unread messages by client (one thread per client; preview is the
-    // most-recent inbound body)
+    // One row per waiting client, with the words of their newest waiting message.
     const threadByClient = new Map<
       string,
       { client_id: string; client_name: string; message_preview: string; occurred_at: Date }
@@ -1428,10 +1420,10 @@ export class CoachBriefService {
       await countedClients(
         this.prisma,
         coachId,
-        unreadMessagesRaw.flatMap((m) => (m.client_id ? [m.client_id] : [])),
+        waitingMessagesRaw.flatMap((m) => (m.client_id ? [m.client_id] : [])),
       ),
     );
-    for (const m of unreadMessagesRaw) {
+    for (const m of waitingMessagesRaw) {
       if (!m.client_id || threadByClient.has(m.client_id)) continue;
       if (!counted.has(m.client_id)) continue;
       // Only the thread with the client's current coach (owner decision 4).
@@ -2899,7 +2891,7 @@ function ownThreads(coachId: string, briefMode: string | null): Prisma.CoachMess
 }
 
 const VOICE_PREVIEW = '(voice message)';
-/** An unread message's preview: its text, else none for a card (SHARE-BE), else the voice label. */
+/** A waiting message's preview: its text, else none for a card (SHARE-BE), else the voice label. */
 function briefPreview(m: { body: string | null; card: { id: string } | null }): string {
   return m.body ?? (m.card ? '' : VOICE_PREVIEW);
 }
