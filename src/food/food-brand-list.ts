@@ -4,6 +4,7 @@
  * src/brand-foods/brand-foods.read.ts; food.service.ts maps a row to the phone's shape.
  */
 import { createHash } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
 import {
   BRAND_SEARCH_MAX_ROWS,
   BrandFood,
@@ -12,9 +13,16 @@ import {
   searchBrandFoods,
 } from '../brand-foods/brand-foods.read';
 import { storeBrandQuery } from './food-stores';
+import { TRUTH_TAG_PREFIX } from './food-truth';
 
-/** The longest a search or a log waits for the list; past it the read counts as failed, as a slow live source does. */
+/**
+ * The longest a search or a log waits for the list; past it the read counts as failed, as a slow live source does, and
+ * the database stops the query, so its connection comes back (FIX-1343-1).
+ */
 export const BRAND_LIST_WAIT_MS = 3000;
+
+/** What the reads need: a transaction, so the time limit holds for that one read only. */
+type BrandListDb = Pick<PrismaClient, '$transaction'>;
 
 class BrandListTimeout extends Error {}
 
@@ -22,7 +30,14 @@ class BrandListTimeout extends Error {}
 export const brandListUnread = (err: unknown): boolean =>
   err instanceof BrandListTimeout || (err instanceof Error && err.name.startsWith('PrismaClient'));
 
-async function inTime<T>(read: Promise<T>): Promise<T> {
+async function inTime<T>(db: BrandListDb, read: (tx: BrandFoodsReader) => Promise<T>): Promise<T> {
+  const limited = db.$transaction(
+    async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${BRAND_LIST_WAIT_MS}`);
+      return read(tx);
+    },
+    { maxWait: BRAND_LIST_WAIT_MS, timeout: 2 * BRAND_LIST_WAIT_MS },
+  );
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -31,23 +46,23 @@ async function inTime<T>(read: Promise<T>): Promise<T> {
     );
   });
   try {
-    return await Promise.race([read, late]);
+    return await Promise.race([limited, late]);
   } finally {
     clearTimeout(timer);
   }
 }
 
 /** The list's rows for the typed words and, when a store is typed, for its brand's words. A failed read throws. */
-export async function readBrandList(db: BrandFoodsReader, typed: string): Promise<BrandFood[]> {
+export async function readBrandList(db: BrandListDb, typed: string): Promise<BrandFood[]> {
   const store = storeBrandQuery(typed);
   const reads = [typed, ...(store ? [store] : [])].map((words) =>
-    searchBrandFoods(db, words, BRAND_SEARCH_MAX_ROWS),
+    inTime(db, (tx) => searchBrandFoods(tx, words, BRAND_SEARCH_MAX_ROWS)),
   );
-  return (await inTime(Promise.all(reads))).flat();
+  return (await Promise.all(reads)).flat();
 }
 
-export const readBrandFood = (db: BrandFoodsReader, sourceKey: string): Promise<BrandFood | null> =>
-  inTime(findBrandFoodByKey(db, sourceKey));
+export const readBrandFood = (db: BrandListDb, sourceKey: string): Promise<BrandFood | null> =>
+  inTime(db, (tx) => findBrandFoodByKey(tx, sourceKey));
 
 /** 'usda-branded:<id>' is the food 'usda_<id>', 'off:<code>' is 'off_<code>'; any other key is no food we can log. */
 export function brandFoodId(sourceKey: unknown): string | null {
@@ -61,34 +76,78 @@ export function brandFoodKey(source: string): string | null {
   return id ? `${id[1] === 'off' ? 'off' : 'usda-branded'}:${id[2]}` : null;
 }
 
-/** A barcode without its leading zeros: a 12-digit UPC-A and its 13-digit EAN form are one code. */
-const bareCode = (code: string) => code.replace(/^0+/, '');
-
 /**
- * One food shows once: the list's rows that are none of the `listed` foods. A row is a listed food when one has its id,
- * its source in a usda: or off: tag, or is an Open Food Facts food with its barcode. The listed food stays (its photo).
+ * FIX-1343-1: a stored food that came from the list carries this tag, so every rule still reads it as a list row, and
+ * its barcode when it has one (a USDA food is stored without a barcode).
  */
-export function notYetListed(
-  rows: readonly BrandFood[],
-  listed: readonly { id: string; tags: readonly string[] }[],
-): BrandFood[] {
-  const taken = new Set<string>();
-  const take = (id: string) =>
-    taken.add(id.startsWith('off_') ? `off_${bareCode(id.slice(4))}` : id);
-  for (const item of listed) {
-    for (const source of [item.id, ...(item.tags ?? [])]) {
-      if (/^(usda|off)[_:]/.test(source)) take(source.replace(':', '_'));
-    }
-  }
+export const LIST_TAG = `${TRUTH_TAG_PREFIX}brand-list`;
+const BARCODE_TAG = `${TRUTH_TAG_PREFIX}barcode=`;
+export const listTags = (row: BrandFood): string[] => [
+  LIST_TAG,
+  ...(row.barcode ? [`${BARCODE_TAG}${bareCode(row.barcode)}`] : []),
+];
+export const storedFromList = (item: { tags?: readonly string[] | null }): boolean =>
+  (item.tags ?? []).includes(LIST_TAG);
+
+/** A barcode without its leading zeros: a 12-digit UPC-A and its 13-digit EAN form are one code. */
+const bareCode = (code: string) => code.trim().replace(/^0+/, '');
+
+/** The barcodes of live USDA foods and list rows, kept beside the row: the phone's answer has no such field. */
+const barcodes = new WeakMap<object, string>();
+export function withBarcode<T extends object>(item: T, code: string | null | undefined): T {
+  if (code) barcodes.set(item, code);
+  return item;
+}
+
+interface Listed {
+  id: string;
+  tags: readonly string[];
+}
+
+/** What says which package a food is: its id, its usda: or off: tag, and its barcode. */
+function packageKeys(item: Listed): string[] {
+  const tags = item.tags ?? [];
+  const sources = [item.id, ...tags].filter((s) => /^(usda|off)[_:]/.test(s));
+  const code =
+    barcodes.get(item) ??
+    tags.find((t) => t.startsWith(BARCODE_TAG))?.slice(BARCODE_TAG.length) ??
+    '';
+  return [
+    ...sources.map((s) =>
+      s.startsWith('off') ? `off_${bareCode(s.slice(4))}` : s.replace(':', '_'),
+    ),
+    ...(bareCode(code) ? [`off_${bareCode(code)}`] : []),
+  ];
+}
+
+/** One package shows once: the `rows` that are none of the `listed` foods and none of the rows before them. */
+export function notYetListed<T extends Listed>(rows: readonly T[], listed: readonly Listed[]): T[] {
+  const taken = new Set(listed.flatMap(packageKeys));
   return rows.filter((row) => {
-    const id = brandFoodId(row.source_key);
-    if (!id) return false;
-    const ids = [id.startsWith('off_') ? `off_${bareCode(id.slice(4))}` : id];
-    if (row.barcode) ids.push(`off_${bareCode(row.barcode)}`);
-    if (ids.some((x) => taken.has(x))) return false;
-    take(id);
+    const keys = packageKeys(row);
+    if (keys.some((k) => taken.has(k))) return false;
+    keys.forEach((k) => taken.add(k));
     return true;
   });
+}
+
+/**
+ * FIX-1343-1: a list row that says 0 kcal and 0 g of protein, carbohydrate and fat is shown only when its name or
+ * category says so: one of `can`, and none of `cannot` (alcohol, and foods that are made with a word of `can`). The
+ * soft drinks named after a beer or an ale are not alcohol.
+ */
+const ZERO_WORDS = {
+  can: /\b(waters?|seltzers?|teas?|coffees?|espresso|diet|zero|sweeteners?|stevia|sucralose|erythritol|monk ?fruit|salts?|spices?|seasonings?)\b/,
+  cannot:
+    /\b(wines?|beers?|ales?|lagers?|spirits?|liquors?|liqueurs?|alcohol(ic)?|cocktails?|hard|proof|vodka|rum|gin|tequila|mezcal|whiske?y|bourbon|brandy|cognac|bars?|cakes?|cookies?|biscuits?|breads?|chips?|crackers?|cand(y|ies)|chocolates?|creamers?|ice cream|nuts?|peanuts?|chestnuts?)\b/,
+  soft: /\b(root|birch|ginger) (beer|ale)s?\b/g,
+};
+export function zeroCanBeTrue(row: Pick<BrandFood, 'name' | 'category'>): boolean {
+  const text = `${row.name} ${row.category ?? ''}`
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(ZERO_WORDS.soft, ' ');
+  return ZERO_WORDS.can.test(text) && !ZERO_WORDS.cannot.test(text);
 }
 
 /**
