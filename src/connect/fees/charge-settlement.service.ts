@@ -14,6 +14,7 @@ import {
   type ChargeAdjustments,
   type ChargeSplit,
 } from '../../payouts-v2/platform-fee.service';
+import { isConnectAccountReadyForSale } from '../connect-readiness';
 import {
   StripeConnectApiService,
   type StripeBalanceTransactionObject,
@@ -233,7 +234,11 @@ export interface SweepSummary {
 }
 
 export type SettleStatus =
-  'skipped_free' | 'awaiting_fee' | 'settled' | 'already_settled' | 'legacy_destination';
+  | 'skipped_free'
+  | 'awaiting_fee'
+  | 'settled'
+  | 'already_settled'
+  | 'legacy_destination';
 
 export interface SettleOutcome {
   status: SettleStatus;
@@ -245,7 +250,12 @@ export interface SettleOutcome {
 }
 
 export type AdjustOutcome =
-  'adjusted' | 'unchanged' | 'no_settlement' | 'legacy' | 'deferred' | 'skipped_free';
+  | 'adjusted'
+  | 'unchanged'
+  | 'no_settlement'
+  | 'legacy'
+  | 'deferred'
+  | 'skipped_free';
 
 /** One applyAdjustments run: `flagged` is set when the run itself raised the retry flag. */
 interface AdjustRun {
@@ -661,17 +671,76 @@ export class ChargeSettlementService {
         'The selling coach has no connected Stripe account; the payout waits until they finish payout setup.',
       );
     }
+    // OR-1221-K1: Stripe refuses a transfer to a disconnected account, so the
+    // payout waits (the sweeper retries it) until the coach reconnects.
+    if (seller.deauthorized_at) {
+      return this.markAwaiting(
+        row,
+        chargeId,
+        "The selling coach's Stripe account is disconnected; the payout waits until they reconnect.",
+      );
+    }
+    // FIX-1318-2 (B1): "Connect Stripe again" moves the row to a new Express account and clears
+    // deauthorized_at before that account can take a transfer. A sale made on the old account
+    // (stripe_destination_account, its on_behalf_of) waits until the new one is ready by the one
+    // readiness rule; the sweeper retries the row, and the next run after it reads ready pays the
+    // normal split. Only when the account changed: a sale on the seller's current account is
+    // unchanged.
+    if (
+      purchase.stripe_destination_account &&
+      purchase.stripe_destination_account !== seller.stripe_account_id &&
+      !isConnectAccountReadyForSale(seller)
+    ) {
+      return this.markAwaiting(
+        row,
+        chargeId,
+        "The selling coach's new Stripe account cannot take payouts yet; the payout waits until it can.",
+      );
+    }
 
     // Head-coach split applies only when the head coach can be paid. If the
-    // head coach has no connected account the sub-coach keeps the split (TGP
-    // never keeps more than its own fee).
+    // head coach has no connected account (or disconnected it, OR-1221-K1) the
+    // sub-coach keeps the split (TGP never keeps more than its own fee).
     const headCoachId = await this.feePolicy.resolveHeadCoachId(purchase.coach_user_id);
     let headAccountId: string | null = null;
     if (headCoachId && policy.head_coach_split_bps > 0) {
       const headAccount = await this.prisma.connectAccount.findUnique({
         where: { coach_user_id: headCoachId },
       });
-      headAccountId = headAccount?.stripe_account_id ?? null;
+      // FIX-1318-2 (LO C1): a connected head coach whose account cannot take payouts yet (a new
+      // account after "Connect Stripe again") holds the whole settlement, like the seller hold:
+      // the head coach's share waits and never goes to the sub-coach or anyone else. Only an
+      // explicit false counts, so a row without the readiness fields keeps today's path, as does
+      // a head coach with no row, no account or a disconnected one (the rule above).
+      // FIX-1318-3 (round 3 B1): those columns default to false, so a false field alone is not a
+      // reconnect. Hold only when the account changed. DEAUTH-HOLD-FIX-BE (LS round 4 B1): the
+      // change ends once the head coach is paid on the new account, so only the head coach's most
+      // recent transfer counts: hold while it went to another account than the row has now. A
+      // head coach never paid, or last paid on this account, keeps main's path.
+      if (
+        headAccount?.stripe_account_id &&
+        !headAccount.deauthorized_at &&
+        (headAccount.charges_enabled === false ||
+          headAccount.payouts_enabled === false ||
+          headAccount.details_submitted === false) &&
+        ((
+          await this.prisma.connectTransfer.findFirst({
+            where: { destination_user_id: headCoachId },
+            orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+            select: { destination_stripe_account_id: true },
+          })
+        )?.destination_stripe_account_id ?? headAccount.stripe_account_id) !==
+          headAccount.stripe_account_id
+      ) {
+        return this.markAwaiting(
+          row,
+          chargeId,
+          "The head coach's new Stripe account cannot take payouts yet; the payout waits until it can.",
+        );
+      }
+      headAccountId = headAccount?.deauthorized_at
+        ? null
+        : (headAccount?.stripe_account_id ?? null);
       if (!headAccountId) {
         this.logger.warn(
           `settleCharge: head coach ${headCoachId} has no connected account; sub-coach ${purchase.coach_user_id} keeps the split for charge=${chargeId}`,
@@ -938,7 +1007,9 @@ export class ChargeSettlementService {
         if (chargeId) outcomes.push(await this.settleCharge({ purchase, charge_id: chargeId }));
       }
     } catch (err) {
-      this.logger.warn(`SFEE_SETTLEMENT_FAILED purchase=${purchase.id}: ${settlementFailureCode(err)}`);
+      this.logger.warn(
+        `SFEE_SETTLEMENT_FAILED purchase=${purchase.id}: ${settlementFailureCode(err)}`,
+      );
     }
     return outcomes;
   }

@@ -1273,6 +1273,23 @@ export class BillingService {
     });
   }
 
+  // DEAUTH-EVENT-BE — the connected account a Connect account event is about.
+  // Stripe puts it on the event itself (top-level `account`) for every event
+  // from a connected account. For account.application.deauthorized that is
+  // the only place: the data object is the Application (id ca_...). Without
+  // an `acct_` id on the event, the data object is read as before: an
+  // Account's own id, else a Capability's `account`.
+  private connectAccountIdOf(event: StripeEvent): string | null {
+    const eventAccount = (event as { account?: unknown }).account;
+    if (typeof eventAccount === 'string' && eventAccount.startsWith('acct_')) {
+      return eventAccount;
+    }
+    const obj = event.data.object as { id?: string; account?: string };
+    if (typeof obj?.id === 'string' && obj.id.startsWith('acct_')) return obj.id;
+    if (typeof obj?.account === 'string') return obj.account;
+    return null;
+  }
+
   // Phase 1 Connect — refresh the mirror on every account.updated /
   // capability.updated event. The Stripe payload is the snapshot at event
   // time; we re-read via ConnectService.syncFromStripe so we always reflect
@@ -1286,13 +1303,7 @@ export class BillingService {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     _tx: Prisma.TransactionClient,
   ) {
-    const obj = event.data.object as { id?: string; account?: string };
-    const accountId =
-      typeof obj?.id === 'string' && obj.id.startsWith('acct_')
-        ? obj.id
-        : typeof obj?.account === 'string'
-          ? obj.account
-          : null;
+    const accountId = this.connectAccountIdOf(event);
     if (!accountId) {
       this.logger.warn(`Connect event ${event.id} (${event.type}) missing account id`);
       return;
@@ -1325,13 +1336,7 @@ export class BillingService {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     _tx: Prisma.TransactionClient,
   ) {
-    const obj = event.data.object as { id?: string; account?: string };
-    const accountId =
-      typeof obj?.id === 'string' && obj.id.startsWith('acct_')
-        ? obj.id
-        : typeof obj?.account === 'string'
-          ? obj.account
-          : null;
+    const accountId = this.connectAccountIdOf(event);
     if (!accountId) {
       this.logger.warn(`Connect deauthorized event ${event.id} missing account id`);
       return;
@@ -1493,24 +1498,25 @@ export class BillingService {
   // This handler mirrors applyTransferFailed:
   //   1. Resolves the connected account id (payout events arrive with
   //      the account on the event envelope; we also accept it on the
-  //      object for safety) and finds the cached PayoutSnapshot row,
-  //      which is keyed by stripe_account_id. A coach with no row yet (a
-  //      first payout that fails) gets one made from the coach's
-  //      ConnectAccount (makePayoutSnapshotForCoachAccount).
+  //      object for safety), then the coach from ConnectAccount (unique
+  //      stripe_account_id) and the coach's PayoutSnapshot row by
+  //      coach_user_id, made when missing (payoutSnapshotForCoach). The
+  //      cached row found by stripe_account_id is used only when no
+  //      ConnectAccount row exists. A deleted coach is skipped.
   //   2. Records the failure on the snapshot: last_payout_status =
   //      'failed'/'canceled', last_payout_failure_message, and mirrors
-  //      the payout id/amount so the coach/admin UI reads the failure
-  //      without a Stripe round-trip. NO money math — this is a cached
-  //      status mirror, not a ledger write.
+  //      the payout id/amount/arrival time so the coach/admin UI reads the
+  //      failure without a Stripe round-trip. NO money math — this is a
+  //      cached status mirror, not a ledger write.
   //   3. Emits a COACH_ALERT to the coach (existing notification kind).
   //
   // Idempotency: the outer handleEvent() StripeProcessedEvent dedup
-  // makes a SAME-event-id replay never re-enter this method. As
-  // belt-and-suspenders for a different-id replay of the same logical
-  // payout failure, the snapshot updateMany is WHERE-guarded on
-  // (last_payout_stripe_id != this payout OR last_payout_status not
-  // already this terminal status); a second write returns count=0 and
-  // we skip the COACH_ALERT so the coach is not pinged twice.
+  // makes a SAME-event-id replay never re-enter this method. A
+  // different-id replay of the same payout outcome finds the COACH_ALERT
+  // already written for this payout (payoutAlertSent) and sends none. The
+  // alert is decided from the alert rows, not from the mirror, because a
+  // payout-readiness refresh can record the failure first, and the alert
+  // row outlives a rolled-back delivery that Stripe retries.
   private async applyPayoutFailed(event: StripeEvent, tx: Prisma.TransactionClient) {
     const payout = event.data.object as {
       id?: string;
@@ -1519,6 +1525,7 @@ export class BillingService {
       status?: string;
       failure_message?: string | null;
       failure_code?: string | null;
+      arrival_date?: number;
       account?: string | null;
     };
     // Connect events carry the connected account on the envelope; some
@@ -1537,10 +1544,22 @@ export class BillingService {
       );
       return;
     }
-    const row =
-      (await tx.payoutSnapshot.findFirst({
-        where: { stripe_account_id: accountId },
-      })) ?? (await this.makePayoutSnapshotForCoachAccount(tx, accountId));
+    const account = await tx.connectAccount.findUnique({
+      where: { stripe_account_id: accountId },
+      select: { coach_user_id: true, coach: { select: { deleted_at: true } } },
+    });
+    if (account?.coach?.deleted_at) {
+      // Account deletion erased the coach's PayoutSnapshot and alerts but
+      // keeps ConnectAccount for finance, and Stripe can still pay out the
+      // balance. Re-create nothing, tell no one; log ids only.
+      this.logger.warn(
+        `${event.type} event=${event.id} payout=${payout.id} account=${accountId} coach=${account.coach_user_id}: coach account deleted, no record and no alert`,
+      );
+      return;
+    }
+    const row = account
+      ? await this.payoutSnapshotForCoach(tx, account.coach_user_id, accountId)
+      : await tx.payoutSnapshot.findFirst({ where: { stripe_account_id: accountId } });
     if (!row) {
       // The account belongs to no coach (no ConnectAccount row), so there is
       // no one to tell. Log and move on; never throw, or Stripe retries an
@@ -1564,21 +1583,31 @@ export class BillingService {
     // first-ever / no-prior-value snapshot would match 0 rows and the failed
     // payout would be silently swallowed (no record, no COACH_ALERT) while
     // the webhook is still marked complete. Compare here instead so a genuine
-    // same-payout same-terminal-status replay is a true no-op, while a
+    // same-payout same-terminal-status replay skips only the row write (the
+    // payoutAlertSent check below still runs, so the alert goes out once), while a
     // different payout or a first-ever NULL-snapshot failure records + alerts.
     const alreadyTerminal =
       row.last_payout_stripe_id === payout.id && row.last_payout_status === terminalStatus;
-    if (alreadyTerminal) return;
-    await tx.payoutSnapshot.updateMany({
-      where: { id: row.id },
-      data: {
-        last_payout_stripe_id: payout.id,
-        last_payout_status: terminalStatus,
-        last_payout_amount_cents: amountCents,
-        last_payout_failure_message: failureReason,
-      },
-    });
+    if (!alreadyTerminal) {
+      await tx.payoutSnapshot.updateMany({
+        where: { id: row.id },
+        data: {
+          last_payout_stripe_id: payout.id,
+          last_payout_status: terminalStatus,
+          last_payout_amount_cents: amountCents,
+          last_payout_failure_message: failureReason,
+          // So a late payout.paid of an older payout cannot replace this one
+          // (PayoutReadinessService.recordPayoutEvent compares arrival times).
+          last_payout_arrival_at:
+            typeof payout.arrival_date === 'number'
+              ? new Date(payout.arrival_date * 1000)
+              : undefined,
+        },
+      });
+    }
     const coachId = row.coach_user_id;
+    const alertEvent = event.type === 'payout.canceled' ? 'payout_canceled' : 'payout_failed';
+    if (await this.payoutAlertSent(tx, coachId, payout.id, alertEvent)) return;
     this.logger.warn(
       `${event.type} event=${event.id} payout=${payout.id} account=${accountId} coach=${coachId} amount_cents=${amountCents} reason=${failureReason ?? 'unknown'}`,
     );
@@ -1619,26 +1648,51 @@ export class BillingService {
 
   // STRIPE-PAYOUT-FIRST-FAIL-BE: a coach's PayoutSnapshot row is made only by
   // a payout-readiness read, the stale sweep or a mirrored payout.paid, so a
-  // new coach whose first payout fails may have none yet. Make it here, in the
-  // webhook transaction, from the coach's ConnectAccount: the coach and the
-  // account, the fields PayoutReadinessService.recordPayoutEvent writes for
-  // them (its helper writes outside this transaction). The readiness columns
-  // keep their schema defaults and stale_after stays null, because nothing
-  // here was read from Stripe: the next payout-readiness read or stale sweep
-  // refreshes them from Stripe. Keyed by coach_user_id (unique), so a row left
-  // on an older Stripe account of the same coach is moved, never duplicated.
-  // Null when the account belongs to no coach.
-  private async makePayoutSnapshotForCoachAccount(tx: Prisma.TransactionClient, accountId: string) {
-    const account = await tx.connectAccount.findUnique({
-      where: { stripe_account_id: accountId },
-      select: { coach_user_id: true },
-    });
-    if (!account) return null;
+  // new coach whose first payout fails may have none yet. Read it by
+  // coach_user_id and make it here when missing, in the webhook transaction:
+  // the coach and the account, the fields PayoutReadinessService.
+  // recordPayoutEvent writes for them (its helper writes outside this
+  // transaction). The readiness columns keep their schema defaults and
+  // stale_after stays null, because nothing here was read from Stripe: the
+  // next payout-readiness read or stale sweep refreshes them from Stripe.
+  // Keyed by coach_user_id (unique), so a row left on an older Stripe account
+  // of the same coach is moved, never duplicated.
+  private async payoutSnapshotForCoach(
+    tx: Prisma.TransactionClient,
+    coachUserId: string,
+    accountId: string,
+  ) {
+    const row = await tx.payoutSnapshot.findUnique({ where: { coach_user_id: coachUserId } });
+    if (row?.stripe_account_id === accountId) return row;
     return tx.payoutSnapshot.upsert({
-      where: { coach_user_id: account.coach_user_id },
-      create: { coach_user_id: account.coach_user_id, stripe_account_id: accountId },
+      where: { coach_user_id: coachUserId },
+      create: { coach_user_id: coachUserId, stripe_account_id: accountId },
       update: { stripe_account_id: accountId, stale_after: null },
     });
+  }
+
+  // True when this coach already has the COACH_ALERT for this payout and
+  // outcome (payload event 'payout_failed' or 'payout_canceled'). The alert
+  // row is written outside the webhook transaction, so it is read here
+  // through tx and stays visible after a rolled-back delivery.
+  private async payoutAlertSent(
+    tx: Prisma.TransactionClient,
+    coachId: string,
+    payoutId: string,
+    alertEvent: string,
+  ): Promise<boolean> {
+    const alert = await tx.notification.findFirst({
+      where: {
+        user_id: coachId,
+        kind: NotificationKind.COACH_ALERT,
+        AND: [
+          { payload: { path: ['stripe_payout_id'], equals: payoutId } },
+          { payload: { path: ['event'], equals: alertEvent } },
+        ],
+      },
+      select: { id: true },
+    });
+    return alert !== null;
   }
 
   // Read-only helpers used by /v1/coach/me/billing.

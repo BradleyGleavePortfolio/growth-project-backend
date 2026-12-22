@@ -70,11 +70,25 @@ export class ClientBillingReconciler {
       // COACH-GONE-DELIVERY: renewal off while the plan's coach is leaving, back on if he stays.
       const gone = await this.billing.syncPlansOfLeavingCoaches();
       if (gone.ended + gone.resumed + gone.failed > 0) {
-        this.logger.log(JSON.stringify({ event: 'client_billing.leaving_coach_plans_completed', ...gone }));
+        this.logger.log(
+          JSON.stringify({ event: 'client_billing.leaving_coach_plans_completed', ...gone }),
+        );
       }
     } catch (err: unknown) {
       this.logger.error(`moved plans: fatal error: ${dunningErrorCode(err)}`);
     } finally {
+      // OR-1221-K1: renewal off on plans of a coach who disconnected Stripe. Its own try, after the
+      // steps above, so a throw in either one never skips it and its throw never stops the next run.
+      try {
+        const cut = await this.billing.endPlansOfDisconnectedCoaches();
+        if (cut.ended + cut.ended_now + cut.failed > 0) {
+          this.logger.log(
+            JSON.stringify({ event: 'client_billing.disconnected_coach_plans_completed', ...cut }),
+          );
+        }
+      } catch (err: unknown) {
+        this.logger.error(`disconnected coach plans: fatal error: ${dunningErrorCode(err)}`);
+      }
       this.movedRunning = false;
     }
   }

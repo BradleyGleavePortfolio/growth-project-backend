@@ -10,8 +10,9 @@ and production. It does **not** require code changes — every step is
 performed in the Stripe dashboard or via Fly secrets.
 
 > **No secrets in this repo.** Never commit a real `sk_live_*`, `whsec_*`,
-> or `price_*` value. All Stripe credentials are deployed via
-> `fly secrets set` (production) or `.env.local` (developer machines).
+> or `price_*` value. Stripe credentials reach production only through the
+> operator workflows in section 3 ("Setting production values"), and
+> developer machines through `.env.local`.
 
 ---
 
@@ -67,37 +68,66 @@ then transfers the coach's share. So the charge, checkout, invoice, refund,
 dispute and transfer events happen on the platform account, while each coach's
 account changes and bank payouts happen on that coach's connected account.
 Stripe sends those two groups through two different event destinations, and
-each destination has its own signing secret. Both point at the same server
-endpoint, path `/api/v1/webhooks/stripe` (production on Fly:
-`https://backend-spring-lake-3890.fly.dev/api/v1/webhooks/stripe`).
+each destination has its own signing secret. Both destinations of one Stripe
+mode point at the same server endpoint, path `/api/v1/webhooks/stripe`, on the
+server that holds that mode's values.
+
+The production server (Fly:
+`https://backend-spring-lake-3890.fly.dev/api/v1/webhooks/stripe`) holds live
+values, so it gets only the live-mode destinations. Test-mode destinations must
+never point at the production server. Point them at a server that holds test
+values: a staging server, if one is set up (this repo defines only the
+production Fly app, in `fly.toml`), or test on a local server with the Stripe
+CLI instead (section 5.2), which needs no test-mode destination.
 
 `test/stripe-ready-be-webhooks.spec.ts` fails when server code acts on an
 event type this section does not list. An event type the server does not
 handle is acknowledged and logged, so sending extra types is harmless;
 leaving one out stops what it drives.
 
-Steps, once per Stripe mode (test, then live), in the Stripe Dashboard:
+Steps, in the Stripe Dashboard, once per Stripe mode and its own server: live
+mode for production; test mode only for a server that holds test values. The
+Dashboard names are the ones Stripe's webhooks guide
+(`docs.stripe.com/webhooks`) showed when checked on 2026-12-21:
 
-1. **Developers**, then **Webhooks**, then **Add destination** (older
-   Dashboards: **Add endpoint**).
+1. **Workbench**, then the **Webhooks** tab, then **Create an event
+   destination** (older Dashboards: **Developers**, then **Webhooks**, then
+   **Add destination** or **Add endpoint**).
 2. Events from: **Your account** for destination 1; **Connected accounts**
    for destination 2 (older Dashboards: "Listen to events on Connected
    accounts").
-3. API version: pin `2024-09-30.acacia`, the version the server sends
+3. Payload format: **Snapshot**, never **Thin**, even though Stripe marks
+   Thin as recommended. A thin event carries only the event type and ids, with
+   no `data`, and this server reads only snapshot events: it answers an event
+   without `data` with a 400 ("Malformed Stripe event"), so every event of a
+   Thin destination would be refused.
+4. API version (Stripe asks for it on a Snapshot destination): pin
+   `2024-09-30.acacia`, the version the server sends
    (`src/billing/stripe-api.service.ts`). Do **not** track `latest`.
-4. Select exactly the events listed for that destination below.
-5. Destination type **Webhook endpoint**, endpoint URL as above.
-6. Destination 1's signing secret is `STRIPE_WEBHOOK_SECRET` on the server;
-   destination 2's is `STRIPE_CONNECT_WEBHOOK_SECRET`. The owner sets each
-   on the server the same way, and no one shares a signing secret in chat, a
-   PR or a ticket. With `STRIPE_CONNECT_WEBHOOK_SECRET` unset the server
-   checks only the platform secret, so destination 2's events are refused.
-7. These server values must all come from the same Stripe mode (test or
+5. Select exactly the events listed for that destination below.
+6. Destination type **Webhook endpoint**, endpoint URL of the server that
+   holds this mode's values (live mode: the production address above).
+7. Destination 1's signing secret is `STRIPE_WEBHOOK_SECRET` on the server;
+   destination 2's is `STRIPE_CONNECT_WEBHOOK_SECRET`. Stripe's guide shows
+   the secret only after a click on **Reveal secret** (an existing
+   destination's page says **Click to reveal**) and names no copy button that
+   copies it unseen. So the owner takes each one this way: click
+   **Reveal secret** only when no one else can see the screen and nothing is
+   recording or sharing it, copy the value straight into the GitHub
+   environment secret of the same name in the `production-secrets`
+   environment (section 3, "Setting production values"), then leave the page.
+   Never paste a signing secret into chat, a PR, a ticket or a command line.
+   With `STRIPE_CONNECT_WEBHOOK_SECRET` unset the server checks only the
+   platform secret, so destination 2's events are refused.
+8. These server values must all come from the same Stripe mode (test or
    live) and are changed together: `STRIPE_SECRET_KEY`,
    `STRIPE_PUBLISHABLE_KEY` (the server hands it to the app and to the web
    pay page with every client payment), `STRIPE_WEBHOOK_SECRET`,
-   `STRIPE_CONNECT_WEBHOOK_SECRET` and, during a signing-secret rotation
-   ("Webhook secret rotation", section 6), `STRIPE_WEBHOOK_SECRET_NEXT`.
+   `STRIPE_CONNECT_WEBHOOK_SECRET`, during a signing-secret rotation
+   ("Webhook secret rotation", section 7) `STRIPE_WEBHOOK_SECRET_NEXT`, the
+   coach plan price ids (`STRIPE_PRICE_ID_FITNESS` and the team tier prices
+   `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_ENTERPRISE` and
+   `STRIPE_PRICE_STAFF_SEAT`, section 8) and `STRIPE_CUSTOMER_PORTAL_LOGIN_URL`.
    Destination 2's events get a 400 until `STRIPE_CONNECT_WEBHOOK_SECRET` is
    set, so set it right after adding destination 2.
 
@@ -217,12 +247,15 @@ See §5. Do this **before** flipping `BILLING_ENFORCEMENT=enforce`.
 
 ## 3. Environment variables
 
-Listed in `.env.example`. Production values go in `fly secrets set`.
+Listed in `.env.example`. Production values go in as described in
+"Setting production values" below, never typed into a command line.
 
 | Var                                | Required in prod    | Source / format                                                      | Example (placeholder)                          |
 | ---------------------------------- | ------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
 | `STRIPE_SECRET_KEY`                | Yes                 | Stripe dashboard → Developers → API keys → Secret key                | `sk_live_xxx`                                  |
+| `STRIPE_PUBLISHABLE_KEY`           | Yes                 | Stripe dashboard → Developers → API keys → Publishable key           | `pk_live_xxx`                                  |
 | `STRIPE_WEBHOOK_SECRET`            | Yes                 | Endpoint signing secret                                              | `whsec_xxx`                                    |
+| `STRIPE_CONNECT_WEBHOOK_SECRET`    | Yes (coach payouts) | Signing secret of destination 2, Connected accounts (section 2.2)    | `whsec_xxx`                                    |
 | `STRIPE_PRICE_ID_FITNESS`          | Yes                 | Product price id                                                     | `price_xxx`                                    |
 | `STRIPE_PRICE_ID_FINANCE`          | No                  | Future second vertical                                               | (unset)                                        |
 | `STRIPE_BILLING_PORTAL_RETURN_URL` | No                  | URL Stripe redirects coaches back to after the portal session        | `https://console.thegrowthproject.app/billing` |
@@ -255,21 +288,49 @@ Behavior when unset:
   **only after** every active coach has a `CoachSubscription` row written
   by the `customer.subscription.created` webhook.
 
-### Setting prod secrets (Fly)
+### Setting production values
 
-```sh
-fly secrets set \
-  STRIPE_SECRET_KEY=sk_live_REPLACE \
-  STRIPE_WEBHOOK_SECRET=whsec_REPLACE \
-  STRIPE_PRICE_ID_FITNESS=price_REPLACE \
-  -a growth-project-backend
-# Leave BILLING_ENFORCEMENT off for the first deploy; flip it after smoke.
-```
+The production Fly app is `backend-spring-lake-3890` (`fly.toml`). The owner
+never types a Stripe value into a command line, and never pastes one into
+chat, a PR or a ticket. Each value goes in as a GitHub environment secret of
+the same name in the `production-secrets` environment (repository
+**Settings**, then **Environments**, then `production-secrets`, then **Add
+environment secret**). An operator workflow that runs in that environment,
+and waits for the owner's approval on each run, then copies it to the Fly app:
+
+| Value                              | Copied to Fly by                                                  |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `STRIPE_SECRET_KEY`                | **Fly Secrets Set (operator)**                                    |
+| `STRIPE_WEBHOOK_SECRET`            | **Fly Secrets Set (operator)**                                    |
+| `STRIPE_PUBLISHABLE_KEY`           | nothing yet: needs a **Fly Env Sync (operator)** line (see below) |
+| `STRIPE_CONNECT_WEBHOOK_SECRET`    | nothing yet: needs a **Fly Env Sync (operator)** line             |
+| `STRIPE_WEBHOOK_SECRET_NEXT`       | nothing yet: needs a **Fly Env Sync (operator)** line (section 7) |
+| Team tier prices (section 8)       | nothing yet: needs a **Fly Env Sync (operator)** line for each    |
+| `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | nothing yet: needs a **Fly Env Sync (operator)** line             |
+| `BILLING_ENFORCEMENT`              | **Fly Env Sync (operator)**: its manifest line, now `"unset"`     |
+
+- **Fly Secrets Set (operator)** (`.github/workflows/fly-secrets-set.yml`)
+  copies `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` from those
+  environment secrets. The same run also writes `STRIPE_PRICE_ID_FITNESS`
+  from a price id fixed in the workflow file, so if section 2.1 made a
+  different price, that workflow line changes first (an operator job).
+- **Fly Env Sync (operator)** (`docs/runbooks/launch-flags.md`) copies a
+  name only when `.github/fly-env-desired-state.json` declares it
+  `github-secret` and `.github/workflows/fly-env-sync.yml` passes that
+  environment secret in. No `STRIPE_*` name is declared there today, so each
+  "nothing yet" row needs that two-line change (an operator job, reviewed
+  like any PR) before its value can reach production. Land it before adding
+  destination 2 (section 2.2), so `STRIPE_CONNECT_WEBHOOK_SECRET` can be set
+  right after.
+- `BILLING_ENFORCEMENT` stays `"unset"` (observe-only) for the first deploy;
+  section 4 step 7 says when and how it flips.
 
 ### Setting staging secrets
 
 Use the staging Stripe account's test-mode keys (`sk_test_*`, `whsec_*`,
-`price_*`). Same command, against the staging Fly app name.
+`price_*`). This repo defines no staging Fly app (`fly.toml` names only
+production), so a staging server, if one is set up, takes these test values
+its own way, never through the production workflows above.
 
 ---
 
@@ -293,17 +354,21 @@ The mirror was designed so each step is independently revertible.
    same row.
 6. **Verify** every active coach has a `CoachSubscription` row with
    `status` in `(active, trialing)`.
-7. **Flip `BILLING_ENFORCEMENT=enforce`.** Re-deploy or run
-   `fly secrets set BILLING_ENFORCEMENT=enforce`. The guard now blocks
-   coaches without an active subscription.
+7. **Flip `BILLING_ENFORCEMENT=enforce`.** Change its line in
+   `.github/fly-env-desired-state.json` to `"enforce"` (one PR,
+   `docs/runbooks/launch-flags.md`), then run **Fly Env Sync (operator)**
+   plan and apply. The guard now blocks coaches without an active
+   subscription.
 
 ---
 
 ## 5. Replay testing with the Stripe CLI
 
-Goal: confirm the deployed webhook endpoint accepts a real Stripe-signed
-delivery, the mirror tables get updated, and idempotency holds. This is
-the only test that exercises the live HMAC verification path.
+Goal: confirm the webhook endpoint accepts a real Stripe-signed delivery,
+the mirror tables get updated, and idempotency holds. This is the only test
+that exercises the live HMAC verification path. Test-mode events go only to
+a local server (5.2) or a server that holds test values, never the
+production server.
 
 ### 5.1 Install the CLI
 
@@ -313,13 +378,20 @@ brew install stripe/stripe-cli/stripe   # mac
 stripe login                            # opens browser, picks an account
 ```
 
-### 5.2 Smoke-test against a deployed staging endpoint
+### 5.2 Test locally with the Stripe CLI (never the production server)
+
+Run the server locally (port 3000 by default) with test-mode values, then
+forward both destinations' events to it: `--forward-to` carries platform
+events (destination 1), `--forward-connect-to` carries connected-account
+events (destination 2), and `--all-snapshot` sends snapshot events, the only
+kind the server reads (section 2.2). This needs no test-mode destination in
+the Dashboard and never the production server.
 
 ```sh
-# Forwarding mode (best for local dev): pipes events to a local server
-stripe listen --forward-to localhost:3000/api/v1/webhooks/stripe
-# CLI prints a temporary webhook secret — use it as STRIPE_WEBHOOK_SECRET
-# while running locally. Revoke it by Ctrl-C.
+stripe listen --all-snapshot --forward-to localhost:3000/api/v1/webhooks/stripe --forward-connect-to localhost:3000/api/v1/webhooks/stripe
+# The CLI prints one temporary signing secret and signs both kinds of event
+# with it. Set it as STRIPE_WEBHOOK_SECRET on the local server only, while
+# the CLI runs; it stops working when the CLI stops (Ctrl-C).
 
 # Trigger a synthetic event end-to-end through Stripe (CLI generates and
 # signs the event, Stripe delivers it to your endpoint):
@@ -381,25 +453,28 @@ script header comment for fixture names.
 
 ---
 
-## 6. Webhook secret rotation (zero-downtime)
+## 7. Webhook secret rotation (zero-downtime)
 
 `STRIPE_WEBHOOK_SECRET` can be rotated without an in-flight delivery
 gap. The webhook controller accepts a signature that verifies against
 EITHER `STRIPE_WEBHOOK_SECRET` (steady state) or
 `STRIPE_WEBHOOK_SECRET_NEXT` (rotation window). Procedure:
 
-1. Stripe dashboard → Developers → Webhooks → endpoint → "Roll signing
-   secret". Stripe issues a new `whsec_...` and keeps the old one valid
-   for a configurable window (default 24 h).
-2. `fly secrets set STRIPE_WEBHOOK_SECRET_NEXT=whsec_NEW -a growth-project-backend`.
+1. Stripe Dashboard: the destination's page, its overflow menu (three
+   dots), then **Roll secret**. Stripe issues a new signing secret and can
+   keep the old one valid for a while (up to 7 days in Stripe's webhooks
+   guide, checked 2026-12-21). Take the new value as section 2.2 step 7 says.
+2. Put the new value in the `STRIPE_WEBHOOK_SECRET_NEXT` environment secret
+   and copy it to Fly as "Setting production values" (section 3) says.
    The current secret stays put. Both are now configured.
 3. Deploy / wait for restart. Confirm new deliveries verify under
    either secret (Stripe will sign with the new one immediately; the
    controller tries both transparently).
 4. In Stripe dashboard, flip the endpoint to the new secret only (this
    is automatic once Stripe completes the rotation window).
-5. `fly secrets set STRIPE_WEBHOOK_SECRET=whsec_NEW STRIPE_WEBHOOK_SECRET_NEXT='' -a growth-project-backend`.
-   This promotes the new value to the steady-state slot and clears the
+5. Put the new value in the `STRIPE_WEBHOOK_SECRET` environment secret,
+   declare `STRIPE_WEBHOOK_SECRET_NEXT` unset, and copy both to Fly the same
+   way. This promotes the new value to the steady-state slot and clears the
    rotation slot. Confirm the next delivery verifies, then close the
    change ticket.
 
@@ -409,7 +484,7 @@ state.
 
 ---
 
-## 6.5. Team-mode tier prices (ADR-0001 §10)
+## 8. Team-mode tier prices (ADR-0001 §10)
 
 The flat `$300` plan above is the legacy single-tier SKU. Team Mode adds three
 canonical tiers consumed by `TeamModeTierResolverService` for the per-coach
@@ -441,13 +516,14 @@ is not used for Enterprise tenants.
 
 ---
 
-## 7. Rollback
+## 9. Rollback
 
 The architecture supports per-component rollback. From safest to most
 disruptive:
 
-1. **Disable enforcement only.** `fly secrets unset BILLING_ENFORCEMENT`
-   (or set to `observe`). The guard reverts to observe-only; all coach
+1. **Disable enforcement only.** Set its line in
+   `.github/fly-env-desired-state.json` back to `"unset"` and run **Fly Env
+   Sync (operator)** plan and apply. The guard reverts to observe-only; all coach
    writes succeed regardless of subscription state. Mirror updates
    continue.
 2. **Disable the webhook endpoint.** In the Stripe dashboard, set the
@@ -470,7 +546,7 @@ STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID_FITNESS`. The webhook endpoint
 
 ---
 
-## 8. Incident playbook (abbreviated)
+## 10. Incident playbook (abbreviated)
 
 - **Webhook deliveries failing (4xx in Stripe dashboard).** Check
   `STRIPE_WEBHOOK_SECRET` matches the endpoint's signing secret. Stripe
@@ -487,7 +563,7 @@ GROUP BY 2 HAVING count(*) > 1`. If duplicates exist, file an incident
 
 ---
 
-## 9. References
+## 11. References
 
 - Stripe webhook signing: <https://docs.stripe.com/webhooks#verify-manually>
 - Stripe CLI: <https://docs.stripe.com/stripe-cli>

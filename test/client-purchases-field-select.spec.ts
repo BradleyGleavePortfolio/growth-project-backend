@@ -28,6 +28,7 @@ const COACH = 'coach-1';
 const SECRET_SETTLED = 'pi_3SETTLED_secret_PLANTEDvalue';
 const SECRET_PENDING = 'pi_3PENDING_secret_PLANTEDvalue';
 const EPHEMERAL_KEY = 'ek_live_PLANTED_ephemeral';
+const FRESH_EPHEMERAL_KEY = 'ek_live_FRESH_ephemeral';
 
 // Fields the mobile app reads from GET /v1/checkout/purchases rows.
 const MOBILE_READ_FIELDS = [
@@ -154,6 +155,10 @@ function buildPrisma() {
         const p = STORED.find((x) => x.idempotency_key === args.where.idempotency_key);
         return p ? { ...p } : null;
       }),
+      // PAY-REPLAY-GUARD-BE: the replay stores its fresh card key.
+      update: jest.fn(async () => ({})),
+      // FIX-1320-1: it stores it only while the row is still resumable (one row written).
+      updateMany: jest.fn(async () => ({ count: 1 })),
     },
     user: {
       findUnique: jest.fn(async () => ({
@@ -179,7 +184,11 @@ function buildService(prisma: ReturnType<typeof buildPrisma>): CheckoutService {
       amount_cents: 4900,
     })),
   };
-  const stripe = { createPaymentIntent: jest.fn(), createEphemeralKey: jest.fn() };
+  // PAY-REPLAY-GUARD-BE (OR-1221-J1 part 2): a replay mints a fresh card key.
+  const stripe = {
+    createPaymentIntent: jest.fn(),
+    createEphemeralKey: jest.fn(async () => ({ secret: FRESH_EPHEMERAL_KEY })),
+  };
   return Reflect.construct(CheckoutService, [prisma, stripe, packages, { ready: true }, {}, {}]);
 }
 
@@ -314,7 +323,8 @@ describe('OR-112-19 — purchase lists send no Stripe client secrets', () => {
         idempotency_key: '11111111-1111-4111-8111-111111111111',
       });
       expect(out.client_secret).toBe(SECRET_PENDING);
-      expect(out.ephemeral_key).toBe(EPHEMERAL_KEY);
+      // PAY-REPLAY-GUARD-BE: a fresh card key, never the stored one (it may have expired).
+      expect(out.ephemeral_key).toBe(FRESH_EPHEMERAL_KEY);
     } finally {
       STORED[1].idempotency_key = 'idem_PLANTED';
     }

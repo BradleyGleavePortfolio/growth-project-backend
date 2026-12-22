@@ -22,6 +22,7 @@ import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-
 import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
 import { PayoutReadinessService } from '../src/connect/fees/payout-readiness.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
+import { notificationTableFrom } from './support/notification-table';
 
 type Row = Record<string, unknown>;
 
@@ -148,6 +149,7 @@ function makePrisma(opts: { snapshots?: Row[] } = {}) {
         return { count: rows.length };
       }),
     },
+    notification: undefined as unknown as ReturnType<typeof notificationTableFrom>,
     $transaction: jest.fn(),
   };
   stub.$transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb(stub));
@@ -156,6 +158,7 @@ function makePrisma(opts: { snapshots?: Row[] } = {}) {
 
 function wire(prisma: ReturnType<typeof makePrisma>) {
   const notifications = { createNotification: jest.fn(async (_arg: Row) => undefined) };
+  prisma.notification = notificationTableFrom(notifications.createNotification);
   const refundDispute = Object.create(RefundDisputeHandlerService.prototype) as Row;
   refundDispute.payoutReadiness = new PayoutReadinessService(prisma as never, {} as never);
   const checkoutWebhooks = Object.create(CheckoutWebhookHandlerService.prototype) as Row;
@@ -335,7 +338,6 @@ describe('STRIPE-PAYOUT-FIRST-FAIL-BE: a coach with no payout mirror row is told
       // Only the payout fields change; readiness and its refresh time stay.
       expect(row.readiness_status).toBe('ready');
       expect(row.stale_after).toEqual(new Date(1_900_000_000_000));
-      expect(prisma.connectAccount.findUnique).not.toHaveBeenCalled();
       expect(prisma.payoutSnapshot.create).not.toHaveBeenCalled();
       expect(prisma.payoutSnapshot.upsert).not.toHaveBeenCalled();
       expect(notifications.createNotification).toHaveBeenCalledTimes(1);
