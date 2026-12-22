@@ -44,11 +44,13 @@ import {
 import { NotificationsService } from '../notifications/notifications.service';
 import { PayoutNoticeService } from './payout-notice.service';
 import { NotificationKind } from '../notifications/notification-kind';
+import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { PartialRefundDecisionService } from '../regimes/partial-refund-decision.service';
 import { PrismaService } from '../prisma.service';
 import { DunningV2Service } from './dunning-v2/dunning-v2.service';
 import { formatMinor } from './client-billing.money';
+import { disputeOpenedNotice } from './dispute-notice-copy';
 
 // PR-16 — outer tx forwarded by BillingService.handleEvent through
 // CheckoutWebhookHandlerService.handle. Used to keep cancelPendingForPurchase
@@ -2190,7 +2192,7 @@ export class RefundDisputeHandlerService {
     // than `initial` alone: a `charge.dispute.updated` arriving before
     // we've ever seen `charge.dispute.created` (because the created
     // event was dropped or arrived out of order) still needs to alert
-    // the coach so they don't miss the 7-day evidence window.
+    // the coach so their proof reaches TGP before the bank's deadline.
     //
     // A276-F2-P2-2 — `isFirstObservation` is the row-count signal from
     // the create-or-conflict pattern above: true iff THIS process won
@@ -2209,7 +2211,11 @@ export class RefundDisputeHandlerService {
         await this.notifications.createNotification({
           user_id: purchase.coach_user_id,
           kind: NotificationKind.COACH_ALERT,
-          body: 'A payment dispute or inquiry opened on a client purchase. Review the evidence deadline in Stripe and respond before it closes.',
+          body: disputeOpenedNotice(
+            dueBy,
+            await resolveRecipientTimeZone(this.prisma, purchase.coach_user_id),
+          ),
+          sender_words: true, // the approved words run past the 160-character cut
           payload: {
             event: 'dispute_opened',
             purchase_id: purchase.id,
