@@ -163,7 +163,7 @@ it('row 8: the delete-account page does not speak of uploaded blood test files',
 
 describe('row 9: the download leaves out picture and recording files', () => {
   const SENT =
-    ' The download leaves out picture and recording files and some records, such as payments, bookings and space memberships. We send those on request. Messages you received in the chat with your coach are marked as left out, and direct messages other members sent you are not in it.';
+    ' The download leaves out picture and recording files and some records, such as payments, bookings and space memberships. We send those on request; wait for them before you delete your account. Messages you received in a coaching chat are marked as left out, and direct messages other members sent you are not in it.';
   it.each<[Policy, string, string]>([
     [
       'privacy',

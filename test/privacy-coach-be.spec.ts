@@ -38,15 +38,17 @@ describe('1 to 3: what we keep about a coach', () => {
 
   it('one line names the addresses of invited people, the files and the nightly score', () => {
     expect(coach()).toEqual([
-      'If you coach — the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish and message with you, and how their score above changes. The app does not show it; the TGP team can see it, and you can ask us for yours.',
+      'If you coach — the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish and message with you, and from how their own score, described above, changes. The app does not show it; the TGP team can see it, and you can ask us for yours.',
     ]);
   });
 
-  it('"their score above" has its line above', () => {
+  it('"their own score, described above" has its line above', () => {
     const list = lines('privacy', 'What we collect');
     const score = list.findIndex((l) => /a score that helps your coach/.test(l));
     expect(score).toBeGreaterThan(-1);
-    expect(list.findIndex((l) => /how their score above changes/.test(l))).toBeGreaterThan(score);
+    expect(
+      list.findIndex((l) => /their own score, described above, changes/.test(l)),
+    ).toBeGreaterThan(score);
   });
 
   it('the score still runs nightly on those four things, and the coach library takes PDFs and videos only', () => {
