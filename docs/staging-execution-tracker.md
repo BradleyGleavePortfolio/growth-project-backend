@@ -21,14 +21,14 @@ local `.env.local`.
 Decide and record the values **before** running anything below. Keep this
 table local; do not commit filled-in values.
 
-| Placeholder | Meaning | Example |
-| --- | --- | --- |
-| `<staging-app>` | Fly app name for the staging API | `tgp-api-staging` |
-| `<staging-ref>` | Supabase project ref for staging | `abcdefghij` |
+| Placeholder        | Meaning                              | Example                                           |
+| ------------------ | ------------------------------------ | ------------------------------------------------- |
+| `<staging-app>`    | Fly app name for the staging API     | `tgp-api-staging`                                 |
+| `<staging-ref>`    | Supabase project ref for staging     | `abcdefghij`                                      |
 | `<staging-db-url>` | Supabase session-pooler Postgres URL | `postgres://...pooler.supabase.com:5432/postgres` |
-| `<console-origin>` | Coach console origin allowed by CORS | `https://console-staging.thegrowthproject.app` |
-| `<api-host>` | Public hostname for the Fly app | `api-staging.thegrowthproject.app` |
-| `<owner-emails>` | Comma-separated OWNER emails | `owner1@example.com,owner2@example.com` |
+| `<console-origin>` | Coach console origin allowed by CORS | `https://console-staging.thegrowthproject.app`    |
+| `<api-host>`       | Public hostname for the Fly app      | `api-staging.thegrowthproject.app`                |
+| `<owner-emails>`   | Comma-separated OWNER emails         | `owner1@example.com,owner2@example.com`           |
 
 Confirm tooling is present and authenticated:
 
@@ -216,7 +216,7 @@ Tick:
 
 ## 6. Stripe — staging (test mode) wiring
 
-Reference: `docs/stripe-setup.md` §1–2 (product/price), §3 (webhooks),
+Reference: `docs/stripe-setup.md` §1–2 (product/price), §2.2 (webhooks),
 §6 (account separation). No code change required — every step is in the
 Stripe dashboard or via Fly secrets.
 
