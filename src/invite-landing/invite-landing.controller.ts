@@ -84,8 +84,7 @@ export class InviteLandingController {
       return;
     }
 
-    const base =
-      process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join';
+    const base = process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join';
     // tgp:// is the custom scheme the app registers; it opens the installed
     // app on CreateAccount with the code filled in (or stores the code for a
     // signed-in user). The universal link (base/<code>) is the URL coaches

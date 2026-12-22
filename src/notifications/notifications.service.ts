@@ -390,9 +390,8 @@ export class NotificationsService implements OnModuleInit {
     // STORE-B2 (App Store 4.5.4): the in-app yes to renewal offers is the time the person turned the switch on
     // (kept when it is already on); turning it off clears it. Absent from the PATCH, it is left as it is.
     if (data.plan_renewal_offers !== undefined) {
-      (definedFields as Record<string, unknown>).plan_renewal_offers_opt_in_at = data.plan_renewal_offers
-        ? (existing?.plan_renewal_offers_opt_in_at ?? new Date())
-        : null;
+      (definedFields as Record<string, unknown>).plan_renewal_offers_opt_in_at =
+        data.plan_renewal_offers ? (existing?.plan_renewal_offers_opt_in_at ?? new Date()) : null;
     }
 
     const result = existing
@@ -552,7 +551,8 @@ export class NotificationsService implements OnModuleInit {
     context?: MuteAllPass,
   ): NotificationChannelGate {
     // MUTE-PAY: Mute all never stops a row, an in-app notice or a money notice.
-    if (!row && muteAllStops(prefs as Record<string, unknown>, kind, channel, context)) return 'muted';
+    if (!row && muteAllStops(prefs as Record<string, unknown>, kind, channel, context))
+      return 'muted';
     // Per-kind channel gate.
     const enabledKey = `${this._kindToPrefsPrefix(kind)}_${channel}` as keyof typeof prefs;
     return prefs[enabledKey] === false ? 'off' : 'enabled';
@@ -642,7 +642,12 @@ export class NotificationsService implements OnModuleInit {
       kind: NotificationKindValue;
       body: string;
       deep_link?: string;
-      context?: (PushContext & MuteAllPass & RenewalOffer & Pick<SendPathContext, 'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning'>) | null;
+      context?:
+        | (PushContext &
+            MuteAllPass &
+            RenewalOffer &
+            Pick<SendPathContext, 'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning'>)
+        | null;
       dedupe_key?: string | null;
       urgent?: boolean;
       /** COACH-ROW-CHAT-BE: the one client a coach's message push is about (its id only): `actionParams.clientId`. */
@@ -656,11 +661,16 @@ export class NotificationsService implements OnModuleInit {
     try {
       const prefs = await this.getPreferences(input.user_id, tx);
       // Same rule the push worker re-checks right before sending (B-648-9).
-      if (!pushAllowedByPreferences(prefs as Record<string, unknown>, input.kind, input.context)) return null;
+      if (!pushAllowedByPreferences(prefs as Record<string, unknown>, input.kind, input.context))
+        return null;
       const copy = lockScreenCopy(input.kind, input.body, input.context);
       const timeZone =
         input.context?.timeZone ??
-        (await resolveRecipientTimeZone(tx ?? this.prisma, input.user_id, input.context?.sessionId));
+        (await resolveRecipientTimeZone(
+          tx ?? this.prisma,
+          input.user_id,
+          input.context?.sessionId,
+        ));
       return await this.pushDelivery.enqueue(
         {
           userId: input.user_id,
@@ -1105,7 +1115,10 @@ export class NotificationsService implements OnModuleInit {
  * session in their calendar, a coach opens the booking inbox, both with
  * `actionParams.sessionId`.
  */
-export const BOOKING_PUSH_SCREEN = { client: 'CalendarSession', coach: 'CoachBookingInbox' } as const;
+export const BOOKING_PUSH_SCREEN = {
+  client: 'CalendarSession',
+  coach: 'CoachBookingInbox',
+} as const;
 
 /**
  * Tap routing a device push carries (ids and enums only, never user text).

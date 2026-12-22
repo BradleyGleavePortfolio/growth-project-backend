@@ -23,11 +23,13 @@ export const GUEST_TRIAL_COPY = {
 export const PAY_DONE_COPY = {
   brand: 'TGP Fitness',
   paidH: 'Payment received',
-  paidLine: (amount: string, pkg: string, coach: string) => `You paid ${amount} for ${pkg} with ${coach}.`,
+  paidLine: (amount: string, pkg: string, coach: string) =>
+    `You paid ${amount} for ${pkg} with ${coach}.`,
   // GC-3 (#GC-TRIAL op 1): a web trial's card saved. Heading: Wording needed
   // (GC3-W1); the line is the pay page's approved PF-W5.
   trialH: 'Your free trial has started',
-  stepEmail: (email: string) => `Open the email we're sending to ${email} and tap Confirm my email.`,
+  stepEmail: (email: string) =>
+    `Open the email we're sending to ${email} and tap Confirm my email.`,
   // WEB-BUYER-FLOW (#172-7 op 1): password on the confirm page, then the app.
   stepPassword: 'Set a password on the page that opens.',
   stepApp: 'Download the TGP Fitness app and log in with that email and password.',
@@ -35,7 +37,8 @@ export const PAY_DONE_COPY = {
   confirmingH: 'Confirming your payment',
   confirming: 'This usually takes a few seconds. This page checks again by itself.',
   slowH: 'Your payment is still being confirmed',
-  slow: (email: string) => `You don't need to pay again. When it goes through, we'll email ${email}.`,
+  slow: (email: string) =>
+    `You don't need to pay again. When it goes through, we'll email ${email}.`,
   // TRIAL-WORDS-BE (owner #189-D1 op 1, TW1 and TW2): a web trial still
   // starting says a free trial, never a payment; TW1's line is `confirming`.
   trialConfirmingH: 'Starting your free trial',
@@ -54,11 +57,15 @@ export const PAY_DONE_COPY = {
   refundedH: 'This payment was refunded',
   refunded: 'The money goes back to the card or wallet you paid with.',
   disputedH: 'This payment is disputed',
-  disputed: 'Your bank is reviewing a dispute on this payment. It decides the outcome and lets you know.',
+  disputed:
+    'Your bank is reviewing a dispute on this payment. It decides the outcome and lets you know.',
   // FR-1155R3 (agent 174), FR1155-W5 (needs owner): a dispute not known to be still under review.
-  disputedOutcome: 'A dispute was opened on this payment. Your bank decides the outcome and lets you know.',
-  unknown: "We couldn't find this payment. If you paid, check your email: we send the next steps there.",
-  unavailable: "We couldn't check your payment just now. Reload this page in a minute to see if it went through.",
+  disputedOutcome:
+    'A dispute was opened on this payment. Your bank decides the outcome and lets you know.',
+  unknown:
+    "We couldn't find this payment. If you paid, check your email: we send the next steps there.",
+  unavailable:
+    "We couldn't check your payment just now. Reload this page in a minute to see if it went through.",
 } as const;
 
 export type PayDoneView =
@@ -174,7 +181,8 @@ function body(v: PayDoneView, appStoreUrl: string): string {
 
 /** The return page for one state. The confirming state reloads via the Refresh header. */
 export function renderPayDonePage(v: PayDoneView, nonce: string, appStoreUrl: string): string {
-  const forget = v.kind === 'failed' || v.kind === 'cancelled' ? `\n${forgetSpentKey(v.spent, nonce)}` : '';
+  const forget =
+    v.kind === 'failed' || v.kind === 'cancelled' ? `\n${forgetSpentKey(v.spent, nonce)}` : '';
   return doc(
     PAY_DONE_COPY.brand,
     nonce,

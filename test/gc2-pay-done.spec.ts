@@ -50,8 +50,22 @@ function stub<T>(value: unknown): T {
 }
 
 type Res = { status: number; headers: http.IncomingHttpHeaders; body: string };
-type Pi = { id: string; client_secret: string; status: string; amount: number; latest_charge: string | null; last_payment_error: { message?: string } | null };
-type Charge = { id: string; amount: number; amount_refunded: number; refunded: boolean; disputed: boolean; payment_intent: string };
+type Pi = {
+  id: string;
+  client_secret: string;
+  status: string;
+  amount: number;
+  latest_charge: string | null;
+  last_payment_error: { message?: string } | null;
+};
+type Charge = {
+  id: string;
+  amount: number;
+  amount_refunded: number;
+  refunded: boolean;
+  disputed: boolean;
+  payment_intent: string;
+};
 
 function pkg(token: string) {
   return {
@@ -128,15 +142,25 @@ describe('GC-2 return page GET /p/:token/done', () => {
   // The buyer's purchase sits in the same store; its status is kept for access
   // (paused, restarted, renewals), so the page must never read it for money.
   const purchaseRead = jest.fn((args: unknown) => money.client().clientPurchase.findFirst(args));
-  const findUnique = jest.fn(async ({ where }: { where: { stripe_payment_intent_id: string } }) => checkouts[where.stripe_payment_intent_id] ?? null);
-  const findFirst = jest.fn(async ({ where }: { where: { email: { equals: string } } }) =>
-    users.find((u) => u.email.toLowerCase() === where.email.equals.toLowerCase()) ?? null,
+  const findUnique = jest.fn(
+    async ({ where }: { where: { stripe_payment_intent_id: string } }) =>
+      checkouts[where.stripe_payment_intent_id] ?? null,
+  );
+  const findFirst = jest.fn(
+    async ({ where }: { where: { email: { equals: string } } }) =>
+      users.find((u) => u.email.toLowerCase() === where.email.equals.toLowerCase()) ?? null,
   );
   // The guest writer's own double over the same rows (handleDisputeOpened).
   const guestWriterDb = {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(guestWriterDb),
     guestCheckout: {
-      updateMany: async ({ where, data }: { where: { stripe_payment_intent_id: string }; data: Partial<Row> }) => {
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { stripe_payment_intent_id: string };
+        data: Partial<Row>;
+      }) => {
         const r = checkouts[where.stripe_payment_intent_id];
         if (!r || r.disputed_at) return { count: 0 };
         Object.assign(r, data);
@@ -162,10 +186,17 @@ describe('GC-2 return page GET /p/:token/done', () => {
             user: { findFirst },
             chargeDispute: { findFirst: disputeFindFirst },
             clientPurchase: { findFirst: purchaseRead },
-            coachPackage: { findUnique: jest.fn(async ({ where }: { where: { share_token: string } }) => (where.share_token === A ? pkg(A) : null)) },
+            coachPackage: {
+              findUnique: jest.fn(async ({ where }: { where: { share_token: string } }) =>
+                where.share_token === A ? pkg(A) : null,
+              ),
+            },
           },
         },
-        { provide: StripeConnectApiService, useValue: { retrievePaymentIntent: retrieve, retrieveCharge: chargeRead } },
+        {
+          provide: StripeConnectApiService,
+          useValue: { retrievePaymentIntent: retrieve, retrieveCharge: chargeRead },
+        },
         { provide: ConfigService, useValue: { get: (k: string) => env[k] } },
       ],
     }).compile();
@@ -202,8 +233,26 @@ describe('GC-2 return page GET /p/:token/done', () => {
       },
     };
     users = [];
-    pis = { [PI]: { id: PI, client_secret: SECRET, status: 'succeeded', amount: 14900, latest_charge: CH, last_payment_error: null } };
-    charges = { [CH]: { id: CH, amount: 14900, amount_refunded: 0, refunded: false, disputed: false, payment_intent: PI } };
+    pis = {
+      [PI]: {
+        id: PI,
+        client_secret: SECRET,
+        status: 'succeeded',
+        amount: 14900,
+        latest_charge: CH,
+        last_payment_error: null,
+      },
+    };
+    charges = {
+      [CH]: {
+        id: CH,
+        amount: 14900,
+        amount_refunded: 0,
+        refunded: false,
+        disputed: false,
+        payment_intent: PI,
+      },
+    };
   });
 
   const get = (p: string) =>
@@ -218,7 +267,9 @@ describe('GC-2 return page GET /p/:token/done', () => {
         .on('error', reject);
     });
   const done = (extra = '', token = A, pi = PI, secret = SECRET) =>
-    get(`/p/${token}/done?payment_intent=${pi}&payment_intent_client_secret=${secret}&redirect_status=succeeded${extra}`);
+    get(
+      `/p/${token}/done?payment_intent=${pi}&payment_intent_client_secret=${secret}&redirect_status=succeeded${extra}`,
+    );
   const words = (s: string) => esc(s);
 
   it('switch off: the same JSON 404 as an unmounted route, and nothing is read', async () => {
@@ -228,8 +279,12 @@ describe('GC-2 return page GET /p/:token/done', () => {
       const unmounted = await get(`/q/${A}/done`);
       expect(off.status).toBe(404);
       expect(off.headers['content-security-policy']).toBeUndefined();
-      expect(Object.keys(JSON.parse(off.body)).sort()).toEqual(Object.keys(JSON.parse(unmounted.body)).sort());
-      expect(JSON.parse(off.body).message).toBe(`Cannot GET /p/${A}/done?payment_intent=${PI}&payment_intent_client_secret=${SECRET}&redirect_status=succeeded`);
+      expect(Object.keys(JSON.parse(off.body)).sort()).toEqual(
+        Object.keys(JSON.parse(unmounted.body)).sort(),
+      );
+      expect(JSON.parse(off.body).message).toBe(
+        `Cannot GET /p/${A}/done?payment_intent=${PI}&payment_intent_client_secret=${SECRET}&redirect_status=succeeded`,
+      );
     }
     expect(findUnique).not.toHaveBeenCalled();
     expect(retrieve).not.toHaveBeenCalled();
@@ -261,7 +316,9 @@ describe('GC-2 return page GET /p/:token/done', () => {
     expect(items[2]).toContain(PAY_DONE_COPY.stepApp);
     expect(items[2]).toContain('<a class="btn"');
     expect(res.body).not.toContain(words(PAY_PAGE_COPY.setPassword));
-    expect(res.body).toContain(`<a class="btn" href="https://apps.apple.com/app/id6765847915">${PAY_PAGE_COPY.appStore}</a>`);
+    expect(res.body).toContain(
+      `<a class="btn" href="https://apps.apple.com/app/id6765847915">${PAY_PAGE_COPY.appStore}</a>`,
+    );
     expect(res.body).not.toContain(PAY_DONE_COPY.existingNext);
     expect(retrieve).toHaveBeenCalledWith(PI);
   });
@@ -302,13 +359,19 @@ describe('GC-2 return page GET /p/:token/done', () => {
   });
 
   it('failed: the reason from Stripe and a way back to the pay page (keeping ?lp=)', async () => {
-    pis[PI] = { ...pis[PI], status: 'requires_payment_method', last_payment_error: { message: 'Your card was declined. <b>' } };
+    pis[PI] = {
+      ...pis[PI],
+      status: 'requires_payment_method',
+      last_payment_error: { message: 'Your card was declined. <b>' },
+    };
     const res = await done(`&lp=${LP}`);
     expect(res.status).toBe(200);
     expect(res.body).toContain(PAY_DONE_COPY.failedH);
     expect(res.body).toContain('Your card was declined. &lt;b&gt;');
     expect(res.body).toContain(PAY_DONE_COPY.failedNothing);
-    expect(res.body).toContain(`<a class="btn" href="https://app.trygrowthproject.com/p/${A}?lp=${LP}">${PAY_DONE_COPY.tryAgain}</a>`);
+    expect(res.body).toContain(
+      `<a class="btn" href="https://app.trygrowthproject.com/p/${A}?lp=${LP}">${PAY_DONE_COPY.tryAgain}</a>`,
+    );
     expect(res.body).not.toContain(PAY_DONE_COPY.paidH);
     for (const status of ['requires_action', 'requires_confirmation']) {
       pis[PI] = { ...pis[PI], status, last_payment_error: null };
@@ -323,16 +386,26 @@ describe('GC-2 return page GET /p/:token/done', () => {
     const res = await done();
     expect(res.status).toBe(200);
     expect(res.body).toContain(PAY_DONE_COPY.cancelledH);
-    expect(res.body).toContain(`<a class="btn" href="https://app.trygrowthproject.com/p/${A}">${PAY_DONE_COPY.backToPay}</a>`);
+    expect(res.body).toContain(
+      `<a class="btn" href="https://app.trygrowthproject.com/p/${A}">${PAY_DONE_COPY.backToPay}</a>`,
+    );
   });
 
   it('the query alone is never trusted: wrong token, secret or intent all get the calm 404 page', async () => {
     const cases: Array<[string, () => Promise<Res>, boolean]> = [
       ['no query', () => get(`/p/${A}/done`), false],
       ['bad intent id', () => done('', A, 'pi_x"<'), false],
-      ['secret of another intent', () => done('', A, PI, 'pi_3OtherAAAAAAAAAAA_secret_good1234'), false],
+      [
+        'secret of another intent',
+        () => done('', A, PI, 'pi_3OtherAAAAAAAAAAA_secret_good1234'),
+        false,
+      ],
       ['malformed token', () => done('', 'short'), false],
-      ['unknown intent', () => done('', A, 'pi_3UnknownAAAAAAAAA', 'pi_3UnknownAAAAAAAAA_secret_x'), false],
+      [
+        'unknown intent',
+        () => done('', A, 'pi_3UnknownAAAAAAAAA', 'pi_3UnknownAAAAAAAAA_secret_x'),
+        false,
+      ],
       ["another token's checkout", () => done('', B), false],
       ['wrong secret, right prefix', () => done('', A, PI, `${PI}_secret_bad12345`), true],
       ['shorter secret', () => done('', A, PI, `${PI}_secret_g`), true],
@@ -360,7 +433,11 @@ describe('GC-2 return page GET /p/:token/done', () => {
   });
 
   it('escapes the buyer email, package and coach names', async () => {
-    checkouts[PI] = { guest_email: '"><img src=x>@example.com', created_at: ROW_AT, package: { share_token: A, name: '<svg onload=alert(1)>', coach: { name: '<b>Sam</b>' } } };
+    checkouts[PI] = {
+      guest_email: '"><img src=x>@example.com',
+      created_at: ROW_AT,
+      package: { share_token: A, name: '<svg onload=alert(1)>', coach: { name: '<b>Sam</b>' } },
+    };
     const res = await done();
     for (const raw of ['<img src=x', '<svg onload', '<b>Sam']) expect(res.body).not.toContain(raw);
     expect(res.body).toContain('&lt;svg onload=alert(1)&gt;');
@@ -377,19 +454,32 @@ describe('GC-2 return page GET /p/:token/done', () => {
   });
 
   it('the pay page hands Stripe the one return_url helper: payDoneUrl, card and wallet alike', async () => {
-    const cfg = (html: string) => JSON.parse(/<script type="application\/json" id="cfg">(.*?)<\/script>/s.exec(html)?.[1] ?? 'null');
-    expect(cfg((await get(`/p/${A}`)).body).ret).toBe(`https://app.trygrowthproject.com/p/${A}/done`);
+    const cfg = (html: string) =>
+      JSON.parse(
+        /<script type="application\/json" id="cfg">(.*?)<\/script>/s.exec(html)?.[1] ?? 'null',
+      );
+    expect(cfg((await get(`/p/${A}`)).body).ret).toBe(
+      `https://app.trygrowthproject.com/p/${A}/done`,
+    );
     env.STOREFRONT_BASE_URL = 'https://staging.example.com/';
     const page = (await get(`/p/${A}?lp=${LP}`)).body;
     expect(cfg(page).ret).toBe(`https://staging.example.com/p/${A}/done?lp=${LP}`);
     expect(page).toContain('return_url:c.ret');
     expect(page).not.toContain("'/done'");
-    expect(payDoneUrl(undefined, 'a/b c')).toBe('https://app.trygrowthproject.com/p/a%2Fb%20c/done');
+    expect(payDoneUrl(undefined, 'a/b c')).toBe(
+      'https://app.trygrowthproject.com/p/a%2Fb%20c/done',
+    );
     expect(payDoneUrl('https://x.example.com', A, null)).toBe(`https://x.example.com/p/${A}/done`);
   });
 
-  describe('FR-1155R3 (agent 174): the money state is this payment\'s charge and its dispute row, as the real writers leave them', () => {
-    const DISPUTE = { id: 'dp_1', charge: CH, amount: 14900, currency: 'usd', reason: 'fraudulent' };
+  describe("FR-1155R3 (agent 174): the money state is this payment's charge and its dispute row, as the real writers leave them", () => {
+    const DISPUTE = {
+      id: 'dp_1',
+      charge: CH,
+      amount: 14900,
+      currency: 'usd',
+      reason: 'fraudulent',
+    };
     // Not paid: no "Payment received", no onboarding; exactly this heading and line.
     const expectView = (res: Res, heading: string, line: string) => {
       expect(res.status).toBe(200);
@@ -475,7 +565,10 @@ describe('GC-2 return page GET /p/:token/done', () => {
       const w = converted('recurring');
       await opened(w);
       // The restart (dunning-v2-d2d-restart.spec.ts) records restarted_at and gives the access back.
-      money.seed('dunningDisputeObligation', { stripe_dispute_id: 'dp_1', restarted_at: new Date() });
+      money.seed('dunningDisputeObligation', {
+        stripe_dispute_id: 'dp_1',
+        restarted_at: new Date(),
+      });
       Object.assign(w.purchase()!, { status: 'active', entitlement_active: true });
       await w.deliver('charge.dispute.closed', 'lost');
       expect(w.purchase()).toMatchObject({ status: 'active', entitlement_active: true });
@@ -513,13 +606,23 @@ describe('GC-2 return page GET /p/:token/done', () => {
       Object.assign(w.purchase()!, { status: 'refunded', entitlement_active: false });
       checkouts[PI].status = 'refunded';
       await paid();
-      money.seed('chargeDispute', { purchase_id: 'p1', stripe_dispute_id: 'dp_9', stripe_charge_id: 'ch_3RenewalAAAAAAAAA', status: 'lost', closed_at: new Date() });
+      money.seed('chargeDispute', {
+        purchase_id: 'p1',
+        stripe_dispute_id: 'dp_9',
+        stripe_charge_id: 'ch_3RenewalAAAAAAAAA',
+        status: 'lost',
+        closed_at: new Date(),
+      });
       Object.assign(w.purchase()!, { status: 'chargeback_lost' });
       await paid();
     });
 
     it('an unconverted guest: the dispute writes no dispute row and nothing closes it, so the page never says the bank is reviewing', async () => {
-      checkouts[PI] = { ...checkouts[PI], status: 'conversion_failed_terminal', created_user_id: null };
+      checkouts[PI] = {
+        ...checkouts[PI],
+        status: 'conversion_failed_terminal',
+        created_user_id: null,
+      };
       const w = writer(null);
       await paid();
       charges[CH].disputed = true;
@@ -555,7 +658,7 @@ describe('GC-2 return page GET /p/:token/done', () => {
       expectView(await done(), PAY_DONE_COPY.refundedH, PAY_DONE_COPY.refunded);
     });
 
-    it("the charge can't be read (Stripe down, or no charge on the intent): the calm 503, never \"Payment received\"", async () => {
+    it('the charge can\'t be read (Stripe down, or no charge on the intent): the calm 503, never "Payment received"', async () => {
       chargeDown = true;
       const down = await done();
       expect(down.status).toBe(503);
@@ -574,45 +677,68 @@ describe('GC-2 return page GET /p/:token/done', () => {
       ['failed', 'succeeded'],
       ['failed', 'processing'],
       ['failed', 'requires_payment_method'],
-    ])('a %s row past expires_at with a %s intent: the same 404, Stripe is never asked', async (status, piStatus) => {
-      checkouts[PI] = { ...checkouts[PI], status, expires_at: new Date(Date.now() - 1000) };
-      pis[PI].status = piStatus;
-      const res = await done();
-      expect(res.status).toBe(404);
-      expect(res.body).toContain(words(PAY_DONE_COPY.unknown));
-      for (const secret of [EMAIL, 'Monthly coaching', 'Sam', PAY_DONE_COPY.confirmingH, PAY_DONE_COPY.failedH]) {
-        expect(res.body).not.toContain(secret);
-      }
-      expect(retrieve).not.toHaveBeenCalled();
-      expect(findFirst).not.toHaveBeenCalled();
-    });
+    ])(
+      'a %s row past expires_at with a %s intent: the same 404, Stripe is never asked',
+      async (status, piStatus) => {
+        checkouts[PI] = { ...checkouts[PI], status, expires_at: new Date(Date.now() - 1000) };
+        pis[PI].status = piStatus;
+        const res = await done();
+        expect(res.status).toBe(404);
+        expect(res.body).toContain(words(PAY_DONE_COPY.unknown));
+        for (const secret of [
+          EMAIL,
+          'Monthly coaching',
+          'Sam',
+          PAY_DONE_COPY.confirmingH,
+          PAY_DONE_COPY.failedH,
+        ]) {
+          expect(res.body).not.toContain(secret);
+        }
+        expect(retrieve).not.toHaveBeenCalled();
+        expect(findFirst).not.toHaveBeenCalled();
+      },
+    );
 
     it('a paid, converted or held row past expires_at keeps its page; a live pending row still shows', async () => {
-      for (const status of ['paid', 'converted', 'conversion_failed_retryable', 'conversion_failed_terminal']) {
+      for (const status of [
+        'paid',
+        'converted',
+        'conversion_failed_retryable',
+        'conversion_failed_terminal',
+      ]) {
         checkouts[PI] = { ...checkouts[PI], status, expires_at: new Date('2026-01-01') };
         const res = await done();
         expect([status, res.status]).toEqual([status, 200]);
         expect(res.body).toContain(PAY_DONE_COPY.paidH);
       }
-      checkouts[PI] = { ...checkouts[PI], status: 'pending', expires_at: new Date(Date.now() + 60_000) };
+      checkouts[PI] = {
+        ...checkouts[PI],
+        status: 'pending',
+        expires_at: new Date(Date.now() + 60_000),
+      };
       pis[PI].status = 'processing';
       expect((await done()).body).toContain(PAY_DONE_COPY.confirmingH);
     });
   });
 
-  describe('FR-1155 B2: a failed or cancelled return drops that attempt\'s spent key', () => {
-    const scripts = (html: string) => [...html.matchAll(/<script nonce="([^"]+)">([\s\S]*?)<\/script>/g)];
+  describe("FR-1155 B2: a failed or cancelled return drops that attempt's spent key", () => {
+    const scripts = (html: string) => [
+      ...html.matchAll(/<script nonce="([^"]+)">([\s\S]*?)<\/script>/g),
+    ];
 
-    it.each(['requires_payment_method', 'canceled'])('%s: one script under the page nonce, naming this tab entry and a tag, never the key', async (piStatus) => {
-      pis[PI].status = piStatus;
-      const res = await done();
-      const found = scripts(res.body);
-      expect(found).toHaveLength(1);
-      expect(String(res.headers['content-security-policy'])).toContain(`'nonce-${found[0][1]}'`);
-      expect(found[0][2]).toContain(`"tgp-pay:${A}"`);
-      expect(found[0][2]).toContain('sessionStorage.removeItem(K)');
-      expect(res.body).not.toContain(KEY);
-    });
+    it.each(['requires_payment_method', 'canceled'])(
+      '%s: one script under the page nonce, naming this tab entry and a tag, never the key',
+      async (piStatus) => {
+        pis[PI].status = piStatus;
+        const res = await done();
+        const found = scripts(res.body);
+        expect(found).toHaveLength(1);
+        expect(String(res.headers['content-security-policy'])).toContain(`'nonce-${found[0][1]}'`);
+        expect(found[0][2]).toContain(`"tgp-pay:${A}"`);
+        expect(found[0][2]).toContain('sessionStorage.removeItem(K)');
+        expect(res.body).not.toContain(KEY);
+      },
+    );
 
     it('paid, confirming, refunded and the 404 carry no script: a live attempt keeps its key', async () => {
       for (const piStatus of ['succeeded', 'processing']) {
@@ -633,6 +759,8 @@ describe('GC-2 return page GET /p/:token/done', () => {
     const src = fs.readFileSync(path.join(__dirname, '../src/app.module.ts'), 'utf8');
     const imports = src.slice(src.indexOf('imports: ['));
     expect(imports.indexOf('StorefrontModule,')).toBeGreaterThan(-1);
-    expect(imports.indexOf('StorefrontModule,')).toBeLessThan(imports.indexOf('LandingPagesModule,'));
+    expect(imports.indexOf('StorefrontModule,')).toBeLessThan(
+      imports.indexOf('LandingPagesModule,'),
+    );
   });
 });
