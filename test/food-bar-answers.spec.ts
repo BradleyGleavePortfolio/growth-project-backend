@@ -144,11 +144,12 @@ echo "$url" >> "$FAKE/called"
 connect=200; code=200; cp "$FAKE/answer.json" "$out"
 case "$url" in
   *refuses*) code=503; echo busy > "$out" ;; *too-many*) code=429; echo busy > "$out" ;;
-  *web-page*) echo '<html>busy</html>' > "$out" ;; *our-proxy*) connect=403; code=000; rm -f "$out" ;;
+  *web-page*) echo '<html>busy</html>' > "$out" ;;
+  *our-proxy*) connect=403; code=000; end=56 ;; *no-network*) connect=000; code=000; end=6 ;;
 esac
-[ $code = 000 ] || printf 'HTTP/2 %s\\r\\ncontent-type: application/json\\r\\n\\r\\n' $code > "$head"
+[ $code = 000 ] && rm -f "$out" || printf 'HTTP/2 %s\\r\\ncontent-type: application/json\\r\\n\\r\\n' $code > "$head"
 printf '%s %s' $connect $code
-[ $code != 000 ]
+exit \${end:-0}
 `,
     );
     writeFileSync(join(home, 'bin', 'npx'), '#!/bin/bash\n'); // Prettier has nothing to do here
@@ -223,9 +224,12 @@ printf '%s %s' $connect $code
     expect(lines('called')).toEqual([url('too-many')]);
   });
 
-  it('stops when our own network refuses the call, and does not count it as the source refusing', () => {
-    const { rows } = record([row('blocked', 'our-proxy', FIRST), row('after', 'answers')]);
-    expect(lines('called')).toEqual([url('our-proxy')]);
-    expect(rows[0].not_saved).toEqual(refused('our-proxy', FIRST));
-  });
+  it.each(['our-proxy', 'no-network'])(
+    'stops when the call never left our own network (%s), and does not count it as the source refusing',
+    (words) => {
+      const { rows } = record([row('blocked', words, FIRST), row('after', 'answers')]);
+      expect(lines('called')).toEqual([url(words)]);
+      expect(rows[0].not_saved).toEqual(refused(words, FIRST));
+    },
+  );
 });
