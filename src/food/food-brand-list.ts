@@ -120,13 +120,18 @@ function packageKeys(item: Listed): string[] {
   ];
 }
 
-/** One package shows once: the `rows` that are none of the `listed` foods and none of the rows before them. */
+/**
+ * One package shows once: the `rows` that are none of the `listed` foods and none of the rows before them. A row left out
+ * for a listed food says which package that food is: a stored USDA food has no barcode, the list's row of it has.
+ */
 export function notYetListed<T extends Listed>(rows: readonly T[], listed: readonly Listed[]): T[] {
   const taken = new Set(listed.flatMap(packageKeys));
+  const isTaken = (row: T) => packageKeys(row).some((k) => taken.has(k));
+  const take = (row: T) => packageKeys(row).forEach((k) => taken.add(k));
+  rows.filter(isTaken).forEach(take);
   return rows.filter((row) => {
-    const keys = packageKeys(row);
-    if (keys.some((k) => taken.has(k))) return false;
-    keys.forEach((k) => taken.add(k));
+    if (isTaken(row)) return false;
+    take(row);
     return true;
   });
 }
@@ -139,7 +144,7 @@ export function notYetListed<T extends Listed>(rows: readonly T[], listed: reado
 const ZERO_WORDS = {
   can: /\b(waters?|seltzers?|teas?|coffees?|espresso|diet|zero|sweeteners?|stevia|sucralose|erythritol|monk ?fruit|salts?|spices?|seasonings?)\b/,
   cannot:
-    /\b(wines?|beers?|ales?|lagers?|spirits?|liquors?|liqueurs?|alcohol(ic)?|cocktails?|hard|proof|vodka|rum|gin|tequila|mezcal|whiske?y|bourbon|brandy|cognac|bars?|cakes?|cookies?|biscuits?|breads?|chips?|crackers?|cand(y|ies)|chocolates?|creamers?|ice cream|nuts?|peanuts?|chestnuts?)\b/,
+    /\b(wines?|beers?|ales?|lagers?|spirits?|liquors?|liqueurs?|alcohol(ic)?|cocktails?|hard|proof|vodka|rum|gin|tequila|mezcal|whiske?y|bourbon|brandy|cognac|bars?|cakes?|cookies?|biscuits?|breads?|chips?|crackers?|cand(y|ies)|chocolates?|creamers?|ice cream|nuts?|peanuts?|chestnuts?|almonds?|pistachios?|proteins?|lattes?|shakes?|tuna|chicken|beef|jerky|popcorn|rice)\b/,
   soft: /\b(root|birch|ginger) (beer|ale)s?\b/g,
 };
 export function zeroCanBeTrue(row: Pick<BrandFood, 'name' | 'category'>): boolean {

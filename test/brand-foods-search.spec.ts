@@ -1760,8 +1760,13 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
     ],
   ])('the food stored from its own page, %s', async (_n, o, tags) => {
     const s = setup({ ...live, ...o });
+    const { logger } = stub<{ logger: { warn: (line: string) => void } }>(s.service);
+    const warned = jest.spyOn(logger, 'warn').mockImplementation(() => {});
     await s.service.resolveOrImportId('usda_501', VIEWER);
     await s.service.lookupByBarcode('0012345678912', VIEWER);
+    // A list that could not be read leaves a line in the log, one for each food.
+    const lines = warned.mock.calls.filter(([line]) => line.includes('food stored untagged'));
+    expect(lines).toHaveLength(o.listFails ? 2 : 0);
     expect(s.stored.map((r) => r.tags)).toEqual(tags);
     expect(s.stored.map((r) => r.calories)).toEqual([180, 180]);
   });
@@ -1810,6 +1815,13 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
       return [row.serving_description, row.serving_size_grams, row.label_serving];
     };
     expect(await portion([BAR], 'usda_501', 'northpeak protein bar')).toEqual(['1 bar', 60, true]);
+    const half = { serving_description: '1/2 cup', serving_size_grams: 100 };
+    const salad = listRow('usda-branded:503', 'BEAN SALAD', 'Northpeak', half);
+    expect(await portion([salad], 'usda_503', 'northpeak bean salad')).toEqual([
+      '1/2 cup',
+      100,
+      true,
+    ]);
     expect(await portion([OFF_BAR], 'off_0012345678912', 'northpeak oat bar')).toEqual([
       HUNDRED,
       100,
