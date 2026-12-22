@@ -56,7 +56,30 @@ export function loadPrivate<T>(file: string, name: string): T {
   return stub<T>(mod.exports.__kt2Private);
 }
 
-/** The double for the coaching-chat tables; every other delegate (and raw SQL) answers empty. */
+/**
+ * NEEDS-ANSWER-BE: raw SQL answers empty, but for the one question of messaging/unanswered.ts: each client asked about
+ * waits with their message, deleted or not, so a case shows the reader's own rule on the words. The rule itself is
+ * proven on Postgres (test/rls/unanswered-rls.spec.ts).
+ */
+const rawAnswers =
+  (w: AccessWorld) =>
+  async (sql?: { strings?: string[]; values?: unknown[] }): Promise<unknown[]> => {
+    if (!sql?.strings?.join('').includes('"done_up_to"')) return [];
+    const asked = (sql.values ?? []).flat();
+    const at = new Date();
+    return w.db
+      .table('coachMessage')
+      .filter((m) => asked.includes(m.sender_id))
+      .map((m) => ({
+        client_id: m.client_id,
+        count: 1,
+        since: at,
+        last_at: at,
+        last_message_id: m.id,
+      }));
+  };
+
+/** The double for the coaching-chat tables; every other delegate answers empty, raw SQL as rawAnswers says. */
 export function focusDb(
   w: AccessWorld,
   real = ['coachMessage', 'userBlock', 'user', 'conversationReview'],
@@ -75,7 +98,7 @@ export function focusDb(
     {
       get: (_t, prop) => {
         if (typeof prop !== 'string' || prop === 'then') return undefined;
-        if (prop === '$queryRaw' || prop === '$queryRawUnsafe') return async () => [];
+        if (prop === '$queryRaw' || prop === '$queryRawUnsafe') return rawAnswers(w);
         if (prop === '$transaction') {
           return async (x: unknown) =>
             Array.isArray(x) ? Promise.all(x) : stub<(tx: unknown) => Promise<unknown>>(x)(proxy);

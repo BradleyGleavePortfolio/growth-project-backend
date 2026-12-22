@@ -84,17 +84,6 @@ describe('LS-1197 B1: count-rule must check the actual author, not only the thre
       },
     },
     {
-      name: 'Coach Brief generated preview and AI input',
-      read: async () => {
-        const service = stub<BriefReads>(
-          Object.assign(Object.create(CoachBriefService.prototype), { prisma: fixture.db }),
-        );
-        return (
-          await service.aggregateSoloContext(head, [client], 'UTC', '2026-10-30')
-        ).unreadThreads.map((t) => t.message_preview);
-      },
-    },
-    {
       name: 'Coach Brief stored preview',
       read: async () => {
         const service = stub<BriefReads>(
@@ -126,6 +115,31 @@ describe('LS-1197 B1: count-rule must check the actual author, not only the thre
       });
     }
   }
+
+  // NEEDS-ANSWER-BE: the brief lists who waits for an answer, in the client's own words, so another coach's words are
+  // never in it. That coach's answer takes the client off; in a block the reader may not read it, so the client waits.
+  it.each(['viewer blocks author', 'author blocks viewer'])(
+    'Coach Brief generated preview and AI input: %s must hide that author and bring the client back',
+    async (direction) => {
+      const service = stub<BriefReads>(
+        Object.assign(Object.create(CoachBriefService.prototype), { prisma: fixture.db }),
+      );
+      const previews = async () =>
+        (await service.aggregateSoloContext(head, [client], 'UTC', '2026-10-30')).unreadThreads.map(
+          (t) => t.message_preview,
+        );
+      expect(await previews()).toEqual([]);
+      const [blocker_id, blocked_id] =
+        direction === 'viewer blocks author' ? [head, assistant] : [assistant, head];
+      const pair = await fixture.prisma.userBlock.create({ data: { blocker_id, blocked_id } });
+      try {
+        expect(await previews()).toEqual([control]);
+      } finally {
+        await fixture.prisma.userBlock.delete({ where: { id: pair.id } });
+      }
+      expect(await previews()).toEqual([]);
+    },
+  );
 
   it('control: the original forty live count cases still pass on this same product tree', () => {
     execFileSync(

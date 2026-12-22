@@ -185,8 +185,18 @@ export function makeMockPrisma(): MockPrisma {
 }
 
 // Use this when constructing the service so the cast is one-shot.
+// NEEDS-ANSWER-BE: "who waits for an answer" (messaging/unanswered.ts) is one SQL question of its own. It is not
+// asked of a spec's $queryRaw, which answers the brief's own SQL; here nobody's id comes back, and coachMessage.findMany
+// answers the words as before. The rule and its ids are proven on Postgres: test/rls/unanswered-rls.spec.ts.
 export function asPrismaService(p: MockPrisma): PrismaService {
-  return p as unknown as PrismaService;
+  const $queryRaw = (sql: { strings?: string[] }, ...rest: unknown[]) =>
+    sql?.strings?.join('').includes('"done_up_to"')
+      ? Promise.resolve([])
+      : p.$queryRaw(sql, ...rest);
+  const routed = new Proxy(p, {
+    get: (t, k) => (k === '$queryRaw' ? $queryRaw : Reflect.get(t, k)),
+  });
+  return routed as unknown as PrismaService;
 }
 
 // ─── Anthropic mock ────────────────────────────────────────────────────
