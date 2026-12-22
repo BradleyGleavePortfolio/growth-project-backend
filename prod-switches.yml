@@ -1081,7 +1081,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: email
-    description: "MONEY-EMAIL-BE — the one address the daily money check emails its result to (counts only, once a day); the owner sets it as a Fly secret. Unset = no email"
+    description: "MONEY-EMAIL-BE — the one address the daily money check emails its result to (counts only, once a day), and one email when a dispute is won; the owner sets it as a Fly secret. Unset = no email"
   - name: RESEND_FROM_EMAIL
     tier: feature
     prod_default: ON

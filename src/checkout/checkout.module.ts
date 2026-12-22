@@ -34,6 +34,7 @@ import { MoneyCheckStatusController } from './money-check-status.controller';
 import { MoneyCheckStatusService } from './money-check-status.service';
 import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 import { PayoutNoticeService } from './payout-notice.service';
+import { DisputeWonAlertService } from './dispute-won-alert.service';
 import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
 
 // CheckoutModule — Stripe Checkout session minting and ClientPurchase
@@ -124,6 +125,8 @@ import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
     MoneyCheckStatusService,
     // S-FEE round 5 (OR-111-1) — payout notice delivery + Money read side.
     PayoutNoticeService,
+    // The email to the TGP owner when a dispute is won.
+    DisputeWonAlertService,
     CoachClientPaymentsService,
     ClientReceiptsService,
   ],

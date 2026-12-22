@@ -231,7 +231,7 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
     ],
     [
       'step 3: TGP pays only money that came back',
-      /3\. .*\[Disputes\]\(https:\/\/dashboard\.stripe\.com\/disputes\)[^#]*Not back yet\? Stop, and start again at step 1/,
+      /3\. .*\[Disputes\]\(https:\/\/dashboard\.stripe\.com\/disputes\)[^#]*Not back yet\? Stop, and start again at step 1 the next day\. Not sure\? Ask Stripe's support before you pay\./,
     ],
     [
       'step 4 names the page and the buttons',

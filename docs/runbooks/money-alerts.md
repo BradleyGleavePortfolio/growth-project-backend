@@ -89,9 +89,9 @@ client's access does not change.
 Code `DISPUTE_TRANSFER_REVERSAL_STUCK`. The bank gave a client the money back, and for 23 hours the head coach's share
 could not be taken back. `charge_dispute_id` is the dispute and `purchase_id` the sale.
 
-Do not reverse the transfer by hand: the server keeps trying. Send both ids to engineering. The steps are under "Lost
-chargebacks" in [refund-transfer-reversal-review.md](refund-transfer-reversal-review.md). The client's access does not
-change.
+Do not reverse the transfer by hand. The server keeps trying, unless Stripe refused it once: then it does not send it
+again. Send both ids to engineering. The steps are under "Lost chargebacks" in
+[refund-transfer-reversal-review.md](refund-transfer-reversal-review.md). The client's access does not change.
 
 ## A transfer was reversed and nothing explains it
 
@@ -113,3 +113,40 @@ No sale is named, because the run failed before or between sales. `error_class` 
 One event needs nothing: the next run starts again from the same list and sends no reversal twice. If the issue still
 grows after an hour, look at [Stripe's status page](https://status.stripe.com) for `stripe`, and send the `error_class` and
 the time to engineering for the others. No client loses access.
+
+## A dispute was won
+
+This is an email, not a Sentry issue: "A dispute was won". It comes once for each dispute that the bank decides for the
+coach. A lost dispute and an inquiry send none. It names the coach, the amount and the day of the payment. Take the line
+that fits what it says under "What happens by itself":
+
+- **Nothing was taken:** do nothing. Stripe can keep its dispute fee; that is not paid back.
+- **The share goes back:** do nothing. To see it, do steps 1 and 2. The transfer is smaller than the share, or missing,
+  if the share was only held, or if the coach owed on another sale. Missing after one day and none of these? Tell
+  engineering.
+- **Still owed:** a person has to pay. Do all the steps, in this order.
+- **The server cannot tell:** do steps 1 and 2. If the transfer is not there, send the email to engineering and ask how
+  much is owed. Pay nothing before that.
+
+1. Sign in to TGP's Stripe account, in live mode. Open
+   [Connected accounts](https://dashboard.stripe.com/connect/accounts), search for the coach's name, or the coach id if
+   the email gives one, and open the account.
+2. Look for a transfer from after the dispute closed that starts with "TGP coach payout reinstated after dispute". **It
+   is there:** the coach is paid. Stop.
+3. Open [Disputes](https://dashboard.stripe.com/disputes) and choose the won one with the amount from the email. Check
+   there, or in the list on the Balances page (step 4), that Stripe gave this money back to TGP. Not back yet? Stop, and
+   start again at step 1 the next day. Not sure? Ask Stripe's support before you pay.
+4. Open [Balances](https://dashboard.stripe.com/balance), then the **Transfers** tab, and click **New**. Choose the
+   coach's account and send exactly the amount that is still owed, once. The login needs the Administrator role. The
+   amount can be higher than the coach's share of the sale: it also makes up for what the server took, or will still
+   take, from later sales.
+5. On the same day, send the email to engineering, with what you paid and when. They write it in the books, so that the
+   server does not pay it a second time.
+
+**The email names the head coach?** That happens on a team. Do the steps for the head coach's account too.
+
+**The coach is not in the list?** Then there is no account to pay to. Ask the coach to finish **Get paid** in the app,
+and start again at step 1.
+
+**No email, but Stripe says won?** Wait a day: a check at 11:00 UTC sends what did not go out. Still none? Do steps 1
+and 2, and tell engineering. The address is in the server setting `OWNER_ALERT_EMAIL`.
