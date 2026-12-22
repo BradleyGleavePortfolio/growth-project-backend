@@ -1,4 +1,6 @@
 name: Name Cleanup (operator)
+# What the owner approves, in the run's title. Text only: it reaches no shell.
+run-name: "Name cleanup: ${{ inputs.mode }}, max ${{ inputs.max || 'none' }}, created before ${{ inputs.created_before || 'none' }}"
 
 # Operator workflow (NAME-CLEANUP-BE): empties a member's saved name when it is the
 # person's own email address (scripts/clear-address-names.ts); coach and owner
@@ -12,7 +14,7 @@ name: Name Cleanup (operator)
 # machine and runs it there with the app's own env. No new secret.
 #
 # This repo is public, so this run log is public. The script prints two lines of
-# counts; the log shows only those lines, and nothing else the machine prints.
+# counts; the log shows only the exact lines it prints, and nothing else.
 #
 # Inputs are DATA, never shell source: every `inputs.*` value enters a step only
 # through `env:` and is validated before use.
@@ -38,7 +40,7 @@ on:
         default: ''
         type: string
       created_before:
-        description: 'undo modes: the UTC time PR 1325 went live, such as 2026-12-28T00:00:00Z'
+        description: 'undo modes: the UTC time the Fly Deploy run that carried PR 1325 started, such as 2026-12-28T00:00:00Z'
         required: false
         default: ''
         type: string
@@ -100,7 +102,9 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master 2026-09-20 (pinned)
 
       # apply also needs PR 1325 in the running image: its readers show words for an
-      # empty name, and without them the emptied names would read as blanks.
+      # empty name, and without them the emptied names would read as blanks. PR 1337
+      # ships the same common/person-name file without those readers, so two of them,
+      # the coach list and the member name, must use it. No answer is a refusal.
       - name: Check the running image
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
@@ -117,6 +121,18 @@ jobs:
               exit 1
             fi
           done
+          if [ "${MODE}" = "apply" ]; then
+            readers=(/app/dist/coach/coach.service.js /app/dist/community/member-display-name.js)
+            using=$(flyctl ssh console -a "${APP}" -C "grep -l common/person-name ${readers[*]}" 2>/dev/null) || using=""
+            missing=""
+            for f in "${readers[@]}"; do
+              grep -Fxq "${f}" <<<"${using//$'\r'/}" || missing+=" ${f}"
+            done
+            if [ -n "${missing}" ]; then
+              echo "::error::The running image does not show that PR 1325 is in it (no use of common/person-name found in:${missing}), so nothing ran."
+              exit 1
+            fi
+          fi
           echo "The running image carries what this run needs."
 
       - name: Run the name cleanup inside the machine
@@ -133,8 +149,20 @@ jobs:
           case "${MODE}" in apply|undo) cmd+=" --apply --max=${MAX}" ;; esac
           rc=0
           out=$(flyctl ssh console -a "${APP}" -C "${cmd}" 2>/dev/null) || rc=$?
-          # Counts and fixed words only: a line with any other character never reaches the public log.
-          lines=$(tr -d '\r' <<<"${out}" | grep -E '^\[clear-address-names\] [A-Za-z0-9 _,:="{}.-]+$' || true)
+          # Only the exact lines the script prints (runCli) reach the public log: the counts, a refusal in
+          # its own fixed words, or the error label of describeFailure.
+          label='error=[A-Za-z0-9_]+( status=[0-9]{3})?( code=[A-Za-z0-9_]+)?( claim=[a-z]+)?'
+          counts='\{"mode":"(clear|undo)","applied":(true|false)'
+          for k in members would_change other_address first_part_only no_name_now left_out changed changed_meanwhile; do
+            counts+=",\"${k}\":[0-9]+"
+          done
+          counts+=",\"stopped\":(null|\"over_max\"|\"${label}\")\\}"
+          coaches='\{"coaches_own_address":[0-9]+\}'
+          why='unknown flag, or a value is missing|--apply and --max go together|--max must be a whole number'
+          why+='|--undo and --created-before go together|--created-before must be a real time, not later than now'
+          why+='|--created-before must be a UTC time such as 2026-12-28T00:00:00Z'
+          printed="${counts}|${coaches}|refused, nothing ran: (${why})|stopped before any change, changed=0 ${label}"
+          lines=$(tr -d '\r' <<<"${out}" | grep -E "^\[clear-address-names\] (${printed})$" || true)
           shown=${lines:-No line of counts came back.}
           echo "${shown}"
           printf '### Name cleanup (%s)\n\n    %s\n' "${MODE}" "${shown//$'\n'/$'\n'    }" >> "${GITHUB_STEP_SUMMARY}"

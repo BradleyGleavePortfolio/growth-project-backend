@@ -20,7 +20,8 @@
  *   clear-address-names --undo --created-before=<UTC time> [--apply --max=N]
  *
  * No copy of the old names is kept: the address is still in the account's own email column. The undo puts
- * it back on accounts with an empty name made before PR 1325 went live; later ones never had one.
+ * it back on accounts whose name is exactly '', what a real run writes, made before the release that
+ * carried PR 1325 started; later ones may be empty on purpose.
  *
  * Nothing runs this on a merge, a deploy or a boot. In production only .github/workflows/name-cleanup.yml
  * runs it, and the owner approves each run.
@@ -52,7 +53,7 @@ export interface CleanupOptions {
   apply: boolean;
   /** A real run stops before its first write when more accounts than this match. */
   max?: number;
-  /** Undo only: the time PR 1325 went live. */
+  /** Undo only: when the release that carried PR 1325 started. */
   createdBefore?: Date;
   batchSize?: number;
 }
@@ -60,6 +61,8 @@ export interface CleanupOptions {
 export interface CleanupResult {
   mode: 'clear' | 'undo';
   applied: boolean;
+  /** Every member account read: the number the others are part of. */
+  members: number;
   would_change: number;
   other_address: number;
   first_part_only: number;
@@ -81,6 +84,7 @@ export async function cleanNames(
   const result: CleanupResult = {
     mode: opts.mode,
     applied: false,
+    members: 0,
     would_change: 0,
     other_address: 0,
     first_part_only: 0,
@@ -119,13 +123,14 @@ export async function cleanNames(
         if (group === 'own_address') result.coaches_own_address += 1;
         continue;
       }
+      result.members += 1;
       if (group === 'other_address') result.other_address += 1;
       if (group === 'first_part') result.first_part_only += 1;
       if (group === 'no_name') result.no_name_now += 1;
       const match =
         opts.mode === 'clear'
           ? group === 'own_address'
-          : group === 'no_name' && !!opts.createdBefore && created_at < opts.createdBefore;
+          : name === '' && !!opts.createdBefore && created_at < opts.createdBefore;
       if (match) todo.push({ id, name, email });
     }
     if (page.length < PAGE) break;
@@ -180,6 +185,15 @@ export function parseArgs(argv: string[]): CleanupOptions {
   const createdBefore = before === undefined ? undefined : new Date(before);
   if (before !== undefined && (!UTC_TIME.test(before) || isNaN(Number(createdBefore)))) {
     throw new Error('--created-before must be a UTC time such as 2026-12-28T00:00:00Z');
+  }
+  // Date reads 2026-02-31 as 3 March, so the time has to read back the same.
+  if (
+    before &&
+    createdBefore &&
+    (!createdBefore.toISOString().startsWith(before.slice(0, -1)) ||
+      Number(createdBefore) > Date.now())
+  ) {
+    throw new Error('--created-before must be a real time, not later than now');
   }
   return {
     mode: undo ? 'undo' : 'clear',

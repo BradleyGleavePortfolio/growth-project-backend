@@ -129,7 +129,7 @@ The 48 secret names the eight read (names only, never a value):
 | `DIRECT_URL`                       | fly-db-secrets-set                                                                                                                          | none                         |
 | `FITBIT_CLIENT_ID`                 | fly-env-sync                                                                                                                                | none                         |
 | `FITBIT_CLIENT_SECRET`             | fly-env-sync                                                                                                                                | none                         |
-| `FLY_API_TOKEN`                    | fly-secrets-set, fly-db-secrets-set, fly-apple-signin-set, fly-launch-env-set, fly-recent-auth-set, fly-env-sync, fly-env-truth, house-seed | fly-deploy, fly-secrets-list |
+| `FLY_API_TOKEN` (name-cleanup too) | fly-secrets-set, fly-db-secrets-set, fly-apple-signin-set, fly-launch-env-set, fly-recent-auth-set, fly-env-sync, fly-env-truth, house-seed | fly-deploy, fly-secrets-list |
 | `GARMIN_CLIENT_ID`                 | fly-env-sync                                                                                                                                | none                         |
 | `GARMIN_CLIENT_SECRET`             | fly-env-sync                                                                                                                                | none                         |
 | `GARMIN_WEBHOOK_SALT`              | fly-env-sync                                                                                                                                | none                         |
@@ -301,9 +301,9 @@ configures:
    of the same person — G05) are optional since 2026-11-26, when the owner
    removed them (§2.1); deployment branch policy `main` only; keep
    `FLY_API_TOKEN` a repository secret, because Fly Deploy, the eight
-   workflows of §2.2 and Fly Secrets List (which binds no
+   workflows of §2.2, Name Cleanup and Fly Secrets List (which binds no
    environment) all read the same token (as §8 of `docs/deploy-runbook.md`
-   says); the `fly-*-set` workflows, Fly Env Sync, Fly Env Truth and House Seed now
+   says); the `fly-*-set` workflows, Fly Env Sync, Fly Env Truth, House Seed and Name Cleanup now
    run in `production-secrets` (§2.2);
 2. branch protection / ruleset for `main` as in §1, run via
    `scripts/setup-branch-protection.sh` with an **explicit**
