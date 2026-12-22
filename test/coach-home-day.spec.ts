@@ -5,6 +5,7 @@
  * a sub-coach and a moved client's former coach: test/rls/coach-home-day-rls.spec.ts.
  */
 import 'reflect-metadata';
+import { monitorEventLoopDelay } from 'perf_hooks';
 import { CommandCenterController } from '../src/coach/command-center/command-center.controller';
 import type { CommandCenterService } from '../src/coach/command-center/command-center.service';
 import type { ChurnInterventionService } from '../src/coach/command-center/churn-intervention.service';
@@ -301,6 +302,27 @@ describe("HOME-BE: the coach Home's day", () => {
       select: { id: true, name: true },
     });
   });
+
+  it('EXERCISE-HISTORY-3-BE: one client with 10,000 made-up names this week does not hold up the server', async () => {
+    const lifts = Array.from({ length: 10_000 }, (_, i) => ({
+      id: `set-${i}`,
+      user_id: 'c1',
+      exercise_name: `Made up ${i}`,
+      w: 100,
+      r: 5,
+      at: at('18:00'),
+    }));
+    const { prisma } = fakePrisma({ lifts });
+    const held = monitorEventLoopDelay({ resolution: 5 });
+    held.enable();
+    const out = await loadHomeDay(prisma, scope(), 'America/Los_Angeles', NOW);
+    // One turn more, so the longest hold is counted.
+    await new Promise((done) => setTimeout(done, 20));
+    held.disable();
+    expect(out.wins.count).toBe(10_000);
+    // Comparing every set with every other took 10 seconds and more; a look-up takes a fraction of one.
+    expect(held.max / 1e6).toBeLessThan(3_000);
+  }, 180_000);
 
   it('#168-4: a client in a block with the coach, either way, gets no reach-out and no Roman win draft', async () => {
     const rows: Rows = {

@@ -1,5 +1,5 @@
 /**
- * EXERCISE-HISTORY-2-BE: the coach's Home and Roman name the same best as the client's own exercise page.
+ * EXERCISE-HISTORY-2-BE and -3-BE: the coach's Home and Roman name the same best as the client's own exercise page.
  *
  * One rule for every read (src/workout/same-exercise.ts): two saved sets are the same lift when they are the same row
  * of our own list, by the id, else the name, else an id written as words. What the list does not hold stands alone.
@@ -95,6 +95,40 @@ const SETS: Record<string, Logged[]> = {
     ['2026-09-01', 'House press day', 'ex-bench', 200, 5],
     ['2026-09-02', 'Bench Press', null, 150, 5],
     ['2026-10-13', 'Bench Press', 'ex-bench', 190, 5],
+  ],
+  // EXERCISE-HISTORY-3-BE from here. The plainest case: the heavier set of August has the same name.
+  SAME_NAME: [
+    ['2026-08-10', 'Back Squat', null, 225, 5],
+    ['2026-10-05', 'Back Squat', null, 205, 5],
+    ['2026-10-13', 'Back Squat', null, 215, 5],
+  ],
+  // Dated the day after the coach's today: no win of this day.
+  TOMORROW: [
+    ['2026-09-01', 'Front Squat', null, 100, 5],
+    ['2026-10-15', 'Front Squat', null, 120, 5],
+  ],
+  // The first day of the 52 weeks before this week counts, the day before it does not.
+  LAST_YEAR: [
+    ['2025-10-13', 'Front Squat', null, 100, 5],
+    ['2026-10-13', 'Front Squat', null, 110, 5],
+    ['2025-10-12', 'Leg Press', null, 200, 5],
+    ['2026-10-13', 'Leg Press', null, 210, 5],
+  ],
+  // Pounds from kilograms, written in two ways: to a tenth of a pound each pair is one weight.
+  TENTHS: [
+    ['2026-09-01', 'Back Squat', null, 220.462, 5],
+    ['2026-10-13', 'Barbell Squat', null, 220.5, 5],
+    ['2026-09-01', 'Deadlift', null, 220.54, 5],
+    ['2026-10-13', 'Deadlift', null, 220.46, 6],
+  ],
+  // Lifts people ask for in the plural or by a row's one-word name.
+  ONE_WORD: [
+    ['2026-09-01', 'Back Squat', null, 225, 5],
+    ['2026-09-01', 'Deadlift', null, 315, 5],
+    ['2026-09-01', 'Dip', null, 45, 8],
+    ['2026-09-01', 'Forward Lunge', null, 95, 8],
+    ['2026-09-01', 'Lying Triceps Extension', null, 100, 8],
+    ['2026-09-02', 'Skullcrusher', null, 80, 8],
   ],
   // The other coach's client, with the same lifts.
   OTHER: [
@@ -206,9 +240,11 @@ const SETS: Record<string, Logged[]> = {
       expect(await wins(COACH)).toEqual([
         ['BY_HAND', 'my sled drag', 100, 10],
         ['BY_ID', 'Exercise 2', 310, 5],
+        ['LAST_YEAR', 'Front Squat', 110, 5],
         ['LOOK_ALIKE', 'Dumbbell Row', 65, 8],
         ['SAME_WEEK', 'Military Press', 110, 5],
         ['SAME_WEEK', 'Romanian Deadlift', 200, 6],
+        ['TENTHS', 'Deadlift', 220.5, 6],
         ['YEAR', 'Barbell Bench Press', 190, 5],
       ]);
     });
@@ -231,6 +267,33 @@ const SETS: Record<string, Logged[]> = {
         const { best } = await workouts.getExerciseHistory(ids.HALF_KNOWN, { name, exercise_id });
         expect([name, best?.top_set?.weight_lbs]).toEqual([name, weight_lbs]);
       }
+    });
+
+    it('a heavier set of the same name before this week is still the best', async () => {
+      expect((await wins(COACH)).filter(([who]) => who === 'SAME_NAME')).toEqual([]);
+      expect((await page('SAME_NAME', 'Back Squat')).best).toMatchObject({
+        date: '2026-08-10',
+        top_set: { weight_lbs: 225 },
+      });
+    });
+
+    it("a set dated after the coach's today is no win yet", async () => {
+      expect((await wins(COACH)).filter(([who]) => who === 'TOMORROW')).toEqual([]);
+    });
+
+    it('a set is measured against the 52 weeks before this week, the first day of them included', async () => {
+      expect((await wins(COACH)).filter(([who]) => who === 'LAST_YEAR')).toEqual([
+        ['LAST_YEAR', 'Front Squat', 110, 5],
+      ]);
+    });
+
+    it('weights count to a tenth of a pound, as on the page', async () => {
+      // 220.462 and 220.5 are a tie; 220.54 for 5 and 220.46 for 6 are one weight with a repetition more.
+      expect((await wins(COACH)).filter(([who]) => who === 'TENTHS')).toEqual([
+        ['TENTHS', 'Deadlift', 220.5, 6],
+      ]);
+      const { best } = await page('TENTHS', 'Back Squat');
+      expect([best?.date, best?.top_set?.weight_lbs]).toEqual(['2026-09-01', 220.5]);
     });
 
     it("another coach reads the wins of that coach's own client only", async () => {
@@ -288,12 +351,31 @@ const SETS: Record<string, Logged[]> = {
       expect(await names('BY_HAND', 'sled')).toEqual(['my sled drag', 'My sled drag']);
     });
 
+    it.each([
+      ['squats', 225],
+      ['squat', 225],
+      ['deadlifts', 315],
+      ['Deadlift', 315],
+      ['dips', 45],
+      ['lunges', 95],
+      ['Skullcrusher', 100],
+      ['skullcrushers', 100],
+    ])('"%s" finds the best of the page', async (asked, weight_lbs) => {
+      const { best } = await page('ONE_WORD', asked);
+      expect([asked, best?.top_set?.weight_lbs]).toEqual([asked, weight_lbs]);
+      const told = (await roman('ONE_WORD', asked)).sessions.map((s) => s.top_set.weight_lbs);
+      expect([asked, Math.max(0, ...told)]).toEqual([asked, weight_lbs]);
+    });
+
     it("never holds another person's set", async () => {
       expect(lifted((await roman('OTHER', 'back squat')).sessions)).toEqual([
         ['2026-10-13', 415],
         ['2026-08-10', 405],
       ]);
       expect((await roman('LOOK_ALIKE', 'back squat')).sessions).toEqual([]);
+      for (const asked of ['squats', 'deadlifts', 'Skullcrusher']) {
+        expect((await roman('LOOK_ALIKE', asked)).sessions).toEqual([]);
+      }
     });
   });
 });

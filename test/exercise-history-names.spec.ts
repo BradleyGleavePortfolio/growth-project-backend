@@ -190,8 +190,9 @@ describe("EXERCISE-HISTORY-2-BE: what Roman's exercise tool asks for", () => {
     user_id: 'me',
     date: { gte: new Date('2026-07-09'), lte: new Date('2026-10-06') },
   };
-  async function asked(exercise: string) {
+  async function asked(exercise: string, names: string[] = []) {
     const groupBy = jest.fn(async (_args: unknown) => [
+      ...names.map((exercise_name) => ({ exercise_name, exercise_external_id: null })),
       { exercise_name: 'Barbell Squat', exercise_external_id: null },
       { exercise_name: 'Exercise 1', exercise_external_id: 'barbell-back-squat' },
       { exercise_name: 'Leg Press', exercise_external_id: null },
@@ -219,7 +220,7 @@ describe("EXERCISE-HISTORY-2-BE: what Roman's exercise tool asks for", () => {
     ]);
   });
 
-  it.each(['squat', 'Squats', 'bench', 'row', 'press', 'flyes', 'sled drag march'])(
+  it.each(['squat', 'bench', 'row', 'press', 'lats', 'traps', 'sled drag march'])(
     '"%s" fits many rows or none: the text alone, as before, and no read more',
     async (exercise) => {
       const { groupBy, where } = await asked(exercise);
@@ -227,6 +228,50 @@ describe("EXERCISE-HISTORY-2-BE: what Roman's exercise tool asks for", () => {
         { exercise_name: { contains: exercise, mode: 'insensitive' }, workout: own },
       ]);
       expect(groupBy).not.toHaveBeenCalled();
+    },
+  );
+
+  const holds = (text: string) => ({ exercise_name: { contains: text, mode: 'insensitive' } });
+
+  it.each([
+    ['Squats', 'squat'],
+    ['benches', 'bench'],
+    ['Rows', 'row'],
+    ['flyes', 'flye'],
+    ['House squats', 'House squat'],
+  ])('EXERCISE-HISTORY-3-BE: "%s" asks what "%s" asks', async (plural, one) => {
+    const { groupBy, where } = await asked(plural);
+    expect(where).toEqual([{ ...holds(one), workout: own }]);
+    expect(groupBy).not.toHaveBeenCalled();
+  });
+
+  it('EXERCISE-HISTORY-3-BE: a plural that does not hold its singular is asked as typed too', async () => {
+    expect((await asked('flies')).where).toEqual([
+      { OR: [holds('fly'), holds('flies')], workout: own },
+    ]);
+  });
+
+  it.each([
+    ['Skullcrusher', 'Skullcrusher', 'Lying Triceps Extension', 'Tricep Pushdown'],
+    ['deadlifts', 'deadlift', 'Conventional Deadlift', 'Romanian Deadlift'],
+    ['Crunch', 'Crunch', 'ab crunch', 'Bicycle Crunch'],
+    ['thruster', 'thruster', 'Barbell Thruster', 'Front Squat'],
+    ['dips', 'dip', 'Parallel bar dip', 'Bench Dip'],
+  ])(
+    'EXERCISE-HISTORY-3-BE: "%s" is the whole name of a row: its other names too',
+    async (exercise, text, other, notThis) => {
+      const { groupBy, where } = await asked(exercise, [other, notThis]);
+      expect(where).toEqual([
+        {
+          OR: [
+            holds(text),
+            { exercise_name: { in: [other] } },
+            { exercise_external_id: { in: [] } },
+          ],
+          workout: own,
+        },
+      ]);
+      expect(groupBy).toHaveBeenCalledTimes(1);
     },
   );
 });
