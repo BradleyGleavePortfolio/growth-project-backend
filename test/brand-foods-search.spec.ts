@@ -803,3 +803,58 @@ describe('BRAND-FOODS-BE: logging a found food', () => {
     expect([s.listReads.length, s.stored.length]).toEqual([0, 0]);
   });
 });
+
+/**
+ * LO-1343 round 1, B1: a list food that was logged once is a stored shared row, for every member. It must not take
+ * more than it took as a list row: the live row with the label's own serving, or a plain food's first place.
+ */
+describe('BRAND-FOODS-BE: a list food after one member logged it', () => {
+  it('the live row with its label serving still shows once the live source answers again', async () => {
+    const code = '0012345678912';
+    const live = offProduct(code, 'Oat Shake', 'Northpeak', {
+      serving_size: '1 bottle (340 ml)',
+      serving_quantity: 340,
+      serving_quantity_unit: 'ml',
+      nutriments: {
+        'energy-kcal_100g': 44,
+        'energy-kcal_serving': 150,
+        proteins_100g: 8.8,
+        carbohydrates_100g: 1.2,
+        fat_100g: 0.7,
+      },
+    });
+    const list = [
+      listRow(`off:${code}`, 'Oat Shake', 'Northpeak', {
+        calories: 44,
+        protein_g: 8.8,
+        carbs_g: 1.2,
+        fat_g: 0.7,
+      }),
+    ];
+    const portion = (a: FoodSearchResponse) => [
+      a.results[0].serving_size_grams,
+      a.results[0].serving_description,
+    ];
+    const before = portion(await search(setup({ list, off: [live] }), 'northpeak oat shake'));
+    expect(before).toEqual([340, '1 bottle (340 ml)']);
+    // One member logs it while both sources refuse.
+    const outage = setup({ list, usda: 'refused', off: 'refused', offDetail: 'refused' });
+    await outage.service.resolveOrImportId(`off_${code}`, VIEWER);
+    // Later, for any member, with the live sources answering.
+    const later = setup({ list, off: [live], catalog: outage.stored });
+    expect(portion(await search(later, 'northpeak oat shake'))).toEqual(before);
+  });
+
+  it('it does not take first place from a plain food, as it did not before it was logged', async () => {
+    const plain = storedRow('plain', 'Beef, ground, 90% lean meat / 10% fat, raw', null, {
+      tags: ['usda:7', 'basic-food'],
+    });
+    const list = [listRow('off:71', '90 10 Ground Beef', 'Northpeak')];
+    const typed = 'ground beef 90/10';
+    expect(ids(await search(setup({ list, catalog: [plain] }), typed))[0]).toBe('plain');
+    const outage = setup({ list, usda: 'refused', off: 'refused', offDetail: 'refused' });
+    await outage.service.resolveOrImportId('off_71', VIEWER);
+    const later = setup({ list, catalog: [plain, ...outage.stored] });
+    expect(ids(await search(later, typed))[0]).toBe('plain');
+  });
+});
