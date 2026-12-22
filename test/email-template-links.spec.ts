@@ -107,6 +107,8 @@ function namedInSource(): string[] {
     .sort();
 }
 
+const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
 /** GET routes of the controllers emails link to, with main.ts's /api prefix rule applied. */
 function servedPaths(): RegExp[] {
   const main = read('src/main.ts');
@@ -130,7 +132,11 @@ function servedPaths(): RegExp[] {
         .filter(Boolean)
         .join('/');
       const full = main.includes(`'${route}',`) ? `/${route}` : `/api/${route}`;
-      return [new RegExp(`^${full.replace(/\./g, '\\.').replace(/:[^/]+/g, '[^/]+')}$`)];
+      const pattern = full
+        .split('/')
+        .map((part) => (part.startsWith(':') ? '[^/]+' : escapeRegExp(part)))
+        .join('/');
+      return [new RegExp(`^${pattern}$`)];
     });
   });
 }
