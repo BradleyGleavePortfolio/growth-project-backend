@@ -202,6 +202,12 @@ process.stderr.write('fake flyctl: unexpected call ' + a.slice(0, 2).join(' ') +
 process.exit(2);
 `;
 
+/** The two store links as the owner set them on launch day: on Fly before every run of the workflow. */
+const STORE_LISTINGS: Record<string, string> = {
+  APP_STORE_URL: 'https://apps.apple.com/us/app/the-growth-project/id6765847915',
+  PLAY_STORE_URL: 'https://play.google.com/store/apps/details?id=com.growthproject.app',
+};
+
 interface SetRun {
   ok: boolean;
   out: string;
@@ -215,7 +221,7 @@ function runSecretsSet(secrets: Record<string, string>): SetRun {
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'flyctl'), FAKE_FLYCTL, { mode: 0o755 });
-  fs.writeFileSync(path.join(dir, 'fly.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'fly.json'), JSON.stringify(STORE_LISTINGS));
   const inputs: Record<string, string> = { app: 'backend-spring-lake-3890', confirm: 'SET' };
   const all: Record<string, string> = { FLY_API_TOKEN: 'fake-fly-token-not-a-secret', ...secrets };
   const steps: SetRun['steps'] = [];
@@ -650,9 +656,7 @@ describe('Q3 class: every Fly writer in every workflow file, one writer per name
       ],
       'fly-recent-auth-set.yml': ['RECENT_AUTH_SECRET', 'RECENT_AUTH_TTL_MS'],
       'fly-secrets-set.yml': [
-        'APP_STORE_URL',
         'CORS_ORIGINS',
-        'PLAY_STORE_URL',
         'PUBLIC_INVITE_BASE_URL',
         'PUBLIC_WEB_SIGNUP_URL',
         'SENTRY_DSN',
@@ -661,6 +665,40 @@ describe('Q3 class: every Fly writer in every workflow file, one writer per name
         'STRIPE_SECRET_KEY',
         'STRIPE_WEBHOOK_SECRET',
       ],
+    });
+  });
+
+  // FLY-SECRETS-STORE-LINES: the owner sets the two store links once, on launch day. A run for a new
+  // Stripe or Sentry key wrote both download pages over them again.
+  describe("the two store links are the owner's: no workflow writes them", () => {
+    const STORE_LINKS = Object.keys(STORE_LISTINGS);
+    const writersOf = (t: Record<string, string>): string[] =>
+      STORE_LINKS.flatMap((n) => (flyWriters(t, m).get(n) ?? []).map((w) => `${w}: ${n}`));
+
+    it('a run for a new key leaves both as they were', () => {
+      const run = runSecretsSet(secretsFor(PK_LIVE, SK_LIVE));
+      expect(run.ok).toBe(true);
+      expect(run.fly).toMatchObject(STORE_LISTINGS);
+    });
+
+    it('neither name is in a Fly write call or in the manifest', () => {
+      expect(writersOf(texts)).toEqual([]);
+      for (const call of setCalls(stepNamed(PUSH).run ?? ''))
+        for (const n of STORE_LINKS) expect(call).not.toContain(n);
+    });
+
+    it('the check at the end still asks that both names are on Fly', () => {
+      for (const n of STORE_LINKS)
+        expect(stepNamed(NAMES).run).toMatch(new RegExp(`^\\s*${n}$`, 'm'));
+    });
+
+    it.each(STORE_LINKS)('%s written again by the run is found', (name) => {
+      const back = addAfter(texts['fly-secrets-set.yml'], 'flyctl secrets set -a "${APP}" \\', [
+        `  ${name}=https://app.trygrowthproject.com/download \\`,
+      ]);
+      expect(writersOf({ ...texts, 'fly-secrets-set.yml': back })).toEqual([
+        `fly-secrets-set.yml: ${name}`,
+      ]);
     });
   });
 
