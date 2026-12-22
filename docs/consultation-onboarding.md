@@ -422,9 +422,10 @@ used by the RLS policies.
 }
 ```
 
-`client_name` is the client's display name (null when blank), read after the
-access check above, so only a reader with live access gets it. Alert rows
-store no name; the coach's answers screen takes its heading from here.
+`client_name` is the client's real name, or `Client (the client's email)` when
+none is saved (null only when the client's row is gone), read after the access
+check above, so only a reader with live access gets it. Alert rows store no
+name; the coach's answers screen takes its heading from here.
 
 Question and option labels come from `consultation-definitions.ts`, generated
 from the mobile definitions so the coach sees the client's wording.

@@ -9,6 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, type ClinicProgramSet } from '@prisma/client';
+import { clientForCoach } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import { computeMacros, resolveMacroInputs, type MacroResult } from '../macros/macro-calculator';
 import { WorkoutBuilderService } from '../workout-builder/workout-builder.service';
@@ -396,10 +397,11 @@ export class OnboardingService {
       : {};
     // The screen's heading. Read here, after the live tenancy check, because
     // alert rows store no name (owner 4): a reader who lost access gets the
-    // 404 above and never the name.
+    // 404 above and never the name or the email. The page shows nothing else
+    // of the client, so one with no saved name reads "Client (the email)".
     const client = await this.prisma.user.findUnique({
       where: { id: clientId },
-      select: { name: true },
+      select: { name: true, email: true },
     });
     const view = buildConsultationView(
       {
@@ -415,7 +417,7 @@ export class OnboardingService {
       { submitted_at: intake.completed_at, saved_at: rev.created_at },
       now,
     );
-    return { ...view, client_name: client?.name?.trim() || null };
+    return { ...view, client_name: client ? clientForCoach(client.name, client.email) : null };
   }
 
   /** Revision list for the coach view (newest first). */
