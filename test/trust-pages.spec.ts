@@ -297,10 +297,10 @@ describe('Consumer Health Data Privacy Policy (/consumer-health-privacy)', () =>
     expect(consent).toContain('your coach&#39;s AI drafts');
   });
 
-  it('links back to the Privacy Policy and keeps the counsel-review notice', () => {
+  it('links back to the Privacy Policy and carries no counsel-review note', () => {
     const html = renderTrustPage('consumer-health');
     expect(html).toContain('<a href="/privacy">Read the full Privacy Policy</a>');
-    expect(html).toMatch(/counsel review is recommended/);
+    expect(visibleText(html)).not.toMatch(/company-drafted|counsel/i);
   });
 });
 
@@ -503,9 +503,9 @@ describe('Privacy Policy accuracy (/privacy)', () => {
     expect(text).not.toMatch(/minimum context required/);
   });
 
-  it('keeps the company-drafted, counsel-review notice', () => {
-    expect(text).toMatch(/company-drafted statement of practice/);
-    expect(text).toMatch(/counsel review is recommended/);
+  it('carries no company-drafted or counsel-review note', () => {
+    expect(text).not.toMatch(/company-drafted/i);
+    expect(text).not.toMatch(/counsel/i);
   });
 });
 
@@ -560,14 +560,14 @@ describe('Roman learns a coach\u2019s method: privacy, health-data policy and te
 });
 
 describe('Terms of Service eligibility', () => {
-  it('requires 16+ and links both privacy documents', () => {
+  it('requires 16+, links both privacy documents and carries no counsel-review note', () => {
     const html = renderTrustPage('terms');
     expect(visibleText(html)).toMatch(/You must be 16 or older to use the service/);
     expect(html).toContain('<a href="/privacy">Privacy Policy</a>');
     expect(html).toContain(
       '<a href="/consumer-health-privacy">Consumer Health Data Privacy Policy</a>',
     );
-    expect(visibleText(html)).toMatch(/company-drafted statement of terms/);
+    expect(visibleText(html)).not.toMatch(/company-drafted|counsel/i);
   });
 });
 
