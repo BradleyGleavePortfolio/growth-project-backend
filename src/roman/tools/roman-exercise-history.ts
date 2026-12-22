@@ -166,14 +166,17 @@ export async function readExerciseSets(
   callerId: string,
   q: { exercise: string; from: string; to: string },
 ): Promise<ExerciseSetRow[]> {
-  const named = (
-    text: string,
-    where: 'contains' | 'startsWith' = 'contains',
-  ): Prisma.ExerciseSetWhereInput => ({ exercise_name: { [where]: text, mode: 'insensitive' } });
+  const named = (text: string): Prisma.ExerciseSetWhereInput => ({
+    exercise_name: { contains: text, mode: 'insensitive' },
+  });
   const same = await setsOfSameExercise(prisma, callerId, { name: q.exercise });
   const one = inSingular(q.exercise);
   const asTyped = one === q.exercise || (/[\s-]/.test(q.exercise) && same.some(holdsAnySaved));
-  const singular = asTyped ? [] : [named(one, 'startsWith'), named(` ${one}`), named(`-${one}`)];
+  // Each key is written out: the gate on members' content (KT-2) refuses a read with a key it cannot name.
+  const first: Prisma.ExerciseSetWhereInput = {
+    exercise_name: { startsWith: one, mode: 'insensitive' },
+  };
+  const singular = asTyped ? [] : [first, named(` ${one}`), named(`-${one}`)];
   const asked = [named(q.exercise), ...singular, ...same];
   return prisma.exerciseSet.findMany({
     where: {
