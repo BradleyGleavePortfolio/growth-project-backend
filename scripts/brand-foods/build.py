@@ -27,7 +27,8 @@ File: gzip (mtime 0) of JSON lines. Line 1 describes the build: each input's nam
 rows per source, rows left out per rule (an impossible amount's rows also by source and field), the label servings
 kept and dropped by reason, and the size report's fixed part. Every other line is one food, sorted by source_key:
   source_key ("usda-branded:<fdcId>" or "off:<code>"), barcode (digits, as GTIN-14: leading zeros added to 14;
-  null when the code is not 8 to 14 digits once leading zeros go), name, brand, category, calories, protein_g,
+  null when the code is not 8 to 14 digits once leading zeros go), name, brand (a USDA row's: the name on the pack,
+  then its maker; see usda_brand), category, calories, protein_g,
   carbs_g, fat_g, saturated_fat_g, fiber_g, sugar_g, sodium_mg (per 100 g, or 100 ml), serving_description and
   serving_size_grams (the label serving, in ml for an ml product, whose description then says ml; null and null
   unless the label's own calories for it agree within 10% with calories x serving / 100, or when the serving is
@@ -80,6 +81,7 @@ OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from 
 IMPOSSIBLE = 'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g'
 LIMITS = (('sodium_mg', 100000), ('sugar_g', 100), ('saturated_fat_g', 100), ('fiber_g', 100))
 LONG_NAME, MAX_NAME = 'a name over 500 characters', 500
+MAX_BRAND = 500  # the loader's limit for a brand, counted as js_length counts
 
 
 def js_round(x):
@@ -214,6 +216,39 @@ def fold(text):
     return ' '.join((text or '').split())
 
 
+def words(text):
+    """Lower-case runs of letters and digits, as the food search reads words (food-stores.ts storeWords)."""
+    return re.findall(r'[^\W_]+', text.lower())
+
+
+def cut(text, limit):
+    """The first whole words of text that fit in limit characters."""
+    while text and js_length(text) > limit:
+        text = text.rpartition(' ')[0]
+    return text
+
+
+def usda_brand(name, maker, pack):
+    """The name on the pack (brandName), then the maker (brandOwner): 'KIRKLAND, Costco Companies Inc.'
+
+    The maker alone when the food's name or the maker already holds every word of the pack name; the pack name alone
+    when there is no maker, or when it holds the maker's own words in a row. Over MAX_BRAND the pack name loses its
+    last words, never the maker (food-stores.ts looks for "costco" and "kirkland signature" in the brand).
+    """
+    maker = cut(maker, MAX_BRAND)
+    maker_words, pack_words = words(maker), words(pack)
+    if not pack_words:
+        return maker or None
+    if not maker_words:
+        return cut(pack, MAX_BRAND).strip(' ,') or maker or None
+    if set(pack_words) <= set(words(name)) or set(pack_words) <= set(maker_words):
+        return maker
+    if f' {" ".join(maker_words)} ' in f' {" ".join(pack_words)} ' and js_length(pack) <= MAX_BRAND:
+        return pack
+    pack = cut(pack, MAX_BRAND - js_length(maker) - 2).strip(' ,')
+    return f'{pack}, {maker}' if pack else maker
+
+
 def number(v):
     try:
         v = float(v)
@@ -256,10 +291,12 @@ def usda_food(d, date, counts):
     for x in d.get('foodNutrients') or []:
         if number(x.get('amount')) is not None:
             n.setdefault(str(x['nutrient']['id']), number(x['amount']))
+    name = fold(d.get('description'))
     m, day, y = (d.get('publicationDate') or '0/0/0').split('/')
     return {
-        'key': f'{USDA}:{d["fdcId"]}', 'code': d.get('gtinUpc'), 'name': fold(d.get('description')),
-        'brand': fold(d.get('brandOwner')) or None, 'category': fold(d.get('brandedFoodCategory')) or None,
+        'key': f'{USDA}:{d["fdcId"]}', 'code': d.get('gtinUpc'), 'name': name,
+        'brand': usda_brand(name, fold(d.get('brandOwner')), fold(d.get('brandName'))),
+        'category': fold(d.get('brandedFoodCategory')) or None,
         'kcal': [(i, n.get(i)) for i in KCAL_IDS], 'kj': (KJ_ID, n.get(KJ_ID)),
         'protein': n.get(PROTEIN), 'carbs': n.get(CARBS), 'fat': n.get(FAT), 'saturated': n.get(SATURATED),
         'fiber': n.get(FIBER), 'sugar': [n.get(i) for i in SUGARS], 'sodium_mg': n.get(SODIUM),
