@@ -108,6 +108,7 @@ async function walk(params: Record<string, string | number>, from?: string): Pro
 
 const ids = (result: ExerciseSearchResult) => result.items.map((e) => e.id);
 const ALL_BUILT_IN = SEED_EXERCISES.map((e) => e.id);
+const LIST_AT_LOAD = JSON.stringify(SEED_EXERCISES);
 const oldCursor = (offset: number) => Buffer.from(String(offset)).toString('base64url');
 
 beforeEach(() => {
@@ -309,10 +310,9 @@ describe('the filters match what the phone sends', () => {
   });
 
   it('answering never changes the list itself, which the program builder also reads', async () => {
-    const before = JSON.stringify(SEED_EXERCISES);
     expect((await search({ muscleGroup: 'waist' })).items[0].bodyPart).toBe('waist');
     await search({ equipment: 'leverage machine' });
-    expect(JSON.stringify(SEED_EXERCISES)).toBe(before);
+    expect(JSON.stringify(SEED_EXERCISES)).toBe(LIST_AT_LOAD);
   });
 });
 
@@ -338,6 +338,16 @@ describe('asking the outside service again', () => {
 
     now += 1_000;
     expect(ids(await search({ q: 'bench', limit: 8 }))).toEqual(['0001']);
+    expect(fetchStub).toHaveBeenCalledTimes(2);
+  });
+
+  it('the very search that failed is asked again after the minute: its built-in answer was not kept', async () => {
+    upstream = QUOTA_USED;
+    expect(ids(await search({ q: 'plank' }))).toEqual(['seed:core-001']);
+    expect(ids(await search({ q: 'plank' }))).toEqual(['seed:core-001']);
+    upstream = answers(outsideRows(1));
+    now += 60_000;
+    expect(ids(await search({ q: 'plank' }))).toEqual(['0001']);
     expect(fetchStub).toHaveBeenCalledTimes(2);
   });
 
