@@ -56,7 +56,7 @@ const nameable = new Set([ID.R, ID.V, ID.F]);
 const full = new Set([ID.F]);
 const sam = stub<User>({ id: ID.S, role: 'student', coach_id: null });
 
-function world() {
+function world(names: Record<Who, string> = NAME) {
   const messages: CommunityMessage[] = [];
   const rows: Row[] = [];
   const communityMessage = {
@@ -142,13 +142,13 @@ function world() {
       const ids = values.find(Array.isArray) ?? [];
       return rows
         .filter((r) => ids.includes(r.message_id))
-        .map((r) => ({ ...r, cohort_id: SPACE, name: NAME[keyOf(r.user_id) as Who] ?? null }));
+        .map((r) => ({ ...r, cohort_id: SPACE, name: names[keyOf(r.user_id) as Who] ?? null }));
     }
     if (text.includes('"User" u')) {
       const asked = values.find(Array.isArray) ?? [];
       return (Object.keys(ID) as Who[])
         .filter((k) => asked.includes(ID[k]) && nameable.has(ID[k]))
-        .map((k) => ({ id: ID[k], name: NAME[k] }));
+        .map((k) => ({ id: ID[k], name: names[k] }));
     }
     throw new Error(`unexpected query: ${text}`);
   };
@@ -178,9 +178,10 @@ function world() {
     isWorkspaceCoach: async () => false,
     fullNamesFor: async () => (_space: string | null, person: string) => full.has(person),
   };
+  const repo = new CommunityMessagesRepository(stub<RepoDeps[0]>(prisma));
   const service = new CommunityMessagesService(
     stub<Deps[0]>(access),
-    new CommunityMessagesRepository(stub<RepoDeps[0]>(prisma)),
+    repo,
     stub<Deps[2]>({ broadcastCommunityEvent: async () => undefined }),
     stub<Deps[3]>({}),
     safetyWithBlocks(),
@@ -191,7 +192,7 @@ function world() {
       createSignedDownload: async () => null,
     }),
   );
-  return { messages, rows, service };
+  return { messages, rows, repo, service };
 }
 
 type World = ReturnType<typeof world>;
@@ -477,5 +478,53 @@ describe('COMMUNITY-MENTIONS-BE-2-R: the class-first table, where a space messag
     expect(a.message.mentions).toEqual([
       { id: ID.R, name: 'Rae', places: [{ start: 0, length: 4 }] },
     ]);
+  });
+
+  // NAME-SOURCE-BE: a tag's words are the name the space shows, so an address saved as a name must
+  // not be that name: the words stay in the message for every reader.
+  describe('a tag for a member whose saved name is an address, empty or real', () => {
+    const hi = (name: string) => `hi @${name}`;
+    const tag = (who: Who, name: string) => at(who, 3, name.length + 1);
+    const saved = (who: Who, name: string) => world({ ...NAME, [who]: name });
+
+    it.each([
+      ['an address, by first name', 'R', 'rae.lund@example.com', 'Member'],
+      ['an address, by full name', 'F', 'fay.full@example.com', 'Member'],
+      ['empty, by first name', 'R', '', 'Member'],
+      ['empty, by full name', 'F', '', 'Member'],
+      ['real, by first name', 'R', 'Rae Lund', 'Rae'],
+      ['real, by full name', 'F', 'Fay Full', 'Fay Full'],
+    ] as const)('%s: a tag with the name shown is kept', async (_what, who, name, shown) => {
+      const w = saved(who, name);
+      const a = await sendAs(w, hi(shown), [tag(who, shown)]);
+      const places = [{ start: 3, length: shown.length + 1 }];
+      expect(stored(w, a.message.id)).toEqual({ [who]: places });
+      // The reader in this world sees first names.
+      expect(a.message.mentions).toEqual([{ id: ID[who], name: shown.split(' ')[0], places }]);
+    });
+
+    it.each(['R', 'F'] as const)('the address itself is no tag of %s', async (who) => {
+      const address = 'rae.lund@example.com';
+      const w = saved(who, address);
+      const a = await sendAs(w, hi(address), [tag(who, address)]);
+      expect(stored(w, a.message.id)).toEqual({});
+      expect(JSON.stringify(a.message.mentions)).not.toContain(address);
+    });
+
+    it('a tag stored earlier with the address still reads, and an edit does not break', async () => {
+      const address = 'rae.lund@example.com';
+      const w = saved('R', address);
+      const old = await sendAs(w, hi(address), undefined);
+      const place = { start: 3, length: address.length + 1 };
+      w.rows.push({ message_id: old.message.id, user_id: ID.R, places: [place] });
+      // The read keeps the place, so the message draws as it did; the name beside it is "Member".
+      const read = await w.repo.mentionsFor(ID.S, WS, [old.message.id]);
+      expect(read.get(old.message.id)).toEqual([{ id: ID.R, name: 'Member', places: [place] }]);
+      // An edit that sends the old place again is saved; the old words are plain words now.
+      const body = `${hi(address)} again`;
+      const edited = await editAs(w, old.message.id, body, [tag('R', address)]);
+      expect(edited.message.body).toBe(body);
+      expect(edited.message.mentions).toEqual([]);
+    });
   });
 });

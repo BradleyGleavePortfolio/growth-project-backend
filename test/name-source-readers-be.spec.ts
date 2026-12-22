@@ -11,6 +11,7 @@ import { loadHomeDay } from '../src/coach/command-center/coach-home-day';
 import { CoachCodeLookupService } from '../src/coachless/coach-code-lookup.service';
 import { CommunityCohortMembersService } from '../src/community/cohorts/community-cohort-members.service';
 import { CommunityService } from '../src/community/community.service';
+import { memberFirstName, memberFullName } from '../src/community/member-display-name';
 import { CommunityCoachInboxRepository } from '../src/community/inbox/community-coach-inbox.repository';
 import { EmailService } from '../src/email/email.service';
 import type { EmailTemplateKey } from '../src/email/email.types';
@@ -309,6 +310,52 @@ describe.each(CASES)('NAME-SOURCE-BE readers: %s', (_what, read, nameless, named
 
   it('keeps a real name as it was (control)', async () => {
     expect(await read('Sam Lee')).toEqual(named);
+  });
+});
+
+// Accounts saved before this PR can still hold an address as the name. What one member reads about
+// another comes from these two (the list of people to tag, the tag, the space push, search).
+describe('NAME-SOURCE-BE, the name other people in a community read', () => {
+  it.each([
+    EMAIL,
+    ` ${EMAIL} `,
+    'JO.SMITH@EXAMPLE.COM',
+    'x7k2p9@privaterelay.example.com',
+    `Jo ${EMAIL}`,
+    `<${EMAIL}>`,
+    '',
+    '   ',
+    null,
+    undefined,
+  ])('no real name: %p reads "Member"', (name) => {
+    expect([memberFirstName(name), memberFullName(name)]).toEqual(['Member', 'Member']);
+  });
+
+  it.each([
+    ['Sam Lee', 'Sam', 'Sam Lee'],
+    ['  Sam   Lee ', 'Sam', 'Sam   Lee'],
+    ['Zo\u00eb Dela Cruz', 'Zo\u00eb', 'Zo\u00eb Dela Cruz'],
+    ['sam@home', 'sam@home', 'sam@home'],
+    ['Coach @ Peak.', 'Coach', 'Coach @ Peak.'],
+    ['J.P. Lee', 'J.P.', 'J.P. Lee'],
+  ])('a real name reads as before: %p', (name, first, full) => {
+    expect([memberFirstName(name), memberFullName(name)]).toEqual([first, full]);
+  });
+
+  it('the coach views of a space and the leaderboard say "Member" for a saved address', async () => {
+    const none = { roster: 'Member', message: 'Member', post: 'Member', leaderboard: ['Member'] };
+    expect(await community(EMAIL)).toEqual(none);
+  });
+
+  it.each([
+    [EMAIL, 'Member'],
+    ['', 'Member'],
+    ['Sam Lee', 'Sam'],
+  ])('the list of people to tag, read by a member: %p', (name, shown) => {
+    const inSpace = { id: 'cl1', name, email: EMAIL, row: null, by_link: false };
+    const members = make(CommunityCohortMembersService);
+    const view = members['memberView'](inSpace, false, 'student');
+    expect([view.display_name, view.email]).toEqual([shown, null]);
   });
 });
 
