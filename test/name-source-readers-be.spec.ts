@@ -1,15 +1,13 @@
 /**
  * NAME-SOURCE-BE, the readers: an account with no real name now holds '' in User.name, so every line
  * a client or a coach reads must still make sense. Each case runs the real service for a nameless
- * person and reads the words it sends; the same case with a real name is the control.
+ * person and reads the words it sends; the same case with a real name is the control. The places
+ * where a coach reads "Client (the client's email)" are in name-coach-words-be.spec.ts.
  */
 import 'reflect-metadata';
 import { AdminPtmService } from '../src/admin/ptm/admin-ptm.service';
 import { DunningV2Service } from '../src/checkout/dunning-v2/dunning-v2.service';
 import { CoachController } from '../src/coach/coach.controller';
-import { CoachService } from '../src/coach/coach.service';
-import { CommandCenterService } from '../src/coach/command-center/command-center.service';
-import { loadHomeDay } from '../src/coach/command-center/coach-home-day';
 import { CoachCodeLookupService } from '../src/coachless/coach-code-lookup.service';
 import { CommunityCohortMembersService } from '../src/community/cohorts/community-cohort-members.service';
 import { CommunityService } from '../src/community/community.service';
@@ -21,49 +19,16 @@ import type { EmailTemplateKey } from '../src/email/email.types';
 import { InviteCodesService } from '../src/invite-codes/invite-codes.service';
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
 import { LeaderboardService } from '../src/leaderboard/leaderboard.service';
+import { MessagingInboxService } from '../src/messaging/messaging-inbox.service';
 import { MessagingService } from '../src/messaging/messaging.service';
-import { DigestService } from '../src/notifications/digest.service';
 import { ClientPackagesController } from '../src/packages/packages.controller';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
-import { PtmRecomputeService } from '../src/ptm/ptm-recompute.service';
 import { SchedulingAccessService } from '../src/scheduling/scheduling-access.service';
 import { toSessionView } from '../src/scheduling/scheduling-session.view';
+import { SubCoachInviteService } from '../src/sub-coaches/sub-coach-invite.service';
 import { SubCoachesService } from '../src/sub-coaches/sub-coaches.service';
 import { ProgramLibraryService } from '../src/workout-builder/program-library.service';
-
-const stub = <T>(v: unknown): T => v as T;
-const AT = new Date('2026-12-20T12:00:00Z');
-type Call = (...args: unknown[]) => unknown;
-
-/** A Prisma double: the reads named here answer as given, any other finds nothing. */
-function db(given: Record<string, Record<string, Call>>): unknown {
-  const none =
-    (method: string): Call =>
-    async () =>
-      /^(findMany|groupBy)$/.test(method) ? [] : method === 'count' ? 0 : null;
-  return new Proxy(given, {
-    get: (_t, model: string) =>
-      model === '$queryRaw'
-        ? async () => []
-        : new Proxy(given[model] ?? {}, { get: (m, k: string) => m[k] ?? none(k) }),
-  });
-}
-
-/** Builds a service with only the dependencies its case reads. */
-function make<T>(Service: new (...args: never[]) => T, ...deps: unknown[]): T {
-  return new Service(...(deps as never[]));
-}
-
-const EMAIL = 'jo.smith@example.com';
-const person = (name: string, over: object = {}) => ({
-  ...{ id: 'cl1', name, email: EMAIL, role: 'student', coach_id: 'co1', archived_at: null },
-  ...over,
-});
-/** Every user read answers with this one person. */
-const users = (row: object) => ({
-  user: { findUnique: async () => row, findFirst: async () => row, findMany: async () => [row] },
-});
-const pick = <T, K extends keyof T>(rows: T[], key: K): Array<T[K]> => rows.map((r) => r[key]);
+import { AT, type Call, db, EMAIL, make, person, pick, stub, users } from './support/name-doubles';
 
 async function chatPush(name: string, to: string, from: string) {
   const emit = jest.fn(async (_to: string, _payload: { senderName: string }) => undefined);
@@ -75,10 +40,6 @@ async function chatPush(name: string, to: string, from: string) {
 }
 
 async function notices(name: string) {
-  const createAlert = jest.fn(async (_alert: { message: string }) => undefined);
-  const ptm = make(PtmRecomputeService, db(users(person(name))), null, null, { createAlert });
-  await ptm['maybeFireRedTransitionAlert']('cl1', null, stub({ id: 'p1', risk_score: 0.9 }));
-
   const fanout = make(PurchaseFanoutService);
   const marker = { dripResolverMarker: { createMany: async () => ({ count: 1 }) } };
   const who = { coach_user_id: 'co1', client_user_id: 'cl1' };
@@ -98,7 +59,6 @@ async function notices(name: string) {
   return {
     coachPush: await chatPush(name, 'co1', 'cl1'),
     clientPush: await chatPush(name, 'cl1', 'co1'),
-    riskAlert: createAlert.mock.calls[0][0].message,
     buyer: fanout['pendingCoachNewPurchaseAlerts'].get('pu1')?.buyerDisplayName,
     missedPaymentCoach: (await dunning['buildDispatchContext'](stub(claim)))?.tokens.coachName,
   };
@@ -109,12 +69,6 @@ async function emails(name: string) {
   const render = (template: EmailTemplateKey, data: Record<string, unknown>) =>
     make(EmailService, db({}), noConfig).render(template, data);
   const invite = render('coach-invites-client', { coach_name: name });
-  const digest = make(DigestService, db(users(person(name))), null, noConfig);
-  const digestRow = async (type: 'daily' | 'weekly', template: string) => {
-    const data = await digest['_buildCoachDigestData']('co1', type);
-    const html = digest['_render'](template, { ...data, links: {} });
-    return /<div class="client-name">([^<]*)/.exec(html)?.[1];
-  };
   return {
     invite: [
       invite.subject,
@@ -124,10 +78,6 @@ async function emails(name: string) {
     // The nudge senders leave first_name out for a nameless person.
     unfinished: render('nudge-onboarding-abandoned', { first_name: name || undefined }).subject,
     quiet: render('nudge-inactive', { first_name: name || undefined }).subject,
-    digest: [
-      await digestRow('daily', 'digest-coach'),
-      await digestRow('weekly', 'digest-coach-weekly'),
-    ],
   };
 }
 
@@ -158,48 +108,6 @@ async function community(name: string) {
   };
 }
 
-async function clientScreens(name: string) {
-  const client = person(name, { profile: null, archived_at: AT });
-  // A weight up on each of three days, newest first, and no workout.
-  const weighIns = [182, 181, 180].map((weight_lbs) => ({ user_id: 'cl1', date: AT, weight_lbs }));
-  const coach = make(
-    CoachService,
-    db({ ...users(client), weightLog: { findMany: async () => weighIns } }),
-    { write: async () => undefined },
-  );
-  const alert = { id: 'a1', client_id: 'cl1', alert_type: 'roman_crisis_reply', created_at: AT };
-  const message = { id: 'm1', sender_id: 'cl1', client_id: 'cl1', body: 'Hello', created_at: AT };
-  const streak = { id: 's1', user_id: 'cl1', value: 9, recorded_at: AT };
-  const prisma = db({
-    ...users(client),
-    clientSignal: { findMany: async () => [streak] },
-    coachMessage: { findMany: async () => [message] },
-    coachAlert: { findMany: async () => [{ ...alert, client: { name } }] },
-  });
-  const board = { data: [{ user_id: 'cl1', name, bucket: 'red', last_signal_at: null }] };
-  const center = make(CommandCenterService, prisma, { getRiskBoardForCoach: async () => board });
-  const scope = { coachId: 'co1', ownerCoachId: 'co1', clientIds: ['cl1'], habits: ['cl1'] };
-  const home = { ...scope, workouts: [], weighIns: [], needsYou: [] };
-  return {
-    clientList: pick(await coach.getClients('co1'), 'name'),
-    archived: (await coach.archiveClient('co1', 'cl1')).name,
-    summary: (await coach.getClientSummary('co1', 'cl1', undefined, 'owner')).client_name,
-    alerts: (await coach.getAlerts('co1', 'owner')).map((a) => `${a.client_name}: ${a.message}`),
-    attention: pick(
-      (await coach.getDashboardSummary('co1', 'owner')).attention_needed,
-      'client_name',
-    ),
-    atRisk: pick((await center.getAtRisk('co1', {})).items, 'display_name'),
-    streaks: pick((await center.getWinStreaks('co1', {})).items, 'display_name'),
-    inboxTab: pick((await center.getInbox('co1', {})).threads, 'client_name'),
-    safetyCard: pick((await center.getActionQueue('co1', {})).items, 'message'),
-    homeWins: pick(
-      (await loadHomeDay(stub(prisma), home, 'America/Los_Angeles', AT)).wins.items,
-      'client_name',
-    ),
-  };
-}
-
 async function joiningAndBooking(name: string) {
   const coach = person(name, { id: 'co1', role: 'coach' });
   const session = {
@@ -226,14 +134,12 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
     {
       coachPush: 'Your client',
       clientPush: 'Your coach',
-      riskAlert: 'Your client crossed into the red risk band (90%).',
       buyer: 'A new client',
       missedPaymentCoach: 'your coach',
     },
     {
       coachPush: 'Sam Lee',
       clientPush: 'Sam Lee',
-      riskAlert: 'Sam Lee crossed into the red risk band (90%).',
       buyer: 'Sam Lee',
       missedPaymentCoach: 'Sam Lee',
     },
@@ -245,13 +151,11 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
       invite: [...Array(2).fill('Your coach invited you to The Growth Project'), 'Your coach'],
       unfinished: 'Pick up where you left off',
       quiet: 'Quietly waiting for you',
-      digest: ['Client', 'Client'],
     },
     {
       invite: [...Array(2).fill('Sam Lee invited you to The Growth Project'), 'Sam Lee'],
       unfinished: 'Pick up where you left off, Sam Lee',
       quiet: 'Quietly waiting for you, Sam Lee',
-      digest: ['Sam', 'Sam'],
     },
   ],
   [
@@ -259,40 +163,6 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
     community,
     { roster: 'Member', message: 'Member', post: 'Member', leaderboard: ['Member'] },
     { roster: 'Sam Lee', message: 'Sam Lee', post: 'Sam Lee', leaderboard: ['Sam Lee'] },
-  ],
-  [
-    "the coach's client screens",
-    clientScreens,
-    {
-      clientList: ['Client'],
-      archived: 'Client',
-      summary: 'Client',
-      alerts: [
-        'Client: Your client weight has increased 3+ consecutive days',
-        'Client: Your client has not logged a workout in 5+ days',
-      ],
-      attention: ['Client'],
-      atRisk: ['Client'],
-      streaks: ['Client'],
-      inboxTab: ['Client'],
-      safetyCard: ['Roman sent Client a crisis safety reply. Please check in with them today.'],
-      homeWins: ['Client'],
-    },
-    {
-      clientList: ['Sam Lee'],
-      archived: 'Sam Lee',
-      summary: 'Sam Lee',
-      alerts: [
-        'Sam Lee: Sam Lee weight has increased 3+ consecutive days',
-        'Sam Lee: Sam Lee has not logged a workout in 5+ days',
-      ],
-      attention: ['Sam Lee'],
-      atRisk: ['Sam Lee'],
-      streaks: ['Sam Lee'],
-      inboxTab: ['Sam Lee'],
-      safetyCard: ['Roman sent Sam a crisis safety reply. Please check in with them today.'],
-      homeWins: ['Sam Lee'],
-    },
   ],
   [
     'joining and booking',
@@ -318,6 +188,131 @@ describe.each(CASES)('NAME-SOURCE-BE readers: %s', (_what, read, nameless, named
   it('keeps a real name as it was (control)', async () => {
     expect(await read('Sam Lee')).toEqual(named);
   });
+});
+
+// The emails are built from a name the caller passes; the invite places below give theirs.
+describe.each(CASES.filter(([what]) => what !== 'emails'))(
+  'NAME-SOURCE-BE readers, an account saved with no real name: %s',
+  (_what, read, nameless) => {
+    it.each(['  ', EMAIL, EMAIL.toUpperCase(), `Jo ${EMAIL}`])('%p', async (name) => {
+      const words = await read(name);
+      expect(words).toEqual(nameless);
+      expect(JSON.stringify(words).toLowerCase()).not.toContain('jo.smith');
+    });
+  },
+);
+
+// No sign-in: the preview and the accept of a code or a link, the invite email, and an assistant
+// coach's invite. The page and the phone have their own words for '' (as before).
+const invites = (name: string) => {
+  const coach = person(name, { id: 'co1', role: 'coach' });
+  const code = { id: 'inv1', code: 'TGP-ABC2345', coach_id: 'co1', coach, created_at: new Date() };
+  const byLink = { coachProfile: { findUnique: async () => ({ user: coach }) } };
+  const byCode = {
+    inviteCode: {
+      findUnique: async () => ({ ...code, revoked: false, expires_at: null, max_uses: null }),
+      create: async () => code,
+    },
+  };
+  const send = jest.fn(async (_mail: { data: { coach_name: string } }) => ({ status: 'sent' }));
+  const service = (given: Record<string, Record<string, Call>>) =>
+    make(
+      InviteCodesService,
+      db({ ...given, ...users(coach) }),
+      { capture: () => undefined },
+      { send },
+      { write: async () => undefined },
+    );
+  return { service, byLink, byCode, sent: () => send.mock.calls.map(([m]) => m.data.coach_name) };
+};
+const INVITES: Array<[string, (name: string) => Promise<unknown>, string]> = [
+  [
+    "GET /invite/:code/preview, the coach's own link",
+    async (name) => {
+      const { service, byLink } = invites(name);
+      return Reflect.get(await service(byLink).previewCode('TGP-ABC2345'), 'coach_name');
+    },
+    '',
+  ],
+  [
+    'GET /invite/:code/preview, one code',
+    async (name) => {
+      const { service, byCode } = invites(name);
+      return Reflect.get(await service(byCode).previewCode('TGP-ABC2345'), 'coach_name');
+    },
+    '',
+  ],
+  [
+    "POST /invites/accept/:token, the coach's own link",
+    async (name) => {
+      const { service, byLink } = invites(name);
+      return Reflect.get(await service(byLink).acceptByToken('TGP-ABC2345'), 'coachName');
+    },
+    '',
+  ],
+  [
+    'POST /invites/accept/:token, one code',
+    async (name) => {
+      const { service, byCode } = invites(name);
+      return Reflect.get(await service(byCode).acceptByToken('TGP-ABC2345'), 'coachName');
+    },
+    '',
+  ],
+  [
+    'the invite email of a list',
+    async (name) => {
+      const { service, byCode, sent } = invites(name);
+      await service(byCode).bulkInvite('co1', [{ email: 'ann@example.com' }]);
+      return sent()[0];
+    },
+    'Your coach',
+  ],
+  [
+    'the invite email of one code',
+    async (name) => {
+      const { service, byCode, sent } = invites(name);
+      await service(byCode).sendInviteEmailForCode('co1', 'inv1', 'ann@example.com');
+      return sent()[0];
+    },
+    'Your coach',
+  ],
+  [
+    'GET /sub-coaches/invites/by-token/:token',
+    async (name) => {
+      const head = person(name, { id: 'co1', role: 'coach', coach_profile: null });
+      const row = { id: 'i1', head_coach: head, expires_at: new Date() };
+      const prisma = { subCoachInvite: { findUnique: async () => row } };
+      return (await make(SubCoachInviteService, prisma).previewByToken('tok')).head_coach.name;
+    },
+    '',
+  ],
+];
+
+describe.each(INVITES)('NAME-SOURCE-BE, no sign-in: %s', (_what, read, none) => {
+  it.each(['', '  ', EMAIL, `Jo ${EMAIL}`])(
+    'a coach saved as %p reads as no name',
+    async (name) => {
+      expect(await read(name)).toBe(none);
+    },
+  );
+
+  it('a real name reads as it is (control)', async () => {
+    expect(await read('Sam Lee')).toBe('Sam Lee');
+  });
+});
+
+it.each([
+  ['', 'Your coach'],
+  [EMAIL, 'Your coach'],
+  ['Sam Lee', 'Sam Lee'],
+])("NAME-SOURCE-BE, the client's inbox: a coach saved as %p reads %p", async (name, shown) => {
+  const messaging = {
+    blockSets: async () => ({ hidden: new Set() }),
+    unreadCountForClient: async () => ({ total: 0 }),
+  };
+  const service = make(MessagingInboxService, db(users(person(name))), messaging);
+  const { items } = await service.inboxForClient('cl1');
+  expect(items.map((i) => i.counterpart.display_name)).toEqual([shown]);
 });
 
 // Accounts saved before this PR can still hold an address as the name. What one member reads about

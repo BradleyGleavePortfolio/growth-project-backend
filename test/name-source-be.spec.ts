@@ -4,6 +4,7 @@ import {
   mintSignupAttemptMarker,
   SIGNUP_ATTEMPT_METADATA_KEY,
 } from '../src/auth/auth.service';
+import { CoachConsultationService } from '../src/coach/consultation/coach-consultation.service';
 import { isAddressName } from '../src/common/person-name';
 
 // NAME-SOURCE-BE (#ALM-E132, #ALM-E143, ledger ctx#559): the server never saves an email address, or the
@@ -18,7 +19,8 @@ import { isAddressName } from '../src/common/person-name';
 //       case, its first part), by supabase id and by the email link;
 //   (d) a real saved name is never overwritten, and a sign-in that brings no real name writes no name;
 //   (e) the adoption of an unfinished email sign-up follows (a) and (b);
-//   (f) the answer's `user.name` is the saved name, '' included.
+//   (f) the answer's `user.name` is the saved name, '' included;
+//   (g) an email sign-up, with or without a code, and a coach's setup follow (a) and (b) for the name typed.
 
 const hooks = (): any => globalThis;
 
@@ -27,6 +29,7 @@ jest.mock('@supabase/supabase-js', () => ({
   createClient: jest.fn(() => ({
     auth: {
       signInWithIdToken: (...args: any[]) => hooks().__nsIdToken(...args),
+      signUp: (...args: any[]) => hooks().__nsSignUp(...args),
       signInWithPassword: (...args: any[]) => hooks().__nsPassword(...args),
       getUser: (...args: any[]) => hooks().__nsGetUser(...args),
     },
@@ -235,6 +238,96 @@ describe('NAME-SOURCE-BE: the adoption of an unfinished email sign-up', () => {
 
   it('(e) a real name is saved, trimmed', async () => {
     expect((await adopt(' Jo Smith ')).name).toBe('Jo Smith');
+  });
+});
+
+// DECISION 7947519213, 5: what a person types as the name. The answer stays as it is; the phone sees
+// no name on the first sign-in and asks once.
+const TYPED_NO_NAME = NO_REAL_NAME.filter(([, sent]) => typeof sent === 'string' && sent !== '');
+
+describe('NAME-SOURCE-BE: the name typed at an email sign-up', () => {
+  const signUp = async (route: 'register' | 'signupWithCode', name: string, code?: string) => {
+    const deps = build();
+    const inviteCodes = {
+      previewCode: async () => ({ valid: true }),
+      attachUserToCoachByCode: async () => ({ coach_id: 'co-1' }),
+    };
+    Object.assign(deps.service, { inviteCodes });
+    // A new Supabase user carries what the sign-up sent (the marker of this request).
+    hooks().__nsSignUp = async ({ options }: any) => ({
+      data: { user: { id: SUPA, identities: [{}], user_metadata: options.data } },
+      error: null,
+    });
+    const typed = { email: EMAIL, password: 'Passw0rd!', name, invite_code: code };
+    return { deps, out: await deps.service[route](typed) };
+  };
+  const answer = { user_id: 'u-1', email: EMAIL, role: 'student', requires_verification: true };
+
+  describe.each([
+    ['with no code, POST /auth/register', 'register', undefined],
+    ['with a code, POST /auth/signup-with-code', 'signupWithCode', 'TGP-ABC2345'],
+    ['with no code, POST /auth/signup-with-code', 'signupWithCode', undefined],
+  ] as const)('(g) %s', (_what, route, code) => {
+    it.each(TYPED_NO_NAME)(
+      'typed %s: no name is saved, the answer stays',
+      async (_label, typed) => {
+        const { deps, out } = await signUp(route, String(typed), code);
+        expect(deps.users).toEqual([expect.objectContaining({ email: EMAIL, name: '' })]);
+        expect(out).toMatchObject(answer);
+      },
+    );
+
+    it.each([
+      ['as it is (control)', 'Jo Smith'],
+      ['trimmed', ' Jo Smith '],
+    ])('a real name is saved %s', async (_label, typed) => {
+      const { deps, out } = await signUp(route, typed, code);
+      expect(deps.users).toEqual([expect.objectContaining({ email: EMAIL, name: 'Jo Smith' })]);
+      expect(out).toMatchObject(answer);
+    });
+  });
+});
+
+describe("NAME-SOURCE-BE: the name in a coach's setup", () => {
+  /** A coach with no name, and a draft an older phone saved with `kept` as the name. */
+  const finish = (kept: string, body: object = {}) => {
+    const row = { name: '', email: EMAIL, profile: null };
+    const draft = { step: 'K4', answers: { display_name: kept, clients_today: 'none' } };
+    const update = jest.fn(async ({ data }: any) => Object.assign(row, data));
+    const profile = { user_id: 'co-1', invite_code: 'GP-RS7K2Q', specialties: [] };
+    const prisma: any = {
+      user: { findUnique: async () => ({ ...row }), update },
+      coachProfile: { update: async ({ data }: any) => ({ ...profile, ...data }) },
+      coachOnboardingProgress: {
+        findUnique: async () => ({ consultation_draft: draft }),
+        upsert: async ({ update: data }: any) => data,
+      },
+      $transaction: (ops: Array<Promise<unknown>>) => Promise.all(ops),
+    };
+    const codes: any = { getOrCreateDefaultForCoach: async () => profile };
+    const service = new CoachConsultationService(prisma, codes, { capture: jest.fn() } as any);
+    return { row, update, done: service.complete('co-1', body as any) };
+  };
+
+  it.each(TYPED_NO_NAME)('(g) a draft that kept %s: not saved, asked for', async (_label, kept) => {
+    const { done, update } = finish(String(kept));
+    await expect(done).rejects.toMatchObject({
+      status: 400,
+      response: { error: 'CONSULTATION_INCOMPLETE', missing: ['display_name'] },
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('(g) a real name typed over it is saved, trimmed', async () => {
+    const { done, row } = finish(EMAIL, { display_name: ' Jo Smith ' });
+    expect((await done).answers.display_name).toBe('Jo Smith');
+    expect(row.name).toBe('Jo Smith');
+  });
+
+  it('(g) a real name in the draft is saved (control)', async () => {
+    const { done, row } = finish('Jo Smith');
+    expect((await done).status).toBe('complete');
+    expect(row.name).toBe('Jo Smith');
   });
 });
 
