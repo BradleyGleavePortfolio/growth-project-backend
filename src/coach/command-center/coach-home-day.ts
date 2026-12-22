@@ -189,20 +189,21 @@ const asksFor = (set: Lifted) => [
 ];
 
 /** Whether a set of this week is the best of its lift with an earlier one to beat; `own` is one client's sets, best first. */
-function newBestAmong(own: Lifted[]): (set: Lifted) => boolean {
-  const best = new Map<string, Lifted>();
+function newBestAmong(own: Lifted[]): (set: Lifted, place: number) => boolean {
+  /** The place in `own` of the best set filed under each key. */
+  const best = new Map<string, number>();
   const earlier = new Set<string>();
-  for (const set of own) {
+  own.forEach((set, place) => {
     for (const key of filedUnder(set)) {
-      if (!best.has(key)) best.set(key, set);
+      if (!best.has(key)) best.set(key, place);
       if (!set.this_week) earlier.add(key);
     }
-  }
-  return (set) => {
+  });
+  return (set, place) => {
     const keys = asksFor(set);
     return (
       set.this_week &&
-      keys.every((key) => (best.get(key) ?? set) === set) &&
+      keys.every((key) => (best.get(key) ?? place) >= place) &&
       keys.some((key) => earlier.has(key))
     );
   };

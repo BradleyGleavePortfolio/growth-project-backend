@@ -102,6 +102,13 @@ const SETS: Record<string, Logged[]> = {
     ['2026-10-05', 'Back Squat', null, 205, 5],
     ['2026-10-13', 'Back Squat', null, 215, 5],
   ],
+  // Lighter sets of the same name with no id, before a set of this week that has one.
+  ID_LATER: [
+    ['2026-09-01', 'House row day', null, 90, 5],
+    ['2026-10-13', 'House row day', 'ex-row', 100, 5],
+    ['2026-09-01', 'Barbell Row', null, 90, 5],
+    ['2026-10-13', 'Barbell Row', 'seed:pull-003', 100, 5],
+  ],
   // Dated the day after the coach's today: no win of this day.
   TOMORROW: [
     ['2026-09-01', 'Front Squat', null, 100, 5],
@@ -240,6 +247,8 @@ const SETS: Record<string, Logged[]> = {
       expect(await wins(COACH)).toEqual([
         ['BY_HAND', 'my sled drag', 100, 10],
         ['BY_ID', 'Exercise 2', 310, 5],
+        ['ID_LATER', 'Barbell Row', 100, 5],
+        ['ID_LATER', 'House row day', 100, 5],
         ['LAST_YEAR', 'Front Squat', 110, 5],
         ['LOOK_ALIKE', 'Dumbbell Row', 65, 8],
         ['SAME_WEEK', 'Military Press', 110, 5],
