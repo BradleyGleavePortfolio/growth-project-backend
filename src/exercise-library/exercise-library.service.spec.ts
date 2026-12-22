@@ -44,7 +44,7 @@ describe('ExerciseLibraryService', () => {
             get: (key: string) => {
               if (key === 'EXERCISEDB_API_KEY') return 'test-key';
               if (key === 'EXERCISEDB_API_HOST') return undefined; // use default
-              if (key === 'REDIS_URL') return undefined;            // no Redis
+              if (key === 'REDIS_URL') return undefined; // no Redis
               return undefined;
             },
           },
@@ -68,7 +68,7 @@ describe('ExerciseLibraryService', () => {
       const result = await service.searchExercises({ q: 'bench press', limit: 2 });
 
       expect(mockFetchSpy).toHaveBeenCalledTimes(1);
-      const calledUrl = (mockFetchSpy.mock.calls[0][0] as string);
+      const calledUrl = mockFetchSpy.mock.calls[0][0] as string;
       expect(calledUrl).toContain('/exercises/name/bench%20press');
 
       expect(result.items).toHaveLength(2);

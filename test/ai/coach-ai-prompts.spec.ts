@@ -2,11 +2,7 @@
 // rendered user prompt for each of the three capabilities — diffs here
 // surface unintended prompt edits.
 
-import {
-  WorkoutProgramPrompt,
-  MealPlanPrompt,
-  ClientInsightPrompt,
-} from '../../src/ai/prompts';
+import { WorkoutProgramPrompt, MealPlanPrompt, ClientInsightPrompt } from '../../src/ai/prompts';
 import { ClientContext } from '../../src/ai/context/client-context.types';
 
 function fixtureCtx(): ClientContext {
@@ -123,7 +119,9 @@ describe('User prompts render deterministically against the fixture', () => {
 
 describe('Output validators reject malformed payloads', () => {
   it('workout-program: missing days', () => {
-    expect(() => WorkoutProgramPrompt.validate({ summary: '', weeks: 4, days_per_week: 4 })).toThrow();
+    expect(() =>
+      WorkoutProgramPrompt.validate({ summary: '', weeks: 4, days_per_week: 4 }),
+    ).toThrow();
   });
   it('meal-plan: missing daily_totals', () => {
     expect(() =>

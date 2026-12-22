@@ -43,7 +43,7 @@ function spyLogs(): { lines: () => string[] } {
     lines: () =>
       spies.flatMap((spy) =>
         spy.mock.calls.map((args: unknown[]) =>
-          args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a) ?? String(a))).join(' '),
+          args.map((a) => (typeof a === 'string' ? a : (JSON.stringify(a) ?? String(a)))).join(' '),
         ),
       ),
   };
@@ -108,7 +108,11 @@ describe('C-611-17: EmailService logs the send-log row id and template, never th
     const db = prisma();
     const svc = new EmailService(
       fake<PrismaService>(db),
-      config({ EMAIL_TRANSPORT: 'resend', RESEND_API_KEY: 're_test', EMAIL_FROM_ADDRESS: 'team@example.org' }),
+      config({
+        EMAIL_TRANSPORT: 'resend',
+        RESEND_API_KEY: 're_test',
+        EMAIL_FROM_ADDRESS: 'team@example.org',
+      }),
     );
     const res = await svc.send(input);
     expect(res.status).toBe('sent');
@@ -129,7 +133,11 @@ describe('C-611-17: EmailService logs the send-log row id and template, never th
     const db = prisma();
     const svc = new EmailService(
       fake<PrismaService>(db),
-      config({ EMAIL_TRANSPORT: 'resend', RESEND_API_KEY: 're_test', EMAIL_FROM_ADDRESS: 'team@example.org' }),
+      config({
+        EMAIL_TRANSPORT: 'resend',
+        RESEND_API_KEY: 're_test',
+        EMAIL_FROM_ADDRESS: 'team@example.org',
+      }),
     );
     const res = await svc.send(input);
     expect(res.status).toBe('failed');
@@ -246,7 +254,9 @@ describe('C-611-17: other log lines that carried a name, an address or a payload
     const prisma = fake<PrismaService>({
       user: {
         findUnique: jest.fn().mockResolvedValue({ role: 'coach', email: ADDRESS }),
-        update: jest.fn().mockResolvedValue({ coach_practice_type: CoachPracticeType.fitness_only }),
+        update: jest
+          .fn()
+          .mockResolvedValue({ coach_practice_type: CoachPracticeType.fitness_only }),
       },
     });
     const finance = fake<FinanceAdminClient>({
@@ -433,7 +443,9 @@ const RULES: ReadonlyArray<{
       identifiers(code).some(
         (tok) =>
           /e[-_]?mail/i.test(tok) &&
-          !/(?:ids?|count|hash|hashed|kind|status|template|templatekey|key|enabled|verified|sent|service|transport|digest)$/i.test(tok) &&
+          !/(?:ids?|count|hash|hashed|kind|status|template|templatekey|key|enabled|verified|sent|service|transport|digest)$/i.test(
+            tok,
+          ) &&
           !/^(?:EmailService|EmailTemplateKey|EmailSendLog|emailSendLog)$/.test(tok),
       ),
   },
@@ -447,7 +459,9 @@ const RULES: ReadonlyArray<{
     what: "a person's name (an identifier holding a person-name token, or `<person>.name`)",
     hit: (code) =>
       identifiers(code).some((tok) => PERSON_NAME_TOKEN.test(tok)) ||
-      /\b(?:user|client|coach|u|member|recipient|sender|owner|guest|profile|buyer|person|author|actor)\.name\b/.test(code),
+      /\b(?:user|client|coach|u|member|recipient|sender|owner|guest|profile|buyer|person|author|actor)\.name\b/.test(
+        code,
+      ),
   },
   {
     id: 'free-text',
@@ -495,7 +509,11 @@ function sourceFiles(dir: string): string[] {
     if (statSync(p).isDirectory()) {
       if (name === '__tests__' || name === '__mocks__' || name === 'node_modules') continue;
       out.push(...sourceFiles(p));
-    } else if (name.endsWith('.ts') && !/\.(?:spec|test)\.ts$/.test(name) && !name.endsWith('.d.ts')) {
+    } else if (
+      name.endsWith('.ts') &&
+      !/\.(?:spec|test)\.ts$/.test(name) &&
+      !name.endsWith('.d.ts')
+    ) {
       out.push(p);
     }
   }
@@ -650,7 +668,7 @@ describe('C-611-17 / B-700-1 / B-700-2 guard: no log call under src/ interpolate
       ['this.logger.warn(`no coach for ${u.email}`)', 'email'],
       ['this.logger.warn(`rebind refused (email=${supaEmail})`)', 'email'],
       ['logger.error(`recovery failed for ${email.slice(0, 3)}***`)', 'email'],
-      ["this.logger.log(`[email log] to=${to} subject=\"x\"`)", 'recipient'],
+      ['this.logger.log(`[email log] to=${to} subject="x"`)', 'recipient'],
       ['this.logger.log(`hello ${client.name}`)', 'name'],
       ['this.logger.log({ first_name: firstName })', 'name'],
       // B-700-1 (Opus probe shape): a camelCase identifier holding a name.
@@ -664,13 +682,23 @@ describe('C-611-17 / B-700-1 / B-700-2 guard: no log call under src/ interpolate
       ['this.logger.debug(JSON.stringify(dto))', 'free-text'],
       // B-700-2 (Opus probe shapes): a path built from an address, and
       // Supabase error text that echoes the address.
-      ['this.logger.warn(`Finance federation degraded path=${path} reason=${r}`)', 'path', { encodesAddress: true }],
+      [
+        'this.logger.warn(`Finance federation degraded path=${path} reason=${r}`)',
+        'path',
+        { encodesAddress: true },
+      ],
       ['this.logger.warn(`lookup failed url=${url}`)', 'path', { encodesAddress: true }],
       ['this.logger.warn(`unmatched ${req.originalUrl}`)', 'path'],
       ['this.logger.warn(`resetPasswordForEmail failed: ${error.message}`)', 'exception-text'],
-      ['this.logger.error(`pair redeem: generateLink failed: ${linkError?.message ?? STR}`)', 'exception-text'],
+      [
+        'this.logger.error(`pair redeem: generateLink failed: ${linkError?.message ?? STR}`)',
+        'exception-text',
+      ],
       // B-700-1 (Sol probe shape): provider and exception text in any form.
-      ['this.logger.error(`send failed user=${user.id}: ${(err as Error).message}`)', 'exception-text'],
+      [
+        'this.logger.error(`send failed user=${user.id}: ${(err as Error).message}`)',
+        'exception-text',
+      ],
       ['this.logger.error(`render failed: ${msg}`)', 'exception-text'],
       ["this.logger.error('boot failed', (err as Error).stack)", 'exception-text'],
       ["this.logger.error('claim failed', err)", 'exception-text'],
@@ -684,19 +712,29 @@ describe('C-611-17 / B-700-1 / B-700-2 guard: no log call under src/ interpolate
       expect(violations(calls[0].code, ctx)).toContain(rule);
     }
     const good: Array<[string, CallContext?]> = [
-      ['this.logger.log(`email sent template=${input.template} row=${logRow.id} provider_id=${providerMessageId}`)'],
+      [
+        'this.logger.log(`email sent template=${input.template} row=${logRow.id} provider_id=${providerMessageId}`)',
+      ],
       ["this.logger.warn('Invalid email address: the recipient is missing an @ sign')"],
       ['this.logger.error(`send failed user=${user.id}: ${describeFailure(err)}`)'],
       ['this.logger.error(`brief failed: ${describeFailure(err, BRIEF_ERROR_CODES)}`)'],
       ['this.logger.log(`digest sent user=${client.id} emailCount=${emailCount}`)'],
-      ["this.logger.log(`provider ${provider.name} threw (err=${err instanceof Error ? err.name : 'unknown'})`)"],
+      [
+        "this.logger.log(`provider ${provider.name} threw (err=${err instanceof Error ? err.name : 'unknown'})`)",
+      ],
       ['this.logger.log({ event: STR_EVENT, note_length: result.note?.length ?? 0 })'],
-      ['this.logger.warn(`Finance federation degraded route=${route} reason=${r}`)', { encodesAddress: true }],
+      [
+        'this.logger.warn(`Finance federation degraded route=${route} reason=${r}`)',
+        { encodesAddress: true },
+      ],
       ["this.logger.warn({ message: 'throttler.rejected', userId, path, method })"],
       ['this.logger.warn(`secret ${secretName} rotated; exercise ${exerciseName}`)'],
       // Split so no single literal holds template syntax naming an import in
       // scope (CodeQL js/template-syntax-in-string-literal).
-      ['this.logger.log(`EMAIL_TRANSPORT=${kind}; templates=$' + '{EmailTemplateKey.WEEKLY_DIGEST}`)'],
+      [
+        'this.logger.log(`EMAIL_TRANSPORT=${kind}; templates=$' +
+          '{EmailTemplateKey.WEEKLY_DIGEST}`)',
+      ],
     ];
     for (const [snippet, ctx] of good) {
       const calls = logCalls(snippet);
@@ -720,7 +758,9 @@ describe('C-611-17 / B-700-1 / B-700-2 guard: no log call under src/ interpolate
         if (v.includes('exception-text')) exceptionText[rel] = (exceptionText[rel] ?? 0) + 1;
         const strict = v.filter((id) => id !== 'exception-text');
         if (strict.length > 0) {
-          found.push(`${rel}:${call.line} [${strict.join(', ')}] ${call.code.replace(/\s+/g, ' ').trim().slice(0, 160)}`);
+          found.push(
+            `${rel}:${call.line} [${strict.join(', ')}] ${call.code.replace(/\s+/g, ' ').trim().slice(0, 160)}`,
+          );
         }
       }
     }

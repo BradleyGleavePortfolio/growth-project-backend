@@ -4,7 +4,12 @@ import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
 import { sanitizePromptInput } from '../utils/sanitize-prompt-input';
 import type { WorkoutContextV2 } from '../context/workout-context.service';
-import { InjuryAreaV2, PROGRAM_BOUNDS as PB, substitutionGuide, toInjuryAreas } from '../gateway/workout-builder/training-substitutions';
+import {
+  InjuryAreaV2,
+  PROGRAM_BOUNDS as PB,
+  substitutionGuide,
+  toInjuryAreas,
+} from '../gateway/workout-builder/training-substitutions';
 
 // Coach AI v1 — workout program generation prompt.
 //
@@ -125,12 +130,9 @@ function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProg
     sets: numberOf(o.sets, 'sets'),
     reps_or_duration_seconds: numberOf(o.reps_or_duration_seconds, 'reps_or_duration_seconds'),
     unit: o.unit === 'seconds' ? 'seconds' : 'reps',
-    weight_lbs:
-      o.weight_lbs == null ? null : numberOf(o.weight_lbs, 'weight_lbs'),
-    rest_seconds:
-      o.rest_seconds == null ? null : numberOf(o.rest_seconds, 'rest_seconds'),
-    superset_group_id:
-      o.superset_group_id == null ? null : String(o.superset_group_id),
+    weight_lbs: o.weight_lbs == null ? null : numberOf(o.weight_lbs, 'weight_lbs'),
+    rest_seconds: o.rest_seconds == null ? null : numberOf(o.rest_seconds, 'rest_seconds'),
+    superset_group_id: o.superset_group_id == null ? null : String(o.superset_group_id),
     notes: o.notes == null ? null : String(o.notes).slice(0, 500),
   };
 }
