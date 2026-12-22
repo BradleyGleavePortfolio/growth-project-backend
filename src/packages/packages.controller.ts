@@ -20,6 +20,7 @@ import { ApiTags } from '@nestjs/swagger';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachOrOwnerGuard } from '../common/guards/coach-or-owner.guard';
+import { personName } from '../common/person-name';
 import { Roles } from '../common/decorators/roles.decorator';
 import { SkipClientEntitlement } from '../common/decorators/skip-client-entitlement.decorator';
 import { PrismaService } from '../prisma.service';
@@ -256,7 +257,7 @@ export class ClientPackagesController {
     }
     return {
       id: coach.id,
-      name: coach.name ?? 'Your coach',
+      name: personName(coach.name, 'Your coach'),
       avatar_url: coach.profile?.avatar_url ?? null,
     };
   }

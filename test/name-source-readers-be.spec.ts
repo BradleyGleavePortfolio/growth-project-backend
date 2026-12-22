@@ -17,6 +17,7 @@ import type { EmailTemplateKey } from '../src/email/email.types';
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
 import { MessagingService } from '../src/messaging/messaging.service';
 import { DigestService } from '../src/notifications/digest.service';
+import { ClientPackagesController } from '../src/packages/packages.controller';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { PtmRecomputeService } from '../src/ptm/ptm-recompute.service';
 import { SchedulingAccessService } from '../src/scheduling/scheduling-access.service';
@@ -205,7 +206,9 @@ async function joiningAndBooking(name: string) {
     stub({ code: 'TGP-ABC', coach_name: name, deep_link_url: 'x', app_store_url: 'x', nonce: 'n' }),
   );
   const actor = stub<Parameters<SchedulingAccessService['listBookableCoaches']>[0]>(person(name));
+  const mine = make(ClientPackagesController, null, db(users(coach)));
   return {
+    myCoach: (await mine.coachProfile(stub({ user: person(name) }))).name,
     invitePage: [/<h1>(.*?)<\/h1>/, /<title>.* (\S+ \S+)<\/title>/].map((re) => re.exec(page)?.[1]),
     codeCard: (await make(CoachCodeLookupService, db(users(coach))).coachCard('co1'))?.name,
     coachesToBook: pick(
@@ -295,12 +298,14 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
     'joining and booking',
     joiningAndBooking,
     {
+      myCoach: 'Your coach',
       invitePage: ["Your coach's coaching", 'Your coach'],
       codeCard: 'Your coach',
       coachesToBook: ['Your coach'],
       session: [null, null],
     },
     {
+      myCoach: 'Sam Lee',
       invitePage: ["Sam Lee's coaching", 'Sam Lee'],
       codeCard: 'Sam Lee',
       coachesToBook: ['Sam Lee'],
