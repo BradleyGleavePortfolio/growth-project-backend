@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { gunzipSync, gzipSync } from 'zlib';
-import { checkBrandList } from '../scripts/load-brand-foods';
+import { checkBrandList, main as load } from '../scripts/load-brand-foods';
 
 const ROOT = join(__dirname, '..');
 const SCRIPT = join(ROOT, 'scripts/brand-foods/build.py');
@@ -85,6 +85,7 @@ function build(...args: Parameters<typeof run>) {
   return {
     out,
     gz,
+    stdout,
     header: JSON.parse(lines[0]) as Header,
     report: JSON.parse(stdout) as Report,
     keys: lines.slice(1).map((l) => (JSON.parse(l) as { source_key: string }).source_key),
@@ -106,6 +107,7 @@ describe('an Open Food Facts food without a usable barcode stays out of the list
     ['a restaurant dish, 15 digits', ['594300426226075', "McDonald's", 'French Fries'], false],
     ['a short store code, 7 digits', ['1234567'], false],
     ['a code with letters', ['B00ABCDEFG1'], false],
+    ['a barcode behind letters', ['UPC096619508211'], false],
     ['only zeros', ['0000000000000'], false],
     ['no code', [''], false],
     ['a store code of 8 digits', ['00001252'], true],
@@ -118,6 +120,47 @@ describe('an Open Food Facts food without a usable barcode stays out of the list
     const off = b.keys.filter((k) => k.startsWith('off:'));
     expect(off.length).toBe(stays ? 2 : 1);
     expect(b.header.left_out.off[NO_BARCODE]).toBe(stays ? 0 : 1);
+  });
+
+  // The food's name is its own brand, a comma and a dish: so the 247 recorded dishes are named, and seven more under a
+  // number that could be a barcode. Such a food needs one with a right last digit; 14 digits are a case, not a pack.
+  it.each<[string, OffFood, boolean]>([
+    ['12 digits, right last digit', ['756702132708', 'Subway', 'Subway, Tuna'], true],
+    ['12 digits, wrong last digit', ['756702132709', 'Subway', 'Subway, Tuna'], false],
+    ['13 digits, right last digit', ['4260688630227', 'Subway', 'Subway, Tuna'], true],
+    ['13 digits, wrong last digit', ['4260688630228', 'Subway', 'Subway, Tuna'], false],
+    ['14 digits, right last digit', ['10860129002159', 'Subway', 'Subway, Tuna'], false],
+    ['14 digits, wrong last digit', ['10860129002150', 'Subway', 'Subway, Tuna'], false],
+    ['14 digits behind zeros', ['0010860129002159', 'Subway', 'Subway, Tuna'], false],
+    ['an apostrophe', ['4260688630228', "McDonald's", "McDonald's, French Fries, Medium"], false],
+    ['an "&"', ['4260688630228', 'A&W', 'A&W, Cheese Curds'], false],
+    ['other letter case', ['4260688630228', 'Chick-Fil-A', 'CHICK-FIL-A, Sandwich'], false],
+    ['the first brand is a filler', ['4260688630228', 'N/A,Wawa', 'Wawa, Hash Brown'], false],
+    [
+      'a pack named so, with its barcode',
+      ['0664541000020', 'Old Mill Bread Co.', 'Old Mill Bread Co., Honey White Bread'],
+      true,
+    ],
+    ['a mistyped pack without the brand', ['4260688630228', 'Gold', 'Nuts, Salted'], true],
+    [
+      'a mistyped pack, no comma behind the brand',
+      ['4260688630228', 'Gold', 'Gold Nuts, 8 oz'],
+      true,
+    ],
+    ['a mistyped pack, another brand', ['4260688630228', 'Acme', 'Gold, Nuts'], true],
+    ['a mistyped pack without a brand', ['4260688630228', '', ', Nuts'], true],
+    ['14 digits, not named so', ['10860129002150', 'Gold', 'Nuts'], true],
+  ])('a food named "its brand, a dish" counts as one without a barcode: %s', (_n, food, stays) => {
+    const b = build([['0860129002152', 'Cedar Crest'], food]);
+    expect(b.keys.filter((k) => k.startsWith('off:'))).toHaveLength(stays ? 2 : 1);
+    expect(b.report.left_out_no_barcode).toBe(stays ? 0 : 1);
+    expect(b.report.rows_found.off).toBe(2);
+  });
+
+  it('a USDA food named so stays', () => {
+    const wrong = { brandOwner: 'Subway', description: 'Subway, Tuna', gtinUpc: '4260688630228' };
+    const b = build(packs, [{ ...wrong, brandName: '', subbrandName: '' }]);
+    expect(b.report.rows).toEqual({ 'usda-branded': 1, off: 2 });
   });
 
   const dishes: OffFood[] = [
@@ -149,16 +192,70 @@ describe('an Open Food Facts food without a usable barcode stays out of the list
   });
 
   it.each<[number, boolean]>([
-    [4, false],
-    [2, true],
+    [22, false],
+    [17, true],
   ])(
-    'the size check takes the foods before this rule: %i are right, 4 were found',
+    'the size check takes the foods before this rule: %i are right, 20 were found',
     (right, stop) => {
-      const { next } = build([...packs, ...dishes], [{}], expecting(1, right)).report;
-      expect(next.startsWith('STOP: OPEN FOOD FACTS HAS 4 FOODS, NOT NEAR')).toBe(stop);
+      const more = Array.from({ length: 16 }, (_, i): OffFood => [String(4000000000000 + i)]);
+      const { next } = build([...packs, ...more, ...dishes], [{}], expecting(1, right)).report;
+      expect(next.startsWith('STOP: OPEN FOOD FACTS HAS 20 FOODS, NOT NEAR')).toBe(stop);
       expect(next.startsWith('Next: step 3.')).toBe(!stop);
     },
   );
+
+  it.each<[number, number, string]>([
+    [1, 10, 'Next: step 3. '],
+    [
+      1,
+      9,
+      'STOP: 1 OF THE 9 FOODS OF OPEN FOOD FACTS HAVE NO BARCODE, MORE THAN ONE IN TEN. TELL THE OPERATOR. ',
+    ],
+    [
+      3,
+      20,
+      'STOP: 3 OF THE 20 FOODS OF OPEN FOOD FACTS HAVE NO BARCODE, MORE THAN ONE IN TEN. TELL THE OPERATOR. ',
+    ],
+  ])('the report does the sum: %i of %i foods without a barcode', (bad, found, says) => {
+    const foods = Array.from({ length: found }, (_, i): OffFood => {
+      return i < bad ? [`${i}`] : [String(4000000000000 + i)];
+    });
+    const { next } = build(foods, [{}], expecting(1, found)).report;
+    expect(next.slice(0, says.length)).toBe(says);
+  });
+
+  it('a file that is too short as well: both are said in one line', () => {
+    const { next } = build([...packs, ...dishes], [{}], expecting(1, 9)).report;
+    expect(next).toMatch(
+      /^STOP: OPEN FOOD FACTS HAS 4 FOODS, NOT NEAR 9; 2 OF THE 4 FOODS OF OPEN FOOD FACTS HAVE NO BARCODE, /,
+    );
+  });
+
+  it('the report names the 40 most common brands among them, most first, and no other food', () => {
+    const brands = [
+      ...Array.from({ length: 41 }, (_, i) => `Diner ${10 + i}`),
+      ...['Zaxby\u2019s', 'Zaxby\u2019s', 'Zaxby\u2019s'],
+      ...['N/A,Taco Bell', 'Taco Bell'],
+      ...['', 'N/A'],
+    ];
+    const long = (i: number) => `2017747620938${10 + i}`;
+    const foods = brands.map((b, i): OffFood => [long(i), b, 'Tuna']);
+    foods.push([long(0), 'Diner 10', 'Tuna']); // the export lists some codes twice
+    foods.push(['4260688630228', 'Taco Bell', 'Taco Bell, Double Tostada']);
+    const b = build([...packs, ...foods]);
+    const { left_out_brands: shown } = JSON.parse(b.stdout) as { left_out_brands: unknown[] };
+    expect(shown).toEqual([
+      ['Taco Bell', 3],
+      ['Zaxby\u2019s', 3],
+      ['(no brand)', 2],
+      ...Array.from({ length: 37 }, (_, i) => [`Diner ${10 + i}`, 1]),
+    ]);
+    const printed = b.stdout.split('\n');
+    const line = printed.indexOf('"left_out_brands": [');
+    expect(printed[line - 1]).toMatch(/^"left_out_brands_look_for": ".* restaurants.*step 3.*",$/);
+    expect(printed[line + 2]).toBe('  ["Zaxby\u2019s", 3],');
+    expect(Object.keys(b.header)).not.toContain('left_out_brands');
+  });
 
   it('a file with no barcode at all stops the build, and no list is written', () => {
     const r = run(dishes);
@@ -210,6 +307,39 @@ describe('the report says how many foods have a name in each place', () => {
     );
     expect(report.foods_with_a).toEqual(Object.fromEntries(PLACES.map((p, i) => [p, counts[i]])));
   });
+});
+
+it('step 8 of the page says what the loader prints: lines at once, then nothing, then the line "brand_foods after"', async () => {
+  const { out } = build([['0860129002152']]);
+  const log: string[] = [];
+  let atOnce = -1; // the lines a person sees while the foods are written
+  const size = { rows: 0, tableBytes: 0, indexBytes: 0 };
+  const session = {
+    databaseName: async () => 'none',
+    tableSize: async () => size,
+    presentKeys: async () => 0,
+    inTransaction: <T>(fn: (w: { write: () => Promise<typeof written> }) => Promise<T>) =>
+      fn({ write: async () => ((atOnce = log.length), written) }),
+    close: async () => undefined,
+  };
+  const written = { inserted: 2, updated: 0 };
+  const argv = ['node', 'load', out, '--database-url', 'postgresql://none/none', '--confirm'];
+  expect(
+    await load(
+      argv,
+      () => session,
+      (l) => log.push(l),
+    ),
+  ).toBe(0);
+  const page = readFileSync(SCRIPT, 'utf8').replace(/\s+/g, ' ');
+  const step = / 8\. The load, .*? 9\. /.exec(page)?.[0] ?? '';
+  const [, count, end] =
+    /It prints (\w+) lines, then nothing for some minutes; it is done when the line "(.*?)" is there\./.exec(
+      step,
+    ) ?? [];
+  expect(['no', 'one', 'two', 'three', 'four'].indexOf(count)).toBe(atOnce);
+  expect(log.slice(0, atOnce).join()).not.toContain(end);
+  expect(log[log.length - 1]).toContain(`${end}:`);
 });
 
 it('the lines under "Run", copied from the file as they stand, build the list from the two downloads', () => {

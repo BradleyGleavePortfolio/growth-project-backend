@@ -1619,12 +1619,16 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
           / 2\. .*After an error .* older list: never load it\..* 3\. /,
         ],
         [
-          'the two long steps print nothing while they work',
-          / 2\. .*prints nothing until it is done\..* 3\. .* 8\. .*prints nothing until it is done\..* 9\. /,
+          'the build prints nothing while it works; the load prints three lines first',
+          / 2\. .*prints nothing until it is done\..* 3\. .* 8\. .*prints three lines, then nothing for some minutes; it is done when the line "brand_foods after" is there\..* 9\. /,
         ],
         [
-          'the foods left out for their barcode are read, and why',
-          / 3\. .*"left_out_no_barcode".* restaurant .* 4\. /,
+          'the foods left out for their barcode are read, and why; the known number, and no sum by hand',
+          / 3\. .*"left_out_no_barcode".* restaurant .* 32,484 of the 488,556 .*More than one in ten: the report ends with STOP\. .* 4\. /,
+        ],
+        [
+          'the brands of the foods left out are read',
+          / 3\. .* Read "left_out_brands", .* Good: nearly all are restaurants\. Stop: .* 4\. /,
         ],
         ['an emptied column is a stop', / 3\. .*"foods_with_a".* Stop: a 0 .* half .* 4\. /],
         [
