@@ -5,7 +5,6 @@
  * a sub-coach and a moved client's former coach: test/rls/coach-home-day-rls.spec.ts.
  */
 import 'reflect-metadata';
-import { monitorEventLoopDelay } from 'perf_hooks';
 import { CommandCenterController } from '../src/coach/command-center/command-center.controller';
 import type { CommandCenterService } from '../src/coach/command-center/command-center.service';
 import type { ChurnInterventionService } from '../src/coach/command-center/churn-intervention.service';
@@ -313,15 +312,13 @@ describe("HOME-BE: the coach Home's day", () => {
       at: at('18:00'),
     }));
     const { prisma } = fakePrisma({ lifts });
-    const held = monitorEventLoopDelay({ resolution: 5 });
-    held.enable();
+    const from = performance.now();
     const out = await loadHomeDay(prisma, scope(), 'America/Los_Angeles', NOW);
-    // One turn more, so the longest hold is counted.
-    await new Promise((done) => setTimeout(done, 20));
-    held.disable();
+    // Every read here answers at once, so all of this time the process does nothing else.
+    const held = performance.now() - from;
     expect(out.wins.count).toBe(10_000);
     // Comparing every set with every other took 10 seconds and more; a look-up takes a fraction of one.
-    expect(held.max / 1e6).toBeLessThan(3_000);
+    expect(held).toBeLessThan(3_000);
   }, 180_000);
 
   it('#168-4: a client in a block with the coach, either way, gets no reach-out and no Roman win draft', async () => {
