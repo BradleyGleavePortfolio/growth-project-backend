@@ -12,6 +12,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { PrismaClient } from '@prisma/client';
 import { searchBrandFoods } from '../../src/brand-foods/brand-foods.read';
+import { storeBrandQuery } from '../../src/food/food-stores';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
 const DB_URL = liveTestDatabaseUrl();
@@ -91,6 +92,20 @@ function buildList(): string {
       ['pacific', 'usda-branded:2757459'],
     ])('"%s" finds %s', async (typed, key) => {
       expect((await searchBrandFoods(prisma, typed)).map((r) => r.source_key)).toEqual([key]);
+    });
+
+    it('a pack name split in two (KIRKLAND, SIGNATURE): "costco" and "kirkland signature" both find its row', async () => {
+      const keys = async (typed: string) =>
+        (await searchBrandFoods(prisma, typed)).map((r) => r.source_key);
+      const split = ['usda-branded:2487074'];
+      // Food search also asks for the store's own brand: "costco cookies" as "kirkland signature cookies".
+      const asked = storeBrandQuery('costco cookies');
+      expect(asked).toBe('kirkland signature cookies');
+      expect([await keys('costco'), await keys('kirkland signature'), await keys(asked!)]).toEqual([
+        split,
+        split,
+        split,
+      ]);
     });
   },
 );
