@@ -147,10 +147,16 @@ public pages until it is built and audited.
 - `/privacy` and `/consumer-health-privacy` describe only behaviour the
   app and backend ship. Features behind a default-off flag are written
   as "if enabled". Every vendor named is one the code calls (Supabase,
-  Fly.io, Stripe, Anthropic, Perplexity, PostHog, Sentry, Crisp, Resend,
+  Fly.io, Stripe, Anthropic, OpenAI, Perplexity, PostHog, Sentry, Resend,
   Mux, Expo push, Apple / Google sign-in, Apple Health / Health Connect,
-  USDA FoodData Central, Open Food Facts). Adding a vendor that receives
-  personal data means updating both pages.
+  USDA FoodData Central, Open Food Facts) or one the phone loads pictures
+  from (Unsplash, Open Food Facts, GitHub: `PICTURE_HOSTS_TEXT`). Adding a
+  vendor that receives personal data means updating both pages.
+- Not on the pages because they are off: in-app support chat and its
+  company (Crisp, `CRISP_ENABLED` is `false`), blood test results (the lab
+  routes are not mounted) and exercise video companies (nothing imports
+  `ExerciseVideoProviderModule`). The PR that turns one on adds it to both
+  pages (`test/privacy-words-be.spec.ts`).
 - `/consumer-health-privacy` follows RCW 19.373.020 (categories,
   purposes, sources, shared categories, recipients, affiliates, how to
   exercise rights) and RCW 19.373.040 (confirm/access, recipient list,
@@ -217,8 +223,11 @@ Editorial guard rails (see `test/trust-pages.spec.ts`):
   is wired in, it can be embedded under the same URL without changing
   the contract.
 - Every page carries a `Last reviewed` date (`POLICY_LAST_REVIEWED` in
-  `trust-pages.html.ts`) so reviewers and customers see freshness.
-  Bump it when copy changes.
+  `trust-pages.html.ts`) so reviewers and customers see freshness. It is
+  the UTC day the changed text goes live: move it with the text, and move
+  it first if the release slips. The help pages have their own
+  (`HELP_LAST_REVIEWED` in `help-pages.html.ts`), moved when a help word
+  changes.
 
 The policy pages say what the app does today. No public page carries a
 note about how its own words were drafted or whether they need a review:
@@ -232,6 +241,7 @@ help, download, sign-up, invite, space and pay pages.
 | `test/public-pages.spec.ts`            | Render shape, code sanitizer, cache headers, route mounting under bare paths                                                                                                                                                                                               |
 | `test/trust-pages.spec.ts`             | Privacy / consumer health / terms / security / status render shape, key copy, RCW 19.373 disclosures and rights, vendor list, Roman disclosures, 16+, footer links on help/signup/download pages, HTML escaping and `safeHref`, no fake certifications, no AI fingerprints |
 | `test/public-pages-legal-note.spec.ts` | No public page says its own words are unfinished or need a review, one row per page                                                                                                                                                                                        |
+| `test/privacy-words-be.spec.ts`        | Each data kind and company the privacy pages name, one case per row of the owner's 2026-12-22 list; the two pages list the same kinds of health data                                                                                                                       |
 
 ## Operational notes
 

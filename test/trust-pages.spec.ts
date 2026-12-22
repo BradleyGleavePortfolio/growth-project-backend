@@ -240,7 +240,6 @@ describe('Consumer Health Data Privacy Policy (/consumer-health-privacy)', () =>
       'Anthropic',
       'Sentry',
       'PostHog',
-      'Crisp',
       'Resend',
       'Expo',
     ]) {
@@ -323,7 +322,6 @@ describe('Privacy Policy accuracy (/privacy)', () => {
       'Perplexity',
       'PostHog',
       'Sentry',
-      'Crisp',
       'Resend',
       'Expo',
       'Sign in with Apple',
@@ -332,6 +330,8 @@ describe('Privacy Policy accuracy (/privacy)', () => {
       'Health Connect',
       'USDA FoodData Central',
       'Open Food Facts',
+      'Unsplash',
+      'GitHub',
     ]) {
       expect(text).toContain(vendor);
     }
@@ -794,12 +794,12 @@ describe('community and leaderboard disclosure (B-PRIVACY-1, after b#747)', () =
   // PRIVACY-COMMUNITY-NAMES (agent 160, #C6-MEMBER-NAMES / #C6-NAMES-EVERYWHERE).
   const community =
     'Members of the community spaces you join can see your name and the posts, ' +
-    'comments, reactions, shared wins and group messages you choose to share in those spaces. ' +
+    'comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. ' +
     'In most spaces, other members see your first name. ' +
     'If you are in a space open to all of your coach’s clients, your coach’s other clients see ' +
     'your full name: on that space’s member list, next to your posts and comments there and in ' +
     'your coach’s main community feed, and next to your shared wins and leaderboard entry. ' +
-    'You can delete your own posts and shared wins, and you can block another member, so that ' +
+    'You can delete your own posts, photos, voice notes and shared wins, and you can block another member, so that ' +
     'you no longer see each other’s posts, comments or messages. ' +
     'Messages sent directly to your coach are not group messages.';
   const leaderboard =
