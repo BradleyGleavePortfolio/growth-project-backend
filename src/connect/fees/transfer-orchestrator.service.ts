@@ -89,7 +89,10 @@ export function transferFailureCode(err: unknown): string {
 //                                  dispute (no source_transaction: the charge's
 //                                  funds were already transferred once)
 export type SettlementTransferKind =
-  'coach_net' | 'head_coach_split' | 'coach_reinstate' | 'head_coach_reinstate';
+  | 'coach_net'
+  | 'head_coach_split'
+  | 'coach_reinstate'
+  | 'head_coach_reinstate';
 
 export interface SettlementTransferInput {
   settlement_id: string;
