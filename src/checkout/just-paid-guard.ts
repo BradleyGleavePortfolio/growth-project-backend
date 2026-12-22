@@ -10,6 +10,7 @@
 // can buy it after that.
 import { Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { GUEST_TRIAL_INTENT_PREFIX } from '../storefront/guest-trial-intent';
 
 const logger = new Logger('JustPaidGuard');
 
@@ -51,5 +52,46 @@ export async function paidWithinTheHour(
   logger.log(
     `billing.payment_start_already_paid purchase=${paid.id} client=${clientId} package=${packageId}`,
   );
+  return true;
+}
+
+/**
+ * PAY-ONCE-2-BE: did this email pay this package on the web, with its account step still waiting?
+ *
+ * A web payment becomes a purchase only when its account step ends, in one transaction with the row
+ * leaving `paid`. Until then no read of purchases can see it, so a second start read "nothing
+ * bought". Ask this BEFORE any read of purchases: the other way round, an account step that ends
+ * between the two reads is missed by both.
+ *
+ * It holds from the recorded payment until the purchase exists or the payment is refunded. That
+ * includes a row whose account step ran out of tries: the money is with us and a person has to look
+ * (retry_count is only ever raised on a paid row, so a row given up before any payment has 0). A web
+ * trial that ran out of tries charged nothing and never will, so it does not hold.
+ *
+ * Only for an email the person has proven: the emailed code, or the signed-in account.
+ */
+export async function webPaymentWaiting(
+  db: Pick<Prisma.TransactionClient, 'guestCheckout'>,
+  email: string,
+  packageId: string,
+): Promise<boolean> {
+  const waiting = await db.guestCheckout.findFirst({
+    where: {
+      package_id: packageId,
+      guest_email: email.toLowerCase().trim(),
+      OR: [
+        { status: { in: ['paid', 'conversion_failed_retryable'] } },
+        {
+          status: 'conversion_failed_terminal',
+          retry_count: { gt: 0 },
+          NOT: { stripe_payment_intent_id: { startsWith: GUEST_TRIAL_INTENT_PREFIX } },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  if (!waiting) return false;
+  // Ids only, as above.
+  logger.log(`billing.payment_start_web_waiting web_checkout=${waiting.id} package=${packageId}`);
   return true;
 }

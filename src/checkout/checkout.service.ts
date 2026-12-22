@@ -47,7 +47,7 @@ import { inProgress, keyOtherPlan } from './subscription-errors';
 import { errorLabel } from './error-label';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
 import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
-import { paidWithinTheHour } from './just-paid-guard';
+import { paidWithinTheHour, webPaymentWaiting } from './just-paid-guard';
 
 // CheckoutService — Stripe Checkout session minting + ClientPurchase row
 // lifecycle. This is the entry point clients hit to actually buy a package.
@@ -543,7 +543,7 @@ export class CheckoutService {
     });
 
     // PAY-ONCE-BE: before any Stripe call, and before a page opened earlier is handed out again.
-    await this.refuseJustPaid(client.id, pkg);
+    await this.refuseJustPaid(client, pkg);
 
     const customer = await this.ensureCustomer(client.id, client.email, client.name);
     const priceId = await this.ensurePriceForPackage(pkg);
@@ -831,7 +831,7 @@ export class CheckoutService {
         // this coach may still charge (the plans screen keeps one key per package).
         await this.refuseWhileUnclear(client.id, pkg.coach_id, purchaseIdempotencyKey);
         // PAY-ONCE-BE: nor once this package was just paid with another key (order: see below).
-        await this.refuseJustPaid(client.id, pkg);
+        await this.refuseJustPaid(client, pkg);
         // OR-1221-J1 part 2: a new card key under the first answer's own key (below).
         return this.resumeWithFreshKey(
           existing,
@@ -890,7 +890,7 @@ export class CheckoutService {
     await this.refuseWhileUnclear(client.id, coach.id, purchaseIdempotencyKey);
     // PAY-ONCE-BE: the hour after that payment. Always after the read above, never before it: a
     // payment recorded between the two reads would slip past both the other way round.
-    await this.refuseJustPaid(client.id, pkg);
+    await this.refuseJustPaid(client, pkg);
 
     // Reserve the idempotency key BEFORE any Stripe call. The unique
     // constraint on `idempotency_key` is the single-flight gate. The
@@ -1051,10 +1051,19 @@ export class CheckoutService {
     );
   }
 
-  /** PAY-ONCE-BE: 409 when this client paid this one-time package less than an hour ago. */
-  private async refuseJustPaid(clientId: string, pkg: CoachPackage) {
+  /**
+   * PAY-ONCE-BE: 409 when this client paid this one-time package less than an hour ago.
+   * PAY-ONCE-2-BE: the same 409, read first and for any package, while a web payment of this
+   * account's email for it still waits for its account step (it has no purchase to read yet).
+   */
+  private async refuseJustPaid(client: { id: string; email: string }, pkg: CoachPackage) {
+    if (await webPaymentWaiting(this.prisma, client.email, pkg.id)) {
+      throw finishedPaymentReplay('paid');
+    }
     if (isRecurringPackage(pkg)) return;
-    if (await paidWithinTheHour(this.prisma, clientId, pkg.id)) throw finishedPaymentReplay('paid');
+    if (await paidWithinTheHour(this.prisma, client.id, pkg.id)) {
+      throw finishedPaymentReplay('paid');
+    }
   }
 
   /**
