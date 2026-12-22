@@ -205,7 +205,8 @@ describe('B-641-1 — card update link sent comes from the dunning production wr
     // FR-1191R2 (LS-1191R2B B1): no bank try count is recorded, so the row
     // sends the unknown form (the phone shows no "Try n of m").
     expect(item.failed_payment).toMatchObject({ attempt: 0, max_attempts: 0 });
-    expect(item.failed_payment?.last_failure_reason).toBe('card_declined');
+    // COACH-NET-BE item 9: a renewal's saved reason is never quoted as the bank's words.
+    expect(item.failed_payment?.last_failure_reason).toBeNull();
   });
 
   it('dunning v2 off: a failed send (provider error) is not reported as a sent link', async () => {
@@ -296,8 +297,8 @@ describe('B-641-1 with dunning v2 on — the link date is the v2 client email', 
     };
   }
   const linkAt = async (db: StatefulPrisma) =>
-    (await money(db).getAttention(COACH)).items.find((i) => i.kind === 'failed_payment')!.failed_payment
-      ?.card_update_link_sent_at;
+    (await money(db).getAttention(COACH)).items.find((i) => i.kind === 'failed_payment')!
+      .failed_payment?.card_update_link_sent_at;
 
   it('is null before the v2 email goes out, then its sent time', async () => {
     const db = store();
@@ -313,7 +314,11 @@ describe('B-641-1 with dunning v2 on — the link date is the v2 client email', 
     db.state.dunningNoticeDelivery.push(
       delivery({ id: 'push', channel: 'client_push' }),
       delivery({ id: 'failed', status: 'failed', sent_at: null }),
-      delivery({ id: 'old', cycle_key: String(ENTERED.getTime() - 40 * DAY), sent_at: new Date('2026-10-31T10:00:00.000Z') }),
+      delivery({
+        id: 'old',
+        cycle_key: String(ENTERED.getTime() - 40 * DAY),
+        sent_at: new Date('2026-10-31T10:00:00.000Z'),
+      }),
     );
     expect(await linkAt(db)).toBeNull();
   });
