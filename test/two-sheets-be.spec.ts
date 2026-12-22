@@ -57,6 +57,8 @@ const stripeDown = () =>
     'api_connection_error',
   );
 const later = (ms: number) => jest.setSystemTime(new Date(Date.now() + ms));
+/** MONEY-ALERTS-BE: the key of a close asked now. It changes every 15 minutes, as the sweep runs. */
+const closeKey = (id: string) => `close-attempt-${id}-t${Math.floor(Date.now() / (15 * MINUTE))}`;
 
 function world() {
   const prisma = makeFakePrisma();
@@ -257,9 +259,7 @@ describe('TWO-SHEETS-BE - one is paid, the others close', () => {
     await w.pay(K1);
     await w.pay(K1);
     expect(w.row(K1)).toMatchObject(PAID);
-    expect(w.stripe.cancelPaymentIntent.mock.calls).toEqual([
-      ['pi_2', `close-attempt-${w.row(K2).id}`],
-    ]);
+    expect(w.stripe.cancelPaymentIntent.mock.calls).toEqual([['pi_2', closeKey(w.row(K2).id)]]);
     expect(w.row(K2)).toMatchObject(CLOSED);
     expect(await answer(w.open(K2))).toBe('PAYMENT_CHECKOUT_CLOSED');
     expect(alerts()).toHaveLength(0);
@@ -358,7 +358,12 @@ describe('TWO-SHEETS-BE - Stripe decides', () => {
           level: 'error',
           fingerprint: ['one-time-paid-twice', paid_twice_id],
           tags: { code: 'ONE_TIME_PAID_TWICE' },
-          extra: { purchase_id, paid_twice_id },
+          extra: {
+            purchase_id,
+            paid_twice_id,
+            paid_twice_kind: 'purchase',
+            runbook: 'docs/runbooks/money-alerts.md',
+          },
         },
       ],
     ]);
@@ -494,7 +499,12 @@ describe('TWO-SHEETS-BE - the paid purchase never waits on it', () => {
     expect(w.statuses(K1, K2)).toEqual(['paid', 'paid']);
     expect(w.stripe.cancelPaymentIntent).not.toHaveBeenCalled();
     expect(alerts().map((c) => Reflect.get(Object(c[1]), 'extra'))).toEqual([
-      { purchase_id: w.row(K1).id, paid_twice_id: w.row(K2).id },
+      {
+        purchase_id: w.row(K1).id,
+        paid_twice_id: w.row(K2).id,
+        paid_twice_kind: 'purchase',
+        runbook: 'docs/runbooks/money-alerts.md',
+      },
     ]);
   });
 
@@ -536,7 +546,7 @@ describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
       w.objects.set('cs_h', { id: 'cs_h', status, payment_status });
       later(MINUTE);
       await w.pay(K1);
-      const key = ['cs_h', 'close-attempt-hosted'];
+      const key = ['cs_h', closeKey('hosted')];
       expect(w.stripe.expireCheckoutSession.mock.calls).toEqual(status === 'open' ? [key] : []);
       expect(hosted.status).toBe(after);
       expect(alerts()).toHaveLength(count);
@@ -632,9 +642,198 @@ describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
     await converted(w);
     await w.sweep();
     expect(alerts().map((c) => Reflect.get(Object(c[1]), 'extra'))).toEqual([
-      { purchase_id: w.row(K1).id, paid_twice_id },
+      {
+        purchase_id: w.row(K1).id,
+        paid_twice_id,
+        paid_twice_kind: 'web_checkout',
+        runbook: 'docs/runbooks/money-alerts.md',
+      },
     ]);
   });
+});
+
+describe('MONEY-ALERTS-BE - one bad answer from Stripe does not keep a payment open', () => {
+  const DAY = 24 * 60 * MINUTE;
+  const stripeError = () => new StripeConnectApiError('Server error', 500, null, 'api_error');
+  const askedFor = (w: ReturnType<typeof world>) =>
+    w.stripe.cancelPaymentIntent.mock.calls.map((c) => c[0]);
+
+  /**
+   * Stripe keeps its first answer to a key for 24 hours, an error included. `first` says what the
+   * first ask about a payment runs into before Stripe does any work on it.
+   */
+  function savesAnswers(w: ReturnType<typeof world>, first: Record<string, () => Error>) {
+    const met = new Set<string>();
+    for (const name of ['cancelPaymentIntent', 'expireCheckoutSession'] as const) {
+      const work = w.stripe[name].getMockImplementation()!;
+      const saved = new Map<string, { at: number; answer: Promise<Row> }>();
+      w.stripe[name].mockImplementation((id, key) => {
+        const hit = saved.get(key);
+        if (hit && Date.now() - hit.at < DAY) return hit.answer;
+        const fails = first[id] && !met.has(id);
+        met.add(id);
+        const answer = fails ? Promise.reject<Row>(first[id]()) : work(id, key);
+        answer.catch(() => undefined);
+        saved.set(key, { at: Date.now(), answer });
+        return answer;
+      });
+    }
+  }
+
+  /** Clients who each paid on one phone and still have a sheet open: what a sweep finds, in order. */
+  async function waiting(count: number) {
+    const w = world();
+    await w.open(K1);
+    const open: Row[] = [];
+    for (let n = 1; n <= count; n += 1) {
+      const client = { client_user_id: `client-w${n}` };
+      const pi = (id: string) => ({ stripe_checkout_session_id: id, stripe_payment_intent_id: id });
+      w.objects.set(`pi_w${n}`, { id: `pi_w${n}`, status: 'requires_payment_method' });
+      later(1);
+      open.push(w.seed(`open-${n}`, { ...client, ...pi(`pi_w${n}`) }));
+      later(1);
+      w.seed(`paid-${n}`, { ...client, ...pi(`pi_p${n}`), ...PAID });
+      later(1);
+      await w.activated({ id: `paid-${n}` });
+    }
+    const reads = () =>
+      w.stripe.retrievePaymentIntent.mock.calls.filter(([id]) => id.startsWith('pi_w'));
+    const looked = () => w.prisma.purchaseFanout.findUnique.mock.calls.map((c: Row) => c[0]);
+    return { ...w, w, open, reads, looked, left: () => open.map((r) => r.status) };
+  }
+
+  it.each(['card sheet', 'hosted checkout'])(
+    'k1 one 500 on the close of a %s: the next sweep closes it, 15 minutes later and not a day later',
+    async (form) => {
+      const w = await twoSheets();
+      const ids = { stripe_checkout_session_id: 'cs_h', stripe_payment_intent_id: null };
+      const other = form === 'card sheet' ? w.row(K2) : w.seed('hosted', ids);
+      w.objects.set('cs_h', { id: 'cs_h', status: 'open', payment_status: 'unpaid' });
+      savesAnswers(w, { pi_2: stripeError, cs_h: stripeError });
+      later(1);
+      await w.pay(K1);
+      expect(other.status).toBe('pending');
+      later(15 * MINUTE);
+      await w.sweep();
+      expect(other).toMatchObject(CLOSED);
+      expect(alerts()).toHaveLength(0);
+    },
+  );
+
+  it('k2 a close refused as processing, then the card is declined: the next sweep closes it', async () => {
+    const w = await twoSheets();
+    savesAnswers(w, {
+      pi_2: () => {
+        w.card(K2, 'processing');
+        return refused('processing');
+      },
+    });
+    await w.pay(K1);
+    expect(w.row(K2).status).toBe('pending');
+    w.card(K2, 'requires_payment_method');
+    later(15 * MINUTE);
+    await w.sweep();
+    expect(w.row(K2)).toMatchObject(CLOSED);
+  });
+
+  it('k3 another closer cancels it between our read and our ask: the refused second cancel ends the row and alerts nobody', async () => {
+    const w = await twoSheets();
+    savesAnswers(w, {
+      pi_2: () => {
+        w.card(K2, 'canceled');
+        return refused('canceled');
+      },
+    });
+    await w.pay(K1);
+    expect(askedFor(w)).toEqual(['pi_2']);
+    expect(w.row(K2)).toMatchObject(CLOSED);
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it('k4 closes that fail with a 500 hold back nobody: the clients behind them close in the same sweep, the failed ones in the next', async () => {
+    const all = await waiting(4);
+    savesAnswers(all.w, { pi_w1: stripeError, pi_w2: stripeError, pi_w3: stripeError });
+    await all.sweep();
+    expect(all.left()).toEqual(['pending', 'pending', 'pending', 'expired']);
+    expect(told('CLOSE_OTHER_ATTEMPT_DEFERRED')).toEqual(
+      [1, 2, 3].map((n) => expect.stringContaining(`purchase=paid-${n} attempt=open-${n} reason=`)),
+    );
+    later(15 * MINUTE);
+    await all.sweep();
+    expect(all.left()).toEqual(Array(4).fill('expired'));
+  });
+
+  it('k5 a payment Stripe cannot read now and then does not end the sweep: only two in a row do', async () => {
+    const all = await waiting(5);
+    const read = all.stripe.retrievePaymentIntent.getMockImplementation()!;
+    all.stripe.retrievePaymentIntent.mockImplementation(async (id) => {
+      if (['pi_w1', 'pi_w3', 'pi_w5'].includes(id)) throw stripeDown();
+      return read(id);
+    });
+    await all.sweep();
+    expect(all.left()).toEqual(['pending', 'expired', 'pending', 'expired', 'pending']);
+  });
+
+  it('k6 an outage ends the sweep after two payments, the clients in between with nothing open do not hide it, and the sweep after it closes them all', async () => {
+    const all = await waiting(5);
+    all.open[1].status = 'expired'; // client 2 has nothing open: Stripe is not asked about it
+    const read = all.stripe.retrievePaymentIntent.getMockImplementation()!;
+    all.stripe.retrievePaymentIntent.mockImplementation(async () => {
+      throw stripeDown();
+    });
+    await all.sweep();
+    expect(all.reads().map((c) => c[0])).toEqual(['pi_w1', 'pi_w3']);
+    expect(all.looked()).toHaveLength(3); // nor is our database read for the ones behind
+    all.stripe.retrievePaymentIntent.mockImplementation(read);
+    later(15 * MINUTE);
+    await all.sweep();
+    expect(all.left()).toEqual(Array(5).fill('expired'));
+  });
+
+  it('k7 our database gone in the middle of the sweep ends it the same way', async () => {
+    const all = await waiting(4);
+    all.prisma.purchaseFanout.findUnique.mockRejectedValue(new Error('database gone'));
+    await expect(all.sweep()).resolves.toMatchObject({ failed: 0 });
+    expect(all.looked()).toHaveLength(2);
+    expect(all.reads()).toHaveLength(0);
+  });
+
+  it('n1 the time budget runs out during one close: the next payment in the list is not started', async () => {
+    const all = await waiting(2);
+    const deadlineAt = Date.now() + MINUTE;
+    const read = all.stripe.retrievePaymentIntent.getMockImplementation()!;
+    all.stripe.retrievePaymentIntent.mockImplementation(async (id) => {
+      later(2 * MINUTE);
+      return read(id);
+    });
+    await all.sweep({ deadlineAt });
+    expect(all.left()).toEqual(['expired', 'pending']);
+    expect(all.looked()).toEqual([expect.objectContaining({ where: { purchase_id: 'paid-1' } })]);
+  });
+
+  it('n2 the first of two payments is already refunded when the second is recorded: nobody is told to refund again', async () => {
+    const w = await twoSheets();
+    await w.record(K1);
+    const second = await w.record(K2);
+    Object.assign(w.row(K1), { status: 'refunded', entitlement_active: false });
+    await second();
+    await w.sweep();
+    expect(w.statuses(K1, K2)).toEqual(['refunded', 'paid']);
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it.each([
+    [71, 'expired'],
+    [73, 'pending'],
+  ])(
+    'n3 a payment left open is tried for 3 days: %i hours later it reads %s',
+    async (hours, end) => {
+      const all = await waiting(1);
+      later(hours * 60 * MINUTE);
+      await all.sweep();
+      expect(all.left()).toEqual([end]);
+    },
+  );
 });
 
 describe('TWO-SHEETS-BE - the two Stripe calls', () => {

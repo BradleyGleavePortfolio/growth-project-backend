@@ -1,8 +1,22 @@
 // B-AIB3-126 — contraindication substitutions (plan section 2) and the bounds pass for the per-client program generator.
-// Pure data + pure functions. The "loads" table mirrors b#809 training-safety.constants.ts CONTRAINDICATIONS (same seed ids
-// and name patterns); follow-up AIB-3b folds the two into one file once b#809 merges.
+// Pure data + pure functions. Which exercise loads which area is on the rows of our list (training-safety.constants.ts reads it).
 import { INJURY_AREAS } from '../../../onboarding/consultation-answers';
-import { SEED_EXERCISES } from '../../../exercise-library/seed-catalog';
+import {
+  type ListExercise,
+  SEED_EXERCISES,
+  findSeedById,
+  rowsAskedFor,
+} from '../../../exercise-library/seed-catalog';
+import { type PlanExerciseUnitValue, unitOf } from '../../../workout-builder/plan-exercise-fields';
+import {
+  SECONDS_PER_REP,
+  areasByName,
+  builderMayPick,
+  contraindicatedAreas,
+  injuryRowOf,
+  listRowOf,
+} from './training-safety.constants';
+import { muscleOfRow } from './week-limits';
 
 export type InjuryAreaV2 = (typeof INJURY_AREAS)[number];
 type LoadedArea = Exclude<InjuryAreaV2, 'other'>;
@@ -11,19 +25,12 @@ export interface NamedExercise {
   name: string;
 }
 
-const AREA_LOADS: Record<LoadedArea, { ids: readonly string[]; name: RegExp }> = {
-  knee: { ids: ['seed:legs-001', 'seed:legs-002', 'seed:legs-005', 'seed:legs-006', 'seed:legs-009', 'seed:cardio-004', 'seed:cardio-006'], name: /squat|lunge|leg extension|jump|burpee|plyo/i },
-  lower_back: { ids: ['seed:pull-010', 'seed:legs-001', 'seed:legs-003'], name: /deadlift|good morning|back squat|sit[- ]?up/i },
-  shoulder: { ids: ['seed:push-004', 'seed:push-005', 'seed:push-009'], name: /overhead press|shoulder press|military press|upright row|\bdips?\b|behind[- ]the[- ]neck/i },
-  elbow_wrist: { ids: ['seed:push-008', 'seed:pull-007'], name: /skull ?crusher|barbell curl|wrist extension/i },
-  hip: { ids: ['seed:legs-001', 'seed:legs-002', 'seed:legs-004'], name: /back squat|front squat|deep squat|leg press/i },
-  ankle_foot: { ids: ['seed:cardio-001', 'seed:cardio-004', 'seed:cardio-006'], name: /jump|\brun\b|running|sprint|burpee|hop|plyo/i },
-  upper_back_neck: { ids: [], name: /shrug|overhead carry/i },
-};
-
 // Per area: first rule whose pattern matches the dropped exercise wins; its seed ids are tried in order and the first one that
 // loads none of the client's areas is used. The last rule of each area is the catch-all.
-export const SUBSTITUTIONS: Record<LoadedArea, ReadonlyArray<{ when: RegExp; use: readonly string[] }>> = {
+export const SUBSTITUTIONS: Record<
+  LoadedArea,
+  ReadonlyArray<{ when: RegExp; use: readonly string[] }>
+> = {
   knee: [
     { when: /jump|burpee|plyo|hop/i, use: ['seed:cardio-002', 'seed:cardio-003'] },
     { when: /leg extension/i, use: ['seed:legs-008', 'seed:legs-007'] },
@@ -39,23 +46,32 @@ export const SUBSTITUTIONS: Record<LoadedArea, ReadonlyArray<{ when: RegExp; use
     { when: /upright row|shrug/i, use: ['seed:pull-006', 'seed:pull-009'] },
     { when: /./, use: ['seed:push-002', 'seed:push-003'] },
   ],
-  elbow_wrist: [{ when: /curl/i, use: ['seed:pull-008'] }, { when: /./, use: ['seed:push-007'] }],
+  elbow_wrist: [
+    { when: /curl/i, use: ['seed:pull-008'] },
+    { when: /./, use: ['seed:push-007'] },
+  ],
   hip: [{ when: /./, use: ['seed:legs-009', 'seed:legs-008'] }],
   ankle_foot: [{ when: /./, use: ['seed:cardio-002', 'seed:cardio-003'] }],
   upper_back_neck: [{ when: /./, use: ['seed:pull-006', 'seed:pull-009'] }],
 };
 
-const SEED_BY_ID = new Map(SEED_EXERCISES.map((e) => [e.id, e]));
 const SEED_BY_NAME = new Map(SEED_EXERCISES.map((e) => [e.name.trim().toLowerCase(), e]));
 
 /** Seed catalog row for a library id or an exact (case-insensitive) exercise name; null when neither matches. */
-export function seedExerciseFor(idOrName: string): { id: string; name: string; bodyPart: string; target: string } | null {
-  return SEED_BY_ID.get(idOrName) ?? SEED_BY_NAME.get(idOrName.trim().toLowerCase()) ?? null;
+export function seedExerciseFor(
+  idOrName: string,
+): { id: string; name: string; bodyPart: string; target: string } | null {
+  return findSeedById(idOrName) ?? SEED_BY_NAME.get(idOrName.trim().toLowerCase()) ?? null;
 }
 
 const AREA_KEYWORDS: ReadonlyArray<[RegExp, InjuryAreaV2]> = [
-  [/knee/i, 'knee'], [/neck|upper back/i, 'upper_back_neck'], [/back|spine/i, 'lower_back'], [/shoulder/i, 'shoulder'],
-  [/elbow|wrist/i, 'elbow_wrist'], [/hip/i, 'hip'], [/ankle|foot|feet/i, 'ankle_foot'],
+  [/knee/i, 'knee'],
+  [/neck|upper back/i, 'upper_back_neck'],
+  [/back|spine/i, 'lower_back'],
+  [/shoulder/i, 'shoulder'],
+  [/elbow|wrist/i, 'elbow_wrist'],
+  [/hip/i, 'hip'],
+  [/ankle|foot|feet/i, 'ankle_foot'],
 ];
 
 /** Profile injuries -> area enums. Consultation writes enums; an older free-text entry maps by keyword, else `other`. */
@@ -72,28 +88,66 @@ export function toInjuryAreas(values: readonly unknown[] | null | undefined): In
   return [...out];
 }
 
-/** Injury areas (of the client's) that the exercise loads. `other` never auto-drops. */
-export function loadedAreas(exercise: NamedExercise, injuries: readonly InjuryAreaV2[]): LoadedArea[] {
-  return injuries.filter(
-    (a): a is LoadedArea => a !== 'other' && (AREA_LOADS[a].ids.includes(exercise.id) || AREA_LOADS[a].name.test(exercise.name)),
-  );
-}
+/** Injury areas (of the client's) that the exercise loads: the same answer as the builder inside a workout gets. */
+export const loadedAreas = contraindicatedAreas;
 
-/** A library exercise that replaces `exercise`, loads none of the client's areas and is not in `avoid`; null when none is left. */
-export function substituteFor(exercise: NamedExercise, injuries: readonly InjuryAreaV2[], avoid: ReadonlySet<string> = new Set()): NamedExercise | null {
-  for (const area of loadedAreas(exercise, injuries)) {
-    const rule = SUBSTITUTIONS[area].find((r) => r.when.test(exercise.name)) ?? SUBSTITUTIONS[area][SUBSTITUTIONS[area].length - 1];
-    for (const id of rule.use) {
-      const seed = SEED_BY_ID.get(id);
-      if (seed && seed.id !== exercise.id && !avoid.has(seed.id) && loadedAreas(seed, injuries).length === 0) return { id: seed.id, name: seed.name };
-    }
-  }
-  return null;
+/** What a swap keeps: the muscle the row counts for; cardio for cardio; the same stretch for mobility. */
+const kindOf = (row: ListExercise): string =>
+  muscleOfRow(row) ?? (row.bodyPart === 'cardio' ? 'cardio' : `mobility ${row.target}`);
+
+/**
+ * A row of our list to put in place of `exercise`: loads none of the client's areas, may be picked at the client's level, and is
+ * not in `avoid`. Null when the exercise can stay, or when nothing is left.
+ */
+export function substituteFor(
+  exercise: NamedExercise,
+  injuries: readonly InjuryAreaV2[],
+  avoid: ReadonlySet<string> = new Set(),
+  experience: string | null = null,
+): NamedExercise | null {
+  const areas = loadedAreas(exercise, injuries);
+  if (areas.length === 0 && builderMayPick(exercise, experience)) return null;
+  const own = injuryRowOf(exercise);
+  const fits = (row: ListExercise | null): row is ListExercise =>
+    row !== null &&
+    row.id !== own?.id &&
+    !avoid.has(row.id) &&
+    loadedAreas(row, injuries).length === 0 &&
+    builderMayPick(row, experience);
+  const fromTable = () =>
+    areas
+      .flatMap(
+        (area) =>
+          (
+            SUBSTITUTIONS[area].find((r) => r.when.test(exercise.name)) ??
+            SUBSTITUTIONS[area][SUBSTITUTIONS[area].length - 1]
+          ).use,
+      )
+      .map(findSeedById)
+      .find(fits);
+  // The best ranked row for the same muscle: the same equipment first, then body weight.
+  const sameMuscle = () => {
+    const rows = own
+      ? SEED_EXERCISES.filter((row) => kindOf(row) === kindOf(own) && fits(row))
+      : [];
+    return (
+      rows.find((r) => r.equipment === own?.equipment) ??
+      rows.find((r) => r.equipment === 'body weight') ??
+      rows[0]
+    );
+  };
+  // The table is written for the exercises the name rules catch. One that only our list flags is swapped for its muscle.
+  const sub =
+    areasByName(exercise.name, areas).length > 0
+      ? (fromTable() ?? sameMuscle())
+      : (sameMuscle() ?? fromTable());
+  return sub ? { id: sub.id, name: sub.name } : null;
 }
 
 const AVOID_LABEL: Record<LoadedArea, string> = {
   knee: 'loaded deep knee flexion and impact (squats, lunges, leg extension, jumps)',
-  lower_back: 'loaded spinal flexion and axial load (deadlifts, good mornings, back squat, sit-ups)',
+  lower_back:
+    'loaded spinal flexion and axial load (deadlifts, good mornings, back squat, sit-ups)',
   shoulder: 'overhead pressing, upright rows, dips and behind-the-neck work',
   elbow_wrist: 'skull crushers, heavy barbell curls and loaded wrist extension',
   hip: 'deep loaded hip flexion (deep squats, leg press)',
@@ -106,20 +160,42 @@ export function substitutionGuide(injuries: readonly InjuryAreaV2[]): string[] {
   return injuries
     .filter((a): a is LoadedArea => a !== 'other')
     .map((a) => {
-      const swaps = [...new Set(SUBSTITUTIONS[a].flatMap((r) => r.use))].map((id) => SEED_BY_ID.get(id)?.name).filter(Boolean);
+      const swaps = [...new Set(SUBSTITUTIONS[a].flatMap((r) => r.use))]
+        .map((id) => findSeedById(id)?.name)
+        .filter(Boolean);
       return `${a}: avoid ${AVOID_LABEL[a]}; swap to ${swaps.join(', ')}`;
     });
 }
 
 // Plan section 2 hard bounds, as applied to the per-client multi-week generator (reps and timed work share one column there).
-export const PROGRAM_BOUNDS = { setsMin: 1, setsMax: 10, repsOrSecondsMax: 3_600, restMax: 600, exercisesPerDayMax: 14, notesMax: 200, loadOverLastMax: 1.05 } as const;
+export const PROGRAM_BOUNDS = {
+  setsMin: 1,
+  setsMax: 10,
+  repsOrSecondsMax: 3_600,
+  restMax: 600,
+  exercisesPerDayMax: 14,
+  notesMax: 200,
+  loadOverLastMax: 1.05,
+} as const;
 
 export interface ProgramRowLike {
-  exercise_external_id: string; name: string; sets: number; reps_or_duration_seconds: number;
-  weight_lbs?: number | null; rest_seconds?: number | null; notes?: string | null;
+  exercise_external_id: string;
+  name: string;
+  sets: number;
+  reps_or_duration_seconds: number;
+  weight_lbs?: number | null;
+  rest_seconds?: number | null;
+  notes?: string | null;
+  unit?: PlanExerciseUnitValue;
 }
 type AreaRow = { name: string; area: string };
-export interface ProgramSafetyReport { substituted: Array<{ from: string; to: string; area: string }>; removed: AreaRow[]; kept: AreaRow[] }
+export interface ProgramSafetyReport {
+  substituted: Array<{ from: string; to: string; area: string }>;
+  removed: AreaRow[];
+  kept: AreaRow[];
+  /** Exercises an automatic builder may not pick for this client, and what stands there now (null: left out). */
+  notPicked: Array<{ from: string; to: string | null; why: 'advanced' | 'coach_only' }>;
+}
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
 const KEEP_WORD = /\b(keep|include|add|use|still|want|incorporate|program)\b/;
@@ -135,7 +211,10 @@ const CLAUSE_BREAK = /[.;,!?\n]|\bbut\b/;
  */
 export function coachAskedToKeep(coachText: string, name: string): boolean {
   // iOS Smart Punctuation types a curly apostrophe; normalise it so "Don’t include ..." reads as a negation.
-  const [text, n] = [coachText.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"), name.trim().toLowerCase()];
+  const [text, n] = [
+    coachText.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'"),
+    name.trim().toLowerCase(),
+  ];
   if (n.length < 3) return false;
   for (let i = text.indexOf(n); i >= 0; i = text.indexOf(n, i + 1)) {
     const before = text.slice(0, i).split(CLAUSE_BREAK).pop() ?? '';
@@ -146,44 +225,89 @@ export function coachAskedToKeep(coachText: string, name: string): boolean {
   return false;
 }
 
+/** Puts a row of our list in the place of a program row. A timed exercise never lands in a row of reps. */
+function swapInto(row: ProgramRowLike, sub: NamedExercise, notes: string | null): void {
+  row.exercise_external_id = sub.id;
+  row.name = sub.name;
+  row.weight_lbs = null;
+  row.notes = notes;
+  if (findSeedById(sub.id)?.unit === 'seconds' && unitOf(row) === 'reps') {
+    row.unit = 'seconds';
+    row.reps_or_duration_seconds *= SECONDS_PER_REP;
+  }
+}
+
 /**
- * Server-side pass over generated program days: swap any exercise that loads a client injury area (unless the coach clearly
- * asked to keep it), drop it when no safe swap exists, clamp sets / reps / rest / notes to the hard bounds, cap exercises
+ * Server-side pass over generated program days: swap any exercise that loads a client injury area, or that an automatic builder
+ * may not pick at the client's level (unless the coach asked for it: clearly for an injury, by name for the level), drop it when no safe swap exists, clamp sets / reps / rest / notes to the hard bounds, cap exercises
  * per day, and keep a load only when the client has logged that exercise (at most 105% of the last logged weight).
  */
 export function applyProgramSafety(
   days: Array<{ exercises: ProgramRowLike[] }>,
-  opts: { injuries: readonly InjuryAreaV2[]; coachText: string; lastWeightById: ReadonlyMap<string, number> },
+  opts: {
+    injuries: readonly InjuryAreaV2[];
+    coachText: string;
+    lastWeightById: ReadonlyMap<string, number>;
+    experience?: string | null;
+  },
 ): ProgramSafetyReport {
-  const report: ProgramSafetyReport = { substituted: [], removed: [], kept: [] };
+  const report: ProgramSafetyReport = { substituted: [], removed: [], kept: [], notPicked: [] };
+  const experience = opts.experience ?? null;
+  const asked = rowsAskedFor(opts.coachText);
   for (const day of days) {
     const kept: ProgramRowLike[] = [];
-    const used = new Set(day.exercises.map((r) => seedExerciseFor(r.exercise_external_id)?.id ?? seedExerciseFor(r.name)?.id ?? r.exercise_external_id));
+    const used = new Set(
+      day.exercises.map(
+        (r) =>
+          listRowOf({ id: r.exercise_external_id, name: r.name })?.id ?? r.exercise_external_id,
+      ),
+    );
     for (const row of day.exercises) {
       const ex = { id: row.exercise_external_id, name: row.name || row.exercise_external_id };
       const areas = loadedAreas(ex, opts.injuries);
-      if (areas.length > 0 && coachAskedToKeep(opts.coachText, ex.name)) report.kept.push({ name: ex.name, area: areas[0] });
-      else if (areas.length > 0) {
-        const sub = substituteFor(ex, opts.injuries, used); // no duplicate swaps within one day
-        if (!sub) {
-          report.removed.push({ name: ex.name, area: areas[0] });
-          continue;
-        }
+      const listed = listRowOf(ex);
+      if (areas.length > 0 && coachAskedToKeep(opts.coachText, ex.name))
+        report.kept.push({ name: ex.name, area: areas[0] });
+      else if (
+        areas.length > 0 ||
+        (!builderMayPick(ex, experience) && !(listed && asked.has(listed.id)))
+      ) {
+        const sub = substituteFor(ex, opts.injuries, used, experience); // no duplicate swaps within one day
+        if (areas.length === 0)
+          report.notPicked.push({
+            from: ex.name,
+            to: sub?.name ?? null,
+            why: listed?.coach_only ? 'coach_only' : 'advanced',
+          });
+        else if (sub) report.substituted.push({ from: ex.name, to: sub.name, area: areas[0] });
+        else report.removed.push({ name: ex.name, area: areas[0] });
+        if (!sub) continue;
         used.add(sub.id);
-        report.substituted.push({ from: ex.name, to: sub.name, area: areas[0] });
-        row.exercise_external_id = sub.id;
-        row.name = sub.name;
-        row.weight_lbs = null;
-        row.notes = `Swapped from ${ex.name} for the ${areas[0].replace(/_/g, ' ')} limitation.`;
+        swapInto(
+          row,
+          sub,
+          areas.length > 0
+            ? `Swapped from ${ex.name} for the ${areas[0].replace(/_/g, ' ')} limitation.`
+            : null,
+        );
       }
       row.sets = clamp(row.sets, PROGRAM_BOUNDS.setsMin, PROGRAM_BOUNDS.setsMax);
-      row.reps_or_duration_seconds = clamp(row.reps_or_duration_seconds, 1, PROGRAM_BOUNDS.repsOrSecondsMax);
-      if (row.rest_seconds != null) row.rest_seconds = clamp(row.rest_seconds, 0, PROGRAM_BOUNDS.restMax);
+      row.reps_or_duration_seconds = clamp(
+        row.reps_or_duration_seconds,
+        1,
+        PROGRAM_BOUNDS.repsOrSecondsMax,
+      );
+      if (row.rest_seconds != null)
+        row.rest_seconds = clamp(row.rest_seconds, 0, PROGRAM_BOUNDS.restMax);
       if (row.notes) row.notes = row.notes.slice(0, PROGRAM_BOUNDS.notesMax);
       if (row.weight_lbs != null) {
-        const seedId = seedExerciseFor(row.exercise_external_id)?.id ?? seedExerciseFor(row.name)?.id;
+        const seedId =
+          seedExerciseFor(row.exercise_external_id)?.id ?? seedExerciseFor(row.name)?.id;
         const last = seedId ? opts.lastWeightById.get(seedId) : undefined;
-        row.weight_lbs = last && last > 0 ? Math.min(row.weight_lbs, Math.round(last * PROGRAM_BOUNDS.loadOverLastMax)) : null;
+        row.weight_lbs =
+          last && last > 0
+            ? Math.min(row.weight_lbs, Math.round(last * PROGRAM_BOUNDS.loadOverLastMax))
+            : null;
       }
       kept.push(row);
     }
