@@ -151,7 +151,13 @@ async function community(name: string) {
 
 async function clientScreens(name: string) {
   const client = person(name, { profile: null, archived_at: AT });
-  const coach = make(CoachService, db(users(client)), { write: async () => undefined });
+  // A weight up on each of three days, newest first, and no workout.
+  const weighIns = [182, 181, 180].map((weight_lbs) => ({ user_id: 'cl1', date: AT, weight_lbs }));
+  const coach = make(
+    CoachService,
+    db({ ...users(client), weightLog: { findMany: async () => weighIns } }),
+    { write: async () => undefined },
+  );
   const alert = { id: 'a1', client_id: 'cl1', alert_type: 'roman_crisis_reply', created_at: AT };
   const message = { id: 'm1', sender_id: 'cl1', client_id: 'cl1', body: 'Hello', created_at: AT };
   const streak = { id: 's1', user_id: 'cl1', value: 9, recorded_at: AT };
@@ -200,7 +206,7 @@ async function joiningAndBooking(name: string) {
   );
   const actor = stub<Parameters<SchedulingAccessService['listBookableCoaches']>[0]>(person(name));
   return {
-    invitePage: /<h1>(.*?)<\/h1>/.exec(page)?.[1],
+    invitePage: [/<h1>(.*?)<\/h1>/, /<title>.* (\S+ \S+)<\/title>/].map((re) => re.exec(page)?.[1]),
     codeCard: (await make(CoachCodeLookupService, db(users(coach))).coachCard('co1'))?.name,
     coachesToBook: pick(
       await make(SchedulingAccessService, db(users(coach))).listBookableCoaches(actor),
@@ -258,7 +264,10 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
       clientList: ['Client'],
       archived: 'Client',
       summary: 'Client',
-      alerts: ['Client: Your client has not logged a workout in 5+ days'],
+      alerts: [
+        'Client: Your client weight has increased 3+ consecutive days',
+        'Client: Your client has not logged a workout in 5+ days',
+      ],
       attention: ['Client'],
       atRisk: ['Client'],
       streaks: ['Client'],
@@ -270,7 +279,10 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
       clientList: ['Sam Lee'],
       archived: 'Sam Lee',
       summary: 'Sam Lee',
-      alerts: ['Sam Lee: Sam Lee has not logged a workout in 5+ days'],
+      alerts: [
+        'Sam Lee: Sam Lee weight has increased 3+ consecutive days',
+        'Sam Lee: Sam Lee has not logged a workout in 5+ days',
+      ],
       attention: ['Sam Lee'],
       atRisk: ['Sam Lee'],
       streaks: ['Sam Lee'],
@@ -283,13 +295,13 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
     'joining and booking',
     joiningAndBooking,
     {
-      invitePage: "Your coach's coaching",
+      invitePage: ["Your coach's coaching", 'Your coach'],
       codeCard: 'Your coach',
       coachesToBook: ['Your coach'],
       session: [null, null],
     },
     {
-      invitePage: "Sam Lee's coaching",
+      invitePage: ["Sam Lee's coaching", 'Sam Lee'],
       codeCard: 'Sam Lee',
       coachesToBook: ['Sam Lee'],
       session: ['Sam Lee', 'Sam Lee'],

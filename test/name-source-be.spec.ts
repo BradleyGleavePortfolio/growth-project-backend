@@ -4,6 +4,7 @@ import {
   mintSignupAttemptMarker,
   SIGNUP_ATTEMPT_METADATA_KEY,
 } from '../src/auth/auth.service';
+import { isAddressName } from '../src/common/person-name';
 
 // NAME-SOURCE-BE (#ALM-E132, #ALM-E143, ledger ctx#559): the server never saves an email address, or the
 // address's part before the at sign, as a person's name. User.name is shown to other people (chat pushes,
@@ -234,5 +235,21 @@ describe('NAME-SOURCE-BE: the adoption of an unfinished email sign-up', () => {
 
   it('(e) a real name is saved, trimmed', async () => {
     expect((await adopt(' Jo Smith ')).name).toBe('Jo Smith');
+  });
+});
+
+// The phone's isAddressName keeps the same table; the two rules must answer alike.
+describe('NAME-SOURCE-BE: the one rule for a name that is only an address', () => {
+  it.each([
+    ['jo@localhost', 'jo@localhost', true],
+    [' JO@LOCALHOST ', 'jo@localhost', true],
+    ['jo', 'jo@localhost', true],
+    ['Jo', 'jo@localhost', false],
+    ['call jo@example.org', 'sam@example.org', true],
+    ['Jo @ TGP', 'jo@example.org', false],
+    ['jo', null, false],
+    ['', 'jo@example.org', false],
+  ])('%j for the account %j: %s', (name, email, answer) => {
+    expect(isAddressName(name, email)).toBe(answer);
   });
 });
