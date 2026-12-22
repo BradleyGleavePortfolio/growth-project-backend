@@ -172,6 +172,20 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
         amount: 99,
         clientId: who,
       });
+      // The crisis alert to staff names nobody; staff keep it, and its push.
+      const alert = { type: 'community_crisis_text', poster_id: who };
+      const crisis = await note(K, 'coach_alert', 'A message may need help', alert);
+      const crisisPush = await push(
+        K,
+        'coach_alert',
+        'Open TGP',
+        {},
+        `community_crisis:${who}:day`,
+      );
+      const draft = await prisma.aiActionDraft.create({
+        data: { capability: 'draft.note', payload: {}, subject_user_id: who },
+      });
+      await note(M, 'meal_plan_assigned', `Same plan as ${DANA}`, { aiDraftId: draft.id });
       await push(
         M,
         'community_mention',
@@ -191,7 +205,7 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
         data: { coach_id: K, brief_date, brief_context: { client: { user_id: who, name: DANA } } },
       });
       await push(K, 'coach_brief', `${DANA} is on a streak`, {}, `coach_brief:${K}:${brief_date}`);
-      return { plan, moved, paid };
+      return { plan, moved, paid, crisis, crisisPush };
     };
 
     let dana: Awaited<ReturnType<typeof namesClient>>;
@@ -422,7 +436,7 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
         expect(await holding(DANA)).toEqual(secondDanaRows);
       });
 
-      it('the money rows keep their amount and date and lose only the name', async () => {
+      it('the money rows keep their amount and date and lose only the name; the crisis alert stays', async () => {
         const row = (id: string) => prisma.notification.findUnique({ where: { id } });
         expect(await row(dana.plan.id)).toEqual({
           ...dana.plan,
@@ -433,6 +447,9 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
           body: 'Deleted user has moved to another coach.',
         });
         expect(await row(dana.paid.id)).toEqual(dana.paid);
+        expect(await row(dana.crisis.id)).toEqual(dana.crisis);
+        const pushRow = { where: { id: dana.crisisPush.id } };
+        expect(await prisma.pushOutbox.findUnique(pushRow)).toEqual(dana.crisisPush);
       });
 
       it('a second run changes nothing, and the nightly run takes a row that came in late', async () => {

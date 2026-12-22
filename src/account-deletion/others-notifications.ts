@@ -35,7 +35,7 @@ export async function eraseFromOthersNotifications(db: Db, userIds: string[]): P
     DELETE FROM "Notification" n
      WHERE n."user_id" <> ALL(${userIds}::text[])
        AND n."kind" <> ALL(${kept}::text[])
-       AND n."payload"->>'type' IS DISTINCT FROM ${COMMUNITY_CRISIS_ALERT_KEY}
+       AND COALESCE(n."payload"->>'type', '') <> ${COMMUNITY_CRISIS_ALERT_KEY}
        AND (concat_ws(' ', n."payload"::text, n."deep_link") LIKE ANY(${holdsId}::text[])
          OR n."payload"->>'sessionId' IN (
               SELECT s."id" FROM "CoachingSession" s
