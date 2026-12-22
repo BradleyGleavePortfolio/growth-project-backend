@@ -253,6 +253,16 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** Three payments can be recorded in six orders. */
+const ORDERS = [
+  [K1, K2, K3],
+  [K1, K3, K2],
+  [K2, K1, K3],
+  [K2, K3, K1],
+  [K3, K1, K2],
+  [K3, K2, K1],
+] as const;
+
 describe('TWO-SHEETS-BE - one is paid, the others close', () => {
   it('s1 two sheets, one paid: the other payment is canceled at Stripe, its row ends without credentials, and its key answers PAYMENT_CHECKOUT_CLOSED; the same event again changes nothing', async () => {
     const w = await twoSheets();
@@ -529,6 +539,83 @@ describe('TWO-SHEETS-BE - the paid purchase never waits on it', () => {
     w.prisma.purchaseFanout.findMany.mockRejectedValue(new Error('database gone'));
     await expect(w.sweep()).resolves.toMatchObject({ attempted: 0, failed: 0 });
   });
+
+  // MONEY-ALERTS-2-BE: Stripe waits for our answer here, so the close has 10 seconds.
+  it('p6 Stripe reads but never answers a cancel: right after a payment only one is waited for', async () => {
+    const w = world();
+    for (const key of [K1, K2, K3, K4]) await w.open(key);
+    later(MINUTE);
+    w.stripe.cancelPaymentIntent.mockImplementation(async () => {
+      later(10_000);
+      throw stripeDown();
+    });
+    const run = await w.record(K1);
+    const before = Date.now();
+    await run();
+    expect(Date.now() - before).toBeLessThanOrEqual(20_000);
+  });
+
+  it('p7 Stripe answers every cancel, 4 seconds each: no new one starts after 10 seconds, and the sweep closes the rest', async () => {
+    const w = world();
+    const others = [K2, K3, K4, 'key-5', 'key-6'];
+    for (const key of [K1, ...others]) await w.open(key);
+    later(MINUTE);
+    const cancel = w.stripe.cancelPaymentIntent.getMockImplementation()!;
+    w.stripe.cancelPaymentIntent.mockImplementation(async (id, key) => {
+      later(4_000);
+      return cancel(id, key);
+    });
+    const run = await w.record(K1);
+    const before = Date.now();
+    await run();
+    expect(Date.now() - before).toBe(12_000);
+    expect(w.statuses(...others).filter((s) => s === 'pending')).toHaveLength(2);
+    later(15 * MINUTE);
+    await w.sweep();
+    expect(w.statuses(K1, ...others)).toEqual(['paid', ...Array(5).fill('expired')]);
+  });
+
+  it.each(ORDERS)(
+    'p8 three payments, all recorded before the first close runs, as %s, %s, %s: two alerts, and both name the first one as the payment to keep',
+    async (first, ...others) => {
+      const w = await twoSheets();
+      await w.open(K3);
+      later(MINUTE);
+      const runs = [await w.record(first)];
+      for (const key of others) runs.push(await w.record(key));
+      for (const run of runs) await run();
+      await w.sweep();
+      expect(w.statuses(K1, K2, K3)).toEqual(['paid', 'paid', 'paid']);
+      const ids = alerts().map((c) => Reflect.get(Object(c[1]), 'extra'));
+      expect(ids.map((x) => x.purchase_id)).toEqual([w.row(first).id, w.row(first).id]);
+      expect(ids.map((x) => x.paid_twice_id)).toEqual(others.map((key) => w.row(key).id));
+    },
+  );
+
+  it.each(ORDERS)(
+    'p9 three payments, each closed right after it is recorded, as %s, %s, %s: the two alerts can name different payments to keep, and giving back each paid_twice_id still leaves the first one paid',
+    async (...keys) => {
+      const w = await twoSheets();
+      await w.open(K3);
+      later(MINUTE);
+      // The database promises no order: here the newest payment is read first.
+      const read = w.prisma.purchaseFanout.findMany.getMockImplementation();
+      w.prisma.purchaseFanout.findMany.mockImplementation(async (args: Row) =>
+        (await read(args)).reverse(),
+      );
+      for (const key of keys) w.card(key, 'processing');
+      for (const key of keys) await w.pay(key);
+      await w.sweep();
+      const [first, second, third] = keys.map((key) => w.row(key).id);
+      const ids = alerts().map((c) => Reflect.get(Object(c[1]), 'extra'));
+      expect(ids.map((x) => [x.purchase_id, x.paid_twice_id]).sort()).toEqual(
+        [
+          [first, second],
+          [second, third],
+        ].sort(),
+      );
+    },
+  );
 });
 
 describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
@@ -796,6 +883,55 @@ describe('MONEY-ALERTS-BE - one bad answer from Stripe does not keep a payment o
     await expect(all.sweep()).resolves.toMatchObject({ failed: 0 });
     expect(all.looked()).toHaveLength(2);
     expect(all.reads()).toHaveLength(0);
+  });
+
+  it.each([
+    [400, 4, 'expired'],
+    [409, 4, 'expired'],
+    [429, 2, 'pending'],
+  ])(
+    'k8 three payments in a row whose read Stripe turns down with a %i: %i are asked about, and the client behind them reads %s',
+    async (http, asked, last) => {
+      const all = await waiting(4);
+      const read = all.stripe.retrievePaymentIntent.getMockImplementation()!;
+      all.stripe.retrievePaymentIntent.mockImplementation(async (id) => {
+        if (id !== 'pi_w4') throw new StripeConnectApiError('No', http, null, 'x');
+        return read(id);
+      });
+      await all.sweep();
+      expect(all.reads()).toHaveLength(asked);
+      expect(all.left()).toEqual(['pending', 'pending', 'pending', last]);
+    },
+  );
+
+  it('k9 our database goes away while a closed payment is written: that is the first of two, so the sweep ends at the next payment', async () => {
+    const all = await waiting(4);
+    const { clientPurchase, purchaseFanout } = all.prisma;
+    const [write, look] = [clientPurchase.updateMany, purchaseFanout.findUnique];
+    const [works, looks] = [write.getMockImplementation(), look.getMockImplementation()];
+    write.mockImplementation(async () => {
+      look.mockRejectedValue(new Error('database gone'));
+      throw new Error('database gone');
+    });
+    await all.sweep();
+    expect(all.looked()).toHaveLength(2);
+    expect(all.left()).toEqual(Array(4).fill('pending'));
+    write.mockImplementation(works);
+    look.mockImplementation(looks);
+    later(15 * MINUTE);
+    await all.sweep();
+    expect(all.left()).toEqual(Array(4).fill('expired'));
+  });
+
+  it('k10 the 10 seconds after a payment are not for the sweep: five closes of 4 seconds each fit in one', async () => {
+    const all = await waiting(5);
+    const cancel = all.stripe.cancelPaymentIntent.getMockImplementation()!;
+    all.stripe.cancelPaymentIntent.mockImplementation(async (id, key) => {
+      later(4_000);
+      return cancel(id, key);
+    });
+    await all.sweep();
+    expect(all.left()).toEqual(Array(5).fill('expired'));
   });
 
   it('n1 the time budget runs out during one close: the next payment in the list is not started', async () => {
