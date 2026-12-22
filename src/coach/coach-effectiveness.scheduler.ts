@@ -60,9 +60,7 @@ export class CoachEffectivenessScheduler {
       );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      this.logger.error(
-        `Coach effectiveness cron tick: fatal error: ${message}`,
-      );
+      this.logger.error(`Coach effectiveness cron tick: fatal error: ${message}`);
     }
   }
 
@@ -83,9 +81,7 @@ export class CoachEffectivenessScheduler {
       } catch (err: unknown) {
         errors += 1;
         const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(
-          `Coach effectiveness recompute failed (coach=${c.id}): ${msg}`,
-        );
+        this.logger.error(`Coach effectiveness recompute failed (coach=${c.id}): ${msg}`);
       }
     }
     return {

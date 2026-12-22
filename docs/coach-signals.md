@@ -23,24 +23,24 @@ gameable leaderboard.
 
 ### Where it lives
 
-| Surface | Path |
-|---|---|
-| Service | `src/coach/coach-effectiveness.service.ts` |
-| Scheduler | `src/coach/coach-effectiveness.scheduler.ts` |
-| Persistence | `CoachEffectivenessScore` (Prisma) |
+| Surface         | Path                                                                        |
+| --------------- | --------------------------------------------------------------------------- |
+| Service         | `src/coach/coach-effectiveness.service.ts`                                  |
+| Scheduler       | `src/coach/coach-effectiveness.scheduler.ts`                                |
+| Persistence     | `CoachEffectivenessScore` (Prisma)                                          |
 | OWNER endpoints | `GET /admin/coach-effectiveness`, `GET /admin/coach-effectiveness/:coachId` |
-| Migration | `prisma/migrations/20260506030000_add_coach_signals/migration.sql` |
+| Migration       | `prisma/migrations/20260506030000_add_coach_signals/migration.sql`          |
 
 ### Algorithm (basis `v1`)
 
 The score is a weighted composition of four normalized components:
 
-| Component   | Weight | Source |
-|---|---|---|
-| `completion` | 0.30 | `ClientOutcome.outcome_type='completed_90day'` over the trailing 120 days, divided by clients enrolled in the same window. |
-| `risk_delta` | 0.25 | Average reduction in PTM `risk_score` over each client's first 60 days, normalized via `(delta + 1) / 2` to map `[-1, +1] → [0, 1]`. |
-| `retention`  | 0.25 | Clients still active 60+ days after assignment, divided by clients assigned in trailing 90 days who have crossed the 60-day horizon. |
-| `engagement` | 0.20 | Per-client `CoachMessage` rate over the trailing 28 days, capped at `5 messages / week / client` so a single noisy thread cannot dominate the score. |
+| Component    | Weight | Source                                                                                                                                               |
+| ------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `completion` | 0.30   | `ClientOutcome.outcome_type='completed_90day'` over the trailing 120 days, divided by clients enrolled in the same window.                           |
+| `risk_delta` | 0.25   | Average reduction in PTM `risk_score` over each client's first 60 days, normalized via `(delta + 1) / 2` to map `[-1, +1] → [0, 1]`.                 |
+| `retention`  | 0.25   | Clients still active 60+ days after assignment, divided by clients assigned in trailing 90 days who have crossed the 60-day horizon.                 |
+| `engagement` | 0.20   | Per-client `CoachMessage` rate over the trailing 28 days, capped at `5 messages / week / client` so a single noisy thread cannot dominate the score. |
 
 `score = clamp(sum(weighted_contributions) * 100, 0, 100)`.
 
@@ -49,19 +49,37 @@ The full breakdown is persisted in `CoachEffectivenessScore.factors`:
 ```jsonc
 {
   "components": [
-    { "key": "completion",  "label": "...", "observed": 0.8,  "contribution": 0.24, "sample_size": 5 },
-    { "key": "risk_delta",  "label": "...", "observed": 0.5,  "contribution": 0.1875, "sample_size": 5 },
-    { "key": "retention",   "label": "...", "observed": 1.0,  "contribution": 0.25, "sample_size": 5 },
-    { "key": "engagement",  "label": "...", "observed": 3.0,  "contribution": 0.12, "sample_size": 5 }
+    {
+      "key": "completion",
+      "label": "...",
+      "observed": 0.8,
+      "contribution": 0.24,
+      "sample_size": 5,
+    },
+    {
+      "key": "risk_delta",
+      "label": "...",
+      "observed": 0.5,
+      "contribution": 0.1875,
+      "sample_size": 5,
+    },
+    { "key": "retention", "label": "...", "observed": 1.0, "contribution": 0.25, "sample_size": 5 },
+    {
+      "key": "engagement",
+      "label": "...",
+      "observed": 3.0,
+      "contribution": 0.12,
+      "sample_size": 5,
+    },
   ],
-  "thresholds": { "developing_max": 50, "high_performer_min": 75 }
+  "thresholds": { "developing_max": 50, "high_performer_min": 75 },
 }
 ```
 
 ### Buckets
 
-| Range   | Bucket          |
-|---|---|
+| Range    | Bucket           |
+| -------- | ---------------- |
 | `0–49`   | `developing`     |
 | `50–74`  | `consistent`     |
 | `75–100` | `high-performer` |
@@ -103,7 +121,7 @@ curl -H "Authorization: Bearer <owner-jwt>" \
 
 ### Why coaches do not see this
 
-The design intent is to keep the score *operator-side*. Showing
+The design intent is to keep the score _operator-side_. Showing
 coaches their own number creates a Goodhart-style incentive to
 optimize the metric (especially the engagement component) rather than
 the underlying client outcomes. The feature flag
@@ -117,22 +135,22 @@ console.
 
 ### Where it lives
 
-| Surface | Path |
-|---|---|
-| Service | `src/coach/coach-alerts.service.ts` |
+| Surface          | Path                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
+| Service          | `src/coach/coach-alerts.service.ts`                                                                |
 | Coach controller | `src/coach/coach-alerts.controller.ts` (`GET /coach/alerts`, `POST /coach/alerts/:id/acknowledge`) |
-| OWNER aggregator | `GET /admin/coach-alerts` |
-| Persistence | `CoachAlert` (Prisma) |
-| Push delivery | `src/notifications/notifications.service.ts` — `pushToCoach()` |
+| OWNER aggregator | `GET /admin/coach-alerts`                                                                          |
+| Persistence      | `CoachAlert` (Prisma)                                                                              |
+| Push delivery    | `src/notifications/notifications.service.ts` — `pushToCoach()`                                     |
 
 ### Alert types and emitter sources
 
-| `alert_type`            | Severity   | Triggered by | Status |
-|---|---|---|---|
-| `risk_red_transition`  | `critical` | `PtmRecomputeService.maybeFireRedTransitionAlert` in `src/ptm/ptm-recompute.service.ts` | **live** |
-| `consecutive_misses`   | `warning`  | `CheckInsService.maybeFireConsecutiveMissesAlert` in `src/check-ins/check-ins.service.ts` — fires when a client has ≥ 3 consecutive missed check-in days | **live** (wired in Phase 6B PR) |
-| `streak_dropped`       | `info`     | `CheckInsService.maybeFireStreakDroppedAlert` in `src/check-ins/check-ins.service.ts` — fires when prior streak was ≥ 7 and the new streak is 0 | **live** (wired in Phase 6B PR) |
-| `finance_eod_gap`      | `warning`  | `federation-inbound.service.ts` — fires when 5+ consecutive `finance_eod_skip`-like signals arrive within a 7-day window | **pending** — blocked on Agent 1A's `fix/ptm-app-open-and-finance-federation` branch; tracked in [issue #144](https://github.com/BradleyGleavePortfolio/growth-project-backend/issues/144) |
+| `alert_type`          | Severity   | Triggered by                                                                                                                                             | Status                                                                                                                                                                                     |
+| --------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `risk_red_transition` | `critical` | `PtmRecomputeService.maybeFireRedTransitionAlert` in `src/ptm/ptm-recompute.service.ts`                                                                  | **live**                                                                                                                                                                                   |
+| `consecutive_misses`  | `warning`  | `CheckInsService.maybeFireConsecutiveMissesAlert` in `src/check-ins/check-ins.service.ts` — fires when a client has ≥ 3 consecutive missed check-in days | **live** (wired in Phase 6B PR)                                                                                                                                                            |
+| `streak_dropped`      | `info`     | `CheckInsService.maybeFireStreakDroppedAlert` in `src/check-ins/check-ins.service.ts` — fires when prior streak was ≥ 7 and the new streak is 0          | **live** (wired in Phase 6B PR)                                                                                                                                                            |
+| `finance_eod_gap`     | `warning`  | `federation-inbound.service.ts` — fires when 5+ consecutive `finance_eod_skip`-like signals arrive within a 7-day window                                 | **pending** — blocked on Agent 1A's `fix/ptm-app-open-and-finance-federation` branch; tracked in [issue #144](https://github.com/BradleyGleavePortfolio/growth-project-backend/issues/144) |
 
 ### Dedup window
 
@@ -177,6 +195,7 @@ two Phase 6B alert checks (fire-and-forget, wrapped in try/catch):
 
 **consecutive_misses** — if `gap >= 3` calendar days since the most
 recent check-in:
+
 ```ts
 await coachAlerts.createAlert({
   alertType: 'consecutive_misses',
@@ -187,6 +206,7 @@ await coachAlerts.createAlert({
 ```
 
 **streak_dropped** — if `priorStreak >= 7` and `newStreak === 0`:
+
 ```ts
 await coachAlerts.createAlert({
   alertType: 'streak_dropped',
@@ -205,7 +225,10 @@ coach assigned do not generate coach alerts.
 
 ```ts
 const delivered = await this.notifications.pushToCoach(coachId, {
-  alertId, alertType, severity, message,
+  alertId,
+  alertType,
+  severity,
+  message,
 });
 if (!delivered) {
   // Coach has no push token — alert still in in-app inbox
@@ -259,23 +282,23 @@ and never PII. The admin "why" drawer renders it verbatim.
 
 ### Payload shapes by alert type
 
-| `alert_type` | Example payload |
-|---|---|
+| `alert_type`          | Example payload                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------- |
 | `risk_red_transition` | `{ prior_bucket: "amber", next_bucket: "red", risk_score: 0.82, prediction_id: "..." }` |
-| `consecutive_misses` | `{ consecutive_miss_days: 5 }` |
-| `streak_dropped` | `{ prior_streak: 10, new_streak: 0 }` |
-| `finance_eod_gap` | `{ consecutive_finance_eod_skip_count: 5, window_days: 7 }` *(pending)* |
+| `consecutive_misses`  | `{ consecutive_miss_days: 5 }`                                                          |
+| `streak_dropped`      | `{ prior_streak: 10, new_streak: 0 }`                                                   |
+| `finance_eod_gap`     | `{ consecutive_finance_eod_skip_count: 5, window_days: 7 }` _(pending)_                 |
 
 ---
 
 ## Failure modes and runbook
 
-| Symptom | Likely cause | Action |
-|---|---|---|
-| No new effectiveness rows for any coach | Cron disabled (`COACH_EFFECTIVENESS_ENABLED=false`) or `ScheduleModule` not wired | Check env, then `grep '[Coach effectiveness cron tick' app.log` |
-| One coach has stale score, others fresh | Per-coach error in `CoachEffectivenessService.score` | Look for `Coach effectiveness recompute failed (coach=<id>)` in logs |
-| Coaches receiving duplicate red-transition alerts | Dedup window bypassed (likely a bug) or alert was acknowledged then re-flapped within 24h | Check `acknowledged_at` of prior row; if null, file a bug |
-| No alerts despite known red-bucket clients | `COACH_ALERT_RED_TRANSITION_ENABLED=false`, OR PTM recompute did not run, OR hook DI not wired | Check env, `PtmScheduler` logs, and `PtmModule` provider list (must include `COACH_ALERTS_SERVICE`) |
-| Alert created but push not received | Check `User.push_token` for the coach; if null, no push is attempted (in-app only). If token is present, check for `push delivered to coach=` log lines | Swap `NotificationsService.pushToCoach` TODO logger with real APNs/FCM call once credentials are available |
-| `consecutive_misses` or `streak_dropped` alert not firing | `CheckInsModule` not importing `CoachModule`, or `CoachAlertsService` not in DI container | Confirm `CoachModule` is in `CheckInsModule.imports`; check constructor injection |
-| `finance_eod_gap` never fires | Not yet wired — tracked in issue #144 | Blocked on Agent 1A's `fix/ptm-app-open-and-finance-federation` branch |
+| Symptom                                                   | Likely cause                                                                                                                                            | Action                                                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| No new effectiveness rows for any coach                   | Cron disabled (`COACH_EFFECTIVENESS_ENABLED=false`) or `ScheduleModule` not wired                                                                       | Check env, then `grep '[Coach effectiveness cron tick' app.log`                                            |
+| One coach has stale score, others fresh                   | Per-coach error in `CoachEffectivenessService.score`                                                                                                    | Look for `Coach effectiveness recompute failed (coach=<id>)` in logs                                       |
+| Coaches receiving duplicate red-transition alerts         | Dedup window bypassed (likely a bug) or alert was acknowledged then re-flapped within 24h                                                               | Check `acknowledged_at` of prior row; if null, file a bug                                                  |
+| No alerts despite known red-bucket clients                | `COACH_ALERT_RED_TRANSITION_ENABLED=false`, OR PTM recompute did not run, OR hook DI not wired                                                          | Check env, `PtmScheduler` logs, and `PtmModule` provider list (must include `COACH_ALERTS_SERVICE`)        |
+| Alert created but push not received                       | Check `User.push_token` for the coach; if null, no push is attempted (in-app only). If token is present, check for `push delivered to coach=` log lines | Swap `NotificationsService.pushToCoach` TODO logger with real APNs/FCM call once credentials are available |
+| `consecutive_misses` or `streak_dropped` alert not firing | `CheckInsModule` not importing `CoachModule`, or `CoachAlertsService` not in DI container                                                               | Confirm `CoachModule` is in `CheckInsModule.imports`; check constructor injection                          |
+| `finance_eod_gap` never fires                             | Not yet wired — tracked in issue #144                                                                                                                   | Blocked on Agent 1A's `fix/ptm-app-open-and-finance-federation` branch                                     |

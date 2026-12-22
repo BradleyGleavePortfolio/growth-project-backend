@@ -33,7 +33,14 @@ interface PtmRow {
 
 interface OutcomeRow {
   user_id: string;
-  outcome_type: 'completed_90day' | 'churned' | 'renewed' | 'dropped_off' | 'milestone_hit' | 'upgraded' | 'referred';
+  outcome_type:
+    | 'completed_90day'
+    | 'churned'
+    | 'renewed'
+    | 'dropped_off'
+    | 'milestone_hit'
+    | 'upgraded'
+    | 'referred';
   labelled_at: Date;
   coach_id: string;
 }
@@ -67,8 +74,16 @@ function fixtureFor(coachId: string): Fixture {
     }));
     // Each client started at risk=0.7 and ended at risk=0.2 → delta=0.5
     const predictions: PtmRow[] = clients.flatMap((c) => [
-      { user_id: c.id, risk_score: 0.7, computed_at: new Date(c.created_at.getTime() + 1 * DAY_MS) },
-      { user_id: c.id, risk_score: 0.2, computed_at: new Date(c.created_at.getTime() + 50 * DAY_MS) },
+      {
+        user_id: c.id,
+        risk_score: 0.7,
+        computed_at: new Date(c.created_at.getTime() + 1 * DAY_MS),
+      },
+      {
+        user_id: c.id,
+        risk_score: 0.2,
+        computed_at: new Date(c.created_at.getTime() + 50 * DAY_MS),
+      },
     ]);
     // 4 of 5 enrolled in last 120 days completed 90-day program.
     const outcomes: OutcomeRow[] = clients.slice(0, 4).map((c) => ({
@@ -100,8 +115,16 @@ function fixtureFor(coachId: string): Fixture {
     }));
     // Neutral risk delta: started 0.5, still 0.5
     const predictions: PtmRow[] = clients.flatMap((c) => [
-      { user_id: c.id, risk_score: 0.5, computed_at: new Date(c.created_at.getTime() + 1 * DAY_MS) },
-      { user_id: c.id, risk_score: 0.5, computed_at: new Date(c.created_at.getTime() + 50 * DAY_MS) },
+      {
+        user_id: c.id,
+        risk_score: 0.5,
+        computed_at: new Date(c.created_at.getTime() + 1 * DAY_MS),
+      },
+      {
+        user_id: c.id,
+        risk_score: 0.5,
+        computed_at: new Date(c.created_at.getTime() + 50 * DAY_MS),
+      },
     ]);
     // 2 of 4 completed
     const outcomes: OutcomeRow[] = clients.slice(0, 2).map((c) => ({
@@ -267,10 +290,7 @@ function buildPrisma(fixtures: Fixture[]) {
 // behaviour (head coach → every client whose coach_id = coachId) so the
 // pre-existing assertions stay green. Tests that need sub-coach scoping pass
 // an explicit override map.
-function buildScope(
-  fixtures: Fixture[],
-  override?: Record<string, string[]>,
-) {
+function buildScope(fixtures: Fixture[], override?: Record<string, string[]>) {
   const allClients = fixtures.flatMap((f) => f.clients);
   return {
     getAuthorizedClientIds: jest.fn(async (coachId: string) => {
@@ -325,8 +345,9 @@ describe('CoachEffectivenessService', () => {
     const out = await svc.score('coach-empty', new Date('2026-05-06T00:00:00Z'));
     expect(out.score).toBe(0);
     expect(out.bucket).toBe('developing');
-    const factors = (prisma.coachEffectivenessScore.create.mock.calls[0][0]).data
-      .factors as { components: Array<{ key: string }> };
+    const factors = prisma.coachEffectivenessScore.create.mock.calls[0][0].data.factors as {
+      components: Array<{ key: string }>;
+    };
     expect(factors.components[0].key).toBe('empty_roster');
   });
 
@@ -381,8 +402,9 @@ describe('CoachEffectivenessService — EFF-3 sub-coach roster scoping', () => {
     const sub = await svc.score('sub-1', now);
 
     const sampleFor = (s: typeof head, key: string) =>
-      (s.factors as unknown as { components: Array<{ key: string; sample_size?: number }> })
-        .components.find((f) => f.key === key)?.sample_size;
+      (
+        s.factors as unknown as { components: Array<{ key: string; sample_size?: number }> }
+      ).components.find((f) => f.key === key)?.sample_size;
 
     expect(sampleFor(head, 'risk_delta')).toBe(5);
     expect(sampleFor(sub, 'risk_delta')).toBe(1);
@@ -441,14 +463,16 @@ describe('CoachEffectivenessService — EFF-1 batched risk-delta predictions', (
         if (!earliest || !latestInWindow) continue;
         expectedDeltas.push(earliest.risk_score - latestInWindow.risk_score);
       }
-      const expectedAvg =
-        expectedDeltas.reduce((a, d) => a + d, 0) / (expectedDeltas.length || 1);
+      const expectedAvg = expectedDeltas.reduce((a, d) => a + d, 0) / (expectedDeltas.length || 1);
       const expectedObserved = Math.round(expectedAvg * 1000) / 1000;
 
       // Now run the batched path and compare the recorded observed value.
       const out = await svc.score(coachId, now);
-      const risk = (out.factors as unknown as { components: Array<{ key: string; observed: number; sample_size?: number }> })
-        .components.find((c) => c.key === 'risk_delta');
+      const risk = (
+        out.factors as unknown as {
+          components: Array<{ key: string; observed: number; sample_size?: number }>;
+        }
+      ).components.find((c) => c.key === 'risk_delta');
       expect(risk?.sample_size).toBe(expectedDeltas.length);
       expect(risk?.observed).toBeCloseTo(expectedObserved, 6);
     }
