@@ -70,31 +70,47 @@ export async function eraseFromOthersNotifications(db: Db, userIds: string[]): P
 
 /**
  * Message notices written before the row held the sender's id. Only in chats this person wrote in or
- * coached: a row goes when it shows their name, or when the message it announces (the newest one in the
- * chat at that time) is theirs under an earlier name. If that message is by a namesake, the row stays.
- * Runs before the deletion takes the name and the sender ids away.
+ * coached. The message a notice announces is the newest one in the chat at that time that its reader did
+ * not write. When another person with an account wrote it, the row stays, whatever that person is called
+ * now. Else a row goes when it shows this person's name, or when the message is theirs under an earlier
+ * name and nobody else in that chat has the name it shows.
+ * Runs before the deletion takes the name and the sender ids away. The rows are picked first, and each
+ * later step reads only their chats, once: the time grows with the chats, never with rows times accounts.
  */
 export async function eraseOldMessageNotices(db: Db, userId: string): Promise<number> {
   return db.$executeRaw`
-    WITH notice AS (
-      SELECT n."id", n."payload"->>'threadId' AS chat, n."payload"->>'senderName' AS shown, btrim(x."name") AS name,
-             (SELECT m."sender_id" FROM "CoachMessage" m
-               WHERE m."client_id" = n."payload"->>'threadId'
-                 AND m."sender_id" IS DISTINCT FROM n."user_id" AND m."created_at" <= n."created_at"
-               ORDER BY m."created_at" DESC LIMIT 1) AS author
-        FROM "Notification" n JOIN "User" x ON x."id" = ${userId}
+    WITH picked AS MATERIALIZED (
+      SELECT n."id", n."user_id" AS reader, n."created_at" AS at,
+             n."payload"->>'threadId' AS chat, n."payload"->>'senderName' AS shown
+        FROM "Notification" n
        WHERE n."kind" = ${NotificationKind.MESSAGE_RECEIVED}
          AND n."user_id" <> ${userId}
          AND n."payload"->>'senderId' IS NULL
          AND n."payload"->>'threadId' IN (
                SELECT m."client_id" FROM "CoachMessage" m WHERE m."sender_id" = ${userId} OR m."coach_id" = ${userId}
-               UNION SELECT u."id" FROM "User" u WHERE u."coach_id" = ${userId}))
-    DELETE FROM "Notification" d USING notice
-     WHERE d."id" = notice."id"
-       AND ((notice.shown = notice.name AND NOT EXISTS (
-              SELECT 1 FROM "User" o
-               WHERE o."id" = notice.author AND o."id" <> ${userId} AND btrim(o."name") = notice.name))
-         OR (notice.author = ${userId} AND NOT EXISTS (
-              SELECT 1 FROM "CoachMessage" m JOIN "User" o ON o."id" = m."sender_id"
-               WHERE m."client_id" = notice.chat AND o."id" <> ${userId} AND btrim(o."name") = notice.shown)))`;
+               UNION SELECT u."id" FROM "User" u WHERE u."coach_id" = ${userId})),
+    timeline AS (
+      SELECT "id", chat, reader, at, shown, NULL AS sender FROM picked
+      UNION ALL
+      SELECT NULL, r.chat, r.reader, m."created_at", NULL, m."sender_id"
+        FROM (SELECT DISTINCT chat, reader FROM picked) r
+        JOIN "CoachMessage" m ON m."client_id" = r.chat AND m."sender_id" IS DISTINCT FROM r.reader),
+    -- A message and the notices up to the next message share one number.
+    numbered AS (
+      SELECT *, count(*) FILTER (WHERE "id" IS NULL) OVER (PARTITION BY chat, reader ORDER BY at) AS nth
+        FROM timeline),
+    notice AS (
+      SELECT "id", chat, shown, max(sender) OVER (PARTITION BY chat, reader, nth) AS author FROM numbered),
+    writer AS (
+      SELECT DISTINCT m."client_id" AS chat, btrim(o."name") AS name
+        FROM "CoachMessage" m JOIN "User" o ON o."id" = m."sender_id"
+       WHERE m."client_id" IN (SELECT chat FROM picked) AND o."id" <> ${userId})
+    DELETE FROM "Notification" d
+     USING notice
+      JOIN "User" x ON x."id" = ${userId}
+      LEFT JOIN "User" other ON other."id" = notice.author AND other."id" <> x."id" AND other."deleted_at" IS NULL
+      LEFT JOIN writer ON writer.chat = notice.chat AND writer.name = notice.shown
+     WHERE d."id" = notice."id" AND notice."id" IS NOT NULL
+       AND other."id" IS NULL
+       AND (notice.shown = btrim(x."name") OR (notice.author = x."id" AND writer.name IS NULL))`;
 }
