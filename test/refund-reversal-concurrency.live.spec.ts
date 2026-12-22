@@ -386,30 +386,33 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
     })),
   );
 
+  const openDispute = (id: string) =>
+    prisma.chargeDispute.create({
+      data: {
+        id: `${id}-cd`,
+        purchase_id: id,
+        stripe_dispute_id: `dp_${id}`,
+        stripe_charge_id: `ch_${id}`,
+        amount_cents: 10_000,
+        status: 'needs_response',
+      },
+    });
+  const loseDispute = (to: RefundDisputeHandlerService, id: string) =>
+    to.handle({
+      id: `evt_${id}`,
+      type: 'charge.dispute.closed',
+      data: { object: { id: `dp_${id}`, status: 'lost' } },
+    });
+
   it.each(table)(
     '$event delivered twice at once books the head coach share once: $order',
     async ({ kind, cents, share, lateAt, earlyAt, id }) => {
       const { purchase } = await seedPurchase(id);
       reverseTransfer.mockClear();
-      if (kind === 'd') {
-        await prisma.chargeDispute.create({
-          data: {
-            id: `${id}-cd`,
-            purchase_id: id,
-            stripe_dispute_id: `dp_${id}`,
-            stripe_charge_id: `ch_${id}`,
-            amount_cents: cents,
-            status: 'needs_response',
-          },
-        });
-      }
+      if (kind === 'd') await openDispute(id);
       await stepped(lateAt, earlyAt, (to) =>
         kind === 'd'
-          ? to.handle({
-              id: `evt_${id}`,
-              type: 'charge.dispute.closed',
-              data: { object: { id: `dp_${id}`, status: 'lost' } },
-            })
+          ? loseDispute(to, id)
           : to.upsertAndApplyRefund({
               purchase,
               stripe_refund_id: `re_${id}`,
@@ -447,4 +450,19 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
     },
     90_000,
   );
+
+  it('a chargeback after a refund took the whole share is closed: nothing more to book', async () => {
+    const { refund } = await seedPurchase('pn');
+    const { row } = await refund('a', 10_000);
+    await openDispute('pn');
+    await loseDispute(svc, 'pn');
+    const dispute = await prisma.chargeDispute.findUniqueOrThrow({ where: { id: 'pn-cd' } });
+    const bookings = await prisma.splitLedgerReversal.findMany({
+      where: { entry_id: 'pn-head_coach_split' },
+    });
+    expect({
+      closed: dispute.transfer_reversed_at !== null,
+      booked: bookings.map((b) => [b.cents, b.source_id]),
+    }).toEqual({ closed: true, booked: [[500, row.id]] });
+  }, 90_000);
 });

@@ -1039,6 +1039,17 @@ export class TransferOrchestratorService {
     const row = await this.prisma.connectTransfer.findUniqueOrThrow({
       where: { id: args.transfer_row_id },
     });
+    // DISPUTE-RACE-BE: another delivery of the same event may have written this
+    // operation since the look above, and it may be done by now (often it was
+    // done right here, by resolvePendingReversals). The row was read after
+    // that, so this look finds it: the caller gets the operation to book, not
+    // "nothing left to reverse". One still pending is left to its own worker.
+    if (args.idempotency_key) {
+      const ended = await this.prisma.transferReversalOp.findUnique({
+        where: { idempotency_key: args.idempotency_key },
+      });
+      if (ended && ended.status !== 'pending') return this.outcomeOf(ended, args.fence);
+    }
     if (!row.stripe_transfer_id) {
       throw new Error('cannot reverse transfer with no Stripe id');
     }

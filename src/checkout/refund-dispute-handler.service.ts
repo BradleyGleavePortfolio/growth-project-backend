@@ -1011,15 +1011,18 @@ export class RefundDisputeHandlerService {
     const key = refundTransferReversalKey(refundRowId);
     // An operation under the key exists only after the first attempt was
     // stamped (admission writes the stamp before the operation).
-    const prior = current.transfer_reversal_first_attempt_at
-      ? await this.prisma.transferReversalOp.findUnique({ where: { idempotency_key: key } })
-      : null;
+    const written = () =>
+      this.prisma.transferReversalOp.findUnique({ where: { idempotency_key: key } });
+    let prior = current.transfer_reversal_first_attempt_at ? await written() : null;
+    const owed = prior ? null : await this.owedHeadCoachReversal(purchaseId, refundAmountCents);
+    // DISPUTE-RACE-BE: nothing left can mean another delivery just reversed it.
+    // Then its operation is there by now, and it is booked like any other.
+    if (!prior && !owed) prior = await written();
     let send: { transfer_row_id: string; amount_cents: number };
     let unproven: ConnectTransfer | null = null;
     if (prior) {
       send = { transfer_row_id: prior.transfer_id, amount_cents: prior.amount_cents };
     } else {
-      const owed = await this.owedHeadCoachReversal(purchaseId, refundAmountCents);
       if (!owed) {
         await this.markTransferReversalDone(this.prisma, refundRowId);
         return 'nothing_owed';
@@ -1836,15 +1839,17 @@ export class RefundDisputeHandlerService {
     if (!retry && !firstPassAt) return 'already_done';
     const key = disputeTransferReversalKey(row.id);
     // An operation under the key exists only after the amount was stamped.
-    const prior = retry
-      ? await this.prisma.transferReversalOp.findUnique({ where: { idempotency_key: key } })
-      : null;
+    const written = () =>
+      this.prisma.transferReversalOp.findUnique({ where: { idempotency_key: key } });
+    let prior = retry ? await written() : null;
+    const owed = prior ? null : await this.owedHeadCoachReversal(row.purchase_id, row.amount_cents);
+    // DISPUTE-RACE-BE: as for a refund, nothing left can mean it was just reversed.
+    if (!prior && !owed) prior = await written();
     let send: { transfer_row_id: string; amount_cents: number };
     let unproven: ConnectTransfer | null = null;
     if (prior) {
       send = { transfer_row_id: prior.transfer_id, amount_cents: prior.amount_cents };
     } else {
-      const owed = await this.owedHeadCoachReversal(row.purchase_id, row.amount_cents);
       if (!owed || !owed.transfer.stripe_transfer_id) {
         await this.markDisputeTransferReversalDone(this.prisma, row.id);
         return 'nothing_owed';
