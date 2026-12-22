@@ -36,6 +36,9 @@ returned.
 
 ### 2. Complete the platform profile
 
+Open <https://dashboard.stripe.com/connect/registration> (Stripe's platform
+profile page) and fill it in:
+
 - Business name: `The Growth Project, LLC`
 - Industry: `Health & Fitness`
 - Description: `Personal training and coaching marketplace`
@@ -44,18 +47,24 @@ returned.
 
 > [screenshot placeholder] platform-profile.png
 
-### 3. Branding (Connect → Settings → Branding)
+### 3. Branding
 
 Coaches see this branding inside the Stripe Express onboarding webview.
+Open <https://dashboard.stripe.com/account/applications/settings> (Connect
+settings: the onboarding form's brand name, color and icon):
 
 - Upload the TGP logo (square, ≥ 128×128 px, transparent background).
 - Set primary brand color to the TGP teal (hex value lives in
   `docs/brand.md`).
-- Optionally upload an icon for the Express Dashboard tab.
+- Optionally upload an icon for the Express Dashboard tab, at
+  <https://dashboard.stripe.com/settings/connect/express-dashboard/branding>.
 
 > [screenshot placeholder] branding.png
 
-### 4. Express accounts (Connect → Settings → Express)
+### 4. Express accounts
+
+Open <https://dashboard.stripe.com/account/applications/settings/express>
+(Stripe's Express configuration page):
 
 - Toggle **Allow Express accounts** on.
 - Default country: `US` (Phase 1 scope is US-only; international is a
@@ -66,17 +75,50 @@ Coaches see this branding inside the Stripe Express onboarding webview.
 
 > [screenshot placeholder] express-toggle.png
 
-### 5. Confirm API version
+### 5. Check the account's default API version (change nothing)
 
-Stripe Dashboard → **Developers → API version**.
+Since PR #1316, the server takes only events whose API version is in its
+pinned family, `.acacia` (its own version is `2024-09-30.acacia`,
+`STRIPE_API_VERSION` in `src/billing/stripe-api.service.ts`). A destination
+on any other version from 2024-09-30 on (each such version ends in a family
+name, such as `.basil`, `.clover` or `.endive`) gets a 400 on every event,
+with the log line `stripe_webhook_api_version_refused`. An older version with
+no family name is still taken, with a warning in the log, and the operator
+rules on it. Stripe fixes a destination's version when the destination is
+made, and its Dashboard offers a new destination only the account's default
+version or the latest one (`2026-12-16.endive` on 2026-12-21, which the
+server refuses; Stripe's webhooks and versioning guides, checked
+2026-12-21).
 
-Confirm the dashboard API version matches the version pinned in
-`src/billing/stripe-api.service.ts` (currently
-`STRIPE_API_VERSION = '2024-09-30.acacia'`). If they differ, leave the
-dashboard pinned to the backend's version — moving the dashboard alone
-will not break anything (webhooks carry the version we requested), but
-operators reading the dashboard will see slightly different payload
-shapes.
+So before making either destination (`docs/stripe-setup.md` section 2.2, and
+step 6 below), in the mode of the destination (live mode for production):
+
+1. Open <https://dashboard.stripe.com/workbench/overview>. If the page shows a
+   sandbox or test mode, switch it to live mode.
+2. Under **API versions**, read the version marked (Default). Change nothing.
+3. If it ends in `.acacia`, pick it as the API version of each destination
+   you make.
+4. If it does not end in `.acacia`, or no version shows (Default), stop: make
+   no destination and tell the operator which version it shows. The operator
+   then reads which versions a new destination's API version choice offers
+   in live mode (`docs/stripe-setup.md` section 2.2; read only, nothing
+   saved; Stripe offers the account's default and the latest) and rules on
+   the way on; the owner makes no destination until the operator has ruled.
+
+The owner runs no API call and no command line for this: the operator
+decides how such a destination is made (Stripe's API can set another
+version; in live mode that is a call the operator makes only after the
+owner's go-ahead). Which secret key that call uses (a live key in live mode,
+a test key in test mode) is a stop the operator settles with the owner first,
+never a pasted key. The call's answer holds the new destination's secret: the
+operator never prints or keeps it, and before anything is saved the owner
+rolls it with the expiry now, this once (`docs/stripe-setup.md` section 7
+steps 1 and 2 only, for the new destination, on the webhooks page of its own
+mode, <https://dashboard.stripe.com/test/webhooks> for a test mode one; its
+screen check first; this roll saves nothing, and nothing uses it yet). Never
+change a destination's API version or the account's default API version
+without the operator: a destination that uses the default follows it, and
+every event of a destination outside `.acacia` then gets a 400.
 
 ### 6. Webhook destination for connected accounts
 
@@ -98,7 +140,8 @@ it now, whatever Stripe mode production holds:
 
 1. Add destination 2 (Connected accounts, **Snapshot**) at
    <https://dashboard.stripe.com/webhooks>, as `docs/stripe-setup.md` section
-   2.2 lists it.
+   2.2 lists it, in live mode, with the API version step 5 above found ending
+   in `.acacia`; if step 5 said stop, stop here and report it to the operator.
 2. Save its signing secret as the `production-secrets` environment secret
    `STRIPE_CONNECT_WEBHOOK_SECRET`
    (<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
@@ -124,15 +167,21 @@ it now, whatever Stripe mode production holds:
    - If anyone else may have seen the value, or a screen share, recording or
      remote session was on, treat it as leaked: tell the operator it was seen
      (never the value) and roll it at once, as step 5 of "Stripe key
-     compromised" in `docs/runbooks/incident-secrets-leak.md` says.
+     compromised" in `docs/runbooks/incident-secrets-leak.md` says. During
+     the live switch (`docs/stripe-setup.md` section 3), roll it and save the
+     new value the same way, but ask for no separate workflow run: the
+     switch's own step 9 or step 10 carries it.
    - Then tell the operator it is saved.
 3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
    apply with `deploy_staged=true`. Its line for
-   `STRIPE_CONNECT_WEBHOOK_SECRET` merges only after step 2 (at the live
-   switch, `docs/stripe-setup.md` section 3 "The live switch" says the order).
+   `STRIPE_CONNECT_WEBHOOK_SECRET` (PR #1311) merges only after step 2, and
+   before the live switch (`docs/stripe-setup.md` section 3, "Destination 2
+   goes live" step 3).
 4. The operator runs **Fly Deploy** for the `main` head (after the backup):
    step 3 only restarts the build production already runs, and a build from
-   before PR #1300 refuses destination 2's events with a 400.
+   before PR #1300 refuses destination 2's events with a 400. A head that
+   holds PR #1316, which production does not run yet, is deployed only after
+   "Before PR #1316 deploys" (`docs/stripe-setup.md` section 3) passed.
 5. The operator opens destination 2's **Event deliveries** tab and checks that
    new events show Delivered (open one: `200`).
 
@@ -155,8 +204,16 @@ the bank in that time is not a fault.
 > Test mode and live mode use the same endpoint path but never the same
 > server. The production server holds live values and gets only the live-mode
 > destinations; test-mode destinations point at a server that holds test
-> values, never at production (`docs/stripe-setup.md` section 2.2). The server
-> does not read `livemode`: its signing secrets decide which events it takes.
+> values, never at production (`docs/stripe-setup.md` section 2.2), except a
+> test mode replacement that fix step 1 of "Before PR #1316 deploys"
+> (`docs/stripe-setup.md` section 3) makes while production holds test values.
+> The server does not read `livemode`: its signing secrets decide which events
+> it takes.
+> A destination 2 made in live mode also sends the test mode events of
+> connected accounts, signed with its live secret (Stripe's Connect webhooks
+> guide, checked 2026-12-21: a production Connect destination receives "both
+> live and test webhooks"), so production takes those too; one made in test
+> mode sends only test mode events, and a sandbox needs its own destination.
 
 ### 7. Return and refresh addresses: nothing to set
 
@@ -181,8 +238,10 @@ The owner runs no command here. The server checks that Connect is on only
 when it starts, so the operator restarts it the house way: the **Fly Secrets
 Set (operator)** run of the live switch (`docs/stripe-setup.md` section 3)
 restarts it, and otherwise the operator runs the **Fly Deploy** workflow for
-the current `main` head (after the backup, `docs/deploy-runbook.md`). Then the
-operator reads the boot log.
+the current `main` head (after the backup, `docs/deploy-runbook.md`). A head
+that holds PR #1316, which production does not run yet, is deployed only
+after "Before PR #1316 deploys" (`docs/stripe-setup.md` section 3) passed.
+Then the operator reads the boot log.
 
 Expected boot log line:
 

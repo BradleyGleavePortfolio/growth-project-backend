@@ -149,9 +149,13 @@ The values cannot be read back from Fly. Implications:
   write-only design is meant to prevent.
 
 The corollary: rotating a Stripe / Sentry / Supabase credential is a
-two-step write. (1) rotate at the vendor and update the GitHub Actions
-secret of the same name. (2) re-run the operator workflow described in
-§7b (or for the non-workflow vars, push from a trusted shell). Then
+two-step write. (1) rotate at the vendor and save the new value as the
+`production-secrets` environment secret of the same name (a Stripe value:
+`docs/stripe-setup.md` section 7). **Fly Secrets Set (operator)** and **Fly
+Env Sync (operator)** run in that environment, and its secret wins over a
+repository secret of the same name, so a rotation saved only as a
+repository secret never reaches Fly. (2) re-run the operator workflow
+described in §7b (or for the non-workflow vars, push from a trusted shell). Then
 verify by `fly secrets list -a <app>` and watch the `digest` change.
 Until the digest changes, the app is still serving the old credential
 even if the dashboard shows the new one.
@@ -566,16 +570,24 @@ Full setup lives in `docs/stripe-setup.md`. Operational summary:
      operator runs **Fly Env Sync (operator)** apply
      (staged), then **Fly Secrets Set (operator)**, whose one restart takes
      every value.
-  2. Then confirm every CoachProfile has a Stripe Customer in live mode (the
-     mirror creates one on the first portal-session call; OWNER can
-     trigger this manually).
+  2. Then confirm every CoachProfile has a Stripe Customer in live mode: a
+     coach with no saved customer id gets one when the owner starts the
+     coach's plan (start-subscription); the portal-session call makes none.
+     A saved test mode id is ruled on in step 1 first.
   3. The live destinations point at the production API host
      (`docs/stripe-setup.md` section 2.2).
   4. Env-validation re-runs on that restart. Then the operator runs **Fly
      Deploy** for the `main` head (after the backup) unless production
      already runs `main` from PR #1300 on (a build from before it does not
-     read `STRIPE_CONNECT_WEBHOOK_SECRET`), and checks that both live
-     destinations' **Event deliveries** in Stripe show `200`.
+     read `STRIPE_CONNECT_WEBHOOK_SECRET`; a head that holds PR #1316,
+     which production does not run yet, is deployed only after "Before PR
+     #1316 deploys" in `docs/stripe-setup.md` section 3 passed), and checks
+     that both live destinations' **Event deliveries** in Stripe show
+     Delivered (open one:
+     `200`) and that the boot log shows
+     `Stripe Connect platform check passed` (`docs/connect-setup.md`
+     step 8). Destination 2's first live event may come later, on the day
+     the first coach finishes live onboarding (the live switch's last step).
   5. Set `BILLING_ENFORCEMENT=enforce` only after the first invoices
      succeed and `CoachSubscription` rows are present for every coach.
 
@@ -591,7 +603,7 @@ Full setup lives in `docs/stripe-setup.md`. Operational summary:
 | `release_command` failed with `./scripts/release.sh: 25: set: Illegal option -` (or any `set: Illegal option -<single-char>`). | CRLF in a shell script. `dash` (Debian's `/bin/sh`) rejects `set -e\r` because it treats the `\r` as a flag character. Fix: ensure `scripts/*.sh` are committed with LF endings (enforced by `.gitattributes`), and that `fly.toml`'s `release_command` invokes the script via `bash ./scripts/release.sh` rather than `sh ./scripts/release.sh`. To audit locally: `git ls-files -z 'scripts/*.sh' \| xargs -0 file \| grep CRLF` should return nothing. To repair an in-tree CRLF script: `dos2unix scripts/release.sh && git add scripts/release.sh && git commit -m 'fix: normalize release.sh to LF'`. |
 | App boots but env-validation throws.                                                                                           | Add the missing secret, redeploy. Boot logs identify the missing var.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Health endpoint stays red after deploy.                                                                                        | Read the stack trace in the Fly dashboard's production logs, or locally with `fly logs -a <app>`. If unrelated to schema, roll back the _code_ via a revert PR through the gated path; the ungated image route in §3 is emergency-only and its target tag comes from `machines-before.json`.                                                                                                                                                                                                                                                                                                                |
-| Stripe webhooks 400-ing in production.                                                                                         | Verify `STRIPE_WEBHOOK_SECRET` matches the live endpoint. Check Sentry for the rejection reason.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Stripe webhooks 400-ing in production.                                                                                         | Destination 1's secret must be `STRIPE_WEBHOOK_SECRET`, destination 2's `STRIPE_CONNECT_WEBHOOK_SECRET`. A `stripe_webhook_api_version_refused` log line means the destination's API version is outside `.acacia` (`docs/stripe-setup.md` section 3, "Before PR #1316 deploys"). Check Sentry for the rejection reason.                                                                                                                                                                                                                                                                                     |
 | Coach console hits CORS error.                                                                                                 | Check `CORS_ORIGINS` for the exact origin (scheme + host + port). Wildcard is rejected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Invite landing page empty.                                                                                                     | Verify `PUBLIC_INVITE_BASE_URL`, `APP_STORE_URL`, `PLAY_STORE_URL`, `PUBLIC_WEB_SIGNUP_URL`. Empty values fall through to placeholder defaults baked into `invite-landing.controller.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Need to fully roll back a destructive or privilege/RLS migration.                                                              | No demonstrated restore route exists (§3 step 4). Ship a reviewed forward reverse migration (S1-owned) and, if the previous image must serve meanwhile, prove caller/schema compatibility explicitly first.                                                                                                                                                                                                                                                                                                                                                                                                 |
