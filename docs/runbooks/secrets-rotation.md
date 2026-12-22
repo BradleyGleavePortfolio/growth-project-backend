@@ -11,6 +11,7 @@
 ## Before you start
 
 You need:
+
 - `flyctl` installed and logged in: `fly auth login`
 - Access to the Fly app `backend-spring-lake-3890`
 - Your admin JWT token (from logging into the app as an owner)
@@ -59,12 +60,12 @@ Replace `SECRET_NAME` with the exact name (e.g. `JWT_SIGNING_KEY`).
 
 ### JWT_SIGNING_KEY
 
-| Field | Details |
-|---|---|
-| **Purpose** | Signs internal JWT tokens. If someone gets this key, they can forge any user's identity. |
-| **Cadence** | Every 90 days |
-| **Tier** | Critical — rotate immediately if exposed |
-| **Who knows it** | Bradley only (stored in Fly secrets) |
+| Field            | Details                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| **Purpose**      | Signs internal JWT tokens. If someone gets this key, they can forge any user's identity. |
+| **Cadence**      | Every 90 days                                                                            |
+| **Tier**         | Critical — rotate immediately if exposed                                                 |
+| **Who knows it** | Bradley only (stored in Fly secrets)                                                     |
 
 **How to generate a new key:**
 
@@ -119,12 +120,12 @@ flyctl secrets list -a backend-spring-lake-3890 | grep JWT
 
 ### JWT_SIGNING_KEY_PREVIOUS
 
-| Field | Details |
-|---|---|
-| **Purpose** | Temporary second JWT key, active only during a 24h rotation window. |
-| **Cadence** | Set/unset during every JWT_SIGNING_KEY rotation — not independently rotated. |
-| **Tier** | Critical |
-| **Who knows it** | Bradley only |
+| Field            | Details                                                                      |
+| ---------------- | ---------------------------------------------------------------------------- |
+| **Purpose**      | Temporary second JWT key, active only during a 24h rotation window.          |
+| **Cadence**      | Set/unset during every JWT_SIGNING_KEY rotation — not independently rotated. |
+| **Tier**         | Critical                                                                     |
+| **Who knows it** | Bradley only                                                                 |
 
 This secret is set as part of JWT_SIGNING_KEY rotation (see above) and cleared 24h later. You should never have both `JWT_SIGNING_KEY` and `JWT_SIGNING_KEY_PREVIOUS` set for longer than 24h.
 
@@ -132,12 +133,12 @@ This secret is set as part of JWT_SIGNING_KEY rotation (see above) and cleared 2
 
 ### DATABASE_URL
 
-| Field | Details |
-|---|---|
-| **Purpose** | Postgres connection string. The app cannot read or write any data without it. |
-| **Cadence** | Every 180 days, or immediately if exposed |
-| **Tier** | Critical — if exposed, all user data is at risk |
-| **Who knows it** | Bradley + anyone with Supabase dashboard access |
+| Field            | Details                                                                       |
+| ---------------- | ----------------------------------------------------------------------------- |
+| **Purpose**      | Postgres connection string. The app cannot read or write any data without it. |
+| **Cadence**      | Every 180 days, or immediately if exposed                                     |
+| **Tier**         | Critical — if exposed, all user data is at risk                               |
+| **Who knows it** | Bradley + anyone with Supabase dashboard access                               |
 
 **How to rotate:**
 
@@ -163,12 +164,12 @@ flyctl secrets set DATABASE_URL="postgresql://postgres.xxx:NEW_PASSWORD@aws-0-us
 
 ### SUPABASE_SERVICE_ROLE_KEY
 
-| Field | Details |
-|---|---|
-| **Purpose** | Supabase admin key that bypasses Row-Level Security. Used for server-side user management. |
-| **Cadence** | Every 90 days, or immediately if exposed |
-| **Tier** | Critical — bypass of all database security rules |
-| **Who knows it** | Bradley only |
+| Field            | Details                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| **Purpose**      | Supabase admin key that bypasses Row-Level Security. Used for server-side user management. |
+| **Cadence**      | Every 90 days, or immediately if exposed                                                   |
+| **Tier**         | Critical — bypass of all database security rules                                           |
+| **Who knows it** | Bradley only                                                                               |
 
 **How to rotate:**
 
@@ -187,52 +188,38 @@ Fly copies this value from the GitHub Actions secret of the same name through Fl
 
 ### STRIPE_SECRET_KEY
 
-| Field | Details |
-|---|---|
-| **Purpose** | Stripe API key for processing payments and subscriptions. |
-| **Cadence** | Every 180 days, or immediately if exposed |
-| **Tier** | Critical — can initiate refunds, create charges, read payment data |
-| **Who knows it** | Bradley only |
+| Field            | Details                                                            |
+| ---------------- | ------------------------------------------------------------------ |
+| **Purpose**      | Stripe API key for processing payments and subscriptions.          |
+| **Cadence**      | Every 180 days, or immediately if exposed                          |
+| **Tier**         | Critical — can initiate refunds, create charges, read payment data |
+| **Who knows it** | Bradley only                                                       |
 
-**How to rotate:**
+**How to rotate:** no command line; the value goes only into the GitHub environment secret.
 
-1. Go to Stripe dashboard → Developers → API keys
-2. Click "Roll key" on the Secret key. Stripe lets you set a transition period (hours/days) during which both the old and new key work.
-3. Copy the new key (starts with `sk_live_`)
-4. Set it in Fly:
-
-```sh
-flyctl secrets set STRIPE_SECRET_KEY="sk_live_new..." -a backend-spring-lake-3890
-```
-
-5. After the transition period ends, the old key is automatically disabled.
+1. Only when no one else can see the screen and nothing is recording or sharing it (no screen share, recording or remote session is on; Stripe shows the new key at once): open https://dashboard.stripe.com/apikeys in live mode, open the menu (three dots) of the secret key named `TGP production server`, then click **Rotate key**.
+2. Pick an expiration that leaves time for step 5 (both keys work until then, up to 7 days), never **Now**: Now deletes the old key at once, and every Stripe call fails until step 5. The one case for Now is a leak (`docs/runbooks/incident-secrets-leak.md`). Then click **Rotate API key**.
+3. Click the new key to copy it (Stripe shows it only once) and paste it straight into the `production-secrets` environment secret `STRIPE_SECRET_KEY` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments). Never paste it into chat, a PR, a ticket or a command line, or into an email or a document.
+4. Back on Stripe's page, in **Add a note**, write where the key is saved (for example, GitHub production-secrets), click **Rotate**, then leave the page. Copy any plain word so the key leaves the clipboard, and clear clipboard history as `docs/stripe-setup.md` section 2.2 step 7 says. If anyone else may have seen the key, or a screen share, recording or remote session was on, treat it as leaked: tell the operator it was seen (never the key) and follow `docs/runbooks/incident-secrets-leak.md` ("Stripe key compromised") at once.
+5. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
+6. At the expiration picked in step 2, the old key stops working.
 
 **What breaks if it's wrong:** All Stripe calls fail. Billing endpoints return 500.
 
-**Rollback:** Stripe's "roll key" feature keeps the old key active for the transition period — you can set the old key back in Fly if needed.
+**Rollback:** until the old key expires it still works, so a failed run leaves payments working: fix the environment secret and run **Fly Secrets Set (operator)** again. In live mode Stripe never shows the old key again, so it cannot be put back.
 
 ---
 
 ### STRIPE_WEBHOOK_SECRET
 
-| Field | Details |
-|---|---|
-| **Purpose** | Validates that webhook events from Stripe are genuine. Prevents fake payment events. |
-| **Cadence** | Every 180 days, or if the webhook endpoint is recreated |
-| **Tier** | High |
-| **Who knows it** | Bradley only |
+| Field            | Details                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| **Purpose**      | Validates that webhook events from Stripe are genuine. Prevents fake payment events. |
+| **Cadence**      | Every 180 days, or if the webhook endpoint is recreated                              |
+| **Tier**         | High                                                                                 |
+| **Who knows it** | Bradley only                                                                         |
 
-**How to rotate:**
-
-1. Go to Stripe dashboard → Developers → Webhooks
-2. Click on your webhook endpoint
-3. Click "Roll signing secret"
-4. Copy the new secret (starts with `whsec_`)
-5. Set it in Fly:
-
-```sh
-flyctl secrets set STRIPE_WEBHOOK_SECRET="whsec_new..." -a backend-spring-lake-3890
-```
+**How to rotate:** follow `docs/stripe-setup.md` section 7, one destination at a time. Destination 1 (Your account) goes into `STRIPE_WEBHOOK_SECRET` through **Fly Secrets Set (operator)**; destination 2 (Connected accounts) has its own secret, `STRIPE_CONNECT_WEBHOOK_SECRET`, through **Fly Env Sync (operator)** with `deploy_staged=true`. No command line.
 
 **What breaks if it's wrong:** Stripe webhook events (subscription changes, payment completions) are rejected with 400. Billing state stops updating.
 
@@ -240,22 +227,19 @@ flyctl secrets set STRIPE_WEBHOOK_SECRET="whsec_new..." -a backend-spring-lake-3
 
 ### SENTRY_DSN
 
-| Field | Details |
-|---|---|
-| **Purpose** | Sentry project identifier for error reporting. Not a secret in the traditional sense but rotating it is good practice. |
-| **Cadence** | Every 365 days |
-| **Tier** | Standard |
-| **Who knows it** | Bradley + anyone with Sentry dashboard access |
+| Field            | Details                                                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Purpose**      | Sentry project identifier for error reporting. Not a secret in the traditional sense but rotating it is good practice. |
+| **Cadence**      | Every 365 days                                                                                                         |
+| **Tier**         | Standard                                                                                                               |
+| **Who knows it** | Bradley + anyone with Sentry dashboard access                                                                          |
 
-**How to rotate:**
+**How to rotate:** no command line; Fly Secrets Set (operator) rewrites `SENTRY_DSN` from the environment secret on every run, so a value set any other way is overwritten.
 
 1. Go to Sentry dashboard → your project → Settings → Client Keys (DSN)
 2. Generate a new DSN (or revoke the current one and get the new value)
-3. Set it in Fly:
-
-```sh
-flyctl secrets set SENTRY_DSN="https://xxx@yyy.ingest.sentry.io/zzz" -a backend-spring-lake-3890
-```
+3. Save it as the `production-secrets` environment secret `SENTRY_DSN` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments, the pencil next to it).
+4. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
 
 **What breaks if it's wrong:** Errors stop being reported to Sentry. The app continues to work normally.
 
@@ -263,12 +247,12 @@ flyctl secrets set SENTRY_DSN="https://xxx@yyy.ingest.sentry.io/zzz" -a backend-
 
 ### FLY_API_TOKEN
 
-| Field | Details |
-|---|---|
-| **Purpose** | Allows GitHub Actions to deploy to Fly automatically on every `main` merge. |
-| **Cadence** | Every 90 days |
-| **Tier** | High — can deploy arbitrary code to production |
-| **Who knows it** | Bradley (stored as a GitHub Actions secret, not a Fly secret) |
+| Field            | Details                                                                     |
+| ---------------- | --------------------------------------------------------------------------- |
+| **Purpose**      | Allows GitHub Actions to deploy to Fly automatically on every `main` merge. |
+| **Cadence**      | Every 90 days                                                               |
+| **Tier**         | High — can deploy arbitrary code to production                              |
+| **Who knows it** | Bradley (stored as a GitHub Actions secret, not a Fly secret)               |
 
 **How to rotate:**
 
@@ -292,12 +276,12 @@ fly tokens create deploy -a backend-spring-lake-3890
 
 ### PERPLEXITY_API_KEY
 
-| Field | Details |
-|---|---|
-| **Purpose** | Perplexity AI API key used for the AI chat feature. |
-| **Cadence** | Every 180 days |
-| **Tier** | Standard |
-| **Who knows it** | Bradley only |
+| Field            | Details                                             |
+| ---------------- | --------------------------------------------------- |
+| **Purpose**      | Perplexity AI API key used for the AI chat feature. |
+| **Cadence**      | Every 180 days                                      |
+| **Tier**         | Standard                                            |
+| **Who knows it** | Bradley only                                        |
 
 **How to rotate:**
 
@@ -315,12 +299,12 @@ flyctl secrets set PERPLEXITY_API_KEY="pplx-..." -a backend-spring-lake-3890
 
 ### FINANCE_SERVICE_TOKEN
 
-| Field | Details |
-|---|---|
-| **Purpose** | Bearer token for service-to-service calls between the fitness and finance backends. Must be identical on both backends. |
-| **Cadence** | Every 90 days |
-| **Tier** | Critical |
-| **Who knows it** | Bradley only (must be set on both backends simultaneously) |
+| Field            | Details                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Purpose**      | Bearer token for service-to-service calls between the fitness and finance backends. Must be identical on both backends. |
+| **Cadence**      | Every 90 days                                                                                                           |
+| **Tier**         | Critical                                                                                                                |
+| **Who knows it** | Bradley only (must be set on both backends simultaneously)                                                              |
 
 **How to rotate:**
 
@@ -387,4 +371,4 @@ flyctl secrets set KEY1="val1" KEY2="val2" -a backend-spring-lake-3890
 
 ---
 
-*This runbook was generated as part of Phase 10 (Secrets Rotation) of The Growth Project backend. Last updated: 2026-05-08.*
+_This runbook was generated as part of Phase 10 (Secrets Rotation) of The Growth Project backend. Last updated: 2026-05-08._
