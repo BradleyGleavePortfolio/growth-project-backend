@@ -175,6 +175,9 @@ interface CoachNewPurchaseAlertDescriptor {
   packageName: string;
   amountCents: number;
   currency: string;
+  // ClientPurchase.source: null for a Stripe sale, set for a $0 grant (an
+  // invite code's free or prepaid grant, a free package claim).
+  source: string | null;
 }
 
 @Injectable()
@@ -472,6 +475,7 @@ export class PurchaseFanoutService {
       package_id: string;
       amount_cents?: number;
       currency?: string;
+      source?: string | null;
     },
   ): Promise<void> {
     if (!tx.dripResolverMarker) return;
@@ -531,6 +535,7 @@ export class PurchaseFanoutService {
       packageName,
       amountCents,
       currency,
+      source: purchaseRow.source ?? null,
     });
   }
 
@@ -768,7 +773,11 @@ export class PurchaseFanoutService {
       amount_cents: alert.amountCents,
       currency: alert.currency,
     };
-    const deep_link = `tgp://coach/purchases/${alert.purchaseId}`;
+    // The charge page shows Stripe sales only (getChargeBreakdown reads
+    // source null), so a $0 grant's alert opens the client's page instead.
+    const deep_link = alert.source
+      ? `tgp://coach/clients/${alert.buyerId}`
+      : `tgp://coach/purchases/${alert.purchaseId}`;
 
     void (async () => {
       // B-648-7: the push row below is hidden only behind a stored inapp row.
