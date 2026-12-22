@@ -364,6 +364,8 @@ function privacyContent(): TrustPageContent {
         bullets: [
           'Supabase — sign-in, database and file storage (for example voice notes).',
           'Fly.io — hosting for our servers.',
+          // Owner 2026-12-22. test/privacy-short-term-store.spec.ts runs every writer and holds each word.
+          'Upstash — a short-term store that limits repeated requests, keeps recent food searches and checks the code we email during a web purchase. It receives IP addresses, TGP account IDs, email addresses in a scrambled form, searched words with no name attached, and payment references. Entries expire within 25 hours of their last use.',
           'Stripe — card payments, invoices and coach payouts.',
           'Anthropic — Roman and coach AI drafts, after you agree; sorting and summarising a coach’s unanswered community posts and messages for that coach, if turned on, only for members who agreed; learning a coach’s methods from that coach’s content, if turned on (see “Roman and AI”).',
           'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.',
