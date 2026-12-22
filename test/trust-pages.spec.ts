@@ -240,7 +240,6 @@ describe('Consumer Health Data Privacy Policy (/consumer-health-privacy)', () =>
       'Anthropic',
       'Sentry',
       'PostHog',
-      'Crisp',
       'Resend',
       'Expo',
     ]) {
@@ -323,7 +322,6 @@ describe('Privacy Policy accuracy (/privacy)', () => {
       'Perplexity',
       'PostHog',
       'Sentry',
-      'Crisp',
       'Resend',
       'Expo',
       'Sign in with Apple',
@@ -332,6 +330,8 @@ describe('Privacy Policy accuracy (/privacy)', () => {
       'Health Connect',
       'USDA FoodData Central',
       'Open Food Facts',
+      'Unsplash',
+      'GitHub',
     ]) {
       expect(text).toContain(vendor);
     }

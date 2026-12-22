@@ -219,7 +219,7 @@ describe('/help/delete-account content', () => {
       'Your sign-in account, name, email address and phone number',
       'Your profile, body measurements and consultation answers',
       'Food, water, fasting, weight and workout logs, check-ins and habits',
-      'Health and activity data synced from Apple Health or connected devices, and bloodwork you entered, including uploaded files',
+      'Health and activity data synced from Apple Health or connected devices, and bloodwork you entered',
       'Your conversations with Roman, the AI assistant',
       'Your messages, community posts, comments, direct messages, voice notes and reactions',
       'Coach media, notes and briefs, if you coach, except lessons and paid content your clients keep',
@@ -289,7 +289,9 @@ describe('/help/delete-account content', () => {
       );
     }
     const faq = visibleText(renderHelpPage('faq'));
-    expect(faq).toContain('During the 14-day grace period they stay on your roster and can cancel the deletion in the app');
+    expect(faq).toContain(
+      'During the 14-day grace period they stay on your roster and can cancel the deletion in the app',
+    );
     expect(faq).toContain('permanently deleted and cannot be recovered');
     const support = visibleText(renderHelpPage('support'));
     expect(support).toContain(
@@ -311,7 +313,9 @@ describe('/help/delete-account content', () => {
       'A deletion can be cancelled in the app during its 14-day grace period; once it is complete it cannot be reversed.',
     );
     for (const text of [faq, boundaries]) {
-      expect(text).not.toMatch(/thirty-day|thirty days|soft-delete window|deletion can be reversed/i);
+      expect(text).not.toMatch(
+        /thirty-day|thirty days|soft-delete window|deletion can be reversed/i,
+      );
     }
   });
 
