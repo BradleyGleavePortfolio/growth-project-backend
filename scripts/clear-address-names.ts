@@ -9,8 +9,12 @@
  * a name that holds another address, and a name equal to only the part before the at sign (it can be a
  * real name). Left out: deleted accounts and the system coach.
  *
+ * Only members change. A coach, an owner or an assistant coach keeps the name, also in the undo: a coach
+ * with no name cannot sell (COACHING_COACH in src/packages/coach-selling.ts, #183-S1; DECISION 7935009519).
+ * The ones whose name is their own address are counted on a line of their own: they still need a real name.
+ *
  * Counts by default and writes nothing. A real run needs --apply and --max, the count the owner agreed to.
- * It prints one line of counts, never a name, an address or an id. Safe to run twice.
+ * It prints two lines of counts, never a name, an address or an id. Safe to run twice.
  *
  *   clear-address-names [--apply --max=N]
  *   clear-address-names --undo --created-before=<UTC time> [--apply --max=N]
@@ -26,6 +30,8 @@ import { describeFailure } from '../src/observability/log-pii';
 
 const TAG = '[clear-address-names]';
 const PAGE = 500;
+/** The one role that is not a coach: an allow list, so any other role, a later one too, is left alone. */
+const MEMBER = 'student';
 /** The same test as PR 1325: no spaces, an at sign, a dot in the part after it. */
 const ADDRESS = /[^\s@]@[^\s@]+\.[^\s@]/;
 
@@ -59,8 +65,10 @@ export interface CleanupResult {
   first_part_only: number;
   no_name_now: number;
   left_out: number;
+  /** Coach, owner and assistant coach accounts whose name is their own address. They are never changed. */
+  coaches_own_address: number;
   changed: number;
-  /** The name or address changed between the read and the write, so the account was kept as it is. */
+  /** The name, address or role changed between the read and the write, so the account was kept as it is. */
   changed_meanwhile: number;
   /** null when it finished, else why it stopped: 'over_max' or a log-safe error label. */
   stopped: string | null;
@@ -78,6 +86,7 @@ export async function cleanNames(
     first_part_only: 0,
     no_name_now: 0,
     left_out: 0,
+    coaches_own_address: 0,
     changed: 0,
     changed_meanwhile: 0,
     stopped: null,
@@ -93,18 +102,23 @@ export async function cleanNames(
         id: true,
         name: true,
         email: true,
+        role: true,
         created_at: true,
         deleted_at: true,
         // The only system marker on an account (see NOT_SYSTEM_ACCOUNT in notifications/digest.service.ts).
         contract_templates: { where: { is_platform: true }, select: { id: true }, take: 1 },
       },
     });
-    for (const { id, name, email, created_at, deleted_at, contract_templates } of page) {
+    for (const { id, name, email, role, created_at, deleted_at, contract_templates } of page) {
       if (deleted_at || contract_templates.length > 0) {
         result.left_out += 1;
         continue;
       }
       const group = nameGroup(name, email);
+      if (role !== MEMBER) {
+        if (group === 'own_address') result.coaches_own_address += 1;
+        continue;
+      }
       if (group === 'other_address') result.other_address += 1;
       if (group === 'first_part') result.first_part_only += 1;
       if (group === 'no_name') result.no_name_now += 1;
@@ -126,12 +140,12 @@ export async function cleanNames(
   for (let i = 0; i < todo.length; i += size) {
     const batch = todo.slice(i, i + size);
     try {
-      // One transaction per batch: a batch that fails changes nothing. Each write names the values it read,
-      // so a name typed since then is kept.
+      // One transaction per batch: a batch that fails changes nothing. Each write names the values it read
+      // and the member role, so a name typed since then, or a member who became a coach, is kept.
       const writes = await prisma.$transaction(
         batch.map(({ id, name, email }) =>
           prisma.user.updateMany({
-            where: { id, name, email, deleted_at: null },
+            where: { id, name, email, role: MEMBER, deleted_at: null },
             data: { name: opts.mode === 'clear' ? '' : email },
           }),
         ),
@@ -191,7 +205,9 @@ export async function runCli(
   const prisma = open();
   try {
     const result = await cleanNames(prisma, options);
-    print(`${TAG} ${JSON.stringify(result)}`);
+    const { coaches_own_address, ...counts } = result;
+    print(`${TAG} ${JSON.stringify(counts)}`);
+    print(`${TAG} ${JSON.stringify({ coaches_own_address })}`);
     return result.stopped === null ? 0 : 1;
   } catch (err) {
     // Only the read throws: cleanNames answers a failed write itself.

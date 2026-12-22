@@ -1,7 +1,8 @@
 name: Name Cleanup (operator)
 
-# Operator workflow (NAME-CLEANUP-BE): empties saved names that are the person's
-# own email address (scripts/clear-address-names.ts). Triggered manually via
+# Operator workflow (NAME-CLEANUP-BE): empties a member's saved name when it is the
+# person's own email address (scripts/clear-address-names.ts); coach and owner
+# accounts are only counted. Triggered manually via
 # workflow_dispatch only, from main only, and bound to the `production-secrets`
 # environment, whose required reviewer (the owner) approves each run (ALM-D11 op 1).
 # The runbook is the body of the PR that added this file.
@@ -10,8 +11,8 @@ name: Name Cleanup (operator)
 # compiled copy of the script; this opens `flyctl ssh console` into a running
 # machine and runs it there with the app's own env. No new secret.
 #
-# This repo is public, so this run log is public. The script prints one line of
-# counts; the log shows only that line, and nothing else the machine prints.
+# This repo is public, so this run log is public. The script prints two lines of
+# counts; the log shows only those lines, and nothing else the machine prints.
 #
 # Inputs are DATA, never shell source: every `inputs.*` value enters a step only
 # through `env:` and is validated before use.
@@ -133,10 +134,11 @@ jobs:
           rc=0
           out=$(flyctl ssh console -a "${APP}" -C "${cmd}" 2>/dev/null) || rc=$?
           # Counts and fixed words only: a line with any other character never reaches the public log.
-          line=$(tr -d '\r' <<<"${out}" | grep -E '^\[clear-address-names\] [A-Za-z0-9 _,:="{}.-]+$' || true)
-          echo "${line:-No line of counts came back.}"
-          printf '### Name cleanup (%s)\n\n    %s\n' "${MODE}" "${line:-No line of counts came back.}" >> "${GITHUB_STEP_SUMMARY}"
-          if [ "${rc}" -ne 0 ] || [ -z "${line}" ]; then
+          lines=$(tr -d '\r' <<<"${out}" | grep -E '^\[clear-address-names\] [A-Za-z0-9 _,:="{}.-]+$' || true)
+          shown=${lines:-No line of counts came back.}
+          echo "${shown}"
+          printf '### Name cleanup (%s)\n\n    %s\n' "${MODE}" "${shown//$'\n'/$'\n'    }" >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${rc}" -ne 0 ] || [ -z "${lines}" ]; then
             echo "::error::The name cleanup did not finish (exit ${rc}, mode ${MODE}). \"changed\" above is how many names were changed before it stopped; it is safe to run again."
             exit 1
           fi

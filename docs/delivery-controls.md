@@ -108,9 +108,10 @@ What moved (each workflow's one real job now runs in `production-secrets`):
 Since 2026-12-22 there is a ninth, Name Cleanup (`name-cleanup.yml`): it opens
 a shell on a production machine and runs `scripts/clear-address-names.ts`, which
 counts the saved names that are the person's own email address and, in `apply`,
-empties them; from `main` only. It reads `FLY_API_TOKEN` alone. What this page
-says of the eight holds for it too. It is a one-off: remove it with its script
-once the owner calls the cleanup done.
+empties the members' ones; a coach's or an owner's is only counted. It runs from
+`main` only and reads `FLY_API_TOKEN` alone. What this page says of the eight
+holds for it too. It is a one-off: remove it with its script once the owner
+calls the cleanup done.
 
 The 48 secret names the eight read (names only, never a value):
 

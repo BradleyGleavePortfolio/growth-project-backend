@@ -124,6 +124,12 @@ describe('name-cleanup.yml: an operator starts it and the owner approves it', ()
     }
   });
 
+  it('a run that brings back no counts fails', () => {
+    const r = runStep('Run the name cleanup inside the machine', { MODE: 'dry-run' }, 'hello');
+    expect(r.status).toBe(1);
+    expect(r.log).toContain('No line of counts came back.');
+  });
+
   it('a real run needs the readers of PR 1325 in the running image; a count does not', () => {
     const step = 'Check the running image';
     const hashes = (...files: string[]) =>
