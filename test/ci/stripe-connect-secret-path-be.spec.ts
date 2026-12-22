@@ -21,6 +21,8 @@ import { join } from 'path';
 import { ENV_RULES } from '../../src/common/env-validation';
 import * as fem from '../../scripts/fly-env/fly-env-manifest';
 import type { FlyEnvManifest } from '../../scripts/fly-env/fly-env-manifest';
+import { flyWriters, MANIFEST_WRITER, namesWrittenByWorkflows, workflowTexts } from './fly-writers';
+import { leaksIn } from './leak-forms';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
@@ -46,20 +48,9 @@ interface Step {
 const syncSteps = (): Step[] =>
   (parseYaml(read(SYNC)) as { jobs: Record<string, { steps: Step[] }> }).jobs['fly-env-sync'].steps;
 
-/** Every NAME=... that a `flyctl secrets set` call in fly-secrets-set.yml writes, from its own text. */
+/** Every name fly-secrets-set.yml writes, from its own text (the shared scan in ./fly-writers). */
 function namesWrittenBySecretsSet(): string[] {
-  const wf = parseYaml(read(SECRETS_SET)) as {
-    jobs: Record<string, { steps: Step[] }>;
-  };
-  const names = new Set<string>();
-  for (const job of Object.values(wf.jobs))
-    for (const s of job.steps ?? []) {
-      const run = s.run ?? '';
-      const at = run.indexOf('flyctl secrets set');
-      if (at < 0) continue;
-      for (const m of run.slice(at).matchAll(/(?:^|\s)([A-Z][A-Z0-9_]*)=/g)) names.add(m[1]);
-    }
-  return [...names].sort();
+  return namesWrittenByWorkflows(workflowTexts(ROOT))[SECRETS_SET.replace(/^.*\//, '')] ?? [];
 }
 
 /** Every STRIPE_*SECRET* name the webhook verifier reads from the environment, from its own text. */
@@ -139,11 +130,14 @@ describe('STRIPE-CONNECT-SECRET-PATH-BE: the Connect signing secret reaches Fly 
       .filter((n) => /^STRIPE_[A-Z0-9_]*WEBHOOK_SECRET[A-Z0-9_]*$/.test(n))
       .sort();
     expect(registered).toEqual(verifier);
-    const copied = new Set(namesWrittenBySecretsSet());
+    // Every writer of each name: every workflow that sets or imports it, and the manifest.
+    const writers = flyWriters(workflowTexts(ROOT), manifest());
     const declared = new Set(githubSecrets(manifest()));
     const paths: Array<[string, string[]]> = verifier.map((n) => [
       n,
-      [copied.has(n) ? SECRETS_SET : '', declared.has(n) ? MANIFEST : ''].filter((p) => p !== ''),
+      (writers.get(n) ?? []).map((w) =>
+        w === MANIFEST_WRITER ? (declared.has(n) ? MANIFEST : `${MANIFEST} (declared unset)`) : w,
+      ),
     ]);
     // Each wrong entry names the secret and the write paths it has (none, or two writers).
     const wrong = paths.filter(([n, p]) =>
@@ -162,6 +156,9 @@ describe('STRIPE-CONNECT-SECRET-PATH-BE: the Connect signing secret reaches Fly 
     const m = manifest();
     const both = written.filter((n) => n in m.flags || n in m.secrets || n in m.gates);
     expect(both).toEqual([]);
+    // And across every workflow file: no Fly name has two writers.
+    const writers = flyWriters(workflowTexts(ROOT), m);
+    expect([...writers].filter(([, w]) => w.length > 1)).toEqual([]);
   });
 
   describe('P5 the plan fails closed while the GitHub secret is empty (no Fly call)', () => {
@@ -175,7 +172,8 @@ describe('STRIPE-CONNECT-SECRET-PATH-BE: the Connect signing secret reaches Fly 
       SIGNUP_MARKER_SIGNING_SECRET: 'leakcanary-signup-0123456789abcdef',
       PUBLIC_LISTING_CURSOR_SECRET: 'leakcanary-cursor-0123456789abcdef',
     };
-    const CONNECT = 'leakcanary-connect-0123456789abcdef';
+    // Shaped like a Stripe signing secret (STRIPE-PUBLISHABLE-PATH-BE added the shape rule).
+    const CONNECT = 'whsec_leakcanary-connect-0123456789abcdef';
     /** Production as the manifest asserts it, without the Connect secret (absent on Fly today). */
     function plan(value: string | undefined) {
       const m = manifest();
@@ -208,7 +206,7 @@ describe('STRIPE-CONNECT-SECRET-PATH-BE: the Connect signing secret reaches Fly 
       expect([p.setSecrets, p.setFlags, p.unset]).toEqual([[], [], []]);
     });
 
-    it('control: any non-blank value passes the source check (no shape rule beyond non-blank) and is set, never shown', () => {
+    it('control: a signing-secret-shaped value passes the source check and is set, never shown', () => {
       const { sources, p } = plan(CONNECT);
       expect(sources[NAME]).toBe('ok');
       expect(p.errors).toEqual([]);
@@ -217,7 +215,7 @@ describe('STRIPE-CONNECT-SECRET-PATH-BE: the Connect signing secret reaches Fly 
         action: 'set',
         reason: 'not on Fly',
       });
-      expect(JSON.stringify([sources, p])).not.toContain('leakcanary');
+      expect(leaksIn(JSON.stringify([sources, p]), ['leakcanary', CONNECT])).toEqual([]);
     });
   });
 });

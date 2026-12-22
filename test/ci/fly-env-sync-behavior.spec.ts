@@ -28,29 +28,53 @@ import { load as parseYaml } from 'js-yaml';
 import * as os from 'os';
 import * as path from 'path';
 
+import { leaksIn } from './leak-forms';
+
 const ROOT = path.join(__dirname, '..', '..');
 const WORKFLOW = path.join(ROOT, '.github/workflows/fly-env-sync.yml');
 const MANIFEST_REL = '.github/fly-env-desired-state.json';
 const APP = 'backend-spring-lake-3890';
 
 // Distinctive sentinels so a leak is unambiguous.
-const VALUE = 'leakcanary-ids-9f8e7d6c5b4a3921.apps.googleusercontent.com';
-const OLD_VALUE = 'leakcanary-oldvalue-0a1b2c3d4e5f';
+// STRIPE-PUBLISHABLE-PATH-BE fix round 1 (LO C2, LS C2): the secret part of each fake value
+// (PART) is a run in which every 3 characters in a row hold an upper-case letter and a digit, and,
+// except the lock secret (which must be hex: upper-case hex letters and digits, alternating), a
+// lower-case letter. This job prints English text, UPPER_SNAKE names, lower-case hex machine ids,
+// fixed digests and numbers, none of which holds such a run, so a 6-character window of a part
+// cannot occur in its output by chance: expectNoLeak counts any window it finds as a printed part
+// of a value (a value's last 6 characters, a `fold -w 12` piece).
+const PART = {
+  GOOGLE_CLIENT_IDS: 'Gc3Vx7Qk5Zm9Ht2',
+  OLD_VALUE: 'Od4Lw8Rq2Xz6Kj9',
+  MWB_AUTOSAVE_LOCK_TOKEN_SECRET: 'A1B2C3D4E5F6'.repeat(6),
+  SUPABASE_SERVICE_ROLE_KEY: 'Sb5Tq9Wx3Kv7Nz2',
+  SUPABASE_ANON_KEY: 'Pb6Ym2Hr8Jc4Lx9',
+  VOICE_KEY_SIGNING_SECRET: 'Vo7Kd3Qw9Zs5Mt2',
+  SIGNUP_MARKER_SIGNING_SECRET: 'Su8Np4Xr2Gw6Hb3',
+  PUBLIC_LISTING_CURSOR_SECRET: 'Cu9Jh5Tz3Wq7Lk4',
+  STRIPE_CONNECT_WEBHOOK_SECRET: 'Cn2Rx6Mv8Qd4Zj7',
+} as const;
+const PARTS: readonly string[] = Object.values(PART);
+const VALUE = `${PART.GOOGLE_CLIENT_IDS}.apps.googleusercontent.com`;
+const OLD_VALUE = PART.OLD_VALUE;
 const DIGEST = 'leakcanary-digest-1a2b3c4d5e6f7a8b';
-const LOCK_SECRET = 'ab'.repeat(32);
+const LOCK_SECRET = PART.MWB_AUTOSAVE_LOCK_TOKEN_SECRET;
 // Supabase API keys: letters, digits, '_' and '-'.
 const SUPABASE_KEYS = {
-  SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_leakcanary-Ab12_Cd34',
-  SUPABASE_ANON_KEY: 'sb_publishable_leakcanary-Ef56_Gh78',
+  SUPABASE_SERVICE_ROLE_KEY: `sb_secret_${PART.SUPABASE_SERVICE_ROLE_KEY}`,
+  SUPABASE_ANON_KEY: `sb_publishable_${PART.SUPABASE_ANON_KEY}`,
 };
 // The three signing secrets the operator generates (owner decisions 39 and 36).
 const SIGNING_SECRETS = {
-  VOICE_KEY_SIGNING_SECRET: 'leakcanary-voice-0123456789abcdef',
-  SIGNUP_MARKER_SIGNING_SECRET: 'leakcanary-signup-0123456789abcdef',
-  PUBLIC_LISTING_CURSOR_SECRET: 'leakcanary-cursor-0123456789abcdef',
+  VOICE_KEY_SIGNING_SECRET: PART.VOICE_KEY_SIGNING_SECRET,
+  SIGNUP_MARKER_SIGNING_SECRET: PART.SIGNUP_MARKER_SIGNING_SECRET,
+  PUBLIC_LISTING_CURSOR_SECRET: PART.PUBLIC_LISTING_CURSOR_SECRET,
 };
-// The Stripe Connect signing secret the owner saves in production-secrets (STRIPE-CONNECT-SECRET-PATH-BE).
-const CONNECT_SECRET = { STRIPE_CONNECT_WEBHOOK_SECRET: 'leakcanary-connect-0123456789abcdef' };
+// The Stripe Connect signing secret the owner saves in production-secrets (STRIPE-CONNECT-SECRET-PATH-BE),
+// shaped like a Stripe signing secret (STRIPE-PUBLISHABLE-PATH-BE Q5 added the shape rule).
+const CONNECT_SECRET = {
+  STRIPE_CONNECT_WEBHOOK_SECRET: `whsec_${PART.STRIPE_CONNECT_WEBHOOK_SECRET}`,
+};
 // Fly machine ids (14 hex characters).
 const MACHINE_1 = 'e2865013b42d78';
 const MACHINE_2 = '148e272a5d7d89';
@@ -505,11 +529,26 @@ const planRow = (run: JobRun, name: string): string =>
     .out.split('\n')
     .find((l) => l.startsWith(`${name} | `)) ?? '';
 
-/** No secret value, Fly digest or flyctl output anywhere: log, summary, scratch files. */
+/** Every canary these runs feed in: secret values, a Fly digest and flyctl's own output. */
+const CANARIES: readonly string[] = [
+  VALUE,
+  OLD_VALUE,
+  DIGEST,
+  LOCK_SECRET,
+  'leakcanary',
+  'RAWFLYSTD',
+  ...Object.values(SUPABASE_KEYS),
+  ...Object.values(SIGNING_SECRETS),
+  ...Object.values(CONNECT_SECRET),
+];
+
+/**
+ * No secret value, Fly digest or flyctl output anywhere (log, summary, scratch files), in any form,
+ * also split across lines, and no 6-character part of any fake value.
+ */
 function expectNoLeak(run: JobRun, extra: readonly string[] = []): void {
   const everything = [run.log, run.summary, ...Object.values(run.scratch)].join('\n');
-  for (const s of [VALUE, OLD_VALUE, DIGEST, LOCK_SECRET, 'leakcanary', 'RAWFLYSTD', ...extra])
-    expect([s, everything.includes(s)]).toEqual([s, false]);
+  expect(leaksIn(everything, [...CANARIES, ...extra], { parts: PARTS })).toEqual([]);
 }
 
 /** Every line printed with ::error:: or ::warning:: carries a Fix: (B-633-2). */
@@ -517,6 +556,73 @@ function expectFixOnEveryProblem(run: JobRun): void {
   for (const line of run.log.split('\n').filter((l) => /::(error|warning)::/.test(l)))
     expect([line, /Fix: /.test(line)]).toEqual([line, true]);
 }
+
+describe('Q4 STRIPE-PUBLISHABLE-PATH-BE: expectNoLeak rejects every canary as is, in base64 and in hex', () => {
+  const quiet = (log: string): JobRun => ({
+    steps: [],
+    calls: [],
+    log,
+    summary: '',
+    scratch: {},
+    scratchAfter: [],
+    fly: {},
+    machine: {},
+    ok: true,
+  });
+  const forms = (v: string): Array<[string, string]> => [
+    ['as is', v],
+    ['base64', Buffer.from(`x${v}`).toString('base64')],
+    ['base64url', Buffer.from(`xy${v}`).toString('base64url')],
+    ['hex', Buffer.from(v).toString('hex')],
+    ['HEX', Buffer.from(v).toString('hex').toUpperCase()],
+  ];
+  it.each(CANARIES.flatMap((c) => forms(c).map(([f, text]) => [c, f, text] as const)))(
+    '%s %s in the log fails the check',
+    (_c, _form, text) => {
+      expect(() => expectNoLeak(quiet(`plan line\n${text}\nnext line`))).toThrow();
+    },
+  );
+  it('a log with no canary in any form passes', () => {
+    expect(() => expectNoLeak(quiet('NAME | secret | github-secret | absent'))).not.toThrow();
+  });
+
+  // Fix round 1 (LO C2 and mLO15, LS C2 and its fold -w 12 print).
+  const fold = (v: string, n: number): string =>
+    (v.match(new RegExp(`[\\s\\S]{1,${n}}`, 'g')) ?? []).join('\n');
+  const VALUES: readonly string[] = [
+    VALUE,
+    OLD_VALUE,
+    LOCK_SECRET,
+    ...Object.values(SUPABASE_KEYS),
+    ...Object.values(SIGNING_SECRETS),
+    ...Object.values(CONNECT_SECRET),
+  ];
+  it('the fake values: every 3 characters in a row of a part hold an upper-case letter and a digit, and a lower-case letter except in the hex lock secret', () => {
+    for (const p of PARTS)
+      for (let i = 0; i + 3 <= p.length; i++) {
+        const w = p.slice(i, i + 3);
+        const lower = p === LOCK_SECRET || /[a-z]/.test(w);
+        expect([w, /[A-Z]/.test(w) && /[0-9]/.test(w) && lower]).toEqual([w, true]);
+      }
+    for (const v of VALUES) expect([v, PARTS.some((p) => v.includes(p))]).toEqual([v, true]);
+  });
+  it.each(PARTS.map((p) => [p] as const))(
+    'the last 6 characters of %s in the log fail the check',
+    (p) => {
+      expect(() => expectNoLeak(quiet(`plan line ends ${p.slice(-6)}\nnext line`))).toThrow();
+    },
+  );
+  it.each(VALUES.map((v) => [v] as const))(
+    '%s folded at 12 characters in the log fails the check',
+    (v) => {
+      expect(() => expectNoLeak(quiet(`plan line\n${fold(v, 12)}\nnext line`))).toThrow();
+    },
+  );
+  it('a canary split across lines fails the check', () => {
+    expect(() => expectNoLeak(quiet('plan line leak\ncanary next line'))).toThrow();
+    expect(() => expectNoLeak(quiet(`plan line ${fold(DIGEST, 7)} next`))).toThrow();
+  });
+});
 
 describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
   it('the toolchain the steps rely on is present (ubuntu-latest ships bash, jq and node)', () => {
@@ -877,8 +983,14 @@ describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
       expect(run.ok).toBe(false);
       expect(writes(run)).toEqual([]);
       expect(step(run, PLAN).out).toContain(
-        'METRICS_AUTH_TOKEN is declared "github-secret" but the GitHub Actions secret METRICS_AUTH_TOKEN is empty or not set for this workflow. Fix: create it with \'gh secret set METRICS_AUTH_TOKEN\'',
+        'METRICS_AUTH_TOKEN is declared "github-secret" but the GitHub Actions secret METRICS_AUTH_TOKEN is empty or not set for this workflow. Fix: ',
       );
+      // Q6 STRIPE-PUBLISHABLE-PATH-BE: the Fix names the production-secrets environment secret, not a
+      // repository secret (a repository secret is readable by any workflow run without the owner).
+      expect(step(run, PLAN).out).toContain(
+        'Fix: save it as the environment secret METRICS_AUTH_TOKEN in production-secrets (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments, open production-secrets, then "Add environment secret"; not a repository secret), or declare it "unset" again in a PR.',
+      );
+      expect(step(run, PLAN).out).not.toContain('gh secret set METRICS_AUTH_TOKEN');
       expect(step(run, STAGE).ran).toBe(false);
       expectFixOnEveryProblem(run);
     });
@@ -953,6 +1065,38 @@ describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
         expect(step(run, STAGE).ran).toBe(false);
         expectFixOnEveryProblem(run);
         expectNoLeak(run);
+      },
+    );
+
+    it.each([
+      ['an API key', 'sk_live_leakcanary-ApiKey01'],
+      ['a publishable key', 'pk_live_leakcanary-PubKey01'],
+      ['two signing secrets on two lines', 'whsec_leakcanary-One01\nwhsec_leakcanary-Two01'],
+    ])(
+      'Q5 STRIPE-PUBLISHABLE-PATH-BE: the checked-in manifest fails the plan when the STRIPE_CONNECT_WEBHOOK_SECRET GitHub secret is %s, nothing written',
+      (_label, wrong) => {
+        const run = runJob({
+          mode: 'apply',
+          checkedIn: true,
+          secrets: {
+            ...DEFAULT_SECRETS,
+            MWB_AUTOSAVE_LOCK_TOKEN_SECRET: LOCK_SECRET,
+            ...SUPABASE_KEYS,
+            ...SIGNING_SECRETS,
+            STRIPE_CONNECT_WEBHOOK_SECRET: wrong,
+          },
+        });
+        expect(run.ok).toBe(false);
+        expect(writes(run)).toEqual([]);
+        expect(step(run, PLAN).out).toContain(
+          'STRIPE_CONNECT_WEBHOOK_SECRET is declared "github-secret" but the GitHub secret fails its shape check (not-a-stripe-signing-secret): ',
+        );
+        expect(planRow(run, 'STRIPE_CONNECT_WEBHOOK_SECRET')).toBe(
+          'STRIPE_CONNECT_WEBHOOK_SECRET | secret | github-secret | absent | not checked | error | GitHub secret shape check failed (not-a-stripe-signing-secret)',
+        );
+        expect(step(run, STAGE).ran).toBe(false);
+        expectFixOnEveryProblem(run);
+        expectNoLeak(run, wrong.split('\n'));
       },
     );
 
