@@ -229,7 +229,9 @@ function trialStartPatch(
 ): { trial_started_at?: Date } {
   if (!entitled || purchase.trial_days == null || purchase.trial_started_at) return {};
   const start =
-    typeof sub.trial_start === 'number' && sub.trial_start > 0 ? new Date(sub.trial_start * 1000) : null;
+    typeof sub.trial_start === 'number' && sub.trial_start > 0
+      ? new Date(sub.trial_start * 1000)
+      : null;
   return { trial_started_at: start ?? new Date() };
 }
 
@@ -560,6 +562,16 @@ export interface CheckoutWebhookPrefetch {
     subscriptionStatus: string | null;
     latestInvoiceId: string | null;
   };
+  // STRIPE-WEBHOOK-GUARD-BE (OR-1221-G1, F2) — read with failedInvoiceStatus:
+  // the decline on the live invoice's PaymentIntent (retrieveInvoice expands
+  // it; on 2024-09-30.acacia an Invoice has no last_payment_error). undefined =
+  // no PaymentIntent decline was read (an id, null, or no error on it). The
+  // message is kept only for a card error (or no type); else it is null.
+  failedInvoiceDecline?: {
+    code: string | null;
+    decline_code: string | null;
+    message: string | null;
+  };
 }
 
 @Injectable()
@@ -803,9 +815,15 @@ export class CheckoutWebhookHandlerService {
       id?: string;
       account?: string | null;
     };
+    // STRIPE-WEBHOOK-GUARD-BE (F3): a Payout has no account field; a Connect
+    // event names the coach's account on the event itself.
+    const eventAccount = (event as { account?: unknown }).account;
     void this.payoutRouting
       .routePayoutWebhook({
-        connectedAccountId: obj.account ?? null,
+        connectedAccountId:
+          typeof eventAccount === 'string' && eventAccount.startsWith('acct_')
+            ? eventAccount
+            : (obj.account ?? null),
         payoutId: obj.id ?? '',
         eventType: event.type,
       })
@@ -889,10 +907,7 @@ export class CheckoutWebhookHandlerService {
     if (event.type === 'invoice.payment_failed') {
       return this.prefetchFailedInvoice(event);
     }
-    if (
-      event.type !== 'invoice.paid' &&
-      event.type !== 'invoice.payment_succeeded'
-    ) {
+    if (event.type !== 'invoice.paid' && event.type !== 'invoice.payment_succeeded') {
       return {};
     }
     const inv = event.data.object as { id?: string; subscription?: string | null };
@@ -913,9 +928,7 @@ export class CheckoutWebhookHandlerService {
     );
     const held = heldInvoicesUnpaid === undefined ? {} : { heldInvoicesUnpaid };
     try {
-      const invoiceSubscription = await this.stripeConnect.retrieveSubscription(
-        inv.subscription,
-      );
+      const invoiceSubscription = await this.stripeConnect.retrieveSubscription(inv.subscription);
       return { invoiceSubscription, invoiceRevision, ...held };
     } catch (err) {
       this.logger.warn(
@@ -989,6 +1002,22 @@ export class CheckoutWebhookHandlerService {
       const latest: unknown = sub.latest_invoice;
       const latestId: unknown =
         latest && typeof latest === 'object' ? Reflect.get(latest, 'id') : latest;
+      // STRIPE-WEBHOOK-GUARD-BE (F2): the decline from the same read; no
+      // extra Stripe call. A PaymentIntent id or null leaves it unread.
+      const intent: unknown = live.payment_intent;
+      const error: unknown =
+        intent && typeof intent === 'object' ? Reflect.get(intent, 'last_payment_error') : null;
+      const errorText = (key: string): string | null => {
+        const value: unknown = error && typeof error === 'object' ? Reflect.get(error, key) : null;
+        return typeof value === 'string' ? value : null;
+      };
+      // LO-1316-1 C2: Stripe's message may be shown to users only for a card
+      // error; another type is developer text that can name object ids, so
+      // it keeps its code only. No type at all is the older shape.
+      const errorType: unknown =
+        error && typeof error === 'object' ? Reflect.get(error, 'type') : undefined;
+      const messageShown =
+        errorType === undefined || errorType === null || errorType === 'card_error';
       return {
         coachAccountReady,
         failedInvoiceStatus: typeof live.status === 'string' ? live.status : 'open',
@@ -998,6 +1027,15 @@ export class CheckoutWebhookHandlerService {
           subscriptionStatus: typeof sub.status === 'string' ? sub.status : null,
           latestInvoiceId: typeof latestId === 'string' ? latestId : null,
         },
+        ...(error && typeof error === 'object'
+          ? {
+              failedInvoiceDecline: {
+                code: errorText('code'),
+                decline_code: errorText('decline_code'),
+                message: messageShown ? errorText('message') : null,
+              },
+            }
+          : {}),
       };
     } catch (err) {
       this.logger.warn(
@@ -1073,7 +1111,9 @@ export class CheckoutWebhookHandlerService {
       return { purchaseId: row.id, ok: true };
     }
     try {
-      const sub = await this.stripeConnect.retrieveSubscriptionForCheckout(row.stripe_subscription_id);
+      const sub = await this.stripeConnect.retrieveSubscriptionForCheckout(
+        row.stripe_subscription_id,
+      );
       // B-680-5 — a default Stripe set itself (save_default_payment_method
       // on_subscription) leaves the create-time end on: attach anyway, the
       // same write lifts it. Only the attempt's own card already on is done.
@@ -1276,7 +1316,9 @@ export class CheckoutWebhookHandlerService {
           PurchaseVersionRow[]
         >`SELECT status, xmin::text AS row_version FROM "ClientPurchase" WHERE id = ${purchaseId}`;
     const row = rows[0];
-    return row ? { purchase_id: purchaseId, status: row.status, row_version: row.row_version } : null;
+    return row
+      ? { purchase_id: purchaseId, status: row.status, row_version: row.row_version }
+      : null;
   }
 
   // B-661-8 (round 5): hold every purchase of a PaymentIntent until the
@@ -1285,7 +1327,10 @@ export class CheckoutWebhookHandlerService {
   // that follows; one that comes later waits and applies to what this
   // transaction wrote. Skipped for clients without raw SQL (test doubles);
   // the compare-and-set writes still fence those.
-  private async lockPurchasesOfPaymentIntent(tx: WebhookTx, paymentIntentId: string): Promise<void> {
+  private async lockPurchasesOfPaymentIntent(
+    tx: WebhookTx,
+    paymentIntentId: string,
+  ): Promise<void> {
     if (typeof (tx as { $queryRaw?: unknown }).$queryRaw !== 'function') return;
     await tx.$queryRaw<
       Array<{ id: string }>
@@ -1411,25 +1456,22 @@ export class CheckoutWebhookHandlerService {
     // edit, or the price edit's count sees the now-active buyer and locks).
     // No deadlock: every path acquires the SAME single row lock and never a
     // second one, so there is no lock-ordering cycle.
-    const updated = await this.activateUnderPackageLock(
-      tx,
-      purchase.package_id,
-      (client) =>
-        client.clientPurchase.update({
-          // C-661-7: a refund, cancel or deletion that commits after the read
-          // above fails this write; the event rolls back and its redelivery
-          // sees the new status.
-          where: { id: purchase.id, status: { notIn: CHECKOUT_NEVER_REACTIVATES } },
-          data: {
-            status: newStatus,
-            entitlement_active: true,
-            stripe_payment_intent_id: session.payment_intent ?? null,
-            stripe_subscription_id: session.subscription ?? null,
-            stripe_customer_id: session.customer ?? purchase.stripe_customer_id,
-            access_expires_at: accessExpiresAt,
-            last_error: null,
-          },
-        }),
+    const updated = await this.activateUnderPackageLock(tx, purchase.package_id, (client) =>
+      client.clientPurchase.update({
+        // C-661-7: a refund, cancel or deletion that commits after the read
+        // above fails this write; the event rolls back and its redelivery
+        // sees the new status.
+        where: { id: purchase.id, status: { notIn: CHECKOUT_NEVER_REACTIVATES } },
+        data: {
+          status: newStatus,
+          entitlement_active: true,
+          stripe_payment_intent_id: session.payment_intent ?? null,
+          stripe_subscription_id: session.subscription ?? null,
+          stripe_customer_id: session.customer ?? purchase.stripe_customer_id,
+          access_expires_at: accessExpiresAt,
+          last_error: null,
+        },
+      }),
     );
 
     // Roman P4 (Option C) — first-payment notification. Runs AFTER the status
@@ -1688,8 +1730,7 @@ export class CheckoutWebhookHandlerService {
       const pkgIdFromMeta = sub.metadata?.tgp_package_id;
       const clientIdFromMeta = sub.metadata?.tgp_client_user_id;
       const coachIdFromMeta = sub.metadata?.tgp_coach_user_id;
-      const customerIdFromMeta =
-        typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
+      const customerIdFromMeta = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
 
       if (!pkgIdFromMeta || !clientIdFromMeta || !coachIdFromMeta || !customerIdFromMeta) {
         this.logger.warn(
@@ -1723,7 +1764,9 @@ export class CheckoutWebhookHandlerService {
       const nativeBind = purchaseIdFromMeta
         ? {
             stripe_checkout_session_id: subId,
-            ...(piId && !pending.stripe_payment_intent_id ? { stripe_payment_intent_id: piId } : {}),
+            ...(piId && !pending.stripe_payment_intent_id
+              ? { stripe_payment_intent_id: piId }
+              : {}),
           }
         : {};
       // Use updateMany with the same where clause to guard against races —
@@ -1820,7 +1863,8 @@ export class CheckoutWebhookHandlerService {
       if (typeof (client as { $queryRaw?: unknown }).$queryRaw === 'function') {
         await client.$queryRaw`SELECT "id" FROM "DunningState" WHERE "purchase_id" = ${fresh.id} FOR UPDATE`;
       }
-      if (await this.clientCancelPending(client, fresh.id)) return { skipped: 'stale_after_cancel' };
+      if (await this.clientCancelPending(client, fresh.id))
+        return { skipped: 'stale_after_cancel' };
       // R-DISPUTE-PAUSE: a plan a dispute paused stays without access whatever
       // Stripe's status (pause_collection keeps it `active`); read under the
       // purchase lock, which the pause and the coach restart also take.
@@ -1966,7 +2010,13 @@ export class CheckoutWebhookHandlerService {
                 eventId,
               })
             : null;
-        return { data, conflict: false, entitled: true, owns: true, ...(noticeId ? { noticeId } : {}) };
+        return {
+          data,
+          conflict: false,
+          entitled: true,
+          owns: true,
+          ...(noticeId ? { noticeId } : {}),
+        };
       }
       if (!this.trialConflicts || !sub.id) {
         return { data, conflict: true, entitled: false, owns: false };
@@ -1977,7 +2027,8 @@ export class CheckoutWebhookHandlerService {
     if (!owed || !this.trialConflicts) {
       return { data, conflict: false, entitled: granted, owns: true };
     }
-    if (owed.status === 'superseded') return { data, conflict: false, entitled: granted, owns: false };
+    if (owed.status === 'superseded')
+      return { data, conflict: false, entitled: granted, owns: false };
     if (owed.status === 'owed' && status === 'active') {
       // Every cancel failed through the whole trial and Stripe billed the
       // regular price: the client paid, so the plan is a regular paid plan
@@ -2052,7 +2103,9 @@ export class CheckoutWebhookHandlerService {
     }
     try {
       await this.stripeConnect.cancelSubscription(subscriptionId);
-      this.logger.warn(`trial conflict: cancelled subscription ${subscriptionId} (TRIAL_ALREADY_USED)`);
+      this.logger.warn(
+        `trial conflict: cancelled subscription ${subscriptionId} (TRIAL_ALREADY_USED)`,
+      );
     } catch (err) {
       this.logger.error(
         `trial conflict: cancel failed for subscription ${subscriptionId} (TRIAL_ALREADY_USED, cancel by hand): ${trialErrorClass(err)}`,
@@ -2123,7 +2176,8 @@ export class CheckoutWebhookHandlerService {
     // web trial's conversion (its row keys on the SetupIntent) claims
     // nothing, so its first paid invoice sends it, as in the app.
     const webTrial = purchase.stripe_checkout_session_id.startsWith('guest_pi_seti_');
-    if (purchase.stripe_checkout_session_id !== purchase.stripe_subscription_id && !webTrial) return;
+    if (purchase.stripe_checkout_session_id !== purchase.stripe_subscription_id && !webTrial)
+      return;
     const amount = inv.amount_paid;
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount <= 0) return;
     const sent = await tx.coachFirstPaymentNotification.findUnique({
@@ -2204,7 +2258,8 @@ export class CheckoutWebhookHandlerService {
     const ending = purchaseHasEnded(purchase)
       ? {}
       : {
-          status: endedAs === 'incomplete_expired' ? endedAs : unpaidAttempt ? 'expired' : 'canceled',
+          status:
+            endedAs === 'incomplete_expired' ? endedAs : unpaidAttempt ? 'expired' : 'canceled',
           canceled_at: this.toDate(sub.canceled_at) ?? new Date(),
         };
     await client.clientPurchase.update({
@@ -2294,7 +2349,11 @@ export class CheckoutWebhookHandlerService {
     // settlement; flipping it to a one-time 'paid' here would mislabel a
     // renewing plan and settle it from a second path.
     if (purchase && purchase.billing_type === 'recurring' && purchase.stripe_subscription_id) {
-      return { claimed: true, purchase_id: purchase.id, reason: 'subscription_invoice_owned_by_invoice_paid' };
+      return {
+        claimed: true,
+        purchase_id: purchase.id,
+        reason: 'subscription_invoice_owned_by_invoice_paid',
+      };
     }
     if (!purchase || !activatesOnPaymentIntentSuccess(purchase, pi.id)) {
       // B-661-3 (Sol, round 4/5): record the settlement on every entitled
@@ -2411,7 +2470,11 @@ export class CheckoutWebhookHandlerService {
     for (const purchaseId of purchaseIds) {
       await this.writeIfUnchanged(paymentIntentId, () =>
         db.clientPurchase.update({
-          where: { id: purchaseId, stripe_payment_intent_id: paymentIntentId, status: 'payment_failed' },
+          where: {
+            id: purchaseId,
+            stripe_payment_intent_id: paymentIntentId,
+            status: 'payment_failed',
+          },
           data: {
             status: 'paid',
             entitlement_active: true,
@@ -2579,7 +2642,8 @@ export class CheckoutWebhookHandlerService {
     paymentIntentId: string,
   ): Promise<CheckoutWebhookResult> {
     const now = await this.readPurchaseVersion(client, purchase.id, true);
-    if (!samePurchaseVersion(seen, now)) throw declineRetryLater('purchase_changed', paymentIntentId);
+    if (!samePurchaseVersion(seen, now))
+      throw declineRetryLater('purchase_changed', paymentIntentId);
     const wasEntitled = !!purchase.entitlement_active;
     const revoked = await client.clientPurchase.updateMany({
       where: { id: purchase.id, status: seen.status },
@@ -2823,7 +2887,10 @@ export class CheckoutWebhookHandlerService {
       if (verdict === 'unknown') throw new DunningWebhookRetryError('COACH_HOLD_CHECK_FAILED');
       if (verdict === 'keep') {
         this.logger.log(
-          JSON.stringify({ event: 'checkout_webhook.coach_hold_kept_on_paid', purchase_id: purchaseId }),
+          JSON.stringify({
+            event: 'checkout_webhook.coach_hold_kept_on_paid',
+            purchase_id: purchaseId,
+          }),
         );
         return;
       }
@@ -2952,14 +3019,23 @@ export class CheckoutWebhookHandlerService {
     if (liveStatus === 'paid' || liveStatus === 'void') {
       return { claimed: true, purchase_id: purchase.id, reason: 'invoice_already_settled' };
     }
-    const message = inv.last_payment_error?.message ?? 'invoice_payment_failed';
+    // STRIPE-WEBHOOK-GUARD-BE (F2): the live PaymentIntent's decline the
+    // prefetch read, then the event invoice (an older shape), then the
+    // generic fallback.
+    const decline = prefetched?.failedInvoiceDecline;
+    const declineMessage = decline?.message ?? inv.last_payment_error?.message ?? null;
+    const declineCode = decline?.code ?? inv.last_payment_error?.code ?? null;
     // B-RECUR / B-680-2 — a declined first invoice is a checkout attempt, not
     // a renewal failure: no past_due, no dunning emails, no lockout. The sheet
     // already told the client; Stripe expires the attempt after 23 h. The
     // decline is recorded only while the attempt, as it is under the lock,
-    // has never granted access.
+    // has never granted access. C-690-1 (LS-1316-1 C4): the client's own
+    // purchase list returns last_error, so it stores the code, never the
+    // message.
     if (isNeverEntitledPaymentAttempt(purchase, inv.billing_reason ?? null)) {
-      if (isNeverEntitledAttempt(purchase)) await this.recordAttemptDecline(tx, purchase, message);
+      if (isNeverEntitledAttempt(purchase)) {
+        await this.recordAttemptDecline(tx, purchase, safeDeclineCode(declineCode));
+      }
       return { claimed: true, purchase_id: purchase.id, reason: 'first_attempt_declined' };
     }
     // B-680-2 — Stripe's own view at the read: an ended subscription is the
@@ -2996,7 +3072,7 @@ export class CheckoutWebhookHandlerService {
           // Entitlement is retained during past_due — same as SaaS billing —
           // until Stripe ultimately cancels the subscription, which fires
           // customer.subscription.deleted.
-          last_error: safeDeclineCode(inv.last_payment_error?.code),
+          last_error: safeDeclineCode(declineCode),
           updated_at: nextVersion(fresh),
         },
       });
@@ -3012,7 +3088,7 @@ export class CheckoutWebhookHandlerService {
           stripe_invoice_id: inv.id ?? null,
           amount_due_cents: typeof inv.amount_due === 'number' ? inv.amount_due : null,
           attempt_number: typeof inv.attempt_count === 'number' ? inv.attempt_count : null,
-          reason: inv.last_payment_error?.message ?? null,
+          reason: declineMessage,
         });
       } catch (err) {
         this.logger.warn(
@@ -3141,7 +3217,10 @@ export class CheckoutWebhookHandlerService {
     await this.activateUnderPackageLock(tx, purchase.package_id, async (client) => {
       const fresh = await this.lockPurchase(client, purchase.id);
       if (!fresh || !isNeverEntitledAttempt(fresh)) return;
-      await client.clientPurchase.update({ where: { id: fresh.id }, data: { last_error: message } });
+      await client.clientPurchase.update({
+        where: { id: fresh.id },
+        data: { last_error: message },
+      });
     });
   }
 
