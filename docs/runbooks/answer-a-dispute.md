@@ -1,54 +1,108 @@
 # Answer a dispute (for the TGP owner)
 
-Clients pay on TGP's own Stripe account, so TGP answers the bank. The coach has no place in Stripe to do it.
+Clients pay on TGP's own Stripe account, so TGP answers the bank. The coach has no place in Stripe to do it. Follow the
+sections in order. An **inquiry** is a question from the bank before a dispute. It has taken no money yet.
 
-## 1. How you learn of it
+## Before the first live sale
 
-- Stripe emails the TGP account when a dispute or inquiry opens, and shows it in the Dashboard. The server sends TGP no
-  notice of its own, so do not ignore that email.
-- The coach gets an alert in the app. It says TGP answers the bank and asks for proof at TGP's support address.
+1. Sign in to Stripe with the login that should get the emails. Each login turns its own emails on.
+2. Open [Communication preferences](https://dashboard.stripe.com/settings/communication-preferences) and turn on the
+   email for disputes. Check which inbox it reaches.
+3. An inquiry may send no email. Stripe has a ready Workflow that sends one: in [Stripe's
+   guide](https://docs.stripe.com/disputes/how-disputes-work#inquiries), open "notify your team about dispute
+   inquiries". Choose who gets the email, then publish it in live mode.
 
-## 2. Find it in Stripe
+## 1. Look at the clock
+
+With that email on, Stripe writes to you when a dispute opens. A proof email from a coach in the support inbox means the
+same: open Stripe now, even if Stripe sent nothing. The server sends TGP no notice of its own.
 
 1. Sign in to TGP's Stripe account, in live mode.
-2. Open [Disputes](https://dashboard.stripe.com/disputes) and choose the one marked as needing a response.
-3. Read the reason, what the client told the bank, and the exact date and time the answer is due. Banks usually give 7 to
-   21 days.
+2. Open [Disputes](https://dashboard.stripe.com/disputes) and choose the one marked as needing a response. If it is not
+   there, it may be an inquiry: look on the Transactions page.
+3. Read the reason, what the client told the bank, and the exact date and time the answer is due. Banks usually give 7
+   to 21 days. No answer by then loses the dispute, and the money is gone.
 
-## 3. Collect proof from the coach
+**Less than two days left:** wait for nobody. Do sections 2 and 3 now, and write to the coach at once. Send your answer
+before the time runs out, even with no proof from the coach. Use what Stripe already shows: the sale, its date, the
+buyer's name and email, and any refund.
 
-If nothing has arrived after a day, write to the coach. Ask for:
+## 2. Look for a refund
+
+Accepting a dispute gives the client the money. If the payment was already refunded, the client is paid twice.
+
+1. Open the payment and look for an earlier refund. One in progress counts too.
+2. **All or part of it was already refunded:** do not accept. Note the date and the amount of the refund as the proof.
+   - All of it: go to section 5.
+   - Only a part: go on. The refund proves only that part. The coach's proof is for the rest, and one answer holds both.
+3. **No refund, or one that failed or was canceled:** go on. Stripe allows no separate refund while a dispute is open.
+4. Search Stripe for the client's email. It is on the payment or its customer. Look at the client's other payments too.
+5. **Paid twice for one package?** TGP then has an alert, "one-time package paid twice". Without it, it can be a second
+   sale or the next month of a plan: ask the coach in section 3 before you accept. See "A client paid twice" in
+   [money-alerts.md](money-alerts.md#a-client-paid-twice). In short, one payment goes back, never both:
+   - One was refunded, is being refunded or lost a dispute: do not accept, do not refund. Go on. It is proof too.
+   - Both are disputed: accept one, never both. Go on, and answer the other.
+   - None of these: the client is right. Accept the dispute, or refund an inquiry in full in the Dashboard.
+
+## 3. Find the coach and the client
+
+1. The payment is made on behalf of the coach's connected account. Open that account: the coach's email is on it. Write
+   to that address, not to whoever sent the proof. If the payment names no connected account, go to section 7.
+2. Find the client:
+   - **A one-time sale on the web pay page:** the payment has the buyer's name and email. Match those first, then the
+     amount, the date and the coach.
+   - **A plan that repeats:** match by the client's name. The coach sees the disputed amount and the bank's deadline in
+     the app under Money, Needs attention.
+   - **A one-time sale in the app:** the client is the customer on the payment.
+3. Write to the coach now. Name the client, the amount and the day. Ask which sale it is, and for the proof below.
+
+**The payment never became a plan,** for example because the buyer already had another coach. The coach can tell: under
+Money, See all charges, Disputed, no row fits this payment, by name or by amount and day. The name can differ: a client
+who had an account keeps the old one, and a deleted one reads "Deleted user". A plan that repeats shows the day it was
+bought. There may also be a notice titled "Refund needed". If the payment was not refunded, there is nothing to prove:
+
+- **A dispute:** accept it. Not sure, and no time to ask? Do not accept. Answer.
+- **An inquiry:** do not accept it. Refund the payment in full in the Dashboard, and say so in your answer.
+- **It repeats:** then cancel its subscription in Stripe too, at once and with no refund, or it can charge again.
+
+## 4. Collect proof from the coach
+
+The app has already asked the coach for proof, but it does not name the client. If a proof email names nobody, ask for
+the client's name. If nothing has arrived after a day, write to the coach again. Ask for:
 
 - the program built for the client, with dates
-- session dates, and check-ins or messages that show the client used the coaching
+- session dates, the dates of check-ins (not what is in them), and messages that show the client used the coaching
 - what the client agreed to at sign-up, and any refund or cancellation talk
 - anything that answers the reason the bank gave
 
-Send only what shows the sale and the coaching. Leave out health details and body photos.
+## 5. Answer the bank
 
-## 4. Answer before the deadline
-
-1. On the dispute, choose **Respond to dispute**, add the proof and check it.
-2. Send it once, when it is complete. After it is sent it cannot be changed or added to.
-3. No answer by the deadline loses the dispute, and the money is gone.
-4. Answer an inquiry the same way. It has taken no money yet, and a quick answer can stop it becoming a dispute. If it
-   does become one, send a new answer.
+1. On the dispute, choose **Respond to dispute**, add the proof (section 4) and any refund, and check it. Send only what
+   shows the sale and the coaching. Leave out health details and body photos.
+2. Stripe may offer two ways. A manual answer to a dispute can carry a fee, which comes back if you win. Smart Disputes
+   has no such fee, but Stripe keeps a percentage of the amount if you win.
+3. Send it once: when it is complete, or before the time runs out. After it is sent it cannot be changed or added to.
+4. Answer an inquiry the same way, and soon: that can stop it becoming a dispute. A dispute after it needs a new answer.
 5. Stripe emails the result. The bank can take up to 3 months.
 
-Choose **Accept dispute** only when the client should have the money back. It cannot be undone.
+Choose **Accept dispute** only when the client should have the money back and nothing was refunded, not even a second
+payment for the same package. It cannot be undone. For an inquiry, refund the payment in full in the Dashboard instead.
 
-## 5. Do not reverse the coach's share by hand
+## 6. Afterwards: leave the coach's share to the server
 
-The server moves the coach's share. A reversal made by hand in Stripe can put Stripe and TGP's books out of step.
+Never reverse or send the coach's share by hand. The books can fall out of step, and the coach can be paid twice.
 
-- **When the bank takes the money:** this is usually as the dispute opens, not when it is lost. The server reads the
-  dispute from Stripe and takes the coach's share back from that sale's own transfer, and the head coach's share on a
-  team sale. What it cannot take back is held from that coach's next sale. An inquiry moves nothing.
-- **Won:** the server pays the share back, less any fee Stripe kept, and releases the hold.
-- **Lost:** nothing more is taken. The coach is told it closed for the client.
-- **An older team sale with no settlement record:** the head coach's share is reversed once, when the dispute is lost.
-  See "Lost chargebacks" in [refund-transfer-reversal-review.md](refund-transfer-reversal-review.md).
+- **When the bank takes the money:** usually as the dispute opens. The server takes the coach's share back, and the head
+  coach's share on a team sale. What it cannot take back is held from the next sale. An inquiry moves nothing.
+- **Won:** the server pays the share back, less any fee Stripe kept, and releases the hold. Look on the coach's account,
+  not on the payment, for a new transfer that starts with "TGP coach payout reinstated after dispute". It is smaller or
+  missing if the share was only held, or the coach owes on another sale. Missing after one day: tell engineering.
+- **Lost:** nothing more is taken. The coach is told it closed for the client. If a part was refunded before, Stripe can
+  still give that part back: look there, and check the coach's share as after a win.
+- **The client's access:** a dispute or an inquiry ends it. A win gives it back on a one-time sale. If the client still
+  cannot get in after an inquiry closed in our favor, tell engineering. A plan that repeats needs the coach's restart.
 
-If a step fails, the server flags the sale and tries again by itself. In the code: `applySettlementDispute` and
-`applyDisputeTransferReversalOnce` in `src/checkout/refund-dispute-handler.service.ts`, and `applyAdjustments` in
-`src/connect/fees/charge-settlement.service.ts`.
+## 7. A coach's own purchase
+
+**No connected account on the payment:** it is a coach's own purchase from TGP, such as AI credits. This page is not for
+it. That it never became a plan is no reason to accept. Ask engineering what was delivered, before the deadline.

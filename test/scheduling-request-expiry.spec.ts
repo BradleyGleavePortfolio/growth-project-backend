@@ -292,6 +292,9 @@ describe('S-SCHED-5 expiry sweep', () => {
     expect(toCoach[0].body).toMatch(
       /^Client One's Quick Q\/A Call request for .+ closed without an answer, and the time is open again\.$/,
     );
+    // ACCOUNT-DATA-BE: each notice carries the id of the person it names.
+    expect(toClient[0].payload).toMatchObject({ otherUserId: 'coach-1' });
+    expect(toCoach[0].payload).toMatchObject({ otherUserId: 'client-1' });
     for (const n of [...toClient, ...toCoach]) CALM(n.body);
     for (const p of notifications.pushes) {
       expect(p.title).toBe('Session request closed');

@@ -174,6 +174,12 @@ export function findSeedByName(name: string): ListExercise | null {
   return BY_NAME.get(tight(name)) ?? null;
 }
 
+/** One word that stands in the names of several rows ("squat", "bench"): typed alone, it asks for all of them. */
+export function fitsManyRows(text: string): boolean {
+  const [word, ...more] = wordsOf(text);
+  return more.length === 0 && INDEX.filter((x) => x.nameWords.includes(word)).length > 1;
+}
+
 /** Most words a name of the list has, and one more for a name typed in pieces ("dead lift"). */
 const NAME_WORDS_MAX =
   1 + Math.max(...INDEX.flatMap((x) => [x.nameWords, ...x.aliasWords]).map((w) => w.length));

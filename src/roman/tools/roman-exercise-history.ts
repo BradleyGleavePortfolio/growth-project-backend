@@ -8,10 +8,11 @@
  * was; a 'seconds' session (a timed hold) gets no 1RM or volume.
  */
 
-import type { PlanExerciseUnit } from '@prisma/client';
+import type { PlanExerciseUnit, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
-import { findSeedByName } from '../../exercise-library/seed-catalog';
+import { fitsManyRows } from '../../exercise-library/seed-catalog';
+import { rowOf, setsOfSameExercise } from '../../workout/same-exercise';
 import { dateOnly } from '../context/roman-client-context.service';
 
 export const EXERCISE_HISTORY_LIMITS = Object.freeze({
@@ -30,6 +31,8 @@ export interface ExerciseSetRow {
   workout: { date: Date };
   /** The plan's stored unit for the counts; readExerciseSets selects it, GET /workouts/exercise-history reads its own. */
   asked_unit?: PlanExerciseUnit | null;
+  /** Which exercise it is, for exerciseChanges; no answer holds it. */
+  exercise_external_id?: string | null;
 }
 
 export type ExerciseSession = ReturnType<typeof summarizeExerciseSet>;
@@ -96,14 +99,18 @@ export function romanExerciseSession(row: ExerciseSetRow) {
 
 /**
  * First-vs-last change per exercise (a row of our list under any of its
- * names, else the name), never mixing two exercises one search matched
- * ("bench" -> Bench Press, Incline Bench Press), nor a timed hold ('seconds') with any other session. `sessions` oldest first; an
+ * names or ids, else the name), never mixing two exercises one search matched
+ * ("bench" -> Bench Press, Incline Bench Press), nor a timed hold ('seconds') with any other session. `sessions` oldest first,
+ * `savedIds` the ids they were saved with, in the same order; an
  * exercise logged once has no change. unit: the one its sessions share, else null.
  */
-export function exerciseChanges(sessions: readonly RomanExerciseSession[]) {
+export function exerciseChanges(
+  sessions: readonly RomanExerciseSession[],
+  savedIds: ReadonlyArray<string | null | undefined> = [],
+) {
   const groups = new Map<string, RomanExerciseSession[]>();
-  for (const s of sessions) {
-    const k = `${s.unit === 'seconds' ? 's' : 'n'} ${findSeedByName(s.exercise)?.id ?? s.exercise.toLowerCase().replace(/\s+/g, ' ')}`;
+  for (const [i, s] of sessions.entries()) {
+    const k = `${s.unit === 'seconds' ? 's' : 'n'} ${rowOf(savedIds[i], s.exercise)?.id ?? s.exercise.toLowerCase().replace(/\s+/g, ' ')}`;
     groups.set(k, [...(groups.get(k) ?? []), s]);
   }
   type N = number | null | undefined;
@@ -141,15 +148,25 @@ export function exerciseChanges(sessions: readonly RomanExerciseSession[]) {
     });
 }
 
-/** The caller's matching sets on workouts dated [from, to], newest first, cap + 1 rows. */
-export function readExerciseSets(
+/**
+ * The caller's matching sets on workouts dated [from, to], newest first, cap + 1 rows. EXERCISE-HISTORY-2-BE: a name
+ * of our list also finds the sets the exercise page counts for that exercise, saved under any other name or id of it.
+ * One word that fits several of the list's exercises ("squat") finds the names that hold it, no more.
+ */
+export async function readExerciseSets(
   prisma: PrismaService,
   callerId: string,
   q: { exercise: string; from: string; to: string },
 ): Promise<ExerciseSetRow[]> {
+  const named: Prisma.ExerciseSetWhereInput = {
+    exercise_name: { contains: q.exercise, mode: 'insensitive' },
+  };
+  const same = fitsManyRows(q.exercise)
+    ? []
+    : await setsOfSameExercise(prisma, callerId, { name: q.exercise });
   return prisma.exerciseSet.findMany({
     where: {
-      exercise_name: { contains: q.exercise, mode: 'insensitive' },
+      ...(same.length > 0 ? { OR: [named, ...same] } : named),
       workout: { user_id: callerId, date: { gte: dateOnly(q.from), lte: dateOnly(q.to) } },
     },
     orderBy: [{ workout: { date: 'desc' } }, { workout: { created_at: 'desc' } }, { id: 'asc' }],
@@ -161,6 +178,7 @@ export function readExerciseSets(
       weight_per_set: true,
       rpe: true,
       asked_unit: true,
+      exercise_external_id: true,
       workout: { select: { date: true } },
     },
   });
