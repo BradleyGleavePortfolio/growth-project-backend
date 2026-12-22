@@ -130,6 +130,8 @@ describe("HOME-BE: the coach Home's day", () => {
       }),
     );
     const [lifts, goals] = db.$queryRaw.mock.calls;
+    // One statement for the lifts, however many clients and lifts there are.
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2);
     expect(lifts.slice(1)).toEqual([
       ['c1', 'c3'],
       '2026-10-12',

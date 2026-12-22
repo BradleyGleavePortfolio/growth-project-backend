@@ -427,7 +427,8 @@ if (!DB_URL && process.env.CI === 'true') {
           ids[date] = w.id;
         }
         // Lifts. Bench, catalog id ex-bench: 225 x 5 logged with no id as "Bench Press", 185 x 5 under the id as
-        // "Bench press", 205 x 5 this week under the id: not a best. Row: the same label under two ids; id B's
+        // "Bench press", 205 x 5 this week under the id: not a best. House row: the same label, one our
+        // list does not hold, under two ids; id B's
         // 100 x 5 this week beats id B's 90 x 5, never id A's 300 x 5.
         const lift = (date: string, sets: Array<[string, string | null, number]>) =>
           prisma.workoutSession.create({
@@ -452,15 +453,15 @@ if (!DB_URL && process.env.CI === 'true') {
           });
         await lift('2026-09-30', [
           ['Bench Press', null, 225],
-          ['Row', 'ex-row-a', 300],
+          ['House row', 'ex-row-a', 300],
         ]);
         await lift('2026-10-05', [
           ['Bench press', 'ex-bench', 185],
-          ['Row', 'ex-row-b', 90],
+          ['House row', 'ex-row-b', 90],
         ]);
         const week = await lift('2026-10-13', [
           ['Bench press', 'ex-bench', 205],
-          ['Row', 'ex-row-b', 100],
+          ['House row', 'ex-row-b', 100],
         ]);
         ids.row = week.exercises.find((e) => e.exercise_external_id === 'ex-row-b')?.id ?? '';
       });
@@ -500,7 +501,7 @@ if (!DB_URL && process.env.CI === 'true') {
         const now = await home(M);
         expect(now.wins.items.map((w) => w.id)).toEqual([`lifting_best:${ids.row}`]);
         expect(now.wins.items[0]).toEqual(
-          expect.objectContaining({ exercise: 'Row', weight_lbs: 100, reps: 5 }),
+          expect.objectContaining({ exercise: 'House row', weight_lbs: 100, reps: 5 }),
         );
       });
     });
