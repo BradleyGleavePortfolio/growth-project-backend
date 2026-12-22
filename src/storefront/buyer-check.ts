@@ -1,6 +1,9 @@
 import { ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
+import { finishedPaymentReplay } from '../checkout/checkout.service';
+import { paidWithinTheHour, webPaymentWaiting } from '../checkout/just-paid-guard';
+import { refusePlanHeld } from '../checkout/plan-held';
 import { MIN_CHECKOUT_RECOVERY_SECRET_LENGTH } from '../common/env-validation';
 
 // GUEST-ELIGIBILITY (agent 170, owner #170-2 WELCOME-BACK-CHECK + #169-8
@@ -95,7 +98,9 @@ export function newCode(): string {
 
 /** Opaque per-(email, package) key, so stored keys never carry the email. */
 export function codeSlot(key: Uint8Array, email: string, shareToken: string): string {
-  return createHmac('sha256', key).update(`slot:${email.toLowerCase()}|${shareToken}`).digest('hex');
+  return createHmac('sha256', key)
+    .update(`slot:${email.toLowerCase()}|${shareToken}`)
+    .digest('hex');
 }
 
 /** Codes are stored only as this keyed hash. */
@@ -117,7 +122,9 @@ export function sameHash(a: string, b: string): boolean {
  */
 export function mintBuyerToken(key: Uint8Array, email: string, shareToken: string): string {
   const exp = Math.floor(Date.now() / 1000) + BUYER_TOKEN_TTL_SECONDS;
-  const body = Buffer.from(JSON.stringify({ em: email.toLowerCase(), st: shareToken, exp })).toString('base64url');
+  const body = Buffer.from(
+    JSON.stringify({ em: email.toLowerCase(), st: shareToken, exp }),
+  ).toString('base64url');
   return `${body}.${proofMac(key, body)}`;
 }
 
@@ -137,7 +144,10 @@ export function buyerTokenValid(
   const got = Buffer.from(mac);
   if (want.length !== got.length || !timingSafeEqual(want, got)) return false;
   try {
-    const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Record<string, unknown>;
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Record<
+      string,
+      unknown
+    >;
     return (
       p.em === email.toLowerCase() &&
       p.st === shareToken &&
@@ -153,22 +163,37 @@ export function buyerTokenValid(
  * createIntent gate: runs BEFORE any GuestCheckout row or Stripe object.
  * A new email passes untouched (#170-2). An existing email needs a fresh
  * proof for this email + package, then must be a buyer this coach can take.
+ *
+ * PAY-ONCE-BE, PAY-ONCE-2-BE: then the package itself, only after the proof (an unproven email
+ * learns nothing about a purchase). A web payment for it that still waits for its account step, or
+ * a one-time package paid less than an hour ago: 409 PAYMENT_ALREADY_COMPLETE. A repeating package
+ * the client already has: the app's own answer, from the app's own questions (plan-held.ts).
  */
 export async function assertBuyerMayPay(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   config: ConfigService,
-  args: { shareToken: string; sellingCoachId: string; email: string; buyerToken?: string },
+  args: {
+    shareToken: string;
+    sellingCoachId: string;
+    email: string;
+    buyerToken?: string;
+    package: { id: string; repeats: boolean };
+  },
 ): Promise<BuyerVerdict> {
   const account = await findBuyerAccount(db, args.email);
   const verdict = buyerVerdict(account, args.sellingCoachId);
-  if (verdict === 'new') return verdict;
+  if (!account) return verdict;
   const key = recoverySecretKey(config);
   if (!buyerTokenValid(key, args.buyerToken, args.email, args.shareToken)) {
     throw new ForbiddenException({ error: 'BUYER_CODE_REQUIRED', message: CODE_REQUIRED_MESSAGE });
   }
   const refusal = buyerRefusal(verdict);
   if (refusal) throw refusal;
+  const { id: packageId, repeats } = args.package;
+  if (await webPaymentWaiting(db, args.email, packageId)) throw finishedPaymentReplay('paid');
+  if (repeats) await refusePlanHeld(db, account.id, packageId);
+  else if (await paidWithinTheHour(db, account.id, packageId)) throw finishedPaymentReplay('paid');
   return verdict;
 }
 

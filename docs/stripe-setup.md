@@ -239,7 +239,8 @@ One event per line; the reason follows each.
 - `charge.dispute.created`: a dispute pauses access and moves the coach's
   share.
 - `charge.dispute.updated`: a dispute's status changed.
-- `charge.dispute.closed`: a dispute ended; a won dispute restores access.
+- `charge.dispute.closed`: a dispute ended. A win restores access to a one-time
+  sale; on a plan that repeats only the coach's restart does.
 - `transfer.reversed`: a transfer to a coach was reversed.
 - `transfer.failed`: a head-coach split transfer failed and the coach is
   told. Stripe's current event list may not offer it; if the Dashboard does
@@ -637,6 +638,9 @@ each step below that is already done, and never do one twice: a second live
 key or destination replaces a value that works. Events Stripe sends to a live
 destination before steps 10 and 12 get a 400 and are retried for up to 3
 days, so do steps 4 to 13 the same day.
+
+Before this switch, the owner turns on Stripe's emails about disputes:
+[Before the first live sale](runbooks/answer-a-dispute.md#before-the-first-live-sale).
 
 1. Do not start until the operator says the publishable key's path is merged
    (pending, PR #1313: Fly Secrets Set (operator) copies
