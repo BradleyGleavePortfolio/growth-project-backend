@@ -10,9 +10,9 @@ still owed after that leaves automatic retry and waits for an owner.
 ## Alert
 
 Sentry issue **"head-coach transfer reversal needs operator review"**, tag `code=REFUND_TRANSFER_REVERSAL_REVIEW`, one issue per
-refund (fingerprint `refund-transfer-reversal-review` + the refund id). Extra fields: `charge_refund_id`, `purchase_id`,
-`amount_cents` (the client refund), `first_attempt_at`. It fires once per refund, when the row moves to review
-(`transfer_reversal_review_at` is set).
+refund (fingerprint `refund-transfer-reversal-review` + the refund id). It shows `charge_refund_id` and `purchase_id`;
+amounts and times stay on the server, and the review list below has them. It fires once per refund, when the row moves to
+review (`transfer_reversal_review_at` is set). All five money alerts: [money-alerts.md](money-alerts.md).
 
 ## Runbook line
 
@@ -49,6 +49,6 @@ the dispute's `head-coach transfer reverse pending` log line. Do not reverse it 
 
 The `transfer.reversed` webhook never changes the recorded totals. While a refund or chargeback of that sale still owes
 its reversal it logs `TRANSFER_REVERSAL_NOT_YET_RECORDED` (its retry or this runbook records it). With nothing owed it
-raises Sentry `code=TRANSFER_REVERSAL_UNATTRIBUTED` (one issue per transfer; extra: transfer id, purchase id, both totals):
-a reversal made by hand in the Dashboard. If it settles a refund in the review list, reconcile that refund with
+raises Sentry `code=TRANSFER_REVERSAL_UNATTRIBUTED` (one issue per transfer; extra `connect_transfer_id`, `purchase_id`;
+both totals are in the server's `transfer reversal not yet recorded` log line): a reversal made by hand in the Dashboard. If it settles a refund in the review list, reconcile that refund with
 `stripe_transfer_reversal_id`; otherwise escalate to engineering with the ids and both totals.
