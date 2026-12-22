@@ -88,14 +88,21 @@ export const DOWNLOAD_LEAVES_OUT_TEXT =
 // except that a person on the roster of a space open to all of a coach's
 // clients (FULL_NAME_VISIBILITY) is shown by full name on its member list,
 // its posts and comments, and the coach's Hall posts, wins and leaderboard.
-// What a client can do is only what the mobile app offers today: delete their
-// own posts, photos, voice notes and wins (SafetyMenu onDelete) and block a
-// member (two-way); the app has no name editing and no way to leave such a space.
-// Voice notes exist in spaces only (VOICE_DM_NOT_SUPPORTED); a reported message or
-// note is read or heard in the review queue (listFlagged) by the coach and the
-// TGP team.
+// Voice notes exist in spaces only (VOICE_DM_NOT_SUPPORTED); the coach who runs a
+// space hears them there, with no report needed.
 export const COMMUNITY_VISIBILITY_TEXT =
-  'Members of the community spaces you join can see your name and the posts, comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. In most spaces, other members see your first name. If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry. You can delete your own posts, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments or messages. Messages sent directly to your coach are not group messages. Members of a space can also hear the voice notes you leave there. A direct message can be read by you and the person you send it to. If someone reports a message or a voice note, your coach and the TGP team can read or hear it. In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';
+  'Members of the community spaces you join can see your name and the posts, comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. In most spaces, other members see your first name. If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry. Messages sent directly to your coach are not group messages. Members of a space, and the coach who runs it, can also hear the voice notes you leave there. A direct message can be read by you and the person you send it to. In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';
+// What a client can do is only what the mobile app offers today (SafetyMenu onDelete, a
+// two-way block); it has no way to delete one comment or one direct message, no name editing
+// and no way to leave such a space. An author's delete hides a post, a group message and a
+// photo's caption (softDelete, softDeleteImage) and keeps the words until the account deletion
+// (account-deletion.manifest.ts); it erases the photo and recording files and the shared win.
+export const COMMUNITY_DELETE_TEXT =
+  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until your account is deleted. The pictures, voice recordings and shared wins you delete are erased.';
+// The review queue (community-moderation.service.ts listFlagged): the coach and the TGP team;
+// in a public space also the coach and team who run it (listForRuleDReader).
+export const COMMUNITY_REPORT_TEXT =
+  'If someone reports a message or a voice note, your coach and the TGP team can read or hear it. In a public space, so can the coach and team who run it.';
 export const LEADERBOARD_VISIBILITY_TEXT =
   'If you opt in to a leaderboard, other clients assigned to the same coach can see your name, rank and participation information, such as workout counts or a habit-consistency score and its change. The habit score uses check-in, workout, meal-log and coach-message activity, not the content of your private messages. You can opt out to hide your leaderboard entry.';
 
@@ -267,9 +274,11 @@ function privacyContent(): TrustPageContent {
           'Community photos — the photos you post in a community space, and their captions.',
           'Roman conversations — what you write to Roman and Roman’s replies.',
           'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
+          // The nightly score: src/coach/coach-effectiveness.service.ts (four parts).
+          'If you coach — the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish and message with you, and how their score above changes. The app does not show it; the TGP team can see it, and you can ask us for yours.',
           'Payments — card details are entered into Stripe’s checkout and are collected by Stripe. We receive and store payment status, amounts, currency, the package or subscription purchased, refunds, invoices, billing email, and your card brand, last four digits and expiry month. For coaches we also store Stripe payout status and amounts, the bank name and last four digits of the payout account, and AI-credit balances and spending. We never receive or store full card or bank account numbers.',
           'Support — emails you send us.',
-          'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached.',
+          'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached. The analytics events include when you open or start a checkout and, for coaches, invoice amounts.',
           'Food searches — the words you search for when logging food.',
         ],
       },
@@ -311,9 +320,13 @@ function privacyContent(): TrustPageContent {
           // B-PRIVACY-1 (after the leaderboard opt-in fix, b#747): community
           // spaces and the opt-in leaderboard. Same text on the health policy.
           `${COMMUNITY_VISIBILITY_TEXT} Coaches can sort the members of their spaces by when they joined.`,
+          COMMUNITY_DELETE_TEXT,
+          COMMUNITY_REPORT_TEXT,
           LEADERBOARD_VISIBILITY_TEXT,
           'Roman conversations are not visible to your coach, assistant coaches or any coach-facing screen. They are stored securely; TGP staff can access them only for support, safety and debugging. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
             crisisToldText(),
+          // src/landing-pages/crm: the coach's own HubSpot, Mailchimp or similar.
+          'Details you leave on a coach’s web page go to that coach, and to a customer tool the coach has connected, such as HubSpot or Mailchimp.',
           'TGP staff, only when needed to provide support, keep people safe, fix problems, secure the service or meet a legal duty.',
           'The service providers listed below, only to run the service for us.',
         ],
@@ -373,7 +386,7 @@ function privacyContent(): TrustPageContent {
       {
         heading: 'How long we keep it',
         bullets: [
-          'Account, consultation, coaching, health and community data — while your account is open, until you delete it or ask us to delete it.',
+          'Account, consultation, coaching, health and community data — while your account is open, until you delete it or ask us to delete it. “Who can see your data” says what we keep of a post, message or photo you delete.',
           'Roman conversations — kept until you delete them or your account.',
           'Roman’s notes and summaries — kept with your account until you delete it, including while Roman’s memory is off; deleting a chat does not remove them.',
           'Roman’s summary of a coach’s methods — kept with the head coach’s account until that account is deleted.',
@@ -393,9 +406,10 @@ function privacyContent(): TrustPageContent {
         paragraphs: [
           'Unless a shorter period is listed above, your information is kept while your account is open. Deletion can be started in the app or by email.',
           // Owner-approved paragraph (O-611-1). Only the Sign in with Apple
-          // sentence changed in FIX ROUND 8 (operator ruling on RG-1); the
+          // sentence changed in FIX ROUND 8 (operator ruling on RG-1), and Google
+          // is named since DECISION 7947699973 point 8; the
           // shared constants render the approved words byte for byte.
-          'You can delete your account in the app: Settings, then Delete account (coaches: Delete my account). You confirm with your password or Sign in with Apple, and deletion is scheduled straight away with a 14-day grace period during which you can cancel. After that, your profile, consultation answers, logs, meal photos, connected health data, Roman conversations, notifications and community memberships are permanently deleted, and the content of your community posts, photos and messages is removed. ' +
+          'You can delete your account in the app: Settings, then Delete account (coaches: Delete my account). You confirm with your password, Sign in with Apple or Google, and deletion is scheduled straight away with a 14-day grace period during which you can cancel. After that, your profile, consultation answers, logs, meal photos, connected health data, Roman conversations, notifications and community memberships are permanently deleted, and the content of your community posts, photos and messages is removed. ' +
             `${SIGN_IN_WITH_APPLE_DELETION_TEXT} ` +
             'We keep only what we must: the payment records the law requires; security and audit logs; one deletion record with a random reference, the date and the result; and ' +
             `${CLOSED_ACCOUNT_RECORD_TEXT}, so the records we must keep still point to one closed account. ` +
@@ -486,7 +500,7 @@ function consumerHealthContent(): TrustPageContent {
       {
         heading: 'What counts as consumer health data',
         paragraphs: [
-          'Consumer health data is personal information that is linked or reasonably linkable to you and identifies your past, present or future physical or mental health. In TGP that includes body measurements, readiness and injury answers, food and fitness logs, meal photos, sleep and heart-rate readings, and anything about your health that you choose to write or say in a message, post, voice note or Roman conversation. It also includes conclusions drawn from that data, such as your calorie and macro targets.',
+          'Consumer health data is personal information that is linked or reasonably linkable to you and identifies your past, present or future physical or mental health. In TGP that includes body measurements, readiness and injury answers, food and fitness logs, meal photos, sleep and heart-rate readings, and anything about your health that you choose to write, say or show in a message, post, photo, voice note or Roman conversation. It also includes conclusions drawn from that data, such as your calorie and macro targets.',
         ],
       },
       {
@@ -498,7 +512,7 @@ function consumerHealthContent(): TrustPageContent {
           'Fitness and training — training experience, workouts, sets, reps, load, duration, distance and workout history. Used to build and adjust your plan.',
           'Check-ins — mood, energy, sleep and notes. Used to follow how you are doing between sessions.',
           'Connected health data, only if you connect Apple Health or Health Connect — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts, distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature. Used to show your activity, recovery and sleep to you and your coach and to personalise coaching.',
-          'Health information in your words — anything health-related you write to your coach, in a community space or to Roman, or put in a direct message or voice note. Used to deliver the conversation you started.',
+          'Health information in your words — anything health-related you write to your coach, in a community space or to Roman, put in a direct message or voice note, or show in a photo you post in Community. Used to deliver the conversation you started.',
           'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect, as part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation. Used to personalise Roman’s replies. Roman’s memory is on unless you turn it off in Settings > Privacy > Roman and AI; while it is off, Roman does not use the notes. Turning memory off or deleting a chat does not remove them; they are kept with your account and deleted when you delete your account.',
           'Derived information — calorie and macro targets, the plan assigned to you, trends in your readings, Roman’s replies, and Roman’s notes and summaries. It also includes a score that helps your coach see who may need a check-in. Used to coach you.',
         ],
@@ -522,9 +536,11 @@ function consumerHealthContent(): TrustPageContent {
         heading: 'Categories we share',
         paragraphs: ['We share the health data described above only as follows:'],
         bullets: [
-          'Your coach, and any coach on their team assigned to you — your consultation and readiness answers, targets and plan, logs, check-ins, connected health data and your messages with them. Your Roman conversations are never shared with your coach. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
+          'Your coach, and any coach on their team assigned to you — your consultation and readiness answers, targets and plan, logs, meal photos, check-ins, connected health data and your messages with them. Your Roman conversations are never shared with your coach. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
             crisisToldText(),
           COMMUNITY_VISIBILITY_TEXT,
+          COMMUNITY_DELETE_TEXT,
+          COMMUNITY_REPORT_TEXT,
           LEADERBOARD_VISIBILITY_TEXT,
           'Service providers that process data on our behalf: Supabase (database, sign-in and file storage) and Fly.io (hosting) receive all categories; Anthropic receives the categories listed in your AI agreement to generate Roman’s replies, his short notes on your Health pages and your coach’s AI drafts and AI notes; if you keep Roman’s memory on and the feature is on, your coach’s messages to you, their private session notes about you, the guidelines and meal plans written for you and figures from your plan combined with those of at least two other clients, with names and contact details removed, so Roman can learn your coach’s methods; and, if turned on, up to 240 characters of each community post or message your coach has not yet answered, with your name, the cohort name and its age, so it can sort and summarise them for your coach (only if you allowed Roman and AI to use your information); Sentry (error monitoring) and PostHog (product analytics) may receive health details that appear in an error report or app event; Resend (email) and Expo (push notifications) receive the content of the emails and notifications we send you; Mux (video hosting and playback) receives the videos coaches upload.',
           // FR-1187 (LS-1187 B2): a caption can be health data ("Health information in your words" above).
@@ -666,13 +682,17 @@ function termsContent(): TrustPageContent {
         // Licences and addresses as on world.openfoodfacts.org/terms-of-use (2026-12-22).
         heading: 'Food data',
         paragraphs: [
-          'Some of the food data and product photos in the app come from Open Food Facts. The data is made available under the Open Database License (ODbL), and the photos under a Creative Commons Attribution-ShareAlike licence (CC BY-SA).',
+          'Some of the food data and product photos in the app come from Open Food Facts. The data is made available under the Open Database License (ODbL), its individual contents under the Database Contents License (DbCL), and the photos under a Creative Commons Attribution-ShareAlike licence (CC BY-SA).',
         ],
         links: [
           { label: 'Open Food Facts', href: 'https://world.openfoodfacts.org' },
           {
             label: 'Open Database License (ODbL) 1.0',
             href: 'https://opendatacommons.org/licenses/odbl/1.0/',
+          },
+          {
+            label: 'Database Contents License (DbCL) 1.0',
+            href: 'https://opendatacommons.org/licenses/dbcl/1.0/',
           },
           {
             label: 'CC BY-SA 3.0',

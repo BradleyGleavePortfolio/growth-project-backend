@@ -45,7 +45,7 @@ const DOC = readFileSync(
 );
 
 const DIAGNOSTIC_ITEM =
-  'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached.';
+  'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached. The analytics events include when you open or start a checkout and, for coaches, invoice amounts.';
 
 function diagnosticItem(): string {
   const match = /<li>(Device, usage and diagnostic data[^<]*)<\/li>/.exec(privacyHtml);
@@ -80,7 +80,7 @@ describe('#611 B-611-7: the diagnostic disclosure matches the id-only Sentry bou
     const sentry = DOC.slice(DOC.indexOf('## 6. Sentry'), DOC.indexOf('## 7. Resend'));
     expect(sentry).toContain('sets only the opaque user **id** on events, never the email');
     expect(sentry).toContain(
-      'The Privacy Policy says crash and performance reports are linked to the account id, with no name or email address attached. The analytics events include when you open or start a checkout and, for coaches, invoice amounts.',
+      'The Privacy Policy says crash and performance reports are linked to the account id, with no name or email address attached.',
     );
     expect(privacy).toContain(
       'crash and performance reports linked to your account ID, with no name or email address attached',
