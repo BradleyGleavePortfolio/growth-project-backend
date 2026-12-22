@@ -42,7 +42,11 @@ async function events(): Promise<Row[]> {
 
 beforeAll(() => {
   Sentry.init({
-    ...buildSentryOptions('https://public@example.invalid/1', { NODE_ENV: 'test' }),
+    // A fixed release: without one the client takes the commit of the CI run.
+    ...buildSentryOptions('https://public@example.invalid/1', {
+      NODE_ENV: 'test',
+      SENTRY_RELEASE: 'release-1',
+    }),
     defaultIntegrations: false,
     tracesSampleRate: 0,
     transport: () => ({
@@ -329,8 +333,13 @@ describe('nothing else gets out with them', () => {
 });
 
 describe('every other event leaves as it did', () => {
-  const base = { environment: 'test', level: 'error', platform: 'node' };
-  const own = { service: 'growth-project-backend', runtime: 'node', environment: 'test' };
+  const base = { environment: 'test', level: 'error', platform: 'node', release: 'release-1' };
+  const own = {
+    service: 'growth-project-backend',
+    runtime: 'node',
+    environment: 'test',
+    release: 'release-1',
+  };
 
   it.each<[string, Row, Row]>([
     [
