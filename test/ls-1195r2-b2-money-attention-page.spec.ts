@@ -22,9 +22,7 @@ describe('LS-1195R2 B2: hidden held rows do not consume the Money attention page
           status: 'past_due',
           amount_cents: 2500,
           currency: 'usd',
-          updated_at: held
-            ? new Date(failedAt.getTime() + (i + 1) * 60_000)
-            : failedAt,
+          updated_at: held ? new Date(failedAt.getTime() + (i + 1) * 60_000) : failedAt,
           last_error: held ? 'account_restricted' : 'card_declined',
           client: { id: clientId, name: `Buyer ${i}` },
           package: { name: 'Monthly plan' },
@@ -36,9 +34,7 @@ describe('LS-1195R2 B2: hidden held rows do not consume the Money attention page
           locked_out_at: null,
           last_failed_amount_cents: 2500,
           last_failure_at: failedAt,
-          last_failure_reason: held
-            ? 'coach_account_not_ready'
-            : 'card_declined',
+          last_failure_reason: held ? 'coach_account_not_ready' : 'card_declined',
           attempts: [],
         });
       }
@@ -46,13 +42,10 @@ describe('LS-1195R2 B2: hidden held rows do not consume the Money attention page
       const service = new CoachMoneyService(db.client() as PrismaService);
       const attention = await service.getAttention(coachId);
 
-      expect(attention.items.map((item) => item.id)).toEqual([
-        'failed:ordinary-card-failure',
-      ]);
+      expect(attention.items.map((item) => item.id)).toEqual(['failed:ordinary-card-failure']);
       expect(attention.count).toBe(1);
-      expect(attention.items[0]?.failed_payment?.last_failure_reason).toBe(
-        'card_declined',
-      );
+      // COACH-NET-BE item 9: a renewal's saved reason is never quoted as the bank's words.
+      expect(attention.items[0]?.failed_payment?.last_failure_reason).toBeNull();
     },
   );
 });
