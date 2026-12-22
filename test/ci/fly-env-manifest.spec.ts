@@ -14,10 +14,10 @@ import { join } from 'path';
 import { DEFAULT_APPLE_SIGNIN_CLIENT_ID } from '../../src/account-deletion/apple-token-revocation.service';
 import { ENV_RULES } from '../../src/common/env-validation';
 import { requireConnectOnboardingUrls } from '../../src/connect/connect-onboarding-urls';
+import { RETURN_URL_NAMES, validateCli, withoutReturnUrls } from './without-return-urls';
 import { IOS_BUNDLE_ID, shapeChecks } from '../../scripts/env-truth/fly-env-classifier';
 import * as fem from '../../scripts/fly-env/fly-env-manifest';
 import type { Fleet, FlyEnvManifest, MachineCheck } from '../../scripts/fly-env/fly-env-manifest';
-import { RETURN_URL_NAMES, validateCli, withoutReturnUrls } from './without-return-urls';
 
 const ROOT = join(__dirname, '..', '..');
 const MANIFEST_FILE = join(ROOT, '.github/fly-env-desired-state.json');
