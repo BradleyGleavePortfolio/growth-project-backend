@@ -13,9 +13,11 @@ import { CommunityCohortMembersService } from '../src/community/cohorts/communit
 import { CommunityService } from '../src/community/community.service';
 import { memberFirstName, memberFullName } from '../src/community/member-display-name';
 import { CommunityCoachInboxRepository } from '../src/community/inbox/community-coach-inbox.repository';
+import { CommunityPublicPreviewService } from '../src/community/public-spaces/community-public-preview.service';
 import { EmailService } from '../src/email/email.service';
 import type { EmailTemplateKey } from '../src/email/email.types';
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
+import { LeaderboardService } from '../src/leaderboard/leaderboard.service';
 import { MessagingService } from '../src/messaging/messaging.service';
 import { DigestService } from '../src/notifications/digest.service';
 import { ClientPackagesController } from '../src/packages/packages.controller';
@@ -356,6 +358,58 @@ describe('NAME-SOURCE-BE, the name other people in a community read', () => {
     const members = make(CommunityCohortMembersService);
     const view = members['memberView'](inSpace, false, 'student');
     expect([view.display_name, view.email]).toEqual([shown, null]);
+  });
+});
+
+// Two reads with a derivation of their own. The page of a space link needs no sign-in, and the coach's
+// other clients read the leaderboard, so an address saved before this PR must read as no name there.
+describe('NAME-SOURCE-BE, a saved address on the page of a space link', () => {
+  const space = { id: 's1', workspace_id: 'w1', name: 'Team', description: null, coach_id: 'co1' };
+  const page = async (name: string) => {
+    const coach = person(name, { id: 'co1', role: 'coach', profile: null, coach_profile: null });
+    const prisma = {
+      $queryRaw: async () => [space],
+      user: { findUniqueOrThrow: async () => coach },
+      communityMessage: { findMany: async () => [] },
+      communitySpaceRead: { findMany: async () => [] },
+    };
+    const preview = await make(CommunityPublicPreviewService, prisma, null).find('a'.repeat(22));
+    return [preview?.coach.first_name, preview?.coach.initial];
+  };
+
+  it.each([
+    ['the address', EMAIL, 'Coach', 'C'],
+    ['the address, padded', ` ${EMAIL} `, 'Coach', 'C'],
+    ['a word and an address', `Jo ${EMAIL}`, 'Coach', 'C'],
+    ['no name (as before)', '', 'Coach', 'C'],
+    ['a real name (as before)', 'Sam Lee', 'Sam', 'S'],
+    ['a real name with an at sign (as before)', 'sam@home Lee', 'sam@home', 'S'],
+  ])('the coach card, %s', async (_what, name, first, initial) => {
+    expect(await page(name)).toEqual([first, initial]);
+  });
+});
+
+describe('NAME-SOURCE-BE, a saved address on GET /me/leaderboard', () => {
+  const row = async (name: string, chosen: string | null) => {
+    const member = { show_on_leaderboard: true, leaderboard_display_name: chosen };
+    const board = make(LeaderboardService, db(users(person(name, member))));
+    return pick((await board.getLeaderboard('cl1')).entries, 'displayName');
+  };
+
+  it.each([
+    ['the address, none chosen', EMAIL, null, 'Member'],
+    ['a word and an address, none chosen', `Jo ${EMAIL}`, null, 'Member'],
+    ['a real name, an address chosen', 'Sam Lee', EMAIL, 'Sam L.'],
+    ['a real name, a word and an address chosen', 'Sam Lee', `Jo ${EMAIL}`, 'Sam L.'],
+    ['the address, an address chosen', EMAIL, EMAIL, 'Member'],
+    ['no name, an address chosen', '', ` ${EMAIL} `, 'Member'],
+    ['the address, a name chosen (as before)', EMAIL, 'JW', 'JW'],
+    ['a real name, a name chosen (as before)', 'Sam Lee', 'jo@home', 'jo@home'],
+    ['no name, none chosen (as before)', '', null, 'Member'],
+    ['a real name, none chosen (as before)', 'Sam Lee', null, 'Sam L.'],
+    ['one real word, none chosen (as before)', 'Sam', null, 'Sam'],
+  ])('%s', async (_what, name, chosen, shown) => {
+    expect(await row(name, chosen)).toEqual([shown]);
   });
 });
 
