@@ -90,7 +90,7 @@ const PRECONDITIONS = [
     check: (m) =>
       m.flags.FEATURE_MWB_AUTOSAVE_UNDO === 'true' &&
       !['github-secret', 'present'].includes(m.secrets.MWB_AUTOSAVE_LOCK_TOKEN_SECRET)
-        ? 'FEATURE_MWB_AUTOSAVE_UNDO is declared "true" but MWB_AUTOSAVE_LOCK_TOKEN_SECRET is declared "unset", and the autosave service throws on every request without that secret. Fix: create the GitHub secret with \'openssl rand -hex 32 | gh secret set MWB_AUTOSAVE_LOCK_TOKEN_SECRET\' and declare secrets.MWB_AUTOSAVE_LOCK_TOKEN_SECRET "github-secret" in the same PR, or keep FEATURE_MWB_AUTOSAVE_UNDO "unset".'
+        ? 'FEATURE_MWB_AUTOSAVE_UNDO is declared "true" but MWB_AUTOSAVE_LOCK_TOKEN_SECRET is declared "unset", and the autosave service throws on every request without that secret. Fix: create the GitHub secret with \'openssl rand -hex 32 | gh secret set MWB_AUTOSAVE_LOCK_TOKEN_SECRET --env production-secrets\' and declare secrets.MWB_AUTOSAVE_LOCK_TOKEN_SECRET "github-secret" in the same PR, or keep FEATURE_MWB_AUTOSAVE_UNDO "unset".'
         : null,
   },
   {
@@ -169,17 +169,28 @@ const SOURCE_SHAPES = {
   SUPABASE_SERVICE_ROLE_KEY: (v) => (/^sb_secret_[\w-]+$/.test(v) ? null : 'not-an-sb-secret-key'),
   SUPABASE_ANON_KEY: (v) =>
     /^sb_publishable_[\w-]+$/.test(v) ? null : 'not-an-sb-publishable-key',
+  // STRIPE-PUBLISHABLE-PATH-BE (b#1311 LS C2): one Stripe signing secret. The server trims it
+  // (src/billing/stripe-signature.ts resolveStripeWebhookSecrets), so spaces or a line break around
+  // it are harmless; one inside it (a two-line paste) or another kind of Stripe key is not.
+  STRIPE_CONNECT_WEBHOOK_SECRET: (v) =>
+    /^whsec_\S+$/.test(v.trim()) ? null : 'not-a-stripe-signing-secret',
 };
 const SOURCE_SHAPE_FIX = {
   'empty-client-id-entry':
     'it must be a comma list of Google OAuth client ids with no empty entry (for example ios-id.apps.googleusercontent.com,web-id.apps.googleusercontent.com)',
   'not-64-plus-hex-characters':
-    "it must be at least 32 random bytes of hex (64+ characters); create it with 'openssl rand -hex 32 | gh secret set MWB_AUTOSAVE_LOCK_TOKEN_SECRET'",
+    "it must be at least 32 random bytes of hex (64+ characters); create it with 'openssl rand -hex 32 | gh secret set MWB_AUTOSAVE_LOCK_TOKEN_SECRET --env production-secrets'",
   'not-an-sb-secret-key':
     "it must be the Supabase secret key (Project Settings > API Keys): sb_secret_ then letters, digits, '_' or '-', with no spaces; not the legacy service_role JWT (eyJ...) or the publishable key",
   'not-an-sb-publishable-key':
     "it must be the Supabase publishable key (Project Settings > API Keys): sb_publishable_ then letters, digits, '_' or '-', with no spaces; not the legacy anon JWT (eyJ...) or the secret key",
+  'not-a-stripe-signing-secret':
+    "it must be the signing secret of a Stripe event destination: Stripe's signing-secret prefix (whsec_) and then one unbroken value, with no space or line break inside (spaces or a line break around it are trimmed); not an API key, a restricted key, a publishable key or two values pasted together",
 };
+
+/** Where a github-secret source is saved: the production-secrets environment, never the repository. */
+const ENV_SECRETS_PAGE =
+  'https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments';
 
 class ManifestError extends Error {}
 
@@ -705,13 +716,13 @@ function planChanges(manifest, flyState, machine, sources) {
       const src = e.kind === 'secret' ? sources[e.name] : 'ok';
       if (src === 'empty') {
         errors.push(
-          `${e.name} is declared "github-secret" but the GitHub Actions secret ${e.name} is empty or not set for this workflow. Fix: create it with 'gh secret set ${e.name}', or declare it "unset" again in a PR.`,
+          `${e.name} is declared "github-secret" but the GitHub Actions secret ${e.name} is empty or not set for this workflow. Fix: save it as the environment secret ${e.name} in production-secrets (${ENV_SECRETS_PAGE}, open production-secrets, then "Add environment secret"; not a repository secret), or declare it "unset" again in a PR.`,
         );
         action = 'error';
         reason = 'GitHub secret empty or not set';
       } else if (src !== 'ok') {
         errors.push(
-          `${e.name} is declared "github-secret" but the GitHub secret fails its shape check (${src}): ${SOURCE_SHAPE_FIX[src] || 'it must be a non-blank value'}. Fix: update it with 'gh secret set ${e.name}', then re-run.`,
+          `${e.name} is declared "github-secret" but the GitHub secret fails its shape check (${src}): ${SOURCE_SHAPE_FIX[src] || 'it must be a non-blank value'}. Fix: save the right value as the environment secret ${e.name} in production-secrets (${ENV_SECRETS_PAGE}, open production-secrets, then edit ${e.name} under Environment secrets; not a repository secret), then re-run.`,
         );
         action = 'error';
         reason = `GitHub secret shape check failed (${src})`;

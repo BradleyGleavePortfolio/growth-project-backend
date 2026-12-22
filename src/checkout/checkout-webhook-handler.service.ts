@@ -562,6 +562,16 @@ export interface CheckoutWebhookPrefetch {
     subscriptionStatus: string | null;
     latestInvoiceId: string | null;
   };
+  // STRIPE-WEBHOOK-GUARD-BE (OR-1221-G1, F2) — read with failedInvoiceStatus:
+  // the decline on the live invoice's PaymentIntent (retrieveInvoice expands
+  // it; on 2024-09-30.acacia an Invoice has no last_payment_error). undefined =
+  // no PaymentIntent decline was read (an id, null, or no error on it). The
+  // message is kept only for a card error (or no type); else it is null.
+  failedInvoiceDecline?: {
+    code: string | null;
+    decline_code: string | null;
+    message: string | null;
+  };
 }
 
 @Injectable()
@@ -805,9 +815,15 @@ export class CheckoutWebhookHandlerService {
       id?: string;
       account?: string | null;
     };
+    // STRIPE-WEBHOOK-GUARD-BE (F3): a Payout has no account field; a Connect
+    // event names the coach's account on the event itself.
+    const eventAccount = (event as { account?: unknown }).account;
     void this.payoutRouting
       .routePayoutWebhook({
-        connectedAccountId: obj.account ?? null,
+        connectedAccountId:
+          typeof eventAccount === 'string' && eventAccount.startsWith('acct_')
+            ? eventAccount
+            : (obj.account ?? null),
         payoutId: obj.id ?? '',
         eventType: event.type,
       })
@@ -986,6 +1002,22 @@ export class CheckoutWebhookHandlerService {
       const latest: unknown = sub.latest_invoice;
       const latestId: unknown =
         latest && typeof latest === 'object' ? Reflect.get(latest, 'id') : latest;
+      // STRIPE-WEBHOOK-GUARD-BE (F2): the decline from the same read; no
+      // extra Stripe call. A PaymentIntent id or null leaves it unread.
+      const intent: unknown = live.payment_intent;
+      const error: unknown =
+        intent && typeof intent === 'object' ? Reflect.get(intent, 'last_payment_error') : null;
+      const errorText = (key: string): string | null => {
+        const value: unknown = error && typeof error === 'object' ? Reflect.get(error, key) : null;
+        return typeof value === 'string' ? value : null;
+      };
+      // LO-1316-1 C2: Stripe's message may be shown to users only for a card
+      // error; another type is developer text that can name object ids, so
+      // it keeps its code only. No type at all is the older shape.
+      const errorType: unknown =
+        error && typeof error === 'object' ? Reflect.get(error, 'type') : undefined;
+      const messageShown =
+        errorType === undefined || errorType === null || errorType === 'card_error';
       return {
         coachAccountReady,
         failedInvoiceStatus: typeof live.status === 'string' ? live.status : 'open',
@@ -995,6 +1027,15 @@ export class CheckoutWebhookHandlerService {
           subscriptionStatus: typeof sub.status === 'string' ? sub.status : null,
           latestInvoiceId: typeof latestId === 'string' ? latestId : null,
         },
+        ...(error && typeof error === 'object'
+          ? {
+              failedInvoiceDecline: {
+                code: errorText('code'),
+                decline_code: errorText('decline_code'),
+                message: messageShown ? errorText('message') : null,
+              },
+            }
+          : {}),
       };
     } catch (err) {
       this.logger.warn(
@@ -2975,14 +3016,23 @@ export class CheckoutWebhookHandlerService {
     if (liveStatus === 'paid' || liveStatus === 'void') {
       return { claimed: true, purchase_id: purchase.id, reason: 'invoice_already_settled' };
     }
-    const message = inv.last_payment_error?.message ?? 'invoice_payment_failed';
+    // STRIPE-WEBHOOK-GUARD-BE (F2): the live PaymentIntent's decline the
+    // prefetch read, then the event invoice (an older shape), then the
+    // generic fallback.
+    const decline = prefetched?.failedInvoiceDecline;
+    const declineMessage = decline?.message ?? inv.last_payment_error?.message ?? null;
+    const declineCode = decline?.code ?? inv.last_payment_error?.code ?? null;
     // B-RECUR / B-680-2 — a declined first invoice is a checkout attempt, not
     // a renewal failure: no past_due, no dunning emails, no lockout. The sheet
     // already told the client; Stripe expires the attempt after 23 h. The
     // decline is recorded only while the attempt, as it is under the lock,
-    // has never granted access.
+    // has never granted access. C-690-1 (LS-1316-1 C4): the client's own
+    // purchase list returns last_error, so it stores the code, never the
+    // message.
     if (isNeverEntitledPaymentAttempt(purchase, inv.billing_reason ?? null)) {
-      if (isNeverEntitledAttempt(purchase)) await this.recordAttemptDecline(tx, purchase, message);
+      if (isNeverEntitledAttempt(purchase)) {
+        await this.recordAttemptDecline(tx, purchase, safeDeclineCode(declineCode));
+      }
       return { claimed: true, purchase_id: purchase.id, reason: 'first_attempt_declined' };
     }
     // B-680-2 — Stripe's own view at the read: an ended subscription is the
@@ -3019,7 +3069,7 @@ export class CheckoutWebhookHandlerService {
           // Entitlement is retained during past_due — same as SaaS billing —
           // until Stripe ultimately cancels the subscription, which fires
           // customer.subscription.deleted.
-          last_error: safeDeclineCode(inv.last_payment_error?.code),
+          last_error: safeDeclineCode(declineCode),
           updated_at: nextVersion(fresh),
         },
       });
@@ -3035,7 +3085,7 @@ export class CheckoutWebhookHandlerService {
           stripe_invoice_id: inv.id ?? null,
           amount_due_cents: typeof inv.amount_due === 'number' ? inv.amount_due : null,
           attempt_number: typeof inv.attempt_count === 'number' ? inv.attempt_count : null,
-          reason: inv.last_payment_error?.message ?? null,
+          reason: declineMessage,
         });
       } catch (err) {
         this.logger.warn(
