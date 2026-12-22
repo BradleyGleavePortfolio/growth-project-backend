@@ -317,6 +317,7 @@ describe('Privacy Policy accuracy (/privacy)', () => {
     for (const vendor of [
       'Supabase',
       'Fly.io',
+      'Upstash',
       'Stripe',
       'Anthropic',
       'Perplexity',
