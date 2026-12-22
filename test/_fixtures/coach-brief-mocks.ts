@@ -17,10 +17,7 @@ import {
 } from '../../src/ai-egress/ai-egress.service';
 import { fakeOf } from '../ai-egress/ai-egress.fakes';
 import type { ConfigService } from '@nestjs/config';
-import type {
-  BriefContext,
-  BriefContextHeadCoach,
-} from '../../src/coach/brief/coach-brief.types';
+import type { BriefContext, BriefContextHeadCoach } from '../../src/coach/brief/coach-brief.types';
 
 // ─── Prisma delegate shapes (only the methods we mock) ─────────────────
 
@@ -200,12 +197,8 @@ export interface MockAnthropic {
   };
 }
 
-export function makeMockAnthropic(
-  scenario: string | Error | Array<string | Error>,
-): MockAnthropic {
-  const queue: Array<string | Error> = Array.isArray(scenario)
-    ? [...scenario]
-    : [scenario];
+export function makeMockAnthropic(scenario: string | Error | Array<string | Error>): MockAnthropic {
+  const queue: Array<string | Error> = Array.isArray(scenario) ? [...scenario] : [scenario];
 
   return {
     messages: {
@@ -230,9 +223,7 @@ export interface MockConfig {
   get: jest.Mock;
 }
 
-export function makeMockConfig(
-  values: Record<string, string | undefined> = {},
-): MockConfig {
+export function makeMockConfig(values: Record<string, string | undefined> = {}): MockConfig {
   return {
     get: jest.fn((k: string) => values[k]),
   };
@@ -244,9 +235,7 @@ export function asConfig(c: MockConfig): ConfigService {
 
 // ─── BriefContext factories ────────────────────────────────────────────
 
-export function makeBriefContext(
-  overrides: Partial<BriefContext> = {},
-): BriefContext {
+export function makeBriefContext(overrides: Partial<BriefContext> = {}): BriefContext {
   return {
     brief_mode: 'solo_coach',
     date: '2026-05-25',

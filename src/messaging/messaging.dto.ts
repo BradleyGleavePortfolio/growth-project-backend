@@ -136,7 +136,9 @@ export class InboxQueryDto {
   cursor?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10)))
+  @Transform(({ value }) =>
+    value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10),
+  )
   @IsInt()
   @Min(1)
   @Max(100)
@@ -163,7 +165,9 @@ export class ListThreadQueryDto {
   before?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10)))
+  @Transform(({ value }) =>
+    value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10),
+  )
   @IsInt()
   @Min(1)
   @Max(100)
