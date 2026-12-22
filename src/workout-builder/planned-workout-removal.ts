@@ -74,14 +74,20 @@ export async function takeOffPlan(
   await tx.clientWorkoutAssignment.deleteMany({ where: { id: { in: days.map((d) => d.id) } } });
   const removed = days.length;
   const kept = await tx.clientWorkoutAssignment.count({ where: mine });
-  if (removed + kept === 0) return { removed, kept };
+  const onPlan = removed + kept > 0;
   if (copies) {
     const elsewhere = { some: { client_id: { not: clientId } } };
     await tx.workoutProgram.updateMany({
-      where: { ...copies, plans: { none: { assignments: elsewhere } } },
+      where: {
+        ...copies,
+        plans: { none: { assignments: elsewhere } },
+        // Without a day left only the copy itself says whose it is.
+        ...(onPlan ? {} : { client_id: clientId }),
+      },
       data: { archived_at: new Date() },
     });
   }
+  if (!onPlan) return { removed, kept };
   // As AuditService.writeTx: a failed row rolls the removal back.
   await tx.auditLog.create({
     data: AuditService.buildRow({

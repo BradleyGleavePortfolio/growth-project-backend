@@ -231,6 +231,14 @@ if (!DB_URL && process.env.CI === 'true') {
       expect(await library.unassignClient(K, m, A).catch(refusal)).toBe('program_not_assigned');
     });
 
+    it('archives a copy without a day left too, so the client leaves the list of the program', async () => {
+      const [A, m] = [await person(K), await master()];
+      const copy = await deliver(A, m);
+      await prisma.clientWorkoutAssignment.deleteMany({ where: { client_id: A } });
+      expect(await library.unassignClient(K, m, A)).toMatchObject({ removed_workouts: 0 });
+      expect(await archived(copy)).toBe(true);
+    });
+
     it("another coach's program is not in the library; a former coach is refused", async () => {
       const [A, m] = [await person(K), await master(F)];
       await deliver(A, m, F);
@@ -308,11 +316,13 @@ if (!DB_URL && process.env.CI === 'true') {
 
     it("what is not on this client's plan answers 0 and 0 and changes nothing", async () => {
       const [A, B, m] = [await person(K), await person(K), await master()];
+      const empty = await deliver(B, m);
+      await prisma.clientWorkoutAssignment.deleteMany({ where: { client_id: B } });
       const theirs = await deliver(B, m);
       await direct(A, m);
       const all = async () => [await others(A), await daysOf(A), await daysOf(B)];
       const before = await all();
-      for (const program_id of [theirs, m, randomUUID()]) {
+      for (const program_id of [theirs, empty, m, randomUUID()]) {
         expect(await remove(K, A, { program_id })).toEqual(took(0));
       }
       expect(await remove(K, A, { workout_ids: [(await daysOf(B))[0].id] })).toEqual(took(0));
@@ -331,6 +341,8 @@ if (!DB_URL && process.env.CI === 'true') {
       expect(await library.unassignClient(K, m, A)).toMatchObject({ removed_workouts: 3 });
       expect(await daysOf(B)).toEqual(theirs);
       expect(await archived(id)).toBe(false);
+      expect(await remove(K, B, { program_id: id })).toEqual(took(3));
+      expect(await archived(id)).toBe(true);
     });
   });
 
