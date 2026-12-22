@@ -86,7 +86,8 @@ describe('STORE-E4: the one-box "Before we start" versions', () => {
 
   it('are accepted by default after every older version, which all stay accepted', () => {
     const accepted = acceptedConsentVersions({});
-    expect(accepted.slice(-2)).toEqual([CONSULT_CONSENT_V19, CONSULT_CONSENT_V18_COACH_FREE]);
+    // RENEWAL-BOX: the two-box versions follow them (test/renewal-offers-box.spec.ts).
+    expect(accepted.slice(-4, -2)).toEqual([CONSULT_CONSENT_V19, CONSULT_CONSENT_V18_COACH_FREE]);
     expect(accepted).toEqual(DEFAULT_CONSULT_CONSENT_COPY_VERSIONS);
     expect(accepted).toEqual(Object.keys(CONSULT_CONSENT_COPIES));
   });

@@ -219,6 +219,9 @@ describe('P0 copy: partner sentence removed (C-6a) and coach-free versions (owne
       // STORE-E4: the one-box screens (test/onboarding-consent-one-box.spec.ts).
       'consult-consent-v19',
       'consult-consent-v18-coach-free',
+      // RENEWAL-BOX: the offers in their own box (test/renewal-offers-box.spec.ts).
+      'consult-consent-v20',
+      'consult-consent-v19-coach-free',
     ]);
     const p0 = (copy_version: string, text_sha256: string) => ({
       agreed: true,
