@@ -1586,6 +1586,40 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     expect(await first({ ...today, list }, typed)).toBe(`usda_${TODAY}`);
   });
 
+  // The small words of a phrase name no food, and the word search of the catalog and of the list drops them. The list rows
+  // are real rows of USDA Branded; each holds the small word only because its name is long.
+  it.each<[string, Food, Food]>([
+    [
+      'cup of coffee',
+      ['COFFEE K-CUP PODS', "Eight O'Clock Coffee", '1 K-Cup pod', 9.4, 0],
+      [
+        'LAYERS OF CRUSHED COOKIE CRUMBLES, COFFEE ICE CREAM AND FUDGE DESSERT CUPS, MISSISSIPPI MUD PIE',
+        "FRIENDLY'S",
+        '1 dessert cup',
+        172,
+        256,
+      ],
+    ],
+    [
+      'stick of butter',
+      ['BUTTER STICKS, SALTED', 'Weis Markets, Inc.', '1 Tbsp', 14, 714],
+      [
+        'BLEND OF BUTTER TOFFEE PEANUTS, CAJUN SESAME STICKS & ALMONDS TRAIL MIX, CAJUN',
+        'GREAT VALUE',
+        '0.25 cup',
+        30,
+        533,
+      ],
+    ],
+  ])(
+    '"%s": a small word that names no food does not take the first place from the row of today',
+    async (typed, row, food) => {
+      const today: Setup = { usda: [usdaRow(row)], off: 'refused' };
+      expect(await first(today, typed)).toBe(`usda_${TODAY}`);
+      expect(await first({ ...today, list: [listed(food, 0)] }, typed)).toBe(`usda_${TODAY}`);
+    },
+  );
+
   it('a member finds the own food that was first today first, and the others the row that was', async () => {
     const [typed, , row, rows] = starts[0];
     const own = storedRow('mine', 'Cinnamon toast crunch bowl', null, {

@@ -349,6 +349,24 @@ const shown = (f?: FoodResult) =>
     60_000,
   );
 
+  it.each(['empty', 'refuse'] as const)(
+    'P4 the small words a person types ("a", "an", "of", "with") name no food: today\'s first row keeps its place (%s)',
+    async (mode) => {
+      sources = mode;
+      const typed = ['1 cup of cottage cheese', 'a banana', 'an avocado', 'a bagel'];
+      const first = async () => {
+        const rows: [string, ReturnType<typeof shown>][] = [];
+        for (const t of typed) rows.push([t, shown(await firstOf(t))]);
+        return rows;
+      };
+      await emptyList(prisma);
+      const today = await first();
+      await loadListRows(prisma);
+      expect(await first()).toEqual(today);
+    },
+    60_000,
+  );
+
   it('L5 a list food logged while its own product page answers stays a list row for everybody', async () => {
     sources = 'refuse';
     const typed = 'ground beef 90/10';
