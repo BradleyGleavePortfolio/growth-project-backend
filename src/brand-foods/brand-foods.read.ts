@@ -1,11 +1,15 @@
 /**
- * BRAND-TABLE-BE (#ALM-E94 d90 op 3): the read over brand_foods, for a later search job (no route uses it yet).
+ * BRAND-TABLE-BE (#ALM-E94 d90 op 3): the read over brand_foods. BRAND-FOODS-BE: food search and food logging use it
+ * (src/food/food.service.ts), GET /foods/barcode/:upc does not.
  *
  * searchBrandFoods: a ranked word search. A row matches when every typed word is among the words of its name and
  * brand together (Postgres's 'english' text search, so "yogurts" finds "Yogurt"), the last word also as the start of
- * a word ("chick" finds "Chicken"). The match runs on brand_foods_words_idx: this file's document expression is the
- * index's own. Ranked: rows whose brand and name both hold a typed word first, then rows holding every word whole
+ * a word ("chick" finds "Chicken") when it has BRAND_MIN_PREFIX letters or more; a search with no word of two letters
+ * or digits asks nothing. The match runs on brand_foods_words_idx: this file's document expression is the index's own.
+ * At most BRAND_RANKED_ROWS matching rows are ranked, so a word thousands of foods hold ("protein") stays quick. Ranked: rows whose brand and name both hold a typed word first, then rows holding every word whole
  * (not only as a start), then shorter names, then source_key. At most BRAND_SEARCH_MAX_ROWS rows.
+ *
+ * findBrandFoodByKey: the row with one source key ("usda-branded:<fdcId>", "off:<code>"), for logging.
  *
  * findBrandFoodByBarcode: the row for a scanned code. A GTIN is the same code whatever leading zeros it carries (a
  * 12-digit UPC-A and its 13-digit EAN form), so every zero-padded form up to 14 digits is looked up on
@@ -40,6 +44,10 @@ export interface BrandFood {
 export type BrandFoodsReader = Pick<PrismaClient, '$queryRaw'>;
 
 export const BRAND_SEARCH_MAX_ROWS = 50;
+/** A last word shorter than this matches only as a whole word: "c" or "ch" starts a word in most of the list. */
+export const BRAND_MIN_PREFIX = 3;
+/** Rows ranked at most: the ranking reads each matching row's words again (measured in the PR body). */
+export const BRAND_RANKED_ROWS = 2000;
 const DEFAULT_ROWS = 25;
 const MAX_TYPED = 200;
 const MAX_WORDS = 8;
@@ -66,17 +74,23 @@ const rowLimit = (limit: number) =>
     BRAND_SEARCH_MAX_ROWS,
   );
 
-/** The word search's statement, or null when nothing typed is a word. */
+/** The word search's statement, or null when nothing typed is a word of two letters or digits. */
 export function brandWordSearchStatement(text: string, limit = DEFAULT_ROWS): Prisma.Sql | null {
   const words = brandSearchWords(text);
-  if (words.length === 0) return null;
+  if (!words.some((w) => w.length >= 2)) return null;
   const last = words.length - 1;
-  const all = words.map((w, i) => (i === last ? `${w}:*` : w)).join(' & ');
-  const any = words.map((w, i) => (i === last ? `${w}:*` : w)).join(' | ');
+  const typing = words.map((w, i) => (i === last && w.length >= BRAND_MIN_PREFIX ? `${w}:*` : w));
+  const all = typing.join(' & ');
+  const any = typing.join(' | ');
   const whole = words.join(' & ');
-  return Prisma.sql`SELECT ${COLUMNS}
-    FROM "brand_foods" b
-    WHERE ${DOCUMENT} @@ to_tsquery('english', ${all}) AND numnode(to_tsquery('english', ${all})) > 0
+  // MATERIALIZED: planned as if every match were read, so the LIMIT never turns the index scan into a table scan;
+  // Postgres still stops at the LIMIT.
+  return Prisma.sql`WITH hits AS MATERIALIZED (
+      SELECT b.* FROM "brand_foods" b
+      WHERE ${DOCUMENT} @@ to_tsquery('english', ${all}) AND numnode(to_tsquery('english', ${all})) > 0
+    )
+    SELECT ${COLUMNS}
+    FROM (SELECT * FROM hits LIMIT ${BRAND_RANKED_ROWS}) b
     ORDER BY
       CASE WHEN to_tsvector('english'::regconfig, coalesce(b."brand", '')) @@ to_tsquery('english', ${any})
             AND to_tsvector('english'::regconfig, b."name") @@ to_tsquery('english', ${any}) THEN 0 ELSE 1 END,
@@ -91,7 +105,18 @@ export async function searchBrandFoods(
   limit = DEFAULT_ROWS,
 ): Promise<BrandFood[]> {
   const statement = brandWordSearchStatement(text, limit);
-  return statement ? db.$queryRaw<BrandFood[]>(statement) : [];
+  return statement ? db.$queryRaw<BrandFood[]>`${statement}` : [];
+}
+
+/** The row with this source key, or null. */
+export async function findBrandFoodByKey(
+  db: BrandFoodsReader,
+  sourceKey: string,
+): Promise<BrandFood | null> {
+  const rows = await db.$queryRaw<
+    BrandFood[]
+  >`SELECT ${COLUMNS} FROM "brand_foods" b WHERE b."source_key" = ${sourceKey} LIMIT 1`;
+  return rows[0] ?? null;
 }
 
 /** Every zero-padded form, up to 14 digits, of a scanned code; none for anything but 1 to 14 digits. */

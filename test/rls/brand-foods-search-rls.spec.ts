@@ -3,7 +3,7 @@
  * with the shared catalog production holds and real rows of the brand list (test/fixtures/brand-foods-search).
  *   P1 the 100 plain foods of test/food-score/foods.json: with the list loaded the same requests go out and a plain
  *      food keeps first place; P2 the same with both outside sources refusing;
- *   B1 both sources refusing: a store's and a chain's food is found first; B2 "market pantry" and "fairlife protien
+ *   B1 both sources refusing: a brand's and a store's food is found first; B2 "market pantry" and "fairlife protien
  *      shake"; B3 a plain food typed as a chain sells it too; B4 odd input is only words;
  *   L1 a found list food is stored and read back; L2 saves at once store one row; L3 another member's own food with the
  *      same barcode is not given, shown or changed.
@@ -130,7 +130,7 @@ const shown = (f?: FoodResult) =>
 
   const firstOf = async (typed: string) => (await search(typed)).results[0];
 
-  it('B1 both sources refusing: a brand, a store and a chain are found first, and are not cached', async () => {
+  it('B1 both sources refusing: a brand and a store are found first', async () => {
     sources = 'refuse';
     await emptyList(prisma);
     expect(
