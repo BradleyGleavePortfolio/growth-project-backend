@@ -6,20 +6,30 @@ import { InjuryArea, TRAINING_BOUNDS as B } from './training-safety.constants';
 import { LibraryExercise, QuickAction } from './workout-diff.validator';
 
 export interface WorkoutClientContext {
-  goal: string | null; experience: string | null; equipment: string[]; days_per_week: number | null; injuries: InjuryArea[]; screening_flag: boolean;
+  goal: string | null;
+  experience: string | null;
+  equipment: string[];
+  days_per_week: number | null;
+  injuries: InjuryArea[];
+  screening_flag: boolean;
 }
 
 const QUICK_ACTION_BRIEF: Record<QuickAction, string> = {
-  swap_for_injury: 'Swap exercises that load the named injury area for safer library options. Keep sets and reps similar.',
+  swap_for_injury:
+    'Swap exercises that load the named injury area for safer library options. Keep sets and reps similar.',
   progress: `Progress one step: +1 rep or up to ${B.progressLoadMaxPct} percent more load per exercise. Same exercises.`,
   deload: 'Deload: reduce sets by 30 to 50 percent. Same exercises. Never increase reps or load.',
   shorten: 'Shorten the session: remove or trim the lowest-priority work first.',
-  more_volume: 'Add volume within the limits: an extra set or one more exercise for the main muscles.',
+  more_volume:
+    'Add volume within the limits: an extra set or one more exercise for the main muscles.',
   explain: 'Explain the workout in a short coach-facing summary. Return no changes.',
 };
 
 export function buildWorkoutBuilderSystemPrompt(args: {
-  mode: 'create' | 'edit'; quickAction?: QuickAction; library: readonly LibraryExercise[]; client: WorkoutClientContext | null;
+  mode: 'create' | 'edit';
+  quickAction?: QuickAction;
+  library: readonly LibraryExercise[];
+  client: WorkoutClientContext | null;
 }): string {
   const lines = [
     'You edit one strength-and-conditioning workout for a personal trainer (the coach). The coach reviews every change before it is applied.',
@@ -42,22 +52,56 @@ export function buildWorkoutBuilderSystemPrompt(args: {
   if (args.quickAction) lines.push(`Quick action: ${QUICK_ACTION_BRIEF[args.quickAction]}`);
   if (args.client) {
     lines.push(`CLIENT (enums and numbers only): ${JSON.stringify(args.client)}`);
-    if (args.client.injuries.length > 0) lines.push('Avoid movements that load the client injury areas.');
-    if (args.client.screening_flag) lines.push('The client flagged a health screening question: do not increase sets, reps or load.');
+    if (args.client.injuries.length > 0)
+      lines.push('Avoid movements that load the client injury areas.');
+    if (args.client.screening_flag)
+      lines.push(
+        'The client flagged a health screening question: do not increase sets, reps or load.',
+      );
   }
-  lines.push(`LIBRARY (id | name | category | muscle): ${args.library.map((e) => `${e.id} | ${e.name} | ${e.category} | ${e.muscle}`).join('; ')}`);
+  const library = args.library.map((e) =>
+    [e.id, e.name, e.category, e.muscle, ...(e.unit === 'seconds' ? ['seconds'] : [])].join(' | '),
+  );
+  lines.push(
+    `LIBRARY (id | name | category | muscle, then seconds for one that is timed): ${library.join('; ')}`,
+  );
   return lines.join('\n');
 }
 
 /** `rowCatalog`: AIB-NAMES-127 name and muscle (capped) for rows outside the seed LIBRARY; seed rows are sent as before. */
-export function buildWorkoutBuilderUserMessage(instruction: string, baseline: PlanSnapshot, rowCatalog?: ReadonlyMap<string, LibraryExercise>): string {
+export function buildWorkoutBuilderUserMessage(
+  instruction: string,
+  baseline: PlanSnapshot,
+  rowCatalog?: ReadonlyMap<string, LibraryExercise>,
+): string {
   const { name, type, duration_estimate_minutes } = baseline.meta;
-  const rows = baseline.exercises.map(({ client_ref, exercise_external_id, sets, reps_or_duration_seconds, unit, weight_lbs, rest_seconds }) => {
-    const row = { client_ref, exercise_external_id, sets, reps_or_duration_seconds, unit: unit ?? 'reps', weight_lbs, rest_seconds };
-    const ex = rowCatalog?.get(exercise_external_id);
-    return ex ? { ...row, name: ex.name, ...(ex.muscle ? { muscle: ex.muscle } : {}) } : row;
+  const rows = baseline.exercises.map(
+    ({
+      client_ref,
+      exercise_external_id,
+      sets,
+      reps_or_duration_seconds,
+      unit,
+      weight_lbs,
+      rest_seconds,
+    }) => {
+      const row = {
+        client_ref,
+        exercise_external_id,
+        sets,
+        reps_or_duration_seconds,
+        unit: unit ?? 'reps',
+        weight_lbs,
+        rest_seconds,
+      };
+      const ex = rowCatalog?.get(exercise_external_id);
+      return ex ? { ...row, name: ex.name, ...(ex.muscle ? { muscle: ex.muscle } : {}) } : row;
+    },
+  );
+  return JSON.stringify({
+    coach_request: instruction,
+    workout: { name, type, duration_estimate_minutes, rows },
   });
-  return JSON.stringify({ coach_request: instruction, workout: { name, type, duration_estimate_minutes, rows } });
 }
 const ModelOutputSchema = z.object({
   summary: z.string().max(2_000).optional().default(''),
@@ -75,17 +119,32 @@ export function parseModelOutput(text: string): ModelOutput | null {
   }
 }
 
-export function stubProposal(baseline: PlanSnapshot, library: readonly LibraryExercise[]): ModelOutput {
-  const pick = library.filter((e) => e.category !== 'cardio' && e.category !== 'mobility').slice(0, 2);
+export function stubProposal(
+  baseline: PlanSnapshot,
+  library: readonly LibraryExercise[],
+): ModelOutput {
+  const pick = library
+    .filter((e) => e.category !== 'cardio' && e.category !== 'mobility')
+    .slice(0, 2);
   const first = baseline.exercises[0];
   if (first) {
     const op = { kind: 'update_exercise', client_ref: first.client_ref, rest_seconds: 90 };
-    return { summary: 'Test proposal: rest set to 90 seconds on the first exercise.', changes: [{ op, reason: 'Keeps the session moving.' }] };
+    return {
+      summary: 'Test proposal: rest set to 90 seconds on the first exercise.',
+      changes: [{ op, reason: 'Keeps the session moving.' }],
+    };
   }
   return {
     summary: 'Test proposal: two library exercises added.',
     changes: pick.map((e, i) => ({
-      op: { kind: 'add_exercise', client_ref: `ai-${i + 1}`, exercise_external_id: e.id, sets: 3, reps_or_duration_seconds: 10, rest_seconds: 90 },
+      op: {
+        kind: 'add_exercise',
+        client_ref: `ai-${i + 1}`,
+        exercise_external_id: e.id,
+        sets: 3,
+        reps_or_duration_seconds: 10,
+        rest_seconds: 90,
+      },
       reason: `${e.name} for the main lift of the session.`,
     })),
   };

@@ -2,8 +2,8 @@
 /**
  * scripts/seed-exercise-catalog.ts
  *
- * One-shot upsert of the canonical exercise catalog rows from the
- * curated SEED_EXERCISES list in src/exercise-library/seed-catalog.ts.
+ * One-shot upsert of the canonical exercise catalog rows from
+ * our own exercise list (SEED_EXERCISES in src/exercise-library/seed-catalog.ts).
  *
  * Idempotent: each row keys on slug (derived from the seed id) so a
  * second run is a no-op. Re-running after editing instructions or
@@ -82,13 +82,14 @@ async function main() {
         primary_muscle: seed.target,
         secondary_muscles: seed.secondaryMuscles,
         equipment: [seed.equipment],
-        difficulty: 'beginner',
+        difficulty: seed.level,
         instructions: seed.instructions,
         source_ref: seed.id,
       },
     });
     upserted += 1;
   }
+  // eslint-disable-next-line no-console
   console.log(`seeded ${upserted} exercise-catalog rows`);
   await prisma.$disconnect();
 }

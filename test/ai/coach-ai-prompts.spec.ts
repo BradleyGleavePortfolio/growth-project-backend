@@ -2,11 +2,7 @@
 // rendered user prompt for each of the three capabilities — diffs here
 // surface unintended prompt edits.
 
-import {
-  WorkoutProgramPrompt,
-  MealPlanPrompt,
-  ClientInsightPrompt,
-} from '../../src/ai/prompts';
+import { WorkoutProgramPrompt, MealPlanPrompt, ClientInsightPrompt } from '../../src/ai/prompts';
 import { ClientContext } from '../../src/ai/context/client-context.types';
 
 function fixtureCtx(): ClientContext {
@@ -78,7 +74,7 @@ function fixtureCtx(): ClientContext {
 describe('Prompt versions are pinned', () => {
   it('workout-program v4 (R7: client text fenced as data; TIMED-SETS-BE: each row says reps or seconds)', () => {
     expect(WorkoutProgramPrompt.name).toBe('workout-program');
-    expect(WorkoutProgramPrompt.version).toBe('v4');
+    expect(WorkoutProgramPrompt.version).toBe('v5');
   });
   it('meal-plan v2 (R7)', () => {
     expect(MealPlanPrompt.name).toBe('meal-plan');
@@ -123,7 +119,9 @@ describe('User prompts render deterministically against the fixture', () => {
 
 describe('Output validators reject malformed payloads', () => {
   it('workout-program: missing days', () => {
-    expect(() => WorkoutProgramPrompt.validate({ summary: '', weeks: 4, days_per_week: 4 })).toThrow();
+    expect(() =>
+      WorkoutProgramPrompt.validate({ summary: '', weeks: 4, days_per_week: 4 }),
+    ).toThrow();
   });
   it('meal-plan: missing daily_totals', () => {
     expect(() =>
