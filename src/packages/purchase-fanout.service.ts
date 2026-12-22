@@ -9,6 +9,7 @@ import { attachPaidJoinTx } from '../invite-codes/join-package';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { personName } from '../common/person-name';
 import {
   SchedulingSessionLifecycleService,
   type MoveCancelledSession,
@@ -499,13 +500,10 @@ export class PurchaseFanoutService {
     try {
       const buyer = await (tx as Prisma.TransactionClient).user.findUnique({
         where: { id: purchaseRow.client_user_id },
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true },
       });
-      if (buyer) {
-        const trimmed = (buyer.name ?? '').trim();
-        if (trimmed) buyerDisplayName = trimmed;
-        else if (buyer.email) buyerDisplayName = buyer.email;
-      }
+      // Never the buyer's address: the coach reads this line as a name.
+      buyerDisplayName = personName(buyer?.name, buyerDisplayName);
     } catch {
       // Best-effort.
     }

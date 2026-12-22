@@ -622,7 +622,7 @@ export class CommunityService {
     const full = await fullNamesFor(this.prisma, userId, workspaceId, named);
     const leaderboard = visibleStudents.map((s) => ({
       user_id: s.id,
-      name: isCoachView ? s.name : memberName(s.name, full(null, s.id)),
+      name: memberName(s.name, isCoachView || full(null, s.id)),
       workouts_completed: countByUser.get(s.id) ?? 0,
     }));
 

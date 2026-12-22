@@ -78,6 +78,15 @@ questions again (SIGNIN-PROFILE-BE). Google and Apple read the profile once,
 after the last write to the user row (create, link, invite attach).
 `GET /auth/me` answers the same `profile`, plus `subscription_tier`.
 
+`name` is the person's real name, or `""` when there is none; it is never the
+email address or the part before the at sign (NAME-SOURCE-BE, one rule in
+`src/common/person-name.ts`, the same as the phone's). A new Google or Apple
+account, and an email sign-up finished at the first sign-in, save the name the
+provider or the form gave, trimmed, or `""`. A returning Google or Apple
+sign-in that brings a real name saves it once over a missing one, and never
+over a real one. Every reader of `User.name` needs words for `""`: use
+`personName(name, words)`, or `memberName` in the community.
+
 - `/auth/google` answers `access_token` (the caller's own Supabase session
   token, echoed back); `/auth/apple` answers a new Supabase session
   (`access_token`, `refresh_token`). Both answer `is_new_user` and

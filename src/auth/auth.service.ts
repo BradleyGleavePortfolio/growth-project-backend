@@ -46,6 +46,7 @@ import {
 } from './recent-auth.guard';
 import { roleSatisfies } from './roles.guard';
 import type { AppRole } from '../common/decorators/roles.decorator';
+import { nameUpgrade, realNameOrEmpty } from '../common/person-name';
 import { describeFailure } from '../observability/log-pii';
 import {
   COACH_SHARING_NOTICE_FIELD,
@@ -499,13 +500,12 @@ export class AuthService {
       return null;
     }
     const meta = supaUser?.user_metadata as Record<string, unknown> | undefined;
-    const fullName = typeof meta?.full_name === 'string' ? meta.full_name.trim() : '';
     try {
       const created = await this.createSignupUser(
         {
           supabase_id: supabaseUserId,
           email: canonicalEmail,
-          name: fullName || canonicalEmail.split('@')[0],
+          name: realNameOrEmpty(meta?.full_name, canonicalEmail),
           phone: null,
           signup_ref: null,
         },
@@ -522,6 +522,13 @@ export class AuthService {
         include: { profile: true },
       });
     }
+  }
+
+  // NAME-SOURCE-BE: a returning Google or Apple sign-in that brings a real name
+  // saves it once over a missing one (blank, the address or its first part).
+  private async upgradeNameOnce(user: User, broughtName: string): Promise<User> {
+    const data = nameUpgrade(user, broughtName);
+    return data.name ? this.prisma.user.update({ where: { id: user.id }, data }) : user;
   }
 
   // Grok B4: never create or link a local row for a Google identity whose
@@ -1098,6 +1105,7 @@ export class AuthService {
     if (!supaEmail) {
       throw new UnauthorizedException('Google account has no email');
     }
+    const broughtName = realNameOrEmpty(supaUser.user_metadata?.full_name, supaEmail);
 
     // Upsert user in our DB (Google users are pre-verified)
     let user = await this.prisma.user.findUnique({ where: { supabase_id: supaUser.id } });
@@ -1136,7 +1144,7 @@ export class AuthService {
         // Link the Supabase ID to the existing email-based account
         user = await this.prisma.user.update({
           where: { id: user.id },
-          data: { supabase_id: supaUser.id },
+          data: { supabase_id: supaUser.id, ...nameUpgrade(user, broughtName) },
         });
       } else {
         // #ALM-E109: the app asks first and onboards before creating. Nothing
@@ -1154,7 +1162,7 @@ export class AuthService {
           {
             supabase_id: supaUser.id,
             email: supaEmail,
-            name: supaUser.user_metadata?.full_name || supaEmail,
+            name: broughtName,
           },
           intendedRole,
           'google',
@@ -1166,6 +1174,8 @@ export class AuthService {
           provider: 'google',
         });
       }
+    } else {
+      user = await this.upgradeNameOnce(user, broughtName);
     }
 
     // If mobile passed an invite_code on the Google exchange, attach the
@@ -1328,6 +1338,10 @@ export class AuthService {
 
     const supaUser = signInData.user;
     const supaEmail = normalizeEmail(supaUser.email || appleEmail);
+    // Apple gives the name once, to the phone, which sends it in the body.
+    const broughtName =
+      realNameOrEmpty(fullName, supaEmail) ||
+      realNameOrEmpty(supaUser.user_metadata?.full_name, supaEmail);
 
     // Upsert user in our DB (Apple users are pre-verified by Apple itself).
     let user = await this.prisma.user.findUnique({
@@ -1354,27 +1368,11 @@ export class AuthService {
             'This email is registered with a different sign-in method. Sign in with that method, then link your Apple account from settings.',
           );
         }
-        const dataToUpdate: { supabase_id: string; name?: string } = {
-          supabase_id: supaUser.id,
-        };
-        // First-contact full_name persistence: if the local row was created
-        // with a placeholder name (e.g. the email itself, from a stub
-        // auto-link) and the Apple SDK gave us a real name, upgrade it now.
-        // Subsequent logins (no full_name in body) leave the existing name
-        // untouched.
-        if (fullName && fullName.trim().length > 0 && (user.name === user.email || !user.name)) {
-          dataToUpdate.name = fullName.trim();
-        }
         user = await this.prisma.user.update({
           where: { id: user.id },
-          data: dataToUpdate,
+          data: { supabase_id: supaUser.id, ...nameUpgrade(user, broughtName) },
         });
       } else {
-        const resolvedName =
-          (fullName && fullName.trim().length > 0 && fullName.trim()) ||
-          (typeof supaUser.user_metadata?.full_name === 'string' &&
-            supaUser.user_metadata.full_name) ||
-          supaEmail;
         // C13: brand-new row — the only branch where intended_role applies.
         // Grok B5: per-IP ceiling on OAuth-minted coaches (see googleAuth).
         if (intendedRole === 'coach') {
@@ -1384,7 +1382,7 @@ export class AuthService {
           {
             supabase_id: supaUser.id,
             email: supaEmail,
-            name: resolvedName,
+            name: broughtName,
           },
           intendedRole,
           'apple',
@@ -1396,12 +1394,8 @@ export class AuthService {
           provider: 'apple',
         });
       }
-    } else if (fullName && fullName.trim().length > 0 && (user.name === user.email || !user.name)) {
-      // Existing supabase-linked row with no real name yet — upgrade once.
-      user = await this.prisma.user.update({
-        where: { id: user.id },
-        data: { name: fullName.trim() },
-      });
+    } else {
+      user = await this.upgradeNameOnce(user, broughtName);
     }
 
     // If mobile passed an invite_code on the Apple exchange, attach the

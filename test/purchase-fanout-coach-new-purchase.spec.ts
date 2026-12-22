@@ -220,7 +220,7 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     expect(calls.length).toBe(0);
   });
 
-  it('guest-converted purchase still notifies the coach with display name fallback', async () => {
+  it('guest-converted purchase still notifies the coach, and never with the address', async () => {
     const state = baseState();
     // Simulate a freshly-converted guest: no name, but email set.
     state.users[0] = { id: 'buyer_1', name: '', email: 'guest@example.com' };
@@ -235,7 +235,8 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     );
     expect(calls.length).toBeGreaterThan(0);
     const firstCallArgs: any = calls[0]![0];
-    expect(firstCallArgs.body).toMatch(/guest@example\.com/);
+    expect(firstCallArgs.body).toMatch(/^A new client just bought /);
+    expect(firstCallArgs.body).not.toContain('guest@example.com');
   });
 
   it('prefs OFF for the coach suppresses the row write via NotificationsService gate', async () => {

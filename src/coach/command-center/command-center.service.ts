@@ -35,6 +35,7 @@ import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone
 import { type CoachHomeDay, loadHomeDay } from './coach-home-day';
 import { inBlockWith } from '../../messaging/block-pair';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
+import { personName } from '../../common/person-name';
 import {
   spaceAlertCopies,
   spaceCopyOf,
@@ -283,7 +284,7 @@ function queueItem(
   // LS B2 (b#1271): a space copy names a person there only by its link (onlyByLink) as the space's roster does.
   const clientName = byLink(spaceId ?? null, alert.client_id)
     ? memberName(alert.client?.name, false)
-    : (alert.client?.name ?? 'Unknown');
+    : alert.client?.name || 'Client';
   const line = SAFETY_CARD_LINE[alert.alert_type];
   return {
     alert_id: alert.id,
@@ -420,7 +421,7 @@ export class CommandCenterService {
     return {
       clientIds,
       ownerCoachId,
-      nameMap: new Map(rows.map((r) => [r.id, r.name])),
+      nameMap: new Map(rows.map((r) => [r.id, personName(r.name, 'Client')])),
     };
   }
 
@@ -708,7 +709,7 @@ export class CommandCenterService {
 
       return {
         user_id: row.user_id,
-        display_name: row.name,
+        display_name: personName(row.name, 'Client'),
         bucket: row.bucket as 'red' | 'amber' | 'green',
         risk_score: null,
         last_active_at: row.last_signal_at,

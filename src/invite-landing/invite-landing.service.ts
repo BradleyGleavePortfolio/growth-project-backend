@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InviteCodesService } from '../invite-codes/invite-codes.service';
+import { personName } from '../common/person-name';
 
 // Server-rendered HTML for the public invite landing page. Kept as a small
 // service so the controller stays focused on transport (status codes, headers,
@@ -52,6 +53,7 @@ export class InviteLandingService {
     nonce: string;
   }): string {
     const accent = sanitizeColor(params.accent_color) || '#1F1B16';
+    const coachName = escapeHtml(personName(params.coach_name, 'Your coach'));
     const businessLine = params.business_name
       ? `<p class="biz">${escapeHtml(params.business_name)}</p>`
       : '';
@@ -95,7 +97,7 @@ export class InviteLandingService {
     }
 
     return baseDocument({
-      title: `Coach invite — ${escapeHtml(params.coach_name)}`,
+      title: `Coach invite — ${coachName}`,
       accent,
       bodyClass: 'state-valid',
       nonce: params.nonce,
@@ -103,7 +105,7 @@ export class InviteLandingService {
   <main class="card">
     ${logo}
     <p class="kicker">You've been invited to</p>
-    <h1>${escapeHtml(params.coach_name)}'s coaching</h1>
+    <h1>${coachName}'s coaching</h1>
     ${businessLine}
     <div class="code">
       <p class="code-label">code</p>

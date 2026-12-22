@@ -101,6 +101,11 @@ async function emails(name: string) {
     make(EmailService, db({}), noConfig).render(template, data);
   const invite = render('coach-invites-client', { coach_name: name });
   const digest = make(DigestService, db(users(person(name))), null, noConfig);
+  const digestRow = async (type: 'daily' | 'weekly', template: string) => {
+    const data = await digest['_buildCoachDigestData']('co1', type);
+    const html = digest['_render'](template, { ...data, links: {} });
+    return /<div class="client-name">([^<]*)/.exec(html)?.[1];
+  };
   return {
     invite: [
       invite.subject,
@@ -110,10 +115,10 @@ async function emails(name: string) {
     // The nudge senders leave first_name out for a nameless person.
     unfinished: render('nudge-onboarding-abandoned', { first_name: name || undefined }).subject,
     quiet: render('nudge-inactive', { first_name: name || undefined }).subject,
-    digest: pick(
-      (await digest['_buildCoachDigestData']('co1', 'daily')).alertClients,
-      'displayName',
-    ),
+    digest: [
+      await digestRow('daily', 'digest-coach'),
+      await digestRow('weekly', 'digest-coach-weekly'),
+    ],
   };
 }
 
@@ -231,13 +236,13 @@ const CASES: Array<[string, (name: string) => Promise<object>, object, object]> 
       invite: [...Array(2).fill('Your coach invited you to The Growth Project'), 'Your coach'],
       unfinished: 'Pick up where you left off',
       quiet: 'Quietly waiting for you',
-      digest: ['Client'],
+      digest: ['Client', 'Client'],
     },
     {
       invite: [...Array(2).fill('Sam Lee invited you to The Growth Project'), 'Sam Lee'],
       unfinished: 'Pick up where you left off, Sam Lee',
       quiet: 'Quietly waiting for you, Sam Lee',
-      digest: ['Sam'],
+      digest: ['Sam', 'Sam'],
     },
   ],
   [

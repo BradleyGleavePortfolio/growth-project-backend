@@ -3,6 +3,7 @@ import { Prisma, type PtmPrediction } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { PtmHeuristicService } from './ptm-heuristic.service';
 import { PtmWeightedService } from './ptm-weighted.service';
+import { personName } from '../common/person-name';
 import {
   bucketize,
   PTM_WINDOWS,
@@ -152,7 +153,7 @@ export class PtmRecomputeService {
         clientId: user.id,
         alertType: 'risk_red_transition',
         severity: 'critical',
-        message: `${user.name} crossed into the red risk band (${pct}%).`,
+        message: `${personName(user.name, 'Your client')} crossed into the red risk band (${pct}%).`,
         payload: {
           prior_bucket: prevBucket,
           next_bucket: nextBucket,

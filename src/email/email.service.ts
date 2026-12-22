@@ -47,10 +47,12 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   // are independent hunks; merge order is irrelevant.
   'nudge-missed-checkin': 'A gentle check-in from The Growth Project',
   'nudge-streak-broken': 'Your practice is here when you are',
-  'nudge-onboarding-abandoned': 'Pick up where you left off, {{first_name}}',
-  'nudge-inactive': 'Quietly waiting for you, {{first_name}}',
+  'nudge-onboarding-abandoned':
+    'Pick up where you left off{{#if first_name}}, {{first_name}}{{/if}}',
+  'nudge-inactive': 'Quietly waiting for you{{#if first_name}}, {{first_name}}{{/if}}',
   // ─── existing templates below; append new templates above the legacy block ───
-  'coach-invites-client': '{{coach_name}} invited you to The Growth Project',
+  'coach-invites-client':
+    '{{#if coach_name}}{{coach_name}}{{else}}Your coach{{/if}} invited you to The Growth Project',
   'payment-reminder': 'Your subscription payment is due soon',
   'payment-failed': 'We could not process your payment',
   'coach-onboarding-welcome': 'Welcome to The Growth Project, Coach {{coach_name}}',

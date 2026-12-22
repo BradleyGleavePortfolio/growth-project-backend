@@ -9,6 +9,7 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
 import { clientWeek } from './client-week';
 import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
+import { personName } from '../common/person-name';
 
 // Concrete payload shapes for the timeline/summary slices below. These
 // derive their structure from the Prisma findMany calls so adding columns
@@ -38,10 +39,13 @@ const COACH_CLIENT_ROW = {
 } as const satisfies Prisma.UserSelect;
 type CoachClientRow = Prisma.UserGetPayload<{ select: typeof COACH_CLIENT_ROW }>;
 
+// A client who has not given a name, in a list or on a card (as in the inbox).
+const NO_NAME = 'Client';
+
 // Copies only those columns, so a response stays trimmed even if a query
 // later stops selecting.
 function coachClientRow(row: CoachClientRow): CoachClientRow {
-  return { id: row.id, name: row.name, archived_at: row.archived_at };
+  return { id: row.id, name: personName(row.name, NO_NAME), archived_at: row.archived_at };
 }
 
 // UX-COACHLOOKUP-124: per-row at-a-glance block on GET /coach/clients. Days
@@ -199,7 +203,7 @@ export class CoachService {
       archiveFilter = { archived_at: { not: null } };
     }
     const scope = await this.scopeClientsBy(coachId, callerRole);
-    return this.prisma.user.findMany({
+    const rows = await this.prisma.user.findMany({
       where: {
         ...scope,
         role: 'student',
@@ -210,6 +214,7 @@ export class CoachService {
       take: take ?? 20,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
+    return rows.map((row) => ({ ...row, name: personName(row.name, NO_NAME) }));
   }
 
   /**
@@ -859,7 +864,7 @@ export class CoachService {
 
     return {
       profile: flags.bodyMetrics ? client.profile : null,
-      client_name: client.name,
+      client_name: personName(client.name, NO_NAME),
       today: {
         entries: todayEntries,
         total_calories: Math.round(total_calories),
@@ -1002,8 +1007,8 @@ export class CoachService {
           alerts.push({
             type: 'weight_increasing',
             client_id: client.id,
-            client_name: client.name,
-            message: `${client.name} weight has increased 3+ consecutive days`,
+            client_name: personName(client.name, NO_NAME),
+            message: `${personName(client.name, 'Your client')} weight has increased 3+ consecutive days`,
           });
         }
       }
@@ -1012,8 +1017,8 @@ export class CoachService {
         alerts.push({
           type: 'missed_workouts',
           client_id: client.id,
-          client_name: client.name,
-          message: `${client.name} has not logged a workout in 5+ days`,
+          client_name: personName(client.name, NO_NAME),
+          message: `${personName(client.name, 'Your client')} has not logged a workout in 5+ days`,
         });
       }
     }
@@ -1076,7 +1081,7 @@ export class CoachService {
     }
 
     const clientIds = clients.map((c) => c.id);
-    const clientMap = new Map(clients.map((c) => [c.id, c.name]));
+    const clientMap = new Map(clients.map((c) => [c.id, personName(c.name, NO_NAME)]));
     // CF-SHARE-GATE-128: each count and flag reads only the clients who share
     // that kind of log with this coach: Food logs (active today, off_macros),
     // Workouts (missed_workout), Weigh-ins (weight_flag), Check-ins and

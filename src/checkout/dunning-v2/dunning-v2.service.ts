@@ -22,6 +22,7 @@ import {
   ADVISORY_LOCK_NAMESPACE_SUBSCRIPTION_CHECKOUT,
   LIVE_SUBSCRIPTION_STATUSES,
 } from '../subscription-plan';
+import { personName } from '../../common/person-name';
 import {
   DUNNING_V2_CADENCE_DAYS,
   DUNNING_V2_DAY_MS,
@@ -2036,7 +2037,7 @@ export class DunningV2Service {
       tokens: {
         firstName,
         clientName: clientName || 'Your client',
-        coachName: coach?.name ?? 'your coach',
+        coachName: personName(coach?.name, 'your coach'),
         amount: claim.isLateReversalCycle ? undefined : formatMoney(amountCents, purchase.currency),
         cardLast4: customer?.default_card_last4 ?? undefined,
         // FR-1191R2 (LS-1191R2B B1): no {attempts}. last_attempt_number is

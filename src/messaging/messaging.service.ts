@@ -40,6 +40,7 @@ import { isRomanMessageDraft } from '../ai/gateway/roman-message-draft';
 import { THREAD_UPDATED_EVENT, type ThreadUpdateKind } from './messaging-realtime';
 import { SHARE_CARD_TYPE, shareCardOf } from './share-card';
 import { assertPairOpen, type ConversationClosed } from './block-pair';
+import { personName } from '../common/person-name';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -193,16 +194,19 @@ export class MessagingService {
   }
 
   // Resolve a sender's display name for the push notification body. Falls
-  // back to a neutral label so a missing user row never crashes the send.
-  private async resolveSenderName(senderId: string): Promise<string> {
+  // back to a neutral label so a missing user row never crashes the send: the
+  // client's own message reads "Your client" to the coach, any other sender
+  // is the coach side.
+  private async resolveSenderName(senderId: string, clientId: string): Promise<string> {
+    const none = senderId === clientId ? 'Your client' : 'Your coach';
     try {
       const u = await this.prisma.user.findUnique({
         where: { id: senderId },
         select: { name: true },
       });
-      return u?.name?.trim() || 'Your coach';
+      return personName(u?.name, none);
     } catch {
-      return 'Your coach';
+      return none;
     }
   }
 
@@ -550,7 +554,7 @@ export class MessagingService {
     clientId: string,
   ): void {
     const emit = (coachThread?: { coachId: string; clientId: string }) =>
-      this.resolveSenderName(senderId).then((senderName) =>
+      this.resolveSenderName(senderId, clientId).then((senderName) =>
         this.messageReceived.emit(recipientId, {
           senderName,
           threadId: clientId,

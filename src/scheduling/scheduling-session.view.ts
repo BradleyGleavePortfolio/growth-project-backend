@@ -7,6 +7,7 @@ import {
   isLapsedRequest,
 } from './scheduling.types';
 import type { ActorContext } from './scheduling.types';
+import { personName } from '../common/person-name';
 
 // S-SCHED-2: the one place a CoachingSession row becomes an API response.
 //
@@ -142,8 +143,8 @@ export function toSessionView(
           archived: session_type.archived_at !== null,
         }
       : null,
-    coach_name: coach?.name ?? null,
-    client_name: client?.name ?? null,
+    coach_name: personName(coach?.name, null),
+    client_name: personName(client?.name, null),
     meeting_link_status: meetingLinkStatus({ status, video_url: row.video_url }),
     cancellable: occupying && (isClientViewer ? changeOpen : true),
     reschedulable: (status === 'requested' || status === 'scheduled') && changeOpen,
