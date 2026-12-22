@@ -133,9 +133,10 @@ function stripeDouble() {
       who.id,
     );
   const hosted = (who: Person) => post('/v1/checkout/sessions', { package_id: ONCE.id }, who.id);
-  const join = `/v1/packages/public/join/${ONCE.token}/checkout`;
-  const form = (email: string, buyer_token?: string) =>
-    post(join, {
+  const joinOf = (token: string) => `/v1/packages/public/join/${token}/checkout`;
+  const join = joinOf(ONCE.token);
+  const form = (email: string, buyer_token?: string, token = ONCE.token) =>
+    post(joinOf(token), {
       ...{ guest_name: 'Ann Lee', guest_phone: '+14155550100', guest_email: email },
       ...{ idempotency_key: randomUUID(), buyer_token },
     });
@@ -447,6 +448,26 @@ function stripeDouble() {
     await confirmed(first.payment_intent_id);
     expect(step(await form(email))).toBe('BUYER_CODE_REQUIRED | 1 / 1');
     expect(step(await form(email, await proof(email)))).toBe('PAYMENT_ALREADY_COMPLETE | 1 / 1');
+  });
+
+  it('d8b the web form in two tabs, before there is an account: the first payment closes the second tab, and the form of another package stays open', async () => {
+    const email = `new-${randomUUID()}@example.test`;
+    const [first, second] = [await form(email), await form(email)];
+    const elsewhere = await form(email, undefined, OTHER.token);
+    expect(step(second)).toBe('started | 3 / 0');
+    pays(first.payment_intent_id);
+    await confirmed(first.payment_intent_id);
+    const at = (a: Json) => objects.get(a.payment_intent_id)!.status;
+    expect([first, second, elsewhere].map(at)).toEqual([
+      ...['succeeded', 'canceled', 'requires_payment_method'],
+    ]);
+    const rows = await prisma.guestCheckout.findMany({
+      where: { guest_email: email },
+      orderBy: { created_at: 'asc' },
+    });
+    expect(rows.map((row) => row.status)).toEqual(['converted', 'failed', 'pending']);
+    const again = await form(email, await proof(email));
+    expect(step(again)).toBe('PAYMENT_ALREADY_COMPLETE | 3 / 1');
   });
 
   it('d9 a web form opened before a payment in the app and paid after: its payment was closed, and a new one is not started', async () => {
