@@ -105,6 +105,13 @@ What moved (each workflow's one real job now runs in `production-secrets`):
 | Fly Env Truth (`fly-env-truth.yml`)                        | opens a shell on a production machine and reports which names are set (no values)                                                                                                   | `FLY_API_TOKEN`                                                                                                                                                                                             |
 | House Seed (`house-seed.yml`)                              | opens a shell on a production machine and writes the house program set (dry-run reads only); from `main` only                                                                       | `FLY_API_TOKEN`                                                                                                                                                                                             |
 
+Since 2026-12-22 there is a ninth, Name Cleanup (`name-cleanup.yml`): it opens
+a shell on a production machine and runs `scripts/clear-address-names.ts`, which
+counts the saved names that are the person's own email address and, in `apply`,
+empties them; from `main` only. It reads `FLY_API_TOKEN` alone. What this page
+says of the eight holds for it too. It is a one-off: remove it with its script
+once the owner calls the cleanup done.
+
 The 48 secret names the eight read (names only, never a value):
 
 | name                               | workflows that read it                                                                                                                      | also read outside the eight  |

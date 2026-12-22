@@ -125,7 +125,9 @@ describe('name-cleanup.yml: an operator starts it and the owner approves it', ()
     const hashes = (...files: string[]) =>
       files.map((f) => `${'a'.repeat(64)}  /app/${f}`).join('\n');
     expect(runStep(step, { MODE: 'dry-run' }, hashes(COMPILED)).status).toBe(0);
-    expect(runStep(step, { MODE: 'apply' }, hashes(COMPILED)).status).toBe(1);
+    const without = runStep(step, { MODE: 'apply' }, hashes(COMPILED), 1);
+    expect(without.status).toBe(1);
+    expect(without.log).toContain(`has no /app/${READERS}`);
     expect(runStep(step, { MODE: 'apply' }, hashes(COMPILED, READERS)).status).toBe(0);
     expect(runStep(step, { MODE: 'dry-run' }, 'no machine', 1).status).toBe(1);
   });

@@ -1,4 +1,4 @@
-import { join } from 'path';
+import { cleanNames, nameGroup, parseArgs, runCli } from '../scripts/clear-address-names';
 
 // NAME-CLEANUP-BE (#ALM-E141, PLAN 7932682732 on PR 1325): names saved before NAME-SOURCE-BE that are the
 // person's own email address become ''. A one-off an operator runs; the default only counts.
@@ -6,17 +6,6 @@ import { join } from 'path';
 // Pinned here: only a name equal to the account's own address changes (any case, spaces trimmed); another
 // address and the first part are counted and kept; deleted accounts and the system coach are left out; a real
 // run needs --apply and the count the owner agreed to; no output line holds a name, an address or an id.
-
-type Options = { mode: 'clear' | 'undo'; apply: boolean; max?: number; createdBefore?: Date };
-type Result = Record<string, unknown>;
-type Script = {
-  nameGroup(name: string, email: string): string;
-  parseArgs(argv: string[]): Options;
-  cleanNames(prisma: unknown, options: Options & { batchSize?: number }): Promise<Result>;
-  runCli(argv: string[], open: () => unknown, print: (line: string) => void): Promise<number>;
-};
-const script = (): Script =>
-  jest.requireActual<Script>(join(__dirname, '..', 'scripts', 'clear-address-names'));
 
 const OLD = new Date('2026-11-01T00:00:00Z');
 const LIVE = '2026-12-28T00:00:00Z'; // when PR 1325 went live, in these tests
@@ -103,7 +92,7 @@ describe('NAME-CLEANUP-BE: the rule', () => {
     ['', 'jo@example.test', 'no_name'],
     ['   ', 'jo@example.test', 'no_name'],
   ])('%j for the account %j: %s', (name, email, group) => {
-    expect(script().nameGroup(name, email)).toBe(group);
+    expect(nameGroup(name, email)).toBe(group);
   });
 });
 
@@ -111,7 +100,7 @@ describe('NAME-CLEANUP-BE: the dry run', () => {
   it('is the default, counts each group and writes nothing', async () => {
     const rows = seed();
     const prisma = database(rows);
-    const result = await script().cleanNames(prisma, script().parseArgs([]));
+    const result = await cleanNames(prisma, parseArgs([]));
     expect(result).toMatchObject({ mode: 'clear', applied: false, changed: 0, ...COUNTS });
     expect(rows).toEqual(seed());
     expect(prisma.user.updateMany).not.toHaveBeenCalled();
@@ -122,7 +111,7 @@ describe('NAME-CLEANUP-BE: the dry run', () => {
     const rows = Array.from({ length: 1203 }, (_, i) =>
       account(`id-${10000 + i}`, `p${i}@example.test`, `p${i}@example.test`),
     );
-    const result = await script().cleanNames(database(rows), { mode: 'clear', apply: false });
+    const result = await cleanNames(database(rows), { mode: 'clear', apply: false });
     expect(result.would_change).toBe(1203);
   });
 });
@@ -133,7 +122,7 @@ describe('NAME-CLEANUP-BE: a real run', () => {
   it('empties only the names that are the own address, and no other column', async () => {
     const rows = seed();
     const prisma = database(rows);
-    const result = await script().cleanNames(prisma, apply);
+    const result = await cleanNames(prisma, apply);
     expect(result).toMatchObject({ applied: true, changed: 4, stopped: null, ...COUNTS });
     const cleared = ['id-01', 'id-03', 'id-04', 'id-10'];
     expect(rows).toEqual(seed().map((r) => (cleared.includes(r.id) ? { ...r, name: '' } : r)));
@@ -142,9 +131,9 @@ describe('NAME-CLEANUP-BE: a real run', () => {
 
   it('is safe to run twice', async () => {
     const rows = seed();
-    await script().cleanNames(database(rows), apply);
+    await cleanNames(database(rows), apply);
     const after = names(rows);
-    const again = await script().cleanNames(database(rows), apply);
+    const again = await cleanNames(database(rows), apply);
     expect(again).toMatchObject({ would_change: 0, changed: 0, no_name_now: 5, stopped: null });
     expect(names(rows)).toEqual(after);
   });
@@ -152,7 +141,7 @@ describe('NAME-CLEANUP-BE: a real run', () => {
   it('refuses, and writes nothing, when more names match than the owner agreed to', async () => {
     const rows = seed();
     const prisma = database(rows);
-    const result = await script().cleanNames(prisma, { ...apply, max: 3 });
+    const result = await cleanNames(prisma, { ...apply, max: 3 });
     expect(result).toMatchObject({ applied: false, changed: 0, stopped: 'over_max' });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -160,7 +149,7 @@ describe('NAME-CLEANUP-BE: a real run', () => {
   it('stops at the first failed batch and says how many were changed', async () => {
     const rows = seed();
     const prisma = database(rows, { failOn: 2 });
-    const result = await script().cleanNames(prisma, { ...apply, batchSize: 2 });
+    const result = await cleanNames(prisma, { ...apply, batchSize: 2 });
     expect(result).toMatchObject({ would_change: 4, changed: 2 });
     expect(String(result.stopped)).toContain('P2034');
     expect(JSON.stringify(result)).not.toContain('@');
@@ -171,7 +160,7 @@ describe('NAME-CLEANUP-BE: a real run', () => {
   it('keeps a name the person typed between the read and the write', async () => {
     const rows = seed();
     const typed = () => Object.assign(rows[0], { name: 'Jo Smith' });
-    const result = await script().cleanNames(database(rows, { beforeWrite: typed }), apply);
+    const result = await cleanNames(database(rows, { beforeWrite: typed }), apply);
     expect(rows[0].name).toBe('Jo Smith');
     expect(result).toMatchObject({ changed: 3, changed_meanwhile: 1 });
   });
@@ -182,11 +171,11 @@ describe('NAME-CLEANUP-BE: the undo', () => {
 
   it('puts the own address back on emptied accounts, never on a newer account with no name', async () => {
     const rows = seed();
-    await script().cleanNames(database(rows), { mode: 'clear', apply: true, max: 4 });
+    await cleanNames(database(rows), { mode: 'clear', apply: true, max: 4 });
     rows[2].name = 'Ana Typed';
-    const counted = await script().cleanNames(database(rows), { ...undo, apply: false });
+    const counted = await cleanNames(database(rows), { ...undo, apply: false });
     expect(counted).toMatchObject({ mode: 'undo', applied: false, would_change: 3, changed: 0 });
-    await script().cleanNames(database(rows), { ...undo, apply: true, max: 3 });
+    await cleanNames(database(rows), { ...undo, apply: true, max: 3 });
     expect(names(rows)).toMatchObject({
       'id-01': 'jo.smith@example.test',
       'id-03': 'Ana Typed',
@@ -210,7 +199,7 @@ describe('NAME-CLEANUP-BE: the command line', () => {
   ])('%j is refused before any connection', async (argv) => {
     const open = jest.fn();
     const lines: string[] = [];
-    expect(await script().runCli(argv, open, (l) => lines.push(l))).toBe(1);
+    expect(await runCli(argv, open, (l) => lines.push(l))).toBe(1);
     expect(open).not.toHaveBeenCalled();
     expect(lines.join('\n')).toMatch(/^\[clear-address-names\] refused/);
   });
@@ -225,7 +214,7 @@ describe('NAME-CLEANUP-BE: the command line', () => {
     const prisma = database(rows, hooks);
     const lines: string[] = [];
     expect(
-      await script().runCli(
+      await runCli(
         argv,
         () => prisma,
         (l) => lines.push(l),
@@ -242,7 +231,7 @@ describe('NAME-CLEANUP-BE: the command line', () => {
     prisma.user.findMany.mockRejectedValue(new Error('row jo.smith@example.test'));
     const lines: string[] = [];
     expect(
-      await script().runCli(
+      await runCli(
         [],
         () => prisma,
         (l) => lines.push(l),
