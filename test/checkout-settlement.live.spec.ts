@@ -1240,6 +1240,22 @@ liveDescribe('#661 credentials at rest on real PostgreSQL (B-661-14 / B-661-15, 
         expect(ids([...cleared.keys()].map((id) => ({ id })))).toEqual(read);
       },
     );
+
+    it("PAY-ONCE-BE: a purchase found by its activation row's time (none, old, new): the fake reads what the database reads", async () => {
+      const at = (msAgo: number) => new Date(Date.now() - msAgo);
+      const activation = { entrypoint: 'in_app_ps', state: 'succeeded' };
+      await prisma.purchaseFanout.createMany({
+        data: [
+          { ...activation, purchase_id: ONCE, created_at: at(60_000) },
+          { ...activation, purchase_id: SUB_P1, created_at: at(7_200_000) },
+        ],
+      });
+      const where = { client_user_id: C3, fanout: { created_at: { gt: at(3_600_000) } } };
+      const onDb = await prisma.clientPurchase.findMany({ where, select: { id: true } });
+      const all = await prisma.clientPurchase.findMany({ include: { fanout: true } });
+      expect(ids(all.filter((row) => matchWhere(row, where)))).toEqual(ids(onDb));
+      expect(ids(onDb)).toEqual([ONCE]);
+    });
   });
 });
 
