@@ -11,7 +11,11 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import type { ClientPurchase } from '@prisma/client';
 import { CoachPaymentOpsController } from '../src/checkout/payment-ops.controller';
-import { CoachMoneyService, type MoneyTotals } from '../src/coach-money/coach-money.service';
+import {
+  CoachMoneyService,
+  MONEY_EXPORT_MAX_ROWS,
+  type MoneyTotals,
+} from '../src/coach-money/coach-money.service';
 import { ChargeSettlementService } from '../src/connect/fees/charge-settlement.service';
 import { FeePolicyService } from '../src/connect/fees/fee-policy.service';
 import { SplitLedgerService } from '../src/connect/fees/split-ledger.service';
@@ -321,15 +325,15 @@ describe('COACH-NET-BE: the Money summary net', () => {
     const w = world({ team: true });
     await w.sell('a', 10_000, '10-05');
     const share = w.db.ledger.find((e) => e.kind === 'head_coach_split')!.amount_cents as number;
-    expect(share).toBe(474);
+    expect(share).toBe(500);
     w.refuseReversals();
     await w.refund('a', 10_000, '10-10');
-    // Head coach: 4.74 of team income, all of it owed back. Sub-coach: 90.06 less 90.06 and 5.20.
-    await expectNet(w, 0, 474, HEAD);
-    await expectNet(w, -520, 9_526);
+    // Head coach: 5.00 of team income, all of it owed back. Sub-coach: 89.80 less 89.80 and 5.20.
+    await expectNet(w, 0, 500, HEAD);
+    await expectNet(w, -520, 9_500);
     const [team] = (await w.csv(ALL, HEAD)).filter((r) => r.type === 'owed_back');
     // The sub-coach's client is never named to the head coach.
-    expect(team).toMatchObject({ client: '', charge_id: 'a', net_to_you: '-4.74' });
+    expect(team).toMatchObject({ client: '', charge_id: 'a', net_to_you: '-5.00' });
   });
 
   it('a debt with no sale in its window puts that window below 0, dated when it was made', async () => {
@@ -407,8 +411,8 @@ describe('COACH-NET-BE: one charge and the tax export', () => {
     w.refuseReversals();
     await w.refund('a', 10_000, '10-10');
     expect((await w.money.getChargeBreakdown(COACH, 'a')).breakdown).toMatchObject({
-      head_coach_split_cents: 474,
-      owed_back_cents: 9_526,
+      head_coach_split_cents: 500,
+      owed_back_cents: 9_500,
       net_cents: -520,
     });
   });
@@ -436,6 +440,26 @@ describe('COACH-NET-BE: one charge and the tax export', () => {
       head_coach_share: '0.00',
     });
     expect(rows[2].date_utc.slice(0, 10)).toBe('2026-10-10');
+  });
+
+  it('more debts than one file holds: the same too-large answer as for ledger rows', async () => {
+    const w = world();
+    for (let i = 0; i <= MONEY_EXPORT_MAX_ROWS; i += 1) {
+      w.db.recoveries.push({
+        id: `pr-${i}`,
+        settlement_id: 'cs-none',
+        payee_user_id: COACH,
+        amount_cents: 1,
+        collected_cents: 0,
+        currency: 'usd',
+        status: 'open',
+        created_at: day('10-10'),
+      });
+    }
+    w.db.settlements.push({ id: 'cs-none', purchase_id: 'none', stripe_charge_id: 'ch_none' });
+    await expect(w.csv()).rejects.toMatchObject({
+      response: { code: 'MONEY_EXPORT_TOO_LARGE' },
+    });
   });
 
   it('a client who moved away: the debt keeps its amount and name, not the package', async () => {
