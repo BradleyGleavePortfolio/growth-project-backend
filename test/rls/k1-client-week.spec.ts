@@ -14,12 +14,28 @@
  * Gate: TEST_DATABASE_URL. No URL -> skip, except under CI=true (hard failure).
  */
 import { randomUUID } from 'crypto';
-import { NotFoundException } from '@nestjs/common';
+import {
+  type ExecutionContext,
+  type INestApplication,
+  NotFoundException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { AdminPtmService } from '../../src/admin/ptm/admin-ptm.service';
+import { AnalyticsService } from '../../src/analytics/analytics.service';
 import type { AuditService, AuditWriteInput } from '../../src/audit/audit.service';
+import { JwtAuthGuard } from '../../src/auth/auth.guard';
+import { CoachController } from '../../src/coach/coach.controller';
 import { CoachService } from '../../src/coach/coach.service';
+import { ClientEntitlementGuard } from '../../src/common/guards/client-entitlement.guard';
 import { ConsentScope, ConsentService } from '../../src/consent/consent.service';
 import { PrismaService } from '../../src/prisma.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
+import {
+  AssignmentController,
+  WorkoutBuilderController,
+} from '../../src/workout-builder/workout-builder.controller';
+import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
 const DB_URL = liveTestDatabaseUrl();
@@ -209,6 +225,120 @@ if (!DB_URL && process.env.CI === 'true') {
         [L, C],
         [K, A],
       ]);
+    });
+
+    // COACH-WEEK-DAY-BE: over HTTP, with the app's body checks and at NOW: L plans days for A as the phone sends them (a
+    // date without a time), A moves two of them, and L reads the week. Only the sign-in and A's entitlement are stubs.
+    describe('days planned as plain dates, through the routes that plan, move and read them', () => {
+      let app: INestApplication;
+      let url: string;
+      const planned: Record<string, string> = {};
+
+      const send = async (who: string, method: string, path: string, body?: object) => {
+        const headers = {
+          'content-type': 'application/json',
+          'idempotency-key': randomUUID(),
+          who,
+        };
+        const res = await fetch(`${url}${path}`, { method, headers, body: JSON.stringify(body) });
+        expect([path, res.status]).toEqual([path, method === 'POST' ? 201 : 200]);
+        return res.json();
+      };
+      const read = async () =>
+        (await send(L, 'GET', `/coach/clients/${A}/week`)).assignments.map(
+          (r: { id: string; day: string }) => [r.id, r.day],
+        );
+
+      beforeAll(async () => {
+        jest.useFakeTimers({
+          now: NOW,
+          doNotFake: [
+            ...([
+              'setTimeout',
+              'clearTimeout',
+              'setInterval',
+              'clearInterval',
+              'nextTick',
+            ] as const),
+            ...([
+              'setImmediate',
+              'clearImmediate',
+              'queueMicrotask',
+              'performance',
+              'hrtime',
+            ] as const),
+          ],
+        });
+        const signIn = {
+          async canActivate(ctx: ExecutionContext) {
+            const req = ctx.switchToHttp().getRequest();
+            req.user = await prisma.user.findUnique({ where: { id: req.headers.who } });
+            return true;
+          },
+        };
+        const builder = new WorkoutBuilderService(
+          prisma,
+          undefined,
+          new SubCoachScopeService(prisma),
+        );
+        const module = await Test.createTestingModule({
+          controllers: [WorkoutBuilderController, AssignmentController, CoachController],
+          providers: [
+            { provide: WorkoutBuilderService, useValue: builder },
+            { provide: CoachService, useValue: service },
+            { provide: AnalyticsService, useValue: {} },
+            { provide: AdminPtmService, useValue: {} },
+          ],
+        })
+          .overrideGuard(JwtAuthGuard)
+          .useValue(signIn)
+          .overrideGuard(ClientEntitlementGuard)
+          .useValue({ canActivate: () => true })
+          .compile();
+        app = module.createNestApplication({ logger: false });
+        app.useGlobalPipes(
+          new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+        );
+        await app.listen(0, '127.0.0.1');
+        url = await app.getUrl();
+        const { id } = await prisma.workoutPlan.create({
+          data: { coach_id: L, name: 'Live plan', type: 'strength' },
+        });
+        for (const day of ['2026-10-12', '2026-10-13', '2026-10-19']) {
+          const body = { client_id: A, scheduled_for: day };
+          planned[day] = (await send(L, 'POST', `/workout-plans/${id}/assignments`, body)).id;
+        }
+      });
+      afterAll(async () => {
+        jest.useRealTimers();
+        await app?.close();
+      });
+
+      it('Monday and Tuesday stand on their own days beside the rows above; next Monday is not in this week', async () => {
+        expect(await read()).toEqual([
+          [planned['2026-10-12'], '2026-10-12'],
+          [row.aMon0, '2026-10-12'],
+          [row.aMon1, '2026-10-12'],
+          [planned['2026-10-13'], '2026-10-13'],
+          [row.aTue, '2026-10-13'],
+          [row.aSun, '2026-10-18'],
+        ]);
+      });
+
+      it("A's own moves: Tuesday to next Monday leaves the week, next Monday to Friday stands on Friday", async () => {
+        const move = (day: string, to: string) =>
+          send(A, 'PATCH', `/assignments/${planned[day]}`, { scheduled_for: to });
+        await move('2026-10-13', '2026-10-19');
+        await move('2026-10-19', '2026-10-16');
+        expect(await read()).toEqual([
+          [planned['2026-10-12'], '2026-10-12'],
+          [row.aMon0, '2026-10-12'],
+          [row.aMon1, '2026-10-12'],
+          [row.aTue, '2026-10-13'],
+          [planned['2026-10-19'], '2026-10-16'],
+          [row.aSun, '2026-10-18'],
+        ]);
+      });
     });
   },
 );
