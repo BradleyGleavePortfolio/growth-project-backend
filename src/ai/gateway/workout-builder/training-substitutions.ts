@@ -5,6 +5,7 @@ import {
   type ListExercise,
   SEED_EXERCISES,
   findSeedById,
+  findSeedByName,
   rowsAskedFor,
 } from '../../../exercise-library/seed-catalog';
 import { type PlanExerciseUnitValue, unitOf } from '../../../workout-builder/plan-exercise-fields';
@@ -55,13 +56,11 @@ export const SUBSTITUTIONS: Record<
   upper_back_neck: [{ when: /./, use: ['seed:pull-006', 'seed:pull-009'] }],
 };
 
-const SEED_BY_NAME = new Map(SEED_EXERCISES.map((e) => [e.name.trim().toLowerCase(), e]));
-
-/** Seed catalog row for a library id or an exact (case-insensitive) exercise name; null when neither matches. */
+/** The row of our list for a library id, or for any name of it however it is typed; null when neither matches. */
 export function seedExerciseFor(
   idOrName: string,
 ): { id: string; name: string; bodyPart: string; target: string } | null {
-  return findSeedById(idOrName) ?? SEED_BY_NAME.get(idOrName.trim().toLowerCase()) ?? null;
+  return findSeedById(idOrName) ?? findSeedByName(idOrName);
 }
 
 const AREA_KEYWORDS: ReadonlyArray<[RegExp, InjuryAreaV2]> = [
