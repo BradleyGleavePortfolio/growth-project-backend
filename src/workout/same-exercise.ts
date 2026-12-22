@@ -11,6 +11,15 @@ export function rowOf(
 }
 
 /**
+ * The rows a saved set counts for on the exercise page: its name's, and its id's when that is another (see
+ * setsOfSameExercise). None when our list holds neither.
+ */
+export function rowsOfSaved(name: string, id: string | null): ReadonlySet<string> {
+  const rows = [findSeedByName(name), rowOf(id, undefined)];
+  return new Set(rows.flatMap((row) => (row ? [row.id] : [])));
+}
+
+/**
  * EXERCISE-HISTORY-BE: which of this person's sets are the exercise asked for, whatever name or id they were saved
  * with. It reads the person's own saved names and ids once; an exercise our list does not hold has none of these and
  * costs no read. Both lists hold values this person saved, so the read that uses them must keep to the same person.
