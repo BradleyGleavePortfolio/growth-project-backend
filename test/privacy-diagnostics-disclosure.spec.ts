@@ -80,7 +80,7 @@ describe('#611 B-611-7: the diagnostic disclosure matches the id-only Sentry bou
     const sentry = DOC.slice(DOC.indexOf('## 6. Sentry'), DOC.indexOf('## 7. Resend'));
     expect(sentry).toContain('sets only the opaque user **id** on events, never the email');
     expect(sentry).toContain(
-      'The Privacy Policy says crash and performance reports are linked to the account id, with no name or email address attached.',
+      'The Privacy Policy says crash and performance reports are linked to the account id, with no name or email address attached. The analytics events include when you open or start a checkout and, for coaches, invoice amounts.',
     );
     expect(privacy).toContain(
       'crash and performance reports linked to your account ID, with no name or email address attached',
