@@ -1321,7 +1321,7 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
         listRow('usda-branded:2', 'COSTCO OAT PROTEIN BAR', 'Kirkland Signature', {
           barcode: '00000000000024',
         }),
-        listRow('off:0000000000024', 'Costco oat protein bar', 'Kirkland Signature'),
+        listRow('off:0000000000024', 'Costco protein bar with oats', 'Kirkland Signature'),
       ],
     });
     expect(ids(await search(s, 'costco protein bar')).sort()).toEqual(['usda_1', 'usda_2']);

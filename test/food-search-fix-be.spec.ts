@@ -28,6 +28,7 @@ import {
 import type { PrismaService } from '../src/prisma.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
+import { withTransaction } from './support/transaction-double';
 
 const ROOT = join(__dirname, '..');
 const stub = <T>(v: unknown): T => v as T;
@@ -218,7 +219,7 @@ function setup(o: Setup = {}) {
         headers: { 'content-type': 'application/json' },
       });
     });
-  const service = new FoodService(stub<PrismaService>({ $queryRaw, foodItem }));
+  const service = new FoodService(stub<PrismaService>(withTransaction({ $queryRaw, foodItem })));
   return { service, requested, sqls, foodItem, $queryRaw, fetchSpy };
 }
 const search = async (s: ReturnType<typeof setup>, typed: string) =>

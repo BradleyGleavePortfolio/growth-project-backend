@@ -18,6 +18,7 @@ import { LogService } from '../src/log/log.service';
 import type { AuthedRequest } from '../src/auth/auth-request';
 import type { PrismaService } from '../src/prisma.service';
 import { usdaNutrientsFor } from './support/food-true-numbers';
+import { withTransaction } from './support/transaction-double';
 
 function stub<T>(value: unknown): T {
   return value as T;
@@ -131,7 +132,7 @@ function setup(opts: { trigram?: boolean } = {}) {
         (sharedOnly ? r.created_by_user_id === null : r.created_by_user_id === owner),
     );
   });
-  const prisma = stub<PrismaService>({ foodItem, $queryRaw });
+  const prisma = stub<PrismaService>(withTransaction({ foodItem, $queryRaw }));
   const service = new FoodService(prisma);
   return { rows, foodItem, service, sqlTexts };
 }
