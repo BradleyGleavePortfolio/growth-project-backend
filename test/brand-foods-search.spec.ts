@@ -1397,3 +1397,123 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
     expect(s.listReads).toHaveLength(0);
   });
 });
+
+/**
+ * LO-1343-r2 B1: rows of the whole real list. The brand typed stands in the live row's name and in the list row's brand
+ * cell. Both count as typed (DECISION 7947518300, item 3), so another product that only carries the brand does not go
+ * before the food typed.
+ */
+describe('BRAND-FOODS-BE: the food typed by its full name goes before other products of the brand', () => {
+  const live = (
+    id: number,
+    name: string,
+    owner: string,
+    text: string,
+    grams: number,
+    kcal: number,
+  ) =>
+    usdaFood(id, name, owner, {
+      servingSize: grams,
+      servingSizeUnit: 'g',
+      householdServingFullText: text,
+      foodNutrients: [
+        { nutrientName: 'Energy', unitName: 'KCAL', value: kcal },
+        { nutrientName: 'Protein', unitName: 'G', value: 0 },
+        { nutrientName: 'Carbohydrate, by difference', unitName: 'G', value: kcal / 4 },
+        { nutrientName: 'Total lipid (fat)', unitName: 'G', value: 0 },
+      ],
+    });
+  const portion = (
+    id: number,
+    name: string,
+    brand: string,
+    text: string,
+    grams: number,
+    kcal: number,
+  ) =>
+    listRow(`usda-branded:${id}`, name, brand, {
+      calories: kcal,
+      protein_g: 0,
+      carbs_g: kcal / 4,
+      fat_g: 0,
+      serving_description: text,
+      serving_size_grams: grams,
+    });
+  const cases: [string, Json, Json[]][] = [
+    [
+      'cinnamon toast crunch',
+      live(608972, 'Cinnamon Toast Crunch Cereal', 'GENERAL MILLS SALES INC.', '3/4 cup', 31, 390),
+      [
+        portion(
+          2569149,
+          'CREAMY CINNAMON SPREAD, CINNAMON',
+          'CINNAMON TOAST CRUNCH, B&G Foods',
+          '2 tbsp',
+          30,
+          380,
+        ),
+        portion(
+          2560826,
+          'CINNAMON INSTANT OATMEAL, CINNAMON',
+          'CINNAMON TOAST CRUNCH, General Mills, Inc.',
+          '1 pouch',
+          38,
+          368,
+        ),
+        portion(
+          2467351,
+          'CINNAMON LIGHT ICE CREAM, CINNAMON',
+          "CINNAMON TOAST CRUNCH, Dreyer's Grand Ice Cream Inc.",
+          '2/3 cup',
+          84,
+          202,
+        ),
+      ],
+    ],
+    [
+      "dave's killer bread",
+      live(2674266, "DAVE'S KILLER BREAD, WHITE BREAD", 'Avb Corp.', '1 SLICE', 40, 275),
+      [
+        portion(
+          2571984,
+          'KILLER CLASSIC ORGANIC ENGLISH MUFFINS, KILLER CLASSIC',
+          "DAVE'S KILLER BREAD, Avb Corp.",
+          '1 MUFFIN',
+          62,
+          226,
+        ),
+      ],
+    ],
+    [
+      'cracker barrel cheddar',
+      live(
+        1585049,
+        'CRACKER BARREL, ORGANIC MILD CHEDDAR CHEESE',
+        'Kraft Heinz Foods Company',
+        '1 ONZ',
+        28,
+        393,
+      ),
+      [
+        portion(
+          2594721,
+          'SHARP CHEDDAR OVEN BAKED MACARONI & CHEESE DINNER',
+          'CRACKER BARREL, Kraft Heinz Foods Company',
+          '3 oz',
+          85,
+          318,
+        ),
+      ],
+    ],
+  ];
+
+  it.each(cases)(
+    '"%s": USDA answers with the food, the list holds other products',
+    async (typed, food, list) => {
+      const first = async (o: Setup) =>
+        ids(await search(setup({ usda: [food], off: 'refused', ...o }), typed))[0];
+      expect(await first({ list: [] })).toBe(`usda_${String(food.fdcId)}`);
+      expect(await first({ list })).toBe(`usda_${String(food.fdcId)}`);
+    },
+  );
+});
