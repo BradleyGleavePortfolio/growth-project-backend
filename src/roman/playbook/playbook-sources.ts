@@ -24,6 +24,7 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../../prisma.service';
+import { rowOf } from '../../workout/same-exercise';
 import { CoachAIBudgetService } from '../../ai-credits/coach-ai-budget.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { PlaybookSignalsService } from './playbook-signals.service';
@@ -103,7 +104,11 @@ function clientTag(headCoachId: string, clientId: string): string {
   return createHash('sha256').update(`${headCoachId}\u0000${clientId}`).digest('hex').slice(0, 16);
 }
 
-export function playbookLedgerDigest(ledger: readonly LedgerRow[], eligibleClientIds: readonly string[], headCoachId: string): string {
+export function playbookLedgerDigest(
+  ledger: readonly LedgerRow[],
+  eligibleClientIds: readonly string[],
+  headCoachId: string,
+): string {
   const tags = [...new Set(eligibleClientIds.map((id) => clientTag(headCoachId, id)))].sort();
   return `${PLAYBOOK_LEDGER_DIGEST_VERSION}:${ledgerSha(ledger)}:${tags.join(',')}`;
 }
@@ -119,13 +124,27 @@ export function playbookDigestHolds(
   headCoachId: string,
 ): boolean {
   const [format, sha, tags, ...rest] = digest.split(':');
-  if (format !== PLAYBOOK_LEDGER_DIGEST_VERSION || sha !== ledgerSha(ledger) || tags === undefined || rest.length) return false;
+  if (
+    format !== PLAYBOOK_LEDGER_DIGEST_VERSION ||
+    sha !== ledgerSha(ledger) ||
+    tags === undefined ||
+    rest.length
+  )
+    return false;
   const now = new Set(eligibleNow.map((id) => clientTag(headCoachId, id)));
-  const ledgerClients = ledger.flatMap((r) => (r.client_id ? [clientTag(headCoachId, r.client_id)] : []));
+  const ledgerClients = ledger.flatMap((r) =>
+    r.client_id ? [clientTag(headCoachId, r.client_id)] : [],
+  );
   return [...(tags ? tags.split(',') : []), ...ledgerClients].every((t) => now.has(t));
 }
 
-const PERSON = { id: true, name: true, leaderboard_display_name: true, email: true, phone: true } as const;
+const PERSON = {
+  id: true,
+  name: true,
+  leaderboard_display_name: true,
+  email: true,
+  phone: true,
+} as const;
 
 function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -155,13 +174,20 @@ export class PlaybookSourceCollector {
     const subIds = [...new Set(subs.map((s) => s.sub_coach_id).filter((id) => id !== head))];
     const team = [head, ...subIds];
     const clients = await this.prisma.user.findMany({
-      where: { coach_id: { in: team }, role: 'student', deletion_scheduled_at: null, deleted_at: null },
+      where: {
+        coach_id: { in: team },
+        role: 'student',
+        deletion_scheduled_at: null,
+        deleted_at: null,
+      },
       orderBy: { id: 'asc' },
       select: PERSON,
       take: PLAYBOOK_SOURCE_LIMITS.rosterRows,
     });
     const clientIds = clients.map((c) => c.id);
-    const granted = clientIds.length ? await this.egress.consentedClients(clientIds, 'memory') : new Set<string>();
+    const granted = clientIds.length
+      ? await this.egress.consentedClients(clientIds, 'memory')
+      : new Set<string>();
     const consented = clientIds.filter((id) => granted.has(id)).sort();
     return { head, team, subIds, clients, consented };
   }
@@ -173,7 +199,9 @@ export class PlaybookSourceCollector {
     // the head's grant is re-read at send (the builder's subject names the head).
     const allowed = await Promise.all(subIds.map((id) => this.egress.coachConsented(id)));
     const authors = [head, ...subIds.filter((_, i) => allowed[i])];
-    const subCoaches = subIds.length ? await this.prisma.user.findMany({ where: { id: { in: subIds } }, select: PERSON }) : [];
+    const subCoaches = subIds.length
+      ? await this.prisma.user.findMany({ where: { id: { in: subIds } }, select: PERSON })
+      : [];
     const roster = buildPlaybookRoster(
       [...clients, ...subCoaches].map((p) => ({
         name: p.name,
@@ -183,7 +211,10 @@ export class PlaybookSourceCollector {
       })),
     );
 
-    const forClient = [{ client_id: null }, ...(consented.length ? [{ client_id: { in: consented } }] : [])];
+    const forClient = [
+      { client_id: null },
+      ...(consented.length ? [{ client_id: { in: consented } }] : []),
+    ];
 
     const [guidelines, templates, plans, mealPlans] = await Promise.all([
       this.prisma.coachGuideline.findMany({
@@ -201,7 +232,11 @@ export class PlaybookSourceCollector {
       // Library plans and template days only; a program day cloned onto one
       // client is that client's copy and is learned from its template instead.
       this.prisma.workoutPlan.findMany({
-        where: { coach_id: { in: authors }, archived_at: null, OR: [{ is_template: true }, { program_id: null }] },
+        where: {
+          coach_id: { in: authors },
+          archived_at: null,
+          OR: [{ is_template: true }, { program_id: null }],
+        },
         orderBy: { updated_at: 'desc' },
         select: {
           id: true,
@@ -256,12 +291,20 @@ export class PlaybookSourceCollector {
         })
       : [];
 
-    const exerciseIds = [...new Set(plans.flatMap((p) => p.exercises.map((e) => e.exercise_external_id)))];
+    const exerciseIds = [
+      ...new Set(plans.flatMap((p) => p.exercises.map((e) => e.exercise_external_id))),
+    ];
     const catalog = await this.exerciseNames(exerciseIds);
 
     // Coach-authored material first, so the total cap trims messages before methods.
     const candidates: Candidate[] = [
-      ...guidelines.map((g) => ({ kind: 'guideline' as const, id: g.id, raw: g.content, clientId: g.client_id, private: false })),
+      ...guidelines.map((g) => ({
+        kind: 'guideline' as const,
+        id: g.id,
+        raw: g.content,
+        clientId: g.client_id,
+        private: false,
+      })),
       ...templates.map((t) => ({
         kind: 'template' as const,
         id: t.id,
@@ -270,8 +313,16 @@ export class PlaybookSourceCollector {
         private: false,
       })),
       ...plans.map((p) => {
-        const names = p.exercises.map((e) => catalog.get(e.exercise_external_id)).filter((n): n is string => !!n);
-        return { kind: 'program' as const, id: p.id, raw: names.length ? `${p.name}: ${names.join(', ')}` : p.name, clientId: null, private: false };
+        const names = p.exercises
+          .map((e) => catalog.get(e.exercise_external_id))
+          .filter((n): n is string => !!n);
+        return {
+          kind: 'program' as const,
+          id: p.id,
+          raw: names.length ? `${p.name}: ${names.join(', ')}` : p.name,
+          clientId: null,
+          private: false,
+        };
       }),
       ...mealPlans.map((m) => ({
         kind: 'meal_plan' as const,
@@ -280,8 +331,20 @@ export class PlaybookSourceCollector {
         clientId: null,
         private: false,
       })),
-      ...notes.map((n) => ({ kind: 'session_note' as const, id: n.id, raw: n.coach_notes_md ?? '', clientId: n.client_id, private: true })),
-      ...messages.map((m) => ({ kind: 'coach_message' as const, id: m.id, raw: m.body ?? '', clientId: m.client_id, private: true })),
+      ...notes.map((n) => ({
+        kind: 'session_note' as const,
+        id: n.id,
+        raw: n.coach_notes_md ?? '',
+        clientId: n.client_id,
+        private: true,
+      })),
+      ...messages.map((m) => ({
+        kind: 'coach_message' as const,
+        id: m.id,
+        raw: m.body ?? '',
+        clientId: m.client_id,
+        private: true,
+      })),
     ];
 
     const items: PlaybookSourceItem[] = [];
@@ -293,7 +356,11 @@ export class PlaybookSourceCollector {
       if (total + text.length > L.totalChars) break;
       total += text.length;
       items.push({ kind: c.kind, id: c.id, text, private: c.private });
-      ledger.push(c.clientId ? { source_kind: c.kind, source_id: c.id, client_id: c.clientId } : { source_kind: c.kind, source_id: c.id });
+      ledger.push(
+        c.clientId
+          ? { source_kind: c.kind, source_id: c.id, client_id: c.clientId }
+          : { source_kind: c.kind, source_id: c.id },
+      );
     }
 
     const signals = await this.signals.compute(head, { clientIds: consented, now });
@@ -308,7 +375,7 @@ export class PlaybookSourceCollector {
     };
   }
 
-  /** Library names by id, slug or seed source_ref (the forms exercise_external_id takes). */
+  /** Library names by id, slug or seed source_ref (the forms exercise_external_id takes), else our own list's name. */
   private async exerciseNames(ids: string[]): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (ids.length === 0) return out;
@@ -320,6 +387,10 @@ export class PlaybookSourceCollector {
       const name = r.name.trim();
       if (!name) continue;
       for (const key of [r.id, r.slug, r.source_ref]) if (key) out.set(key, name);
+    }
+    for (const id of ids) {
+      const own = out.has(id) ? null : rowOf(id, undefined);
+      if (own) out.set(id, own.name);
     }
     return out;
   }
