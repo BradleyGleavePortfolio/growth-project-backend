@@ -18,6 +18,7 @@ export type DownloadPlatform = 'ios' | 'android';
 // local constant, so the change does not collide with open edits to the
 // top of this file.
 import { SUPPORT_EMAIL } from './trust-pages.html';
+import type { UnsubscribeKind } from '../notifications/digest-links';
 
 // Invite codes follow `TGP-XXXXXXX`-style minting (see InviteCodesService) and
 // are validated via ValidateInviteCodeDto at 3–32 chars. We mirror that here
@@ -132,10 +133,10 @@ export const EMAIL_CONFIRMED_LINK_PROBLEM_BODY =
   'sign in. If sign-in still asks for confirmation, contact support for a new link.';
 export const EMAIL_CONFIRMED_SCRIPT = [
   '(function () {',
-  "  var loc = window.location;",
+  '  var loc = window.location;',
   "  var raw = (loc.hash || '').replace(/^#/, '') + '&' + (loc.search || '').replace(/^\\?/, '');",
-  "  var failed = /(^|&)(error|error_code)=/.test(raw);",
-  "  if ((loc.hash || loc.search) && window.history && window.history.replaceState) {",
+  '  var failed = /(^|&)(error|error_code)=/.test(raw);',
+  '  if ((loc.hash || loc.search) && window.history && window.history.replaceState) {',
   "    window.history.replaceState(null, '', loc.pathname);",
   '  }',
   '  if (!failed) return;',
@@ -198,8 +199,30 @@ export function renderOpenAppPage(): string {
 
 export type DigestUnsubscribeState = 'confirm' | 'done' | 'expired' | 'invalid';
 
+/** What the page calls each email a link can turn off: all of them, and the latest one. */
+const UNSUBSCRIBE_NAMES: Record<UnsubscribeKind, { emails: string; latest: string }> = {
+  digest: { emails: 'summary emails', latest: 'summary email' },
+  nudge_missed_checkin: {
+    emails: 'check-in reminder emails',
+    latest: 'check-in reminder email',
+  },
+  nudge_practice_paused: {
+    emails: 'practice reminder emails',
+    latest: 'practice reminder email',
+  },
+  nudge_onboarding_abandoned: {
+    emails: 'setup reminder emails',
+    latest: 'setup reminder email',
+  },
+  nudge_inactive: {
+    emails: 'emails after a quiet week',
+    latest: 'email after a quiet week',
+  },
+};
+
 /**
- * B-DIGEST-127 — the one-click unsubscribe page for summary emails. 'confirm'
+ * B-DIGEST-127 — the one-click unsubscribe page for summary emails and
+ * (NUDGE-LINKS-BE) the four reminder emails, each by its own name. 'confirm'
  * (GET with a valid token) shows a button that POSTs back to the same URL, so
  * a mail scanner that only follows links turns nothing off; 'done' follows the
  * POST. No account data is rendered.
@@ -207,16 +230,20 @@ export type DigestUnsubscribeState = 'confirm' | 'done' | 'expired' | 'invalid';
 export function renderDigestUnsubscribePage(
   state: DigestUnsubscribeState,
   formAction?: string,
+  kind: UnsubscribeKind = 'digest',
 ): string {
-  const title = 'The Growth Project — Summary emails';
+  const { emails, latest } = UNSUBSCRIBE_NAMES[kind];
+  const named = emails.charAt(0).toUpperCase() + emails.slice(1);
+  const allOfThem = kind === 'digest' ? 'Daily and weekly summary emails' : named;
+  const title = `The Growth Project — ${named}`;
   if (state === 'confirm' && formAction) {
     return baseDocument({
       title,
-      headline: 'Turn off summary emails',
+      headline: `Turn off ${emails}`,
       body:
-        'Daily and weekly summary emails stop for this account. In-app ' +
+        `${allOfThem} stop for this account. In-app ` +
         'notifications, receipts and account emails are not affected.',
-      cta_label: 'Turn off summary emails',
+      cta_label: `Turn off ${emails}`,
       cta_href: formAction,
       form_action: formAction,
     });
@@ -224,24 +251,23 @@ export function renderDigestUnsubscribePage(
   if (state === 'done') {
     return baseDocument({
       title,
-      headline: 'Summary emails are off',
+      headline: `${named} are off`,
       body:
-        'Daily and weekly summary emails are now off for this account. ' +
+        `${allOfThem} are now off for this account. ` +
         'Receipts and account emails still arrive as usual.',
       cta_label: 'Open the app',
       cta_href: 'tgp://',
-      links: APP_LINKS('Summary emails'),
+      links: APP_LINKS(named),
     });
   }
   return baseDocument({
     title,
-    headline:
-      state === 'expired' ? 'This link has expired' : 'This link does not work',
+    headline: state === 'expired' ? 'This link has expired' : 'This link does not work',
     body:
-      'Use the unsubscribe link in the most recent summary email, or contact ' +
-      'support to turn summary emails off.',
+      `Use the unsubscribe link in the most recent ${latest}, or contact ` +
+      `support to turn ${emails} off.`,
     cta_label: 'Contact support',
-    cta_href: `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Turn off summary emails')}`,
+    cta_href: `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Turn off ${emails}`)}`,
   });
 }
 

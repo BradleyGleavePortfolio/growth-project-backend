@@ -160,7 +160,7 @@ is built only from pre-approved short context.
 | `PATCH` | `/notifications/preferences`   | JWT, `student` role | `UpdateNotificationPreferencesDto` | Updated preferences row (30 writes per minute) |
 | `PUT`   | `/notifications/timezone`      | JWT, `student` role | `UpdateTimeZoneDto` (IANA name)    | Stored zone result (30 writes per minute) |
 | `GET`   | `/email/unsubscribe`           | Public, signed `?t=` token | —                      | HTML confirm page (`digest-unsubscribe.controller.ts`) |
-| `POST`  | `/email/unsubscribe`           | Public, signed `?t=` token | —                      | Sets `digest_email` to false, HTML done page |
+| `POST`  | `/email/unsubscribe`           | Public, signed `?t=` token | —                      | Sets the one email switch the token names (`digest_email` or a `nudge_*_email`, `UNSUBSCRIBE_KINDS`) to false, HTML done page |
 
 The controller carries `@Roles('student')`: a client, a coach and the owner pass it (`roleSatisfies` lets a coach through
 student routes and the owner through every route), and a `sub_coach` gets 403. The `/notifications` endpoints take `user_id`
@@ -258,8 +258,8 @@ urgent, and every `booking_*` kind. `pushToUser` pushes go through this outbox t
 | `RESEND_API_KEY`              | —                                      | Required when `EMAIL_TRANSPORT=resend`                           |
 | `SENDGRID_API_KEY`            | —                                      | Required when `EMAIL_TRANSPORT=sendgrid`                         |
 | `POSTMARK_SERVER_TOKEN`       | —                                      | Required when `EMAIL_TRANSPORT=postmark`                         |
-| `RECENT_AUTH_SECRET`          | — (required at production boot)        | Key source for the signed digest unsubscribe link; without it no digest is sent |
-| `APP_URL`                     | `https://app.thegrowthproject.app`     | Base of the nudge email links (`app_url`, `preferences_url`); not used by digest links |
+| `RECENT_AUTH_SECRET`          | — (required at production boot)        | Key source for the signed unsubscribe links; without it no digest and no nudge email is sent |
+| `APP_URL`                     | `https://app.thegrowthproject.app`     | Google Calendar return address only (`scheduling/google-oauth`); no email link reads it |
 
 ---
 
