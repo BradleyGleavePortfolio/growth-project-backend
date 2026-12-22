@@ -66,7 +66,8 @@ async function rejection(p: Promise<unknown>): Promise<Row> {
   try {
     await p;
   } catch (err) {
-    if (err instanceof HttpException) return { status: err.getStatus(), ...(err.getResponse() as Row) };
+    if (err instanceof HttpException)
+      return { status: err.getStatus(), ...(err.getResponse() as Row) };
     throw err;
   }
   return { status: 'NO_ERROR' };
@@ -143,9 +144,11 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
     clock.mockRestore();
     expect(w.sent).toHaveLength(2);
     expect(w.sent[1].idempotencyKey).not.toBe(w.sent[0].idempotencyKey);
-    expect(await w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', w.lastCode())).toMatchObject({
-      verified: true,
-    });
+    expect(await w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', w.lastCode())).toMatchObject(
+      {
+        verified: true,
+      },
+    );
   });
 
   it('right code: first name only + summary kind + a proof; the code is single use', async () => {
@@ -153,12 +156,17 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
     const ok = await prove(w, 'nocoach@example.com');
     expect(ok).toMatchObject({ verified: true, first_name: 'Nia', summary: 'no_coach' });
     expect(typeof ok.buyer_token).toBe('string');
-    const again = await rejection(w.recovery.verifyBuyerCode(TOKEN, 'nocoach@example.com', w.lastCode()));
+    const again = await rejection(
+      w.recovery.verifyBuyerCode(TOKEN, 'nocoach@example.com', w.lastCode()),
+    );
     expect(again).toMatchObject({ status: 400, error: 'BUYER_CODE_INVALID' });
   });
 
   it('client of this coach: summary same_coach (the one-coach policy summary)', async () => {
-    expect(await prove(world(), 'mine@example.com')).toMatchObject({ first_name: 'Sam', summary: 'same_coach' });
+    expect(await prove(world(), 'mine@example.com')).toMatchObject({
+      first_name: 'Sam',
+      summary: 'same_coach',
+    });
   });
 
   it('wrong code is refused; five tries burn the code, even the right one after', async () => {
@@ -168,11 +176,15 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
     const right = w.lastCode();
     const wrong = right === '000000' ? '111111' : '000000';
     for (let i = 0; i < 5; i += 1) {
-      expect(await rejection(w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', wrong))).toMatchObject({
+      expect(
+        await rejection(w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', wrong)),
+      ).toMatchObject({
         error: 'BUYER_CODE_INVALID',
       });
     }
-    expect(await rejection(w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', right))).toMatchObject({
+    expect(
+      await rejection(w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', right)),
+    ).toMatchObject({
       error: 'BUYER_CODE_INVALID',
     });
   });
@@ -184,7 +196,9 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
     await w.recovery.checkBuyerEmail(TOKEN, 'mine@example.com');
     await flush();
     clock.mockReturnValue(now + 10 * 60_000 + 1);
-    expect(await rejection(w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', w.lastCode()))).toMatchObject({
+    expect(
+      await rejection(w.recovery.verifyBuyerCode(TOKEN, 'mine@example.com', w.lastCode())),
+    ).toMatchObject({
       error: 'BUYER_CODE_INVALID',
     });
     clock.mockRestore();
@@ -194,7 +208,9 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
     const w = world();
     await w.recovery.checkBuyerEmail(TOKEN, 'mine@example.com');
     await flush();
-    expect(await rejection(w.recovery.verifyBuyerCode(OTHER_TOKEN, 'mine@example.com', w.lastCode()))).toMatchObject({
+    expect(
+      await rejection(w.recovery.verifyBuyerCode(OTHER_TOKEN, 'mine@example.com', w.lastCode())),
+    ).toMatchObject({
       error: 'BUYER_CODE_INVALID',
     });
   });
@@ -202,7 +218,9 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
   it('per email: no 4th code email inside the hour (EmailSendLog count), answer unchanged', async () => {
     const w = world();
     w.db.sendCount = 3;
-    expect(await w.recovery.checkBuyerEmail(TOKEN, 'mine@example.com')).toEqual({ account: 'existing' });
+    expect(await w.recovery.checkBuyerEmail(TOKEN, 'mine@example.com')).toEqual({
+      account: 'existing',
+    });
     await flush();
     expect(w.email.send).not.toHaveBeenCalled();
   });
@@ -222,23 +240,46 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
 
   it("house coach's package refuses a client of another coach (#SWITCH-V1)", async () => {
     const res = await rejection(prove(world('coach-house'), 'other@example.com'));
-    expect(res).toMatchObject({ status: 409, error: 'BUYER_HAS_COACH', message: SWITCH_V1_MESSAGE });
+    expect(res).toMatchObject({
+      status: 409,
+      error: 'BUYER_HAS_COACH',
+      message: SWITCH_V1_MESSAGE,
+    });
   });
 
   it('per IP: the 11th check-email or verify-code in an hour is 429 with Retry-After', async () => {
     const limiterConfig: any = { get: () => undefined };
     const limiter = new CheckoutIpRateLimiterService(limiterConfig);
-    const recovery: any = { checkBuyerEmail: jest.fn(async () => ({ account: 'new' })), verifyBuyerCode: jest.fn() };
+    const recovery: any = {
+      checkBuyerEmail: jest.fn(async () => ({ account: 'new' })),
+      verifyBuyerCode: jest.fn(),
+    };
     const unused: any = {};
-    const ctl = new StorefrontPublicController(unused, unused, recovery, config, limiter, unused, unused);
+    const ctl = new StorefrontPublicController(
+      unused,
+      unused,
+      recovery,
+      config,
+      limiter,
+      unused,
+      unused,
+    );
     const req: any = { headers: { 'fly-client-ip': '203.0.113.7' } };
     const res: any = { setHeader: jest.fn() };
-    for (let i = 0; i < 10; i += 1) await ctl.checkBuyerEmail(TOKEN, { guest_email: `a${i}@example.com` }, req, res);
-    expect(await rejection(ctl.checkBuyerEmail(TOKEN, { guest_email: 'b@example.com' }, req, res))).toMatchObject({ status: 429, error: 'TOO_MANY_REQUESTS' });
+    for (let i = 0; i < 10; i += 1)
+      await ctl.checkBuyerEmail(TOKEN, { guest_email: `a${i}@example.com` }, req, res);
+    expect(
+      await rejection(ctl.checkBuyerEmail(TOKEN, { guest_email: 'b@example.com' }, req, res)),
+    ).toMatchObject({ status: 429, error: 'TOO_MANY_REQUESTS' });
     expect(res.setHeader).toHaveBeenCalledWith('Retry-After', expect.any(String));
     expect(recovery.checkBuyerEmail).toHaveBeenCalledTimes(10);
-    for (let i = 0; i < 10; i += 1) await ctl.verifyBuyerCode(TOKEN, { guest_email: 'b@example.com', code: '000000' }, req, res);
-    expect(await rejection(ctl.verifyBuyerCode(TOKEN, { guest_email: 'b@example.com', code: '000000' }, req, res))).toMatchObject({ status: 429 });
+    for (let i = 0; i < 10; i += 1)
+      await ctl.verifyBuyerCode(TOKEN, { guest_email: 'b@example.com', code: '000000' }, req, res);
+    expect(
+      await rejection(
+        ctl.verifyBuyerCode(TOKEN, { guest_email: 'b@example.com', code: '000000' }, req, res),
+      ),
+    ).toMatchObject({ status: 429 });
     expect(recovery.verifyBuyerCode).toHaveBeenCalledTimes(10);
   });
 });
@@ -246,25 +287,56 @@ describe('GUEST-ELIGIBILITY — the email code (check-email, verify-code)', () =
 // The real createIntent (b-guestpay-127 module shape) on a minimal database.
 async function buyPage(accounts: Record<string, Row>) {
   const stripe = {
-    createPaymentIntent: jest.fn(async () => ({ id: 'pi_guest', client_secret: 'pi_guest_secret' })),
+    createPaymentIntent: jest.fn(async () => ({
+      id: 'pi_guest',
+      client_secret: 'pi_guest_secret',
+    })),
   };
   const account = {
-    coach_user_id: COACH, stripe_account_id: 'acct_coach', charges_enabled: true,
-    payouts_enabled: true, details_submitted: true, disabled_reason: null, deauthorized_at: null,
+    coach_user_id: COACH,
+    stripe_account_id: 'acct_coach',
+    charges_enabled: true,
+    payouts_enabled: true,
+    details_submitted: true,
+    disabled_reason: null,
+    deauthorized_at: null,
     requirements_due: { currently_due: [], past_due: [], eventually_due: [] },
   };
   const pkg = {
-    id: 'pkg-1', coach_id: COACH, name: '12-Week Transformation', description: null,
-    amount_cents: 29700, currency: 'usd', billing_type: 'one_time', interval: null, interval_count: 1,
-    recurring_amount_cents: null, recurring_interval: null, is_active: true, archived_at: null,
-    published_at: new Date('2026-09-01'), share_token: TOKEN, share_link_enabled: true,
-    share_link_expires_at: null, share_link_revoked_at: null,
-    coach: { id: COACH, name: 'Coach One', deletion_scheduled_at: null, deleted_at: null, profile: null, coach_profile: null, connect_account: account },
+    id: 'pkg-1',
+    coach_id: COACH,
+    name: '12-Week Transformation',
+    description: null,
+    amount_cents: 29700,
+    currency: 'usd',
+    billing_type: 'one_time',
+    interval: null,
+    interval_count: 1,
+    recurring_amount_cents: null,
+    recurring_interval: null,
+    is_active: true,
+    archived_at: null,
+    published_at: new Date('2026-09-01'),
+    share_token: TOKEN,
+    share_link_enabled: true,
+    share_link_expires_at: null,
+    share_link_revoked_at: null,
+    coach: {
+      id: COACH,
+      name: 'Coach One',
+      deletion_scheduled_at: null,
+      deleted_at: null,
+      profile: null,
+      coach_profile: null,
+      connect_account: account,
+    },
   };
   const prisma = {
     coachPackage: { findUnique: jest.fn(async () => pkg) },
     coachLandingPage: { findFirst: jest.fn(async () => null) },
     user: { findFirst: jest.fn(async (a: Row) => accounts[String(a.where.email.equals)] ?? null) },
+    // PAY-ONCE-BE: nothing was paid in the last hour.
+    clientPurchase: { findFirst: jest.fn(async () => null) },
     guestCheckout: {
       findUnique: jest.fn(async () => null),
       create: jest.fn(async () => ({ id: 'gc-1', idempotency_key: KEY })),
@@ -287,49 +359,69 @@ async function buyPage(accounts: Record<string, Row>) {
   return { svc: moduleRef.get(GuestCheckoutService), stripe, prisma };
 }
 const dto = (email: string, buyer_token?: string) => ({
-  guest_name: 'Jane Smith', guest_phone: '+14155550100', guest_email: email, idempotency_key: KEY, buyer_token,
+  guest_name: 'Jane Smith',
+  guest_phone: '+14155550100',
+  guest_email: email,
+  idempotency_key: KEY,
+  buyer_token,
 });
 
 describe('GUEST-ELIGIBILITY — createIntent refuses before any PaymentIntent', () => {
   it('new email: no check, the PaymentIntent is minted (#170-2)', async () => {
     const { svc, stripe } = await buyPage({});
-    expect(await svc.createIntent(TOKEN, dto('fresh@example.com'))).toMatchObject({ payment_intent_id: 'pi_guest' });
+    expect(await svc.createIntent(TOKEN, dto('fresh@example.com'))).toMatchObject({
+      payment_intent_id: 'pi_guest',
+    });
     expect(stripe.createPaymentIntent).toHaveBeenCalledTimes(1);
   });
 
   it('existing email without a proof: BUYER_CODE_REQUIRED, no row, no Stripe call', async () => {
     const { svc, stripe, prisma } = await buyPage(ACCOUNTS);
     expect(await rejection(svc.createIntent(TOKEN, dto('mine@example.com')))).toMatchObject({
-      status: 403, error: 'BUYER_CODE_REQUIRED',
+      status: 403,
+      error: 'BUYER_CODE_REQUIRED',
     });
     expect(stripe.createPaymentIntent).not.toHaveBeenCalled();
     expect(prisma.guestCheckout.create).not.toHaveBeenCalled();
   });
 
-  it.each(['nocoach@example.com', 'mine@example.com'])('%s with a fresh proof: the PaymentIntent is minted', async (email) => {
-    const w = world();
-    const { buyer_token } = await prove(w, email);
-    const { svc, stripe } = await buyPage(ACCOUNTS);
-    await svc.createIntent(TOKEN, dto(email, buyer_token));
-    expect(stripe.createPaymentIntent).toHaveBeenCalledTimes(1);
-  });
+  it.each(['nocoach@example.com', 'mine@example.com'])(
+    '%s with a fresh proof: the PaymentIntent is minted',
+    async (email) => {
+      const w = world();
+      const { buyer_token } = await prove(w, email);
+      const { svc, stripe } = await buyPage(ACCOUNTS);
+      await svc.createIntent(TOKEN, dto(email, buyer_token));
+      expect(stripe.createPaymentIntent).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("a proof for another email or another package doesn't count", async () => {
     const w = world();
     const { buyer_token } = await prove(w, 'nocoach@example.com');
     const { svc, stripe } = await buyPage(ACCOUNTS);
-    expect(await rejection(svc.createIntent(TOKEN, dto('mine@example.com', buyer_token)))).toMatchObject({ error: 'BUYER_CODE_REQUIRED' });
+    expect(
+      await rejection(svc.createIntent(TOKEN, dto('mine@example.com', buyer_token))),
+    ).toMatchObject({ error: 'BUYER_CODE_REQUIRED' });
     const other = await prove(world(), 'mine@example.com', OTHER_TOKEN);
-    expect(await rejection(svc.createIntent(TOKEN, dto('mine@example.com', other.buyer_token)))).toMatchObject({ error: 'BUYER_CODE_REQUIRED' });
+    expect(
+      await rejection(svc.createIntent(TOKEN, dto('mine@example.com', other.buyer_token))),
+    ).toMatchObject({ error: 'BUYER_CODE_REQUIRED' });
     expect(stripe.createPaymentIntent).not.toHaveBeenCalled();
   });
 
   it('eligibility changed after the code (account got another coach): #SWITCH-V1, no PaymentIntent', async () => {
     const w = world();
     const { buyer_token } = await prove(w, 'nocoach@example.com');
-    const { svc, stripe } = await buyPage({ 'nocoach@example.com': { ...ACCOUNTS['nocoach@example.com'], coach_id: 'coach-2' } });
-    expect(await rejection(svc.createIntent(TOKEN, dto('nocoach@example.com', buyer_token)))).toMatchObject({
-      status: 409, error: 'BUYER_HAS_COACH', message: SWITCH_V1_MESSAGE,
+    const { svc, stripe } = await buyPage({
+      'nocoach@example.com': { ...ACCOUNTS['nocoach@example.com'], coach_id: 'coach-2' },
+    });
+    expect(
+      await rejection(svc.createIntent(TOKEN, dto('nocoach@example.com', buyer_token))),
+    ).toMatchObject({
+      status: 409,
+      error: 'BUYER_HAS_COACH',
+      message: SWITCH_V1_MESSAGE,
     });
     expect(stripe.createPaymentIntent).not.toHaveBeenCalled();
   });
@@ -341,7 +433,9 @@ describe('GUEST-ELIGIBILITY — createIntent refuses before any PaymentIntent', 
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
     jest.setSystemTime(Date.now() + 31 * 60_000);
     try {
-      expect(await rejection(svc.createIntent(TOKEN, dto('mine@example.com', buyer_token)))).toMatchObject({ error: 'BUYER_CODE_REQUIRED' });
+      expect(
+        await rejection(svc.createIntent(TOKEN, dto('mine@example.com', buyer_token))),
+      ).toMatchObject({ error: 'BUYER_CODE_REQUIRED' });
     } finally {
       jest.useRealTimers();
     }
@@ -370,21 +464,39 @@ function matches(row: Row, where: Row | undefined): boolean {
 
 function settlementWorld() {
   const tables: Record<string, Row[]> = {
-    stripeProcessedEvent: [], guestCheckout: [], user: [], clientPurchase: [], connectAccount: [],
-    clientOnboardingIntake: [], notification: [],
+    stripeProcessedEvent: [],
+    guestCheckout: [],
+    user: [],
+    clientPurchase: [],
+    connectAccount: [],
+    clientOnboardingIntake: [],
+    notification: [],
   };
-  const pkg = { id: 'pkg-1', coach_id: COACH, name: '12-Week Transformation', amount_cents: 29700, currency: 'usd', billing_type: 'one_time', coach: { id: COACH, name: 'Coach One' } };
+  const pkg = {
+    id: 'pkg-1',
+    coach_id: COACH,
+    name: '12-Week Transformation',
+    amount_cents: 29700,
+    currency: 'usd',
+    billing_type: 'one_time',
+    coach: { id: COACH, name: 'Coach One' },
+  };
   let seq = 0;
   const model = (name: string) => ({
     findUnique: async (a: Row) => {
       const r = tables[name].find((x) => matches(x, a.where));
-      return r ? { ...r, ...(name === 'guestCheckout' && a.include?.package ? { package: pkg } : {}) } : null;
+      return r
+        ? { ...r, ...(name === 'guestCheckout' && a.include?.package ? { package: pkg } : {}) }
+        : null;
     },
     findFirst: async (a: Row) => {
       const r = tables[name].find((x) => matches(x, a?.where));
-      return r ? { ...r, ...(name === 'guestCheckout' && a?.include?.package ? { package: pkg } : {}) } : null;
+      return r
+        ? { ...r, ...(name === 'guestCheckout' && a?.include?.package ? { package: pkg } : {}) }
+        : null;
     },
-    findMany: async (a: Row) => tables[name].filter((x) => matches(x, a?.where)).map((x) => ({ ...x })),
+    findMany: async (a: Row) =>
+      tables[name].filter((x) => matches(x, a?.where)).map((x) => ({ ...x })),
     create: async (a: Row) => {
       const row = { id: `${name}-${++seq}`, ...a.data };
       tables[name].push(row);
@@ -395,7 +507,8 @@ function settlementWorld() {
       hit.forEach((x) => Object.assign(x, a.data));
       return { count: hit.length };
     },
-    update: async (a: Row) => Object.assign(tables[name].find((x) => matches(x, a.where)) as Row, a.data),
+    update: async (a: Row) =>
+      Object.assign(tables[name].find((x) => matches(x, a.where)) as Row, a.data),
     upsert: async (a: Row) => {
       const r = tables[name].find((x) => matches(x, a.where));
       if (r) return { ...Object.assign(r, a.update) };
@@ -408,15 +521,21 @@ function settlementWorld() {
   for (const n of Object.keys(tables)) prisma[n] = model(n);
   // A thrown callback rolls back in place (row objects keep their identity).
   prisma.$transaction = async (cb: (t: Row) => Promise<unknown>) => {
-    const snap = Object.entries(tables).map(([n, rows]) => [n, rows.map((r) => [r, { ...r }])] as const);
+    const snap = Object.entries(tables).map(
+      ([n, rows]) => [n, rows.map((r) => [r, { ...r }])] as const,
+    );
     try {
       return await cb(prisma);
     } catch (err) {
       for (const [n, pairs] of snap) {
-        tables[n].splice(0, tables[n].length, ...pairs.map(([r, c]) => {
-          for (const k of Object.keys(r)) delete r[k];
-          return Object.assign(r, c);
-        }));
+        tables[n].splice(
+          0,
+          tables[n].length,
+          ...pairs.map(([r, c]) => {
+            for (const k of Object.keys(r)) delete r[k];
+            return Object.assign(r, c);
+          }),
+        );
       }
       throw err;
     }
@@ -429,9 +548,15 @@ function settlementWorld() {
         admin: {
           createUser: async (a: Row) =>
             listUsers.some((u) => u.email === a.email)
-              ? { data: { user: null }, error: { message: 'A user with this email address has already been registered' } }
+              ? {
+                  data: { user: null },
+                  error: { message: 'A user with this email address has already been registered' },
+                }
               : { data: { user: { id: `sb-new-${++seq}`, email: a.email } }, error: null },
-          generateLink: async () => ({ data: { properties: { action_link: 'https://auth.example.com/invite' } }, error: null }),
+          generateLink: async () => ({
+            data: { properties: { action_link: 'https://auth.example.com/invite' } },
+            error: null,
+          }),
           listUsers: async () => ({ data: { users: listUsers }, error: null }),
         },
       },
@@ -453,35 +578,82 @@ function settlementWorld() {
     discardPendingAlerts: jest.fn(),
   };
   const guest: GuestCheckoutService = Reflect.construct(GuestCheckoutService, [
-    prisma, stripe, supabase, { get: () => undefined }, notifications, {}, {}, undefined, undefined, fanout, undefined,
+    prisma,
+    stripe,
+    supabase,
+    { get: () => undefined },
+    notifications,
+    {},
+    {},
+    undefined,
+    undefined,
+    fanout,
+    undefined,
   ]);
   const welcome: Row[] = [];
-  Reflect.set(guest, 'sendWelcomeEmail', async (c: Row, invite: string | null) => void welcome.push({ id: c.id, invite }));
+  Reflect.set(
+    guest,
+    'sendWelcomeEmail',
+    async (c: Row, invite: string | null) => void welcome.push({ id: c.id, invite }),
+  );
   const billing: BillingService = Reflect.construct(BillingService, [
-    prisma, { capture: jest.fn(), identify: jest.fn() }, { write: jest.fn(async () => undefined), list: jest.fn(async () => []) },
-    undefined, { handle: jest.fn(async () => ({ claimed: false })), settleGuestPurchase: jest.fn(async () => undefined) },
-    undefined, guest,
+    prisma,
+    { capture: jest.fn(), identify: jest.fn() },
+    { write: jest.fn(async () => undefined), list: jest.fn(async () => []) },
+    undefined,
+    {
+      handle: jest.fn(async () => ({ claimed: false })),
+      settleGuestPurchase: jest.fn(async () => undefined),
+    },
+    undefined,
+    guest,
   ]);
   const reconciler = new GuestCheckoutReconciliationService(prisma, guest);
   const seed = (pi: string, email: string): Row => {
     const row: Row = {
-      id: `gc-${pi}`, idempotency_key: `idem-${pi}`, guest_email: email, guest_name: 'Guest Buyer',
-      package_id: 'pkg-1', stripe_payment_intent_id: pi, stripe_subscription_id: null, stripe_customer_id: 'cus_g',
-      landing_page_id: null, status: 'pending', expires_at: new Date(Date.now() + 3_600_000),
-      created_at: new Date(Date.now() - 300_000), retry_count: 0, last_retry_at: null, last_error: null,
-      receipt_url: null, created_user_id: null,
+      id: `gc-${pi}`,
+      idempotency_key: `idem-${pi}`,
+      guest_email: email,
+      guest_name: 'Guest Buyer',
+      package_id: 'pkg-1',
+      stripe_payment_intent_id: pi,
+      stripe_subscription_id: null,
+      stripe_customer_id: 'cus_g',
+      landing_page_id: null,
+      status: 'pending',
+      expires_at: new Date(Date.now() + 3_600_000),
+      created_at: new Date(Date.now() - 300_000),
+      retry_count: 0,
+      last_retry_at: null,
+      last_error: null,
+      receipt_url: null,
+      created_user_id: null,
     };
     tables.guestCheckout.push(row);
     return row;
   };
   const account = (email: string, coachId: string | null) => {
     listUsers.push({ id: `sb-${email}`, email });
-    tables.user.push({ id: `user-${email}`, supabase_id: `sb-${email}`, email, name: 'Ola Diaz', role: 'student', coach_id: coachId });
+    tables.user.push({
+      id: `user-${email}`,
+      supabase_id: `sb-${email}`,
+      email,
+      name: 'Ola Diaz',
+      role: 'student',
+      coach_id: coachId,
+    });
   };
   const paid = (pi: string) => {
     const event: any = {
-      id: `evt_${pi}`, type: 'payment_intent.succeeded',
-      data: { object: { id: pi, metadata: { [GUEST_CHECKOUT_METADATA_KEY]: `idem-${pi}` }, latest_charge: `ch_${pi}` } },
+      id: `evt_${pi}`,
+      type: 'payment_intent.succeeded',
+      data: {
+        object: {
+          id: pi,
+          metadata: { [GUEST_CHECKOUT_METADATA_KEY]: `idem-${pi}` },
+          latest_charge: `ch_${pi}`,
+        },
+      },
     };
     return billing.handleEvent(event);
   };
@@ -523,7 +695,10 @@ describe('GUEST-ELIGIBILITY — settlement keeps the one-coach boundary (signed-
     expect(s.notifications.createNotification).toHaveBeenCalledWith(
       expect.objectContaining({
         user_id: COACH,
-        payload: expect.objectContaining({ event: 'guest_purchase_held_for_refund', payment_intent_id: 'pi_ot' }),
+        payload: expect.objectContaining({
+          event: 'guest_purchase_held_for_refund',
+          payment_intent_id: 'pi_ot',
+        }),
       }),
     );
     expect(s.welcome).toEqual([]);
