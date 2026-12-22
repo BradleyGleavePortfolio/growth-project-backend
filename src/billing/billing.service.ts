@@ -1273,6 +1273,23 @@ export class BillingService {
     });
   }
 
+  // DEAUTH-EVENT-BE — the connected account a Connect account event is about.
+  // Stripe puts it on the event itself (top-level `account`) for every event
+  // from a connected account. For account.application.deauthorized that is
+  // the only place: the data object is the Application (id ca_...). Without
+  // an `acct_` id on the event, the data object is read as before: an
+  // Account's own id, else a Capability's `account`.
+  private connectAccountIdOf(event: StripeEvent): string | null {
+    const eventAccount = (event as { account?: unknown }).account;
+    if (typeof eventAccount === 'string' && eventAccount.startsWith('acct_')) {
+      return eventAccount;
+    }
+    const obj = event.data.object as { id?: string; account?: string };
+    if (typeof obj?.id === 'string' && obj.id.startsWith('acct_')) return obj.id;
+    if (typeof obj?.account === 'string') return obj.account;
+    return null;
+  }
+
   // Phase 1 Connect — refresh the mirror on every account.updated /
   // capability.updated event. The Stripe payload is the snapshot at event
   // time; we re-read via ConnectService.syncFromStripe so we always reflect
@@ -1286,13 +1303,7 @@ export class BillingService {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     _tx: Prisma.TransactionClient,
   ) {
-    const obj = event.data.object as { id?: string; account?: string };
-    const accountId =
-      typeof obj?.id === 'string' && obj.id.startsWith('acct_')
-        ? obj.id
-        : typeof obj?.account === 'string'
-          ? obj.account
-          : null;
+    const accountId = this.connectAccountIdOf(event);
     if (!accountId) {
       this.logger.warn(`Connect event ${event.id} (${event.type}) missing account id`);
       return;
@@ -1325,13 +1336,7 @@ export class BillingService {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     _tx: Prisma.TransactionClient,
   ) {
-    const obj = event.data.object as { id?: string; account?: string };
-    const accountId =
-      typeof obj?.id === 'string' && obj.id.startsWith('acct_')
-        ? obj.id
-        : typeof obj?.account === 'string'
-          ? obj.account
-          : null;
+    const accountId = this.connectAccountIdOf(event);
     if (!accountId) {
       this.logger.warn(`Connect deauthorized event ${event.id} missing account id`);
       return;

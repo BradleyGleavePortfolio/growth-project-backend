@@ -1356,7 +1356,8 @@ export class InviteCodesService {
       ...plan.join,
       // The join's own package keeps today's rule: quoted first, and a throw fails the join.
       package: { ...plan.join.package, quote: quoteOf(plan.pkg) },
-      // Any other option whose quote throws is left out; the rest still answer.
+      // Any other option whose quote overflows a date (RangeError) is left out; the rest still
+      // answer. Any other error fails the join (MONEY-FOLLOWUP-BE).
       options: quoteEach(plan.options, quoteOf).map(({ row, quote }) => ({ ...view(row), quote })),
     };
   }

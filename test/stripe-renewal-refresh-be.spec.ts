@@ -343,3 +343,33 @@ describe('STRIPE-RENEWAL-REFRESH-BE the renewal sweep re-reads a not-ready coach
     expect(params[2]).toBe(ConnectService);
   });
 });
+
+// MONEY-FOLLOWUP-BE (LS-1306-1 C1): a step quiet hours push past its day is claimed without a send
+// (as at main) and is neither re-read from Stripe nor counted as held. Every case above runs at
+// 14:00 New York; this one runs inside quiet hours.
+describe('MONEY-FOLLOWUP-BE the renewal sweep inside quiet hours', () => {
+  const NY_LATE = new Date('2026-06-03T02:00:00Z'); // 22:00 in New York on Day 1: quiet hours
+
+  it.each([
+    ['Stripe would say ready', READY],
+    ['Stripe would still say not ready', 'saved' as const],
+  ])(
+    'F4 a Day 1 step at 22:00 New York, saved row not ready, %s: no re-read, nothing held, one claim, no push',
+    async (_n, fresh) => {
+      // row(1, 0): the plan ended at 12:00 New York on June 1, Day 0 already sent.
+      const w = world(NOT_READY, [row(1, 0)]);
+      const r = refreshTo(fresh);
+      expect(await w.build(r.connect).runSweep(NY_LATE)).toEqual({
+        opened: 0,
+        pushed: 0,
+        stopped: 0,
+        held: 0,
+      });
+      expect(r.refreshNotReady).not.toHaveBeenCalled();
+      expect(w.claims).toEqual([
+        { where: { id: 'r1', status: 'active', pushed_step: { lt: 1 } }, data: { pushed_step: 1 } },
+      ]);
+      expect(w.sendPush).not.toHaveBeenCalled();
+    },
+  );
+});
