@@ -22,7 +22,7 @@ Run:
   USDA pack names, and every pack name, maker and Open Food Facts brand, at any count, made only of words that say
   there is no brand. Nothing in the second list is dropped by itself.
 
-What a person does before the load (the list is loaded once, on the owner's own word):
+What a person does before the load, and right after it (the list is loaded once, on the owner's own word):
   1. Read no_brand_names in the report. A name that only says there is no brand (NO BRAND, N/A) goes into NO_BRAND below
      as the report prints it, with where it was seen; then build and read again. A real name that only looks like one
      (NO NAME) stays. Its foods: gzip -dc brand-foods.jsonl.gz | grep -iE '"brand":"([^"]*, )?no name[",]' | head
@@ -31,8 +31,12 @@ What a person does before the load (the list is loaded once, on the owner's own 
      is not among the 40, it has no more foods than the last name there. When it is large, tell the operator first.
   3. Check the file with the loader. It writes nothing; a line that says FAILED means stop:
      npx ts-node --transpile-only scripts/load-brand-foods.ts brand-foods.jsonl.gz --database-url <url> --dry-run
-  4. The load: the same line with --confirm in place of --dry-run. A name missed in step 1 can be mended later: list it,
-     build and load again, and only the rows that differ change.
+  4. The load: the same line with --confirm in place of --dry-run. Check its count: when the table was empty, its last
+     line (brand_foods after) has the rows that its first line checked. A name missed in step 1 can be mended later:
+     list it, build and load again, and only the rows that differ change.
+  5. Wait 24 hours before judging the food search. It keeps each answer that long (the keys that start with
+     SEARCH_CACHE_KEY_PREFIX in src/food/food.service.ts), so a search answered before the load can miss the list's
+     foods for up to a day. The wait needs no person. Clearing those keys would need one, and no tool here does it.
 
 The OFF-only cut (ODbL): the list's Open Food Facts rows alone, the part to share on request:
   python3 scripts/brand-foods/build.py --off-only brand-foods.jsonl.gz brand-foods-off.jsonl.gz
