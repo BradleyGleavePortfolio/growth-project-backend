@@ -39,8 +39,7 @@ export class ExerciseLibraryController {
    */
   @Get('search')
   @ApiOperation({
-    summary:
-      'Search the exercise catalog by name and/or filter by muscle group / equipment.',
+    summary: 'Search the exercise catalog by name and/or filter by muscle group / equipment.',
   })
   @ApiQuery({ name: 'q', required: false, description: 'Free-text name search.' })
   @ApiQuery({

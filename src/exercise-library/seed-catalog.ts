@@ -34,6 +34,7 @@ const exercise = (
   video_provider: null,
 });
 
+// prettier-ignore
 export const SEED_EXERCISES: Exercise[] = [
   // Push — chest / shoulders / triceps
   exercise('push-001', 'Barbell Bench Press', 'chest', 'barbell', 'pectorals', ['triceps', 'front delts'], [
@@ -324,9 +325,7 @@ export function searchSeed(params: SeedSearchParams): { items: Exercise[]; total
   }
   if (muscleGroup) {
     const mg = muscleGroup.toLowerCase();
-    items = items.filter(
-      (e) => e.bodyPart.toLowerCase() === mg || e.target.toLowerCase() === mg,
-    );
+    items = items.filter((e) => e.bodyPart.toLowerCase() === mg || e.target.toLowerCase() === mg);
   }
   if (equipment) {
     const eq = equipment.toLowerCase();

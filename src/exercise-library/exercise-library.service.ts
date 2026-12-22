@@ -22,11 +22,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  Exercise,
-  ExerciseSearchParams,
-  ExerciseSearchResult,
-} from './exercise.entity';
+import { Exercise, ExerciseSearchParams, ExerciseSearchResult } from './exercise.entity';
 import * as crypto from 'crypto';
 import { findSeedById } from './seed-catalog';
 
@@ -59,8 +55,7 @@ export class ExerciseLibraryService implements OnModuleInit {
     // env vars set) does not throw during DI construction. A missing key is
     // caught at the first actual API call in fetchApi().
     this.apiKey = this.config.get<string>('EXERCISEDB_API_KEY') ?? '';
-    this.apiHost =
-      this.config.get<string>('EXERCISEDB_API_HOST') ?? 'exercisedb.p.rapidapi.com';
+    this.apiHost = this.config.get<string>('EXERCISEDB_API_HOST') ?? 'exercisedb.p.rapidapi.com';
     this.baseUrl = `https://${this.apiHost}`;
   }
 
@@ -129,8 +124,7 @@ export class ExerciseLibraryService implements OnModuleInit {
         limit: String(limit),
         offset: String(offset),
       });
-      const nextCursor =
-        raw.length === limit ? this.encodeCursor(offset + limit) : null;
+      const nextCursor = raw.length === limit ? this.encodeCursor(offset + limit) : null;
       const result: ExerciseSearchResult = {
         items: raw,
         nextCursor,
@@ -148,16 +142,13 @@ export class ExerciseLibraryService implements OnModuleInit {
     if (params.muscleGroup && params.q) {
       const mg = params.muscleGroup.toLowerCase();
       exercises = exercises.filter(
-        (e) =>
-          e.bodyPart.toLowerCase() === mg ||
-          e.target.toLowerCase() === mg,
+        (e) => e.bodyPart.toLowerCase() === mg || e.target.toLowerCase() === mg,
       );
     }
 
     const total = exercises.length;
     const page = exercises.slice(offset, offset + limit);
-    const nextCursor =
-      offset + limit < total ? this.encodeCursor(offset + limit) : null;
+    const nextCursor = offset + limit < total ? this.encodeCursor(offset + limit) : null;
 
     const result: ExerciseSearchResult = { items: page, nextCursor, total };
     await this.setCache(cacheKey, result);
@@ -197,8 +188,7 @@ export class ExerciseLibraryService implements OnModuleInit {
       // to the client — use a stable error code instead.
       throw new ServiceUnavailableException({
         code: 'EXERCISEDB_NOT_CONFIGURED',
-        message:
-          'Exercise catalog is temporarily unavailable. Please try again later.',
+        message: 'Exercise catalog is temporarily unavailable. Please try again later.',
       });
     }
     const url = new URL(`${this.baseUrl}${path}`);
@@ -211,10 +201,7 @@ export class ExerciseLibraryService implements OnModuleInit {
     // on external calls). The AbortError is mapped to a sanitised 503
     // per R17 — never echo internal details to the client.
     const controller = new AbortController();
-    const timeoutId = setTimeout(
-      () => controller.abort(),
-      EXERCISEDB_TIMEOUT_MS,
-    );
+    const timeoutId = setTimeout(() => controller.abort(), EXERCISEDB_TIMEOUT_MS);
     try {
       const response = await fetch(url.toString(), {
         method: 'GET',
@@ -227,9 +214,7 @@ export class ExerciseLibraryService implements OnModuleInit {
 
       if (!response.ok) {
         const body = await response.text().catch(() => '');
-        throw new Error(
-          `ExerciseDB API error ${response.status}: ${body.slice(0, 200)}`,
-        );
+        throw new Error(`ExerciseDB API error ${response.status}: ${body.slice(0, 200)}`);
       }
 
       return (await response.json()) as T;
