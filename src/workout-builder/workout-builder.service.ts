@@ -46,7 +46,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { Prisma } from '@prisma/client';
+import { ClientWorkoutAssignment, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { DripTriggerService } from '../packages/drip-trigger.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -57,6 +57,7 @@ import { assertLastDayMayGo, lockProgramMaster, programDaysWhere } from './progr
 import { inTenantWhere, planStaysInTenantWhere, programStaysInTenantWhere } from './tenant-clients';
 import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
 import { visibleAssignmentExercises } from './assignment-exercises';
+import { findRemovedDay } from './planned-workout-removal';
 import {
   AssignProgramDto,
   CloneProgramResultDto,
@@ -848,6 +849,8 @@ export class WorkoutBuilderService {
    *
    * Authorisation: existence check is separate from ownership check so
    * a foreign assignment gets a 403 (not a 404 that leaks existence).
+   *
+   * A day a coach took off the plan meanwhile still counts (finishRemovedDay).
    */
   async completeAssignment(clientId: string, assignmentId: string, dto: CompleteAssignmentDto) {
     // Existence + ownership disambiguation (R22 server-authoritative gate).
@@ -860,7 +863,7 @@ export class WorkoutBuilderService {
         completion_idempotency_key: true,
       },
     });
-    if (!existing) throw new NotFoundException('Assignment not found');
+    if (!existing) return this.finishRemovedDay(clientId, assignmentId, dto);
     if (existing.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
@@ -881,58 +884,14 @@ export class WorkoutBuilderService {
         client_id: clientId,
         completed_at: null,
       },
-      data: {
-        completed_at: new Date(),
-        post_rpe: dto.post_rpe ?? null,
-        post_notes: dto.post_notes ?? null,
-        completion_idempotency_key: dto.idempotency_key,
-        started_at: dto.started_at ? new Date(dto.started_at) : null,
-        completion_payload: (dto.completion_payload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
-        skipped_at: null,
-      },
+      data: { ...this.finishOf(dto), skipped_at: null },
     });
 
     if (updated.count === 1) {
       const completed = await this.prisma.clientWorkoutAssignment.findUnique({
         where: { id: assignmentId },
       });
-      // PR-11 — fire on_completion drip trigger. Only on the real
-      // completion path (updated.count===1), NEVER on the idempotent
-      // replay branch above (which short-circuits before this update).
-      // Best-effort: DripTriggerService.onContentCompleted never throws,
-      // but we wrap defensively so even a future regression in the
-      // trigger pipeline cannot break a legitimate workout completion.
-      // The asset_type passed matches the snapshot side
-      // (workout.resolver.ts handles both 'workout_plan' and
-      // 'workout_program' and they reference the same WorkoutPlan id);
-      // we pass 'workout_plan' since the DripTriggerService matches
-      // ScheduledDrop.asset_type+asset_id verbatim against the snapshot
-      // — see drip-trigger.service.ts for why both kinds resolve here.
-      if (this.dripTrigger && completed) {
-        try {
-          await this.dripTrigger.onContentCompleted({
-            buyerUserId: completed.client_id,
-            assetType: 'workout_plan',
-            assetId: completed.workout_plan_id,
-          });
-          // Also fire for the workout_program alias: a coach may have
-          // attached the same plan as cadence_kind=workout_program
-          // (the snapshot's asset_type would then be 'workout_program').
-          // Both forms resolve to the same underlying WorkoutPlan id —
-          // the trigger query filters by asset_type+asset_id so the
-          // two emits each scope to their own snapshot type and do not
-          // double-fire.
-          await this.dripTrigger.onContentCompleted({
-            buyerUserId: completed.client_id,
-            assetType: 'workout_program',
-            assetId: completed.workout_plan_id,
-          });
-        } catch (err) {
-          this.logger.warn(
-            `WorkoutBuilderService: DripTrigger emit failed (completion still recorded) assignment=${assignmentId}: ${(err as Error).message}`,
-          );
-        }
-      }
+      if (completed) await this.onFinished(completed);
       return completed;
     }
 
@@ -941,10 +900,15 @@ export class WorkoutBuilderService {
     const after = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
     });
-    if (!after) throw new NotFoundException('Assignment not found');
+    if (!after) return this.finishRemovedDay(clientId, assignmentId, dto);
     if (after.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
+    return this.sameFinish(after, dto);
+  }
+
+  /** An already finished row: the same finish again gets it, another one a conflict. */
+  private sameFinish(after: ClientWorkoutAssignment, dto: CompleteAssignmentDto) {
     if (after.completion_idempotency_key === dto.idempotency_key) {
       // Idempotent replay — same key, already completed.
       return after;
@@ -953,6 +917,93 @@ export class WorkoutBuilderService {
     // conflict so the mobile client can prompt the user rather than
     // silently overwrite earlier session data.
     throw new ConflictException('Assignment already completed');
+  }
+
+  /** What a finish writes on the day. */
+  private finishOf(dto: CompleteAssignmentDto) {
+    return {
+      completed_at: new Date(),
+      post_rpe: dto.post_rpe ?? null,
+      post_notes: dto.post_notes ?? null,
+      completion_idempotency_key: dto.idempotency_key,
+      started_at: dto.started_at ? new Date(dto.started_at) : null,
+      completion_payload: (dto.completion_payload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+    };
+  }
+
+  /**
+   * COACH-REMOVES-ANY: the client finished a day that a coach took off the plan
+   * while it was open on the phone, or finished without signal. The training
+   * happened, so the day is written back under its old id, finished, with its
+   * exercises, and everything goes on as after any finish. Only a day of a
+   * removal of THIS client; anything else is not found, as before.
+   */
+  private async finishRemovedDay(
+    clientId: string,
+    assignmentId: string,
+    dto: CompleteAssignmentDto,
+  ) {
+    const day = await findRemovedDay(this.prisma, clientId, assignmentId);
+    if (!day) throw new NotFoundException('Assignment not found');
+    let finished: ClientWorkoutAssignment;
+    try {
+      finished = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.clientWorkoutAssignment.create({
+          data: { ...day, client_id: clientId, ...this.finishOf(dto) },
+        });
+        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id);
+        return row;
+      });
+    } catch (e) {
+      // Sent twice at the same moment: the other request wrote the day first.
+      const first = await this.prisma.clientWorkoutAssignment.findUnique({
+        where: { id: assignmentId },
+      });
+      if (!first) throw e;
+      return this.sameFinish(first, dto);
+    }
+    await this.onFinished(finished);
+    return finished;
+  }
+
+  private async onFinished(completed: ClientWorkoutAssignment): Promise<void> {
+    // PR-11 — fire on_completion drip trigger. Only on the real
+    // completion path (updated.count===1), NEVER on the idempotent
+    // replay branch above (which short-circuits before this update).
+    // Best-effort: DripTriggerService.onContentCompleted never throws,
+    // but we wrap defensively so even a future regression in the
+    // trigger pipeline cannot break a legitimate workout completion.
+    // The asset_type passed matches the snapshot side
+    // (workout.resolver.ts handles both 'workout_plan' and
+    // 'workout_program' and they reference the same WorkoutPlan id);
+    // we pass 'workout_plan' since the DripTriggerService matches
+    // ScheduledDrop.asset_type+asset_id verbatim against the snapshot
+    // — see drip-trigger.service.ts for why both kinds resolve here.
+    if (this.dripTrigger) {
+      try {
+        await this.dripTrigger.onContentCompleted({
+          buyerUserId: completed.client_id,
+          assetType: 'workout_plan',
+          assetId: completed.workout_plan_id,
+        });
+        // Also fire for the workout_program alias: a coach may have
+        // attached the same plan as cadence_kind=workout_program
+        // (the snapshot's asset_type would then be 'workout_program').
+        // Both forms resolve to the same underlying WorkoutPlan id —
+        // the trigger query filters by asset_type+asset_id so the
+        // two emits each scope to their own snapshot type and do not
+        // double-fire.
+        await this.dripTrigger.onContentCompleted({
+          buyerUserId: completed.client_id,
+          assetType: 'workout_program',
+          assetId: completed.workout_plan_id,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `WorkoutBuilderService: DripTrigger emit failed (completion still recorded) assignment=${completed.id}: ${(err as Error).message}`,
+        );
+      }
+    }
   }
 
   /**
