@@ -9,12 +9,7 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RecentAuthGuard } from '../auth/recent-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -60,16 +55,14 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Updated preferences object.' })
   @ApiResponse({ status: 400, description: 'Validation error.' })
   @Patch('me/preferences')
-  patchPreferences(
-    @Request() req: AuthedRequest,
-    @Body() body: Partial<UserPreferencesDto>,
-  ) {
+  patchPreferences(@Request() req: AuthedRequest, @Body() body: Partial<UserPreferencesDto>) {
     return this.preferencesService.patchPreferences(req.user.id, body);
   }
 
   @ApiOperation({
     summary: 'Founding-member rank',
-    description: 'Returns 1-indexed join rank, total user count, and whether the user is a Founding Member (rank ≤ 1000).',
+    description:
+      'Returns 1-indexed join rank, total user count, and whether the user is a Founding Member (rank ≤ 1000).',
   })
   @ApiResponse({ status: 200, description: 'Founding-member info.' })
   @Get('me/founding-number')
@@ -79,7 +72,8 @@ export class UsersController {
 
   @ApiOperation({
     summary: 'Stats for the caller’s circle',
-    description: 'How many users in the caller’s coach→student group trained today, plus group size.',
+    description:
+      'How many users in the caller’s coach→student group trained today, plus group size.',
   })
   @ApiResponse({ status: 200, description: 'Circle stats.' })
   @Get('me/circle-stats')
@@ -96,10 +90,7 @@ export class UsersController {
   @ApiResponse({ status: 201, description: 'Export request handle.' })
   @Post('me/data-export')
   requestDataExport(@Request() req: AuthedRequest) {
-    return this.accountService.requestDataExport(
-      req.user.id,
-      auditContext(req),
-    );
+    return this.accountService.requestDataExport(req.user.id, auditContext(req));
   }
 
   @ApiOperation({ summary: 'Fetch a previously requested data export by id' })
@@ -124,10 +115,7 @@ export class UsersController {
     // consistently. The legacy AccountService.scheduleDeletion() only tombstoned
     // shallow profile fields; AccountDeletionService.requestDeletion() runs
     // the full grace-period and finalization flow.
-    return this.accountDeletionService.requestDeletion(
-      req.user.id,
-      auditContext(req),
-    );
+    return this.accountDeletionService.requestDeletion(req.user.id, auditContext(req));
   }
 
   @ApiOperation({ summary: 'Cancel a scheduled account deletion' })
@@ -136,10 +124,7 @@ export class UsersController {
   @Post('me/account/cancel-deletion')
   @AllowDeletionScheduled()
   cancelDeletion(@Request() req: AuthedRequest) {
-    return this.accountService.cancelDeletion(
-      req.user.id,
-      auditContext(req),
-    );
+    return this.accountService.cancelDeletion(req.user.id, auditContext(req));
   }
 
   @ApiOperation({ summary: 'Get deletion status (canonical path)' })
@@ -173,10 +158,7 @@ export class UsersController {
   // the age gate refuses can still sign out. The rest of /users stays gated.
   @AllowBeforeAgeConfirmed()
   @Patch('me/push-token')
-  async updatePushToken(
-    @Request() req: AuthedRequest,
-    @Body() dto: UpdatePushTokenDto,
-  ) {
+  async updatePushToken(@Request() req: AuthedRequest, @Body() dto: UpdatePushTokenDto) {
     return this.usersService.updatePushToken(req.user.id, dto.token);
   }
 }
@@ -190,6 +172,6 @@ function auditContext(req: AuditableRequest): { ip: string | null; userAgent: st
   const fwdIp = xff.split(',')[0]?.trim();
   const ip = fwdIp || req?.ip || req?.socket?.remoteAddress || null;
   const uaRaw = req?.headers?.['user-agent'];
-  const userAgent = Array.isArray(uaRaw) ? uaRaw[0] ?? null : uaRaw ?? null;
+  const userAgent = Array.isArray(uaRaw) ? (uaRaw[0] ?? null) : (uaRaw ?? null);
   return { ip: ip || null, userAgent: userAgent || null };
 }
