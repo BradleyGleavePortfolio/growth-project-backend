@@ -8,7 +8,8 @@ usda: each USDA search answer is taken from our own USDA catalog file, prisma/da
   search answer shape. No call to USDA, no key.
 off: Open Food Facts, one real call per URL, at least 4 s apart, under a plain client name, never a retry in a run.
   Only a 200 holding a list of products is saved, without the user names of the people who edited a product's page
-  (PEOPLE). Any other answer is not saved: the URL goes in its row's `not_saved` with the status and the row stays
+  (PEOPLE) and without the text read off its label (LABEL: search never reads it, and it can hold the maker's address
+  and phone). Any other answer is not saved: the URL goes in its row's `not_saved` with the status and the row stays
   recorded=false (printed "not recorded" by the spec). A URL whose only refusal is of 2026-12-11 is called once more
   (FOOD-BAR-ANSWERS-BE); any other refused URL is never called again. A 429 stops the run. So does a call
   that never left our own network: the source did not refuse it, so it is not noted.
@@ -27,6 +28,7 @@ UA = 'food-search-test/1.0'
 ASK_ONCE_MORE = '2026-12-11'
 PEOPLE = re.compile(r'(creator|uploader|userid|last_(editor|modified_by|checker)'
                     r'|(editors|checkers|correctors|informers|photographers|weight?ers|teams)(_tags)?)$')
+LABEL = re.compile(r'(ingredients|customer_service|producer)(_|$)')
 BR = "const z=require('zlib'),fs=require('fs');const b=fs.readFileSync(process.argv[1]);const c=z.brotliCompressSync(b,{params:{[z.constants.BROTLI_PARAM_QUALITY]:11,[z.constants.BROTLI_PARAM_LGWIN]:24,[z.constants.BROTLI_PARAM_SIZE_HINT]:b.length}});if(Buffer.compare(z.brotliDecompressSync(c),b))process.exit(3);fs.writeFileSync(process.argv[2],c);"
 
 which = sys.argv[1]
@@ -74,11 +76,12 @@ def wanted(r):
 
 def without_people(v):
     if isinstance(v, list): return [without_people(x) for x in v]
-    if isinstance(v, dict): return {k: without_people(x) for k, x in v.items() if not PEOPLE.match(k)}
+    if isinstance(v, dict):
+        return {k: without_people(x) for k, x in v.items() if not (PEOPLE.match(k) or LABEL.match(k))}
     return v
 
 def food_facts(data):
-    """The answer without people's names, or None when it is no search answer (a "busy" page sent with a 200)."""
+    """The answer without PEOPLE and LABEL, or None when it is no search answer (a "busy" page sent with a 200)."""
     try: answer = json.loads(data)
     except ValueError: return None
     if not isinstance(answer, dict) or not isinstance(answer.get('products'), list): return None
