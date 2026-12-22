@@ -438,8 +438,8 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
         };
         const timed: Array<[string, number, string | null]> = [
           ['postworkout', 0, '18:00'],
-          ['snack', 0, '16:00'],
           ['snack', 1, '10:00'],
+          ['snack', 0, '16:00'],
           ['dinner', 0, '19:00'],
           ['preworkout', 0, '08:00'],
           ['lunch', 0, '12:30'],
@@ -647,8 +647,13 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
           data: { sender_id: null },
         });
         const unknown = await old(client, client, 'Ned', 3);
+        // Nor does a deleted account whose id is still on the message keep a notice.
+        const gone = await person('Deleted user');
+        await prisma.user.update({ where: { id: gone }, data: { deleted_at: day(1) } });
+        await said(coach, client, gone, 4);
+        const deleted = await old(client, client, 'Ned', 4);
         await finalize(coach);
-        expect(await left([own, theirs, unknown])).toEqual([theirs.id]);
+        expect(await left([own, theirs, unknown, deleted])).toEqual([theirs.id]);
       });
 
       it('a team member who only wrote in the chat is deleted: the notices go, also under two earlier names', async () => {
@@ -657,11 +662,12 @@ type Deps = ConstructorParameters<typeof AccountDeletionService>;
         const client = await person('Pam', coach);
         const rows = [];
         for (const [i, shown] of ['Ivy One', 'Ivy Two', 'Ivy Three'].entries()) {
-          await said(coach, client, member, i + 1);
-          rows.push(await old(client, client, shown, i + 1));
+          await said(coach, client, member, 3 * i + 1);
+          await said(coach, client, client, 3 * i + 2); // the reader's own answer is not what it announces
+          rows.push(await old(client, client, shown, 3 * i + 3));
         }
-        await said(coach, client, coach, 4);
-        const kept = await old(client, client, 'Kit', 4);
+        await said(coach, client, coach, 10);
+        const kept = await old(client, client, 'Kit', 10);
         await finalize(member);
         expect(await left([...rows, kept])).toEqual([kept.id]);
       });
