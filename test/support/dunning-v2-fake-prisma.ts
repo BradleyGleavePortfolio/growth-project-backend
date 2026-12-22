@@ -53,6 +53,7 @@ const MODELS = [
   'user',
   'connectCustomer',
   'connectTransfer',
+  'transferReversalOp',
   'coachPackage',
   'notificationPreferences',
   'stripeProcessedEvent',

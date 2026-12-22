@@ -51,6 +51,7 @@ function store(): StatefulPrisma {
   }));
   db.model('splitLedgerEntry');
   db.model('connectTransfer');
+  db.model('transferReversalOp');
   db.model('connectAccount', [['id'], ['coach_user_id']]);
   db.model('guestCheckout');
   db.model('notification');
