@@ -14,6 +14,7 @@ const FILE = '.github/workflows/name-cleanup.yml';
 const COMPILED = 'dist/name-cleanup/scripts/clear-address-names.js';
 const READERS = 'dist/common/person-name.js';
 const LINE = '[clear-address-names] {"mode":"clear","applied":false,"would_change":4}';
+const COACHES = '[clear-address-names] {"coaches_own_address":2}';
 const BEFORE = '2026-12-28T00:00:00Z';
 
 type Step = { name?: string; run?: string; uses?: string; env?: Record<string, string> };
@@ -36,6 +37,7 @@ function runStep(name: string, env: Record<string, string>, out = LINE, code = 0
       `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${dir}/calls"\ncat "${dir}/out"\necho 'jo@example.test' >&2\nexit ${code}\n`,
     );
     writeFileSync(join(dir, 'calls'), '');
+    writeFileSync(join(dir, 'summary'), '');
     chmodSync(join(dir, 'flyctl'), 0o755);
     const r = spawnSync('bash', ['-c', runOf(name)], {
       cwd: dir,
@@ -53,6 +55,7 @@ function runStep(name: string, env: Record<string, string>, out = LINE, code = 0
       status: r.status,
       log: `${r.stdout}${r.stderr}`,
       calls: readFileSync(join(dir, 'calls'), 'utf8'),
+      summary: readFileSync(join(dir, 'summary'), 'utf8'),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -109,14 +112,15 @@ describe('name-cleanup.yml: an operator starts it and the owner approves it', ()
     expect(r.log).toContain('"would_change":4');
   });
 
-  it('the public run log only ever holds the line of counts', () => {
-    const noisy = `jo@example.test\n${LINE}\n[clear-address-names] jo@example.test`;
+  it('the public run log and summary only ever hold the two lines of counts', () => {
+    const noisy = `jo@example.test\n${LINE}\n${COACHES}\n[clear-address-names] jo@example.test`;
     for (const code of [0, 1]) {
       const step = 'Run the name cleanup inside the machine';
       const r = runStep(step, { MODE: 'dry-run' }, noisy, code);
       expect(r.status).toBe(code);
-      expect(r.log).toContain('"would_change":4');
-      expect(r.log).not.toContain('jo@');
+      expect(r.log).toContain(`${LINE}\n${COACHES}\n`);
+      expect(r.summary).toBe(`### Name cleanup (dry-run)\n\n    ${LINE}\n    ${COACHES}\n`);
+      expect(`${r.log}${r.summary}`).not.toContain('jo@');
     }
   });
 

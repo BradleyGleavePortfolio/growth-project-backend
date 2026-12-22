@@ -1,11 +1,13 @@
+import { Role } from '@prisma/client';
 import { cleanNames, nameGroup, parseArgs, runCli } from '../scripts/clear-address-names';
 
 // NAME-CLEANUP-BE (#ALM-E141, PLAN 7932682732 on PR 1325): names saved before NAME-SOURCE-BE that are the
 // person's own email address become ''. A one-off an operator runs; the default only counts.
 //
 // Pinned here: only a name equal to the account's own address changes (any case, spaces trimmed); another
-// address and the first part are counted and kept; deleted accounts and the system coach are left out; a real
-// run needs --apply and the count the owner agreed to; no output line holds a name, an address or an id.
+// address and the first part are counted and kept; deleted accounts and the system coach are left out; coach
+// accounts keep their name and are counted apart (DECISION 7935009519); a real run needs --apply and the
+// count the owner agreed to; no output line holds a name, an address or an id.
 
 const OLD = new Date('2026-11-01T00:00:00Z');
 const LIVE = '2026-12-28T00:00:00Z'; // when PR 1325 went live, in these tests
@@ -30,9 +32,10 @@ const seed = () => [
   account('id-07', '', 'nobody@example.test', { created_at: new Date('2026-12-29T00:00:00Z') }),
   account('id-08', 'gone@example.test', 'gone@example.test', { deleted_at: OLD }),
   account('id-09', 'system@example.test', 'system@example.test', {
+    role: 'coach',
     contract_templates: [{ id: 'waiver' }],
   }),
-  account('id-10', 'lee@example.test', 'lee@example.test', { role: 'coach' }),
+  account('id-10', 'lee@example.test', 'lee@example.test'),
 ];
 type Row = ReturnType<typeof account>;
 
@@ -190,6 +193,69 @@ describe('NAME-CLEANUP-BE: the undo', () => {
   });
 });
 
+// coach-selling.ts COACHING_COACH (#183-S1) sells only for a coach who has a name: an emptied one would hide
+// that coach's plans from every client.
+describe('NAME-CLEANUP-BE: only members change, coach accounts keep their name', () => {
+  const lou = (role: string, name = 'lou@example.test', more: object = {}) =>
+    account('id-11', name, 'lou@example.test', { role, ...more });
+  const apply = { mode: 'clear' as const, apply: true, max: 5 };
+
+  it.each(Object.values(Role).filter((role) => role !== 'student'))(
+    'an account with the role %s is left alone and counted apart',
+    async (role) => {
+      const rows = [...seed(), lou(role)];
+      const prisma = database(rows);
+      const counted = await cleanNames(prisma, { mode: 'clear', apply: false });
+      expect(counted).toMatchObject({ ...COUNTS, coaches_own_address: 1 });
+      const result = await cleanNames(prisma, apply);
+      expect(result).toMatchObject({ changed: 4, changed_meanwhile: 0, coaches_own_address: 1 });
+      expect(rows[10]).toEqual(lou(role));
+      for (const [args] of prisma.user.updateMany.mock.calls)
+        expect(args.where.id).not.toBe('id-11');
+    },
+  );
+
+  it('a member with the same name and address is still cleaned', async () => {
+    const rows = [...seed(), lou('student')];
+    const result = await cleanNames(database(rows), apply);
+    expect(result).toMatchObject({ would_change: 5, changed: 5, coaches_own_address: 0 });
+    expect(rows[10].name).toBe('');
+  });
+
+  it.each([
+    ['a real name', 'Lou Hart', {}, 2],
+    ['another address', 'lou@example.org', {}, 2],
+    ['the first part of the address', 'lou', {}, 2],
+    ['no name', '', {}, 2],
+    ['the own address, but the account is deleted', 'lou@example.test', { deleted_at: OLD }, 3],
+  ])('a coach with %s adds to no count of names', async (_label, name, more, left_out) => {
+    const rows = [...seed(), lou('coach', name, more)];
+    const result = await cleanNames(database(rows), { mode: 'clear', apply: false });
+    expect(result).toMatchObject({ ...COUNTS, left_out, coaches_own_address: 0 });
+  });
+
+  it('a member who becomes a coach between the read and the write keeps the name', async () => {
+    const rows = seed();
+    const promoted = () => Object.assign(rows[0], { role: 'coach' });
+    const result = await cleanNames(database(rows, { beforeWrite: promoted }), apply);
+    expect(rows[0].name).toBe('jo.smith@example.test');
+    expect(result).toMatchObject({ changed: 3, changed_meanwhile: 1 });
+  });
+
+  it('the undo leaves a coach with no name alone, also one who becomes a coach during it', async () => {
+    const rows = seed().map((r) => ({ ...r, name: r.id === 'id-10' ? '' : 'Real Name' }));
+    rows.push(lou('coach', ''));
+    const undo = { mode: 'undo' as const, createdBefore: new Date(LIVE) };
+    const counted = await cleanNames(database(rows), { ...undo, apply: false });
+    expect(counted.would_change).toBe(1);
+    const promoted = () => Object.assign(rows[9], { role: 'coach' });
+    const prisma = database(rows, { beforeWrite: promoted });
+    const result = await cleanNames(prisma, { ...undo, apply: true, max: 5 });
+    expect(result).toMatchObject({ changed: 0, changed_meanwhile: 1 });
+    expect(names(rows)).toMatchObject({ 'id-10': '', 'id-11': '' });
+  });
+});
+
 describe('NAME-CLEANUP-BE: the command line', () => {
   it.each([
     [['--apply']],
@@ -216,8 +282,11 @@ describe('NAME-CLEANUP-BE: the command line', () => {
     ['a real run', ['--apply', '--max=4'], {}, 0],
     ['a real run that fails', ['--apply', '--max=4'], { failOn: 1 }, 1],
     ['a real run over the agreed count', ['--apply', '--max=1'], {}, 1],
-  ])('%s prints one line of counts, no name, address or id', async (_label, argv, hooks, code) => {
-    const rows = seed();
+  ])('%s prints two lines of counts, no name, address or id', async (_label, argv, hooks, code) => {
+    const rows = [
+      ...seed(),
+      account('id-11', 'lou@example.test', 'lou@example.test', { role: 'coach' }),
+    ];
     const prisma = database(rows, hooks);
     const lines: string[] = [];
     expect(
@@ -227,9 +296,11 @@ describe('NAME-CLEANUP-BE: the command line', () => {
         (l) => lines.push(l),
       ),
     ).toBe(code);
-    expect(lines).toHaveLength(1);
+    expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^\[clear-address-names\] \{.*"would_change":4/);
-    expect(lines[0]).not.toMatch(/@|id-\d|smith|carter|\bsam\b/i);
+    expect(lines[0]).not.toContain('coaches');
+    expect(lines[1]).toBe('[clear-address-names] {"coaches_own_address":1}');
+    expect(lines.join('\n')).not.toMatch(/@|id-\d|smith|carter|\bsam\b|lou/i);
     expect(prisma.$disconnect).toHaveBeenCalledTimes(1);
   });
 
