@@ -8,6 +8,7 @@ import {
   findSeedByName,
   rowsAskedFor,
 } from '../../../exercise-library/seed-catalog';
+import { rowOf } from '../../../workout/same-exercise';
 import { type PlanExerciseUnitValue, unitOf } from '../../../workout-builder/plan-exercise-fields';
 import {
   SECONDS_PER_REP,
@@ -300,9 +301,8 @@ export function applyProgramSafety(
         row.rest_seconds = clamp(row.rest_seconds, 0, PROGRAM_BOUNDS.restMax);
       if (row.notes) row.notes = row.notes.slice(0, PROGRAM_BOUNDS.notesMax);
       if (row.weight_lbs != null) {
-        const seedId =
-          seedExerciseFor(row.exercise_external_id)?.id ?? seedExerciseFor(row.name)?.id;
-        const last = seedId ? opts.lastWeightById.get(seedId) : undefined;
+        const own = rowOf(row.exercise_external_id, row.name);
+        const last = own ? opts.lastWeightById.get(own.id) : undefined;
         row.weight_lbs =
           last && last > 0
             ? Math.min(row.weight_lbs, Math.round(last * PROGRAM_BOUNDS.loadOverLastMax))
