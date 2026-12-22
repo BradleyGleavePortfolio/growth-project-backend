@@ -8,11 +8,21 @@ import * as path from 'path';
 import { DUNNING_UPDATE_CARD_URL } from '../src/checkout/dunning-v2/dunning-v2.cadence';
 import { EmailTemplateKey } from '../src/email/email.types';
 import { InviteLandingController } from '../src/invite-landing/invite-landing.controller';
+import { LANDING_PUBLIC_PREFIX_EXCLUDE } from '../src/landing-pages/public-route-prefix';
 import { digestLinksFor } from '../src/notifications/digest-links';
 import { DigestUnsubscribeController } from '../src/notifications/digest-unsubscribe.controller';
 import { PublicPagesController } from '../src/public-pages/public-pages.controller';
+import { OUTCOME_MAIL_TEMPLATES } from '../src/storefront/guest-outcome-mail';
+import { PayPageController } from '../src/storefront/pay-page.controller';
 import { resumeUrl } from '../src/storefront/storefront-links';
 import { StorefrontPublicController } from '../src/storefront/storefront-public.controller';
+import {
+  CONFIRM_LINK,
+  GUEST_EMAILS,
+  SHARE_TOKEN,
+  sendGuestEmail,
+  type GuestEmail,
+} from './support/guest-email-harness';
 import { REMINDERS, hrefs, nudgeEmailHarness } from './support/nudge-email-harness';
 
 const ROOT = path.join(__dirname, '..');
@@ -80,6 +90,18 @@ const SENT: Record<string, Sent> = {
 const REMINDER_TEMPLATES: string[] = REMINDERS.map((r) => r.template);
 
 /**
+ * STORE-LINKS-BE - the emails guest-checkout.service.ts writes itself, with no
+ * template file, and the links each one carries while no store address is set.
+ */
+const DOWNLOADS = [`${ORIGIN}/download/ios`, `${ORIGIN}/download/android`];
+const WRITTEN: Record<GuestEmail, string[]> = {
+  'guest-welcome-new': [CONFIRM_LINK, ...DOWNLOADS],
+  'guest-welcome-existing': DOWNLOADS,
+  'guest-trial-refused': [],
+  'guest-trial-not-started': [`${ORIGIN}/p/${SHARE_TOKEN}`],
+};
+
+/**
  * Broken today and outside this change: the coach's own plan email is sent
  * without the address of its button. Take the line out with the repair.
  */
@@ -117,7 +139,9 @@ function servedPaths(): RegExp[] {
     DigestUnsubscribeController,
     InviteLandingController,
     StorefrontPublicController,
+    PayPageController,
   ];
+  const bare = LANDING_PUBLIC_PREFIX_EXCLUDE.map((r) => (typeof r === 'string' ? r : r.path));
   return controllers.flatMap((c) => {
     const prefix = String(Reflect.getMetadata(PATH_METADATA, c) ?? '');
     return Object.getOwnPropertyNames(c.prototype).flatMap((name) => {
@@ -131,7 +155,8 @@ function servedPaths(): RegExp[] {
         .map((p) => p.replace(/^\/+|\/+$/g, ''))
         .filter(Boolean)
         .join('/');
-      const full = main.includes(`'${route}',`) ? `/${route}` : `/api/${route}`;
+      const full =
+        main.includes(`'${route}',`) || bare.includes(route) ? `/${route}` : `/api/${route}`;
       const pattern = full
         .split('/')
         .map((part) => (part.startsWith(':') ? '[^/]+' : escapeRegExp(part)))
@@ -208,4 +233,24 @@ describe('links in the emails the server sends', () => {
       }
     },
   );
+
+  it('every email leaves by one of three files, and each one is walked here', () => {
+    const src = path.join(ROOT, 'src');
+    const senders = sourceFiles(src)
+      .filter((f) => fs.readFileSync(f, 'utf8').includes('api.resend.com'))
+      .map((f) => path.relative(src, f).split(path.sep).join('/'));
+    expect(senders.sort()).toEqual([
+      'email/email.service.ts',
+      'notifications/digest.service.ts',
+      'storefront/guest-checkout.service.ts',
+    ]);
+    expect([...GUEST_EMAILS].sort()).toEqual([...OUTCOME_MAIL_TEMPLATES].sort());
+  });
+
+  it.each(GUEST_EMAILS)('%s: each link opens a page the server serves', async (name) => {
+    const { links, recordedAs } = await sendGuestEmail(name);
+    expect(recordedAs).toBe(name);
+    expect(links).toEqual(WRITTEN[name]);
+    expect(broken(links.filter((link) => link !== CONFIRM_LINK))).toEqual([]);
+  });
 });

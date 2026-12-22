@@ -317,7 +317,7 @@ describe('GC-2 return page GET /p/:token/done', () => {
     expect(items[2]).toContain('<a class="btn"');
     expect(res.body).not.toContain(words(PAY_PAGE_COPY.setPassword));
     expect(res.body).toContain(
-      `<a class="btn" href="https://apps.apple.com/app/id6765847915">${PAY_PAGE_COPY.appStore}</a>`,
+      `<a class="btn" href="https://app.trygrowthproject.com/download/ios">${PAY_PAGE_COPY.appStore}</a>`,
     );
     expect(res.body).not.toContain(PAY_DONE_COPY.existingNext);
     expect(retrieve).toHaveBeenCalledWith(PI);
@@ -332,7 +332,7 @@ describe('GC-2 return page GET /p/:token/done', () => {
     users = [{ email: EMAIL, created_at: new Date(ROW_AT.getTime() + 60_000) }];
     expect((await done()).body).toContain(words(PAY_DONE_COPY.stepEmail(EMAIL)));
     env.APP_STORE_URL = 'javascript:alert(1)';
-    expect((await done()).body).toContain('href="https://apps.apple.com/app/id6765847915"');
+    expect((await done()).body).toContain('href="https://app.trygrowthproject.com/download/ios"');
   });
 
   it('still confirming: refreshes itself every few seconds, then says what to do', async () => {

@@ -22,7 +22,7 @@ import { PrismaService } from '../src/prisma.service';
 import { StripeConnectApiService } from '../src/connect/stripe-connect-api.service';
 import { StorefrontService } from '../src/storefront/storefront.service';
 import { PayPageController } from '../src/storefront/pay-page.controller';
-import { APP_STORE_URL_DEFAULT, PAY_PAGE_COPY, esc } from '../src/storefront/pay-page.html';
+import { PAY_PAGE_COPY, esc } from '../src/storefront/pay-page.html';
 import { renderPayDonePage } from '../src/storefront/pay-done.html';
 
 const A = 'tokAAAAAAAAAAAAAAAAAA';
@@ -875,7 +875,7 @@ describe('GC-1 pay page GET /p/:token', () => {
       expect(body).toContain(PAY_PAGE_COPY.pwHint);
       expect(body).toContain(`<button id="pb" type="submit">${PAY_PAGE_COPY.pwSave}</button>`);
       expect(body).toContain(
-        '<a class="btn" href="https://apps.apple.com/app/id6765847915">Download on the App Store</a>',
+        '<a class="btn" href="https://app.trygrowthproject.com/download/ios">Download on the App Store</a>',
       );
       expect(body).toContain(`<strong id="le">${PAY_PAGE_COPY.loginEmailUnknown}</strong>`);
       expect(body).not.toContain('Monthly coaching');
@@ -1061,7 +1061,7 @@ describe('GC-1 pay page GET /p/:token', () => {
     const slow = renderPayDonePage(
       { kind: 'confirming', email: LONG, again: false, checkUrl: `/p/${A}/done` },
       'n',
-      APP_STORE_URL_DEFAULT,
+      'https://app.trygrowthproject.com/download/ios',
     );
     const paid = renderPayDonePage(
       {
@@ -1073,7 +1073,7 @@ describe('GC-1 pay page GET /p/:token', () => {
         amountCents: 14900,
       },
       'n',
-      APP_STORE_URL_DEFAULT,
+      'https://app.trygrowthproject.com/download/ios',
     );
     for (const html of [pay, confirm, slow, paid]) {
       const css = /<style nonce="[^"]+">([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';

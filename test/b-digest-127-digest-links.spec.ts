@@ -258,11 +258,18 @@ describe('public routes behind the digest links', () => {
 
   describe('/email/unsubscribe', () => {
     const updatePreferences = jest.fn().mockResolvedValue({});
+    // The real service over a living account; only the save itself is recorded.
+    const notifications = Object.create(NotificationsService.prototype);
+    Object.defineProperty(notifications, 'prisma', {
+      value: { user: { findUnique: async () => ({ deleted_at: null }) } },
+    });
+    Object.defineProperty(notifications, 'updatePreferences', { value: updatePreferences });
+    Object.defineProperty(notifications, 'onModuleInit', { value: () => undefined });
     let base = '';
     beforeEach(async () => {
       updatePreferences.mockClear();
       const served = await serve(DigestUnsubscribeController, [
-        { provide: NotificationsService, useValue: { updatePreferences } },
+        { provide: NotificationsService, useValue: notifications },
       ]);
       app = served.app;
       base = served.base;
