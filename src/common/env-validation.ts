@@ -1171,7 +1171,7 @@ export const ENV_RULES: EnvRule[] = [
     tier: 'optional',
     default: "'https://app.thegrowthproject.app'",
     reason:
-      'Base URL for links in nudges and the Google OAuth return redirect. Digest emails do not read it (B-DIGEST-127: their links go to /open and /email/unsubscribe on https://app.trygrowthproject.com).',
+      'Only the Google Calendar return address: after Google sign-in the browser goes to APP_URL/settings/integrations. No email reads it (B-DIGEST-127, NUDGE-LINKS-BE: digest and reminder links go to /open and /email/unsubscribe on https://app.trygrowthproject.com).',
   },
   {
     name: 'CONSOLE_URL',
