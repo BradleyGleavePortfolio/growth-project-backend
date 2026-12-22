@@ -9,18 +9,18 @@
  * test/ci/stripe-connect-secret-path-be.spec.ts, so PH2 leaves them out.
  */
 
-import { execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import * as fem from '../../scripts/fly-env/fly-env-manifest';
 import { parseRegistry, type RegistryRow } from '../prod-readiness/registry-loader';
+import { validateCli, withoutReturnUrls } from './without-return-urls';
 
 const ROOT = join(__dirname, '..', '..');
 const MANIFEST = '.github/fly-env-desired-state.json';
 const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
-const text = read(MANIFEST);
+const text = withoutReturnUrls(read(MANIFEST)); // CONNECT-RETURN-URLS-BE's four lines aside
 const manifest = fem.parseManifestText(text);
 const raw: Record<string, Record<string, string>> = JSON.parse(text);
 const rules = fem.extractEnvRules(read('src/common/env-validation.ts'));
@@ -387,11 +387,7 @@ describe('PHOTOS-ON-BE: space chat photos on in the production switch list, noth
   });
 
   it('PH7 the validator CLI passes with 53 flags declared with a value', () => {
-    const out = execFileSync(
-      process.execPath,
-      ['scripts/fly-env/fly-env-manifest.js', 'validate', MANIFEST, 'src/common/env-validation.ts'],
-      { cwd: ROOT, encoding: 'utf8' },
-    );
+    const out = validateCli(text);
     expect(out).toContain(
       'Desired state OK: 76 flags (53 declared with a value), 33 secrets, 7 excluded;',
     );

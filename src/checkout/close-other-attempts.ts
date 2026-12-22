@@ -5,6 +5,7 @@ import {
   StripeConnectApiError,
   type StripeConnectApiService,
 } from '../connect/stripe-connect-api.service';
+import { MONEY_ALERTS_RUNBOOK } from '../observability/money-alert-fields';
 import type { PrismaService } from '../prisma.service';
 import { CLEARED_PAYMENT_SECRETS } from './admin-purchase.select';
 import { errorLabel } from './error-label';
@@ -19,6 +20,8 @@ import { isResourceMissing, PAYABLE_PI_STATUSES } from './subscription-plan';
 // - Only attempts of the same client, coach and package, started before the payment was recorded.
 //   A later attempt is a second buy.
 // - Stripe decides: a row ends only once Stripe says its payment can no longer charge.
+// - A close that Stripe answers with an error waits for the next sweep, and the pass goes on to the
+//   next payment. Only an outage ends a sweep: two payments in a row that Stripe cannot even read.
 // - Two payments that both went through are reported once, for a person to refund. No refund here.
 
 export const PAID_TWICE_CODE = 'ONE_TIME_PAID_TWICE';
@@ -33,9 +36,14 @@ const OPEN_WEB = ['pending', 'failed', 'conversion_failed_terminal'];
 const ATTEMPTS_PER_PAYMENT = 20;
 
 /**
- * How long the sweep retries. Longer than the 24 hours Stripe keeps an answer for an idempotency
- * key, so a saved error is not the last word.
+ * How long one key is used for a close. Stripe keeps its first answer to a key for at least 24
+ * hours, a 500 included, so each sweep (every 15 minutes) asks under a new one. Asking twice does
+ * no harm: Stripe refuses to cancel or expire a payment that has already ended.
  */
+const CLOSE_KEY_BUCKET_MS = 15 * 60 * 1000;
+/** Payments in a row that Stripe or our database could not read: an outage, so the sweep ends. */
+const OUTAGE_AFTER = 2;
+/** How long the sweep retries. */
 const RETRY_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 const PAYMENTS_PER_SWEEP = 200;
 
@@ -45,12 +53,23 @@ interface Deps {
   logger: Logger;
 }
 
+/** Which table an id belongs to: a purchase, or a web pay page row. */
+type PaymentKind = 'purchase' | 'web_checkout';
+
 /** An open payment of the same buy, wherever it was started. */
 interface Attempt {
   id: string;
+  kind: PaymentKind;
   /** Stripe's id: a hosted checkout (cs_) or a PaymentIntent. */
   ref: string;
   end: () => Promise<unknown>;
+}
+
+/** One run over the payments: when it must end, and the failures in a row that end it early. */
+interface Pass {
+  deadlineAt?: number;
+  outageAfter: number;
+  unread: number;
 }
 
 type StripeSays = 'payable' | 'ended' | 'paid' | 'wait';
@@ -59,7 +78,8 @@ const isHosted = (ref: string) => ref.startsWith('cs_');
 /** Stripe answered about this one payment: the next one can still be asked. Anything else is an outage. */
 const isAnswer = (err: unknown) =>
   err instanceof StripeConnectApiError && [400, 402, 404, 409].includes(err.httpStatus);
-const isPast = (deadlineAt?: number) => deadlineAt !== undefined && Date.now() >= deadlineAt;
+const isOver = ({ deadlineAt, outageAfter, unread }: Pass) =>
+  unread >= outageAfter || (deadlineAt !== undefined && Date.now() >= deadlineAt);
 
 async function read(stripe: StripeConnectApiService, ref: string): Promise<StripeSays> {
   if (isHosted(ref)) {
@@ -76,21 +96,26 @@ async function read(stripe: StripeConnectApiService, ref: string): Promise<Strip
 
 /**
  * End one payment at Stripe and say where it stands. It is read first, so Stripe is asked to
- * cancel only a payment it can cancel (it saves a refusal under the key). A refused or lost
- * cancel is read again. A payment Stripe does not know can never charge.
+ * cancel only a payment it can cancel. A refused or lost cancel is read again: still 'payable'
+ * is a failed close, for the next sweep. A payment Stripe does not know can never charge.
  */
-async function endAtStripe(stripe: StripeConnectApiService, a: Attempt): Promise<StripeSays> {
+async function endAtStripe(
+  stripe: StripeConnectApiService,
+  a: Attempt,
+  failed: (err: unknown) => void,
+): Promise<StripeSays> {
   try {
     const before = await read(stripe, a.ref);
     if (before !== 'payable') return before;
-    const key = `close-attempt-${a.id}`;
+    const bucket = Math.floor(Date.now() / CLOSE_KEY_BUCKET_MS);
+    const key = `close-attempt-${a.id}-t${bucket}`;
     try {
       if (isHosted(a.ref)) await stripe.expireCheckoutSession(a.ref, key);
       else await stripe.cancelPaymentIntent(a.ref, key);
       return 'ended';
     } catch (err) {
       const after = await read(stripe, a.ref);
-      if (after === 'payable') throw err;
+      if (after === 'payable') failed(err);
       return after;
     }
   } catch (err) {
@@ -100,18 +125,25 @@ async function endAtStripe(stripe: StripeConnectApiService, a: Attempt): Promise
 }
 
 /** The paid purchase as an attempt: a web purchase is started by its web checkout row. */
-async function startOf(prisma: PrismaService, paid: ClientPurchase) {
+async function startOf(
+  prisma: PrismaService,
+  paid: ClientPurchase,
+): Promise<{ id: string; kind: PaymentKind; created_at: Date }> {
   if (paid.stripe_checkout_session_id.startsWith('guest_pi_') && paid.stripe_payment_intent_id) {
     const web = await prisma.guestCheckout.findUnique({
       where: { stripe_payment_intent_id: paid.stripe_payment_intent_id },
       select: { id: true, created_at: true },
     });
-    if (web) return web;
+    if (web) return { ...web, kind: 'web_checkout' };
   }
-  return { id: paid.id, created_at: paid.created_at };
+  return { id: paid.id, kind: 'purchase', created_at: paid.created_at };
 }
 
-async function reportPaidTwice(deps: Deps, purchaseId: string, paidTwiceId: string): Promise<void> {
+async function reportPaidTwice(
+  deps: Deps,
+  purchaseId: string,
+  { id: paidTwiceId, kind }: Pick<Attempt, 'id' | 'kind'>,
+): Promise<void> {
   const claimed = await deps.prisma.dripResolverMarker.createMany({
     data: [{ purpose: PAID_TWICE_MARKER, purchase_id: paidTwiceId, content_id: '-' }],
     skipDuplicates: true,
@@ -124,7 +156,12 @@ async function reportPaidTwice(deps: Deps, purchaseId: string, paidTwiceId: stri
     level: 'error',
     fingerprint: ['one-time-paid-twice', paidTwiceId],
     tags: { code: PAID_TWICE_CODE },
-    extra: { purchase_id: purchaseId, paid_twice_id: paidTwiceId },
+    extra: {
+      purchase_id: purchaseId,
+      paid_twice_id: paidTwiceId,
+      paid_twice_kind: kind,
+      runbook: MONEY_ALERTS_RUNBOOK,
+    },
   });
 }
 
@@ -156,8 +193,9 @@ async function reportOverlappingPayments(
   for (const other of others) {
     const gap = other.created_at.getTime() - recordedAt.getTime();
     const otherIsLater = gap > 0 || (gap === 0 && other.purchase_id > paid.id);
-    if (otherIsLater) await reportPaidTwice(deps, paid.id, other.purchase_id);
-    else await reportPaidTwice(deps, other.purchase_id, start.id);
+    const otherPurchase = { id: other.purchase_id, kind: 'purchase' as const };
+    if (otherIsLater) await reportPaidTwice(deps, paid.id, otherPurchase);
+    else await reportPaidTwice(deps, other.purchase_id, start);
   }
 }
 
@@ -197,7 +235,7 @@ async function openPurchases(
         },
         data: { status: 'expired', entitlement_active: false, ...CLEARED_PAYMENT_SECRETS },
       });
-    return [{ id: row.id, ref, end }];
+    return [{ id: row.id, kind: 'purchase', ref, end }];
   });
 }
 
@@ -232,6 +270,7 @@ async function openWebPayments(
   });
   return rows.map(({ id, stripe_payment_intent_id: ref }) => ({
     id,
+    kind: 'web_checkout',
     ref,
     end: () =>
       prisma.guestCheckout.updateMany({
@@ -243,21 +282,21 @@ async function openWebPayments(
 
 /**
  * Close the other open payments of a one-time purchase that was just recorded paid. Never throws.
- * Returns false when Stripe or the database did not answer, so a sweep stops there.
+ * Right after a payment Stripe waits for our answer, so there the first unread payment ends the
+ * close and the sweep does the rest.
  */
 export async function closeOtherAttempts(
   deps: Deps,
   paid: ClientPurchase,
-  deadlineAt?: number,
-): Promise<boolean> {
-  if (paid.status !== 'paid' || paid.billing_type !== 'one_time') return true;
-  if (paid.stripe_subscription_id || !(paid.amount_cents > 0)) return true;
+  pass: Pass = { outageAfter: 1, unread: 0 },
+): Promise<void> {
+  if (paid.status !== 'paid' || paid.billing_type !== 'one_time') return;
+  if (paid.stripe_subscription_id || !(paid.amount_cents > 0)) return;
   const { prisma, stripe, logger } = deps;
   const deferred = (attempt: string, err: unknown) =>
     logger.warn(
       `${DEFERRED_CODE} purchase=${paid.id} attempt=${attempt} reason=${errorLabel(err)}; the settlement sweep retries`,
     );
-  let at = 'none';
   try {
     // The activation writes this row in the payment's own transaction; updated_at moves later.
     const activation = await prisma.purchaseFanout.findUnique({
@@ -271,21 +310,20 @@ export async function closeOtherAttempts(
       ...(await openWebPayments(prisma, paid, recordedAt)),
     ];
     for (const attempt of attempts) {
-      if (isPast(deadlineAt)) return true;
-      at = attempt.id;
+      if (isOver(pass)) return;
       try {
-        const says = await endAtStripe(stripe, attempt);
+        const says = await endAtStripe(stripe, attempt, (err) => deferred(attempt.id, err));
+        pass.unread = 0;
         if (says === 'ended') await attempt.end();
-        else if (says === 'paid') await reportPaidTwice(deps, paid.id, attempt.id);
+        else if (says === 'paid') await reportPaidTwice(deps, paid.id, attempt);
       } catch (err) {
-        if (!isAnswer(err)) throw err;
-        deferred(at, err);
+        pass.unread = isAnswer(err) ? 0 : pass.unread + 1;
+        deferred(attempt.id, err);
       }
     }
-    return true;
   } catch (err) {
-    deferred(at, err);
-    return false;
+    pass.unread += 1;
+    deferred('none', err);
   }
 }
 
@@ -295,7 +333,8 @@ export async function retryCloseOtherAttempts(
   now: Date,
   deadlineAt?: number,
 ): Promise<void> {
-  if (isPast(deadlineAt)) return;
+  const pass: Pass = { deadlineAt, outageAfter: OUTAGE_AFTER, unread: 0 };
+  if (isOver(pass)) return;
   try {
     const recent = await deps.prisma.purchaseFanout.findMany({
       where: {
@@ -312,8 +351,8 @@ export async function retryCloseOtherAttempts(
       take: PAYMENTS_PER_SWEEP,
     });
     for (const { purchase } of recent) {
-      if (isPast(deadlineAt)) return;
-      if (!(await closeOtherAttempts(deps, purchase, deadlineAt))) return;
+      if (isOver(pass)) return;
+      await closeOtherAttempts(deps, purchase, pass);
     }
   } catch (err) {
     deps.logger.warn(`${DEFERRED_CODE} sweep reason=${errorLabel(err)}; the next run retries`);

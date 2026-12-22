@@ -2,7 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { AuthModule } from '../../auth/auth.module';
 import { MessagingModule } from '../../messaging/messaging.module';
 import { NotificationsModule } from '../../notifications/notifications.module';
-// AIB-NAMES-127 — the workout builder reads catalog names for rows outside the seed library (cached ExerciseDB read).
+// AIB-NAMES-127 — the workout builder reads names for saved rows that hold an old outside id (one live read each, nothing kept).
 import { ExerciseLibraryModule } from '../../exercise-library/exercise-library.module';
 import { MacrosModule } from '../../macros/macros.module';
 import { AiGatewayController } from './ai-gateway.controller';

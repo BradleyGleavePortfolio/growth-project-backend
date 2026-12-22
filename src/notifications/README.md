@@ -1,5 +1,9 @@
 # Notifications Module
 
+<!-- Tests read rows of these tables by their exact text, so Prettier must not reflow this file. -->
+
+<!-- prettier-ignore-start -->
+
 The notifications module holds the in-app notification inbox, push delivery, the email digests and per-user channel preferences. Most senders go through it: an emitter in `emitters/`, `NotificationsService.createNotification` or `NotificationsService.sendPush`, so the per-kind switches, Mute all and push quiet hours are applied there. A few senders write `Notification` rows with Prisma themselves (`checkout/plan-renewal/switch-tell.ts`, `onboarding/onboarding.service.ts`, `onboarding/flagged-join-alert.ts`, `community/safety/community-moderation-notices.ts`, `ai/gateway/materialisers/send-notification.materialiser.ts`, `nudges/coach-nudge-send.ts`), so the `createNotification` gate does not run for those rows.
 Pushes sent with `NotificationsService.pushToUser` skip the `createNotification` gate too: it reads no preference itself and
 puts the push, with the sender's whole words, on the `PushDeliveryService` outbox with the route its caller names (Mute all alone
@@ -173,7 +177,7 @@ endpoints take the user from the signed token instead.
 | `NotificationDigestLog`   | `id, user_id, digest_kind, window_date, status, sent_at, error, created_at` | Idempotency guard. Unique on `(user_id, digest_kind, window_date)`. Status is `sending`, then `sent` or `failed`. |
 | `NotificationPreferences` | `user_id, muted, milestone_push, …`                                         | Per-user settings: `_inapp`, `_push` and `_email` flags for most setting families (`workout_reminder` has only `_inapp` and `_push`, `plan_renewal` only `_push`), `muted` (Mute all), the older `*_enabled` reminder switches, `new_client_alerts`, `quiet_hours_start` / `quiet_hours_end` and the time zone. |
 
-`Notification.body` is capped to 160 chars by `NotificationsService.createNotification`, except when the sender passes `sender_words: true` (only two senders: the daily money check, `checkout/reconciliation-daily.cron.ts`, so the inbox row holds the same whole words as its push; and a coach's held-for-refund notice, `storefront/guest-checkout.service.ts` holdForRefund, whose package name runs to 120 characters before its closing words; the option is not stored). The emitters set `Notification.deep_link` with the `tgp://` scheme so the mobile app routes to the right screen.
+`Notification.body` is capped to 160 chars by `NotificationsService.createNotification`, except when the sender passes `sender_words: true` (only these senders: the daily money check, `checkout/reconciliation-daily.cron.ts`, so the inbox row holds the same whole words as its push; and a coach's held-for-refund notice, `storefront/guest-checkout.service.ts` holdForRefund, whose package name runs to 120 characters before its closing words; and the two coach alerts for a dispute or inquiry, `checkout/refund-dispute-handler.service.ts` upsertDispute and `storefront/guest-checkout.service.ts` handleDisputeOpened, whose words come from `checkout/dispute-notice-copy.ts`; the option is not stored). The emitters set `Notification.deep_link` with the `tgp://` scheme so the mobile app routes to the right screen.
 
 ---
 
@@ -276,3 +280,5 @@ urgent, and every `booking_*` kind. `pushToUser` pushes go through this outbox t
 - Add `GET /notifications/digest-log` (owner-only) to inspect send history for debugging.
 - Migrate digest cron to `SchedulerRegistry` dynamic registration so schedules can be changed at runtime without a redeploy.
 - Fill the coach digest's Recent wins section (`_buildCoachDigestData` always passes `recentWins: []`).
+
+<!-- prettier-ignore-end -->

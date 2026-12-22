@@ -31,17 +31,32 @@
 //
 // Seen live on b#1267: its body names an older head's cancelled ci.yml run and
 // the newer head's run that went on to completion.
+//
+// CI-OPTIONAL-BE: the five checks that are not required live in
+// optional-checks.yml and run once per pull request, when it is ready, not on
+// every push to it. The second describe below pins which checks each event
+// starts in both files, and that the release gate does not see the new file.
 
-import { readdirSync, readFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { load as parseYaml } from 'js-yaml';
+import { tmpdir } from 'os';
 import { join } from 'path';
 
 const ROOT = join(__dirname, '..', '..');
 const DIR = join(ROOT, '.github', 'workflows');
 
-type Job = { name?: string; if?: unknown; strategy?: { matrix?: Record<string, unknown> } };
+type Step = { name?: string; uses?: string; run?: string };
+type Job = {
+  name?: string;
+  if?: unknown;
+  strategy?: { matrix?: Record<string, unknown> };
+  steps?: Step[];
+  [key: string]: unknown;
+};
 type Workflow = {
   name?: string;
+  permissions?: unknown;
   on?: unknown;
   true?: unknown; // a YAML 1.1 reader may turn a bare `on:` key into true
   concurrency?: unknown;
@@ -52,7 +67,7 @@ const CANCEL_ON_PR = "${{ github.event_name == 'pull_request' }}";
 const prGroup = (prefix: string) =>
   `${prefix}\${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}`;
 
-/** The three workflows this change groups, with their exact blocks. */
+/** The workflows that carry the per-PR block, with their exact blocks. */
 const SUPERSEDED: Record<string, { group: string; cancel: string }> = {
   'ci.yml': { group: prGroup('ci-pr-'), cancel: CANCEL_ON_PR },
   'codeql.yml': { group: prGroup('codeql-pr-'), cancel: CANCEL_ON_PR },
@@ -61,6 +76,7 @@ const SUPERSEDED: Record<string, { group: string; cancel: string }> = {
       "pr-size-${{ github.event_name == 'pull_request' && github.event.action != 'edited' && github.event.pull_request.number || github.run_id }}",
     cancel: CANCEL_ON_PR,
   },
+  'optional-checks.yml': { group: prGroup('optional-checks-pr-'), cancel: CANCEL_ON_PR },
 };
 
 /** Workflows that already had a group at 27be6474, pinned as they are. */
@@ -194,13 +210,13 @@ function cancelValue(raw: unknown, ctx: Context): boolean {
   return v !== null && v !== false && v !== 0 && v !== '';
 }
 
-const prRun = (runId: string, pr: number, action: string): Context => ({
+const prRun = (runId: string, pr: number, action: string, draft = false): Context => ({
   github: {
     event_name: 'pull_request',
     run_id: runId,
     ref: `refs/pull/${pr}/merge`,
     head_ref: 'feature/x',
-    event: { action, pull_request: { number: pr } },
+    event: { action, pull_request: { number: pr, draft } },
   },
 });
 const otherRun = (runId: string, event: string): Context => ({
@@ -253,7 +269,7 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
     expect(prWorkflows.filter((f) => !block(readWorkflow(f)))).toEqual([]);
   });
 
-  it('ci.yml, codeql.yml and pr-size-labeler.yml carry exactly the per-PR block', () => {
+  it('ci.yml, codeql.yml, pr-size-labeler.yml and optional-checks.yml carry exactly the per-PR block', () => {
     const got = Object.fromEntries(
       Object.keys(SUPERSEDED).map((f) => {
         const b = block(readWorkflow(f));
@@ -371,8 +387,6 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
         ['rls-live-tests', null, null],
         ['community-live-tests', null, null],
         ['mwb-3-live-tests', null, null],
-        ['speed-test', 'Speed test, 45 clients (not required)', null],
-        ['all-switches-on', 'All switches on (not required) (${{ matrix.shard }}/4)', null],
       ],
     });
     expect(shape('codeql.yml')).toEqual({
@@ -421,5 +435,286 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
     ).toBe(true);
     expect(evaluate("!(github.event.action != 'edited')", prRun('8', 1, 'edited'))).toBe(true);
     expect(evaluate('github.event.pull_request.number || github.run_id', push)).toBe('7');
+  });
+});
+
+// ---- the five checks that are not required (CI-OPTIONAL-BE) ------------------
+
+const OPTIONAL = 'optional-checks.yml';
+const REQUIRED_IN_CI = [
+  'build-and-test',
+  'rls-floor-guard',
+  'rls-live-tests',
+  'community-live-tests',
+  'mwb-3-live-tests',
+];
+const NOT_REQUIRED = [
+  'Speed test, 45 clients (not required)',
+  'All switches on (not required) (1/4)',
+  'All switches on (not required) (2/4)',
+  'All switches on (not required) (3/4)',
+  'All switches on (not required) (4/4)',
+];
+
+/** The check names of one job: its name or id, once per value of a one-key matrix. */
+function checkNames(id: string, job: Job): string[] {
+  const base = job.name ?? id;
+  const [dim] = Object.entries(job.strategy?.matrix ?? {});
+  if (!dim) return [base];
+  return (dim[1] as unknown[]).map((v) =>
+    base.includes('${{') ? base.replace(`\${{ matrix.${dim[0]} }}`, String(v)) : `${base} (${v})`,
+  );
+}
+const allChecks = (f: string) =>
+  Object.entries(readWorkflow(f).jobs ?? {}).flatMap(([id, j]) => checkNames(id, j));
+
+type Event = { event: string; action?: string; draft?: boolean; branch?: string };
+
+/** The checks that take a machine for one event: the trigger first, then each job's if:. */
+function starts(f: string, e: Event): string[] {
+  if (!workflowFiles().includes(f)) return []; // a file that is not there starts nothing
+  const wf = readWorkflow(f);
+  const on = triggers(wf);
+  if (!(e.event in on)) return [];
+  const branches = (on[e.event] as { branches?: string[] } | null)?.branches;
+  if (e.event === 'push' && branches && !branches.includes(e.branch ?? 'main')) return [];
+  if (e.event === 'pull_request' && !prActions(wf).includes(e.action ?? '')) return [];
+  const ctx =
+    e.event === 'pull_request'
+      ? prRun('5001', 42, e.action ?? '', e.draft)
+      : otherRun('5001', e.event);
+  return Object.entries(wf.jobs ?? {})
+    .filter(
+      ([, j]) =>
+        j.if === undefined ||
+        cancelValue(`\${{ ${String(j.if).replace(/^\$\{\{|\}\}$/g, '')} }}`, ctx),
+    )
+    .flatMap(([id, j]) => checkNames(id, j));
+}
+
+/** The names in scripts/setup-branch-protection.sh's REQUIRED_CHECKS=( ... ) block. */
+function requiredOnMain(): string[] {
+  const sh = readFileSync(join(ROOT, 'scripts', 'setup-branch-protection.sh'), 'utf8');
+  const block = sh.split('\nREQUIRED_CHECKS=(\n')[1].split('\n)\n')[0];
+  return [...block.matchAll(/^ {2}"([^"]+)"$/gm)].map((m) => m[1]);
+}
+
+describe('the five checks that are not required run once, when a pull request is ready (CI-OPTIONAL-BE)', () => {
+  const pr = (action: string, draft: boolean): Event => ({ event: 'pull_request', action, draft });
+  it.each<[string, Event, string[], string[]]>([
+    ['a draft PR is opened', pr('opened', true), REQUIRED_IN_CI, []],
+    ['a draft PR gets a new push', pr('synchronize', true), REQUIRED_IN_CI, []],
+    ['a draft PR is reopened', pr('reopened', true), REQUIRED_IN_CI, []],
+    ['a PR is marked ready for review', pr('ready_for_review', false), [], NOT_REQUIRED],
+    ['a ready PR gets a new push', pr('synchronize', false), REQUIRED_IN_CI, []],
+    ['a PR is opened ready', pr('opened', false), REQUIRED_IN_CI, NOT_REQUIRED],
+    ['a ready PR is reopened', pr('reopened', false), REQUIRED_IN_CI, NOT_REQUIRED],
+    ['a ready PR goes back to draft', pr('converted_to_draft', true), [], []],
+    ['a push to main', { event: 'push' }, REQUIRED_IN_CI, NOT_REQUIRED],
+    ['a push to another branch', { event: 'push', branch: 'feature/x' }, [], []],
+    ['a run by hand', { event: 'workflow_dispatch' }, REQUIRED_IN_CI, NOT_REQUIRED],
+  ])('%s: exactly these checks start', (_what, event, required, optional) => {
+    expect({ ci: starts('ci.yml', event), optional: starts(OPTIONAL, event) }).toEqual({
+      ci: required,
+      optional,
+    });
+  });
+
+  it('optional-checks.yml has these triggers and no others', () => {
+    expect(triggers(readWorkflow(OPTIONAL))).toEqual({
+      pull_request: { types: ['opened', 'reopened', 'ready_for_review'] },
+      push: { branches: ['main'] },
+      workflow_dispatch: null,
+    });
+  });
+
+  it('the two jobs moved as they were: id, name, runner, limit, services, matrix and steps; the draft rule is the one thing new', () => {
+    const wf = readWorkflow(OPTIONAL);
+    const NOT_DRAFT = "github.event_name != 'pull_request' || !github.event.pull_request.draft";
+    const setup = ['actions/checkout@v6', 'actions/setup-node@v6', 'Install dependencies'];
+    const shape = Object.entries(wf.jobs ?? {}).map(
+      ([id, { env: _env, services, steps, ...j }]) => {
+        void _env;
+        return {
+          id,
+          ...j,
+          services: Object.values(services as Record<string, { image: string }>).map(
+            (v) => v.image,
+          ),
+          steps: steps?.map((x) => x.name ?? x.uses),
+          last: steps?.[steps.length - 1]?.run,
+        };
+      },
+    );
+    expect({ name: wf.name, shape }).toEqual({
+      name: 'Optional checks',
+      shape: [
+        {
+          id: 'speed-test',
+          if: NOT_DRAFT,
+          name: 'Speed test, 45 clients (not required)',
+          'runs-on': 'ubuntu-latest',
+          'continue-on-error': true,
+          'timeout-minutes': 30,
+          services: ['postgres:15'],
+          steps: [
+            ...setup,
+            'Generate Prisma client',
+            'Install postgresql-client',
+            'Bootstrap Supabase-equivalent environment (CI only)',
+            'Apply all migrations (prisma migrate deploy)',
+            "Time the coach's six busiest screens (45 clients x 90 days)",
+          ],
+          last: 'npx jest test/speed/coach-busy-reads.speed.spec.ts --runInBand --testTimeout=120000',
+        },
+        {
+          id: 'all-switches-on',
+          if: NOT_DRAFT,
+          name: 'All switches on (not required) (${{ matrix.shard }}/4)',
+          'runs-on': 'ubuntu-latest',
+          'continue-on-error': true,
+          'timeout-minutes': 30,
+          strategy: { 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } },
+          services: ['redis:7-alpine'],
+          steps: [
+            ...setup,
+            'Generate Prisma client',
+            'Turn every FEATURE_* switch on',
+            'Test (shard ${{ matrix.shard }}/4, all switches on)',
+          ],
+          last: 'npm test -- --shard=${{ matrix.shard }}/4',
+        },
+      ],
+    });
+  });
+
+  it('every check ci.yml reports is required on main, and none that optional-checks.yml reports is', () => {
+    const required = requiredOnMain();
+    expect(required).toHaveLength(11);
+    expect(allChecks('ci.yml').filter((c) => !required.includes(c))).toEqual([]);
+    expect(allChecks(OPTIONAL)).toEqual(NOT_REQUIRED);
+    const taken = [...required, ...REQUIRED_IN_CI];
+    const ids = Object.keys(readWorkflow(OPTIONAL).jobs ?? {});
+    expect([...ids, ...allChecks(OPTIONAL)].filter((c) => taken.includes(c))).toEqual([]);
+  });
+
+  it('optional-checks.yml can only read the code, uses no secret, and runs only actions ci.yml runs', () => {
+    const wf = readWorkflow(OPTIONAL);
+    expect(wf.permissions).toEqual({ contents: 'read' });
+    for (const j of Object.values(wf.jobs ?? {})) expect(j.permissions).toBeUndefined();
+    expect(readFileSync(join(DIR, OPTIONAL), 'utf8')).not.toMatch(/\bsecrets\s*[.[]/);
+    const uses = (f: string) =>
+      Object.values(readWorkflow(f).jobs ?? {}).flatMap((j) =>
+        (j.steps ?? []).flatMap((x) => x.uses ?? []),
+      );
+    expect(uses(OPTIONAL).length).toBeGreaterThan(0);
+    expect(uses(OPTIONAL).filter((u) => !uses('ci.yml').includes(u))).toEqual([]);
+  });
+});
+
+describe('the release gate does not see optional-checks.yml (CI-OPTIONAL-BE)', () => {
+  const GH_REPO = 'acme/backend';
+  const SHA = 'c23b9d9f3fcc106b92c061ceb7d04d7ec53038d7';
+  const WF = '.github/workflows/';
+  /** The gate's own list: path, jobs. Read from the script, so a changed list is seen here. */
+  const gateList = () => {
+    const sh = readFileSync(join(ROOT, 'scripts', 'ci', 'release-evidence-gate.sh'), 'utf8');
+    const list = /^REQUIRED_WORKFLOWS="\$\{REQUIRED_WORKFLOWS:-(.*)\}"$/m.exec(sh)?.[1] ?? '';
+    return list.split(';').map((e) => [e.split('=')[0], e.slice(e.indexOf('=') + 1).split('|')]);
+  };
+
+  /** Runs the real gate over the main runs of one commit; returns the workflows it called OK and its output. */
+  function gate(extra: { path: string; status: string; conclusion: string | null }[]) {
+    const dir = mkdtempSync(join(tmpdir(), 'optional-gate-'));
+    try {
+      const serve = (path: string, body: unknown) =>
+        writeFileSync(
+          join(
+            dir,
+            path.replace(/[/?&=]/g, (c) => ({ '/': '__', '?': '_Q_', '&': '_A_' })[c] ?? '_E_'),
+          ),
+          JSON.stringify(body),
+        );
+      const run = (
+        id: number,
+        path: string,
+        status = 'completed',
+        conclusion: unknown = 'success',
+      ) => ({
+        ...{ id, run_number: id, path, status, conclusion, head_sha: SHA, head_branch: 'main' },
+        ...{ event: 'push', html_url: 'https://example.com/run' },
+        ...{ repository: { full_name: GH_REPO }, head_repository: { full_name: GH_REPO } },
+      });
+      const green = gateList().map(([path], i) => run(i + 1, path as string));
+      const added = extra.map((e, i) => run(90 + i, e.path, e.status, e.conclusion));
+      serve(`repos/${GH_REPO}/actions/runs?head_sha=${SHA}&per_page=100`, {
+        workflow_runs: [...added, ...green],
+      });
+      gateList().forEach(([, names], i) =>
+        serve(`repos/${GH_REPO}/actions/runs/${i + 1}/jobs?per_page=100`, {
+          jobs: (names as string[]).map((name) => ({
+            name,
+            status: 'completed',
+            conclusion: 'success',
+          })),
+        }),
+      );
+      const fake = join(ROOT, 'test', 'ci', 'fixtures', 'fake-gh.sh');
+      writeFileSync(join(dir, 'gh'), `#!/usr/bin/env bash\nexec bash "${fake}" "$@"\n`);
+      chmodSync(join(dir, 'gh'), 0o755);
+      const r = spawnSync('bash', [join(ROOT, 'scripts', 'ci', 'release-evidence-gate.sh')], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${dir}:${process.env.PATH ?? ''}`,
+          FAKE_GH_DIR: dir,
+          GH_REPO,
+          RELEASE_SHA: SHA,
+          DISPATCH_SHA: SHA,
+          OUT_DIR: join(dir, 'out'),
+        },
+      });
+      const out = `${r.stdout}\n${r.stderr}`;
+      return { ok: [...out.matchAll(/gate: OK (\.github\S+) run/g)].map((m) => m[1]), out };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('its list names only checks ci.yml still reports, and never optional-checks.yml', () => {
+    const list = Object.fromEntries(gateList()) as Record<string, string[]>;
+    expect(Object.keys(list)).toEqual(
+      ['ci.yml', 'codeql.yml', 'sbom.yml', 'dependency-audit.yml'].map((f) => WF + f),
+    );
+    expect(list[`${WF}ci.yml`].filter((c) => !allChecks('ci.yml').includes(c))).toEqual([]);
+  });
+
+  it('a red, running, cancelled or missing optional run on main stops nothing', () => {
+    const passed = gateList().map(([path]) => path);
+    const optional = (status: string, conclusion: string | null) => [
+      { path: WF + OPTIONAL, status, conclusion },
+    ];
+    for (const extra of [
+      [],
+      optional('completed', 'success'),
+      optional('completed', 'failure'),
+      optional('completed', 'cancelled'),
+      optional('in_progress', null),
+      optional('queued', null),
+    ]) {
+      // Every run check passed; the next thing it reads is the CodeQL analysis, not served here.
+      const { ok, out } = gate(extra);
+      expect([extra, ok]).toEqual([extra, passed]);
+      expect(out).toMatch(/API read failed for repos\/acme\/backend\/code-scanning\/analyses/);
+    }
+  });
+
+  it('a newer green optional run never hides a red or running ci.yml run', () => {
+    const green = { path: WF + OPTIONAL, status: 'completed', conclusion: 'success' };
+    const red = gate([{ path: `${WF}ci.yml`, status: 'completed', conclusion: 'failure' }, green]);
+    expect(red.ok).toEqual([]);
+    expect(red.out).toMatch(/newest \.github\/workflows\/ci\.yml run #90 .* concluded 'failure'/);
+    const going = gate([{ path: `${WF}ci.yml`, status: 'in_progress', conclusion: null }, green]);
+    expect(going.ok).toEqual([]);
+    expect(going.out).toMatch(/run #90 .* is 'in_progress', not completed/);
   });
 });
