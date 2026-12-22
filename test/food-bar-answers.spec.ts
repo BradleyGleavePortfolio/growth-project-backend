@@ -23,6 +23,9 @@ const CLIENT = 'food-search-test/1.0';
 /** The fields of an Open Food Facts product that hold the user names of the people who edited its page. */
 const PEOPLE =
   /^(creator|uploader|userid|last_(editor|modified_by|checker)|(editors|checkers|correctors|informers|photographers|weight?ers|teams)(_tags)?)$/;
+/** A post code behind its state, a phone number or an e-mail address, as a label prints its maker's. */
+const ADDRESS =
+  /\b[A-Z]{2},? \d{5}(-\d{4})?\b|\b(1[ .-])?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b|[\w.]+@[\w-]+\.\w/i;
 
 interface Refusal {
   url: string;
@@ -52,6 +55,10 @@ const refusals = (rows: Row[], url: string) => [
     rows.flatMap((r) => (r.not_saved ?? []).filter((n) => n.url === url).map((n) => n.at)),
   ),
 ];
+function texts(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  return value !== null && typeof value === 'object' ? Object.values(value).flatMap(texts) : [];
+}
 function peopleFields(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(peopleFields);
   if (value === null || typeof value !== 'object') return [];
@@ -85,7 +92,7 @@ describe('the food bar: its saved answers', () => {
     expect(urls.filter((u) => calls(u) > 2)).toEqual([]);
   });
 
-  it('holds no name of a person in the answers saved since 2026-12-22, and none was asked for in the name of one', () => {
+  it('holds no name of a person and no address in the answers saved since 2026-12-22, and none was asked for in the name of one', () => {
     const added = Object.entries(answers).filter(
       ([url, a]) => url.startsWith(OFF) && a.recorded_at >= '2026-12-22',
     );
@@ -93,6 +100,7 @@ describe('the food bar: its saved answers', () => {
     for (const [url, a] of added) {
       expect([url, a.request_headers]).toEqual([url, { 'User-Agent': CLIENT }]);
       expect([url, peopleFields(bodyOf(BAR, a))]).toEqual([url, []]);
+      expect([url, texts(bodyOf(BAR, a)).filter((t) => ADDRESS.test(t))]).toEqual([url, []]);
     }
   });
 });
@@ -119,6 +127,9 @@ describe('bar/record.py off', () => {
     last_editor: 'someone',
     editors_tags: ['someone'],
     images: { front: { rev: 3, uploader: 'someone' } },
+    ingredients_text: 'Milk. Made for Maker, Springfield, IL 62701, 1 800 555-0100',
+    ingredients_text_fr: 'Lait. Maker, Springfield, IL 62701',
+    ingredients: [{ id: 'en:milk', text: 'Milk' }],
   };
   let home: string;
   let bar: string;
@@ -212,11 +223,12 @@ exit \${end:-0}
     expect(lines('called')).toEqual(asked);
   });
 
-  it('saves the food facts of an answer and leaves out the names of the people who edited the page', () => {
+  it('saves the food facts of an answer and leaves out who edited the page and the text read off the label', () => {
     const { answers } = record([row('answers now', 'answers')]);
     const body = bodyOf(bar, answers[url('answers')]) as { products: unknown[] };
-    const { creator: _c, last_editor: _l, editors_tags: _e, ...facts } = product;
-    expect(body).toEqual({ count: 1, products: [{ ...facts, images: { front: { rev: 3 } } }] });
+    const { code, product_name, brands, nutriments } = product;
+    const facts = { code, product_name, brands, nutriments, images: { front: { rev: 3 } } };
+    expect(body).toEqual({ count: 1, products: [facts] });
   });
 
   it('stops at a 429', () => {
