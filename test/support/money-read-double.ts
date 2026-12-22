@@ -98,6 +98,21 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
         (db.state.teamSubCoachAssignment ?? []).filter((s) => s.sub_coach_id === r.id),
     },
   },
+  // COACH-NET-BE: a recovery names its sale through its settlement.
+  payeeRecovery: {
+    settlement: {
+      model: 'chargeSettlement',
+      many: false,
+      resolve: (r, db) => (db.state.chargeSettlement ?? []).filter((x) => x.id === r.settlement_id),
+    },
+  },
+  chargeSettlement: {
+    purchase: {
+      model: 'clientPurchase',
+      many: false,
+      resolve: (r, db) => (db.state.clientPurchase ?? []).filter((p) => p.id === r.purchase_id),
+    },
+  },
   splitLedgerEntry: {
     purchase: {
       model: 'clientPurchase',
@@ -221,5 +236,7 @@ export function moneyReadPrisma(db: StatefulPrisma) {
     // CONTRACT-1: whether a client is still on the coach's roster.
     user: { findMany: many('user') },
     subCoachAssignment: { findMany: many('subCoachAssignment') },
+    // COACH-NET-BE: present only when the store has the table (the null rule of a server without it).
+    ...(db.state.payeeRecovery ? { payeeRecovery: { findMany: many('payeeRecovery') } } : {}),
   };
 }

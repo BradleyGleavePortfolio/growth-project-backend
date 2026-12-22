@@ -10,6 +10,7 @@ import {
   type DeferredSplitTask,
 } from '../checkout/checkout-webhook-handler.service';
 import { CoachAiCreditPackService } from '../ai-credits/coach-ai-credit-pack.service';
+import { payoutReason } from '../coach-connect/coach-connect.service';
 import { ConnectService } from '../connect/connect.service';
 import { EmailService } from '../email/email.service';
 import { EmailTemplateKey } from '../email/email.types';
@@ -1619,11 +1620,15 @@ export class BillingService {
     }
     try {
       const dollars = (amountCents / 100).toFixed(2);
-      const verb = terminalStatus === 'canceled' ? 'was canceled' : 'failed';
+      const canceled = terminalStatus === 'canceled';
+      // PAY-WORDS-BE: a failed payout says why in the Money page's own words.
+      const why = canceled
+        ? failureReason && `Reason: ${failureReason}.`
+        : payoutReason('failed', null, payout.failure_code);
       await this.notifications.createNotification({
         user_id: coachId,
         kind: NotificationKind.COACH_ALERT,
-        body: `Bank payout ${verb}: $${dollars} did not reach your bank.${failureReason ? ` Reason: ${failureReason}.` : ''}`,
+        body: `Bank payout ${canceled ? 'was canceled' : 'failed'}: $${dollars} did not reach your bank.${why ? ` ${why}` : ''}`,
         payload: {
           event: event.type === 'payout.canceled' ? 'payout_canceled' : 'payout_failed',
           stripe_payout_id: payout.id,

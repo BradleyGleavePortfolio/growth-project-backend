@@ -128,6 +128,12 @@ fi
 #                        h4-readiness.yml and docs/runbooks/deploy-readiness.md);
 #                        adding it here would make the script require a check
 #                        the live configuration does not.
+#   optional-checks.yml (pull_request when opened, reopened or marked ready, no
+#                        paths): "Speed test, 45 clients (not required)" and
+#                        "All switches on (not required) (1/4)" to "(4/4)".
+#                        They do not run on a later push to the PR, so a
+#                        required one would stay PENDING there and block the
+#                        merge. A check must move to ci.yml before it is listed.
 #
 # NOT PR-ELIGIBLE — intentionally EXCLUDED from required checks:
 #   h4-readiness.yml    deploy-readiness-gate — runs ONLY on workflow_dispatch

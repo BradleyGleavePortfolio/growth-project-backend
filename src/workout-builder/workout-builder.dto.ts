@@ -77,7 +77,7 @@ export class UpdateWorkoutPlanDto {
 // ─── WorkoutPlanExercise ──────────────────────────────────────────────────────
 
 export class UpsertExerciseRowDto {
-  /** ExerciseDB external catalog id. */
+  /** `seed:<id>` from our exercise list, or an old outside id in a saved workout. */
   @IsString()
   @IsNotEmpty()
   exercise_external_id!: string;
@@ -261,7 +261,8 @@ export class CompleteAssignmentDto {
     name: 'completionPayloadShape',
     validator: {
       validate: completionPayloadShapeOk,
-      defaultMessage: () => 'completion_payload.exercises must be a list; swap_reason and skip_note are text of at most 500 characters',
+      defaultMessage: () =>
+        'completion_payload.exercises must be a list; swap_reason and skip_note are text of at most 500 characters',
     },
   })
   completion_payload?: Record<string, unknown>;
@@ -286,10 +287,15 @@ export const COACH_TEXT_MAX = 500;
 export function completionPayloadShapeOk(payload: unknown): boolean {
   const list = (payload as { exercises?: unknown } | null)?.exercises;
   if (list == null) return true;
-  return Array.isArray(list) && list.every((e) => ['swap_reason', 'skip_note'].every((k) => {
-    const v = (e as Record<string, unknown> | null)?.[k];
-    return v == null || (typeof v === 'string' && v.length <= COACH_TEXT_MAX);
-  }));
+  return (
+    Array.isArray(list) &&
+    list.every((e) =>
+      ['swap_reason', 'skip_note'].every((k) => {
+        const v = (e as Record<string, unknown> | null)?.[k];
+        return v == null || (typeof v === 'string' && v.length <= COACH_TEXT_MAX);
+      }),
+    )
+  );
 }
 
 /**
