@@ -373,13 +373,22 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
   // Dunning v2 takes the sale's lock before the handler runs and lets it go again. It is off here,
   // so that the two events really meet in the handler.
   describe('two events meet in the handler', () => {
-    beforeAll(() => void (process.env.FEATURE_DUNNING_V2 = 'false'));
-    afterAll(() => void (process.env.FEATURE_DUNNING_V2 = 'true'));
+    // Holds the row and looks at the locks on connections of its own: the events may need every
+    // connection of the server's pool (5 on a small machine).
+    let other: PrismaService;
+    beforeAll(() => {
+      process.env.FEATURE_DUNNING_V2 = 'false';
+      other = new PrismaService({ datasources: { db: { url: DB_URL } } });
+    });
+    afterAll(async () => {
+      process.env.FEATURE_DUNNING_V2 = 'true';
+      await other.$disconnect();
+    });
 
     /** Wait until `n` statements wait for a lock, for 2 seconds at most. */
     async function waiting(n: number, over = () => false) {
       for (let i = 0; i < 80 && !over(); i += 1) {
-        const [{ now }] = await prisma.$queryRaw<Array<{ now: number }>>`SELECT count(*)::int AS now
+        const [{ now }] = await other.$queryRaw<Array<{ now: number }>>`SELECT count(*)::int AS now
           FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
         if (now >= n) return;
         await new Promise((r) => setTimeout(r, 25));
@@ -392,7 +401,7 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       second: () => Promise<void>,
     ) {
       const running: Array<Promise<void>> = [];
-      await prisma.$transaction(
+      await other.$transaction(
         async (tx) => {
           await hold(tx);
           running.push(first());
