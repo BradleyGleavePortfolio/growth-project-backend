@@ -21,28 +21,28 @@ coach's own roster.
 
 ## Key files
 
-| File | What it owns |
-|---|---|
-| `coach.controller.ts` | `/coach/*` HTTP surface; class-level `@UseGuards(JwtAuthGuard, CoachGuard)` |
-| `coach.service.ts` | Roster filtering, timeline aggregation, alert rules, guidelines persistence |
-| `coach.module.ts` | Wires the controller and service; imports `AuthModule`, `NotificationsModule`, and `AdminModule` (via `forwardRef`) |
+| File                  | What it owns                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `coach.controller.ts` | `/coach/*` HTTP surface; class-level `@UseGuards(JwtAuthGuard, CoachGuard)`                                         |
+| `coach.service.ts`    | Roster filtering, timeline aggregation, alert rules, guidelines persistence                                         |
+| `coach.module.ts`     | Wires the controller and service; imports `AuthModule`, `NotificationsModule`, and `AdminModule` (via `forwardRef`) |
 
 ## Endpoints
 
-| Method | Path | Role gate | Request params | Response shape |
-|---|---|---|---|---|
-| `GET` | `/coach/dashboard` | coach / owner | — | Dashboard summary |
-| `GET` | `/coach/clients?status=active\|archived\|all` | coach / owner | `status` | Roster with profile blob |
-| `POST` | `/coach/clients/:id/archive` | coach / owner | `:id` | The client as `{ id, name, archived_at }` |
-| `POST` | `/coach/clients/:id/unarchive` | coach / owner | `:id` | The client as `{ id, name, archived_at }` |
-| `GET` | `/coach/clients/risk-board` | **coach / owner** | `?bucket=green\|amber\|red&cursor=ISO&limit=N` | `{ data: CoachRiskBoardRow[], next_cursor: string\|null, generated_at: string }` |
-| `GET` | `/coach/clients/:id/timeline?days=N` | coach / owner | `:id`, `days` | 90-day event stream; `client` is `{ id, name, archived_at }` |
-| `GET` | `/coach/clients/:id/summary?date=YYYY-MM-DD` | coach / owner | `:id`, `date` | One-day macro tally + 30-day weight |
-| `GET` | `/coach/clients/:id/week` | coach / owner | `:id` | This week's workout assignments, Monday to Sunday in the client's time zone: `{ week_start, today, shared, assignments: [{ id, day, scheduled_for, completed_at, skipped_at }] }`; 404 unless the client is the caller's now; `shared: false` and no rows when Workouts is not shared |
-| `GET` | `/coach/my-guidelines` | client (student; open to every client, #LEARN-LOCK op 1) | — | The signed-in client's guideline from their current coach: `{ description, created_at, updated_at }`, or an empty body when there is none (`client-guidelines.controller.ts`) |
-| `GET` | `/coach/guidelines/:client_id` | coach / owner | `:client_id` | Guideline coach has set on a client |
-| `POST` | `/coach/guidelines/:client_id` | coach / owner | `:client_id`, body | Upsert guideline |
-| `GET` | `/coach/alerts` | coach / owner | `?acknowledged=true\|false&limit=&before=` | Alert inbox |
+| Method | Path                                          | Role gate                                                | Request params                                 | Response shape                                                                                                                                                                                                                                                                        |
+| ------ | --------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/coach/dashboard`                            | coach / owner                                            | —                                              | Dashboard summary                                                                                                                                                                                                                                                                     |
+| `GET`  | `/coach/clients?status=active\|archived\|all` | coach / owner                                            | `status`                                       | Roster with profile blob                                                                                                                                                                                                                                                              |
+| `POST` | `/coach/clients/:id/archive`                  | coach / owner                                            | `:id`                                          | The client as `{ id, name, archived_at }`                                                                                                                                                                                                                                             |
+| `POST` | `/coach/clients/:id/unarchive`                | coach / owner                                            | `:id`                                          | The client as `{ id, name, archived_at }`                                                                                                                                                                                                                                             |
+| `GET`  | `/coach/clients/risk-board`                   | **coach / owner**                                        | `?bucket=green\|amber\|red&cursor=ISO&limit=N` | `{ data: CoachRiskBoardRow[], next_cursor: string\|null, generated_at: string }`                                                                                                                                                                                                      |
+| `GET`  | `/coach/clients/:id/timeline?days=N`          | coach / owner                                            | `:id`, `days`                                  | 90-day event stream; `client` is `{ id, name, archived_at }`                                                                                                                                                                                                                          |
+| `GET`  | `/coach/clients/:id/summary?date=YYYY-MM-DD`  | coach / owner                                            | `:id`, `date`                                  | One-day macro tally + 30-day weight                                                                                                                                                                                                                                                   |
+| `GET`  | `/coach/clients/:id/week`                     | coach / owner                                            | `:id`                                          | This week's workout assignments, Monday to Sunday in the client's time zone: `{ week_start, today, shared, assignments: [{ id, day, scheduled_for, completed_at, skipped_at }] }`; 404 unless the client is the caller's now; `shared: false` and no rows when Workouts is not shared |
+| `GET`  | `/coach/my-guidelines`                        | client (student; open to every client, #LEARN-LOCK op 1) | —                                              | The signed-in client's guideline from their current coach: `{ description, created_at, updated_at }`, or an empty body when there is none (`client-guidelines.controller.ts`)                                                                                                         |
+| `GET`  | `/coach/guidelines/:client_id`                | coach / owner                                            | `:client_id`                                   | Guideline coach has set on a client                                                                                                                                                                                                                                                   |
+| `POST` | `/coach/guidelines/:client_id`                | coach / owner                                            | `:client_id`, body                             | Upsert guideline                                                                                                                                                                                                                                                                      |
+| `GET`  | `/coach/alerts`                               | coach / owner                                            | `?acknowledged=true\|false&limit=&before=`     | Alert inbox                                                                                                                                                                                                                                                                           |
 
 ### `/coach/clients/risk-board` — detail
 
@@ -54,16 +54,16 @@ correctly and does not treat `risk-board` as a client id.
 
 ```ts
 {
-  user_id:       string;
-  name:          string;
-  email:         string;
-  risk_score:    null;          // always null — Phase 1E doctrine
-  success_score: null;          // always null — Phase 1E doctrine
-  bucket:        'green' | 'amber' | 'red';
-  computed_at:   Date;
+  user_id: string;
+  name: string;
+  email: string;
+  risk_score: null; // always null — Phase 1E doctrine
+  success_score: null; // always null — Phase 1E doctrine
+  bucket: 'green' | 'amber' | 'red';
+  computed_at: Date;
   factors_count: number;
   last_signal_at: string | null;
-  outcome_label:  string | null;
+  outcome_label: string | null;
 }
 ```
 
@@ -77,16 +77,16 @@ value from the previous page as `?cursor=` on the next request.
 
 ## Models touched
 
-| Model | Fields read | Fields written |
-|---|---|---|
-| `User` | `id`, `coach_id`, `role`, `name`, `email`, `deleted_at` | none |
-| `PtmPrediction` | `user_id`, `risk_score`, `success_score`, `computed_at`, `factors` | none |
-| `ClientSignal` | `user_id`, `recorded_at` (latest only) | none |
-| `ClientOutcome` | `outcome_type` | none |
-| `WeightLog` | `user_id`, `logged_at`, `weight_kg` | none |
-| `WorkoutSession` | `user_id`, `created_at` | none |
-| `CoachGuideline` | `coach_id`, `client_id`, `guidelines` | upserted by `postGuidelines` |
-| `CoachAlert` | `coach_id`, `client_id`, `alert_type`, `acknowledged_at` | see [Red Flag Alerts](#red-flag-alerts-phase-6b) |
+| Model            | Fields read                                                        | Fields written                                   |
+| ---------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
+| `User`           | `id`, `coach_id`, `role`, `name`, `email`, `deleted_at`            | none                                             |
+| `PtmPrediction`  | `user_id`, `risk_score`, `success_score`, `computed_at`, `factors` | none                                             |
+| `ClientSignal`   | `user_id`, `recorded_at` (latest only)                             | none                                             |
+| `ClientOutcome`  | `outcome_type`                                                     | none                                             |
+| `WeightLog`      | `user_id`, `logged_at`, `weight_kg`                                | none                                             |
+| `WorkoutSession` | `user_id`, `created_at`                                            | none                                             |
+| `CoachGuideline` | `coach_id`, `client_id`, `guidelines`                              | upserted by `postGuidelines`                     |
+| `CoachAlert`     | `coach_id`, `client_id`, `alert_type`, `acknowledged_at`           | see [Red Flag Alerts](#red-flag-alerts-phase-6b) |
 
 ## Role-gating doctrine
 
@@ -143,27 +143,27 @@ endpoint is one round-trip per rule, not one per client.
 
 ## Environment variables
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `PTM_RISK_BOARD_PAGE_SIZE` | `50` | Override the default page size for risk board endpoints (both `/admin/ptm/risk-board` and `/coach/clients/risk-board`). Max: 100. |
-| `COACH_EFFECTIVENESS_ENABLED` | `true` | Set to `false` to skip the nightly effectiveness recompute. |
-| `COACH_EFFECTIVENESS_CRON` | `0 5 * * *` | Override the cron expression. |
-| `COACH_ALERT_RED_TRANSITION_ENABLED` | `true` | Set to `false` to silence the PTM red-transition emitter. |
-| `COACH_ALERT_BATCH_LIMIT` | `50` (cap 200) | Per-request cap on `/coach/alerts`. |
-| `COACH_ONBOARDING_AUTO_START` | `true` | Disable auto-start of the wizard on coach promotion. |
+| Variable                             | Default        | Meaning                                                                                                                           |
+| ------------------------------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `PTM_RISK_BOARD_PAGE_SIZE`           | `50`           | Override the default page size for risk board endpoints (both `/admin/ptm/risk-board` and `/coach/clients/risk-board`). Max: 100. |
+| `COACH_EFFECTIVENESS_ENABLED`        | `true`         | Set to `false` to skip the nightly effectiveness recompute.                                                                       |
+| `COACH_EFFECTIVENESS_CRON`           | `0 5 * * *`    | Override the cron expression.                                                                                                     |
+| `COACH_ALERT_RED_TRANSITION_ENABLED` | `true`         | Set to `false` to silence the PTM red-transition emitter.                                                                         |
+| `COACH_ALERT_BATCH_LIMIT`            | `50` (cap 200) | Per-request cap on `/coach/alerts`.                                                                                               |
+| `COACH_ONBOARDING_AUTO_START`        | `true`         | Disable auto-start of the wizard on coach promotion.                                                                              |
 
 ## Tests
 
-| File | Covers |
-|---|---|
-| `test/coach-ptm-risk-board.spec.ts` | Role guard (coach ✓, owner ✓, student 403, unauth 403); happy path (rows are redacted, risk_score/success_score null); empty roster; cross-coach isolation; bucket filter forwarded; cursor pagination |
-| `test/coach.service.spec.ts` | Tenancy, archive/unarchive, alert rule output |
-| `test/coach-timeline.spec.ts` | 90-day timeline composition + ordering |
-| `test/coach-client-row-redaction.spec.ts` | Timeline, archive and unarchive send the client as `{ id, name, archived_at }` only: no push token, deletion token or auth id |
-| `test/coach-sub-coach-client-lookup.spec.ts` | A sub-coach's archive, unarchive, timeline and summary lookups match only an assigned client: the client id and the caller scope are combined with `AND` (B-878-SOL-I-131-1) |
-| `test/v1-coach.service.spec.ts` | The BFF analogue under `src/v1/` |
-| `test/coach-alerts-push-delivery.spec.ts` | Push delivery via `NotificationsService.pushToCoach`; fallback when no token; dedup suppression |
-| `test/coach-alerts-emitters.spec.ts` | `consecutive_misses` + `streak_dropped` emitter behaviour; dedup; payload shapes |
+| File                                         | Covers                                                                                                                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/coach-ptm-risk-board.spec.ts`          | Role guard (coach ✓, owner ✓, student 403, unauth 403); happy path (rows are redacted, risk_score/success_score null); empty roster; cross-coach isolation; bucket filter forwarded; cursor pagination |
+| `test/coach.service.spec.ts`                 | Tenancy, archive/unarchive, alert rule output                                                                                                                                                          |
+| `test/coach-timeline.spec.ts`                | 90-day timeline composition + ordering                                                                                                                                                                 |
+| `test/coach-client-row-redaction.spec.ts`    | Timeline, archive and unarchive send the client as `{ id, name, archived_at }` only: no push token, deletion token or auth id                                                                          |
+| `test/coach-sub-coach-client-lookup.spec.ts` | A sub-coach's archive, unarchive, timeline and summary lookups match only an assigned client: the client id and the caller scope are combined with `AND` (B-878-SOL-I-131-1)                           |
+| `test/v1-coach.service.spec.ts`              | The BFF analogue under `src/v1/`                                                                                                                                                                       |
+| `test/coach-alerts-push-delivery.spec.ts`    | Push delivery via `NotificationsService.pushToCoach`; fallback when no token; dedup suppression                                                                                                        |
+| `test/coach-alerts-emitters.spec.ts`         | `consecutive_misses` + `streak_dropped` emitter behaviour; dedup; payload shapes                                                                                                                       |
 
 ## Failure modes
 
@@ -188,7 +188,7 @@ endpoint is one round-trip per rule, not one per client.
   database mutation succeeds.
 - Archive and unarchive are immutably audited as
   `coach.client_archived` / `coach.client_unarchived` with
-  `tenant_coach_id` set to the *client's* coach (not the actor) so an
+  `tenant_coach_id` set to the _client's_ coach (not the actor) so an
   OWNER acting cross-tenant still produces a tenant-scoped row.
   Re-archiving an already-archived client is a no-op and writes no
   audit row, to keep double-tap noise out of the log.
@@ -199,16 +199,19 @@ endpoint is one round-trip per rule, not one per client.
 nightly. The service is OWNER-only at the consumer layer — coaches do
 not see their own score (avoids gaming).
 
-### Algorithm (basis `v1`)
+### Algorithm (basis `v2`)
 
-| Component   | Weight | What it measures |
-|---|---|---|
-| `completion` | 0.30 | `completed_90day` outcomes / clients enrolled in trailing 120 days |
-| `risk_delta` | 0.25 | Average reduction in PTM `risk_score` over each client's first 60 days (clamped to `[-1, 1]`, normalized to `[0, 1]`) |
-| `retention`  | 0.25 | Clients still active 60+ days after assignment / clients assigned in trailing 90 days who have crossed the 60-day horizon |
-| `engagement` | 0.20 | Capped per-client messages-per-week over the trailing 28 days. Cap (default 5 msg/wk per client) prevents a single noisy thread from gaming the score. |
+| Component    | Weight | What it measures                                                                                                                                       |
+| ------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `completion` | 0.40   | `completed_90day` outcomes / clients enrolled in trailing 120 days                                                                                     |
+| `retention`  | 0.33   | Clients still active 60+ days after assignment / clients assigned in trailing 90 days who have crossed the 60-day horizon                              |
+| `engagement` | 0.27   | Capped per-client messages-per-week over the trailing 28 days. Cap (default 5 msg/wk per client) prevents a single noisy thread from gaming the score. |
 
 `score = (sum of weighted contributions) * 100`, clamped to `[0, 100]`.
+
+A client's own score or health data never counts here (the health page's
+promise). Rows with basis `v1` counted a fourth part, `risk_delta`; they are
+not rewritten.
 
 ### Schedule
 
@@ -223,30 +226,30 @@ crosses a behavioral threshold.
 
 ### Alert types
 
-| `alert_type`            | Severity   | Triggered by |
-|---|---|---|
-| `risk_red_transition`  | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red` |
-| `consecutive_misses`   | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days |
-| `streak_dropped`       | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0 |
+| `alert_type`          | Severity   | Triggered by                                                        |
+| --------------------- | ---------- | ------------------------------------------------------------------- |
+| `risk_red_transition` | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red`            |
+| `consecutive_misses`  | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days |
+| `streak_dropped`      | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0                |
 
 ### Endpoints
 
-| Method | Path | Who | Behavior |
-|---|---|---|---|
-| `GET`  | `/coach/alerts`                       | coach / owner | Paginated own-coach inbox |
-| `POST` | `/coach/alerts/:id/acknowledge`       | coach         | Idempotent ack |
+| Method | Path                            | Who           | Behavior                  |
+| ------ | ------------------------------- | ------------- | ------------------------- |
+| `GET`  | `/coach/alerts`                 | coach / owner | Paginated own-coach inbox |
+| `POST` | `/coach/alerts/:id/acknowledge` | coach         | Idempotent ack            |
 
 ## Coach Onboarding Wizard (Phase 6D)
 
 A 6-step guided flow that runs once per coach the first time they log
 in after promotion.
 
-| Method | Path | Who | Behavior |
-|---|---|---|---|
-| `GET`  | `/coach/onboarding`         | coach | Current wizard progress |
-| `POST` | `/coach/onboarding/start`   | coach | Idempotent start |
-| `POST` | `/coach/onboarding/steps/:n`| coach | Advance to step `n` |
-| `POST` | `/coach/onboarding/complete`| coach | Terminal call |
+| Method | Path                         | Who   | Behavior                |
+| ------ | ---------------------------- | ----- | ----------------------- |
+| `GET`  | `/coach/onboarding`          | coach | Current wizard progress |
+| `POST` | `/coach/onboarding/start`    | coach | Idempotent start        |
+| `POST` | `/coach/onboarding/steps/:n` | coach | Advance to step `n`     |
+| `POST` | `/coach/onboarding/complete` | coach | Terminal call           |
 
 ## Coach consultation K0-K8 (COACH-CONSULT-BE-134)
 
@@ -256,10 +259,10 @@ complete writes `User.name` + the `CoachProfile` card columns and sets
 `consultation_completed_at` and `completed_at` (the app gate) in one
 transaction. No Stripe, package or subscription check (B02).
 
-| Method | Path | Who | Behavior |
-|---|---|---|---|
-| `GET`  | `/coach/consultation`          | coach / owner | Draft or prefill, resume step, `/join` link |
-| `PUT`  | `/coach/consultation`          | coach / owner | Save a partial draft; 409 once complete |
+| Method | Path                           | Who           | Behavior                                                                |
+| ------ | ------------------------------ | ------------- | ----------------------------------------------------------------------- |
+| `GET`  | `/coach/consultation`          | coach / owner | Draft or prefill, resume step, `/join` link                             |
+| `PUT`  | `/coach/consultation`          | coach / owner | Save a partial draft; 409 once complete                                 |
 | `POST` | `/coach/consultation/complete` | coach / owner | Validate (name 1-80, clients today), write the card, finish; idempotent |
 
 ## Module dependency note (Phase 1E)

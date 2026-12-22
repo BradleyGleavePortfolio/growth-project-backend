@@ -89,6 +89,8 @@ function world() {
   const web: Row[] = [];
   prisma.guestCheckout = {
     findUnique: jest.fn(async () => null),
+    // PAY-ONCE-2-BE: no web payment waits for its account step.
+    findFirst: jest.fn(async () => null),
     create: jest.fn(async ({ data }: Row) => {
       web.push({ id: `web-${web.length + 1}`, ...data });
       return web[web.length - 1];
@@ -364,6 +366,9 @@ describe('PAY-ONCE-BE - the web pay page form', () => {
     // Whatever the monthly start does next (it needs more of Stripe than this double has).
     await w.webForm({ proven: true, package_id: 'pkg-monthly' }).catch(() => undefined);
     expect(w.prisma.guestCheckout.create).toHaveBeenCalledTimes(1);
-    expect(w.prisma.clientPurchase.findFirst).not.toHaveBeenCalled();
+    // PAY-ONCE-2-BE: it asks the app's own two questions about a repeating plan instead.
+    for (const [{ where }] of w.prisma.clientPurchase.findFirst.mock.calls) {
+      expect(where).not.toHaveProperty('fanout');
+    }
   });
 });
