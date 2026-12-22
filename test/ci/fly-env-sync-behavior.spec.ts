@@ -745,6 +745,55 @@ describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
       expect(run.ok).toBe(true);
     });
 
+    // CONNECT-RETURN-URLS-BE: old addresses saved on Fly beside the names production holds today.
+    const REFRESH = 'STRIPE_CONNECT_REFRESH_URL';
+    const RETURN = 'STRIPE_CONNECT_RETURN_URL';
+    const OLD_ADDRESS: FlySecret = { value: OLD_VALUE, status: 'Deployed' };
+    const OLD_ADDRESSES = { ...PROD, [REFRESH]: OLD_ADDRESS, [RETURN]: OLD_ADDRESS };
+    /** The plan's row lines for every name it would not keep. */
+    const moved = (run: JobRun): string[] =>
+      step(run, PLAN)
+        .out.split('\n')
+        .filter((l) => /^[A-Z][A-Z0-9_]* \| (flag|secret) \| /.test(l) && !/ \| keep \| /.test(l));
+
+    it('CONNECT-RETURN-URLS-BE: a plan shows exactly the two old Stripe Connect addresses as unset and writes nothing', () => {
+      const run = runJob({ fly: OLD_ADDRESSES });
+      expect(run.ok).toBe(true);
+      expect(moved(run)).toEqual([
+        `${REFRESH} | secret | unset | Deployed | present | unset | declared unset; Fly lists it (Deployed)`,
+        `${RETURN} | secret | unset | Deployed | present | unset | declared unset; Fly lists it (Deployed)`,
+      ]);
+      expect(step(run, PLAN).out).toContain('Plan: 0 to set, 2 to unset, 0 staged earlier');
+      expect(writes(run)).toEqual([]);
+      expect(run.fly).toEqual(OLD_ADDRESSES);
+      expectNoLeak(run);
+    });
+
+    it('CONNECT-RETURN-URLS-BE: apply removes both addresses in one restart and touches no other name', () => {
+      const run = runJob({ mode: 'apply', deployStaged: true, fly: OLD_ADDRESSES });
+      expect(run.ok).toBe(true);
+      expect(writes(run)).toEqual([
+        `secrets unset stage=1 names=${REFRESH} ${RETURN}`,
+        'secrets deploy',
+      ]);
+      expect(run.fly).toEqual(PROD);
+      expect(Object.keys(run.machine).sort()).toEqual(Object.keys(PROD).sort());
+      expectNoLeak(run);
+    });
+
+    it('CONNECT-RETURN-URLS-BE: an address Fly does not hold is a no-op: one held is the only one unset, none held writes and restarts nothing', () => {
+      const one = runJob({ mode: 'apply', fly: { ...PROD, [RETURN]: OLD_ADDRESS } });
+      expect(one.ok).toBe(true);
+      expect(writes(one)).toEqual([`secrets unset stage=1 names=${RETURN}`]);
+      const none = runJob({ mode: 'apply', deployStaged: true });
+      expect(none.ok).toBe(true);
+      for (const n of [REFRESH, RETURN])
+        expect(planRow(none, n)).toBe(
+          `${n} | secret | unset | absent | absent | keep | absent, as declared`,
+        );
+      expect(writes(none)).toEqual([]);
+    });
+
     it('a Staged or Partial managed value is staged again (it cannot be read back), without a restart', () => {
       const run = runJob({
         mode: 'apply',

@@ -8,6 +8,8 @@ import { readdirSync, readFileSync } from 'fs';
 import { load as parseYaml } from 'js-yaml';
 import { join } from 'path';
 
+import { RETURN_URL_NAMES } from './without-return-urls';
+
 const ROOT = join(__dirname, '..', '..');
 const WF_DIR = join(ROOT, '.github', 'workflows');
 const read = (file: string): string => readFileSync(join(WF_DIR, file), 'utf8');
@@ -126,11 +128,16 @@ describe('class: who can reach production credentials without the owner (every w
     const eight = Object.keys(MOVED);
     expect(eight).toHaveLength(8);
     const names = new Set(
-      eight.flatMap((f) => [...read(f).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1])),
+      // The two Stripe Connect address names (CONNECT-RETURN-URLS-BE) are checked with these, not counted.
+      eight
+        .flatMap((f) => [...read(f).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))
+        .filter((n) => !RETURN_URL_NAMES.includes(n)),
     );
     expect(names.size).toBe(48);
     const readers = jobs.filter((x) =>
-      [...JSON.stringify(x.job).matchAll(/secrets\.([A-Z0-9_]+)/g)].some((m) => names.has(m[1])),
+      [...JSON.stringify(x.job).matchAll(/secrets\.([A-Z0-9_]+)/g)].some(
+        (m) => names.has(m[1]) || RETURN_URL_NAMES.includes(m[1]),
+      ),
     );
     const allowed = new Set([
       'fly-deploy.yml#deploy', // FLY_API_TOKEN and SENTRY_DSN: the code deploy, automatic (ALM-D7 op 2)
