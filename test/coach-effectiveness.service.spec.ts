@@ -1,18 +1,20 @@
-import { CoachEffectivenessService, bucketFor } from '../src/coach/coach-effectiveness.service';
+import {
+  COACH_EFFECTIVENESS_CONSTANTS,
+  CoachEffectivenessService,
+  bucketFor,
+} from '../src/coach/coach-effectiveness.service';
 
 // Phase 6A — coach effectiveness algorithm correctness.
 //
 // Three synthetic coaches with distinct roster outcomes:
-//   * coach-A: high completion, large risk reduction, full retention,
-//              healthy engagement → high-performer
-//   * coach-B: middling completion + retention, neutral risk delta,
-//              moderate engagement → consistent
-//   * coach-C: zero completion, no risk reduction, low retention,
-//              low engagement → developing
+//   * coach-A: high completion, full retention, healthy engagement
+//   * coach-B: middling completion + retention, moderate engagement
+//   * coach-C: zero completion, low retention, no engagement → developing
 //
 // We assert (i) ordering of scores (A > B > C), (ii) that buckets
 // snap to the documented thresholds, and (iii) that the factors blob
-// records every component.
+// records every component. A client's own score is none of them
+// (DECISION 7951494029 on PRIVACY-COACH-BE).
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -23,12 +25,6 @@ interface Client {
   deleted_at: null;
   created_at: Date;
   archived_at: Date | null;
-}
-
-interface PtmRow {
-  user_id: string;
-  risk_score: number;
-  computed_at: Date;
 }
 
 interface OutcomeRow {
@@ -53,7 +49,6 @@ interface MessageRow {
 
 interface Fixture {
   clients: Client[];
-  predictions: PtmRow[];
   outcomes: OutcomeRow[];
   messages: MessageRow[];
 }
@@ -72,19 +67,6 @@ function fixtureFor(coachId: string): Fixture {
       created_at: new Date(now.getTime() - 75 * DAY_MS),
       archived_at: null,
     }));
-    // Each client started at risk=0.7 and ended at risk=0.2 → delta=0.5
-    const predictions: PtmRow[] = clients.flatMap((c) => [
-      {
-        user_id: c.id,
-        risk_score: 0.7,
-        computed_at: new Date(c.created_at.getTime() + 1 * DAY_MS),
-      },
-      {
-        user_id: c.id,
-        risk_score: 0.2,
-        computed_at: new Date(c.created_at.getTime() + 50 * DAY_MS),
-      },
-    ]);
     // 4 of 5 enrolled in last 120 days completed 90-day program.
     const outcomes: OutcomeRow[] = clients.slice(0, 4).map((c) => ({
       user_id: c.id,
@@ -101,7 +83,7 @@ function fixtureFor(coachId: string): Fixture {
         created_at: new Date(now.getTime() - i * 2 * DAY_MS),
       })),
     );
-    return { clients, predictions, outcomes, messages };
+    return { clients, outcomes, messages };
   }
 
   if (coachId === 'coach-B') {
@@ -113,19 +95,6 @@ function fixtureFor(coachId: string): Fixture {
       created_at: new Date(now.getTime() - 70 * DAY_MS),
       archived_at: i === 3 ? new Date(now.getTime() - 10 * DAY_MS) : null,
     }));
-    // Neutral risk delta: started 0.5, still 0.5
-    const predictions: PtmRow[] = clients.flatMap((c) => [
-      {
-        user_id: c.id,
-        risk_score: 0.5,
-        computed_at: new Date(c.created_at.getTime() + 1 * DAY_MS),
-      },
-      {
-        user_id: c.id,
-        risk_score: 0.5,
-        computed_at: new Date(c.created_at.getTime() + 50 * DAY_MS),
-      },
-    ]);
     // 2 of 4 completed
     const outcomes: OutcomeRow[] = clients.slice(0, 2).map((c) => ({
       user_id: c.id,
@@ -140,7 +109,7 @@ function fixtureFor(coachId: string): Fixture {
         created_at: new Date(now.getTime() - i * 2 * DAY_MS),
       })),
     );
-    return { clients, predictions, outcomes, messages };
+    return { clients, outcomes, messages };
   }
 
   // coach-C — bottom of the pack.
@@ -152,14 +121,9 @@ function fixtureFor(coachId: string): Fixture {
     created_at: new Date(now.getTime() - 80 * DAY_MS),
     archived_at: i === 0 ? new Date(now.getTime() - 30 * DAY_MS) : null,
   }));
-  // Risk got WORSE (started 0.3, ended 0.7).
-  const predictions: PtmRow[] = clients.flatMap((c) => [
-    { user_id: c.id, risk_score: 0.3, computed_at: new Date(c.created_at.getTime() + 1 * DAY_MS) },
-    { user_id: c.id, risk_score: 0.7, computed_at: new Date(c.created_at.getTime() + 50 * DAY_MS) },
-  ]);
   const outcomes: OutcomeRow[] = []; // no completions
   const messages: MessageRow[] = []; // no messages
-  return { clients, predictions, outcomes, messages };
+  return { clients, outcomes, messages };
 }
 
 // `in` helper supporting both the old `coach_id` filter and the new EFF-3
@@ -171,7 +135,6 @@ function inList(filter: any): string[] | null {
 
 function buildPrisma(fixtures: Fixture[]) {
   const allClients = fixtures.flatMap((f) => f.clients);
-  const allPredictions = fixtures.flatMap((f) => f.predictions);
   const allOutcomes = fixtures.flatMap((f) => f.outcomes);
   const allMessages = fixtures.flatMap((f) => f.messages);
   return {
@@ -218,44 +181,12 @@ function buildPrisma(fixtures: Fixture[]) {
         }).length;
       }),
     },
+    // A client's own score: the service must ask for none of these.
     ptmPrediction: {
-      // Kept so the equivalence test can call the OLD findFirst semantics
-      // directly against the same fixture data.
-      findFirst: jest.fn(async ({ where, orderBy }: any) => {
-        const rows = allPredictions.filter((p) => {
-          if (p.user_id !== where.user_id) return false;
-          if (where.computed_at?.gte && p.computed_at < where.computed_at.gte) return false;
-          if (where.computed_at?.lte && p.computed_at > where.computed_at.lte) return false;
-          return true;
-        });
-        if (rows.length === 0) return null;
-        rows.sort((a, b) => {
-          const dir = orderBy?.computed_at === 'desc' ? -1 : 1;
-          return dir * (a.computed_at.getTime() - b.computed_at.getTime());
-        });
-        return rows[0];
-      }),
-      // EFF-1 batched path.
-      findMany: jest.fn(async ({ where, orderBy }: any) => {
-        const ids = inList(where.user_id);
-        let rows = allPredictions.filter((p) => {
-          if (ids !== null && !ids.includes(p.user_id)) return false;
-          if (where.computed_at?.gte && p.computed_at < where.computed_at.gte) return false;
-          if (where.computed_at?.lte && p.computed_at > where.computed_at.lte) return false;
-          return true;
-        });
-        if (orderBy?.computed_at) {
-          const dir = orderBy.computed_at === 'desc' ? -1 : 1;
-          rows = [...rows].sort(
-            (a, b) => dir * (a.computed_at.getTime() - b.computed_at.getTime()),
-          );
-        }
-        return rows.map((p) => ({
-          user_id: p.user_id,
-          risk_score: p.risk_score,
-          computed_at: p.computed_at,
-        }));
-      }),
+      findFirst: jest.fn(async () => null),
+      findMany: jest.fn(async () => []),
+      groupBy: jest.fn(async () => []),
+      count: jest.fn(async () => 0),
     },
     coachMessage: {
       groupBy: jest.fn(async ({ where }: any) => {
@@ -326,7 +257,7 @@ describe('CoachEffectivenessService', () => {
     expect(b.score).toBeGreaterThan(c.score);
   });
 
-  it('persists factors blob with all four components', async () => {
+  it('persists factors blob with the three components and no other, as basis v2', async () => {
     const fixtures = ['coach-A'].map(fixtureFor);
     const { prisma, svc } = makeService(fixtures);
     const now = new Date('2026-05-06T00:00:00Z');
@@ -335,9 +266,8 @@ describe('CoachEffectivenessService', () => {
     const call = prisma.coachEffectivenessScore.create.mock.calls[0][0];
     const factors = call.data.factors as { components: Array<{ key: string }> };
     const keys = factors.components.map((f) => f.key);
-    expect(keys).toEqual(
-      expect.arrayContaining(['completion', 'risk_delta', 'retention', 'engagement']),
-    );
+    expect(keys).toEqual(['completion', 'retention', 'engagement']);
+    expect(call.data.basis).toBe('v2');
   });
 
   it('returns empty_roster factor when coach has no clients', async () => {
@@ -384,9 +314,8 @@ describe('CoachEffectivenessService — EFF-3 sub-coach roster scoping', () => {
     };
     const keys = factors.components.map((f) => f.key);
     expect(keys).not.toContain('empty_roster');
-    // risk_delta sample_size reflects the 2 assigned clients only.
-    const risk = factors.components.find((f) => f.key === 'risk_delta');
-    expect(risk?.sample_size).toBe(2);
+    // The sample sizes reflect the 2 assigned clients only.
+    expect(factors.components.map((f) => f.sample_size)).toEqual([2, 2, 2]);
     expect(sub.score).toBeGreaterThan(0);
   });
 
@@ -406,8 +335,8 @@ describe('CoachEffectivenessService — EFF-3 sub-coach roster scoping', () => {
         s.factors as unknown as { components: Array<{ key: string; sample_size?: number }> }
       ).components.find((f) => f.key === key)?.sample_size;
 
-    expect(sampleFor(head, 'risk_delta')).toBe(5);
-    expect(sampleFor(sub, 'risk_delta')).toBe(1);
+    expect(sampleFor(head, 'retention')).toBe(5);
+    expect(sampleFor(sub, 'retention')).toBe(1);
     expect(scope.getAuthorizedClientIds).toHaveBeenCalledWith('coach-A');
     expect(scope.getAuthorizedClientIds).toHaveBeenCalledWith('sub-1');
   });
@@ -421,60 +350,45 @@ describe('CoachEffectivenessService — EFF-3 sub-coach roster scoping', () => {
   });
 });
 
-// ── EFF-1: batched prediction query (N+1 fix) ────────────────────────────
-describe('CoachEffectivenessService — EFF-1 batched risk-delta predictions', () => {
+// ── A client's own score does not grade the coach (DECISION 7951494029) ───
+describe("CoachEffectivenessService: a client's own score", () => {
   const now = new Date('2026-05-06T00:00:00Z');
 
-  it('issues ONE findMany (not 2N findFirst) for the prediction read', async () => {
-    const fixtures = ['coach-A'].map(fixtureFor); // 5 eligible clients
-    const { prisma, svc } = makeService(fixtures);
-
-    await svc.score('coach-A', now);
-
-    // Old code: 2 findFirst per eligible client = 10 round-trips.
-    // New code: exactly 1 findMany, 0 findFirst in the risk-delta path.
-    expect(prisma.ptmPrediction.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.ptmPrediction.findFirst).not.toHaveBeenCalled();
+  it('is never read, for any coach', async () => {
+    const { prisma, svc } = makeService(['coach-A', 'coach-B', 'coach-C'].map(fixtureFor));
+    for (const id of ['coach-A', 'coach-B', 'coach-C']) await svc.score(id, now);
+    for (const read of Object.values(prisma.ptmPrediction)) expect(read).not.toHaveBeenCalled();
   });
 
-  it('batched result reproduces the prior per-client findFirst choice exactly', async () => {
-    const fixtures = ['coach-A', 'coach-B', 'coach-C'].map(fixtureFor);
-    const { prisma, svc } = makeService(fixtures);
+  it('the three weights are 40, 33 and 27 and add up to 100 percent', () => {
+    const c = COACH_EFFECTIVENESS_CONSTANTS;
+    const weights = Object.entries(c).filter(([key]) => key.startsWith('WEIGHT_'));
+    expect(Object.fromEntries(weights)).toEqual({
+      WEIGHT_COMPLETION: 0.4,
+      WEIGHT_RETENTION: 0.33,
+      WEIGHT_ENGAGEMENT: 0.27,
+    });
+    expect(weights.reduce((sum, [, weight]) => sum + weight, 0)).toBeCloseTo(1, 10);
+  });
 
-    // Recompute the EXPECTED per-client deltas using the OLD findFirst
-    // semantics against the same fixture data.
-    const FIRST_60_DAYS = 60;
-    const DAY = 24 * 60 * 60 * 1000;
-    const cutoff = new Date(now.getTime() - FIRST_60_DAYS * DAY);
-    for (const coachId of ['coach-A', 'coach-B', 'coach-C']) {
-      const f = fixtureFor(coachId);
-      const eligible = f.clients.filter((c) => c.created_at <= cutoff);
-      const expectedDeltas: number[] = [];
-      for (const client of eligible) {
-        const windowEnd = new Date(client.created_at.getTime() + FIRST_60_DAYS * DAY);
-        const earliest = await prisma.ptmPrediction.findFirst({
-          where: { user_id: client.id, computed_at: { gte: client.created_at } },
-          orderBy: { computed_at: 'asc' },
-        });
-        const latestInWindow = await prisma.ptmPrediction.findFirst({
-          where: { user_id: client.id, computed_at: { gte: client.created_at, lte: windowEnd } },
-          orderBy: { computed_at: 'desc' },
-        });
-        if (!earliest || !latestInWindow) continue;
-        expectedDeltas.push(earliest.risk_score - latestInWindow.risk_score);
-      }
-      const expectedAvg = expectedDeltas.reduce((a, d) => a + d, 0) / (expectedDeltas.length || 1);
-      const expectedObserved = Math.round(expectedAvg * 1000) / 1000;
+  it('a full mark on all three is 100', async () => {
+    const full = fixtureFor('coach-A');
+    full.outcomes = full.clients.map((c) => ({ ...full.outcomes[0], user_id: c.id }));
+    full.messages = full.clients.flatMap((c) =>
+      Array.from({ length: 20 }, () => ({ ...full.messages[0], client_id: c.id })),
+    );
+    const { svc } = makeService([full]);
+    expect(await svc.score('coach-A', now)).toMatchObject({ score: 100, bucket: 'high-performer' });
+  });
 
-      // Now run the batched path and compare the recorded observed value.
-      const out = await svc.score(coachId, now);
-      const risk = (
-        out.factors as unknown as {
-          components: Array<{ key: string; observed: number; sample_size?: number }>;
-        }
-      ).components.find((c) => c.key === 'risk_delta');
-      expect(risk?.sample_size).toBe(expectedDeltas.length);
-      expect(risk?.observed).toBeCloseTo(expectedObserved, 6);
-    }
+  it('asks the database as often for five clients as for one (EFF-1: no read per client)', async () => {
+    const reads = async (roster: string[]) => {
+      const { prisma, svc } = makeService([fixtureFor('coach-A')], { 'coach-A': roster });
+      await svc.score('coach-A', now);
+      return [prisma.user, prisma.clientOutcome, prisma.coachMessage]
+        .flatMap((model) => Object.values(model))
+        .reduce((sum, read) => sum + read.mock.calls.length, 0);
+    };
+    expect(await reads(['A-0', 'A-1', 'A-2', 'A-3', 'A-4'])).toBe(await reads(['A-0']));
   });
 });

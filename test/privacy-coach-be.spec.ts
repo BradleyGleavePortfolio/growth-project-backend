@@ -4,12 +4,20 @@
 // makes a sentence true, a case reads that code, so the day it changes the page must too.
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { CoachEffectivenessService } from '../src/coach/coach-effectiveness.service';
 import { CommunityMessagesRepository } from '../src/community/messages/community-messages.repository';
 import { CommunityPostsRepository } from '../src/community/posts/community-posts.repository';
 import { PDF_MIME_TYPES } from '../src/coach-media/coach-media.dto';
 import { ERASURE_MANIFEST } from '../src/account-deletion/account-deletion.manifest';
+import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
+import { MessageActionsService } from '../src/messaging/message-actions.service';
 import { renderHelpPage } from '../src/public-pages/help-pages.html';
 import { renderTrustPage, type TrustPage } from '../src/public-pages/trust-pages.html';
+import { GuestCheckoutPiiScrubService } from '../src/storefront/guest-checkout-pii-scrub.service';
+import { renderPayPage } from '../src/storefront/pay-page.html';
+import { GuestCheckoutDto } from '../src/storefront/storefront.dto';
 
 const ROOT = join(__dirname, '..');
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -36,28 +44,115 @@ const SHARED: Array<[TrustPage, string]> = [
 describe('1 to 3: what we keep about a coach', () => {
   const coach = () => lines('privacy', 'What we collect').filter((l) => /^If you coach/.test(l));
 
-  it('one line names the addresses of invited people, the files and the nightly score', () => {
+  it('one line names the setup answers, the addresses of invited people, the files and the nightly score', () => {
     expect(coach()).toEqual([
-      'If you coach — the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish and message with you, and from how their own score, described above, changes. The app does not show it; the TGP team can see it, and you can ask us for yours.',
+      'If you coach — your answers to the coach setup questions, such as your business name, bio and specialties (anyone with your invite link or a link to one of your packages can see your name, photo, business name and bio); the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish their first 90 days and message with you. The app does not show it; the TGP team can see it, and you can ask us for yours.',
     ]);
   });
 
-  it('"their own score, described above" has its line above', () => {
-    const list = lines('privacy', 'What we collect');
-    const score = list.findIndex((l) => /a score that helps your coach/.test(l));
-    expect(score).toBeGreaterThan(-1);
-    expect(
-      list.findIndex((l) => /their own score, described above, changes/.test(l)),
-    ).toBeGreaterThan(score);
+  it('the invite page shows the name and business name, and a package page the name, photo and bio', () => {
+    const landing: InviteLandingService = Reflect.construct(InviteLandingService, [null]);
+    const invite = landing.renderValid({
+      code: 'TGP-1',
+      coach_name: 'Made Up Coach',
+      business_name: 'Made Up Gym',
+      accent_color: null,
+      logo_url: null,
+      deep_link_url: 'https://example.com/join/TGP-1',
+      app_store_url: 'https://example.com/ios',
+      play_store_url: 'https://example.com/android',
+      android_package: 'com.example.app',
+      platform: 'ios',
+      nonce: 'n',
+    });
+    for (const shown of ['Made Up Coach', 'Made Up Gym']) expect(invite).toContain(shown);
+    const pack = renderPayPage(
+      {
+        package_id: 'p',
+        package_name: 'Monthly coaching',
+        description: null,
+        price_cents: 100,
+        currency: 'usd',
+        billing_cycle: 'one_time',
+        trial_days: null,
+        features: [],
+        coach: {
+          display_name: 'Made Up Coach',
+          bio: 'Made up bio',
+          avatar_url: 'https://example.com/me.png',
+          verified: true,
+        },
+        stripe_publishable_key: '',
+        share_link_enabled: true,
+        due_today_cents: 100,
+        recurring: null,
+      },
+      { token: 't', lp: null, onBehalfOf: 'a', nonce: 'n', returnUrl: 'https://example.com/p/t' },
+    );
+    for (const shown of ['Made Up Coach', 'Made up bio', 'https://example.com/me.png'])
+      expect(pack).toContain(shown);
+    // The setup answers the line gives as examples.
+    const setup = read('src/coach/consultation/coach-consultation.service.ts');
+    for (const answer of ['business_name', 'bio', 'specialties'])
+      expect(setup).toContain(`${answer}: a.${answer},`);
   });
 
-  it('the score still runs nightly on those four things, and the coach library takes PDFs and videos only', () => {
+  it('the score still runs nightly on those three things, and the coach library takes PDFs and videos only', () => {
     const service = read('src/coach/coach-effectiveness.service.ts');
-    expect(service).toContain('components: [completion, riskDelta, retention, engagement]');
+    expect(service).toContain('components: [completion, retention, engagement]');
     expect(read('src/coach/coach-effectiveness.scheduler.ts')).toContain(
       "COACH_EFFECTIVENESS_CRON_DEFAULT = '0 5 * * *'",
     );
     expect(PDF_MIME_TYPES).toEqual(['application/pdf']);
+  });
+});
+
+/** The coach's score for one client of 61 days whose own score goes from `first` to `last`. */
+async function coachScore(first: number, last: number): Promise<number> {
+  const DAY = 24 * 60 * 60 * 1000;
+  const joined = new Date(Date.now() - 61 * DAY);
+  const row = (score: number, day: number) => ({
+    user_id: 'client',
+    risk_score: score,
+    computed_at: new Date(joined.getTime() + day * DAY),
+  });
+  const db = {
+    user: {
+      findMany: async () => [{ id: 'client', created_at: joined, archived_at: null }],
+      count: async () => 0,
+    },
+    clientOutcome: { count: async () => 0 },
+    coachMessage: { groupBy: async () => [] },
+    ptmPrediction: { findMany: async () => [row(first, 1), row(last, 50)] },
+    coachEffectivenessScore: { create: async ({ data }: { data: { score: number } }) => data },
+  };
+  const service: CoachEffectivenessService = Reflect.construct(CoachEffectivenessService, [
+    db,
+    { getAuthorizedClientIds: async () => ['client'] },
+  ]);
+  return (await service.score('coach')).score;
+}
+
+describe("the health page: a client's score serves the client's own coaching only", () => {
+  it.each([
+    [
+      'the line that lists the score',
+      'It also includes a score that helps your coach see who may need a check-in. Used to coach you.',
+    ],
+    [
+      'the sentence that says "only"',
+      'We use consumer health data only to provide the personal training you ask for, to provide Roman and your coach’s AI drafts after you agree, to help Roman learn your coach’s methods without identifying you if you keep Roman’s memory on and the feature is on, to keep the service safe and secure, and to meet legal duties.',
+    ],
+  ])(
+    '%s stands and is true: the score never moves the score of the coach',
+    async (_name, words) => {
+      expect(lines('consumer-health', 'Categories we collect and why').join(' ')).toContain(words);
+      expect(await coachScore(0.9, 0.1)).toBe(await coachScore(0.1, 0.9));
+    },
+  );
+
+  it('/privacy names no client score in the line about the coach', () => {
+    expect(lines('privacy', 'What we collect').join(' ')).not.toMatch(/their own score/);
   });
 });
 
@@ -68,17 +163,67 @@ it('4: /privacy says which purchase events go to the analytics company', () => {
     / The analytics events include when you open or start a checkout and, for coaches, invoice amounts\.$/,
   );
   // The server's half; the phone sends the two checkout events.
-  expect(read('src/billing/billing.service.ts')).toMatch(
-    /capture\(coachId, Events\.INVOICE_PAID, \{\s*amount_paid_cents:/,
+  const billing = read('src/billing/billing.service.ts');
+  expect(billing).toMatch(/capture\(coachId, Events\.INVOICE_PAID, \{\s*amount_paid_cents:/);
+  expect(billing).toMatch(
+    /capture\(coachId, Events\.INVOICE_PAYMENT_FAILED, \{\s*amount_due_cents:/,
   );
 });
 
-it("5: /privacy says where the details left on a coach's web page go", () => {
+it("5: /privacy says that we keep the details left on a coach's web page, and where they go", () => {
   expect(lines('privacy', 'Who can see your data')).toContain(
-    'Details you leave on a coach’s web page go to that coach, and to a customer tool the coach has connected, such as HubSpot or Mailchimp.',
+    'We keep the details you leave on a coach’s web page. They go to that coach, and to a customer tool the coach has connected, such as HubSpot or Mailchimp.',
   );
   for (const tool of ['hubspot', 'mailchimp'])
     expect(existsSync(join(ROOT, `src/landing-pages/crm/${tool}.adapter.ts`))).toBe(true);
+  expect(read('src/landing-pages/landing-pages.public.service.ts')).toMatch(
+    /coachLandingLead\.create\(\{\s*data: \{[^}]*email: dto\.email,\s*name: dto\.name[^}]*phone: dto\.phone/,
+  );
+});
+
+it('/privacy tells a person without an account how to reach us', () => {
+  expect(lines('privacy', 'Your rights and choices').join(' ')).toMatch(
+    /from the address on your account\. No account\? If a coach invited you, or you left details on a coach’s web page, email us from that address\. We may ask you to confirm your identity/,
+  );
+});
+
+describe('what we keep of a web purchase', () => {
+  it('/privacy: the phone number is optional, except when you buy on the web', async () => {
+    expect(lines('privacy', 'What we collect')[1]).toContain(
+      ', phone number (optional, except when you buy on the web), account role',
+    );
+    const refused = await validate(plainToInstance(GuestCheckoutDto, { guest_name: 'Made Up' }));
+    expect(refused.map((e) => e.property)).toContain('guest_phone');
+  });
+
+  it('/privacy: up to 13 months when it is not finished, and the nightly job removes it by then', async () => {
+    expect(lines('privacy', 'How long we keep it')).toContain(
+      'Details from a web purchase you did not finish — up to 13 months.',
+    );
+    // 13 times 30 days, the shorter side of 13 months.
+    const checkout = read('src/storefront/guest-checkout.service.ts');
+    expect(checkout).toContain('const PII_RETENTION_MS = 13 * 30 * 24 * 60 * 60 * 1000;');
+    expect(checkout).toContain('data_retention_at: new Date(Date.now() + PII_RETENTION_MS)');
+    expect(read('src/storefront/guest-checkout-pii-scrub.service.ts')).toContain(
+      "@Cron('17 3 * * *'",
+    );
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const db = {
+      guestCheckout: {
+        findMany: async () => [{ id: 'g1', guest_email: 'made-up@example.com' }],
+        updateMany,
+      },
+      emailSendLog: { findMany: async () => [] },
+    };
+    const job: GuestCheckoutPiiScrubService = Reflect.construct(GuestCheckoutPiiScrubService, [db]);
+    await job.scrubBatch('salt');
+    expect(updateMany.mock.calls[0][0].data).toEqual({
+      guest_email: expect.stringMatching(/^sha256:/),
+      guest_name: 'REDACTED',
+      guest_phone: null,
+      scrubbed_at: expect.any(Date),
+    });
+  });
 });
 
 describe.each(SHARED)('%s: community content in three parts', (page, heading) => {
@@ -99,7 +244,7 @@ describe.each(SHARED)('%s: community content in three parts', (page, heading) =>
 
   it('what you can delete, what a block hides, and what we keep', () => {
     expect(at('You can delete your own').text).toBe(
-      'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until your account is deleted. The pictures, voice recordings and shared wins you delete are erased.',
+      'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased, and so are the words of a message you delete in a coaching chat.',
     );
   });
 
@@ -133,6 +278,40 @@ describe('7: what the server does when an author deletes', () => {
     expect(message.mock.calls[0][0].data).toEqual(HIDE);
   });
 
+  it('a message in the coaching chat loses its words at once', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const row = { id: 'm1', sender_id: 'client', body: 'my words', voice_url: null };
+    const db = {
+      coachMessage: {
+        findFirst: async () => ({ ...row, deleted_at: null, created_at: new Date() }),
+        updateMany,
+      },
+      coachMessageCard: { deleteMany: async () => ({ count: 0 }) },
+      $transaction: async (run: (tx: unknown) => Promise<number>) => run(db),
+    };
+    const messaging = {
+      hiddenIdsFor: async () => new Set<string>(),
+      serializeMessage: (m: unknown) => m,
+      notifyThreadUpdated: () => undefined,
+    };
+    const actions: MessageActionsService = Reflect.construct(MessageActionsService, [
+      db,
+      messaging,
+      { write: async () => undefined },
+    ]);
+    await actions.delete(
+      {
+        coachId: 'coach',
+        clientId: 'client',
+        actorId: 'client',
+        actorSide: 'client',
+        otherPartyId: 'coach',
+      },
+      'm1',
+    );
+    expect(updateMany.mock.calls[0][0].data.body).toBeNull();
+  });
+
   it('the account deletion takes those words', () => {
     for (const [model, field] of [
       ['CommunityPost', 'author_id'],
@@ -151,9 +330,30 @@ describe('7: what the server does when an author deletes', () => {
 
   it('the vendor and backup record says the same', () => {
     expect(read('docs/privacy/vendor-deletion-and-backups.md')).toMatch(
-      /^5\. A post, group message or photo its author deletes: .*words stay until the account is deleted.*files .*erased/m,
+      /^5\. A post, group message or photo its author deletes: .*words stay until the person asks us to delete them or the account is deleted.*files .*erased.*a message deleted in a coaching chat loses its words at once/m,
     );
   });
+});
+
+it('the privacy record names every place that holds the details of a person without an account', () => {
+  const doc = read('docs/privacy/vendor-deletion-and-backups.md');
+  const start = doc.indexOf('### 8.1 ');
+  expect(start).toBeGreaterThan(0);
+  const list = doc.slice(start, doc.indexOf('\n## ', start));
+  expect([...list.matchAll(/^\| `(\w+)`/gm)].map((m) => m[1])).toEqual([
+    'InviteCode',
+    'SubCoachInvite',
+    'TeamAuditEvent',
+    'EmailSendLog',
+    'CoachLandingLead',
+    'GuestCheckout',
+  ]);
+  const schema = read('prisma/schema.prisma');
+  for (const [, model, fields] of list.matchAll(/^\| `(\w+)` \(([^)]*)\)/gm)) {
+    const body = schema.slice(schema.indexOf(`\nmodel ${model} {`)).split('\n}')[0];
+    for (const [, field] of fields.matchAll(/`(\w+)`/g))
+      expect(body).toMatch(new RegExp(`^  ${field} `, 'm'));
+  }
 });
 
 describe('the health page', () => {
