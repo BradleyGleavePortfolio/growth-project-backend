@@ -28,13 +28,22 @@ describe('K1WEEK clientWeek: Monday to Sunday in the given zone', () => {
   it('a Wednesday in Los Angeles: the week from local Monday midnight to the next', () => {
     const w = clientWeek(at('2026-10-14T16:41:00Z'), LA);
     expect([w.start, w.today, iso(w.from), iso(w.to)]).toEqual([
-      '2026-10-12', '2026-10-14', '2026-10-12T07:00:00.000Z', '2026-10-19T07:00:00.000Z',
+      '2026-10-12',
+      '2026-10-14',
+      '2026-10-12T07:00:00.000Z',
+      '2026-10-19T07:00:00.000Z',
     ]);
   });
 
   it('Sunday 23:59 is still this week; Monday 00:00 starts the next', () => {
-    expect(clientWeek(at('2026-10-19T03:59:00Z'), NY)).toMatchObject({ start: '2026-10-12', today: '2026-10-18' });
-    expect(clientWeek(at('2026-10-19T04:00:00Z'), NY)).toMatchObject({ start: '2026-10-19', today: '2026-10-19' });
+    expect(clientWeek(at('2026-10-19T03:59:00Z'), NY)).toMatchObject({
+      start: '2026-10-12',
+      today: '2026-10-18',
+    });
+    expect(clientWeek(at('2026-10-19T04:00:00Z'), NY)).toMatchObject({
+      start: '2026-10-19',
+      today: '2026-10-19',
+    });
   });
 
   it('one instant is a new week in New York and still last week in Los Angeles', () => {
@@ -45,10 +54,18 @@ describe('K1WEEK clientWeek: Monday to Sunday in the given zone', () => {
 
   it('a DST week runs midnight to midnight: 169 hours in the fall, 167 in the spring', () => {
     const fall = clientWeek(at('2026-10-28T19:00:00Z'), LA);
-    expect([fall.start, iso(fall.from), iso(fall.to)]).toEqual(['2026-10-26', '2026-10-26T07:00:00.000Z', '2026-11-02T08:00:00.000Z']);
+    expect([fall.start, iso(fall.from), iso(fall.to)]).toEqual([
+      '2026-10-26',
+      '2026-10-26T07:00:00.000Z',
+      '2026-11-02T08:00:00.000Z',
+    ]);
     expect(fall.to.getTime() - fall.from.getTime()).toBe(169 * 3_600_000);
     const spring = clientWeek(at('2026-03-04T20:00:00Z'), LA);
-    expect([spring.start, iso(spring.from), iso(spring.to)]).toEqual(['2026-03-02', '2026-03-02T08:00:00.000Z', '2026-03-09T07:00:00.000Z']);
+    expect([spring.start, iso(spring.from), iso(spring.to)]).toEqual([
+      '2026-03-02',
+      '2026-03-02T08:00:00.000Z',
+      '2026-03-09T07:00:00.000Z',
+    ]);
   });
 
   it('dayOf gives the local day: a program day stored at 12:00 UTC keeps its date across US zones', () => {
@@ -56,7 +73,9 @@ describe('K1WEEK clientWeek: Monday to Sunday in the given zone', () => {
     expect(w.dayOf(at('2026-10-12T04:00:00Z'))).toBe('2026-10-12');
     expect(w.dayOf(at('2026-10-19T03:59:00Z'))).toBe('2026-10-18');
     for (const tz of [LA, NY, 'Pacific/Honolulu']) {
-      expect(clientWeek(at('2026-10-14T13:41:00Z'), tz).dayOf(at('2026-10-13T12:00:00Z'))).toBe('2026-10-13');
+      expect(clientWeek(at('2026-10-14T13:41:00Z'), tz).dayOf(at('2026-10-13T12:00:00Z'))).toBe(
+        '2026-10-13',
+      );
     }
   });
 });
@@ -86,13 +105,20 @@ describe('K1WEEK route: coaches only, through the coach guards', () => {
 describe('K1WEEK service: the zone that defines the week, and the gates', () => {
   const NOW = new Date('2026-10-14T13:41:00Z');
   type Bounds = { where: { scheduled_for: { gte: Date; lt: Date } } };
-  type Opts = { found?: boolean; shared?: boolean; zones?: Record<string, string>; profiles?: Record<string, string> };
+  type Opts = {
+    found?: boolean;
+    shared?: boolean;
+    zones?: Record<string, string>;
+    profiles?: Record<string, string>;
+  };
   async function build(opts: Opts) {
     const findMany = jest.fn(async (_args: Bounds) => []);
     const prisma = {
       user: {
         findFirst: jest.fn(async () => (opts.found === false ? null : { id: 'client' })),
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ coach_id: where.id === 'client' ? 'head' : null })),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+          coach_id: where.id === 'client' ? 'head' : null,
+        })),
       },
       notificationPreferences: {
         findUnique: jest.fn(async ({ where }: { where: { user_id: string } }) => {
@@ -114,7 +140,10 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
         CoachService,
         { provide: PrismaService, useValue: prisma },
         { provide: AuditService, useValue: audit },
-        { provide: ConsentService, useValue: { coachCanAccess: jest.fn(async () => opts.shared !== false) } },
+        {
+          provide: ConsentService,
+          useValue: { coachCanAccess: jest.fn(async () => opts.shared !== false) },
+        },
         { provide: SubCoachScopeService, useValue: { isSubCoach: jest.fn(async () => false) } },
       ],
     }).compile();
@@ -125,28 +154,39 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
     return { service: mod.get(CoachService), findMany, audit, bounds };
   }
 
-  it('the client\'s own zone wins over their coach\'s and the caller\'s', async () => {
+  it("the client's own zone wins over their coach's and the caller's", async () => {
     const { service, bounds } = await build({
-      zones: { client: 'America/New_York', caller: 'Asia/Tokyo' }, profiles: { head: 'America/Los_Angeles' },
+      zones: { client: 'America/New_York', caller: 'Asia/Tokyo' },
+      profiles: { head: 'America/Los_Angeles' },
     });
     const out = await service.getClientWeek('caller', 'client', 'coach', {}, NOW);
-    expect(out).toEqual({ week_start: '2026-10-12', today: '2026-10-14', shared: true, assignments: [] });
+    expect(out).toEqual({
+      week_start: '2026-10-12',
+      today: '2026-10-14',
+      shared: true,
+      assignments: [],
+    });
     expect(bounds()).toEqual(['2026-10-12T04:00:00.000Z', '2026-10-19T04:00:00.000Z']);
   });
 
-  it('C1V2-C1: a shared week reads each day\'s skipped_at, so a skipped day is not read as missed', async () => {
+  it("C1V2-C1: a shared week reads each day's skipped_at, so a skipped day is not read as missed", async () => {
     const { service, findMany } = await build({});
     await service.getClientWeek('caller', 'client', 'coach', {}, NOW);
-    expect(findMany.mock.calls[0][0]).toMatchObject({ select: { completed_at: true, skipped_at: true } });
+    expect(findMany.mock.calls[0][0]).toMatchObject({
+      select: { completed_at: true, skipped_at: true },
+    });
   });
 
-  it('no zone of their own: the client\'s coach\'s profile zone', async () => {
-    const { service, bounds } = await build({ zones: { caller: 'Asia/Tokyo' }, profiles: { head: 'America/Chicago' } });
+  it("no zone of their own: the client's coach's profile zone", async () => {
+    const { service, bounds } = await build({
+      zones: { caller: 'Asia/Tokyo' },
+      profiles: { head: 'America/Chicago' },
+    });
     await service.getClientWeek('caller', 'client', 'coach', {}, NOW);
     expect(bounds()).toEqual(['2026-10-12T05:00:00.000Z', '2026-10-19T05:00:00.000Z']);
   });
 
-  it('nothing known for the client: the caller\'s zone, then Pacific', async () => {
+  it("nothing known for the client: the caller's zone, then Pacific", async () => {
     const tokyo = await build({ zones: { caller: 'Asia/Tokyo' } });
     await tokyo.service.getClientWeek('caller', 'client', 'coach', {}, NOW);
     expect(tokyo.bounds()).toEqual(['2026-10-11T15:00:00.000Z', '2026-10-18T15:00:00.000Z']);
@@ -156,15 +196,25 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
   });
 
   it('Workouts not shared: shared false, no assignment read', async () => {
-    const { service, findMany } = await build({ shared: false, zones: { client: 'America/New_York' } });
+    const { service, findMany } = await build({
+      shared: false,
+      zones: { client: 'America/New_York' },
+    });
     const out = await service.getClientWeek('caller', 'client', 'coach', {}, NOW);
-    expect(out).toEqual({ week_start: '2026-10-12', today: '2026-10-14', shared: false, assignments: [] });
+    expect(out).toEqual({
+      week_start: '2026-10-12',
+      today: '2026-10-14',
+      shared: false,
+      assignments: [],
+    });
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it('not the caller\'s client now: 404, nothing read and no view audited', async () => {
+  it("not the caller's client now: 404, nothing read and no view audited", async () => {
     const { service, findMany, audit } = await build({ found: false });
-    await expect(service.getClientWeek('caller', 'client', 'coach', {}, NOW)).rejects.toThrow(NotFoundException);
+    await expect(service.getClientWeek('caller', 'client', 'coach', {}, NOW)).rejects.toThrow(
+      NotFoundException,
+    );
     expect(findMany).not.toHaveBeenCalled();
     expect(audit.write).not.toHaveBeenCalled();
   });
