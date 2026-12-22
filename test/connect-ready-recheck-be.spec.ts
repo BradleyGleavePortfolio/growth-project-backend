@@ -245,7 +245,9 @@ describe('CONNECT-READY-RECHECK-BE a key that cannot heal without a restart', ()
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
     if (key === undefined) delete process.env.STRIPE_SECRET_KEY;
     else process.env.STRIPE_SECRET_KEY = key;
-    const { tap, reached } = getPaid(await boot(new StripeConnectApiService()));
+    const stripe = new StripeConnectApiService();
+    const ask = jest.spyOn(stripe, 'assertPlatformEnabled');
+    const { tap, reached } = getPaid(await boot(stripe));
     for (const wait of [0, 60, 3600, 24 * 3600]) {
       await jest.advanceTimersByTimeAsync(wait * SECOND);
       expect(await tap()).toEqual({
@@ -253,6 +255,7 @@ describe('CONNECT-READY-RECHECK-BE a key that cannot heal without a restart', ()
         body: { error: 'CONNECT_NOT_CONFIGURED', message: expect.stringContaining(words) },
       });
     }
+    expect(ask).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(reached).not.toHaveBeenCalled();
   });
