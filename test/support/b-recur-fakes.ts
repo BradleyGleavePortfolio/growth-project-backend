@@ -71,6 +71,13 @@ function whereTest(where: any, top: boolean): ((row: Row) => boolean) | undefine
   const tests: Array<(row: Row) => boolean> = [];
   for (const [key, value] of Object.entries(where ?? {})) {
     if (value === undefined) continue;
+    // PAY-ONCE-BE: a purchase's activation row (one to one) is read through its own where. A purchase
+    // without that row never matches one.
+    if (key === 'fanout' && value !== null) {
+      const related = whereTest(value, true);
+      tests.push((row) => row.fanout != null && (related === undefined || related(row.fanout)));
+      continue;
+    }
     if (key !== 'AND' && key !== 'OR' && key !== 'NOT') {
       const field = fieldTest(value);
       if (field) tests.push((row) => field(row[key]));
