@@ -215,7 +215,7 @@ function newBestAmong(own: Lifted[]): (set: Lifted, place: number) => boolean {
  * screen ranks it) beats the client's top set of the same lift (asksFor) in the
  * LIFT_HISTORY_WEEKS before this week. A lift with no earlier set is not a best.
  * Weights count to a tenth of a pound, as the exercise page compares them
- * (summarizeExerciseSet), so 220.462 and 220.5 are a tie.
+ * (summarizeExerciseSet), so 220.462 and 220.5 are a tie. 1e307 at most: ten times more is no number to Postgres.
  * The win shows the name its set was saved with.
  * One statement for all clients: this week's top set of each saved name and id,
  * and the earlier ones of only the clients who trained this week
@@ -238,7 +238,7 @@ async function liftingWins(
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
         CROSS JOIN LATERAL (
-          SELECT floor(u.w * 10 + 0.5) / 10 AS w, u.r
+          SELECT floor(LEAST(u.w, 1e307) * 10 + 0.5) / 10 AS w, u.r
             FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
            WHERE u.w >= 0.05 AND u.r > 0 ORDER BY 1 DESC, 2 DESC LIMIT 1
         ) t
@@ -254,7 +254,7 @@ async function liftingWins(
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
         CROSS JOIN LATERAL (
-          SELECT floor(u.w * 10 + 0.5) / 10 AS w, u.r
+          SELECT floor(LEAST(u.w, 1e307) * 10 + 0.5) / 10 AS w, u.r
             FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
            WHERE u.w >= 0.05 AND u.r > 0 ORDER BY 1 DESC, 2 DESC LIMIT 1
         ) t

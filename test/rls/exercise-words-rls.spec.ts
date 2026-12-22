@@ -167,7 +167,12 @@ const daysAgo = (n: number) =>
       ]);
       expect(await wins([id])).toEqual(win ? [['Barbell Squat', ...win]] : []);
       const { best } = await page(id, 'Back Squat');
-      if (win) expect(best?.top_set).toEqual({ weight_lbs: win[0], reps: win[1], unit: null });
+      if (win)
+        expect(best?.top_set).toEqual({
+          weight_lbs: win[0],
+          reps: win[1],
+          unit: null,
+        });
       else if (before[0] >= 0.05) expect(best?.date).toBe('2026-09-01');
     });
   });
@@ -191,7 +196,9 @@ const daysAgo = (n: number) =>
         set('2026-10-13', 'Deadlift', 220.5, 7),
       ]);
       expect(await wins([id])).toEqual([['Back Squat', 220.5, 8]]);
-      expect((await page(id, 'Back Squat')).best?.top_set).toMatchObject({ reps: 8 });
+      expect((await page(id, 'Back Squat')).best?.top_set).toMatchObject({
+        reps: 8,
+      });
     });
 
     it('a heavier set with an id, under a name our list does not hold, beats a set of that name without one', async () => {
@@ -261,6 +268,17 @@ const daysAgo = (n: number) =>
       expect((await roman(id, 'bench presses')).names).toEqual(['Smith Incline Bench Press']);
       expect((await roman(id, 'house squats')).names).toEqual(['House squat']);
     });
+
+    it.each<[string, Saved]>([
+      ['its name', set('2026-10-01', 'Barbell Squat', 200)],
+      ['its id alone', set('2026-10-01', 'Exercise 1', 200, 5, 'seed:legs-001')],
+    ])(
+      'two words in the plural ask for the row alone when it is saved under %s',
+      async (_h, own) => {
+        const id = await person([own, set('2026-10-02', 'House Back Squat Hold', 400)]);
+        expect((await roman(id, 'back squats')).names).toEqual([own[1]]);
+      },
+    );
 
     it.each(['bench', 'benches', 'row', 'squat', 'squats', 'deads'])(
       '"%s" finds every set of the page, under each name of the row and by its id',

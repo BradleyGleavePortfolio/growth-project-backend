@@ -63,6 +63,12 @@ function setup(events: RomanTimelineEvent[] = [], more = false) {
       findMany: jest.fn(async ({ where }: { where: Where }) =>
         sets.filter((s) => s.user === where.workout?.user_id).map(strip),
       ),
+      // The names and ids this person saved sets with (src/workout/same-exercise.ts).
+      groupBy: jest.fn(async ({ where }: { where: Where }) =>
+        sets
+          .filter((s) => s.user === where.workout?.user_id)
+          .map(({ exercise_name }) => ({ exercise_name, exercise_external_id: null })),
+      ),
     },
     loggedFoodEntry: {
       findMany: jest.fn(async ({ where }: { where: Where }) =>
@@ -156,9 +162,17 @@ describe('R11-T1 read tools: caller only', () => {
     const r = await t.run('exercise_history', { exercise: 'bench' });
     const where = t.prisma.exerciseSet.findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      exercise_name: { contains: 'bench', mode: 'insensitive' },
+      // "bench" is a name of the bench press too: its own sets, under any name this person saved.
+      OR: [
+        { exercise_name: { contains: 'bench', mode: 'insensitive' } },
+        { exercise_name: { in: ['Bench Press'] } },
+        { exercise_external_id: { in: [] } },
+      ],
       workout: { user_id: 'client-a', date: { gte: D('2026-07-09'), lte: D('2026-10-06') } },
     });
+    expect(t.prisma.exerciseSet.groupBy.mock.calls.map(([a]) => a.where)).toEqual([
+      { workout: { user_id: 'client-a' } },
+    ]);
     expect(r.content).not.toContain('CANARY');
     const body = JSON.parse(r.content);
     expect(r).toMatchObject({ ok: true, rows: 2, truncated: false });
