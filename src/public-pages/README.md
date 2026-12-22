@@ -183,6 +183,11 @@ public pages until it is built and audited.
   until the client deletes them or the account (owner OR-110-1: no
   time-based purge), client delete. The consumer health "Consent" section is
   the approved text byte for byte (pinned in `test/trust-pages.spec.ts`).
+- Community content is three texts used by both policies: who sees it
+  (`COMMUNITY_VISIBILITY_TEXT`), what a person can delete and what we keep of it
+  (`COMMUNITY_DELETE_TEXT`), and what a report does (`COMMUNITY_REPORT_TEXT`).
+  A PR that changes what an author's delete does changes the second one
+  (`test/privacy-coach-be.spec.ts`).
 - Never mention the referral partner (owner C-6). The closing line of "Who can see your data"
   and the first bullet of "Who we do not share with" say, exactly: "Whoever referred
   you to The Growth Project never sees your account or your data." (owner C-6a).
