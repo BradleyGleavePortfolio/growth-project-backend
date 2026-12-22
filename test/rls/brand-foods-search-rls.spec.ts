@@ -6,7 +6,9 @@
  *   B1 both sources refusing: a brand's and a store's food is found first; B2 "market pantry" and "fairlife protien
  *      shake"; B3 a plain food typed as a chain sells it too; B4 odd input is only words;
  *   L1 a found list food is stored and read back; L2 saves at once store one row; L3 another member's own food with the
- *      same barcode is not given, shown or changed.
+ *      same barcode is not given, shown or changed; L4 a stored copy of a list row takes no catalog row's place;
+ *   S1 USDA's rows are read beside thousands of Open Food Facts rows, and a food named with its brand is among them;
+ *   S2 a read past its time limit is stopped in the database, so its connection comes back.
  * Outside calls are served from the answers saved under test/food-score/answers/, refused, or answered empty; nothing
  * reaches the network. Gate: TEST_DATABASE_URL (CI=true without it fails).
  */
@@ -16,6 +18,7 @@ import { join } from 'path';
 import { brotliDecompressSync } from 'zlib';
 import { PrismaClient } from '@prisma/client';
 import { loadUsdaFoods, parseUsdaFoods } from '../../scripts/load-usda-foods';
+import { searchBrandFoods } from '../../src/brand-foods/brand-foods.read';
 import { FoodService, type FoodResult } from '../../src/food/food.service';
 import type { PrismaService } from '../../src/prisma.service';
 import { emptyList, loadListRows } from '../fixtures/brand-foods-search/list-rows';
@@ -280,5 +283,92 @@ const shown = (f?: FoodResult) =>
     expect((await search('zzyva own jar', other)).results).toEqual([]);
     expect((await search('zzyva own jar', owner.id)).results.map((f) => f.id)).toEqual([own.id]);
     expect(await prisma.foodItem.findUnique({ where: { id: own.id } })).toEqual(own);
+  }, 60_000);
+
+  it("L4 stored copies of list rows take no catalog row's place, and never make the catalog answer alone", async () => {
+    await emptyList(prisma);
+    sources = 'empty';
+    const before = await search('banana');
+    const copy = (i: number) => ({
+      name: 'Banana',
+      brand_or_restaurant: `Brand ${i}`,
+      category: 'generic' as const,
+      serving_description: '100 g',
+      serving_size_grams: 100,
+      calories: 89,
+      protein_g: 1.1,
+      carbs_g: 22.8,
+      fat_g: 0.3,
+      tags: [`off:99000${i}`, 'truth:checked', 'truth:brand-list'],
+      search_aliases: [],
+      nutrient_basis: 'PER_100G' as const,
+    });
+    await prisma.foodItem.createMany({ data: Array.from({ length: 45 }, (_, i) => copy(i)) });
+    asked.length = 0;
+    const after = await search('banana');
+    const catalog = after.results.filter((f) => !f.tags.includes('truth:brand-list'));
+    expect(catalog).toEqual(before.results);
+    expect(after.results[0]).toEqual(before.results[0]);
+    await prisma.foodItem.deleteMany({ where: { tags: { has: 'truth:brand-list' } } });
+  }, 60_000);
+
+  const addRows = (source: string, n: number, name: string, brand: string) => prisma.$executeRaw`
+    INSERT INTO "brand_foods" ("source_key", "name", "brand", "calories", "protein_g", "carbs_g", "fat_g",
+      "serving_description", "serving_size_grams", "source_file_date")
+    SELECT ${source} || lpad(i::text, 7, '0'), replace(${name}, '#', i::text), ${brand}, 100, 5, 10, 4, '1 cup', 240,
+      '2026-10-29'::date FROM generate_series(1, ${n}::int) i`;
+
+  it('S1 the cut is taken for each source apart, and a food named with its brand is not cut', async () => {
+    await emptyList(prisma);
+    await addRows('off:', 3000, 'Natural peanut butter spread number #', 'Northpeak');
+    await addRows('usda-branded:1', 500, 'PEANUT BUTTER', 'Southfork Foods');
+    const both = await searchBrandFoods(prisma, 'peanut butter', 50);
+    const usda = both.filter((r) => r.source_key.startsWith('usda-branded:'));
+    expect([both.length, usda.length]).toEqual([50, 25]);
+    await addRows(
+      'usda-branded:2',
+      60,
+      'MARKET PANTRY MILK CHOCOLATE #',
+      'MARKET PANTRY, Target Stores',
+    );
+    await addRows('usda-branded:3', 1, 'MARKET PANTRY, WHOLE MILK', 'Target Stores');
+    sources = 'refuse';
+    expect((await search('market pantry milk')).results[0].name).toBe('MARKET PANTRY, WHOLE MILK');
+  }, 60_000);
+
+  it('S2 with the table locked, the searches come back after 3 s and so do their connections', async () => {
+    sources = 'empty';
+    await emptyList(prisma);
+    const url = new URL(DB_URL);
+    url.searchParams.set('connection_limit', '3');
+    const pool = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+    await pool.$queryRaw`SELECT 1`;
+    let unlock = () => {};
+    const held = new Promise<void>((resolve) => (unlock = resolve));
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const lock = prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`LOCK TABLE "brand_foods" IN ACCESS EXCLUSIVE MODE`;
+        locked();
+        await held;
+      },
+      { timeout: 30_000 },
+    );
+    try {
+      await isLocked;
+      const viewer = randomUUID();
+      const slow = new FoodService(stub<PrismaService>(pool));
+      const words = ['northpeak', 'southfork', 'eastvale'];
+      const answers = await Promise.all(words.map((w) => slow.search(w, 50, viewer)));
+      expect(answers.map((a) => a.results)).toEqual([[], [], []]);
+      const from = Date.now();
+      await Promise.all(words.map(() => pool.$queryRaw`SELECT 1`));
+      expect(Date.now() - from).toBeLessThan(1500);
+    } finally {
+      unlock();
+      await lock;
+      await pool.$disconnect();
+    }
   }, 60_000);
 });
