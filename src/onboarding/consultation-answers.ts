@@ -44,7 +44,11 @@ import {
   CONSULT_CONSENT_V18,
   CONSULT_CONSENT_V19,
   CONSULT_CONSENT_V18_COACH_FREE,
+  CONSULT_CONSENT_V20,
+  CONSULT_CONSENT_V19_COACH_FREE,
+  CONSULT_CONSENT_PLAN_OFFER_VERSIONS,
   consultConsentTextSha256,
+  hasRenewalOffersBox,
   unknownConsultConsentVersions,
 } from './consult-consent-copy';
 
@@ -81,6 +85,8 @@ export const CONSULTATION_VERSION = 'consult-v1';
  * (memory on), v17 / v18 (memory off, coached only).
  * And the one-box screens (STORE-E4, owner #184-E5 / #184-E6 op 1): v19 and v18-coach-free, with
  * no box 2; accepting one also records the plan renewal offers yes (onboarding.service).
+ * And the same screens with the offers in their own optional box (RENEWAL-BOX, owner #ALM-E168): v20 and
+ * v19-coach-free. Only that box, sent as P0 `plan_renewal_offers`, is a yes (`renewalOffersChoice`).
  *
  * Box 2 (optional AI processing by Anthropic) is NOT part of P0: it is
  * recorded by the AI consent ledger (`POST /me/ai-consent/roman`), is never
@@ -120,6 +126,8 @@ export const DEFAULT_CONSULT_CONSENT_COPY_VERSIONS: readonly string[] = Object.f
   CONSULT_CONSENT_V18,
   CONSULT_CONSENT_V19,
   CONSULT_CONSENT_V18_COACH_FREE,
+  CONSULT_CONSENT_V20,
+  CONSULT_CONSENT_V19_COACH_FREE,
 ]);
 
 const warnedConsentVersionLists = new Set<string>();
@@ -231,7 +239,14 @@ function weightObject(v: unknown): string | null {
   return null;
 }
 
-const P0_KEYS = ['agreed', 'copy_version', 'version', 'agreed_at', 'text_sha256'];
+const P0_KEYS = [
+  'agreed',
+  'copy_version',
+  'version',
+  'agreed_at',
+  'text_sha256',
+  'plan_renewal_offers',
+];
 
 /** The P0 copy version (mobile sends copy_version; version is accepted too). */
 export function consentCopyVersion(o: Record<string, unknown>): string | null {
@@ -242,6 +257,30 @@ export function consentCopyVersion(o: Record<string, unknown>): string | null {
         ? o.version
         : null;
   return v && v.length > 0 ? v : null;
+}
+
+/**
+ * RENEWAL-BOX (owner #ALM-E168): what a save says about plan renewal offers. true: record the yes; false:
+ * take it back; null: nothing was said, so what is on file stays.
+ *  - v19 / v18-coach-free (older apps): the one box holds the offers, so the save that stamps it is a yes.
+ *  - v20 / v19-coach-free: a tick is a yes when the agreement is new or the box was not ticked on file; a box
+ *    ticked on file and now empty is a no. Missing counts as empty.
+ *  - Any other empty box says nothing: the box starts empty, so it never takes away a yes given in Settings.
+ * The same record sent again says nothing, so a later "off" in Settings stays off.
+ */
+export function renewalOffersChoice(
+  p0: Record<string, unknown> | null,
+  stored: unknown,
+  stamped: boolean,
+): boolean | null {
+  const version = p0 ? consentCopyVersion(p0) : null;
+  if (p0 === null || version === null) return null;
+  if (CONSULT_CONSENT_PLAN_OFFER_VERSIONS.has(version)) return stamped ? true : null;
+  if (!hasRenewalOffersBox(version)) return null;
+  const wasTicked =
+    (stored as { plan_renewal_offers?: unknown } | null | undefined)?.plan_renewal_offers === true;
+  if (p0.plan_renewal_offers === true) return stamped || !wasTicked ? true : null;
+  return wasTicked ? false : null;
 }
 
 export const SCREENING_KEYS = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'] as const;
@@ -356,6 +395,11 @@ export const VALIDATORS: Readonly<Record<string, Validator>> = {
       (typeof o.text_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(o.text_sha256))
     ) {
       return 'text_sha256 must be a lowercase hex sha256';
+    }
+    if (o.plan_renewal_offers !== undefined) {
+      if (!hasRenewalOffersBox(ver)) return 'plan_renewal_offers is not on this copy_version';
+      if (typeof o.plan_renewal_offers !== 'boolean')
+        return 'plan_renewal_offers must be true or false';
     }
     return null;
   },

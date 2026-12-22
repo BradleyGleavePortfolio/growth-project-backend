@@ -8,32 +8,45 @@ All endpoints below are behind `JwtAuthGuard` and operate on the authenticated c
 
 ## Preferences
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/users/me/preferences` | Returns current preferences with defaults. |
-| `PATCH` | `/users/me/preferences` | Merges a partial preferences object. |
+| Method  | Path                    | Description                                |
+| ------- | ----------------------- | ------------------------------------------ |
+| `GET`   | `/users/me/preferences` | Returns current preferences with defaults. |
+| `PATCH` | `/users/me/preferences` | Merges a partial preferences object.       |
 
 ---
 
 ## Account & GDPR
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/users/me/data-export` | Requests a personal data export. |
-| `GET` | `/users/me/data-export/:id` | Fetches a prior data-export by ID. |
-| `DELETE` | `/users/me/account` | Schedules account deletion (30-day grace). Idempotent. |
-| `POST` | `/users/me/account/cancel-deletion` | Cancels a pending deletion. |
-| `GET` | `/users/me/account/deletion-status` | Returns deletion status. |
-| `GET` | `/users/me/account/status` | Alias for deletion-status. |
+| Method   | Path                                | Description                                            |
+| -------- | ----------------------------------- | ------------------------------------------------------ |
+| `POST`   | `/users/me/data-export`             | Requests a personal data export.                       |
+| `GET`    | `/users/me/data-export/:id`         | Fetches a prior data-export by ID.                     |
+| `DELETE` | `/users/me/account`                 | Schedules account deletion (30-day grace). Idempotent. |
+| `POST`   | `/users/me/account/cancel-deletion` | Cancels a pending deletion.                            |
+| `GET`    | `/users/me/account/deletion-status` | Returns deletion status.                               |
+| `GET`    | `/users/me/account/status`          | Alias for deletion-status.                             |
 
 ---
 
 ## Identity
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/users/me/founding-number` | Returns 1-indexed join rank and founding-member status. |
-| `GET` | `/users/me/circle-stats` | Returns how many users in the caller's coach group trained today. |
+| Method  | Path                        | Description                                                       |
+| ------- | --------------------------- | ----------------------------------------------------------------- |
+| `GET`   | `/users/me/founding-number` | Returns 1-indexed join rank and founding-member status.           |
+| `GET`   | `/users/me/circle-stats`    | Returns how many users in the caller's coach group trained today. |
+| `PATCH` | `/users/me/name`            | Saves the name of a person who has none, once.                    |
+
+### PATCH /users/me/name
+
+For a person whose account has no real name (a Google or Apple sign-up that gave none; the rule is `src/common/person-name.ts`). Body: `{ "name": "Jane Doe" }`, 1 to 80 letters once the spaces are tidied, no other key. The row is always the session's own.
+
+- `200`: the `GET /auth/me` body. The same name sent again is a `200` too, so a lost answer is safe to resend.
+- `400` with `code: "name_is_address"`: an email address, text holding one, or the part of the account's address before the at sign. `400` with no code: empty, too long, not text, or another key.
+- `409` with `code: "name_already_set"`: a real name is saved. It is never replaced here.
+
+A client may call it before the age step (`@AllowBeforeAgeConfirmed()`), so the phone can ask for the name right after sign-up. A client under the Day 10 payment lock gets `403 LOCKED_DUNNING`, as on every other `/users` route except the push token.
+
+`test/name-ask-be.spec.ts` covers it over HTTP with the real guards.
 
 ---
 
@@ -43,10 +56,10 @@ All endpoints below are behind `JwtAuthGuard` and operate on the authenticated c
 
 Powers the retention screen shown to every new client on their first cold app open. Once completed the screen never appears again.
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
+| Method | Path                     | Auth           | Description                                                                                                                                             |
+| ------ | ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST` | `/me/first-win/complete` | `JwtAuthGuard` | Marks the Day 1 Win complete. Sets `first_win_completed_at = now()` if currently null. **Idempotent** — subsequent calls return the original timestamp. |
-| `GET` | `/me/first-win/status` | `JwtAuthGuard` | Returns `{ completed: boolean, completedAt: string \| null }`. Mobile calls this on every student cold start. |
+| `GET`  | `/me/first-win/status`   | `JwtAuthGuard` | Returns `{ completed: boolean, completedAt: string \| null }`. Mobile calls this on every student cold start.                                           |
 
 ### POST /me/first-win/complete
 
@@ -98,4 +111,4 @@ Migration `20260506050000_add_first_win` adds `first_win_completed_at TIMESTAMP(
 
 ---
 
-*Module files: `src/first-win/first-win.controller.ts`, `src/first-win/first-win.service.ts`, `src/first-win/first-win.dto.ts`, `src/first-win/first-win.module.ts`*
+_Module files: `src/first-win/first-win.controller.ts`, `src/first-win/first-win.service.ts`, `src/first-win/first-win.dto.ts`, `src/first-win/first-win.module.ts`_

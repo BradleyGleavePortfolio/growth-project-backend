@@ -13,6 +13,8 @@ import { join } from 'path';
 
 import { DEFAULT_APPLE_SIGNIN_CLIENT_ID } from '../../src/account-deletion/apple-token-revocation.service';
 import { ENV_RULES } from '../../src/common/env-validation';
+import { requireConnectOnboardingUrls } from '../../src/connect/connect-onboarding-urls';
+import { RETURN_URL_NAMES, validateCli, withoutReturnUrls } from './without-return-urls';
 import { IOS_BUNDLE_ID, shapeChecks } from '../../scripts/env-truth/fly-env-classifier';
 import * as fem from '../../scripts/fly-env/fly-env-manifest';
 import type { Fleet, FlyEnvManifest, MachineCheck } from '../../scripts/fly-env/fly-env-manifest';
@@ -502,6 +504,28 @@ describe('the checked-in manifest', () => {
         n in m.excluded,
         /owner decisions? (36 and )?39\b/.test(m.gates[n]),
       ]).toEqual([n, 'github-secret', false, true]);
+  });
+
+  it('CONNECT-RETURN-URLS-BE: both Stripe Connect addresses are declared unset with a gate, and unset the server builds both', () => {
+    const m = base();
+    for (const n of RETURN_URL_NAMES) {
+      expect([n, m.secrets[n], n in m.flags, n in m.excluded]).toEqual([n, 'unset', false, false]);
+      for (const part of ['FLY_APP_NAME', 'src/connect/connect-onboarding-urls.ts', 'Never set'])
+        expect([n, part, (m.gates[n] ?? '').includes(part)]).toEqual([n, part, true]);
+    }
+    expect(
+      manifestText.split('\n').length - withoutReturnUrls(manifestText).split('\n').length,
+    ).toBe(4);
+    expect(validateCli(manifestText)).toMatch(/^Desired state OK: /);
+    expect(readFileSync(join(ROOT, 'docs/runbooks/launch-flags.md'), 'utf8')).toContain(
+      'STRIPE_CONNECT_RETURN_URL and STRIPE_CONNECT_REFRESH_URL = unset',
+    );
+    // The manifest's state on the production app: neither name set, Fly's own app name there.
+    const landing = `https://${m.app}.fly.dev/api/v1/connect/onboarding`;
+    expect(requireConnectOnboardingUrls({ FLY_APP_NAME: m.app })).toEqual({
+      refreshUrl: `${landing}/refresh`,
+      returnUrl: `${landing}/return`,
+    });
   });
 
   it('every FEATURE_COMMUNITY_* name in ENV_RULES is managed or excluded with a reason', () => {
@@ -1031,6 +1055,43 @@ describe('planChanges / verifyState matrix', () => {
     expect(p.pending.includes('FEATURE_DUNNING_V2')).toBe(pending);
     expect(p.unset).toEqual(action === 'unset' ? ['FEATURE_DUNNING_V2'] : []);
   });
+
+  // Fly exactly as the last apply of every other line left it, plus the address names in `held`.
+  it.each<[string, string[]]>([
+    ['both held: both are unset', RETURN_URL_NAMES],
+    ['only the return address held: only that one is unset', ['STRIPE_CONNECT_RETURN_URL']],
+    ['neither held: nothing to do', []],
+  ])(
+    'CONNECT-RETURN-URLS-BE: the checked-in manifest, %s; every other name is kept',
+    (_l, held) => {
+      const now = base();
+      const state: Record<string, string> = {};
+      const machine: Record<string, string> = {};
+      const sources: Record<string, string> = {};
+      for (const [n, v] of [...Object.entries(now.flags), ...Object.entries(now.secrets)]) {
+        if (v === 'github-secret') sources[n] = 'ok';
+        const on = v !== 'unset' || held.includes(n);
+        if (on) state[n] = 'Deployed';
+        machine[n] = !on ? 'absent' : v === 'unset' || v === 'present' ? 'present' : 'match';
+      }
+      const p = fem.planChanges(now, fly(state), ok(machine), sources);
+      expect(p.unset).toEqual(held);
+      expect([p.setFlags, p.setSecrets, p.errors, p.pending, p.unproven]).toEqual([
+        [],
+        [],
+        [],
+        [],
+        [],
+      ]);
+      expect(p.rows.filter((r) => r.action !== 'keep').map((r) => r.name)).toEqual(held);
+      for (const n of RETURN_URL_NAMES)
+        expect(p.rows.find((r) => r.name === n)).toMatchObject(
+          held.includes(n)
+            ? { action: 'unset', reason: 'declared unset; Fly lists it (Deployed)' }
+            : { action: 'keep', reason: 'absent, as declared' },
+        );
+    },
+  );
 
   it('declared present: absent on Fly is an error; listed but not live is pending', () => {
     const p1 = fem.planChanges(

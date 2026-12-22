@@ -1,0 +1,14 @@
+// NAME-CLEANUP-BE: compiled copy of scripts/clear-address-names.ts for
+// .github/workflows/name-cleanup.yml. The Dockerfile build stage runs it after
+// nest build; output lands at dist/name-cleanup/scripts/clear-address-names.js.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./",
+    "outDir": "./dist/name-cleanup",
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["scripts/clear-address-names.ts"],
+  "exclude": ["node_modules", "dist", "test"]
+}
