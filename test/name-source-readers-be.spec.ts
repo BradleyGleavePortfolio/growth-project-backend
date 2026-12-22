@@ -17,6 +17,7 @@ import type { EmailTemplateKey } from '../src/email/email.types';
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
 import { MessagingService } from '../src/messaging/messaging.service';
 import { DigestService } from '../src/notifications/digest.service';
+import { ClientPackagesController } from '../src/packages/packages.controller';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { PtmRecomputeService } from '../src/ptm/ptm-recompute.service';
 import { SchedulingAccessService } from '../src/scheduling/scheduling-access.service';
@@ -320,3 +321,18 @@ describe.each(CASES)('NAME-SOURCE-BE readers: %s', (_what, read, nameless, named
     expect(await read('Sam Lee')).toEqual(named);
   });
 });
+
+// About 20 phone screens read the client's own coach here and draw the first word ("Message Sam").
+// The empty name goes through as it is: the phone has its own words for it, and any words from here
+// would read "Message Your".
+it.each(['', 'Sam Lee'])(
+  "the client's own coach comes back with the saved name: '%s'",
+  async (name) => {
+    const mine = make(
+      ClientPackagesController,
+      null,
+      db(users(person(name, { id: 'co1', role: 'coach' }))),
+    );
+    await expect(mine.coachProfile(stub({ user: person(name) }))).resolves.toMatchObject({ name });
+  },
+);
