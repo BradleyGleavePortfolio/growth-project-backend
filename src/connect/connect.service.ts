@@ -279,28 +279,44 @@ export class ConnectService {
     }
   }
 
-  private writeMirror(
+  // LS-1319-1 C1: the guards above check the row as read before the Stripe
+  // call, and a disconnect (markDeauthorized, or a disconnect and "Connect
+  // Stripe again") can commit while that call is in flight. So the write
+  // names the row, its account and an empty mark in one UPDATE ... WHERE
+  // (Prisma: a where on non-unique fields). When it matches nothing (P2025)
+  // the late answer is dropped and the caller gets the row as it is now.
+  private async writeMirror(
     row: ConnectAccount,
     stripeAccount: Awaited<ReturnType<StripeConnectApiService['retrieveAccount']>>,
-  ): Promise<ConnectAccount> {
-    return this.prisma.connectAccount.update({
-      where: { stripe_account_id: row.stripe_account_id },
-      data: {
-        country: stripeAccount.country ?? row.country,
-        default_currency: stripeAccount.default_currency ?? row.default_currency,
-        charges_enabled: !!stripeAccount.charges_enabled,
-        payouts_enabled: !!stripeAccount.payouts_enabled,
-        details_submitted: !!stripeAccount.details_submitted,
-        requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
-        disabled_reason: this.extractDisabledReason(stripeAccount),
-      },
-    });
+  ): Promise<ConnectAccount | null> {
+    try {
+      return await this.prisma.connectAccount.update({
+        where: { id: row.id, stripe_account_id: row.stripe_account_id, deauthorized_at: null },
+        data: {
+          country: stripeAccount.country ?? row.country,
+          default_currency: stripeAccount.default_currency ?? row.default_currency,
+          charges_enabled: !!stripeAccount.charges_enabled,
+          payouts_enabled: !!stripeAccount.payouts_enabled,
+          details_submitted: !!stripeAccount.details_submitted,
+          requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
+          disabled_reason: this.extractDisabledReason(stripeAccount),
+        },
+      });
+    } catch (err) {
+      if ((err as { code?: unknown } | null)?.code !== 'P2025') throw err;
+      this.logger.warn(
+        `writeMirror: code=CONNECT_MIRROR_SKIPPED_DISCONNECTED coach=${row.coach_user_id}`,
+      );
+      return this.prisma.connectAccount.findUnique({ where: { id: row.id } });
+    }
   }
 
-  // Called on account.application.deauthorized. The row stays but is marked
-  // deauthorized; the coach must reconnect (a new create call wipes the
-  // timestamp via createAccountForCoach upgrade flow, but for v1 the owner
-  // intervenes manually).
+  // Called on account.application.deauthorized. The row stays, marked
+  // deauthorized, with charges and payouts off; Stripe reads no longer write
+  // to it (syncFromStripe's guard and writeMirror's condition, LS-1319-1 C1).
+  // While it is marked, the coach's money is held and plans end (the
+  // DEAUTH-MONEY-BE job). "Connect Stripe again" (createOnboardingLink) makes
+  // the coach a new Express account and moves the row to it, clearing the mark.
   async markDeauthorized(stripeAccountId: string): Promise<void> {
     const row = await this.prisma.connectAccount.findUnique({
       where: { stripe_account_id: stripeAccountId },
