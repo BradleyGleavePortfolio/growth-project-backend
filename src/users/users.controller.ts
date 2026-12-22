@@ -9,13 +9,9 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/auth.guard';
+import { AuthService } from '../auth/auth.service';
 import { RecentAuthGuard } from '../auth/recent-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import type { AuditableRequest, AuthedRequest } from '../auth/auth-request';
@@ -26,6 +22,7 @@ import { AccountService } from './account.service';
 import { AccountDeletionService } from '../account-deletion/account-deletion.service';
 import type { UserPreferencesDto } from './preferences.dto';
 import { AllowDeletionScheduled } from '../common/decorators/allow-deletion-scheduled.decorator';
+import { SetMyNameDto } from './dto/set-my-name.dto';
 import { UpdatePushTokenDto } from './dto/update-push-token.dto';
 import { AllowBeforeAgeConfirmed } from '../auth/client-age';
 
@@ -41,6 +38,7 @@ export class UsersController {
     private preferencesService: PreferencesService,
     private accountService: AccountService,
     private readonly accountDeletionService: AccountDeletionService,
+    private readonly authService: AuthService,
   ) {}
 
   @ApiOperation({
@@ -60,16 +58,35 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Updated preferences object.' })
   @ApiResponse({ status: 400, description: 'Validation error.' })
   @Patch('me/preferences')
-  patchPreferences(
-    @Request() req: AuthedRequest,
-    @Body() body: Partial<UserPreferencesDto>,
-  ) {
+  patchPreferences(@Request() req: AuthedRequest, @Body() body: Partial<UserPreferencesDto>) {
     return this.preferencesService.patchPreferences(req.user.id, body);
   }
 
   @ApiOperation({
+    summary: 'Save the name of a person who has none',
+    description:
+      'Fills a missing name once and answers the GET /auth/me body. The same name again is a 200. ' +
+      'A real name is never replaced.',
+  })
+  @ApiResponse({ status: 200, description: 'The GET /auth/me body, with the saved name.' })
+  @ApiResponse({
+    status: 400,
+    description: 'name_is_address: an email address, or no code: a validation error.',
+  })
+  @ApiResponse({ status: 409, description: 'name_already_set: a real name is saved.' })
+  // NAME-ASK-BE: open before the age step, which is inside the setup questions,
+  // so the phone can ask a new Google or Apple sign-up for the name first.
+  @AllowBeforeAgeConfirmed()
+  @Patch('me/name')
+  async setMyName(@Request() req: AuthedRequest, @Body() dto: SetMyNameDto) {
+    await this.usersService.fillMissingName(req.user.id, dto.name);
+    return this.authService.getMe(req.user.id);
+  }
+
+  @ApiOperation({
     summary: 'Founding-member rank',
-    description: 'Returns 1-indexed join rank, total user count, and whether the user is a Founding Member (rank ≤ 1000).',
+    description:
+      'Returns 1-indexed join rank, total user count, and whether the user is a Founding Member (rank ≤ 1000).',
   })
   @ApiResponse({ status: 200, description: 'Founding-member info.' })
   @Get('me/founding-number')
@@ -79,7 +96,8 @@ export class UsersController {
 
   @ApiOperation({
     summary: 'Stats for the caller’s circle',
-    description: 'How many users in the caller’s coach→student group trained today, plus group size.',
+    description:
+      'How many users in the caller’s coach→student group trained today, plus group size.',
   })
   @ApiResponse({ status: 200, description: 'Circle stats.' })
   @Get('me/circle-stats')
@@ -96,10 +114,7 @@ export class UsersController {
   @ApiResponse({ status: 201, description: 'Export request handle.' })
   @Post('me/data-export')
   requestDataExport(@Request() req: AuthedRequest) {
-    return this.accountService.requestDataExport(
-      req.user.id,
-      auditContext(req),
-    );
+    return this.accountService.requestDataExport(req.user.id, auditContext(req));
   }
 
   @ApiOperation({ summary: 'Fetch a previously requested data export by id' })
@@ -124,10 +139,7 @@ export class UsersController {
     // consistently. The legacy AccountService.scheduleDeletion() only tombstoned
     // shallow profile fields; AccountDeletionService.requestDeletion() runs
     // the full grace-period and finalization flow.
-    return this.accountDeletionService.requestDeletion(
-      req.user.id,
-      auditContext(req),
-    );
+    return this.accountDeletionService.requestDeletion(req.user.id, auditContext(req));
   }
 
   @ApiOperation({ summary: 'Cancel a scheduled account deletion' })
@@ -136,10 +148,7 @@ export class UsersController {
   @Post('me/account/cancel-deletion')
   @AllowDeletionScheduled()
   cancelDeletion(@Request() req: AuthedRequest) {
-    return this.accountService.cancelDeletion(
-      req.user.id,
-      auditContext(req),
-    );
+    return this.accountService.cancelDeletion(req.user.id, auditContext(req));
   }
 
   @ApiOperation({ summary: 'Get deletion status (canonical path)' })
@@ -170,13 +179,10 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Token updated.' })
   @ApiResponse({ status: 400, description: 'Validation error.' })
   // FIXAGE2 R5: sign-out clears this phone's push token first, so a client
-  // the age gate refuses can still sign out. The rest of /users stays gated.
+  // the age gate refuses can still sign out. Only this and me/name are open.
   @AllowBeforeAgeConfirmed()
   @Patch('me/push-token')
-  async updatePushToken(
-    @Request() req: AuthedRequest,
-    @Body() dto: UpdatePushTokenDto,
-  ) {
+  async updatePushToken(@Request() req: AuthedRequest, @Body() dto: UpdatePushTokenDto) {
     return this.usersService.updatePushToken(req.user.id, dto.token);
   }
 }
@@ -190,6 +196,6 @@ function auditContext(req: AuditableRequest): { ip: string | null; userAgent: st
   const fwdIp = xff.split(',')[0]?.trim();
   const ip = fwdIp || req?.ip || req?.socket?.remoteAddress || null;
   const uaRaw = req?.headers?.['user-agent'];
-  const userAgent = Array.isArray(uaRaw) ? uaRaw[0] ?? null : uaRaw ?? null;
+  const userAgent = Array.isArray(uaRaw) ? (uaRaw[0] ?? null) : (uaRaw ?? null);
   return { ip: ip || null, userAgent: userAgent || null };
 }

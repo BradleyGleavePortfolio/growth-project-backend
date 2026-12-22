@@ -22,7 +22,10 @@ import { PrismaService } from '../../src/prisma.service';
 import { JwtAuthGuard } from '../../src/auth/auth.guard';
 import { RolesGuard } from '../../src/auth/roles.guard';
 import { AiConsentService } from '../../src/ai-consent/ai-consent.service';
-import { CLIENT_AI_CONSENT_READER, type ClientAiConsentReader } from '../../src/ai-consent/ai-consent.reader';
+import {
+  CLIENT_AI_CONSENT_READER,
+  type ClientAiConsentReader,
+} from '../../src/ai-consent/ai-consent.reader';
 import { AiConsentModule } from '../../src/ai-consent/ai-consent.module';
 import {
   CLIENT_AI_CONSENT_ACCEPTED,
@@ -47,7 +50,10 @@ import {
   consultConsentScreenText,
   type ConsultConsentCopy,
 } from '../../src/onboarding/consult-consent-copy';
-import { acceptedConsentVersions, currentConsentVersionOf } from '../../src/onboarding/consultation-answers';
+import {
+  acceptedConsentVersions,
+  currentConsentVersionOf,
+} from '../../src/onboarding/consultation-answers';
 import { AiEgressService } from '../../src/ai-egress/ai-egress.service';
 import { AiConsentRequiredException } from '../../src/ai-egress/ai-consent-required.exception';
 import { clientDataSubject } from '../../src/ai-egress/ai-egress.types';
@@ -63,8 +69,10 @@ const V4_COPY_SHA = 'fbf821401d4313c6a301a6cc08d3870bb117c293fbb970e321bf87f49ab
 const PINS: Record<string, string> = {
   'consult-consent-v5': '926b4ec8abe6d003798b44d720f625aa69871f59b4963cc5ec39f8599c2255fa',
   'consult-consent-v6': '6b15d88b6bf9b77f11c526f073936264c6253fbc54474a7cdd8c55b564f5e9ee',
-  'consult-consent-v5-coach-free': 'c56fc409ca188fdcd8a7f52209d72299e3bf19ea68bff0e01b35b1f3295826b5',
-  'consult-consent-v6-coach-free': 'a1769134cf30a3208ef56a8906603d942fb2ca058db9c33c69f4ff14f223ee00',
+  'consult-consent-v5-coach-free':
+    'c56fc409ca188fdcd8a7f52209d72299e3bf19ea68bff0e01b35b1f3295826b5',
+  'consult-consent-v6-coach-free':
+    'a1769134cf30a3208ef56a8906603d942fb2ca058db9c33c69f4ff14f223ee00',
 };
 const V4CF_COPY_SHA = '2a8c7973ba6047b58a0fdccb2604a796403d5b4773a6f6a73c98da3d84e68447';
 const V5CF_COPY_SHA = 'c7cd7ebd3b47e3eb0e890a8efa932610c35716aa79ad4f139b6f0c0aad7128fe';
@@ -101,7 +109,11 @@ describe('P0 copy: partner sentence removed (C-6a) and coach-free versions (owne
       expect(before.paragraphs[2].endsWith(PARTNER_SENTENCE)).toBe(true);
       expect({ ...after, paragraphs: [...after.paragraphs] }).toEqual({
         ...before,
-        paragraphs: [before.paragraphs[0], before.paragraphs[1], before.paragraphs[2].slice(0, -PARTNER_SENTENCE.length)],
+        paragraphs: [
+          before.paragraphs[0],
+          before.paragraphs[1],
+          before.paragraphs[2].slice(0, -PARTNER_SENTENCE.length),
+        ],
       });
     }
   });
@@ -122,7 +134,9 @@ describe('P0 copy: partner sentence removed (C-6a) and coach-free versions (owne
       const rest = consultConsentScreenText(free).replace(/To coach you|to coach me/g, '');
       expect(rest).not.toMatch(/coach/i);
     }
-    expect(CONSULT_CONSENT_COPY_V5_COACH_FREE.paragraphs[2]).toMatch(/^To coach you, The Growth Project collects and uses /);
+    expect(CONSULT_CONSENT_COPY_V5_COACH_FREE.paragraphs[2]).toMatch(
+      /^To coach you, The Growth Project collects and uses /,
+    );
   });
 
   it('no new version mentions the referral partner', () => {
@@ -142,15 +156,29 @@ describe('P0 copy: partner sentence removed (C-6a) and coach-free versions (owne
       expect(sha(consultConsentScreenText(CONSULT_CONSENT_COPIES[version].copy))).toBe(pin);
     }
     expect(sha(consultConsentAiSliceText(CONSULT_CONSENT_COPY_V5))).toBe(V4_COPY_SHA);
-    expect(sha(consultConsentAiSliceText(CONSULT_CONSENT_COPY_V5_COACH_FREE))).toBe(CONSULT_CONSENT_V5_COACH_FREE_AI_SLICE_SHA256);
-    expect(sha(consultConsentAiSliceText(CONSULT_CONSENT_COPY_V6_COACH_FREE))).toBe(CONSULT_CONSENT_V6_COACH_FREE_AI_SLICE_SHA256);
-    expect(CONSULT_CONSENT_V5_COACH_FREE_AI_SLICE_SHA256).toBe(CLIENT_AI_CONSENT_V4_COACH_FREE_COPY_SHA256);
-    expect(CONSULT_CONSENT_V6_COACH_FREE_AI_SLICE_SHA256).toBe(CLIENT_AI_CONSENT_V5_COACH_FREE_COPY_SHA256);
+    expect(sha(consultConsentAiSliceText(CONSULT_CONSENT_COPY_V5_COACH_FREE))).toBe(
+      CONSULT_CONSENT_V5_COACH_FREE_AI_SLICE_SHA256,
+    );
+    expect(sha(consultConsentAiSliceText(CONSULT_CONSENT_COPY_V6_COACH_FREE))).toBe(
+      CONSULT_CONSENT_V6_COACH_FREE_AI_SLICE_SHA256,
+    );
+    expect(CONSULT_CONSENT_V5_COACH_FREE_AI_SLICE_SHA256).toBe(
+      CLIENT_AI_CONSENT_V4_COACH_FREE_COPY_SHA256,
+    );
+    expect(CONSULT_CONSENT_V6_COACH_FREE_AI_SLICE_SHA256).toBe(
+      CLIENT_AI_CONSENT_V5_COACH_FREE_COPY_SHA256,
+    );
     expect(CLIENT_AI_CONSENT_V4_COACH_FREE_COPY_SHA256).toBe(V4CF_COPY_SHA);
     expect(CLIENT_AI_CONSENT_V5_COACH_FREE_COPY_SHA256).toBe(V5CF_COPY_SHA);
-    expect(CONSULT_CONSENT_COPY_V5_COACH_FREE.aiParagraph).toBe(CLIENT_AI_CONSENT_V4_COACH_FREE_PARAGRAPH);
-    expect(CONSULT_CONSENT_COPY_V6_COACH_FREE.aiParagraph).toBe(CLIENT_AI_CONSENT_V5_COACH_FREE_PARAGRAPH);
-    expect(CONSULT_CONSENT_COPY_V5_COACH_FREE.box2Label).toBe(CLIENT_AI_CONSENT_COACH_FREE_BOX_LABEL);
+    expect(CONSULT_CONSENT_COPY_V5_COACH_FREE.aiParagraph).toBe(
+      CLIENT_AI_CONSENT_V4_COACH_FREE_PARAGRAPH,
+    );
+    expect(CONSULT_CONSENT_COPY_V6_COACH_FREE.aiParagraph).toBe(
+      CLIENT_AI_CONSENT_V5_COACH_FREE_PARAGRAPH,
+    );
+    expect(CONSULT_CONSENT_COPY_V5_COACH_FREE.box2Label).toBe(
+      CLIENT_AI_CONSENT_COACH_FREE_BOX_LABEL,
+    );
   });
 
   it('P0 accepts all six versions by default, each only with its own digest', () => {
@@ -191,6 +219,9 @@ describe('P0 copy: partner sentence removed (C-6a) and coach-free versions (owne
       // STORE-E4: the one-box screens (test/onboarding-consent-one-box.spec.ts).
       'consult-consent-v19',
       'consult-consent-v18-coach-free',
+      // RENEWAL-BOX: the offers in their own box (test/renewal-offers-box.spec.ts).
+      'consult-consent-v20',
+      'consult-consent-v19-coach-free',
     ]);
     const p0 = (copy_version: string, text_sha256: string) => ({
       agreed: true,
@@ -200,7 +231,8 @@ describe('P0 copy: partner sentence removed (C-6a) and coach-free versions (owne
     });
     for (const v of all) {
       expect(currentConsentVersionOf(p0(v, PINS[v]), {})).toBe(v);
-      for (const other of all.filter((o) => o !== v)) expect(currentConsentVersionOf(p0(v, PINS[other]), {})).toBeNull();
+      for (const other of all.filter((o) => o !== v))
+        expect(currentConsentVersionOf(p0(v, PINS[other]), {})).toBeNull();
     }
   });
 });
@@ -222,7 +254,9 @@ describe('AI consent ledger: coach-free copies (owner 62)', () => {
       providers: [{ provide: PrismaService, useValue: fake }],
       exports: [PrismaService],
     };
-    const moduleRef = await Test.createTestingModule({ imports: [fakePrismaModule, AiConsentModule] })
+    const moduleRef = await Test.createTestingModule({
+      imports: [fakePrismaModule, AiConsentModule],
+    })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(RolesGuard)
@@ -245,7 +279,10 @@ describe('AI consent ledger: coach-free copies (owner 62)', () => {
 
   it('accepts both coach-free versions with the scopes of their coached copies', () => {
     expect(CLIENT_AI_CONSENT_ACCEPTED[V4CF]).toEqual({ copy_sha256: V4CF_COPY_SHA, scope: 'base' });
-    expect(CLIENT_AI_CONSENT_ACCEPTED[V5CF]).toEqual({ copy_sha256: V5CF_COPY_SHA, scope: 'memory' });
+    expect(CLIENT_AI_CONSENT_ACCEPTED[V5CF]).toEqual({
+      copy_sha256: V5CF_COPY_SHA,
+      scope: 'memory',
+    });
   });
 
   it('GET ?variant=coach_free offers the coach-free copies; without it, the coached copies as before', async () => {
@@ -255,18 +292,33 @@ describe('AI consent ledger: coach-free copies (owner 62)', () => {
     expect(free.copy.box_label.text).toBe(CLIENT_AI_CONSENT_COACH_FREE_BOX_LABEL);
     expect(free.memory_copy).toMatchObject({ version: V5CF, sha256: V5CF_COPY_SHA });
     const coached = await service.getStatus('u_a');
-    expect(coached).toMatchObject({ current_version: V4, copy: { version: V4, sha256: V4_COPY_SHA } });
+    expect(coached).toMatchObject({
+      current_version: V4,
+      copy: { version: V4, sha256: V4_COPY_SHA },
+    });
     expect(coached.memory_copy?.version).toBe('client-ai-v5');
   });
 
   it('a coach-free v4 grant is base only; v5 coach-free adds memory; each reads its own copy', async () => {
     const s = await service.grant('u_a', { version: V4CF, copy_sha256: V4CF_COPY_SHA });
-    expect(s).toMatchObject({ granted: true, state: 'granted', version: V4CF, current_version: V4CF, scope: 'base' });
+    expect(s).toMatchObject({
+      granted: true,
+      state: 'granted',
+      version: V4CF,
+      current_version: V4CF,
+      scope: 'base',
+    });
     expect(s.upgrade).toMatchObject({ version: V5CF, sha256: V5CF_COPY_SHA });
     expect(await reader.hasClientAiConsent('u_a', 'base', 'client')).toBe(true);
     expect(await reader.hasClientAiConsent('u_a', 'memory', 'client')).toBe(false);
     const m = await service.grant('u_a', { version: V5CF, copy_sha256: V5CF_COPY_SHA });
-    expect(m).toMatchObject({ granted: true, version: V5CF, current_version: V5CF, scope: 'memory', memory_copy: null });
+    expect(m).toMatchObject({
+      granted: true,
+      version: V5CF,
+      current_version: V5CF,
+      scope: 'memory',
+      memory_copy: null,
+    });
     expect(await reader.hasClientAiConsent('u_a', 'memory', 'client')).toBe(true);
     expect((await service.getStatus('u_a', { coachFree: true })).current_version).toBe(V5CF);
   });
@@ -282,60 +334,105 @@ describe('AI consent ledger: coach-free copies (owner 62)', () => {
     await service.grant('u_a', { version: V4CF });
     const w = await service.withdraw('u_a');
     expect(w).toMatchObject({ state: 'withdrawn', granted: false, current_version: V4CF });
-    expect(await service.getStatus('u_a', { coachFree: true })).toMatchObject({ state: 'withdrawn', current_version: V4CF });
-    expect(await service.getStatus('u_a')).toMatchObject({ state: 'withdrawn', current_version: V4, copy: { sha256: V4_COPY_SHA } });
-    expect(fake.rows[1]).toMatchObject({ action: 'withdraw', consent_version: V4CF, copy_sha256: V4CF_COPY_SHA });
+    expect(await service.getStatus('u_a', { coachFree: true })).toMatchObject({
+      state: 'withdrawn',
+      current_version: V4CF,
+    });
+    expect(await service.getStatus('u_a')).toMatchObject({
+      state: 'withdrawn',
+      current_version: V4,
+      copy: { sha256: V4_COPY_SHA },
+    });
+    expect(fake.rows[1]).toMatchObject({
+      action: 'withdraw',
+      consent_version: V4CF,
+      copy_sha256: V4CF_COPY_SHA,
+    });
     expect(await reader.hasClientAiConsent('u_a', 'base', 'client')).toBe(false);
   });
 
   it.each([
     ['client-ai-v4-coach-free', V4CF, 'base', V4, V4_COPY_SHA],
-    ['client-ai-v5-coach-free', V5CF, 'memory', 'client-ai-v5', CLIENT_AI_CONSENT_ACCEPTED['client-ai-v5'].copy_sha256],
-  ] as const)('%s: Roman for the client only; coach AI is refused, also after joining a coach, until a coached grant', async (_l, cf, scope, coached, coachedSha) => {
-    const egress = new AiEgressService(reader);
-    await service.decideCoach('c_1', 'grant', { version: 'coach-ai-v1', copy_sha256: COACH_AI_CONSENT_COPY_SHA256 });
-    await service.grant('u_a', { version: cf, copy_sha256: CLIENT_AI_CONSENT_ACCEPTED[cf].copy_sha256 });
-    await service.grant('u_b', { version: coached, copy_sha256: coachedSha });
-    // The client's own Roman use (chat; with v5 coach-free, Roman's notes) goes on.
-    await expect(egress.assertMaySend(clientDataSubject('u_a', 'client', scope), 'anthropic', 'roman.chat')).resolves.toBeUndefined();
-    expect(await egress.consentedClients(['u_a'], scope, 'client')).toEqual(new Set(['u_a']));
-    expect((await egress.memoryGrantTimes(['u_a'], 'client')).has('u_a')).toBe(scope === 'memory');
-    // Without a coach, every GET (with or without the variant, e.g. the Roman gate) reads the grant as live.
-    expect(await service.getStatus('u_a')).toMatchObject({ granted: true, state: 'granted', version: cf });
-    expect(await service.getStatus('u_a', { coachFree: true })).toMatchObject({ granted: true, version: cf });
-    // The client joins a coach: GET asks for the coached text again, whatever the variant (nothing written) ...
-    const rows = fake.rows.length;
-    expect(await service.getStatus('u_a', { hasCoach: true })).toMatchObject({
-      granted: false,
-      state: 'needs_reconsent',
-      needs_reconsent: true,
-      version: cf,
-      scope: null,
-      upgrade: null,
-      current_version: V4,
-      copy: { version: V4, sha256: V4_COPY_SHA },
-      memory_copy: { version: 'client-ai-v5' },
-    });
-    expect(await service.getStatus('u_a', { coachFree: true, hasCoach: true })).toMatchObject({
-      granted: false,
-      state: 'needs_reconsent',
-      current_version: V4,
-    });
-    expect(fake.rows).toHaveLength(rows);
-    // ... and coach AI drafts and coach-method learning are refused (single and batch reads).
-    await expect(
-      egress.assertMaySend(clientDataSubject('u_a', 'coach', scope, 'c_1'), 'anthropic', 'coach_ai.workout_program'),
-    ).rejects.toBeInstanceOf(AiConsentRequiredException);
-    expect(await egress.consentedClients(['u_a'], scope)).toEqual(new Set());
-    expect(await egress.consentedClients(['u_a', 'u_b'], scope)).toEqual(new Set(['u_b']));
-    expect(await egress.memoryGrantTimes(['u_a'])).toEqual(new Map());
-    // A coached grant (the coached text) allows coach AI.
-    await service.grant('u_a', { version: coached, copy_sha256: coachedSha });
-    await expect(
-      egress.assertMaySend(clientDataSubject('u_a', 'coach', scope, 'c_1'), 'anthropic', 'coach_ai.workout_program'),
-    ).resolves.toBeUndefined();
-    expect(await egress.consentedClients(['u_a', 'u_b'], scope)).toEqual(new Set(['u_a', 'u_b']));
-  });
+    [
+      'client-ai-v5-coach-free',
+      V5CF,
+      'memory',
+      'client-ai-v5',
+      CLIENT_AI_CONSENT_ACCEPTED['client-ai-v5'].copy_sha256,
+    ],
+  ] as const)(
+    '%s: Roman for the client only; coach AI is refused, also after joining a coach, until a coached grant',
+    async (_l, cf, scope, coached, coachedSha) => {
+      const egress = new AiEgressService(reader);
+      await service.decideCoach('c_1', 'grant', {
+        version: 'coach-ai-v1',
+        copy_sha256: COACH_AI_CONSENT_COPY_SHA256,
+      });
+      await service.grant('u_a', {
+        version: cf,
+        copy_sha256: CLIENT_AI_CONSENT_ACCEPTED[cf].copy_sha256,
+      });
+      await service.grant('u_b', { version: coached, copy_sha256: coachedSha });
+      // The client's own Roman use (chat; with v5 coach-free, Roman's notes) goes on.
+      await expect(
+        egress.assertMaySend(clientDataSubject('u_a', 'client', scope), 'anthropic', 'roman.chat'),
+      ).resolves.toBeUndefined();
+      expect(await egress.consentedClients(['u_a'], scope, 'client')).toEqual(new Set(['u_a']));
+      expect((await egress.memoryGrantTimes(['u_a'], 'client')).has('u_a')).toBe(
+        scope === 'memory',
+      );
+      // Without a coach, every GET (with or without the variant, e.g. the Roman gate) reads the grant as live.
+      expect(await service.getStatus('u_a')).toMatchObject({
+        granted: true,
+        state: 'granted',
+        version: cf,
+      });
+      expect(await service.getStatus('u_a', { coachFree: true })).toMatchObject({
+        granted: true,
+        version: cf,
+      });
+      // The client joins a coach: GET asks for the coached text again, whatever the variant (nothing written) ...
+      const rows = fake.rows.length;
+      expect(await service.getStatus('u_a', { hasCoach: true })).toMatchObject({
+        granted: false,
+        state: 'needs_reconsent',
+        needs_reconsent: true,
+        version: cf,
+        scope: null,
+        upgrade: null,
+        current_version: V4,
+        copy: { version: V4, sha256: V4_COPY_SHA },
+        memory_copy: { version: 'client-ai-v5' },
+      });
+      expect(await service.getStatus('u_a', { coachFree: true, hasCoach: true })).toMatchObject({
+        granted: false,
+        state: 'needs_reconsent',
+        current_version: V4,
+      });
+      expect(fake.rows).toHaveLength(rows);
+      // ... and coach AI drafts and coach-method learning are refused (single and batch reads).
+      await expect(
+        egress.assertMaySend(
+          clientDataSubject('u_a', 'coach', scope, 'c_1'),
+          'anthropic',
+          'coach_ai.workout_program',
+        ),
+      ).rejects.toBeInstanceOf(AiConsentRequiredException);
+      expect(await egress.consentedClients(['u_a'], scope)).toEqual(new Set());
+      expect(await egress.consentedClients(['u_a', 'u_b'], scope)).toEqual(new Set(['u_b']));
+      expect(await egress.memoryGrantTimes(['u_a'])).toEqual(new Map());
+      // A coached grant (the coached text) allows coach AI.
+      await service.grant('u_a', { version: coached, copy_sha256: coachedSha });
+      await expect(
+        egress.assertMaySend(
+          clientDataSubject('u_a', 'coach', scope, 'c_1'),
+          'anthropic',
+          'coach_ai.workout_program',
+        ),
+      ).resolves.toBeUndefined();
+      expect(await egress.consentedClients(['u_a', 'u_b'], scope)).toEqual(new Set(['u_a', 'u_b']));
+    },
+  );
 
   it('a coach-free version with a coached digest (or the reverse) is 409 and writes nothing', async () => {
     for (const body of [

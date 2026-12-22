@@ -84,7 +84,7 @@ describe('R1-7 payment_intent.payment_failed on a subscription first invoice', (
     expect(r.reason).toBe('subscription_invoice_owned_by_invoice_events');
     expect(row().status).toBe('pending');
     expect(row().entitlement_active).toBe(false);
-    expect(row().last_error).toBe('Your card was declined.');
+    expect(row().last_error).toBe('payment_failed');
     expect(dunning.recordFailure).not.toHaveBeenCalled();
   });
 });

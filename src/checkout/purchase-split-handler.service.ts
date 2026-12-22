@@ -10,6 +10,7 @@ import { SplitLedgerService } from '../connect/fees/split-ledger.service';
 import { TransferOrchestratorService } from '../connect/fees/transfer-orchestrator.service';
 import { StripeConnectApiService } from '../connect/stripe-connect-api.service';
 import { PrismaService } from '../prisma.service';
+import { closeOtherAttempts, retryCloseOtherAttempts } from './close-other-attempts';
 import { PayoutNoticeService } from './payout-notice.service';
 
 // PurchaseSplitHandlerService — bridges the lifecycle webhook handler
@@ -32,6 +33,17 @@ import { PayoutNoticeService } from './payout-notice.service';
 // TGP 2% (- head-coach split) by Transfer. Only a legacy destination charge
 // (minted before S-FEE, Stripe already moved the coach's share) still runs
 // the original head-coach-only flow below (legacyOnChargeSucceeded).
+
+interface SucceededCharge {
+  purchase: ClientPurchase;
+  invoice_amount_cents?: number; // for recurring renewals, may differ from snapshot
+  invoice_charge_id?: string | null; // for recurring renewals, when known
+}
+interface SucceededChargeOutcome {
+  charge_id: string | null;
+  ledger_entries: number;
+  transfer_enqueued: boolean;
+}
 
 @Injectable()
 export class PurchaseSplitHandlerService {
@@ -74,11 +86,21 @@ export class PurchaseSplitHandlerService {
   // charge (S-FEE) or, for a legacy destination charge, builds the legacy
   // ledger and queues the head-coach transfer. Returns the resolved Stripe
   // charge id for telemetry.
-  async onChargeSucceeded(args: {
-    purchase: ClientPurchase;
-    invoice_amount_cents?: number; // for recurring renewals, may differ from snapshot
-    invoice_charge_id?: string | null; // for recurring renewals, when known
-  }): Promise<{ charge_id: string | null; ledger_entries: number; transfer_enqueued: boolean }> {
+  // TWO-SHEETS-BE: the payment is committed by now, so the client's other open
+  // payments for a one-time package close here, whatever the settlement did.
+  async onChargeSucceeded(args: SucceededCharge): Promise<SucceededChargeOutcome> {
+    try {
+      return await this.settleSucceededCharge(args);
+    } finally {
+      await closeOtherAttempts(this.closing(), args.purchase);
+    }
+  }
+
+  private closing() {
+    return { prisma: this.prisma, stripe: this.stripe, logger: this.logger };
+  }
+
+  private async settleSucceededCharge(args: SucceededCharge): Promise<SucceededChargeOutcome> {
     const purchase = args.purchase;
     // Free packages and $0 grants never settle, transfer or post revenue.
     if (!(purchase.amount_cents > 0) || args.invoice_amount_cents === 0) {
@@ -260,6 +282,8 @@ export class PurchaseSplitHandlerService {
       if (updated.status === 'succeeded') succeeded += 1;
       else if (updated.status === 'failed') failed += 1;
     }
+    // TWO-SHEETS-BE: last, and only in what is left of the time budget.
+    await retryCloseOtherAttempts(this.closing(), now, opts.deadlineAt);
     return {
       attempted,
       succeeded,
@@ -273,9 +297,11 @@ export class PurchaseSplitHandlerService {
   // S-FEE — settle a guest-storefront purchase after its conversion commits
   // (the guest PaymentIntent / first invoice has no checkout-session hook).
   // Never throws; the settlement sweeper is the backstop.
+  // TWO-SHEETS-BE: then the buyer's other open payments for the package close.
   async settleGuestPurchaseByPaymentIntent(paymentIntentId: string): Promise<void> {
+    let purchase: ClientPurchase | null = null;
     try {
-      const purchase = await this.prisma.clientPurchase.findFirst({
+      purchase = await this.prisma.clientPurchase.findFirst({
         where: { stripe_payment_intent_id: paymentIntentId },
       });
       if (!purchase || !(purchase.amount_cents > 0)) return;
@@ -285,5 +311,6 @@ export class PurchaseSplitHandlerService {
         `guest settlement failed pi=${paymentIntentId}: ${settlementFailureCode(err)}`,
       );
     }
+    if (purchase) await closeOtherAttempts(this.closing(), purchase);
   }
 }

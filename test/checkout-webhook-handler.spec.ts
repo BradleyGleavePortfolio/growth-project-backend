@@ -75,20 +75,21 @@ function makePrisma() {
     // the shared in-memory arrays).
     $transaction: jest.fn(async (cb: any) => cb(prisma)),
     coachPackage: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        packages.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => packages.find((p) => p.id === where.id) ?? null,
       ),
     },
     clientPurchase: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        purchases.find((p) => {
-          if (where.stripe_checkout_session_id)
-            return p.stripe_checkout_session_id === where.stripe_checkout_session_id;
-          if (where.stripe_subscription_id)
-            return p.stripe_subscription_id === where.stripe_subscription_id;
-          if (where.id) return p.id === where.id;
-          return false;
-        }) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          purchases.find((p) => {
+            if (where.stripe_checkout_session_id)
+              return p.stripe_checkout_session_id === where.stripe_checkout_session_id;
+            if (where.stripe_subscription_id)
+              return p.stripe_subscription_id === where.stripe_subscription_id;
+            if (where.id) return p.id === where.id;
+            return false;
+          }) ?? null,
       ),
       findFirst: jest.fn(
         async ({ where }: any) => purchases.find((p) => matchesWhere(p, where)) ?? null,
@@ -116,13 +117,12 @@ function makePrisma() {
     // B-661-3 round 5: no purchase in this suite was activated by a fanout.
     purchaseFanout: { findUnique: jest.fn(async () => null) },
     connectCustomer: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        customers.find((c) => c.stripe_customer_id === where.stripe_customer_id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          customers.find((c) => c.stripe_customer_id === where.stripe_customer_id) ?? null,
       ),
       update: jest.fn(async ({ where, data }: any) => {
-        const row = customers.find(
-          (c) => c.stripe_customer_id === where.stripe_customer_id,
-        );
+        const row = customers.find((c) => c.stripe_customer_id === where.stripe_customer_id);
         if (!row) throw new Error('not found');
         Object.assign(row, data);
         return { ...row };
@@ -144,11 +144,7 @@ function makeHandlerWithSplits() {
   const prisma = makePrisma();
   const stripe = new StripeStub();
   const splits = makeSplitsStub();
-  const svc = new CheckoutWebhookHandlerService(
-    prisma as any,
-    stripe as any,
-    splits as any,
-  );
+  const svc = new CheckoutWebhookHandlerService(prisma as any, stripe as any, splits as any);
   return { svc, prisma, stripe, splits };
 }
 
@@ -189,9 +185,7 @@ describe('CheckoutWebhookHandlerService', () => {
       expect(prisma._purchases[0].status).toBe('paid');
       expect(prisma._purchases[0].entitlement_active).toBe(true);
       // 12 weeks ≈ 12 * 7 * 86400 * 1000 ms = 7,257,600,000 ms after startedAt
-      const expected = new Date(
-        startedAt.getTime() + 12 * 7 * 86400 * 1000,
-      ).getTime();
+      const expected = new Date(startedAt.getTime() + 12 * 7 * 86400 * 1000).getTime();
       expect(prisma._purchases[0].access_expires_at.getTime()).toBe(expected);
     });
 
@@ -308,13 +302,9 @@ describe('CheckoutWebhookHandlerService', () => {
         },
       });
       expect(prisma._purchases[0].cancel_at_period_end).toBe(true);
-      expect(prisma._purchases[0].current_period_end.getTime()).toBe(
-        periodEnd * 1000,
-      );
+      expect(prisma._purchases[0].current_period_end.getTime()).toBe(periodEnd * 1000);
       // access_expires_at has 24h padding past current_period_end
-      expect(prisma._purchases[0].access_expires_at.getTime()).toBe(
-        periodEnd * 1000 + 86400_000,
-      );
+      expect(prisma._purchases[0].access_expires_at.getTime()).toBe(periodEnd * 1000 + 86400_000);
     });
 
     it('flips entitlement_active=false for canceled status', async () => {
@@ -400,7 +390,7 @@ describe('CheckoutWebhookHandlerService', () => {
         },
       });
       expect(prisma._purchases[0].status).toBe('payment_failed');
-      expect(prisma._purchases[0].last_error).toBe('card declined');
+      expect(prisma._purchases[0].last_error).toBe('payment_failed');
     });
 
     it('falls back to metadata lookup when PI is not yet on the row', async () => {
@@ -1120,7 +1110,7 @@ describe('B-661-3 a late-delivered earlier decline never revokes a successful re
   const declined = (eventId: string, piId = 'pi_r3') => ({
     id: eventId,
     type: 'payment_intent.payment_failed',
-    data: { object: { id: piId, last_payment_error: { message: 'card_declined' } } },
+    data: { object: { id: piId, last_payment_error: { code: 'card_declined' } } },
   });
   const succeeded = {
     id: 'evt_r3_ok',

@@ -16,7 +16,6 @@ import { programDaysWhere } from '../workout-builder/program-guards';
 import { writeProfileWithTargets, type ClearableProfileField } from '../profile/profile.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { buildConsultationView, type ConsultationView } from './consultation-view';
-import { CONSULT_CONSENT_PLAN_OFFER_VERSIONS } from './consult-consent-copy';
 import {
   CONSULTATION_VERSION,
   consentCopyVersion,
@@ -31,6 +30,7 @@ import {
   missingRequired,
   profileClearsFromPatch,
   profileFieldsFromAnswers,
+  renewalOffersChoice,
   screeningAnyYes,
   validateAnswerPatch,
   type Answers,
@@ -596,20 +596,17 @@ export class OnboardingService {
           ...snapshot,
         },
       });
-      // STORE-E4 (owner #184-E5 / #184-E6 op 1): the one-box P0 (v19 / v18-coach-free) includes
-      // "TGP Fitness may send me plan renewal offers"; the save that stamps it records that yes
-      // (b#1184 column), creating the preferences row if there is none. A resume of the same proven
-      // consent keeps its stamp, so a later "off" in Settings is never turned back on here, and an
-      // older version never writes it.
-      if (
-        p0Version !== null &&
-        CONSULT_CONSENT_PLAN_OFFER_VERSIONS.has(p0Version) &&
-        disclaimer_accepted_at === now
-      ) {
+      // STORE-E4 / RENEWAL-BOX (owner #ALM-E168): the yes to plan renewal offers (b#1184 column) is written
+      // with the agreement or not at all, creating the preferences row if there is none. It comes from the
+      // offers box of v20 / v19-coach-free, or from agreeing to v19 / v18-coach-free, whose one box holds the
+      // offers (renewalOffersChoice). The kept revision above proves it: version, digest and choice.
+      const offers = renewalOffersChoice(p0, stored.P0, disclaimer_accepted_at === now);
+      if (offers !== null) {
+        const plan_renewal_offers_opt_in_at = offers ? now : null;
         await tx.notificationPreferences.upsert({
           where: { user_id: clientId },
-          create: { user_id: clientId, plan_renewal_offers_opt_in_at: now },
-          update: { plan_renewal_offers_opt_in_at: now },
+          create: { user_id: clientId, plan_renewal_offers_opt_in_at },
+          update: { plan_renewal_offers_opt_in_at },
         });
       }
       // Profile sync is bound to the committed revision: it runs in the same

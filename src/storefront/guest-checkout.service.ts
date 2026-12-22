@@ -7,11 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type {
-  CoachPackage,
-  GuestCheckout,
-  User,
-} from '@prisma/client';
+import type { CoachPackage, GuestCheckout, User } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
@@ -36,6 +32,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { HELD_FOR_REFUND_EVENT } from '../notifications/current-coach-inbox';
 import { CheckoutService, chargeQuote } from '../checkout/checkout.service';
+import { disputeOpenedNotice } from '../checkout/dispute-notice-copy';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
@@ -190,21 +187,14 @@ function safeErrorTag(err: unknown): string {
 // P1-4 — bounded promise race so a hung Supabase admin call cannot stall
 // the conversion path. Throws a tagged Error on timeout so the catch site
 // flips the checkout to 'failed' instead of leaving it 'paid'.
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  tag: string,
-): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms: number, tag: string): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<T>((_, reject) => {
     timer = setTimeout(() => {
       reject(new SupabaseTimeoutError(tag));
     }, ms);
   });
-  return Promise.race([
-    promise.finally(() => clearTimeout(timer)),
-    timeout,
-  ]);
+  return Promise.race([promise.finally(() => clearTimeout(timer)), timeout]);
 }
 
 type CheckoutWithRelations = GuestCheckout & {
@@ -364,17 +354,14 @@ export class GuestCheckoutService {
       google: false,
     };
     if (this.preflight) {
-      const live = await this.preflight.getReadiness(
-        connectAccount.stripe_account_id,
-      );
+      const live = await this.preflight.getReadiness(connectAccount.stripe_account_id);
       if (!live.charges_enabled) {
         this.logger.warn(
           `Checkout preflight: live charges disabled for ${connectAccount.stripe_account_id} (disabled_reason=${live.disabled_reason ?? 'null'})`,
         );
         throw new ServiceUnavailableException({
           error: 'COACH_PAYOUT_DISABLED',
-          message:
-            'This coach is not currently accepting payments. Please contact them directly.',
+          message: 'This coach is not currently accepting payments. Please contact them directly.',
         });
       }
       walletSupports = {
@@ -523,11 +510,7 @@ export class GuestCheckoutService {
       where: { idempotency_key: dto.idempotency_key },
     });
     if (existing) {
-      const replayed = await this.replayExistingIntent(
-        existing,
-        pkg.id,
-        normalisedEmail,
-      );
+      const replayed = await this.replayExistingIntent(existing, pkg.id, normalisedEmail);
       if (replayed) return replayed;
       // P2-2 — the prior attempt left a `pending_<key>` sentinel and no
       // real PaymentIntent. Treat the sentinel as stale: delete it so
@@ -607,11 +590,7 @@ export class GuestCheckoutService {
           where: { idempotency_key: dto.idempotency_key },
         });
         if (winner) {
-          const replayed = await this.replayExistingIntent(
-            winner,
-            pkg.id,
-            normalisedEmail,
-          );
+          const replayed = await this.replayExistingIntent(winner, pkg.id, normalisedEmail);
           if (replayed) return replayed;
         }
         // Lost the race but the winner is itself a stale pending_ stub.
@@ -696,8 +675,7 @@ export class GuestCheckoutService {
         );
         throw new ServiceUnavailableException({
           error: 'STRIPE_UNAVAILABLE',
-          message:
-            'Payment processing temporarily unavailable. Please try again.',
+          message: 'Payment processing temporarily unavailable. Please try again.',
         });
       }
       // PR-14 — a missing CheckoutService / FeePolicyService dependency on
@@ -717,12 +695,8 @@ export class GuestCheckoutService {
         where: { id: sentinel.id },
         data: {
           stripe_payment_intent_id: paymentIntent.id,
-          ...(mintedSubscriptionId
-            ? { stripe_subscription_id: mintedSubscriptionId }
-            : {}),
-          ...(mintedCustomerId
-            ? { stripe_customer_id: mintedCustomerId }
-            : {}),
+          ...(mintedSubscriptionId ? { stripe_subscription_id: mintedSubscriptionId } : {}),
+          ...(mintedCustomerId ? { stripe_customer_id: mintedCustomerId } : {}),
         },
       });
     } catch (err) {
@@ -738,9 +712,7 @@ export class GuestCheckoutService {
       this.idempotencyCache
         .checkOrStore(contentHash, paymentIntent.id, paymentIntent.client_secret)
         .catch((err) => {
-          this.logger.warn(
-            `idempotency cache store failed (tag=${safeErrorTag(err)})`,
-          );
+          this.logger.warn(`idempotency cache store failed (tag=${safeErrorTag(err)})`);
         });
     }
 
@@ -801,7 +773,10 @@ export class GuestCheckoutService {
    * customer keeps it (never moved, never a second one). Best effort after
    * commit, like the trial card attach: a failure is logged, the plan stands.
    */
-  private async bindBuyerCustomer(clientUserId: string, stripeCustomerId: string | null): Promise<void> {
+  private async bindBuyerCustomer(
+    clientUserId: string,
+    stripeCustomerId: string | null,
+  ): Promise<void> {
     if (!stripeCustomerId) return;
     try {
       const { count } = await this.prisma.connectCustomer.createMany({
@@ -819,7 +794,9 @@ export class GuestCheckoutService {
         );
       }
     } catch (err) {
-      this.logger.warn(`bindBuyerCustomer: failed for client ${clientUserId} (tag=${safeErrorTag(err)})`);
+      this.logger.warn(
+        `bindBuyerCustomer: failed for client ${clientUserId} (tag=${safeErrorTag(err)})`,
+      );
     }
   }
 
@@ -844,8 +821,16 @@ export class GuestCheckoutService {
     // CheckoutService / FeePolicyService now fails at module boot, not
     // silently inside a money path. See the constructor doc-comment.
 
-    const { pkg, connectAccount, sentinelId, idempotencyKey, guestEmail, guestName, isCombo, trialDays } =
-      args;
+    const {
+      pkg,
+      connectAccount,
+      sentinelId,
+      idempotencyKey,
+      guestEmail,
+      guestName,
+      isCombo,
+      trialDays,
+    } = args;
 
     // 1. Customer. Stripe Customer is required for subscriptions; guest
     //    has no client_user_id so we don't write a ConnectCustomer row here
@@ -876,9 +861,7 @@ export class GuestCheckoutService {
       : await this.checkout.ensurePriceForPackage(pkg);
 
     // 3. Combo: also resolve the one-time price as a first-invoice add-on.
-    const oneTimePriceId = isCombo
-      ? await this.checkout.ensurePriceForPackage(pkg)
-      : undefined;
+    const oneTimePriceId = isCombo ? await this.checkout.ensurePriceForPackage(pkg) : undefined;
 
     // 4. S-FEE: no application_fee_percent. Each paid invoice (first and
     //    every renewal, combo or not) is settled per charge from Stripe's
@@ -924,14 +907,11 @@ export class GuestCheckoutService {
     // Extract the PaymentIntent client_secret from the expanded invoice.
     const inv = (subscription as { latest_invoice?: unknown }).latest_invoice;
     const expandedPi =
-      inv && typeof inv === 'object'
-        ? (inv as { payment_intent?: unknown }).payment_intent
-        : null;
+      inv && typeof inv === 'object' ? (inv as { payment_intent?: unknown }).payment_intent : null;
     if (
       !expandedPi ||
       typeof expandedPi !== 'object' ||
-      typeof (expandedPi as { client_secret?: unknown }).client_secret !==
-        'string' ||
+      typeof (expandedPi as { client_secret?: unknown }).client_secret !== 'string' ||
       typeof (expandedPi as { id?: unknown }).id !== 'string'
     ) {
       this.logger.error(
@@ -939,8 +919,7 @@ export class GuestCheckoutService {
       );
       throw new ServiceUnavailableException({
         error: 'STRIPE_UNAVAILABLE',
-        message:
-          'Payment processing temporarily unavailable. Please try again.',
+        message: 'Payment processing temporarily unavailable. Please try again.',
       });
     }
     const piId = (expandedPi as { id: string }).id;
@@ -995,7 +974,9 @@ export class GuestCheckoutService {
         message: 'Payment processing temporarily unavailable. Please try again.',
       });
     if (sub.status !== 'trialing') {
-      this.logger.error(`guest trial: subscription ${sub.id} is ${sub.status ?? 'unknown'}, not trialing; cancelled`);
+      this.logger.error(
+        `guest trial: subscription ${sub.id} is ${sub.status ?? 'unknown'}, not trialing; cancelled`,
+      );
       await this.stripe.cancelSubscription(sub.id).catch((err) => {
         this.logger.error(`guest trial: cancel of ${sub.id} failed (tag=${safeErrorTag(err)})`);
       });
@@ -1106,9 +1087,7 @@ export class GuestCheckoutService {
       return this.replayTrialSetup(existing);
     }
     try {
-      const pi = await this.stripe.retrievePaymentIntent(
-        existing.stripe_payment_intent_id,
-      );
+      const pi = await this.stripe.retrievePaymentIntent(existing.stripe_payment_intent_id);
       const clientSecret = (pi as { client_secret?: string }).client_secret;
       if (!clientSecret) {
         throw new ServiceUnavailableException({
@@ -1140,7 +1119,9 @@ export class GuestCheckoutService {
     try {
       si = await this.stripe.retrieveSetupIntent(existing.stripe_payment_intent_id);
     } catch (err) {
-      this.logger.error(`Failed to retrieve SetupIntent during idempotent replay (tag=${safeErrorTag(err)})`);
+      this.logger.error(
+        `Failed to retrieve SetupIntent during idempotent replay (tag=${safeErrorTag(err)})`,
+      );
       si = {};
     }
     const open = ['requires_payment_method', 'requires_confirmation', 'requires_action'];
@@ -1194,10 +1175,7 @@ export class GuestCheckoutService {
   // conversion's own paid→converted claim and the purchase idempotency key).
   // Without `tx` (cron callers, the subscription backstop): claim and convert
   // here, never throwing.
-  handlePaymentSucceeded(
-    paymentIntentId: string,
-    chargeInfo?: PaymentChargeInfo,
-  ): Promise<void>;
+  handlePaymentSucceeded(paymentIntentId: string, chargeInfo?: PaymentChargeInfo): Promise<void>;
   handlePaymentSucceeded(
     paymentIntentId: string,
     chargeInfo: PaymentChargeInfo | undefined,
@@ -1225,9 +1203,7 @@ export class GuestCheckoutService {
       }
     } catch (err) {
       // Webhook MUST return 200 — log + swallow.
-      this.logger.error(
-        `handlePaymentSucceeded crashed (tag=${safeErrorTag(err)})`,
-      );
+      this.logger.error(`handlePaymentSucceeded crashed (tag=${safeErrorTag(err)})`);
       return;
     }
     await this.finishPaidCheckout(paymentIntentId, chargeInfo);
@@ -1268,10 +1244,7 @@ export class GuestCheckoutService {
   // lookup (Stripe), then convertGuestToUser (Supabase account, Stripe
   // subscription read, then its own conversion transaction). Never throws;
   // a failed conversion is marked retryable and the reconciler retries it.
-  async finishPaidCheckout(
-    paymentIntentId: string,
-    chargeInfo?: PaymentChargeInfo,
-  ): Promise<void> {
+  async finishPaidCheckout(paymentIntentId: string, chargeInfo?: PaymentChargeInfo): Promise<void> {
     try {
       const checkout = await this.prisma.guestCheckout.findUnique({
         where: { stripe_payment_intent_id: paymentIntentId },
@@ -1321,15 +1294,11 @@ export class GuestCheckoutService {
       //
       // Any unrecoverable error inside convertGuestToUser flips the row
       // to retryable so the reconciliation job has a clear signal.
-      const checkoutWithReceipt = receiptUrl
-        ? { ...checkout, receipt_url: receiptUrl }
-        : checkout;
+      const checkoutWithReceipt = receiptUrl ? { ...checkout, receipt_url: receiptUrl } : checkout;
       await this.convertGuestToUser(checkoutWithReceipt);
     } catch (err) {
       // Webhook MUST return 200 — log + swallow.
-      this.logger.error(
-        `handlePaymentSucceeded crashed (tag=${safeErrorTag(err)})`,
-      );
+      this.logger.error(`handlePaymentSucceeded crashed (tag=${safeErrorTag(err)})`);
     }
   }
 
@@ -1418,9 +1387,7 @@ export class GuestCheckoutService {
         data: { status: 'failed' },
       });
     } catch (err) {
-      this.logger.error(
-        `handlePaymentFailed crashed (tag=${safeErrorTag(err)})`,
-      );
+      this.logger.error(`handlePaymentFailed crashed (tag=${safeErrorTag(err)})`);
     }
   }
 
@@ -1568,8 +1535,7 @@ export class GuestCheckoutService {
       // Only fire when this delivery actually claimed something so
       // duplicate webhook re-deliveries don't double-notify.
       const coachUserId = row?.package?.coach_id ?? null;
-      const claimedSomething =
-        result.guestClaimed > 0 || result.purchaseClaimed > 0;
+      const claimedSomething = result.guestClaimed > 0 || result.purchaseClaimed > 0;
       if (claimedSomething && coachUserId) {
         const dollars = (amountRefunded / 100).toFixed(2);
         const body = fullyRefunded
@@ -1629,8 +1595,8 @@ export class GuestCheckoutService {
   // A dispute is NOT a refund — Stripe has only flagged the charge for
   // chargeback review.  We MUST NOT revoke entitlement here: a dispute
   // can be won, in which case the client keeps the package they paid
-  // for.  The coach IS notified at high priority so they can submit
-  // evidence inside Stripe's 7-day window.  Entitlement revocation
+  // for.  The coach IS notified, so their proof reaches TGP, which
+  // answers the bank, before the deadline.  Entitlement revocation
   // happens later if/when charge.refunded fires (Stripe issues an
   // automatic refund on a lost dispute).
   async handleDisputeOpened(
@@ -1672,7 +1638,9 @@ export class GuestCheckoutService {
           .createNotification({
             user_id: coachUserId,
             kind: NotificationKind.COACH_ALERT,
-            body: `Chargeback opened on a guest checkout. Submit evidence in Stripe within 7 days.`,
+            // No due date reaches this path, so the deadline sentence is left out.
+            body: disputeOpenedNotice(null, null),
+            sender_words: true, // the approved words run past the 160-character cut
             payload: {
               event: 'dispute_opened',
               payment_intent_id: paymentIntentId,
@@ -1688,9 +1656,7 @@ export class GuestCheckoutService {
           });
       }
 
-      this.logger.warn(
-        `guest checkout disputed: pi=${paymentIntentId} reason=${reason ?? 'none'}`,
-      );
+      this.logger.warn(`guest checkout disputed: pi=${paymentIntentId} reason=${reason ?? 'none'}`);
       return { claimed: true };
     } catch (err) {
       // A276-P1-5 — PROPAGATE.  Same reasoning as handleChargeRefunded:
@@ -1736,9 +1702,7 @@ export class GuestCheckoutService {
     }
   }
 
-  private async convertGuestToUser(
-    checkout: CheckoutWithRelations,
-  ): Promise<void> {
+  private async convertGuestToUser(checkout: CheckoutWithRelations): Promise<void> {
     // Re-read the row inside the async path — a second webhook
     // delivery may have landed in the meantime.
     const fresh = await this.prisma.guestCheckout.findUnique({
@@ -1793,17 +1757,12 @@ export class GuestCheckoutService {
     // is a non-empty stripe_account_id string when it succeeds.
     let destinationAccount: string;
     try {
-      destinationAccount = await this.resolveDestinationAccount(
-        checkout.package.coach_id,
-      );
+      destinationAccount = await this.resolveDestinationAccount(checkout.package.coach_id);
     } catch (err) {
       this.logger.error(
         `convertGuestToUser: destination account lookup failed for ${checkout.id} (tag=${safeErrorTag(err)})`,
       );
-      await this.markRetryable(
-        checkout.id,
-        `dest_account:${safeErrorTag(err)}`,
-      );
+      await this.markRetryable(checkout.id, `dest_account:${safeErrorTag(err)}`);
       return;
     }
 
@@ -1833,9 +1792,7 @@ export class GuestCheckoutService {
     }
     if (checkout.stripe_subscription_id) {
       try {
-        const sub = await this.stripe.retrieveSubscription(
-          checkout.stripe_subscription_id,
-        );
+        const sub = await this.stripe.retrieveSubscription(checkout.stripe_subscription_id);
         const raw = (sub as { status?: string }).status;
         if (typeof raw === 'string') liveSubscriptionStatus = raw;
         const end = (sub as { trial_end?: unknown }).trial_end;
@@ -1962,10 +1919,7 @@ export class GuestCheckoutService {
           let entitlementActiveSnapshot = true;
           if (!isRecurring) {
             statusSnapshot = 'paid';
-          } else if (
-            liveSubscriptionStatus === 'active' ||
-            liveSubscriptionStatus === 'trialing'
-          ) {
+          } else if (liveSubscriptionStatus === 'active' || liveSubscriptionStatus === 'trialing') {
             // FR-1193 (LS-1193 B2) — a web trial is stored the way the app's
             // trials are (the subscription webhook writes Stripe's status):
             // 'trialing', so the trial view, the notice start/sweep paths and
@@ -2016,8 +1970,7 @@ export class GuestCheckoutService {
                 // ClientPurchase row directly off stripe_subscription_id
                 // (no metadata-fallback round-trip). Null on one-time
                 // guests.
-                stripe_subscription_id:
-                  checkout.stripe_subscription_id ?? null,
+                stripe_subscription_id: checkout.stripe_subscription_id ?? null,
                 stripe_customer_id: checkout.stripe_customer_id,
                 // P2-5 — write the destination Connect account so guest
                 // rows reconcile alongside in-app purchases in Stripe
@@ -2183,7 +2136,10 @@ export class GuestCheckoutService {
     // which also lifts the create-time end, so the first charge (and its 2%
     // fee) happens at the trial's end on this card.
     if (trial && checkout.stripe_subscription_id) {
-      await this.attachGuestTrialCard(checkout.stripe_payment_intent_id, checkout.stripe_subscription_id);
+      await this.attachGuestTrialCard(
+        checkout.stripe_payment_intent_id,
+        checkout.stripe_subscription_id,
+      );
     }
 
     // PR-9 — outer tx COMMITTED. Fire-and-forget the drop alerts for
@@ -2315,12 +2271,12 @@ export class GuestCheckoutService {
         'supabase_listUsers',
       );
       const users =
-        (list as {
-          data?: { users?: Array<{ id: string; email?: string }> };
-        }).data?.users ?? [];
-      const match = users.find(
-        (u) => (u.email ?? '').toLowerCase() === lowered,
-      );
+        (
+          list as {
+            data?: { users?: Array<{ id: string; email?: string }> };
+          }
+        ).data?.users ?? [];
+      const match = users.find((u) => (u.email ?? '').toLowerCase() === lowered);
       if (match) {
         // Existing customer paying for a new package — they already
         // have an account, so the welcome mail uses the
@@ -2355,7 +2311,9 @@ export class GuestCheckoutService {
         // FR-1199R2B (LS-1199R2 B1): a held web trial gets TW-F1, so its
         // checkout window closes first: no later card-save event can claim
         // and convert it (the trial's create-time end stops any charge).
-        ...(isGuestTrialIntent(checkout.stripe_payment_intent_id) ? { expires_at: new Date() } : {}),
+        ...(isGuestTrialIntent(checkout.stripe_payment_intent_id)
+          ? { expires_at: new Date() }
+          : {}),
       },
     });
     this.logger.error(
@@ -2404,7 +2362,9 @@ export class GuestCheckoutService {
       const pm = typeof si.payment_method === 'string' ? si.payment_method : null;
       if (si.status !== 'succeeded' || !pm) throw new Error(`setup_${String(si.status)}`);
       await attachTrialCard(this.stripe, { moved_away_at: null }, subscriptionId, pm);
-      this.logger.log(`billing.trial_card_attached subscription=${subscriptionId} via=guest_conversion`);
+      this.logger.log(
+        `billing.trial_card_attached subscription=${subscriptionId} via=guest_conversion`,
+      );
     } catch (err) {
       this.logger.error(
         `guest trial card attach failed subscription=${subscriptionId} (tag=${safeErrorTag(err)}); the trial ends without a charge`,
@@ -2468,7 +2428,10 @@ ${lines}</body></html>`,
   // (the reconciliation cron) or, with
   // `opening`, start the one an ending just wrote (the lost-webhook
   // backstop). Derives the outcome from the stored row; never throws.
-  async sendOutcomeMail(checkoutId: string, opts: { opening?: boolean; paced?: boolean } = {}): Promise<void> {
+  async sendOutcomeMail(
+    checkoutId: string,
+    opts: { opening?: boolean; paced?: boolean } = {},
+  ): Promise<void> {
     try {
       const checkout = await this.prisma.guestCheckout.findUnique({
         where: { id: checkoutId },
@@ -2511,7 +2474,9 @@ ${lines}</body></html>`,
         );
         return;
       }
-      const keys = Array.from({ length: OUTCOME_MAIL_TRIES }, (_, i) => outcomeMailKey(checkout.id, outcome, i + 1));
+      const keys = Array.from({ length: OUTCOME_MAIL_TRIES }, (_, i) =>
+        outcomeMailKey(checkout.id, outcome, i + 1),
+      );
       let tries: (OutcomeTry & { template_key: string })[] | null = null;
       try {
         tries = await this.prisma.emailSendLog.findMany({
@@ -2519,29 +2484,45 @@ ${lines}</body></html>`,
           select: { status: true, created_at: true, template_key: true },
         });
       } catch (err) {
-        this.logger.warn(`${outcome} email record unreadable for ${checkout.id} (tag=${safeErrorTag(err)})`);
+        this.logger.warn(
+          `${outcome} email record unreadable for ${checkout.id} (tag=${safeErrorTag(err)})`,
+        );
       }
       if (!Array.isArray(tries)) {
         if (!opening) return;
         tries = null;
       }
-      const attempt = tries ? nextOutcomeTry(tries, Date.now(), { opening, paced: opts.paced === true }) : 1;
+      const attempt = tries
+        ? nextOutcomeTry(tries, Date.now(), { opening, paced: opts.paced === true })
+        : 1;
       if (attempt === null) return;
       let inviteLink = opts.inviteLink ?? null;
-      if (outcome === 'welcome' && !opening && tries?.some((t) => t.template_key === 'guest-welcome-new')) {
+      if (
+        outcome === 'welcome' &&
+        !opening &&
+        tries?.some((t) => t.template_key === 'guest-welcome-new')
+      ) {
         // The confirm link is never stored: a retry sends the first try's
         // link (kept in memory, so the body is the same). Only a retry in
         // another process mints a fresh one (Found, not fixed), and without
         // one it waits (never the existing-account words).
         inviteLink = this.keptWelcomeLink(checkout.id);
         if (inviteLink === null) {
-          inviteLink = await this.generateInviteLink(checkout.guest_email, checkout.package.share_token);
+          inviteLink = await this.generateInviteLink(
+            checkout.guest_email,
+            checkout.package.share_token,
+          );
           if (inviteLink === null) return;
         }
       }
-      if (outcome === 'welcome' && inviteLink !== null) this.keepWelcomeLink(checkout.id, inviteLink);
+      if (outcome === 'welcome' && inviteLink !== null)
+        this.keepWelcomeLink(checkout.id, inviteLink);
       const template =
-        outcome === 'welcome' ? (inviteLink !== null ? 'guest-welcome-new' : 'guest-welcome-existing') : `guest-${outcome}`;
+        outcome === 'welcome'
+          ? inviteLink !== null
+            ? 'guest-welcome-new'
+            : 'guest-welcome-existing'
+          : `guest-${outcome}`;
       const key = keys[attempt - 1];
       if (outcome === 'trial-not-started') {
         // FR-1199R2B (LO-1199R2 B1) — the buyer started again (a declined
@@ -2550,16 +2531,21 @@ ${lines}</body></html>`,
         try {
           later = await this.laterTrialAttempt(checkout);
         } catch (err) {
-          this.logger.warn(`trial-not-started email for ${checkout.id}: later attempt unreadable (tag=${safeErrorTag(err)})`);
+          this.logger.warn(
+            `trial-not-started email for ${checkout.id}: later attempt unreadable (tag=${safeErrorTag(err)})`,
+          );
         }
         if (later === true) {
-          this.logger.log(`trial-not-started email for ${checkout.id} skipped: the buyer has a later checkout for this package`);
+          this.logger.log(
+            `trial-not-started email for ${checkout.id} skipped: the buyer has a later checkout for this package`,
+          );
           return;
         }
         if (later === null) {
           // Unknown: hold this try (recorded as failed, unsent) so the scan
           // asks again after the gap; never send on a guess.
-          if (tries !== null || opening) await this.holdOutcomeTry(key, template, checkout, 'later_attempt_unread');
+          if (tries !== null || opening)
+            await this.holdOutcomeTry(key, template, checkout, 'later_attempt_unread');
           return;
         }
       }
@@ -2577,10 +2563,15 @@ ${lines}</body></html>`,
         } catch (err) {
           if (this.isUniqueViolation(err) || !opening) return; // another sender holds this try
           recorded = false;
-          this.logger.warn(`${outcome} email record not written for ${checkout.id} (tag=${safeErrorTag(err)})`);
+          this.logger.warn(
+            `${outcome} email record not written for ${checkout.id} (tag=${safeErrorTag(err)})`,
+          );
         }
       }
-      const mail = outcome === 'welcome' ? this.welcomeMail(checkout, inviteLink) : this.trialEndMail(checkout, outcome);
+      const mail =
+        outcome === 'welcome'
+          ? this.welcomeMail(checkout, inviteLink)
+          : this.trialEndMail(checkout, outcome);
       const failure = await this.postResend(
         apiKey,
         { from, to: checkout.guest_email, ...mail },
@@ -2592,22 +2583,37 @@ ${lines}</body></html>`,
         // before the send. Write it now with the result, so a failed send
         // leaves a pending outcome the scan, a replay or the reconcile pass
         // carries on (and a sent one is never sent again).
-        const held = await this.holdOutcomeTry(key, template, checkout, failure ?? '', failure === null);
+        const held = await this.holdOutcomeTry(
+          key,
+          template,
+          checkout,
+          failure ?? '',
+          failure === null,
+        );
         if (!held && failure !== null) {
-          this.logger.error(`${outcome} email for ${checkout.id} not sent and not recorded (last=${failure})`);
+          this.logger.error(
+            `${outcome} email for ${checkout.id} not sent and not recorded (last=${failure})`,
+          );
         }
         return;
       }
       await this.prisma.emailSendLog
         .update({
           where: { idempotency_key: key },
-          data: failure === null ? { status: 'sent', sent_at: new Date() } : { status: 'failed', error: failure },
+          data:
+            failure === null
+              ? { status: 'sent', sent_at: new Date() }
+              : { status: 'failed', error: failure },
         })
         .catch((err) => {
-          this.logger.error(`${outcome} email record update failed for ${checkout.id} (tag=${safeErrorTag(err)})`);
+          this.logger.error(
+            `${outcome} email record update failed for ${checkout.id} (tag=${safeErrorTag(err)})`,
+          );
         });
       if (failure !== null && attempt >= OUTCOME_MAIL_TRIES) {
-        this.logger.error(`${outcome} email for ${checkout.id} not sent after ${attempt} tries (last=${failure})`);
+        this.logger.error(
+          `${outcome} email for ${checkout.id} not sent after ${attempt} tries (last=${failure})`,
+        );
       }
     } catch (err) {
       this.logger.error(`${outcome} email failed for ${checkout.id} (tag=${safeErrorTag(err)})`);
@@ -2651,7 +2657,9 @@ ${lines}</body></html>`,
       return true;
     } catch (err) {
       if (this.isUniqueViolation(err)) return true; // the try is on record
-      this.logger.error(`outcome email try not recorded for ${checkout.id} (tag=${safeErrorTag(err)})`);
+      this.logger.error(
+        `outcome email try not recorded for ${checkout.id} (tag=${safeErrorTag(err)})`,
+      );
       return false;
     }
   }
@@ -2704,14 +2712,19 @@ ${lines}</body></html>`,
         let name: string | null = null;
         try {
           const parsed: unknown = await res.json();
-          if (parsed && typeof (parsed as { name?: unknown }).name === 'string') name = (parsed as { name: string }).name;
+          if (parsed && typeof (parsed as { name?: unknown }).name === 'string')
+            name = (parsed as { name: string }).name;
         } catch (err) {
-          this.logger.warn(`Resend 409 answer unreadable for ${checkoutId} (tag=${safeErrorTag(err)})`);
+          this.logger.warn(
+            `Resend 409 answer unreadable for ${checkoutId} (tag=${safeErrorTag(err)})`,
+          );
         }
         if (name === 'invalid_idempotent_request') {
           // Resend keeps a key only for a request it accepted: an earlier
           // try of this outcome went out. Recorded as sent, never resent.
-          this.logger.warn(`Resend already accepted an earlier try for ${checkoutId}; not sent again`);
+          this.logger.warn(
+            `Resend already accepted an earlier try for ${checkoutId}; not sent again`,
+          );
           return null;
         }
       }
@@ -2730,10 +2743,7 @@ ${lines}</body></html>`,
   // attempt. Past RECONCILIATION_MAX_ATTEMPTS the row moves to
   // conversion_failed_terminal and the operator dashboard pages on-call.
   // last_error is a short tag (no PII).
-  private async markRetryable(
-    checkoutId: string,
-    lastError: string,
-  ): Promise<void> {
+  private async markRetryable(checkoutId: string, lastError: string): Promise<void> {
     try {
       // Read current retry_count so we can decide between retryable
       // and terminal. The branch is small enough that a single read +
@@ -2757,9 +2767,7 @@ ${lines}</body></html>`,
           status: { in: ['paid', 'conversion_failed_retryable'] },
         },
         data: {
-          status: terminal
-            ? 'conversion_failed_terminal'
-            : 'conversion_failed_retryable',
+          status: terminal ? 'conversion_failed_terminal' : 'conversion_failed_retryable',
           retry_count: nextCount,
           last_error: lastError.slice(0, 200),
           last_retry_at: new Date(),
@@ -2774,9 +2782,7 @@ ${lines}</body></html>`,
         if (moved.count > 0) void this.sendOutcomeMail(checkoutId, { opening: true });
       }
     } catch (err) {
-      this.logger.error(
-        `markRetryable crashed for ${checkoutId} (tag=${safeErrorTag(err)})`,
-      );
+      this.logger.error(`markRetryable crashed for ${checkoutId} (tag=${safeErrorTag(err)})`);
     }
   }
 
@@ -2798,10 +2804,7 @@ ${lines}</body></html>`,
       include: { package: { include: { coach: true } } },
     });
     if (!checkout) return;
-    if (
-      checkout.status !== 'paid' &&
-      checkout.status !== 'conversion_failed_retryable'
-    ) {
+    if (checkout.status !== 'paid' && checkout.status !== 'conversion_failed_retryable') {
       // Already converted or terminal — nothing to convert. FR-1199
       // (LS-1199 B2): carry on its outcome email if a try failed.
       const outcome = guestOutcome({
@@ -2853,11 +2856,15 @@ ${lines}</body></html>`,
       // on the project's Redirect URLs list; otherwise it uses the Site URL.
       const redirectTo =
         shareToken && this.config.get<string>('GUEST_PAY_PAGE_ENABLED') === 'true'
-          ? payPageUrl(this.config.get<string>('STOREFRONT_BASE_URL'), shareToken, { confirmed: '1' })
+          ? payPageUrl(this.config.get<string>('STOREFRONT_BASE_URL'), shareToken, {
+              confirmed: '1',
+            })
           : null;
       const { data, error } = await withTimeout(
         client.auth.admin.generateLink(
-          redirectTo ? { type: 'invite', email, options: { redirectTo } } : { type: 'invite', email },
+          redirectTo
+            ? { type: 'invite', email, options: { redirectTo } }
+            : { type: 'invite', email },
         ),
         SUPABASE_ADMIN_TIMEOUT_MS,
         'supabase_generateLink',
@@ -2870,14 +2877,14 @@ ${lines}</body></html>`,
       }
       // Supabase returns the URL in data.properties.action_link.
       const link =
-        (data as {
-          properties?: { action_link?: string };
-        }).properties?.action_link ?? null;
+        (
+          data as {
+            properties?: { action_link?: string };
+          }
+        ).properties?.action_link ?? null;
       return typeof link === 'string' && link.length > 0 ? link : null;
     } catch (err) {
-      this.logger.error(
-        `supabase generateLink crashed (tag=${safeErrorTag(err)})`,
-      );
+      this.logger.error(`supabase generateLink crashed (tag=${safeErrorTag(err)})`);
       return null;
     }
   }
@@ -2911,8 +2918,7 @@ ${lines}</body></html>`,
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
     const packageName = checkout.package.name;
     const appStoreUrl =
-      this.config.get<string>('APP_STORE_URL') ??
-      'https://apps.apple.com/app/id6765847915';
+      this.config.get<string>('APP_STORE_URL') ?? 'https://apps.apple.com/app/id6765847915';
     const playStoreUrl =
       this.config.get<string>('PLAY_STORE_URL') ??
       'https://play.google.com/store/apps/details?id=com.growthproject.app';
@@ -2935,8 +2941,7 @@ ${lines}</body></html>`,
     // legacy values and any non-https schemes via escapeAttr).
     const stripeReceiptUrl = (checkout as { receipt_url?: string | null }).receipt_url ?? null;
     const receiptLine =
-      typeof stripeReceiptUrl === 'string' &&
-      /^https:\/\//.test(stripeReceiptUrl)
+      typeof stripeReceiptUrl === 'string' && /^https:\/\//.test(stripeReceiptUrl)
         ? `<p style="margin-top:16px;"><a href="${escapeAttr(
             stripeReceiptUrl,
           )}" style="color:#1A1A1A;text-decoration:underline;">View your receipt</a></p>`
@@ -2962,9 +2967,7 @@ ${receiptLine}
     if (!err || typeof err !== 'object') return false;
     const e = err as { code?: string; message?: string };
     if (e.code === 'P2002') return true;
-    return (
-      typeof e.message === 'string' && /unique constraint/i.test(e.message)
-    );
+    return typeof e.message === 'string' && /unique constraint/i.test(e.message);
   }
 }
 
