@@ -107,7 +107,10 @@ function draftFor(win: WinFact): HomeWinDraft {
     message = `${ask} for checking in ${win.streak_days} days in a row.`;
   } else if (win.kind === 'lifting_best') {
     // The lift name is client-typed: fenced, on one line, in quotes.
-    const lift = sanitizePromptInput(win.exercise, 60).replace(/\s+/g, ' ').replace(/"/g, "'").trim();
+    const lift = sanitizePromptInput(win.exercise, 60)
+      .replace(/\s+/g, ' ')
+      .replace(/"/g, "'")
+      .trim();
     message = `${ask} for a new best on "${lift || 'a lift'}" this week: ${win.weight_lbs} lb for ${win.reps} reps.`;
   } else {
     message = `${ask} for reaching their goal weight of ${win.goal_weight_lbs} lb this week.`;
@@ -116,7 +119,12 @@ function draftFor(win: WinFact): HomeWinDraft {
 }
 
 /** Check-in streak milestones reached this week, the first signal per client and milestone. */
-async function streakWins(prisma: PrismaService, ids: string[], from: Date, now: Date): Promise<WinFact[]> {
+async function streakWins(
+  prisma: PrismaService,
+  ids: string[],
+  from: Date,
+  now: Date,
+): Promise<WinFact[]> {
   if (ids.length === 0) return [];
   const rows = await prisma.clientSignal.findMany({
     where: {
@@ -320,7 +328,10 @@ async function contactRings(
   // with the coach either way adds nothing to Replies), and each message read
   // below takes countedMessagesFor (no deleted message, no author in a block).
   if (clientIds.length === 0) {
-    return { replies: { answered: 0, received: 0 }, reach_outs: { contacted: 0, goal, contacted_ids: [] } };
+    return {
+      replies: { answered: 0, received: 0 },
+      reach_outs: { contacted: 0, goal, contacted_ids: [] },
+    };
   }
   const today = { gte: dayFrom, lte: now };
   const [received, replies, nudges] = await Promise.all([
@@ -406,9 +417,9 @@ export async function loadHomeDay(
     goalWins(prisma, scope.weighIns, week.start, week.today),
   ]);
 
-  const facts = [...streaks, ...bests, ...goals].filter((w) => !blocked.has(w.client_id)).sort((a, b) =>
-    a.at === b.at ? (a.id < b.id ? -1 : 1) : a.at < b.at ? 1 : -1,
-  );
+  const facts = [...streaks, ...bests, ...goals]
+    .filter((w) => !blocked.has(w.client_id))
+    .sort((a, b) => (a.at === b.at ? (a.id < b.id ? -1 : 1) : a.at < b.at ? 1 : -1));
   const newest = facts.slice(0, HOME_WINS_MAX);
   const names = new Map<string, string>();
   if (newest.length > 0) {
