@@ -67,16 +67,25 @@ then transfers the coach's share. So the charge, checkout, invoice, refund,
 dispute and transfer events happen on the platform account, while each coach's
 account changes and bank payouts happen on that coach's connected account.
 Stripe sends those two groups through two different event destinations, and
-each destination has its own signing secret. Both point at the same server
-endpoint, path `/api/v1/webhooks/stripe` (production on Fly:
-`https://backend-spring-lake-3890.fly.dev/api/v1/webhooks/stripe`).
+each destination has its own signing secret. Both destinations of one Stripe
+mode point at the same server endpoint, path `/api/v1/webhooks/stripe`, on the
+server that holds that mode's values.
+
+The production server (Fly:
+`https://backend-spring-lake-3890.fly.dev/api/v1/webhooks/stripe`) holds live
+values, so it gets only the live-mode destinations. Test-mode destinations must
+never point at the production server. Point them at a server that holds test
+values: a staging server, if one is set up (this repo defines only the
+production Fly app, in `fly.toml`), or test on a local server with the Stripe
+CLI instead (section 5.2), which needs no test-mode destination.
 
 `test/stripe-ready-be-webhooks.spec.ts` fails when server code acts on an
 event type this section does not list. An event type the server does not
 handle is acknowledged and logged, so sending extra types is harmless;
 leaving one out stops what it drives.
 
-Steps, once per Stripe mode (test, then live), in the Stripe Dashboard:
+Steps, in the Stripe Dashboard, once per Stripe mode and its own server: live
+mode for production; test mode only for a server that holds test values:
 
 1. **Developers**, then **Webhooks**, then **Add destination** (older
    Dashboards: **Add endpoint**).
@@ -86,18 +95,23 @@ Steps, once per Stripe mode (test, then live), in the Stripe Dashboard:
 3. API version: pin `2024-09-30.acacia`, the version the server sends
    (`src/billing/stripe-api.service.ts`). Do **not** track `latest`.
 4. Select exactly the events listed for that destination below.
-5. Destination type **Webhook endpoint**, endpoint URL as above.
+5. Destination type **Webhook endpoint**, endpoint URL of the server that
+   holds this mode's values (live mode: the production address above).
 6. Destination 1's signing secret is `STRIPE_WEBHOOK_SECRET` on the server;
    destination 2's is `STRIPE_CONNECT_WEBHOOK_SECRET`. The owner sets each
-   on the server the same way, and no one shares a signing secret in chat, a
-   PR or a ticket. With `STRIPE_CONNECT_WEBHOOK_SECRET` unset the server
+   on the server the same way: copy the signing secret with its copy button
+   straight into the server setting; never click Reveal, and never paste it
+   into chat, a PR or a ticket. With `STRIPE_CONNECT_WEBHOOK_SECRET` unset the server
    checks only the platform secret, so destination 2's events are refused.
 7. These server values must all come from the same Stripe mode (test or
    live) and are changed together: `STRIPE_SECRET_KEY`,
    `STRIPE_PUBLISHABLE_KEY` (the server hands it to the app and to the web
    pay page with every client payment), `STRIPE_WEBHOOK_SECRET`,
-   `STRIPE_CONNECT_WEBHOOK_SECRET` and, during a signing-secret rotation
-   ("Webhook secret rotation", section 6), `STRIPE_WEBHOOK_SECRET_NEXT`.
+   `STRIPE_CONNECT_WEBHOOK_SECRET`, during a signing-secret rotation
+   ("Webhook secret rotation", section 7) `STRIPE_WEBHOOK_SECRET_NEXT`, the
+   coach plan price ids (`STRIPE_PRICE_ID_FITNESS` and the team tier prices
+   `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_ENTERPRISE` and
+   `STRIPE_PRICE_STAFF_SEAT`, section 8) and `STRIPE_CUSTOMER_PORTAL_LOGIN_URL`.
    Destination 2's events get a 400 until `STRIPE_CONNECT_WEBHOOK_SECRET` is
    set, so set it right after adding destination 2.
 
@@ -222,7 +236,9 @@ Listed in `.env.example`. Production values go in `fly secrets set`.
 | Var                                | Required in prod    | Source / format                                                      | Example (placeholder)                          |
 | ---------------------------------- | ------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
 | `STRIPE_SECRET_KEY`                | Yes                 | Stripe dashboard → Developers → API keys → Secret key                | `sk_live_xxx`                                  |
+| `STRIPE_PUBLISHABLE_KEY`           | Yes                 | Stripe dashboard → Developers → API keys → Publishable key           | `pk_live_xxx`                                  |
 | `STRIPE_WEBHOOK_SECRET`            | Yes                 | Endpoint signing secret                                              | `whsec_xxx`                                    |
+| `STRIPE_CONNECT_WEBHOOK_SECRET`    | Yes (coach payouts) | Signing secret of destination 2, Connected accounts (section 2.2)    | `whsec_xxx`                                    |
 | `STRIPE_PRICE_ID_FITNESS`          | Yes                 | Product price id                                                     | `price_xxx`                                    |
 | `STRIPE_PRICE_ID_FINANCE`          | No                  | Future second vertical                                               | (unset)                                        |
 | `STRIPE_BILLING_PORTAL_RETURN_URL` | No                  | URL Stripe redirects coaches back to after the portal session        | `https://console.thegrowthproject.app/billing` |
@@ -381,7 +397,7 @@ script header comment for fixture names.
 
 ---
 
-## 6. Webhook secret rotation (zero-downtime)
+## 7. Webhook secret rotation (zero-downtime)
 
 `STRIPE_WEBHOOK_SECRET` can be rotated without an in-flight delivery
 gap. The webhook controller accepts a signature that verifies against
@@ -409,7 +425,7 @@ state.
 
 ---
 
-## 6.5. Team-mode tier prices (ADR-0001 §10)
+## 8. Team-mode tier prices (ADR-0001 §10)
 
 The flat `$300` plan above is the legacy single-tier SKU. Team Mode adds three
 canonical tiers consumed by `TeamModeTierResolverService` for the per-coach
@@ -441,7 +457,7 @@ is not used for Enterprise tenants.
 
 ---
 
-## 7. Rollback
+## 9. Rollback
 
 The architecture supports per-component rollback. From safest to most
 disruptive:
@@ -470,7 +486,7 @@ STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID_FITNESS`. The webhook endpoint
 
 ---
 
-## 8. Incident playbook (abbreviated)
+## 10. Incident playbook (abbreviated)
 
 - **Webhook deliveries failing (4xx in Stripe dashboard).** Check
   `STRIPE_WEBHOOK_SECRET` matches the endpoint's signing secret. Stripe
@@ -487,7 +503,7 @@ GROUP BY 2 HAVING count(*) > 1`. If duplicates exist, file an incident
 
 ---
 
-## 9. References
+## 11. References
 
 - Stripe webhook signing: <https://docs.stripe.com/webhooks#verify-manually>
 - Stripe CLI: <https://docs.stripe.com/stripe-cli>

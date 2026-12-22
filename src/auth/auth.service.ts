@@ -14,7 +14,7 @@ import {
 import { createClient } from '@supabase/supabase-js';
 // Named import (not `import ws from 'ws'`) — see supabase.service.ts for why.
 import { WebSocket as WS } from 'ws';
-import { Prisma, type User } from '@prisma/client';
+import { Prisma, type User, type UserProfile } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   InviteCodesService,
@@ -206,6 +206,8 @@ type AuditCtx = { ip?: string | null; userAgent?: string | null; throttleIp?: st
 
 // POST /auth/google answers. `account_exists` is set only when the app sent
 // `create_account: false` (#ALM-E109); the check answer has no user.
+// SIGNIN-PROFILE-BE: `user.profile` is the saved UserProfile row or null, as
+// POST /auth/login answers it.
 type GoogleSignInAnswer = {
   access_token: string;
   is_new_user: boolean;
@@ -214,7 +216,7 @@ type GoogleSignInAnswer = {
   invite_grant?: AttachGrant;
   invite_join?: JoinOutcome;
   account_exists?: true;
-  user: Pick<User, 'id' | 'email' | 'name' | 'role' | 'coach_id'>;
+  user: Pick<User, 'id' | 'email' | 'name' | 'role' | 'coach_id'> & { profile: UserProfile | null };
 };
 type GoogleAccountCheckAnswer = { access_token: string; is_new_user: false; account_exists: false };
 
@@ -1202,6 +1204,15 @@ export class AuthService {
       }
     }
 
+    // SIGNIN-PROFILE-BE: answer the saved setup as POST /auth/login does (its
+    // `include: { profile: true }`), so a returning client who signs in with
+    // Google is not sent through the setup questions again. One read, after
+    // the last write to the user row (create, link, invite attach).
+    const saved = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { profile: true },
+    });
+
     return {
       access_token: token,
       is_new_user: isNewUser,
@@ -1216,6 +1227,7 @@ export class AuthService {
         name: user.name,
         role: user.role,
         coach_id: user.coach_id,
+        profile: saved?.profile ?? null,
       },
     };
   }
@@ -1443,6 +1455,13 @@ export class AuthService {
       },
     });
 
+    // SIGNIN-PROFILE-BE: the saved setup, as POST /auth/login answers it (see
+    // googleAuth). One read, after the last write to the user row.
+    const saved = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { profile: true },
+    });
+
     return {
       access_token: signInData.session.access_token,
       refresh_token: signInData.session.refresh_token,
@@ -1457,6 +1476,7 @@ export class AuthService {
         name: user.name,
         role: user.role,
         coach_id: user.coach_id,
+        profile: saved?.profile ?? null,
       },
     };
   }

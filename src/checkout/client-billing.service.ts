@@ -32,7 +32,6 @@ import {
 import { DunningService } from './dunning.service';
 import { isDunningV2Enabled } from './dunning-v2/dunning-v2.feature';
 import {
-  DUNNING_V2_REVERSAL_REASON,
   DunningV2Service,
   isBillingPauseReason,
   outstandingDisputes,
@@ -110,6 +109,17 @@ const PAID_SUB_STATUSES: ReadonlySet<string> = new Set(['active', 'trialing']);
  * started trial converts at its end into a first charge.
  */
 const MOVED_PLAN_END_STATUSES = ['active', 'trialing', 'past_due', 'unpaid'];
+
+/** OR-1221-K1 (F1): a plan the disconnected-coach step ends, and how many per run. */
+const RENEWING_PLAN_WHERE = {
+  billing_type: 'recurring',
+  stripe_subscription_id: { not: null },
+  status: { in: MOVED_PLAN_END_STATUSES },
+  OR: [{ cancel_at_period_end: false }, { renewal_off_for_deletion_at: { not: null } }],
+} satisfies Prisma.ClientPurchaseWhereInput;
+const DISCONNECTED_PLANS_PER_RUN = 100;
+/** FIX-1318-2: connected accounts read per page when looking for a replaced account. */
+const CONNECTED_ACCOUNTS_PAGE = 200;
 
 export type CardUpdateOutcome =
   | 'paid' // every approved open invoice is paid
@@ -1326,15 +1336,7 @@ export class ClientBillingService {
       requires_action_purchase_id:
         outcome === 'requires_action' && focus ? focus.purchase_id : null,
       decline_code: declineLine?.decline_code ?? null,
-      message: this.cardMessage(
-        outcome,
-        card,
-        paidTotals,
-        focusDue,
-        accessState,
-        plans,
-        reversed,
-      ),
+      message: this.cardMessage(outcome, card, paidTotals, focusDue, accessState, plans, reversed),
     };
   }
 
@@ -1453,7 +1455,9 @@ export class ClientBillingService {
     if (disputes.length > 0) {
       // B-689-5: an amount only when the ledger knows every reversed payment.
       const known = disputes.map((p) => reversed.get(p.purchase_id) ?? null);
-      const amounts = known.every((r) => r !== null) ? totalsByCurrency(known as ReversedAmount[]) : [];
+      const amounts = known.every((r) => r !== null)
+        ? totalsByCurrency(known as ReversedAmount[])
+        : [];
       parts.push(
         `A payment dispute or inquiry is open with the bank${amounts.length ? ` for ${formatTotals(amounts)}` : ''}. Saving a card does not settle it; contact support at ${SUPPORT_EMAIL} to sort it out.`,
       );
@@ -1463,7 +1467,12 @@ export class ClientBillingService {
 
   // ── 4. Cancel: 2A in dunning, option A otherwise ──────────────────────────
 
-  async cancelPlan(clientUserId: string, purchaseId: string): Promise<CancelPlanResult> {
+  /** `cause` is set only by F1 (LO N1): it labels the renewal-off log line, nothing else. */
+  async cancelPlan(
+    clientUserId: string,
+    purchaseId: string,
+    cause?: 'coach_disconnected',
+  ): Promise<CancelPlanResult> {
     const purchase = await this.prisma.clientPurchase.findFirst({
       where: { id: purchaseId, client_user_id: clientUserId },
       include: { dunning: true },
@@ -1505,12 +1514,15 @@ export class ClientBillingService {
     }
     // A previous 2A request recorded its intent but did not finish: resume.
     if (pending || purchase.dunning?.client_canceled_at) return this.runDunningCancel(purchase);
-    if (!isDelinquent(purchase)) return this.cancelAtPeriodEnd(purchase);
+    if (!isDelinquent(purchase)) return this.cancelAtPeriodEnd(purchase, cause);
     return this.runDunningCancel(purchase);
   }
 
   /** Owner 13:43 option A: access through the paid period, no refund. */
-  private async cancelAtPeriodEnd(purchase: ClientPurchase): Promise<CancelPlanResult> {
+  private async cancelAtPeriodEnd(
+    purchase: ClientPurchase,
+    cause?: 'coach_disconnected',
+  ): Promise<CancelPlanResult> {
     let periodEnd = purchase.current_period_end ?? purchase.access_expires_at;
     if (!purchase.cancel_at_period_end) {
       try {
@@ -1536,6 +1548,7 @@ export class ClientBillingService {
       this.logEvent(`billing.${cancelCause(purchase)}_cancel_scheduled`, {
         purchase_id: purchase.id,
         access_ends_at: periodEnd?.toISOString() ?? null,
+        ...(cause ? { cause } : {}),
       });
     }
     return this.scheduledResult(purchase, periodEnd, false);
@@ -1706,7 +1719,10 @@ export class ClientBillingService {
     const status = String(sub.status);
     if (status === 'canceled') return 'canceled';
     const latest = sub.latest_invoice as
-      string | { id?: string; status?: string } | null | undefined;
+      | string
+      | { id?: string; status?: string }
+      | null
+      | undefined;
     const latestId = typeof latest === 'string' ? latest : (latest?.id ?? null);
     if (!latestId) return PAID_SUB_STATUSES.has(status) ? 'paid' : 'unpaid';
     try {
@@ -2074,7 +2090,9 @@ export class ClientBillingService {
         out.ended += 1;
       } catch (err) {
         out.failed += 1;
-        this.logger.warn(`leaving coach: renewal off failed purchase=${row.id}: ${dunningErrorCode(err)}`);
+        this.logger.warn(
+          `leaving coach: renewal off failed purchase=${row.id}: ${dunningErrorCode(err)}`,
+        );
       }
     }
     for (const row of back) {
@@ -2088,15 +2106,167 @@ export class ClientBillingService {
         }
         await this.prisma.clientPurchase.update({
           where: { id: row.id },
-          data: { renewal_off_for_deletion_at: null, ...(live ? { cancel_at_period_end: false } : {}) },
+          data: {
+            renewal_off_for_deletion_at: null,
+            ...(live ? { cancel_at_period_end: false } : {}),
+          },
         });
         out.resumed += 1;
       } catch (err) {
         out.failed += 1;
-        this.logger.warn(`leaving coach: renewal back on failed purchase=${row.id}: ${dunningErrorCode(err)}`);
+        this.logger.warn(
+          `leaving coach: renewal back on failed purchase=${row.id}: ${dunningErrorCode(err)}`,
+        );
       }
     }
     return out;
+  }
+
+  /**
+   * OR-1221-K1 (DEAUTH-MONEY-BE): Stripe does not cancel a subscription when its coach disconnects
+   * TGP (account.application.deauthorized sets ConnectAccount.deauthorized_at), so each plan of a
+   * disconnected coach goes through the client's own cancel: renewal off and access to the end of
+   * the paid period (option A); in dunning, or when the renewal invoice is unpaid with money due
+   * (a draft Stripe cannot charge, or open), the unpaid invoice voided and the plan ended now (2A);
+   * a renewal payment still in flight is left for the next run. Like a client's own
+   * cancel it clears a COACH-GONE-DELIVERY mark and never sets one, so a coach who stays never
+   * turns renewal back on. A reconnect does not either. No refund; nothing is sent to anyone.
+   * Never throws: a failed row is tried again on the next run.
+   */
+  async endPlansOfDisconnectedCoaches(): Promise<{
+    ended: number;
+    ended_now: number;
+    failed: number;
+  }> {
+    const out = { ended: 0, ended_now: 0, failed: 0 };
+    const rows = await this.prisma.clientPurchase.findMany({
+      where: {
+        coach: { connect_account: { is: { deauthorized_at: { not: null } } } },
+        ...RENEWING_PLAN_WHERE,
+      },
+      include: { dunning: true },
+      orderBy: { created_at: 'asc' },
+      take: DISCONNECTED_PLANS_PER_RUN,
+    });
+    // FIX-1318-2 (B2): then the plans still billing on behalf of an account their coach replaced
+    // ("Connect Stripe again"), in what is left of the same limit. Same path for every row.
+    rows.push(...(await this.plansOnReplacedAccounts(DISCONNECTED_PLANS_PER_RUN - rows.length)));
+    for (const row of rows) {
+      try {
+        const fence =
+          !row.cancel_at_period_end && !isDelinquent(row)
+            ? await this.fenceRenewalDraft(row)
+            : 'none';
+        if (fence === 'in_flight') continue;
+        const res =
+          fence === 'end_now'
+            ? await this.runDunningCancel(row)
+            : await this.cancelPlan(row.client_user_id, row.id, 'coach_disconnected');
+        if (res.outcome === 'scheduled') out.ended += 1;
+        else out.ended_now += 1;
+        this.logEvent('billing.disconnected_coach_plan_ended', {
+          purchase_id: row.id,
+          outcome: res.outcome,
+          access_ends_at: res.access_ends_at,
+        });
+      } catch (err) {
+        out.failed += 1;
+        this.logger.warn(
+          `disconnected coach: plan end failed purchase=${row.id}: ${dunningErrorCode(err)}`,
+        );
+      }
+    }
+    return out;
+  }
+
+  /**
+   * FIX-1318-2 (B2): "Connect Stripe again" (CONNECT-FOLLOWUP-BE) moves the coach's row to a new
+   * Express account and clears deauthorized_at, but a plan sold before still bills on behalf of
+   * the old, closed account (stripe_destination_account, its on_behalf_of), and Stripe leaves its
+   * renewals as drafts it never charges. Those are the renewing plans of a connected coach whose
+   * sale account is set and is not the coach's current account; oldest first, at most `take`.
+   * Prisma cannot compare two columns, so each page of connected accounts goes into the plan
+   * query as values: the query returns only such plans, and a plan sold on the coach's current
+   * account (or with no account recorded) is never read. This also catches Keep my plan after
+   * the reconnect.
+   */
+  private async plansOnReplacedAccounts(take: number): Promise<PurchaseWithDunning[]> {
+    if (take <= 0) return [];
+    const found: PurchaseWithDunning[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const accounts = await this.prisma.connectAccount.findMany({
+        where: { deauthorized_at: null, ...(after ? { coach_user_id: { gt: after } } : {}) },
+        select: { coach_user_id: true, stripe_account_id: true },
+        orderBy: { coach_user_id: 'asc' },
+        take: CONNECTED_ACCOUNTS_PAGE,
+      });
+      if (accounts.length === 0) break;
+      const plans = await this.prisma.clientPurchase.findMany({
+        where: {
+          ...RENEWING_PLAN_WHERE,
+          stripe_destination_account: { not: null },
+          AND: [
+            {
+              OR: accounts.map((a) => ({
+                coach_user_id: a.coach_user_id,
+                NOT: { stripe_destination_account: a.stripe_account_id },
+              })),
+            },
+          ],
+        },
+        include: { dunning: true },
+        orderBy: { created_at: 'asc' },
+        take,
+      });
+      found.push(...plans);
+      if (accounts.length < CONNECTED_ACCOUNTS_PAGE) break;
+      after = accounts[accounts.length - 1].coach_user_id;
+    }
+    return found.sort((a, b) => a.created_at.getTime() - b.created_at.getTime()).slice(0, take);
+  }
+
+  /**
+   * OR-1221-K1: 'end_now' when the subscription's latest invoice is an unpaid renewal with money
+   * due, as a draft or already open, so the 2A cancel voids it and ends the plan now. A draft is
+   * finalized with no payment attempt (auto_advance=false, as the B-707-1 trial fence does). An
+   * open one (FIX-1318-1, LS C1 = LO C1: an earlier run finalized it and its cancel then failed,
+   * or Stripe finalized it) is not finalized again. A draft Stripe refuses to finalize cannot be
+   * charged by Stripe either, so the plan still ends now; any other failure throws and the row is
+   * tried again. 'in_flight' when the open invoice's payment is still processing or awaiting
+   * capture: nothing is voided and the row waits for the next run. 'none' for $0, paid, void,
+   * uncollectible or no invoice: the client's own cancel decides.
+   */
+  private async fenceRenewalDraft(
+    purchase: ClientPurchase,
+  ): Promise<'end_now' | 'in_flight' | 'none'> {
+    const sub = await this.stripe.retrieveSubscription(purchase.stripe_subscription_id as string);
+    const latest = sub.latest_invoice as string | { id?: string } | null | undefined;
+    const latestId = typeof latest === 'string' ? latest : (latest?.id ?? null);
+    if (!latestId) return 'none';
+    const inv = await this.stripe.retrieveInvoice(latestId);
+    if (this.dueCents(inv) === 0) return 'none';
+    if (inv.status === 'open') {
+      // retrieveInvoice expands payment_intent.
+      const pi = typeof inv.payment_intent === 'object' ? inv.payment_intent?.status : undefined;
+      if (pi !== 'processing' && pi !== 'requires_capture') return 'end_now';
+      this.logger.log(
+        `disconnected coach: renewal payment in flight, left for the next run purchase=${purchase.id} payment=${pi}`,
+      );
+      return 'in_flight';
+    }
+    if (inv.status !== 'draft') return 'none';
+    try {
+      await this.stripe.finalizeInvoice(inv.id);
+    } catch (err) {
+      const refused =
+        err instanceof StripeConnectApiError && err.httpStatus < 500 && err.httpStatus !== 429;
+      if (!refused) throw err;
+      this.logger.warn(
+        `disconnected coach: draft not finalized purchase=${purchase.id}: ${dunningErrorCode(err)}`,
+      );
+    }
+    return 'end_now';
   }
 
   /**

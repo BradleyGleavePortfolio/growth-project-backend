@@ -26,6 +26,7 @@ import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-
 import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
 import { PayoutReadinessService } from '../src/connect/fees/payout-readiness.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
+import { notificationTableFrom } from './support/notification-table';
 
 type Row = Record<string, unknown>;
 
@@ -95,6 +96,10 @@ function makePrisma() {
 function wire() {
   const prisma = makePrisma();
   const notifications = { createNotification: jest.fn(async () => undefined) };
+  // The alert rows NotificationsService writes, read back by the handler.
+  (prisma as Record<string, unknown>).notification = notificationTableFrom(
+    notifications.createNotification,
+  );
   // RefundDisputeHandlerService with the real onPayoutEvent and the real
   // PayoutReadinessService (the payout mirror writer).
   const refundDispute = Object.create(RefundDisputeHandlerService.prototype) as Record<
