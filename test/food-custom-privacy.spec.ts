@@ -114,6 +114,8 @@ function setup(opts: { trigram?: boolean } = {}) {
   // Local search: the owner condition the service composed decides the rows.
   const $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = Prisma.sql(strings, ...values);
+    // BRAND-FOODS-BE: the brand list (empty here) has no owner column: it never holds a person's food.
+    if (sql.sql.includes('"brand_foods"')) return [];
     sqlTexts.push(sql.sql);
     if (opts.trigram === false && sql.sql.includes('similarity(')) throw new Error('no pg_trgm');
     const term = String(sql.values.find((v) => v !== A && v !== B))

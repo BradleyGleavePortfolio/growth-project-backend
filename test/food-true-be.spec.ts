@@ -116,7 +116,7 @@ function setup(opts: Opts = {}) {
     findMany: jest.fn().mockResolvedValue(opts.local ?? []),
     findUnique: jest.fn().mockResolvedValue(null),
     findFirst: jest.fn().mockResolvedValue(null),
-    create: jest.fn(async ({ data }: { data: Row }) => ({ id: 'created-food', ...data })),
+    create: jest.fn(async ({ data }: { data: Row }) => ({ ...data, id: 'created-food' })),
     upsert: jest.fn(async ({ create }: { create: Row }) => ({ id: 'upserted-food', ...create })),
   };
   const service = new FoodService(stub<PrismaService>({ $queryRaw, foodItem }));
