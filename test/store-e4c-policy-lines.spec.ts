@@ -16,7 +16,13 @@ import { renderTrustPage, type TrustPage } from '../src/public-pages/trust-pages
 function visibleText(html: string): string {
   const bodyStart = html.indexOf('<body>');
   const body = bodyStart >= 0 ? html.slice(bodyStart) : html;
-  const map: Record<string, string> = { '&quot;': '"', '&#39;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
+  const map: Record<string, string> = {
+    '&quot;': '"',
+    '&#39;': "'",
+    '&lt;': '<',
+    '&gt;': '>',
+    '&amp;': '&',
+  };
   return body
     .split(/<[^>]*>/)
     .join(' ')
@@ -71,7 +77,7 @@ const LINES: { id: string; page: TrustPage; text: string }[] = [
   {
     id: 'RENEW-1',
     page: 'privacy',
-    text: 'To send the messages you expect: account emails, reminders and push notifications. TGP Fitness may send you plan renewal offers, which you can turn off in Settings.',
+    text: 'To send the messages you expect: account emails, reminders and push notifications. TGP Fitness sends you plan renewal offers only if you said yes to them, and you can turn them off in Settings.',
   },
 ];
 
@@ -94,10 +100,13 @@ describe('STORE-E4C policy lines (one box at "Before we start"; Roman asked when
     expect(visibleText(renderTrustPage(page))).toContain(text);
   });
 
-  it.each(['privacy', 'consumer-health', 'terms'] as TrustPage[])('the %s page no longer describes the old boxes', (page) => {
-    const text = visibleText(renderTrustPage(page));
-    for (const re of RETIRED) expect(text).not.toMatch(re);
-  });
+  it.each(['privacy', 'consumer-health', 'terms'] as TrustPage[])(
+    'the %s page no longer describes the old boxes',
+    (page) => {
+      const text = visibleText(renderTrustPage(page));
+      for (const re of RETIRED) expect(text).not.toMatch(re);
+    },
+  );
 
   it('never calls the box "consent", and the Settings lines that stay true are unchanged', () => {
     for (const { text } of LINES) expect(text).not.toMatch(/consent/i);
@@ -106,7 +115,9 @@ describe('STORE-E4C policy lines (one box at "Before we start"; Roman asked when
     expect(privacy).toContain(
       'You can allow or withdraw the optional AI agreement at any time in Settings > Privacy > Roman and AI; when you withdraw it, Roman and AI drafts about you stop until you agree again.',
     );
-    expect(health).toContain('You can withdraw the optional AI agreement at any time in Settings > Privacy; Roman and AI drafts about you then stop.');
+    expect(health).toContain(
+      'You can withdraw the optional AI agreement at any time in Settings > Privacy; Roman and AI drafts about you then stop.',
+    );
   });
 });
 
@@ -115,7 +126,8 @@ describe('STORE-E4C policy lines (one box at "Before we start"; Roman asked when
 // the first Roman open, because a one-box client is never asked in the
 // consultation. Each page lists how many such sentences it has today, so a new
 // one cannot slip in untested and the check is never vacuous.
-const GRANT = /Roman permission|AI agreement|Letting Roman|allow(?:ed)? Roman|optional AI|optional choice/i;
+const GRANT =
+  /Roman permission|AI agreement|Letting Roman|allow(?:ed)? Roman|optional AI|optional choice/i;
 const IN_CONSULTATION = /\b(?:in|at the start of|during|before) (?:the |your )?consultation\b/i;
 const FIRST_OPEN = 'when you first open Roman';
 
@@ -126,12 +138,15 @@ const CLASS: { page: TrustPage; placed: number; firstOpen: number }[] = [
 ];
 
 describe('FR-E4B: no policy sentence places the Roman permission only in the consultation', () => {
-  it.each(CLASS)('$page: every such sentence also names the first Roman open', ({ page, placed, firstOpen }) => {
-    const text = visibleText(renderTrustPage(page));
-    const sentences = text.split(/(?<=[.!?])\s+/);
-    const inConsultation = sentences.filter((s) => GRANT.test(s) && IN_CONSULTATION.test(s));
-    expect(inConsultation).toHaveLength(placed);
-    for (const s of inConsultation) expect(s).toContain(FIRST_OPEN);
-    expect(text.split(FIRST_OPEN).length - 1).toBe(firstOpen);
-  });
+  it.each(CLASS)(
+    '$page: every such sentence also names the first Roman open',
+    ({ page, placed, firstOpen }) => {
+      const text = visibleText(renderTrustPage(page));
+      const sentences = text.split(/(?<=[.!?])\s+/);
+      const inConsultation = sentences.filter((s) => GRANT.test(s) && IN_CONSULTATION.test(s));
+      expect(inConsultation).toHaveLength(placed);
+      for (const s of inConsultation) expect(s).toContain(FIRST_OPEN);
+      expect(text.split(FIRST_OPEN).length - 1).toBe(firstOpen);
+    },
+  );
 });
