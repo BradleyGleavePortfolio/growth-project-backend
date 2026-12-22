@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { FoodItem, Prisma } from '@prisma/client';
 import { describeFailure } from '../observability/log-pii';
 import { PrismaService } from '../prisma.service';
-import type { BrandFood } from '../brand-foods/brand-foods.read';
+import { BRAND_MIN_PREFIX, type BrandFood } from '../brand-foods/brand-foods.read';
 import {
   brandFoodId,
   brandFoodKey,
@@ -224,8 +224,11 @@ function visibleFoodsWhere(viewerId: string): Prisma.FoodItemWhereInput {
  * (quotes, colons, &, |, !, backslashes, emoji, %) separates words and never reaches SQL or tsquery syntax.
  */
 export function foodSearchWords(query: string): string[] {
-  return (query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
+  return foodWords(query).slice(0, 8);
 }
+
+/** The words of a text, letters and digits only, lower-cased. */
+const foodWords = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /**
  * The two tsquery texts for the typed words, passed to to_tsquery('english', $n) as bound parameters: `whole` needs
@@ -585,34 +588,79 @@ interface Scored {
   namesOther: number;
 }
 
+/** The small words Postgres' English word search drops from what is typed (its own list, english.stop). */
+export const SMALL_WORDS: ReadonlySet<string> = new Set(
+  (
+    'i me my myself we our ours ourselves you your yours yourself yourselves he him his himself she her hers herself it ' +
+    'its itself they them their theirs themselves what which who whom this that these those am is are was were be been ' +
+    'being have has had having do does did doing a an the and but if or because as until while of at by for with about ' +
+    'against between into through during before after above below to from up down in out on off over under again further ' +
+    'then once here there when where why how all any both each few more most other some such no nor not only own same so ' +
+    'than too very s t can will just don should now'
+  ).split(' '),
+);
+
 /**
- * FIX-1343-2: whether a row's name and brand together hold every word of `typed`, as a person reads them: "90/10" is in
- * "90% lean meat / 10% fat", "cookie" in "COOKIES", and a brand is the same with or without its accents, its apostrophe
- * or its "and", in one word or in two ("land o lakes", "Land O'Lakes"; "7 up", "7UP"; "ben and jerrys", "Ben & Jerry's").
- * A typed store is held by a row of its own brand ("costco", Kirkland Signature), as everywhere in the search.
+ * FIX-1343-2, FIX-1343-3: whether a row's name and brand together hold what is typed. One reading, the word search's own
+ * (foodWordQueries, brand-foods.read.ts): every typed word that names something must be there, and the last one, from
+ * BRAND_MIN_PREFIX letters on, also as the start of a word, because the phone asks while the member types. What names no
+ * food counts only when one of `rows` is written with it:
+ *  - a small word ("a banana", "chicken so" on the way to soup): when a brand has it beside the word typed before or
+ *    after it ("chicken of the sea"), or a food of such a brand has ("just egg");
+ *  - a count in front ("2 boiled eggs"), or a last word of one or two letters ("a pl"): when a name or a brand starts
+ *    with it, or with all that is typed ("7 up", "365"; "special k").
+ * Words are the same as a person reads them: "90/10" is in "90% lean meat / 10% fat", "cookie" in "COOKIES", "mix" in
+ * "mixed", and a brand is the same with or without its accents, its apostrophe or its "and", in one word or in two
+ * ("land o lakes", "Land O'Lakes"; "7 up", "7UP"; "ben and jerrys", "Ben & Jerry's"). A typed store is held by a row of
+ * its own brand ("costco", Kirkland Signature), as everywhere in the search.
  */
-function holdsEveryWord(typed: string, brands: TypedBrands): (item: FoodResult) => boolean {
-  const read = (text: string) =>
-    text
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter((w) => w && w !== 'and');
-  // Each word alone and joined to the next one, without the endings that only say how many.
+function holdsEveryWord(
+  typed: string,
+  brands: TypedBrands,
+  rows: readonly FoodResult[],
+): (item: FoodResult) => boolean {
+  const read = (text: string | null) =>
+    foodWords((text ?? '').normalize('NFD').replace(/\p{M}/gu, '')).filter((w) => w !== 'and');
+  // Each word alone and joined to the next one, without the endings that only say how many or how it was made ("fried"
+  // stays: fries are another food).
   const forms = (list: string[]) =>
     list.map((w, i) =>
       [w, w + (list[i + 1] ?? '')].map((f) =>
         foldWord(f)
+          .replace(/^(.*[aeiouy].*?)([bdfgmnprt]?)\2((?<!i)ed|ing)$/, '$1$2')
           .replace(/(ie|y)$/, 'i')
           .replace(/e$/, ''),
       ),
     );
-  const wanted = forms(read(typed));
+  const q = read(foodSearchWords(typed).join(' '));
+  const asked = forms(q);
+  const last = q.length - 1;
+  const written = rows.map((r) => [read(r.name), read(r.brand_or_restaurant)]);
+  /** Whether a name or a brand of `rows` starts with `run`, written in one word or in more. */
+  const starts = (run: string) =>
+    written.flat().some((t) => t.some((_, i) => t.slice(0, i + 1).join('') === run));
+  const counts = (w: string, i: number) => {
+    if (i === 0 && /^\d+$/.test(w)) return starts(w);
+    if (!SMALL_WORDS.has(w)) return i < last || !/^\p{L}{1,2}$/u.test(w) || starts(q.join(''));
+    const beside = [asked[i - 1]?.[1], i < last ? asked[i][1] : undefined];
+    return written.some(([name, brand]) => {
+      const [inName, inBrand] = [name, brand].map((t) => forms(t).flat());
+      const holds = (list: string[]) => list.some((f) => beside.includes(f));
+      return holds(inBrand) || (inBrand.includes(asked[i][0]) && holds(inName));
+    });
+  };
+  const wanted = [...q.keys()].filter((i) => counts(q[i], i));
   return ({ name, brand_or_restaurant: brand }) => {
     const store = brandOfTypedStore(brand, brands.stores) ? [...brands.storeWords] : [];
-    const held = new Set(forms(read([name, brand ?? '', ...store].join(' '))).flat());
-    return wanted.every((w, i) => [...w, wanted[i - 1]?.[1] ?? ''].some((f) => held.has(f)));
+    const row = read([name, brand ?? '', ...store].join(' '));
+    const held = new Set(forms(row).flat());
+    const starting = (start: string) =>
+      row.some((w, i) => (w + (row[i + 1] ?? '')).startsWith(start));
+    return wanted.every(
+      (i) =>
+        [...asked[i], asked[i - 1]?.[1] ?? ''].some((f) => held.has(f)) ||
+        (i === last && q[i].length >= BRAND_MIN_PREFIX && starting(q[i])),
+    );
   };
 }
 
@@ -641,7 +689,11 @@ function placeListRows(
     byName: (a: Scored, b: Scored) => number;
   },
 ): Scored[] {
-  const holdsTyped = holdsEveryWord(o.q, o.brands);
+  const holdsTyped = holdsEveryWord(
+    o.q,
+    o.brands,
+    scored.map((s) => s.item),
+  );
   const others = scored.filter((s) => !o.fromList.has(s.item.id));
   const knownFood = others.some((s) => (s.item.basic_food || s.tier > 0) && holdsTyped(s.item));
 
@@ -1713,21 +1765,26 @@ export class FoodService implements OnModuleInit {
   }
 
   /**
-   * FIX-1343-2: the tags a food gets when its own source answered the log ('usda:<id>', 'off:<code>'): the list's when
-   * the list holds it, so it stays a list row for everybody. A list that cannot be read stops no log: the food is stored
-   * without them, as a catalog row, and the log line says so.
+   * FIX-1343-2, FIX-1343-3: a food whose own source ('usda:<id>', 'off:<code>') answered the log, as it is stored: with
+   * the list's tags and brand when the list holds it, so it stays a list row for everybody, found by the brand on the
+   * pack. A list that cannot be read stops no log: the food is stored as its source gives it, as a catalog row, and the
+   * log line says so.
    */
-  private async tagsIfListed(source: string): Promise<string[]> {
+  private async asListed(source: string, food: FoodResult): Promise<[FoodResult, string[]]> {
     try {
       const key = brandFoodKey(source);
       const row = key && (await readBrandFood(this.prisma, key));
-      return row ? listTags(row) : [];
+      if (row)
+        return [
+          { ...food, brand_or_restaurant: row.brand ?? food.brand_or_restaurant },
+          listTags(row),
+        ];
     } catch (err) {
       this.logger.warn(
         `FoodService: brand list not read, food stored untagged: ${describeFailure(err)}`,
       );
-      return [];
     }
+    return [food, []];
   }
 
   /**
@@ -1846,8 +1903,8 @@ export class FoodService implements OnModuleInit {
     const mapped = this.mapUSDAFood(food);
     // FOOD-TRUE-BE: the stored import keeps search's rules; such a food is not stored and reads as not found.
     if (!usdaNumbersUsable(food, mapped)) throw new Error(`USDA food ${fdcId} not found`);
-    const evidence = [...evidenceTags(usdaAlcoholG(food)), ...(await this.tagsIfListed(tag))];
-    return this.storeUsdaFood(tag, mapped, evidence);
+    const [stored, listed] = await this.asListed(tag, mapped);
+    return this.storeUsdaFood(tag, stored, [...evidenceTags(usdaAlcoholG(food)), ...listed]);
   }
 
   /**
@@ -1925,8 +1982,8 @@ export class FoodService implements OnModuleInit {
     // carbs or fat, or whose numbers cannot be true, is not stored as 0 g and reads as not found.
     if (!offNumbersUsable(product, mapped))
       throw new Error(`OpenFoodFacts product ${code} not found`);
-    const listed = await this.tagsIfListed(`off:${code}`);
-    return this.storeOffFood(code, mapped, [...evidenceTags(offAlcoholG(product)), ...listed]);
+    const [stored, listed] = await this.asListed(`off:${code}`, mapped);
+    return this.storeOffFood(code, stored, [...evidenceTags(offAlcoholG(product)), ...listed]);
   }
 
   /** Stores an Open Food Facts food (live, or from our brand list) as a shared row, once per barcode. */
