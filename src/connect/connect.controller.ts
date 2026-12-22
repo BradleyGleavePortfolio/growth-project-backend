@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../auth/auth.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CoachOrOwnerGuard } from '../common/guards/coach-or-owner.guard';
 import { ConnectService } from './connect.service';
+import { isConnectReady } from './connect-ready-recheck';
 import { ConnectModuleState } from './connect.module-state';
 import { StripeConnectApiError } from './stripe-connect-api.service';
 
@@ -24,8 +25,9 @@ import { StripeConnectApiError } from './stripe-connect-api.service';
 // Real-or-flagged gate: ConnectModuleState.ready is flipped to true by
 // ConnectModule.onModuleInit only when (a) STRIPE_SECRET_KEY exists and
 // (b) is shaped like a Stripe key (sk_test_* or sk_live_*) and (c) the
-// Stripe Connect platform probe succeeded at boot. If any of those failed,
-// every endpoint short-circuits with 503 + an actionable message.
+// Stripe Connect platform probe succeeded, at boot or on a later re-check
+// (connect-ready-recheck.ts). If any of those failed, every endpoint
+// short-circuits with 503 + an actionable message.
 @ApiTags('connect')
 @Controller('v1/connect/accounts')
 @UseGuards(JwtAuthGuard, CoachOrOwnerGuard)
@@ -44,7 +46,7 @@ export class ConnectController {
     @Request() req: AuthedRequest,
     @Body() body: { country?: string; email?: string } = {},
   ) {
-    this.assertReady();
+    await this.assertReady();
     try {
       const row = await this.connect.createAccountForCoach(req.user.id, {
         country: body?.country,
@@ -66,7 +68,7 @@ export class ConnectController {
   @Post('onboarding-link')
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async onboardingLink(@Request() req: AuthedRequest) {
-    this.assertReady();
+    await this.assertReady();
     try {
       return await this.connect.createOnboardingLink(req.user.id);
     } catch (err) {
@@ -82,7 +84,7 @@ export class ConnectController {
   @Post('dashboard-link')
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async dashboardLink(@Request() req: AuthedRequest) {
-    this.assertReady();
+    await this.assertReady();
     try {
       return await this.connect.createDashboardLoginLink(req.user.id);
     } catch (err) {
@@ -96,14 +98,14 @@ export class ConnectController {
   @Roles('coach', 'owner')
   @Get('me')
   async me(@Request() req: AuthedRequest) {
-    this.assertReady();
+    await this.assertReady();
     const row = await this.connect.getStatusForCoach(req.user.id);
     if (!row) return { connected: false };
     return { connected: true, ...this.publicView(row) };
   }
 
-  private assertReady() {
-    if (!this.state.ready) {
+  private async assertReady(): Promise<void> {
+    if (!(await isConnectReady(this.state))) {
       throw new ServiceUnavailableException({
         error: 'CONNECT_NOT_CONFIGURED',
         message:

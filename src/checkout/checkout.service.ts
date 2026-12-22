@@ -11,6 +11,7 @@ import type { ClientPurchase, CoachPackage, ConnectAccount, ConnectCustomer } fr
 import { ConnectModuleState } from '../connect/connect.module-state';
 import { ConnectService } from '../connect/connect.service';
 import { isConnectAccountReadyForSale, readinessRow } from '../connect/connect-readiness';
+import { isConnectReady } from '../connect/connect-ready-recheck';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import {
   StripeConnectApiError,
@@ -444,7 +445,7 @@ export class CheckoutService {
     clientUserId: string,
     input: CreateCheckoutInput,
   ): Promise<CheckoutCreatedView> {
-    this.assertReady();
+    await this.assertReady();
 
     if (!input?.package_id) {
       throw new BadRequestException({
@@ -710,7 +711,7 @@ export class CheckoutService {
     customer_id: string;
     publishable_key: string;
   }> {
-    this.assertReady();
+    await this.assertReady();
 
     if (!input?.package_id) {
       throw new BadRequestException({
@@ -1325,7 +1326,7 @@ export class CheckoutService {
   }
 
   async createBillingPortalSession(clientUserId: string): Promise<{ url: string }> {
-    this.assertReady();
+    await this.assertReady();
 
     const customer = await this.prisma.connectCustomer.findUnique({
       where: { client_user_id: clientUserId },
@@ -1659,8 +1660,8 @@ export class CheckoutService {
     });
   }
 
-  private assertReady() {
-    if (!this.state.ready) {
+  private async assertReady(): Promise<void> {
+    if (!(await isConnectReady(this.state))) {
       throw new ServiceUnavailableException({
         error: 'CONNECT_NOT_CONFIGURED',
         message:
