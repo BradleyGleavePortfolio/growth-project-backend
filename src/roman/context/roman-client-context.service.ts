@@ -49,13 +49,13 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import { rowOf } from '../../workout/same-exercise';
 import { renderClientContext } from './roman-client-context.renderer';
 import {
   ROMAN_CONTEXT_VERSION,
   ROMAN_SAFETY_INTAKE_SOURCE,
   RomanClientContext,
   RomanClientContextBundle,
-  RomanConsultationSummary,
   RomanCtxCheckIn,
   RomanCtxCoachMessage,
   RomanCtxCoachingStyle,
@@ -258,15 +258,22 @@ const firstName = (name: string | null | undefined): string => {
   return clamp(t, 40) ?? 'there';
 };
 /** CAC-NAME / CAC-HIDE: a label a coach set reaches Roman only while `ok`; otherwise `generic`. */
-export const coachLabel = (ok: boolean, s: string | null | undefined, max: number, generic: string) =>
-  (ok ? clamp(s, max) : null) ?? generic;
+export const coachLabel = (
+  ok: boolean,
+  s: string | null | undefined,
+  max: number,
+  generic: string,
+) => (ok ? clamp(s, max) : null) ?? generic;
 /** CAC-HIDE: the client's own words, with the coach (full name or any part) as "your coach". */
 export function withoutCoachName(text: string | null, coach: string | null | undefined) {
   const name = (coach ?? '').normalize('NFC').trim();
   const parts = [...new Set([name, ...name.split(/\s+/)])].filter((s) => s.length > 1);
   if (!text || !parts.length) return text;
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const alt = parts.sort((a, b) => b.length - a.length).map(esc).join('|');
+  const alt = parts
+    .sort((a, b) => b.length - a.length)
+    .map(esc)
+    .join('|');
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt})(?![\\p{L}\\p{N}])`, 'giu');
   return text.normalize('NFC').replace(re, 'your coach');
 }
@@ -1364,8 +1371,10 @@ function toSession(
   dayOf: DayOf,
   mayUse: MayUse,
 ): RomanCtxSession {
+  // PLAN-IDS-BE: the catalog's name, else our own list's: a drafted plan holds the list's ids.
+  const nameOf = (id: string) => nameById.get(id) ?? rowOf(id, undefined)?.name;
   const exercises: RomanCtxExercise[] = p.rawExercises.map((e) => ({
-    name: clamp(nameById.get(e.exercise_external_id) ?? 'Exercise', 60) ?? 'Exercise',
+    name: clamp(nameOf(e.exercise_external_id), 60) ?? 'Exercise',
     sets: e.sets,
     reps_or_duration_seconds: e.reps_or_duration_seconds,
     unit: e.unit,
