@@ -1,4 +1,5 @@
 import { appDownloadUrl } from '../common/store-links';
+import type { LandingPlatform } from '../invite-landing/invite-landing.service';
 import type { PublicPackageData } from './storefront.types';
 import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
 
@@ -61,6 +62,7 @@ export const PAY_PAGE_COPY = {
   confirmed:
     'Your TGP Fitness account is set up. Download the app, then log in to start with your coach.',
   appStore: 'Download on the App Store',
+  playStore: 'Download for Android', // the welcome email's words
   loginWith: 'Log in with',
   loginEmailUnknown: 'the email you paid with',
   setPassword:
@@ -225,6 +227,18 @@ ${billing}
   );
 }
 
+/** STORE-LINKS-2-BE - the way to the app, by the invite page's rule: a phone gets its own button, anything else both. */
+export function appButtons(
+  appStoreUrl: string | undefined,
+  playStoreUrl: string | undefined,
+  platform: LandingPlatform,
+): string {
+  const button = (href: string, words: string) => `<a class="btn" href="${esc(href)}">${words}</a>`;
+  const ios = button(appDownloadUrl('ios', appStoreUrl), PAY_PAGE_COPY.appStore);
+  const android = button(appDownloadUrl('android', playStoreUrl), PAY_PAGE_COPY.playStore);
+  return platform === 'ios' ? ios : platform === 'android' ? android : ios + android;
+}
+
 /** A calm closed state (404): no package, coach or buyer data. */
 export function renderPayPageState(message: string, nonce: string): string {
   return doc(
@@ -242,8 +256,13 @@ export function renderPayPageState(message: string, nonce: string): string {
 // this tab any more (opened again later): the app's Forgot password? path.
 // #gone: Supabase said the link ran out, or the route refused it (used,
 // expired) — "Forgot password?" in the app, as before.
-export function renderConfirmedPage(nonce: string, appStoreUrl: string | undefined): string {
-  const store = `<a class="btn" href="${esc(appDownloadUrl('ios', appStoreUrl))}">${PAY_PAGE_COPY.appStore}</a>`;
+export function renderConfirmedPage(
+  nonce: string,
+  appStoreUrl: string | undefined,
+  playStoreUrl?: string,
+  platform: LandingPlatform = 'other',
+): string {
+  const store = appButtons(appStoreUrl, playStoreUrl, platform);
   const who = (id: string) =>
     `<p class="who"><span>${PAY_PAGE_COPY.loginWith}</span><strong id="${id}">${PAY_PAGE_COPY.loginEmailUnknown}</strong></p>`;
   const copy = JSON.stringify({

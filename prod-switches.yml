@@ -99,7 +99,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: platform
-    description: "iOS App Store URL surfaced on the public invite landing page. Falls back to a placeholder TestFlight-style link when unset; set once the App"
+    description: "Where the iPhone app is: our /download/ios page until the App Store listing is live, then that listing. Unset or unusable: /download/ios."
   - name: APP_URL
     tier: optional
     prod_default: STUB_ALLOWED
@@ -919,7 +919,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: platform
-    description: "Google Play Store URL surfaced on the public invite landing page. Falls back to a com.growthproject.app placeholder when unset; set once the"
+    description: "Where the Android app is: our /download/android page until the Google Play listing is live, then that listing. Unset or unusable: /download/android."
   - name: POLAR_CLIENT_ID
     tier: optional
     prod_default: STUB_ALLOWED

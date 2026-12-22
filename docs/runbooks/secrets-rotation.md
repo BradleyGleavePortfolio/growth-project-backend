@@ -201,7 +201,7 @@ Fly copies this value from the GitHub Actions secret of the same name through Fl
 2. Pick an expiration that leaves time for step 5 (both keys work until then, up to 7 days), never **Now**: Now deletes the old key at once, and every Stripe call fails until step 5. The one case for Now is a leak (`docs/runbooks/incident-secrets-leak.md`). Then click **Rotate API key**.
 3. Click the new key to copy it (Stripe shows it only once) and paste it straight into the `production-secrets` environment secret `STRIPE_SECRET_KEY` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments). Never paste it into chat, a PR, a ticket or a command line, or into an email or a document.
 4. Back on Stripe's page, in **Add a note**, write where the key is saved (for example, GitHub production-secrets), click **Rotate**, then leave the page. Copy any plain word so the key leaves the clipboard, and clear clipboard history as `docs/stripe-setup.md` section 2.2 step 7 says. If anyone else may have seen the key, or a screen share, recording or remote session was on, treat it as leaked: tell the operator it was seen (never the key) and follow `docs/runbooks/incident-secrets-leak.md` ("Stripe key compromised") at once.
-5. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
+5. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once. As long as `.github/workflows/fly-secrets-set.yml` still writes `APP_STORE_URL` and `PLAY_STORE_URL`, the run also sets both store links back to the two `/download` pages: once a store listing is live, set it again right after the run.
 6. At the expiration picked in step 2, the old key stops working.
 
 **What breaks if it's wrong:** All Stripe calls fail. Billing endpoints return 500.
@@ -239,7 +239,7 @@ Fly copies this value from the GitHub Actions secret of the same name through Fl
 1. Go to Sentry dashboard → your project → Settings → Client Keys (DSN)
 2. Generate a new DSN (or revoke the current one and get the new value)
 3. Save it as the `production-secrets` environment secret `SENTRY_DSN` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments, the pencil next to it).
-4. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once.
+4. The operator runs **Fly Secrets Set (operator)**; it restarts the machines at once. As long as `.github/workflows/fly-secrets-set.yml` still writes `APP_STORE_URL` and `PLAY_STORE_URL`, the run also sets both store links back to the two `/download` pages: once a store listing is live, set it again right after the run.
 
 **What breaks if it's wrong:** Errors stop being reported to Sentry. The app continues to work normally.
 

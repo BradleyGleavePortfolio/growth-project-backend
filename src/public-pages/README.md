@@ -254,9 +254,9 @@ help, download, sign-up, invite, space and pay pages.
   Fly default hostname for QA.
 - When the real App Store / Play Store listings go live, the operator
   flips `APP_STORE_URL` / `PLAY_STORE_URL` on Fly secrets and the
-  emails and pages start pointing at the real URLs without a new
-  release; the machines restart to read the new values. The status pages
-  here then send older links on to the listings.
+  pages start pointing at the real URLs without a new release; the
+  machines restart to read the new values. Every email links to the two
+  status pages here, which then send people on to the listings.
 - The HTML is rendered inline (no Nest view engine, no template files)
   on purpose: ship-and-ignore status pages should have zero
   dependencies on framework rendering machinery.

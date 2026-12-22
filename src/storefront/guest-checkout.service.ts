@@ -16,7 +16,7 @@ import {
   type StripeSubscriptionCheckoutObject,
 } from '../connect/stripe-connect-api.service';
 import { SupabaseService } from '../supabase/supabase.service';
-import { appDownloadUrl } from '../common/store-links';
+import { downloadPageUrl } from '../common/store-links';
 import {
   DestinationAccountMissingError,
   SupabaseCreateUserError,
@@ -30,6 +30,7 @@ import type { GuestCheckoutResult } from './storefront.types';
 import { CheckoutIdempotencyService } from './checkout-idempotency.service';
 import { ConnectPreflightService } from './connect-preflight.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { DIGEST_PUBLIC_ORIGIN } from '../notifications/digest-links';
 import { NotificationKind } from '../notifications/notification-kind';
 import { HELD_FOR_REFUND_EVENT } from '../notifications/current-coach-inbox';
 import { CheckoutService, chargeQuote } from '../checkout/checkout.service';
@@ -2918,8 +2919,10 @@ ${lines}</body></html>`,
 
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
     const packageName = checkout.package.name;
-    const appStoreUrl = appDownloadUrl('ios', this.config.get<string>('APP_STORE_URL'));
-    const playStoreUrl = appDownloadUrl('android', this.config.get<string>('PLAY_STORE_URL'));
+    // STORE-LINKS-2-BE: a sent email cannot be corrected. Our own pages lead on to the store, so they stand here
+    // whatever the store settings hold.
+    const appStoreUrl = downloadPageUrl('ios', DIGEST_PUBLIC_ORIGIN);
+    const playStoreUrl = downloadPageUrl('android', DIGEST_PUBLIC_ORIGIN);
 
     // GUEST-ELIGIBILITY (owner #170-2, A6.0-170: approved) — a new buyer's
     // post-checkout confirm email: confirming the email finishes the account.

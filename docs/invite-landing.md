@@ -70,9 +70,11 @@ creating the account (the app's sign-up form has "Paste code"). There is no
 "Continue on web" link: there is no web signup, and `/signup` asks the
 visitor to open the invite on a phone.
 
-When `APP_STORE_URL` is unset the App Store button points at
-`<invite host>/download/ios` (the durable status page), never a placeholder
-listing. Set the real listing URLs as Fly secrets once the stores are live.
+When `APP_STORE_URL` is unset, or holds an address on a store host that is not
+this app's listing, the App Store button points at `<invite host>/download/ios`
+(the durable status page), never a placeholder listing. `PLAY_STORE_URL` works
+the same way with `<invite host>/download/android`. Set the real listing URLs
+as Fly secrets once the stores are live.
 
 ## Configuration
 
