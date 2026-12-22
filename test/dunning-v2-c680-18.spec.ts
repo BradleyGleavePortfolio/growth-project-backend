@@ -335,6 +335,7 @@ describe('C-680-18 through the webhook (invoice.paid, then customer.subscription
       const row = { id: 'cd_18', stripe_dispute_id: 'dp_18', purchase_id: 'cp_18', status: 'open' };
       h.db.chargeDispute = {
         findUnique: jest.fn(async () => ({ ...row })),
+        findMany: jest.fn(async () => [{ ...row }]),
         update: jest.fn(async ({ data }: { data: object }) => Object.assign(row, data)),
       };
       h.db.clientPurchase.update = jest.fn(async ({ data }: { data: object }) =>
