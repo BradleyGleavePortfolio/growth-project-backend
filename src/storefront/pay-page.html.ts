@@ -1,3 +1,4 @@
+import { appDownloadUrl } from '../common/store-links';
 import type { PublicPackageData } from './storefront.types';
 import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
 
@@ -80,8 +81,6 @@ export const PAY_PAGE_COPY = {
   pwFailed: "We couldn't save your password. Check your connection, then try again.",
   pwTooMany: 'Too many tries. Wait a few minutes, then try again.',
 } as const;
-
-export const APP_STORE_URL_DEFAULT = 'https://apps.apple.com/app/id6765847915';
 
 export interface PayPageContext {
   token: string;
@@ -243,8 +242,8 @@ export function renderPayPageState(message: string, nonce: string): string {
 // this tab any more (opened again later): the app's Forgot password? path.
 // #gone: Supabase said the link ran out, or the route refused it (used,
 // expired) — "Forgot password?" in the app, as before.
-export function renderConfirmedPage(nonce: string, appStoreUrl: string): string {
-  const store = `<a class="btn" href="${esc(/^https:\/\//i.test(appStoreUrl) ? appStoreUrl : APP_STORE_URL_DEFAULT)}">${PAY_PAGE_COPY.appStore}</a>`;
+export function renderConfirmedPage(nonce: string, appStoreUrl: string | undefined): string {
+  const store = `<a class="btn" href="${esc(appDownloadUrl('ios', appStoreUrl))}">${PAY_PAGE_COPY.appStore}</a>`;
   const who = (id: string) =>
     `<p class="who"><span>${PAY_PAGE_COPY.loginWith}</span><strong id="${id}">${PAY_PAGE_COPY.loginEmailUnknown}</strong></p>`;
   const copy = JSON.stringify({
