@@ -64,10 +64,6 @@ export class ExerciseLibraryController {
   })
   @ApiResponse({ status: 200, description: 'Paginated search result.' })
   @ApiResponse({ status: 400, description: 'limit out of range.' })
-  @ApiResponse({
-    status: 503,
-    description: 'EXERCISEDB_NOT_CONFIGURED — upstream key missing.',
-  })
   async search(
     @Query('q') q?: string,
     @Query('muscleGroup') muscleGroup?: string,

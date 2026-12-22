@@ -1,14 +1,14 @@
 /**
- * Seed catalog of common exercises used as a fallback when the
- * ExerciseDB RapidAPI integration is not configured (no
- * EXERCISEDB_API_KEY) or when the upstream is unreachable.
+ * Seed catalog of common exercises. ExerciseLibraryService answers a
+ * search from it when ExerciseDB is not configured (no
+ * EXERCISEDB_API_KEY), fails in any way, or finds nothing.
  *
  * The catalog covers push, pull, legs, cardio, and mobility so a coach
  * can build a credible plan on day one without an external dependency.
  *
  * Ids are namespaced with `seed:` so a downstream consumer can tell at
- * a glance which catalog the row came from. Once an EXERCISEDB_API_KEY
- * is present, the proxy results take precedence.
+ * a glance which catalog the row came from. ExerciseDB rows, when there
+ * are any, take precedence.
  */
 
 import type { Exercise } from './exercise.entity';
@@ -311,6 +311,18 @@ export interface SeedSearchParams {
   offset?: number;
 }
 
+// The phone's filter chips are ExerciseDB's words. These are the ones this list
+// has another word for.
+const LIST_WORD: ReadonlyMap<string, string> = new Map([
+  ['upper arms', 'arms'],
+  ['waist', 'core'],
+  ['leverage machine', 'machine'],
+]);
+
+/**
+ * Search the list. A row found by a filter is answered with the word that was
+ * asked: the phone drops any row that carries another (exerciseCatalogApi.browse).
+ */
 export function searchSeed(params: SeedSearchParams): { items: Exercise[]; total: number } {
   const { q, muscleGroup, equipment, limit = 20, offset = 0 } = params;
   let items = SEED_EXERCISES;
@@ -320,16 +332,23 @@ export function searchSeed(params: SeedSearchParams): { items: Exercise[]; total
       (e) =>
         e.name.toLowerCase().includes(needle) ||
         e.target.toLowerCase().includes(needle) ||
-        e.bodyPart.toLowerCase().includes(needle),
+        e.bodyPart.toLowerCase().includes(needle) ||
+        e.equipment.toLowerCase().includes(needle),
     );
   }
   if (muscleGroup) {
-    const mg = muscleGroup.toLowerCase();
-    items = items.filter((e) => e.bodyPart.toLowerCase() === mg || e.target.toLowerCase() === mg);
+    const asked = muscleGroup.toLowerCase();
+    const own = LIST_WORD.get(asked) ?? asked;
+    items = items
+      .filter((e) => e.bodyPart.toLowerCase() === own || e.target.toLowerCase() === own)
+      .map((e) => ({ ...e, bodyPart: asked }));
   }
   if (equipment) {
-    const eq = equipment.toLowerCase();
-    items = items.filter((e) => e.equipment.toLowerCase() === eq);
+    const asked = equipment.toLowerCase();
+    const own = LIST_WORD.get(asked) ?? asked;
+    items = items
+      .filter((e) => e.equipment.toLowerCase() === own)
+      .map((e) => ({ ...e, equipment: asked }));
   }
   const total = items.length;
   const page = items.slice(offset, offset + limit);

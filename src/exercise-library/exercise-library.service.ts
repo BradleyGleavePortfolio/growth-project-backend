@@ -10,6 +10,9 @@
  *
  * Cache key format: `exercisedb:<sha256 of sorted query-param string>`
  *
+ * Built-in list (SEED-FALLBACK-BE): a search that ExerciseDB fails, or finds
+ * nothing for, is answered from seed-catalog.ts in the same shape.
+ *
  * All network traffic to ExerciseDB goes through this service.  The mobile
  * client never holds an ExerciseDB API key.
  */
@@ -24,7 +27,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Exercise, ExerciseSearchParams, ExerciseSearchResult } from './exercise.entity';
 import * as crypto from 'crypto';
-import { findSeedById } from './seed-catalog';
+import { findSeedById, searchSeed } from './seed-catalog';
 
 /** In-memory LRU cache entry. */
 interface CacheEntry {
@@ -35,6 +38,22 @@ interface CacheEntry {
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const LRU_MAX_SIZE = 500;
 const EXERCISEDB_TIMEOUT_MS = 10_000;
+// After a failed search ExerciseDB is not asked again for this long, so a used-up
+// quota or a hung service is not asked on every letter (same pattern as
+// CONNECT_NOT_READY_SYNC_COOLDOWN_MS). Searches meanwhile use the built-in list.
+const FAILED_SEARCH_PAUSE_MS = 60_000;
+/** Marks a cursor that continues in the built-in list; an ExerciseDB cursor is a bare number. */
+const SEED_CURSOR_PREFIX = 'seed:';
+
+/** An answer ExerciseDB gave that cannot be used. Its status is all a log line may hold. */
+class ExerciseDbAnswerError extends Error {
+  constructor(
+    readonly upstreamStatus: number,
+    detail: string,
+  ) {
+    super(`ExerciseDB API error ${upstreamStatus}: ${detail}`);
+  }
+}
 
 @Injectable()
 export class ExerciseLibraryService implements OnModuleInit {
@@ -49,6 +68,9 @@ export class ExerciseLibraryService implements OnModuleInit {
   /** ioredis client — populated in onModuleInit() if REDIS_URL is set. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private redis: any | null = null;
+
+  /** Searches before this time (ms) do not ask ExerciseDB. Set by a failed search. */
+  private askAgainAt = 0;
 
   constructor(private readonly config: ConfigService) {
     // Use config.get() so the OpenAPI test (which boots AppModule without all
@@ -86,52 +108,86 @@ export class ExerciseLibraryService implements OnModuleInit {
   // ─────────────────────────────────────────────────────────────────────────
 
   /**
-   * Search the ExerciseDB catalog.  Returns a paginated result set.
-   * Cursor is an opaque base64-encoded offset integer.
+   * Search the ExerciseDB catalog, or the built-in list when ExerciseDB fails
+   * or finds nothing.  Returns a paginated result set.
+   * Cursor is an opaque base64-encoded offset integer, marked when it belongs
+   * to the built-in list.
    */
   async searchExercises(params: ExerciseSearchParams): Promise<ExerciseSearchResult> {
     const limit = Math.min(params.limit ?? 20, 100);
-    const offset = params.cursor ? this.decodeCursor(params.cursor) : 0;
+    const { offset, builtIn } = this.decodeCursor(params.cursor);
+    if (builtIn) return this.searchBuiltIn(params, limit, offset);
 
     const cacheKey = this.buildCacheKey('search', { ...params, limit, offset });
     const cached = await this.getCache<ExerciseSearchResult>(cacheKey);
     if (cached) return cached;
 
+    // An ExerciseDB offset means nothing in the built-in list: start at its top.
+    if (Date.now() < this.askAgainAt) return this.searchBuiltIn(params, limit, 0);
+    let result: ExerciseSearchResult;
+    try {
+      result = await this.searchExerciseDb(params, limit, offset);
+    } catch (err) {
+      this.askAgainAt = Date.now() + FAILED_SEARCH_PAUSE_MS;
+      const status = err instanceof ExerciseDbAnswerError ? err.upstreamStatus : 'none';
+      this.logger.warn(`Exercise search answered from the built-in list, status=${status}`);
+      // Not cached: a service that is back is seen as soon as the pause ends.
+      return this.searchBuiltIn(params, limit, 0);
+    }
+    if (offset === 0 && result.items.length === 0) result = this.searchBuiltIn(params, limit, 0);
+    await this.setCache(cacheKey, result);
+    return result;
+  }
+
+  private searchBuiltIn(
+    params: ExerciseSearchParams,
+    limit: number,
+    offset: number,
+  ): ExerciseSearchResult {
+    const { items, total } = searchSeed({ ...params, limit, offset });
+    const next = offset + limit;
+    const nextCursor = next < total ? this.encodeCursor(next, SEED_CURSOR_PREFIX) : null;
+    return { items, nextCursor, total };
+  }
+
+  private async searchExerciseDb(
+    params: ExerciseSearchParams,
+    limit: number,
+    offset: number,
+  ): Promise<ExerciseSearchResult> {
     let exercises: Exercise[] = [];
 
     if (params.q) {
       // ExerciseDB search by name
-      const raw = await this.fetchApi<Exercise[]>(
+      const raw = await this.fetchList(
         `/exercises/name/${encodeURIComponent(params.q.toLowerCase())}`,
         { limit: String(100), offset: String(0) },
       );
       exercises = raw;
     } else if (params.muscleGroup) {
-      const raw = await this.fetchApi<Exercise[]>(
+      const raw = await this.fetchList(
         `/exercises/bodyPart/${encodeURIComponent(params.muscleGroup.toLowerCase())}`,
         { limit: String(100), offset: String(0) },
       );
       exercises = raw;
     } else if (params.equipment) {
-      const raw = await this.fetchApi<Exercise[]>(
+      const raw = await this.fetchList(
         `/exercises/equipment/${encodeURIComponent(params.equipment.toLowerCase())}`,
         { limit: String(100), offset: String(0) },
       );
       exercises = raw;
     } else {
       // Unfiltered browse — use offset pagination directly
-      const raw = await this.fetchApi<Exercise[]>('/exercises', {
+      const raw = await this.fetchList('/exercises', {
         limit: String(limit),
         offset: String(offset),
       });
       const nextCursor = raw.length === limit ? this.encodeCursor(offset + limit) : null;
-      const result: ExerciseSearchResult = {
+      return {
         items: raw,
         nextCursor,
         total: raw.length, // ExerciseDB doesn't return total count on unfiltered
       };
-      await this.setCache(cacheKey, result);
-      return result;
     }
 
     // Apply equipment filter on top of name/muscleGroup results
@@ -150,9 +206,7 @@ export class ExerciseLibraryService implements OnModuleInit {
     const page = exercises.slice(offset, offset + limit);
     const nextCursor = offset + limit < total ? this.encodeCursor(offset + limit) : null;
 
-    const result: ExerciseSearchResult = { items: page, nextCursor, total };
-    await this.setCache(cacheKey, result);
-    return result;
+    return { items: page, nextCursor, total };
   }
 
   /** Fetch a single exercise by ExerciseDB id. */
@@ -179,13 +233,19 @@ export class ExerciseLibraryService implements OnModuleInit {
   // Internal helpers
   // ─────────────────────────────────────────────────────────────────────────
 
+  private async fetchList(path: string, query: Record<string, string>): Promise<Exercise[]> {
+    const body = await this.fetchApi<unknown>(path, query);
+    if (!Array.isArray(body)) throw new ExerciseDbAnswerError(200, 'not a list');
+    return body;
+  }
+
   private async fetchApi<T>(path: string, query: Record<string, string> = {}): Promise<T> {
     if (!this.apiKey) {
-      // Controlled 503 — the seed-catalog fallback handles most public
-      // read paths; this is reached only on routes that genuinely require
-      // upstream data (single-exercise detail by id when not in the seed,
-      // gif/animation lookups). Per R17 we never echo env-var names back
-      // to the client — use a stable error code instead.
+      // Controlled 503. searchExercises catches every error thrown here and
+      // answers from the built-in list, so a client sees this only on a
+      // single exercise by id that is not a built-in row. Per R17 we never
+      // echo env-var names back to the client — use a stable error code
+      // instead.
       throw new ServiceUnavailableException({
         code: 'EXERCISEDB_NOT_CONFIGURED',
         message: 'Exercise catalog is temporarily unavailable. Please try again later.',
@@ -214,7 +274,7 @@ export class ExerciseLibraryService implements OnModuleInit {
 
       if (!response.ok) {
         const body = await response.text().catch(() => '');
-        throw new Error(`ExerciseDB API error ${response.status}: ${body.slice(0, 200)}`);
+        throw new ExerciseDbAnswerError(response.status, body.slice(0, 200));
       }
 
       return (await response.json()) as T;
@@ -243,15 +303,18 @@ export class ExerciseLibraryService implements OnModuleInit {
     return `exercisedb:${prefix}:${hash}`;
   }
 
-  private encodeCursor(offset: number): string {
-    return Buffer.from(String(offset)).toString('base64url');
+  private encodeCursor(offset: number, prefix = ''): string {
+    return Buffer.from(`${prefix}${offset}`).toString('base64url');
   }
 
-  private decodeCursor(cursor: string): number {
+  private decodeCursor(cursor = ''): { offset: number; builtIn: boolean } {
     try {
-      return parseInt(Buffer.from(cursor, 'base64url').toString('utf8'), 10) || 0;
+      const text = Buffer.from(cursor, 'base64url').toString('utf8');
+      const builtIn = text.startsWith(SEED_CURSOR_PREFIX);
+      const digits = builtIn ? text.slice(SEED_CURSOR_PREFIX.length) : text;
+      return { offset: parseInt(digits, 10) || 0, builtIn };
     } catch {
-      return 0;
+      return { offset: 0, builtIn: false };
     }
   }
 
