@@ -45,7 +45,7 @@ export { SUPPORT_EMAIL } from './trust-pages.html';
 
 // Last-reviewed date for the help copy. Bump on substantive edits so the
 // freshness signal at the top of each page reflects reality.
-export const HELP_LAST_REVIEWED = '2026-10-19';
+export const HELP_LAST_REVIEWED = '2026-12-22';
 
 // Token defaults align with the staging/production hostnames described in
 // docs/help/_tokens.md. The renderer never invents values that depend on
@@ -55,7 +55,14 @@ const INVITE_BASE_URL = 'https://app.trygrowthproject.com/join';
 const STATUS_URL = 'https://app.trygrowthproject.com/status';
 
 export type HelpPage =
-  'index' | 'setup' | 'first-client' | 'tour' | 'faq' | 'support' | 'contact' | 'delete-account';
+  | 'index'
+  | 'setup'
+  | 'first-client'
+  | 'tour'
+  | 'faq'
+  | 'support'
+  | 'contact'
+  | 'delete-account';
 
 // App name (operator, 2026-10-01) and developer name for the Google Play
 // listing; the account-deletion page must name both (Play "Data deletion").
@@ -367,8 +374,7 @@ function faqContent(): HelpPageContent {
           },
           {
             question: 'Can two people share one coach account?',
-            answer:
-              'Each person should use their own account. Do not share sign-in credentials.',
+            answer: 'Each person should use their own account. Do not share sign-in credentials.',
           },
         ],
       },
@@ -377,7 +383,8 @@ function faqContent(): HelpPageContent {
         items: [
           {
             question: 'Can an invite code expire?',
-            answer: 'Invite Codes supports expiry dates and use limits. Check the code status before sharing it. A revoked, expired or fully used code needs to be replaced with an active code.',
+            answer:
+              'Invite Codes supports expiry dates and use limits. Check the code status before sharing it. A revoked, expired or fully used code needs to be replaced with an active code.',
           },
           {
             question: 'Where are client invitations?',
@@ -406,7 +413,8 @@ function faqContent(): HelpPageContent {
           },
           {
             question: 'Can a message be scheduled to send later?',
-            answer: 'Message scheduling is not available in the app. A message is sent when Send is tapped.',
+            answer:
+              'Message scheduling is not available in the app. A message is sent when Send is tapped.',
           },
           {
             question: 'What information should stay out of messages?',
@@ -625,8 +633,7 @@ function contactContent(): HelpPageContent {
         ],
       },
     ],
-    footnote:
-      `In the app, open Settings, then Support to use the in-app support chat when it is available. You can also email ${SUPPORT_EMAIL}, including when chat cannot open. There is no phone line.`,
+    footnote: `Email ${SUPPORT_EMAIL}. There is no phone line.`,
   };
 }
 
@@ -700,10 +707,10 @@ function deleteAccountContent(): HelpPageContent {
         bullets: [
           'Your sign-in account, name, email address and phone number',
           'Your profile, body measurements and consultation answers',
-          'Food, water, fasting, weight and workout logs, check-ins and habits',
-          'Health and activity data synced from Apple Health or connected devices, and bloodwork you entered, including uploaded files',
+          'Food, water, fasting, weight and workout logs, meal photos, check-ins and habits',
+          'Health and activity data synced from Apple Health or connected devices',
           'Your conversations with Roman, the AI assistant',
-          'Your messages, community posts, comments, direct messages, voice notes and reactions',
+          'Your messages, community posts and photos, comments, direct messages, voice notes and reactions',
           // OPERATOR RULING (agent 160, from #1105 LEARN-FROZEN-MEDIA): a
           // coach's media that a client's kept lesson plays is kept; b#1110:
           // so is what a client paid for. Same words as the app's delete
@@ -804,8 +811,8 @@ function baseDocument(active: HelpPage, c: HelpPageContent): string {
 <style>
   :root { color-scheme: light; }
   html, body { margin: 0; padding: 0; background: #FBF8F3; color: #1F1B16; }
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; min-height: 100vh; padding: 32px 20px 64px; }
-  main { max-width: 760px; width: 100%; margin: 0 auto; text-align: left; overflow-wrap: break-word; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; min-height: 100vh; padding: 32px 20px 64px; overflow-wrap: anywhere; }
+  main { max-width: 760px; width: 100%; margin: 0 auto; text-align: left; }
   header.brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 40px; gap: 16px; flex-wrap: wrap; }
   header.brand .wordmark { display: inline-flex; align-items: center; min-height: 44px; font-family: "Iowan Old Style", Georgia, serif; font-weight: 500; font-size: 18px; letter-spacing: 0.02em; color: #1F1B16; text-decoration: none; }
   nav.help-nav { display: flex; flex-wrap: wrap; margin: 0 -8px; }
@@ -822,7 +829,7 @@ function baseDocument(active: HelpPage, c: HelpPageContent): string {
   section ul { margin: 0 0 12px 0; padding: 0 0 0 20px; }
   section li { font-size: 16px; line-height: 1.6; margin: 0 0 6px 0; color: #2C2C2C; }
   section p.links a { display: inline-flex; align-items: center; min-height: 44px; color: #1F1B16; text-decoration: underline; }
-  table.intake { border-collapse: collapse; width: 100%; margin: 0 0 12px 0; font-size: 14px; }
+  table.intake { border-collapse: collapse; width: 100%; margin: 0 0 12px 0; font-size: 14px; overflow-wrap: break-word; }
   table.intake th, table.intake td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #E8E1D4; vertical-align: top; color: #2C2C2C; }
   table.intake th { font-weight: 600; color: #1F1B16; background: #F4EFE6; }
   @media (max-width: 600px) {
@@ -842,7 +849,7 @@ function baseDocument(active: HelpPage, c: HelpPageContent): string {
 <body>
 <main>
   <header class="brand">
-    <a class="wordmark" href="/">The Growth Project</a>
+    <a class="wordmark" href="/help">The Growth Project</a>
     <nav class="help-nav">${nav}</nav>
   </header>
   <h1>${headline}</h1>

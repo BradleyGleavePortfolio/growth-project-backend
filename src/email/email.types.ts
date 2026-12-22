@@ -4,7 +4,7 @@
 // metadata, so renaming requires a backfill.
 export const EmailTemplateKey = {
   // NUDGE-V1 — behavioral re-engagement (one template per trigger).
-  // Tone: calm, premium, lifestyle. Never guilt. One CTA, one-tap unsubscribe.
+  // Tone: calm, premium, lifestyle. Never guilt. One CTA, one unsubscribe link.
   // Placed at top of the record to avoid textual-merge collision with
   // PR #281 (dunning-v1) which appends after DUNNING_FINAL. Both blocks
   // are independent hunks; merge order is irrelevant.
@@ -44,8 +44,7 @@ export const EmailTemplateKey = {
   // MONEY-EMAIL-BE (owner #203-E125) — the daily money check's result, counts only, to OWNER_ALERT_EMAIL. Append-only.
   MONEY_CHECK_DAILY: 'money-check-daily',
 } as const;
-export type EmailTemplateKey =
-  (typeof EmailTemplateKey)[keyof typeof EmailTemplateKey];
+export type EmailTemplateKey = (typeof EmailTemplateKey)[keyof typeof EmailTemplateKey];
 
 // Send-status terminology used in EmailSendLog and the SendEmailResult.
 //   sent     — provider accepted the payload
@@ -76,6 +75,8 @@ export interface SendEmailInput {
   // provider (Resend Idempotency-Key, 24 h) with a hash of the rendered
   // content, so the same message is not delivered twice.
   providerIdempotencyKey?: string;
+  // NUDGE-LINKS-BE: extra message headers (List-Unsubscribe) for the provider.
+  headers?: Record<string, string>;
 }
 
 export interface SendEmailResult {
