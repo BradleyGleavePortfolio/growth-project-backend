@@ -32,6 +32,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { HELD_FOR_REFUND_EVENT } from '../notifications/current-coach-inbox';
 import { CheckoutService, chargeQuote } from '../checkout/checkout.service';
+import { disputeOpenedNotice } from '../checkout/dispute-notice-copy';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
@@ -1594,8 +1595,8 @@ export class GuestCheckoutService {
   // A dispute is NOT a refund — Stripe has only flagged the charge for
   // chargeback review.  We MUST NOT revoke entitlement here: a dispute
   // can be won, in which case the client keeps the package they paid
-  // for.  The coach IS notified at high priority so they can submit
-  // evidence inside Stripe's 7-day window.  Entitlement revocation
+  // for.  The coach IS notified, so their proof reaches TGP, which
+  // answers the bank, before the deadline.  Entitlement revocation
   // happens later if/when charge.refunded fires (Stripe issues an
   // automatic refund on a lost dispute).
   async handleDisputeOpened(
@@ -1637,7 +1638,9 @@ export class GuestCheckoutService {
           .createNotification({
             user_id: coachUserId,
             kind: NotificationKind.COACH_ALERT,
-            body: `Chargeback opened on a guest checkout. Submit evidence in Stripe within 7 days.`,
+            // No due date reaches this path, so the deadline sentence is left out.
+            body: disputeOpenedNotice(null, null),
+            sender_words: true, // the approved words run past the 160-character cut
             payload: {
               event: 'dispute_opened',
               payment_intent_id: paymentIntentId,
