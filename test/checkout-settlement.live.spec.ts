@@ -409,6 +409,12 @@ liveDescribe('#661 settlement on real PostgreSQL', () => {
       'the activated owner recovers behind %i never-activated purchases adopted onto its PaymentIntent; they gain nothing and nothing runs twice',
       async (count) => {
         const [pi, owner] = [`pi_list_${count}`, `owner-list-${count}`];
+        // PAY-ONCE-BE: earlier cases of this file paid this same package for this same client, seconds
+        // ago. Here those are old sales: the starts below all come before this owner is recorded.
+        await prisma.purchaseFanout.updateMany({
+          where: { purchase: { client_user_id: CLIENT, package_id: PKG } },
+          data: { created_at: new Date(Date.now() - 2 * 3_600_000) },
+        });
         await prisma.clientPurchase.create({
           data: {
             id: owner,
