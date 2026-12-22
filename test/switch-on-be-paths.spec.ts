@@ -425,6 +425,8 @@ describe('SWITCH-ON-BE PO6: in-app checkout for a coach who is not Stripe-ready'
               ),
             },
             connectAccount: { findUnique: jest.fn(async () => account) },
+            // PAY-ONCE-2-BE: no web payment waits for its account step.
+            guestCheckout: { findFirst: jest.fn(async () => null) },
             clientPurchase: {
               findUnique: jest.fn(async () => null),
               findFirst: jest.fn(async () => null),

@@ -4,6 +4,8 @@
 // 9a512028 the second absolute write overwrote the first. mwb-3-live-tests.
 // B-674-12 (B-CM3-117): one database-elected chargeback first close; B-CM4-118:
 // one database-elected refund first success (posted_at).
+// DISPUTE-RACE-BE: whichever of two deliveries ends the reversal, the head
+// coach's share is booked, once, at the event's own time.
 import 'reflect-metadata';
 import { PrismaService } from '../src/prisma.service';
 import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
@@ -21,24 +23,23 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
   // Stripe double: one reversal per key, listed per transfer (complete list).
   type Made = { id: string; amount: number; transfer: string; metadata: Record<string, string> };
   const made: Made[] = [];
-  const reverseTransfer = jest.fn(
-    async (a: {
-      transfer_id: string;
-      amount: number;
-      idempotencyKey: string;
-      metadata?: Record<string, string>;
-    }) => {
-      const id = `trr_${a.idempotencyKey.replace(/[^A-Za-z0-9]/g, '')}`;
-      const r = made.find((m) => m.id === id) ?? {
-        id,
-        amount: a.amount,
-        transfer: a.transfer_id,
-        metadata: a.metadata ?? {},
-      };
-      if (!made.includes(r)) made.push(r);
-      return r;
-    },
-  );
+  const sendReversal = async (a: {
+    transfer_id: string;
+    amount: number;
+    idempotencyKey: string;
+    metadata?: Record<string, string>;
+  }) => {
+    const id = `trr_${a.idempotencyKey.replace(/[^A-Za-z0-9]/g, '')}`;
+    const r = made.find((m) => m.id === id) ?? {
+      id,
+      amount: a.amount,
+      transfer: a.transfer_id,
+      metadata: a.metadata ?? {},
+    };
+    if (!made.includes(r)) made.push(r);
+    return r;
+  };
+  const reverseTransfer = jest.fn(sendReversal);
   const listTransferReversals = jest.fn(async (transferId: string) => ({
     data: made.filter((m) => m.transfer === transferId),
     has_more: false,
@@ -60,21 +61,25 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
     await prisma.coachPackage.create({
       data: { id: 'pkg', coach_id: 'coach', name: 'Coaching', amount_cents: 10_000 },
     });
-    const ledger = new SplitLedgerService(prisma);
-    const stripe = { reverseTransfer, listTransferReversals };
-    const transfers = Reflect.construct(TransferOrchestratorService, [prisma, stripe, ledger]);
+    svc = service(prisma, reverseTransfer);
+  }, 180_000);
+  afterAll(async () => prisma?.$disconnect());
+
+  function service(db: object, send: typeof sendReversal): RefundDisputeHandlerService {
+    const ledger = Reflect.construct(SplitLedgerService, [db]);
+    const stripe = { reverseTransfer: send, listTransferReversals };
+    const transfers = Reflect.construct(TransferOrchestratorService, [db, stripe, ledger]);
     const notifications = { createNotification: jest.fn(async () => undefined) };
     const payouts = { recordPayoutEvent: jest.fn() };
-    svc = Reflect.construct(RefundDisputeHandlerService, [
-      prisma,
+    return Reflect.construct(RefundDisputeHandlerService, [
+      db,
       stripe,
       ledger,
       transfers,
       payouts,
       notifications,
     ]);
-  }, 180_000);
-  afterAll(async () => prisma?.$disconnect());
+  }
 
   // 10,000-cent sale: destination 9,000, fee 1,000, head-coach transfer 500.
   async function seedPurchase(id: string) {
@@ -132,7 +137,7 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
 
   // Resolves once `count` statements on `table` wait on a lock.
   async function lockWaiters(table: string, count: number) {
-    for (const deadline = Date.now() + 20_000; ;) {
+    for (const deadline = Date.now() + 20_000; ; ) {
       const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
         SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database()
           AND wait_event_type = 'Lock' AND query LIKE ${`%"${table}"%`}`;
@@ -281,5 +286,183 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
     expect(new Set(postings.map((p) => p.posted_at.getTime()))).toEqual(
       new Set([row.posted_at?.getTime()]),
     );
+  }, 90_000);
+
+  // DISPUTE-RACE-BE: the same two deliveries, stepped by hand on real rows, so
+  // each order that lost the head coach's booking happens every time.
+  type Call = { model: string; op: string; by: string };
+
+  // The database, running `pause` once: right before the first `model.op` call
+  // whose `where` names `by`. Transactions are untouched.
+  function pausing(at: Call, pause: () => Promise<unknown>) {
+    let armed = true;
+    const model = new Proxy(Reflect.get(prisma, at.model), {
+      get: (target, op) =>
+        op !== at.op
+          ? Reflect.get(target, op)
+          : async (args: { where: object }) => {
+              if (armed && at.by in args.where) {
+                armed = false;
+                await pause();
+              }
+              return Reflect.get(target, op)(args);
+            },
+    });
+    return new Proxy(
+      {},
+      {
+        get: (_target, key) => {
+          if (key === at.model) return model;
+          const value = Reflect.get(prisma, key);
+          return typeof value === 'function' ? value.bind(prisma) : value;
+        },
+      },
+    );
+  }
+
+  // `late` has read the event (nothing reversed yet) and stops at `lateAt`.
+  // `early` starts then and runs to `earlyAt` ('stripe': its request there).
+  // `late` goes on; `early` ends when `late` asks Stripe, or is done.
+  async function stepped(
+    lateAt: Call,
+    earlyAt: Call | 'stripe',
+    deliver: (to: RefundDisputeHandlerService) => Promise<unknown>,
+  ) {
+    let stopped!: () => void;
+    let goOn!: () => void;
+    const reached = new Promise<void>((r) => (stopped = r));
+    const resumed = new Promise<void>((r) => (goOn = r));
+    const missed = (who: string) => () => {
+      throw new Error(`the ${who} delivery never reached its step`);
+    };
+    let early: Promise<unknown> | null = null;
+    const endEarly = async () => {
+      goOn();
+      await (early ?? missed('late')());
+    };
+    const hold = async () => {
+      stopped();
+      await resumed;
+    };
+    const heldAtStripe: typeof sendReversal = async (a) => {
+      await hold();
+      return reverseTransfer(a);
+    };
+    const earlyService =
+      earlyAt === 'stripe'
+        ? service(prisma, heldAtStripe)
+        : service(pausing(earlyAt, hold), reverseTransfer);
+    const lateDb = pausing(lateAt, async () => {
+      early = deliver(earlyService);
+      await Promise.race([reached, early.then(missed('early'))]);
+    });
+    const askStripe: typeof sendReversal = async (a) => {
+      await endEarly();
+      return reverseTransfer(a);
+    };
+    await deliver(service(lateDb, askStripe));
+    await endEarly();
+  }
+
+  const seesTransfer: Call = { model: 'connectTransfer', op: 'findFirst', by: 'purchase_id' };
+  const seesPending: Call = { model: 'transferReversalOp', op: 'findMany', by: 'transfer_id' };
+  const readsLeft: Call = { model: 'connectTransfer', op: 'findUniqueOrThrow', by: 'id' };
+  const books: Call = { model: 'transferReversalOp', op: 'findUnique', by: 'id' };
+  const sends: Call = { model: 'transferReversalOp', op: 'updateMany', by: 'attempts' };
+  const orders = [
+    ['the transfer is already reversed when the late one looks for it', seesTransfer, books],
+    ['the late one finds nothing pending and nothing left', seesPending, books],
+    ['the late one ends the reversal the early one started', seesPending, sends],
+    ['the early one is still at Stripe, which is asked once', readsLeft, 'stripe'],
+  ] as const;
+  const events = [
+    ['a lost chargeback', 'd', 10_000, 500],
+    ['a full refund', 'f', 10_000, 500],
+    ['a part refund', 'p', 1_000, 50],
+  ] as const;
+  const table = events.flatMap(([event, kind, cents, share]) =>
+    orders.map(([order, lateAt, earlyAt], i) => ({
+      ...{ event, kind, cents, share, order, lateAt, earlyAt, id: `step-${kind}${i}` },
+    })),
+  );
+
+  const openDispute = (id: string) =>
+    prisma.chargeDispute.create({
+      data: {
+        id: `${id}-cd`,
+        purchase_id: id,
+        stripe_dispute_id: `dp_${id}`,
+        stripe_charge_id: `ch_${id}`,
+        amount_cents: 10_000,
+        status: 'needs_response',
+      },
+    });
+  const loseDispute = (to: RefundDisputeHandlerService, id: string) =>
+    to.handle({
+      id: `evt_${id}`,
+      type: 'charge.dispute.closed',
+      data: { object: { id: `dp_${id}`, status: 'lost' } },
+    });
+
+  it.each(table)(
+    '$event delivered twice at once books the head coach share once: $order',
+    async ({ kind, cents, share, lateAt, earlyAt, id }) => {
+      const { purchase } = await seedPurchase(id);
+      reverseTransfer.mockClear();
+      if (kind === 'd') await openDispute(id);
+      await stepped(lateAt, earlyAt, (to) =>
+        kind === 'd'
+          ? loseDispute(to, id)
+          : to.upsertAndApplyRefund({
+              purchase,
+              stripe_refund_id: `re_${id}`,
+              stripe_charge_id: `ch_${id}`,
+              amount_cents: cents,
+              status: 'succeeded',
+              reason: null,
+            }),
+      );
+      const bookings = await prisma.splitLedgerReversal.findMany({
+        where: { entry_id: `${id}-head_coach_split` },
+      });
+      const transfer = await prisma.connectTransfer.findUniqueOrThrow({
+        where: { id: `${id}-tr` },
+      });
+      const event =
+        kind === 'd'
+          ? await prisma.chargeDispute.findUniqueOrThrow({ where: { id: `${id}-cd` } })
+          : await prisma.chargeRefund.findUniqueOrThrow({
+              where: { stripe_refund_id: `re_${id}` },
+            });
+      const done = 'closed_at' in event ? !!event.transfer_reversed_at : event.transfer_reversed;
+      const at = 'closed_at' in event ? event.closed_at : event.posted_at;
+      expect({
+        booked: bookings.map((b) => [b.cents, b.source_id, b.posted_at]),
+        done,
+        reversed: transfer.reversed_amount_cents,
+        askedStripe: reverseTransfer.mock.calls.map(([a]) => [a.transfer_id, a.amount]),
+      }).toEqual({
+        booked: [[share, event.id, at]],
+        done: true,
+        reversed: share,
+        askedStripe: [[`tr_${id}`, share]],
+      });
+    },
+    90_000,
+  );
+
+  it('a chargeback after a refund took the whole share is closed: nothing more to book', async () => {
+    const { refund } = await seedPurchase('pn');
+    const { row } = await refund('a', 10_000);
+    await openDispute('pn');
+    await loseDispute(svc, 'pn');
+    const dispute = await prisma.chargeDispute.findUniqueOrThrow({ where: { id: 'pn-cd' } });
+    const bookings = await prisma.splitLedgerReversal.findMany({
+      where: { entry_id: 'pn-head_coach_split' },
+    });
+    expect({
+      closed: dispute.transfer_reversed_at !== null,
+      booked: bookings.map((b) => [b.cents, b.source_id]),
+    }).toEqual({ closed: true, booked: [[500, row.id]] });
   }, 90_000);
 });
