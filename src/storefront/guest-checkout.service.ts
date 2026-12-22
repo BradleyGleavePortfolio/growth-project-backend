@@ -32,7 +32,7 @@ import { ConnectPreflightService } from './connect-preflight.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { HELD_FOR_REFUND_EVENT } from '../notifications/current-coach-inbox';
-import { CheckoutService, chargeQuote } from '../checkout/checkout.service';
+import { CheckoutService, chargeQuote, isRecurringPackage } from '../checkout/checkout.service';
 import { disputeOpenedNotice } from '../checkout/dispute-notice-copy';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
@@ -440,6 +440,7 @@ export class GuestCheckoutService {
       sellingCoachId: pkg.coach.id,
       email: normalisedEmail,
       buyerToken: dto.buyer_token,
+      oneTimePackageId: isRecurringPackage(pkg) ? undefined : pkg.id,
     });
 
     // R47 / Audit #6 P0-5 — validate the optional landing_page_id query
