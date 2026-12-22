@@ -21,7 +21,12 @@ describe('seed-catalog', () => {
   it('searchSeed filters by free-text query', () => {
     const out = searchSeed({ q: 'squat', limit: 100 });
     expect(out.items.length).toBeGreaterThan(0);
-    expect(out.items.every((e) => /squat/i.test(e.name) || /squat/i.test(e.target))).toBe(true);
+    // OWN-LIST-BE: a row is also found by its other names ("chair squat" is Sit To Stand).
+    const found = JSON.parse(JSON.stringify(out.items)) as Array<{
+      name: string;
+      aliases?: string[];
+    }>;
+    expect(found.every((e) => /squat/i.test([e.name, ...(e.aliases ?? [])].join('|')))).toBe(true);
   });
 
   it('searchSeed paginates', () => {

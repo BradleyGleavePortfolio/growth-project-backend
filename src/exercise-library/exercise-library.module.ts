@@ -1,7 +1,7 @@
 /**
- * ExerciseLibraryModule — wires the ExerciseDB API adapter into the NestJS DI
- * container and exports ExerciseLibraryService for optional injection by other
- * modules (e.g. WorkoutBuilderModule).
+ * ExerciseLibraryModule: serves our own exercise list and exports
+ * ExerciseLibraryService for injection by other modules (e.g. the workout
+ * builder, which reads the name of an old outside id).
  */
 
 import { Module } from '@nestjs/common';
