@@ -306,6 +306,7 @@ export class BookingRequestExpiryJob {
         recipientUserId: claim.user_id,
         recipientRole: isClient ? 'client' : 'coach',
         otherPartyDisplayName: otherName,
+        otherUserId: otherId,
         sessionId: session.id,
         sessionTypeName: typeName,
         scheduledAt: session.start_at,

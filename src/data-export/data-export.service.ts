@@ -440,6 +440,48 @@ const ASSIGNED_WORKOUT_EXPORT_SELECT: Record<string, true> = {
   scheduled_time: true,
 };
 
+/**
+ * ACCOUNT-DATA-BE: a daily meal plan a coach assigned, with what the app shows its client: the plan, its
+ * meals in the app's order, foods and amounts. Swap choices, the recipe link and draft ids are internal.
+ */
+const ASSIGNED_MEAL_PLAN_EXPORT_SELECT = {
+  id: true,
+  assigned_by_coach_id: true,
+  starts_on: true,
+  ends_on: true,
+  created_at: true,
+  daily_meal_plan: {
+    select: {
+      id: true,
+      name: true,
+      notes: true,
+      slots: {
+        orderBy: [{ slot_label: 'asc' }, { order: 'asc' }],
+        select: {
+          slot_label: true,
+          time_of_day: true,
+          meal_template: {
+            select: {
+              name: true,
+              description: true,
+              calories_kcal: true,
+              protein_g: true,
+              carbs_g: true,
+              fats_g: true,
+              fiber_g: true,
+              items: true,
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.DailyMealPlanAssignmentSelect;
+
+type AssignedMealPlanRow = Prisma.DailyMealPlanAssignmentGetPayload<{
+  select: typeof ASSIGNED_MEAL_PLAN_EXPORT_SELECT;
+}>;
+
 /** Why an archive must go although no request row owns it (B-608-11). */
 export type ArchiveCleanupReason = 'request_removed' | 'failed_run';
 
@@ -1488,6 +1530,7 @@ export class DataExportService {
       onboardingRevisions,
       macroTargets,
       assignedWorkouts,
+      assignedMealPlans,
       wearablePreferences,
     ] = await Promise.all([
       this.prisma.user.findUnique({
@@ -1649,7 +1692,11 @@ export class DataExportService {
       // P2 (DATA-07): health records reached only through the user's own rows.
       this._streamAll('exerciseSet', { workout: { user_id: userId } }),
       // TRAIN-BE2: every coach comment on the user's workouts.
-      this._streamAll('workoutComment', { workout: { user_id: userId } }, { orderBy: CHRONOLOGICAL }),
+      this._streamAll(
+        'workoutComment',
+        { workout: { user_id: userId } },
+        { orderBy: CHRONOLOGICAL },
+      ),
       this._streamAll(
         'habitLog',
         { habit: { user_id: userId } },
@@ -1684,6 +1731,7 @@ export class DataExportService {
           orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
         },
       ),
+      this._assignedMealPlans(userId),
       this._streamAll('wearableUserMetricPreference', { user_id: userId }),
     ]);
 
@@ -1775,6 +1823,7 @@ export class DataExportService {
       onboarding_intake_revisions: onboardingRevisions,
       macro_targets: macroTargets,
       assigned_workouts: assignedWorkouts,
+      assigned_meal_plans: assignedMealPlans,
       wearable_metric_preferences: wearablePreferences,
     };
 
@@ -1808,17 +1857,25 @@ export class DataExportService {
     const rows: Array<{ entry_id: string; created_at: Date }> = [];
     let after: string | null = null;
     for (;;) {
-      const page: Array<{ entry_id: string; created_at: Date }> = await this.prisma.foodEntryPhoto.findMany({
-        where: after === null ? { user_id: userId } : { AND: [{ user_id: userId }, { entry_id: { gt: after } }] },
-        select: { entry_id: true, width: true, height: true, size_bytes: true, created_at: true },
-        orderBy: [{ entry_id: 'asc' }],
-        take: EXPORT_PAGE,
-      });
+      const page: Array<{ entry_id: string; created_at: Date }> =
+        await this.prisma.foodEntryPhoto.findMany({
+          where:
+            after === null
+              ? { user_id: userId }
+              : { AND: [{ user_id: userId }, { entry_id: { gt: after } }] },
+          select: { entry_id: true, width: true, height: true, size_bytes: true, created_at: true },
+          orderBy: [{ entry_id: 'asc' }],
+          take: EXPORT_PAGE,
+        });
       rows.push(...page);
       if (page.length < EXPORT_PAGE) break;
       after = page[page.length - 1].entry_id;
     }
-    return rows.sort((a, b) => compareExportValues(a.created_at, b.created_at) || compareExportValues(a.entry_id, b.entry_id));
+    return rows.sort(
+      (a, b) =>
+        compareExportValues(a.created_at, b.created_at) ||
+        compareExportValues(a.entry_id, b.entry_id),
+    );
   }
 
   private async _streamAll(
@@ -1888,6 +1945,33 @@ export class DataExportService {
       after = last;
     }
     return results;
+  }
+
+  /** The meal plans a coach assigned to this person, first start date first. */
+  private async _assignedMealPlans(userId: string): Promise<unknown[]> {
+    const delegate = this.prisma.dailyMealPlanAssignment;
+    if (!delegate) return [];
+    const rows = (await this._readAllById('dailyMealPlanAssignment', (after) =>
+      delegate.findMany({
+        where: { client_id: userId, ...(after === null ? {} : { id: { gt: after } }) },
+        select: ASSIGNED_MEAL_PLAN_EXPORT_SELECT,
+        orderBy: [{ id: 'asc' }],
+        take: EXPORT_PAGE,
+      }),
+    )) as AssignedMealPlanRow[];
+    return rows
+      .sort((a, b) => a.starts_on.getTime() - b.starts_on.getTime())
+      .map(({ daily_meal_plan: { slots, ...plan }, ...assignment }) => ({
+        ...assignment,
+        plan: {
+          ...plan,
+          meals: slots.map((slot) => ({
+            slot: slot.slot_label,
+            time_of_day: slot.time_of_day,
+            ...slot.meal_template,
+          })),
+        },
+      }));
   }
 
   /**

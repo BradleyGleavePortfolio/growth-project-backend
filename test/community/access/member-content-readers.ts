@@ -112,6 +112,22 @@ const ROWS: RegisteredReader[] = [
     allNa(NA_OWN),
   ),
   r(
+    'account-deletion/others-notifications.ts',
+    'eraseOldMessageNotices',
+    ['CoachMessage'],
+    'check',
+    'erasure (ACCOUNT-DATA-BE): chat, sender id and time of the messages in chats the leaving member wrote in or coached, to tell whose old message notice to delete; no words are read and only a row count comes back',
+    {
+      block:
+        'n/a: nothing is shown to anyone; a notice about the leaving member goes whether or not they are in a block',
+      ban: NA_1TO1_BAN,
+      removed:
+        'n/a: a removed message counts on purpose: its notice still holds the name of its sender',
+      departed:
+        'n/a: a client who moved away counts on purpose: their old notices still hold the name',
+    },
+  ),
+  r(
     'data-export/data-export.service.ts',
     'DataExportService._streamCoachMessages',
     ['CoachMessage'],
