@@ -22,6 +22,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
+import { rowOf } from '../../workout/same-exercise';
 import { CoachAIBudgetService } from '../../ai-credits/coach-ai-budget.service';
 import { computeMacros, INPUT_BOUNDS, resolveMacroInputs } from '../../macros/macro-calculator';
 import {
@@ -350,7 +351,7 @@ export class PlaybookSignalsService {
     return [head, ...new Set(subs.map((s) => s.sub_coach_id).filter((id) => id !== head))];
   }
 
-  /** Catalog rows by id, slug or seed source_ref (the three forms exercise_external_id takes). */
+  /** Catalog rows by id, slug or seed source_ref (the forms exercise_external_id takes), else the row of our own list. */
   private async catalog(ids: string[]): Promise<Map<string, CatalogEntry>> {
     const out = new Map<string, CatalogEntry>();
     if (ids.length === 0) return out;
@@ -362,6 +363,10 @@ export class PlaybookSignalsService {
       const entry = { name: r.name.trim(), primary_muscle: r.primary_muscle };
       if (!entry.name) continue;
       for (const key of [r.id, r.slug, r.source_ref]) if (key) out.set(key, entry);
+    }
+    for (const id of ids) {
+      const own = out.has(id) ? null : rowOf(id, undefined);
+      if (own) out.set(id, { name: own.name, primary_muscle: own.target });
     }
     return out;
   }

@@ -27,6 +27,7 @@ import {
   WorkoutBuilderService,
   type AssignmentExerciseRow,
 } from '../workout-builder/workout-builder.service';
+import { rowOf } from '../workout/same-exercise';
 import {
   ADJUST_ERRORS,
   ADJUST_LOOKAHEAD_DAYS,
@@ -81,7 +82,7 @@ export interface AdjustProposalView {
   signals: AdjustSignal[];
   proposed_change: AdjustChange;
   applied_change: AdjustChange | null;
-  /** Display names by exercise_external_id (catalog id or slug); missing ids are absent. */
+  /** Display names by exercise_external_id (the catalog's, else our own list's); missing ids are absent. */
   exercise_names: Record<string, string>;
   created_at: string;
   decided_at: string | null;
@@ -677,8 +678,9 @@ export class RomanAdjustService {
     };
     const exercise_names: Record<string, string> = {};
     for (const e of proposed.exercises) {
-      const n = exNames.get(e.exercise_external_id);
-      if (n) exercise_names[e.exercise_external_id] = n;
+      const id = e.exercise_external_id;
+      const n = exNames.get(id) ?? rowOf(id, undefined)?.name;
+      if (n) exercise_names[id] = n;
     }
     return {
       id: p.id,

@@ -24,6 +24,7 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../../prisma.service';
+import { rowOf } from '../../workout/same-exercise';
 import { CoachAIBudgetService } from '../../ai-credits/coach-ai-budget.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { PlaybookSignalsService } from './playbook-signals.service';
@@ -374,7 +375,7 @@ export class PlaybookSourceCollector {
     };
   }
 
-  /** Library names by id, slug or seed source_ref (the forms exercise_external_id takes). */
+  /** Library names by id, slug or seed source_ref (the forms exercise_external_id takes), else our own list's name. */
   private async exerciseNames(ids: string[]): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (ids.length === 0) return out;
@@ -386,6 +387,10 @@ export class PlaybookSourceCollector {
       const name = r.name.trim();
       if (!name) continue;
       for (const key of [r.id, r.slug, r.source_ref]) if (key) out.set(key, name);
+    }
+    for (const id of ids) {
+      const own = out.has(id) ? null : rowOf(id, undefined);
+      if (own) out.set(id, own.name);
     }
     return out;
   }

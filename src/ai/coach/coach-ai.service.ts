@@ -800,9 +800,11 @@ export class CoachAIService {
           coachId,
           plan.id,
           day.exercises.map((row) => ({
-            // PLAN-IDS-BE: the plan row keeps no name, so a row our list knows is saved with that row's own id.
+            // PLAN-IDS-BE: the plan row keeps no name, so a row our list knows is saved with that row's own id. A hand-made
+            // edit can hold a name that is no text: that counts as no name.
             exercise_external_id:
-              rowOf(row.exercise_external_id, row.name)?.id ?? row.exercise_external_id,
+              rowOf(row.exercise_external_id, typeof row.name === 'string' ? row.name : undefined)
+                ?.id ?? row.exercise_external_id,
             order: row.order,
             sets: row.sets,
             reps_or_duration_seconds: row.reps_or_duration_seconds,

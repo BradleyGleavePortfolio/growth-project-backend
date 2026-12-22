@@ -49,6 +49,7 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import { rowOf } from '../../workout/same-exercise';
 import { renderClientContext } from './roman-client-context.renderer';
 import {
   ROMAN_CONTEXT_VERSION,
@@ -1370,8 +1371,10 @@ function toSession(
   dayOf: DayOf,
   mayUse: MayUse,
 ): RomanCtxSession {
+  // PLAN-IDS-BE: the catalog's name, else our own list's: a drafted plan holds the list's ids.
+  const nameOf = (id: string) => nameById.get(id) ?? rowOf(id, undefined)?.name;
   const exercises: RomanCtxExercise[] = p.rawExercises.map((e) => ({
-    name: clamp(nameById.get(e.exercise_external_id) ?? 'Exercise', 60) ?? 'Exercise',
+    name: clamp(nameOf(e.exercise_external_id), 60) ?? 'Exercise',
     sets: e.sets,
     reps_or_duration_seconds: e.reps_or_duration_seconds,
     unit: e.unit,
