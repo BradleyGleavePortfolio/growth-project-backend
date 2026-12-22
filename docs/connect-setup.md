@@ -87,10 +87,14 @@ receives them. Add the second event destination, **Connected accounts**,
 exactly as `docs/stripe-setup.md` section 2.2 lists it (destination 2). It
 points at the same server endpoint as destination 1 of the same Stripe mode,
 `POST /api/v1/webhooks/stripe`, and its own signing secret is
-`STRIPE_CONNECT_WEBHOOK_SECRET` on the server. The owner sets it the same way
-as `STRIPE_WEBHOOK_SECRET`: copy the signing secret with its copy button
-straight into the server setting; never click Reveal, and never paste it into
-chat, a PR or a ticket.
+`STRIPE_CONNECT_WEBHOOK_SECRET` on the server. Its payload format is
+**Snapshot**, never **Thin**, as `docs/stripe-setup.md` section 2.2 says: the
+server reads only snapshot events. The owner takes its signing secret the same
+way as `STRIPE_WEBHOOK_SECRET`: click **Reveal secret** only when
+no one else can see the screen and nothing is recording or sharing it, copy
+the value straight into the `production-secrets` environment secret of the
+same name, then leave the page. Never paste it into
+chat, a PR, a ticket or a command line.
 
 These server values must all come from the same Stripe mode (test or live)
 and are changed together: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
@@ -98,7 +102,7 @@ and are changed together: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
 signing-secret rotation `STRIPE_WEBHOOK_SECRET_NEXT`, the coach plan price ids
 (`STRIPE_PRICE_ID_FITNESS`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`,
 `STRIPE_PRICE_ENTERPRISE`, `STRIPE_PRICE_STAFF_SEAT`) and
-`STRIPE_CUSTOMER_PORTAL_LOGIN_URL` (`docs/stripe-setup.md` section 2.2 step 7).
+`STRIPE_CUSTOMER_PORTAL_LOGIN_URL` (`docs/stripe-setup.md` section 2.2 step 8).
 
 Stripe usually completes a new connected account's first payout 7 to 14 days
 after its first live payment, so a coach's first payout that has not reached
