@@ -37,13 +37,12 @@ function makePrismaStub() {
       }),
     },
     clientPurchase: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        purchases.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => purchases.find((p) => p.id === where.id) ?? null,
       ),
-      findFirst: jest.fn(async ({ where = {} }: any) =>
-        purchases.find((p) =>
-          Object.entries(where).every(([k, v]) => p[k] === v),
-        ) ?? null,
+      findFirst: jest.fn(
+        async ({ where = {} }: any) =>
+          purchases.find((p) => Object.entries(where).every(([k, v]) => p[k] === v)) ?? null,
       ),
       update: jest.fn(async ({ where, data }: any) => {
         const row = purchases.find((p) => p.id === where.id);
@@ -62,38 +61,30 @@ function makePrismaStub() {
             if ('not' in where.status) return row.status !== where.status.not;
             if ('notIn' in where.status)
               return !(where.status.notIn as string[]).includes(row.status);
-            if ('in' in where.status)
-              return (where.status.in as string[]).includes(row.status);
+            if ('in' in where.status) return (where.status.in as string[]).includes(row.status);
           }
           return row.status === where.status;
         };
         const matched = purchases.filter(
-          (p) =>
-            (where.id === undefined || p.id === where.id) &&
-            matchesStatus(p),
+          (p) => (where.id === undefined || p.id === where.id) && matchesStatus(p),
         );
         for (const r of matched) Object.assign(r, data);
         return { count: matched.length };
       }),
     },
     splitLedgerEntry: {
-      findFirst: jest.fn(async ({ where = {} }: any) =>
-        splits.find((s) =>
-          Object.entries(where).every(([k, v]) => s[k] === v),
-        ) ?? null,
+      findFirst: jest.fn(
+        async ({ where = {} }: any) =>
+          splits.find((s) => Object.entries(where).every(([k, v]) => s[k] === v)) ?? null,
       ),
-      findUnique: jest.fn(async ({ where }: any) =>
-        splits.find((s) => s.id === where.id) ?? null,
-      ),
+      findUnique: jest.fn(async ({ where }: any) => splits.find((s) => s.id === where.id) ?? null),
       findUniqueOrThrow: jest.fn(async ({ where }: any) => {
         const r = splits.find((s) => s.id === where.id);
         if (!r) throw new Error('not found');
         return r;
       }),
       findMany: jest.fn(async ({ where = {} }: any) =>
-        splits.filter((s) =>
-          Object.entries(where).every(([k, v]) => s[k] === v),
-        ),
+        splits.filter((s) => Object.entries(where).every(([k, v]) => s[k] === v)),
       ),
       update: jest.fn(async ({ where, data }: any) => {
         const row = splits.find((s) => s.id === where.id);
@@ -108,13 +99,12 @@ function makePrismaStub() {
       findMany: jest.fn(async ({ where = {} }: any) =>
         transfers.filter((t) => Object.entries(where).every(([k, v]) => t[k] === v)),
       ),
-      findFirst: jest.fn(async ({ where = {} }: any) =>
-        transfers.find((t) =>
-          Object.entries(where).every(([k, v]) => t[k] === v),
-        ) ?? null,
+      findFirst: jest.fn(
+        async ({ where = {} }: any) =>
+          transfers.find((t) => Object.entries(where).every(([k, v]) => t[k] === v)) ?? null,
       ),
-      findUnique: jest.fn(async ({ where }: any) =>
-        transfers.find((t) => t.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => transfers.find((t) => t.id === where.id) ?? null,
       ),
       findUniqueOrThrow: jest.fn(async ({ where }: any) => {
         const r = transfers.find((t) => t.id === where.id);
@@ -129,10 +119,11 @@ function makePrismaStub() {
       }),
     },
     chargeRefund: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        refunds.find((r) =>
-          where.id ? r.id === where.id : r.stripe_refund_id === where.stripe_refund_id,
-        ) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          refunds.find((r) =>
+            where.id ? r.id === where.id : r.stripe_refund_id === where.stripe_refund_id,
+          ) ?? null,
       ),
       // B-641-7: the once-only reversal claims ledger_reversed /
       // transfer_reversed with a guarded updateMany.
@@ -147,11 +138,7 @@ function makePrismaStub() {
         return { count };
       }),
       findMany: jest.fn(async ({ where = {}, take = 50 }: any) =>
-        refunds
-          .filter((r) =>
-            Object.entries(where).every(([k, v]) => r[k] === v),
-          )
-          .slice(0, take),
+        refunds.filter((r) => Object.entries(where).every(([k, v]) => r[k] === v)).slice(0, take),
       ),
       create: jest.fn(async ({ data }: any) => {
         const row = {
@@ -167,8 +154,7 @@ function makePrismaStub() {
         const row = refunds.find(
           (r) =>
             (where.id && r.id === where.id) ||
-            (where.stripe_refund_id &&
-              r.stripe_refund_id === where.stripe_refund_id),
+            (where.stripe_refund_id && r.stripe_refund_id === where.stripe_refund_id),
         );
         if (!row) throw new Error('not found');
         Object.assign(row, data);
@@ -176,23 +162,18 @@ function makePrismaStub() {
       }),
     },
     chargeDispute: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        disputes.find((d) => d.stripe_dispute_id === where.stripe_dispute_id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) =>
+          disputes.find((d) => d.stripe_dispute_id === where.stripe_dispute_id) ?? null,
       ),
       findMany: jest.fn(async ({ where = {}, take = 50 }: any) =>
-        disputes
-          .filter((d) =>
-            Object.entries(where).every(([k, v]) => d[k] === v),
-          )
-          .slice(0, take),
+        disputes.filter((d) => Object.entries(where).every(([k, v]) => d[k] === v)).slice(0, take),
       ),
       // A276-F2-P2-2 — emulate the DB-level unique constraint on
       // stripe_dispute_id by raising Prisma's P2002 on duplicate create.
       // This is the serialisation point the new code relies on.
       create: jest.fn(async ({ data }: any) => {
-        if (
-          disputes.find((d) => d.stripe_dispute_id === data.stripe_dispute_id)
-        ) {
+        if (disputes.find((d) => d.stripe_dispute_id === data.stripe_dispute_id)) {
           const err: any = new Error(
             'Unique constraint failed on the fields: (`stripe_dispute_id`)',
           );
@@ -209,9 +190,7 @@ function makePrismaStub() {
         return { ...row };
       }),
       upsert: jest.fn(async ({ where, create, update }: any) => {
-        const existing = disputes.find(
-          (d) => d.stripe_dispute_id === where.stripe_dispute_id,
-        );
+        const existing = disputes.find((d) => d.stripe_dispute_id === where.stripe_dispute_id);
         if (existing) {
           Object.assign(existing, update);
           return { ...existing };
@@ -228,8 +207,7 @@ function makePrismaStub() {
         const row = disputes.find(
           (d) =>
             (where.id && d.id === where.id) ||
-            (where.stripe_dispute_id &&
-              d.stripe_dispute_id === where.stripe_dispute_id),
+            (where.stripe_dispute_id && d.stripe_dispute_id === where.stripe_dispute_id),
         );
         if (!row) throw new Error('not found');
         Object.assign(row, data);
@@ -245,9 +223,7 @@ function makeServices() {
   // same stub so writes inside the tx hit the in-memory tables. If the
   // lambda throws, propagate (real Prisma rolls back; here we simply
   // emulate the error path).
-  (prisma as any).$transaction = jest.fn(
-    async (cb: (tx: any) => Promise<any>) => cb(prisma),
-  );
+  (prisma as any).$transaction = jest.fn(async (cb: (tx: any) => Promise<any>) => cb(prisma));
   const stripe = {
     retrieveCharge: jest.fn(async () => ({
       id: 'ch_x',
@@ -264,15 +240,22 @@ function makeServices() {
       status: 'succeeded',
     })),
     listChargeRefunds: jest.fn(async (chargeId: string) => ({
-      data: prisma._refunds.filter((r: any) => r.stripe_charge_id === chargeId).map((r: any) => ({
-        id: r.stripe_refund_id, amount: r.amount_cents, currency: 'usd', status: r.status,
-      })),
+      data: prisma._refunds
+        .filter((r: any) => r.stripe_charge_id === chargeId)
+        .map((r: any) => ({
+          id: r.stripe_refund_id,
+          amount: r.amount_cents,
+          currency: 'usd',
+          status: r.status,
+        })),
       has_more: false,
     })),
     reverseTransfer: jest.fn(async () => ({ id: 'trr_1' })),
   } as any;
   const ledger = {
-    findByPurchase: jest.fn(async (purchaseId: string) => prisma._splits.filter((s) => s.purchase_id === purchaseId)),
+    findByPurchase: jest.fn(async (purchaseId: string) =>
+      prisma._splits.filter((s) => s.purchase_id === purchaseId),
+    ),
     applyReversal: jest.fn(async (args: any) => {
       const row = prisma._splits.find((s) => s.id === args.entry_id);
       if (!row) return null;
@@ -400,9 +383,7 @@ describe('RefundDisputeHandlerService', () => {
 
     expect(result.claimed).toBe(true);
     // ClientPurchase flipped.
-    expect(
-      prisma._purchases.find((x: any) => x.id === 'p_conv').status,
-    ).toBe('refunded');
+    expect(prisma._purchases.find((x: any) => x.id === 'p_conv').status).toBe('refunded');
     // GuestCheckout flipped in lockstep.
     const gc = prisma._guestCheckouts.find((g: any) => g.id === 'gc_conv');
     expect(gc.status).toBe('refunded');
@@ -821,9 +802,7 @@ describe('RefundDisputeHandlerService', () => {
             amount: 29_700,
             amount_refunded: 29_700,
             refunds: {
-              data: [
-                { id: 'rf_once', amount: 29_700, status: 'succeeded' },
-              ],
+              data: [{ id: 'rf_once', amount: 29_700, status: 'succeeded' }],
             },
           },
         },
@@ -858,9 +837,7 @@ describe('RefundDisputeHandlerService', () => {
     it('notifier failure does NOT roll back the refund / ledger writes', async () => {
       const { svc, prisma, notifications } = makeServices();
       seedPurchase(prisma);
-      notifications.createNotification.mockRejectedValueOnce(
-        new Error('expo unreachable'),
-      );
+      notifications.createNotification.mockRejectedValueOnce(new Error('expo unreachable'));
       const result = await svc.handle({
         id: 'evt_notifier_fail',
         type: 'charge.refunded',
@@ -1008,9 +985,7 @@ describe('RefundDisputeHandlerService', () => {
       // No double-alert.
       expect(notifications.createNotification).not.toHaveBeenCalled();
       // Row converged to the latest payload.
-      const row = prisma._disputes.find(
-        (d: any) => d.stripe_dispute_id === 'dp_race_loser',
-      );
+      const row = prisma._disputes.find((d: any) => d.stripe_dispute_id === 'dp_race_loser');
       expect(row.status).toBe('under_review');
       expect(row.reason).toBe('fraudulent');
     });
@@ -1075,9 +1050,7 @@ describe('RefundDisputeHandlerService', () => {
       // to 'disputed' even when the create event arrives second.
       expect(prisma._purchases[0].status).toBe('disputed');
       // The dispute row converged to the latest create payload too.
-      const row = prisma._disputes.find(
-        (d: any) => d.stripe_dispute_id === 'dp_oo_seq',
-      );
+      const row = prisma._disputes.find((d: any) => d.stripe_dispute_id === 'dp_oo_seq');
       expect(row.reason).toBe('fraudulent');
     });
 
@@ -1140,9 +1113,7 @@ describe('RefundDisputeHandlerService', () => {
       expect((prisma as any).$transaction).toHaveBeenCalled();
       // Both writes committed: dispute row exists AND purchase is
       // 'disputed'.
-      expect(
-        prisma._disputes.find((d: any) => d.stripe_dispute_id === 'dp_atomic'),
-      ).toBeTruthy();
+      expect(prisma._disputes.find((d: any) => d.stripe_dispute_id === 'dp_atomic')).toBeTruthy();
       expect(prisma._purchases[0].status).toBe('disputed');
     });
 

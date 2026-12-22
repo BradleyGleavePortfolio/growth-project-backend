@@ -125,9 +125,7 @@ function buildPrismaMocks(): PrismaMocks {
   };
   // $transaction(cb) calls cb with `tx` — wire it through to the same
   // jest mocks so callers can assert on tx.<model>.<method> invocations.
-  mocks.$transaction.mockImplementation((cb: (tx: unknown) => unknown) =>
-    cb(mocks),
-  );
+  mocks.$transaction.mockImplementation((cb: (tx: unknown) => unknown) => cb(mocks));
   return mocks;
 }
 
@@ -172,8 +170,7 @@ describe('GuestCheckoutService', () => {
       generateLink: jest.fn().mockResolvedValue({
         data: {
           properties: {
-            action_link:
-              'https://supabase.example.com/auth/v1/verify?token=abc&type=invite',
+            action_link: 'https://supabase.example.com/auth/v1/verify?token=abc&type=invite',
           },
         },
         error: null,
@@ -223,9 +220,7 @@ describe('GuestCheckoutService', () => {
   describe('createIntent', () => {
     it('404s when the token does not resolve', async () => {
       prisma.coachPackage.findUnique.mockResolvedValueOnce(null);
-      await expect(service.createIntent('bad', baseDto)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(service.createIntent('bad', baseDto)).rejects.toThrow(NotFoundException);
     });
 
     // PR-14 — master-plan §1 decision #1 puts recurring back on the
@@ -438,9 +433,7 @@ describe('GuestCheckoutService', () => {
     it.each(['eur', 'gbp', 'jpy'])(
       'rejects non-USD packages (%s) with CURRENCY_NOT_SUPPORTED',
       async (currency) => {
-        prisma.coachPackage.findUnique.mockResolvedValueOnce(
-          makePkg({ currency }),
-        );
+        prisma.coachPackage.findUnique.mockResolvedValueOnce(makePkg({ currency }));
         prisma.guestCheckout.findUnique.mockResolvedValue(null);
         await expect(service.createIntent('tok123', baseDto)).rejects.toThrow(
           UnprocessableEntityException,
@@ -453,9 +446,7 @@ describe('GuestCheckoutService', () => {
     it.each([0, 1, 49])(
       'rejects amount %i¢ with AMOUNT_BELOW_MIN before Stripe',
       async (amount) => {
-        prisma.coachPackage.findUnique.mockResolvedValueOnce(
-          makePkg({ amount_cents: amount }),
-        );
+        prisma.coachPackage.findUnique.mockResolvedValueOnce(makePkg({ amount_cents: amount }));
         prisma.guestCheckout.findUnique.mockResolvedValue(null);
         await expect(service.createIntent('tok123', baseDto)).rejects.toThrow(
           UnprocessableEntityException,
@@ -466,9 +457,7 @@ describe('GuestCheckoutService', () => {
 
     // Audit #4 P1-5 — defence-in-depth ceiling.
     it('rejects amount > $50,000 with AMOUNT_ABOVE_MAX before Stripe', async () => {
-      prisma.coachPackage.findUnique.mockResolvedValueOnce(
-        makePkg({ amount_cents: 5_000_001 }),
-      );
+      prisma.coachPackage.findUnique.mockResolvedValueOnce(makePkg({ amount_cents: 5_000_001 }));
       prisma.guestCheckout.findUnique.mockResolvedValue(null);
       await expect(service.createIntent('tok123', baseDto)).rejects.toThrow(
         UnprocessableEntityException,
@@ -528,12 +517,7 @@ describe('GuestCheckoutService', () => {
       prisma.guestCheckout.findUnique.mockResolvedValueOnce(null);
       prisma.guestCheckout.create.mockResolvedValueOnce({ id: 'gc-3' });
       stripe.createPaymentIntent.mockRejectedValueOnce(
-        new StripeConnectApiError(
-          'card declined',
-          402,
-          'card_declined',
-          'card_error',
-        ),
+        new StripeConnectApiError('card declined', 402, 'card_declined', 'card_error'),
       );
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
       await expect(service.createIntent('tok123', baseDto)).rejects.toThrow(
@@ -660,9 +644,7 @@ describe('GuestCheckoutService', () => {
         .mockResolvedValueOnce(checkoutRow) // inside convertGuestToUser pre-check
         .mockResolvedValueOnce(checkoutRow); // inside markRetryable retry_count read
       // Supabase admin throws an unrecoverable error.
-      supabaseAdminMock.createUser.mockRejectedValueOnce(
-        new Error('supabase down'),
-      );
+      supabaseAdminMock.createUser.mockRejectedValueOnce(new Error('supabase down'));
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
 
       await service.handlePaymentSucceeded('pi_fail');
@@ -707,9 +689,7 @@ describe('GuestCheckoutService', () => {
         .mockResolvedValueOnce(checkoutRow)
         .mockResolvedValueOnce(checkoutRow)
         .mockResolvedValueOnce(checkoutRow); // markRetryable retry_count read
-      supabaseAdminMock.createUser.mockRejectedValueOnce(
-        new Error('supabase down'),
-      );
+      supabaseAdminMock.createUser.mockRejectedValueOnce(new Error('supabase down'));
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
 
       await service.handlePaymentSucceeded('pi_term');
@@ -781,18 +761,12 @@ describe('GuestCheckoutService', () => {
       expect(supabaseAdminMock.listUsers.mock.calls[1][0].page).toBe(2);
       // User row created against the matched existing Supabase id.
       // r48 #12 — upsert.where carries the supabase_id, not the create payload.
-      expect(prisma.user.upsert.mock.calls[0][0].where.supabase_id).toBe(
-        'sb-match',
-      );
+      expect(prisma.user.upsert.mock.calls[0][0].where.supabase_id).toBe('sb-match');
     });
 
     it('never throws (webhook contract) on a Prisma failure', async () => {
-      prisma.guestCheckout.updateMany.mockRejectedValueOnce(
-        new Error('connection lost'),
-      );
-      await expect(
-        service.handlePaymentSucceeded('pi_xyz'),
-      ).resolves.toBeUndefined();
+      prisma.guestCheckout.updateMany.mockRejectedValueOnce(new Error('connection lost'));
+      await expect(service.handlePaymentSucceeded('pi_xyz')).resolves.toBeUndefined();
     });
 
     // Partner C13 fix round — audit Opus A1. Since C13 anyone can self-serve a
@@ -915,7 +889,9 @@ describe('GuestCheckoutService', () => {
         });
         const flagged = new Date('2026-10-01T10:00:00.000Z');
         const intakes = {
-          findUnique: jest.fn().mockResolvedValue({ completed_at: flagged, screening_flagged_at: flagged }),
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ completed_at: flagged, screening_flagged_at: flagged }),
         };
         const inbox = { create: jest.fn().mockResolvedValue({ id: 'n-61a' }) };
         Object.assign(prisma, { clientOnboardingIntake: intakes, notification: inbox });
@@ -1013,9 +989,7 @@ describe('GuestCheckoutService', () => {
         .mockResolvedValueOnce({ count: 1 })
         .mockResolvedValueOnce({ count: 1 });
       const row = paidCheckoutRow();
-      prisma.guestCheckout.findUnique
-        .mockResolvedValueOnce(row)
-        .mockResolvedValueOnce(row);
+      prisma.guestCheckout.findUnique.mockResolvedValueOnce(row).mockResolvedValueOnce(row);
       stripe.retrieveCharge.mockResolvedValueOnce({
         id: 'ch_abc',
         receipt_url: 'https://pay.stripe.com/receipts/payment/abc',
@@ -1039,17 +1013,13 @@ describe('GuestCheckoutService', () => {
 
       expect(stripe.retrieveCharge).toHaveBeenCalledWith('ch_abc');
       const persistCall = prisma.guestCheckout.updateMany.mock.calls[1];
-      expect(persistCall[0].data.receipt_url).toBe(
-        'https://pay.stripe.com/receipts/payment/abc',
-      );
+      expect(persistCall[0].data.receipt_url).toBe('https://pay.stripe.com/receipts/payment/abc');
     });
 
     it('rejects non-https receipt URLs (no local:// or javascript: leaks)', async () => {
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
       const row = paidCheckoutRow();
-      prisma.guestCheckout.findUnique
-        .mockResolvedValueOnce(row)
-        .mockResolvedValueOnce(row);
+      prisma.guestCheckout.findUnique.mockResolvedValueOnce(row).mockResolvedValueOnce(row);
       stripe.retrieveCharge.mockResolvedValueOnce({
         id: 'ch_bad',
         receipt_url: 'javascript:alert(1)',
@@ -1115,9 +1085,7 @@ describe('GuestCheckoutService', () => {
       // retry Stripe (it would be inside the outer billing tx).
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
       const row = paidCheckoutRow();
-      prisma.guestCheckout.findUnique
-        .mockResolvedValueOnce(row)
-        .mockResolvedValueOnce(row);
+      prisma.guestCheckout.findUnique.mockResolvedValueOnce(row).mockResolvedValueOnce(row);
       supabaseAdminMock.createUser.mockResolvedValueOnce({
         data: { user: { id: 'sb-blip' } },
         error: null,
@@ -1145,8 +1113,7 @@ describe('GuestCheckoutService', () => {
       // receipt_url is never persisted (still null).
       const persistAttempts = prisma.guestCheckout.updateMany.mock.calls.filter(
         (c: unknown[]) =>
-          (c[0] as { data?: { receipt_url?: string } })?.data?.receipt_url !==
-          undefined,
+          (c[0] as { data?: { receipt_url?: string } })?.data?.receipt_url !== undefined,
       );
       expect(persistAttempts).toHaveLength(0);
     });
@@ -1183,12 +1150,8 @@ describe('GuestCheckoutService', () => {
     });
 
     it('swallows errors so the webhook returns 200', async () => {
-      prisma.guestCheckout.updateMany.mockRejectedValueOnce(
-        new Error('db down'),
-      );
-      await expect(
-        service.handlePaymentFailed('pi_x'),
-      ).resolves.toBeUndefined();
+      prisma.guestCheckout.updateMany.mockRejectedValueOnce(new Error('db down'));
+      await expect(service.handlePaymentFailed('pi_x')).resolves.toBeUndefined();
     });
   });
 
@@ -1303,9 +1266,7 @@ describe('GuestCheckoutService', () => {
       prisma.guestCheckout.findUnique.mockResolvedValueOnce(refundedGuestRow());
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
       prisma.clientPurchase.updateMany.mockResolvedValueOnce({ count: 1 });
-      notifications.createNotification.mockRejectedValueOnce(
-        new Error('expo down'),
-      );
+      notifications.createNotification.mockRejectedValueOnce(new Error('expo down'));
 
       const result = await service.handleChargeRefunded('pi_ref', 29700, 29700);
 
@@ -1430,10 +1391,7 @@ describe('GuestCheckoutService', () => {
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
       prisma.guestCheckout.findUnique.mockResolvedValueOnce(disputedRow());
 
-      const result = await service.handleDisputeOpened(
-        'pi_disp',
-        'fraudulent',
-      );
+      const result = await service.handleDisputeOpened('pi_disp', 'fraudulent');
 
       expect(result).toEqual({ claimed: true });
       const call = prisma.guestCheckout.updateMany.mock.calls[0];
@@ -1508,9 +1466,9 @@ describe('GuestCheckoutService', () => {
         throw new Error('db connection lost');
       });
 
-      await expect(
-        service.handleChargeRefunded('pi_boom', 1000, 1000),
-      ).rejects.toThrow('db connection lost');
+      await expect(service.handleChargeRefunded('pi_boom', 1000, 1000)).rejects.toThrow(
+        'db connection lost',
+      );
       // Coach must NOT have been notified for a failed write — the
       // transaction rolled back, the refund state didn't change.
       expect(notifications.createNotification).not.toHaveBeenCalled();
@@ -1521,9 +1479,9 @@ describe('GuestCheckoutService', () => {
         throw new Error('db connection lost');
       });
 
-      await expect(
-        service.handleDisputeOpened('pi_boom', 'fraudulent'),
-      ).rejects.toThrow('db connection lost');
+      await expect(service.handleDisputeOpened('pi_boom', 'fraudulent')).rejects.toThrow(
+        'db connection lost',
+      );
       expect(notifications.createNotification).not.toHaveBeenCalled();
     });
 
@@ -1531,17 +1489,17 @@ describe('GuestCheckoutService', () => {
     it('handleChargeRefunded returns claimed:false (no throw) for unknown PI', async () => {
       prisma.guestCheckout.findUnique.mockResolvedValueOnce(null);
       prisma.clientPurchase.updateMany.mockResolvedValueOnce({ count: 0 });
-      await expect(
-        service.handleChargeRefunded('pi_never_seen', 1000, 1000),
-      ).resolves.toEqual({ claimed: false });
+      await expect(service.handleChargeRefunded('pi_never_seen', 1000, 1000)).resolves.toEqual({
+        claimed: false,
+      });
     });
 
     it('handleDisputeOpened returns claimed:false (no throw) for unknown PI', async () => {
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 0 });
       prisma.guestCheckout.findUnique.mockResolvedValueOnce(null);
-      await expect(
-        service.handleDisputeOpened('pi_never_seen', 'fraudulent'),
-      ).resolves.toEqual({ claimed: false });
+      await expect(service.handleDisputeOpened('pi_never_seen', 'fraudulent')).resolves.toEqual({
+        claimed: false,
+      });
     });
   });
 });
