@@ -133,6 +133,8 @@ function project(row: Row, select: Row | undefined): Row {
 
 function buildPrisma() {
   return {
+    // PAY-ONCE-2-BE: no web payment waits for its account step.
+    guestCheckout: { findFirst: jest.fn(async () => null) },
     clientPurchase: {
       // PAY-ONCE-BE: nothing was paid in the last hour.
       findFirst: jest.fn(async () => null),
