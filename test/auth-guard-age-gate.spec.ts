@@ -206,6 +206,8 @@ describe('AGEGATE16: every client confirms 16 or older before client routes answ
       UsersController,
       m,
     ]);
+  // NAME-ASK-BE: the one-time name can be asked right after sign-up, before the age step.
+  const NAME_ASK = methodsOf(UsersController).filter((m) => m.name === 'setMyName');
   it.each(JOIN_PATHS)(
     '%s: every call sign-out makes answers; the rest of /users stays refused',
     async (_path, row, stored) => {
@@ -217,7 +219,9 @@ describe('AGEGATE16: every client confirms 16 or older before client routes answ
       for (const [name, cls, handler] of SIGN_OUT_CALLS) {
         expect([name, (await h.call('joiner', cls, handler)).outcome]).toEqual([name, true]);
       }
-      const open = new Set(SIGN_OUT_CALLS.map(([, , m]) => m));
+      expect(NAME_ASK).toHaveLength(1);
+      expect((await h.call('joiner', UsersController, NAME_ASK[0])).outcome).toBe(true);
+      const open = new Set([...SIGN_OUT_CALLS.map(([, , m]) => m), ...NAME_ASK]);
       for (const handler of methodsOf(UsersController).filter((m) => !open.has(m))) {
         expect([
           handler.name,

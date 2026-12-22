@@ -1,4 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { isAddressName, nameUpgrade } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 
 @Injectable()
@@ -101,6 +107,37 @@ export class UsersService {
       trainedTodayCount: trainedIds.size,
       totalMembers,
     };
+  }
+
+  /**
+   * NAME-ASK-BE: saves `name` where the account has no real name (person-name.ts); the same name
+   * again changes nothing. The write lands only on the name that was read, so a name another
+   * request saves in between is judged again and never replaced.
+   */
+  async fillMissingName(userId: string, name: string): Promise<void> {
+    const saved = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, email: true },
+    });
+    if (!saved) throw new UnauthorizedException('User not found');
+    if (isAddressName(name, saved.email)) {
+      throw new BadRequestException({
+        code: 'name_is_address',
+        message: 'An email address is not a name',
+      });
+    }
+    if (saved.name === name) return;
+    if (!nameUpgrade(saved, name).name) {
+      throw new ConflictException({
+        code: 'name_already_set',
+        message: 'This account already has a name',
+      });
+    }
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: userId, name: saved.name },
+      data: { name },
+    });
+    if (count === 0) await this.fillMissingName(userId, name);
   }
 
   async updatePushToken(userId: string, token: string | null): Promise<void> {
