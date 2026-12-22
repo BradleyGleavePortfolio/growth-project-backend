@@ -44,8 +44,9 @@ const PROVIDER_TIMEOUT_MS = 10_000;
 // existing surface returns plus an adapter-side correlation token.
 //
 // NOTE: `correlation_key` is NOT the Stripe Idempotency-Key. The real
-// Idempotency-Key is owned by the untouched /coach/connect/* delegate
-// (account_link:<id>:<5min-bucket>) and is never passed through this adapter
+// Idempotency-Key is made by ConnectService.createOnboardingLink, new for every
+// ask (account_link:<coach>:<account>:<random uuid>), so each call here gets its
+// own link; it is never passed through this adapter
 // (the delegate signature accepts only coachUserId — append-only R71). This
 // token is a deterministic adapter-side correlator for grouping retries of a
 // given (coach, context) pair; do not assume Stripe ever saw it.
