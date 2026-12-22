@@ -220,16 +220,18 @@ Editorial guard rails (see `test/trust-pages.spec.ts`):
   `trust-pages.html.ts`) so reviewers and customers see freshness.
   Bump it when copy changes.
 
-The pages are written as a company-drafted statement of practice and
-each ends with a footnote recommending formal legal review before any
-public launch outside an invite-only beta.
+The policy pages say what the app does today. No public page carries a
+note about how its own words were drafted or whether they need a review:
+`test/public-pages-legal-note.spec.ts` renders and reads the policy,
+help, download, sign-up, invite, space and pay pages.
 
 ## Tests
 
-| File                        | Covers                                                                                                                                                                                                                                                                     |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/public-pages.spec.ts` | Render shape, code sanitizer, cache headers, route mounting under bare paths                                                                                                                                                                                               |
-| `test/trust-pages.spec.ts`  | Privacy / consumer health / terms / security / status render shape, key copy, RCW 19.373 disclosures and rights, vendor list, Roman disclosures, 16+, footer links on help/signup/download pages, HTML escaping and `safeHref`, no fake certifications, no AI fingerprints |
+| File                                   | Covers                                                                                                                                                                                                                                                                     |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/public-pages.spec.ts`            | Render shape, code sanitizer, cache headers, route mounting under bare paths                                                                                                                                                                                               |
+| `test/trust-pages.spec.ts`             | Privacy / consumer health / terms / security / status render shape, key copy, RCW 19.373 disclosures and rights, vendor list, Roman disclosures, 16+, footer links on help/signup/download pages, HTML escaping and `safeHref`, no fake certifications, no AI fingerprints |
+| `test/public-pages-legal-note.spec.ts` | No public page says its own words are unfinished or need a review, one row per page                                                                                                                                                                                        |
 
 ## Operational notes
 

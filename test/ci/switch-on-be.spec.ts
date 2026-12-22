@@ -5,7 +5,9 @@
  * moves (SW2 pins every other value, gate, secret and excluded line as at 354e3bb1), the registry
  * rows agree, and the Env Sync plan from this manifest sets exactly the five names. PHOTOS-ON-BE
  * (#ALM-E121, #ALM-E116) later turned photos on and rewrote the photo check key's note; those three
- * lines are pinned in test/ci/photos-on-be.spec.ts, so SW2 leaves them out.
+ * lines are pinned in test/ci/photos-on-be.spec.ts, so SW2 leaves them out. STRIPE-CONNECT-SECRET-PATH-BE
+ * later added the STRIPE_CONNECT_WEBHOOK_SECRET secret row and its gate; those two lines are pinned in
+ * test/ci/stripe-connect-secret-path-be.spec.ts, so SW2 leaves them out too.
  */
 
 import { execFileSync } from 'child_process';
@@ -41,6 +43,13 @@ const LATER: Record<string, string[]> = {
   gates: ['FEATURE_COMMUNITY_IMAGES'],
   secrets: [],
   excluded: ['PHOTO_CHECK_OPENAI_API_KEY'],
+};
+/** Lines STRIPE-CONNECT-SECRET-PATH-BE added after this PR, pinned in test/ci/stripe-connect-secret-path-be.spec.ts. */
+const ADDED_LATER: Record<string, string[]> = {
+  flags: [],
+  gates: ['STRIPE_CONNECT_WEBHOOK_SECRET'],
+  secrets: ['STRIPE_CONNECT_WEBHOOK_SECRET'],
+  excluded: [],
 };
 
 /** First 16 hex of sha256(JSON.stringify(value)), per name, at 354e3bb1, the five names left out. */
@@ -321,7 +330,9 @@ describe('SWITCH-ON-BE: five switches on in the production switch list, nothing 
   it("SW2 every other flag, gate, secret and excluded line is as at 354e3bb1 (PHOTOS-ON-BE's three aside), in the same order", () => {
     const differs: string[] = [];
     for (const block of ['flags', 'gates', 'secrets', 'excluded']) {
-      const now = raw[block];
+      const now = Object.fromEntries(
+        Object.entries(raw[block]).filter(([k]) => !ADDED_LATER[block].includes(k)),
+      );
       const pins = PINS[block];
       for (const n of Object.keys(now).filter(
         (k) => !SWITCHED.includes(k) && !LATER[block].includes(k),
@@ -349,7 +360,7 @@ describe('SWITCH-ON-BE: five switches on in the production switch list, nothing 
     );
   });
 
-  it('SW4 the Env Sync plan from this manifest over the Fly state main left sets the five to "true" and keeps the other 103', () => {
+  it('SW4 the Env Sync plan from this manifest over the Fly state main left sets the five to "true" and keeps the other 104', () => {
     expect(fem.validateManifest(manifest, rules)).toEqual([]);
     const fly = new Map<string, string>();
     const results: Record<string, string> = {};
@@ -365,10 +376,10 @@ describe('SWITCH-ON-BE: five switches on in the production switch list, nothing 
     results.FEATURE_COMMUNITY_REALTIME = 'differs';
     for (const n of SWITCHED.slice(1)) results[n] = 'absent';
     const p = fem.planChanges(manifest, fly, { results }, sources);
-    expect(p.rows).toHaveLength(108);
+    expect(p.rows).toHaveLength(109);
     expect([...p.setFlags].sort()).toEqual(SWITCHED.map((n) => [n, 'true']).sort());
     expect([p.setSecrets, p.unset, p.errors, p.pending, p.unproven]).toEqual([[], [], [], [], []]);
-    expect(p.rows.filter((r) => r.action === 'keep')).toHaveLength(103);
+    expect(p.rows.filter((r) => r.action === 'keep')).toHaveLength(104);
     expect(p.rows.find((r) => r.name === 'BILLING_ENFORCEMENT')?.action).toBe('keep');
   });
 
@@ -403,7 +414,7 @@ describe('SWITCH-ON-BE: five switches on in the production switch list, nothing 
       { cwd: ROOT, encoding: 'utf8' },
     );
     expect(out).toContain(
-      'Desired state OK: 76 flags (53 declared with a value), 32 secrets, 7 excluded;',
+      'Desired state OK: 76 flags (53 declared with a value), 33 secrets, 7 excluded;',
     );
   });
 });

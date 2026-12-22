@@ -105,7 +105,7 @@ missing. The summary below restates the rules so you can prepare
 | `PLAY_STORE_URL`            | prod                           | Final Google Play URL. **Do not invent a placeholder package id** — until the listing is live, point this at the durable backend route `https://app.trygrowthproject.com/download/android`. Flip to the real URL when the Play listing is approved.                                                                                                          |
 | `CORS_ORIGINS`              | prod                           | Comma-separated list of allowed origins for the coach console. **Wildcard is rejected at boot.**                                                                                                                                                                                                                                                             |
 | `STRIPE_SECRET_KEY`         | prod                           | `sk_test_…` for staging, `sk_live_…` for production.                                                                                                                                                                                                                                                                                                         |
-| `STRIPE_WEBHOOK_SECRET`     | prod                           | `whsec_…` from Stripe → Developers → Webhooks.                                                                                                                                                                                                                                                                                                               |
+| `STRIPE_WEBHOOK_SECRET`     | prod                           | Signing secret of Stripe event destination 1 (Your account); it goes in only as `docs/stripe-setup.md` section 3 says (`production-secrets`).                                                                                                                                                                                                                |
 | `STRIPE_PRICE_ID_FITNESS`   | prod                           | `price_…` of the flat coach plan.                                                                                                                                                                                                                                                                                                                            |
 | `SENTRY_DSN`                | prod                           | Server-side DSN. Without this, prod errors are invisible.                                                                                                                                                                                                                                                                                                    |
 | `REDIS_URL`                 | prod (feature-tier; warn-only) | `redis://` or `rediss://` URL backing the rate-limit storage. Required once the app runs on >1 Fly machine — without it, throttler counters are per-machine and an attacker can multiplex across replicas. Boot logs the chosen backend at LOG level under `ThrottlerConfig`. Use the Fly-managed Upstash add-on (`fly redis create`) or a managed instance. |
@@ -149,9 +149,13 @@ The values cannot be read back from Fly. Implications:
   write-only design is meant to prevent.
 
 The corollary: rotating a Stripe / Sentry / Supabase credential is a
-two-step write. (1) rotate at the vendor and update the GitHub Actions
-secret of the same name. (2) re-run the operator workflow described in
-§7b (or for the non-workflow vars, push from a trusted shell). Then
+two-step write. (1) rotate at the vendor and save the new value as the
+`production-secrets` environment secret of the same name (a Stripe value:
+`docs/stripe-setup.md` section 7). **Fly Secrets Set (operator)** and **Fly
+Env Sync (operator)** run in that environment, and its secret wins over a
+repository secret of the same name, so a rotation saved only as a
+repository secret never reaches Fly. (2) re-run the operator workflow
+described in §7b (or for the non-workflow vars, push from a trusted shell). Then
 verify by `fly secrets list -a <app>` and watch the `digest` change.
 Until the digest changes, the app is still serving the old credential
 even if the dashboard shows the new one.
@@ -548,20 +552,42 @@ Then run the manual QA sweep in `docs/e2e-qa-runbook.md`.
 Full setup lives in `docs/stripe-setup.md`. Operational summary:
 
 - **Staging = test mode.** Use `sk_test_…`, a separate Stripe account,
-  `whsec_…` from the test-mode webhook endpoint. `bin/stripe listen
---forward-to <staging>/api/v1/webhooks/stripe` is fine for spot-checks.
+  `whsec_…` from the test-mode webhook endpoint. `stripe listen
+--all-snapshot --forward-to <staging>/api/v1/webhooks/stripe` (Stripe CLI
+  1.51.0 or later) is fine for spot-checks.
 - **Production = live mode.** A separate Stripe account, `sk_live_…`,
   separate webhook endpoint. Never reuse a staging signing secret in
   production.
 - **Console live-mode switch.** When ready to flip the coach console
   from test to live:
-  1. Confirm every CoachProfile has a Stripe Customer in live mode (the
-     mirror creates one on the first portal-session call; OWNER can
-     trigger this manually).
-  2. Set `STRIPE_*` Fly secrets to live values.
-  3. Update the webhook endpoint URL in the Stripe live dashboard to
-     the production API host.
-  4. Re-deploy the backend so env-validation re-runs.
+  1. Follow `docs/stripe-setup.md` section 3, "The live switch": it starts
+     only once PR #1313 (the publishable key's path) is merged, then the
+     operator checks the price line, `SENTRY_DSN`, and any Stripe ids saved
+     while production held test values (a ruling before the switch); the
+     owner makes the live secret key and live destination 1 (destination 2
+     is live before this, "Destination 2 goes live") and saves each value as
+     a `production-secrets` environment secret (no command line); the
+     operator runs **Fly Env Sync (operator)** apply
+     (staged), then **Fly Secrets Set (operator)**, whose one restart takes
+     every value.
+  2. Then confirm every CoachProfile has a Stripe Customer in live mode: a
+     coach with no saved customer id gets one when the owner starts the
+     coach's plan (start-subscription); the portal-session call makes none.
+     A saved test mode id is ruled on in step 1 first.
+  3. The live destinations point at the production API host
+     (`docs/stripe-setup.md` section 2.2).
+  4. Env-validation re-runs on that restart. Then the operator runs **Fly
+     Deploy** for the `main` head (after the backup) unless production
+     already runs `main` from PR #1300 on (a build from before it does not
+     read `STRIPE_CONNECT_WEBHOOK_SECRET`; a head that holds PR #1316,
+     which production does not run yet, is deployed only after "Before PR
+     #1316 deploys" in `docs/stripe-setup.md` section 3 passed), and checks
+     that both live destinations' **Event deliveries** in Stripe show
+     Delivered (open one:
+     `200`) and that the boot log shows
+     `Stripe Connect platform check passed` (`docs/connect-setup.md`
+     step 8). Destination 2's first live event may come later, on the day
+     the first coach finishes live onboarding (the live switch's last step).
   5. Set `BILLING_ENFORCEMENT=enforce` only after the first invoices
      succeed and `CoachSubscription` rows are present for every coach.
 
@@ -577,7 +603,7 @@ Full setup lives in `docs/stripe-setup.md`. Operational summary:
 | `release_command` failed with `./scripts/release.sh: 25: set: Illegal option -` (or any `set: Illegal option -<single-char>`). | CRLF in a shell script. `dash` (Debian's `/bin/sh`) rejects `set -e\r` because it treats the `\r` as a flag character. Fix: ensure `scripts/*.sh` are committed with LF endings (enforced by `.gitattributes`), and that `fly.toml`'s `release_command` invokes the script via `bash ./scripts/release.sh` rather than `sh ./scripts/release.sh`. To audit locally: `git ls-files -z 'scripts/*.sh' \| xargs -0 file \| grep CRLF` should return nothing. To repair an in-tree CRLF script: `dos2unix scripts/release.sh && git add scripts/release.sh && git commit -m 'fix: normalize release.sh to LF'`. |
 | App boots but env-validation throws.                                                                                           | Add the missing secret, redeploy. Boot logs identify the missing var.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Health endpoint stays red after deploy.                                                                                        | Read the stack trace in the Fly dashboard's production logs, or locally with `fly logs -a <app>`. If unrelated to schema, roll back the _code_ via a revert PR through the gated path; the ungated image route in §3 is emergency-only and its target tag comes from `machines-before.json`.                                                                                                                                                                                                                                                                                                                |
-| Stripe webhooks 400-ing in production.                                                                                         | Verify `STRIPE_WEBHOOK_SECRET` matches the live endpoint. Check Sentry for the rejection reason.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Stripe webhooks 400-ing in production.                                                                                         | Destination 1's secret must be `STRIPE_WEBHOOK_SECRET`, destination 2's `STRIPE_CONNECT_WEBHOOK_SECRET`. A `stripe_webhook_api_version_refused` log line means the destination's API version is outside `.acacia` (`docs/stripe-setup.md` section 3, "Before PR #1316 deploys"). Check Sentry for the rejection reason.                                                                                                                                                                                                                                                                                     |
 | Coach console hits CORS error.                                                                                                 | Check `CORS_ORIGINS` for the exact origin (scheme + host + port). Wildcard is rejected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Invite landing page empty.                                                                                                     | Verify `PUBLIC_INVITE_BASE_URL`, `APP_STORE_URL`, `PLAY_STORE_URL`, `PUBLIC_WEB_SIGNUP_URL`. Empty values fall through to placeholder defaults baked into `invite-landing.controller.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Need to fully roll back a destructive or privilege/RLS migration.                                                              | No demonstrated restore route exists (§3 step 4). Ship a reviewed forward reverse migration (S1-owned) and, if the previous image must serve meanwhile, prove caller/schema compatibility explicitly first.                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -619,8 +645,8 @@ This is a **deploy hygiene rule**, not a one-off. It belongs alongside the JWT/S
 Production Fly secrets are pushed via a workflow_dispatch-only GitHub
 Actions workflow rather than a local `fly secrets set` shell — that way
 the values never sit in an operator's terminal history and the only
-place they exist outside Fly is the GitHub Actions secret store, which
-the org already audits.
+place they exist outside Fly is the `production-secrets` environment's
+secret store, which the org already audits.
 
 Workflow file: `.github/workflows/fly-secrets-set.yml`
 Workflow name: **Fly Secrets Set (operator)**
@@ -635,9 +661,9 @@ What it sets:
 | `PLAY_STORE_URL`          | hardcoded — `https://app.trygrowthproject.com/download/android` |
 | `CORS_ORIGINS`            | hardcoded — `https://console.trygrowthproject.com`              |
 | `STRIPE_PRICE_ID_FITNESS` | hardcoded — `price_1TQij2DUoC5CCVhSDxe9Bin1`                    |
-| `STRIPE_SECRET_KEY`       | GitHub Actions secret of the same name                          |
-| `STRIPE_WEBHOOK_SECRET`   | GitHub Actions secret of the same name                          |
-| `SENTRY_DSN`              | GitHub Actions secret of the same name                          |
+| `STRIPE_SECRET_KEY`       | `production-secrets` environment secret of the same name        |
+| `STRIPE_WEBHOOK_SECRET`   | `production-secrets` environment secret of the same name        |
+| `SENTRY_DSN`              | `production-secrets` environment secret of the same name        |
 
 What it does NOT set: `DATABASE_URL`, `SUPABASE_URL`,
 `SUPABASE_SERVICE_ROLE_KEY`, `USDA_API_KEY`, `PERPLEXITY_API_KEY`,
@@ -651,11 +677,12 @@ Prerequisites:
 
 1. The repo already has a `FLY_API_TOKEN` Actions secret (used by
    `Fly Deploy`).
-2. Add three Actions secrets under
-   Settings → Secrets and variables → Actions:
-   - `STRIPE_SECRET_KEY` — `sk_live_…` from Stripe (live mode).
-   - `STRIPE_WEBHOOK_SECRET` — `whsec_…` from the live webhook
-     endpoint in Stripe → Developers → Webhooks.
+2. The three values are environment secrets of the `production-secrets`
+   environment, never repository secrets (a repository secret reaches any
+   workflow on any branch with no approval):
+   - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` go in only as
+     `docs/stripe-setup.md` section 3 ("Setting production values") says,
+     which also deletes a same-name repository secret.
    - `SENTRY_DSN` — server DSN from the production Sentry project.
      The workflow fails with a list of missing names if any of these
      are absent.
@@ -686,8 +713,9 @@ What it does NOT do:
   Fly machine restart so the new env reaches the running process; no
   separate deploy is needed for a config-only change.
 - It does not rotate keys. Rotation flow: rotate in the vendor
-  dashboard → update the GitHub Actions secret → re-run this workflow
-  → verify with `flyctl secrets list -a <app>` that the digest changed.
+  dashboard → update the `production-secrets` environment secret → re-run
+  this workflow → verify with `flyctl secrets list -a <app>` that the
+  digest changed (Stripe: `docs/runbooks/secrets-rotation.md`).
 
 When to re-run:
 
@@ -959,12 +987,11 @@ Editorial guard rails (enforced by `test/trust-pages.spec.ts`):
   see freshness. Bump `POLICY_LAST_REVIEWED` in
   `src/public-pages/trust-pages.html.ts` when copy changes.
 
-Reviewing copy with counsel: the pages are written as a company-drafted
-statement of practice, not as legal text. Before any public launch
-outside an invite-only beta, route the rendered copy through legal
-review and update the file in a follow-up PR. A footnote on each page
-already says this; counsel can sign off on or replace the language
-without moving the URLs.
+Changing the policy copy: edit `src/public-pages/trust-pages.html.ts` in
+a PR and set `POLICY_LAST_REVIEWED` to the UTC day the change goes live.
+The URLs stay the same. No public page carries a note about how its own
+words were drafted or whether they need a review
+(`test/public-pages-legal-note.spec.ts`).
 
 ---
 

@@ -86,7 +86,7 @@ Read the exit line. It tells you exactly which bucket has the problem and how ma
 
 5. **ENV GAPS N** — open the ENV DISCOVERY section. Each `[GAP]` line names an environment variable the code reads but the registry does not declare. Add it to `prod-switches.yml`.
 
-6. **KEY GAPS N** — open the OPERATOR KEYS section. It lists, as ready-to-run `fly secrets set` lines, every secret you still owe. Run them.
+6. **KEY GAPS N** — open the OPERATOR KEYS section. It lists, as ready-to-run `fly secrets set` lines, every secret you still owe. Run them, except a line for a Stripe name: Stripe values go in only as `production-secrets` environment secrets, as `docs/stripe-setup.md` section 3 says, never on a command line.
 
 After any fix, re-run the board until the exit line reads ALL CLEAR.
 

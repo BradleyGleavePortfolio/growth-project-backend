@@ -7,9 +7,8 @@
 //
 // Editorial guard rails:
 //
-//  - No fake legal language. We describe practical company practice and
-//    note where formal legal review is recommended. The phrasing is meant
-//    to satisfy app-review and early-trust needs, not to replace counsel.
+//  - No fake legal language. We describe practical company practice in
+//    plain words, and only what is true today.
 //  - No fake certifications. We do NOT claim SOC 2, ISO 27001, HIPAA, or
 //    any other audit we have not actually obtained. Where the absence
 //    matters (e.g. certifications), we say so plainly.
@@ -39,7 +38,7 @@ export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
 
 // Last-reviewed date for the policy text. Bump when copy changes.
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
-export const POLICY_LAST_REVIEWED = '2026-12-18';
+export const POLICY_LAST_REVIEWED = '2026-12-22';
 
 // #CRISIS-WORDING / #CRISIS-PRIVACY-PLACES (owner op 1): follows every Roman
 // safety-reply exception sentence on these pages, only while Roman's crisis
@@ -215,8 +214,7 @@ function privacyContent(): TrustPageContent {
       'what personal data we collect, where it comes from, why we use it, who ' +
       'receives it, how long we keep it and the choices you have. It describes ' +
       'the app as it works today; features that are switched on only for some ' +
-      'accounts are marked “if enabled”. It is a company-drafted statement of ' +
-      'practice, and counsel review is recommended.',
+      'accounts are marked “if enabled”.',
     sections: [
       {
         heading: 'Personal training only',
@@ -439,8 +437,6 @@ function privacyContent(): TrustPageContent {
         ],
       },
     ],
-    footnote:
-      'This policy is a company-drafted statement of practice; counsel review is recommended before relying on it for compliance with any specific regulation.',
   };
 }
 
@@ -462,8 +458,7 @@ function consumerHealthContent(): TrustPageContent {
       'Health My Data Act (RCW 19.373) and applies to everyone who uses TGP. ' +
       'It adds to our Privacy Policy, which covers all personal data. TGP is ' +
       'a personal-training service: it does not diagnose or treat any ' +
-      'condition. This is a company-drafted statement of practice, and ' +
-      'counsel review is recommended.',
+      'condition.',
     sections: [
       {
         heading: 'What counts as consumer health data',
@@ -587,8 +582,6 @@ function consumerHealthContent(): TrustPageContent {
         links: [{ label: 'Read the full Privacy Policy', href: PRIVACY_POLICY_PATH }],
       },
     ],
-    footnote:
-      'This policy is a company-drafted statement of practice; counsel review is recommended before relying on it for compliance with any specific regulation.',
   };
 }
 
@@ -668,8 +661,6 @@ function termsContent(): TrustPageContent {
         paragraphs: [`Questions about these terms can be sent to ${SUPPORT_EMAIL}.`],
       },
     ],
-    footnote:
-      'This document is a company-drafted statement of terms; counsel review is recommended before relying on it as a binding agreement.',
   };
 }
 

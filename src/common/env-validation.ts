@@ -226,7 +226,7 @@ export const ENV_RULES: EnvRule[] = [
     name: 'STRIPE_WEBHOOK_SECRET_NEXT',
     tier: 'optional',
     reason:
-      'Incoming Stripe webhook signing secret during a zero-downtime rotation. When set alongside STRIPE_WEBHOOK_SECRET, a webhook request is accepted if it verifies under EITHER secret. Leave unset in steady state. See docs/stripe-setup.md §6 for the rotation runbook.',
+      'Incoming Stripe webhook signing secret during a zero-downtime rotation. When set alongside STRIPE_WEBHOOK_SECRET, a webhook request is accepted if it verifies under EITHER secret. Leave unset in steady state. See docs/stripe-setup.md §7 for the rotation runbook.',
   },
   {
     name: 'STRIPE_CONNECT_WEBHOOK_SECRET',
