@@ -130,19 +130,22 @@ export interface StripeSubscriptionObject {
 export interface StripeSubscriptionCheckoutObject extends StripeSubscriptionObject {
   trial_end?: number | null;
   default_payment_method?: string | null;
-  latest_invoice?: {
-    id?: string;
-    amount_due?: number;
-    status?: string;
-    payment_intent?:
-      | {
-          id?: string;
-          client_secret?: string;
-          status?: string;
-        }
-      | string
-      | null;
-  } | string | null;
+  latest_invoice?:
+    | {
+        id?: string;
+        amount_due?: number;
+        status?: string;
+        payment_intent?:
+          | {
+              id?: string;
+              client_secret?: string;
+              status?: string;
+            }
+          | string
+          | null;
+      }
+    | string
+    | null;
   pending_setup_intent?:
     | {
         id?: string;
@@ -712,14 +715,26 @@ export class StripeConnectApiService {
     return this.post<StripePaymentIntentObject>('/payment_intents', form, params.idempotencyKey);
   }
 
-  // Phase 7 — create an EphemeralKey scoped to a customer so the mobile
-  // Payment Sheet can read saved payment methods without a full server call.
-  // The Stripe-Version header must match the SDK version used on the client.
+  // Phase 7 — create a customer EphemeralKey so the mobile PaymentSheet can
+  // read the customer's saved payment methods. PaymentSheet uses only the
+  // returned secret, so the Stripe-Version sent here does not have to match
+  // the native SDK version (EPHKEY-VERSION-CHECK: the iOS and Android SDKs
+  // each send their own, different versions); it is this file's pinned one.
   //
-  // R19: every Stripe mutation carries an Idempotency-Key. The caller must
-  // pass a deterministic key derived from the parent PaymentIntent key so
-  // retries collapse on Stripe's side instead of minting a fresh key per
-  // attempt.
+  // R19: every Stripe mutation carries a deterministic Idempotency-Key. Each
+  // caller passes one fixed key per client attempt, derived from the parent
+  // PaymentIntent, SetupIntent or Subscription key, so retries collapse.
+  //
+  // EPHKEY-BUCKET-BE (OR-1221-J1): a customer ephemeral key lives about one
+  // hour and its lifetime cannot be set, while Stripe answers a repeated
+  // Idempotency-Key with its saved first response for at least 24 hours. A
+  // fixed key alone would hand an expired key to a Buy tap an hour later, so
+  // the key sent to Stripe carries a 30-minute time bucket: a replayed key is
+  // at most 30 minutes old (at least 30 minutes left), and retries inside one
+  // bucket still collapse. The clock is read at call time; tests override it
+  // through a subclass, like fetchImpl.
+  protected ephemeralKeyClock: () => number = () => Date.now();
+
   async createEphemeralKey(
     customerId: string,
     idempotencyKey: string,
@@ -727,12 +742,15 @@ export class StripeConnectApiService {
     if (!idempotencyKey) {
       throw new Error('createEphemeralKey requires an idempotencyKey (R19)');
     }
+    // Half the key's one-hour life, so a replayed key always has 30 minutes left.
+    const EPHEMERAL_KEY_BUCKET_MS = 30 * 60 * 1000;
+    const bucket = Math.floor(this.ephemeralKeyClock() / EPHEMERAL_KEY_BUCKET_MS);
     const secret = this.requireSecret();
     const headers: Record<string, string> = {
       Authorization: `Bearer ${secret}`,
-      'Stripe-Version': '2024-09-30.acacia',
+      'Stripe-Version': STRIPE_API_VERSION,
       'Content-Type': 'application/x-www-form-urlencoded',
-      'Idempotency-Key': idempotencyKey,
+      'Idempotency-Key': `${idempotencyKey}-t${bucket}`,
     };
     const body = new URLSearchParams({ customer: customerId }).toString();
     const res = await this.fetchImpl(`${STRIPE_API_BASE}/ephemeral_keys`, {
