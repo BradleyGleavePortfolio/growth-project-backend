@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import {
   SchedulingSessionLifecycleService,
@@ -168,7 +169,8 @@ export class SubCoachesService {
 
     return {
       ...summary,
-      clients,
+      // The email stands below the name on this page.
+      clients: clients.map((c) => ({ ...c, name: realNameOrEmpty(c.name, null) || 'Client' })),
       coach_profile: user.coach_profile
         ? {
             plan_tier: user.coach_profile.plan_tier,

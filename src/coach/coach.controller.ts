@@ -19,6 +19,7 @@ import { CoachService } from './coach.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { realNameOrEmpty } from '../common/person-name';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { Events } from '../analytics/events';
 import { AdminPtmService } from '../admin/ptm/admin-ptm.service';
@@ -129,12 +130,15 @@ export class CoachController {
   async getCoachRiskBoard(@Request() req: AuthedRequest, @Query() query: RiskBoardQueryDto) {
     // CF-SHARE-GATE-128: only clients who share all four kinds of logs.
     const clientIds = await this.coachService.riskBoardClientIds(req.user.id, req.user.role);
-    return this.adminPtm.getRiskBoardForCoach(req.user.id, {
+    const board = await this.adminPtm.getRiskBoardForCoach(req.user.id, {
       bucket: query.bucket,
       cursor: query.cursor,
       limit: query.limit,
       clientIds,
     });
+    // The email stands below the name on this page.
+    const data = board.data.map((r) => ({ ...r, name: realNameOrEmpty(r.name, null) || 'Client' }));
+    return { ...board, data };
   }
 
   @Post('clients/:id/archive')

@@ -14,6 +14,7 @@ import {
 import { randomInt } from 'crypto';
 import { Prisma } from '@prisma/client';
 import type { CoachPackage, InviteGrantMode } from '@prisma/client';
+import { realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { Events } from '../analytics/events';
@@ -712,7 +713,8 @@ export class InviteCodesService {
 
     return candidates.map((u) => ({
       user_id: u.id,
-      name: u.name,
+      // The email stands below the name on this page.
+      name: realNameOrEmpty(u.name, null) || 'Client',
       email: u.email,
       redeemed_at: u.redeemed_at.toISOString(),
       last_active_at: lastActiveByUser.get(u.id)?.toISOString() ?? null,
