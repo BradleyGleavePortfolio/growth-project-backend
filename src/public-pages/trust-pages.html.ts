@@ -36,7 +36,9 @@ import {
 // if any other address is published as a support contact.
 export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
 
-// Last-reviewed date for the policy text. Bump when copy changes.
+// Last-reviewed date for the policy text: the UTC day the changed text goes
+// live. If the release slips, move it first. A page carries no note about how
+// its own words were drafted (test/public-pages-legal-note.spec.ts).
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
 export const POLICY_LAST_REVIEWED = '2026-12-22';
 
@@ -62,6 +64,12 @@ export const WEARABLE_AI_NOTES_TEXT = ROMAN_HEALTH_NOTES_SENTENCE;
  */
 export const PHOTO_CHECK_ALERT_TEXT =
   'If the photo check refuses a photo or caption for self-harm, your coach gets a safety alert, and so do the coach and team who run a public space; the alert does not show the photo or caption.';
+
+// PRIVACY-WORDS-BE: the pictures the phone loads straight from someone else's
+// address (mobile src/utils/foodImages.ts, the image_url of an Open Food Facts
+// product, src/db/workoutDb.ts getExerciseImageUrl). Both privacy pages.
+export const PICTURE_HOSTS_TEXT =
+  'Unsplash, Open Food Facts and GitHub — food and exercise pictures. The app loads these pictures from them directly, so they receive your device’s IP address and device type and which picture was asked for, with no name or account details.';
 
 // Who sees community and leaderboard data (B-PRIVACY-1). Shared by /privacy
 // "Who can see your data" and /consumer-health-privacy "Categories we share".
@@ -241,14 +249,15 @@ function privacyContent(): TrustPageContent {
           'Account and contact details — your name, email address (an Apple private relay address if you choose Hide My Email with Sign in with Apple), optional phone number, account role (client or coach), the invite code you used and the coach you are connected to. Passwords are handled by our authentication provider and are never stored in plain text.',
           'Identifiers — your TGP account ID, sign-in identifiers from Supabase, Apple or Google, and your device’s push-notification token.',
           'Consultation answers — your goal and why it matters, the sex used for nutrition formulas, date of birth, height, weight and goal weight, activity level, sleep, training experience and preferences, injuries, session length, training days and time, where you train and your equipment, how you eat, foods you avoid, meals per day, tracking history and what gets in the way, and your answers to the readiness questions (heart condition, chest pain, dizziness, bone or joint problems, medication, pregnancy or another reason) with any notes you add. We also store what we work out from them: your calorie and macro targets and the training plan you are assigned. Earlier versions of your answers are kept while your account exists.',
-          'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries.',
+          'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries. From these and from how you use the app we also work out a score that helps your coach see who may need a check-in.',
+          'Meal photos — a photo you choose to keep with a food entry. You and your coach can see it.',
           'Apple Health or Health Connect data, only if you connect it — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts and distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature, with the source, time and time zone of each reading. Apple Health is on iPhone; Health Connect is on Android. The app reads this data with your permission and sends it to our servers so you and your coach can see it; it does not write data back to Apple Health or Health Connect.',
-          'Messages and community content — messages with your coach; posts, comments and reactions in the community spaces your coach runs, your space memberships and when you joined them; direct messages and voice notes if enabled; and reports and blocks you make.',
+          'Messages and community content — messages with your coach; posts, comments and reactions in the community spaces your coach runs, your space memberships and when you joined them; direct messages and voice notes; and reports and blocks you make.',
           'Community photos — the photos you post in a community space, and their captions.',
           'Roman conversations — what you write to Roman and Roman’s replies.',
           'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
           'Payments — card details are entered into Stripe’s checkout and are collected by Stripe. We receive and store payment status, amounts, currency, the package or subscription purchased, refunds, invoices, billing email, and your card brand, last four digits and expiry month. For coaches we also store Stripe payout status and amounts, the bank name and last four digits of the payout account, and AI-credit balances and spending. We never receive or store full card or bank account numbers.',
-          'Support — conversations in in-app support chat (provided by Crisp) together with your name, email, role, plan and account workspace, and emails you send us.',
+          'Support — emails you send us.',
           'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached.',
           'Food searches — the words you search for when logging food.',
         ],
@@ -272,7 +281,7 @@ function privacyContent(): TrustPageContent {
           'To power Roman and your coach’s AI drafts about you, after you agree (see “Roman and AI” below).',
           'If you coach on TGP and the feature is on: to let Roman learn your coaching methods, so he answers your clients the way you coach (see “Roman and AI” below).',
           'To send the messages you expect: account emails, reminders and push notifications.',
-          'TGP Fitness may send you plan renewal offers, which you can turn off in Settings.',
+          'TGP Fitness sends you plan renewal offers only if you said yes to them, and you can turn them off in Settings.',
           'To provide support, keep the service safe and secure, prevent abuse, moderate the community and fix problems.',
           'To understand, in aggregate, which parts of the app work and which do not.',
           'To process payments and coach payouts, and to meet legal, tax and accounting duties.',
@@ -323,7 +332,7 @@ function privacyContent(): TrustPageContent {
           'We use these providers to run the service. Each receives only what it needs for its job and processes it on our behalf. We do not sell data to them, and we do not let them use your data for their own advertising.',
         ],
         bullets: [
-          'Supabase — sign-in, database and file storage (for example voice notes, if enabled).',
+          'Supabase — sign-in, database and file storage (for example voice notes).',
           'Fly.io — hosting for our servers.',
           'Stripe — card payments, invoices and coach payouts.',
           'Anthropic — Roman and coach AI drafts, after you agree; sorting and summarising a coach’s unanswered community posts and messages for that coach, if turned on, only for members who agreed; learning a coach’s methods from that coach’s content, if turned on (see “Roman and AI”).',
@@ -331,13 +340,13 @@ function privacyContent(): TrustPageContent {
           'Perplexity — generic milestone messages, if enabled.',
           'PostHog — product analytics. Session recording is off.',
           'Sentry — crash and performance monitoring.',
-          'Crisp — in-app support chat.',
           'Resend — account and notification emails.',
           'Mux — hosting and playback of the videos coaches upload. It receives the video files, with no name, email or account details attached. When a video is uploaded or played, the device connects to Mux directly, so Mux also receives its IP address and device type.',
           'Expo, with Apple and Google push services — delivery of push notifications.',
           'Apple and Google — Sign in with Apple and Google sign-in, if you choose them.',
           'Apple Health (iPhone) and Health Connect (Android) — the on-device health stores you can choose to connect. We read from them; we do not send your TGP data to them.',
-          'USDA FoodData Central and Open Food Facts — food search. Our servers send them only the words you search for, never your name, account or health data. Search results are cached for 24 hours.',
+          'USDA FoodData Central and Open Food Facts — food search. Our servers send them only the words you search for and the code of a food you pick, never your name, account or health data. Search results are cached for 24 hours.',
+          PICTURE_HOSTS_TEXT,
         ],
         closing: [PHOTO_CHECK_ALERT_TEXT],
       },
@@ -399,7 +408,7 @@ function privacyContent(): TrustPageContent {
       {
         heading: 'Your rights and choices',
         bullets: [
-          'See and download your data — in the app (Trust & Privacy, then Request data export) or by email.',
+          'See and download your data — in the app (Trust & Privacy, then Request data export) or by email. The download leaves out picture and recording files; we send those on request.',
           'Correct your data — in the app, or by email.',
           'Delete your account or specific data — as described above.',
           'Withdraw your AI agreement — Roman and AI drafts about you stop.',
@@ -471,13 +480,13 @@ function consumerHealthContent(): TrustPageContent {
         bullets: [
           'Body and profile measurements — sex used for nutrition formulas, date of birth, height, weight, goal weight, body fat. Used to calculate your targets, choose a suitable plan and show progress.',
           'Readiness and safety answers — heart condition, chest pain, dizziness, bone or joint problems, medication, pregnancy or another reason to take care, injuries, and any notes you add. Used to adapt your training safely and, if any answer is yes, to tell your coach.',
-          'Lifestyle and nutrition — activity level, sleep, way of eating, foods you avoid, meals per day, food, macro, water and fasting logs. Used to coach your nutrition and habits.',
+          'Lifestyle and nutrition — activity level, sleep, way of eating, foods you avoid, meals per day, food, macro, water and fasting logs, and meal photos: a photo you choose to keep with a food entry. Used to coach your nutrition and habits.',
           'Fitness and training — training experience, workouts, sets, reps, load, duration, distance and workout history. Used to build and adjust your plan.',
           'Check-ins — mood, energy, sleep and notes. Used to follow how you are doing between sessions.',
           'Connected health data, only if you connect Apple Health or Health Connect — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts, distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature. Used to show your activity, recovery and sleep to you and your coach and to personalise coaching.',
-          'Health information in your words — anything health-related you write to your coach, in a community space or to Roman. Used to deliver the conversation you started.',
+          'Health information in your words — anything health-related you write to your coach, in a community space or to Roman, or put in a direct message or voice note. Used to deliver the conversation you started.',
           'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect, as part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation. Used to personalise Roman’s replies. Roman’s memory is on unless you turn it off in Settings > Privacy > Roman and AI; while it is off, Roman does not use the notes. Turning memory off or deleting a chat does not remove them; they are kept with your account and deleted when you delete your account.',
-          'Derived information — calorie and macro targets, the plan assigned to you, trends in your readings, Roman’s replies, and Roman’s notes and summaries. Used to coach you.',
+          'Derived information — calorie and macro targets, the plan assigned to you, trends in your readings, Roman’s replies, and Roman’s notes and summaries. It also includes a score that helps your coach see who may need a check-in. Used to coach you.',
         ],
         paragraphs: [],
         closing: [
@@ -491,7 +500,7 @@ function consumerHealthContent(): TrustPageContent {
           'You — your consultation answers, logs, check-ins, messages, posts and Roman conversations.',
           'Your phone’s Apple Health or Health Connect store, after you grant permission in the app.',
           'Your coach — the plan, targets and messages they create for you.',
-          'Our systems and Roman — the targets, plans, trends and replies we calculate or generate from your data.',
+          'Our systems and Roman — the targets, plans, trends, score and replies we calculate or generate from your data.',
         ],
         paragraphs: [],
       },
@@ -503,10 +512,11 @@ function consumerHealthContent(): TrustPageContent {
             crisisToldText(),
           COMMUNITY_VISIBILITY_TEXT,
           LEADERBOARD_VISIBILITY_TEXT,
-          'Service providers that process data on our behalf: Supabase (database, sign-in and file storage) and Fly.io (hosting) receive all categories; Anthropic receives the categories listed in your AI agreement to generate Roman’s replies, his short notes on your Health pages and your coach’s AI drafts and AI notes; if you keep Roman’s memory on and the feature is on, your coach’s messages to you, their private session notes about you, the guidelines and meal plans written for you and figures from your plan combined with those of at least two other clients, with names and contact details removed, so Roman can learn your coach’s methods; and, if turned on, up to 240 characters of each community post or message your coach has not yet answered, with your name, the cohort name and its age, so it can sort and summarise them for your coach (only if you allowed Roman and AI to use your information); Sentry (error monitoring) and PostHog (product analytics) may receive health details that appear in an error report or app event; Crisp (support chat) receives what you choose to tell support; Resend (email) and Expo (push notifications) receive the content of the emails and notifications we send you; Mux (video hosting and playback) receives the videos coaches upload.',
+          'Service providers that process data on our behalf: Supabase (database, sign-in and file storage) and Fly.io (hosting) receive all categories; Anthropic receives the categories listed in your AI agreement to generate Roman’s replies, his short notes on your Health pages and your coach’s AI drafts and AI notes; if you keep Roman’s memory on and the feature is on, your coach’s messages to you, their private session notes about you, the guidelines and meal plans written for you and figures from your plan combined with those of at least two other clients, with names and contact details removed, so Roman can learn your coach’s methods; and, if turned on, up to 240 characters of each community post or message your coach has not yet answered, with your name, the cohort name and its age, so it can sort and summarise them for your coach (only if you allowed Roman and AI to use your information); Sentry (error monitoring) and PostHog (product analytics) may receive health details that appear in an error report or app event; Resend (email) and Expo (push notifications) receive the content of the emails and notifications we send you; Mux (video hosting and playback) receives the videos coaches upload.',
           // FR-1187 (LS-1187 B2): a caption can be health data ("Health information in your words" above).
           'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.',
           PHOTO_CHECK_ALERT_TEXT,
+          PICTURE_HOSTS_TEXT,
           'Authorities, when the law requires it or to protect someone’s safety.',
         ],
         closing: [
@@ -520,7 +530,7 @@ function consumerHealthContent(): TrustPageContent {
           'Whoever referred you to The Growth Project never sees your account or your data.',
           'No data brokers or advertisers. We do not sell consumer health data and we do not share it for advertising.',
           'No affiliates. TGP has no affiliates that receive consumer health data.',
-          'Food search providers (USDA FoodData Central and Open Food Facts) receive only the words you search for, never your identity or health data.',
+          'Food search providers (USDA FoodData Central and Open Food Facts) receive from our servers only the words you search for and the code of a food you pick, never your identity or health data.',
         ],
         paragraphs: [],
       },
@@ -549,7 +559,7 @@ function consumerHealthContent(): TrustPageContent {
       {
         heading: 'How to make a request',
         paragraphs: [
-          `Email ${SUPPORT_EMAIL} with “Health data request” in the subject and say which right you want to use. You can also delete your account and data in the app (Settings, then Delete account) and download a copy in the app (Trust & Privacy, then Request data export).`,
+          `Email ${SUPPORT_EMAIL} with “Health data request” in the subject and say which right you want to use. You can also delete your account and data in the app (Settings, then Delete account) and download a copy in the app (Trust & Privacy, then Request data export). The download leaves out picture and recording files; we send those on request.`,
           'To protect you, we verify requests: we will ask you to write from, or confirm access to, the email address on your account, or to sign in. You never need to create a new account to make a request. If we cannot verify a request with reasonable effort, we will ask for the minimum extra information we need.',
           'Requests are free up to twice a year. If requests are clearly unfounded, excessive or repetitive, we may charge a reasonable fee or decline, and we will explain why.',
           'We respond without undue delay and within 45 days of receiving your request. If we need more time because a request is complex, we may extend that once by up to 45 more days; if so, we will tell you why within the first 45 days.',
@@ -746,7 +756,7 @@ function statusContent(): TrustPageContent {
       {
         heading: 'Current status',
         paragraphs: [
-          'As of the date below, the service is operating normally. We update this page when an incident affects more than a single customer or persists for more than a few minutes. Single-user issues are handled directly through the support channel below — they do not appear here.',
+          'As of the date above, the service is operating normally. We update this page when an incident affects more than a single customer or persists for more than a few minutes. Single-user issues are handled directly through the support channel below — they do not appear here.',
         ],
       },
       {
@@ -824,7 +834,7 @@ function baseDocument(active: TrustPage, c: TrustPageContent): string {
   section h2 { font-family: "Iowan Old Style", Georgia, serif; font-weight: 500; font-size: 22px; line-height: 1.3; margin: 0 0 12px 0; color: #1F1B16; }
   section p { font-size: 16px; line-height: 1.6; margin: 0 0 12px 0; color: #2C2C2C; }
   section ul { margin: 0 0 12px 0; padding: 0 0 0 20px; }
-  section li { font-size: 16px; line-height: 1.6; margin: 0 0 6px 0; color: #2C2C2C; }
+  section li { font-size: 16px; line-height: 1.6; margin: 0 0 6px 0; color: #2C2C2C; overflow-wrap: anywhere; }
   section p.links a { color: #2C4A36; text-decoration: underline; }
   p.footnote { margin: 40px 0 0 0; font-size: 13px; line-height: 1.55; color: #2C2C2C; font-style: italic; }
   footer.brand-footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #E8E1D4; font-size: 13px; color: #2C2C2C; display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
@@ -834,7 +844,7 @@ function baseDocument(active: TrustPage, c: TrustPageContent): string {
 <body>
 <main>
   <header class="brand">
-    <a class="wordmark" href="/">The Growth Project</a>
+    <a class="wordmark" href="/help">The Growth Project</a>
     <nav class="trust-nav">${nav}</nav>
   </header>
   <h1>${headline}</h1>

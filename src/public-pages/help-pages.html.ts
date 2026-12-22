@@ -45,7 +45,7 @@ export { SUPPORT_EMAIL } from './trust-pages.html';
 
 // Last-reviewed date for the help copy. Bump on substantive edits so the
 // freshness signal at the top of each page reflects reality.
-export const HELP_LAST_REVIEWED = '2026-10-19';
+export const HELP_LAST_REVIEWED = '2026-12-22';
 
 // Token defaults align with the staging/production hostnames described in
 // docs/help/_tokens.md. The renderer never invents values that depend on
@@ -55,7 +55,14 @@ const INVITE_BASE_URL = 'https://app.trygrowthproject.com/join';
 const STATUS_URL = 'https://app.trygrowthproject.com/status';
 
 export type HelpPage =
-  'index' | 'setup' | 'first-client' | 'tour' | 'faq' | 'support' | 'contact' | 'delete-account';
+  | 'index'
+  | 'setup'
+  | 'first-client'
+  | 'tour'
+  | 'faq'
+  | 'support'
+  | 'contact'
+  | 'delete-account';
 
 // App name (operator, 2026-10-01) and developer name for the Google Play
 // listing; the account-deletion page must name both (Play "Data deletion").
@@ -367,8 +374,7 @@ function faqContent(): HelpPageContent {
           },
           {
             question: 'Can two people share one coach account?',
-            answer:
-              'Each person should use their own account. Do not share sign-in credentials.',
+            answer: 'Each person should use their own account. Do not share sign-in credentials.',
           },
         ],
       },
@@ -377,7 +383,8 @@ function faqContent(): HelpPageContent {
         items: [
           {
             question: 'Can an invite code expire?',
-            answer: 'Invite Codes supports expiry dates and use limits. Check the code status before sharing it. A revoked, expired or fully used code needs to be replaced with an active code.',
+            answer:
+              'Invite Codes supports expiry dates and use limits. Check the code status before sharing it. A revoked, expired or fully used code needs to be replaced with an active code.',
           },
           {
             question: 'Where are client invitations?',
@@ -406,7 +413,8 @@ function faqContent(): HelpPageContent {
           },
           {
             question: 'Can a message be scheduled to send later?',
-            answer: 'Message scheduling is not available in the app. A message is sent when Send is tapped.',
+            answer:
+              'Message scheduling is not available in the app. A message is sent when Send is tapped.',
           },
           {
             question: 'What information should stay out of messages?',
@@ -625,8 +633,7 @@ function contactContent(): HelpPageContent {
         ],
       },
     ],
-    footnote:
-      `In the app, open Settings, then Support to use the in-app support chat when it is available. You can also email ${SUPPORT_EMAIL}, including when chat cannot open. There is no phone line.`,
+    footnote: `In the app, open Settings, then Support to use the in-app support chat when it is available. You can also email ${SUPPORT_EMAIL}, including when chat cannot open. There is no phone line.`,
   };
 }
 
@@ -701,7 +708,7 @@ function deleteAccountContent(): HelpPageContent {
           'Your sign-in account, name, email address and phone number',
           'Your profile, body measurements and consultation answers',
           'Food, water, fasting, weight and workout logs, check-ins and habits',
-          'Health and activity data synced from Apple Health or connected devices, and bloodwork you entered, including uploaded files',
+          'Health and activity data synced from Apple Health or connected devices, and bloodwork you entered',
           'Your conversations with Roman, the AI assistant',
           'Your messages, community posts, comments, direct messages, voice notes and reactions',
           // OPERATOR RULING (agent 160, from #1105 LEARN-FROZEN-MEDIA): a
@@ -842,7 +849,7 @@ function baseDocument(active: HelpPage, c: HelpPageContent): string {
 <body>
 <main>
   <header class="brand">
-    <a class="wordmark" href="/">The Growth Project</a>
+    <a class="wordmark" href="/help">The Growth Project</a>
     <nav class="help-nav">${nav}</nav>
   </header>
   <h1>${headline}</h1>
