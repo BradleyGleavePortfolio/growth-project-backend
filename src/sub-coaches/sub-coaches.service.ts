@@ -16,11 +16,7 @@ import { TeamService } from '../team/team.service';
 import { deleteDraftsLeftByMove } from '../coach/moved-client-drafts';
 import { SubCoachAnalyticsService } from './sub-coach-analytics.service';
 import { SubCoachInviteService } from './sub-coach-invite.service';
-import {
-  DEFAULT_MAX_CLIENTS,
-  SUB_COACH_HEAD_CAP,
-  TIER_MAX_CLIENTS,
-} from './sub-coaches.types';
+import { DEFAULT_MAX_CLIENTS, SUB_COACH_HEAD_CAP, TIER_MAX_CLIENTS } from './sub-coaches.types';
 import type {
   AcceptInviteResult,
   InvitePreviewView,
@@ -85,8 +81,7 @@ export class SubCoachesService {
     @Optional() private readonly sessions?: SchedulingSessionLifecycleService,
   ) {
     this.invites = invites ?? new SubCoachInviteService(prisma, team, sessions);
-    this.analyticsService =
-      analyticsService ?? new SubCoachAnalyticsService(prisma);
+    this.analyticsService = analyticsService ?? new SubCoachAnalyticsService(prisma);
   }
 
   // GET /sub-coaches — every non-archived sub-coach under the caller.
@@ -153,9 +148,7 @@ export class SubCoachesService {
     });
 
     const tierMap = await this.analyticsService.bulkResolveTiers([subCoachId]);
-    const assignedMap = await this.analyticsService.bulkAssignedCounts([
-      subCoachId,
-    ]);
+    const assignedMap = await this.analyticsService.bulkAssignedCounts([subCoachId]);
     const summary = this.toSummary(
       {
         id: user.id,

@@ -1473,7 +1473,14 @@ export class ProgramLibraryService {
       })
       // FU-WORKLOG-126: the inbox row alone never reached the phone; queue
       // the device push too (lock-screen copy carries no program name).
-      .then(() => notifications.sendPush({ user_id: clientId, kind: NotificationKind.WORKOUT_ASSIGNED, body, deep_link: 'tgp://workouts' }))
+      .then(() =>
+        notifications.sendPush({
+          user_id: clientId,
+          kind: NotificationKind.WORKOUT_ASSIGNED,
+          body,
+          deep_link: 'tgp://workouts',
+        }),
+      )
       .catch((e: unknown) => {
         this.logger.warn(
           `bulkAssign: push failed for client=${clientId} (assignment stands): ${(e as Error)?.message}`,
