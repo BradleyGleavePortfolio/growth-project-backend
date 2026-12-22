@@ -984,11 +984,12 @@ Editorial guard rails (enforced by `test/trust-pages.spec.ts`):
   monitoring feed is wired in, it can be embedded under the same URL
   without changing the contract published to the stores.
 - Each page carries a `Last reviewed` date so reviewers and customers
-  see freshness. Bump `POLICY_LAST_REVIEWED` in
-  `src/public-pages/trust-pages.html.ts` when copy changes.
+  see freshness: the UTC day the changed text goes live
+  (`POLICY_LAST_REVIEWED` in `src/public-pages/trust-pages.html.ts`).
 
 Changing the policy copy: edit `src/public-pages/trust-pages.html.ts` in
 a PR and set `POLICY_LAST_REVIEWED` to the UTC day the change goes live.
+If the release slips to a later day, move the date first.
 The URLs stay the same. No public page carries a note about how its own
 words were drafted or whether they need a review
 (`test/public-pages-legal-note.spec.ts`).
