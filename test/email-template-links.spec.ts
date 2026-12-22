@@ -237,7 +237,7 @@ describe('links in the emails the server sends', () => {
   it('every email leaves by one of three files, and each one is walked here', () => {
     const src = path.join(ROOT, 'src');
     const senders = sourceFiles(src)
-      .filter((f) => fs.readFileSync(f, 'utf8').includes('api.resend.com'))
+      .filter((f) => fs.readFileSync(f, 'utf8').split('api.resend.com').length > 1)
       .map((f) => path.relative(src, f).split(path.sep).join('/'));
     expect(senders.sort()).toEqual([
       'email/email.service.ts',
