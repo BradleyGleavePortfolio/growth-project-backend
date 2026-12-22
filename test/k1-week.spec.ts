@@ -252,7 +252,15 @@ describe('K1WEEK service: the zone that defines the week, and the gates', () => 
     ]);
   });
 
-  it.each(['America/Los_Angeles', 'Pacific/Honolulu', 'Asia/Tokyo', 'Pacific/Auckland', 'UTC'])(
+  // Abidjan is on UTC all year. A phone that sends "UTC" gives no zone (usableTimeZone), so Pacific applies.
+  it.each([
+    'America/Los_Angeles',
+    'Pacific/Honolulu',
+    'Asia/Tokyo',
+    'Pacific/Auckland',
+    'Africa/Abidjan',
+    'UTC',
+  ])(
     '%s: a plain Monday, Tuesday and Sunday stand on their own days, the days beside the week in theirs',
     async (tz) => {
       const { days } = await inZone(tz);
