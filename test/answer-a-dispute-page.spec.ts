@@ -217,3 +217,113 @@ describe('the page leads each case to the right step', () => {
     expect(closed).not.toContain('a won dispute restores access');
   });
 });
+
+describe('the page keeps every answer whole, because the bank takes only one', () => {
+  const text = () => read(PAGE).replace(/\s+/g, ' ');
+  /** One numbered section of the page, from its heading to the next one. */
+  const section = (n: number) => {
+    const page = read(PAGE);
+    const start = page.indexOf(`\n## ${n}. `);
+    const next = page.indexOf('\n## ', start + 1);
+    return page.slice(start, next < 0 ? undefined : next).replace(/\s+/g, ' ');
+  };
+
+  it('a payment refunded in part: the reader still gets to the coach and the proof', () => {
+    expect(section(2)).toMatch(/\bpart\b/);
+    expect(section(2)).toMatch(/section(s 3 and)? 4|proof from the coach|the coach's proof/i);
+  });
+
+  it.each<[string, () => string, RegExp]>([
+    [
+      'only all of it refunded goes straight to the answer; after a part, one answer holds the refund and the proof',
+      () => section(2),
+      /All of it: go to section 5\. - Only a part: go on\. The refund proves only that part\.[^-]*coach's proof[^-]*one answer/,
+    ],
+    [
+      "the client's other payments are looked at, and a client who paid twice is sent to the money alerts page",
+      () => section(2),
+      /Search Stripe for the client's email\..*the client's other payments too\..*Paid twice for one package.*\(money-alerts\.md#a-client-paid-twice\)/,
+    ],
+    [
+      'paid twice, money of either one refunded: not accepted, that refund goes with the proof',
+      () => section(2),
+      /Money of either one was refunded: do not accept\. That refund is proof\. Go on, and send it with the coach's proof/,
+    ],
+    [
+      'paid twice, nothing refunded: accepted, or an inquiry refunded, and never the other payment too',
+      () => section(2),
+      /never refund the other payment too: .*Nothing was refunded: the client is right\. Accept the dispute, or refund an inquiry in full/,
+    ],
+    [
+      'no alert: a second sale or the next month of a plan is not taken for paid twice',
+      () => section(2),
+      /a second sale or the next month of a plan: ask the coach/,
+    ],
+    [
+      'the coach is written to once the client is known, in section 3',
+      () => section(3),
+      /Find the client:.*Write to the coach now\. Name the client, the amount and the day/,
+    ],
+    [
+      'never became a plan: the amount and the day decide too, not only the name',
+      () => section(3),
+      /never became a plan.*Disputed, no row fits this payment, by name or by amount and day\. The name can differ:.*A plan that repeats shows the day it was bought/,
+    ],
+    [
+      'accepted on a plan that repeats and never started: its subscription is canceled with no refund',
+      () => section(3),
+      /accept it\..*\*\*It repeats:\*\*[^*]*cancel its subscription in Stripe too, at once and with no refund/,
+    ],
+    [
+      'an inquiry is refunded in the Dashboard, where the plan never started and at the accept button',
+      () => `${section(3)}${section(5)}`,
+      /Refund the payment in full in the Dashboard.*For an inquiry, refund the payment in full in the Dashboard instead/,
+    ],
+    [
+      'an inquiry closed in our favor and the client still cannot get in: engineering is told',
+      () => section(6),
+      /still cannot get in after an inquiry closed in our favor, tell engineering/,
+    ],
+    [
+      'lost after a part was refunded: the reader looks at what the bank gave back',
+      () => section(6),
+      /\*\*Lost:\*\*[^*]*If a part was refunded before, Stripe can still give that part back/,
+    ],
+    [
+      'control, already on the page: a refund that failed or was canceled does not count',
+      () => section(2),
+      /No refund, or one that failed or was canceled:\*\* go on\./,
+    ],
+    [
+      'control, already on the page: not sure and no time to ask means answer, not accept',
+      () => text(),
+      /accept it\. Not sure, and no time to ask\? Do not accept\. Answer\./,
+    ],
+    [
+      'control, already on the page: at the accept button an inquiry is refunded in full instead',
+      () => section(5),
+      /\*\*Accept dispute\*\* only when.*For an inquiry, refund the payment in full/,
+    ],
+  ])('%s', (_case, where, words) => {
+    expect(where()).toMatch(words);
+  });
+
+  it('the check for a payment that never became a plan stands before the wait of a day, also when time is short', () => {
+    const check = text().indexOf('never became a plan,**');
+    expect(check).toBeGreaterThan(text().indexOf('## 3. '));
+    expect(check).toBeLessThan(text().indexOf('## 4. '));
+    expect(check).toBeLessThan(text().indexOf('nothing has arrived after a day'));
+    expect(text()).toMatch(/Less than two days left:\*\*[^*]*Do sections 2 and 3 now/);
+  });
+
+  it('the heading it links to exists, and the alert has the words the server sends', () => {
+    expect(text()).toContain('"one-time package paid twice"');
+    expect(read('src/checkout/close-other-attempts.ts')).toContain("'one-time package paid twice'");
+    expect(read('docs/runbooks/money-alerts.md')).toMatch(/^## A client paid twice$/m);
+  });
+
+  it('it stays short, and names nothing from the code', () => {
+    expect(read(PAGE).trimEnd().split('\n').length).toBeLessThanOrEqual(108);
+    expect(read(PAGE)).not.toMatch(/`|src\/|settlement record/);
+  });
+});
