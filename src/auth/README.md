@@ -20,16 +20,16 @@ hierarchy. Every authenticated request in the API passes through this module.
 
 ## Key files
 
-| File | What it owns |
-|---|---|
+| File                 | What it owns                                                                                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `auth.controller.ts` | `/auth/*` HTTP surface — register, login, Google, signup-with-code, become-coach, select-role, attach-invite-code, signup-policy, validate-invite-code, forgot-password, me |
-| `auth.service.ts` | Supabase admin/anon client wiring; signup, login, Google linkage, role selection, invite-code redemption transaction |
-| `auth.guard.ts` | `JwtAuthGuard` — registered globally as `APP_GUARD`. Verifies the bearer token, attaches the DB user to `req.user`, and fires the `app_open` PTM signal (dedup-gated). |
-| `jwks.service.ts` | `JwksVerifierService` — `jose.createRemoteJWKSet` against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`; ES256 + issuer/audience pinning |
-| `roles.guard.ts` | `RolesGuard` — reads `@Roles(...)` and matches against `req.user.role`; OWNER bypasses everything |
-| `coach.guard.ts` | Legacy guard widened in Phase 1B so OWNER passes through every coach route |
-| `auth.dto.ts` | Class-validator DTOs for every body the controller accepts |
-| `auth-request.ts` | `AuthedRequest` type — the shape the guards put on `req` |
+| `auth.service.ts`    | Supabase admin/anon client wiring; signup, login, Google linkage, role selection, invite-code redemption transaction                                                        |
+| `auth.guard.ts`      | `JwtAuthGuard` — registered globally as `APP_GUARD`. Verifies the bearer token, attaches the DB user to `req.user`, and fires the `app_open` PTM signal (dedup-gated).      |
+| `jwks.service.ts`    | `JwksVerifierService` — `jose.createRemoteJWKSet` against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`; ES256 + issuer/audience pinning                                  |
+| `roles.guard.ts`     | `RolesGuard` — reads `@Roles(...)` and matches against `req.user.role`; OWNER bypasses everything                                                                           |
+| `coach.guard.ts`     | Legacy guard widened in Phase 1B so OWNER passes through every coach route                                                                                                  |
+| `auth.dto.ts`        | Class-validator DTOs for every body the controller accepts                                                                                                                  |
+| `auth-request.ts`    | `AuthedRequest` type — the shape the guards put on `req`                                                                                                                    |
 
 ## Request / data flow
 
@@ -65,6 +65,33 @@ hierarchy. Every authenticated request in the API passes through this module.
    `metadata.via=self_service_become_coach`, and OWNERs are still refused.
    The gate is intentionally fail-closed — a misconfigured deploy that
    drops the env var keeps the hole shut.
+
+## Sign-in answers
+
+`POST /auth/login`, `POST /auth/google` and `POST /auth/apple` answer the
+same `user`: `{ id, email, name, role, coach_id, profile }`. `profile` is
+the user's saved `UserProfile` row, or `null` when there is none (a new
+account, or a client who has not saved setup yet). The app reads
+`profile.onboardingCompleted` to know that a returning client already
+finished setup, so a sign-in with Google or Apple does not start the setup
+questions again (SIGNIN-PROFILE-BE). Google and Apple read the profile once,
+after the last write to the user row (create, link, invite attach).
+`GET /auth/me` answers the same `profile`, plus `subscription_tier`.
+
+- `/auth/google` answers `access_token` (the caller's own Supabase session
+  token, echoed back); `/auth/apple` answers a new Supabase session
+  (`access_token`, `refresh_token`). Both answer `is_new_user` and
+  `invite_attached`, plus `invite_attach_error`, `invite_grant` and
+  `invite_join` when they apply.
+- `create_account` (Google only): `/auth/google` with `create_account: false`
+  signs an existing account in as usual plus `account_exists: true`. When no
+  account matches, it answers only `access_token`, `is_new_user: false` and
+  `account_exists: false`, with no `user`, and writes nothing. Omitted,
+  `true` and `null` create the account as before. `/auth/apple` refuses the
+  field (400).
+- `provider_account_check` (Google only): `GET /auth/signup-policy` answers
+  `provider_account_check: true` to say that `/auth/google` takes
+  `create_account`. `/auth/apple` does not.
 
 ## app_open PTM signal
 
@@ -163,13 +190,13 @@ gates pass. Deleted accounts never produce a signal.
 
 ## Environment variables
 
-| Var | Required | Purpose |
-|---|---|---|
-| `SUPABASE_URL` | yes | Source of the JWKS endpoint and admin SDK base URL. Also pinned as the token issuer. |
-| `SUPABASE_ANON_KEY` | yes | Supabase publishable key (`sb_publishable_…`, Project Settings > API Keys; not the legacy anon JWT) — used for `signInWithPassword`, `signUp`, and `resetPasswordForEmail`. |
-| `SUPABASE_SERVICE_ROLE_KEY` | yes | Supabase secret key (`sb_secret_…`, Project Settings > API Keys; not the legacy service_role JWT) — admin SDK key, used by the Google handler to call `auth.getUser(token)` and resolve the Supabase user. |
-| `SUPABASE_REDIRECT_URL` | yes | Email-confirm deep link target (e.g. `tgp://verified`). |
-| `COACH_CODE_GATE_ENABLED` | optional | When `true`, `/auth/signup-with-code` requires a coach invite code. `/auth/signup-policy` reflects this via `invite_code_required` (canonical), `coach_code_required` (deprecated alias) and `require_invite_code` (legacy name the shipped mobile build reads) so mobile can hide/show the field. The policy also carries `google_signin_enabled` / `apple_signin_enabled` booleans mirroring `providers`. |
+| Var                         | Required | Purpose                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SUPABASE_URL`              | yes      | Source of the JWKS endpoint and admin SDK base URL. Also pinned as the token issuer.                                                                                                                                                                                                                                                                                                                        |
+| `SUPABASE_ANON_KEY`         | yes      | Supabase publishable key (`sb_publishable_…`, Project Settings > API Keys; not the legacy anon JWT) — used for `signInWithPassword`, `signUp`, and `resetPasswordForEmail`.                                                                                                                                                                                                                                 |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes      | Supabase secret key (`sb_secret_…`, Project Settings > API Keys; not the legacy service_role JWT) — admin SDK key, used by the Google handler to call `auth.getUser(token)` and resolve the Supabase user.                                                                                                                                                                                                  |
+| `SUPABASE_REDIRECT_URL`     | yes      | Email-confirm deep link target (e.g. `tgp://verified`).                                                                                                                                                                                                                                                                                                                                                     |
+| `COACH_CODE_GATE_ENABLED`   | optional | When `true`, `/auth/signup-with-code` requires a coach invite code. `/auth/signup-policy` reflects this via `invite_code_required` (canonical), `coach_code_required` (deprecated alias) and `require_invite_code` (legacy name the shipped mobile build reads) so mobile can hide/show the field. The policy also carries `google_signin_enabled` / `apple_signin_enabled` booleans mirroring `providers`. |
 
 `/auth/signup-policy` also exposes the invite-code format spec
 (`invite_code.min_length`, `max_length`, `prefix`) so the mobile client
@@ -211,7 +238,7 @@ honoured **only** on the branch that inserts a brand-new `User` row
   round-trip.
 - `coach` runs one transaction: `User.role='coach', coach_id=null`
   (forced), `CoachSubscription` upsert `{tier:'free', status:'active',
-  update:{}}` (same as `becomeCoach`; never overwrites a row), a
+update:{}}` (same as `becomeCoach`; never overwrites a row), a
   `CoachProfile` with a fresh `TGP-` invite code, **and** the
   `user.role_changed` audit row (`AuditService.writeTx`, actor = target,
   `actor_role = null`, `metadata.via='signup_role_choice'`, request IP /
@@ -247,7 +274,7 @@ honoured **only** on the branch that inserts a brand-new `User` row
     `/auth/extension/login`) **as a client with no coach**, but only if it
     carries a **server-minted** register marker
     `user_metadata.tgp_signup_attempt = <nonce>.<HMAC-SHA256(service-role
-    key, canonical email)>` (the nonce only makes each request's marker
+key, canonical email)>` (the nonce only makes each request's marker
     unique); `user_metadata` is writable through the
     anon `signUp`, so an unauthenticated marker would not prove the identity
     came from `/auth/register`. Without the key nothing verifies and
@@ -280,7 +307,7 @@ honoured **only** on the branch that inserts a brand-new `User` row
   windows (`AUTH_LOGIN_PER_MIN` 60, `AUTH_LOGIN_PER_HOUR` 200) plus a
   **per-account failure lock**: `AUTH_LOGIN_ACCOUNT_FAILURES` (default 10)
   failed passwords for one email within 15 min lock that email for 15 min
-  from any IP — the lock is checked *before* the password, so even the right
+  from any IP — the lock is checked _before_ the password, so even the right
   password is refused while locked. Only that account's own success clears
   its counter. The lock covers **every** password sign-in endpoint
   (`/auth/login` and `/auth/extension/login` share one counter per account):
@@ -304,7 +331,7 @@ honoured **only** on the branch that inserts a brand-new `User` row
 - `/auth/signup-with-code` always creates a client; `intended_role: 'coach'`
   is refused with `400 { error: 'intended_role_not_allowed_with_invite_code' }`
   when a code is present and `400 { error:
-  'coach_signup_requires_register_endpoint' }` when it is not. The first
+'coach_signup_requires_register_endpoint' }` when it is not. The first
   code is also returned when google/apple receive both `invite_code`
   and `intended_role: 'coach'` (checked before any provider round-trip).
 - `/auth/become-coach` and `/auth/select-role` are unchanged for students.
@@ -324,7 +351,7 @@ honoured **only** on the branch that inserts a brand-new `User` row
 - Supabase user exists but has no row in `User` (rare; created out-of-band)
   → `/auth/me` and the guard both return 401 `User not found`.
 - Google token replay: rejected as `Google auth failed — token is not from
-  Google`.
+Google`.
 - Invite-code race lost in the transaction: the second caller gets
   `Invalid or expired invite code` — the redemption is atomic.
 - Misconfigured `SUPABASE_URL` → `JwksVerifierService.onModuleInit` throws
@@ -334,13 +361,13 @@ honoured **only** on the branch that inserts a brand-new `User` row
 
 ## Tests
 
-| File | Covers |
-|---|---|
-| `test/auth.service.spec.ts` | Signup, login, Google linkage, role selection, invite-code redemption (happy path + races + revoked/expired) |
-| `test/auth-guard-deletion-lockout.spec.ts` | GDPR lifecycle gate: scheduled-for-deletion lockout, scrubbed-user lockout, healthy users pass through |
-| `test/auth-guard-age-gate.spec.ts` | AGEGATE16: every way a client account is made is refused until a date of birth of 16 or older is on file; confirmed clients, coaches and owners unchanged; opted-out routes answer; sign-out's push-token clear answers and the rest of `/users` stays refused (FIXAGE2 R5); only the caller's own profile is read |
-| `test/age-gate-dunning-chain.spec.ts` | FIXAGE2 R8: the real age gate then the real payment lock for a locked client not yet 16+-confirmed: the date-of-birth-only save passes, every other profile write stays locked, recovery opens once confirmed |
-| `test/ptm-app-open-dedup.spec.ts` | app_open emit on first request, 4-hour dedup window, re-emit after window expiry, no emit for deleted users, overflow pruning |
+| File                                       | Covers                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/auth.service.spec.ts`                | Signup, login, Google linkage, role selection, invite-code redemption (happy path + races + revoked/expired)                                                                                                                                                                                                       |
+| `test/auth-guard-deletion-lockout.spec.ts` | GDPR lifecycle gate: scheduled-for-deletion lockout, scrubbed-user lockout, healthy users pass through                                                                                                                                                                                                             |
+| `test/auth-guard-age-gate.spec.ts`         | AGEGATE16: every way a client account is made is refused until a date of birth of 16 or older is on file; confirmed clients, coaches and owners unchanged; opted-out routes answer; sign-out's push-token clear answers and the rest of `/users` stays refused (FIXAGE2 R5); only the caller's own profile is read |
+| `test/age-gate-dunning-chain.spec.ts`      | FIXAGE2 R8: the real age gate then the real payment lock for a locked client not yet 16+-confirmed: the date-of-birth-only save passes, every other profile write stays locked, recovery opens once confirmed                                                                                                      |
+| `test/ptm-app-open-dedup.spec.ts`          | app_open emit on first request, 4-hour dedup window, re-emit after window expiry, no emit for deleted users, overflow pruning                                                                                                                                                                                      |
 
 The DTO mass-assignment guard (`test/dto-mass-assignment.spec.ts`) covers
 `whitelist + forbidNonWhitelisted` over every DTO including the auth DTOs.
@@ -364,11 +391,11 @@ The DTO mass-assignment guard (`test/dto-mass-assignment.spec.ts`) covers
 
 ### Role taxonomy
 
-| Role | Who it represents | Hierarchy position |
-|---|---|---|
-| `owner` | Platform administrator (Bradley or ops team) | Highest — passes every role check automatically |
-| `coach` | Fitness coach on the platform | Middle — can access coach + student routes |
-| `student` | Client / athlete | Base — can only access their own data |
+| Role      | Who it represents                            | Hierarchy position                              |
+| --------- | -------------------------------------------- | ----------------------------------------------- |
+| `owner`   | Platform administrator (Bradley or ops team) | Highest — passes every role check automatically |
+| `coach`   | Fitness coach on the platform                | Middle — can access coach + student routes      |
+| `student` | Client / athlete                             | Base — can only access their own data           |
 
 **OWNER bypass:** `RolesGuard` grants pass-through for every `owner` user regardless of the required roles on a route. A coach-only route is reachable by an owner; a student-only route is reachable by all three.
 
@@ -376,12 +403,12 @@ The DTO mass-assignment guard (`test/dto-mass-assignment.spec.ts`) covers
 
 Every route handler MUST have one of:
 
-| Decorator | When to use |
-|---|---|
-| `@Roles('student')` | Data is scoped to `req.user.id`. All three roles can access (student, coach, owner). |
-| `@Roles('coach')` | Action requires a coach or owner (roster management, dashboards, nudges to clients). |
-| `@Roles('owner')` | Admin-only action (promote users, view platform metrics, run GDPR scrub). |
-| `@Public()` | Endpoint must be reachable without a JWT (health checks, auth endpoints, landing pages, Stripe webhooks). |
+| Decorator           | When to use                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@Roles('student')` | Data is scoped to `req.user.id`. All three roles can access (student, coach, owner).                      |
+| `@Roles('coach')`   | Action requires a coach or owner (roster management, dashboards, nudges to clients).                      |
+| `@Roles('owner')`   | Admin-only action (promote users, view platform metrics, run GDPR scrub).                                 |
+| `@Public()`         | Endpoint must be reachable without a JWT (health checks, auth endpoints, landing pages, Stripe webhooks). |
 
 A missing decorator is caught at build time by `test/roles-enforced.spec.ts` — the test fails CI with the exact route name.
 
@@ -412,16 +439,16 @@ Bound to: the authenticated user's id — cross-user replay is rejected.
 
 **Endpoints requiring re-auth (Phase 10):**
 
-| Endpoint | Reason |
-|---|---|
+| Endpoint                   | Reason                                                        |
+| -------------------------- | ------------------------------------------------------------- |
 | `DELETE /users/me/account` | Irreversible; confirms the user means to delete their account |
 
 **Planned (see follow-ups):**
 
-| Endpoint | Reason |
-|---|---|
+| Endpoint                        | Reason                                  |
+| ------------------------------- | --------------------------------------- |
 | `POST /admin/users/:id/promote` | Role change — privilege escalation risk |
-| `POST /admin/gdpr/scrub` | Irreversible data destruction |
+| `POST /admin/gdpr/scrub`        | Irreversible data destruction           |
 
 ### RolesEnforced meta-test
 
@@ -441,32 +468,32 @@ Verified by `test/cross-tenant-isolation.spec.ts`.
 
 ### New env vars (Phase 10)
 
-| Var | Required | Default | Purpose |
-|---|---|---|---|
-| `RECENT_AUTH_SECRET` | yes (for RecentAuthGuard routes) | — | HMAC signing secret. Generate: `openssl rand -hex 32`. |
-| `RECENT_AUTH_TTL_MS` | no | 300000 | Token validity window in ms (5 min). |
-| `GOOGLE_CLIENT_ID` | no | — | Google OAuth client ID(s) — required for Google recent-auth token verification. Omit to disable Google re-auth. |
-| `GOOGLE_CLIENT_IDS` | no | — | Google OAuth client ID(s) — required for Google recent-auth token verification. Omit to disable Google re-auth. Comma-separated; supersedes `GOOGLE_CLIENT_ID` when both are set. |
+| Var                  | Required                         | Default | Purpose                                                                                                                                                                           |
+| -------------------- | -------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RECENT_AUTH_SECRET` | yes (for RecentAuthGuard routes) | —       | HMAC signing secret. Generate: `openssl rand -hex 32`.                                                                                                                            |
+| `RECENT_AUTH_TTL_MS` | no                               | 300000  | Token validity window in ms (5 min).                                                                                                                                              |
+| `GOOGLE_CLIENT_ID`   | no                               | —       | Google OAuth client ID(s) — required for Google recent-auth token verification. Omit to disable Google re-auth.                                                                   |
+| `GOOGLE_CLIENT_IDS`  | no                               | —       | Google OAuth client ID(s) — required for Google recent-auth token verification. Omit to disable Google re-auth. Comma-separated; supersedes `GOOGLE_CLIENT_ID` when both are set. |
 
 When neither `GOOGLE_CLIENT_ID` nor `GOOGLE_CLIENT_IDS` is set, `/auth/signup-policy` omits `'google'` from `providers` and the `provider=google` branch of `POST /auth/recent-auth-token` rejects every token with a generic 401. Boot is not blocked; the env-validation summary logs a single named warning so operators can correlate the symptom with the missing config.
 
 ### New files (Phase 10)
 
-| File | Purpose |
-|---|---|
-| `src/auth/recent-auth.guard.ts` | `RecentAuthGuard` + `issueRecentAuthToken()` helper |
-| `test/recent-auth.guard.spec.ts` | Unit tests: positive + 5 negative paths |
-| `test/roles-enforced.spec.ts` | Meta-test: every route has @Roles or @Public |
-| `test/cross-tenant-isolation.spec.ts` | Service-layer scoping assertions |
-| `docs/security/role-gating.md` | Per-route role table (full audit) |
+| File                                  | Purpose                                             |
+| ------------------------------------- | --------------------------------------------------- |
+| `src/auth/recent-auth.guard.ts`       | `RecentAuthGuard` + `issueRecentAuthToken()` helper |
+| `test/recent-auth.guard.spec.ts`      | Unit tests: positive + 5 negative paths             |
+| `test/roles-enforced.spec.ts`         | Meta-test: every route has @Roles or @Public        |
+| `test/cross-tenant-isolation.spec.ts` | Service-layer scoping assertions                    |
+| `docs/security/role-gating.md`        | Per-route role table (full audit)                   |
 
 ### Tests (Phase 10 additions)
 
-| File | Covers |
-|---|---|
-| `test/recent-auth.guard.spec.ts` | Missing secret → 403; missing header → 401; malformed token → 401; expired → 401; wrong user → 403; tampered HMAC → 401; valid token → pass; `issueRecentAuthToken` helper round-trip |
-| `test/roles-enforced.spec.ts` | Every route has a decorator or is in the allowlist; ungated routes fail CI with exact route name |
-| `test/cross-tenant-isolation.spec.ts` | WeightService, WaterService, FastingService scope queries to the requesting user only |
+| File                                  | Covers                                                                                                                                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/recent-auth.guard.spec.ts`      | Missing secret → 403; missing header → 401; malformed token → 401; expired → 401; wrong user → 403; tampered HMAC → 401; valid token → pass; `issueRecentAuthToken` helper round-trip |
+| `test/roles-enforced.spec.ts`         | Every route has a decorator or is in the allowlist; ungated routes fail CI with exact route name                                                                                      |
+| `test/cross-tenant-isolation.spec.ts` | WeightService, WaterService, FastingService scope queries to the requesting user only                                                                                                 |
 
 ### Future work (Phase 10)
 
