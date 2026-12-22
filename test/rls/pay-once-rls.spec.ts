@@ -133,10 +133,9 @@ function stripeDouble() {
       who.id,
     );
   const hosted = (who: Person) => post('/v1/checkout/sessions', { package_id: ONCE.id }, who.id);
-  const joinOf = (token: string) => `/v1/packages/public/join/${token}/checkout`;
-  const join = joinOf(ONCE.token);
-  const form = (email: string, buyer_token?: string, token = ONCE.token) =>
-    post(joinOf(token), {
+  const join = `/v1/packages/public/join/${ONCE.token}/checkout`;
+  const form = (email: string, buyer_token?: string) =>
+    post(join, {
       ...{ guest_name: 'Ann Lee', guest_phone: '+14155550100', guest_email: email },
       ...{ idempotency_key: randomUUID(), buyer_token },
     });
@@ -453,7 +452,10 @@ function stripeDouble() {
   it('d8b the web form in two tabs, before there is an account: the first payment closes the second tab, and the form of another package stays open', async () => {
     const email = `new-${randomUUID()}@example.test`;
     const [first, second] = [await form(email), await form(email)];
-    const elsewhere = await form(email, undefined, OTHER.token);
+    const elsewhere = await post(`/v1/packages/public/join/${OTHER.token}/checkout`, {
+      ...{ guest_name: 'Ann Lee', guest_phone: '+14155550100', guest_email: email },
+      idempotency_key: randomUUID(),
+    });
     expect(step(second)).toBe('started | 3 / 0');
     pays(first.payment_intent_id);
     await confirmed(first.payment_intent_id);
