@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { ConnectAccount } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma.service';
 import { requireConnectOnboardingUrls } from './connect-onboarding-urls';
 import { StripeConnectApiError, StripeConnectApiService } from './stripe-connect-api.service';
@@ -95,12 +96,12 @@ export class ConnectService {
     // OR-1221-K1: a disconnected coach ("Connect Stripe again") gets a new
     // Express account first; the link is for the row's current account.
     const account = row.deauthorized_at ? await this.reconnectWithNewAccount(row) : row;
-    // Idempotency key bucketed per coach + connected account + 5-minute window
-    // so retried RPC calls (mobile flaky network) reuse the same Stripe row.
-    // Stripe account_links expire in ~5 min so a fresh bucket every 5 min keeps
-    // the user out of the "expired link" trap when they retry after a delay.
-    const fiveMinBucket = Math.floor(Date.now() / (5 * 60 * 1000));
-    const idempotencyKey = `account_link:${coachUserId}:${account.stripe_account_id}:${fiveMinBucket}`;
+    // GET-PAID-LINK-BE: a new key for every ask, so every ask gets a new link.
+    // A Stripe account link opens once and expires within minutes, and Stripe
+    // answers a repeated key with its saved first answer: a key shared by two
+    // asks hands the coach a link that is already used up. The key is made here,
+    // once per ask, so a repeat of the same HTTP request keeps it.
+    const idempotencyKey = `account_link:${coachUserId}:${account.stripe_account_id}:${randomUUID()}`;
     const link = await this.stripeConnect.createAccountLink({
       account: account.stripe_account_id,
       refreshUrl,

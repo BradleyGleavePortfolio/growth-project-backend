@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   CoachConnectService,
@@ -48,8 +44,9 @@ const PROVIDER_TIMEOUT_MS = 10_000;
 // existing surface returns plus an adapter-side correlation token.
 //
 // NOTE: `correlation_key` is NOT the Stripe Idempotency-Key. The real
-// Idempotency-Key is owned by the untouched /coach/connect/* delegate
-// (account_link:<id>:<5min-bucket>) and is never passed through this adapter
+// Idempotency-Key is made by ConnectService.createOnboardingLink, new for every
+// ask (account_link:<coach>:<account>:<random uuid>), so each call here gets its
+// own link; it is never passed through this adapter
 // (the delegate signature accepts only coachUserId — append-only R71). This
 // token is a deterministic adapter-side correlator for grouping retries of a
 // given (coach, context) pair; do not assume Stripe ever saw it.
@@ -117,10 +114,7 @@ export class TalentConnectAdapter {
   // on what "onboarded" means. A coach is onboarded once Stripe reports both
   // charges_enabled and payouts_enabled — matching the long-standing read-time
   // derivation. Static + pure so callers needn't construct an adapter instance.
-  static deriveOnboarded(flags: {
-    charges_enabled: boolean;
-    payouts_enabled: boolean;
-  }): boolean {
+  static deriveOnboarded(flags: { charges_enabled: boolean; payouts_enabled: boolean }): boolean {
     return flags.charges_enabled && flags.payouts_enabled;
   }
 
@@ -128,10 +122,7 @@ export class TalentConnectAdapter {
   // normalise every failure into a safe envelope. The client only ever sees
   // PAYMENTS_PROVIDER_* / CONNECT_ONBOARDING_UNAVAILABLE; the underlying cause
   // (which can name env vars or PII) is logged server-side only.
-  private async withProviderEnvelope<T>(
-    op: string,
-    call: () => Promise<T>,
-  ): Promise<T> {
+  private async withProviderEnvelope<T>(op: string, call: () => Promise<T>): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
     try {
@@ -155,36 +146,21 @@ export class TalentConnectAdapter {
         reject(new ProviderTimeoutError());
         return;
       }
-      signal.addEventListener(
-        'abort',
-        () => reject(new ProviderTimeoutError()),
-        { once: true },
-      );
+      signal.addEventListener('abort', () => reject(new ProviderTimeoutError()), { once: true });
     });
   }
 
-  private toProviderEnvelope(
-    op: string,
-    err: unknown,
-  ): ServiceUnavailableException {
+  private toProviderEnvelope(op: string, err: unknown): ServiceUnavailableException {
     if (err instanceof ProviderTimeoutError) {
-      this.logger.error(
-        `Talent Connect ${op} timed out after ${PROVIDER_TIMEOUT_MS}ms`,
-      );
-      return new ServiceUnavailableException(
-        TalentConnectErrorCode.PAYMENTS_PROVIDER_TIMEOUT,
-      );
+      this.logger.error(`Talent Connect ${op} timed out after ${PROVIDER_TIMEOUT_MS}ms`);
+      return new ServiceUnavailableException(TalentConnectErrorCode.PAYMENTS_PROVIDER_TIMEOUT);
     }
     if (this.isConnectUnavailable(err)) {
       this.logServerError(op, 'unavailable', err);
-      return new ServiceUnavailableException(
-        TalentConnectErrorCode.CONNECT_ONBOARDING_UNAVAILABLE,
-      );
+      return new ServiceUnavailableException(TalentConnectErrorCode.CONNECT_ONBOARDING_UNAVAILABLE);
     }
     this.logServerError(op, 'failed', err);
-    return new ServiceUnavailableException(
-      TalentConnectErrorCode.PAYMENTS_PROVIDER_ERROR,
-    );
+    return new ServiceUnavailableException(TalentConnectErrorCode.PAYMENTS_PROVIDER_ERROR);
   }
 
   // Server-side error logging with a generated correlation id. The error
@@ -210,7 +186,7 @@ export class TalentConnectAdapter {
       typeof response === 'string'
         ? response
         : ((response as { error?: unknown; message?: unknown }).error ??
-            (response as { message?: unknown }).message);
+          (response as { message?: unknown }).message);
     return (
       code === TalentConnectErrorCode.CONNECT_NOT_CONFIGURED ||
       code === TalentConnectErrorCode.CONNECT_ONBOARDING_UNAVAILABLE
