@@ -16,7 +16,10 @@ import { renderHelpPage } from '../src/public-pages/help-pages.html';
 import { TRIAGE_CATEGORIES } from '../src/community/ai-triage/triage-output.schema';
 import buildInboxTriagePrompt from '../src/community/ai-triage/prompts/inbox-triage.prompt';
 import { renderDownloadPage, renderSignupPage } from '../src/public-pages/public-pages.html';
-import { FEATURE_ROMAN_CRISIS_ALERT_ENV, ROMAN_CRISIS_TOLD_SENTENCE } from '../src/roman/roman.feature';
+import {
+  FEATURE_ROMAN_CRISIS_ALERT_ENV,
+  ROMAN_CRISIS_TOLD_SENTENCE,
+} from '../src/roman/roman.feature';
 import { contrastOnPaper } from './_fixtures/css-contrast';
 
 const ALL_TRUST_PAGES: TrustPage[] = ['privacy', 'consumer-health', 'terms', 'security', 'status'];
@@ -363,39 +366,46 @@ describe('Privacy Policy accuracy (/privacy)', () => {
     else process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = savedCrisisSwitch;
   });
 
-  it.each([false, true])('describes Roman’s memory: on within the Roman permission, chats and logs, off switch, survives chat deletion, crisis switch on: %s', (switchOn) => {
-    if (switchOn) process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
-    else delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-    const text = visibleText(renderTrustPage('privacy'));
-    expect(text).not.toContain(
-      'Only your own data is used — never another client’s, and never your coach’s private notes about you.',
-    );
-    expect(text).toContain(
-      'With Roman’s memory off, only your own data is used — never another client’s, and never your coach’s private notes about you.',
-    );
-    // With the crisis switch on, the approved sentence follows the exception, once, inside this paragraph.
-    const crisisSentence = switchOn ? ` ${ROMAN_CRISIS_TOLD_SENTENCE}` : '';
-    expect(text).toContain(
-      'Roman’s memory is part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation, and it is on unless you turn it off. Roman keeps notes and summaries about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, to personalise his replies. Roman may also learn your coach’s methods, including from your coach’s private session notes, and information about your training may help with that without identifying you. Roman never quotes those notes or shows you another client’s information. Your coach never sees your conversations with Roman or his notes about you. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
-        crisisSentence +
-        ' You can turn Roman’s memory off at any time in Settings > Privacy > Roman and AI; Roman then stops using his notes until you turn it back on. Turning memory off, withdrawing the AI agreement or deleting a chat does not delete the notes: they are kept with your account and deleted when you delete your account.',
-    );
-    expect(text).toContain('food, water and habit logs, workouts and workout history, check-ins, bookings,');
-    expect(text).toContain(
-      'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
-    );
-    expect(text).toContain(
-      'Deleting a chat removes its messages but not Roman’s notes; deleting your account removes them.',
-    );
-    expect(text).toContain(
-      'Roman’s notes and summaries — kept with your account until you delete it, including while Roman’s memory is off; deleting a chat does not remove them.',
-    );
-    expect(POLICY_LAST_REVIEWED >= '2026-10-07').toBe(true);
-  });
+  it.each([false, true])(
+    'describes Roman’s memory: on within the Roman permission, chats and logs, off switch, survives chat deletion, crisis switch on: %s',
+    (switchOn) => {
+      if (switchOn) process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
+      else delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
+      const text = visibleText(renderTrustPage('privacy'));
+      expect(text).not.toContain(
+        'Only your own data is used — never another client’s, and never your coach’s private notes about you.',
+      );
+      expect(text).toContain(
+        'With Roman’s memory off, only your own data is used — never another client’s, and never your coach’s private notes about you.',
+      );
+      // With the crisis switch on, the approved sentence follows the exception, once, inside this paragraph.
+      const crisisSentence = switchOn ? ` ${ROMAN_CRISIS_TOLD_SENTENCE}` : '';
+      expect(text).toContain(
+        'Roman’s memory is part of the Roman permission the app asks for when you first open Roman or, in some versions of the app, in a second box at the start of the consultation, and it is on unless you turn it off. Roman keeps notes and summaries about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, to personalise his replies. Roman may also learn your coach’s methods, including from your coach’s private session notes, and information about your training may help with that without identifying you. Roman never quotes those notes or shows you another client’s information. Your coach never sees your conversations with Roman or his notes about you. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
+          crisisSentence +
+          ' You can turn Roman’s memory off at any time in Settings > Privacy > Roman and AI; Roman then stops using his notes until you turn it back on. Turning memory off, withdrawing the AI agreement or deleting a chat does not delete the notes: they are kept with your account and deleted when you delete your account.',
+      );
+      expect(text).toContain(
+        'food, water and habit logs, workouts and workout history, check-ins, bookings,',
+      );
+      expect(text).toContain(
+        'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
+      );
+      expect(text).toContain(
+        'Deleting a chat removes its messages but not Roman’s notes; deleting your account removes them.',
+      );
+      expect(text).toContain(
+        'Roman’s notes and summaries — kept with your account until you delete it, including while Roman’s memory is off; deleting a chat does not remove them.',
+      );
+      expect(POLICY_LAST_REVIEWED >= '2026-10-07').toBe(true);
+    },
+  );
 
   it('no policy offers a separate way to delete Roman’s notes (owner 11:46 10-07)', () => {
     for (const slug of ['privacy', 'consumer-health'] as const) {
-      expect(visibleText(renderTrustPage(slug))).not.toMatch(/and delete (his|the) notes|deleting the notes in/);
+      expect(visibleText(renderTrustPage(slug))).not.toMatch(
+        /and delete (his|the) notes|deleting the notes in/,
+      );
     }
   });
 
@@ -445,14 +455,18 @@ describe('Privacy Policy accuracy (/privacy)', () => {
   it('says nothing about a diagnostic quiz or income questions', () => {
     const pages: TrustPage[] = ['privacy', 'consumer-health', 'terms', 'security', 'status'];
     for (const page of pages) {
-      expect(visibleText(renderTrustPage(page))).not.toMatch(/quiz|income|diagnostic (test|assessment|questionnaire)/i);
+      expect(visibleText(renderTrustPage(page))).not.toMatch(
+        /quiz|income|diagnostic (test|assessment|questionnaire)/i,
+      );
     }
   });
 
   // Sol B-611-2: deletion keeps more than payment records; say exactly what.
   it('deletion retention names every category kept, not only payment records', () => {
     expect(text).not.toMatch(/We keep only the payment records the law requires\./);
-    expect(text).toContain('We keep only what we must: the payment records the law requires; security and audit logs;');
+    expect(text).toContain(
+      'We keep only what we must: the payment records the law requires; security and audit logs;',
+    );
     expect(text).toContain('one deletion record with a random reference, the date and the result');
     // Sol B-611-2 (round 5): three different periods, never one combined
     // 30-day promise. #608 keeps the tombstone User row (no expiry), keeps the
@@ -532,7 +546,9 @@ describe('Roman learns a coach\u2019s method: privacy, health-data policy and te
   });
 
   it('terms licence covers AI processing of coach content for Roman, not only hosting and display', () => {
-    expect(terms).not.toContain('licence to host and display it as required to operate the service.');
+    expect(terms).not.toContain(
+      'licence to host and display it as required to operate the service.',
+    );
     expect(terms).toContain(
       'Coaching content you create remains yours; you grant The Growth Project a limited licence to host, display and process it as required to operate the service, including, when the feature is on, processing by its AI provider, Anthropic, so that Roman can learn your coaching methods and answer your clients the way you coach (see the Privacy Policy).',
     );
