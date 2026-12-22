@@ -162,7 +162,8 @@ export class MessagingInboxService {
     query: { cursor?: string; limit?: number; filter?: InboxFilter },
   ): Promise<InboxResponse> {
     const { threadCoachId, clientIds } = await this.coachScope(coachId);
-    if (clientIds.length === 0) return { items: [], next_cursor: null, total_unread: 0, closed_client_ids: [] };
+    if (clientIds.length === 0)
+      return { items: [], next_cursor: null, total_unread: 0, closed_client_ids: [] };
     // 10-23 "Dissapear" (LO-872 B1): the phone also leaves these clients out
     // of "Start a conversation"; unblock takes them off the list.
     const blocked = (await this.messaging.blockSets(coachId)).hidden;
@@ -189,7 +190,8 @@ export class MessagingInboxService {
        WHERE m."coach_id" = ${threadCoachId}
          AND m."client_id" = ANY(${clientIds}::text[])
        ORDER BY m."client_id", ${readableFirst} m."created_at" DESC, m."id" DESC`);
-    if (last.length === 0) return { items: [], next_cursor: null, total_unread: 0, closed_client_ids };
+    if (last.length === 0)
+      return { items: [], next_cursor: null, total_unread: 0, closed_client_ids };
 
     const ids = last.map((r) => r.client_id);
     const [unread, users, states] = await Promise.all([
@@ -210,35 +212,37 @@ export class MessagingInboxService {
     // 10-23 "Dissapear": a chat in a block either way leaves the list (no
     // row, no name, no unread); unblock brings it back. A direct open still
     // answers closed (thread GET header, send/edit/pin 403).
-    const ranked: Ranked[] = last.filter((row) => !blocked.has(row.client_id)).map((row) => {
-      const state = stateBy.get(row.client_id);
-      const muted = !!state?.muted_until && state.muted_until.getTime() > now;
-      const pinnedAt = state?.pinned_at ?? null;
-      const view: InboxThreadView = {
-        thread_id: row.client_id,
-        kind: 'coach_client',
-        coach_id: threadCoachId,
-        client_id: row.client_id,
-        counterpart: {
-          user_id: row.client_id,
-          display_name: names.get(row.client_id)?.trim() || 'Client',
-        },
-        last_message:
-          row.sender_id !== null && blocked.has(row.sender_id)
-            ? null
-            : this.lastMessageView(row, coachId),
-        unread_count: unread.by_client[row.client_id] ?? 0,
-        muted,
-        muted_until: muted && state?.muted_until ? state.muted_until.toISOString() : null,
-        pinned: pinnedAt !== null,
-        blocked_by_me: false,
-        closed: false,
-        last_activity_at: row.created_at.toISOString(),
-      };
-      return pinnedAt
-        ? { group: 0, at: pinnedAt.getTime(), id: row.client_id, view }
-        : { group: 1, at: row.created_at.getTime(), id: row.client_id, view };
-    });
+    const ranked: Ranked[] = last
+      .filter((row) => !blocked.has(row.client_id))
+      .map((row) => {
+        const state = stateBy.get(row.client_id);
+        const muted = !!state?.muted_until && state.muted_until.getTime() > now;
+        const pinnedAt = state?.pinned_at ?? null;
+        const view: InboxThreadView = {
+          thread_id: row.client_id,
+          kind: 'coach_client',
+          coach_id: threadCoachId,
+          client_id: row.client_id,
+          counterpart: {
+            user_id: row.client_id,
+            display_name: names.get(row.client_id)?.trim() || 'Client',
+          },
+          last_message:
+            row.sender_id !== null && blocked.has(row.sender_id)
+              ? null
+              : this.lastMessageView(row, coachId),
+          unread_count: unread.by_client[row.client_id] ?? 0,
+          muted,
+          muted_until: muted && state?.muted_until ? state.muted_until.toISOString() : null,
+          pinned: pinnedAt !== null,
+          blocked_by_me: false,
+          closed: false,
+          last_activity_at: row.created_at.toISOString(),
+        };
+        return pinnedAt
+          ? { group: 0, at: pinnedAt.getTime(), id: row.client_id, view }
+          : { group: 1, at: row.created_at.getTime(), id: row.client_id, view };
+      });
     return { ...this.page(ranked, query, unread.total), closed_client_ids };
   }
 
@@ -330,9 +334,7 @@ export class MessagingInboxService {
       }),
     ]);
     const row =
-      newest && newest.sender_id !== null && blockedList.includes(newest.sender_id)
-        ? null
-        : newest;
+      newest && newest.sender_id !== null && blockedList.includes(newest.sender_id) ? null : newest;
     const muted = !!state?.muted_until && state.muted_until.getTime() > Date.now();
     // A coach thread exists for every coached client, even before the first
     // message, so the inbox always offers a way to start the conversation.

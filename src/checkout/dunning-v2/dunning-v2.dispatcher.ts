@@ -61,7 +61,12 @@ function phase2SurfaceForCopyKey(copyKey: string): SurfaceKey | undefined {
 
 /** One transport of a step's notice (S-DUNNING-R3 outbox channel). */
 export type DunningChannel =
-  'client_push' | 'client_email' | 'client_blocker' | 'coach_alert' | 'coach_push' | 'coach_email';
+  | 'client_push'
+  | 'client_email'
+  | 'client_blocker'
+  | 'coach_alert'
+  | 'coach_push'
+  | 'coach_email';
 
 export type ChannelStatus = 'sent' | 'skipped' | 'failed';
 
@@ -234,11 +239,18 @@ export class DunningV2Dispatcher {
     // client's zone when sent in quiet hours, and a replay of the same
     // cycle step is never posted twice (dedupe key). FR-1192R2: it keeps its
     // cycle, so a reminder that waited is not sent once that cycle ended.
-    const res = await this.notifications.pushToUser(ctx.clientUserId, 'Payment', body, data, undefined, {
-      kind: NotificationKind.DUNNING_BLOCKER,
-      dedupeKey: `dunning_v2:${ctx.dunningStateId}${this.cyclePart(ctx)}:push:${ctx.stepIndex}`,
-      dunning: this.cycleRef(ctx),
-    });
+    const res = await this.notifications.pushToUser(
+      ctx.clientUserId,
+      'Payment',
+      body,
+      data,
+      undefined,
+      {
+        kind: NotificationKind.DUNNING_BLOCKER,
+        dedupeKey: `dunning_v2:${ctx.dunningStateId}${this.cyclePart(ctx)}:push:${ctx.stepIndex}`,
+        dunning: this.cycleRef(ctx),
+      },
+    );
     // A transport that returns no verdict (legacy stubs) counts as sent.
     if (typeof res === 'object' && res !== null && res.delivered === false) {
       if (res.code === 'no-token') return { status: 'skipped', error: 'push_no_token' };

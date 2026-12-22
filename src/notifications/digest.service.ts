@@ -115,7 +115,9 @@ export class DigestService {
 
     if (this._digestEnabled('EMAIL_DIGEST_CLIENT_ENABLED')) {
       const clients = await this._activeClientsWithEmailDigest();
-      this.logger.log(`client weekly digest: ${clients.length} eligible users, window=${windowDate}`);
+      this.logger.log(
+        `client weekly digest: ${clients.length} eligible users, window=${windowDate}`,
+      );
       for (const client of clients) {
         await this._sendClientDigest(client, 'weekly_client', windowDate, 'weekly');
       }
@@ -123,7 +125,9 @@ export class DigestService {
 
     if (this._digestEnabled('EMAIL_DIGEST_COACH_ENABLED')) {
       const coaches = await this._activeCoachesWithEmailDigest();
-      this.logger.log(`coach weekly digest: ${coaches.length} eligible coaches, window=${windowDate}`);
+      this.logger.log(
+        `coach weekly digest: ${coaches.length} eligible coaches, window=${windowDate}`,
+      );
       for (const coach of coaches) {
         await this._sendCoachDigest(coach, 'weekly_coach', windowDate, 'weekly');
       }
@@ -138,11 +142,7 @@ export class DigestService {
     windowDate: string,
     type: 'daily' | 'weekly',
   ): Promise<void> {
-    const logId = await this.notifications.claimDigestWindow(
-      client.id,
-      digestKind,
-      windowDate,
-    );
+    const logId = await this.notifications.claimDigestWindow(client.id, digestKind, windowDate);
     if (!logId) {
       this.logger.debug(
         `client digest already sent: user=${client.id} kind=${digestKind} window=${windowDate}`,
@@ -162,12 +162,19 @@ export class DigestService {
 
       // B-DIGEST-127: links go to routes this backend serves (never APP_URL).
       const links = this._links(client.id);
-      await this._send(client.id, client.email, subject, templateKey, {
-        ...data,
-        openAppUrl: links.openAppUrl,
-        unsubscribeUrl: links.unsubscribeUrl,
-        currentYear: new Date().getFullYear().toString(),
-      }, links.headers);
+      await this._send(
+        client.id,
+        client.email,
+        subject,
+        templateKey,
+        {
+          ...data,
+          openAppUrl: links.openAppUrl,
+          unsubscribeUrl: links.unsubscribeUrl,
+          currentYear: new Date().getFullYear().toString(),
+        },
+        links.headers,
+      );
 
       // CF-NOTIF-DIGEST-128 (FW-NOTIF U6): no inbox row for a client digest.
       // The "has been sent to <email>" row left the bell at 1 after every
@@ -189,11 +196,7 @@ export class DigestService {
     windowDate: string,
     type: 'daily' | 'weekly',
   ): Promise<void> {
-    const logId = await this.notifications.claimDigestWindow(
-      coach.id,
-      digestKind,
-      windowDate,
-    );
+    const logId = await this.notifications.claimDigestWindow(coach.id, digestKind, windowDate);
     if (!logId) {
       this.logger.debug(
         `coach digest already sent: user=${coach.id} kind=${digestKind} window=${windowDate}`,
@@ -204,9 +207,10 @@ export class DigestService {
     try {
       const data = await this._buildCoachDigestData(coach.id, type);
       const templateKey = type === 'weekly' ? 'digest-coach-weekly' : 'digest-coach';
-      const needCount = type === 'weekly'
-        ? (data.needingAttention?.length ?? 0)
-        : (data.rosterStats?.needingReview ?? 0);
+      const needCount =
+        type === 'weekly'
+          ? (data.needingAttention?.length ?? 0)
+          : (data.rosterStats?.needingReview ?? 0);
 
       const subject =
         type === 'weekly'
@@ -219,12 +223,19 @@ export class DigestService {
 
       // B-DIGEST-127: links go to routes this backend serves (never CONSOLE_URL).
       const links = this._links(coach.id);
-      await this._send(coach.id, coach.email, subject, templateKey, {
-        ...data,
-        openAppUrl: links.openAppUrl,
-        unsubscribeUrl: links.unsubscribeUrl,
-        currentYear: new Date().getFullYear().toString(),
-      }, links.headers);
+      await this._send(
+        coach.id,
+        coach.email,
+        subject,
+        templateKey,
+        {
+          ...data,
+          openAppUrl: links.openAppUrl,
+          unsubscribeUrl: links.unsubscribeUrl,
+          currentYear: new Date().getFullYear().toString(),
+        },
+        links.headers,
+      );
 
       await this.notifications.createNotification({
         user_id: coach.id,
@@ -315,7 +326,10 @@ export class DigestService {
     return {
       date: this._formatDate(now),
       checkins: [
-        { label: 'Check-ins in the last 7 days', value: `${checkinsCount} of ${DIGEST_WINDOW_DAYS}` },
+        {
+          label: 'Check-ins in the last 7 days',
+          value: `${checkinsCount} of ${DIGEST_WINDOW_DAYS}`,
+        },
         {
           label: 'Current check-in streak',
           value: `${streaks.current} day${streaks.current !== 1 ? 's' : ''}`,
@@ -344,7 +358,10 @@ export class DigestService {
     // Check-in numbers cover only the clients this coach coaches now (not the
     // coach stamped on each check-in) who share "Check-ins and habits".
     const sharing = await coachSharingCheck(this.consent, this.prisma, coachId);
-    const sharedIds = await sharing(ConsentScope.FITNESS_HABITS_PROGRESS, clients.map((c) => c.id));
+    const sharedIds = await sharing(
+      ConsentScope.FITNESS_HABITS_PROGRESS,
+      clients.map((c) => c.id),
+    );
     const shared = { user_id: { in: sharedIds } };
 
     // Check-ins today.
@@ -394,8 +411,7 @@ export class DigestService {
         ? Math.round((weeklyCheckinsCount / (sharedIds.length * 7)) * 100)
         : 0;
 
-    const needCheckin =
-      _type === 'weekly' ? missedClients.length : 0;
+    const needCheckin = _type === 'weekly' ? missedClients.length : 0;
 
     return {
       date: this._formatDate(now),
@@ -591,12 +607,7 @@ export class DigestService {
 
   private _loadTemplates(): void {
     const dir = path.join(__dirname, 'templates');
-    const names = [
-      'digest-client',
-      'digest-coach',
-      'digest-client-weekly',
-      'digest-coach-weekly',
-    ];
+    const names = ['digest-client', 'digest-coach', 'digest-client-weekly', 'digest-coach-weekly'];
     for (const name of names) {
       const filePath = path.join(dir, `${name}.hbs`);
       if (fs.existsSync(filePath)) {
