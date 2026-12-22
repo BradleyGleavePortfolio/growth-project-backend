@@ -11,6 +11,7 @@
 import type { PlanExerciseUnit } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import { findSeedByName } from '../../exercise-library/seed-catalog';
 import { dateOnly } from '../context/roman-client-context.service';
 
 export const EXERCISE_HISTORY_LIMITS = Object.freeze({
@@ -94,15 +95,15 @@ export function romanExerciseSession(row: ExerciseSetRow) {
 }
 
 /**
- * First-vs-last change per exercise name, never mixing two exercises one
- * search matched ("bench" -> Bench Press, Incline Bench Press), nor a timed
- * hold ('seconds') with any other session. `sessions` oldest first; an
+ * First-vs-last change per exercise (a row of our list under any of its
+ * names, else the name), never mixing two exercises one search matched
+ * ("bench" -> Bench Press, Incline Bench Press), nor a timed hold ('seconds') with any other session. `sessions` oldest first; an
  * exercise logged once has no change. unit: the one its sessions share, else null.
  */
 export function exerciseChanges(sessions: readonly RomanExerciseSession[]) {
   const groups = new Map<string, RomanExerciseSession[]>();
   for (const s of sessions) {
-    const k = `${s.unit === 'seconds' ? 's' : 'n'} ${s.exercise.toLowerCase().replace(/\s+/g, ' ')}`;
+    const k = `${s.unit === 'seconds' ? 's' : 'n'} ${findSeedByName(s.exercise)?.id ?? s.exercise.toLowerCase().replace(/\s+/g, ' ')}`;
     groups.set(k, [...(groups.get(k) ?? []), s]);
   }
   type N = number | null | undefined;
