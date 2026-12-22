@@ -7,6 +7,7 @@ import { weightIfShared } from '../consent/coach-sharing-gate';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
+import { plannedDay } from '../workout/planned-day';
 import { clientWeek } from './client-week';
 import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
 
@@ -603,6 +604,9 @@ export class CoachService {
    * a sub-coach with an open delegation), else 404, so a former or another
    * coach reads nothing; the Workouts switch off returns shared: false and no
    * rows. Every assignment counts, whoever made it: history follows the client.
+   * COACH-WEEK-DAY-BE: a row's day is the day it was planned for (plannedDay). A
+   * plain date is saved at 00:00 UTC, up to half a day before the client's own
+   * midnight, so the read takes a day more on both sides and keeps the week's days.
    */
   async getClientWeek(
     coachId: string,
@@ -639,9 +643,16 @@ export class CoachService {
       now,
       zone ?? (await resolveRecipientTimeZone(this.prisma, coachId)) ?? 'America/Los_Angeles',
     );
+    const nextMonday = week.dayOf(week.to);
     const rows = shared
       ? await this.prisma.clientWorkoutAssignment.findMany({
-          where: { client_id: clientId, scheduled_for: { gte: week.from, lt: week.to } },
+          where: {
+            client_id: clientId,
+            scheduled_for: {
+              gte: new Date(week.from.getTime() - 86_400_000),
+              lt: new Date(week.to.getTime() + 86_400_000),
+            },
+          },
           select: { id: true, scheduled_for: true, completed_at: true, skipped_at: true },
           orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
         })
@@ -650,7 +661,11 @@ export class CoachService {
       week_start: week.start,
       today: week.today,
       shared,
-      assignments: rows.map((r) => ({ ...r, day: week.dayOf(r.scheduled_for) })),
+      // Read by moment, then id; the sort by day keeps that order within a day.
+      assignments: rows
+        .map((r) => ({ ...r, day: plannedDay(r.scheduled_for, week.dayOf) }))
+        .filter((r) => r.day >= week.start && r.day < nextMonday)
+        .sort((a, b) => a.day.localeCompare(b.day)),
     };
   }
 
