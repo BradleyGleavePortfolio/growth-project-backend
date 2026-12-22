@@ -282,13 +282,14 @@ async function openWebPayments(
 
 /**
  * Close the other open payments of a one-time purchase that was just recorded paid. Never throws.
- * Right after a payment Stripe waits for our answer, so there the first unread payment ends the
- * close and the sweep does the rest.
+ * Right after a payment Stripe waits for our answer, so there no next one is started after 10
+ * seconds, nor after the first that Stripe cannot read; a failed close alone does not end it. The
+ * sweep does the rest. One that has started is finished: three calls at most, 10 seconds each.
  */
 export async function closeOtherAttempts(
   deps: Deps,
   paid: ClientPurchase,
-  pass: Pass = { outageAfter: 1, unread: 0 },
+  pass: Pass = { deadlineAt: Date.now() + 10_000, outageAfter: 1, unread: 0 },
 ): Promise<void> {
   if (paid.status !== 'paid' || paid.billing_type !== 'one_time') return;
   if (paid.stripe_subscription_id || !(paid.amount_cents > 0)) return;
