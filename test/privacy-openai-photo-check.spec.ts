@@ -50,6 +50,7 @@ describe('PERM-W5: the Privacy Policy names OpenAI for the photo check', () => {
     expect(names).toEqual([
       'Supabase',
       'Fly.io',
+      'Upstash',
       'Stripe',
       'Anthropic',
       'OpenAI',

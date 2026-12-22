@@ -112,7 +112,7 @@ describe('row 4: one-to-one chats and voice notes are on for everyone', () => {
         'Health information in your words',
       ),
     ).toEqual([
-      'Health information in your words — anything health-related you write to your coach, in a community space or to Roman, or put in a direct message or voice note. Used to deliver the conversation you started.',
+      'Health information in your words — anything health-related you write to your coach, in a community space or to Roman, put in a direct message or voice note, or show in a photo you post in Community. Used to deliver the conversation you started.',
     ]);
   });
 
@@ -163,7 +163,7 @@ it('row 8: the delete-account page does not speak of uploaded blood test files',
 
 describe('row 9: the download leaves out picture and recording files', () => {
   const SENT =
-    ' The download leaves out picture and recording files and some records, such as payments, bookings and space memberships. We send those on request. Messages you received in the chat with your coach are marked as left out, and direct messages other members sent you are not in it.';
+    ' The download leaves out picture and recording files and some records, such as payments, bookings and space memberships. We send those on request; wait for them before you delete your account. Messages you received in a coaching chat are marked as left out, and direct messages other members sent you are not in it.';
   it.each<[Policy, string, string]>([
     [
       'privacy',
@@ -263,10 +263,14 @@ describe('fix round 1', () => {
       'the posts, comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces.',
     );
     expect(line).toContain(
-      'You can delete your own posts, photos, voice notes and shared wins, and you can block another member',
+      'Messages sent directly to your coach are not group messages. Members of a space, and the coach who runs it, can also hear the voice notes you leave there. A direct message can be read by you and the person you send it to.',
     );
-    expect(line).toContain(
-      'Messages sent directly to your coach are not group messages. Members of a space can also hear the voice notes you leave there. A direct message can be read by you and the person you send it to. If someone reports a message or a voice note, your coach and the TGP team can read or hear it.',
+    const text = lines(page, heading).join(' ');
+    expect(text).toContain(
+      'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member',
+    );
+    expect(text).toContain(
+      'If someone reports a message or a voice note, your coach and the TGP team can read or hear it.',
     );
   });
 
@@ -314,7 +318,7 @@ describe('fix round 1', () => {
 
   it('item 9: the health page counts what is said or shown, and says it comes from the person', () => {
     expect(lines('consumer-health', 'What counts as consumer health data')[0]).toContain(
-      'food and fitness logs, meal photos, sleep and heart-rate readings, and anything about your health that you choose to write or say in a message, post, voice note or Roman conversation.',
+      'food and fitness logs, meal photos, sleep and heart-rate readings, and anything about your health that you choose to write, say or show in a message, post, photo, voice note or Roman conversation.',
     );
     expect(lines('consumer-health', 'Where it comes from')).toContain(
       'You — your consultation answers, logs, check-ins, messages, posts, photos, voice notes and Roman conversations.',
@@ -329,13 +333,14 @@ describe('fix round 1', () => {
 
   it('item 12: the Terms page credits Open Food Facts, with its licences', () => {
     expect(lines('terms', 'Food data')[0]).toBe(
-      'Some of the food data and product photos in the app come from Open Food Facts. The data is made available under the Open Database License (ODbL), and the photos under a Creative Commons Attribution-ShareAlike licence (CC BY-SA).',
+      'Some of the food data and product photos in the app come from Open Food Facts. The data is made available under the Open Database License (ODbL), its individual contents under the Database Contents License (DbCL), and the photos under a Creative Commons Attribution-ShareAlike licence (CC BY-SA).',
     );
     const html = renderTrustPage('terms');
     // The addresses Open Food Facts names on its own terms page (read 2026-12-22).
     for (const href of [
       'https://world.openfoodfacts.org',
       'https://opendatacommons.org/licenses/odbl/1.0/',
+      'https://opendatacommons.org/licenses/dbcl/1.0/',
       'https://creativecommons.org/licenses/by-sa/3.0/deed.en',
     ])
       expect(html).toContain(`<a href="${href}">`);
