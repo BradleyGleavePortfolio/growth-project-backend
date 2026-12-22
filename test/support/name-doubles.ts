@@ -18,6 +18,18 @@ function selected(row: unknown, select: unknown): unknown {
   );
 }
 
+/** The row with each relation an `include` names cut to the columns that asks for. */
+function included(row: unknown, include: object): unknown {
+  if (Array.isArray(row)) return row.map((r) => included(r, include));
+  if (!row || typeof row !== 'object') return row;
+  const from = new Map(Object.entries(row));
+  const relations = Object.entries(include).filter(([key]) => from.has(key));
+  return {
+    ...row,
+    ...Object.fromEntries(relations.map(([key, r]) => [key, selected(from.get(key), r.select)])),
+  };
+}
+
 /**
  * A Prisma double: the reads named here answer as given (only the columns selected), any other
  * finds nothing. `raw` answers $queryRaw.
@@ -30,8 +42,9 @@ export function db(given: Record<string, Record<string, Call>>, raw: Call = () =
   const reading =
     (read: Call): Call =>
     async (...args) => {
-      const [q] = args as Array<{ select?: unknown } | undefined>;
-      return selected(await read(...args), q?.select);
+      const [q] = args as Array<{ select?: unknown; include?: object } | undefined>;
+      const row = await read(...args);
+      return q?.include ? included(row, q.include) : selected(row, q?.select);
     };
   return new Proxy(given, {
     get: (_t, model: string) =>

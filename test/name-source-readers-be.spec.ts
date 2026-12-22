@@ -117,7 +117,8 @@ async function joiningAndBooking(name: string) {
     coach,
     client: person(name),
   };
-  const view = toSessionView(stub(session), stub({ id: 'co1', role: 'coach' }), AT);
+  // As the client reads it; what the coach reads is in name-coach-words-be.spec.ts.
+  const view = toSessionView(stub(session), stub({ id: 'cl1', role: 'student' }), AT);
   const page = make(InviteLandingService).renderValid(
     stub({ code: 'TGP-ABC', coach_name: name, deep_link_url: 'x', app_store_url: 'x', nonce: 'n' }),
   );

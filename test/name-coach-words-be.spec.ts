@@ -25,6 +25,7 @@ import { DigestService } from '../src/notifications/digest.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { lockScreenCopy } from '../src/notifications/push/lock-screen-copy';
 import { PtmRecomputeService } from '../src/ptm/ptm-recompute.service';
+import { SchedulingService } from '../src/scheduling/scheduling.service';
 import { findMany } from './support/money-read-double';
 import { AT, db, EMAIL, make, person, pick, stub, users } from './support/name-doubles';
 import { StatefulPrisma } from './support/stateful-prisma';
@@ -126,6 +127,20 @@ async function inbox(name: string, clientIds = ['cl1']) {
     },
   );
   return (await service.inboxForCoach('co1', {})).items.map((i) => i.counterpart.display_name);
+}
+
+/** One booking with co1, as `actor` reads it in the list of bookings. */
+async function booking(name: string, actor: object = { id: 'co1', role: 'coach' }) {
+  const row = {
+    ...{ id: 'b1', coach_id: 'co1', client_id: 'cl1', status: 'scheduled', video_url: null },
+    ...{ start_at: AT, end_at: AT, coach: person('Pat Lee'), client: person(name) },
+  };
+  const service = make(
+    SchedulingService,
+    db({ coachingSession: { findMany: async () => [row] } }),
+    {},
+  );
+  return (await service.listSessionsForActor(stub(actor), {}))[0].client_name;
 }
 
 const noConfig = { get: () => undefined };
@@ -282,6 +297,7 @@ const PLACES: Array<[string, (name: string) => Promise<unknown>, (n: string) => 
   ["the home's wins", screen('homeWin'), same],
   ['the risk alert', riskAlert, (n) => `${n} crossed into the red risk band (90%).`],
   ['the inbox, GET /coach/inbox', (name) => inbox(name), (n) => [n]],
+  ['a booking and a booking request', (name) => booking(name), same],
   ['the missed payment notice', (n) => wordsOf(n, false, 'coachRow'), (n) => [n]],
   ['the missed payment mail', (n) => wordsOf(n, false, 'coachMail'), (n) => [n, n]],
   ['the dispute notice', (n) => wordsOf(n, true, 'coachRow'), (n) => [n]],
@@ -443,6 +459,14 @@ describe("NAME-SOURCE-BE, who never reads the client's email", () => {
 
   it("another coach: a head coach reads no name on an assistant coach's sale", async () => {
     expect(await recovery('', 'sub1')).toBeNull();
+  });
+
+  it.each([
+    ['the client in it', { id: 'cl1', role: 'student' }],
+    ['someone who is not its coach', { id: 'own1', role: 'owner' }],
+  ])('a booking, read by %s', async (_who, actor) => {
+    for (const name of NO_NAME) expect(await booking(name, actor)).toBeNull();
+    expect(await booking('Sam Lee', actor)).toBe('Sam Lee');
   });
 
   it('an assistant coach without that client: the inbox', async () => {
