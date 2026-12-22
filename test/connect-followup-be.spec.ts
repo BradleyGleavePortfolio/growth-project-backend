@@ -33,7 +33,9 @@ const OLD = 'acct_1OldClosedAccount';
 const NEW = 'acct_1NewExpressAccount';
 const KEPT = 'acct_1KeptAccount';
 const DISCONNECTED_AT = new Date('2026-12-20T10:00:00Z');
-const LINK_KEY = (account: string) => new RegExp(`^account_link:${COACH}:${account}:\\d+$`);
+// GET-PAID-LINK-BE: a random v4 UUID per ask (it was a five-minute time bucket).
+const UUID_V4 = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+const LINK_KEY = (account: string) => new RegExp(`^account_link:${COACH}:${account}:${UUID_V4}$`);
 const RECONNECT_LINE = `createOnboardingLink: code=CONNECT_RECONNECTED_NEW_ACCOUNT coach=${COACH} old=${OLD} new=${NEW}`;
 
 const REQUIREMENTS_NEW = {
