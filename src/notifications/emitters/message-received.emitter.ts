@@ -41,7 +41,15 @@ export class MessageReceivedEmitter {
         user_id: recipientUserId,
         kind: NotificationKind.MESSAGE_RECEIVED,
         body,
-        payload: { senderName: payload.senderName, threadId: payload.threadId },
+        payload: {
+          senderName: payload.senderName,
+          threadId: payload.threadId,
+          // ACCOUNT-DATA-BE: the sender's id, so the deletion of their account finds
+          // this row. A client's own message already names them by its thread.
+          ...(payload.senderId && payload.senderId !== payload.threadId
+            ? { senderId: payload.senderId }
+            : {}),
+        },
         deep_link: deepLink,
         channel: 'inapp',
       });
@@ -56,7 +64,9 @@ export class MessageReceivedEmitter {
         // COACH-ROW-CHAT-BE (owner 203-D4): the thread is the client, so a
         // recipient who is not the thread's client is that client's coach;
         // their push names the client by the link's own id (never a name).
-        ...(payload.threadId && payload.threadId !== recipientUserId ? { tap_client_id: payload.threadId } : {}),
+        ...(payload.threadId && payload.threadId !== recipientUserId
+          ? { tap_client_id: payload.threadId }
+          : {}),
         ...(payload.senderId
           ? {
               context: {

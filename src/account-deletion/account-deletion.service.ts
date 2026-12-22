@@ -18,6 +18,7 @@ import {
   AppleTokenRevocationService,
 } from './apple-token-revocation.service';
 import { executeErasureManifest } from './account-deletion.manifest';
+import { eraseFromOthersNotifications, eraseOldMessageNotices } from './others-notifications';
 import { deleteDraftsLeftByMove } from '../coach/moved-client-drafts';
 import {
   TOMBSTONE_AUTH_PREFIX,
@@ -105,6 +106,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** The finalize cron runs once a day, so completion can lag eligibility by up to a day. */
 const FINALIZE_WINDOW_MS = DAY_MS;
 const FINALIZE_TX_TIMEOUT_MS = 120_000;
+/** The nightly run looks for late notifications about this many accounts, the last deleted first. */
+const NIGHTLY_SWEEP_ACCOUNTS = 100;
 // Re-exported for existing importers; defined with the completion receipt.
 export { TOMBSTONE_AUTH_PREFIX };
 
@@ -143,7 +146,12 @@ export interface AdminDeleteOptions {
 }
 
 export type FinalizeSkipReason =
-  'not_found' | 'locked' | 'already_deleted' | 'cancelled' | 'not_due' | 'rescheduled';
+  | 'not_found'
+  | 'locked'
+  | 'already_deleted'
+  | 'cancelled'
+  | 'not_due'
+  | 'rescheduled';
 
 export type AuthIdentityOutcome = 'removed' | 'pending' | 'none';
 
@@ -273,9 +281,16 @@ export class AccountDeletionService {
    * is_active; package create, publish and reactivate and every checkout also read the coach,
    * packages/coach-selling.ts); a cancel puts back on sale exactly the packages this took off.
    */
-  private async setSelling(client: Prisma.TransactionClient, userId: string, closedAt: Date | null) {
+  private async setSelling(
+    client: Prisma.TransactionClient,
+    userId: string,
+    closedAt: Date | null,
+  ) {
     const args: Prisma.CoachPackageUpdateManyArgs = closedAt
-      ? { where: { coach_id: userId, is_active: true }, data: { is_active: false, closed_for_deletion_at: closedAt } }
+      ? {
+          where: { coach_id: userId, is_active: true },
+          data: { is_active: false, closed_for_deletion_at: closedAt },
+        }
       : {
           where: { coach_id: userId, closed_for_deletion_at: { not: null } },
           data: { is_active: true, closed_for_deletion_at: null },
@@ -680,6 +695,8 @@ export class AccountDeletionService {
       }
     }
 
+    await this.sweepOthersNotifications();
+
     // Retry auth-identity removal for tombstones whose Supabase delete failed.
     const pendingAuth = await this.prisma.user.findMany({
       where: {
@@ -822,6 +839,12 @@ export class AccountDeletionService {
           });
         }
 
+        // 1c. ACCOUNT-DATA-BE: what other people's notifications say about this
+        //     person, while the name and the rows that link them still exist.
+        const othersRows =
+          (await eraseOldMessageNotices(tx, userId)) +
+          (await eraseFromOthersNotifications(tx, [userId]));
+
         // 2. Tombstone. Runs before the manifest because it clears User-row
         //    FKs (default payout method) to rows the manifest deletes.
         //    supabase_id is kept until the auth identity is gone.
@@ -860,8 +883,12 @@ export class AccountDeletionService {
           tombstoneEmail,
           now,
         });
-        await deleteDraftsLeftByMove(tx, leftClients.map((c) => c.id), null);
-        const rowsChanged = steps.reduce((sum, s) => sum + s.count, 0);
+        await deleteDraftsLeftByMove(
+          tx,
+          leftClients.map((c) => c.id),
+          null,
+        );
+        const rowsChanged = steps.reduce((sum, s) => sum + s.count, othersRows);
         // 3b. LEARN-FROZEN-MEDIA: coach media the manifest kept for a client's
         //     lesson keeps its bytes; the purge takes only what it deleted.
         const purgeObjects = await this.storage.withoutRetainedMedia(tx, userId, objects);
@@ -913,10 +940,38 @@ export class AccountDeletionService {
     );
 
     if ('skipped' in committed) return { outcome: 'skipped', reason: committed.skipped };
+    await this.sweepOthersNotifications(userId);
     await this.verifyVoiceErasures(userId, committed.voiceWork);
     await this.eraseAtVendors(userId, committed.vendorWork, { firstAttempt: true });
     const authIdentity = await this.removeAuthIdentity(userId, committed.supabaseId);
     return { outcome: 'finalized', authIdentity };
+  }
+
+  /**
+   * ACCOUNT-DATA-BE: the same erasure again once the deletion committed, for a
+   * notification another request wrote while it ran. The nightly run repeats
+   * it for the accounts deleted last, so a stop right here loses nothing.
+   * Never fails the deletion.
+   */
+  private async sweepOthersNotifications(justDeleted?: string): Promise<void> {
+    try {
+      const ids = justDeleted
+        ? [{ id: justDeleted }]
+        : await this.prisma.user.findMany({
+            where: { deleted_at: { not: null } },
+            select: { id: true },
+            orderBy: { deleted_at: 'desc' },
+            take: NIGHTLY_SWEEP_ACCOUNTS,
+          });
+      await eraseFromOthersNotifications(
+        this.prisma,
+        ids.map((u) => u.id),
+      );
+    } catch (err) {
+      this.logger.error(
+        `account deletion: notifications of others not swept; retried nightly: ${describeFailure(err)}`,
+      );
+    }
   }
 
   /**
@@ -969,7 +1024,10 @@ export class AccountDeletionService {
     try {
       const outcome = await attemptVoiceErasures(
         this.prisma,
-        { voice: new VoiceUploadProvider(this.supabase), images: new CommunityImageStore(this.supabase) },
+        {
+          voice: new VoiceUploadProvider(this.supabase),
+          images: new CommunityImageStore(this.supabase),
+        },
         work,
         this.logger,
       );
