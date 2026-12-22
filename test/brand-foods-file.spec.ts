@@ -1354,32 +1354,32 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     it("the two seats' table: N/A and NO BRAND go, the real N.A. and No Brand stay and are still shown", () => {
       const b = buildOf(
         numbered([
-          ...times(4, nuts('N/A', 'PACIFIC')),
-          ...times(3, nuts('Dole', 'NO BRAND')),
-          ...times(12, nuts('Acme', 'N.A.')),
+          ...times(4, nuts('TEST N/A', 'PACIFIC')),
+          ...times(3, nuts('Dole', 'NO TEST BRAND')),
+          ...times(12, nuts('Acme', 'TEST N.A.')),
         ]),
         {},
-        offCells('No Brand', 'No Brand', 'No Brand'),
-        listing('["NO BRAND", 3, "USDA pack name"]'),
+        offCells('No Test Brand', 'No Test Brand', 'No Test Brand'),
+        listing("'TEST N/A'", '["NO TEST BRAND", 3, "USDA pack name"]'),
       );
       expect(usdaBrands(b)).toEqual([
         ...times(4, 'PACIFIC'),
         ...times(3, 'Dole'),
-        ...times(12, 'N.A., Acme'),
+        ...times(12, 'TEST N.A., Acme'),
       ]);
-      expect([0, 1, 2].map((i) => offBrand(b, i))).toEqual(times(3, 'No Brand'));
+      expect([0, 1, 2].map((i) => offBrand(b, i))).toEqual(times(3, 'No Test Brand'));
       expect(b.header.no_brand_names).toEqual([
-        ['N.A.', 12, 'USDA pack name'],
-        ['No Brand', 3, 'Open Food Facts brand'],
+        ['TEST N.A.', 12, 'USDA pack name'],
+        ['No Test Brand', 3, 'Open Food Facts brand'],
       ]);
       expect(b.header.read_as_no_brand).toEqual([
-        ['N/A', 4, 'USDA maker'],
-        ['NO BRAND', 3, 'USDA pack name'],
+        ['TEST N/A', 4, 'USDA maker'],
+        ['NO TEST BRAND', 3, 'USDA pack name'],
       ]);
     });
 
     it.each<[string, string, string[], string[]]>([
-      ['N/A, in the script now', "'N/A'", ['N/A', 'n/a', 'N/a', 'N/A.', '(N/A)'], ['N.A.']],
+      ['N/A, in the script now', "'N/A'", ['N/A', 'n/a', 'N/a', 'N/A.', '(N/A)'], ['N.A. TEST']],
       [
         'a name alone: any letter case, marks at its ends; never other marks inside',
         "'TEST N/A'",
@@ -1520,7 +1520,7 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         expect(told.rows).toEqual(b.header.rows_per_source);
         expect(told.rows_expected).toEqual({ 'usda-branded': 414509, off: 488556 });
         const [next, end] = last(report.printed);
-        const off = b.header.rows_per_source.off;
+        const off = b.header.rows_per_source.off + b.header.left_out.off['no barcode'];
         expect(FAR.exec(next)?.[1]).toBe(
           `USDA HAS 1 FOODS, NOT NEAR 414,509; OPEN FOOD FACTS HAS ${off} FOODS, NOT NEAR 488,556`,
         );
@@ -1533,17 +1533,29 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         [22, false],
         [23, true],
       ])('ten percent: %i foods where 20 are right', (n, far) => {
-        const off = 12; // the fixture's Open Food Facts foods, when no USDA food has the barcode of one
+        const off = 12; // the fixture's Open Food Facts foods, when no USDA food has the barcode of one; one has none
         const script = scriptWith('{USDA: 414509, OFF: 488556}', `{USDA: 20, OFF: ${off}}`);
         const report = { printed: '' };
         const b = buildOf(numbered(times(n, nuts('Acme', 'GOLD'))), report, {}, script);
-        expect(b.header.rows_per_source).toEqual({ 'usda-branded': n, off });
+        expect(b.header.rows_per_source).toEqual({ 'usda-branded': n, off: off - 1 });
         const [next] = last(report.printed);
         if (far) expect(FAR.exec(next)?.[1]).toBe(`USDA HAS ${n} FOODS, NOT NEAR 20`);
         else
           expect(next).toMatch(
             /^"next": "Next: step \d\. The steps .* top of scripts\/brand-foods\/build\.py\."$/,
           );
+      });
+
+      it.each<[number, boolean]>([
+        [89, true],
+        [90, false],
+        [110, false],
+        [111, true],
+      ])('ten percent, and not twelve: %i foods where 100 are right', (n, far) => {
+        const script = scriptWith('{USDA: 414509, OFF: 488556}', '{USDA: 100, OFF: 12}');
+        const report = { printed: '' };
+        buildOf(numbered(times(n, nuts('Acme', 'GOLD'))), report, {}, script);
+        expect(last(report.printed)[0].includes('STOP')).toBe(far);
       });
 
       it.each<[string, 'USDA' | 'Open Food Facts', () => [usda: string, off: string]]>([
@@ -1589,8 +1601,8 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
           /^\nTHE LOAD, .*? First: the live server must hold growth-project-backend#1343\b.* 1\. /,
         ],
         [
-          'the size of a whole list',
-          / near 414,509 .* 488,556 .*growth-project-backend#1291\. .*ends with STOP\./,
+          'the size of a whole list: USDA has one fixed file, so its number is exact',
+          / 3\. Read "rows_found".* exactly 414,509 .* near 488,556 .*growth-project-backend#1291\. .*ends with STOP\./,
         ],
         [
           'the foods and their maker are looked at before a name is listed',
@@ -1598,7 +1610,35 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         ],
         ['a real shop label stays', /real brand[^.]*\bNo Brand\b[^.]*: leave it\./],
         ['the names already taken out are read', /"read_as_no_brand".* NOT TEXT/],
-        ['a number for a large KIRKLAND', /more than one food for every ten of KIRKLAND SIGNATURE/],
+        [
+          'a number for a large KIRKLAND, and who decides after it',
+          / Stop: kirkland has more than one food for every ten of KIRKLAND SIGNATURE\. The operator decides if the load goes on\. Good: fewer/,
+        ],
+        [
+          'an older list is never loaded',
+          / 2\. .*After an error .* older list: never load it\..* 3\. /,
+        ],
+        [
+          'the two long steps print nothing while they work',
+          / 2\. .*prints nothing until it is done\..* 3\. .* 8\. .*prints nothing until it is done\..* 9\. /,
+        ],
+        [
+          'the foods left out for their barcode are read, and why',
+          / 3\. .*"left_out_no_barcode".* restaurant .* 4\. /,
+        ],
+        ['an emptied column is a stop', / 3\. .*"foods_with_a".* Stop: a 0 .* half .* 4\. /],
+        [
+          'the question for a name, and what is good after it',
+          / 5\. .* Good: \[ \], .*names you decided to leave\..* Is this name, alone, a brand that one of these makers sells\? .* 6\. /,
+        ],
+        [
+          'the check writes nothing: --dry-run, the address in quotes',
+          / 7\. (?:(?! 8\. |--confirm).)* --database-url '<url>' --dry-run (?:(?! 8\. |--confirm).)* 8\. .* --confirm in place of --dry-run\./,
+        ],
+        [
+          'the good answers of a second pass after the load',
+          /A wrong name seen after the load: .*steps 2, 7 and 8 again\. Good this time: step 7 says 0 new; step 8 says 0 inserted, /,
+        ],
         [
           'the way back',
           /To go back: stop and tell the operator\. .*owner's word.* emptied.* 24 hours more\./,
@@ -1618,8 +1658,10 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
           nuts('Acme', 'GOLD'),
         ];
         const dir = mkdtempSync(join(tmpdir(), 'brand-load-3-page-'));
-        writeFileSync(join(dir, 'brand-foods.jsonl.gz'), buildOf(numbered(list)).gz);
-        const [, command] = /^ *(gzip .* uniq -ci)$/m.exec(page()) ?? [];
+        // USDA's packs only: people type Open Food Facts' brands by hand and often leave out "Signature".
+        const { gz } = buildOf(numbered(list), {}, offCells('Kirkland', 'KIRKLAND', 'kirkland'));
+        writeFileSync(join(dir, 'brand-foods.jsonl.gz'), gz);
+        const [, command] = /^ *(gzip [^]*? uniq -ci)$/m.exec(page()) ?? [];
         const shown = spawnSync('bash', ['-c', command], { cwd: dir, encoding: 'utf8' }).stdout;
         const counts = shown
           .trim()
@@ -1678,7 +1720,7 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         const dir = mkdtempSync(join(tmpdir(), 'brand-load-3-page-'));
         const b = buildOf(numbered(list), report);
         writeFileSync(join(dir, 'brand-foods.jsonl.gz'), b.gz);
-        const [, command] = /Its foods: (gzip .*\| head)$/m.exec(page()) ?? [];
+        const [, command] = /Its foods:\n *(gzip .*\| head)$/m.exec(page()) ?? [];
         const [, makers] = /^ *(gzip .* 'no name' .* uniq -c)$/m.exec(page()) ?? [];
         const printed = b.header.no_brand_names!.map(([name]) => name);
         expect([...printed].sort()).toEqual(names.map(([name]) => name).sort());

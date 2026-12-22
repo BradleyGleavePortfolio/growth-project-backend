@@ -3,6 +3,7 @@
  * Each case marked C1 to C4 fails at 88d7fb249e2980c12d901a59c0dee27349a5504c; "guard" cases pass there.
  * BRAND-LOAD-3-BE (DECISION 7950299851, point 5): N/A is in NO_BRAND now, so the guard cases find it in the third list
  * or use another name; and a name a person may list one day has the word "test" in it, so no case turns red that day.
+ * BRAND-LOAD-4-BE: N.A. has it too now, and "Its foods:" stands on a line of its own on the page.
  */
 import { spawnSync } from 'child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
@@ -82,21 +83,21 @@ describe('LS-1347-r1 C1: a name the build takes out of the list is in the report
   }
   const foods = [
     { brandOwner: 'N/A', brandName: 'PACIFIC' },
-    { brandOwner: 'Acme', brandName: 'N.A.' },
+    { brandOwner: 'Acme', brandName: 'TEST N.A.' },
     { brandOwner: 'Dole', brandName: 'NO TEST BRAND' },
   ];
 
   it('guard: the report lists each spelling and each place on its own line', () => {
     const b = build(foods, ['No Brand']);
     expect(listed(b)).toEqual([
-      ['N.A.', 1, 'USDA pack name'],
       ['NO TEST BRAND', 1, 'USDA pack name'],
       ['No Brand', 1, 'Open Food Facts brand'],
+      ['TEST N.A.', 1, 'USDA pack name'],
     ]);
     expect(readAsNone(b)).toEqual([['N/A', 1, 'USDA maker']]);
   });
   it.each([
-    ['N/A listed: the real brand N.A.', 'N/A', 'N.A.', 'N.A., Acme'],
+    ['N/A listed: the real brand N.A.', 'TEST N/A', 'TEST N.A.', 'TEST N.A., Acme'],
     ['NO BRAND listed: the shop brand No Brand', 'NO BRAND', 'No Brand', 'No Brand'],
   ])('%s is kept, or the report says it went', (_name, filler, real, brand) => {
     const b = build(foods, ['No Brand'], withListed(filler));
@@ -110,7 +111,8 @@ describe('LS-1347-r1 C1: a name the build takes out of the list is in the report
 });
 
 describe('LS-1347-r1 C2: the command of step 1 shows the foods of a listed name', () => {
-  const [, command] = /Its foods: (gzip .*\| head)$/m.exec(readFileSync(SCRIPT, 'utf8'))!;
+  const [, command = ''] =
+    /Its foods:\n *(gzip .*\| head)$/m.exec(readFileSync(SCRIPT, 'utf8')) ?? [];
   it.each<[string, Food, string]>([
     ['guard: a pack name', { brandOwner: 'Acme', brandName: 'NO NAME' }, 'NO NAME'],
     ['guard: a maker', { brandOwner: 'TEST N/A', brandName: 'PACIFIC' }, 'TEST N/A'],
