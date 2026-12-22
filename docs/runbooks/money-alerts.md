@@ -31,39 +31,51 @@ Search again after 30 minutes. Still nothing: send the id to engineering and ask
 
 ## A client paid twice
 
-Code `ONE_TIME_PAID_TWICE`. The same client paid for the same one-time package on two phones, or in the app and on the
-web, before the second payment could be closed. Both payments went through.
+Code `ONE_TIME_PAID_TWICE`. A client paid twice for the same one-time package, on two phones or in the app and on the
+web, before the second payment could be closed. Give back one payment, never both. One person does all the steps, and
+nobody else refunds.
 
 - `purchase_id`: the payment to keep.
 - `paid_twice_id`: the payment to give back.
 - `paid_twice_kind`: where that id is from. `purchase` is a sale in the app or on Stripe's checkout page. `web_checkout`
   is the web pay page.
 
-What to do:
-
-1. Look at both payments. **Stop if either of the two is already refunded in full.** Nothing more is owed, and a second
-   refund would end the client's access. If only a part of one was given back, refund the rest of that same one.
-2. Compare the two amounts, then refund one payment in full.
-   - **Both cost the same: either one may go back.** The coach can do it in the app: open the client, **Payments**, then
-     **Refund** beside one of the two. The app shows the day of a payment and no time, so it cannot tell you which of the
-     two is `paid_twice_id`.
-   - **They differ, or you want to give back exactly `paid_twice_id`:** refund it in the Stripe Dashboard. The server reads
-     that refund, ends that one purchase and takes back the coach's share of it.
-3. Tell the client that one of the two payments is on its way back.
+1. Open both payments in the Stripe Dashboard. **Stop if either of the two is already refunded in full, has a refund
+   in progress, or has a dispute.** The client is already getting one payment back, and a second one ends access. The
+   app does not show a dispute: that payment reads "Paid once. Nothing more is charged." too, only without a Refund
+   button. For a dispute or an inquiry, go to the end of this part. Both are refunded? Tell engineering at once.
+2. Open the client's **Payments** in the app. **Stop if fewer than two payments of this package have a Refund button.**
+   Press nothing and ask engineering. Not your client? In the Dashboard, a payment made in the app names the client, and
+   its transfer names the coach's account. Ask that coach to look.
+3. Look at both payments again just before you press. Then refund one in full:
+   - **A part of one was already given back:** refund the rest of that same one. The app then says "Refunding the rest
+     of this payment".
+   - **One alert, and both cost the same: either one may go back.** In the app, press **Refund** beside one of the two.
+     The app cannot tell you which one is `paid_twice_id`.
+   - **They cost different amounts, or it is not your client:** refund `paid_twice_id` in the Dashboard.
+   - **More than one alert with the same `purchase_id`:** do the steps for each alert. In the Dashboard, give back
+     exactly each `paid_twice_id` and keep `purchase_id`.
+4. Tell the client that one payment is on its way back.
+5. Check both again, in the Dashboard too: in the app a payment with a dispute reads like a good one. The kept one reads
+   "Paid once. Nothing more is charged." and the other one "Refunded in full, so access to this plan has ended." If both
+   went back, tell engineering at once, with both ids.
 
 What the coach needs to know:
 
 - **On a team, only the head coach can press Refund.** The coach who sold the package cannot.
-- **The app says that the refund ends access.** The line reads "Refunding all of this payment ends (name)'s access to
-  (package)." and the button "Refund (amount) and end access". Both are about that one purchase. The other one keeps the
-  client in.
-- **The refund costs the coach something.** Stripe's fee and TGP's 2% on the payment given back are held from the coach's
-  next sale. That is the rule in force (OR-111-1).
+- **The app says that the refund ends access.** The button reads "Refund (amount) and end access". That is about the
+  refunded purchase only. The other one keeps the client in.
+- **The refund costs the coach something.** The share of that sale is taken back, and Stripe's fee and TGP's 2% on it
+  are held from the next sale (OR-111-1). The coach gets a notice with the exact amounts.
 
-**The client keeps access.** One paid purchase is enough for it, and a refund ends only its own purchase. To check, open
-the client's **Payments** in the app again. The kept plan reads "Paid once. Nothing more is charged." and the other one
-"Refunded in full, so access to this plan has ended." If both read refunded, both payments were given back: tell
-engineering at once, with both ids.
+**One of the two has a dispute.** The client is right: one payment was too many. Do not refund the other one.
+
+- **Nothing was refunded yet:** open the dispute in the Dashboard and choose **Accept dispute**. It cannot be undone.
+- **It is an inquiry, and nothing was refunded yet:** in the Dashboard, refund that payment in full, and nothing else.
+  Then say so in your answer to the bank.
+- **Money of either one was already refunded:** do not accept it and refund nothing. That refund is your proof: follow
+  [answer-a-dispute.md](answer-a-dispute.md). If the other one was refunded in full, access is off until the bank agrees
+  with you. Still off then? Tell engineering.
 
 ## A refund still owes the head coach's share
 
