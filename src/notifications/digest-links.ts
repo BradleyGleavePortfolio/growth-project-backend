@@ -1,7 +1,8 @@
 import * as crypto from 'crypto';
 
 /**
- * B-DIGEST-127 — the links inside the nightly and weekly digest emails.
+ * B-DIGEST-127 — the links inside the nightly and weekly digest emails and,
+ * since NUDGE-LINKS-BE, the four reminder emails (nudges/).
  *
  * Every link points at a route this backend serves itself on its public
  * host (the same host that serves /privacy, /help and /billing/update-card):
@@ -19,7 +20,8 @@ import * as crypto from 'crypto';
  * RECENT_AUTH_SECRET under a fixed label (the deletion-receipt precedent; that
  * secret is required at production boot, so no new secret is needed). The
  * kind is bound into the mac, so a token for one email kind cannot switch off
- * another. Without the key no token is minted and no digest is sent.
+ * another. Without the key no token is minted and no digest or reminder email
+ * is sent.
  */
 export const DIGEST_PUBLIC_ORIGIN = 'https://app.trygrowthproject.com';
 export const DIGEST_OPEN_APP_PATH = '/open';
@@ -27,7 +29,13 @@ export const EMAIL_UNSUBSCRIBE_PATH = '/email/unsubscribe';
 export const DIGEST_OPEN_APP_URL = `${DIGEST_PUBLIC_ORIGIN}${DIGEST_OPEN_APP_PATH}`;
 
 /** Email kinds a link can switch off, and the preference field each one sets false. */
-export const UNSUBSCRIBE_KINDS = { digest: 'digest_email' } as const;
+export const UNSUBSCRIBE_KINDS = {
+  digest: 'digest_email',
+  nudge_missed_checkin: 'nudge_missed_checkin_email',
+  nudge_practice_paused: 'nudge_practice_paused_email',
+  nudge_onboarding_abandoned: 'nudge_onboarding_abandoned_email',
+  nudge_inactive: 'nudge_inactive_email',
+} as const;
 export type UnsubscribeKind = keyof typeof UNSUBSCRIBE_KINDS;
 
 export const UNSUBSCRIBE_TOKEN_TTL_DAYS = 60;
@@ -56,6 +64,15 @@ function isKind(v: string): v is UnsubscribeKind {
   return Object.prototype.hasOwnProperty.call(UNSUBSCRIBE_KINDS, v);
 }
 
+/**
+ * The email a refused token says it is for, so the page can name it. Not
+ * verified: it only picks one of the fixed names and never reaches a setting.
+ */
+export function unsubscribeKindNamedIn(token: unknown): UnsubscribeKind {
+  const kind = typeof token === 'string' ? (token.split('.')[2] ?? '') : '';
+  return isKind(kind) ? kind : 'digest';
+}
+
 /** A signed, expiring unsubscribe token for one user and one email kind. */
 export function signUnsubscribeToken(
   userId: string,
@@ -81,7 +98,8 @@ export function verifyUnsubscribeToken(
   env: NodeJS.ProcessEnv = process.env,
 ): UnsubscribeTokenCheck {
   const key = unsubscribeKey(env);
-  if (!key || typeof token !== 'string' || token.length > 512) return { ok: false, reason: 'invalid' };
+  if (!key || typeof token !== 'string' || token.length > 512)
+    return { ok: false, reason: 'invalid' };
   const parts = token.split('.');
   if (parts.length !== 5 || parts[0] !== VERSION) return { ok: false, reason: 'invalid' };
   const [, userPart, kind, expPart, given] = parts;
@@ -98,19 +116,20 @@ export function verifyUnsubscribeToken(
   return { ok: true, userId, kind };
 }
 
-export interface DigestLinks {
+export interface EmailLinks {
   openAppUrl: string;
   unsubscribeUrl: string;
   headers: Record<string, string>;
 }
 
-/** The links and List-Unsubscribe headers for one recipient's digest. */
-export function digestLinksFor(
+/** The links and List-Unsubscribe headers for one recipient's email of one kind. */
+export function emailLinksFor(
   userId: string,
+  kind: UnsubscribeKind,
   now: Date = new Date(),
   env: NodeJS.ProcessEnv = process.env,
-): DigestLinks {
-  const token = signUnsubscribeToken(userId, 'digest', now, env);
+): EmailLinks {
+  const token = signUnsubscribeToken(userId, kind, now, env);
   const unsubscribeUrl = `${DIGEST_PUBLIC_ORIGIN}${EMAIL_UNSUBSCRIBE_PATH}?t=${encodeURIComponent(token)}`;
   return {
     openAppUrl: DIGEST_OPEN_APP_URL,
@@ -120,4 +139,15 @@ export function digestLinksFor(
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     },
   };
+}
+
+export type DigestLinks = EmailLinks;
+
+/** The links and List-Unsubscribe headers for one recipient's digest. */
+export function digestLinksFor(
+  userId: string,
+  now: Date = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): DigestLinks {
+  return emailLinksFor(userId, 'digest', now, env);
 }
