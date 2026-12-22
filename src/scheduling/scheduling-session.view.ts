@@ -7,7 +7,7 @@ import {
   isLapsedRequest,
 } from './scheduling.types';
 import type { ActorContext } from './scheduling.types';
-import { personName } from '../common/person-name';
+import { clientForCoach, personName } from '../common/person-name';
 
 // S-SCHED-2: the one place a CoachingSession row becomes an API response.
 //
@@ -24,7 +24,8 @@ import { personName } from '../common/person-name';
 //         'pending' (confirmed, no link yet: client shows a calm waiting
 //         state, coach shows an "add the call link" action),
 //         'awaiting_approval' (request not confirmed yet), 'none' (closed),
-//   - the appointment type and the other party's name ride along,
+//   - the appointment type and the other party's name ride along (the client's
+//     email only inside the name the session's own coach reads, see below),
 //   - C4MOVED: both viewers get the row's moved_from_start_at, moved_by_role
 //     ('coach' or 'client') and last_moved_at, null until the first move.
 // All original columns stay present (additive), so older app builds keep
@@ -48,7 +49,7 @@ export const SESSION_VIEW_INCLUDE = {
       coach_profile: { select: { booking_cancel_notice_hours: true } },
     },
   },
-  client: { select: { id: true, name: true } },
+  client: { select: { id: true, name: true, email: true } },
 } satisfies Prisma.CoachingSessionInclude;
 
 export type SessionWithRelations = CoachingSession & {
@@ -65,7 +66,7 @@ export type SessionWithRelations = CoachingSession & {
     name: string;
     coach_profile?: { booking_cancel_notice_hours?: number | null } | null;
   } | null;
-  client?: { id: string; name: string } | null;
+  client?: { id: string; name: string; email: string } | null;
 };
 
 export type MeetingLinkStatus = 'ready' | 'pending' | 'awaiting_approval' | 'none';
@@ -144,7 +145,11 @@ export function toSessionView(
         }
       : null,
     coach_name: personName(coach?.name, null),
-    client_name: personName(client?.name, null),
+    // The session's own coach can tell two clients with no name apart; anyone else reads none.
+    client_name:
+      client && row.coach_id === actor.id
+        ? clientForCoach(client.name, client.email)
+        : personName(client?.name, null),
     meeting_link_status: meetingLinkStatus({ status, video_url: row.video_url }),
     cancellable: occupying && (isClientViewer ? changeOpen : true),
     reschedulable: (status === 'requested' || status === 'scheduled') && changeOpen,
