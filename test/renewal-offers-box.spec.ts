@@ -82,6 +82,14 @@ function makeWorld() {
   });
   const db = {
     ...push.db,
+    user: {
+      ...push.db.user,
+      // GET /me/onboarding looks for a live coach; the push worker reads the token.
+      findUnique: jest.fn(async (a: { where: { id: string } }) => ({
+        ...(await push.db.user.findUnique(a)),
+        coach_id: 'coach-1',
+      })),
+    },
     notification: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(async (a: { data: object }) => ({ id: 'n-1', ...a.data })),

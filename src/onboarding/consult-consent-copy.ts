@@ -102,6 +102,8 @@ export interface ConsultConsentCopy {
   paragraphs: readonly string[];
   /** Box 1 (required): waiver + collection and use for coaching. */
   box1Label: string;
+  /** Plan renewal offers box (optional, unticked), right under box 1 (RENEWAL-BOX). Absent: no such box. */
+  renewalOffersLabel?: string;
   /** Heading and lead after box 1, above paragraph 4 (no coach, W-CONSENT). Absent: none. */
   romanIntro?: readonly string[];
   /** Paragraph 4, shown above box 2 (Roman and AI, processed by Anthropic). Absent: no Roman choice. */
@@ -378,6 +380,31 @@ export const CONSULT_CONSENT_PLAN_OFFER_VERSIONS: ReadonlySet<string> = new Set(
   CONSULT_CONSENT_V18_COACH_FREE,
 ]);
 
+/**
+ * RENEWAL-BOX-BE (owner #ALM-E168: "make a small second box to tick right under the first"): v19 /
+ * v18-coach-free with the offers sentence taken out of box 1 and put in its own optional box right under
+ * it. Nothing else changes. Agreeing to one of these is no yes to the offers: only the second box is, sent
+ * as `plan_renewal_offers` on the same P0. The digest covers the whole screen, the second box included, so
+ * the stored version and digest prove the words of both boxes. Mobile pins the same text and sha256.
+ */
+export const CONSULT_CONSENT_V20 = 'consult-consent-v20';
+export const CONSULT_CONSENT_V19_COACH_FREE = 'consult-consent-v19-coach-free';
+const RENEWAL_OFFERS_SENTENCE =
+  'TGP Fitness may send me plan renewal offers, which I can turn off in Settings.';
+const withRenewalOffersBox = (copy: ConsultConsentCopy): ConsultConsentCopy => ({
+  ...copy,
+  box1Label: copy.box1Label.replace(` ${RENEWAL_OFFERS_SENTENCE}`, ''),
+  renewalOffersLabel: `Optional: ${RENEWAL_OFFERS_SENTENCE}`,
+});
+export const CONSULT_CONSENT_COPY_V20 = withRenewalOffersBox(CONSULT_CONSENT_COPY_V19);
+export const CONSULT_CONSENT_COPY_V19_COACH_FREE = withRenewalOffersBox(
+  CONSULT_CONSENT_COPY_V18_COACH_FREE,
+);
+export const CONSULT_CONSENT_V20_TEXT_SHA256 =
+  '1e6b18f6e480f59692eea6ff0e55e0d402ad6b62d734f8c66e99775f3d03a439';
+export const CONSULT_CONSENT_V19_COACH_FREE_TEXT_SHA256 =
+  'afb85fc314b288d1aee81e396d2a8b8bc84e0f641b90fdbc84f9c0c06a0e4935';
+
 /** Separator between displayed parts in every digest input. */
 export const CONSULT_CONSENT_SEPARATOR = '\n\n';
 
@@ -387,6 +414,7 @@ export function consultConsentScreenText(copy: ConsultConsentCopy): string {
     copy.title,
     ...copy.paragraphs,
     copy.box1Label,
+    ...(copy.renewalOffersLabel === undefined ? [] : [copy.renewalOffersLabel]),
     ...(copy.romanIntro ?? []),
     ...(copy.aiParagraph === undefined ? [] : [copy.aiParagraph]),
     ...(copy.box2Label === undefined ? [] : [copy.box2Label]),
@@ -587,6 +615,14 @@ export const CONSULT_CONSENT_COPIES: Readonly<
     copy: CONSULT_CONSENT_COPY_V18_COACH_FREE,
     text_sha256: CONSULT_CONSENT_V18_COACH_FREE_TEXT_SHA256,
   },
+  [CONSULT_CONSENT_V20]: {
+    copy: CONSULT_CONSENT_COPY_V20,
+    text_sha256: CONSULT_CONSENT_V20_TEXT_SHA256,
+  },
+  [CONSULT_CONSENT_V19_COACH_FREE]: {
+    copy: CONSULT_CONSENT_COPY_V19_COACH_FREE,
+    text_sha256: CONSULT_CONSENT_V19_COACH_FREE_TEXT_SHA256,
+  },
 });
 
 /** The pinned full-text sha256 of a known version, or null. */
@@ -594,6 +630,14 @@ export function consultConsentTextSha256(version: string): string | null {
   return Object.prototype.hasOwnProperty.call(CONSULT_CONSENT_COPIES, version)
     ? CONSULT_CONSENT_COPIES[version].text_sha256
     : null;
+}
+
+/** True when that version's screen has the plan renewal offers box (RENEWAL-BOX). */
+export function hasRenewalOffersBox(version: string): boolean {
+  return (
+    consultConsentTextSha256(version) !== null &&
+    CONSULT_CONSENT_COPIES[version].copy.renewalOffersLabel !== undefined
+  );
 }
 
 /**
