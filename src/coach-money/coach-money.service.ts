@@ -11,6 +11,7 @@ import { dunningCycleKey } from '../checkout/dunning-v2/dunning-cycle';
 import { isBillingPauseReason } from '../checkout/dunning-v2/dunning-v2.service';
 import { movedAwayClientIds } from '../checkout/moved-client-money';
 import { movedAwayDates } from '../checkout/plan-renewal/switch-tell';
+import { COUNTED_RECOVERY_STATUSES, coachNetCents } from '../connect/fees/coach-net';
 
 // S-COACH (agent 111) — TGP Money read model for the coach Money page.
 //
@@ -23,7 +24,9 @@ import { movedAwayDates } from '../checkout/plan-renewal/switch-tell';
 //     separate-charges settlement (backend #627) writes. Before #627 the
 //     platform pays Stripe's fee on a destination charge, so a charge with
 //     no `stripe_fee` slice reports processing 0 with
-//     `processing_paid_by: 'platform'` instead of an invented estimate.
+//     `processing_paid_by: 'platform'` instead of an invented estimate;
+//   - what refunds and chargebacks cost beyond the coach's share comes from
+//     PayeeRecovery rows, through the one net definition (coachNetCents).
 //
 // Tenancy: every query is scoped to the authenticated coach (seller
 // `coach_user_id` or ledger `payee_user_id`). No method accepts a coach id
@@ -141,7 +144,13 @@ export interface MoneyTotals {
   refunded_cents: number;
   /** Head-coach income on sub-coaches' sales, less income reversed in the window. */
   head_coach_income_cents: number;
-  /** Net to the coach = coach share of sales - refunded + head-coach income. */
+  /**
+   * COACH-NET-BE: what refunds and chargebacks cost beyond the coach's share (fees, and any share
+   * Stripe refused to reverse), dated when the debt was made; the same before and after a later
+   * sale collects it. 0 = none; null = this server does not record it.
+   */
+  owed_back_cents: number | null;
+  /** Net to the coach = coach share of sales - refunded + head-coach income - owed back. */
   net_cents: number;
   /** Charges (purchases) that contributed a destination slice. */
   charge_count: number;
@@ -249,6 +258,8 @@ export interface MoneyChargeBreakdownDto {
     platform_fee_cents: number;
     head_coach_split_cents: number;
     refunded_cents: number;
+    /** This charge's part of `MoneyTotals.owed_back_cents`. */
+    owed_back_cents: number | null;
     net_cents: number;
     processing_paid_by: ProcessingPaidBy;
     /** False until the ledger has slices for this charge (e.g. still pending). */
@@ -383,10 +394,21 @@ function emptyTotals(): MoneyTotals {
     head_coach_split_cents: 0,
     refunded_cents: 0,
     head_coach_income_cents: 0,
+    owed_back_cents: null,
     net_cents: 0,
     charge_count: 0,
     processing_paid_by: 'none',
   };
+}
+
+/** Takes the coach's recoveries off the net; undefined (not recorded here) leaves it as it is. */
+function lessOwedBack(
+  t: MoneyTotals,
+  recoveries: ReadonlyArray<{ amount_cents: number }> | undefined,
+): MoneyTotals {
+  if (!recoveries) return t;
+  const owed = recoveries.reduce((acc, r) => acc + r.amount_cents, 0);
+  return { ...t, owed_back_cents: owed, net_cents: coachNetCents(t.net_cents, owed) };
 }
 
 /**
@@ -401,6 +423,7 @@ export function foldTotals(
   coachId: string,
   sellerSlices: readonly SliceRow[],
   incomeSlices: readonly SliceRow[],
+  recoveries?: readonly MoneyRecovery[],
 ): MoneyTotals {
   const t = emptyTotals();
   const chargesWithDestination = new Set<string>();
@@ -444,7 +467,7 @@ export function foldTotals(
     t.processing_paid_by =
       coachPaid === 0 ? 'platform' : coachPaid === chargesWithDestination.size ? 'coach' : 'mixed';
   }
-  return t;
+  return lessOwedBack(t, recoveries);
 }
 
 /** One refund or lost chargeback that took money back from a charge. */
@@ -611,7 +634,28 @@ export interface MoneyOccurrence {
   client_id?: string | null;
 }
 
+/**
+ * COACH-NET-BE: one recovery that counts against the coach (open or collected). `amount_cents` is
+ * what the row holds now: a won dispute lowers it, so an old window's figure can move by that much.
+ */
+export interface MoneyRecovery {
+  id: string;
+  amount_cents: number;
+  currency: string;
+  /** When the debt was made (the row's created_at). */
+  at: Date;
+  purchase_id: string;
+  stripe_charge_id: string;
+  /** Null when the debt is the head coach's on a sub-coach's sale. */
+  client_name: string | null;
+  package_name: string | null;
+  /** The sale's client, to find a client who moved away (CONTRACT-1); never exported. */
+  client_id?: string | null;
+}
+
 export interface WindowSlices {
+  /** The coach's own recoveries made in the window; absent when this server has none to read. */
+  recoveries?: MoneyRecovery[];
   /** B-676-3: refund / chargeback occurrences (the tax export loads them). */
   occurrences?: MoneyOccurrence[];
   /** Slices of the coach's own sales posted in the window. */
@@ -705,7 +749,7 @@ export function foldWindowTotals(
     t.processing_paid_by =
       coachPaid === 0 ? 'platform' : coachPaid === chargesWithDestination.size ? 'coach' : 'mixed';
   }
-  return t;
+  return lessOwedBack(t, slices.recoveries);
 }
 
 /** B-641-3 — currencies a package can be sold in (packages.dto). */
@@ -831,13 +875,8 @@ export function parseWindow(
   return { from, to };
 }
 
-/** The slice of backend #627's PayeeRecovery delegate this module reads. */
-interface PayeeRecoveryReader {
-  findMany(args: {
-    where: { payee_user_id: string; status: string; currency: string };
-    select: { amount_cents: true; collected_cents: true };
-  }): Promise<Array<{ amount_cents: number; collected_cents: number }>>;
-}
+/** Backend #627's PayeeRecovery delegate, as far as this module reads it. */
+type PayeeRecoveryReader = Pick<PrismaService['payeeRecovery'], 'findMany'>;
 
 function isPayeeRecoveryReader(v: unknown): v is PayeeRecoveryReader {
   return typeof v === 'object' && v !== null && typeof Reflect.get(v, 'findMany') === 'function';
@@ -943,7 +982,14 @@ export const MONEY_CSV_COLUMNS = [
 
 type CsvRow = {
   at: Date;
-  type: 'sale' | 'refund' | 'chargeback' | 'reversal' | 'team_share' | 'team_share_reversal';
+  type:
+    | 'sale'
+    | 'refund'
+    | 'chargeback'
+    | 'reversal'
+    | 'team_share'
+    | 'team_share_reversal'
+    | 'owed_back';
   charge_id: string;
   stripe_charge_id: string;
   client: string;
@@ -1071,6 +1117,10 @@ export function buildMoneyCsv(coachId: string, window: MoneyWindow, slices: Wind
       );
       r.net_to_you -= p.cents;
     }
+  }
+  for (const o of slices.recoveries ?? []) {
+    const r = row(`owed_back|${o.id}`, () => emptyCsvRow(o, o.at, 'owed_back', true));
+    r.net_to_you -= o.amount_cents;
   }
   const sorted = [...rows.values()].sort(
     (a, b) => a.at.getTime() - b.at.getTime() || a.charge_id.localeCompare(b.charge_id),
@@ -1348,31 +1398,39 @@ export class CoachMoneyService {
       payee_user_id: coachId,
       purchase: { coach_user_id: { not: coachId } },
     };
-    const [salesSeller, salesIncome, reversedSeller, reversedIncome] = await Promise.all([
-      this.prisma.splitLedgerEntry.findMany({
-        where: { ...sellerScope, ...this.postedInWindow(window) },
-        select,
-        take,
-      }),
-      this.prisma.splitLedgerEntry.findMany({
-        where: { ...incomeScope, ...this.postedInWindow(window) },
-        select,
-        take,
-      }),
-      this.prisma.splitLedgerEntry.findMany({
-        where: { ...sellerScope, ...this.reversedPossiblyInWindow(window) },
-        select,
-        take,
-      }),
-      this.prisma.splitLedgerEntry.findMany({
-        where: { ...incomeScope, ...this.reversedPossiblyInWindow(window) },
-        select,
-        take,
-      }),
-    ]);
+    const [salesSeller, salesIncome, reversedSeller, reversedIncome, recoveries] =
+      await Promise.all([
+        this.prisma.splitLedgerEntry.findMany({
+          where: { ...sellerScope, ...this.postedInWindow(window) },
+          select,
+          take,
+        }),
+        this.prisma.splitLedgerEntry.findMany({
+          where: { ...incomeScope, ...this.postedInWindow(window) },
+          select,
+          take,
+        }),
+        this.prisma.splitLedgerEntry.findMany({
+          where: { ...sellerScope, ...this.reversedPossiblyInWindow(window) },
+          select,
+          take,
+        }),
+        this.prisma.splitLedgerEntry.findMany({
+          where: { ...incomeScope, ...this.reversedPossiblyInWindow(window) },
+          select,
+          take,
+        }),
+        this.loadRecoveries(
+          coachId,
+          { ...currencyScope, created_at: this.windowRange(window) },
+          take,
+        ),
+      ]);
     if (
       limit !== undefined &&
-      [salesSeller, salesIncome, reversedSeller, reversedIncome].some((rows) => rows.length > limit)
+      [salesSeller, salesIncome, reversedSeller, reversedIncome, recoveries ?? []].some(
+        (rows) => rows.length > limit,
+      )
     ) {
       throw exportTooLarge(limit);
     }
@@ -1385,7 +1443,52 @@ export class CoachMoneyService {
       salesIncome: salesIncome.filter(sameCurrency).map((r) => this.toTimed(r, false)),
       reversedSeller: reversedSeller.filter(sameCurrency).map((r) => this.toTimed(r, true)),
       reversedIncome: reversedIncome.filter(sameCurrency).map((r) => this.toTimed(r, false)),
+      ...(recoveries ? { recoveries: recoveries.filter(sameCurrency) } : {}),
     };
+  }
+
+  /**
+   * COACH-NET-BE: the coach's own recoveries that still count (COUNTED_RECOVERY_STATUSES), each
+   * with the sale it is for. Undefined on a server without the ledger (heldFromNextSale's rule).
+   */
+  private async loadRecoveries(
+    coachId: string,
+    where: Prisma.PayeeRecoveryWhereInput,
+    take?: number,
+  ): Promise<MoneyRecovery[] | undefined> {
+    const rows = await payeeRecoveryReader(this.prisma)?.findMany({
+      where: { ...where, payee_user_id: coachId, status: { in: [...COUNTED_RECOVERY_STATUSES] } },
+      select: {
+        id: true,
+        amount_cents: true,
+        currency: true,
+        created_at: true,
+        settlement: {
+          select: {
+            purchase_id: true,
+            stripe_charge_id: true,
+            coach_user_id: true,
+            purchase: {
+              select: {
+                client: { select: { id: true, name: true } },
+                package: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+      take,
+    });
+    return rows?.map(({ settlement: sale, created_at: at, ...r }) => ({
+      ...r,
+      at,
+      purchase_id: sale.purchase_id,
+      stripe_charge_id: sale.stripe_charge_id,
+      // As for team income: a sub-coach's client is not named to the head coach.
+      client_name: sale.coach_user_id === coachId ? displayName(sale.purchase?.client) : null,
+      package_name: sale.purchase?.package?.name ?? null,
+      client_id: sale.purchase?.client?.id ?? null,
+    }));
   }
 
   /**
@@ -1474,10 +1577,11 @@ export class CoachMoneyService {
 
   /**
    * C-641-4 — "Export CSV for taxes". One row per sale (per charge) posted
-   * in the window and one row per refund / chargeback that happened in the
-   * window, from the same ledger fold as the summary: the `net_to_you`
-   * column, per currency, sums to the summary's `totals.net_cents` for the
-   * same window and currency. Every row names its currency (B-641-3); the
+   * in the window, one row per refund / chargeback that happened in the
+   * window and one `owed_back` row per recovery made in the window, from the
+   * same ledger fold as the summary: the `net_to_you` column, per currency,
+   * sums to the summary's `totals.net_cents` for the same window and
+   * currency. Every row names its currency (B-641-3); the
    * file never adds amounts across currencies.
    */
   async exportCsv(
@@ -1709,7 +1813,8 @@ export class CoachMoneyService {
         currency: true,
       },
     });
-    const t = foldTotals(coachId, slices, []);
+    const recoveries = await this.loadRecoveries(coachId, { settlement: { purchase_id: row.id } });
+    const t = foldTotals(coachId, slices, [], recoveries);
     const settled = slices.some((s) => s.kind === 'destination');
     const moved = await movedAwayClientIds(this.prisma, coachId, [row.client?.id]);
     const movedAt = await movedAwayDates(this.prisma, coachId, moved);
@@ -1721,6 +1826,7 @@ export class CoachMoneyService {
         platform_fee_cents: t.platform_fee_cents,
         head_coach_split_cents: t.head_coach_split_cents,
         refunded_cents: t.refunded_cents,
+        owed_back_cents: t.owed_back_cents,
         net_cents: t.net_cents,
         processing_paid_by: settled ? t.processing_paid_by : 'none',
         settled,
@@ -1949,7 +2055,9 @@ export class CoachMoneyService {
           next_retry_at: null,
           locked_out_at: d?.locked_out_at ? d.locked_out_at.toISOString() : null,
           card_update_link_sent_at: cardUpdateLinkSentAt(d),
-          last_failure_reason: d?.last_failure_reason ?? sentenceOnly(p.last_error),
+          // COACH-NET-BE: a plan with a dunning row is a renewal, and its saved reason is Stripe's
+          // sentence or the server's own marker (charge_disputed), never words to quote.
+          last_failure_reason: d ? null : sentenceOnly(p.last_error),
         },
       });
     }

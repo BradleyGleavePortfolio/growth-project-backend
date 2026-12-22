@@ -1,7 +1,7 @@
 // PAY-WORDS-BE: four payment answers say what happened, in the app's own words (found by the
 // 12-22 payment rehearsal).
 // A. A failed one-time payment saves the decline code, never the payment service's sentence, and
-//    the coach's Money card never shows that code as the bank's words.
+//    the coach's Money card never shows that code as the bank's words, nor a renewal's sentence.
 // B. A coach action the payment service answers with 409 (the same tap is still running there) is
 //    "could not be confirmed", never "nothing changed"; a retry never makes a second refund.
 // C. A client's first two buys at once: the one that lost the customer key gets the existing
@@ -190,15 +190,30 @@ describe('A: a failed payment saves the decline code, never the message', () => 
     },
   );
 
-  it('Money card: a sentence saved before this change and a dunning reason still show', async () => {
+  it('Money card: a sentence saved before this change on a one-time payment still shows', async () => {
     expect(await cardReason('Your card was declined.')).toBe('Your card was declined.');
     expect(await cardReason(null)).toBeNull();
-    const dunning = {
-      status: 'active',
-      last_failure_reason: 'Your card has insufficient funds.',
-      attempts: [],
-    };
-    expect(await cardReason('card_declined', dunning)).toBe('Your card has insufficient funds.');
+  });
+
+  // COACH-NET-BE item 9: a renewal's card is as silent as a one-time decline's.
+  const renewal = (last_failure_reason: string | null) => ({
+    status: 'active',
+    last_failure_reason,
+    attempts: [],
+  });
+
+  it.each([
+    'Your card has insufficient funds.',
+    'charge_disputed',
+    'charge_refunded',
+    'card_declined',
+  ])('Money card, a renewal whose dunning row holds "%s": no reason line', async (reason) => {
+    expect(await cardReason('card_declined', renewal(reason))).toBeNull();
+  });
+
+  it("Money card, a renewal whose purchase still holds the provider's sentence: no reason line", async () => {
+    expect(await cardReason('Your card was declined.', renewal(null))).toBeNull();
+    expect(await cardReason('Your card was declined.', renewal('charge_disputed'))).toBeNull();
   });
 });
 
