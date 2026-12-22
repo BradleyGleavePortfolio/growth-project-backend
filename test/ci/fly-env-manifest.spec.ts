@@ -516,6 +516,9 @@ describe('the checked-in manifest', () => {
       manifestText.split('\n').length - withoutReturnUrls(manifestText).split('\n').length,
     ).toBe(4);
     expect(validateCli(manifestText)).toMatch(/^Desired state OK: /);
+    expect(readFileSync(join(ROOT, 'docs/runbooks/launch-flags.md'), 'utf8')).toContain(
+      'STRIPE_CONNECT_RETURN_URL and STRIPE_CONNECT_REFRESH_URL = unset',
+    );
     // The manifest's state on the production app: neither name set, Fly's own app name there.
     const landing = `https://${m.app}.fly.dev/api/v1/connect/onboarding`;
     expect(requireConnectOnboardingUrls({ FLY_APP_NAME: m.app })).toEqual({
