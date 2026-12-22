@@ -404,9 +404,9 @@ it to the Fly app:
   price, or a fixed value is out of date, that workflow line changes first (an
   operator job). As long as that file still writes `APP_STORE_URL` and
   `PLAY_STORE_URL`, every run also sets both store links back to the two
-  `/download` pages: once a store listing is live, set it again right after
-  the run. It stops before writing anything if one of its three environment
-  secrets is missing. `STRIPE_PUBLISHABLE_KEY` has no path yet: an operator job
+  `/download` pages. Right after it, set the App Store address again, and from
+  launch day on the Google Play address too. The run stops before writing
+  anything if one of its three environment secrets is missing. `STRIPE_PUBLISHABLE_KEY` has no path yet: an operator job
   (STRIPE-PUBLISHABLE-PATH-BE, PR #1313) makes this workflow copy it from
   the `production-secrets` environment in the same run as
   `STRIPE_SECRET_KEY`, with a check that both keys are the same mode.

@@ -169,14 +169,14 @@ export const ENV_RULES: EnvRule[] = [
     name: 'APP_STORE_URL',
     tier: 'feature',
     reason:
-      'Where the iPhone app is: https://app.trygrowthproject.com/download/ios until the App Store listing is live, then that listing. Read by /download/ios, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/ios. Unset or unusable: /download/ios.',
+      'Where the iPhone app is: its App Store address, or https://app.trygrowthproject.com/download/ios while there is none. Read by /download/ios, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/ios. Unset or unusable: /download/ios.',
     validate: (v) => storeSettingWarning('ios', v),
   },
   {
     name: 'PLAY_STORE_URL',
     tier: 'feature',
     reason:
-      'Where the Android app is: https://app.trygrowthproject.com/download/android until the Google Play listing is live, then that listing. Read by /download/android, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/android. Unset or unusable: /download/android.',
+      'Where the Android app is: its Google Play address, or https://app.trygrowthproject.com/download/android while there is none. Read by /download/android, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/android. Unset or unusable: /download/android.',
     validate: (v) => storeSettingWarning('android', v),
   },
   {

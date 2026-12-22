@@ -396,7 +396,8 @@ describe('a missing or broken store setting leads to our download page, everywhe
       const html = await render();
       expect(html).toContain(`href="${OURS}/ios"`);
       expect(html).toContain(`href="${OURS}/android"`);
-      expect(html).not.toMatch(/apps\.apple\.com|play\.google\.com/);
+      expect(html).not.toContain('apps.apple.com');
+      expect(html).not.toContain('play.google.com');
     });
   });
 
@@ -439,9 +440,13 @@ describe('a missing or broken store setting leads to our download page, everywhe
         `${DIGEST_PUBLIC_ORIGIN}/download/ios`,
         `${DIGEST_PUBLIC_ORIGIN}/download/android`,
       ]);
-      expect(mail.html).not.toMatch(
-        /apps\.apple\.com|play\.google\.com|example\.com\/(ios|android)/,
-      );
+      for (const place of [
+        'apps.apple.com',
+        'play.google.com',
+        'example.com/ios',
+        'example.com/android',
+      ])
+        expect(mail.html).not.toContain(place);
     }
   });
 
@@ -522,7 +527,7 @@ async function unsubscribeServer() {
       headers,
     );
   const rows = () => db.notificationPreferences.rows;
-  return { db, audit, notifications, tap, rows, lockAccount };
+  return { db, prisma, audit, notifications, tap, rows, lockAccount };
 }
 
 /** Everything a stranger can see of an answer; the date and the connection say nothing. */
@@ -573,6 +578,23 @@ describe('an old email link of a deleted account', () => {
     } finally {
       lines.mockRestore();
     }
+  });
+
+  it('the choice is saved in the transaction that holds the lock', async () => {
+    const s = await unsubscribeServer();
+    await s.db.user.create({ data: { id: 'living', deleted_at: null } });
+    const tx = {
+      $executeRaw: async () => 0,
+      $queryRaw: s.lockAccount,
+      notificationPreferences: s.db.notificationPreferences,
+    };
+    // Outside of the transaction there is no way to the preferences.
+    Object.assign(s.prisma, {
+      notificationPreferences: undefined,
+      $transaction: async (fn: (db: typeof tx) => Promise<unknown>) => fn(tx),
+    });
+    expect((await s.tap('living', 'digest')).status).toBe(200);
+    expect(s.rows()).toMatchObject([{ user_id: 'living', digest_email: false }]);
   });
 
   it('the audit row of a living person says where the tap came from', async () => {

@@ -1,9 +1,9 @@
 /**
  * STORE-LINKS-BE - where the iPhone app and the Android app are. APP_STORE_URL
- * and PLAY_STORE_URL are the only two settings the owner changes on launch
- * day; every page gets its address here, and /download/ios and
- * /download/android send a person on once the setting is a real listing, so
- * everything already sent leads to the store too.
+ * and PLAY_STORE_URL are the only two settings that say so; every page gets its
+ * address here, and /download/ios and /download/android send a person on once
+ * the setting is a real listing, so everything already sent leads to the store
+ * too.
  */
 export type StorePlatform = 'ios' | 'android';
 

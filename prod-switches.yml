@@ -99,7 +99,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: platform
-    description: "Where the iPhone app is: our /download/ios page until the App Store listing is live, then that listing. Unset or unusable: /download/ios."
+    description: "Where the iPhone app is: its App Store address, or our /download/ios page while there is none. Unset or unusable: /download/ios."
   - name: APP_URL
     tier: optional
     prod_default: STUB_ALLOWED
@@ -919,7 +919,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: platform
-    description: "Where the Android app is: our /download/android page until the Google Play listing is live, then that listing. Unset or unusable: /download/android."
+    description: "Where the Android app is: its Google Play address, or our /download/android page while there is none. Unset or unusable: /download/android."
   - name: POLAR_CLIENT_ID
     tier: optional
     prod_default: STUB_ALLOWED

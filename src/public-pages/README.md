@@ -252,11 +252,11 @@ help, download, sign-up, invite, space and pay pages.
 - The `app.trygrowthproject.com` hostname is the operator-facing
   domain. Until DNS is cut over, these pages are reachable via the
   Fly default hostname for QA.
-- When the real App Store / Play Store listings go live, the operator
-  flips `APP_STORE_URL` / `PLAY_STORE_URL` on Fly secrets and the
-  pages start pointing at the real URLs without a new release; the
-  machines restart to read the new values. Every email links to the two
-  status pages here, which then send people on to the listings.
+- Once `APP_STORE_URL` or `PLAY_STORE_URL` holds the real store address,
+  the pages point at it without a new release; the machines restart to
+  read the new value. `APP_STORE_URL` holds it already, the owner
+  sets `PLAY_STORE_URL` on launch day. Every email links to the two
+  status pages here, which send people on to the stores.
 - The HTML is rendered inline (no Nest view engine, no template files)
   on purpose: ship-and-ignore status pages should have zero
   dependencies on framework rendering machinery.

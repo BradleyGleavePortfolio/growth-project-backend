@@ -356,14 +356,15 @@ describe('GC-2 return page GET /p/:token/done', () => {
       ['a new buyer', false],
       ['an existing buyer', true],
     ])(
-      '%s: our own pages today, the stores once both settings are listings',
+      '%s: our own pages without a listing, the stores once both settings are listings',
       async (_n, before) => {
         if (before) users = [{ email: EMAIL, created_at: new Date('2025-03-01') }];
         expect(appButtons((await get(donePath(), headers)).body)).toEqual(
           shown.map((p) => [`https://app.trygrowthproject.com/download/${p}`, BUTTON[p]]),
         );
-        env.APP_STORE_URL = LISTING.ios;
-        env.PLAY_STORE_URL = LISTING.android;
+        // Spaces around a setting do not reach the link.
+        env.APP_STORE_URL = ` ${LISTING.ios} `;
+        env.PLAY_STORE_URL = `${LISTING.android}  `;
         expect(appButtons((await get(donePath(), headers)).body)).toEqual(
           shown.map((p) => [LISTING[p], BUTTON[p]]),
         );

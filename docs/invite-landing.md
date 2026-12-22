@@ -73,8 +73,9 @@ visitor to open the invite on a phone.
 When `APP_STORE_URL` is unset, or holds an address on a store host that is not
 this app's listing, the App Store button points at `<invite host>/download/ios`
 (the durable status page), never a placeholder listing. `PLAY_STORE_URL` works
-the same way with `<invite host>/download/android`. Set the real listing URLs
-as Fly secrets once the stores are live.
+the same way with `<invite host>/download/android`. In production
+`APP_STORE_URL` already holds the App Store address; the owner sets the
+Google Play address on launch day.
 
 ## Configuration
 
