@@ -259,6 +259,12 @@ describe('evaluateEnv', () => {
       ['cut', 'https://apps.apple.com/us/app/the-gro', `${PLAY.slice(0, -4)}`],
       ['the values of the ci job', 'https://apps.apple.com/app/id0', `${PLAY.split('=')[0]}=ci`],
       ['the two swapped', PLAY, IOS],
+      [
+        "another company's two apps",
+        'https://apps.apple.com/us/app/another-app/id310633997',
+        'https://play.google.com/store/apps/details?id=com.example.other',
+      ],
+      ['a digit and a letter short', IOS.slice(0, -1), PLAY.slice(0, -1)],
       ['our two pages swapped', `${PAGE}/android`, `${PAGE}/ios`],
       ['no https in front', IOS.slice(8), PLAY.slice(8)],
       ['http', IOS.replace('https', 'http'), PLAY.replace('https', 'http')],

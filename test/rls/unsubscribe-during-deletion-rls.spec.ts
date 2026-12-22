@@ -10,7 +10,7 @@
  */
 import { randomUUID } from 'crypto';
 import type { AddressInfo } from 'net';
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import type { AccountDeletionBillingService } from '../../src/account-deletion/account-deletion.billing';
@@ -192,6 +192,87 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     },
     30_000,
   );
+
+  it('the job fails after the tap has stopped waiting: nothing is saved, and one line without the id says so', async () => {
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const id = await person(true);
+      const job = await deletionUnderWay(id);
+      const answer = await tap(id);
+      job.fail(new Error('storage is away'));
+      expect(await job.done).toBe('storage is away');
+      expect(answer).toMatchObject({ status: 200, calm: true });
+      expect(await stored(id)).toEqual({ rows: 1, audits: 0 });
+      const lines = warned.mock.calls
+        .map((args) => args.map(String).join(' '))
+        .filter((line) => line.includes('email unsubscribe'));
+      expect(lines).toEqual([
+        'email unsubscribe: the account was held for longer than 2 seconds, digest_email was not saved',
+      ]);
+      expect(JSON.stringify(warned.mock.calls)).not.toContain(id);
+    } finally {
+      warned.mockRestore();
+    }
+  }, 30_000);
+
+  it.each([
+    ['the first save of that person', false],
+    ['a change of the row', true],
+  ])(
+    '%s is held open for longer than two seconds by another request: the tap waits for it and the choice is saved',
+    async (_name, withRow) => {
+      const id = await person(withRow);
+      let saved: () => void = () => undefined;
+      const open = new Promise<void>((resolve) => (saved = resolve));
+      const other = jobs.$transaction(
+        async (tx) => {
+          if (withRow) {
+            await tx.notificationPreferences.update({
+              where: { user_id: id },
+              data: { message_push: false },
+            });
+          } else {
+            await tx.notificationPreferences.create({ data: { user_id: id, message_push: false } });
+          }
+          saved();
+          await wait(3_000);
+        },
+        { timeout: 20_000 },
+      );
+      await open;
+      const answer = await tap(id);
+      await other;
+      expect(answer).toMatchObject({ status: 200, calm: true });
+      expect(answer.ms).toBeGreaterThan(2_500);
+      expect(await stored(id)).toEqual({ rows: 1, audits: 1 });
+      const row = await prisma.notificationPreferences.findUnique({ where: { user_id: id } });
+      expect(row).toMatchObject({ digest_email: false, message_push: false });
+    },
+    30_000,
+  );
+
+  it('the wait limit ends with the tap: the connection goes back to the others without it', async () => {
+    const url = new URL(DB_URL ?? '');
+    url.searchParams.set('connection_limit', '1');
+    const one = new PrismaService({ datasources: { db: { url: url.href } } });
+    const limit = async () => {
+      const [row] = await one.$queryRaw<Array<{ limit: string }>>`
+        SELECT current_setting('lock_timeout') AS "limit"`;
+      return row.limit;
+    };
+    try {
+      const before = await limit();
+      const living = await person(true);
+      const service = new NotificationsService(one, new AuditService(one));
+      const from = { ip: null, userAgent: null, actorRole: 'email_unsubscribe_link' };
+      expect(await service.turnEmailOff(living, 'digest_email', from)).toBe(true);
+      expect(await limit()).toBe(before);
+      expect(await service.turnEmailOff(randomUUID(), 'digest_email', from)).toBe(false);
+      expect(await limit()).toBe(before);
+    } finally {
+      await one.$disconnect();
+    }
+  }, 30_000);
 
   it('an ordinary change to the account at the same instant does not hold the tap back', async () => {
     const id = await person(false);

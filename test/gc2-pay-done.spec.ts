@@ -32,7 +32,14 @@ import { PAY_DONE_MAX_CHECKS } from '../src/storefront/pay-done';
 import { payDoneUrl } from '../src/storefront/storefront-links';
 import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
 import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
-import { BUTTON, DEVICES, LISTING, appButtons } from './support/app-buttons';
+import {
+  BUTTON,
+  DEVICES,
+  LISTING,
+  NO_ANDROID_APP,
+  iphoneOnly,
+  wayToTheApp,
+} from './support/app-buttons';
 import { FakePrisma } from './support/dunning-v2-fake-prisma';
 
 const A = 'tokAAAAAAAAAAAAAAAAAA';
@@ -347,46 +354,72 @@ describe('GC-2 return page GET /p/:token/done', () => {
     expect((await done()).body).toContain('href="https://app.trygrowthproject.com/download/ios"');
   });
 
-  // STORE-LINKS-2-BE: a buyer on an Android phone gets the way to the app too. The device decides as on the
-  // invite page: an iPhone its own button, an Android phone its own, anything else both.
+  // STORE-LINKS-2-BE: the way to the app after paying. The device decides as on the invite page, and the Android
+  // button hangs on a real listing in Google Play: v1 is on iPhone only.
   describe.each(DEVICES)('the way to the app on %s', (_device, userAgent, shown) => {
     const headers: Record<string, string> = userAgent ? { 'user-agent': userAgent } : {};
+    const OURS = 'https://app.trygrowthproject.com/download/ios';
 
     it.each([
       ['a new buyer', false],
       ['an existing buyer', true],
     ])(
-      '%s: our own pages without a listing, the stores once both settings are listings',
+      '%s: the iPhone button alone without an Android app, the stores once both are listings',
       async (_n, before) => {
         if (before) users = [{ email: EMAIL, created_at: new Date('2025-03-01') }];
-        expect(appButtons((await get(donePath(), headers)).body)).toEqual(
-          shown.map((p) => [`https://app.trygrowthproject.com/download/${p}`, BUTTON[p]]),
-        );
+        for (const [, setting] of NO_ANDROID_APP) {
+          env.PLAY_STORE_URL = setting;
+          env.APP_STORE_URL = undefined;
+          const { body } = await get(donePath(), headers);
+          expect(wayToTheApp(body)).toEqual(iphoneOnly(shown, OURS));
+          expect(body).not.toMatch(/download\/android|Download for Android|google|gogle/i);
+          env.APP_STORE_URL = LISTING.ios;
+          expect(wayToTheApp((await get(donePath(), headers)).body)).toEqual(
+            iphoneOnly(shown, LISTING.ios),
+          );
+        }
         // Spaces around a setting do not reach the link.
         env.APP_STORE_URL = ` ${LISTING.ios} `;
         env.PLAY_STORE_URL = `${LISTING.android}  `;
-        expect(appButtons((await get(donePath(), headers)).body)).toEqual(
-          shown.map((p) => [LISTING[p], BUTTON[p]]),
-        );
+        const { body } = await get(donePath(), headers);
+        expect(wayToTheApp(body)).toEqual(shown.map((p) => [LISTING[p], BUTTON[p]]));
+        expect(body).not.toContain('for now');
       },
     );
 
-    it('a second free trial that was refused: the same buttons', async () => {
+    it('a second free trial that was refused: the same', async () => {
       const SI = 'seti_refused000000000001';
       checkouts[SI] = {
         ...checkouts[PI],
         status: 'conversion_failed_terminal',
         last_error: 'trial_already_used',
       };
-      const page = await get(
-        `/p/${A}/done?setup_intent=${SI}&setup_intent_client_secret=${SI}_secret_x&redirect_status=succeeded`,
-        headers,
-      );
-      expect(page.body).toContain('<section id="trial-refused">');
-      expect(appButtons(page.body)).toEqual(
-        shown.map((p) => [`https://app.trygrowthproject.com/download/${p}`, BUTTON[p]]),
-      );
+      const page = async () =>
+        (
+          await get(
+            `/p/${A}/done?setup_intent=${SI}&setup_intent_client_secret=${SI}_secret_x&redirect_status=succeeded`,
+            headers,
+          )
+        ).body;
+      expect(await page()).toContain('<section id="trial-refused">');
+      expect(wayToTheApp(await page())).toEqual(iphoneOnly(shown, OURS));
+      env.APP_STORE_URL = LISTING.ios;
+      env.PLAY_STORE_URL = LISTING.android;
+      expect(wayToTheApp(await page())).toEqual(shown.map((p) => [LISTING[p], BUTTON[p]]));
     });
+  });
+
+  // The name part of a Google address can hold a quote and still be a listing: escaping keeps it inside the link.
+  it('a store address with a quote and an ampersand stays inside its button', async () => {
+    env.PLAY_STORE_URL =
+      'https://play.google.com/store/apps/details/TGP"onclick="x?id=com.growthproject.app&hl=en';
+    const { body } = await get(donePath(), { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' });
+    expect(wayToTheApp(body)).toEqual([
+      [
+        'https://play.google.com/store/apps/details/TGP&quot;onclick=&quot;x?id=com.growthproject.app&amp;hl=en',
+        BUTTON.android,
+      ],
+    ]);
   });
 
   it('still confirming: refreshes itself every few seconds, then says what to do', async () => {
