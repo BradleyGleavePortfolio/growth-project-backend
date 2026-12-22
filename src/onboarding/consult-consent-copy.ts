@@ -102,6 +102,8 @@ export interface ConsultConsentCopy {
   paragraphs: readonly string[];
   /** Box 1 (required): waiver + collection and use for coaching. */
   box1Label: string;
+  /** Plan renewal offers box (optional, unticked), right under box 1 (RENEWAL-BOX). Absent: no such box. */
+  renewalOffersLabel?: string;
   /** Heading and lead after box 1, above paragraph 4 (no coach, W-CONSENT). Absent: none. */
   romanIntro?: readonly string[];
   /** Paragraph 4, shown above box 2 (Roman and AI, processed by Anthropic). Absent: no Roman choice. */
@@ -200,8 +202,10 @@ const withCrisisSentence = (copy: ConsultConsentCopy): ConsultConsentCopy => ({
     `${SAFETY_EXCEPTION} ${ROMAN_CRISIS_TOLD_SENTENCE}`,
   ),
 });
-export const CONSULT_CONSENT_COPY_V9: ConsultConsentCopy = withCrisisSentence(CONSULT_CONSENT_COPY_V7);
-export const CONSULT_CONSENT_COPY_V10: ConsultConsentCopy = withCrisisSentence(CONSULT_CONSENT_COPY_V8);
+export const CONSULT_CONSENT_COPY_V9: ConsultConsentCopy =
+  withCrisisSentence(CONSULT_CONSENT_COPY_V7);
+export const CONSULT_CONSENT_COPY_V10: ConsultConsentCopy =
+  withCrisisSentence(CONSULT_CONSENT_COPY_V8);
 
 /** consult-consent-v7-coach-free: v5-coach-free without paragraph 4 and box 2 (owner 62y2). */
 export const CONSULT_CONSENT_COPY_V7_COACH_FREE: ConsultConsentCopy = {
@@ -260,10 +264,18 @@ export const CONSULT_CONSENT_COPY_V11 = withTgpFitness(CONSULT_CONSENT_COPY_V7);
 export const CONSULT_CONSENT_COPY_V12 = withTgpFitness(CONSULT_CONSENT_COPY_V8);
 export const CONSULT_CONSENT_COPY_V13 = withTgpFitness(CONSULT_CONSENT_COPY_V9);
 export const CONSULT_CONSENT_COPY_V14 = withTgpFitness(CONSULT_CONSENT_COPY_V10);
-export const CONSULT_CONSENT_COPY_V12_COACH_FREE = withTgpFitness(CONSULT_CONSENT_COPY_V8_COACH_FREE);
-export const CONSULT_CONSENT_COPY_V13_COACH_FREE = withTgpFitness(CONSULT_CONSENT_COPY_V9_COACH_FREE);
-export const CONSULT_CONSENT_COPY_V14_COACH_FREE = withTgpFitness(CONSULT_CONSENT_COPY_V10_COACH_FREE);
-export const CONSULT_CONSENT_COPY_V15_COACH_FREE = withTgpFitness(CONSULT_CONSENT_COPY_V11_COACH_FREE);
+export const CONSULT_CONSENT_COPY_V12_COACH_FREE = withTgpFitness(
+  CONSULT_CONSENT_COPY_V8_COACH_FREE,
+);
+export const CONSULT_CONSENT_COPY_V13_COACH_FREE = withTgpFitness(
+  CONSULT_CONSENT_COPY_V9_COACH_FREE,
+);
+export const CONSULT_CONSENT_COPY_V14_COACH_FREE = withTgpFitness(
+  CONSULT_CONSENT_COPY_V10_COACH_FREE,
+);
+export const CONSULT_CONSENT_COPY_V15_COACH_FREE = withTgpFitness(
+  CONSULT_CONSENT_COPY_V11_COACH_FREE,
+);
 /** Their pins: screen text (aiSlice = the predecessor's, unchanged). The app pins the same values. */
 export const CONSULT_CONSENT_V11_TEXT_SHA256 =
   '4b1686a8e835297d0e6bbd91dce988b4b5b9046eb9d70aebbda9e1d36c70f926';
@@ -301,8 +313,12 @@ const withHealthNotes = (copy: ConsultConsentCopy): ConsultConsentCopy => ({
 });
 export const CONSULT_CONSENT_COPY_V15 = withHealthNotes(CONSULT_CONSENT_COPY_V12);
 export const CONSULT_CONSENT_COPY_V16 = withHealthNotes(CONSULT_CONSENT_COPY_V14);
-export const CONSULT_CONSENT_COPY_V16_COACH_FREE = withHealthNotes(CONSULT_CONSENT_COPY_V13_COACH_FREE);
-export const CONSULT_CONSENT_COPY_V17_COACH_FREE = withHealthNotes(CONSULT_CONSENT_COPY_V15_COACH_FREE);
+export const CONSULT_CONSENT_COPY_V16_COACH_FREE = withHealthNotes(
+  CONSULT_CONSENT_COPY_V13_COACH_FREE,
+);
+export const CONSULT_CONSENT_COPY_V17_COACH_FREE = withHealthNotes(
+  CONSULT_CONSENT_COPY_V15_COACH_FREE,
+);
 /** Their pins: screen text. The app must pin the same values. */
 export const CONSULT_CONSENT_V15_TEXT_SHA256 =
   '2472c790626ed1ca2d6d7aaa87a39cf3dc0b51371bf94d6ad1679106f34cf0c3';
@@ -364,6 +380,31 @@ export const CONSULT_CONSENT_PLAN_OFFER_VERSIONS: ReadonlySet<string> = new Set(
   CONSULT_CONSENT_V18_COACH_FREE,
 ]);
 
+/**
+ * RENEWAL-BOX-BE (owner #ALM-E168: "make a small second box to tick right under the first"): v19 /
+ * v18-coach-free with the offers sentence taken out of box 1 and put in its own optional box right under
+ * it. Nothing else changes. Agreeing to one of these is no yes to the offers: only the second box is, sent
+ * as `plan_renewal_offers` on the same P0. The digest covers the whole screen, the second box included, so
+ * the stored version and digest prove the words of both boxes. Mobile pins the same text and sha256.
+ */
+export const CONSULT_CONSENT_V20 = 'consult-consent-v20';
+export const CONSULT_CONSENT_V19_COACH_FREE = 'consult-consent-v19-coach-free';
+const RENEWAL_OFFERS_SENTENCE =
+  'TGP Fitness may send me plan renewal offers, which I can turn off in Settings.';
+const withRenewalOffersBox = (copy: ConsultConsentCopy): ConsultConsentCopy => ({
+  ...copy,
+  box1Label: copy.box1Label.replace(` ${RENEWAL_OFFERS_SENTENCE}`, ''),
+  renewalOffersLabel: `Optional: ${RENEWAL_OFFERS_SENTENCE}`,
+});
+export const CONSULT_CONSENT_COPY_V20 = withRenewalOffersBox(CONSULT_CONSENT_COPY_V19);
+export const CONSULT_CONSENT_COPY_V19_COACH_FREE = withRenewalOffersBox(
+  CONSULT_CONSENT_COPY_V18_COACH_FREE,
+);
+export const CONSULT_CONSENT_V20_TEXT_SHA256 =
+  '1e6b18f6e480f59692eea6ff0e55e0d402ad6b62d734f8c66e99775f3d03a439';
+export const CONSULT_CONSENT_V19_COACH_FREE_TEXT_SHA256 =
+  'afb85fc314b288d1aee81e396d2a8b8bc84e0f641b90fdbc84f9c0c06a0e4935';
+
 /** Separator between displayed parts in every digest input. */
 export const CONSULT_CONSENT_SEPARATOR = '\n\n';
 
@@ -373,6 +414,7 @@ export function consultConsentScreenText(copy: ConsultConsentCopy): string {
     copy.title,
     ...copy.paragraphs,
     copy.box1Label,
+    ...(copy.renewalOffersLabel === undefined ? [] : [copy.renewalOffersLabel]),
     ...(copy.romanIntro ?? []),
     ...(copy.aiParagraph === undefined ? [] : [copy.aiParagraph]),
     ...(copy.box2Label === undefined ? [] : [copy.box2Label]),
@@ -541,8 +583,14 @@ export const CONSULT_CONSENT_COPIES: Readonly<
     copy: CONSULT_CONSENT_COPY_V15_COACH_FREE,
     text_sha256: CONSULT_CONSENT_V15_COACH_FREE_TEXT_SHA256,
   },
-  [CONSULT_CONSENT_V15]: { copy: CONSULT_CONSENT_COPY_V15, text_sha256: CONSULT_CONSENT_V15_TEXT_SHA256 },
-  [CONSULT_CONSENT_V16]: { copy: CONSULT_CONSENT_COPY_V16, text_sha256: CONSULT_CONSENT_V16_TEXT_SHA256 },
+  [CONSULT_CONSENT_V15]: {
+    copy: CONSULT_CONSENT_COPY_V15,
+    text_sha256: CONSULT_CONSENT_V15_TEXT_SHA256,
+  },
+  [CONSULT_CONSENT_V16]: {
+    copy: CONSULT_CONSENT_COPY_V16,
+    text_sha256: CONSULT_CONSENT_V16_TEXT_SHA256,
+  },
   [CONSULT_CONSENT_V16_COACH_FREE]: {
     copy: CONSULT_CONSENT_COPY_V16_COACH_FREE,
     text_sha256: CONSULT_CONSENT_V16_COACH_FREE_TEXT_SHA256,
@@ -551,12 +599,29 @@ export const CONSULT_CONSENT_COPIES: Readonly<
     copy: CONSULT_CONSENT_COPY_V17_COACH_FREE,
     text_sha256: CONSULT_CONSENT_V17_COACH_FREE_TEXT_SHA256,
   },
-  [CONSULT_CONSENT_V17]: { copy: CONSULT_CONSENT_COPY_V17, text_sha256: CONSULT_CONSENT_V17_TEXT_SHA256 },
-  [CONSULT_CONSENT_V18]: { copy: CONSULT_CONSENT_COPY_V18, text_sha256: CONSULT_CONSENT_V18_TEXT_SHA256 },
-  [CONSULT_CONSENT_V19]: { copy: CONSULT_CONSENT_COPY_V19, text_sha256: CONSULT_CONSENT_V19_TEXT_SHA256 },
+  [CONSULT_CONSENT_V17]: {
+    copy: CONSULT_CONSENT_COPY_V17,
+    text_sha256: CONSULT_CONSENT_V17_TEXT_SHA256,
+  },
+  [CONSULT_CONSENT_V18]: {
+    copy: CONSULT_CONSENT_COPY_V18,
+    text_sha256: CONSULT_CONSENT_V18_TEXT_SHA256,
+  },
+  [CONSULT_CONSENT_V19]: {
+    copy: CONSULT_CONSENT_COPY_V19,
+    text_sha256: CONSULT_CONSENT_V19_TEXT_SHA256,
+  },
   [CONSULT_CONSENT_V18_COACH_FREE]: {
     copy: CONSULT_CONSENT_COPY_V18_COACH_FREE,
     text_sha256: CONSULT_CONSENT_V18_COACH_FREE_TEXT_SHA256,
+  },
+  [CONSULT_CONSENT_V20]: {
+    copy: CONSULT_CONSENT_COPY_V20,
+    text_sha256: CONSULT_CONSENT_V20_TEXT_SHA256,
+  },
+  [CONSULT_CONSENT_V19_COACH_FREE]: {
+    copy: CONSULT_CONSENT_COPY_V19_COACH_FREE,
+    text_sha256: CONSULT_CONSENT_V19_COACH_FREE_TEXT_SHA256,
   },
 });
 
@@ -565,6 +630,14 @@ export function consultConsentTextSha256(version: string): string | null {
   return Object.prototype.hasOwnProperty.call(CONSULT_CONSENT_COPIES, version)
     ? CONSULT_CONSENT_COPIES[version].text_sha256
     : null;
+}
+
+/** True when that version's screen has the plan renewal offers box (RENEWAL-BOX). */
+export function hasRenewalOffersBox(version: string): boolean {
+  return (
+    consultConsentTextSha256(version) !== null &&
+    CONSULT_CONSENT_COPIES[version].copy.renewalOffersLabel !== undefined
+  );
 }
 
 /**

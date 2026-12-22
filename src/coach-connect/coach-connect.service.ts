@@ -5,6 +5,7 @@ import {
   StripeConnectApiError,
   StripeConnectApiService,
 } from '../connect/stripe-connect-api.service';
+import { isConnectReady } from '../connect/connect-ready-recheck';
 import { ConnectModuleState } from '../connect/connect.module-state';
 import { PayoutReadinessService } from '../connect/fees/payout-readiness.service';
 import { AdminAnalyticsService } from '../checkout/admin-analytics.service';
@@ -269,7 +270,7 @@ export class CoachConnectService {
 
   // POST /coach/connect/onboarding-link — Stripe-hosted onboarding URL.
   async createOnboardingLink(coachUserId: string): Promise<OnboardingLink> {
-    this.assertConnectReady();
+    await this.assertConnectReady();
     // The coach's Express account is made lazily when missing (the legacy
     // flow required a separate `/create` call). STRIPE-READY-BE: ConnectService
     // checks both Stripe return addresses before it makes the account, so a
@@ -489,8 +490,8 @@ export class CoachConnectService {
 
   // ── helpers ───────────────────────────────────────────────────────
 
-  private assertConnectReady(): void {
-    if (!this.state.ready) {
+  private async assertConnectReady(): Promise<void> {
+    if (!(await isConnectReady(this.state))) {
       throw new ServiceUnavailableException({
         error: 'CONNECT_NOT_CONFIGURED',
         message: this.state.reason ?? 'Stripe Connect is not configured on this environment.',

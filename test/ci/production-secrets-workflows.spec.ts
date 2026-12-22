@@ -130,7 +130,9 @@ describe('class: who can reach production credentials without the owner (every w
     const names = new Set(
       eight.flatMap((f) => [...read(f).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1])),
     );
-    expect(names.size).toBe(48);
+    // 49 since STRIPE-CONNECT-SECRET-PATH-BE: Fly Env Sync reads STRIPE_CONNECT_WEBHOOK_SECRET.
+    // 50 since STRIPE-PUBLISHABLE-PATH-BE: Fly Secrets Set reads STRIPE_PUBLISHABLE_KEY.
+    expect(names.size).toBe(50);
     const readers = jobs.filter((x) =>
       [...JSON.stringify(x.job).matchAll(/secrets\.([A-Z0-9_]+)/g)].some((m) => names.has(m[1])),
     );

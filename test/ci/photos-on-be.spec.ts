@@ -4,7 +4,9 @@
  * Its gate says who turned it on and keeps the kill, the photo check key's note no longer asks the
  * owner to set the key (it is live on Fly since the 06dbe5ef deploy, 12-10), the registry row goes
  * ON, and the Env Sync plan from this manifest sets exactly that one name. Every other flag, gate,
- * secret and excluded line stays as at e9fe907a (PH2).
+ * secret and excluded line stays as at e9fe907a (PH2). STRIPE-CONNECT-SECRET-PATH-BE later added
+ * the STRIPE_CONNECT_WEBHOOK_SECRET secret row and its gate; those two lines are pinned in
+ * test/ci/stripe-connect-secret-path-be.spec.ts, so PH2 leaves them out.
  */
 
 import { execFileSync } from 'child_process';
@@ -33,6 +35,16 @@ const CHANGED: Record<string, string[]> = {
   secrets: [],
   excluded: [KEY],
 };
+/** Lines STRIPE-CONNECT-SECRET-PATH-BE added after this PR, pinned in test/ci/stripe-connect-secret-path-be.spec.ts. */
+const ADDED_LATER: Record<string, string[]> = {
+  flags: [],
+  gates: ['STRIPE_CONNECT_WEBHOOK_SECRET'],
+  secrets: ['STRIPE_CONNECT_WEBHOOK_SECRET'],
+  excluded: [],
+};
+/** A block as it was before ADDED_LATER: the added names left out, the order kept. */
+const before = (block: string): Record<string, string> =>
+  Object.fromEntries(Object.entries(raw[block]).filter(([k]) => !ADDED_LATER[block].includes(k)));
 
 /** First 16 hex of sha256(JSON.stringify(value)), per name, at e9fe907a, the changed lines left out. */
 const pin = (v: unknown): string =>
@@ -284,15 +296,19 @@ describe('PHOTOS-ON-BE: space chat photos on in the production switch list, noth
   it('PH2 every other flag, gate, secret and excluded line is as at e9fe907a, in the same order', () => {
     const differs: string[] = [];
     for (const block of ['flags', 'gates', 'excluded']) {
-      const now = raw[block];
+      const now = before(block);
       const pins = PINS[block];
       for (const n of Object.keys(now).filter((k) => !CHANGED[block].includes(k)))
         if (pins[n] !== pin(now[n])) differs.push(`${block}.${n}`);
       for (const n of Object.keys(pins)) if (!(n in now)) differs.push(`${block}.${n} (gone)`);
     }
     for (const block of Object.keys(ORDER_PINS))
-      if (pin(Object.keys(raw[block])) !== ORDER_PINS[block]) differs.push(`${block} (order)`);
-    if (createHash('sha256').update(JSON.stringify(raw.secrets)).digest('hex') !== SECRETS_SHA)
+      if (pin(Object.keys(before(block))) !== ORDER_PINS[block]) differs.push(`${block} (order)`);
+    if (
+      createHash('sha256')
+        .update(JSON.stringify(before('secrets')))
+        .digest('hex') !== SECRETS_SHA
+    )
       differs.push('secrets');
     expect(differs).toEqual([]);
     expect(Object.keys(raw)).toEqual(TOP_KEYS);
@@ -335,7 +351,7 @@ describe('PHOTOS-ON-BE: space chat photos on in the production switch list, noth
       expect([stale, manifest.excluded[KEY].includes(stale)]).toEqual([stale, false]);
   });
 
-  it('PH5 the Env Sync plan from this manifest over the Fly state main left sets photos "true" and keeps the other 107', () => {
+  it('PH5 the Env Sync plan from this manifest over the Fly state main left sets photos "true" and keeps the other 108', () => {
     expect(fem.validateManifest(manifest, rules)).toEqual([]);
     const fly = new Map<string, string>();
     const results: Record<string, string> = {};
@@ -349,10 +365,10 @@ describe('PHOTOS-ON-BE: space chat photos on in the production switch list, noth
     // Main declared photos unset, so Fly does not hold it.
     results[PHOTOS] = 'absent';
     const p = fem.planChanges(manifest, fly, { results }, sources);
-    expect(p.rows).toHaveLength(108);
+    expect(p.rows).toHaveLength(109);
     expect(p.setFlags).toEqual([[PHOTOS, 'true']]);
     expect([p.setSecrets, p.unset, p.errors, p.pending, p.unproven]).toEqual([[], [], [], [], []]);
-    expect(p.rows.filter((r) => r.action === 'keep')).toHaveLength(107);
+    expect(p.rows.filter((r) => r.action === 'keep')).toHaveLength(108);
     expect(p.rows.find((r) => r.name === 'BILLING_ENFORCEMENT')?.action).toBe('keep');
     expect(p.rows.some((r) => r.name === KEY)).toBe(false);
   });
@@ -377,7 +393,7 @@ describe('PHOTOS-ON-BE: space chat photos on in the production switch list, noth
       { cwd: ROOT, encoding: 'utf8' },
     );
     expect(out).toContain(
-      'Desired state OK: 76 flags (53 declared with a value), 32 secrets, 7 excluded;',
+      'Desired state OK: 76 flags (53 declared with a value), 33 secrets, 7 excluded;',
     );
   });
 });
