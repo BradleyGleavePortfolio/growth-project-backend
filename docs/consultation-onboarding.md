@@ -73,7 +73,8 @@ is absent or not current). **Box 2** (optional: Roman and the coach's AI
 drafts, processed by Anthropic) is recorded by the AI consent ledger
 (`POST /me/ai-consent/roman`, the R2a PR split from #601). It is never part of
 P0 (P0 accepts only `agreed`, `copy_version`/`version`, `agreed_at`,
-`text_sha256`; any other key is `400 invalid_answers`), never stored on the
+`text_sha256` and, since RENEWAL-BOX below, `plan_renewal_offers`; any other key is
+`400 invalid_answers`), never stored on the
 intake, and never required by any endpoint in this module. This module has no
 dependency on #601 or R2a.
 
@@ -98,6 +99,52 @@ before a phone build that sends v19 / v18-coach-free; if production ever sets
 `CONSULT_CONSENT_COPY_VERSIONS`, both names must be added to it first (it is not
 in `.github/fly-env-desired-state.json`, i.e. unset, which accepts every known
 version).
+
+**Two boxes (RENEWAL-BOX, owner #ALM-E168: "make a small second box to tick
+right under the first").** `consult-consent-v20` (coached) and
+`consult-consent-v19-coach-free` are `v19` / `v18-coach-free` with the offers
+sentence taken out of the first box and put in its own box right under it:
+"Optional: TGP Fitness may send me plan renewal offers, which I can turn off in
+Settings." The box starts empty and is never needed to continue. Screen text =
+title, paragraphs 1-3, first box, second box and footer joined with `"\n\n"`;
+pinned sha256 `1e6b18f6...03a439` (v20) and `afb85fc3...0e4935`
+(v19-coach-free), equal to the mobile pins
+(`test/renewal-offers-box.spec.ts`). Agreeing to one of them is no yes to the
+offers. The choice is sent on the same P0:
+
+```json
+{
+  "P0": {
+    "agreed": true,
+    "copy_version": "consult-consent-v20",
+    "agreed_at": "ISO",
+    "text_sha256": "1e6b18f6e480f59692eea6ff0e55e0d402ad6b62d734f8c66e99775f3d03a439",
+    "plan_renewal_offers": true
+  }
+}
+```
+
+`plan_renewal_offers` is `true` or `false`; missing counts as `false`. Any other
+value, or the field on a version without that box (`v19` and older), is
+`400 invalid_answers` and nothing is stored. The agreement and the yes are one
+transaction, so one save keeps both or neither, and the same save sent again
+changes nothing. What a save does to
+`NotificationPreferences.plan_renewal_offers_opt_in_at`:
+
+| the save says                                                       | effect                           |
+| ------------------------------------------------------------------- | -------------------------------- |
+| ticked, on a new agreement or where the stored P0 was not ticked    | set to the time of the save      |
+| not ticked, where the stored P0 was ticked (the client unticked it) | cleared                          |
+| not ticked, otherwise                                               | unchanged (a Settings yes stays) |
+| the same choice as the stored P0                                    | unchanged (a Settings no stays)  |
+
+An empty box is not a no: it starts empty, so it cannot take away a yes the
+client gave in Settings. The proof of a yes is the append-only revision the save
+writes: `disclaimer_version`, `disclaimer_accepted_at` and the P0 with its
+`text_sha256` (which covers the second box's words) and `plan_renewal_offers`.
+`GET /me/onboarding` returns that P0 in `answers`. `v19` / `v18-coach-free` from
+an older app still record the yes by themselves. The same deploy order applies:
+the backend first, then the phone build that sends the new versions.
 
 `answers` is a patch keyed by screen id. The mobile app sends the full answer
 set at every chapter end; `null` clears a key. Answers that no longer apply
@@ -129,7 +176,7 @@ Value shapes (match the mobile save payload, PR mobile #310):
 | N3    | `'2'..'5'`                                                                                                                                                          |
 | N4    | `never` \| `some` \| `regular`                                                                                                                                      |
 | N5    | string[] up to 3 of `time, cravings, eating_out, late_nights, not_sure, other`                                                                                      |
-| P0    | `{ agreed: true, copy_version: string, agreed_at?: ISO }` (server stamps its own accepted time; re-stamped only when `copy_version` changes)                        |
+| P0    | `{ agreed: true, copy_version, text_sha256, agreed_at?: ISO, plan_renewal_offers?: boolean }` (server stamps its own time; again only when `copy_version` changes)  |
 | P1-P7 | `yes` \| `no`; `Pn_note` <= 280 when yes                                                                                                                            |
 | C1    | `'YYYY-MM-DD'` within the next 14 days                                                                                                                              |
 
