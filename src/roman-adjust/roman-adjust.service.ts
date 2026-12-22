@@ -89,7 +89,9 @@ export interface AdjustProposalView {
 }
 
 type ProposalRow = Prisma.WorkoutAdjustmentProposalGetPayload<{
-  include: { assignment: { select: { scheduled_for: true; snapshot: { select: { plan_name: true } } } } };
+  include: {
+    assignment: { select: { scheduled_for: true; snapshot: { select: { plan_name: true } } } };
+  };
 }>;
 
 function firstName(name: string | null | undefined): string {
@@ -119,12 +121,17 @@ function asChange(v: Prisma.JsonValue | null): AdjustChange | null {
 }
 
 function asSignals(v: Prisma.JsonValue): AdjustSignal[] {
-  return Array.isArray(v) ? (v as unknown[]).filter((x): x is AdjustSignal => !!x && typeof x === 'object' && 'key' in x) : [];
+  return Array.isArray(v)
+    ? (v as unknown[]).filter((x): x is AdjustSignal => !!x && typeof x === 'object' && 'key' in x)
+    : [];
 }
 
 function asRows(v: Prisma.JsonValue | null): AssignmentExerciseRow[] {
   return Array.isArray(v)
-    ? (v as unknown[]).filter((x): x is AssignmentExerciseRow => !!x && typeof x === 'object' && 'order' in x && 'sets' in x)
+    ? (v as unknown[]).filter(
+        (x): x is AssignmentExerciseRow =>
+          !!x && typeof x === 'object' && 'order' in x && 'sets' in x,
+      )
     : [];
 }
 
@@ -144,7 +151,10 @@ export class RomanAdjustService {
   // ─── list + scan ──────────────────────────────────────────────────────────
 
   /** Pending proposals plus applied ones still inside their undo window. */
-  async listForCoach(coachId: string, now: Date = new Date()): Promise<{ proposals: AdjustProposalView[] }> {
+  async listForCoach(
+    coachId: string,
+    now: Date = new Date(),
+  ): Promise<{ proposals: AdjustProposalView[] }> {
     try {
       await this.refreshForCoach(coachId, now);
       await this.expireStale(coachId, now);
@@ -156,7 +166,11 @@ export class RomanAdjustService {
             { status: { in: ['approved', 'edited'] }, undo_until: { gt: now } },
           ],
         },
-        include: { assignment: { select: { scheduled_for: true, snapshot: { select: { plan_name: true } } } } },
+        include: {
+          assignment: {
+            select: { scheduled_for: true, snapshot: { select: { plan_name: true } } },
+          },
+        },
         orderBy: { created_at: 'desc' },
         take: 50,
       });
@@ -175,11 +189,15 @@ export class RomanAdjustService {
       const visibleTo = (clientId: string) => nameOf.has(clientId) && consented.has(clientId);
       for (const r of rows) {
         if (r.status !== 'pending' || visibleTo(r.client_id)) continue;
-        await this.closeAs(r.id, 'withdrawn', null, { reason: nameOf.has(r.client_id) ? 'consent_withdrawn' : 'client_not_current' });
+        await this.closeAs(r.id, 'withdrawn', null, {
+          reason: nameOf.has(r.client_id) ? 'consent_withdrawn' : 'client_not_current',
+        });
       }
       const visible = rows.filter((r) => visibleTo(r.client_id));
       const exNames = await this.exerciseNames(visible);
-      return { proposals: visible.map((r) => this.view(r, nameOf.get(r.client_id) ?? '', exNames)) };
+      return {
+        proposals: visible.map((r) => this.view(r, nameOf.get(r.client_id) ?? '', exNames)),
+      };
     } catch (err) {
       if (err instanceof HttpException) throw err;
       this.logger.error(`adjust list failed: ${err instanceof Error ? err.name : 'unknown'}`);
@@ -221,7 +239,8 @@ export class RomanAdjustService {
     });
     const nextByClient = new Map<string, { id: string; scheduled_for: Date }>();
     for (const a of upcoming) {
-      const tz = eligible.find((c) => c.id === a.client_id)?.notification_prefs?.timezone ?? DEFAULT_TZ;
+      const tz =
+        eligible.find((c) => c.id === a.client_id)?.notification_prefs?.timezone ?? DEFAULT_TZ;
       // Today or later on the client's own calendar.
       if (localDate(a.scheduled_for, tz) < localDate(now, tz)) continue;
       if (!nextByClient.has(a.client_id)) nextByClient.set(a.client_id, a);
@@ -242,7 +261,10 @@ export class RomanAdjustService {
         select: { user_id: true, metric: true, value: true, start_at: true, end_at: true },
       }),
       this.prisma.clientWorkoutAssignment.findMany({
-        where: { client_id: { in: workoutSharers }, completed_at: { gte: new Date(now.getTime() - 36 * 86_400_000) } },
+        where: {
+          client_id: { in: workoutSharers },
+          completed_at: { gte: new Date(now.getTime() - 36 * 86_400_000) },
+        },
         select: { client_id: true, completed_at: true, post_rpe: true },
       }),
     ]);
@@ -300,7 +322,10 @@ export class RomanAdjustService {
               proposal_id: p.id,
               actor_id: null,
               action: 'proposed',
-              detail: toJson({ rule: `${ADJUST_RULE_KEY}@${ADJUST_RULE_VERSION}`, signals: signals.map((s) => s.key) }),
+              detail: toJson({
+                rule: `${ADJUST_RULE_KEY}@${ADJUST_RULE_VERSION}`,
+                signals: signals.map((s) => s.key),
+              }),
             },
           });
           created += 1;
@@ -327,23 +352,40 @@ export class RomanAdjustService {
     for (const p of pending) {
       const a = p.assignment;
       if (a.started_at || a.completed_at || a.scheduled_for.getTime() < dayAgo) {
-        await this.closeAs(p.id, 'expired', null, { reason: a.completed_at ? 'completed' : a.started_at ? 'started' : 'passed' });
+        await this.closeAs(p.id, 'expired', null, {
+          reason: a.completed_at ? 'completed' : a.started_at ? 'started' : 'passed',
+        });
       }
     }
   }
 
-  private async closeAs(id: string, status: 'expired' | 'withdrawn', actorId: string | null, detail: Record<string, unknown>) {
+  private async closeAs(
+    id: string,
+    status: 'expired' | 'withdrawn',
+    actorId: string | null,
+    detail: Record<string, unknown>,
+  ) {
     await this.prisma.$transaction(async (tx) => {
-      const r = await tx.workoutAdjustmentProposal.updateMany({ where: { id, status: 'pending' }, data: { status } });
+      const r = await tx.workoutAdjustmentProposal.updateMany({
+        where: { id, status: 'pending' },
+        data: { status },
+      });
       if (r.count === 1) {
-        await tx.workoutAdjustmentEvent.create({ data: { proposal_id: id, actor_id: actorId, action: status, detail: toJson(detail) } });
+        await tx.workoutAdjustmentEvent.create({
+          data: { proposal_id: id, actor_id: actorId, action: status, detail: toJson(detail) },
+        });
       }
     });
   }
 
   // ─── decisions ────────────────────────────────────────────────────────────
 
-  async approve(coachId: string, id: string, now: Date = new Date(), clientReason?: string): Promise<AdjustProposalView> {
+  async approve(
+    coachId: string,
+    id: string,
+    now: Date = new Date(),
+    clientReason?: string,
+  ): Promise<AdjustProposalView> {
     return this.apply(coachId, id, 'approved', null, now, clientReason);
   }
 
@@ -354,13 +396,22 @@ export class RomanAdjustService {
   async edit(
     coachId: string,
     id: string,
-    input: { volume_pct?: number; sets?: Array<{ order: number; sets: number }>; client_reason?: string },
+    input: {
+      volume_pct?: number;
+      sets?: Array<{ order: number; sets: number }>;
+      client_reason?: string;
+    },
     now: Date = new Date(),
   ): Promise<AdjustProposalView> {
     const hasPct = typeof input.volume_pct === 'number';
     const hasSets = Array.isArray(input.sets) && input.sets.length > 0;
     if (hasPct === hasSets) throw adjustError('EDIT_INVALID');
-    if (hasPct && (!Number.isInteger(input.volume_pct) || (input.volume_pct ?? 0) < 5 || (input.volume_pct ?? 0) > 50)) {
+    if (
+      hasPct &&
+      (!Number.isInteger(input.volume_pct) ||
+        (input.volume_pct ?? 0) < 5 ||
+        (input.volume_pct ?? 0) > 50)
+    ) {
       throw adjustError('EDIT_INVALID');
     }
     return this.apply(coachId, id, 'edited', input, now, input.client_reason);
@@ -389,7 +440,13 @@ export class RomanAdjustService {
           const orders = new Set(cur.exercises.map((e) => e.order));
           const seen = new Set<number>();
           for (const r of edit.sets) {
-            if (!orders.has(r.order) || seen.has(r.order) || !Number.isInteger(r.sets) || r.sets < 1 || r.sets > 20) {
+            if (
+              !orders.has(r.order) ||
+              seen.has(r.order) ||
+              !Number.isInteger(r.sets) ||
+              r.sets < 1 ||
+              r.sets > 20
+            ) {
               throw new ApplyRefused('invalid');
             }
             seen.add(r.order);
@@ -397,8 +454,13 @@ export class RomanAdjustService {
         }
         let change: AdjustChange | null;
         if (!edit) change = asChange(p.proposed_change);
-        else if (typeof edit.volume_pct === 'number') change = cutVolume(cur.exercises, edit.volume_pct);
-        else change = setsChange(cur.exercises, new Map((edit.sets ?? []).map((s) => [s.order, s.sets])));
+        else if (typeof edit.volume_pct === 'number')
+          change = cutVolume(cur.exercises, edit.volume_pct);
+        else
+          change = setsChange(
+            cur.exercises,
+            new Map((edit.sets ?? []).map((s) => [s.order, s.sets])),
+          );
         if (!change) throw new ApplyRefused('invalid');
         if (clientReason?.trim()) change = { ...change, client_reason: clientReason.trim() };
         const write = await this.workoutBuilder.replaceAssignmentSets(tx, p.assignment_id, {
@@ -424,7 +486,12 @@ export class RomanAdjustService {
             proposal_id: p.id,
             actor_id: coachId,
             action,
-            detail: toJson({ sets_before: change.sets_before, sets_after: change.sets_after, volume_pct: change.volume_pct, exercises: change.exercises }),
+            detail: toJson({
+              sets_before: change.sets_before,
+              sets_after: change.sets_after,
+              volume_pct: change.volume_pct,
+              exercises: change.exercises,
+            }),
           },
         });
       });
@@ -435,32 +502,72 @@ export class RomanAdjustService {
     return this.viewById(coachId, p.id);
   }
 
-  private async refused(id: string, coachId: string, reason: ApplyRefused['reason']): Promise<never> {
+  private async refused(
+    id: string,
+    coachId: string,
+    reason: ApplyRefused['reason'],
+  ): Promise<never> {
     if (reason === 'invalid') throw adjustError('EDIT_INVALID');
     if (reason === 'not_found') {
       // Lost a race with another decision (or the workout was deleted).
-      const now = await this.prisma.workoutAdjustmentProposal.findUnique({ where: { id }, select: { status: true } });
+      const now = await this.prisma.workoutAdjustmentProposal.findUnique({
+        where: { id },
+        select: { status: true },
+      });
       throw adjustError(now && now.status !== 'pending' ? 'ALREADY_DECIDED' : 'NOT_FOUND');
     }
     await this.prisma.$transaction(async (tx) => {
-      const r = await tx.workoutAdjustmentProposal.updateMany({ where: { id, status: 'pending' }, data: { status: 'expired' } });
-      await tx.workoutAdjustmentEvent.create({ data: { proposal_id: id, actor_id: coachId, action: 'apply_refused', detail: toJson({ reason }) } });
+      const r = await tx.workoutAdjustmentProposal.updateMany({
+        where: { id, status: 'pending' },
+        data: { status: 'expired' },
+      });
+      await tx.workoutAdjustmentEvent.create({
+        data: {
+          proposal_id: id,
+          actor_id: coachId,
+          action: 'apply_refused',
+          detail: toJson({ reason }),
+        },
+      });
       if (r.count === 1) {
-        await tx.workoutAdjustmentEvent.create({ data: { proposal_id: id, actor_id: coachId, action: 'expired', detail: toJson({ reason }) } });
+        await tx.workoutAdjustmentEvent.create({
+          data: {
+            proposal_id: id,
+            actor_id: coachId,
+            action: 'expired',
+            detail: toJson({ reason }),
+          },
+        });
       }
     });
     throw adjustError(reason === 'started' ? 'WORKOUT_STARTED' : 'WORKOUT_CHANGED');
   }
 
-  async dismiss(coachId: string, id: string, reason: AdjustDismissReason | null): Promise<AdjustProposalView> {
+  async dismiss(
+    coachId: string,
+    id: string,
+    reason: AdjustDismissReason | null,
+  ): Promise<AdjustProposalView> {
     const p = await this.ownPending(coachId, id);
     await this.prisma.$transaction(async (tx) => {
       const r = await tx.workoutAdjustmentProposal.updateMany({
         where: { id: p.id, status: 'pending' },
-        data: { status: 'dismissed', dismiss_reason: reason, decided_by_id: coachId, decided_at: new Date() },
+        data: {
+          status: 'dismissed',
+          dismiss_reason: reason,
+          decided_by_id: coachId,
+          decided_at: new Date(),
+        },
       });
       if (r.count !== 1) throw adjustError('ALREADY_DECIDED');
-      await tx.workoutAdjustmentEvent.create({ data: { proposal_id: p.id, actor_id: coachId, action: 'dismissed', detail: toJson({ reason }) } });
+      await tx.workoutAdjustmentEvent.create({
+        data: {
+          proposal_id: p.id,
+          actor_id: coachId,
+          action: 'dismissed',
+          detail: toJson({ reason }),
+        },
+      });
     });
     return this.viewById(coachId, p.id);
   }
@@ -486,7 +593,12 @@ export class RomanAdjustService {
         });
         if (r.count !== 1) throw new ApplyRefused('not_found');
         await tx.workoutAdjustmentEvent.create({
-          data: { proposal_id: p.id, actor_id: coachId, action: 'undone', detail: toJson({ restored_sets: before.reduce((a, e) => a + e.sets, 0) }) },
+          data: {
+            proposal_id: p.id,
+            actor_id: coachId,
+            action: 'undone',
+            detail: toJson({ restored_sets: before.reduce((a, e) => a + e.sets, 0) }),
+          },
         });
       });
     } catch (err) {
@@ -503,12 +615,17 @@ export class RomanAdjustService {
   private async own(coachId: string, id: string): Promise<ProposalRow> {
     const p = await this.prisma.workoutAdjustmentProposal.findUnique({
       where: { id },
-      include: { assignment: { select: { scheduled_for: true, snapshot: { select: { plan_name: true } } } } },
+      include: {
+        assignment: { select: { scheduled_for: true, snapshot: { select: { plan_name: true } } } },
+      },
     });
     // Another coach's proposal is indistinguishable from a missing one.
     if (!p || p.coach_id !== coachId) throw adjustError('NOT_FOUND');
     // So is one whose client has since moved to another coach or been deleted.
-    const client = await this.prisma.user.findUnique({ where: { id: p.client_id }, select: { coach_id: true, deleted_at: true } });
+    const client = await this.prisma.user.findUnique({
+      where: { id: p.client_id },
+      select: { coach_id: true, deleted_at: true },
+    });
     if (!client || client.coach_id !== coachId || client.deleted_at) throw adjustError('NOT_FOUND');
     return p;
   }
@@ -521,14 +638,18 @@ export class RomanAdjustService {
 
   private async viewById(coachId: string, id: string): Promise<AdjustProposalView> {
     const p = await this.own(coachId, id);
-    const u = await this.prisma.user.findUnique({ where: { id: p.client_id }, select: { name: true } });
+    const u = await this.prisma.user.findUnique({
+      where: { id: p.client_id },
+      select: { name: true },
+    });
     return this.view(p, firstName(u?.name), await this.exerciseNames([p]));
   }
 
   /** One catalog lookup for every exercise on the given proposals. */
   private async exerciseNames(rows: readonly ProposalRow[]): Promise<Map<string, string>> {
     const ids = new Set<string>();
-    for (const r of rows) for (const e of asChange(r.proposed_change)?.exercises ?? []) ids.add(e.exercise_external_id);
+    for (const r of rows)
+      for (const e of asChange(r.proposed_change)?.exercises ?? []) ids.add(e.exercise_external_id);
     if (ids.size === 0) return new Map();
     const list = [...ids];
     const found = await this.prisma.exerciseCatalogItem.findMany({
@@ -543,8 +664,17 @@ export class RomanAdjustService {
     return out;
   }
 
-  private view(p: ProposalRow, clientFirstName: string, exNames: ReadonlyMap<string, string>): AdjustProposalView {
-    const proposed = asChange(p.proposed_change) ?? { volume_pct: 0, sets_before: 0, sets_after: 0, exercises: [] };
+  private view(
+    p: ProposalRow,
+    clientFirstName: string,
+    exNames: ReadonlyMap<string, string>,
+  ): AdjustProposalView {
+    const proposed = asChange(p.proposed_change) ?? {
+      volume_pct: 0,
+      sets_before: 0,
+      sets_after: 0,
+      exercises: [],
+    };
     const exercise_names: Record<string, string> = {};
     for (const e of proposed.exercises) {
       const n = exNames.get(e.exercise_external_id);

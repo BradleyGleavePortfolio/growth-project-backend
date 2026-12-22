@@ -55,7 +55,6 @@ import {
   ROMAN_SAFETY_INTAKE_SOURCE,
   RomanClientContext,
   RomanClientContextBundle,
-  RomanConsultationSummary,
   RomanCtxCheckIn,
   RomanCtxCoachMessage,
   RomanCtxCoachingStyle,
@@ -258,15 +257,22 @@ const firstName = (name: string | null | undefined): string => {
   return clamp(t, 40) ?? 'there';
 };
 /** CAC-NAME / CAC-HIDE: a label a coach set reaches Roman only while `ok`; otherwise `generic`. */
-export const coachLabel = (ok: boolean, s: string | null | undefined, max: number, generic: string) =>
-  (ok ? clamp(s, max) : null) ?? generic;
+export const coachLabel = (
+  ok: boolean,
+  s: string | null | undefined,
+  max: number,
+  generic: string,
+) => (ok ? clamp(s, max) : null) ?? generic;
 /** CAC-HIDE: the client's own words, with the coach (full name or any part) as "your coach". */
 export function withoutCoachName(text: string | null, coach: string | null | undefined) {
   const name = (coach ?? '').normalize('NFC').trim();
   const parts = [...new Set([name, ...name.split(/\s+/)])].filter((s) => s.length > 1);
   if (!text || !parts.length) return text;
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const alt = parts.sort((a, b) => b.length - a.length).map(esc).join('|');
+  const alt = parts
+    .sort((a, b) => b.length - a.length)
+    .map(esc)
+    .join('|');
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt})(?![\\p{L}\\p{N}])`, 'giu');
   return text.normalize('NFC').replace(re, 'your coach');
 }
