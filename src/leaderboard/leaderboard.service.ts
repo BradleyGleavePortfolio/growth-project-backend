@@ -28,6 +28,7 @@
 
 import { Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { realNameOrEmpty } from '../common/person-name';
 import { checkCommunityText } from '../community/safety/community-content-filter';
 
 /**
@@ -364,6 +365,7 @@ export class LeaderboardService {
    *   1. leaderboard_display_name (explicitly set by user)
    *   2. "{first token} {last-token initial}." derived from `name`
    *   3. "Member" (fallback when name is blank)
+   * An email address counts as no name in both (isAddressName, common/person-name.ts).
    *
    * The derivation never exposes the full name — only "Sarah C." style.
    * This matches the Phase 7C privacy doctrine: no full name without consent.
@@ -372,10 +374,10 @@ export class LeaderboardService {
     name: string;
     leaderboard_display_name: string | null;
   }): string {
-    const chosen = member.leaderboard_display_name?.trim();
+    const chosen = realNameOrEmpty(member.leaderboard_display_name, null);
     // A name saved before the filter (or before a term was added) never reaches peers.
     if (chosen && checkCommunityText(chosen).allowed) return chosen;
-    const parts = (member.name ?? '').trim().split(/\s+/).filter(Boolean);
+    const parts = realNameOrEmpty(member.name, null).split(/\s+/).filter(Boolean);
     if (parts.length === 0) return 'Member';
     const first = parts[0];
     const lastInitial = parts.length > 1 ? parts[parts.length - 1][0] : '';

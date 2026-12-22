@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { JwksVerifierService } from '../../auth/jwks.service';
+import { realNameOrEmpty } from '../../common/person-name';
 import { PrismaService } from '../../prisma.service';
 import { membersNow } from '../community-space-access';
 import { memberFirstName } from '../member-display-name';
@@ -107,7 +108,8 @@ export class CommunityPublicPreviewService {
     );
     // The coach's own text goes out exactly as typed (#ALM-E80): no swap, and no post is dropped or held for it.
     const kept = shown.map((r) => ({ ...r, text: r.body ?? '' }));
-    const firstName = (coach.name ?? '').trim().split(/\s+/)[0] || 'Coach';
+    // A saved email address counts as no name (isAddressName): this page needs no sign-in.
+    const firstName = realNameOrEmpty(coach.name, null).split(/\s+/)[0] || 'Coach';
     return {
       space: {
         name: space.name,
