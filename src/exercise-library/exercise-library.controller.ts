@@ -1,11 +1,12 @@
 /**
- * ExerciseLibraryController — coach-facing exercise catalog search.
+ * ExerciseLibraryController - search in our own exercise list, and one exercise by id.
  *
  * All routes are protected by the global JwtAuthGuard; no @Public() decorator.
  *
  * Routes:
- *   GET /exercises/search   — paginated search with optional filters
- *   GET /exercises/:id      — single exercise by ExerciseDB id
+ *   GET /exercises/search   - paginated search with optional filters
+ *   GET /exercises/:id      - one exercise: `seed:<id>` from our list, or an old
+ *                             ExerciseDB id a saved workout still holds
  */
 
 import {
@@ -35,14 +36,20 @@ export class ExerciseLibraryController {
   constructor(private readonly exerciseLibrary: ExerciseLibraryService) {}
 
   /**
-   * Search the ExerciseDB catalog.
+   * Search our own list. limit=500 answers the whole list in one read, for a
+   * phone that keeps it offline.
    */
   @Get('search')
   @ApiOperation({
-    summary:
-      'Search the exercise catalog by name and/or filter by muscle group / equipment.',
+    summary: 'Search the exercise list by name and/or filter by muscle group / equipment.',
+    description:
+      'Our own list only: no outside service is asked. Best match first; with nothing typed, the order of the list.',
   })
-  @ApiQuery({ name: 'q', required: false, description: 'Free-text name search.' })
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    description: 'Typed text: name, other names, muscle, body part or equipment.',
+  })
   @ApiQuery({
     name: 'muscleGroup',
     required: false,
@@ -56,7 +63,7 @@ export class ExerciseLibraryController {
   @ApiQuery({
     name: 'limit',
     required: false,
-    description: 'Page size 1–100 (default 20).',
+    description: 'Page size 1-500 (default 20). 500 answers the whole list.',
   })
   @ApiQuery({
     name: 'cursor',
@@ -65,10 +72,6 @@ export class ExerciseLibraryController {
   })
   @ApiResponse({ status: 200, description: 'Paginated search result.' })
   @ApiResponse({ status: 400, description: 'limit out of range.' })
-  @ApiResponse({
-    status: 503,
-    description: 'EXERCISEDB_NOT_CONFIGURED — upstream key missing.',
-  })
   async search(
     @Query('q') q?: string,
     @Query('muscleGroup') muscleGroup?: string,
@@ -76,8 +79,8 @@ export class ExerciseLibraryController {
     @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit?: number,
     @Query('cursor') cursor?: string,
   ): Promise<ExerciseSearchResult> {
-    if (limit !== undefined && (limit < 1 || limit > 100)) {
-      throw new BadRequestException('limit must be between 1 and 100');
+    if (limit !== undefined && (limit < 1 || limit > 500)) {
+      throw new BadRequestException('limit must be between 1 and 500');
     }
     return this.exerciseLibrary.searchExercises({
       q: q?.trim() || undefined,
@@ -90,11 +93,12 @@ export class ExerciseLibraryController {
 
   @Get(':id')
   @ApiOperation({
-    summary: 'Retrieve a single exercise by its ExerciseDB catalog id.',
+    summary: 'Retrieve a single exercise by its id.',
   })
-  @ApiParam({ name: 'id', description: 'ExerciseDB exercise id.' })
+  @ApiParam({ name: 'id', description: 'seed:<id> or a name from our list, or an old outside id.' })
   @ApiResponse({ status: 200, description: 'Exercise found.' })
   @ApiResponse({ status: 404, description: 'Exercise not found.' })
+  @ApiResponse({ status: 503, description: 'An old outside id, and the outside service is off.' })
   async getById(@Param('id') id: string): Promise<Exercise> {
     return this.exerciseLibrary.getExerciseById(id);
   }
