@@ -144,7 +144,9 @@ function broken(links: string[]): string[] {
   });
 }
 
+// The two helpers digest.service.ts registers for the digest templates.
 Handlebars.registerHelper('gt', (a: number, b: number) => a > b);
+Handlebars.registerHelper('eq', (a: unknown, b: unknown) => a === b);
 const fileOf = (name: string) =>
   `${name.startsWith('digest-') ? DIGEST_DIR : EMAIL_DIR}/${name}.hbs`;
 
