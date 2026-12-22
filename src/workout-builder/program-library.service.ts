@@ -36,7 +36,7 @@ import {
 } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
 import { Prisma, WorkoutPlanType } from '@prisma/client';
-import { realNameOrEmpty } from '../common/person-name';
+import { clientForCoach } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -1231,9 +1231,7 @@ export class ProgramLibraryService {
         })
       : [];
     // The phone asks "Remove X from this program?", so a client with no name is told apart by email.
-    const nameBy = new Map(
-      users.map((u) => [u.id, realNameOrEmpty(u.name, null) || `Client (${u.email})`]),
-    );
+    const nameBy = new Map(users.map((u) => [u.id, clientForCoach(u.name, u.email)]));
     const items = Array.from(byKey.values())
       .filter((e) => nameBy.has(e.client_id))
       .map((e) => {

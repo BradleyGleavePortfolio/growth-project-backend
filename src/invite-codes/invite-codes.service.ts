@@ -14,7 +14,7 @@ import {
 import { randomInt } from 'crypto';
 import { Prisma } from '@prisma/client';
 import type { CoachPackage, InviteGrantMode } from '@prisma/client';
-import { realNameOrEmpty } from '../common/person-name';
+import { personName, realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { Events } from '../analytics/events';
@@ -761,7 +761,7 @@ export class InviteCodesService {
     return {
       valid: true,
       coach_id: record.coach.id,
-      coach_name: record.coach.name,
+      coach_name: realNameOrEmpty(record.coach.name, null),
       invite_code_id: record.id,
     };
   }
@@ -985,7 +985,7 @@ export class InviteCodesService {
         return {
           valid: true,
           coach_id: profile.user.id,
-          coach_name: profile.user.name,
+          coach_name: realNameOrEmpty(profile.user.name, null),
           business_name: profile.business_name,
           branding: {
             accent_color: profile.branding_accent_color,
@@ -1530,7 +1530,7 @@ export class InviteCodesService {
       where: { id: coachId },
       select: { name: true, email: true },
     });
-    const coachName = coach?.name ?? 'Your coach';
+    const coachName = personName(coach?.name, 'Your coach');
 
     // De-dupe by lower-cased email — emitting two codes for the same
     // address inside one batch is almost always a copy/paste mistake.
@@ -1650,7 +1650,7 @@ export class InviteCodesService {
       recipientName: opts?.recipientName,
       personalNote: opts?.personalNote,
       coachId,
-      coachName: coach?.name ?? 'Your coach',
+      coachName: personName(coach?.name, 'Your coach'),
       inviteCode: row.code,
       inviteCodeId: row.id,
       expiresAt: row.expires_at,
@@ -1744,7 +1744,7 @@ export class InviteCodesService {
         return {
           accepted: true,
           email: null,
-          coachName: profile.user.name,
+          coachName: realNameOrEmpty(profile.user.name, null),
           redirectTo: 'signup',
         };
       }
@@ -1794,7 +1794,7 @@ export class InviteCodesService {
       return {
         accepted: true,
         email: null,
-        coachName: record.coach.name,
+        coachName: realNameOrEmpty(record.coach.name, null),
         redirectTo: 'signup',
       };
     } catch (err) {

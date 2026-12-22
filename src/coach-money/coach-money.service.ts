@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { clientForCoach } from '../common/person-name';
 import {
   CLIENT_PLAN_DUNNING,
   isCoachAccountHoldReason,
@@ -928,13 +929,15 @@ export function chargeCadence(
   };
 }
 
-function displayName(u: { name?: string | null } | null | undefined): string {
-  const n = (u?.name ?? '').trim();
-  return n.length > 0 ? n : 'Client';
+type SaleClient = { name: string | null; email: string | null };
+
+/** A sale's client as the coach reads it; `unlinkMoved` and the export drop a moved client's email. */
+function displayName(u: SaleClient | null | undefined): string {
+  return clientForCoach(u?.name, u?.email);
 }
 
 // CONTRACT-1: a charge to a client who moved away keeps the name, date and amount, never a link,
-// the package or its cadence; billing_type stays (owner exception "#MONEY-BT - option 1").
+// the package or its cadence, nor (DECISION 7947519213) the email of a client with no name; billing_type stays (owner exception "#MONEY-BT - option 1").
 // SWITCH-TELL-BE: plus the move's date when the move told this coach.
 function unlinkMoved(
   charge: MoneyChargeDto,
@@ -944,7 +947,7 @@ function unlinkMoved(
   if (!moved.has(charge.client.id)) return charge;
   return {
     ...charge,
-    client: { ...charge.client, id: '' },
+    client: { id: '', name: clientForCoach(charge.client.name, null) },
     package: { id: '', name: '' },
     billing_interval: null,
     billing_interval_count: null,
@@ -1270,7 +1273,7 @@ export class CoachMoneyService {
       },
       purchase: {
         select: {
-          client: { select: { id: true, name: true } },
+          client: { select: { id: true, name: true, email: true } },
           package: { select: { name: true } },
           refunds: {
             where: { status: 'succeeded' },
@@ -1312,7 +1315,7 @@ export class CoachMoneyService {
       created_at: Date;
       reversal_postings?: ReversalPosting[];
       purchase: {
-        client: { id?: string; name: string | null } | null;
+        client: ({ id?: string } & SaleClient) | null;
         package: { name: string } | null;
         refunds: Array<{
           id?: string;
@@ -1470,7 +1473,7 @@ export class CoachMoneyService {
             coach_user_id: true,
             purchase: {
               select: {
-                client: { select: { id: true, name: true } },
+                client: { select: { id: true, name: true, email: true } },
                 package: { select: { name: true } },
               },
             },
@@ -1519,7 +1522,7 @@ export class CoachMoneyService {
       purchase: {
         select: {
           currency: true,
-          client: { select: { id: true, name: true } },
+          client: { select: { id: true, name: true, email: true } },
           package: { select: { name: true } },
         },
       },
@@ -1597,7 +1600,8 @@ export class CoachMoneyService {
       this.loadOccurrences(coachId, window, scope),
     ]);
     // CONTRACT-1: every row about a client who moved away (the coach's own sale, refund or
-    // chargeback, or a head-coach share of a sub-coach's sale) keeps its amounts, not the package.
+    // chargeback, or a head-coach share of a sub-coach's sale) keeps its amounts, not the package
+    // nor the email of a client with no name.
     const all = { ...slices, occurrences };
     const rows = Object.values(all).flat();
     const moved = await movedAwayClientIds(
@@ -1605,7 +1609,11 @@ export class CoachMoneyService {
       coachId,
       rows.map((r) => r.client_id),
     );
-    for (const r of rows) if (r.client_id && moved.has(r.client_id)) r.package_name = null;
+    for (const r of rows) {
+      if (!r.client_id || !moved.has(r.client_id)) continue;
+      r.package_name = null;
+      if (r.client_name !== null) r.client_name = clientForCoach(r.client_name, null);
+    }
     return buildMoneyCsv(coachId, window, all);
   }
 
@@ -1842,7 +1850,7 @@ export class CoachMoneyService {
       billing_type: true,
       status: true,
       created_at: true,
-      client: { select: { id: true, name: true } },
+      client: { select: { id: true, name: true, email: true } },
       package: {
         select: {
           id: true,
@@ -1872,7 +1880,7 @@ export class CoachMoneyService {
     billing_type: string;
     status: string;
     created_at: Date;
-    client: { id: string; name: string | null } | null;
+    client: ({ id: string } & SaleClient) | null;
     package: {
       id: string;
       name: string;
@@ -1952,7 +1960,7 @@ export class CoachMoneyService {
           currency: true,
           updated_at: true,
           last_error: true,
-          client: { select: { id: true, name: true } },
+          client: { select: { id: true, name: true, email: true } },
           package: { select: { name: true } },
           dunning: {
             select: {
@@ -2007,7 +2015,7 @@ export class CoachMoneyService {
           reason: true,
           evidence_due_by: true,
           created_at: true,
-          purchase: { select: { client: { select: { id: true, name: true } } } },
+          purchase: { select: { client: { select: { id: true, name: true, email: true } } } },
         },
       }),
       this.prisma.connectAccount.findUnique({

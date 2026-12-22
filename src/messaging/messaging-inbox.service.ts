@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { clientForCoach, personName } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MessagingService, previewText } from './messaging.service';
@@ -198,14 +199,14 @@ export class MessagingInboxService {
       this.messaging.unreadCountForCoach(coachId),
       this.prisma.user.findMany({
         where: { id: { in: ids } },
-        select: { id: true, name: true },
+        select: { id: true, name: true, email: true },
       }),
       this.prisma.coachThreadState.findMany({
         where: { user_id: coachId, coach_id: threadCoachId, client_id: { in: ids } },
         select: { client_id: true, muted_until: true, pinned_at: true },
       }),
     ]);
-    const names = new Map(users.map((u) => [u.id, u.name]));
+    const names = new Map(users.map((u) => [u.id, clientForCoach(u.name, u.email)]));
     const stateBy = new Map(states.map((s) => [s.client_id, s]));
     const now = Date.now();
 
@@ -225,7 +226,7 @@ export class MessagingInboxService {
           client_id: row.client_id,
           counterpart: {
             user_id: row.client_id,
-            display_name: names.get(row.client_id)?.trim() || 'Client',
+            display_name: names.get(row.client_id) ?? 'Client',
           },
           last_message:
             row.sender_id !== null && blocked.has(row.sender_id)
@@ -343,7 +344,7 @@ export class MessagingInboxService {
       kind: 'coach_client',
       coach_id: coachId,
       client_id: clientId,
-      counterpart: { user_id: coachId, display_name: coach?.name?.trim() || 'Your coach' },
+      counterpart: { user_id: coachId, display_name: personName(coach?.name, 'Your coach') },
       last_message: row
         ? this.lastMessageView({ ...row, card_type: row.card?.card_type ?? null }, clientId)
         : null,

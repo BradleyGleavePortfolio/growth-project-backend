@@ -105,6 +105,8 @@ export interface DispatchContext {
   clientEmail: string | null;
   coachEmail: string | null;
   tokens: CopyTokens;
+  /** The client as the coach's in-app row and mail text name them; else `tokens.clientName`. */
+  clientForCoach?: string;
   /** Deep link to the dunning detail view for the coach email (§9.2). */
   dunningDetailDeeplink: string;
 }
@@ -365,10 +367,13 @@ export class DunningV2Dispatcher {
     const emailQuip = rotation.shouldQuip('coach');
     const dispute = ctx.isLateReversalCycle;
 
-    const inappBody = this.renderer.coachInApp(ctx.tokens, inappQuip, dispute);
+    // Only the row and the mail's text say which client a nameless one is, by email. The push and
+    // the mail's subject, which a lock screen shows, keep `tokens.clientName`.
+    const own = { ...ctx.tokens, clientName: ctx.clientForCoach ?? ctx.tokens.clientName };
+    const inappBody = this.renderer.coachInApp(own, inappQuip, dispute);
     const pushBody = this.renderer.coachPush(ctx.tokens, pushQuip, dispute);
     const emailBody = this.renderer.coachEmail(
-      { ...ctx.tokens, dunningDetailDeeplink: ctx.dunningDetailDeeplink },
+      { ...own, dunningDetailDeeplink: ctx.dunningDetailDeeplink },
       emailQuip,
       dispute,
     );

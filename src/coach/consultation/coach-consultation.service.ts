@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { realNameOrEmpty } from '../../common/person-name';
 import { PrismaService } from '../../prisma.service';
 import { AnalyticsService } from '../../analytics/analytics.service';
 import { Events } from '../../analytics/events';
@@ -185,8 +186,10 @@ export class CoachConsultationService {
 
     const draft = this.merge(ctx, body);
     const a = draft.answers;
+    // An older phone may have kept the address as the name in the draft: that is no name.
+    const name = realNameOrEmpty(a.display_name, ctx.email);
     const missing: string[] = [];
-    if (a.display_name === '') missing.push('display_name');
+    if (name === '') missing.push('display_name');
     if (a.clients_today === null) missing.push('clients_today');
     if (missing.length > 0) {
       throw new BadRequestException({ error: 'CONSULTATION_INCOMPLETE', missing });
@@ -205,7 +208,7 @@ export class CoachConsultationService {
       programming_style: a.programming_style,
     };
     const [, profile, progress] = await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: coachId }, data: { name: a.display_name } }),
+      this.prisma.user.update({ where: { id: coachId }, data: { name } }),
       this.prisma.coachProfile.update({ where: { user_id: coachId }, data: card }),
       this.prisma.coachOnboardingProgress.upsert({
         where: { coach_id: coachId },
@@ -234,18 +237,14 @@ export class CoachConsultationService {
       programming_style: a.programming_style,
     });
 
-    return this.view({
-      ...ctx,
-      name: a.display_name,
-      profile: { ...ctx.profile, ...profile },
-      progress,
-    });
+    return this.view({ ...ctx, name, profile: { ...ctx.profile, ...profile }, progress });
   }
 
   // ─── internals ────────────────────────────────────────────────────────────
 
   private async load(coachId: string): Promise<{
     name: string;
+    email: string | null;
     photoUrl: string | null;
     profile: ProfileRow;
     progress: ProgressRow;
@@ -256,7 +255,7 @@ export class CoachConsultationService {
     const [user, progress] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: coachId },
-        select: { name: true, profile: { select: { avatar_url: true } } },
+        select: { name: true, email: true, profile: { select: { avatar_url: true } } },
       }),
       this.prisma.coachOnboardingProgress.findUnique({
         where: { coach_id: coachId },
@@ -265,6 +264,7 @@ export class CoachConsultationService {
     ]);
     return {
       name: user?.name ?? '',
+      email: user?.email ?? null,
       photoUrl: user?.profile?.avatar_url ?? null,
       profile: base,
       progress,

@@ -81,11 +81,15 @@ after the last write to the user row (create, link, invite attach).
 `name` is the person's real name, or `""` when there is none; it is never the
 email address or the part before the at sign (NAME-SOURCE-BE, one rule in
 `src/common/person-name.ts`, the same as the phone's). A new Google or Apple
-account, and an email sign-up finished at the first sign-in, save the name the
-provider or the form gave, trimmed, or `""`. A returning Google or Apple
+account, and an email sign-up (with or without a code, or finished at the first
+sign-in), save the name the provider or the form gave, trimmed, or `""`: an
+address or only spaces typed as the name count as none, and the answer stays
+the same. A returning Google or Apple
 sign-in that brings a real name saves it once over a missing one, and never
 over a real one. Every reader of `User.name` needs words for `""`: use
-`personName(name, words)`, or `memberName` in the community.
+`personName(name, words)`, or `memberName` in the community. Where a coach reads
+a client's name and the row does not show the email, `clientForCoach(name,
+email)` gives `Client (the email)`; never in a push, nor to anyone else.
 
 - `/auth/google` answers `access_token` (the caller's own Supabase session
   token, echoed back); `/auth/apple` answers a new Supabase session

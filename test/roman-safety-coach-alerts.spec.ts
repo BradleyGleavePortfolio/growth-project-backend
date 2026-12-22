@@ -293,11 +293,11 @@ describe('the alert card in the action queue', () => {
   });
 
   // The crisis card's first name: a leading space or a one-word name still
-  // gives it; with no word in the name, the name as the urgent card shows it.
+  // gives it; with no word in the name the person has none (no email in this row).
   it.each([
     [' Jane Doe', 'Jane'],
     ['Jane', 'Jane'],
-    ['  ', '  '],
+    ['  ', 'Client'],
   ])('the crisis card names %j as %j', async (crisisName, first) => {
     const { svc } = queue({ crisisName });
     const out = await svc.getActionQueue('coach-1', {});

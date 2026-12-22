@@ -9,7 +9,7 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
 import { clientWeek } from './client-week';
 import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
-import { personName } from '../common/person-name';
+import { clientForCoach, personName } from '../common/person-name';
 
 // Concrete payload shapes for the timeline/summary slices below. These
 // derive their structure from the Prisma findMany calls so adding columns
@@ -31,21 +31,24 @@ type RosterHiddenField = 'deletion_token_hash' | 'deletion_token_expires_at' | '
 
 // COACH-ROW-SCRUB-130 (AUD-FIN-FOOD-129 B1): the only client columns the
 // timeline, archive and unarchive responses carry. Never the push token, the
-// deletion token or the auth id.
+// deletion token or the auth id. The email is read only for the words of a client
+// with no name; coachClientRow does not send it.
 const COACH_CLIENT_ROW = {
   id: true,
   name: true,
+  email: true,
   archived_at: true,
 } as const satisfies Prisma.UserSelect;
 type CoachClientRow = Prisma.UserGetPayload<{ select: typeof COACH_CLIENT_ROW }>;
 
-// A client who has not given a name, in a list or on a card (as in the inbox).
-const NO_NAME = 'Client';
-
 // Copies only those columns, so a response stays trimmed even if a query
 // later stops selecting.
-function coachClientRow(row: CoachClientRow): CoachClientRow {
-  return { id: row.id, name: personName(row.name, NO_NAME), archived_at: row.archived_at };
+function coachClientRow(row: CoachClientRow): Omit<CoachClientRow, 'email'> {
+  return {
+    id: row.id,
+    name: clientForCoach(row.name, row.email),
+    archived_at: row.archived_at,
+  };
 }
 
 // UX-COACHLOOKUP-124: per-row at-a-glance block on GET /coach/clients. Days
@@ -214,7 +217,7 @@ export class CoachService {
       take: take ?? 20,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    return rows.map((row) => ({ ...row, name: personName(row.name, NO_NAME) }));
+    return rows.map((row) => ({ ...row, name: clientForCoach(row.name, row.email) }));
   }
 
   /**
@@ -864,7 +867,7 @@ export class CoachService {
 
     return {
       profile: flags.bodyMetrics ? client.profile : null,
-      client_name: personName(client.name, NO_NAME),
+      client_name: clientForCoach(client.name, client.email),
       today: {
         entries: todayEntries,
         total_calories: Math.round(total_calories),
@@ -1007,7 +1010,7 @@ export class CoachService {
           alerts.push({
             type: 'weight_increasing',
             client_id: client.id,
-            client_name: personName(client.name, NO_NAME),
+            client_name: clientForCoach(client.name, client.email),
             message: `${personName(client.name, 'Your client')} weight has increased 3+ consecutive days`,
           });
         }
@@ -1017,7 +1020,7 @@ export class CoachService {
         alerts.push({
           type: 'missed_workouts',
           client_id: client.id,
-          client_name: personName(client.name, NO_NAME),
+          client_name: clientForCoach(client.name, client.email),
           message: `${personName(client.name, 'Your client')} has not logged a workout in 5+ days`,
         });
       }
@@ -1069,7 +1072,7 @@ export class CoachService {
     // ── Step 1: Resolve client IDs (single query, indexed) ─────────────────
     const clients = await this.prisma.user.findMany({
       where: { ...this.byCoach(coachId, callerRole), role: 'student' },
-      select: { id: true, name: true },
+      select: { id: true, name: true, email: true },
     });
 
     const totalClients = clients.length;
@@ -1081,7 +1084,7 @@ export class CoachService {
     }
 
     const clientIds = clients.map((c) => c.id);
-    const clientMap = new Map(clients.map((c) => [c.id, personName(c.name, NO_NAME)]));
+    const clientMap = new Map(clients.map((c) => [c.id, clientForCoach(c.name, c.email)]));
     // CF-SHARE-GATE-128: each count and flag reads only the clients who share
     // that kind of log with this coach: Food logs (active today, off_macros),
     // Workouts (missed_workout), Weigh-ins (weight_flag), Check-ins and

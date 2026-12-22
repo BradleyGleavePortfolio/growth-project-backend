@@ -662,7 +662,8 @@ export class AuthService {
         {
           supabase_id: supabaseUserId,
           email,
-          name: data.name,
+          // An address or only spaces typed as the name is no name; the phone asks for it once.
+          name: realNameOrEmpty(data.name, email),
           phone: data.phone || null,
           signup_ref: data.ref ?? null,
         },

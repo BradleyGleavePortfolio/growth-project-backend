@@ -41,7 +41,22 @@ export function nameUpgrade(
   return brought && !realNameOrEmpty(saved.name, saved.email) ? { name: brought } : {};
 }
 
-/** A saved name as other people read it: `none`, the words for a person with no name, when blank. */
+/**
+ * A saved name as other people read it: `none`, the words for a person with no name, when it is
+ * blank or holds an address. Never put clientForCoach's answer through it: that holds one.
+ */
 export function personName<T>(name: Text, none: T): string | T {
-  return name?.trim() || none;
+  return realNameOrEmpty(name, null) || none;
+}
+
+/**
+ * A client's name where their coach, or the assistant coach given that client, reads it and the same
+ * row does not show the email: the real name, or "Client (the email)", so two clients with no name
+ * can be told apart. Made last, on the way out. No `email` for a coach who no longer has the client
+ * or who only leads a space the client is in. Never for a push, another client, a space member or a
+ * guest.
+ */
+export function clientForCoach(name: Text, email: Text): string {
+  const address = (email ?? '').trim();
+  return realNameOrEmpty(name, null) || (address ? `Client (${address})` : 'Client');
 }

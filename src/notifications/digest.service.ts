@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma.service';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
 import { coachSharingCheck } from '../consent/coach-sharing-gate';
 import { countedThreadsOf } from '../common/count-rule';
+import { clientForCoach, realNameOrEmpty } from '../common/person-name';
 import { NotificationsService } from './notifications.service';
 import { NotificationKind } from './notification-kind';
 import { ProviderFailure, describeFailure, providerErrorCode } from '../observability/log-pii';
@@ -351,7 +352,7 @@ export class DigestService {
     // Roster.
     const clients = await this.prisma.user.findMany({
       where: { coach_id: coachId, deleted_at: null, archived_at: null },
-      select: { id: true, name: true },
+      select: { id: true, name: true, email: true },
     });
     const activeCount = clients.length;
 
@@ -380,10 +381,11 @@ export class DigestService {
     const recentIds = new Set(checkedInRecently.map((c) => c.user_id));
     const missedClients = clients.filter((c) => sharedIds.includes(c.id) && !recentIds.has(c.id));
 
-    // Privacy: coach sees display name (first name only) + reason.
+    // Privacy: coach sees display name (first name only) + reason. A client with no name has no
+    // first name, so the coach reads the email, as in the app.
     const needingReview = missedClients.length;
     const alertClients = missedClients.slice(0, 10).map((c) => ({
-      displayName: c.name.split(' ')[0], // First name only
+      displayName: realNameOrEmpty(c.name, null).split(/\s+/)[0] || clientForCoach(null, c.email),
       reason: 'No check-in in 3+ days',
     }));
 

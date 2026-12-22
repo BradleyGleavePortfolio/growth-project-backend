@@ -22,7 +22,7 @@ import {
   ADVISORY_LOCK_NAMESPACE_SUBSCRIPTION_CHECKOUT,
   LIVE_SUBSCRIPTION_STATUSES,
 } from '../subscription-plan';
-import { personName } from '../../common/person-name';
+import { clientForCoach, personName } from '../../common/person-name';
 import {
   DUNNING_V2_CADENCE_DAYS,
   DUNNING_V2_DAY_MS,
@@ -2023,8 +2023,7 @@ export class DunningV2Service {
         select: { timezone: true },
       }),
     ]);
-    const clientName = client?.name ?? '';
-    const firstName = clientName.trim().split(/\s+/)[0] || 'there';
+    const firstName = (client?.name ?? '').trim().split(/\s+/)[0] || 'there';
     const amountCents = state.last_failed_amount_cents ?? purchase.amount_cents;
     return {
       dunningStateId: state.id,
@@ -2036,7 +2035,7 @@ export class DunningV2Service {
       coachEmail: coach?.email ?? null,
       tokens: {
         firstName,
-        clientName: clientName || 'Your client',
+        clientName: personName(client?.name, 'Your client'),
         coachName: personName(coach?.name, 'your coach'),
         amount: claim.isLateReversalCycle ? undefined : formatMoney(amountCents, purchase.currency),
         cardLast4: customer?.default_card_last4 ?? undefined,
@@ -2050,6 +2049,7 @@ export class DunningV2Service {
           prefs?.timezone ?? null,
         ),
       },
+      ...(client ? { clientForCoach: clientForCoach(client.name, client.email) } : {}),
       dunningDetailDeeplink: `tgp://coach/clients/${purchase.client_user_id}`,
     };
   }

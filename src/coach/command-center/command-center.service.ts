@@ -35,7 +35,7 @@ import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone
 import { type CoachHomeDay, loadHomeDay } from './coach-home-day';
 import { inBlockWith } from '../../messaging/block-pair';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
-import { personName } from '../../common/person-name';
+import { clientForCoach, realNameOrEmpty } from '../../common/person-name';
 import {
   spaceAlertCopies,
   spaceCopyOf,
@@ -139,17 +139,17 @@ export interface ActionQueueItem {
  * Owner 57w / 57x: line 1 of the Roman safety alert card, built when the
  * client's current coach reads the queue (the stored row names no one).
  */
-const SAFETY_CARD_LINE: Partial<Record<string, (name: string) => string>> = {
+const SAFETY_CARD_LINE: Partial<Record<string, (name: string, first: string) => string>> = {
   roman_urgent_reply: (name) =>
     `Urgent: Roman sent ${name} a medical safety reply. Check in with them →`,
   roman_eating_disorder_reply: (name) =>
     `Roman sent ${name} an eating-disorder safety reply. Check in with them →`,
   // ROMAN-CRISIS-ALERT, approved word for word: the first name only.
-  roman_crisis_reply: (name) =>
-    `Roman sent ${name.trim().split(/\s+/)[0] || name} a crisis safety reply. Please check in with them today.`,
+  roman_crisis_reply: (_name, first) =>
+    `Roman sent ${first} a crisis safety reply. Please check in with them today.`,
   // FR-1152 (#172-5): the first name only; never the photo, caption or why.
-  community_photo_safety: (name) =>
-    `Our safety check stopped a space chat photo from ${name.trim().split(/\s+/)[0] || name}. Please check in with them today.`,
+  community_photo_safety: (_name, first) =>
+    `Our safety check stopped a space chat photo from ${first}. Please check in with them today.`,
 };
 
 /** Safety alerts that carry no quote: nothing the client wrote is shown. */
@@ -275,23 +275,32 @@ function queueItem(
     created_at: Date;
     acknowledged_at: Date | null;
     payload?: Prisma.JsonValue;
-    client?: { name: string | null } | null;
+    client?: { name: string | null; email: string | null } | null;
   },
   quote: { content: string; created_at: Date } | undefined,
   byLink: (space: string | null, person: string) => boolean,
+  own: string[],
 ): ActionQueueItem {
   const spaceId = spaceCopyOf(alert);
   // LS B2 (b#1271): a space copy names a person there only by its link (onlyByLink) as the space's roster does.
+  // Any other space copy may go to a leader who does not coach the person: the email is for the
+  // coach, or the assistant coach, who has this client.
   const clientName = byLink(spaceId ?? null, alert.client_id)
     ? memberName(alert.client?.name, false)
-    : alert.client?.name || 'Client';
+    : clientForCoach(
+        alert.client?.name,
+        own.includes(alert.client_id) ? alert.client?.email : null,
+      );
+  // Only a real name has a first name; "Client (the email)" stands whole.
+  const real = realNameOrEmpty(alert.client?.name, null) !== '';
+  const firstName = real ? clientName.split(/\s+/)[0] : clientName;
   const line = SAFETY_CARD_LINE[alert.alert_type];
   return {
     alert_id: alert.id,
     client_id: alert.client_id,
     client_name: clientName,
     alert_type: mapAlertType(alert.alert_type),
-    message: line ? line(clientName) : alert.message,
+    message: line ? line(clientName, firstName) : alert.message,
     created_at: alert.created_at.toISOString(),
     dismissed_at: alert.acknowledged_at?.toISOString() ?? null,
     ...(line
@@ -416,12 +425,12 @@ export class CommandCenterService {
     }
     const rows = await this.prisma.user.findMany({
       where: { id: { in: clientIds } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, email: true },
     });
     return {
       clientIds,
       ownerCoachId,
-      nameMap: new Map(rows.map((r) => [r.id, personName(r.name, 'Client')])),
+      nameMap: new Map(rows.map((r) => [r.id, clientForCoach(r.name, r.email)])),
     };
   }
 
@@ -709,7 +718,7 @@ export class CommandCenterService {
 
       return {
         user_id: row.user_id,
-        display_name: personName(row.name, 'Client'),
+        display_name: clientForCoach(row.name, row.email),
         bucket: row.bucket as 'red' | 'amber' | 'green',
         risk_score: null,
         last_active_at: row.last_signal_at,
@@ -1032,7 +1041,7 @@ export class CommandCenterService {
         where,
         orderBy: { created_at: 'desc' },
         take: limit,
-        include: { client: { select: { name: true } } },
+        include: { client: { select: { name: true, email: true } } },
       }),
       this.prisma.coachAlert.count({
         where: baseWhere,
@@ -1046,7 +1055,7 @@ export class CommandCenterService {
         alerts.map((a) => [spaceCopyOf(a) ?? null, a.client_id] as const),
       ),
     ]);
-    const items = alerts.map((alert) => queueItem(alert, quotes.get(alert.id), byLink));
+    const items = alerts.map((alert) => queueItem(alert, quotes.get(alert.id), byLink, clientIds));
     return { items, total_pending: totalPending };
   }
 
@@ -1077,7 +1086,7 @@ export class CommandCenterService {
           spaceCopies,
         ),
       },
-      include: { client: { select: { name: true } } },
+      include: { client: { select: { name: true, email: true } } },
     });
     const quote = alert ? (await this.safetyQuotes([alert])).get(alert.id) : undefined;
     if (!alert || (!quote && !NO_QUOTE_SAFETY_TYPES.includes(alert.alert_type))) {
@@ -1086,7 +1095,7 @@ export class CommandCenterService {
     const byLink = await onlyByLink(this.prisma, coachId, [
       [spaceCopyOf(alert) ?? null, alert.client_id],
     ]);
-    return queueItem(alert, quote, byLink);
+    return queueItem(alert, quote, byLink, clientIds);
   }
 
   /**

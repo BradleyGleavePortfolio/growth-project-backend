@@ -291,7 +291,7 @@ describe("HOME-BE: the coach Home's day", () => {
     );
     expect(db.user.findMany.mock.calls[0][0]).toEqual({
       where: { id: { in: ['c2', 'c1'] } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, email: true },
     });
   });
 

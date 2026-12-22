@@ -26,7 +26,7 @@ import type { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
 import { clientWeek } from '../client-week';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
-import { personName } from '../../common/person-name';
+import { clientForCoach } from '../../common/person-name';
 
 /** The newest wins returned; `count` still counts every win this week. */
 export const HOME_WINS_MAX = 50;
@@ -426,9 +426,9 @@ export async function loadHomeDay(
   if (newest.length > 0) {
     const rows = await prisma.user.findMany({
       where: { id: { in: [...new Set(newest.map((w) => w.client_id))] } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, email: true },
     });
-    for (const r of rows) names.set(r.id, personName(r.name, 'Client'));
+    for (const r of rows) names.set(r.id, clientForCoach(r.name, r.email));
   }
   const items = newest.map(
     (w): HomeWin => ({ ...w, client_name: names.get(w.client_id) ?? '', draft: draftFor(w) }),

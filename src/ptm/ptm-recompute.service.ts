@@ -3,7 +3,7 @@ import { Prisma, type PtmPrediction } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { PtmHeuristicService } from './ptm-heuristic.service';
 import { PtmWeightedService } from './ptm-weighted.service';
-import { personName } from '../common/person-name';
+import { clientForCoach } from '../common/person-name';
 import {
   bucketize,
   PTM_WINDOWS,
@@ -144,7 +144,7 @@ export class PtmRecomputeService {
     try {
       const user = await this.prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, coach_id: true },
+        select: { id: true, name: true, email: true, coach_id: true },
       });
       if (!user || !user.coach_id) return;
       const pct = Math.round(next.risk_score * 100);
@@ -153,7 +153,7 @@ export class PtmRecomputeService {
         clientId: user.id,
         alertType: 'risk_red_transition',
         severity: 'critical',
-        message: `${personName(user.name, 'Your client')} crossed into the red risk band (${pct}%).`,
+        message: `${clientForCoach(user.name, user.email)} crossed into the red risk band (${pct}%).`,
         payload: {
           prior_bucket: prevBucket,
           next_bucket: nextBucket,

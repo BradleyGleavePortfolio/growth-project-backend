@@ -17,7 +17,7 @@ import { DunningV2Dispatcher } from '../src/checkout/dunning-v2/dunning-v2.dispa
 import { DunningV2Renderer } from '../src/checkout/dunning-v2/dunning-v2.renderer';
 import { DunningV2Service } from '../src/checkout/dunning-v2/dunning-v2.service';
 import { DunningV2Telemetry } from '../src/checkout/dunning-v2/dunning-v2.telemetry';
-import { personName } from '../src/common/person-name';
+import { clientForCoach, personName } from '../src/common/person-name';
 import { EmailService } from '../src/email/email.service';
 import type { EmailTemplateKey } from '../src/email/email.types';
 import { MessagingInboxService } from '../src/messaging/messaging-inbox.service';
@@ -372,7 +372,17 @@ describe("NAME-SOURCE-BE, the coach's client list with three clients who have no
   });
 });
 
-describe('NAME-SOURCE-BE, personName', () => {
+describe('NAME-SOURCE-BE, the two helpers', () => {
+  it.each([...NO_NAME, null, undefined])('clientForCoach: %p is no name', (name) => {
+    expect(clientForCoach(name, ` ${EMAIL} `)).toBe(SHOWN);
+    expect(clientForCoach(name, null)).toBe('Client');
+  });
+
+  it('clientForCoach: a real name is trimmed and kept', () => {
+    expect(clientForCoach(' Sam Lee ', EMAIL)).toBe('Sam Lee');
+    expect(clientForCoach('jo.smith', EMAIL)).toBe('jo.smith');
+  });
+
   it.each([...NO_NAME, null, undefined])('personName: %p is no name', (name) => {
     expect(personName(name, 'none')).toBe('none');
   });

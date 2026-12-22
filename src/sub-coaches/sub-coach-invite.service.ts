@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { randomBytes, createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
+import { realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import {
   SchedulingSessionLifecycleService,
@@ -213,7 +214,7 @@ export class SubCoachInviteService {
       status,
       head_coach: {
         id: invite.head_coach.id,
-        name: invite.head_coach.name,
+        name: realNameOrEmpty(invite.head_coach.name, null),
         business_name: invite.head_coach.coach_profile?.business_name ?? null,
       },
     };
