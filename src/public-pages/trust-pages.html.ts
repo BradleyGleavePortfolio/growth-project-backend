@@ -77,7 +77,7 @@ export const PICTURE_HOSTS_TEXT =
 // received in the coaching chat leave a mark there (_streamCoachMessages: date
 // and a note, no words); direct messages from other members are not in it at all.
 export const DOWNLOAD_LEAVES_OUT_TEXT =
-  'The download leaves out picture and recording files and some records, such as payments, bookings and space memberships. We send those on request. Messages you received in the chat with your coach are marked as left out, and direct messages other members sent you are not in it.';
+  'The download leaves out picture and recording files and some records, such as payments, bookings and space memberships. We send those on request; wait for them before you delete your account. Messages you received in a coaching chat are marked as left out, and direct messages other members sent you are not in it.';
 
 // Who sees community and leaderboard data (B-PRIVACY-1). Shared by /privacy
 // "Who can see your data" and /consumer-health-privacy "Categories we share".
@@ -275,7 +275,7 @@ function privacyContent(): TrustPageContent {
           'Roman conversations — what you write to Roman and Roman’s replies.',
           'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
           // The nightly score: src/coach/coach-effectiveness.service.ts (four parts).
-          'If you coach — the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish and message with you, and how their score above changes. The app does not show it; the TGP team can see it, and you can ask us for yours.',
+          'If you coach — the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish and message with you, and from how their own score, described above, changes. The app does not show it; the TGP team can see it, and you can ask us for yours.',
           'Payments — card details are entered into Stripe’s checkout and are collected by Stripe. We receive and store payment status, amounts, currency, the package or subscription purchased, refunds, invoices, billing email, and your card brand, last four digits and expiry month. For coaches we also store Stripe payout status and amounts, the bank name and last four digits of the payout account, and AI-credit balances and spending. We never receive or store full card or bank account numbers.',
           'Support — emails you send us.',
           'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached. The analytics events include when you open or start a checkout and, for coaches, invoice amounts.',
