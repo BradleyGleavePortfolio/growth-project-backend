@@ -38,10 +38,7 @@ export class InviteCodesController {
   // ----- existing legacy InviteCode CRUD (unchanged) -----------------
   @Post('coach/invite-codes')
   @UseGuards(JwtAuthGuard, CoachGuard)
-  async create(
-    @Request() req: AuthedRequest,
-    @Body() body: CreateInviteCodeDto,
-  ) {
+  async create(@Request() req: AuthedRequest, @Body() body: CreateInviteCodeDto) {
     return this.inviteCodes.createForCoach(req.user.id, body);
   }
 
@@ -83,10 +80,7 @@ export class InviteCodesController {
   @UseGuards(JwtAuthGuard, CoachGuard)
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   @HttpCode(HttpStatus.OK)
-  async bulk(
-    @Request() req: AuthedRequest,
-    @Body() body: BulkInviteDto,
-  ) {
+  async bulk(@Request() req: AuthedRequest, @Body() body: BulkInviteDto) {
     return this.inviteCodes.bulkInvite(req.user.id, body.rows);
   }
 
@@ -123,10 +117,7 @@ export class InviteCodesController {
   @Post('coach/invite-codes/bulk/parse')
   @UseGuards(JwtAuthGuard, CoachGuard)
   @HttpCode(HttpStatus.OK)
-  parseBulk(
-    @Request() _req: AuthedRequest,
-    @Body() body: { input: string },
-  ) {
+  parseBulk(@Request() _req: AuthedRequest, @Body() body: { input: string }) {
     if (typeof body.input !== 'string') return { rows: [] };
     return { rows: this.inviteCodes.parsePasted(body.input, 100) };
   }
@@ -140,9 +131,7 @@ export class InviteCodesController {
   @Get('coaches/me/invite-link')
   @UseGuards(JwtAuthGuard, CoachGuard)
   async getMyInviteLink(@Request() req: AuthedRequest) {
-    const profile = await this.inviteCodes.getOrCreateDefaultForCoach(
-      req.user.id,
-    );
+    const profile = await this.inviteCodes.getOrCreateDefaultForCoach(req.user.id);
     return {
       code: profile.invite_code,
       url: `${process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join'}/${profile.invite_code}`,
@@ -153,9 +142,7 @@ export class InviteCodesController {
   @UseGuards(JwtAuthGuard, CoachGuard)
   @HttpCode(HttpStatus.OK)
   async regenerateMyInviteLink(@Request() req: AuthedRequest) {
-    const profile = await this.inviteCodes.regenerateDefaultForCoach(
-      req.user.id,
-    );
+    const profile = await this.inviteCodes.regenerateDefaultForCoach(req.user.id);
     return {
       code: profile.invite_code,
       url: `${process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join'}/${profile.invite_code}`,
@@ -173,7 +160,10 @@ export class InviteCodesController {
   // C14 — public read behind every /join/<code> landing; dedicated per-IP
   // bucket sized for a room of clients scanning one QR on shared Wi-Fi.
   @Throttle({
-    [THROTTLER_NAMES.PUBLIC_READS]: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.PUBLIC_READS_PER_MIN },
+    [THROTTLER_NAMES.PUBLIC_READS]: {
+      ttl: 60_000,
+      limit: THROTTLER_ROUTE_LIMITS.PUBLIC_READS_PER_MIN,
+    },
   })
   async previewInvite(@Param('code') code: string, @Request() req: Record<string, unknown>) {
     return this.inviteGuess.guardInviteCodeLookup(
@@ -219,10 +209,7 @@ export class InviteCodesController {
   @Post('auth/attach-coach-code')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  async attachCoachCode(
-    @Request() req: AuthedRequest,
-    @Body() body: { code: string },
-  ) {
+  async attachCoachCode(@Request() req: AuthedRequest, @Body() body: { code: string }) {
     return this.inviteGuess.guardInviteCodeLookup(
       extractIp(req),
       () => this.inviteCodes.attachUserToCoachByCode(req.user.id, body.code),
