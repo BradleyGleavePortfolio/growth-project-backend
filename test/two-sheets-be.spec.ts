@@ -283,6 +283,8 @@ describe('TWO-SHEETS-BE - one is paid, the others close', () => {
     await w.pay(K1);
     later(MINUTE);
     expect(await answer(w.open(K3))).toBe('started');
+    later(MINUTE);
+    w.row(K1).updated_at = new Date(); // the paid row is written again later, for another reason
     await w.sweep();
     expect(w.row(K3)).toMatchObject({ status: 'pending', stripe_client_secret: 'pi_3_secret_x' });
     expect(w.objects.get('pi_3')).toMatchObject({ status: 'requires_payment_method' });
@@ -291,7 +293,7 @@ describe('TWO-SHEETS-BE - one is paid, the others close', () => {
     expect(alerts()).toHaveLength(0);
   });
 
-  it('s4 another package, another coach, another client and a monthly attempt are untouched, and a monthly payment closes nothing', async () => {
+  it('s4 another package, another coach, another client, a monthly attempt and a purchase in force are untouched, and a monthly payment or a free one closes nothing', async () => {
     const w = await twoSheets();
     await w.open(K3, 'pkg-b');
     await w.open(K4, 'pkg-a', OTHER_CLIENT);
@@ -305,15 +307,23 @@ describe('TWO-SHEETS-BE - one is paid, the others close', () => {
       w.seed('theirs', { ...pi('pi_t'), coach_user_id: OTHER_COACH }),
       w.seed('monthly', { ...pi('pi_m'), billing_type: 'recurring' }),
       w.seed('renewing', { ...pi('pi_r'), stripe_subscription_id: 'sub_1' }),
+      w.seed('in-force', { ...pi('pi_f'), entitlement_active: true }),
     ];
     later(MINUTE);
-    const plan = { ...w.row(K1), id: 'plan', billing_type: 'recurring', status: 'active' };
-    await w.splits.onChargeSucceeded({ purchase: plan, invoice_charge_id: 'ch_1' });
+    for (const over of [
+      { billing_type: 'recurring' },
+      { stripe_subscription_id: 'sub_9' },
+      { status: 'active' },
+      { amount_cents: 0 },
+    ]) {
+      const purchase = { ...w.row(K1), ...PAID, id: 'plan', updated_at: new Date(), ...over };
+      await w.splits.onChargeSucceeded({ purchase, invoice_charge_id: 'ch_1' });
+    }
     expect(w.statuses(K1, K2)).toEqual(['pending', 'pending']);
     await w.pay(K1);
     await w.sweep();
     expect(w.stripe.cancelPaymentIntent.mock.calls.map((c) => c[0])).toEqual(['pi_2']);
-    expect(rest.map((r) => r.status)).toEqual(Array(5).fill('pending'));
+    expect(rest.map((r) => r.status)).toEqual(Array(6).fill('pending'));
   });
 
   it('s5 a refund of the paid one does not reopen the closed one', async () => {
@@ -402,16 +412,23 @@ describe('TWO-SHEETS-BE - Stripe decides', () => {
     },
   );
 
-  it('d5 another event ends the row between the cancel and our write: that row is never overwritten', async () => {
-    const w = await twoSheets();
-    w.stripe.cancelPaymentIntent.mockImplementationOnce(async () => {
-      Object.assign(w.row(K2), PAID);
-      return { status: 'canceled' };
-    });
-    await w.pay(K1);
-    expect(w.stripe.cancelPaymentIntent).toHaveBeenCalledTimes(1);
-    expect(w.row(K2)).toMatchObject(PAID);
-  });
+  it.each([
+    ['is paid', PAID],
+    ['is paid and refunded', { status: 'refunded' }],
+    ['has another payment', { stripe_checkout_session_id: 'pi_new' }],
+  ])(
+    'd5 between the cancel and our write the row %s: it is never overwritten',
+    async (_name, landed) => {
+      const w = await twoSheets();
+      w.stripe.cancelPaymentIntent.mockImplementationOnce(async () => {
+        Object.assign(w.row(K2), landed);
+        return { status: 'canceled' };
+      });
+      await w.pay(K1);
+      expect(w.stripe.cancelPaymentIntent).toHaveBeenCalledTimes(1);
+      expect(w.row(K2)).toMatchObject({ status: 'pending', ...landed });
+    },
+  );
 });
 
 describe('TWO-SHEETS-BE - the paid purchase never waits on it', () => {
@@ -568,6 +585,18 @@ describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
     expect(at(mine)).toEqual(Array(2).fill(['failed', 'canceled']));
     expect(mine.map((g) => g.expires_at)).toEqual([new Date(), new Date()]);
     expect(at(others)).toEqual(Array(4).fill(['pending', 'requires_action']));
+  });
+
+  it('f3 a web payment claimed as paid between the cancel and our write keeps its row', async () => {
+    const w = await twoSheets();
+    const g = webPay(w, 'w1');
+    later(MINUTE);
+    w.stripe.cancelPaymentIntent.mockImplementation(async () => {
+      g.status = 'paid';
+      return { status: 'canceled' };
+    });
+    await w.pay(K1);
+    expect(g.status).toBe('paid');
   });
 
   /** The web conversion commits the purchase, then the settle hook runs. */
