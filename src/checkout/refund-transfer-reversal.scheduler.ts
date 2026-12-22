@@ -4,10 +4,8 @@ import { Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/node';
 import { LedgerWriteConflictError } from '../connect/fees/split-ledger.service';
 import { StripeConnectApiError } from '../connect/stripe-connect-api.service';
-import {
-  REFUND_TRANSFER_REVERSAL_RUNBOOK,
-  RefundDisputeHandlerService,
-} from './refund-dispute-handler.service';
+import { MONEY_ALERTS_RUNBOOK } from '../observability/money-alert-fields';
+import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 
 // B-674-4 (B-CM1-116): a failed sweep reports a closed code and a closed error
 // class only. The exception object, its name, message, code or any provider
@@ -52,7 +50,7 @@ export class RefundTransferReversalScheduler {
         level: 'error',
         fingerprint: ['refund-transfer-reversal-sweep-failed', errorClass],
         tags: { code: REFUND_TRANSFER_SWEEP_FAILED_CODE, error_class: errorClass },
-        extra: { runbook: REFUND_TRANSFER_REVERSAL_RUNBOOK },
+        extra: { error_class: errorClass, runbook: MONEY_ALERTS_RUNBOOK },
       });
     }
   }
