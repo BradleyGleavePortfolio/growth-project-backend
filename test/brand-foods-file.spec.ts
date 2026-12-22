@@ -59,6 +59,7 @@ interface Header {
   serving: Record<string, number>;
   pack_names?: [string, number][];
   no_brand_names?: [string, number, string][];
+  read_as_no_brand?: [string, number, string][];
   left_out_examples: Record<string, Example[]>;
   size: { rows: number; row_bytes: number; postgres_estimate: { total_bytes: number[] } };
 }
@@ -69,10 +70,11 @@ interface Built {
   byKey: Map<string, Row>;
 }
 
-function python(args: string[]): string {
+const SCRIPT = 'scripts/brand-foods/build.py';
+function python(args: string[], script = SCRIPT): string {
   // A screen that is not UTF-8: the report still prints every name as it stands.
   const env = { ...process.env, PYTHONIOENCODING: 'ascii' };
-  const r = spawnSync('python3', ['scripts/brand-foods/build.py', ...args], {
+  const r = spawnSync('python3', [script, ...args], {
     cwd: ROOT,
     encoding: 'utf8',
     env,
@@ -623,11 +625,13 @@ describe('scripts/brand-foods/build.py — the brand list file from USDA Branded
 describe('build.py: the brand of a USDA row keeps the name on the pack with its maker', () => {
   type Food = UsdaFood & { brandOwner?: string; brandName?: string; subbrandName?: string };
   const foods = usdaFoods as Food[];
-  /** build.py on these USDA foods and the fixture's Open Food Facts file (offBrands: its brand cells by code). */
+  /** build.py (or a copy of it, script) on these USDA foods and the fixture's Open Food Facts file (offBrands: its
+   * brand cells by code). */
   function buildOf(
     list: object[],
     report: { printed?: string } = {},
     offBrands: Record<string, string> = {},
+    script = SCRIPT,
   ): Built {
     const dir = mkdtempSync(join(tmpdir(), 'brand-pack-name-'));
     const usdaDir = join(dir, 'usda');
@@ -645,7 +649,7 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
       return cells.join('\t');
     });
     writeFileSync(join(offDir, basename(OFF_FILE)), `${[offHead, ...offRows].join('\n')}\n`);
-    report.printed = python([usdaDir, offDir, join(dir, 'out.jsonl.gz')]);
+    report.printed = python([usdaDir, offDir, join(dir, 'out.jsonl.gz')], script);
     return read(join(dir, 'out.jsonl.gz'));
   }
   const word = (n: number, letter = 'x') => letter.repeat(n);
@@ -1029,9 +1033,9 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     [
       'filler: a name that is not listed stays until a person lists it',
       'BAR',
-      'N/A',
-      'NO BRAND',
-      'NO BRAND, N/A',
+      'TEST N/A',
+      'NO TEST BRAND',
+      'NO TEST BRAND, TEST N/A',
     ],
   ];
   let brands: Map<string, string | null>;
@@ -1090,8 +1094,11 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     (_n, odd, want) => {
       const base = foods.find((f) => f.fdcId === 2316052)!;
       const cells = { description: 'NUTS', brandOwner: 'Acme', brandName: 'GOLD', ...odd };
-      const { gz, header } = buildOf([{ ...base, ...cells }]);
-      const kept = checkBrandList(gz).filter((r) => r.source_key.startsWith('usda-branded:'));
+      // One more food, so the list is never without a USDA food (that stops the build).
+      const spare = { ...base, fdcId: idOf(0), gtinUpc: undefined, description: 'SPARE' };
+      const { gz, header } = buildOf([{ ...base, ...cells }, spare]);
+      const own = `usda-branded:${base.fdcId}`;
+      const kept = checkBrandList(gz).filter((r) => r.source_key === own);
       expect(kept.map((r) => [r.name, r.brand])).toEqual(want === 'left out' ? [] : [want]);
       expect(header.left_out['usda-branded']['no name'] ?? 0).toBe(want === 'left out' ? 1 : 0);
     },
@@ -1100,9 +1107,9 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
   it('an Open Food Facts brand that says there is none reads as empty by the same rule; no other row changes', () => {
     const want: Record<string, [cell: string, brand: string | null]> = {
       '0023249011729': ['Not A Branded Item', null],
-      '0020652005123': [' not a  branded item., Cedar Crest', null],
+      '0020652005123': [' not a  branded item., Cedar Crest', 'Cedar Crest'],
       '0020133465894': ['***', null],
-      '0860129002152': ['N/A', 'N/A'],
+      '0860129002152': ['TEST N/A', 'TEST N/A'],
     };
     const off = ({ rows }: Built) => rows.filter((r) => r.source_key.startsWith('off:'));
     const cells = Object.entries(want).map(([code, [cell]]) => [code, cell]);
@@ -1207,32 +1214,33 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     });
     const report: { printed?: string } = {};
     let list: Built;
-    // Every name the list must hold: [name, foods, where it stands], most foods first, then by name.
+    // Every name the list must hold: [name, foods, where it stands], most foods first, then by name. A name a person may
+    // put into NO_BRAND one day has the word "test" in it here, so no case turns red that day.
     const WANT = [
-      ['N/A', 3, 'USDA maker'],
-      ['N/A', 2, 'Open Food Facts brand'],
-      ['NO BRAND', 2, 'USDA pack name'],
-      ['N/A', 1, 'USDA pack name'],
+      ['TEST N/A', 3, 'USDA maker'],
+      ['NO TEST BRAND', 2, 'USDA pack name'],
+      ['TEST N/A', 2, 'Open Food Facts brand'],
       ['NO NAME', 1, 'USDA pack name'],
-      ['NONE', 1, 'USDA pack name'],
-      ['No brand specified.', 1, 'USDA maker'],
-      ['Unknown', 1, 'Open Food Facts brand'],
-      ['misc', 1, 'USDA pack name'],
+      ['No test brand specified.', 1, 'USDA maker'],
+      ['TEST N/A', 1, 'USDA pack name'],
+      ['TEST NONE', 1, 'USDA pack name'],
+      ['Unknown test', 1, 'Open Food Facts brand'],
+      ['misc test', 1, 'USDA pack name'],
     ];
     beforeAll(() => {
       const twins = { gtinUpc: '00012345678905' };
       const usdaList = [
         // 40 real names of three foods each: none of the names below is one of the 40 most common.
         ...Array.from({ length: 120 }, (_, i) => acme(`STORE ${10 + (i % 40)}`)),
-        acme('NO BRAND'),
-        acme('NO', { subbrandName: 'BRAND' }),
+        acme('NO TEST BRAND'),
+        acme('NO TEST', { subbrandName: 'BRAND' }),
         acme('NO NAME'),
-        acme('misc'),
-        acme('KIRKLAND', { subbrandName: 'NONE' }),
-        acme('N/A', { brandOwner: 'N/A' }),
-        acme('PACIFIC', { brandOwner: 'N/A' }),
-        acme('', { brandOwner: ' N/A ' }),
-        acme('', { brandOwner: 'No brand specified.' }),
+        acme('misc test'),
+        acme('KIRKLAND', { subbrandName: 'TEST NONE' }),
+        acme('TEST N/A', { brandOwner: 'TEST N/A' }),
+        acme('PACIFIC', { brandOwner: 'TEST N/A' }),
+        acme('', { brandOwner: ' TEST N/A ' }),
+        acme('', { brandOwner: 'No test brand specified.' }),
         // Not in it: a name with one word more, one this script already reads as empty, and foods the list drops.
         acme('NO BRAND BAKERY'),
         acme(FILLER, { brandOwner: FILLER }),
@@ -1245,9 +1253,9 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         usdaList.map((f, i) => ({ ...f, fdcId: idOf(i) })),
         report,
         {
-          '0023249011729': 'N/A',
-          '0020652005123': 'N/A,Cedar Crest',
-          '0020133465894': 'Unknown',
+          '0023249011729': 'TEST N/A',
+          '0020652005123': 'TEST N/A,Cedar Crest',
+          '0020133465894': 'Unknown test',
           '0860129002152': 'Not A Branded Item',
         },
       );
@@ -1263,31 +1271,31 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     it('nothing is dropped by itself: the foods keep those names', () => {
       const usdaRows = list.rows.filter((r) => r.source_key.startsWith('usda-branded:'));
       expect(usdaRows.slice(120, 129).map((r) => r.brand)).toEqual([
-        'NO BRAND, Acme',
-        'NO BRAND, Acme',
+        'NO TEST BRAND, Acme',
+        'NO TEST BRAND, Acme',
         'NO NAME, Acme',
-        'misc, Acme',
-        'KIRKLAND NONE, Acme',
-        'N/A',
-        'PACIFIC, N/A',
-        'N/A',
-        'No brand specified.',
+        'misc test, Acme',
+        'KIRKLAND TEST NONE, Acme',
+        'TEST N/A',
+        'PACIFIC, TEST N/A',
+        'TEST N/A',
+        'No test brand specified.',
       ]);
       const offBrand = (code: string) => list.byKey.get(`off:${code}`)!.brand;
       expect(['0023249011729', '0020652005123', '0020133465894'].map(offBrand)).toEqual([
-        'N/A',
-        'N/A',
-        'Unknown',
+        'TEST N/A',
+        'TEST N/A',
+        'Unknown test',
       ]);
     });
 
-    it.each(['pack_names', 'no_brand_names'] as const)(
+    it.each(['pack_names', 'no_brand_names', 'read_as_no_brand'] as const)(
       'the printed %s: one name a line with its count, under a line that says what to look for',
       (key) => {
         const lines = report.printed!.split('\n');
         const at = lines.indexOf(`"${key}": [`);
         expect(lines[at - 1]).toMatch(
-          new RegExp(`^"${key}_look_for": ".*says there is no brand.*",$`),
+          new RegExp(`^"${key}_look_for": ".*(says there is|that gave) no brand.*",$`),
         );
         const names = list.header[key]!;
         const printed = lines.slice(at + 1, at + 1 + names.length);
@@ -1304,6 +1312,336 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
 
     it('the fixture has none', () => {
       expect(built.header.no_brand_names).toEqual([]);
+    });
+  });
+
+  // BRAND-LOAD-3-BE (DECISION 7950299851 on growth-project-backend#1347): a real brand, or half a source, never goes
+  // without a word.
+  describe('before the load: no real brand and no half source goes in silence', () => {
+    const base = foods.find((f) => f.fdcId === 2316052)!;
+    const nuts = (brandOwner: unknown, brandName: unknown, more: object = {}) => ({
+      ...base,
+      gtinUpc: undefined,
+      description: 'NUTS',
+      brandOwner,
+      brandName,
+      ...more,
+    });
+    const times = <T>(n: number, food: T) => Array.from({ length: n }, () => food);
+    const numbered = (list: object[]) => list.map((f, i) => ({ ...f, fdcId: idOf(i) }));
+    const page = () => /\nTHE LOAD, [^]*?(?=\nThe OFF-only cut)/.exec(source())?.[0] ?? '';
+    const source = () => readFileSync(join(ROOT, SCRIPT), 'utf8');
+    /** A copy of the script with this text put in place of that one, which it holds once. */
+    function scriptWith(from: string, to: string): string {
+      expect(source().split(from)).toHaveLength(2);
+      const path = join(mkdtempSync(join(tmpdir(), 'brand-load-3-')), 'build.py');
+      writeFileSync(
+        path,
+        source().replace(from, () => to),
+      );
+      return path;
+    }
+    const KNOWN = "'No Brand Owner supplied for New Zealand Data'";
+    const listing = (...entries: string[]) => scriptWith(KNOWN, [KNOWN, ...entries].join(', '));
+    const usdaBrands = (b: Built) =>
+      b.rows.filter((r) => r.source_key.startsWith('usda-branded:')).map((r) => r.brand);
+    /** Four Open Food Facts foods of the fixture that the list keeps. */
+    const OFF_CODES = ['0023249011729', '0020652005123', '0020133465894', '0860129002152'];
+    const offCells = (...cells: string[]) =>
+      Object.fromEntries(cells.map((cell, i) => [OFF_CODES[i], cell]));
+    const offBrand = (b: Built, i: number) => b.byKey.get(`off:${OFF_CODES[i]}`)!.brand;
+
+    it("the two seats' table: N/A and NO BRAND go, the real N.A. and No Brand stay and are still shown", () => {
+      const b = buildOf(
+        numbered([
+          ...times(4, nuts('N/A', 'PACIFIC')),
+          ...times(3, nuts('Dole', 'NO BRAND')),
+          ...times(12, nuts('Acme', 'N.A.')),
+        ]),
+        {},
+        offCells('No Brand', 'No Brand', 'No Brand'),
+        listing('["NO BRAND", 3, "USDA pack name"]'),
+      );
+      expect(usdaBrands(b)).toEqual([
+        ...times(4, 'PACIFIC'),
+        ...times(3, 'Dole'),
+        ...times(12, 'N.A., Acme'),
+      ]);
+      expect([0, 1, 2].map((i) => offBrand(b, i))).toEqual(times(3, 'No Brand'));
+      expect(b.header.no_brand_names).toEqual([
+        ['N.A.', 12, 'USDA pack name'],
+        ['No Brand', 3, 'Open Food Facts brand'],
+      ]);
+      expect(b.header.read_as_no_brand).toEqual([
+        ['N/A', 4, 'USDA maker'],
+        ['NO BRAND', 3, 'USDA pack name'],
+      ]);
+    });
+
+    it.each<[string, string, string[], string[]]>([
+      ['N/A, in the script now', "'N/A'", ['N/A', 'n/a', 'N/a', 'N/A.', '(N/A)'], ['N.A.']],
+      [
+        'a name alone: any letter case, marks at its ends; never other marks inside',
+        "'TEST N/A'",
+        ['TEST N/A', 'test n/a', 'TEST N/A.', '(Test N/A)', '"TEST N/A"'],
+        ['TEST N.A.', 'TEST NA', 'TEST N A', 'TEST N-A', 'TEST N/A Foods'],
+      ],
+      ['Unknown: only the whole name', "'Unknown'", ['Unknown', 'UNKNOWN'], ['Unknown Brewing']],
+      [
+        "a line of the report: that name as written, in that place, not the maker's",
+        '["TEST NONE", 1, "USDA pack name"]',
+        [],
+        ['TEST NONE', 'Test None', 'TEST-NONE'],
+      ],
+    ])('one entry takes one spelling: %s', (_name, entry, gone, stay) => {
+      const makers = [...gone, ...stay];
+      const b = buildOf(numbered(makers.map((m) => nuts(m, 'GOLD'))), {}, {}, listing(entry));
+      expect(usdaBrands(b)).toEqual([
+        ...gone.map(() => 'GOLD'),
+        ...stay.map((name) => `GOLD, ${name}`),
+      ]);
+    });
+
+    it('a pasted line of either list takes its pack name out: whole, as a second name, and split over the two', () => {
+      const pasted = '["TEST NONE", 3, "USDA pack name"], ["DOES NOT APPLY", 1]';
+      const list = [
+        nuts('Acme', 'TEST NONE'),
+        nuts('Acme', 'KIRKLAND', { subbrandName: 'TEST NONE' }),
+        nuts('Acme', 'TEST', { subbrandName: 'NONE' }),
+        nuts('Acme', 'DOES NOT APPLY'),
+        nuts('Acme', 'Test None'),
+      ];
+      const b = buildOf(numbered(list), {}, {}, listing(pasted));
+      expect(usdaBrands(b)).toEqual(['Acme', 'KIRKLAND, Acme', 'Acme', 'Acme', 'Test None, Acme']);
+      expect(b.header.read_as_no_brand).toEqual([
+        ['TEST NONE', 3, 'USDA pack name'],
+        ['DOES NOT APPLY', 1, 'USDA pack name'],
+      ]);
+    });
+
+    it('as the page says: the lines of the report, copied under # PASTE HERE, take those names out of the next list', () => {
+      const list = numbered([nuts('TEST N/A', 'TEST "NONE"'), nuts('Acme', 'NO NAME')]);
+      const report: { printed?: string } = {};
+      buildOf(list, report, offCells('Test None'));
+      const lines = report.printed!.split('\n');
+      const from = lines.indexOf('"no_brand_names": [');
+      const copied = lines.slice(from + 1, from + 5).filter((l) => /test/i.test(l));
+      expect(copied).toHaveLength(3);
+      const here = /^ *# PASTE HERE\b.*$/m.exec(source())?.[0] ?? 'no line says # PASTE HERE';
+      const comma = (l: string) => l.replace(/,?$/, ',');
+      const b = buildOf(
+        list,
+        {},
+        offCells('Test None'),
+        scriptWith(here, [here, ...copied.map(comma)].join('\n')),
+      );
+      expect([...usdaBrands(b), offBrand(b, 0)]).toEqual([null, 'NO NAME, Acme', null]);
+      expect(b.header.no_brand_names).toEqual([['NO NAME', 1, 'USDA pack name']]);
+      expect(b.header.read_as_no_brand).toEqual([
+        ['TEST "NONE"', 1, 'USDA pack name'],
+        ['TEST N/A', 1, 'USDA maker'],
+        ['Test None', 1, 'Open Food Facts brand'],
+      ]);
+    });
+
+    it('read_as_no_brand: every brand cell that was not empty and gave no brand, its foods and its place', () => {
+      const list = [
+        nuts(FILLER, FILLER),
+        nuts('Acme', 'NOT A', { subbrandName: 'BRANDED ITEM' }),
+        nuts('Acme', FILLER, { subbrandName: FILLER }),
+        nuts('Unknown', 'GOLD'),
+        nuts('Acme', '***'),
+        nuts('Acme', 'KIRKLAND', { subbrandName: '-' }),
+        // A maker of one word that is over the loader's limit gives no brand either.
+        nuts(word(501), undefined),
+        // Not in it: an empty cell, a repeated name, a name the food's own name or the maker holds.
+        nuts('', ' ', { subbrandName: null }),
+        nuts(undefined, 'GOLD', { subbrandName: 'Gold' }),
+        nuts('Acme Foods', 'ACME'),
+        nuts('Acme', 'NUTS'),
+        // Not counted: a food the list leaves out.
+        nuts('N/A', 'N/A', { discontinuedDate: '1/1/2020' }),
+        // Cells that are not text: one line a place, with the first one seen; an empty one says nothing.
+        nuts({ name: 'Costco Companies Inc.' }, 'GOLD'),
+        nuts({ name: 'Another' }, 'GOLD'),
+        nuts('Acme', 365),
+        nuts('Acme', 7, { subbrandName: ['X'] }),
+        nuts('Acme', '\u0000'),
+        nuts([], {}),
+      ];
+      const report: { printed?: string } = {};
+      const b = buildOf(
+        numbered(list),
+        report,
+        offCells('Unknown', ' ,***,N/A, Cedar Crest, Unknown', 'Not A Branded Item', ' '),
+      );
+      expect(b.header.read_as_no_brand).toEqual([
+        ['NOT A BRANDED ITEM', 3, 'USDA pack name'],
+        ['NOT TEXT, such as 365', 3, 'USDA pack name'],
+        ['NOT TEXT, such as {"name": "Costco Companies Inc."}', 2, 'USDA maker'],
+        ['***', 1, 'Open Food Facts brand'],
+        ['***', 1, 'USDA pack name'],
+        ['-', 1, 'USDA pack name'],
+        ['N/A', 1, 'Open Food Facts brand'],
+        ['NOT A BRANDED ITEM', 1, 'USDA maker'],
+        ['Not A Branded Item', 1, 'Open Food Facts brand'],
+        ['Unknown', 1, 'Open Food Facts brand'],
+        ['Unknown', 1, 'USDA maker'],
+        [word(501), 1, 'USDA maker'],
+      ]);
+      expect([1, 0, 2].map((i) => offBrand(b, i))).toEqual(['Cedar Crest', null, null]);
+      expect(built.header.read_as_no_brand).toEqual([]);
+    });
+
+    it('every word of the word list is held: a name made only of it is shown to a person', () => {
+      const WORDS = (
+        'a applicable assigned available blank brand branded brands company data empty found generic given ' +
+        'information item items known label listed maker manufacturer marca marque misc miscellaneous missing n na ' +
+        'name nan nil no nobrand nom non noname none not null other own owner private product products provided sans ' +
+        'sin specified stated store supplied tbd test un unbranded undefined unknown unspecified various without'
+      ).split(' ');
+      const b = buildOf(numbered(WORDS.map((w) => nuts(`${w} ${w}`, 'GOLD'))));
+      expect(b.header.no_brand_names).toEqual(WORDS.map((w) => [`${w} ${w}`, 1, 'USDA maker']));
+    });
+
+    describe('the size of a whole list', () => {
+      const FAR =
+        /^"next": "STOP: (.*)\. TELL THE OPERATOR\. The steps .* top of scripts\/brand-foods\/build\.py\."$/;
+      const last = (printed: string) => printed.trimEnd().split('\n').slice(-2);
+      it('the report names it beside the rows, and says in capital letters that a list is far from it', () => {
+        const report = { printed: '' };
+        const b = buildOf(numbered([nuts('Acme', 'GOLD')]), report);
+        const told = JSON.parse(report.printed) as Record<string, unknown>;
+        expect(told.rows).toEqual(b.header.rows_per_source);
+        expect(told.rows_expected).toEqual({ 'usda-branded': 414509, off: 488556 });
+        const [next, end] = last(report.printed);
+        const off = b.header.rows_per_source.off;
+        expect(FAR.exec(next)?.[1]).toBe(
+          `USDA HAS 1 FOODS, NOT NEAR 414,509; OPEN FOOD FACTS HAS ${off} FOODS, NOT NEAR 488,556`,
+        );
+        expect(end).toBe('}');
+      });
+
+      it.each<[number, boolean]>([
+        [18, false],
+        [17, true],
+        [22, false],
+        [23, true],
+      ])('ten percent: %i foods where 20 are right', (n, far) => {
+        const off = 12; // the fixture's Open Food Facts foods, when no USDA food has the barcode of one
+        const script = scriptWith('{USDA: 414509, OFF: 488556}', `{USDA: 20, OFF: ${off}}`);
+        const report = { printed: '' };
+        const b = buildOf(numbered(times(n, nuts('Acme', 'GOLD'))), report, {}, script);
+        expect(b.header.rows_per_source).toEqual({ 'usda-branded': n, off });
+        const [next] = last(report.printed);
+        if (far) expect(FAR.exec(next)?.[1]).toBe(`USDA HAS ${n} FOODS, NOT NEAR 20`);
+        else
+          expect(next).toMatch(
+            /^"next": "Next: step \d\. The steps .* top of scripts\/brand-foods\/build\.py\."$/,
+          );
+      });
+
+      it.each<[string, 'USDA' | 'Open Food Facts', () => [usda: string, off: string]]>([
+        ['an empty USDA file', 'USDA', () => ['', readFileSync(OFF_FILE, 'utf8')]],
+        [
+          'a USDA file whose foods are all left out',
+          'USDA',
+          () => [
+            `${JSON.stringify(nuts('Acme', 'GOLD', { marketCountry: 'New Zealand' }))}\n`,
+            readFileSync(OFF_FILE, 'utf8'),
+          ],
+        ],
+        [
+          'an empty Open Food Facts file',
+          'Open Food Facts',
+          () => [readFileSync(USDA_FILE, 'utf8'), ''],
+        ],
+        [
+          'an Open Food Facts file with its first line only',
+          'Open Food Facts',
+          () => [readFileSync(USDA_FILE, 'utf8'), `${offHead}\n`],
+        ],
+      ])('%s stops the build and writes no list', (_name, label, cells) => {
+        const dir = mkdtempSync(join(tmpdir(), 'brand-load-3-none-'));
+        const [usda, off] = cells();
+        const files = [basename(USDA_FILE), basename(OFF_FILE)].map((f) => join(dir, f));
+        writeFileSync(files[0], usda);
+        writeFileSync(files[1], off);
+        const out = join(dir, 'list.jsonl.gz');
+        const run = () => python([...files, out]);
+        expect(run).toThrow(new RegExp(`STOP: no food from ${label}\\b`));
+        expect(readdirSync(dir)).not.toContain('list.jsonl.gz');
+        writeFileSync(out, 'an older list');
+        expect(run).toThrow(/an older list/);
+        expect(readFileSync(out, 'utf8')).toBe('an older list');
+      });
+    });
+
+    describe('the page: the steps at the top of the script', () => {
+      it.each<[string, RegExp]>([
+        [
+          'first, before step 1: the live server holds the food search that reads the list',
+          /^\nTHE LOAD, .*? First: the live server must hold growth-project-backend#1343\b.* 1\. /,
+        ],
+        [
+          'the size of a whole list',
+          / near 414,509 .* 488,556 .*growth-project-backend#1291\. .*ends with STOP\./,
+        ],
+        [
+          'the foods and their maker are looked at before a name is listed',
+          / look at its foods and their maker first.* N\/A and NONE .*# PASTE HERE/,
+        ],
+        ['a real shop label stays', /real brand[^.]*\bNo Brand\b[^.]*: leave it\./],
+        ['the names already taken out are read', /"read_as_no_brand".* NOT TEXT/],
+        ['a number for a large KIRKLAND', /more than one food for every ten of KIRKLAND SIGNATURE/],
+        [
+          'the way back',
+          /To go back: stop and tell the operator\. .*owner's word.* emptied.* 24 hours more\./,
+        ],
+      ])('%s', (_name, says) => {
+        expect(page().replace(/(?<!^)\s+/g, ' ')).toMatch(says);
+      });
+
+      it('its command shows the foods of every name the report lists', () => {
+        const names: [string, object][] = [
+          ['TEST NONE', nuts('Acme', 'KIRKLAND', { subbrandName: 'TEST NONE' })],
+          ['(test nil)', nuts('Acme', '(test nil)')],
+          ['[TEST N/A]', nuts('Acme', '[TEST N/A]')],
+          ['"TEST N/A"', nuts('"TEST N/A"', 'GOLD')],
+          ['***TEST NO BRAND***', nuts('Acme', '***TEST NO BRAND***')],
+          ['-TEST NULL-', nuts('Acme', '-TEST NULL-')],
+          ['TEST N\\A', nuts('Acme', 'TEST N\\A')],
+          ['TEST NO MAKER', nuts('Test No Maker Foods', 'TEST NO MAKER')],
+          [
+            'TEST UNKNOWN',
+            nuts('Acme', 'TEST UNKNOWN', { description: 'TEST UNKNOWN CHOCOLATE BAR' }),
+          ],
+          ['TEST NA', nuts('Acme', 'TEST NA')],
+        ];
+        const report: { printed?: string } = {};
+        // And a food that only holds the letters of a listed name inside a longer word.
+        const list = [...names.map(([, food]) => food), nuts('Contest Nabob', 'GOLD')];
+        const dir = mkdtempSync(join(tmpdir(), 'brand-load-3-page-'));
+        const b = buildOf(numbered(list), report);
+        writeFileSync(join(dir, 'brand-foods.jsonl.gz'), b.gz);
+        const [, command] = /Its foods: (gzip .*\| head)$/m.exec(page()) ?? [];
+        const printed = b.header.no_brand_names!.map(([name]) => name);
+        expect([...printed].sort()).toEqual(names.map(([name]) => name).sort());
+        for (const [i, [name]] of names.entries()) {
+          // The name as the report prints it, without the quotes around it.
+          const typed = JSON.stringify(name).slice(1, -1);
+          expect(report.printed).toContain(`["${typed}", 1, "USDA `);
+          const shown = spawnSync('bash', ['-c', command.replace('no name', () => typed)], {
+            cwd: dir,
+            encoding: 'utf8',
+          });
+          const keys = shown.stdout
+            .split('\n')
+            .filter((l) => l !== '')
+            .map((l) => (JSON.parse(l) as Row).source_key);
+          expect([name, keys]).toEqual([name, [`usda-branded:${idOf(i)}`]]);
+        }
+      });
     });
   });
 });
