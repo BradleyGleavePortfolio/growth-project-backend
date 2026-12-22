@@ -858,3 +858,61 @@ describe('BRAND-FOODS-BE: a list food after one member logged it', () => {
     expect(ids(await search(later, typed))[0]).toBe('plain');
   });
 });
+
+/**
+ * LO-1343 round 1, B2: a list row of Open Food Facts holds numbers the public typed and no label serving (100 g). It
+ * must not go before a live row of the typed brand that holds the label's own portion and numbers.
+ */
+describe("BRAND-FOODS-BE: the public's list rows and the live rows of the typed brand", () => {
+  // The label's numbers for one portion, typed by the public as if they were for 100 g.
+  const perPortion = { calories: 190, protein_g: 7, carbs_g: 8, fat_g: 16 };
+
+  it('USDA answers and Open Food Facts refuses: its label row of the food stays first', async () => {
+    const usda = [
+      usdaFood(900, 'NORTHPEAK CREAMY PEANUT BUTTER', 'Big Foods Company', {
+        servingSize: 33,
+        servingSizeUnit: 'g',
+        householdServingFullText: '2 Tbsp',
+        foodNutrients: [
+          { nutrientName: 'Energy', unitName: 'KCAL', value: 576 },
+          { nutrientName: 'Protein', unitName: 'G', value: 21 },
+          { nutrientName: 'Carbohydrate, by difference', unitName: 'G', value: 24 },
+          { nutrientName: 'Total lipid (fat)', unitName: 'G', value: 48 },
+        ],
+      }),
+    ];
+    const list = [
+      listRow('off:82', 'Natural NORTHPEAK Cream Peanut Butter', 'NORTHPEAK', perPortion),
+    ];
+    const vocabulary = [{ name: 'Peanut butter bites', brand_or_restaurant: 'Northpeak' }];
+    const first = async (o: Setup) =>
+      ids(
+        await search(setup({ usda, off: 'refused', vocabulary, ...o }), 'northpeak peanut butter'),
+      )[0];
+    expect(await first({ list: [] })).toBe('usda_900');
+    expect(await first({ list })).toBe('usda_900');
+  });
+
+  it('both answer: a list row whose brand is a part of the typed words gets no place its live twin does not get', async () => {
+    const off = [
+      offProduct('0000000000083', "Dale's Better Bread", "Dale's Better Bread", {
+        serving_size: '1 slice (45 g)',
+        serving_quantity: 45,
+        serving_quantity_unit: 'g',
+        nutriments: {
+          'energy-kcal_100g': 250,
+          'energy-kcal_serving': 113,
+          proteins_100g: 11,
+          carbohydrates_100g: 44,
+          fat_100g: 3,
+        },
+      }),
+    ];
+    const perSlice = { calories: 70, protein_g: 3, carbs_g: 13, fat_g: 1 };
+    const list = [listRow('off:84', "Dale's better bread", "Dale's", perSlice)];
+    const first = async (o: Setup) =>
+      ids(await search(setup({ off, ...o }), "dale's better bread"))[0];
+    expect(await first({ list: [] })).toBe('off_0000000000083');
+    expect(await first({ list })).toBe('off_0000000000083');
+  });
+});
