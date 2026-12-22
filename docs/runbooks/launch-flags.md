@@ -247,6 +247,15 @@ The token-revocation keys (`APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_PRIVATE_KEY`) ar
 
 To rotate later, update the GitHub secret and repeat steps 2-4, then delete the old secret key in Supabase. Never set these two with `flyctl`: the next apply copies the GitHub secret back. Changing the secret key also changes two values derived from it: while `SIGNUP_MARKER_SIGNING_SECRET` is unset, a confirmed email sign-up from before the change whose local account was never created is no longer adopted at password sign-in (Google or Apple sign-in still links it), and, while `VOICE_KEY_SIGNING_SECRET` is unset, a community voice upload minted before the change and not yet published is refused at publish (those keys expire after 24 hours anyway). Published voice notes and other stored data are unaffected.
 
+**Stripe Connect signing secret: STRIPE_CONNECT_WEBHOOK_SECRET = github-secret (STRIPE-CONNECT-SECRET-PATH-BE, #ALM-E130).** Stripe event destination 2 (Connected accounts, `docs/stripe-setup.md` 2.2) signs with its own secret. While Fly lacks it, the server answers every Connect event (`account.updated`, `capability.updated`, `payout.*`) with a 400, so it never learns that a coach can be paid. In this order:
+
+1. The owner adds destination 2 in Stripe and saves its signing secret as the GitHub environment secret `STRIPE_CONNECT_WEBHOOK_SECRET` in `production-secrets` (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments, open production-secrets, then "Add environment secret"). It comes from the same Stripe mode (test or live) as `STRIPE_SECRET_KEY`. No one shares it in chat, a PR or a ticket.
+2. Only then the PR that declares the line merges. Merged before step 1, every plan fails closed on this row.
+3. Run plan (the row reads `set`, `not on Fly`), then apply with `confirm=SET` and `deploy_staged=true`; the owner approves each run.
+4. A Stripe test event sent to destination 2 gets a 2xx.
+
+To rotate, follow `docs/stripe-setup.md` section 6 (Webhook secret rotation) for this secret: roll it in Stripe with the old secret kept active, update the GitHub environment secret, then repeat step 3 before the old one expires. Never set it with `flyctl`: the next apply copies the GitHub secret back. `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` stay with `fly-secrets-set.yml` (one writer per Fly name).
+
 ## Notes and limits
 
 - The plan's in-machine check samples one started machine (`flyctl ssh console` picks it), and a failure there is only a warning, because plan and stage-only never claim the running state. Apply-now checks every started machine and fails closed. `FLY_API_TOKEN` must be allowed to list machines and open ssh sessions; a deploy token is enough.
