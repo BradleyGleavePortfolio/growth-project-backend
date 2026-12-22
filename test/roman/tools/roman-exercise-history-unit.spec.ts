@@ -110,8 +110,15 @@ function world(logged: readonly Logged[], opts: { down?: boolean } = {}) {
     const extra = Object.keys(o).filter((k) => !keys.includes(k));
     if (extra.length > 0) unmodelled(`${what}.${extra.join(', ')}`);
   };
+  const isIn = (value: unknown): value is { in: unknown[] } =>
+    Object.keys(stub<Json>(value)).join() === 'in' &&
+    Array.isArray(stub<{ in: unknown }>(value).in);
   const matches = (x: Row, where: Json): boolean =>
     Object.entries(where).every(([key, value]) => {
+      // EXERCISE-HISTORY-2-BE: the text asked for, or one of the exact names and ids of that exercise.
+      if (key === 'OR') return stub<Json[]>(value).some((w) => matches(x, w));
+      if ((key === 'exercise_name' || key === 'exercise_external_id') && isIn(value))
+        return value.in.includes(x[key]);
       if (key === 'exercise_name') {
         const { contains, mode } = stub<{ contains?: unknown; mode?: unknown }>(value);
         only(stub<Json>(value), ['contains', 'mode'], 'where.exercise_name');
@@ -191,6 +198,17 @@ function world(logged: readonly Logged[], opts: { down?: boolean } = {}) {
       .slice(0, take)
       .map((x) => pick(x, stub<Json>(select)));
   });
+  // The names and ids one person saved sets with (src/workout/same-exercise.ts).
+  const groupBy = jest.fn(async (args: { by: string[]; where: Json }) => {
+    expect(args).toEqual({
+      by: ['exercise_name', 'exercise_external_id'],
+      where: { workout: { user_id: expect.any(String) } },
+    });
+    const { user_id } = stub<{ user_id: string }>(args.where.workout);
+    return sets
+      .filter((x) => workoutOf(x).user_id === user_id)
+      .map(({ exercise_name, exercise_external_id }) => ({ exercise_name, exercise_external_id }));
+  });
   const users: Record<string, Date | null> = {
     'client-a': null,
     'client-b': null,
@@ -206,7 +224,7 @@ function world(logged: readonly Logged[], opts: { down?: boolean } = {}) {
       notification_prefs: { timezone: 'America/Los_Angeles' },
     };
   });
-  const prisma = { user: { findUnique }, exerciseSet: { findMany } };
+  const prisma = { user: { findUnique }, exerciseSet: { findMany, groupBy } };
   const timeline = {
     read: jest.fn(async () => unmodelled('the timeline (exercise_history never reads it)')),
   };
@@ -525,7 +543,7 @@ describe('ROMAN-HISTORY-UNIT-BE: each session carries its stored unit; a timed h
     expect(JSON.stringify(JSON.parse(r.content, strip))).toBe(MAIN_U6);
   });
 
-  it("U7: the read stays the caller's own: where, orderBy and take as main; the select adds asked_unit only", async () => {
+  it("U7: the read stays the caller's own: where, orderBy and take as main; the select adds asked_unit and the saved id only", async () => {
     const t = world([PLANK, B_PLANK]);
     const { r } = await t.body({ exercise: 'plank' });
     expect(t.findMany).toHaveBeenCalledTimes(1);
@@ -554,7 +572,11 @@ describe('ROMAN-HISTORY-UNIT-BE: each session carries its stored unit; a timed h
       expect(u.findMany).not.toHaveBeenCalled();
       expect(u.findUnique).not.toHaveBeenCalled();
     }
-    expect(args.select).toEqual({ ...MAIN_SELECT, asked_unit: true });
+    expect(args.select).toEqual({
+      ...MAIN_SELECT,
+      asked_unit: true,
+      exercise_external_id: true,
+    });
   });
 
   it("U8: the description says what a session's unit means; the input schema and the other tools are main's", () => {
@@ -673,7 +695,7 @@ const MAIN_SELECT = {
   workout: { select: { date: true } },
 };
 const R5_DESCRIPTION =
-  "The client's own logged sets for one exercise (name contains, any case): per session the date, sets, reps per set, weights in lb, RPE, top set, estimated 1RM (Epley) and volume, and the first-vs-last change per exercise, computed by the app. Each session's unit says what its counts are: 'reps'; 'seconds' for a timed hold, where reps_per_set and top_set.reps are seconds held, never reps, with no estimated 1RM or volume; or null when the app stored no unit. A change carries the unit its sessions share, null when they differ. Default window the last 90 days, at most 180.";
+  "The client's own logged sets for one exercise (name contains, any case; an exercise of the app's own list is also found under its other names): per session the date, sets, reps per set, weights in lb, RPE, top set, estimated 1RM (Epley) and volume, and the first-vs-last change per exercise, computed by the app. Each session's unit says what its counts are: 'reps'; 'seconds' for a timed hold, where reps_per_set and top_set.reps are seconds held, never reps, with no estimated 1RM or volume; or null when the app stored no unit. A change carries the unit its sessions share, null when they differ. Default window the last 90 days, at most 180.";
 const MAIN_EXERCISE_HISTORY_SCHEMA = String.raw`{"type":"object","properties":{"exercise":{"type":"string","minLength":2,"maxLength":60},"from":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$","description":"YYYY-MM-DD"},"to":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$","description":"YYYY-MM-DD"}},"required":["exercise"]}`;
 const MAIN_OTHER_DEFINITIONS = String.raw`[{"name":"read_history","description":"The client's own logs between two dates in their time zone (inclusive, at most 31 days): daily food totals, workouts done and missed, weight, water, habits, check-ins, daily wearable totals, messages with their coach and coaching sessions; health_day is the rest of their connected-device data per day (sleep stages, bedtime and wake time, body weight and body fat, blood pressure, VO2 max, workout minutes and distance, strain, temperature, respiratory rate, SpO2); fasting windows; roman_chat is their own earlier chats with Roman; community_post is the posts they wrote. Numbers are computed by the app; quote them as given.","input_schema":{"type":"object","properties":{"kinds":{"type":"array","items":{"enum":["food_day","workout_done","workout_missed","weight","water","habit","check_in","wearable_day","message","booking","health_day","fasting","roman_chat","community_post"]}},"from":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$","description":"YYYY-MM-DD"},"to":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$","description":"YYYY-MM-DD"}},"required":["from","to"]}},{"name":"food_day","description":"Everything the client logged as food on one date within the last 365 days: each entry's kcal and macros and the day totals, computed the same way as client_data.","input_schema":{"type":"object","properties":{"date":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$","description":"YYYY-MM-DD"}},"required":["date"]}},{"name":"personal_baselines","description":"The client's own normal, computed by the app: for sleep minutes, HRV, resting heart rate, steps, active kcal, weight (lb), daily protein (g) and workouts per week, the median, average and range of the 28 days before the last 7 versus the last 7 days, the change, and a flag when it crosses the recovery lines the coach's adjustment suggestions use. not_enough_data when those 28 days hold fewer than 7 days of data. Quote the numbers as given.","input_schema":{"type":"object","properties":{}}}]`;
 // U6: bench at 135 x 8 (reps), 205 x 5 (none stored), 145 x 5 (none stored), 185 x 5 (none stored), as main answers it.

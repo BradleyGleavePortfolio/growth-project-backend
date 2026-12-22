@@ -219,7 +219,7 @@ describe("EXERCISE-HISTORY-2-BE: what Roman's exercise tool asks for", () => {
     ]);
   });
 
-  it.each(['squat', 'Squats', 'bench', 'row', 'press', 'flyes', 'sled drag'])(
+  it.each(['squat', 'Squats', 'bench', 'row', 'press', 'flyes', 'sled drag march'])(
     '"%s" fits many rows or none: the text alone, as before, and no read more',
     async (exercise) => {
       const { groupBy, where } = await asked(exercise);

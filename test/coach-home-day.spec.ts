@@ -48,8 +48,13 @@ function fakePrisma(rows: Rows) {
   const coachMessages = jest.fn(async (args: { where: { sender_id: { in?: string[] } } }) =>
     args.where.sender_id.in ? (rows.clientMessages ?? []) : (rows.coachReplies ?? []),
   );
+  // Each lift as the statement answers it, best first: this week's top set, and an earlier one 5 lb lighter.
+  const tops = (rows.lifts ?? []).flatMap((l) => {
+    const top = { ...l, lname: l.exercise_name.toLowerCase(), xid: null, this_week: true };
+    return [top, { ...top, id: `${l.id}-earlier`, w: l.w - 5, this_week: false }];
+  });
   const raw = jest.fn(async (sql: TemplateStringsArray, ..._values: unknown[]) =>
-    sql.join('?').includes('"ExerciseSet"') ? (rows.lifts ?? []) : (rows.goals ?? []),
+    sql.join('?').includes('"ExerciseSet"') ? tops : (rows.goals ?? []),
   );
   const db = {
     checkIn: { groupBy: jest.fn(async (_args: unknown) => rows.checkIns ?? []) },

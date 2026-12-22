@@ -26,6 +26,7 @@ import type { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
 import { clientWeek } from '../client-week';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
+import { rowsOfSaved } from '../../workout/same-exercise';
 
 /** The newest wins returned; `count` still counts every win this week. */
 export const HOME_WINS_MAX = 50;
@@ -153,17 +154,44 @@ async function streakWins(
   return wins;
 }
 
+/** A client's top set of one saved name and id, this week or before it. */
+interface TopSet {
+  id: string;
+  user_id: string;
+  exercise_name: string;
+  /** The saved name in lower case, as Postgres writes it. */
+  lname: string;
+  /** The saved id. */
+  xid: string | null;
+  w: number;
+  r: number;
+  at: Date;
+  this_week: boolean;
+}
+/** With the rows of our list it counts for. */
+type Lifted = TopSet & { rows: ReadonlySet<string> };
+
+/**
+ * Whether `other` counts as the lift `set` is. The rule of the client's exercise page (workout/same-exercise.ts): the
+ * same row of our list, whatever name or id each was saved with. What the list does not hold stands alone: the same
+ * id, or the same name with no id; a set with no id goes by its name.
+ */
+function sameLift(set: Lifted, other: Lifted): boolean {
+  if (set.rows.size > 0) return [...set.rows].some((row) => other.rows.has(row));
+  if (set.xid === null) return other.lname === set.lname;
+  return other.xid === set.xid || (other.xid === null && other.lname === set.lname);
+}
+
 /**
  * New lifting bests this week, one per client and lift: the week's top set (the
  * heaviest weight with reps, more reps breaking a tie, as the phone's progress
- * screen ranks it) beats the client's top set of the same lift in the
+ * screen ranks it) beats the client's top set of the same lift (sameLift) in the
  * LIFT_HISTORY_WEEKS before this week. A lift with no earlier set is not a best.
- * The same lift is workout history's (WorkoutService.getExerciseHistory): sets
- * logged under a catalog id match that id, plus that lift's sets logged with no
- * id by name, case-insensitive; a set with no id matches by name. Two different
- * catalog ids never merge because their labels match.
- * One pass over this week's sets, one over the history of only the clients and
- * lifts trained this week (WorkoutSession(user_id, date), ExerciseSet(workout_id)).
+ * The win shows the name its set was saved with.
+ * One statement for all clients: this week's top set of each saved name and id,
+ * and the earlier ones of only the clients who trained this week
+ * (WorkoutSession(user_id, date), ExerciseSet(workout_id)), best first. The
+ * names are matched here, since only our list knows which are one lift.
  */
 async function liftingWins(
   prisma: PrismaService,
@@ -173,30 +201,26 @@ async function liftingWins(
 ): Promise<WinFact[]> {
   if (ids.length === 0) return [];
   const historyFrom = daysBefore(weekStart, LIFT_HISTORY_WEEKS * 7);
-  const rows = await prisma.$queryRaw<
-    Array<{ id: string; user_id: string; exercise_name: string; w: number; r: number; at: Date }>
-  >`
+  const tops = await prisma.$queryRaw<TopSet[]>`
     WITH week AS (
-      SELECT DISTINCT ON (ws."user_id", g.lift)
-             es."id", ws."user_id", es."exercise_name", es."exercise_external_id" AS xid,
-             lower(es."exercise_name") AS lname, t.w, t.r, ws."created_at" AS at
+      SELECT DISTINCT ON (ws."user_id", es."exercise_external_id", lower(es."exercise_name"))
+             es."id", ws."user_id", es."exercise_name", lower(es."exercise_name") AS lname,
+             es."exercise_external_id" AS xid, t.w, t.r, ws."created_at" AS at
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
-        CROSS JOIN LATERAL (
-          SELECT COALESCE('id:' || es."exercise_external_id", 'name:' || lower(es."exercise_name")) AS lift
-        ) g
         CROSS JOIN LATERAL (
           SELECT u.w, u.r FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
            WHERE u.w > 0 AND u.r > 0 ORDER BY u.w DESC, u.r DESC LIMIT 1
         ) t
        WHERE ws."user_id" = ANY(${ids}::text[])
          AND ws."date" >= ${weekStart}::date AND ws."date" <= ${today}::date
-       ORDER BY ws."user_id", g.lift, t.w DESC, t.r DESC, ws."created_at" ASC, es."id" ASC
+       ORDER BY ws."user_id", es."exercise_external_id", lower(es."exercise_name"),
+                t.w DESC, t.r DESC, ws."created_at" ASC, es."id" ASC
     ),
-    -- The earlier top set per (client, catalog id or none, lower-cased name).
-    hist AS MATERIALIZED (
+    earlier AS (
       SELECT DISTINCT ON (ws."user_id", es."exercise_external_id", lower(es."exercise_name"))
-             ws."user_id", es."exercise_external_id" AS xid, lower(es."exercise_name") AS lname, t.w, t.r
+             es."id", ws."user_id", es."exercise_name", lower(es."exercise_name") AS lname,
+             es."exercise_external_id" AS xid, t.w, t.r, ws."created_at" AS at
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
         CROSS JOIN LATERAL (
@@ -204,30 +228,38 @@ async function liftingWins(
            WHERE u.w > 0 AND u.r > 0 ORDER BY u.w DESC, u.r DESC LIMIT 1
         ) t
        WHERE ws."user_id" IN (SELECT "user_id" FROM week)
-         AND (es."exercise_external_id" IN (SELECT xid FROM week)
-              OR lower(es."exercise_name") IN (SELECT lname FROM week))
          AND ws."date" >= ${historyFrom}::date AND ws."date" < ${weekStart}::date
        ORDER BY ws."user_id", es."exercise_external_id", lower(es."exercise_name"), t.w DESC, t.r DESC
     )
-    SELECT k."id", k."user_id", k."exercise_name", k.w, k.r, k.at
-      FROM week k
-      CROSS JOIN LATERAL (
-        SELECT h.w, h.r FROM hist h
-         WHERE h."user_id" = k."user_id"
-           AND CASE WHEN k.xid IS NULL THEN h.lname = k.lname
-                    ELSE h.xid = k.xid OR (h.xid IS NULL AND h.lname = k.lname) END
-         ORDER BY h.w DESC, h.r DESC LIMIT 1
-      ) b
-     WHERE k.w > b.w OR (k.w = b.w AND k.r > b.r)`;
-  return rows.map((r) => ({
-    id: `lifting_best:${r.id}`,
-    kind: 'lifting_best' as const,
-    client_id: r.user_id,
-    at: r.at.toISOString(),
-    exercise: r.exercise_name,
-    weight_lbs: round1(Number(r.w)),
-    reps: Number(r.r),
-  }));
+    SELECT *, true AS this_week FROM week
+    UNION ALL
+    SELECT *, false AS this_week FROM earlier
+    -- A tie is not a new best: the earlier set comes first.
+    ORDER BY w DESC, r DESC, this_week ASC, at ASC, "id" ASC`;
+  const byClient = new Map<string, Lifted[]>();
+  for (const top of tops) {
+    const own = byClient.get(top.user_id) ?? [];
+    own.push({ ...top, rows: rowsOfSaved(top.exercise_name, top.xid) });
+    byClient.set(top.user_id, own);
+  }
+  return [...byClient.values()].flatMap((own) =>
+    own
+      // The best of its lift, and there is an earlier set to beat.
+      .filter((top) => {
+        if (!top.this_week) return false;
+        const lift = own.filter((other) => sameLift(top, other));
+        return lift[0] === top && lift.some((other) => !other.this_week);
+      })
+      .map((top) => ({
+        id: `lifting_best:${top.id}`,
+        kind: 'lifting_best' as const,
+        client_id: top.user_id,
+        at: top.at.toISOString(),
+        exercise: top.exercise_name,
+        weight_lbs: round1(Number(top.w)),
+        reps: Number(top.r),
+      })),
+  );
 }
 
 /**
