@@ -11,7 +11,7 @@
 import type { PlanExerciseUnit, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
-import { fitsManyRows } from '../../exercise-library/seed-catalog';
+import { fitsManyRows, inSingular } from '../../exercise-library/seed-catalog';
 import { rowOf, setsOfSameExercise } from '../../workout/same-exercise';
 import { dateOnly } from '../context/roman-client-context.service';
 
@@ -151,22 +151,28 @@ export function exerciseChanges(
 /**
  * The caller's matching sets on workouts dated [from, to], newest first, cap + 1 rows. EXERCISE-HISTORY-2-BE: a name
  * of our list also finds the sets the exercise page counts for that exercise, saved under any other name or id of it.
- * One word that fits several of the list's exercises ("squat") finds the names that hold it, no more.
+ * One word that fits several of the list's exercises ("squat") finds the names that hold it, no more. A plural finds
+ * what its singular finds, and "flies", which does not hold "fly", the names with the text as typed too.
  */
 export async function readExerciseSets(
   prisma: PrismaService,
   callerId: string,
   q: { exercise: string; from: string; to: string },
 ): Promise<ExerciseSetRow[]> {
-  const named: Prisma.ExerciseSetWhereInput = {
-    exercise_name: { contains: q.exercise, mode: 'insensitive' },
-  };
+  const holds = (text: string): Prisma.ExerciseSetWhereInput => ({
+    exercise_name: { contains: text, mode: 'insensitive' },
+  });
+  const one = inSingular(q.exercise);
+  const named = [
+    holds(one),
+    ...(q.exercise.toLowerCase().includes(one.toLowerCase()) ? [] : [holds(q.exercise)]),
+  ];
   const same = fitsManyRows(q.exercise)
     ? []
     : await setsOfSameExercise(prisma, callerId, { name: q.exercise });
   return prisma.exerciseSet.findMany({
     where: {
-      ...(same.length > 0 ? { OR: [named, ...same] } : named),
+      ...(named.length + same.length > 1 ? { OR: [...named, ...same] } : named[0]),
       workout: { user_id: callerId, date: { gte: dateOnly(q.from), lte: dateOnly(q.to) } },
     },
     orderBy: [{ workout: { date: 'desc' } }, { workout: { created_at: 'desc' } }, { id: 'asc' }],

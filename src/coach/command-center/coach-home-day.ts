@@ -172,21 +172,49 @@ interface TopSet {
 type Lifted = TopSet & { rows: ReadonlySet<string> };
 
 /**
- * Whether `other` counts as the lift `set` is, by the rule of the client's exercise page (WorkoutService.getExerciseHistory).
+ * Which sets are the lift a set is, by the rule of the client's exercise page (WorkoutService.getExerciseHistory).
  * The same row of our list, whatever name or id each was saved with (workout/same-exercise.ts); or the same saved id, or
  * that lift's sets with no id by name; a set with no id goes by its name. What the list does not hold has the last two only.
+ * Another set is the same lift when it is filed under a key this one asks for: no set is compared with every other.
  */
-function sameLift(set: Lifted, other: Lifted): boolean {
-  if ([...set.rows].some((row) => other.rows.has(row))) return true;
-  if (set.xid !== null && other.xid !== null) return other.xid === set.xid;
-  return other.lname === set.lname;
+const rowKeys = (set: Lifted) => [...set.rows].map((row) => `row ${row}`);
+const filedUnder = (set: Lifted) => [
+  ...rowKeys(set),
+  `name ${set.lname}`,
+  set.xid === null ? `no id ${set.lname}` : `id ${set.xid}`,
+];
+const asksFor = (set: Lifted) => [
+  ...rowKeys(set),
+  ...(set.xid === null ? [`name ${set.lname}`] : [`id ${set.xid}`, `no id ${set.lname}`]),
+];
+
+/** Whether a set of this week is the best of its lift with an earlier one to beat; `own` is one client's sets, best first. */
+function newBestAmong(own: Lifted[]): (set: Lifted) => boolean {
+  const best = new Map<string, Lifted>();
+  const earlier = new Set<string>();
+  for (const set of own) {
+    for (const key of filedUnder(set)) {
+      if (!best.has(key)) best.set(key, set);
+      if (!set.this_week) earlier.add(key);
+    }
+  }
+  return (set) => {
+    const keys = asksFor(set);
+    return (
+      set.this_week &&
+      keys.every((key) => (best.get(key) ?? set) === set) &&
+      keys.some((key) => earlier.has(key))
+    );
+  };
 }
 
 /**
  * New lifting bests this week, one per client and lift: the week's top set (the
  * heaviest weight with reps, more reps breaking a tie, as the phone's progress
- * screen ranks it) beats the client's top set of the same lift (sameLift) in the
+ * screen ranks it) beats the client's top set of the same lift (asksFor) in the
  * LIFT_HISTORY_WEEKS before this week. A lift with no earlier set is not a best.
+ * Weights count to a tenth of a pound, as the exercise page compares them
+ * (summarizeExerciseSet), so 220.462 and 220.5 are a tie.
  * The win shows the name its set was saved with.
  * One statement for all clients: this week's top set of each saved name and id,
  * and the earlier ones of only the clients who trained this week
@@ -209,8 +237,9 @@ async function liftingWins(
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
         CROSS JOIN LATERAL (
-          SELECT u.w, u.r FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
-           WHERE u.w > 0 AND u.r > 0 ORDER BY u.w DESC, u.r DESC LIMIT 1
+          SELECT floor(u.w * 10 + 0.5) / 10 AS w, u.r
+            FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
+           WHERE u.w >= 0.05 AND u.r > 0 ORDER BY 1 DESC, 2 DESC LIMIT 1
         ) t
        WHERE ws."user_id" = ANY(${ids}::text[])
          AND ws."date" >= ${weekStart}::date AND ws."date" <= ${today}::date
@@ -224,8 +253,9 @@ async function liftingWins(
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
         CROSS JOIN LATERAL (
-          SELECT u.w, u.r FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
-           WHERE u.w > 0 AND u.r > 0 ORDER BY u.w DESC, u.r DESC LIMIT 1
+          SELECT floor(u.w * 10 + 0.5) / 10 AS w, u.r
+            FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
+           WHERE u.w >= 0.05 AND u.r > 0 ORDER BY 1 DESC, 2 DESC LIMIT 1
         ) t
        WHERE ws."user_id" IN (SELECT "user_id" FROM week)
          AND ws."date" >= ${historyFrom}::date AND ws."date" < ${weekStart}::date
@@ -243,22 +273,15 @@ async function liftingWins(
     byClient.set(top.user_id, own);
   }
   return [...byClient.values()].flatMap((own) =>
-    own
-      // The best of its lift, and there is an earlier set to beat.
-      .filter((top) => {
-        if (!top.this_week) return false;
-        const lift = own.filter((other) => sameLift(top, other));
-        return lift[0] === top && lift.some((other) => !other.this_week);
-      })
-      .map((top) => ({
-        id: `lifting_best:${top.id}`,
-        kind: 'lifting_best' as const,
-        client_id: top.user_id,
-        at: top.at.toISOString(),
-        exercise: top.exercise_name,
-        weight_lbs: round1(Number(top.w)),
-        reps: Number(top.r),
-      })),
+    own.filter(newBestAmong(own)).map((top) => ({
+      id: `lifting_best:${top.id}`,
+      kind: 'lifting_best' as const,
+      client_id: top.user_id,
+      at: top.at.toISOString(),
+      exercise: top.exercise_name,
+      weight_lbs: round1(Number(top.w)),
+      reps: Number(top.r),
+    })),
   );
 }
 

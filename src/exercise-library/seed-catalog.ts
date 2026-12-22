@@ -174,10 +174,22 @@ export function findSeedByName(name: string): ListExercise | null {
   return BY_NAME.get(tight(name)) ?? null;
 }
 
-/** One word that stands in the names of several rows ("squat", "bench"): typed alone, it asks for all of them. */
+/**
+ * One word that stands in the names of several rows ("squat", "bench"): typed alone, it asks for all of them.
+ * Not when it is a row's own whole name ("Deadlift"): that asks for the row.
+ */
 export function fitsManyRows(text: string): boolean {
   const [word, ...more] = wordsOf(text);
-  return more.length === 0 && INDEX.filter((x) => x.nameWords.includes(word)).length > 1;
+  if (more.length > 0 || INDEX.some((x) => x.name === word)) return false;
+  return INDEX.filter((x) => x.nameWords.includes(word)).length > 1;
+}
+
+/** The text with its last word in the singular: "squats" is "squat". A muscle stays: "lats" is no part of "lateral". */
+export function inSingular(text: string): string {
+  const word = /\p{L}+$/u.exec(text)?.[0] ?? '';
+  const one = singular(word.toLowerCase());
+  if (one === word.toLowerCase() || INDEX.some((x) => x.muscles.includes(tight(text)))) return text;
+  return text.slice(0, text.length - word.length) + one;
 }
 
 /** Most words a name of the list has, and one more for a name typed in pieces ("dead lift"). */
