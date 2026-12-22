@@ -9,12 +9,12 @@ export type StorePlatform = 'ios' | 'android';
 
 const PUBLIC_ORIGIN = 'https://app.trygrowthproject.com';
 const LISTING_MAX_LENGTH = 2048;
-/** /app/id123, /app/a-name/id123, and both after a country (/us/...); id0 is a placeholder. */
-const APPLE_LISTING_PATH = /^(\/[a-z]{2})?\/app(\/[^/]+)?\/id[1-9]\d*\/?$/i;
+/** The iPhone app's number in the App Store. It is public and never changes. */
+const APPLE_APP_ID = '6765847915';
+/** /app/id123, /app/a-name/id123, and both after a country (/us/...); the number decides. */
+const APPLE_LISTING_PATH = new RegExp(`^(/[a-z]{2})?/app(/[^/]+)?/id${APPLE_APP_ID}/?$`, 'i');
 /** Google also writes the app's name after `details`; the id in the query decides. */
 const GOOGLE_LISTING_PATH = /^\/store\/apps\/details(\/[^/]+)?\/?$/;
-/** On these hosts an address is this app's listing or a mistake. */
-const STORE_HOSTS = ['apps.apple.com', 'itunes.apple.com', 'play.google.com'];
 
 /** The Android app's package name, for every page and check that needs it. */
 export function androidPackageName(): string {
@@ -37,9 +37,9 @@ export function downloadPageUrl(platform: StorePlatform, origin: string = PUBLIC
 }
 
 /**
- * The setting when it is an https address, else our own download page on
- * `origin`. On a store's own host only this app's listing counts: a cut or a
- * mistyped store address gives our own page.
+ * What a page links to: the setting when it is this app's listing, else our own
+ * download page on `origin`. No other address is used, whatever its host: a
+ * typing error must not send a person to a stranger's site.
  */
 export function appDownloadUrl(
   platform: StorePlatform,
@@ -47,15 +47,14 @@ export function appDownloadUrl(
   origin: string = PUBLIC_ORIGIN,
 ): string {
   const value = (setting ?? '').trim();
-  const host = httpsUrl(value)?.hostname.replace(/\.$/, '');
-  const usable = host && (!STORE_HOSTS.includes(host) || storeListing(platform, value));
-  return usable ? value : downloadPageUrl(platform, origin);
+  return storeListing(platform, value) ? value : downloadPageUrl(platform, origin);
 }
 
 /**
  * The setting when it is this app's listing on that platform's own store, else
- * null. Host, path and id are compared on the parsed address. Our own page is
- * on another host, so a download page can never send a person back to itself.
+ * null: the one place that answers "can this phone get the app from its store".
+ * Host, path and id are compared on the parsed address. Our own page is on
+ * another host, so a download page can never send a person back to itself.
  */
 export function storeListing(platform: StorePlatform, setting: string | undefined): string | null {
   const value = (setting ?? '').trim();

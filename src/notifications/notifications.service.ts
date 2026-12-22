@@ -311,7 +311,9 @@ export class NotificationsService implements OnModuleInit {
    *
    * STORE-LINKS-2-BE: read and saved in one transaction that shares a lock on
    * the account row. The deletion holds that row until it is done, so a tap in
-   * those seconds waits for its end, two seconds at most: then nothing is saved.
+   * those seconds waits for its end, two seconds at most: then nothing is saved,
+   * and one log line says so. The limit is for that read alone: the save waits
+   * for another save of the same person, as every save does.
    */
   async turnEmailOff(
     userId: string,
@@ -326,6 +328,7 @@ export class NotificationsService implements OnModuleInit {
             const [user] = await tx.$queryRaw<Array<{ deleted_at: Date | null }>>`
               SELECT "deleted_at" FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
             if (!user || user.deleted_at) throw new AccountGoneError();
+            await tx.$executeRaw`SET LOCAL lock_timeout = DEFAULT`;
             return save(tx);
           },
           { maxWait: 10_000 },
@@ -333,8 +336,13 @@ export class NotificationsService implements OnModuleInit {
       );
       return true;
     } catch (err) {
-      if (err instanceof AccountGoneError || isLockTimeout(err)) return false;
-      throw err;
+      if (err instanceof AccountGoneError) return false;
+      if (!isLockTimeout(err)) throw err;
+      // The deletion can still fail, and then the person lives on with that email. Never the id here.
+      this.logger.warn(
+        `email unsubscribe: the account was held for longer than 2 seconds, ${field} was not saved`,
+      );
+      return false;
     }
   }
 

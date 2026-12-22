@@ -400,14 +400,13 @@ it to the Fly app:
   copies `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SENTRY_DSN` from
   those environment secrets. The same run also rewrites the values fixed in
   the workflow file: the public addresses `PUBLIC_INVITE_BASE_URL` and
-  `PUBLIC_WEB_SIGNUP_URL`, `CORS_ORIGINS` and `STRIPE_PRICE_ID_FITNESS`.
-  Then it restarts the machines at once. So if section 2.1 made a different
-  price, or a fixed value is out of date, that workflow line changes first (an
-  operator job). As long as that file still writes `APP_STORE_URL` and
-  `PLAY_STORE_URL`, every run also sets both store links back to the two
-  `/download` pages. Right after it, set the App Store address again, and from
-  launch day on the Google Play address too. The run stops before writing
-  anything if one of its three environment secrets is missing. `STRIPE_PUBLISHABLE_KEY` has no path yet: an operator job
+  `PUBLIC_WEB_SIGNUP_URL`, `CORS_ORIGINS` and `STRIPE_PRICE_ID_FITNESS`. Then
+  it restarts the machines at once. So if section 2.1 made a different price,
+  or a fixed value is out of date, that workflow line changes first (an
+  operator job). The two store links `APP_STORE_URL` and `PLAY_STORE_URL` are
+  the owner's to set: the run only checks that they are there. It stops
+  before writing anything if one of its three environment secrets is
+  missing. `STRIPE_PUBLISHABLE_KEY` has no path yet: an operator job
   (STRIPE-PUBLISHABLE-PATH-BE, PR #1313) makes this workflow copy it from
   the `production-secrets` environment in the same run as
   `STRIPE_SECRET_KEY`, with a check that both keys are the same mode.
@@ -752,9 +751,7 @@ Before this switch, the owner turns on Stripe's emails about disputes:
    restarts yet. Skip it only when step 7 was skipped and no destination 2
    signing secret was saved during this sitting: then "Destination 2 goes
    live" step 3 already put the live secret on Fly.
-10. The operator runs **Fly Secrets Set (operator)**. (What the run does to the
-    store links `APP_STORE_URL` and `PLAY_STORE_URL` stands above in this
-    section, next to the workflow's file name.) It writes
+10. The operator runs **Fly Secrets Set (operator)**. It writes
     `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET`
     and restarts the machines at once, and a restarted machine also takes
     every value staged in step 9 (Fly's secrets guide): one restart for all of

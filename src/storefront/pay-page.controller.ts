@@ -106,7 +106,15 @@ export class PayPageController {
       const { data, onBehalfOf } = await this.storefront.loadPublicPackage(token);
       const landing = typeof lp === 'string' && LANDING_PAGE_ID.test(lp) ? lp : null;
       const returnUrl = payDoneUrl(this.config.get<string>('STOREFRONT_BASE_URL'), token, landing);
-      html = renderPayPage(data, { token, lp: landing, onBehalfOf, nonce, returnUrl });
+      const playStoreUrl = this.config.get<string>('PLAY_STORE_URL');
+      html = renderPayPage(data, {
+        token,
+        lp: landing,
+        onBehalfOf,
+        nonce,
+        returnUrl,
+        playStoreUrl,
+      });
     } catch (err) {
       // Only the share-link 404s become a page; anything else (503 with no
       // publishable key) keeps the API's JSON error.

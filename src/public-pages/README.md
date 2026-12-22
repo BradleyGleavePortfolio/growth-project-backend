@@ -259,9 +259,9 @@ help, download, sign-up, invite, space and pay pages.
   Fly default hostname for QA.
 - Once `APP_STORE_URL` or `PLAY_STORE_URL` holds the real store address,
   the pages point at it without a new release; the machines restart to
-  read the new value. `APP_STORE_URL` holds it already, the owner
-  sets `PLAY_STORE_URL` on launch day. Every email links to the two
-  status pages here, which send people on to the stores.
+  read the new value. `APP_STORE_URL` holds it already; the owner sets
+  `PLAY_STORE_URL` once the Android app is on Google Play. Every email
+  links to the status pages here, which send people on to the stores.
 - The HTML is rendered inline (no Nest view engine, no template files)
   on purpose: ship-and-ignore status pages should have zero
   dependencies on framework rendering machinery.

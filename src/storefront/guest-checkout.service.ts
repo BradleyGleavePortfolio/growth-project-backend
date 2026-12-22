@@ -16,7 +16,7 @@ import {
   type StripeSubscriptionCheckoutObject,
 } from '../connect/stripe-connect-api.service';
 import { SupabaseService } from '../supabase/supabase.service';
-import { downloadPageUrl } from '../common/store-links';
+import { downloadPageUrl, storeListing } from '../common/store-links';
 import {
   DestinationAccountMissingError,
   SupabaseCreateUserError,
@@ -2921,9 +2921,15 @@ ${lines}</body></html>`,
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
     const packageName = checkout.package.name;
     // STORE-LINKS-2-BE: a sent email cannot be corrected. Our own pages lead on to the store, so they stand here
-    // whatever the store settings hold.
+    // and never the settings. The Android button hangs on a real listing in Google Play, as on the pay pages.
     const appStoreUrl = downloadPageUrl('ios', DIGEST_PUBLIC_ORIGIN);
-    const playStoreUrl = downloadPageUrl('android', DIGEST_PUBLIC_ORIGIN);
+    const playStoreUrl =
+      storeListing('android', this.config.get<string>('PLAY_STORE_URL')) &&
+      downloadPageUrl('android', DIGEST_PUBLIC_ORIGIN);
+    const androidButton = playStoreUrl
+      ? ` &nbsp;
+<a href="${escapeAttr(playStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for Android</a>`
+      : '';
 
     // GUEST-ELIGIBILITY (owner #170-2, A6.0-170: approved) — a new buyer's
     // post-checkout confirm email: confirming the email finishes the account.
@@ -2959,8 +2965,7 @@ ${lines}</body></html>`,
 <p>You're enrolled in <strong>${escapeHtml(packageName)}</strong> with ${escapeHtml(coachName)}.</p>
 ${credentials}
 ${receiptLine}
-<p style="margin-top:24px;"><a href="${escapeAttr(appStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for iOS</a> &nbsp;
-<a href="${escapeAttr(playStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for Android</a></p>
+<p style="margin-top:24px;"><a href="${escapeAttr(appStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for iOS</a>${androidButton}</p>
 </body></html>`,
     };
   }

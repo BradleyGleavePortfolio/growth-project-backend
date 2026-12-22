@@ -24,9 +24,10 @@ import { renderHelpPage, type HelpPage } from './help-pages.html';
 // The point of these routes is to give the operator real URLs they can
 // commit to Fly secrets without inventing Apple/Google identifiers that
 // don't resolve. Once the store listings are live, the operator just
-// updates the secret values: the emails and pages written from then on carry
-// the real URLs, and the two download pages send everybody who follows an
-// older link on to the listing (sendDownload), without a code change.
+// updates the secret values: the pages written from then on carry the real
+// URLs, and the two download pages send everybody who follows a link to them
+// on to the listing (sendDownload), without a code change. Emails link to the
+// two download pages, never to a store.
 //
 // Mounted outside the `/api` prefix (see main.ts setGlobalPrefix
 // `exclude`) so that, when DNS for app.trygrowthproject.com points at

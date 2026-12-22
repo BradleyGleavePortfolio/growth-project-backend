@@ -77,6 +77,11 @@ const LISTINGS: Record<Platform, Array<[string, string, string]>> = {
     ],
     ['a slash at the end', `${STORES.ios.real}/`, `${STORES.ios.real}/`],
     [
+      'the country in capitals',
+      STORES.ios.real.replace('/us/', '/US/'),
+      STORES.ios.real.replace('/us/', '/US/'),
+    ],
+    [
       'the host in capitals: the parsed address is sent',
       STORES.ios.real.replace('apps.apple.com', 'APPS.Apple.com'),
       STORES.ios.real,

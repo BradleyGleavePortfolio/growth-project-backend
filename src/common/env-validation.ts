@@ -169,14 +169,14 @@ export const ENV_RULES: EnvRule[] = [
     name: 'APP_STORE_URL',
     tier: 'feature',
     reason:
-      'Where the iPhone app is: its App Store address, or https://app.trygrowthproject.com/download/ios while there is none. Read by /download/ios, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/ios. Unset or unusable: /download/ios.',
+      'Where the iPhone app is: its App Store address, or https://app.trygrowthproject.com/download/ios while there is none. Read by /download/ios, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/ios. Unset or anything else: /download/ios.',
     validate: (v) => storeSettingWarning('ios', v),
   },
   {
     name: 'PLAY_STORE_URL',
     tier: 'feature',
     reason:
-      'Where the Android app is: its Google Play address, or https://app.trygrowthproject.com/download/android while there is none. Read by /download/android, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/android. Unset or unusable: /download/android.',
+      'Where the Android app is: its Google Play address, or https://app.trygrowthproject.com/download/android while there is none. Read by /download/android, the invite page, the page of a public space, the pay page, the pages after a web payment and the welcome emails. Only the Google Play address makes the Android button appear after a web payment and in those emails, and takes the line "TGP Fitness is on iPhone for now." away. Unset or anything else: /download/android.',
     validate: (v) => storeSettingWarning('android', v),
   },
   {
