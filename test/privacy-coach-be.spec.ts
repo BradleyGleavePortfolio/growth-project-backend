@@ -4,20 +4,32 @@
 // makes a sentence true, a case reads that code, so the day it changes the page must too.
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { CoachMessageMaterializer } from '../src/ai/gateway/materialisers/coach-message.materialiser';
+import { CheckoutService } from '../src/checkout/checkout.service';
+import { buildActionItems } from '../src/coach/brief/coach-brief.service';
 import { CoachEffectivenessService } from '../src/coach/coach-effectiveness.service';
 import { CommunityMessagesRepository } from '../src/community/messages/community-messages.repository';
 import { CommunityPostsRepository } from '../src/community/posts/community-posts.repository';
 import { PDF_MIME_TYPES } from '../src/coach-media/coach-media.dto';
+import { FeePolicyService } from '../src/connect/fees/fee-policy.service';
+import { StripeConnectApiService } from '../src/connect/stripe-connect-api.service';
 import { ERASURE_MANIFEST } from '../src/account-deletion/account-deletion.manifest';
+import { InviteCodesService } from '../src/invite-codes/invite-codes.service';
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
 import { MessageActionsService } from '../src/messaging/message-actions.service';
+import { NotificationsService } from '../src/notifications/notifications.service';
+import { PrismaService } from '../src/prisma.service';
 import { renderHelpPage } from '../src/public-pages/help-pages.html';
 import { renderTrustPage, type TrustPage } from '../src/public-pages/trust-pages.html';
 import { GuestCheckoutPiiScrubService } from '../src/storefront/guest-checkout-pii-scrub.service';
+import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
 import { renderPayPage } from '../src/storefront/pay-page.html';
 import { GuestCheckoutDto } from '../src/storefront/storefront.dto';
+import { SupabaseService } from '../src/supabase/supabase.service';
 
 const ROOT = join(__dirname, '..');
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -46,7 +58,7 @@ describe('1 to 3: what we keep about a coach', () => {
 
   it('one line names the setup answers, the addresses of invited people, the files and the nightly score', () => {
     expect(coach()).toEqual([
-      'If you coach — your answers to the coach setup questions, such as your business name, bio and specialties (anyone with your invite link or a link to one of your packages can see your name, photo, business name and bio); the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish their first 90 days and message with you. The app does not show it; the TGP team can see it, and you can ask us for yours.',
+      'If you coach — your answers to the coach setup questions, such as your business name, bio and specialties (anyone with your invite link or a link to one of your packages can see your name, photo, business name, headline, bio and specialties); the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish their first 90 days and message with you. The app does not show it; the TGP team can see it, and you can ask us for yours.',
     ]);
   });
 
@@ -95,6 +107,35 @@ describe('1 to 3: what we keep about a coach', () => {
     const setup = read('src/coach/consultation/coach-consultation.service.ts');
     for (const answer of ['business_name', 'bio', 'specialties'])
       expect(setup).toContain(`${answer}: a.${answer},`);
+  });
+
+  it('the card behind an invite code shows the headline and specialties too, and the line names all it shows', async () => {
+    const service: InviteCodesService = Reflect.construct(InviteCodesService, [
+      {
+        coachProfile: {
+          findUnique: async () => ({
+            business_name: 'Made Up Gym',
+            headline: 'Strength after forty',
+            bio: 'A made up bio.',
+            specialties: ['strength'],
+            user: { id: 'coach', name: 'Made Up Coach', role: 'coach' },
+          }),
+        },
+      },
+      { capture: () => undefined },
+    ]);
+    expect(await service.previewCode('TGP-ABCDEFG')).toEqual({
+      valid: true,
+      coach_id: 'coach',
+      coach_name: 'Made Up Coach',
+      business_name: 'Made Up Gym',
+      branding: { accent_color: undefined, logo_url: undefined },
+      headline: 'Strength after forty',
+      specialties: ['strength'],
+    });
+    const [, seen] = /\(anyone with ([^)]*)\)/.exec(coach()[0]) ?? [];
+    for (const shown of ['name', 'photo', 'business name', 'headline', 'bio', 'specialties'])
+      expect(seen).toContain(shown);
   });
 
   it('the score still runs nightly on those three things, and the coach library takes PDFs and videos only', () => {
@@ -183,11 +224,137 @@ it("5: /privacy says that we keep the details left on a coach's web page, and wh
 
 it('/privacy tells a person without an account how to reach us', () => {
   expect(lines('privacy', 'Your rights and choices').join(' ')).toMatch(
-    /from the address on your account\. No account\? If a coach invited you, or you left details on a coach’s web page, email us from that address\. We may ask you to confirm your identity/,
+    /from the address on your account\. No account\? If a coach invited you, you left details on a coach’s web page, or you started a purchase on the web, email us from that address\. We may ask you to confirm your identity/,
   );
 });
 
+type Row = Record<string, unknown>;
+
+/** A visitor presses Pay on the web and leaves; 13 months later the nightly job runs. Stripe is a stand-in. */
+async function unfinishedPurchase(plan: Row): Promise<{ ours: Row; atStripe: Row[] }> {
+  const rows: Row[] = [];
+  const customers: Row[] = [];
+  const save = async ({ data }: { data: Row }) => Object.assign(rows[0], data);
+  const pack = {
+    id: 'pack',
+    coach_id: 'coach',
+    name: 'Made up package',
+    amount_cents: 9900,
+    currency: 'usd',
+    interval_count: 1,
+    is_active: true,
+    archived_at: null,
+    published_at: new Date(0),
+    share_token: 'made-up',
+    share_link_enabled: true,
+    coach: {
+      id: 'coach',
+      name: 'Made Up Coach',
+      connect_account: {
+        stripe_account_id: 'made-up-account',
+        charges_enabled: true,
+        payouts_enabled: true,
+        details_submitted: true,
+        disabled_reason: null,
+      },
+    },
+    ...plan,
+  };
+  const db = {
+    coachPackage: { findUnique: async () => pack },
+    user: { findUnique: async () => null, findFirst: async () => null },
+    emailSendLog: { findMany: async () => [] },
+    guestCheckout: {
+      findUnique: async () => null,
+      findFirst: async () => null,
+      findMany: async () => rows,
+      create: async ({ data }: { data: Row }) => {
+        rows.push({ id: 'checkout', ...data });
+        return rows[0];
+      },
+      update: save,
+      updateMany: async (args: { data: Row }) => {
+        await save(args);
+        return { count: 1 };
+      },
+    },
+  };
+  const payment = { id: 'made-up-payment', client_secret: 'made-up' };
+  const stripe = {
+    isConfigured: () => true,
+    createPaymentIntent: async () => payment,
+    createCustomer: async ({ name, email }: Row) => {
+      customers.push({ name, email });
+      return { id: 'made-up-customer' };
+    },
+    deleteCustomer: async () => customers.pop(),
+    createSubscription: async () => ({
+      id: 'made-up-subscription',
+      status: 'incomplete',
+      latest_invoice: { payment_intent: payment },
+    }),
+  };
+  const price = async () => 'made-up-price';
+  const app = await Test.createTestingModule({
+    providers: [
+      GuestCheckoutService,
+      GuestCheckoutPiiScrubService,
+      { provide: PrismaService, useValue: db },
+      { provide: StripeConnectApiService, useValue: stripe },
+      { provide: SupabaseService, useValue: {} },
+      { provide: ConfigService, useValue: { get: () => undefined } },
+      { provide: NotificationsService, useValue: {} },
+      {
+        provide: CheckoutService,
+        useValue: { ensurePriceForPackage: price, ensureRecurringPriceForPackage: price },
+      },
+      { provide: FeePolicyService, useValue: {} },
+    ],
+  }).compile();
+  await app.get(GuestCheckoutService).createIntent('made-up', {
+    guest_name: 'Made Up Visitor',
+    guest_phone: '+14155550100',
+    guest_email: 'visitor@example.com',
+    idempotency_key: '550e8400-e29b-41d4-a716-446655440000',
+  });
+  await app.get(GuestCheckoutPiiScrubService).scrubBatch('salt');
+  return { ours: rows[0], atStripe: customers };
+}
+
 describe('what we keep of a web purchase', () => {
+  // The day the nightly job also deletes the Stripe customer, the page's sentence gets shorter.
+  it.each([
+    ['a package paid once: we make no customer at Stripe', { billing_type: 'one_time' }, []],
+    [
+      'a monthly package: the name and email we gave Stripe stay there',
+      { billing_type: 'recurring', interval: 'month' },
+      [{ name: 'Made Up Visitor', email: 'visitor@example.com' }],
+    ],
+  ])('not finished, after 13 months: our own row is cleared; %s', async (_name, plan, left) => {
+    const { ours, atStripe } = await unfinishedPurchase(plan);
+    expect(ours).toMatchObject({
+      guest_email: expect.stringMatching(/^sha256:/),
+      guest_name: 'REDACTED',
+      guest_phone: null,
+    });
+    expect(atStripe).toEqual(left);
+  });
+
+  it('every press of Pay sends the name, phone and email to Stripe with the card', () => {
+    expect(read('src/storefront/pay-page.html.ts')).toContain(
+      'payment_method_data:{billing_details:{name:name,phone:phone,email:email}}',
+    );
+  });
+
+  it('/privacy says so, says how to have it deleted, and names this person under "No account?"', () => {
+    expect(lines('privacy', 'How long we keep it').join(' ')).toContain(
+      'If you pressed Pay, Stripe keeps its own copy, which you can ask us to delete.',
+    );
+    expect(lines('privacy', 'Your rights and choices').join(' ')).toContain(
+      'or you started a purchase on the web, email us from that address.',
+    );
+  });
+
   it('/privacy: the phone number is optional, except when you buy on the web', async () => {
     expect(lines('privacy', 'What we collect')[1]).toContain(
       ', phone number (optional, except when you buy on the web), account role',
@@ -198,7 +365,7 @@ describe('what we keep of a web purchase', () => {
 
   it('/privacy: up to 13 months when it is not finished, and the nightly job removes it by then', async () => {
     expect(lines('privacy', 'How long we keep it')).toContain(
-      'Details from a web purchase you did not finish — up to 13 months.',
+      'Details from a web purchase you did not finish — up to 13 months in our records. If you pressed Pay, Stripe keeps its own copy, which you can ask us to delete.',
     );
     // 13 times 30 days, the shorter side of 13 months.
     const checkout = read('src/storefront/guest-checkout.service.ts');
@@ -244,7 +411,7 @@ describe.each(SHARED)('%s: community content in three parts', (page, heading) =>
 
   it('what you can delete, what a block hides, and what we keep', () => {
     expect(at('You can delete your own').text).toBe(
-      'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased, and so are the words of a message you delete in a coaching chat.',
+      'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.',
     );
   });
 
@@ -278,8 +445,10 @@ describe('7: what the server does when an author deletes', () => {
     expect(message.mock.calls[0][0].data).toEqual(HIDE);
   });
 
-  it('a message in the coaching chat loses its words at once', async () => {
+  it('a message in the coaching chat loses its words at once, and the delete leaves the brief and the drafts as they are', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const copies = jest.fn();
+    const copy = { update: copies, updateMany: copies, deleteMany: copies, findMany: copies };
     const row = { id: 'm1', sender_id: 'client', body: 'my words', voice_url: null };
     const db = {
       coachMessage: {
@@ -287,6 +456,9 @@ describe('7: what the server does when an author deletes', () => {
         updateMany,
       },
       coachMessageCard: { deleteMany: async () => ({ count: 0 }) },
+      coachBrief: copy,
+      aiActionDraft: copy,
+      aIDraft: copy,
       $transaction: async (run: (tx: unknown) => Promise<number>) => run(db),
     };
     const messaging = {
@@ -310,6 +482,31 @@ describe('7: what the server does when an author deletes', () => {
       'm1',
     );
     expect(updateMany.mock.calls[0][0].data.body).toBeNull();
+    // The day this clears them too, the sentence on both pages gets shorter.
+    expect(copies).not.toHaveBeenCalled();
+  });
+
+  it('a copy can stay: the daily brief keeps the start of an unread message, a sent draft keeps its text', async () => {
+    const [item] = buildActionItems({
+      unreadThreads: [{ client_id: 'c', client_name: 'Made Up', message_preview: 'my words' }],
+      flaggedWeightLogs: [],
+      missingCheckinClients: [],
+    });
+    expect(item.detail).toBe('my words');
+
+    const payload = { clientId: '550e8400-e29b-41d4-a716-446655440000', body: 'my words' };
+    const draft = { id: 'd1', tenant_coach_id: 'coach', payload };
+    const saved: Row = { ...draft };
+    const save = async ({ data }: { data: Row }) => {
+      Object.assign(saved, data);
+      return { count: 1 };
+    };
+    const sender: CoachMessageMaterializer = Reflect.construct(CoachMessageMaterializer, [
+      { aiActionDraft: { updateMany: save, update: save } },
+      { sendAsCoach: async () => ({ id: 'm1' }) },
+    ]);
+    await Reflect.apply(sender.materialize, sender, [draft]);
+    expect(saved).toMatchObject({ materialised_ref: 'm1', payload });
   });
 
   it('the account deletion takes those words', () => {
@@ -320,6 +517,21 @@ describe('7: what the server does when an author deletes', () => {
       const rule = ERASURE_MANIFEST.find((r) => r.model === model && r.field === field);
       expect(rule?.action).toMatchObject({ op: 'update', data: { body: null } });
     }
+    // The copies of a message deleted in a coaching chat: the coach's drafts and briefs, and
+    // the briefs of any coach that name the client.
+    for (const [model, field] of [
+      ['AiActionDraft', 'tenant_coach_id'],
+      ['AiActionDraft', 'subject_user_id'],
+      ['AIDraft', 'coachId'],
+      ['AIDraft', 'clientId'],
+      ['CoachBrief', 'coach_id'],
+    ])
+      expect(
+        ERASURE_MANIFEST.find((r) => r.model === model && r.field === field)?.action,
+      ).toMatchObject({ op: 'delete' });
+    expect(read('src/account-deletion/account-deletion.manifest.ts')).toMatch(
+      /UPDATE "CoachBrief"\s+SET "narrative" = NULL, "brief_context" = NULL, "action_items" = NULL/,
+    );
   });
 
   it('/privacy "How long we keep it" does not say that a deleted post is gone', () => {
@@ -330,7 +542,7 @@ describe('7: what the server does when an author deletes', () => {
 
   it('the vendor and backup record says the same', () => {
     expect(read('docs/privacy/vendor-deletion-and-backups.md')).toMatch(
-      /^5\. A post, group message or photo its author deletes: .*words stay until the person asks us to delete them or the account is deleted.*files .*erased.*a message deleted in a coaching chat loses its words at once/m,
+      /^5\. A post, group message or photo its author deletes: .*words stay until the person asks us to delete them or the account is deleted.*files .*erased.*a message deleted in a coaching chat is removed for both people at once, and a copy of its words can stay until the person asks us to delete it or the account is deleted: .*`CoachBrief`.*`AiActionDraft`.*`AIDraft`/m,
     );
   });
 });
@@ -347,6 +559,7 @@ it('the privacy record names every place that holds the details of a person with
     'EmailSendLog',
     'CoachLandingLead',
     'GuestCheckout',
+    'DiagnosticSubmission',
   ]);
   const schema = read('prisma/schema.prisma');
   for (const [, model, fields] of list.matchAll(/^\| `(\w+)` \(([^)]*)\)/gm)) {
@@ -354,6 +567,13 @@ it('the privacy record names every place that holds the details of a person with
     for (const [, field] of fields.matchAll(/`(\w+)`/g))
       expect(body).toMatch(new RegExp(`^  ${field} `, 'm'));
   }
+});
+
+it('the privacy record says what Stripe keeps of a web purchase that was not finished, and where its ids stand', () => {
+  const doc = read('docs/privacy/vendor-deletion-and-backups.md');
+  expect(doc).toMatch(
+    /^At Stripe, two copies .*the customer .*the name, phone and email .*each time Pay is pressed.*`stripe_customer_id`.*`stripe_payment_intent_id`.*§4/m,
+  );
 });
 
 describe('the health page', () => {
