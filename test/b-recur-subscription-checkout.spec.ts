@@ -417,12 +417,17 @@ describe('free trials (OR-113-2)', () => {
     prisma._packages.push(
       recurringPkg({ id: PKG2, trial_days: 14, stripe_price_id: 'price_rec_b' }),
     );
-    await Promise.all([
+    const both = await Promise.allSettled([
       svc.createSubscriptionIntent(CLIENT, { package_id: PKG, idempotency_key: KEY1 }),
       svc.createSubscriptionIntent(CLIENT, { package_id: PKG2, idempotency_key: KEY2 }),
     ]);
     const trials = stripe.createSubscription.mock.calls.filter((c: any[]) => c[0].trialPeriodDays);
     expect(trials).toHaveLength(1);
+    // PACKAGE-PAY-GUARD-BE: the start that lost the lock finds the other plan's attempt in flight
+    // and waits (503 PAYMENT_IN_PROGRESS) instead of starting a second plan with this coach.
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const held = both.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(held.reason.getResponse()).toMatchObject({ code: 'PAYMENT_IN_PROGRESS' });
   });
 
   it('a combo (one-time + recurring) package never starts a trial', async () => {
@@ -525,27 +530,40 @@ describe('plan read model + keep-my-plan', () => {
   it.each([
     ['a move ended', { moved_away_at: new Date() }],
     ["the coach's deletion ended", { renewal_off_for_deletion_at: new Date() }],
-    ['of a coach who is leaving', { coach: { deletion_confirmed_at: new Date(), deleted_at: null } }],
+    [
+      'of a coach who is leaving',
+      { coach: { deletion_confirmed_at: new Date(), deleted_at: null } },
+    ],
     ['of a coach who is gone', { coach: { deletion_confirmed_at: null, deleted_at: new Date() } }],
-  ])('MOVEBILL + COACH-GONE-DELIVERY: a renewal %s keeps its paid period, but Keep plan is not offered and is refused', async (_why, mark) => {
-    const { svc, stripe, prisma } = setup();
-    const out = await svc.createSubscriptionIntent(CLIENT, { package_id: PKG, idempotency_key: KEY1 });
-    const end = new Date(Date.now() + 20 * 86400_000);
-    Object.assign(prisma._purchases[0], {
-      status: 'active',
-      entitlement_active: true,
-      current_period_end: end,
-      cancel_at_period_end: true,
-      ...mark,
-    });
-    expect(await svc.getPlan(CLIENT, out.purchase_id)).toEqual(
-      expect.objectContaining({ state: 'active', access_ends_at: end.toISOString(), can_resume: false }),
-    );
-    const err = await codeOf(svc.resumePlan(CLIENT, out.purchase_id, KEY2));
-    expect([err.status, err.body.code]).toEqual([409, 'PLAN_ALREADY_ENDED']);
-    expect(stripe.resumeSubscription).not.toHaveBeenCalled();
-    expect(prisma._purchases[0].cancel_at_period_end).toBe(true);
-  });
+  ])(
+    'MOVEBILL + COACH-GONE-DELIVERY: a renewal %s keeps its paid period, but Keep plan is not offered and is refused',
+    async (_why, mark) => {
+      const { svc, stripe, prisma } = setup();
+      const out = await svc.createSubscriptionIntent(CLIENT, {
+        package_id: PKG,
+        idempotency_key: KEY1,
+      });
+      const end = new Date(Date.now() + 20 * 86400_000);
+      Object.assign(prisma._purchases[0], {
+        status: 'active',
+        entitlement_active: true,
+        current_period_end: end,
+        cancel_at_period_end: true,
+        ...mark,
+      });
+      expect(await svc.getPlan(CLIENT, out.purchase_id)).toEqual(
+        expect.objectContaining({
+          state: 'active',
+          access_ends_at: end.toISOString(),
+          can_resume: false,
+        }),
+      );
+      const err = await codeOf(svc.resumePlan(CLIENT, out.purchase_id, KEY2));
+      expect([err.status, err.body.code]).toEqual([409, 'PLAN_ALREADY_ENDED']);
+      expect(stripe.resumeSubscription).not.toHaveBeenCalled();
+      expect(prisma._purchases[0].cancel_at_period_end).toBe(true);
+    },
+  );
 
   it('a foreign or unknown plan id -> 404 PURCHASE_NOT_FOUND', async () => {
     const { svc } = setup();
@@ -642,7 +660,11 @@ describe('B-PACKAGE-135 paid join — subscription-intent', () => {
     expect(out.subscription_id).toBe('sub_1');
     // Entitlement (and the attach) waits for the webhook.
     expect(prisma._purchases[0]).toEqual(
-      expect.objectContaining({ client_user_id: CLIENT, package_id: PKG, entitlement_active: false }),
+      expect.objectContaining({
+        client_user_id: CLIENT,
+        package_id: PKG,
+        entitlement_active: false,
+      }),
     );
   });
 });
