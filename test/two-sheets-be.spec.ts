@@ -253,6 +253,16 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** Three payments can be recorded in six orders. */
+const ORDERS = [
+  [K1, K2, K3],
+  [K1, K3, K2],
+  [K2, K1, K3],
+  [K2, K3, K1],
+  [K3, K1, K2],
+  [K3, K2, K1],
+] as const;
+
 describe('TWO-SHEETS-BE - one is paid, the others close', () => {
   it('s1 two sheets, one paid: the other payment is canceled at Stripe, its row ends without credentials, and its key answers PAYMENT_CHECKOUT_CLOSED; the same event again changes nothing', async () => {
     const w = await twoSheets();
@@ -565,15 +575,8 @@ describe('TWO-SHEETS-BE - the paid purchase never waits on it', () => {
     expect(w.statuses(K1, ...others)).toEqual(['paid', ...Array(5).fill('expired')]);
   });
 
-  it.each([
-    [K1, K2, K3],
-    [K1, K3, K2],
-    [K2, K1, K3],
-    [K2, K3, K1],
-    [K3, K1, K2],
-    [K3, K2, K1],
-  ])(
-    'p8 three payments, recorded as %s, %s, %s: two alerts, and both name the first one as the payment to keep',
+  it.each(ORDERS)(
+    'p8 three payments, all recorded before the first close runs, as %s, %s, %s: two alerts, and both name the first one as the payment to keep',
     async (first, ...others) => {
       const w = await twoSheets();
       await w.open(K3);
@@ -586,6 +589,31 @@ describe('TWO-SHEETS-BE - the paid purchase never waits on it', () => {
       const ids = alerts().map((c) => Reflect.get(Object(c[1]), 'extra'));
       expect(ids.map((x) => x.purchase_id)).toEqual([w.row(first).id, w.row(first).id]);
       expect(ids.map((x) => x.paid_twice_id)).toEqual(others.map((key) => w.row(key).id));
+    },
+  );
+
+  it.each(ORDERS)(
+    'p9 three payments, each closed right after it is recorded, as %s, %s, %s: the two alerts can name different payments to keep, and giving back each paid_twice_id still leaves the first one paid',
+    async (...keys) => {
+      const w = await twoSheets();
+      await w.open(K3);
+      later(MINUTE);
+      // The database promises no order: here the newest payment is read first.
+      const read = w.prisma.purchaseFanout.findMany.getMockImplementation();
+      w.prisma.purchaseFanout.findMany.mockImplementation(async (args: Row) =>
+        (await read(args)).reverse(),
+      );
+      for (const key of keys) w.card(key, 'processing');
+      for (const key of keys) await w.pay(key);
+      await w.sweep();
+      const [first, second, third] = keys.map((key) => w.row(key).id);
+      const ids = alerts().map((c) => Reflect.get(Object(c[1]), 'extra'));
+      expect(ids.map((x) => [x.purchase_id, x.paid_twice_id]).sort()).toEqual(
+        [
+          [first, second],
+          [second, third],
+        ].sort(),
+      );
     },
   );
 });
