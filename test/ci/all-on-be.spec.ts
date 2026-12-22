@@ -255,10 +255,11 @@ describe('ALL-ON-BE: every v1 server switch on in the production switch list (A1
         .sort(),
     ).toEqual(known);
     expect(NEVER_ADDED.filter((n) => n in flags || n in manifest.gates)).toEqual([]);
-    expect([sha(manifest.secrets), sha(manifest.excluded)]).toEqual([
-      BASE_SECRETS_SHA,
-      BASE_EXCLUDED_SHA,
-    ]);
+    // STRIPE-CONNECT-SECRET-PATH-BE later added one secret row, pinned in its own spec; left out here.
+    const secrets = Object.fromEntries(
+      Object.entries(manifest.secrets).filter(([k]) => k !== 'STRIPE_CONNECT_WEBHOOK_SECRET'),
+    );
+    expect([sha(secrets), sha(manifest.excluded)]).toEqual([BASE_SECRETS_SHA, BASE_EXCLUDED_SHA]);
   });
 
   it('T3 class: no declared flag value contradicts its registry row (classifySwitch WRONG)', () => {
