@@ -49,6 +49,8 @@ const SIGNING_SECRETS = {
   SIGNUP_MARKER_SIGNING_SECRET: 'leakcanary-signup-0123456789abcdef',
   PUBLIC_LISTING_CURSOR_SECRET: 'leakcanary-cursor-0123456789abcdef',
 };
+// The Stripe Connect signing secret the owner saves in production-secrets (STRIPE-CONNECT-SECRET-PATH-BE).
+const CONNECT_SECRET = { STRIPE_CONNECT_WEBHOOK_SECRET: 'leakcanary-connect-0123456789abcdef' };
 // Fly machine ids (14 hex characters).
 const MACHINE_1 = 'e2865013b42d78';
 const MACHINE_2 = '148e272a5d7d89';
@@ -566,6 +568,7 @@ describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
           MWB_AUTOSAVE_LOCK_TOKEN_SECRET: LOCK_SECRET,
           ...SUPABASE_KEYS,
           ...SIGNING_SECRETS,
+          ...CONNECT_SECRET,
         },
       });
       expect(run.ok).toBe(true);
@@ -889,6 +892,7 @@ describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
           MWB_AUTOSAVE_LOCK_TOKEN_SECRET: LOCK_SECRET,
           SUPABASE_SERVICE_ROLE_KEY: SUPABASE_KEYS.SUPABASE_SERVICE_ROLE_KEY,
           ...SIGNING_SECRETS,
+          ...CONNECT_SECRET,
         },
       });
       expect(run.ok).toBe(false);
@@ -911,6 +915,7 @@ describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
             MWB_AUTOSAVE_LOCK_TOKEN_SECRET: LOCK_SECRET,
             ...SUPABASE_KEYS,
             ...Object.fromEntries(Object.entries(SIGNING_SECRETS).filter(([n]) => n !== name)),
+            ...CONNECT_SECRET,
           },
         });
         expect(run.ok).toBe(false);
@@ -919,6 +924,34 @@ describe('fly-env-sync.yml behaviour (fake flyctl, real run: scripts)', () => {
           `${name} is declared "github-secret" but the GitHub Actions secret ${name} is empty or not set`,
         );
         expect(step(run, STAGE).ran).toBe(false);
+        expectNoLeak(run);
+      },
+    );
+
+    it.each(['', '   '])(
+      'P5 STRIPE-CONNECT-SECRET-PATH-BE: the checked-in manifest fails the plan while the STRIPE_CONNECT_WEBHOOK_SECRET GitHub secret is empty (%j), nothing written',
+      (empty) => {
+        const run = runJob({
+          mode: 'apply',
+          checkedIn: true,
+          secrets: {
+            ...DEFAULT_SECRETS,
+            MWB_AUTOSAVE_LOCK_TOKEN_SECRET: LOCK_SECRET,
+            ...SUPABASE_KEYS,
+            ...SIGNING_SECRETS,
+            STRIPE_CONNECT_WEBHOOK_SECRET: empty,
+          },
+        });
+        expect(run.ok).toBe(false);
+        expect(writes(run)).toEqual([]);
+        expect(step(run, PLAN).out).toContain(
+          'STRIPE_CONNECT_WEBHOOK_SECRET is declared "github-secret" but the GitHub Actions secret STRIPE_CONNECT_WEBHOOK_SECRET is empty or not set for this workflow. Fix: ',
+        );
+        expect(planRow(run, 'STRIPE_CONNECT_WEBHOOK_SECRET')).toBe(
+          'STRIPE_CONNECT_WEBHOOK_SECRET | secret | github-secret | absent | not checked | error | GitHub secret empty or not set',
+        );
+        expect(step(run, STAGE).ran).toBe(false);
+        expectFixOnEveryProblem(run);
         expectNoLeak(run);
       },
     );
