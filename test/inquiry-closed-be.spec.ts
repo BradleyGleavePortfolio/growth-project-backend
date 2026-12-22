@@ -162,10 +162,21 @@ describe('what each closing status does to a one-time sale', () => {
     },
   );
 
+  it.each(['warning_closed', 'prevented'])(
+    'first heard of when it was %s already: the client stays in and the coach is asked nothing',
+    async (status) => {
+      const w = await world();
+      await w.send(['created', status]);
+      expect(await w.look()).toBe('paid, in');
+      expect(w.alert).not.toHaveBeenCalled();
+    },
+  );
+
   it('a new dispute with a status we do not know is still a dispute: the coach is told', async () => {
     const w = await world();
     await w.send(['created', 'brand_new_status']);
     expect(await w.look()).toBe('disputed, out');
+    expect(said()).toMatch(/brand_new_status.*dp_1.*recorded as a new dispute/);
     expect(w.alert).toHaveBeenCalledTimes(1);
     await w.send(['closed', 'won']);
     expect(await w.look()).toBe('paid, in');

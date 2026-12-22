@@ -5,6 +5,7 @@
 // INSERT raised a unique violation inside the webhook transaction, PostgreSQL aborted it,
 // and every Stripe delivery failed (25P02), so the client paid and stayed locked out.
 // INQUIRY-CLOSED-BE (second block): a bank question or dispute on a sale, as signed Stripe events.
+import type { Prisma } from '@prisma/client';
 import { BillingService } from '../src/billing/billing.service';
 import { StripeWebhookController } from '../src/billing/stripe-webhook.controller';
 import { signStripePayload } from '../src/billing/stripe-signature';
@@ -338,6 +339,13 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       () => dispute('plan-late', 'created', 'warning_needs_response'),
     ]);
     expect(seen).toEqual(['active, in', out, out]);
+    await sale('plan-mid', true);
+    const mixed = await walk('plan-mid', [
+      () => dispute('plan-mid', 'updated', 'warning_under_review'),
+      () => dispute('plan-mid', 'closed', 'warning_closed'),
+      () => dispute('plan-mid', 'created', 'warning_needs_response'),
+    ]);
+    expect(mixed[3]).toBe(out);
   });
 
   it('closed first, then the update and the opening: the client stays in and no alert goes out', async () => {
@@ -362,35 +370,92 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
     expect(await look('both')).toBe('paid, in');
   });
 
-  it('a second dispute opens while the first one closes in our favor: the sale stays disputed', async () => {
-    await sale('race');
-    await dispute('race', 'created', 'needs_response', 'race-a', [-10_000]);
-    const run = prisma.$transaction.bind(prisma);
-    let closing: Promise<void> | null = null;
-    // Hold the opening's transaction, its writes done, until the closing waits for it or is over.
-    const held = (fn: (tx: unknown) => Promise<{ stripe_dispute_id?: string } | undefined>) =>
-      run(async (tx) => {
-        const out = await fn(tx);
-        if (out?.stripe_dispute_id !== 'dp_race-b' || closing) return out;
-        let over = false;
-        const back = [-10_000, 10_000];
-        closing = dispute('race', 'closed', 'won', 'race-a', back).then(() => void (over = true));
-        for (let i = 0; i < 80 && !over; i += 1) {
-          const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n
-            FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-          if (n > 0) break;
-          await new Promise((r) => setTimeout(r, 25));
-        }
-        return out;
-      });
-    Object.assign(prisma, { $transaction: held });
-    try {
-      await dispute('race', 'created', 'warning_needs_response', 'race-b');
-      await closing;
-    } finally {
-      Object.assign(prisma, { $transaction: run });
+  // Dunning v2 takes the sale's lock before the handler runs and lets it go again. It is off here,
+  // so that the two events really meet in the handler.
+  describe('two events meet in the handler', () => {
+    beforeAll(() => void (process.env.FEATURE_DUNNING_V2 = 'false'));
+    afterAll(() => void (process.env.FEATURE_DUNNING_V2 = 'true'));
+
+    /** Wait until `n` statements wait for a lock, for 2 seconds at most. */
+    async function waiting(n: number, over = () => false) {
+      for (let i = 0; i < 80 && !over(); i += 1) {
+        const [{ now }] = await prisma.$queryRaw<Array<{ now: number }>>`SELECT count(*)::int AS now
+          FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (now >= n) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
     }
-    expect(closing).not.toBeNull();
-    expect(await look('race')).toBe('disputed, out');
+    /** Both events arrive while something else holds the row: they go on in this order. */
+    async function meet(
+      hold: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      first: () => Promise<void>,
+      second: () => Promise<void>,
+    ) {
+      const running: Array<Promise<void>> = [];
+      await prisma.$transaction(
+        async (tx) => {
+          await hold(tx);
+          running.push(first());
+          await waiting(1);
+          running.push(second());
+          await waiting(2);
+        },
+        { timeout: 20_000 },
+      );
+      await Promise.all(running);
+    }
+    const row = (name: string) =>
+      prisma.chargeDispute.findUniqueOrThrow({ where: { stripe_dispute_id: `dp_${name}` } });
+
+    it('a second dispute opens while the first one is won: the sale stays disputed', async () => {
+      await sale('race');
+      await dispute('race', 'created', 'needs_response', 'race-a', [-10_000]);
+      const run = prisma.$transaction.bind(prisma);
+      let closing: Promise<void> | null = null;
+      // Hold the opening's transaction, its writes done, until the closing waits for it or is over.
+      const held = (fn: (tx: unknown) => Promise<{ stripe_dispute_id?: string } | undefined>) =>
+        run(async (tx) => {
+          const out = await fn(tx);
+          if (out?.stripe_dispute_id !== 'dp_race-b' || closing) return out;
+          let over = false;
+          const back = [-10_000, 10_000];
+          closing = dispute('race', 'closed', 'won', 'race-a', back).then(() => void (over = true));
+          await waiting(1, () => over);
+          return out;
+        });
+      Object.assign(prisma, { $transaction: held });
+      try {
+        await dispute('race', 'created', 'warning_needs_response', 'race-b');
+        await closing;
+      } finally {
+        Object.assign(prisma, { $transaction: run });
+      }
+      expect(closing).not.toBeNull();
+      expect(await look('race')).toBe('disputed, out');
+    });
+
+    it('an update and the closing: the update is late and changes nothing', async () => {
+      await sale('meet');
+      await dispute('meet', 'created', 'needs_response', 'meet', [-10_000]);
+      await meet(
+        (tx) => tx.$queryRaw`SELECT id FROM "ChargeDispute"
+          WHERE stripe_dispute_id = 'dp_meet' FOR UPDATE`,
+        () => dispute('meet', 'closed', 'won', 'meet', [-10_000, 10_000]),
+        () => dispute('meet', 'updated', 'under_review', 'meet', [-10_000]),
+      );
+      expect(await row('meet')).toMatchObject({ status: 'won', closed_at: expect.any(Date) });
+      expect(await look('meet')).toBe('paid, in');
+    });
+
+    it('the opening and the closing, neither recorded yet: the client stays in', async () => {
+      await sale('new');
+      await meet(
+        (tx) => tx.$queryRaw`SELECT id FROM "ClientPurchase" WHERE id = 'new' FOR UPDATE`,
+        () => dispute('new', 'created', 'warning_needs_response'),
+        () => dispute('new', 'closed', 'warning_closed'),
+      );
+      expect(await row('new')).toMatchObject({ status: 'warning_closed' });
+      expect(await look('new')).toBe('paid, in');
+    });
   });
 });

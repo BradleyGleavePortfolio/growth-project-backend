@@ -217,7 +217,8 @@ function nextRefundStatus(current: string, incoming: string): string {
 //   - closed (charge_refunded): the issuer issued a refund — Stripe will
 //                               also fire charge.refunded; we just mirror
 //                               the dispute status.
-//   - a status we do not know : nothing changes, and the log says so.
+//   - a status we do not know : nothing changes, and the log says so. A dispute
+//                               first heard of with one is still recorded.
 //   The list of statuses, and which one is later than which: dispute-status.ts.
 
 /** The fields of Stripe's dispute object this handler reads. */
@@ -2108,8 +2109,8 @@ export class RefundDisputeHandlerService {
   /**
    * INQUIRY-CLOSED-BE: the one place a 'disputed' sale becomes paid again. Only when every dispute
    * and inquiry on it closed in our favor; a refunded or lost sale is not 'disputed' any more, so
-   * it is never opened. The first write changes nothing but takes the row's lock: of two closings
-   * at once, the second one reads both.
+   * it is never opened. The first write changes nothing but takes the row's lock: a dispute that
+   * is being recorded at this moment is waited for, and then seen.
    * C-680-19 (R-DISPUTE-PAUSE): a recurring plan whose access the dispute ended stays revoked;
    * only the coach restart grants access again (`paid` without access would read as not ended).
    */
@@ -2129,11 +2130,15 @@ export class RefundDisputeHandlerService {
     await db.clientPurchase.update({ where: { id: purchaseId }, data: { status: 'paid' } });
   }
 
-  /** A status Stripe added after this code was written: nothing changes, and the log says so. */
-  private unknownDisputeStatus(disputeId: string, status: string | undefined): void {
+  /** A status Stripe added after this code was written: the log says so, and what we did. */
+  private unknownDisputeStatus(
+    disputeId: string,
+    status: string | undefined,
+    did = 'nothing changed',
+  ): void {
     this.logger.warn(
       `dispute status not known: ${JSON.stringify(String(status).slice(0, 64))} ` +
-        `dispute=${disputeId}: nothing changed; look at it in Stripe`,
+        `dispute=${disputeId}: ${did}; look at it in Stripe`,
     );
   }
 
@@ -2188,6 +2193,9 @@ export class RefundDisputeHandlerService {
     try {
       row = await this.recordDispute(purchase, disputeId, chargeId, dispute, initial && !restarted);
       isFirstObservation = true;
+      if (!isKnownDisputeStatus(row.status)) {
+        this.unknownDisputeStatus(disputeId, row.status, 'recorded as a new dispute');
+      }
     } catch (err) {
       // Prisma raises P2002 on a unique-constraint violation. Anything
       // else (e.g. connection error) we propagate so Stripe retries.
@@ -2207,10 +2215,11 @@ export class RefundDisputeHandlerService {
       //
       // INQUIRY-CLOSED-BE: the row is locked first (a write that changes
       // nothing), so a closing that runs now waits for this answer. A late
-      // or unknown status leaves the row as it is, and an opening heard
-      // after the dispute closed in our favor marks nothing. A question
-      // that closed and comes back as a dispute under the same id is open
-      // again: it marks the sale and gets a closing time of its own.
+      // or unknown status leaves the row as it is. An opening heard after
+      // the dispute closed in our favor ends as it would have in order: the
+      // sale is marked, and in the same step paid again. A question that
+      // closed and comes back as a dispute under the same id is open again:
+      // it marks the sale and gets a closing time of its own.
       const status = dispute.status ?? 'needs_response';
       const known = isKnownDisputeStatus(status);
       if (!known) this.unknownDisputeStatus(disputeId, status);
@@ -2231,14 +2240,12 @@ export class RefundDisputeHandlerService {
                 closed_at: again ? null : undefined,
               },
             });
-        if ((initial || again) && !restarted && !DISPUTE_KEEPS_SALE.has(current.status)) {
-          await this.markDisputed(tx, purchase.id);
-        }
+        if ((initial || again) && !restarted) await this.markDisputed(tx, purchase.id);
+        // A late opening, or `prevented`, which has no closing event at Stripe.
+        if (DISPUTE_KEEPS_SALE.has(current.status)) await this.restoreKeptSale(purchase.id, tx);
         return current;
       });
       isFirstObservation = false;
-      // `prevented` has no closing event at Stripe: an update is all we hear.
-      if (DISPUTE_KEEPS_SALE.has(row.status)) await this.restoreKeptSale(row.purchase_id);
       if (!known) return { claimed: true, purchase_id: row.purchase_id };
     }
 
