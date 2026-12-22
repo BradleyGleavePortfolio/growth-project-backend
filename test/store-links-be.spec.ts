@@ -492,7 +492,7 @@ describe('a missing or broken store setting leads to our download page, everywhe
         for (const ios of [undefined, STORES.ios.real, NO_LISTINGS.ios[1][1]]) {
           const { html, ways } = await sent(ios, STORES.android.real);
           expect(ways).toEqual([IOS, ANDROID_TOO]);
-          expect(html).not.toMatch(/apps\.apple\.com|play\.google\.com/);
+          for (const store of PLATFORMS) expect(html).not.toContain(STORES[store].host);
         }
       });
 
