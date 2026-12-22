@@ -3,7 +3,9 @@
  * production switch list turns on plan renewal, the guest pay page, coach payment actions, voice
  * notes (free for every member) and live chat. Nothing else in .github/fly-env-desired-state.json
  * moves (SW2 pins every other value, gate, secret and excluded line as at 354e3bb1), the registry
- * rows agree, and the Env Sync plan from this manifest sets exactly the five names.
+ * rows agree, and the Env Sync plan from this manifest sets exactly the five names. PHOTOS-ON-BE
+ * (#ALM-E121, #ALM-E116) later turned photos on and rewrote the photo check key's note; those three
+ * lines are pinned in test/ci/photos-on-be.spec.ts, so SW2 leaves them out.
  */
 
 import { execFileSync } from 'child_process';
@@ -31,12 +33,15 @@ const SWITCHED = [
   'FEATURE_PLAN_RENEWAL',
   'GUEST_PAY_PAGE_ENABLED',
 ];
-/** Held as main declares them: voice notes stay free, billing is not enforced, photos stay off (#203-E183, #ALM-E116). */
-const KEPT_OFF = [
-  'FEATURE_COMMUNITY_VOICE_NOTES_REQUIRE_ENTITLEMENT',
-  'BILLING_ENFORCEMENT',
-  'FEATURE_COMMUNITY_IMAGES',
-];
+/** Held as main declares them: voice notes stay free, billing is not enforced (#203-E183, #ALM-E116). */
+const KEPT_OFF = ['FEATURE_COMMUNITY_VOICE_NOTES_REQUIRE_ENTITLEMENT', 'BILLING_ENFORCEMENT'];
+/** Lines PHOTOS-ON-BE changed after this PR, pinned in test/ci/photos-on-be.spec.ts. */
+const LATER: Record<string, string[]> = {
+  flags: ['FEATURE_COMMUNITY_IMAGES'],
+  gates: ['FEATURE_COMMUNITY_IMAGES'],
+  secrets: [],
+  excluded: ['PHOTO_CHECK_OPENAI_API_KEY'],
+};
 
 /** First 16 hex of sha256(JSON.stringify(value)), per name, at 354e3bb1, the five names left out. */
 const pin = (v: unknown): string =>
@@ -308,17 +313,19 @@ function isWrong(row: RegistryRow, declared: string): boolean {
 }
 
 describe('SWITCH-ON-BE: five switches on in the production switch list, nothing else moves', () => {
-  it('SW1 the five read "true"; the entitlement gate, billing enforcement and photos stay unset', () => {
+  it('SW1 the five read "true"; the entitlement gate and billing enforcement stay unset', () => {
     expect(SWITCHED.map((n) => [n, manifest.flags[n]])).toEqual(SWITCHED.map((n) => [n, 'true']));
     expect(KEPT_OFF.map((n) => [n, manifest.flags[n]])).toEqual(KEPT_OFF.map((n) => [n, 'unset']));
   });
 
-  it('SW2 every other flag, gate, secret and excluded line is as at 354e3bb1, in the same order', () => {
+  it("SW2 every other flag, gate, secret and excluded line is as at 354e3bb1 (PHOTOS-ON-BE's three aside), in the same order", () => {
     const differs: string[] = [];
     for (const block of ['flags', 'gates', 'secrets', 'excluded']) {
       const now = raw[block];
       const pins = PINS[block];
-      for (const n of Object.keys(now).filter((k) => !SWITCHED.includes(k)))
+      for (const n of Object.keys(now).filter(
+        (k) => !SWITCHED.includes(k) && !LATER[block].includes(k),
+      ))
         if (pins[n] !== pin(now[n])) differs.push(`${block}.${n}`);
       for (const n of Object.keys(pins)) if (!(n in now)) differs.push(`${block}.${n} (gone)`);
       if (pin(Object.keys(now)) !== ORDER_PINS[block]) differs.push(`${block} (order)`);
@@ -389,14 +396,14 @@ describe('SWITCH-ON-BE: five switches on in the production switch list, nothing 
     expect(wrong).toEqual([]);
   });
 
-  it('SW6 the validator CLI passes with 52 flags declared with a value', () => {
+  it('SW6 the validator CLI passes with 53 flags declared with a value (52 here, plus photos from PHOTOS-ON-BE)', () => {
     const out = execFileSync(
       process.execPath,
       ['scripts/fly-env/fly-env-manifest.js', 'validate', MANIFEST, 'src/common/env-validation.ts'],
       { cwd: ROOT, encoding: 'utf8' },
     );
     expect(out).toContain(
-      'Desired state OK: 76 flags (52 declared with a value), 32 secrets, 7 excluded;',
+      'Desired state OK: 76 flags (53 declared with a value), 32 secrets, 7 excluded;',
     );
   });
 });
