@@ -2,11 +2,13 @@
  * BRAND-FOODS-BE, the live half of test/brand-foods-search.spec.ts: the real FoodService on this job's Postgres copy,
  * with the shared catalog production holds and real rows of the brand list (test/fixtures/brand-foods-search).
  *   P1 the 100 plain foods of test/food-score/foods.json: with the list loaded the same requests go out and a plain
- *      food keeps first place; P2 the same with both outside sources refusing;
+ *      food keeps first place; P2 the same with both outside sources refusing; P3 a brand's food the catalog holds
+ *      keeps the first place it has without the list, before and after one log of a list row;
  *   B1 both sources refusing: a brand's and a store's food is found first; B2 "market pantry" and "fairlife protien
  *      shake"; B3 a plain food typed as a chain sells it too; B4 odd input is only words;
  *   L1 a found list food is stored and read back; L2 saves at once store one row; L3 another member's own food with the
- *      same barcode is not given, shown or changed; L4 a stored copy of a list row takes no catalog row's place;
+ *      same barcode is not given, shown or changed; L4 a stored copy of a list row takes no catalog row's place; L5 a
+ *      list food logged while its own product page answers stays a list row for everybody;
  *   S1 USDA's rows are read beside thousands of Open Food Facts rows, and a food named with its brand is among them;
  *   S2 a read past its time limit is stopped in the database, so its connection comes back.
  * Outside calls are served from the answers saved under test/food-score/answers/, refused, or answered empty; nothing
@@ -44,6 +46,7 @@ const shown = (f?: FoodResult) =>
 (DB_URL ? describe : describe.skip)('BRAND-FOODS-BE on Postgres', () => {
   let prisma: PrismaClient;
   let sources: 'saved' | 'refuse' | 'empty' = 'saved';
+  let page: Record<string, unknown> | null = null; // what Open Food Facts' product page answers, whatever a search does
   const asked: string[] = [];
   let fetchSpy: jest.SpyInstance;
   const keyBefore = process.env.USDA_API_KEY;
@@ -77,6 +80,8 @@ const shown = (f?: FoodResult) =>
     fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input: unknown) => {
       const url = String(input).replace(/&api_key=[^&]*/g, '');
       asked.push(url);
+      if (page && url.includes('/api/v2/product/'))
+        return new Response(JSON.stringify({ product: page }), { status: 200 });
       if (sources === 'refuse') return new Response('{}', { status: 429 });
       if (sources === 'empty') return new Response('{}', { status: 200 });
       const a = answers[url];
@@ -88,6 +93,7 @@ const shown = (f?: FoodResult) =>
 
   beforeEach(() => {
     sources = 'saved';
+    page = null;
     asked.length = 0;
   });
 
@@ -310,6 +316,62 @@ const shown = (f?: FoodResult) =>
     expect(catalog).toEqual(before.results);
     expect(after.results[0]).toEqual(before.results[0]);
     await prisma.foodItem.deleteMany({ where: { tags: { has: 'truth:brand-list' } } });
+  }, 60_000);
+
+  const addRow = (key: string, name: string, brand: string, kcal: number) => prisma.$executeRaw`
+    INSERT INTO "brand_foods" ("source_key", "name", "brand", "calories", "protein_g", "carbs_g", "fat_g",
+      "serving_description", "serving_size_grams", "source_file_date")
+    VALUES (${key}, ${name}, ${brand}, ${kcal}, 0, ${kcal / 4}, 0, ${'1 cup'}, 50, '2026-10-29'::date)`;
+
+  it.each(['empty', 'refuse'] as const)(
+    "P3 a brand's food the catalog holds keeps its first place, before and after one log (sources: %s)",
+    async (mode) => {
+      sources = mode;
+      await emptyList(prisma);
+      for (const [typed, name, brand] of [
+        ['velveeta', 'VELVEETA, CHEESY MASHED POTATOES', 'Kraft Heinz Foods Company'],
+        ['snickers', 'SNICKERS, PUMPKIN', 'Mars Chocolate North America LLC'],
+        ['milky way', 'MILKY WAY, ICE CREAM BARS', 'Mars Chocolate North America LLC'],
+        ['cracker barrel coleslaw', 'CREAMY COLESLAW', 'CRACKER BARREL, Kraft Heinz Foods'],
+      ]) {
+        const before = shown(await firstOf(typed));
+        await addRow('usda-branded:7700001', name, brand, 340);
+        const listed = await search(typed);
+        await service().resolveOrImportId('usda_7700001', randomUUID());
+        const logged = await search(typed);
+        await prisma.foodItem.deleteMany({ where: { tags: { has: 'usda:7700001' } } });
+        await emptyList(prisma);
+        expect(listed.results.map((f) => f.name)).toContain(name);
+        expect([typed, shown(listed.results[0])]).toEqual([typed, before]);
+        expect([typed, shown(logged.results[0])]).toEqual([typed, before]);
+      }
+    },
+    60_000,
+  );
+
+  it('L5 a list food logged while its own product page answers stays a list row for everybody', async () => {
+    sources = 'refuse';
+    const typed = 'ground beef 90/10';
+    await emptyList(prisma);
+    const before = shown(await firstOf(typed));
+    await addRow('off:0000000007701', '90 10 Ground Beef', 'Northpeak', 170);
+    page = {
+      code: '0000000007701',
+      product_name: '90 10 Ground Beef',
+      brands: 'Northpeak',
+      nutriments: {
+        'energy-kcal_100g': 170,
+        proteins_100g: 20,
+        carbohydrates_100g: 0,
+        fat_100g: 10,
+      },
+    };
+    const id = await service().resolveOrImportId('off_0000000007701', randomUUID());
+    const found = await search(typed);
+    await prisma.foodItem.delete({ where: { id } });
+    await emptyList(prisma);
+    expect(shown(found.results[0])).toEqual(before);
+    expect(found.results.find((f) => f.id === id)?.tags).toContain('truth:brand-list');
   }, 60_000);
 
   const addRows = (source: string, n: number, name: string, brand: string) => prisma.$executeRaw`

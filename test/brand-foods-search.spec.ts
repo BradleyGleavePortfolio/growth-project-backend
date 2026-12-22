@@ -191,14 +191,17 @@ function setup(o: Setup = {}) {
   });
   /** Statements a transaction ran (the time limit), and the transactions themselves. */
   const executed: string[] = [];
+  const limits: unknown[] = [];
   const prisma = stub<PrismaService>({
     $queryRaw,
     foodItem,
-    $transaction: async (run: (tx: unknown) => unknown) =>
-      run({ $queryRaw, $executeRawUnsafe: async (sql: string) => executed.push(sql) }),
+    $transaction: async (run: (tx: unknown) => unknown, limit: unknown) => {
+      limits.push(limit);
+      return run({ $queryRaw, $executeRawUnsafe: async (sql: string) => executed.push(sql) });
+    },
   });
   const service = new FoodService(prisma);
-  return { service, prisma, requested, listReads, stored, foodItem, executed };
+  return { service, prisma, requested, listReads, stored, foodItem, executed, limits };
 }
 const search = async (s: ReturnType<typeof setup>, typed: string, limit = 50) =>
   stub<FoodSearchResponse>(await s.service.search(typed, limit, VIEWER));
@@ -667,7 +670,7 @@ describe('BRAND-FOODS-BE: logging a found food', () => {
     expect(await log(s, id)).toBe(id);
   });
 
-  it('live first: when USDA or Open Food Facts answers, its numbers are stored and the list is not read', async () => {
+  it('live first: when USDA or Open Food Facts answers, its numbers are stored; the list is asked for that one food only', async () => {
     const s = setup({
       list: [BAR, OFF_BAR],
       usdaDetail: usdaFood(501, 'PROTEIN BAR, PEANUT', 'Northpeak Foods'),
@@ -676,7 +679,7 @@ describe('BRAND-FOODS-BE: logging a found food', () => {
     await log(s, USDA_ID);
     await log(s, OFF_ID);
     expect(s.stored.map((r) => r.calories)).toEqual([180, 180]);
-    expect(s.listReads).toHaveLength(0);
+    expect(s.listReads.map((q) => q.values)).toEqual([['usda-branded:501'], ['off:0012345678912']]);
   });
 
   it.each([
@@ -938,7 +941,8 @@ async function afterOneLog(list: Json[], id: string, later: Setup) {
   outage.requested.length = 0;
   await outage.service.resolveOrImportId(id, VIEWER);
   expect(outage.stored).toHaveLength(1);
-  return setup({ list, ...later, catalog: [...(later.catalog ?? []), ...outage.stored] });
+  const catalog = [...(later.catalog ?? []), ...outage.stored];
+  return { ...setup({ list, ...later, catalog }), catalog };
 }
 const kcalOf = (kcal: number) => ({
   calories: kcal,
@@ -1233,16 +1237,22 @@ describe('BRAND-FOODS-BE: where a list row stands', () => {
     expect(ids(await search(s, typed))[0]).toBe('plain');
   });
 
-  it('a list row whose brand is typed goes before a plain food; on an equal match a list row comes last', async () => {
-    const plain = storedRow('plain', 'Bar, northpeak, plain', null, { tags: ['basic-food'] });
+  it('a list row whose brand is typed goes before a plain food without that brand; on an equal match a list row comes last', async () => {
+    const plain = storedRow('plain', 'Bar, granola, plain', null, { tags: ['basic-food'] });
+    const holdsAll = { ...plain, name: 'Bar, northpeak, plain' };
     const list = [listRow('usda-branded:501', 'BAR', 'Northpeak')];
     const s = setup({ catalog: [plain], list, vocabulary });
     expect(ids(await search(s, 'northpeak bar'))).toEqual(['usda_501', 'plain']);
+    const both = setup({ catalog: [holdsAll], list, vocabulary });
+    expect(ids(await search(both, 'northpeak bar'))).toEqual(['plain', 'usda_501']);
     const tie = setup({
-      usda: [usdaFood(1, 'OAT BAR, HONEY FLAVOUR', 'Westbrook')],
+      usda: [
+        usdaFood(1, 'OAT BAR, HONEY FLAVOUR', 'Westbrook'),
+        usdaFood(3, 'OAT BAR, MAPLE FLAVOUR', 'Westbrook'),
+      ],
       list: [listRow('off:2', 'Oat bar, nuts', 'Eastvale')],
     });
-    expect(ids(await search(tie, 'oat bar'))).toEqual(['usda_1', 'off_2']);
+    expect(ids(await search(tie, 'oat bar'))).toEqual(['usda_1', 'usda_3', 'off_2']);
   });
 
   it('of one name and brand, the row nearest the middle of its group goes first; two rows keep their order', async () => {
@@ -1288,6 +1298,17 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
     ['Light beer', 'Beers', false],
     ['Vodka, zero sugar', 'Spirits', false],
     ['Hard seltzer', null, false],
+    ['Coffee with protein', null, false],
+    ['Tea latte', null, false],
+    ['Zero sugar shake', null, false],
+    ['Chunk light tuna in water', null, false],
+    ['Chicken in salt water', null, false],
+    ['Beef with sea salt', null, false],
+    ['Zero sugar jerky', null, false],
+    ['Sea salt popcorn', null, false],
+    ['Rice with seasoning', null, false],
+    ['Sea salt almonds', null, false],
+    ['Sea salt pistachios', null, false],
   ])('a list row of 0 for everything: "%s" (%s) shows: %s', async (name, category, shows) => {
     const s = setup({ list: [listRow('off:1', name, 'Northpeak', { ...zero, category })] });
     expect(ids(await search(s, name))).toEqual(shows ? ['off_1'] : []);
@@ -1355,6 +1376,8 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
     const s = setup({ list: [BAR] });
     await search(s, 'costco protein bar');
     expect(s.executed).toEqual(Array(2).fill('SET LOCAL statement_timeout = 3000'));
+    // Nor does it wait longer for a connection, or hold one after the statement was stopped.
+    expect(s.limits).toEqual(Array(2).fill({ maxWait: 3000, timeout: 6000 }));
     await s.service.resolveOrImportId('usda_501', VIEWER);
     expect(s.executed).toHaveLength(3);
   });
@@ -1395,5 +1418,409 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
     });
     await expect(s.service.resolveOrImportId('bad', VIEWER)).rejects.toThrow('not found');
     expect(s.listReads).toHaveLength(0);
+  });
+});
+
+/**
+ * FIX-1343-2: the brand list adds foods; it never makes a search start worse than it does today. The row that is first
+ * without the list stays first when its name and brand hold every typed word. Rows as the reviews of round 2 read them
+ * in the whole list and in the catalog, numbers per 100 g.
+ */
+describe('BRAND-FOODS-BE: the list never makes a search start worse than today', () => {
+  type Food = [name: string, brand: string | null, text: string, grams: number, kcal: number];
+  const TODAY = 1;
+  const usdaRow = ([name, brand, text, grams, kcal]: Food, id = TODAY) => {
+    const n = kcalOf(kcal);
+    return usdaFood(id, name, brand ?? '', {
+      servingSize: grams,
+      servingSizeUnit: 'g',
+      householdServingFullText: text,
+      foodNutrients: [
+        { nutrientName: 'Energy', unitName: 'KCAL', value: kcal },
+        { nutrientName: 'Protein', unitName: 'G', value: 0 },
+        { nutrientName: 'Carbohydrate, by difference', unitName: 'G', value: n.carbs_g },
+        { nutrientName: 'Total lipid (fat)', unitName: 'G', value: n.fat_g },
+      ],
+    });
+  };
+  const catalogRow = ([name, brand, text, grams, kcal]: Food) =>
+    storedRow(`usda_${TODAY}`, name, brand, {
+      ...kcalOf(kcal),
+      serving_description: text,
+      serving_size_grams: grams,
+      tags: [`usda:${TODAY}`, 'category:Sweets', 'basic-food'],
+    });
+  const listed = ([name, brand, text, grams, kcal]: Food, i: number) =>
+    listRow(`usda-branded:${90 + i}`, name, brand, {
+      ...kcalOf(kcal),
+      serving_description: text,
+      serving_size_grams: grams,
+    });
+  /** Where today's first row comes from, that row, and the list's rows that went before it. */
+  const starts: [string, 'USDA' | 'catalog', Food, Food[]][] = [
+    [
+      'cinnamon toast crunch',
+      'USDA',
+      ['Cinnamon Toast Crunch Cereal', 'GENERAL MILLS SALES INC.', '3/4 cup', 31, 390],
+      [
+        ['CREAMY CINNAMON SPREAD, CINNAMON', 'CINNAMON TOAST CRUNCH, B&G Foods', '2 tbsp', 30, 380],
+        ['CINNAMON INSTANT OATMEAL', 'CINNAMON TOAST CRUNCH, General Mills', '1 pouch', 38, 368],
+      ],
+    ],
+    [
+      "dave's killer bread",
+      'USDA',
+      ["DAVE'S KILLER BREAD, WHITE BREAD", 'Avb Corp.', '1 SLICE', 40, 275],
+      [['KILLER CLASSIC ENGLISH MUFFINS', "DAVE'S KILLER BREAD, Avb Corp.", '1 MUFFIN', 62, 226]],
+    ],
+    [
+      'nutter butter',
+      'USDA',
+      ['NUTTER BUTTER, PEANUT BUTTER COOKIES', 'Mondelez Global LLC', '1 pack', 53, 453],
+      [['PEANUT BUTTER CEREAL', 'NUTTER BUTTER, Post Consumer Brands', '1 1/4 cup', 43, 419]],
+    ],
+    [
+      'cracker barrel cheddar',
+      'USDA',
+      ['CRACKER BARREL, MILD CHEDDAR CHEESE', 'Kraft Heinz Foods Company', '1 ONZ', 28, 393],
+      [['CHEDDAR MACARONI & CHEESE DINNER', 'CRACKER BARREL, Kraft Heinz', '3 oz', 85, 318]],
+    ],
+    [
+      'birds eye broccoli',
+      'USDA',
+      ['BIRDS EYE, BROCCOLI FLORETS', 'Conagra Brands', '1 cup', 85, 29],
+      [['POTATO TOTS WITH BROCCOLI', 'BIRDS EYE, Conagra Brands', '9 tots', 85, 165]],
+    ],
+    [
+      'oikos pro',
+      'USDA',
+      ['OIKOS PRO, VANILLA YOGURT', 'Danone US, LLC', '1 container', 150, 93],
+      [['VANILLA PROTEIN BAR', 'OIKOS PRO, Danone US, LLC', '1 bar', 60, 400]],
+    ],
+    [
+      "reese's puffs",
+      'USDA',
+      ["REESE'S PUFFS CEREAL", 'GENERAL MILLS SALES INC.', '3/4 cup', 29, 414],
+      [["CHOCOLATE CUP WITH REESE'S PUFFS", "REESE'S, The Hershey Company", '1 cup', 34, 500]],
+    ],
+    [
+      'velveeta',
+      'catalog',
+      ['KRAFT VELVEETA Pasteurized Process Cheese Spread', null, '1 oz', 28, 303],
+      [['VELVEETA, CHEESY MASHED POTATOES', 'Kraft Heinz Foods Company', '1 cup', 140, 120]],
+    ],
+    [
+      'snickers',
+      'catalog',
+      ['Candies, MARS SNACKFOOD US, SNICKERS Bar', null, '1 bar (2 oz)', 57, 491],
+      [['SNICKERS, PUMPKIN', 'Mars Chocolate North America LLC', '1 pumpkin', 31, 516]],
+    ],
+    [
+      'milky way',
+      'catalog',
+      ['Candies, MARS SNACKFOOD US, MILKY WAY Bar', null, '1 bar', 58, 456],
+      [['MILKY WAY, ICE CREAM BARS', 'Mars Chocolate North America LLC', '1 bar', 50, 340]],
+    ],
+    [
+      'land o lakes butter',
+      'USDA',
+      ['BUTTER', "Land O'Lakes, Inc.", '1 Tbsp', 14, 714],
+      [
+        ['Land O Lakes Salted Butter Sticks', "Land O'Lakes, Inc.", '1 Tbsp', 15, 21],
+        ['LAND O LAKES BUTTER WITH CINNAMON SUGAR', "Land O'Lakes, Inc.", '1 Tbsp', 14, 500],
+      ],
+    ],
+  ];
+  const other = offProduct('0000000000055', 'Snack mix', 'Northpeak');
+  const first = async (o: Setup, typed: string) => ids(await search(setup(o), typed))[0];
+
+  describe.each<[string, Setup]>([
+    ['both services answer', { off: [other] }],
+    ['Open Food Facts refuses', { off: 'refused' }],
+    ['both services refuse', { off: 'refused', usda: 'refused' }],
+  ])('%s', (_state, live) => {
+    // While USDA refuses, only a row of our own catalog is there today.
+    const here = starts.filter(([, from]) => live.usda !== 'refused' || from === 'catalog');
+    it.each(here)(
+      '"%s" starts with the %s row, before and after one log of a list row',
+      async (typed, from, row, rows) => {
+        const today: Setup = {
+          ...live,
+          ...(from === 'USDA' ? { usda: [usdaRow(row)] } : { catalog: [catalogRow(row)] }),
+        };
+        const list = rows.map(listed);
+        const start = `usda_${TODAY}`;
+        expect(await first({ ...today, list: [] }, typed)).toBe(start);
+        const a = ids(await search(setup({ ...today, list }), typed));
+        expect(a[0]).toBe(start);
+        // The list adds its foods behind it.
+        expect(a).toEqual(expect.arrayContaining(['usda_90']));
+        for (const usdaDetail of ['refused', usdaRow(rows[0], 90)] as const) {
+          const log = setup({ list, usdaDetail });
+          await log.service.resolveOrImportId('usda_90', VIEWER);
+          const catalog = [...(today.catalog ?? []), ...log.stored];
+          expect(await first({ ...today, list, catalog }, typed)).toBe(start);
+        }
+      },
+    );
+  });
+
+  it.each([
+    ['land o lakes butter', 'BUTTER', "Land O'Lakes, Inc."],
+    ["land o'lakes butter", 'BUTTER', 'LAND O LAKES'],
+    ['land olakes butter', 'BUTTER', 'Land O\u2019 Lakes'],
+    ['daves killer bread', "DAVE'S KILLER BREAD, WHITE", 'Avb Corp.'],
+    ["dave's killer bread", 'WHITE BREAD', 'Daves Killer Bread'],
+    ['kit kat bar', 'KITKAT, WAFER BAR', 'The Hershey Company'],
+    ['cheezits', 'CHEEZ-IT, BAKED SNACK', 'Kellogg Company'],
+    ['7 up', '7UP, LEMON LIME SODA', 'Keurig Dr Pepper'],
+    ['ben and jerrys cherry garcia', 'CHERRY GARCIA ICE CREAM', "Ben & Jerry's"],
+    ['haagen dazs creme brulee', 'Cr\u00e8me br\u00fbl\u00e9e ice cream', 'H\u00e4agen-Dazs'],
+    ['oreo cookie', 'OREO, SANDWICH COOKIES', 'Mondelez Global LLC'],
+    ['snack sandwiches', 'SNACK, HAM SANDWICH', 'Northpeak'],
+    ['costco protein bar', 'CRISPY PROTEIN BAR', 'Kirkland Signature'],
+    ["sam's club trail mix", 'SWEET TRAIL MIX', 'Member\u2019s Mark'],
+  ])('"%s" is held by "%s" of %s, however it is written', async (typed, name, brand) => {
+    const today: Setup = { usda: [usdaRow([name, brand, '1 piece', 40, 200])], off: 'refused' };
+    const list = [listed([typed, typed, '1 piece', 40, 200], 0)];
+    expect(await first({ ...today, list }, typed)).toBe(`usda_${TODAY}`);
+  });
+
+  it('a member finds the own food that was first today first, and the others the row that was', async () => {
+    const [typed, , row, rows] = starts[0];
+    const own = storedRow('mine', 'Cinnamon toast crunch bowl', null, {
+      created_by_user_id: VIEWER,
+    });
+    const list = rows.map(listed);
+    const today: Setup = { usda: [usdaRow(row)], off: 'refused' };
+    expect(await first({ ...today, own: [own] }, typed)).toBe('mine');
+    expect(await first({ ...today, own: [own], list }, typed)).toBe('mine');
+    expect(await first({ ...today, list }, typed)).toBe(`usda_${TODAY}`);
+  });
+
+  it.each<[string, Food, Food]>([
+    [
+      'archer farms trail mix',
+      ['TRAIL MIX', 'Northpeak', '1/4 cup', 30, 480],
+      ['ARCHER FARMS, TRAIL MIX', 'Target Stores', '1/4 cup', 30, 480],
+    ],
+    [
+      'market pantry milk',
+      ['MARKET MILK', 'Northpeak', '1 cup', 240, 60],
+      ['MARKET PANTRY, WHOLE MILK', 'Target Stores', '1 cup', 240, 60],
+    ],
+    [
+      'chicken of the sea',
+      ['CHICKEN SEA SALT SNACK', 'Northpeak', '1 oz', 28, 200],
+      ['CHUNK LIGHT TUNA', 'Chicken of the Sea International', '1 can', 113, 90],
+    ],
+    [
+      'special k',
+      ['SPECIAL CEREAL', 'Northpeak', '1 cup', 30, 380],
+      ['SPECIAL K, CEREAL', 'Kellogg Company US', '1 cup', 31, 380],
+    ],
+  ])(
+    '"%s": no row of today holds all the words, so the list row that does is first',
+    async (typed, row, food) => {
+      const today: Setup = { usda: [usdaRow(row)], off: 'refused' };
+      expect(await first(today, typed)).toBe(`usda_${TODAY}`);
+      expect(await first({ ...today, list: [listed(food, 0)] }, typed)).toBe('usda_90');
+    },
+  );
+
+  it("a list row with no portion stays behind a row that has one, when only that row's brand holds the brand typed", async () => {
+    const usda = [
+      usdaFood(1, 'NORTHPEAK OAT BAR', 'Big Foods Company'),
+      usdaRow(['CHEWY OAT BAR, HONEY', 'Northpeak', '1 bar', 40, 400], 2),
+    ];
+    const s = setup({ usda, off: 'refused', list: [listRow('off:3', 'Northpeak oat bar', null)] });
+    expect(ids(await search(s, 'northpeak oat bar'))).toEqual(['usda_1', 'usda_2', 'off_3']);
+  });
+
+  it('a brand of one word is a brand by the vocabulary only, not by standing in the typed words', async () => {
+    const usda = [
+      usdaRow(['HONEY BAR', 'Northpeak', '1 bar', 40, 400]),
+      usdaRow(['BAR WITH HONEY', 'Northpeak', '1 bar', 40, 400], 2),
+    ];
+    const list = [listed(['OAT SNACK BAR', 'Honey', '1 bar', 40, 400], 0)];
+    const s = setup({ usda, off: 'refused', list });
+    expect(ids(await search(s, 'honey bar'))).toEqual(['usda_1', 'usda_2', 'usda_90']);
+  });
+
+  it("a food's name misspelled in the list keeps no typed word: the search is corrected as it is today", async () => {
+    const plain = storedRow('plain', 'Yogurt, Greek, plain', null, { tags: ['basic-food'] });
+    const vocabulary = [
+      { name: 'Yogurt, Greek, plain', brand_or_restaurant: null },
+      { name: 'Yogurt, plain', brand_or_restaurant: null },
+    ];
+    const list = [listRow('usda-branded:501', 'NORTHPEAK, GREEK YOUGURT', 'Northpeak')];
+    for (const rows of [[], list]) {
+      const a = await search(setup({ catalog: [plain], vocabulary, list: rows }), 'greek yougurt');
+      expect([a.corrected_query, ids(a)[0]]).toEqual(['greek yogurt', 'plain']);
+    }
+  });
+
+  it('the middle of a name and brand counts the rows of every source', async () => {
+    const cola = (code: string, kcal: number) =>
+      listRow(`off:${code}`, 'Cola Pop', 'Northpeak', kcalOf(kcal));
+    const live = offProduct('3', 'Cola Pop', 'Northpeak', {
+      nutriments: {
+        'energy-kcal_100g': 44,
+        proteins_100g: 0,
+        carbohydrates_100g: 11,
+        fat_100g: 0,
+      },
+    });
+    const s = setup({ off: [live], list: [cola('1', 140), cola('2', 42)] });
+    expect(ids(await search(s, 'northpeak cola pop'))).toEqual(['off_3', 'off_2', 'off_1']);
+  });
+});
+
+/** Every rule must read a stored copy as a list row, whichever way it was stored. */
+describe('BRAND-FOODS-BE: one log of a list food while its own product page answers', () => {
+  // Label numbers of the kind the list holds; the page gives the same numbers as the list.
+  const beef = { calories: 170, protein_g: 20, carbs_g: 0, fat_g: 10 };
+  const burger = { calories: 228, protein_g: 11, carbs_g: 20, fat_g: 11.5 };
+  const spread = { calories: 600, protein_g: 22, carbs_g: 22, fat_g: 48 };
+  const page = (code: string, name: string, brand: string, n: typeof beef) =>
+    offProduct(code, name, brand, {
+      nutriments: {
+        'energy-kcal_100g': n.calories,
+        proteins_100g: n.protein_g,
+        carbohydrates_100g: n.carbs_g,
+        fat_100g: n.fat_g,
+      },
+    });
+  const plainBeef = storedRow('plain', 'Beef, ground, 90% lean meat / 10% fat, raw', null, {
+    ...beef,
+    tags: ['usda:7', 'basic-food'],
+  });
+  const chainBurger = storedRow('usda-own', "McDONALD'S, BIG MAC", null, {
+    ...burger,
+    serving_description: '1 item',
+    serving_size_grams: 219,
+    tags: ['usda:8', 'usda-category:Fast Foods', 'basic-food'],
+  });
+  const jif = usdaFood(93, 'JIF, CREAMY PEANUT BUTTER', 'The J.M. Smucker Company', {
+    servingSize: 33,
+    servingSizeUnit: 'g',
+    householdServingFullText: '2 Tbsp',
+  });
+  const vocabulary = [{ name: 'Peanut butter, smooth', brand_or_restaurant: null }];
+  const cases: [string, string, [string, string, typeof beef], Setup, string][] = [
+    ['ground beef 90/10', 'plain', ['90 10 Ground Beef', 'The Kwikery', beef], {}, 'plain'],
+    ['big mac', 'chain', ['Big Mac', "McDonald's", burger], {}, 'usda-own'],
+    ['jif peanut butter', 'USDA', ['Peanut Butter', 'Jif', spread], { vocabulary }, 'usda_93'],
+  ];
+  const code = '0000000000071';
+
+  describe.each(['refuses', 'answers'] as const)('the page %s', (state) => {
+    it.each(cases)('"%s" still starts with the %s row', async (typed, _kind, food, more, first) => {
+      const [name, brand, numbers] = food;
+      const list = [listRow(`off:${code}`, name, brand, numbers)];
+      const live: Setup = {
+        ...more,
+        list,
+        off: 'refused',
+        usda: first === 'usda_93' ? [jif] : [],
+        offDetail: state === 'answers' ? page(code, name, brand, numbers) : 'refused',
+      };
+      const catalog = { plain: [plainBeef], 'usda-own': [chainBurger] }[first] ?? [];
+      const before = setup({ ...live, catalog });
+      expect(ids(await search(before, typed))).toEqual([first, `off_${code}`]);
+      // One member taps the second row.
+      await before.service.resolveOrImportId(`off_${code}`, VIEWER);
+      expect(before.stored).toHaveLength(1);
+      // What every member finds from then on.
+      const after = setup({ ...live, catalog: [...catalog, ...before.stored] });
+      expect(ids(await search(after, typed))).toEqual([first, 'stored-1']);
+    });
+  });
+
+  const live: Setup = {
+    usdaDetail: usdaFood(501, 'PROTEIN BAR, PEANUT', 'Northpeak Foods', { foodCategory: 'Snacks' }),
+    offDetail: offProduct('0012345678912', 'Oat Bar', 'Northpeak'),
+  };
+  const usdaTags = ['usda:501', 'category:Snacks', 'truth:checked'];
+  const offTags = ['off:0012345678912', 'truth:checked'];
+  it.each<[string, Setup, string[][]]>([
+    [
+      'the list holds it: tagged, with its barcode',
+      { list: [BAR, OFF_BAR] },
+      [
+        [...usdaTags, 'truth:brand-list', 'truth:barcode=12345678905'],
+        [...offTags, 'truth:brand-list'],
+      ],
+    ],
+    ['the list does not hold it: as before', { list: [] }, [usdaTags, offTags]],
+    [
+      'the list cannot be read: logged as before',
+      { listFails: () => Promise.reject(new Error('refused')) },
+      [usdaTags, offTags],
+    ],
+  ])('the food stored from its own page, %s', async (_n, o, tags) => {
+    const s = setup({ ...live, ...o });
+    await s.service.resolveOrImportId('usda_501', VIEWER);
+    await s.service.lookupByBarcode('0012345678912', VIEWER);
+    expect(s.stored.map((r) => r.tags)).toEqual(tags);
+    expect(s.stored.map((r) => r.calories)).toEqual([180, 180]);
+  });
+
+  it('a typed word in the category of a stored copy moves it nowhere', async () => {
+    const bar = (id: number, name: string) =>
+      listRow(`usda-branded:${id}`, name, 'QUEST, Quest Nutrition LLC', {
+        category: 'Snack, Energy & Granola Bars',
+        serving_description: '1 piece',
+        serving_size_grams: 60,
+      });
+    const list = [bar(1, 'BARK, MINT'), bar(2, 'BARK, COCOA'), bar(3, 'BARK, COOKIE CREAM')];
+    const before = ids(await search(setup({ list }), 'quest bar'));
+    expect(before).toEqual(['usda_1', 'usda_2', 'usda_3']);
+    const s = await afterOneLog(list, 'usda_3', {});
+    expect(ids(await search(s, 'quest bar'))).toEqual(['usda_1', 'usda_2', s.catalog[0].id]);
+  });
+
+  it.each([
+    ['USDA row first', false],
+    ['Open Food Facts row first', true],
+  ])(
+    'a package both sources list shows once after its live USDA row was logged (%s)',
+    async (_n, turn) => {
+      const both = [BAR, listRow('off:0012345678905', 'Protein bar, peanut', 'Northpeak')];
+      const list = turn ? [...both].reverse() : both;
+      const down: Setup = { usda: 'refused', off: 'refused' };
+      expect((await search(setup({ ...down, list }), 'northpeak bar')).results).toHaveLength(1);
+      // Stored before the list was loaded: no barcode, no list tag.
+      const catalog = [
+        storedRow('kept', 'PROTEIN BAR, PEANUT', 'Northpeak Foods', {
+          tags: ['usda:501', 'truth:checked'],
+        }),
+      ];
+      expect(ids(await search(setup({ ...down, list, catalog }), 'northpeak bar'))).toEqual([
+        'kept',
+      ]);
+    },
+  );
+
+  it("a stored list copy keeps the label's portion on the phone; the 100 g default and any other stored row carry none", async () => {
+    const portion = async (list: Json[], id: string, typed: string) => {
+      const s = await afterOneLog(list, id, {});
+      const [row] = stub<Row[]>((await search(s, typed)).results);
+      expect(row.id).toBe(s.catalog[0].id);
+      return [row.serving_description, row.serving_size_grams, row.label_serving];
+    };
+    expect(await portion([BAR], 'usda_501', 'northpeak protein bar')).toEqual(['1 bar', 60, true]);
+    expect(await portion([OFF_BAR], 'off_0012345678912', 'northpeak oat bar')).toEqual([
+      HUNDRED,
+      100,
+      undefined,
+    ]);
+    const today = storedRow('kept', 'NORTHPEAK OAT BAR', 'Northpeak', {
+      serving_description: '1 bar',
+      serving_size_grams: 60,
+      tags: ['usda:502', 'truth:checked'],
+    });
+    const a = await search(setup({ catalog: [today] }), 'northpeak oat bar');
+    expect('label_serving' in a.results[0]).toBe(false);
   });
 });
