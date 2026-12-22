@@ -67,9 +67,17 @@ export const PHOTO_CHECK_ALERT_TEXT =
 
 // PRIVACY-WORDS-BE: the pictures the phone loads straight from someone else's
 // address (mobile src/utils/foodImages.ts, the image_url of an Open Food Facts
-// product, src/db/workoutDb.ts getExerciseImageUrl). Both privacy pages.
+// product, src/db/workoutDb.ts getExerciseImageUrl). Both privacy pages. We have
+// no agreement with these companies, so the text never stands in a list of
+// companies that act "on our behalf" (LS-1340 B2).
 export const PICTURE_HOSTS_TEXT =
-  'Unsplash, Open Food Facts and GitHub — food and exercise pictures. The app loads these pictures from them directly, so they receive your device’s IP address and device type and which picture was asked for, with no name or account details.';
+  'Unsplash, Open Food Facts and GitHub — food and exercise pictures. The app loads these pictures from them directly, so they receive your device’s IP address and device type and which picture was asked for, with no name or account details. They do not work for us, and they use this under their own privacy policies.';
+
+// LS-1340 C1: what the export file (src/data-export) leaves out. Only messages
+// received in the coaching chat leave a mark there (_streamCoachMessages: date
+// and a note, no words); direct messages from other members are not in it at all.
+export const DOWNLOAD_LEAVES_OUT_TEXT =
+  'The download leaves out picture and recording files and some records, such as payments, bookings and space memberships. We send those on request. Messages you received in the chat with your coach are marked as left out, and direct messages other members sent you are not in it.';
 
 // Who sees community and leaderboard data (B-PRIVACY-1). Shared by /privacy
 // "Who can see your data" and /consumer-health-privacy "Categories we share".
@@ -81,10 +89,13 @@ export const PICTURE_HOSTS_TEXT =
 // clients (FULL_NAME_VISIBILITY) is shown by full name on its member list,
 // its posts and comments, and the coach's Hall posts, wins and leaderboard.
 // What a client can do is only what the mobile app offers today: delete their
-// own posts and wins (SafetyMenu onDelete) and block a member (two-way); the
-// app has no name editing and no way to leave such a space.
+// own posts, photos, voice notes and wins (SafetyMenu onDelete) and block a
+// member (two-way); the app has no name editing and no way to leave such a space.
+// Voice notes exist in spaces only (VOICE_DM_NOT_SUPPORTED); a reported message or
+// note is read or heard in the review queue (listFlagged) by the coach and the
+// TGP team.
 export const COMMUNITY_VISIBILITY_TEXT =
-  'Members of the community spaces you join can see your name and the posts, comments, reactions, shared wins and group messages you choose to share in those spaces. In most spaces, other members see your first name. If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry. You can delete your own posts and shared wins, and you can block another member, so that you no longer see each other’s posts, comments or messages. Messages sent directly to your coach are not group messages. In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';
+  'Members of the community spaces you join can see your name and the posts, comments, reactions, shared wins, photos, voice notes and group messages you choose to share in those spaces. In most spaces, other members see your first name. If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry. You can delete your own posts, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments or messages. Messages sent directly to your coach are not group messages. Members of a space can also hear the voice notes you leave there. A direct message can be read by you and the person you send it to. If someone reports a message or a voice note, your coach and the TGP team can read or hear it. In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';
 export const LEADERBOARD_VISIBILITY_TEXT =
   'If you opt in to a leaderboard, other clients assigned to the same coach can see your name, rank and participation information, such as workout counts or a habit-consistency score and its change. The habit score uses check-in, workout, meal-log and coach-message activity, not the content of your private messages. You can opt out to hide your leaderboard entry.';
 
@@ -249,8 +260,8 @@ function privacyContent(): TrustPageContent {
           'Account and contact details — your name, email address (an Apple private relay address if you choose Hide My Email with Sign in with Apple), optional phone number, account role (client or coach), the invite code you used and the coach you are connected to. Passwords are handled by our authentication provider and are never stored in plain text.',
           'Identifiers — your TGP account ID, sign-in identifiers from Supabase, Apple or Google, and your device’s push-notification token.',
           'Consultation answers — your goal and why it matters, the sex used for nutrition formulas, date of birth, height, weight and goal weight, activity level, sleep, training experience and preferences, injuries, session length, training days and time, where you train and your equipment, how you eat, foods you avoid, meals per day, tracking history and what gets in the way, and your answers to the readiness questions (heart condition, chest pain, dizziness, bone or joint problems, medication, pregnancy or another reason) with any notes you add. We also store what we work out from them: your calorie and macro targets and the training plan you are assigned. Earlier versions of your answers are kept while your account exists.',
-          'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries. From these and from how you use the app we also work out a score that helps your coach see who may need a check-in.',
-          'Meal photos — a photo you choose to keep with a food entry. You and your coach can see it.',
+          'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries. From these, from when your coach last wrote to you and from how you use the app we also work out a score that helps your coach see who may need a check-in.',
+          'Meal photos — a photo you choose to keep with a food entry. You and your coach can see it. No AI looks at it.',
           'Apple Health or Health Connect data, only if you connect it — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts and distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature, with the source, time and time zone of each reading. Apple Health is on iPhone; Health Connect is on Android. The app reads this data with your permission and sends it to our servers so you and your coach can see it; it does not write data back to Apple Health or Health Connect.',
           'Messages and community content — messages with your coach; posts, comments and reactions in the community spaces your coach runs, your space memberships and when you joined them; direct messages and voice notes; and reports and blocks you make.',
           'Community photos — the photos you post in a community space, and their captions.',
@@ -346,9 +357,12 @@ function privacyContent(): TrustPageContent {
           'Apple and Google — Sign in with Apple and Google sign-in, if you choose them.',
           'Apple Health (iPhone) and Health Connect (Android) — the on-device health stores you can choose to connect. We read from them; we do not send your TGP data to them.',
           'USDA FoodData Central and Open Food Facts — food search. Our servers send them only the words you search for and the code of a food you pick, never your name, account or health data. Search results are cached for 24 hours.',
-          PICTURE_HOSTS_TEXT,
         ],
         closing: [PHOTO_CHECK_ALERT_TEXT],
+      },
+      {
+        heading: 'Pictures your phone loads from other companies',
+        paragraphs: [PICTURE_HOSTS_TEXT],
       },
       {
         heading: 'Legal reasons',
@@ -381,7 +395,7 @@ function privacyContent(): TrustPageContent {
           // Owner-approved paragraph (O-611-1). Only the Sign in with Apple
           // sentence changed in FIX ROUND 8 (operator ruling on RG-1); the
           // shared constants render the approved words byte for byte.
-          'You can delete your account in the app: Settings, then Delete account (coaches: Delete my account). You confirm with your password or Sign in with Apple, and deletion is scheduled straight away with a 14-day grace period during which you can cancel. After that, your profile, consultation answers, logs, connected health data, Roman conversations, notifications and community memberships are permanently deleted, and the content of your community posts and messages is removed. ' +
+          'You can delete your account in the app: Settings, then Delete account (coaches: Delete my account). You confirm with your password or Sign in with Apple, and deletion is scheduled straight away with a 14-day grace period during which you can cancel. After that, your profile, consultation answers, logs, meal photos, connected health data, Roman conversations, notifications and community memberships are permanently deleted, and the content of your community posts, photos and messages is removed. ' +
             `${SIGN_IN_WITH_APPLE_DELETION_TEXT} ` +
             'We keep only what we must: the payment records the law requires; security and audit logs; one deletion record with a random reference, the date and the result; and ' +
             `${CLOSED_ACCOUNT_RECORD_TEXT}, so the records we must keep still point to one closed account. ` +
@@ -408,7 +422,7 @@ function privacyContent(): TrustPageContent {
       {
         heading: 'Your rights and choices',
         bullets: [
-          'See and download your data — in the app (Trust & Privacy, then Request data export) or by email. The download leaves out picture and recording files; we send those on request.',
+          `See and download your data — in the app (Trust & Privacy, then Request data export) or by email. ${DOWNLOAD_LEAVES_OUT_TEXT}`,
           'Correct your data — in the app, or by email.',
           'Delete your account or specific data — as described above.',
           'Withdraw your AI agreement — Roman and AI drafts about you stop.',
@@ -472,7 +486,7 @@ function consumerHealthContent(): TrustPageContent {
       {
         heading: 'What counts as consumer health data',
         paragraphs: [
-          'Consumer health data is personal information that is linked or reasonably linkable to you and identifies your past, present or future physical or mental health. In TGP that includes body measurements, readiness and injury answers, food and fitness logs, sleep and heart-rate readings, and anything about your health that you choose to write in a message, post or Roman conversation. It also includes conclusions drawn from that data, such as your calorie and macro targets.',
+          'Consumer health data is personal information that is linked or reasonably linkable to you and identifies your past, present or future physical or mental health. In TGP that includes body measurements, readiness and injury answers, food and fitness logs, meal photos, sleep and heart-rate readings, and anything about your health that you choose to write or say in a message, post, voice note or Roman conversation. It also includes conclusions drawn from that data, such as your calorie and macro targets.',
         ],
       },
       {
@@ -480,7 +494,7 @@ function consumerHealthContent(): TrustPageContent {
         bullets: [
           'Body and profile measurements — sex used for nutrition formulas, date of birth, height, weight, goal weight, body fat. Used to calculate your targets, choose a suitable plan and show progress.',
           'Readiness and safety answers — heart condition, chest pain, dizziness, bone or joint problems, medication, pregnancy or another reason to take care, injuries, and any notes you add. Used to adapt your training safely and, if any answer is yes, to tell your coach.',
-          'Lifestyle and nutrition — activity level, sleep, way of eating, foods you avoid, meals per day, food, macro, water and fasting logs, and meal photos: a photo you choose to keep with a food entry. Used to coach your nutrition and habits.',
+          'Lifestyle and nutrition — activity level, sleep, way of eating, foods you avoid, meals per day, food, macro, water and fasting logs, and meal photos: a photo you choose to keep with a food entry. No AI looks at it. Used to coach your nutrition and habits.',
           'Fitness and training — training experience, workouts, sets, reps, load, duration, distance and workout history. Used to build and adjust your plan.',
           'Check-ins — mood, energy, sleep and notes. Used to follow how you are doing between sessions.',
           'Connected health data, only if you connect Apple Health or Health Connect — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts, distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature. Used to show your activity, recovery and sleep to you and your coach and to personalise coaching.',
@@ -497,7 +511,7 @@ function consumerHealthContent(): TrustPageContent {
       {
         heading: 'Where it comes from',
         bullets: [
-          'You — your consultation answers, logs, check-ins, messages, posts and Roman conversations.',
+          'You — your consultation answers, logs, check-ins, messages, posts, photos, voice notes and Roman conversations.',
           'Your phone’s Apple Health or Health Connect store, after you grant permission in the app.',
           'Your coach — the plan, targets and messages they create for you.',
           'Our systems and Roman — the targets, plans, trends, score and replies we calculate or generate from your data.',
@@ -516,6 +530,7 @@ function consumerHealthContent(): TrustPageContent {
           // FR-1187 (LS-1187 B2): a caption can be health data ("Health information in your words" above).
           'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.',
           PHOTO_CHECK_ALERT_TEXT,
+          'Food search providers (USDA FoodData Central and Open Food Facts) receive from our servers only the words you search for and the code of a food you pick, never your identity or health data.',
           PICTURE_HOSTS_TEXT,
           'Authorities, when the law requires it or to protect someone’s safety.',
         ],
@@ -530,7 +545,6 @@ function consumerHealthContent(): TrustPageContent {
           'Whoever referred you to The Growth Project never sees your account or your data.',
           'No data brokers or advertisers. We do not sell consumer health data and we do not share it for advertising.',
           'No affiliates. TGP has no affiliates that receive consumer health data.',
-          'Food search providers (USDA FoodData Central and Open Food Facts) receive from our servers only the words you search for and the code of a food you pick, never your identity or health data.',
         ],
         paragraphs: [],
       },
@@ -559,7 +573,7 @@ function consumerHealthContent(): TrustPageContent {
       {
         heading: 'How to make a request',
         paragraphs: [
-          `Email ${SUPPORT_EMAIL} with “Health data request” in the subject and say which right you want to use. You can also delete your account and data in the app (Settings, then Delete account) and download a copy in the app (Trust & Privacy, then Request data export). The download leaves out picture and recording files; we send those on request.`,
+          `Email ${SUPPORT_EMAIL} with “Health data request” in the subject and say which right you want to use. You can also delete your account and data in the app (Settings, then Delete account) and download a copy in the app (Trust & Privacy, then Request data export). ${DOWNLOAD_LEAVES_OUT_TEXT}`,
           'To protect you, we verify requests: we will ask you to write from, or confirm access to, the email address on your account, or to sign in. You never need to create a new account to make a request. If we cannot verify a request with reasonable effort, we will ask for the minimum extra information we need.',
           'Requests are free up to twice a year. If requests are clearly unfounded, excessive or repetitive, we may charge a reasonable fee or decline, and we will explain why.',
           'We respond without undue delay and within 45 days of receiving your request. If we need more time because a request is complex, we may extend that once by up to 45 more days; if so, we will tell you why within the first 45 days.',
@@ -646,6 +660,24 @@ function termsContent(): TrustPageContent {
         heading: 'Intellectual property',
         paragraphs: [
           'The software, brand, and product design are owned by The Growth Project. Coaching content you create remains yours; you grant The Growth Project a limited licence to host, display and process it as required to operate the service, including, when the feature is on, processing by its AI provider, Anthropic, so that Roman can learn your coaching methods and answer your clients the way you coach (see the Privacy Policy).',
+        ],
+      },
+      {
+        // Licences and addresses as on world.openfoodfacts.org/terms-of-use (2026-12-22).
+        heading: 'Food data',
+        paragraphs: [
+          'Some of the food data and product photos in the app come from Open Food Facts. The data is made available under the Open Database License (ODbL), and the photos under a Creative Commons Attribution-ShareAlike licence (CC BY-SA).',
+        ],
+        links: [
+          { label: 'Open Food Facts', href: 'https://world.openfoodfacts.org' },
+          {
+            label: 'Open Database License (ODbL) 1.0',
+            href: 'https://opendatacommons.org/licenses/odbl/1.0/',
+          },
+          {
+            label: 'CC BY-SA 3.0',
+            href: 'https://creativecommons.org/licenses/by-sa/3.0/deed.en',
+          },
         ],
       },
       {
@@ -819,7 +851,7 @@ function baseDocument(active: TrustPage, c: TrustPageContent): string {
 <style>
   :root { color-scheme: light; }
   html, body { margin: 0; padding: 0; background: #FBF8F3; color: #1F1B16; }
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; min-height: 100vh; padding: 32px 20px 64px; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; min-height: 100vh; padding: 32px 20px 64px; overflow-wrap: anywhere; }
   main { max-width: 720px; width: 100%; margin: 0 auto; text-align: left; }
   header.brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 40px; gap: 16px; flex-wrap: wrap; }
   header.brand .wordmark { font-family: "Iowan Old Style", Georgia, serif; font-weight: 500; font-size: 18px; letter-spacing: 0.02em; color: #1F1B16; text-decoration: none; }
@@ -834,7 +866,7 @@ function baseDocument(active: TrustPage, c: TrustPageContent): string {
   section h2 { font-family: "Iowan Old Style", Georgia, serif; font-weight: 500; font-size: 22px; line-height: 1.3; margin: 0 0 12px 0; color: #1F1B16; }
   section p { font-size: 16px; line-height: 1.6; margin: 0 0 12px 0; color: #2C2C2C; }
   section ul { margin: 0 0 12px 0; padding: 0 0 0 20px; }
-  section li { font-size: 16px; line-height: 1.6; margin: 0 0 6px 0; color: #2C2C2C; overflow-wrap: anywhere; }
+  section li { font-size: 16px; line-height: 1.6; margin: 0 0 6px 0; color: #2C2C2C; }
   section p.links a { color: #2C4A36; text-decoration: underline; }
   p.footnote { margin: 40px 0 0 0; font-size: 13px; line-height: 1.55; color: #2C2C2C; font-style: italic; }
   footer.brand-footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #E8E1D4; font-size: 13px; color: #2C2C2C; display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
