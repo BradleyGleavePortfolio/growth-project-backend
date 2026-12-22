@@ -2,6 +2,7 @@ import { Logger, Module, OnModuleInit } from '@nestjs/common';
 import { JwksVerifierService } from '../auth/jwks.service';
 import { ConnectController } from './connect.controller';
 import { ConnectOnboardingReturnController } from './connect-onboarding-return.controller';
+import { armReadyRecheck, checkPlatformEnabled } from './connect-ready-recheck';
 import { ConnectModuleState } from './connect.module-state';
 import { type ConnectOnboardingUrl, resolveConnectOnboardingUrl } from './connect-onboarding-urls';
 import { ConnectService } from './connect.service';
@@ -23,7 +24,8 @@ import { StripeConnectApiError, StripeConnectApiService } from './stripe-connect
 // On failure we log a clear warning AND set ConnectModuleState.ready=false
 // so every controller route returns 503 + an actionable message. We do NOT
 // crash the process — the rest of the backend (SaaS billing, etc.) must
-// still boot.
+// still boot. When only the Stripe call failed, a later money request asks
+// again (connect-ready-recheck.ts).
 @Module({
   controllers: [ConnectController, ConnectOnboardingReturnController],
   providers: [
@@ -82,8 +84,9 @@ export class ConnectModule implements OnModuleInit {
       return;
     }
 
+    const calledAt = Date.now();
     try {
-      await this.stripeConnect.assertPlatformEnabled();
+      await checkPlatformEnabled(this.stripeConnect);
     } catch (err) {
       const msg =
         err instanceof StripeConnectApiError
@@ -92,6 +95,7 @@ export class ConnectModule implements OnModuleInit {
       this.logger.warn(`Connect routes disabled: ${msg}`);
       this.state.ready = false;
       this.state.reason = msg;
+      armReadyRecheck(this.state, this.stripeConnect, calledAt);
       return;
     }
 
