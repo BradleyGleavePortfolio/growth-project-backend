@@ -149,12 +149,16 @@ describe('NAME-CLEANUP-BE: a real run', () => {
   it('stops at the first failed batch and says how many were changed', async () => {
     const rows = seed();
     const prisma = database(rows, { failOn: 2 });
-    const result = await cleanNames(prisma, { ...apply, batchSize: 2 });
-    expect(result).toMatchObject({ would_change: 4, changed: 2 });
+    const result = await cleanNames(prisma, { ...apply, batchSize: 1 });
+    expect(result).toMatchObject({ would_change: 4, changed: 1 });
     expect(String(result.stopped)).toContain('P2034');
     expect(JSON.stringify(result)).not.toContain('@');
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
-    expect(names(rows)).toMatchObject({ 'id-01': '', 'id-03': '', 'id-10': 'lee@example.test' });
+    expect(names(rows)).toMatchObject({
+      'id-01': '',
+      'id-04': '  kim@example.test ',
+      'id-10': 'lee@example.test',
+    });
   });
 
   it('keeps a name the person typed between the read and the write', async () => {
@@ -191,7 +195,10 @@ describe('NAME-CLEANUP-BE: the command line', () => {
     [['--apply']],
     [['--apply', '--max=']],
     [['--apply', '--max=-1']],
+    [['--aply']],
+    [['--limit=4']],
     [['--aply', '--max=4']],
+    [['--apply=yes', '--max=4']],
     [['--undo']],
     [['--undo', '--created-before=soon']],
     [['--undo', '--apply', `--created-before=${LIVE}`]],
