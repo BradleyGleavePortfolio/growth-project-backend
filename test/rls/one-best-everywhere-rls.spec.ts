@@ -79,6 +79,23 @@ const SETS: Record<string, Logged[]> = {
     ['2026-09-02', 'Front Squat', null, 100, 5],
     ['2026-10-13', 'Back Squat', 'seed:legs-002', 200, 5],
   ],
+  // Saved under an id of the row and a name our list does not hold: before this week, and this week.
+  BY_ID: [
+    ['2026-09-01', 'Exercise 1', 'barbell-back-squat', 240, 5],
+    ['2026-09-02', 'Back Squat', null, 200, 5],
+    ['2026-10-13', 'Back Squat', null, 220, 5],
+    ['2026-09-01', 'Deadlift', null, 300, 5],
+    ['2026-10-13', 'Exercise 2', 'deadlift', 310, 5],
+  ],
+  // Our list knows only half of a set, its id or its name; the page then also counts the sets with the other half.
+  HALF_KNOWN: [
+    ['2026-09-01', 'House squat day', null, 300, 5],
+    ['2026-09-02', 'Back Squat', null, 200, 5],
+    ['2026-10-13', 'House squat day', 'seed:legs-001', 250, 5],
+    ['2026-09-01', 'House press day', 'ex-bench', 200, 5],
+    ['2026-09-02', 'Bench Press', null, 150, 5],
+    ['2026-10-13', 'Bench Press', 'ex-bench', 190, 5],
+  ],
   // The other coach's client, with the same lifts.
   OTHER: [
     ['2026-08-10', 'Barbell Squat', null, 405, 5],
@@ -188,6 +205,7 @@ const SETS: Record<string, Logged[]> = {
     it('a new best is new against every set of the lift, whatever name it was saved with', async () => {
       expect(await wins(COACH)).toEqual([
         ['BY_HAND', 'my sled drag', 100, 10],
+        ['BY_ID', 'Exercise 2', 310, 5],
         ['LOOK_ALIKE', 'Dumbbell Row', 65, 8],
         ['SAME_WEEK', 'Military Press', 110, 5],
         ['SAME_WEEK', 'Romanian Deadlift', 200, 6],
@@ -201,6 +219,17 @@ const SETS: Record<string, Logged[]> = {
       for (const [who, name, weight_lbs, reps] of shown) {
         const { best } = await page(who ?? '', name);
         expect([who, name, best?.top_set]).toEqual([who, name, { weight_lbs, reps, unit: null }]);
+      }
+    });
+
+    it('a set our list knows by its id or its name alone is no best while the page of both holds a heavier one', async () => {
+      expect((await wins(COACH)).filter(([who]) => who === 'HALF_KNOWN')).toEqual([]);
+      for (const [name, exercise_id, weight_lbs] of [
+        ['House squat day', 'seed:legs-001', 300],
+        ['Bench Press', 'ex-bench', 200],
+      ] as const) {
+        const { best } = await workouts.getExerciseHistory(ids.HALF_KNOWN, { name, exercise_id });
+        expect([name, best?.top_set?.weight_lbs]).toEqual([name, weight_lbs]);
       }
     });
 

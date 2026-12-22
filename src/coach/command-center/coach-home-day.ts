@@ -172,14 +172,14 @@ interface TopSet {
 type Lifted = TopSet & { rows: ReadonlySet<string> };
 
 /**
- * Whether `other` counts as the lift `set` is. The rule of the client's exercise page (workout/same-exercise.ts): the
- * same row of our list, whatever name or id each was saved with. What the list does not hold stands alone: the same
- * id, or the same name with no id; a set with no id goes by its name.
+ * Whether `other` counts as the lift `set` is, by the rule of the client's exercise page (WorkoutService.getExerciseHistory).
+ * The same row of our list, whatever name or id each was saved with (workout/same-exercise.ts); or the same saved id, or
+ * that lift's sets with no id by name; a set with no id goes by its name. What the list does not hold has the last two only.
  */
 function sameLift(set: Lifted, other: Lifted): boolean {
-  if (set.rows.size > 0) return [...set.rows].some((row) => other.rows.has(row));
-  if (set.xid === null) return other.lname === set.lname;
-  return other.xid === set.xid || (other.xid === null && other.lname === set.lname);
+  if ([...set.rows].some((row) => other.rows.has(row))) return true;
+  if (set.xid !== null && other.xid !== null) return other.xid === set.xid;
+  return other.lname === set.lname;
 }
 
 /**
