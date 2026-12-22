@@ -137,6 +137,20 @@ export function stripeFailure(err: unknown, noCharge = false): HttpException {
   throw err;
 }
 
+const KEY_IN_USE = 'idempotency_key_in_use';
+/**
+ * PAY-WORDS-BE: the same request is still running at the payment service (a client's first two
+ * buys at once share the customer key). Reads the raw error, and the answer stripeFailure made of it.
+ */
+export function isKeyInUse(err: unknown): boolean {
+  if (err instanceof StripeConnectApiError) {
+    return err.httpStatus === 409 && err.stripeCode === KEY_IN_USE;
+  }
+  if (!(err instanceof HttpException) || err.getStatus() !== 409) return false;
+  const body = err.getResponse();
+  return typeof body === 'object' && 'stripeCode' in body && body.stripeCode === KEY_IN_USE;
+}
+
 /** B-679-2 — a client key already started another plan; it never relabels that attempt. */
 export function keyOtherPlan(): HttpException {
   return new ConflictException({

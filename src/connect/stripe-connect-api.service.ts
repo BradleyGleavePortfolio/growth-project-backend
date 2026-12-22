@@ -780,6 +780,30 @@ export class StripeConnectApiService {
     return this.get(`/payment_intents/${encodeURIComponent(piId)}`);
   }
 
+  // TWO-SHEETS-BE: cancel an unpaid PaymentIntent. Stripe refuses once it is paid or processing.
+  async cancelPaymentIntent(
+    paymentIntentId: string,
+    idempotencyKey: string,
+  ): Promise<{ id: string; status?: string }> {
+    return this.post(
+      `/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
+      {},
+      idempotencyKey,
+    );
+  }
+
+  // TWO-SHEETS-BE: end an open hosted checkout. Stripe refuses once it is complete.
+  async expireCheckoutSession(
+    sessionId: string,
+    idempotencyKey: string,
+  ): Promise<StripeCheckoutSessionObject> {
+    return this.post<StripeCheckoutSessionObject>(
+      `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
+      {},
+      idempotencyKey,
+    );
+  }
+
   // C5RECEIPTS: expandInvoice brings the invoice lines (the receipt's period).
   async retrieveCharge(
     chargeId: string,

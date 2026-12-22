@@ -76,6 +76,11 @@ RUN npx tsc -p tsconfig.house-seed.json \
 # the prisma/data/usda-foods.jsonl.gz USDA foods (FOOD-USDA-BE).
 RUN npx tsc -p tsconfig.food-seed.json
 
+# Name cleanup (NAME-CLEANUP-BE): a compiled copy of scripts/clear-address-names.ts,
+# so .github/workflows/name-cleanup.yml can run it inside a running machine over
+# `flyctl ssh console` with the app's own env. Nothing runs it at boot or release.
+RUN npx tsc -p tsconfig.name-cleanup.json
+
 ############################
 # runtime stage
 ############################
@@ -118,6 +123,7 @@ RUN node -e "['prisma/package.json','@prisma/client/package.json','@nestjs/core/
     && test -f prisma/data/seed-foods.json \
     && test -f dist/food-seed/scripts/load-usda-foods.js \
     && test -f prisma/data/usda-foods.jsonl.gz \
+    && test -f dist/name-cleanup/scripts/clear-address-names.js \
     && test -f prisma/schema.prisma \
     && test -f prisma/seed-diagnostic.json \
     && test -f scripts/release.sh \

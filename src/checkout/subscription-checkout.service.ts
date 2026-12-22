@@ -10,6 +10,7 @@ import type { ClientPurchase, CoachPackage, Prisma } from '@prisma/client';
 import { ConnectModuleState } from '../connect/connect.module-state';
 import { ConnectService } from '../connect/connect.service';
 import { isConnectAccountReadyForSale, readinessRow } from '../connect/connect-readiness';
+import { isConnectReady } from '../connect/connect-ready-recheck';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import {
   StripeConnectApiService,
@@ -188,7 +189,7 @@ export class SubscriptionCheckoutService {
     clientUserId: string,
     input: SubscriptionIntentInput,
   ): Promise<SubscriptionIntentResult> {
-    this.assertReady();
+    await this.assertReady();
 
     const client = await this.prisma.user.findUnique({
       where: { id: clientUserId },
@@ -471,7 +472,7 @@ export class SubscriptionCheckoutService {
   ): Promise<CheckoutState | null> {
     if (row.entitlement_active || row.trial_started_at || !row.stripe_subscription_id) return null;
     if (ENDED_ATTEMPT_STATUSES.has(row.status)) return null;
-    if (!this.state.ready) return 'unknown';
+    if (!(await isConnectReady(this.state))) return 'unknown';
     try {
       const sub = await this.stripe.retrieveSubscriptionForCheckout(row.stripe_subscription_id);
       if (sub.status === 'canceled' || sub.status === 'incomplete_expired') return 'ended';
@@ -531,7 +532,7 @@ export class SubscriptionCheckoutService {
     purchaseId: string,
     idempotencyKey: string,
   ): Promise<ClientPlanView> {
-    this.assertReady();
+    await this.assertReady();
     const row = await this.prisma.clientPurchase.findFirst({
       where: { id: purchaseId, client_user_id: clientUserId },
       include: PLAN_COACH,
@@ -1719,8 +1720,8 @@ export class SubscriptionCheckoutService {
     });
   }
 
-  private assertReady(): void {
-    if (!this.state.ready) {
+  private async assertReady(): Promise<void> {
+    if (!(await isConnectReady(this.state))) {
       throw new ServiceUnavailableException({
         code: 'CONNECT_NOT_CONFIGURED',
         error: 'CONNECT_NOT_CONFIGURED',

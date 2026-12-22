@@ -27,6 +27,7 @@ import {
   type ClientPlanView,
   type SubscriptionIntentResult,
 } from './subscription-checkout.service';
+import { inProgress, isKeyInUse } from './subscription-errors';
 
 // B-RECUR (OR-113-1) — native subscription checkout routes.
 //
@@ -122,7 +123,11 @@ export class SubscriptionCheckoutController {
     @Request() req: AuthedRequest,
     @Body() body: CreateSubscriptionIntentDto,
   ): Promise<SubscriptionIntentResult> {
-    return this.subscriptions.createSubscriptionIntent(req.user.id, body);
+    try {
+      return await this.subscriptions.createSubscriptionIntent(req.user.id, body);
+    } catch (err) {
+      throw isKeyInUse(err) ? inProgress(false) : err;
+    }
   }
 
   @Roles('student', 'coach', 'owner')

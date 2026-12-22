@@ -7,8 +7,10 @@
 // C-661-2 backfill (scripts/clear-spent-payment-credentials.ts) keeps every payable attempt.
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { BillingService } from '../src/billing/billing.service';
 import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-handler.service';
 import { CheckoutService } from '../src/checkout/checkout.service';
+import { PurchaseSplitHandlerService } from '../src/checkout/purchase-split-handler.service';
 import { SubscriptionCheckoutService } from '../src/checkout/subscription-checkout.service';
 import * as startGuard from '../src/checkout/unclear-attempt-guard';
 import {
@@ -1238,5 +1240,179 @@ liveDescribe('#661 credentials at rest on real PostgreSQL (B-661-14 / B-661-15, 
         expect(ids([...cleared.keys()].map((id) => ({ id })))).toEqual(read);
       },
     );
+  });
+});
+
+// TWO-SHEETS-BE (#ALM-E166) on real PostgreSQL: the same path records a one-time payment, then the
+// client's other open payments for that package end in the database, and nothing else does. The
+// sweep and the paid-twice check read through the activation row, which only a database can prove.
+liveDescribe('TWO-SHEETS-BE one paid, the other open payments close, on real PostgreSQL', () => {
+  const [BUYER, SELLER, ONCE, OTHER] = ['two-buyer', 'two-seller', 'two-once', 'two-other'];
+  const CLOSED = { status: 'expired', stripe_client_secret: null, stripe_ephemeral_key: null };
+  let prisma: PrismaService;
+  let billing: BillingService;
+  let splits: PurchaseSplitHandlerService;
+  let down = false;
+  const intents = new Map<string, string>();
+  class SheetStripe extends StripeConnectApiService {
+    retrievePaymentIntent = jest.fn(async (id: string) => {
+      if (down) throw new Error('no answer');
+      return { id, status: intents.get(id), latest_charge: `ch_${id}` };
+    });
+    cancelPaymentIntent = jest.fn(async (id: string) => {
+      intents.set(id, 'canceled');
+      return { id, status: 'canceled' };
+    });
+  }
+  const stripe = new SheetStripe();
+  const sheet = async (id: string, over: Record<string, unknown> = {}) => {
+    intents.set(`pi_${id}`, 'requires_payment_method');
+    await prisma.clientPurchase.create({
+      data: {
+        id,
+        client_user_id: BUYER,
+        coach_user_id: SELLER,
+        package_id: ONCE,
+        amount_cents: 1999,
+        stripe_checkout_session_id: `pi_${id}`,
+        stripe_payment_intent_id: `pi_${id}`,
+        stripe_client_secret: `pi_${id}_secret_x`,
+        stripe_ephemeral_key: 'ephemeral_x',
+        idempotency_key: id,
+        ...over,
+      },
+    });
+  };
+  const paid = (id: string) => {
+    intents.set(`pi_${id}`, 'succeeded');
+    const object = { id: `pi_${id}`, latest_charge: `ch_${id}`, amount: 1999, currency: 'usd' };
+    return billing.handleEvent({
+      id: `evt_two_${id}`,
+      type: 'payment_intent.succeeded',
+      data: { object },
+    });
+  };
+  const row = (id: string) => prisma.clientPurchase.findUniqueOrThrow({ where: { id } });
+  const told = (id: string) =>
+    prisma.dripResolverMarker.count({ where: { purpose: 'one_time_paid_twice', purchase_id: id } });
+
+  beforeAll(async () => {
+    prisma = new PrismaService({ datasources: { db: { url: DB_URL } } });
+    await prisma.$connect();
+    await resetPublicSchema(prisma);
+    await bootstrapTestSchema(prisma);
+    for (const id of [BUYER, SELLER]) {
+      await prisma.user.create({
+        data: { id, supabase_id: id, email: `${id}@example.test`, name: id },
+      });
+    }
+    for (const id of [ONCE, OTHER]) {
+      await prisma.coachPackage.create({
+        data: { id, coach_id: SELLER, name: id, amount_cents: 1999 },
+      });
+    }
+    splits = Reflect.construct(PurchaseSplitHandlerService, [
+      prisma,
+      stripe,
+      {},
+      {},
+      { findDueTransfers: jest.fn(async () => []) },
+      {
+        settleCharge: jest.fn(async () => ({
+          status: 'settled',
+          ledger_entries: 0,
+          transfers_enqueued: 0,
+        })),
+        settlePurchase: jest.fn(async () => []),
+        runSettlementSweep: jest.fn(async () => ({ settled: 0 })),
+      },
+    ]);
+    const handler: CheckoutWebhookHandlerService = Reflect.construct(
+      CheckoutWebhookHandlerService,
+      [
+        prisma,
+        stripe,
+        splits,
+        undefined,
+        undefined,
+        new PurchaseFanoutService(undefined, undefined, undefined, prisma),
+      ],
+    );
+    billing = Reflect.construct(BillingService, [
+      prisma,
+      { capture: jest.fn(), identify: jest.fn() },
+      { write: jest.fn(async () => undefined), list: jest.fn(async () => []) },
+      undefined,
+      handler,
+    ]);
+  }, 180_000);
+  beforeEach(async () => {
+    down = false;
+    stripe.cancelPaymentIntent.mockClear();
+    await prisma.clientPurchase.deleteMany({ where: { client_user_id: BUYER } });
+  });
+  afterAll(async () => {
+    if (prisma) await prisma.$disconnect();
+  });
+
+  it('l1 the other sheet and the open web payment end; another package, a monthly attempt and a later buy do not', async () => {
+    await sheet('a1');
+    await sheet('a2', { status: 'payment_failed' });
+    await sheet('a3', { package_id: OTHER });
+    await sheet('a4', { billing_type: 'recurring' });
+    intents.set('pi_web1', 'requires_action');
+    await prisma.guestCheckout.create({
+      data: {
+        id: 'web1',
+        package_id: ONCE,
+        stripe_payment_intent_id: 'pi_web1',
+        guest_email: `${BUYER}@example.test`,
+        guest_name: BUYER,
+        idempotency_key: 'web1',
+        expires_at: new Date(Date.now() + 86_400_000),
+      },
+    });
+    await expect(paid('a1')).resolves.toEqual({ processed: true });
+    expect(await row('a1')).toMatchObject({ status: 'paid', entitlement_active: true });
+    expect(await row('a2')).toMatchObject(CLOSED);
+    const web = await prisma.guestCheckout.findUniqueOrThrow({ where: { id: 'web1' } });
+    expect(web.status).toBe('failed');
+    expect(web.expires_at.getTime()).toBeLessThanOrEqual(Date.now());
+    await sheet('a5');
+    await splits.runTransferSweeper();
+    for (const id of ['a3', 'a4', 'a5']) {
+      expect(await row(id)).toMatchObject({
+        status: 'pending',
+        stripe_ephemeral_key: 'ephemeral_x',
+      });
+    }
+    expect(stripe.cancelPaymentIntent.mock.calls.map((c) => c[0]).sort()).toEqual([
+      'pi_a2',
+      'pi_web1',
+    ]);
+    expect(await told('a2')).toBe(0);
+  });
+
+  it('l2 Stripe down during the close: the payment is recorded, the other sheet stays, and the sweep ends it', async () => {
+    await sheet('b1');
+    await sheet('b2');
+    const run = paid('b1');
+    down = true;
+    await expect(run).resolves.toEqual({ processed: true });
+    expect(await row('b1')).toMatchObject({ status: 'paid', entitlement_active: true });
+    expect((await row('b2')).status).toBe('pending');
+    down = false;
+    await splits.runTransferSweeper();
+    expect(await row('b2')).toMatchObject(CLOSED);
+  });
+
+  it('l3 the two paid events at the same moment: both stay paid, nothing is canceled, and exactly one is reported as paid twice', async () => {
+    await sheet('c1');
+    await sheet('c2');
+    await Promise.all([paid('c1'), paid('c2')]);
+    await splits.runTransferSweeper();
+    expect([(await row('c1')).status, (await row('c2')).status]).toEqual(['paid', 'paid']);
+    expect(stripe.cancelPaymentIntent).not.toHaveBeenCalled();
+    expect((await told('c1')) + (await told('c2'))).toBe(1);
   });
 });

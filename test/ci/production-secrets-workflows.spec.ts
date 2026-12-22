@@ -8,6 +8,8 @@ import { readdirSync, readFileSync } from 'fs';
 import { load as parseYaml } from 'js-yaml';
 import { join } from 'path';
 
+import { RETURN_URL_NAMES } from './without-return-urls';
+
 const ROOT = join(__dirname, '..', '..');
 const WF_DIR = join(ROOT, '.github', 'workflows');
 const read = (file: string): string => readFileSync(join(WF_DIR, file), 'utf8');
@@ -37,10 +39,12 @@ const MOVED: Record<string, string> = {
   'fly-env-sync.yml': 'fly-env-sync',
   'fly-env-truth.yml': 'fly-env-truth',
   'house-seed.yml': 'house-seed',
+  'name-cleanup.yml': 'name-cleanup',
 };
-// The bound job's exact if. house-seed.yml keeps its own main-only condition in front of the guard's.
+// The bound job's exact if. house-seed.yml and name-cleanup.yml keep a main-only condition in front of the guard's.
 const BOUND_IF: Record<string, string> = {
   'house-seed.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
+  'name-cleanup.yml': `github.ref == 'refs/heads/main' && ${SUCCESS}`,
 };
 
 const GUARD_JOB = {
@@ -124,15 +128,20 @@ describe('class: who can reach production credentials without the owner (every w
   it('every job that reads a secret the eight read is Fly Deploy, Fly Secrets List or behind the guard', () => {
     // The names the eight workflows read, from their own text.
     const eight = Object.keys(MOVED);
-    expect(eight).toHaveLength(8);
+    expect(eight).toHaveLength(9); // the eight, and name-cleanup.yml since 2026-12-22
     const names = new Set(
-      eight.flatMap((f) => [...read(f).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1])),
+      // The two Stripe Connect address names (CONNECT-RETURN-URLS-BE) are checked with these, not counted.
+      eight
+        .flatMap((f) => [...read(f).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]))
+        .filter((n) => !RETURN_URL_NAMES.includes(n)),
     );
     // 49 since STRIPE-CONNECT-SECRET-PATH-BE: Fly Env Sync reads STRIPE_CONNECT_WEBHOOK_SECRET.
     // 50 since STRIPE-PUBLISHABLE-PATH-BE: Fly Secrets Set reads STRIPE_PUBLISHABLE_KEY.
     expect(names.size).toBe(50);
     const readers = jobs.filter((x) =>
-      [...JSON.stringify(x.job).matchAll(/secrets\.([A-Z0-9_]+)/g)].some((m) => names.has(m[1])),
+      [...JSON.stringify(x.job).matchAll(/secrets\.([A-Z0-9_]+)/g)].some(
+        (m) => names.has(m[1]) || RETURN_URL_NAMES.includes(m[1]),
+      ),
     );
     const allowed = new Set([
       'fly-deploy.yml#deploy', // FLY_API_TOKEN and SENTRY_DSN: the code deploy, automatic (ALM-D7 op 2)

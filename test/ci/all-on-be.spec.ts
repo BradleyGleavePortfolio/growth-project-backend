@@ -17,10 +17,14 @@ import { join } from 'path';
 import { ENV_RULES } from '../../src/common/env-validation';
 import * as fem from '../../scripts/fly-env/fly-env-manifest';
 import { parseRegistry, type RegistryRow } from '../prod-readiness/registry-loader';
+import { withoutReturnUrls } from './without-return-urls';
 
 const ROOT = join(__dirname, '..', '..');
 const read = (file: string): string => readFileSync(join(ROOT, file), 'utf8');
-const manifest = fem.parseManifestText(read('.github/fly-env-desired-state.json'));
+// CONNECT-RETURN-URLS-BE's four lines aside (./without-return-urls).
+const manifest = fem.parseManifestText(
+  withoutReturnUrls(read('.github/fly-env-desired-state.json')),
+);
 const flags = manifest.flags;
 const rulesText = read('src/common/env-validation.ts');
 const rules = fem.extractEnvRules(rulesText);

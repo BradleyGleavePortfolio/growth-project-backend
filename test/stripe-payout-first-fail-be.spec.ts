@@ -218,7 +218,7 @@ describe('STRIPE-PAYOUT-FIRST-FAIL-BE: a coach with no payout mirror row is told
       'payout.failed',
       'failed',
       'payout_failed',
-      'Bank payout failed: $50.00 did not reach your bank. Reason: account_closed: The bank account has been closed..',
+      'Bank payout failed: $50.00 did not reach your bank. This bank account cannot take payouts. Add a different bank account in Stripe.',
     ],
     [
       'F2',
