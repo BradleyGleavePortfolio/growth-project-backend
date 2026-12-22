@@ -490,7 +490,7 @@ describe('STRIPE-PAYOUT-FOLLOWUP-BE: the payout mirror and the coach payout aler
     expect(alert.kind).toBe(NotificationKind.COACH_ALERT);
     expect(alert.channel).toBe('inapp');
     expect(alert.body).toBe(
-      'Bank payout failed: $50.00 did not reach your bank. Reason: account_closed: The bank account has been closed..',
+      'Bank payout failed: $50.00 did not reach your bank. This bank account cannot take payouts. Add a different bank account in Stripe.',
     );
     expect(alert.payload).toEqual(
       expect.objectContaining({

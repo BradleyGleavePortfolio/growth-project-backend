@@ -97,6 +97,14 @@ function cardUpdateLinkSentAt(d: CardLinkSends | null | undefined): string | nul
   return newest ? newest.toISOString() : null;
 }
 
+/**
+ * PAY-WORDS-BE: the phone prints this reason as the bank's own words. `last_error` holds a decline
+ * code, which is not words for a person, so it is left out; a sentence saved earlier still shows.
+ */
+function sentenceOnly(lastError: string | null | undefined): string | null {
+  return lastError && !/^[a-z][a-z_]*$/.test(lastError) ? lastError : null;
+}
+
 export type ChargeStatusFilter = 'all' | 'paid' | 'failed' | 'refunded' | 'disputed';
 export const CHARGE_STATUS_FILTERS: readonly ChargeStatusFilter[] = [
   'all',
@@ -1275,21 +1283,25 @@ export class CoachMoneyService {
     withClient: boolean,
   ): ReversedSliceRow {
     const events: ReversalEvent[] = [
-      ...(r.purchase?.refunds ?? []).map((x): ReversalEvent => ({
-        kind: 'refund',
-        // B-641-6: completion time; created_at only for legacy rows.
-        at: x.posted_at ?? x.created_at,
-        amount_cents: x.amount_cents,
-        stripe_charge_id: x.stripe_charge_id ?? null,
-        source_id: x.id,
-      })),
-      ...(r.purchase?.disputes ?? []).map((x): ReversalEvent => ({
-        kind: 'chargeback',
-        at: x.closed_at ?? x.updated_at,
-        amount_cents: x.amount_cents,
-        stripe_charge_id: x.stripe_charge_id ?? null,
-        source_id: x.id,
-      })),
+      ...(r.purchase?.refunds ?? []).map(
+        (x): ReversalEvent => ({
+          kind: 'refund',
+          // B-641-6: completion time; created_at only for legacy rows.
+          at: x.posted_at ?? x.created_at,
+          amount_cents: x.amount_cents,
+          stripe_charge_id: x.stripe_charge_id ?? null,
+          source_id: x.id,
+        }),
+      ),
+      ...(r.purchase?.disputes ?? []).map(
+        (x): ReversalEvent => ({
+          kind: 'chargeback',
+          at: x.closed_at ?? x.updated_at,
+          amount_cents: x.amount_cents,
+          stripe_charge_id: x.stripe_charge_id ?? null,
+          source_id: x.id,
+        }),
+      ),
     ];
     return {
       kind: r.kind,
@@ -1484,7 +1496,11 @@ export class CoachMoneyService {
     // chargeback, or a head-coach share of a sub-coach's sale) keeps its amounts, not the package.
     const all = { ...slices, occurrences };
     const rows = Object.values(all).flat();
-    const moved = await movedAwayClientIds(this.prisma, coachId, rows.map((r) => r.client_id));
+    const moved = await movedAwayClientIds(
+      this.prisma,
+      coachId,
+      rows.map((r) => r.client_id),
+    );
     for (const r of rows) if (r.client_id && moved.has(r.client_id)) r.package_name = null;
     return buildMoneyCsv(coachId, window, all);
   }
@@ -1658,7 +1674,11 @@ export class CoachMoneyService {
     }
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
-    const moved = await movedAwayClientIds(this.prisma, coachId, page.map((r) => r.client?.id));
+    const moved = await movedAwayClientIds(
+      this.prisma,
+      coachId,
+      page.map((r) => r.client?.id),
+    );
     const movedAt = await movedAwayDates(this.prisma, coachId, moved);
     return {
       charges: page.map((r) => unlinkMoved(this.toCharge(r), moved, movedAt)),
@@ -1929,7 +1949,7 @@ export class CoachMoneyService {
           next_retry_at: null,
           locked_out_at: d?.locked_out_at ? d.locked_out_at.toISOString() : null,
           card_update_link_sent_at: cardUpdateLinkSentAt(d),
-          last_failure_reason: d?.last_failure_reason ?? p.last_error ?? null,
+          last_failure_reason: d?.last_failure_reason ?? sentenceOnly(p.last_error),
         },
       });
     }

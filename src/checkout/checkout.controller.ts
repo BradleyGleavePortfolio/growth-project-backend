@@ -23,6 +23,7 @@ import { StripeConnectApiError } from '../connect/stripe-connect-api.service';
 import { THROTTLER_NAMES, THROTTLER_ROUTE_LIMITS } from '../throttler/throttler.config';
 import { CheckoutService } from './checkout.service';
 import { isPlanRenewalEnabled } from './plan-renewal/plan-renewal.cadence';
+import { inProgress, isKeyInUse } from './subscription-errors';
 import { INVITE_CODE_PATTERN } from '../invite-codes/invite-codes.service';
 
 // Allowed URL schemes for redirect URLs. We only accept our own deep-link
@@ -282,6 +283,7 @@ export class CheckoutController {
   }
 
   private mapStripeError(err: unknown): HttpException {
+    if (isKeyInUse(err)) return inProgress(false);
     if (err instanceof HttpException) return err;
     if (err instanceof StripeConnectApiError) {
       const status = err.httpStatus >= 400 && err.httpStatus < 600 ? err.httpStatus : 502;
