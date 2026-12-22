@@ -226,7 +226,9 @@ describe('renewals', () => {
     });
     expect(r.reason).toBe('first_attempt_declined');
     expect(row().status).toBe('pending');
-    expect(row().last_error).toBe('Your card was declined.');
+    // C-690-1 (LS-1316-1 C4): last_error is a decline code, never Stripe's
+    // message; this invented decline has no code, so the fallback.
+    expect(row().last_error).toBe('invoice_payment_failed');
     expect(dunning.recordFailure).not.toHaveBeenCalled();
   });
 });
