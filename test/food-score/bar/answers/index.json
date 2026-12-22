@@ -891,6 +891,34 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:03:13Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/df6a12452c3c97cc.br",
+    "body_encoding": "br",
+    "body_sha256": "df6a12452c3c97ccf2370e17e2466712e7226f2afae8945a675d276857f5a208",
+    "body_bytes": 33241,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:03:08Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/aed3fc01ef10fa06.br",
+    "body_encoding": "br",
+    "body_sha256": "aed3fc01ef10fa065fd4a546ba75ade107e608aa5f473126fa7915b54abfbaa5",
+    "body_bytes": 113991,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20",
@@ -1073,6 +1101,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:29Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/d68de20156b1cf53.br",
+    "body_encoding": "br",
+    "body_sha256": "d68de20156b1cf53a16c53be331d9a956e19be0e1dc6d17d1c892549f8937113",
+    "body_bytes": 313400,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20vanilla%20protein%20shake&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20vanilla%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
@@ -1099,6 +1141,20 @@
     "body_bytes": 73,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:22Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/3719ef1f1d87c362.br",
+    "body_encoding": "br",
+    "body_sha256": "3719ef1f1d87c362a62bbdd324532b6903a6fd0623be55da84d62ddbb46817a7",
+    "body_bytes": 75502,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20": {
@@ -1199,6 +1255,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:45Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/d82aa7135ce29be8.br",
+    "body_encoding": "br",
+    "body_sha256": "d82aa7135ce29be81ddf2a2962e7dbced2938b72b13e9a83413dd95d854f818e",
+    "body_bytes": 382835,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20",
@@ -1211,6 +1281,34 @@
     "body_bytes": 150916,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:52Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/cce8279a1cb63b94.br",
+    "body_encoding": "br",
+    "body_sha256": "cce8279a1cb63b94fe9a5dd1cf33c9974b2dc972a85384211b5d0c4467e15b8f",
+    "body_bytes": 396175,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:58Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/30b14e32ae331595.br",
+    "body_encoding": "br",
+    "body_sha256": "30b14e32ae3315955a441a39dd87b0069f26f53b9693566fe335192d06de5f0f",
+    "body_bytes": 292497,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20cream%20protein%20bar&search_simple=1&action=process&json=1&page_size=20": {

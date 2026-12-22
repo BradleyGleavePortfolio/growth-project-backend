@@ -71,7 +71,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20nutrition%20plan%20vanilla&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20",
@@ -104,7 +104,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20chocolate&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20",
@@ -169,6 +169,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%202%25%20milk&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:43:26Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%202%25%20milk&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:02:33Z"
         }
       ]
     },
@@ -202,6 +207,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20chocolate%20milk&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:43:31Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20chocolate%20milk&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:02:38Z"
         }
       ]
     },
@@ -255,7 +265,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20vanilla%20shake&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20",
@@ -312,7 +322,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
@@ -369,7 +379,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20birthday%20cake%20bar&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20",
@@ -519,6 +529,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cheese%20pizza&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:26Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cheese%20pizza&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:03:02Z"
         }
       ]
     },
@@ -545,7 +560,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20hummus&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20",
@@ -577,7 +592,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cinnamon%20granola&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20",
