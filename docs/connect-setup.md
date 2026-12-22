@@ -89,20 +89,64 @@ points at the same server endpoint as destination 1 of the same Stripe mode,
 `POST /api/v1/webhooks/stripe`, and its own signing secret is
 `STRIPE_CONNECT_WEBHOOK_SECRET` on the server. Its payload format is
 **Snapshot**, never **Thin**, as `docs/stripe-setup.md` section 2.2 says: the
-server reads only snapshot events. The owner takes its signing secret the same
-way as `STRIPE_WEBHOOK_SECRET`: click **Reveal secret** only when
-no one else can see the screen and nothing is recording or sharing it, copy
-the value straight into the `production-secrets` environment secret of the
-same name, then leave the page. Never paste it into
-chat, a PR, a ticket or a command line.
+server reads only snapshot events.
+
+Destination 2 goes live in one order, the same as `docs/stripe-setup.md`
+section 2.2 and section 3 ("Destination 2 goes live", which also says what is
+held back before step 4 and how a missed event is sent again). The owner does
+it now, whatever Stripe mode production holds:
+
+1. Add destination 2 (Connected accounts, **Snapshot**) at
+   <https://dashboard.stripe.com/webhooks>, as `docs/stripe-setup.md` section
+   2.2 lists it.
+2. Save its signing secret as the `production-secrets` environment secret
+   `STRIPE_CONNECT_WEBHOOK_SECRET`
+   (<https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments>,
+   then `production-secrets`, then **Add environment secret**). Take the signing
+   secret this way:
+   - If the page offers a way to copy the secret without showing it, use
+     that and do not click **Reveal secret**.
+   - Only when the page offers no such way (Stripe's guide shows the secret
+     only after **Reveal secret**, or **Click to reveal** on an existing
+     destination's page): first make sure that
+     no one else can see the screen and nothing is recording or sharing it
+     (no screen share, recording or remote session is on), and open the
+     GitHub form for it in another tab (**Add environment secret**, or the
+     pencil next to the name); only then click it.
+   - Copy the value straight into that environment secret, then leave the
+     page.
+   - After saving, copy any plain word so the secret leaves the clipboard.
+     That does not clear Windows clipboard history or a clipboard synced to
+     other devices: if either is on, open Windows **Settings**, **System**,
+     **Clipboard**, and click **Clear** next to "Clear clipboard data".
+   - Never paste it into chat, a PR, a ticket or a command line, or into an
+     email or a document.
+   - If anyone else may have seen the value, or a screen share, recording or
+     remote session was on, treat it as leaked: tell the operator it was seen
+     (never the value) and roll it at once, as step 5 of "Stripe key
+     compromised" in `docs/runbooks/incident-secrets-leak.md` says.
+   - Then tell the operator it is saved.
+3. The operator runs **Fly Env Sync (operator)** the same day: plan, then
+   apply with `deploy_staged=true`. Its line for
+   `STRIPE_CONNECT_WEBHOOK_SECRET` merges only after step 2 (at the live
+   switch, `docs/stripe-setup.md` section 3 "The live switch" says the order).
+4. The operator runs **Fly Deploy** for the `main` head (after the backup):
+   step 3 only restarts the build production already runs, and a build from
+   before PR #1300 refuses destination 2's events with a 400.
+5. The operator opens destination 2's **Event deliveries** tab and checks that
+   new events show Delivered (open one: `200`).
 
 These server values must all come from the same Stripe mode (test or live)
 and are changed together: `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`,
-`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`, during a
-signing-secret rotation `STRIPE_WEBHOOK_SECRET_NEXT`, the coach plan price ids
+`STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`,
+`STRIPE_WEBHOOK_SECRET_NEXT` when it holds a value, the coach plan price ids
 (`STRIPE_PRICE_ID_FITNESS`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`,
 `STRIPE_PRICE_ENTERPRISE`, `STRIPE_PRICE_STAFF_SEAT`) and
 `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` (`docs/stripe-setup.md` section 2.2 step 8).
+One exception: destination 2's live signing secret,
+`STRIPE_CONNECT_WEBHOOK_SECRET`, goes in now, before the live switch, whatever
+Stripe mode production holds (`docs/stripe-setup.md` section 3, "Destination 2
+goes live", says why that is safe).
 
 Stripe usually completes a new connected account's first payout 7 to 14 days
 after its first live payment, so a coach's first payout that has not reached
@@ -131,11 +175,14 @@ neither a setting nor `FLY_APP_NAME` (local runs, tests), the onboarding-link
 routes answer 503 `configuration_missing` as before. One resolver serves the
 boot check and both routes: `src/connect/connect-onboarding-urls.ts`.
 
-### 8. Redeploy and verify
+### 8. Restart and verify (operator)
 
-```bash
-fly deploy --build-arg GIT_SHA=$(git rev-parse HEAD)
-```
+The owner runs no command here. The server checks that Connect is on only
+when it starts, so the operator restarts it the house way: the **Fly Secrets
+Set (operator)** run of the live switch (`docs/stripe-setup.md` section 3)
+restarts it, and otherwise the operator runs the **Fly Deploy** workflow for
+the current `main` head (after the backup, `docs/deploy-runbook.md`). Then the
+operator reads the boot log.
 
 Expected boot log line:
 
@@ -150,7 +197,9 @@ If the platform probe fails, the log instead contains:
   visit https://dashboard.stripe.com/connect/overview and click "Get started".
 ```
 
-## End-to-end smoke (Bradley, in staging)
+## End-to-end smoke (operator only, in staging)
+
+Not an owner step: it uses API calls and a terminal.
 
 1. Create a test coach in staging (via the existing OWNER onboarding
    surface).
