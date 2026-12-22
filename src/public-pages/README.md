@@ -86,6 +86,10 @@ max-age=0`. The personalized variant must not land in a shared
 max-age=300`. Five minutes is short enough that operator-driven
   copy changes propagate quickly and long enough to absorb a viral
   invite link.
+- `/download/ios` and `/download/android` answer 302 to the store, with
+  the same five minutes, once `APP_STORE_URL` or `PLAY_STORE_URL` holds a
+  real listing (`src/common/store-links.ts`). Any other value keeps the
+  page.
 
 ## Throttling
 
@@ -250,8 +254,9 @@ help, download, sign-up, invite, space and pay pages.
   Fly default hostname for QA.
 - When the real App Store / Play Store listings go live, the operator
   flips `APP_STORE_URL` / `PLAY_STORE_URL` on Fly secrets and the
-  invite-landing module starts pointing at the real URLs without a
-  redeploy. The status pages here are kept as the durable fallback.
+  emails and pages start pointing at the real URLs without a new
+  release; the machines restart to read the new values. The status pages
+  here then send older links on to the listings.
 - The HTML is rendered inline (no Nest view engine, no template files)
   on purpose: ship-and-ignore status pages should have zero
   dependencies on framework rendering machinery.
