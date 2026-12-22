@@ -102,7 +102,7 @@ describe('every writer of a meal slot or workout day carries the time', () => {
 
   // Excluded: Roman's approved workout draft has no time, so it writes none,
   // as every day written before this change reads.
-  it("workout days: one plan's day, an MWB program, a library program to many clients", () => {
+  it("workout days: one plan's day, an MWB program, a library program to many clients, a removed day the client finished", () => {
     expect(
       walk(
         /clientWorkoutAssignment\.(?:create|createMany)\((?:\{ data: (\w+) \}\))?/,
@@ -111,6 +111,7 @@ describe('every writer of a meal slot or workout day carries the time', () => {
     ).toEqual([
       'src/ai/gateway/materialisers/assign-workout.materialiser.ts:false',
       'src/workout-builder/program-delivery.service.ts:true',
+      'src/workout-builder/workout-builder.service.ts:true',
       'src/workout-builder/workout-builder.service.ts:true',
       'src/workout-builder/workout-builder.service.ts:true',
     ]);

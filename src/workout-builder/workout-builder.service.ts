@@ -949,7 +949,16 @@ export class WorkoutBuilderService {
     try {
       finished = await this.prisma.$transaction(async (tx) => {
         const row = await tx.clientWorkoutAssignment.create({
-          data: { ...day, client_id: clientId, ...this.finishOf(dto) },
+          data: {
+            id: day.id,
+            client_id: clientId,
+            workout_plan_id: day.workout_plan_id,
+            assigned_by_coach_id: day.assigned_by_coach_id,
+            ai_draft_id: day.ai_draft_id,
+            scheduled_for: day.scheduled_for,
+            scheduled_time: day.scheduled_time,
+            ...this.finishOf(dto),
+          },
         });
         await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id);
         return row;

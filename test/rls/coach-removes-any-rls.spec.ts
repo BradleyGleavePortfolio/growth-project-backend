@@ -414,7 +414,8 @@ if (!DB_URL && process.env.CI === 'true') {
       await remove(K, A, { workout_ids: [second.id] }, key);
       await library.unassignClient(K, m, A);
       const [one, two] = await removals(A);
-      expect([one.actor_id, one.target_id, one.tenant_coach_id]).toEqual([K, A, K]);
+      expect([one.actor_id, one.target_type, one.target_id]).toEqual([K, 'user', A]);
+      expect(one.tenant_coach_id).toBe(K);
       const asked = { key, workout_ids: [second.id] };
       expect(one.metadata).toEqual({ asked, ...took(1), days: [row(second, '17:30')] });
       expect(two.metadata).toEqual({ asked: null, ...took(1, 1), days: [row(third)] });
@@ -523,6 +524,7 @@ if (!DB_URL && process.env.CI === 'true') {
         return { both: Promise.all([first, second]) };
       });
       expect((await both)[kept]).toMatchObject({ removed_workouts: 3 - kept, kept_workouts: kept });
+      expect(drip).toHaveBeenCalledTimes(2);
       const left = await daysOf(A);
       expect(left).toMatchObject([{ id: day.id, post_rpe: 7, snapshot: { plan_name: 'Push' } }]);
     });
