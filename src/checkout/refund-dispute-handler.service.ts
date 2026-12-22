@@ -51,6 +51,12 @@ import { PrismaService } from '../prisma.service';
 import { DunningV2Service } from './dunning-v2/dunning-v2.service';
 import { formatMinor } from './client-billing.money';
 import { disputeOpenedNotice } from './dispute-notice-copy';
+import {
+  DISPUTE_KEEPS_SALE,
+  disputeStatusesAfter,
+  isInquiryStatus,
+  isKnownDisputeStatus,
+} from './dispute-status';
 
 // PR-16 — outer tx forwarded by BillingService.handleEvent through
 // CheckoutWebhookHandlerService.handle. Used to keep cancelPendingForPurchase
@@ -202,14 +208,38 @@ function nextRefundStatus(current: string, incoming: string): string {
 //
 // Dispute webhook flow (charge.dispute.*):
 //   - opened : create ChargeDispute row, flip ClientPurchase.status='disputed'.
-//   - closed (won)            : update ChargeDispute.status='won', clear the
-//                               disputed flag on the purchase.
+//   - closed (won, warning_closed, prevented): the sale is kept. It goes back
+//                               to paid once every dispute and inquiry on it
+//                               closed that way (restoreKeptSale).
 //   - closed (lost)           : update status='lost', apply ledger reversal
 //                               equal to the dispute amount + the matching
 //                               head-coach transfer reversal.
 //   - closed (charge_refunded): the issuer issued a refund — Stripe will
 //                               also fire charge.refunded; we just mirror
 //                               the dispute status.
+//   - a status we do not know : nothing changes, and the log says so.
+//   The list of statuses, and which one is later than which: dispute-status.ts.
+
+/** The fields of Stripe's dispute object this handler reads. */
+interface DisputeEventObject {
+  id?: string;
+  charge?: string | null;
+  status?: string;
+  amount?: number;
+  currency?: string;
+  reason?: string;
+  evidence_details?: { due_by?: number; submission_count?: number };
+  balance_transactions?: Array<{ id?: string; amount?: number; fee?: number }>;
+}
+
+function evidenceDueBy(dispute: DisputeEventObject): Date | null {
+  const due = dispute.evidence_details?.due_by;
+  return typeof due === 'number' ? new Date(due * 1000) : null;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return !!err && typeof err === 'object' && (err as { code?: unknown }).code === 'P2002';
+}
 
 @Injectable()
 export class RefundDisputeHandlerService {
@@ -1730,17 +1760,20 @@ export class RefundDisputeHandlerService {
     purchase: ClientPurchase,
     chargeId: string,
     balanceTransactions: Array<{ amount?: number; fee?: number }> | undefined,
-    disputeId?: string | null,
+    disputeId: string,
+    status: string | undefined,
     noticeEvent: 'dispute_lost' | null = null,
   ): Promise<boolean> {
-    if (!this.settlements || !balanceTransactions) return false;
+    // INQUIRY-CLOSED-BE: an inquiry moves no money. Its empty position must never replace what a
+    // real dispute on the same charge took.
+    if (!this.settlements || !balanceTransactions || isInquiryStatus(status)) return false;
     const outcome = await this.settlements.applyAdjustments({
       purchase,
       charge_id: chargeId,
       dispute: disputeAmountsFrom(balanceTransactions),
       // Read the dispute's current position under the charge lock, so an
       // older event processed late cannot undo a newer outcome.
-      dispute_id: disputeId ?? null,
+      dispute_id: disputeId,
       notice_event: noticeEvent,
     });
     return outcome !== 'legacy' && outcome !== 'no_settlement';
@@ -1894,38 +1927,45 @@ export class RefundDisputeHandlerService {
     // applyHeadCoachReversal issues Stripe HTTP). We open a small inner
     // tx for the entitlement-flip + cancel pair so the two writes
     // commit-or-rollback together.
-    const dispute = event.data.object as {
-      id?: string;
-      charge?: string | null;
-      status?: string;
-      amount?: number;
-      balance_transactions?: Array<{ id: string; amount?: number; fee?: number }>;
-    };
+    const dispute = event.data.object as DisputeEventObject;
     if (!dispute?.id) return { claimed: false };
     const existing = await this.prisma.chargeDispute.findUnique({
       where: { stripe_dispute_id: dispute.id },
     });
-    if (!existing) return { claimed: false };
+    const { status } = dispute;
+    if (!isKnownDisputeStatus(status)) {
+      this.unknownDisputeStatus(dispute.id, status);
+      return existing ? { claimed: true, purchase_id: existing.purchase_id } : { claimed: false };
+    }
+    // Closed before its opening was heard: record it now, so the end is the same in any order.
+    const purchaseId = existing?.purchase_id ?? (await this.recordClosedFirst(dispute));
+    if (!purchaseId) return { claimed: false };
     // B-674-12: the first close is elected by the database (closed_at IS NULL
     // in the UPDATE itself), so overlapping deliveries keep one instant; any
     // other delivery writes status only and reads the elected instant back.
     // Absent fields stay as stored (no write-back from a stale snapshot).
+    // INQUIRY-CLOSED-BE: a row that already heard more keeps it (a late event matches no row), and
+    // a question that became a dispute gets the dispute's own closing time.
     const fields = {
-      status: dispute.status ?? undefined,
+      status,
       balance_transaction_id: dispute.balance_transactions?.[0]?.id ?? undefined,
     };
-    const updated = await this.prisma.chargeDispute
-      .update({
-        where: { stripe_dispute_id: dispute.id, closed_at: null },
-        data: { ...fields, closed_at: new Date() },
-      })
-      .catch((err: unknown) => {
+    const row = { stripe_dispute_id: dispute.id, status: { notIn: disputeStatusesAfter(status) } };
+    const firstClose =
+      status === 'warning_closed'
+        ? { closed_at: null }
+        : { OR: [{ closed_at: null }, { status: 'warning_closed' }] };
+    const write = (args: Prisma.ChargeDisputeUpdateArgs) =>
+      this.prisma.chargeDispute.update(args).catch((err: unknown) => {
         if ((err as { code?: unknown })?.code !== 'P2025') throw err;
-        return this.prisma.chargeDispute.update({
-          where: { stripe_dispute_id: dispute.id },
-          data: fields,
-        });
+        return null;
       });
+    const updated =
+      (await write({
+        where: { ...row, ...firstClose },
+        data: { ...fields, closed_at: new Date() },
+      })) ?? (await write({ where: row, data: fields }));
+    if (!updated) return { claimed: true, purchase_id: purchaseId };
     // S-FEE — converge the settlement to the dispute's final position (won:
     // principal reinstated, the coach is paid back less any fee Stripe kept;
     // lost: the withdrawal stands). Entitlement handling below is unchanged.
@@ -1940,14 +1980,15 @@ export class RefundDisputeHandlerService {
           dispute.charge,
           dispute.balance_transactions,
           dispute.id,
-          dispute.status === 'lost' ? 'dispute_lost' : null,
+          status,
+          status === 'lost' ? 'dispute_lost' : null,
         );
       }
     }
     // On a `lost` outcome, reverse the destination + application_fee
     // ledger slices and reverse any head-coach transfer (legacy charges;
     // a settlement-backed charge was already recovered above).
-    if (dispute.status === 'lost') {
+    if (status === 'lost') {
       const purchase = await this.prisma.clientPurchase.findUnique({
         where: { id: updated.purchase_id },
       });
@@ -1999,46 +2040,112 @@ export class RefundDisputeHandlerService {
           }
         });
       }
-    } else if (dispute.status === 'won') {
-      // Clear the disputed flag so the purchase rejoins the normal feed.
-      // C-680-19 (R-DISPUTE-PAUSE): a recurring plan whose access the dispute
-      // ended stays revoked when the dispute is won; only the coach restart
-      // grants access again (`paid` without access would read as not ended).
-      const purchase = await this.prisma.clientPurchase.findUnique({
-        where: { id: updated.purchase_id },
-      });
-      const pausedPlan = purchase?.billing_type === 'recurring' && !purchase.entitlement_active;
-      if (purchase && purchase.status === 'disputed' && !pausedPlan) {
-        await this.prisma.clientPurchase.update({
-          where: { id: purchase.id },
-          data: { status: 'paid' },
-        });
-      }
+    } else if (DISPUTE_KEEPS_SALE.has(status)) {
+      await this.restoreKeptSale(updated.purchase_id);
     }
     return { claimed: true, purchase_id: updated.purchase_id };
+  }
+
+  /** INQUIRY-CLOSED-BE: the sale this closing belongs to, its dispute row written first. */
+  private async recordClosedFirst(dispute: DisputeEventObject): Promise<string | null> {
+    if (!dispute.id || !dispute.charge) return null;
+    const purchase = await this.resolvePurchaseByCharge(dispute.charge);
+    if (!purchase) return null;
+    const mirror = !(await this.restartedByCoach(dispute.id));
+    try {
+      await this.recordDispute(purchase, dispute.id, dispute.charge, dispute, mirror);
+    } catch (err) {
+      // The opening was recorded in the same moment: that row is the one to close.
+      if (!isUniqueViolation(err)) throw err;
+    }
+    return purchase.id;
+  }
+
+  /**
+   * The first row of a dispute and the sale's 'disputed' mark, in one transaction (A276-F2-P2-3).
+   * Raises P2002 when another delivery recorded this dispute first.
+   */
+  private recordDispute(
+    purchase: ClientPurchase,
+    disputeId: string,
+    chargeId: string,
+    dispute: DisputeEventObject,
+    mirror: boolean,
+  ): Promise<ChargeDispute> {
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.chargeDispute.create({
+        data: {
+          purchase_id: purchase.id,
+          stripe_dispute_id: disputeId,
+          stripe_charge_id: chargeId,
+          amount_cents: typeof dispute.amount === 'number' ? dispute.amount : 0,
+          currency: dispute.currency ?? 'usd',
+          status: dispute.status ?? 'needs_response',
+          reason: dispute.reason ?? null,
+          evidence_due_by: evidenceDueBy(dispute),
+        },
+      });
+      if (mirror) await this.markDisputed(tx, purchase.id);
+      // First heard of when it had closed in our favor: the sale is not held back for it.
+      if (DISPUTE_KEEPS_SALE.has(created.status)) await this.restoreKeptSale(purchase.id, tx);
+      return created;
+    });
+  }
+
+  /**
+   * Mirror the sale's status to 'disputed' in the dispute row's own transaction, so a reader who
+   * sees one sees the other. A refunded or lost sale keeps its end. A sale that is 'disputed'
+   * already is written again on purpose: that takes the row's lock, so a restoreKeptSale running
+   * now waits and then sees this dispute.
+   */
+  private async markDisputed(tx: Prisma.TransactionClient, purchaseId: string): Promise<void> {
+    await tx.clientPurchase.updateMany({
+      where: { id: purchaseId, status: { notIn: ['refunded', 'chargeback_lost'] } },
+      data: { status: 'disputed' },
+    });
+  }
+
+  /**
+   * INQUIRY-CLOSED-BE: the one place a 'disputed' sale becomes paid again. Only when every dispute
+   * and inquiry on it closed in our favor; a refunded or lost sale is not 'disputed' any more, so
+   * it is never opened. The first write changes nothing but takes the row's lock: of two closings
+   * at once, the second one reads both.
+   * C-680-19 (R-DISPUTE-PAUSE): a recurring plan whose access the dispute ended stays revoked;
+   * only the coach restart grants access again (`paid` without access would read as not ended).
+   */
+  private async restoreKeptSale(purchaseId: string, db?: Prisma.TransactionClient): Promise<void> {
+    if (!db) return this.prisma.$transaction((tx) => this.restoreKeptSale(purchaseId, tx));
+    const held = await db.clientPurchase.updateMany({
+      where: { id: purchaseId, status: 'disputed' },
+      data: { status: 'disputed' },
+    });
+    if (held.count === 0) return;
+    const purchase = await db.clientPurchase.findUnique({ where: { id: purchaseId } });
+    if (!purchase || (purchase.billing_type === 'recurring' && !purchase.entitlement_active)) {
+      return;
+    }
+    const disputes = await db.chargeDispute.findMany({ where: { purchase_id: purchaseId } });
+    if (!disputes.every((d) => DISPUTE_KEEPS_SALE.has(d.status))) return;
+    await db.clientPurchase.update({ where: { id: purchaseId }, data: { status: 'paid' } });
+  }
+
+  /** A status Stripe added after this code was written: nothing changes, and the log says so. */
+  private unknownDisputeStatus(disputeId: string, status: string | undefined): void {
+    this.logger.warn(
+      `dispute status not known: ${JSON.stringify(String(status).slice(0, 64))} ` +
+        `dispute=${disputeId}: nothing changed; look at it in Stripe`,
+    );
   }
 
   private async upsertDispute(
     event: { data: { object: Record<string, unknown> } },
     initial: boolean,
   ): Promise<{ claimed: boolean; reason?: string; purchase_id?: string }> {
-    const dispute = event.data.object as {
-      id?: string;
-      charge?: string | null;
-      status?: string;
-      amount?: number;
-      currency?: string;
-      reason?: string;
-      evidence_details?: { due_by?: number; submission_count?: number };
-      balance_transactions?: Array<{ id?: string; amount?: number; fee?: number }>;
-    };
+    const dispute = event.data.object as DisputeEventObject;
     if (!dispute?.id || !dispute.charge) return { claimed: false };
     const purchase = await this.resolvePurchaseByCharge(dispute.charge);
     if (!purchase) return { claimed: false, reason: 'no_matching_purchase' };
-    const dueBy =
-      typeof dispute.evidence_details?.due_by === 'number'
-        ? new Date(dispute.evidence_details.due_by * 1000)
-        : null;
+    const dueBy = evidenceDueBy(dispute);
     // A276 P0-2 / P1-1 (refix) — detect the first observation of this
     // dispute id so we emit the coach alert EXACTLY ONCE under Stripe
     // redelivery.
@@ -2065,9 +2172,9 @@ export class RefundDisputeHandlerService {
     // implementation issued both writes on `this.prisma` so a crash
     // between them could leave a ChargeDispute row without the
     // matching ClientPurchase.status='disputed' until Stripe retried.
-    // We wrap the first-observation branch in a single `$transaction`.
-    // On the race-loser branch (P2002) the in-tx create rolls back
-    // (no orphan write) and we apply the update outside the tx.
+    // We wrap the first-observation branch in a single `$transaction`
+    // (recordDispute). On the race-loser branch (P2002) the in-tx create
+    // rolls back (no orphan write) and we apply the update in its own tx.
     // Capture narrowed values for the closure (TS does not preserve
     // the early-return narrowing across the $transaction lambda).
     const disputeId: string = dispute.id;
@@ -2075,46 +2182,16 @@ export class RefundDisputeHandlerService {
     // D2d: a dispute the plan's coach already restarted the plan over never
     // marks it disputed again (a redelivered or late opening would end the
     // restored access while billing runs).
-    const mirror = initial && !(await this.restartedByCoach(disputeId));
+    const restarted = await this.restartedByCoach(disputeId);
     let isFirstObservation: boolean;
     let row: ChargeDispute;
     try {
-      row = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.chargeDispute.create({
-          data: {
-            purchase_id: purchase.id,
-            stripe_dispute_id: disputeId,
-            stripe_charge_id: chargeId,
-            amount_cents: typeof dispute.amount === 'number' ? dispute.amount : 0,
-            currency: dispute.currency ?? 'usd',
-            status: dispute.status ?? 'needs_response',
-            reason: dispute.reason ?? null,
-            evidence_due_by: dueBy,
-          },
-        });
-        if (mirror) {
-          // Mirror the purchase status to 'disputed' in the same tx so
-          // a reader who sees the dispute row also sees the purchase
-          // marked disputed. WHERE-guarded so re-deliveries are
-          // no-ops (and so an already-refunded purchase isn't dragged
-          // back to 'disputed' by a stale event).
-          await tx.clientPurchase.updateMany({
-            where: {
-              id: purchase.id,
-              status: { notIn: ['disputed', 'refunded'] },
-            },
-            data: { status: 'disputed' },
-          });
-        }
-        return created;
-      });
+      row = await this.recordDispute(purchase, disputeId, chargeId, dispute, initial && !restarted);
       isFirstObservation = true;
     } catch (err) {
       // Prisma raises P2002 on a unique-constraint violation. Anything
       // else (e.g. connection error) we propagate so Stripe retries.
-      if (!err || typeof err !== 'object' || (err as { code?: string }).code !== 'P2002') {
-        throw err;
-      }
+      if (!isUniqueViolation(err)) throw err;
       // Race lost — another delivery wrote first. The in-tx create
       // rolled back automatically. Update the dispute row in-place and
       // skip the alert.
@@ -2126,38 +2203,43 @@ export class RefundDisputeHandlerService {
       // delivery (which sets `initial=false` upstream) and so never
       // mirrored the purchase status. When the `created` event later
       // hits P2002 here, `initial=true` is the only signal we have that
-      // the purchase should be flipped to 'disputed'. The pre-031f57ca
-      // code mirrored unconditionally after the upsert; 031f57ca moved
-      // it into the create-success branch and silently lost this path.
+      // the purchase should be flipped to 'disputed'.
       //
-      // Wrap both writes in a single `$transaction` so a reader who
-      // sees the dispute UPDATE also sees the purchase flip (same
-      // atomicity guarantee the create branch already enforces).
-      // The `notIn: ['disputed', 'refunded']` guard keeps the write
-      // idempotent and preserves the "don't drag an already-refunded
-      // purchase back to disputed" invariant.
+      // INQUIRY-CLOSED-BE: the row is locked first (a write that changes
+      // nothing), so a closing that runs now waits for this answer. A late
+      // or unknown status leaves the row as it is, and an opening heard
+      // after the dispute closed in our favor marks nothing. A question
+      // that closed and comes back as a dispute under the same id is open
+      // again: it marks the sale and gets a closing time of its own.
+      const status = dispute.status ?? 'needs_response';
+      const known = isKnownDisputeStatus(status);
+      if (!known) this.unknownDisputeStatus(disputeId, status);
       row = await this.prisma.$transaction(async (tx) => {
-        const updated = await tx.chargeDispute.update({
-          where: { stripe_dispute_id: disputeId },
-          data: {
-            status: dispute.status ?? 'needs_response',
-            reason: dispute.reason ?? null,
-            evidence_due_by: dueBy ?? undefined,
-            amount_cents: typeof dispute.amount === 'number' ? dispute.amount : undefined,
-          },
-        });
-        if (mirror) {
-          await tx.clientPurchase.updateMany({
-            where: {
-              id: purchase.id,
-              status: { notIn: ['disputed', 'refunded'] },
-            },
-            data: { status: 'disputed' },
-          });
+        const where = { stripe_dispute_id: disputeId };
+        const stored = await tx.chargeDispute.update({ where, data: where });
+        const late = !known || disputeStatusesAfter(status).includes(stored.status);
+        const again = !late && stored.status === 'warning_closed' && status !== 'warning_closed';
+        const current = late
+          ? stored
+          : await tx.chargeDispute.update({
+              where,
+              data: {
+                status,
+                reason: dispute.reason ?? null,
+                evidence_due_by: dueBy ?? undefined,
+                amount_cents: typeof dispute.amount === 'number' ? dispute.amount : undefined,
+                closed_at: again ? null : undefined,
+              },
+            });
+        if ((initial || again) && !restarted && !DISPUTE_KEEPS_SALE.has(current.status)) {
+          await this.markDisputed(tx, purchase.id);
         }
-        return updated;
+        return current;
       });
       isFirstObservation = false;
+      // `prevented` has no closing event at Stripe: an update is all we hear.
+      if (DISPUTE_KEEPS_SALE.has(row.status)) await this.restoreKeptSale(row.purchase_id);
+      if (!known) return { claimed: true, purchase_id: row.purchase_id };
     }
 
     // S-FEE — Stripe debited the platform for the disputed amount + fee
@@ -2177,6 +2259,7 @@ export class RefundDisputeHandlerService {
         dispute.charge,
         dispute.balance_transactions,
         dispute.id,
+        dispute.status,
       );
     } catch (err) {
       adjustmentError = err;
@@ -2202,7 +2285,8 @@ export class RefundDisputeHandlerService {
     //
     // Notifier failures are caught; the dispute row has already
     // committed and we never roll it back on a downstream-signal failure.
-    if (isFirstObservation) {
+    // INQUIRY-CLOSED-BE: one that had closed in our favor asks nothing of the coach.
+    if (isFirstObservation && !DISPUTE_KEEPS_SALE.has(row.status)) {
       try {
         const evidenceDueByISO = dueBy ? dueBy.toISOString() : null;
         // Trim the dispute reason the same way the guest-checkout

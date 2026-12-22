@@ -132,7 +132,10 @@ describe('what each closing status does to a one-time sale', () => {
     ['charge_refunded', 'disputed, out'],
   ])('%s: the sale is %s', async (status, after) => {
     const w = await world();
-    await w.send(['created', 'needs_response']);
+    await w.send([
+      'created',
+      status === 'warning_closed' ? 'warning_needs_response' : 'needs_response',
+    ]);
     expect(await w.look()).toBe('disputed, out');
     await w.send(['closed', status]);
     expect(await w.look()).toBe(after);
