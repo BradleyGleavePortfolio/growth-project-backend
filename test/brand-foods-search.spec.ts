@@ -1011,7 +1011,8 @@ describe('BRAND-FOODS-BE: one log of a list food changes nothing for the others'
     await search(four, 'eggs');
     expect(four.requested).toHaveLength(2);
     const five = await afterOneLog(list, 'usda_1', { catalog: [1, 2, 3, 4, 5].map(egg) });
-    expect(ids(await search(five, 'eggs'))).not.toContain('stored-1');
+    const names = (await search(five, 'eggs')).results.map((row) => row.name);
+    expect(names).toEqual([1, 2, 3, 4, 5].map((i) => `Egg, whole, raw ${i}`));
     expect(five.requested).toHaveLength(0);
   });
 

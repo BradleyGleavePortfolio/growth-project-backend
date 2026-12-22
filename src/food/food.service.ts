@@ -1519,6 +1519,7 @@ export class FoodService implements OnModuleInit {
     const id = brandFoodId(row.source_key);
     if (!id) return null;
     const isOff = id.startsWith('off_');
+    // 'generic' has no density, so an Open Food Facts row gets no cup weight from its category, as when it is live.
     const category = (!isOff && row.category) || 'generic';
     const grams = Number(row.serving_size_grams);
     // The loader writes 100 g for a food whose label serving is missing or unproven, so 100 g is no label serving.
@@ -1542,12 +1543,7 @@ export class FoodService implements OnModuleInit {
       search_aliases: [],
       image_url: null,
       nutrient_basis: 'PER_100G',
-      ...portionFields(
-        row.serving_description,
-        grams,
-        isOff ? null : category,
-        isOff ? null : row.name,
-      ),
+      ...portionFields(row.serving_description, grams, category, row.name),
       basic_food: false,
       ...(label ? { label_serving: true } : {}),
     };
