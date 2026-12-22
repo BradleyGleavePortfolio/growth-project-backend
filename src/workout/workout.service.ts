@@ -40,23 +40,35 @@ type PlanAsk = PlanRef & {
 };
 const ASSIGNMENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const refKey = (r: PlanRef) => `${r.plan_assignment_id}#${r.plan_order}`;
-const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+const isCount = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
 /** The reference a set carries, or null when it is missing or malformed (then the set is saved with no ask). */
-function planRefOf(e: Pick<CreateExerciseSetDto, 'plan_assignment_id' | 'plan_order'>): PlanRef | null {
+function planRefOf(
+  e: Pick<CreateExerciseSetDto, 'plan_assignment_id' | 'plan_order'>,
+): PlanRef | null {
   const { plan_assignment_id: id, plan_order: order } = e;
   if (typeof id !== 'string' || !ASSIGNMENT_ID_PATTERN.test(id) || !isCount(order)) return null;
   return { plan_assignment_id: id, plan_order: order };
 }
 
 /** The ask in one plan row she was shown (a snapshot row or a live plan row), or null when the row is unusable. */
-function askOf(row: unknown, adjustedSets: number | undefined): Omit<PlanAsk, keyof PlanRef> | null {
+function askOf(
+  row: unknown,
+  adjustedSets: number | undefined,
+): Omit<PlanAsk, keyof PlanRef> | null {
   if (!row || typeof row !== 'object') return null;
   const r = row as { sets?: unknown; reps_or_duration_seconds?: unknown; weight_lbs?: unknown };
   const sets = adjustedSets ?? r.sets;
   if (!isCount(sets) || !isCount(r.reps_or_duration_seconds)) return null;
-  const weight = typeof r.weight_lbs === 'number' && Number.isFinite(r.weight_lbs) ? r.weight_lbs : null;
-  return { asked_sets: sets, asked_count: r.reps_or_duration_seconds, asked_unit: unitOf(row), asked_weight_lbs: weight };
+  const weight =
+    typeof r.weight_lbs === 'number' && Number.isFinite(r.weight_lbs) ? r.weight_lbs : null;
+  return {
+    asked_sets: sets,
+    asked_count: r.reps_or_duration_seconds,
+    asked_unit: unitOf(row),
+    asked_weight_lbs: weight,
+  };
 }
 
 /** An ask already stored on a set (read before PUT /workouts/:id deletes and recreates the sets). */
@@ -68,8 +80,15 @@ function storedAskOf(s: {
   asked_unit: PlanExerciseUnit | null;
   asked_weight_lbs: number | null;
 }): PlanAsk | null {
-  const { plan_assignment_id, plan_order, asked_sets, asked_count, asked_unit, asked_weight_lbs } = s;
-  if (plan_assignment_id === null || plan_order === null || asked_sets === null || asked_count === null || asked_unit === null) {
+  const { plan_assignment_id, plan_order, asked_sets, asked_count, asked_unit, asked_weight_lbs } =
+    s;
+  if (
+    plan_assignment_id === null ||
+    plan_order === null ||
+    asked_sets === null ||
+    asked_count === null ||
+    asked_unit === null
+  ) {
     return null;
   }
   return { plan_assignment_id, plan_order, asked_sets, asked_count, asked_unit, asked_weight_lbs };
@@ -152,7 +171,11 @@ export class WorkoutService {
     } catch (err) {
       // Two sends of one key raced past the lookup: the unique (user_id,
       // client_key) index kept one; answer with it.
-      if (key !== undefined && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      if (
+        key !== undefined &&
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
         const stored = await this.findByClientKey(userId, key);
         if (stored) {
           onResend?.();
@@ -215,11 +238,12 @@ export class WorkoutService {
 
     // Group volume by muscle group: sets * reps * weight
     const volumeMap: Record<string, number> = {};
-    sessions.forEach(s => {
-      s.exercises.forEach(e => {
-        const vol = e.sets_completed > 0
-          ? e.weight_per_set.reduce((acc, w, i) => acc + w * (e.reps_per_set[i] || 0), 0)
-          : 0;
+    sessions.forEach((s) => {
+      s.exercises.forEach((e) => {
+        const vol =
+          e.sets_completed > 0
+            ? e.weight_per_set.reduce((acc, w, i) => acc + w * (e.reps_per_set[i] || 0), 0)
+            : 0;
         volumeMap[e.muscle_group] = (volumeMap[e.muscle_group] || 0) + vol;
       });
     });
@@ -252,13 +276,21 @@ export class WorkoutService {
       where: { ...match, workout: { user_id: userId } },
       orderBy: [{ workout: { date: 'asc' } }, { workout: { created_at: 'asc' } }, { id: 'asc' }],
       select: {
-        exercise_name: true, sets_completed: true, reps_per_set: true, weight_per_set: true, rpe: true, asked_unit: true,
+        exercise_name: true,
+        sets_completed: true,
+        reps_per_set: true,
+        weight_per_set: true,
+        rpe: true,
+        asked_unit: true,
         workout: { select: { id: true, date: true, comments } },
       },
     });
     const sessions = rows.map((r) => {
       const { exercise: _name, ...set } = summarizeExerciseSet(r);
-      const coach_comments = r.workout.comments.map((c) => ({ coach_name: c.coach.name, body: c.body }));
+      const coach_comments = r.workout.comments.map((c) => ({
+        coach_name: c.coach.name,
+        body: c.body,
+      }));
       // EXERCISE-HISTORY-UNIT-BE: the unit stored for this row's counts ('reps' | 'seconds'), null when none was (never guessed).
       const unit = r.asked_unit ?? null;
       const top_set = set.top_set && { ...set.top_set, unit };
@@ -268,7 +300,8 @@ export class WorkoutService {
     // Oldest first, so a tie keeps the day the best top set was first lifted.
     let best: Session | null = null;
     for (const s of sessions) if (s.top_set && heavier(s.top_set, best?.top_set)) best = s;
-    const point = (s: Session | null | undefined) => (s ? { date: s.date, top_set: s.top_set } : null);
+    const point = (s: Session | null | undefined) =>
+      s ? { date: s.date, top_set: s.top_set } : null;
     const first = point(sessions[0]);
     return { best: point(best), first, sessions: sessions.reverse().slice(0, HISTORY_SESSIONS) };
   }
@@ -382,7 +415,13 @@ export class WorkoutService {
               exercises: {
                 where: { archived_at: null },
                 orderBy: { order: 'asc' },
-                select: { order: true, sets: true, reps_or_duration_seconds: true, weight_lbs: true, unit: true },
+                select: {
+                  order: true,
+                  sets: true,
+                  reps_or_duration_seconds: true,
+                  weight_lbs: true,
+                  unit: true,
+                },
               },
             },
           },
@@ -396,7 +435,9 @@ export class WorkoutService {
       });
       for (const a of assignments) {
         const rows = visibleAssignmentExercises(a);
-        const adjusted = new Map(romanAdjustedSets(a.adjustment_proposals).map((r) => [r.order, r.sets]));
+        const adjusted = new Map(
+          romanAdjustedSets(a.adjustment_proposals).map((r) => [r.order, r.sets]),
+        );
         for (const ref of fresh) {
           if (ref.plan_assignment_id !== a.id || asks.has(refKey(ref))) continue;
           const row = rows.find((x) => (x as { order?: unknown } | null)?.order === ref.plan_order);
@@ -405,7 +446,7 @@ export class WorkoutService {
         }
       }
     }
-    return refs.map((r) => (r ? asks.get(refKey(r)) ?? null : null));
+    return refs.map((r) => (r ? (asks.get(refKey(r)) ?? null) : null));
   }
 
   async deleteWorkout(userId: string, id: string) {
