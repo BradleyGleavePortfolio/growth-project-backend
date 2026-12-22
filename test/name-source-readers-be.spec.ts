@@ -4,7 +4,9 @@
  * person and reads the words it sends; the same case with a real name is the control.
  */
 import 'reflect-metadata';
+import { AdminPtmService } from '../src/admin/ptm/admin-ptm.service';
 import { DunningV2Service } from '../src/checkout/dunning-v2/dunning-v2.service';
+import { CoachController } from '../src/coach/coach.controller';
 import { CoachService } from '../src/coach/coach.service';
 import { CommandCenterService } from '../src/coach/command-center/command-center.service';
 import { loadHomeDay } from '../src/coach/command-center/coach-home-day';
@@ -16,6 +18,7 @@ import { CommunityCoachInboxRepository } from '../src/community/inbox/community-
 import { CommunityPublicPreviewService } from '../src/community/public-spaces/community-public-preview.service';
 import { EmailService } from '../src/email/email.service';
 import type { EmailTemplateKey } from '../src/email/email.types';
+import { InviteCodesService } from '../src/invite-codes/invite-codes.service';
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
 import { LeaderboardService } from '../src/leaderboard/leaderboard.service';
 import { MessagingService } from '../src/messaging/messaging.service';
@@ -25,6 +28,8 @@ import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { PtmRecomputeService } from '../src/ptm/ptm-recompute.service';
 import { SchedulingAccessService } from '../src/scheduling/scheduling-access.service';
 import { toSessionView } from '../src/scheduling/scheduling-session.view';
+import { SubCoachesService } from '../src/sub-coaches/sub-coaches.service';
+import { ProgramLibraryService } from '../src/workout-builder/program-library.service';
 
 const stub = <T>(v: unknown): T => v as T;
 const AT = new Date('2026-12-20T12:00:00Z');
@@ -411,6 +416,112 @@ describe('NAME-SOURCE-BE, a saved address on GET /me/leaderboard', () => {
   ])('%s', async (_what, name, chosen, shown) => {
     expect(await row(name, chosen)).toEqual([shown]);
   });
+});
+
+// Four lists a coach reads (DECISION 7944450168). Three draw the email under the name. A program's
+// history has no email line and asks "Remove X from this program?", so the email is part of X there.
+describe('NAME-SOURCE-BE, a program history: GET /v1/coach/programs/:programId/assignees', () => {
+  const history = async (...people: Array<{ id: string }>) => {
+    const day = (id: string) => ({ client_id: id, scheduled_for: AT, completed_at: null });
+    const plans = [{ assignments: people.map((p) => day(p.id)) }];
+    const prisma = db({
+      user: {
+        findUnique: async () => ({ id: 'co1', role: 'coach', coach_id: null }),
+        findMany: async () => people,
+      },
+      workoutProgram: {
+        findFirst: async () => ({ id: 'p1' }),
+        findMany: async () => [{ id: 'copy1', created_at: AT, plans }],
+      },
+    });
+    return (await make(ProgramLibraryService, prisma).listAssignees('co1', 'p1')).items;
+  };
+
+  it.each([
+    ['no name', '', `Client (${EMAIL})`],
+    ['only spaces', '  ', `Client (${EMAIL})`],
+    ['the address', EMAIL, `Client (${EMAIL})`],
+    ['a word and an address', `Jo ${EMAIL}`, `Client (${EMAIL})`],
+    ['a real name (as before)', 'Sam Lee', 'Sam Lee'],
+    ['the first part of the address (as before)', 'jo.smith', 'jo.smith'],
+  ])('%s', async (_what, name, shown) => {
+    const at = AT.toISOString();
+    expect(await history(person(name))).toEqual([
+      {
+        ...{ client_id: 'cl1', client_name: shown, copy_program_id: 'copy1' },
+        ...{ start_date: at, end_date: at, workouts: 1, completed: 0 },
+      },
+    ]);
+  });
+
+  it('two people with no name do not read the same', async () => {
+    const other = { id: 'cl2', email: 'ann.lee@example.com' };
+    const rows = await history(person(''), person('', other));
+    expect(pick(rows, 'client_name')).toEqual([`Client (${EMAIL})`, `Client (${other.email})`]);
+  });
+});
+
+/** The latest risk prediction of one client, as the board reads it. */
+const riskOf = (name: string) => {
+  const user = { ...person(name), ptm_signals: [], ptm_outcomes_target: [] };
+  const latest = { user_id: 'cl1', computed_at: AT, risk_score: 0.9, success_score: 0.1 };
+  return make(
+    AdminPtmService,
+    db({
+      ptmPrediction: {
+        groupBy: async () => [{ user_id: 'cl1', _max: { computed_at: AT } }],
+        findMany: async () => [{ ...latest, factors: [], user }],
+      },
+    }),
+  );
+};
+
+const EMAIL_BELOW: Array<[string, (name: string) => Promise<Array<{ name: string }>>]> = [
+  [
+    'the risk board, GET /coach/clients/risk-board',
+    async (name) => {
+      const roster = { riskBoardClientIds: async () => ['cl1'] };
+      const controller = make(CoachController, roster, null, riskOf(name));
+      return (await controller.getCoachRiskBoard(stub({ user: { id: 'co1' } }), {})).data;
+    },
+  ],
+  [
+    "an assistant coach's clients, GET /sub-coaches/:id",
+    async (name) => {
+      const coach = person('Pat Lee', { id: 'sub1', role: 'coach', coach_profile: null });
+      const rows = { findUnique: async () => coach, findMany: async () => [person(name)] };
+      const team = { teamSubCoachAssignment: { findFirst: async () => ({ id: 'a1' }) } };
+      const service = make(SubCoachesService, db({ user: rows, ...team }));
+      return (await service.detail('co1', 'coach', 'sub1')).clients;
+    },
+  ],
+  [
+    'the people who used a code, GET /coach/invite-codes/:id/redeemers',
+    async (name) => {
+      const code = { id: 'inv1', coach_id: 'co1', created_at: AT, accepted_by_user_id: 'cl1' };
+      const prisma = db({ inviteCode: { findUnique: async () => code }, ...users(person(name)) });
+      return make(InviteCodesService, prisma).listRedeemersForCoach('co1', 'inv1');
+    },
+  ],
+];
+
+describe.each(EMAIL_BELOW)('NAME-SOURCE-BE, %s', (_what, read) => {
+  it.each([
+    ['no name', '', 'Client'],
+    ['only spaces', '  ', 'Client'],
+    ['the address', EMAIL, 'Client'],
+    ['a word and an address', `Jo ${EMAIL}`, 'Client'],
+    ['a real name (as before)', 'Sam Lee', 'Sam Lee'],
+    ['the first part of the address (as before)', 'jo.smith', 'jo.smith'],
+  ])('%s, the email stays in its own field', async (_who, name, shown) => {
+    expect(await read(name)).toEqual([expect.objectContaining({ name: shown, email: EMAIL })]);
+  });
+});
+
+it('the rows behind the risk board keep the saved name: the at-risk list reads them too', async () => {
+  const saved = async (name: string) =>
+    pick((await riskOf(name).getRiskBoardForCoach('co1', { clientIds: ['cl1'] })).data, 'name');
+  expect([await saved(''), await saved(EMAIL)]).toEqual([[''], [EMAIL]]);
 });
 
 // The phone has its own words for a coach with no name, so these three send '' as it is. Most of its
