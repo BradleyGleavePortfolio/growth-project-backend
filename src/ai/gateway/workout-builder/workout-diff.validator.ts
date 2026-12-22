@@ -14,15 +14,18 @@ import {
   applyWorkoutDiff,
   patchedRow,
 } from '../materialisers/__shared/workout-diff.applier';
-import { unitOf } from '../../../workout-builder/plan-exercise-fields';
+import { type PlanExerciseUnitValue, unitOf } from '../../../workout-builder/plan-exercise-fields';
 import {
   INJURY_AREA_LABEL,
   InjuryArea,
   MEDICAL_CLAIM_PATTERN,
+  SECONDS_PER_REP,
   TRAINING_BOUNDS as B,
+  builderMayPick,
   contraindicatedAreas,
   stripMedicalClaims,
 } from './training-safety.constants';
+import { setsByMuscle } from './week-limits';
 
 export const QUICK_ACTIONS = [
   'swap_for_injury',
@@ -39,6 +42,8 @@ export interface LibraryExercise {
   category: string;
   muscle: string;
   thumbnail_url: string | null;
+  /** What a set of it counts, for a row of our list. */
+  unit?: PlanExerciseUnitValue;
 }
 export type ChangeKind = 'added' | 'changed' | 'removed' | 'moved' | 'meta';
 export interface ValidatedChange {
@@ -59,6 +64,8 @@ export interface ValidateInput {
   instruction: string;
   screeningFlag: boolean;
   quickAction?: QuickAction;
+  /** The client's saved level: an advanced exercise is picked by itself only for an advanced client. */
+  experience?: string | null;
   /** Program-week context: hard sets per muscle on the week's OTHER days, and the client's weekly cap (plan section 2). */
   weekly?: { otherSetsByMuscle: ReadonlyMap<string, number>; cap: number };
 }
@@ -104,23 +111,11 @@ function boundsError(op: Fields, timed: boolean): string | null {
   return null;
 }
 
-export function setsPerMuscle(
-  snapshot: PlanSnapshot,
-  library: ReadonlyMap<string, LibraryExercise>,
-): Map<string, number> {
-  const per = new Map<string, number>();
-  for (const row of snapshot.exercises) {
-    const ex = library.get(row.exercise_external_id);
-    if (ex && ex.muscle && ex.category !== 'cardio' && ex.category !== 'mobility')
-      per.set(ex.muscle, (per.get(ex.muscle) ?? 0) + row.sets);
-  }
-  return per;
-}
 function maxSetsPerMuscle(
   snapshot: PlanSnapshot,
   library: ReadonlyMap<string, LibraryExercise>,
 ): number {
-  return Math.max(0, ...setsPerMuscle(snapshot, library).values());
+  return Math.max(0, ...setsByMuscle(snapshot, library).values());
 }
 /** True when `next` takes a muscle's program-week total over the cap AND above where the week already was. */
 function overWeeklyCap(
@@ -129,7 +124,7 @@ function overWeeklyCap(
   library: ReadonlyMap<string, LibraryExercise>,
   weekly: NonNullable<ValidateInput['weekly']>,
 ): boolean {
-  const [before, after] = [setsPerMuscle(current, library), setsPerMuscle(next, library)];
+  const [before, after] = [setsByMuscle(current, library), setsByMuscle(next, library)];
   for (const [muscle, sets] of after) {
     const other = weekly.otherSetsByMuscle.get(muscle) ?? 0;
     if (sets + other > weekly.cap && sets > (before.get(muscle) ?? 0)) return true;
@@ -158,6 +153,32 @@ export function coachAskedToInclude(instruction: string, name: string): boolean 
   return false;
 }
 
+/** OWN-LIST-BE: a coach who names an exercise gets it, whatever its level. "muscle-ups" names Muscle Up. */
+export function coachNamed(instruction: string, name: string): boolean {
+  return coachAskedToInclude(instruction.replace(/-/g, ' '), name);
+}
+
+/**
+ * OWN-LIST-BE: a row that is added or swapped in takes the unit of the list when the change does not say one. A timed exercise
+ * never lands in a row of reps; without a number of its own the row's reps become seconds. A row of seconds keeps them.
+ */
+function takeUnit(
+  op: WorkoutDiffOp,
+  before: PlanExerciseSnapshot | null,
+  unit: PlanExerciseUnitValue | undefined,
+): void {
+  if (
+    unit !== 'seconds' ||
+    (op.kind !== 'add_exercise' && op.kind !== 'update_exercise') ||
+    op.unit !== undefined
+  )
+    return;
+  if (unitOf(op.kind === 'update_exercise' && before ? patchedRow(before, op) : op) === 'seconds')
+    return;
+  op.unit = unit;
+  if (before) op.reps_or_duration_seconds ??= before.reps_or_duration_seconds * SECONDS_PER_REP;
+}
+
 /** One change: null = keep (op may be adjusted in place), string = drop with this reason. */
 function checkChange(
   op: WorkoutDiffOp,
@@ -173,6 +194,7 @@ function checkChange(
     return 'Workout names cannot make medical claims.';
   if (op.kind !== 'add_exercise' && op.kind !== 'update_exercise') return null;
   if (op.notes != null) op.notes = stripMedicalClaims(op.notes, B.notesMax) || null;
+  if (swaps) takeUnit(op, before, ex?.unit);
   // FR-1211R1 (LS-1211 B2): check the row the applier will write (the baseline merged with the op) on the unit it will
   // persist. The count is checked whenever the op sets it or the row's unit moves (a unit-only edit changes what it means).
   const after =
@@ -225,6 +247,14 @@ function checkChange(
       return 'Intensity stays the same until medical clearance is confirmed.';
     if (increases && input.quickAction === 'deload')
       return 'A deload does not increase sets, reps or load.';
+  }
+  if (
+    swaps &&
+    ex &&
+    !builderMayPick(ex, input.experience) &&
+    !coachNamed(input.instruction, ex.name)
+  ) {
+    return `${ex.name} is added only when the coach asks for it by name.`;
   }
   // Injury screen: a new or swapped-in exercise, AND more sets / reps / load on an exercise already in the workout.
   if ((swaps || increases) && ex) {

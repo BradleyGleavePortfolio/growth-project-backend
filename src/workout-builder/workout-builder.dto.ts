@@ -77,7 +77,7 @@ export class UpdateWorkoutPlanDto {
 // ─── WorkoutPlanExercise ──────────────────────────────────────────────────────
 
 export class UpsertExerciseRowDto {
-  /** ExerciseDB external catalog id. */
+  /** `seed:<id>` from our exercise list, or an old outside id in a saved workout. */
   @IsString()
   @IsNotEmpty()
   exercise_external_id!: string;

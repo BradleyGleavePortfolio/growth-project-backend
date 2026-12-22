@@ -1,6 +1,6 @@
-// AIB-NAMES-127 — name and muscle for workout rows outside the seed LIBRARY (ExerciseDB ids picked from exercise search).
-// A row stores only its id, so the builder reads the same cached catalog entry the app already loads to show each row's
-// name (ExerciseLibraryService.getExerciseById). No AI provider call. Bounded: at most ROW_CATALOG_MAX distinct ids, one
+// AIB-NAMES-127 — name and muscle for workout rows outside our list (ids picked while search still used ExerciseDB).
+// A row stores only its id, so the builder reads the same answer the app loads to show each row's name
+// (ExerciseLibraryService.getExerciseById); nothing of it is kept. No AI provider call. Bounded: at most ROW_CATALOG_MAX distinct ids, one
 // deadline for all of them, and every field capped. An id that does not resolve stays unknown and the validator flags it.
 import type { Exercise } from '../../../exercise-library/exercise.entity';
 import type { LibraryExercise } from './workout-diff.validator';

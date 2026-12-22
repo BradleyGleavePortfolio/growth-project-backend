@@ -1,7 +1,7 @@
 // B-809-2 — program-week ceiling inputs: hard sets per muscle on the week's OTHER days, and the client's weekly cap (plan
 // section 2). Shared by the generator's validation and the selective-Apply re-check.
 import type { PrismaService } from '../../../prisma.service';
-import { SEED_EXERCISES } from '../../../exercise-library/seed-catalog';
+import { type ListExercise, findSeedById } from '../../../exercise-library/seed-catalog';
 import {
   PlanSnapshot,
   snapshotFromRevisionJson,
@@ -9,24 +9,24 @@ import {
 import { TRAINING_BOUNDS } from './training-safety.constants';
 import type { LibraryExercise } from './workout-diff.validator';
 
-// Same rule as the validator's library: muscle = catalog target; cardio and mobility carry no hard sets.
-const MUSCLE_BY_ID: ReadonlyMap<string, string> = new Map(
-  SEED_EXERCISES.filter((e) => e.bodyPart !== 'cardio' && e.bodyPart !== 'mobility').map((e) => [
-    e.id,
-    e.target,
-  ]),
-);
+const NO_HARD_SETS: readonly string[] = ['cardio', 'mobility'];
+/** "abs" and "core" are one muscle to a coach. */
+const counted = (muscle: string): string => (muscle === 'abs' ? 'core' : muscle);
+
+/** The muscle a row of our list counts for. A full body lift counts for the muscle that does most of it, its first secondary one. */
+export function muscleOfRow(row: ListExercise): string | undefined {
+  if (NO_HARD_SETS.includes(row.bodyPart)) return undefined;
+  return row.target === 'full body' ? row.secondaryMuscles[0] : counted(row.target);
+}
 
 export type WeekRow = { exercise_external_id: string; sets: number };
 
-// AIB-NAMES-127: a row outside the seed catalog counts under its catalog muscle when the builder resolved one.
+// AIB-NAMES-127: a row outside our list counts under its catalog muscle when the builder resolved one.
 function muscleOf(id: string, catalog?: ReadonlyMap<string, LibraryExercise>): string | undefined {
-  const seed = MUSCLE_BY_ID.get(id);
-  if (seed || !catalog) return seed;
-  const ex = catalog.get(id);
-  return ex && ex.muscle && ex.category !== 'cardio' && ex.category !== 'mobility'
-    ? ex.muscle
-    : undefined;
+  const row = findSeedById(id);
+  if (row) return muscleOfRow(row);
+  const ex = catalog?.get(id);
+  return ex?.muscle && !NO_HARD_SETS.includes(ex.category) ? counted(ex.muscle) : undefined;
 }
 
 export function sumSetsByMuscle(

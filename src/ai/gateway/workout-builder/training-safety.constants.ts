@@ -1,4 +1,10 @@
 // B-AIB2-126 — hard training limits, minimum contraindication table and medical-claim filter (plan section 2). Pure data.
+import {
+  type ListExercise,
+  findSeedById,
+  findSeedByName,
+} from '../../../exercise-library/seed-catalog';
+
 export const INJURY_AREAS = [
   'lower_back',
   'upper_back_neck',
@@ -44,58 +50,57 @@ export const INJURY_AREA_LABEL: Record<InjuryArea, string> = {
   other: 'other',
 };
 
-// Movements each area excludes, by seed catalog id or exercise name. `other` never auto-drops (warning chip only).
-export const CONTRAINDICATIONS: Record<
-  Exclude<InjuryArea, 'other'>,
-  { ids: readonly string[]; name: RegExp }
-> = {
-  knee: {
-    ids: [
-      'seed:legs-001',
-      'seed:legs-002',
-      'seed:legs-005',
-      'seed:legs-006',
-      'seed:legs-009',
-      'seed:cardio-004',
-      'seed:cardio-006',
-    ],
-    name: /squat|lunge|leg extension|jump|burpee|plyo/i,
-  },
-  lower_back: {
-    ids: ['seed:pull-010', 'seed:legs-001', 'seed:legs-003'],
-    name: /deadlift|good morning|back squat|sit[- ]?up/i,
-  },
-  shoulder: {
-    ids: ['seed:push-004', 'seed:push-005', 'seed:push-009'],
-    name: /overhead press|shoulder press|military press|upright row|\bdips?\b|behind[- ]the[- ]neck/i,
-  },
-  elbow_wrist: {
-    ids: ['seed:push-008', 'seed:pull-007'],
-    name: /skull ?crusher|barbell curl|wrist extension/i,
-  },
-  hip: {
-    ids: ['seed:legs-001', 'seed:legs-002', 'seed:legs-004'],
-    name: /back squat|front squat|deep squat|leg press/i,
-  },
-  ankle_foot: {
-    ids: ['seed:cardio-001', 'seed:cardio-004', 'seed:cardio-006'],
-    name: /jump|\brun\b|running|sprint|burpee|hop|plyo/i,
-  },
-  upper_back_neck: { ids: [], name: /shrug|overhead carry/i },
+// The areas an exercise loads are on its row in our list (exercise-list.data.ts): one source for both automatic builders. These
+// name rules are the second net, and the only one for an exercise the list does not have. `other` never auto-drops.
+const AREA_NAMES: Record<Exclude<InjuryArea, 'other'>, RegExp> = {
+  knee: /squat|lunge|leg extension|jump|burpee|plyo/i,
+  lower_back: /deadlift|good morning|back squat|sit[- ]?up/i,
+  shoulder:
+    /overhead press|shoulder press|military press|upright row|\bdips?\b|behind[- ]the[- ]neck/i,
+  elbow_wrist: /skull ?crusher|barbell curl|wrist extension/i,
+  hip: /back squat|front squat|deep squat|leg press/i,
+  ankle_foot: /jump|\brun\b|running|sprint|burpee|hop|plyo/i,
+  upper_back_neck: /shrug|overhead carry/i,
 };
+type LoadedArea = Exclude<InjuryArea, 'other'>;
+type NamedExercise = { id: string; name: string };
+
+/** The row of our list an exercise is: by its id, else by its name or another name for it. */
+export function listRowOf(exercise: NamedExercise): ListExercise | null {
+  return findSeedById(exercise.id) ?? findSeedByName(exercise.name);
+}
+
+/** Injury areas (of the client's) whose name rule the exercise meets. */
+export function areasByName(name: string, injuries: readonly InjuryArea[]): LoadedArea[] {
+  return injuries.filter((a): a is LoadedArea => a !== 'other' && AREA_NAMES[a].test(name));
+}
 
 /** Injury areas (of the client's) that the exercise loads. */
 export function contraindicatedAreas(
-  exercise: { id: string; name: string },
+  exercise: NamedExercise,
   injuries: readonly InjuryArea[],
-): InjuryArea[] {
+): LoadedArea[] {
+  const onRow = listRowOf(exercise)?.injury_areas ?? [];
+  const named = areasByName(exercise.name, injuries);
   return injuries.filter(
-    (a) =>
-      a !== 'other' &&
-      (CONTRAINDICATIONS[a].ids.includes(exercise.id) ||
-        CONTRAINDICATIONS[a].name.test(exercise.name)),
+    (a): a is LoadedArea => a !== 'other' && (onRow.includes(a) || named.includes(a)),
   );
 }
+
+/**
+ * Whether an automatic builder may pick the exercise by itself: never a row only a coach picks, and an advanced row only for a
+ * client whose saved level is advanced. A coach may pick any row, and gets any row asked for by name.
+ */
+export function builderMayPick(
+  exercise: NamedExercise,
+  experience: string | null | undefined,
+): boolean {
+  const row = listRowOf(exercise);
+  return !row || (!row.coach_only && (row.level !== 'advanced' || experience === 'advanced'));
+}
+
+/** The number for a set when it turns from reps to seconds and nobody gave one: 3 seconds for a rep. */
+export const SECONDS_PER_REP = 3;
 
 // SAFE 7 deny list: any sentence with one of these is removed from model-written reason / summary / notes.
 export const MEDICAL_CLAIM_PATTERN =

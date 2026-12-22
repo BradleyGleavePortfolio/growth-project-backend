@@ -1625,11 +1625,11 @@ and Sprint B-3 in their own repos.
 
 ### Workout Builder + Exercise Library
 
-`src/exercise-library/` proxies ExerciseDB through a small Nest module
-with an LRU+Redis cache and a 340-line offline seed catalog (push,
-pull, legs, cardio, mobility) that becomes the source when
-`EXERCISEDB_API_KEY` is unset. This means the workout builder is
-functional on day one without an external dependency.
+`src/exercise-library/` serves our own exercise list: 382 rows in rank
+order (calisthenics, compound lifts, single muscles, cardio, mobility)
+in `exercise-list.data.ts`. It is the only list. Search, the automatic
+builders and the weekly set counts all read it, and none of them needs
+an outside service.
 
 `src/workout-builder/` adds three Prisma models — `WorkoutPlan`,
 `WorkoutPlanExercise`, `ClientWorkoutAssignment` — and CRUD + assign
@@ -1715,23 +1715,24 @@ Both are reversible (drop tables in reverse order).
 
 ### Required env vars
 
-- `EXERCISEDB_API_KEY` — optional; without it the seed catalog is
-  used. See `.env.example` for the full set.
+- `EXERCISEDB_API_KEY` — optional; used only to read the name of an old
+  outside exercise id in a saved workout. Search never needs it. See
+  `.env.example` for the full set.
 
 ## Video library v1 — exercise catalog + Mux
 
 `src/exercise-catalog/` and `src/video/` ship the platform's own
 exercise catalog with Mux-hosted demo videos. This lives alongside the
-existing `src/exercise-library/` ExerciseDB proxy:
+existing `src/exercise-library/` list:
 
-- `/exercises/*` — legacy ExerciseDB-backed catalog. Wide, no videos.
-  Used by the workout builder for ad-hoc exercise selection.
+- `/exercises/*` — our own exercise list, in code. Wide, no videos.
+  Used by the workout builder to pick exercises.
 - `/exercise-catalog/*` — canonical, owner-curated catalog. Smaller,
   but each row can carry a Mux HLS playback URL.
 
 We did NOT add a Wger adapter. The original brief mentioned Wger, but
-the repo already has a working ExerciseDB integration with a 50-row
-seed fallback (see Sprint B above) and the mobile app speaks to a
+the repo already has its own exercise list (see Sprint B above) and the
+mobile app speaks to a
 brand-new contract (`/exercise-catalog/*`) anyway. Adding Wger on top
 would be a third overlapping source for the same shape of data with
 no caller. If a coach surface ever wants the much wider Wger inventory
@@ -1787,9 +1788,9 @@ See `.env.example` for the canonical block.
 
 ### Seed
 
-`npm run seed:exercise-catalog` upserts ~50 catalog rows derived from
-`src/exercise-library/seed-catalog.ts` (the same curated list backing
-the legacy ExerciseDB fallback). The seed only manages metadata; Mux
+`npm run seed:exercise-catalog` upserts one catalog row for each row of
+our exercise list (382), read through
+`src/exercise-library/seed-catalog.ts`. The seed only manages metadata; Mux
 state on rows that already have a video is never overwritten.
 
 ### Workout builder enrichment
@@ -2193,17 +2194,17 @@ Two new modules shipped in `feat/phase-11-workout-builder`:
 
 | Module | Path | Purpose |
 |---|---|---|
-| `ExerciseLibraryModule` | `src/exercise-library/` | Proxy + cached gateway to the ExerciseDB RapidAPI catalog |
+| `ExerciseLibraryModule` | `src/exercise-library/` | Our own exercise list: search, and one exercise by id |
 | `WorkoutBuilderModule` | `src/workout-builder/` | CRUD for coach-authored plans, exercise rows, and client assignments |
 
 ### Environment variables
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `EXERCISEDB_API_KEY` | No (feature) | — | RapidAPI subscription key for `exercisedb.p.rapidapi.com`. When unset, the workout builder falls back to the in-process seed catalog (`src/exercise-library/seed-catalog.ts`); routes that require live upstream data return a sanitised 503 (`EXERCISEDB_NOT_CONFIGURED`). |
+| `EXERCISEDB_API_KEY` | No (feature) | — | RapidAPI subscription key for `exercisedb.p.rapidapi.com`. Used only by `GET /exercises/:id` for an old outside id that a saved workout still holds; when unset, that one read returns a sanitised 503 (`EXERCISEDB_NOT_CONFIGURED`). Search never uses it. |
 | `EXERCISEDB_API_HOST` | No | `exercisedb.p.rapidapi.com` | Override RapidAPI host if using a mirror |
 
-**Cache:** When `REDIS_URL` is set the service caches ExerciseDB responses in Redis with a 5-minute TTL. When Redis is absent it falls back to an in-process LRU (max 500 entries, 5-minute TTL). Cache key includes all query parameters.
+**No cache, nothing stored:** the list is in memory. An outside answer for an old id is passed on and forgotten.
 
 ### Exercise Library endpoints
 
@@ -2211,16 +2212,16 @@ All routes require a valid JWT (`Authorization: Bearer <token>`).
 
 ```
 GET /exercises/search
-  ?q=<free-text name>
-  &muscleGroup=<bodyPart>   e.g. chest, back, legs
+  ?q=<typed text>           name, other names, muscle, body part, equipment
+  &muscleGroup=<bodyPart>   e.g. chest, back, upper+legs
   &equipment=<equipment>    e.g. barbell, dumbbell, body+weight
-  &limit=<1-100>            default 20
+  &limit=<1-500>            default 20; 500 answers the whole list
   &cursor=<opaque>          pagination cursor from prior response
 
 Response: { items: Exercise[], nextCursor: string | null, total: number }
 
 GET /exercises/:id
-  Returns a single Exercise by ExerciseDB catalog id.
+  Returns one Exercise: seed:<id> from our list, or an old outside id.
 ```
 
 ### Workout Builder endpoints
@@ -2240,7 +2241,7 @@ PATCH  /assignments/:assignmentId/complete    Client marks assignment complete (
 ### Data models
 
 - **`WorkoutPlan`** — coach_id (FK User), name, type (strength | cardio | mobility), duration_estimate_minutes, archived_at
-- **`WorkoutPlanExercise`** — workout_plan_id, exercise_external_id (ExerciseDB id), order, sets, reps_or_duration_seconds, weight_lbs, rest_seconds, superset_group_id, notes
+- **`WorkoutPlanExercise`** — workout_plan_id, exercise_external_id (`seed:<id>` from our list, or an old ExerciseDB id), order, sets, reps_or_duration_seconds, weight_lbs, rest_seconds, superset_group_id, notes
 - **`ClientWorkoutAssignment`** — workout_plan_id, client_id, assigned_by_coach_id, scheduled_for, completed_at, post_rpe (1–10), post_notes
 
 Migration: `prisma/migrations/20260508000000_add_workout_builder/migration.sql`

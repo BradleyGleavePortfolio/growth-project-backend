@@ -355,11 +355,17 @@ export class CoachAIService {
         injuries,
         coachText: `${input.focus ?? ''} ${input.notes ?? ''}`,
         lastWeightById,
+        experience: workoutCtx?.client?.experience ?? ctx.profile?.workout_experience ?? null,
       });
       const list = (rows: Array<{ name: string; area: string }>) =>
         [...new Set(rows.map((r) => `${r.name} (${r.area.replace(/_/g, ' ')})`))]
           .slice(0, 5)
           .join(', ');
+      const handPicked = [
+        ...new Set(
+          report.handPicked.map((r) => `${r.from} (${r.to ? `now ${r.to}` : 'left out'})`),
+        ),
+      ];
       const notes = [
         result.data.coach_notes ?? '',
         report.removed.length
@@ -367,6 +373,9 @@ export class CoachAIService {
           : '',
         report.kept.length
           ? `Kept at the coach's request despite the client's limitations: ${list(report.kept)}.`
+          : '',
+        handPicked.length
+          ? `Swapped, because only a coach picks these: ${handPicked.slice(0, 5).join(', ')}.`
           : '',
       ];
       result.data.coach_notes = notes.filter(Boolean).join(' ');

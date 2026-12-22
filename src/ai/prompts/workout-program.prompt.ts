@@ -10,6 +10,8 @@ import {
   substitutionGuide,
   toInjuryAreas,
 } from '../gateway/workout-builder/training-substitutions';
+import { listRowOf } from '../gateway/workout-builder/training-safety.constants';
+import { SEED_EXERCISES } from '../../exercise-library/seed-catalog';
 
 // Coach AI v1 — workout program generation prompt.
 //
@@ -59,6 +61,8 @@ export interface WorkoutProgramPayload {
   coach_notes: string;
 }
 
+const ONLY_A_COACH_PICKS = SEED_EXERCISES.filter((e) => e.coach_only).map((e) => e.name);
+
 const SYSTEM = `You are the strength-and-conditioning brain inside The Growth Project.
 You are designing a multi-week training block for ONE specific client. Read
 the CLIENT_CONTEXT block carefully and obey its constraints:
@@ -74,13 +78,18 @@ ABSOLUTE RULES:
 5. If profile.preferred_training_time is set, mention it once in coach_notes so
    the client knows the program was designed with their schedule in mind.
 6. Use exercise_external_id as a stable token (e.g. "barbell-back-squat",
-   "dumbbell-row"). The downstream system maps these to its ExerciseDB catalog.
+   "dumbbell-row") and the common name of the exercise as name. The server
+   finds the exercise in its own list by that name.
 7. Tone: confident, direct, zero fluff. No emoji, no exclamation marks.
 8. Stay inside hard_limits. Set weight_lbs only for exercises in
    WORKOUT_CONTEXT.client.history_6w, never above the limit; otherwise null.
 9. If health_screening is present, keep intensity conservative and tell the
    coach in coach_notes to confirm medical clearance before increasing it.
 10. Never make medical claims (cure, treat, heal, rehab, diagnose, therapy).
+11. Never choose these unless focus or coach_notes asks for them by name:
+   ${ONLY_A_COACH_PICKS.join(', ')}.
+   Choose an advanced exercise (muscle up, snatch, pistol squat) only when
+   profile.workout_experience is advanced. The server swaps any other.
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {
@@ -123,13 +132,18 @@ function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProg
   const o = raw as Record<string, unknown>;
   const exId = String(o.exercise_external_id ?? '').trim();
   if (!exId) throw new Error(`week ${weekIdx} day ${dayIdx}: exercise_external_id required`);
+  const name = String(o.name ?? exId);
   return {
     exercise_external_id: exId,
-    name: String(o.name ?? exId),
+    name,
     order: numberOf(o.order, 'order'),
     sets: numberOf(o.sets, 'sets'),
     reps_or_duration_seconds: numberOf(o.reps_or_duration_seconds, 'reps_or_duration_seconds'),
-    unit: o.unit === 'seconds' ? 'seconds' : 'reps',
+    // OWN-LIST-BE: a row written without a unit takes the unit of our list (a plank is held).
+    unit:
+      o.unit === 'seconds' || o.unit === 'reps'
+        ? o.unit
+        : (listRowOf({ id: exId, name })?.unit ?? 'reps'),
     weight_lbs: o.weight_lbs == null ? null : numberOf(o.weight_lbs, 'weight_lbs'),
     rest_seconds: o.rest_seconds == null ? null : numberOf(o.rest_seconds, 'rest_seconds'),
     superset_group_id: o.superset_group_id == null ? null : String(o.superset_group_id),
@@ -145,7 +159,7 @@ function numberOf(v: unknown, field: string): number {
 
 export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutProgramPayload> = {
   name: 'workout-program',
-  version: 'v4',
+  version: 'v5',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];

@@ -29,6 +29,7 @@ import {
 import {
   InjuryArea,
   TRAINING_BOUNDS,
+  builderMayPick,
   contraindicatedAreas,
   isInjuryArea,
   stripMedicalClaims,
@@ -36,6 +37,7 @@ import {
 import {
   LibraryExercise,
   ValidatedChange,
+  coachNamed,
   validateProposedChanges,
 } from './workout-diff.validator';
 import { WeekRow, loadWeekOtherRows, sumSetsByMuscle, weeklySetsCap } from './week-limits';
@@ -69,6 +71,7 @@ export const LIBRARY: ReadonlyMap<string, LibraryExercise> = new Map(
       category: e.bodyPart,
       muscle: e.target,
       thumbnail_url: e.gifUrl || null,
+      unit: e.unit,
     },
   ]),
 );
@@ -191,7 +194,7 @@ export class WorkoutBuilderAiService {
         message: 'Ask AI is not available yet. Your workouts are unchanged.',
       });
     }
-    // AIB-NAMES-127: rows outside the seed LIBRARY (ExerciseDB ids from search) get their catalog name and muscle, so the
+    // AIB-NAMES-127: rows outside the seed LIBRARY (old ExerciseDB ids in saved workouts) get their catalog name and muscle, so the
     // model, the injury screen and the set caps know them. Seed-only workouts make no read and behave exactly as before.
     const [client, rowCatalog] = await Promise.all([
       input.client_id ? this.loadClientContext(input.client_id) : null,
@@ -211,8 +214,13 @@ export class WorkoutBuilderAiService {
       ...new Set([...(client?.injuries ?? []), ...(input.injury_area ? [input.injury_area] : [])]),
     ];
     const screeningFlag = client?.screening_flag ?? false;
+    // The model is offered only what it may add: nothing that loads an injury area, nothing only a coach picks, and an advanced
+    // exercise only for an advanced client. One the coach names is offered at any level.
+    const experience = client?.experience ?? null;
     const promptLibrary = [...LIBRARY.values()].filter(
-      (e) => contraindicatedAreas(e, injuries).length === 0,
+      (e) =>
+        contraindicatedAreas(e, injuries).length === 0 &&
+        (builderMayPick(e, experience) || coachNamed(input.instruction, e.name)),
     );
     const explain = input.quick_action === 'explain';
     const promptClient = client
@@ -226,8 +234,8 @@ export class WorkoutBuilderAiService {
       library: promptLibrary,
       client: promptClient,
     });
-    // AIB-INJ-128: a seed row the injury filter keeps out of LIBRARY (a squat for a knee) still reaches the model by name and
-    // muscle; LIBRARY (what the model may add) stays filtered. No injury: nothing is filtered and the user turn is unchanged.
+    // AIB-INJ-128: a seed row the filter keeps out of LIBRARY (a squat for a knee) still reaches the model by name and muscle;
+    // LIBRARY (what the model may add) stays filtered.
     const offered = new Set(promptLibrary.map((e) => e.id));
     const hidden = baseline.exercises.flatMap(({ exercise_external_id: id }) => {
       const e = LIBRARY.get(id);
@@ -293,6 +301,7 @@ export class WorkoutBuilderAiService {
               instruction: input.instruction,
               screeningFlag,
               quickAction: input.quick_action,
+              experience,
               weekly: weekOther
                 ? { otherSetsByMuscle: weekOther, cap: weeklySetsCap(client) }
                 : undefined,

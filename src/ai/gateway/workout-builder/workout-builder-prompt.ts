@@ -59,8 +59,11 @@ export function buildWorkoutBuilderSystemPrompt(args: {
         'The client flagged a health screening question: do not increase sets, reps or load.',
       );
   }
+  const library = args.library.map((e) =>
+    [e.id, e.name, e.category, e.muscle, ...(e.unit === 'seconds' ? ['seconds'] : [])].join(' | '),
+  );
   lines.push(
-    `LIBRARY (id | name | category | muscle): ${args.library.map((e) => `${e.id} | ${e.name} | ${e.category} | ${e.muscle}`).join('; ')}`,
+    `LIBRARY (id | name | category | muscle, then seconds for one that is timed): ${library.join('; ')}`,
   );
   return lines.join('\n');
 }
