@@ -84,8 +84,10 @@ email address or the part before the at sign (NAME-SOURCE-BE, one rule in
 account, and an email sign-up finished at the first sign-in, save the name the
 provider or the form gave, trimmed, or `""`. A returning Google or Apple
 sign-in that brings a real name saves it once over a missing one, and never
-over a real one. Every reader of `User.name` needs words for `""`: use
-`personName(name, words)`, or `memberName` in the community.
+over a real one. A person who still has none is asked once by the phone:
+`PATCH /users/me/name` (`src/users/README.md`). Every reader of `User.name`
+needs words for `""`: use `personName(name, words)`, or `memberName` in the
+community.
 
 - `/auth/google` answers `access_token` (the caller's own Supabase session
   token, echoed back); `/auth/apple` answers a new Supabase session
@@ -173,7 +175,8 @@ gates pass. Deleted accounts never produce a signal.
   `/auth/*`, `/me/onboarding`, `/me/ai-consent`, `/consent/*`, `/profile`
   (where the app saves the answer), account deletion, data export and
   `PATCH /users/me/push-token` (the one server call sign-out makes, FIXAGE2
-  R5; the rest of `/users` stays gated). A payment-locked client may make the
+  R5) and `PATCH /users/me/name` (the name can be asked right after sign-up,
+  NAME-ASK-BE); the rest of `/users` stays gated. A payment-locked client may make the
   age step's one save, `PUT /profile` with only `date_of_birth`, through
   `DunningLockoutGuard` (FIXAGE2 R8; `test/age-gate-dunning-chain.spec.ts`).
   Coaches, sub-coaches and owners are never asked. The guard reads only the
@@ -374,7 +377,7 @@ Google`.
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `test/auth.service.spec.ts`                | Signup, login, Google linkage, role selection, invite-code redemption (happy path + races + revoked/expired)                                                                                                                                                                                                       |
 | `test/auth-guard-deletion-lockout.spec.ts` | GDPR lifecycle gate: scheduled-for-deletion lockout, scrubbed-user lockout, healthy users pass through                                                                                                                                                                                                             |
-| `test/auth-guard-age-gate.spec.ts`         | AGEGATE16: every way a client account is made is refused until a date of birth of 16 or older is on file; confirmed clients, coaches and owners unchanged; opted-out routes answer; sign-out's push-token clear answers and the rest of `/users` stays refused (FIXAGE2 R5); only the caller's own profile is read |
+| `test/auth-guard-age-gate.spec.ts`         | AGEGATE16: every way a client account is made is refused until a date of birth of 16 or older is on file; confirmed clients, coaches and owners unchanged; opted-out routes answer; sign-out's push-token clear and `me/name` answer, the rest of `/users` not (FIXAGE2 R5); only the caller's own profile is read |
 | `test/age-gate-dunning-chain.spec.ts`      | FIXAGE2 R8: the real age gate then the real payment lock for a locked client not yet 16+-confirmed: the date-of-birth-only save passes, every other profile write stays locked, recovery opens once confirmed                                                                                                      |
 | `test/ptm-app-open-dedup.spec.ts`          | app_open emit on first request, 4-hour dedup window, re-emit after window expiry, no emit for deleted users, overflow pruning                                                                                                                                                                                      |
 

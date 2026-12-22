@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/auth.guard';
+import { AuthService } from '../auth/auth.service';
 import { RecentAuthGuard } from '../auth/recent-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import type { AuditableRequest, AuthedRequest } from '../auth/auth-request';
@@ -21,6 +22,7 @@ import { AccountService } from './account.service';
 import { AccountDeletionService } from '../account-deletion/account-deletion.service';
 import type { UserPreferencesDto } from './preferences.dto';
 import { AllowDeletionScheduled } from '../common/decorators/allow-deletion-scheduled.decorator';
+import { SetMyNameDto } from './dto/set-my-name.dto';
 import { UpdatePushTokenDto } from './dto/update-push-token.dto';
 import { AllowBeforeAgeConfirmed } from '../auth/client-age';
 
@@ -36,6 +38,7 @@ export class UsersController {
     private preferencesService: PreferencesService,
     private accountService: AccountService,
     private readonly accountDeletionService: AccountDeletionService,
+    private readonly authService: AuthService,
   ) {}
 
   @ApiOperation({
@@ -57,6 +60,27 @@ export class UsersController {
   @Patch('me/preferences')
   patchPreferences(@Request() req: AuthedRequest, @Body() body: Partial<UserPreferencesDto>) {
     return this.preferencesService.patchPreferences(req.user.id, body);
+  }
+
+  @ApiOperation({
+    summary: 'Save the name of a person who has none',
+    description:
+      'Fills a missing name once and answers the GET /auth/me body. The same name again is a 200. ' +
+      'A real name is never replaced.',
+  })
+  @ApiResponse({ status: 200, description: 'The GET /auth/me body, with the saved name.' })
+  @ApiResponse({
+    status: 400,
+    description: 'name_is_address: an email address, or no code: a validation error.',
+  })
+  @ApiResponse({ status: 409, description: 'name_already_set: a real name is saved.' })
+  // NAME-ASK-BE: open before the age step, which is inside the setup questions,
+  // so the phone can ask a new Google or Apple sign-up for the name first.
+  @AllowBeforeAgeConfirmed()
+  @Patch('me/name')
+  async setMyName(@Request() req: AuthedRequest, @Body() dto: SetMyNameDto) {
+    await this.usersService.fillMissingName(req.user.id, dto.name);
+    return this.authService.getMe(req.user.id);
   }
 
   @ApiOperation({
@@ -155,7 +179,7 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Token updated.' })
   @ApiResponse({ status: 400, description: 'Validation error.' })
   // FIXAGE2 R5: sign-out clears this phone's push token first, so a client
-  // the age gate refuses can still sign out. The rest of /users stays gated.
+  // the age gate refuses can still sign out. Only this and me/name are open.
   @AllowBeforeAgeConfirmed()
   @Patch('me/push-token')
   async updatePushToken(@Request() req: AuthedRequest, @Body() dto: UpdatePushTokenDto) {
