@@ -62,7 +62,6 @@ describe('PERM-W5: the Privacy Policy names OpenAI for the photo check', () => {
       'Apple and Google',
       'Apple Health (iPhone) and Health Connect (Android)',
       'USDA FoodData Central and Open Food Facts',
-      'Unsplash',
     ]);
   });
 
