@@ -20,6 +20,7 @@ import { CheckoutWebhookHandlerService } from '../src/checkout/checkout-webhook-
 import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
 import { PayoutReadinessService } from '../src/connect/fees/payout-readiness.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
+import { notificationTableFrom } from './support/notification-table';
 
 type Row = Record<string, unknown>;
 
@@ -88,6 +89,10 @@ function makePrisma() {
 
 function wire(prisma: ReturnType<typeof makePrisma>) {
   const notifications = { createNotification: jest.fn(async () => undefined) };
+  // The alert rows NotificationsService writes, read back by the handler.
+  (prisma as Record<string, unknown>).notification = notificationTableFrom(
+    notifications.createNotification,
+  );
   // The production chain, built from the real classes: the checkout webhook
   // handler delegates payout.* to the refund/dispute handler, which writes the
   // payout mirror through the real PayoutReadinessService.
