@@ -440,7 +440,7 @@ export class GuestCheckoutService {
       sellingCoachId: pkg.coach.id,
       email: normalisedEmail,
       buyerToken: dto.buyer_token,
-      oneTimePackageId: isRecurringPackage(pkg) ? undefined : pkg.id,
+      package: { id: pkg.id, repeats: isRecurringPackage(pkg) },
     });
 
     // R47 / Audit #6 P0-5 — validate the optional landing_page_id query
