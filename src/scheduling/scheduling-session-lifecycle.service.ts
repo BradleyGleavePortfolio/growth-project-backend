@@ -273,6 +273,7 @@ export class SchedulingSessionLifecycleService {
       await this.bookingEmitter.emitRequested({
         coachUserId: dto.coach_id,
         clientDisplayName: await this.resolveDisplayName(actor.id),
+        otherUserId: actor.id,
         sessionId: created.id,
         sessionTypeName: type.name,
         requestedAt: created.created_at,
@@ -295,6 +296,7 @@ export class SchedulingSessionLifecycleService {
     await this.bookingEmitter.emitConfirmed({
       clientUserId: actor.id,
       coachDisplayName: coachName,
+      otherUserId: dto.coach_id,
       sessionId: created.id,
       sessionTypeName: type.name,
       scheduledAt: provisioned.start_at,
@@ -303,6 +305,7 @@ export class SchedulingSessionLifecycleService {
     await this.bookingEmitter.emitBooked({
       coachUserId: dto.coach_id,
       clientDisplayName: clientName,
+      otherUserId: actor.id,
       sessionId: created.id,
       sessionTypeName: type.name,
       scheduledAt: provisioned.start_at,
@@ -343,6 +346,7 @@ export class SchedulingSessionLifecycleService {
       await this.bookingEmitter.emitConfirmed({
         clientUserId: provisioned.client_id,
         coachDisplayName: await this.resolveDisplayName(provisioned.coach_id),
+        otherUserId: provisioned.coach_id,
         sessionId,
         sessionTypeName: typeName,
         scheduledAt: provisioned.start_at,
@@ -381,6 +385,7 @@ export class SchedulingSessionLifecycleService {
       await this.bookingEmitter.emitDeclined({
         clientUserId: updated.client_id,
         coachDisplayName: await this.resolveDisplayName(updated.coach_id),
+        otherUserId: updated.coach_id,
         sessionId,
         sessionTypeName: await this.resolveTypeName(updated.session_type_id),
         requestedAt: updated.created_at,
@@ -561,6 +566,7 @@ export class SchedulingSessionLifecycleService {
         await this.bookingEmitter.emitMoveRequested({
           coachUserId: existing.coach_id,
           clientDisplayName: actorName,
+          otherUserId: actor.id,
           sessionId,
           sessionTypeName: result.typeName,
           oldScheduledAt: existing.start_at,
@@ -572,6 +578,7 @@ export class SchedulingSessionLifecycleService {
           recipientUserId: existing.coach_id,
           recipientRole: 'coach',
           reschedulerDisplayName: actorName,
+          otherUserId: actor.id,
           sessionId,
           sessionTypeName: result.typeName,
           oldScheduledAt: existing.start_at,
@@ -584,6 +591,7 @@ export class SchedulingSessionLifecycleService {
         recipientUserId: existing.client_id,
         recipientRole: 'client',
         reschedulerDisplayName: actorName,
+        otherUserId: actor.id,
         sessionId,
         sessionTypeName: result.typeName,
         oldScheduledAt: existing.start_at,
@@ -638,6 +646,7 @@ export class SchedulingSessionLifecycleService {
         recipientUserId: recipientId,
         recipientRole: actorIsCoachSide ? 'client' : 'coach',
         cancellingPartyDisplayName: await this.resolveDisplayName(actor.id),
+        otherUserId: actor.id,
         sessionId,
         sessionTypeName: await this.resolveTypeName(updated.session_type_id),
         scheduledAt: updated.start_at,
@@ -818,6 +827,7 @@ export class SchedulingSessionLifecycleService {
       await this.bookingEmitter.emitLinkReady({
         clientUserId: existing.client_id,
         coachDisplayName: await this.resolveDisplayName(existing.coach_id),
+        otherUserId: existing.coach_id,
         sessionId,
         sessionTypeName: await this.resolveTypeName(existing.session_type_id),
         scheduledAt: updated.start_at,
@@ -1063,6 +1073,7 @@ export class SchedulingSessionLifecycleService {
     await this.bookingEmitter.emitLinkNeeded({
       coachUserId: session.coach_id,
       clientDisplayName: clientName,
+      otherUserId: session.client_id,
       sessionId: session.id,
       sessionTypeName: typeName,
       scheduledAt: session.start_at,

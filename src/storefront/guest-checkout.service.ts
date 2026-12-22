@@ -16,6 +16,7 @@ import {
   type StripeSubscriptionCheckoutObject,
 } from '../connect/stripe-connect-api.service';
 import { SupabaseService } from '../supabase/supabase.service';
+import { appDownloadUrl } from '../common/store-links';
 import {
   DestinationAccountMissingError,
   SupabaseCreateUserError,
@@ -31,7 +32,7 @@ import { ConnectPreflightService } from './connect-preflight.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { HELD_FOR_REFUND_EVENT } from '../notifications/current-coach-inbox';
-import { CheckoutService, chargeQuote } from '../checkout/checkout.service';
+import { CheckoutService, chargeQuote, isRecurringPackage } from '../checkout/checkout.service';
 import { disputeOpenedNotice } from '../checkout/dispute-notice-copy';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
@@ -439,6 +440,7 @@ export class GuestCheckoutService {
       sellingCoachId: pkg.coach.id,
       email: normalisedEmail,
       buyerToken: dto.buyer_token,
+      oneTimePackageId: isRecurringPackage(pkg) ? undefined : pkg.id,
     });
 
     // R47 / Audit #6 P0-5 — validate the optional landing_page_id query
@@ -2917,11 +2919,8 @@ ${lines}</body></html>`,
 
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
     const packageName = checkout.package.name;
-    const appStoreUrl =
-      this.config.get<string>('APP_STORE_URL') ?? 'https://apps.apple.com/app/id6765847915';
-    const playStoreUrl =
-      this.config.get<string>('PLAY_STORE_URL') ??
-      'https://play.google.com/store/apps/details?id=com.growthproject.app';
+    const appStoreUrl = appDownloadUrl('ios', this.config.get<string>('APP_STORE_URL'));
+    const playStoreUrl = appDownloadUrl('android', this.config.get<string>('PLAY_STORE_URL'));
 
     // GUEST-ELIGIBILITY (owner #170-2, A6.0-170: approved) — a new buyer's
     // post-checkout confirm email: confirming the email finishes the account.
