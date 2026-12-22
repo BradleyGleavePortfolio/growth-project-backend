@@ -97,8 +97,9 @@ export const COMMUNITY_VISIBILITY_TEXT =
 // and no way to leave such a space. An author's delete hides a post, a group message and a
 // photo's caption (softDelete, softDeleteImage) and keeps the words until the account deletion
 // (account-deletion.manifest.ts); it erases the photo and recording files and the shared win.
+// A message deleted in the coaching chat loses its words at once (message-actions.service.ts).
 export const COMMUNITY_DELETE_TEXT =
-  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until your account is deleted. The pictures, voice recordings and shared wins you delete are erased.';
+  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased, and so are the words of a message you delete in a coaching chat.';
 // The review queue (community-moderation.service.ts listFlagged): the coach and the TGP team;
 // in a public space also the coach and team who run it (listForRuleDReader).
 export const COMMUNITY_REPORT_TEXT =
@@ -264,7 +265,7 @@ function privacyContent(): TrustPageContent {
         heading: 'What we collect',
         paragraphs: ['Depending on how you use TGP, we collect:'],
         bullets: [
-          'Account and contact details — your name, email address (an Apple private relay address if you choose Hide My Email with Sign in with Apple), optional phone number, account role (client or coach), the invite code you used and the coach you are connected to. Passwords are handled by our authentication provider and are never stored in plain text.',
+          'Account and contact details — your name, email address (an Apple private relay address if you choose Hide My Email with Sign in with Apple), phone number (optional, except when you buy on the web), account role (client or coach), the invite code you used and the coach you are connected to. Passwords are handled by our authentication provider and are never stored in plain text.',
           'Identifiers — your TGP account ID, sign-in identifiers from Supabase, Apple or Google, and your device’s push-notification token.',
           'Consultation answers — your goal and why it matters, the sex used for nutrition formulas, date of birth, height, weight and goal weight, activity level, sleep, training experience and preferences, injuries, session length, training days and time, where you train and your equipment, how you eat, foods you avoid, meals per day, tracking history and what gets in the way, and your answers to the readiness questions (heart condition, chest pain, dizziness, bone or joint problems, medication, pregnancy or another reason) with any notes you add. We also store what we work out from them: your calorie and macro targets and the training plan you are assigned. Earlier versions of your answers are kept while your account exists.',
           'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries. From these, from when your coach last wrote to you and from how you use the app we also work out a score that helps your coach see who may need a check-in.',
@@ -274,8 +275,11 @@ function privacyContent(): TrustPageContent {
           'Community photos — the photos you post in a community space, and their captions.',
           'Roman conversations — what you write to Roman and Roman’s replies.',
           'Roman’s notes and summaries — short notes Roman keeps about your training, preferences and circumstances, from your Roman chats and from everything you log or connect in the app, as part of the Roman permission (see “Roman and AI” below).',
-          // The nightly score: src/coach/coach-effectiveness.service.ts (four parts).
-          'If you coach — the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish and message with you, and from how their own score, described above, changes. The app does not show it; the TGP team can see it, and you can ask us for yours.',
+          // The nightly score: src/coach/coach-effectiveness.service.ts (three parts).
+          // The setup answers: src/coach/consultation. Name and business name stand on the
+          // invite page (src/invite-landing), name, photo and bio on the package's web page
+          // (src/storefront/pay-page.html.ts).
+          'If you coach — your answers to the coach setup questions, such as your business name, bio and specialties (anyone with your invite link or a link to one of your packages can see your name, photo, business name and bio); the email addresses of people you invite, so we can send the invitation and check that the right person uses it; and the videos and PDF files you upload for your clients. We also work out a score each night from how your clients stay, finish their first 90 days and message with you. The app does not show it; the TGP team can see it, and you can ask us for yours.',
           'Payments — card details are entered into Stripe’s checkout and are collected by Stripe. We receive and store payment status, amounts, currency, the package or subscription purchased, refunds, invoices, billing email, and your card brand, last four digits and expiry month. For coaches we also store Stripe payout status and amounts, the bank name and last four digits of the payout account, and AI-credit balances and spending. We never receive or store full card or bank account numbers.',
           'Support — emails you send us.',
           'Device, usage and diagnostic data — IP address, browser or device type, app version, request times and security logs; product analytics events and screen views linked to your account ID, with an approximate location (country, region, city, postal area, time zone and the rough coordinates of that area) that PostHog, the analytics provider, works out from the IP address of the device that sends them; and crash and performance reports linked to your account ID, with no name or email address attached. The analytics events include when you open or start a checkout and, for coaches, invoice amounts.',
@@ -325,8 +329,8 @@ function privacyContent(): TrustPageContent {
           LEADERBOARD_VISIBILITY_TEXT,
           'Roman conversations are not visible to your coach, assistant coaches or any coach-facing screen. They are stored securely; TGP staff can access them only for support, safety and debugging. One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety reply, your coach sees the message that prompted it, so they can check in with you.' +
             crisisToldText(),
-          // src/landing-pages/crm: the coach's own HubSpot, Mailchimp or similar.
-          'Details you leave on a coach’s web page go to that coach, and to a customer tool the coach has connected, such as HubSpot or Mailchimp.',
+          // src/landing-pages (CoachLandingLead), and crm: the coach's own HubSpot, Mailchimp or similar.
+          'We keep the details you leave on a coach’s web page. They go to that coach, and to a customer tool the coach has connected, such as HubSpot or Mailchimp.',
           'TGP staff, only when needed to provide support, keep people safe, fix problems, secure the service or meet a legal duty.',
           'The service providers listed below, only to run the service for us.',
         ],
@@ -392,6 +396,8 @@ function privacyContent(): TrustPageContent {
           'Roman’s summary of a coach’s methods — kept with the head coach’s account until that account is deleted.',
           'Food search results — 24 hours in our cache.',
           'Payment, invoice and tax records — as long as the law requires.',
+          // guest-checkout.service.ts PII_RETENTION_MS, guest-checkout-pii-scrub.service.ts.
+          'Details from a web purchase you did not finish — up to 13 months.',
           'Security and audit logs — as long as needed to protect the service and meet legal duties.',
           'Backups — database backups and copies are never kept more than six months after a confirmed deletion request. Copies of the database made before an update to the service are deleted 30 days after the update is verified, and never kept beyond 90 days.',
           'Error reports in Sentry — 90 days.',
@@ -445,7 +451,7 @@ function privacyContent(): TrustPageContent {
         ],
         paragraphs: [],
         closing: [
-          `To exercise any right, email ${SUPPORT_EMAIL} from the address on your account. We may ask you to confirm your identity, we never require you to create a new account, and we respond within 30 days. Where privacy laws give you more rights (for example in Washington, California, the UK or the EEA), we honour them. If we decline a request you can appeal, as described in the Consumer Health Data Privacy Policy.`,
+          `To exercise any right, email ${SUPPORT_EMAIL} from the address on your account. No account? If a coach invited you, or you left details on a coach’s web page, email us from that address. We may ask you to confirm your identity, we never require you to create a new account, and we respond within 30 days. Where privacy laws give you more rights (for example in Washington, California, the UK or the EEA), we honour them. If we decline a request you can appeal, as described in the Consumer Health Data Privacy Policy.`,
         ],
       },
       {

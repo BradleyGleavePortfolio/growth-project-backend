@@ -31,18 +31,22 @@ gameable leaderboard.
 | OWNER endpoints | `GET /admin/coach-effectiveness`, `GET /admin/coach-effectiveness/:coachId` |
 | Migration       | `prisma/migrations/20260506030000_add_coach_signals/migration.sql`          |
 
-### Algorithm (basis `v1`)
+### Algorithm (basis `v2`)
 
-The score is a weighted composition of four normalized components:
+The score is a weighted composition of three normalized components:
 
 | Component    | Weight | Source                                                                                                                                               |
 | ------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `completion` | 0.30   | `ClientOutcome.outcome_type='completed_90day'` over the trailing 120 days, divided by clients enrolled in the same window.                           |
-| `risk_delta` | 0.25   | Average reduction in PTM `risk_score` over each client's first 60 days, normalized via `(delta + 1) / 2` to map `[-1, +1] → [0, 1]`.                 |
-| `retention`  | 0.25   | Clients still active 60+ days after assignment, divided by clients assigned in trailing 90 days who have crossed the 60-day horizon.                 |
-| `engagement` | 0.20   | Per-client `CoachMessage` rate over the trailing 28 days, capped at `5 messages / week / client` so a single noisy thread cannot dominate the score. |
+| `completion` | 0.40   | `ClientOutcome.outcome_type='completed_90day'` over the trailing 120 days, divided by clients enrolled in the same window.                           |
+| `retention`  | 0.33   | Clients still active 60+ days after assignment, divided by clients assigned in trailing 90 days who have crossed the 60-day horizon.                 |
+| `engagement` | 0.27   | Per-client `CoachMessage` rate over the trailing 28 days, capped at `5 messages / week / client` so a single noisy thread cannot dominate the score. |
 
 `score = clamp(sum(weighted_contributions) * 100, 0, 100)`.
+
+A client's own score, check-ins or readings never count here: the health page
+says they serve the client's own coaching only. Rows with basis `v1` (four
+components, one of them `risk_delta`, the change in the clients' own scores)
+stay as they were written.
 
 The full breakdown is persisted in `CoachEffectivenessScore.factors`:
 
@@ -53,22 +57,15 @@ The full breakdown is persisted in `CoachEffectivenessScore.factors`:
       "key": "completion",
       "label": "...",
       "observed": 0.8,
-      "contribution": 0.24,
+      "contribution": 0.32,
       "sample_size": 5,
     },
-    {
-      "key": "risk_delta",
-      "label": "...",
-      "observed": 0.5,
-      "contribution": 0.1875,
-      "sample_size": 5,
-    },
-    { "key": "retention", "label": "...", "observed": 1.0, "contribution": 0.25, "sample_size": 5 },
+    { "key": "retention", "label": "...", "observed": 1.0, "contribution": 0.33, "sample_size": 5 },
     {
       "key": "engagement",
       "label": "...",
       "observed": 3.0,
-      "contribution": 0.12,
+      "contribution": 0.162,
       "sample_size": 5,
     },
   ],
@@ -92,8 +89,7 @@ The full breakdown is persisted in `CoachEffectivenessScore.factors`:
 - 04:00 UTC — PTM recompute (`PtmScheduler`)
 - 05:00 UTC — Coach Effectiveness recompute (this scheduler)
 
-The 1-hour spacing is deliberate: the effectiveness math reads against
-freshly-computed PTM rows. Override the cron via
+Override the cron via
 `COACH_EFFECTIVENESS_CRON`. Disable entirely via
 `COACH_EFFECTIVENESS_ENABLED=false` (the handler logs and returns).
 

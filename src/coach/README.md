@@ -199,16 +199,19 @@ endpoint is one round-trip per rule, not one per client.
 nightly. The service is OWNER-only at the consumer layer — coaches do
 not see their own score (avoids gaming).
 
-### Algorithm (basis `v1`)
+### Algorithm (basis `v2`)
 
 | Component    | Weight | What it measures                                                                                                                                       |
 | ------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `completion` | 0.30   | `completed_90day` outcomes / clients enrolled in trailing 120 days                                                                                     |
-| `risk_delta` | 0.25   | Average reduction in PTM `risk_score` over each client's first 60 days (clamped to `[-1, 1]`, normalized to `[0, 1]`)                                  |
-| `retention`  | 0.25   | Clients still active 60+ days after assignment / clients assigned in trailing 90 days who have crossed the 60-day horizon                              |
-| `engagement` | 0.20   | Capped per-client messages-per-week over the trailing 28 days. Cap (default 5 msg/wk per client) prevents a single noisy thread from gaming the score. |
+| `completion` | 0.40   | `completed_90day` outcomes / clients enrolled in trailing 120 days                                                                                     |
+| `retention`  | 0.33   | Clients still active 60+ days after assignment / clients assigned in trailing 90 days who have crossed the 60-day horizon                              |
+| `engagement` | 0.27   | Capped per-client messages-per-week over the trailing 28 days. Cap (default 5 msg/wk per client) prevents a single noisy thread from gaming the score. |
 
 `score = (sum of weighted contributions) * 100`, clamped to `[0, 100]`.
+
+A client's own score or health data never counts here (the health page's
+promise). Rows with basis `v1` counted a fourth part, `risk_delta`; they are
+not rewritten.
 
 ### Schedule
 

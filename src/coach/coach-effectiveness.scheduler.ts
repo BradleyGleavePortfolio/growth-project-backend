@@ -9,9 +9,7 @@ import { CoachEffectivenessService } from './coach-effectiveness.service';
 // coach roster, fire score(coachId), log the report, and swallow
 // fatal errors so a database hiccup never crashes the Nest process.
 //
-// Scheduled at 05:00 UTC by default: one hour after the PTM recompute
-// at 04:00 UTC, so the effectiveness math reads against a freshly
-// updated PtmPrediction table. Override with COACH_EFFECTIVENESS_CRON.
+// Scheduled at 05:00 UTC by default. Override with COACH_EFFECTIVENESS_CRON.
 //
 // Idempotency: CoachEffectivenessScore is APPEND-ONLY — duplicate ticks
 // just write more rows and the latest-row read picks the freshest one.
