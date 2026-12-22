@@ -6,10 +6,12 @@
 import { randomUUID } from 'crypto';
 import * as http from 'http';
 import type { AddressInfo } from 'net';
-import { INestApplication, Provider, Type } from '@nestjs/common';
+import { INestApplication, Logger, Provider, Type } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import type { AuditService } from '../src/audit/audit.service';
+import { appDownloadUrl, storeListing } from '../src/common/store-links';
 import type { CommunityPublicPreviewService } from '../src/community/public-spaces/community-public-preview.service';
 import { EmailService } from '../src/email/email.service';
 import type { InviteCodesService } from '../src/invite-codes/invite-codes.service';
@@ -17,6 +19,7 @@ import { InviteLandingController } from '../src/invite-landing/invite-landing.co
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
 import { SpaceLandingController } from '../src/invite-landing/space-landing.controller';
 import {
+  DIGEST_PUBLIC_ORIGIN,
   UNSUBSCRIBE_KINDS,
   digestLinksFor,
   signUnsubscribeToken,
@@ -31,8 +34,10 @@ import {
   renderDigestUnsubscribePage,
   renderDownloadPage,
 } from '../src/public-pages/public-pages.html';
+import { PAY_PAGE_COPY } from '../src/storefront/pay-page.html';
 import { LoginThrottleResetService } from '../src/throttler/login-throttle-reset.service';
-import { sendGuestEmail } from './support/guest-email-harness';
+import { answerAccountLock } from './support/account-lock';
+import { CONFIRM_LINK, sendGuestEmail } from './support/guest-email-harness';
 import { nudgeEmailHarness } from './support/nudge-email-harness';
 import { StatefulPrisma } from './support/stateful-prisma';
 import { stub } from './utils/trial-fakes';
@@ -61,10 +66,95 @@ const STORES = {
 type Platform = keyof typeof STORES;
 const PLATFORMS = Object.keys(STORES) as Platform[];
 
+// STORE-LINKS-2-BE: [what it is, the setting, where the person lands]
+const LISTINGS: Record<Platform, Array<[string, string, string]>> = {
+  ios: [
+    [
+      'no country in front',
+      'https://apps.apple.com/app/id6765847915',
+      'https://apps.apple.com/app/id6765847915',
+    ],
+    ['a slash at the end', `${STORES.ios.real}/`, `${STORES.ios.real}/`],
+    [
+      'the host in capitals: the parsed address is sent',
+      STORES.ios.real.replace('apps.apple.com', 'APPS.Apple.com'),
+      STORES.ios.real,
+    ],
+    [
+      'a line break inside: the parsed address is sent',
+      STORES.ios.real.replace('/app/', '/app\r\n/'),
+      STORES.ios.real,
+    ],
+  ],
+  android: [
+    [
+      'the name of the app in the path',
+      'https://play.google.com/store/apps/details/TGP_Fitness?id=com.growthproject.app',
+      'https://play.google.com/store/apps/details/TGP_Fitness?id=com.growthproject.app',
+    ],
+    [
+      'the name of the app and a slash',
+      'https://play.google.com/store/apps/details/TGP_Fitness/?id=com.growthproject.app',
+      'https://play.google.com/store/apps/details/TGP_Fitness/?id=com.growthproject.app',
+    ],
+    [
+      'a slash before the id',
+      'https://play.google.com/store/apps/details/?id=com.growthproject.app',
+      'https://play.google.com/store/apps/details/?id=com.growthproject.app',
+    ],
+    [
+      'the host in capitals: the parsed address is sent',
+      STORES.android.real.replace('play.google.com', 'PLAY.Google.com'),
+      STORES.android.real,
+    ],
+    [
+      'a line break inside: the parsed address is sent',
+      STORES.android.real.replace('/apps/', '/apps\r\n/'),
+      STORES.android.real,
+    ],
+  ],
+};
+
+/** [what it is, the setting]: a store's own host, but not this app's page on it. */
+const NO_LISTINGS: Record<Platform, Array<[string, string]>> = {
+  ios: [
+    ['the ci value', STORES.ios.ci],
+    ['cut in the name', 'https://apps.apple.com/us/app/the-gro'],
+    ['cut before the number', 'https://apps.apple.com/us/app/the-growth-project/id'],
+    ['more after the number', `${STORES.ios.real}/anything`],
+    ['the start page of the store', 'https://apps.apple.com/'],
+    ['a developer page', STORES.ios.notAListing],
+    ['another port', STORES.ios.real.replace('.com/', '.com:8443/')],
+    ['a dot after the host', STORES.ios.real.replace('.com/', '.com./')],
+    ['the older store host, cut', 'https://itunes.apple.com/us/app/the-gro'],
+    ['the other store', STORES.android.real],
+  ],
+  android: [
+    ['the ci value', STORES.android.ci],
+    ['cut in the id', 'https://play.google.com/store/apps/details?id=com.growthproject'],
+    ["another company's app", 'https://play.google.com/store/apps/details?id=com.example.other'],
+    ['the id in capitals', 'https://play.google.com/store/apps/details?id=COM.GROWTHPROJECT.APP'],
+    ['two ids', `${STORES.android.real}&id=com.example.other`],
+    ['no id', STORES.android.notAListing],
+    [
+      'another page of the store, with the id',
+      'https://play.google.com/store/apps/dev?id=com.growthproject.app',
+    ],
+    [
+      'more after the name',
+      'https://play.google.com/store/apps/details/a/b?id=com.growthproject.app',
+    ],
+    ['the test program of the store', 'https://play.google.com/apps/testing/com.growthproject.app'],
+    ['another port', STORES.android.real.replace('.com/', '.com:8443/')],
+    ['the other store', STORES.ios.real],
+  ],
+};
+
 const ENV_NAMES = [
   'APP_STORE_URL',
   'PLAY_STORE_URL',
   'PUBLIC_INVITE_BASE_URL',
+  'ANDROID_PACKAGE_NAME',
   'FEATURE_COMMUNITY_API',
   'RECENT_AUTH_SECRET',
 ];
@@ -88,6 +178,7 @@ afterAll(() => {
 });
 
 async function serve(controller: Type<unknown>, providers: Provider[] = []): Promise<number> {
+  if (app) await app.close();
   const mod = await Test.createTestingModule({ controllers: [controller], providers }).compile();
   app = mod.createNestApplication({ logger: false });
   await app.listen(0, '127.0.0.1');
@@ -164,6 +255,32 @@ describe.each(PLATFORMS)('GET /download/%s', (platform) => {
     const head = await call(port, store.path, 'HEAD');
     expect([head.status, head.headers.location, head.body]).toEqual([200, undefined, '']);
   });
+
+  // STORE-LINKS-2-BE: the forms in which the stores themselves name the app's page.
+  it.each(LISTINGS[platform])('%s: is a listing too', async (_name, value, target) => {
+    process.env[store.name] = value;
+    const port = await serve(PublicPagesController);
+    const res = await call(port, store.path);
+    expect([res.status, res.headers.location]).toEqual([302, target]);
+    expect(storeListing(platform, value)).toBe(target);
+    expect(appDownloadUrl(platform, value)).toBe(value.trim());
+  });
+
+  // STORE-LINKS-2-BE: the store's own host, but not this app's page on it (a typing error, a test program).
+  it.each(NO_LISTINGS[platform])(
+    '%s: no listing, so our own page stands there, everywhere',
+    async (_name, value) => {
+      process.env[store.name] = value;
+      const port = await serve(PublicPagesController);
+      const res = await call(port, store.path);
+      expect([res.status, res.headers.location]).toEqual([200, undefined]);
+      expect(res.body).toBe(page);
+      expect(appDownloadUrl(platform, value)).toBe(`${OURS}/${platform}`);
+      expect(appDownloadUrl(platform, value, 'https://staging.example.com')).toBe(
+        `https://staging.example.com/download/${platform}`,
+      );
+    },
+  );
 
   it('reads the setting at each request, and nothing of the request reaches the address', async () => {
     const port = await serve(PublicPagesController);
@@ -268,6 +385,22 @@ describe('a missing or broken store setting leads to our download page, everywhe
       expect(html).not.toMatch(/apps\.apple\.com|play\.google\.com|javascript:|soon"/);
     });
 
+    // STORE-LINKS-2-BE: a cut or a mistyped store address reaches no page and no email.
+    it.each([
+      ['the ci values', STORES.ios.ci, STORES.android.ci],
+      ['cut', NO_LISTINGS.ios[1][1], NO_LISTINGS.android[1][1]],
+      ['the two swapped', STORES.android.real, STORES.ios.real],
+    ])('%s: both links are our own pages', async (_name, ios, android) => {
+      process.env.APP_STORE_URL = ios;
+      process.env.PLAY_STORE_URL = android;
+      const html = await render();
+      expect(html).toContain(`href="${OURS}/ios"`);
+      expect(html).toContain(`href="${OURS}/android"`);
+      expect(html).not.toMatch(/apps\.apple\.com|play\.google\.com/);
+    });
+  });
+
+  describe.each(PLACES.slice(1))('%s', (_place, render) => {
     it('a setting that holds an address is used as it is', async () => {
       process.env.APP_STORE_URL = STORES.ios.real;
       process.env.PLAY_STORE_URL = STORES.android.real;
@@ -276,6 +409,71 @@ describe('a missing or broken store setting leads to our download page, everywhe
       expect(html).toContain(`href="${STORES.android.real}"`);
       expect(html).not.toContain('/download/');
     });
+
+    it('spaces around the setting do not reach the link', async () => {
+      process.env.APP_STORE_URL = `  ${STORES.ios.real} `;
+      process.env.PLAY_STORE_URL = ` ${STORES.android.real}  `;
+      const html = await render();
+      expect(html).toContain(`href="${STORES.ios.real}"`);
+      expect(html).toContain(`href="${STORES.android.real}"`);
+      process.env.APP_STORE_URL = '  https://get.example.com/ios ';
+      expect(await render()).toContain('href="https://get.example.com/ios"');
+    });
+  });
+
+  // STORE-LINKS-2-BE: an email cannot be corrected once it is sent. Our pages lead on to the store, so it
+  // carries them always, and a setting that is put right later reaches it too.
+  it.each([
+    ['two real listings', STORES.ios.real, STORES.android.real],
+    ['two addresses that are cut', NO_LISTINGS.ios[1][1], NO_LISTINGS.android[1][1]],
+    ['another host', 'https://get.example.com/ios', 'https://get.example.com/android'],
+    ['our own pages', `${OURS}/ios`, `${OURS}/android`],
+    ['not set', undefined, undefined],
+  ])('%s: the welcome emails carry our own two pages', async (_name, ios, android) => {
+    const settings: Record<string, string> = {};
+    if (ios !== undefined) settings.APP_STORE_URL = ios;
+    if (android !== undefined) settings.PLAY_STORE_URL = android;
+    for (const email of ['guest-welcome-new', 'guest-welcome-existing'] as const) {
+      const { mail, links } = await sendGuestEmail(email, settings);
+      expect(links.filter((l) => l !== CONFIRM_LINK)).toEqual([
+        `${DIGEST_PUBLIC_ORIGIN}/download/ios`,
+        `${DIGEST_PUBLIC_ORIGIN}/download/android`,
+      ]);
+      expect(mail.html).not.toMatch(
+        /apps\.apple\.com|play\.google\.com|example\.com\/(ios|android)/,
+      );
+    }
+  });
+
+  it('a welcome email sent under a wrong setting leads to the store once the setting is right', async () => {
+    const { links } = await sendGuestEmail('guest-welcome-new', {
+      APP_STORE_URL: NO_LISTINGS.ios[1][1],
+      PLAY_STORE_URL: NO_LISTINGS.android[1][1],
+    });
+    process.env.APP_STORE_URL = STORES.ios.real;
+    process.env.PLAY_STORE_URL = STORES.android.real;
+    const port = await serve(PublicPagesController);
+    const ends = await Promise.all(
+      links
+        .filter((l) => l !== CONFIRM_LINK)
+        .map(async (l) => (await call(port, new URL(l).pathname)).headers.location),
+    );
+    expect(ends).toEqual([STORES.ios.real, STORES.android.real]);
+  });
+
+  it('the app counted on Google Play is the one the server is set to', async () => {
+    const other = 'https://play.google.com/store/apps/details?id=com.example.staging';
+    expect(storeListing('android', other)).toBeNull();
+    process.env.ANDROID_PACKAGE_NAME = ' com.example.staging ';
+    expect(storeListing('android', other)).toBe(other);
+    expect(storeListing('android', STORES.android.real)).toBeNull();
+  });
+
+  it('the Android button of the pages after paying has the words of the welcome email', async () => {
+    const { mail } = await sendGuestEmail('guest-welcome-new');
+    const words = /\/download\/android"[^>]*>([^<]+)<\/a>/.exec(mail.html)?.[1];
+    expect(words).toBe('Download for Android');
+    expect(PAY_PAGE_COPY).toMatchObject({ playStore: words });
   });
 
   it.each(PLACES.slice(1))(
@@ -301,19 +499,30 @@ async function unsubscribeServer() {
   const db = new StatefulPrisma();
   db.model('user');
   db.model('notificationPreferences', [['id'], ['user_id']]);
+  // The tap reads the account under a lock, in one transaction with the save. Transactions run side by side
+  // here, as in Postgres.
+  const lockAccount = answerAccountLock(db);
+  db.$transaction = async (fn: (tx: StatefulPrisma) => Promise<unknown>) => fn(db);
   const audit = jest.fn(async (_entry: { metadata?: { is_create?: boolean } }) => undefined);
   const prisma: PrismaService = Object.assign(Object.create(PrismaService.prototype), db);
   const notifications = new NotificationsService(prisma, stub<AuditService>({ write: audit }));
   const port = await serve(DigestUnsubscribeController, [
     { provide: NotificationsService, useValue: notifications },
   ]);
-  const tap = (userId: string, kind: UnsubscribeKind, method = 'POST') =>
+  const tap = (
+    userId: string,
+    kind: UnsubscribeKind,
+    method = 'POST',
+    headers: Record<string, string> = {},
+  ) =>
     call(
       port,
       `/email/unsubscribe?t=${encodeURIComponent(signUnsubscribeToken(userId, kind))}`,
       method,
+      headers,
     );
-  return { db, audit, notifications, tap, rows: () => db.notificationPreferences.rows };
+  const rows = () => db.notificationPreferences.rows;
+  return { db, audit, notifications, tap, rows, lockAccount };
 }
 
 /** Everything a stranger can see of an answer; the date and the connection say nothing. */
@@ -348,6 +557,74 @@ describe('an old email link of a deleted account', () => {
     expect((await s.tap('deleted', 'digest')).status).toBe(200);
     expect(s.rows()[0].digest_email).toBe(true);
     expect(s.audit).not.toHaveBeenCalled();
+  });
+
+  // STORE-LINKS-2-BE: what the two reviews found unpinned.
+  it('no log line names a deleted account; a living one gets its line', async () => {
+    const lines = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      const s = await unsubscribeServer();
+      await s.db.user.create({ data: { id: 'living', deleted_at: null } });
+      await s.db.user.create({ data: { id: 'deleted', deleted_at: DAY } });
+      for (const id of ['deleted', 'row-gone', 'living']) await s.tap(id, 'digest');
+      const text = lines.mock.calls.map((args) => args.map(String).join(' '));
+      expect(text.filter((l) => /deleted|row-gone/.test(l))).toEqual([]);
+      expect(text).toContain('email unsubscribe: user=living kind=digest');
+    } finally {
+      lines.mockRestore();
+    }
+  });
+
+  it('the audit row of a living person says where the tap came from', async () => {
+    const s = await unsubscribeServer();
+    await s.db.user.create({ data: { id: 'living', deleted_at: null } });
+    await s.tap('living', 'digest', 'POST', { 'user-agent': 'a mail app' });
+    expect(s.audit).toHaveBeenCalledTimes(1);
+    expect(s.audit.mock.calls[0][0]).toMatchObject({
+      actorId: 'living',
+      targetId: 'living',
+      actorRole: 'email_unsubscribe_link',
+      ip: expect.stringContaining('127.0.0.1'),
+      userAgent: 'a mail app',
+      metadata: { changed_keys: ['digest_email'], is_create: true },
+    });
+  });
+
+  describe('the account row is held by the deletion that is being finished', () => {
+    const answer = (code: string) =>
+      new Prisma.PrismaClientKnownRequestError('Raw query failed.', {
+        code: 'P2010',
+        clientVersion: 'test',
+        meta: { code, message: 'the database said no' },
+      });
+
+    it.each([
+      ['no preferences row', false],
+      ['a preferences row', true],
+    ])('%s: the same calm page, and nothing is written', async (_name, withRow) => {
+      const s = await unsubscribeServer();
+      await s.db.user.create({ data: { id: 'going', deleted_at: null } });
+      if (withRow) {
+        await s.db.notificationPreferences.create({
+          data: { user_id: 'going', digest_email: true },
+        });
+      }
+      s.lockAccount.mockRejectedValue(answer('55P03'));
+      const res = await s.tap('going', 'digest');
+      expect(res.status).toBe(200);
+      expect(res.body).toBe(renderDigestUnsubscribePage('done'));
+      expect(s.rows()).toHaveLength(withRow ? 1 : 0);
+      expect(s.rows().filter((r: { digest_email: boolean }) => !r.digest_email)).toEqual([]);
+      expect(s.audit).not.toHaveBeenCalled();
+    });
+
+    it('any other error of that read is not taken for a deletion', async () => {
+      const s = await unsubscribeServer();
+      await s.db.user.create({ data: { id: 'living', deleted_at: null } });
+      s.lockAccount.mockRejectedValue(answer('57P01'));
+      expect((await s.tap('living', 'digest')).status).toBe(500);
+      expect(s.rows()).toHaveLength(0);
+    });
   });
 
   it('an account whose deletion is asked for but not done still gets its choice saved', async () => {

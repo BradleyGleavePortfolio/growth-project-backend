@@ -24,6 +24,7 @@ import { StorefrontService } from '../src/storefront/storefront.service';
 import { PayPageController } from '../src/storefront/pay-page.controller';
 import { PAY_PAGE_COPY, esc } from '../src/storefront/pay-page.html';
 import { renderPayDonePage } from '../src/storefront/pay-done.html';
+import { BUTTON, DEVICES, LISTING, appButtons } from './support/app-buttons';
 
 const A = 'tokAAAAAAAAAAAAAAAAAA';
 const B = 'tokBBBBBBBBBBBBBBBBBB';
@@ -118,12 +119,14 @@ describe('GC-1 pay page GET /p/:token', () => {
     rows = { [A]: pkg(A), [B]: pkg(B) };
     env.GUEST_PAY_PAGE_ENABLED = 'true';
     env.STRIPE_PUBLISHABLE_KEY = 'pk_test_gc1';
+    env.APP_STORE_URL = undefined;
+    env.PLAY_STORE_URL = undefined;
   });
 
-  const get = (path: string) =>
+  const get = (path: string, headers: Record<string, string> = {}) =>
     new Promise<Res>((resolve, reject) => {
       http
-        .get(`${base}${path}`, (res) => {
+        .get(`${base}${path}`, { headers }, (res) => {
           let body = '';
           res.setEncoding('utf8');
           res.on('data', (c: string) => (body += c));
@@ -882,6 +885,29 @@ describe('GC-1 pay page GET /p/:token', () => {
       env.GUEST_PAY_PAGE_ENABLED = undefined;
       expect((await get(`/p/${A}?confirmed=1`)).status).toBe(404);
     });
+
+    // STORE-LINKS-2-BE: every state of this page that sends a buyer to the app has the button of that device.
+    it.each(DEVICES)(
+      'the way to the app on %s, in all three states',
+      async (_n, userAgent, shown) => {
+        const headers: Record<string, string> = userAgent ? { 'user-agent': userAgent } : {};
+        const states = async () => {
+          const { body } = await get(`/p/${A}?confirmed=1`, headers);
+          return ['ok', 'nolink', 'gone'].map((id) =>
+            appButtons(body.split(`<section id="${id}"`)[1].split('</section>')[0]),
+          );
+        };
+        const ours = shown.map((p) => [
+          `https://app.trygrowthproject.com/download/${p}`,
+          BUTTON[p],
+        ]);
+        expect(await states()).toEqual([ours, ours, ours]);
+        env.APP_STORE_URL = LISTING.ios;
+        env.PLAY_STORE_URL = LISTING.android;
+        const stores = shown.map((p) => [LISTING[p], BUTTON[p]]);
+        expect(await states()).toEqual([stores, stores, stores]);
+      },
+    );
 
     const jwt = (claims: Record<string, unknown>) =>
       `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;

@@ -32,6 +32,7 @@ import { PAY_DONE_MAX_CHECKS } from '../src/storefront/pay-done';
 import { payDoneUrl } from '../src/storefront/storefront-links';
 import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
 import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
+import { BUTTON, DEVICES, LISTING, appButtons } from './support/app-buttons';
 import { FakePrisma } from './support/dunning-v2-fake-prisma';
 
 const A = 'tokAAAAAAAAAAAAAAAAAA';
@@ -115,6 +116,7 @@ describe('GC-2 return page GET /p/:token/done', () => {
     guest_email: string;
     created_at: Date;
     status?: string;
+    last_error?: string;
     expires_at?: Date;
     idempotency_key?: string;
     created_user_id?: string | null;
@@ -195,7 +197,16 @@ describe('GC-2 return page GET /p/:token/done', () => {
         },
         {
           provide: StripeConnectApiService,
-          useValue: { retrievePaymentIntent: retrieve, retrieveCharge: chargeRead },
+          useValue: {
+            retrievePaymentIntent: retrieve,
+            retrieveCharge: chargeRead,
+            // A free trial on the web: the card is saved, nothing is charged.
+            retrieveSetupIntent: async (id: string) => ({
+              id,
+              status: 'succeeded',
+              client_secret: `${id}_secret_x`,
+            }),
+          },
         },
         { provide: ConfigService, useValue: { get: (k: string) => env[k] } },
       ],
@@ -220,6 +231,7 @@ describe('GC-2 return page GET /p/:token/done', () => {
     env.STRIPE_PUBLISHABLE_KEY = 'pk_test_gc2';
     env.STOREFRONT_BASE_URL = undefined;
     env.APP_STORE_URL = undefined;
+    env.PLAY_STORE_URL = undefined;
     checkouts = {
       [PI]: {
         guest_email: EMAIL,
@@ -255,10 +267,10 @@ describe('GC-2 return page GET /p/:token/done', () => {
     };
   });
 
-  const get = (p: string) =>
+  const get = (p: string, headers: Record<string, string> = {}) =>
     new Promise<Res>((resolve, reject) => {
       http
-        .get(`${base}${p}`, (res) => {
+        .get(`${base}${p}`, { headers }, (res) => {
           let body = '';
           res.setEncoding('utf8');
           res.on('data', (c: string) => (body += c));
@@ -266,10 +278,10 @@ describe('GC-2 return page GET /p/:token/done', () => {
         })
         .on('error', reject);
     });
+  const donePath = (extra = '', token = A, pi = PI, secret = SECRET) =>
+    `/p/${token}/done?payment_intent=${pi}&payment_intent_client_secret=${secret}&redirect_status=succeeded${extra}`;
   const done = (extra = '', token = A, pi = PI, secret = SECRET) =>
-    get(
-      `/p/${token}/done?payment_intent=${pi}&payment_intent_client_secret=${secret}&redirect_status=succeeded${extra}`,
-    );
+    get(donePath(extra, token, pi, secret));
   const words = (s: string) => esc(s);
 
   it('switch off: the same JSON 404 as an unmounted route, and nothing is read', async () => {
@@ -333,6 +345,47 @@ describe('GC-2 return page GET /p/:token/done', () => {
     expect((await done()).body).toContain(words(PAY_DONE_COPY.stepEmail(EMAIL)));
     env.APP_STORE_URL = 'javascript:alert(1)';
     expect((await done()).body).toContain('href="https://app.trygrowthproject.com/download/ios"');
+  });
+
+  // STORE-LINKS-2-BE: a buyer on an Android phone gets the way to the app too. The device decides as on the
+  // invite page: an iPhone its own button, an Android phone its own, anything else both.
+  describe.each(DEVICES)('the way to the app on %s', (_device, userAgent, shown) => {
+    const headers: Record<string, string> = userAgent ? { 'user-agent': userAgent } : {};
+
+    it.each([
+      ['a new buyer', false],
+      ['an existing buyer', true],
+    ])(
+      '%s: our own pages today, the stores once both settings are listings',
+      async (_n, before) => {
+        if (before) users = [{ email: EMAIL, created_at: new Date('2025-03-01') }];
+        expect(appButtons((await get(donePath(), headers)).body)).toEqual(
+          shown.map((p) => [`https://app.trygrowthproject.com/download/${p}`, BUTTON[p]]),
+        );
+        env.APP_STORE_URL = LISTING.ios;
+        env.PLAY_STORE_URL = LISTING.android;
+        expect(appButtons((await get(donePath(), headers)).body)).toEqual(
+          shown.map((p) => [LISTING[p], BUTTON[p]]),
+        );
+      },
+    );
+
+    it('a second free trial that was refused: the same buttons', async () => {
+      const SI = 'seti_refused000000000001';
+      checkouts[SI] = {
+        ...checkouts[PI],
+        status: 'conversion_failed_terminal',
+        last_error: 'trial_already_used',
+      };
+      const page = await get(
+        `/p/${A}/done?setup_intent=${SI}&setup_intent_client_secret=${SI}_secret_x&redirect_status=succeeded`,
+        headers,
+      );
+      expect(page.body).toContain('<section id="trial-refused">');
+      expect(appButtons(page.body)).toEqual(
+        shown.map((p) => [`https://app.trygrowthproject.com/download/${p}`, BUTTON[p]]),
+      );
+    });
   });
 
   it('still confirming: refreshes itself every few seconds, then says what to do', async () => {

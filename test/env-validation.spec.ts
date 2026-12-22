@@ -228,6 +228,79 @@ describe('evaluateEnv', () => {
     ).toBe(false);
   });
 
+  // STORE-LINKS-2-BE: a typing error in a store setting is found at the start of the server, not by a buyer.
+  describe('the two store settings', () => {
+    const PAGE = 'https://app.trygrowthproject.com/download';
+    const IOS = 'https://apps.apple.com/us/app/the-growth-project/id6765847915';
+    const PLAY = 'https://play.google.com/store/apps/details?id=com.growthproject.app';
+    const boot = (ios: string | undefined, android: string | undefined, more = {}) => {
+      const warn = jest.fn();
+      const env = { ...fullProdEnv(), APP_STORE_URL: ios, PLAY_STORE_URL: android, ...more };
+      assertEnv(env, { logger: { ...silentLogger, warn } });
+      return warn.mock.calls
+        .map((args) => String(args[0]))
+        .filter((line) => /(APP|PLAY)_STORE_URL/.test(line));
+    };
+
+    it.each([
+      ['our own two pages', `${PAGE}/ios`, `${PAGE}/android`],
+      ['our own two pages, with a slash and spaces', ` ${PAGE}/ios/ `, `${PAGE}/android/ `],
+      ['two listings', IOS, PLAY],
+      [
+        'two listings, no country and the name in the Google path',
+        'https://apps.apple.com/app/id6765847915',
+        'https://play.google.com/store/apps/details/TGP_Fitness?id=com.growthproject.app',
+      ],
+    ])('%s: no line at the start', (_name, ios, android) => {
+      expect(boot(ios, android)).toEqual([]);
+    });
+
+    it.each([
+      ['cut', 'https://apps.apple.com/us/app/the-gro', `${PLAY.slice(0, -4)}`],
+      ['the values of the ci job', 'https://apps.apple.com/app/id0', `${PLAY.split('=')[0]}=ci`],
+      ['the two swapped', PLAY, IOS],
+      ['our two pages swapped', `${PAGE}/android`, `${PAGE}/ios`],
+      ['no https in front', IOS.slice(8), PLAY.slice(8)],
+      ['http', IOS.replace('https', 'http'), PLAY.replace('https', 'http')],
+      [
+        'a test program',
+        'https://testflight.apple.com/join/AbCd1234',
+        'https://play.google.com/apps/testing/com.growthproject.app',
+      ],
+      [
+        'a page of ours on another host',
+        'https://example.com/download/ios',
+        'https://example.com/download/android',
+      ],
+    ])(
+      '%s: one line for each setting, with its name and never its value',
+      (_name, ios, android) => {
+        const lines = boot(ios, android);
+        expect(lines).toHaveLength(2);
+        expect(lines[0]).toContain('APP_STORE_URL');
+        expect(lines[0]).not.toContain('PLAY_STORE_URL');
+        expect(lines[1]).toContain('PLAY_STORE_URL');
+        // Our own page is named in the line as the value that is safe; any other setting is kept out of it.
+        for (const [line, value, own] of [
+          [lines[0], ios, `${PAGE}/ios`],
+          [lines[1], android, `${PAGE}/android`],
+        ]) {
+          const text = line.split(own).join('');
+          expect(text).not.toContain(value);
+          expect(text).not.toContain(
+            new URL(value.includes('://') ? value : `https://${value}`).host,
+          );
+        }
+      },
+    );
+
+    it('only the setting that is wrong gets a line, and the server still starts', () => {
+      const lines = boot(IOS, 'https://play.google.com/store/apps/details?id=com.growthproject');
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('PLAY_STORE_URL');
+    });
+  });
+
   it('warns when STRIPE_CUSTOMER_PORTAL_LOGIN_URL points outside billing.stripe.com', () => {
     const r = evaluateEnv({
       ...fullProdEnv(),
@@ -381,26 +454,18 @@ describe('assertEnv', () => {
     // it. A single-machine in-memory tracker cannot defend a multi-machine
     // Fly deploy from credential stuffing, so this is a fail-fast at boot.
     expect(() =>
-      assertEnv(
-        { ...baseHardEnv(), NODE_ENV: 'production' },
-        { logger: silentLogger as any },
-      ),
+      assertEnv({ ...baseHardEnv(), NODE_ENV: 'production' }, { logger: silentLogger as any }),
     ).toThrow(/REDIS_URL is required in production/);
   });
 
   it('does not throw on missing prod vars in dev', () => {
     expect(() =>
-      assertEnv(
-        { ...baseHardEnv(), NODE_ENV: 'development' },
-        { logger: silentLogger as any },
-      ),
+      assertEnv({ ...baseHardEnv(), NODE_ENV: 'development' }, { logger: silentLogger as any }),
     ).not.toThrow();
   });
 
   it('does not throw when fullProdEnv is supplied', () => {
-    expect(() =>
-      assertEnv(fullProdEnv(), { logger: silentLogger as any }),
-    ).not.toThrow();
+    expect(() => assertEnv(fullProdEnv(), { logger: silentLogger as any })).not.toThrow();
   });
 
   it('respects explicit enforceProd=false even when NODE_ENV=production', () => {
@@ -520,10 +585,7 @@ describe('evaluateEnv — placeholder detection', () => {
 describe('assertEnv — placeholder enforcement', () => {
   it('throws when a hard-tier var is a placeholder, regardless of NODE_ENV', () => {
     expect(() =>
-      assertEnv(
-        { ...baseHardEnv(), DATABASE_URL: '<value>' },
-        { logger: silentLogger as any },
-      ),
+      assertEnv({ ...baseHardEnv(), DATABASE_URL: '<value>' }, { logger: silentLogger as any }),
     ).toThrow(/placeholder values/);
   });
 
@@ -553,9 +615,7 @@ describe('assertEnv — placeholder enforcement', () => {
   });
 
   it('does not throw when fullProdEnv has real-looking values', () => {
-    expect(() =>
-      assertEnv(fullProdEnv(), { logger: silentLogger as any }),
-    ).not.toThrow();
+    expect(() => assertEnv(fullProdEnv(), { logger: silentLogger as any })).not.toThrow();
   });
 });
 
@@ -672,7 +732,7 @@ describe('assertEnv — CHECKOUT_RECOVERY_SECRET boot-time gate (Audit A276-P1-1
   });
 
   const ONE_BELOW = 'a'.repeat(MIN_CHECKOUT_RECOVERY_SECRET_LENGTH - 1); // 42
-  const AT_FLOOR = 'a'.repeat(MIN_CHECKOUT_RECOVERY_SECRET_LENGTH);     // 43
+  const AT_FLOOR = 'a'.repeat(MIN_CHECKOUT_RECOVERY_SECRET_LENGTH); // 43
   const ABOVE_FLOOR = 'a'.repeat(MIN_CHECKOUT_RECOVERY_SECRET_LENGTH * 2); // 86
 
   it('throws when CHECKOUT_RECOVERY_SECRET is unset under NODE_ENV=production', () => {
@@ -695,9 +755,7 @@ describe('assertEnv — CHECKOUT_RECOVERY_SECRET boot-time gate (Audit A276-P1-1
     } catch (err) {
       expect(err).toBeInstanceOf(EnvValidationError);
       expect((err as EnvValidationError).code).toBe('ENV_PROD_HARDENED_MISSING');
-      expect((err as EnvValidationError).variables).toContain(
-        'CHECKOUT_RECOVERY_SECRET',
-      );
+      expect((err as EnvValidationError).variables).toContain('CHECKOUT_RECOVERY_SECRET');
     }
   });
 
@@ -727,9 +785,7 @@ describe('assertEnv — CHECKOUT_RECOVERY_SECRET boot-time gate (Audit A276-P1-1
       fail('expected assertEnv to throw');
     } catch (err) {
       expect(err).toBeInstanceOf(EnvValidationError);
-      expect((err as EnvValidationError).code).toBe(
-        'ENV_PROD_HARDENED_TOO_SHORT',
-      );
+      expect((err as EnvValidationError).code).toBe('ENV_PROD_HARDENED_TOO_SHORT');
       const msg = String((err as Error).message);
       expect(msg).toContain('CHECKOUT_RECOVERY_SECRET');
       expect(msg).toContain('set but too short');
@@ -768,9 +824,7 @@ describe('assertEnv — CHECKOUT_RECOVERY_SECRET boot-time gate (Audit A276-P1-1
       NODE_ENV: 'staging',
       CHECKOUT_RECOVERY_SECRET: 'a'.repeat(16),
     });
-    expect(
-      r.validationWarnings.some((w) => w.startsWith('CHECKOUT_RECOVERY_SECRET:')),
-    ).toBe(true);
+    expect(r.validationWarnings.some((w) => w.startsWith('CHECKOUT_RECOVERY_SECRET:'))).toBe(true);
   });
 
   it('surfaces a validationWarning under NODE_ENV=development when CHECKOUT_RECOVERY_SECRET is too short (A276-F3-P3-5)', () => {
