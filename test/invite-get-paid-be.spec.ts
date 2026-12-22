@@ -17,6 +17,7 @@ import { InviteCodesModule } from '../src/invite-codes/invite-codes.module';
 import { InviteCodesService } from '../src/invite-codes/invite-codes.service';
 import { TrialCheckoutCapability } from '../src/packages/trials/trial-checkout-capability';
 import { TrialUsageService } from '../src/packages/trials/trial-usage.service';
+import { PrismaService } from '../src/prisma.service';
 import {
   makeCheckoutHelpers,
   makeFakePrisma,
@@ -342,17 +343,21 @@ describe('INVITE-GET-PAID-BE the exact answers', () => {
   });
 
   it('create, rotate and revoke carry it on their code; a code turned off answers false', async () => {
-    const w = world({});
+    const w = world({ pick: { package_id: ONCE.id } });
     const made = await w.tools.create(actor, { label: 'Front desk' }, null);
     expect(saysOf(made.code)).toBe(true);
     const free = { package_id: ONCE.id, grant_mode: 'free' as const };
     expect(saysOf((await w.tools.create(actor, free, null)).code)).toBe(false);
-    const turned = await w.tools.rotate(actor, made.code.id, 24);
-    expect(saysOf(turned.code)).toBe(true);
-    expect(saysOf(turned.previous)).toBe(true); // it still takes new clients for a day
-    const link = await w.tools.rotate(actor, 'coach-link', 0, {}, LINK);
-    expect([saysOf(link.code), saysOf(link.previous)]).toEqual([true, false]);
+    // One list, one package: the link and the plain codes are paid, the free code is not.
+    const listed = (await w.tools.list(COACH)).codes.map((c) => `${c.grant_mode} ${saysOf(c)}`);
+    expect(listed.sort()).toEqual(['free false', 'none true', 'none true', 'none true']);
+    const turned = await w.tools.rotate(actor, made.code.id, 0);
+    expect([saysOf(turned.code), saysOf(turned.previous)]).toEqual([true, false]);
     expect(saysOf((await w.tools.revoke(actor, turned.code.id)).code)).toBe(false);
+    // The old link still takes new clients for a day, so it answers like the new one.
+    const link = await w.tools.rotate(actor, 'coach-link', 24, {}, LINK);
+    expect(link.previous).toMatchObject({ code: LINK, status: 'retiring' });
+    expect([saysOf(link.code), saysOf(link.previous)]).toEqual([true, true]);
   });
 
   it.each([
@@ -380,9 +385,12 @@ describe('INVITE-GET-PAID-BE what it costs', () => {
   const NOT_YET = { ...READY, payouts_enabled: false };
 
   it('an old saved row is read again from Stripe once, and the coach reads ready', async () => {
-    const w = world({ account: NOT_YET, atStripe: READY });
-    expect(await answers(w)).toEqual(all(false));
-    expect(w.retrieveAccount).toHaveBeenCalledTimes(1);
+    const byLink = world({ account: NOT_YET, atStripe: READY });
+    expect(await answers(byLink)).toEqual(all(false));
+    expect(byLink.retrieveAccount).toHaveBeenCalledTimes(1);
+    const byCodes = world({ account: NOT_YET, atStripe: READY });
+    expect((await byCodes.tools.list(COACH)).codes.map(saysOf)).toEqual([false, false]);
+    expect(byCodes.retrieveAccount).toHaveBeenCalledTimes(1);
   });
 
   it('still not ready: no second Stripe call inside the minute, one after it', async () => {
@@ -463,10 +471,10 @@ describe('INVITE-GET-PAID-BE what it costs', () => {
   });
 
   it('in the app both answers are given the connect service', () => {
+    // Both are optional arguments, so a missing import would leave the field out without an error.
     expect(Reflect.getMetadata('imports', InviteCodesModule)).toContain(ConnectModule);
-    for (const target of [InviteCodesController, CoachCodeToolsService]) {
-      const wanted = Reflect.getMetadata('design:paramtypes', target);
-      expect(wanted[wanted.length - 1]).toBe(ConnectService);
-    }
+    const asked = (target: object) => Reflect.getMetadata('design:paramtypes', target);
+    expect(asked(InviteCodesController).slice(2)).toEqual([PrismaService, ConnectService]);
+    expect(asked(CoachCodeToolsService).slice(4)).toEqual([ConnectService]);
   });
 });
