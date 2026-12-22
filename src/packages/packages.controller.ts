@@ -256,7 +256,7 @@ export class ClientPackagesController {
     }
     return {
       id: coach.id,
-      name: coach.name ?? 'Your coach',
+      name: coach.name,
       avatar_url: coach.profile?.avatar_url ?? null,
     };
   }
