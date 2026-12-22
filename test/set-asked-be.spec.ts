@@ -89,6 +89,11 @@ function fakeStore() {
     Object.entries(where).every(([key, value]) => {
       if (key === 'OR' && Array.isArray(value))
         return value.some((w) => historyMatch(x, stub<Record<string, unknown>>(w)));
+      // EXERCISE-HISTORY-BE: the saved names and ids of the asked row, a list of exact values.
+      if (key === 'exercise_name' || key === 'exercise_external_id') {
+        const { in: saved, ...more } = stub<{ in?: unknown }>(value ?? {});
+        if (Array.isArray(saved) && Object.keys(more).length === 0) return saved.includes(x[key]);
+      }
       if (key === 'exercise_external_id' && (value === null || typeof value === 'string'))
         return (x.exercise_external_id ?? null) === value;
       if (key === 'exercise_name') {
@@ -143,6 +148,18 @@ function fakeStore() {
       });
   };
   const exerciseSet = {
+    // EXERCISE-HISTORY-BE: one person's own saved names and ids, each pair once.
+    groupBy: jest.fn(async (args: { by: string[]; where: Record<string, unknown> }) => {
+      if (
+        Object.keys(args).sort().join() !== 'by,where' ||
+        Object.keys(args.where).join() !== 'workout'
+      )
+        return unmodelled('this groupBy');
+      const pairs = sets
+        .filter((x) => historyMatch(x, args.where))
+        .map((x) => Object.fromEntries(args.by.map((column) => [column, x[column] ?? null])));
+      return [...new Map(pairs.map((pair) => [JSON.stringify(pair), pair])).values()];
+    }),
     findMany: jest.fn(
       async (args: { where: { workout_id: string; plan_assignment_id?: { not: null } } }) => {
         if ('workout' in args.where) return historyRead(args);

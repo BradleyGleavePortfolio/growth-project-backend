@@ -52,9 +52,9 @@ describe('TRAIN-BE2 request shapes', () => {
   it('exercise history needs the catalog id or the name; a comment is 1 to 1000 characters after trimming', async () => {
     expect(await errors(ExerciseHistoryQueryDto, {})).toEqual(['exercise_id', 'name']);
     expect(await errors(ExerciseHistoryQueryDto, { exercise_id: 'ex-bench' })).toEqual([]);
-    expect(await errors(ExerciseHistoryQueryDto, { name: 'Bench press' })).toEqual([]);
+    expect(await errors(ExerciseHistoryQueryDto, { name: 'House press' })).toEqual([]);
     expect(
-      await errors(ExerciseHistoryQueryDto, { exercise_id: ' ', name: 'Bench press' }),
+      await errors(ExerciseHistoryQueryDto, { exercise_id: ' ', name: 'House press' }),
     ).toEqual(['exercise_id']);
     expect(await errors(WorkoutCommentDto, { body: '   ' })).toEqual(['body']);
     expect(await errors(WorkoutCommentDto, { body: 'x'.repeat(1001) })).toEqual(['body']);
@@ -168,22 +168,22 @@ describe('TRAIN-BE2 request shapes', () => {
         await prisma.$executeRaw`INSERT INTO "User" ("id", "supabase_id", "email", "name", "role", "coach_id")
         VALUES (${u[k]}, ${supa[k]}, ${`tb2-${u[k]}@example.test`}, ${`Coach ${k}`}, ${isCoach(k) ? 'coach' : 'student'}::"Role", ${coachOf[k] ? u[coachOf[k]] : null})`;
       }
-      await log('A0', 'A', '2026-08-01', [set('Bench Press', undefined, 125, 8)]);
+      await log('A0', 'A', '2026-08-01', [set('House Press', undefined, 125, 8)]);
       await log('A1', 'A', '2026-09-01', [
-        set('Bench press', 'ex-bench', 135, 5),
-        set('Incline bench press', 'ex-incline', 95, 8),
+        set('House press', 'ex-bench', 135, 5),
+        set('Incline house press', 'ex-incline', 95, 8),
       ]);
-      await log('A2', 'A', '2026-10-01', [set('Bench press', 'ex-bench', 100, 5)]);
+      await log('A2', 'A', '2026-10-01', [set('House press', 'ex-bench', 100, 5)]);
       // The second writer (PUT /workouts/:id) keeps the id too.
       await workouts.updateWorkout(u.A, w.A2, {
-        exercises: [set('Bench press', 'ex-bench', 155, 6), set('Bench press', 'ex-other', 160, 6)],
+        exercises: [set('House press', 'ex-bench', 155, 6), set('House press', 'ex-other', 160, 6)],
       });
       for (const [key, who] of [
         ['B', 'B'],
         ['C', 'C'],
         ['D', 'D'],
       ])
-        await log(key, who, '2026-10-02', [set('Bench press', 'ex-bench', 300, 1)]);
+        await log(key, who, '2026-10-02', [set('House press', 'ex-bench', 300, 1)]);
       for (const [by, client, wk] of [
         ['F', 'A', 'A1'],
         ['F', 'D', 'D'],
@@ -299,7 +299,7 @@ describe('TRAIN-BE2 request shapes', () => {
       it("A's exercise history: by id and legacy name, all of A's workouts and only A's, every coach's comment", async () => {
         const h = await workouts.getExerciseHistory(u.A, {
           exercise_id: 'ex-bench',
-          name: 'bench press',
+          name: 'house press',
         });
         expect(h.sessions.map((s) => [s.date, s.top_set, s.coach_comments])).toEqual([
           [
@@ -329,14 +329,14 @@ describe('TRAIN-BE2 request shapes', () => {
             (s) => s.date,
           ),
         ).toEqual(['2026-10-01', '2026-09-01']);
-        // By name alone: every Bench press A logged, whatever id it carries; never the incline.
-        const byName = (await workouts.getExerciseHistory(u.A, { name: 'BENCH PRESS' })).sessions;
+        // By name alone: every House press A logged, whatever id it carries; never the incline.
+        const byName = (await workouts.getExerciseHistory(u.A, { name: 'HOUSE PRESS' })).sessions;
         expect(byName.map((s) => s.top_set?.weight_lbs ?? 0).sort((x, y) => x - y)).toEqual([
           125, 135, 155, 160,
         ]);
         const b = await workouts.getExerciseHistory(u.B, {
           exercise_id: 'ex-bench',
-          name: 'Bench press',
+          name: 'House press',
         });
         expect(
           b.sessions.map((s) => [s.workout_id, s.coach_comments.map((c) => c.coach_name)]),
