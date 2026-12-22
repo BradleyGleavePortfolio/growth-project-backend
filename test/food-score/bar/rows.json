@@ -630,6 +630,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20tortilla%20chips&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:40Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20tortilla%20chips&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:28:39Z"
         }
       ]
     },
@@ -662,6 +667,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20rolled%20oats&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:45Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20rolled%20oats&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:28:44Z"
         }
       ]
     },
@@ -694,6 +704,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20cheese&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:49Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20cheese&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:28:49Z"
         }
       ]
     },
@@ -746,7 +761,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20orange%20juice&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20",
@@ -784,6 +799,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20bean%20and%20cheese%20burrito&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:04Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20bean%20and%20cheese%20burrito&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:02Z"
         }
       ]
     },
@@ -843,6 +863,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:14Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:06Z"
         }
       ]
     },
@@ -954,6 +979,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20nuggets&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:39Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:11Z"
         }
       ]
     },
@@ -1036,6 +1066,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20grilled%20nuggets&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:53Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20grilled%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:15Z"
         }
       ]
     },
@@ -1093,6 +1128,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20cool%20wrap&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:46:02Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20cool%20wrap&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:20Z"
         }
       ]
     },
@@ -1338,7 +1378,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20steak%20philly&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20",

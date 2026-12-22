@@ -1409,6 +1409,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:29:25Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20tuna%20sub&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20tuna%20sub&search_simple=1&action=process&json=1&page_size=20",
@@ -1477,6 +1491,20 @@
     "body_bytes": 715757,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:28:57Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/ce8d34eece87cb5b.br",
+    "body_encoding": "br",
+    "body_sha256": "ce8d34eece87cb5be8ad7c21a9718b15310080f58f1f67eed593c94bc3d27640",
+    "body_bytes": 339145,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   }
 }
