@@ -16,6 +16,7 @@ import { ENV_RULES } from '../../src/common/env-validation';
 import { IOS_BUNDLE_ID, shapeChecks } from '../../scripts/env-truth/fly-env-classifier';
 import * as fem from '../../scripts/fly-env/fly-env-manifest';
 import type { Fleet, FlyEnvManifest, MachineCheck } from '../../scripts/fly-env/fly-env-manifest';
+import { leaksIn } from './leak-forms';
 
 const ROOT = join(__dirname, '..', '..');
 const MANIFEST_FILE = join(ROOT, '.github/fly-env-desired-state.json');
@@ -839,7 +840,9 @@ describe('source checks (GitHub secrets) return words, never values', () => {
   ])('%j', (env, want) => {
     const got = fem.sourceChecks(m, env);
     expect(got).toEqual(want);
-    expect(JSON.stringify(got)).not.toContain('leakcanary');
+    expect(leaksIn(JSON.stringify(got), ['leakcanary', VALUE, SB_SECRET, SB_PUBLISHABLE])).toEqual(
+      [],
+    );
   });
 
   it.each<[string, string, string, string, string]>([
@@ -854,7 +857,9 @@ describe('source checks (GitHub secrets) return words, never values', () => {
     const env = { SUPABASE_SERVICE_ROLE_KEY: service, SUPABASE_ANON_KEY: anon };
     const got = fem.sourceChecks(s, env);
     expect(got).toEqual({ SUPABASE_SERVICE_ROLE_KEY: wantService, SUPABASE_ANON_KEY: wantAnon });
-    expect(JSON.stringify(got)).not.toContain('leakcanary');
+    expect(leaksIn(JSON.stringify(got), ['leakcanary', VALUE, SB_SECRET, SB_PUBLISHABLE])).toEqual(
+      [],
+    );
   });
 });
 
@@ -879,7 +884,7 @@ describe('in-machine check', () => {
     const decoded = Buffer.from(/FLY_ENV_COMPARE_B64=(\S+)/.exec(cmd)![1], 'base64').toString(
       'utf8',
     );
-    expect(decoded).not.toContain(VALUE);
+    expect(leaksIn(`${cmd}\n${decoded}`, [VALUE, 'leakcanary'])).toEqual([]);
     expect(decoded).not.toContain('"true"');
     expect(Object.keys(input.expect).sort()).toEqual([
       'BOOKING_REMINDERS_ENABLED',
@@ -905,7 +910,7 @@ describe('in-machine check', () => {
     expect(r.status).toBe(0);
     expect(r.stderr).toBe('');
     expect(r.stdout.split('\n').filter(Boolean)).toHaveLength(1);
-    expect(r.stdout).not.toContain(VALUE);
+    expect(leaksIn(r.stdout, [VALUE, 'leakcanary'])).toEqual([]);
     const results = fem.parseCompareOutput(r.stdout, fem.compareNames(input));
     expect(results.FEATURE_AI_CONSENT_LEDGER_ENABLED).toBe('match');
     expect(results.BOOKING_REMINDERS_ENABLED).toBe('differs');
