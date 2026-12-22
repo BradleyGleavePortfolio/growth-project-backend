@@ -46,6 +46,7 @@ interface Built {
   rows: Row[];
   serving: Record<string, number>;
   servings: Record<string, Record<string, number>>;
+  lists: string[];
 }
 
 const linesOf = (path: string) =>
@@ -75,7 +76,8 @@ function build(products: Cells[]): Built {
     'servings'
   >;
   const { serving } = JSON.parse(linesOf(out)[0]) as Pick<Built, 'serving'>;
-  return { out, rows: rowsOf(out), serving, servings: report.servings };
+  const lists = Object.entries(report).flatMap(([key, v]) => (Array.isArray(v) ? [key] : []));
+  return { out, rows: rowsOf(out), serving, servings: report.servings, lists };
 }
 
 const NONE = [null, null];
@@ -142,6 +144,10 @@ describe('a portion that its numbers do not show is left out: 100 g, as before',
       typed(ELITE, 414, { serving_size: '414 ml', proteins_100g: '9.45' }),
     ],
     [
+      'fat that is not of this portion',
+      typed(ELITE, 414, { serving_size: '414 ml', fat_100g: '0.92' }),
+    ],
+    [
       'only its calories in kJ',
       typed(ELITE, 414, { serving_size: '414 ml', 'energy-kcal_100g': '', energy_100g: '232' }),
     ],
@@ -159,6 +165,15 @@ describe('a portion that its numbers do not show is left out: 100 g, as before',
     expect(b.servings.off).toEqual({
       "null: the figures are not a label's numbers for this serving": 1,
     });
+  });
+
+  it.each<[string, Cells]>([
+    ['an amount of 400 digits', { serving_size: `${'9'.repeat(400)} g` }],
+    ['protein of 1 with 307 zeros', { serving_size: '414 ml', proteins_100g: '1e307' }],
+  ])('one absurd cell does not stop the build: %s', (_name, cells) => {
+    const b = build([typed(ELITE, 414, { code: '0011110088154', ...cells }), recorded[0]]);
+    const kept = b.rows.filter((r) => r.source_key.startsWith('off:') && r.serving_size_grams);
+    expect(kept.map((r) => r.source_key)).toEqual([`off:${recorded[0].code}`]);
   });
 
   it('more than 10% off once the calories are whole: 5 kcal a can is 1 kcal per 100 ml in the list, 3.6 a can', () => {
@@ -189,6 +204,10 @@ describe('the words of a portion', () => {
       ['1 shake (11 fl oz) (330_ml)', 330],
     ],
     ['52g', 'an amount alone', 52, ['52_g', 52]],
+    ['52,5 g', 'a decimal comma', 52.5, ['52.5_g', 52.5]],
+    ['1 (52 g)', 'a number without a word', 52, ['52_g', 52]],
+    ['1 3/4 cup or 85 g', 'the amount behind "or"', 85, ['1 3/4 cup (85_g)', 85]],
+    ['414 ml / bottle', 'a loose mark', 414, ['bottle (414_ml)', 414]],
     ['25 g (25 g)', 'the same amount twice', 25, ['25_g', 25]],
     ['53 g (1 cookie)', 'the amount first', 53, ['1 cookie (53_g)', 53]],
     ['1 portion (113.398 g)', 'an amount with digits', 113.398, ['1 portion (113.4_g)', 113.4]],
@@ -296,10 +315,47 @@ describe('the whole list', () => {
       rows.map((r) => ({ ...r, serving_description: null, serving_size_grams: null }));
     expect(bare(b.rows)).toEqual(bare(without.rows));
   });
+});
 
-  it('the page: step 3 reads "servings", says what is good and when to stop', () => {
-    const page = readFileSync(SCRIPT, 'utf8').split('"""')[1].replace(/\s+/g, ' ');
+describe('the page', () => {
+  const lines = readFileSync(SCRIPT, 'utf8').split('"""')[1];
+  const page = lines.replace(/\s+/g, ' ');
+
+  it('step 3 reads "servings", says what is good and when to stop', () => {
     expect(page).toMatch(/ 3\. .*"servings".* Good: .* Stop: no "kept" for one of the two\. 4\. /);
     expect(page).not.toMatch(/Open Food Facts row is always null and null/);
+  });
+
+  // The four points of the DECISION after round 2 on growth-project-backend#1361.
+  it.each<[string, RegExp]>([
+    [
+      'the names taken out are in the last list, by its name',
+      /A name is taken out only when .*; the last list, "read_as_no_brand", shows each one\./,
+    ],
+    [
+      'a good number of foods without a barcode',
+      / 3\. .*"left_out_no_barcode"[^"]* Good: about 33,000, [^"]*More than one in ten: .* 4\. /,
+    ],
+    [
+      'what "(no brand)" stands for',
+      / Read "left_out_brands", [^.]*"\(no brand\)" stands for the foods without one\./,
+    ],
+    [
+      'a load that breaks off: nothing is written, start again',
+      / 8\. .* If it breaks off before that line [^.]*, nothing is written: do step 8 again\. 9\. /,
+    ],
+  ])('%s', (_name, says) => {
+    expect(page).toMatch(says);
+  });
+
+  it('the last list of the report is that one', () => {
+    expect(build([recorded[0]]).lists.slice(-1)).toEqual(['read_as_no_brand']);
+  });
+
+  it('git takes neither download', () => {
+    const downloads = [...lines.matchAll(/curl -LO \S+\/(\S+)/g)].map((m) => m[1]);
+    expect(downloads).toHaveLength(2);
+    const git = spawnSync('git', ['check-ignore', '--no-index', ...downloads], { cwd: ROOT });
+    expect(git.stdout.toString().trim().split('\n')).toEqual(downloads);
   });
 });
