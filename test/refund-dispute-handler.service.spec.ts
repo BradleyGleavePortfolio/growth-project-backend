@@ -1351,8 +1351,13 @@ describe('RefundDisputeHandlerService', () => {
         ],
       ])('the deadline is the day in the coach time zone: %s', async (_name, prefs, day) => {
         const due = Date.parse('2027-01-05T04:59:59Z') / 1000;
-        const alert = await alertOf({ evidence_details: { due_by: due } }, prefs);
+        const read = jest.fn<Promise<unknown>, []>(prefs);
+        const alert = await alertOf({ evidence_details: { due_by: due } }, read);
         expect(alert.body).toBe(`${PROOF} The bank's deadline is ${day}.`);
+        // The coach's own zone, never the client's (client-77).
+        expect(read).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { user_id: 'coach-1' } }),
+        );
       });
 
       it.each([
