@@ -20,6 +20,7 @@ import {
 } from './data-export-archive.store';
 import { PrismaService } from '../prisma.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
+import { SLOT_LABELS } from '../real-meal-plans/real-meal-plans.dto';
 import { DataExportRequest, DataExportStatus, Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/node';
 import * as crypto from 'crypto';
@@ -456,9 +457,9 @@ const ASSIGNED_MEAL_PLAN_EXPORT_SELECT = {
       name: true,
       notes: true,
       slots: {
-        orderBy: [{ slot_label: 'asc' }, { order: 'asc' }],
         select: {
           slot_label: true,
+          order: true,
           time_of_day: true,
           meal_template: {
             select: {
@@ -481,6 +482,15 @@ const ASSIGNED_MEAL_PLAN_EXPORT_SELECT = {
 type AssignedMealPlanRow = Prisma.DailyMealPlanAssignmentGetPayload<{
   select: typeof ASSIGNED_MEAL_PLAN_EXPORT_SELECT;
 }>;
+type AssignedMealSlot = AssignedMealPlanRow['daily_meal_plan']['slots'][number];
+
+/** As the client's plan page orders a day: by the clock when every meal has a time, else by meal. */
+function inAppOrder(slots: AssignedMealSlot[]): AssignedMealSlot[] {
+  const place = (slot: AssignedMealSlot) => SLOT_LABELS.findIndex((l) => l === slot.slot_label);
+  const list = [...slots].sort((a, b) => place(a) - place(b) || a.order - b.order);
+  if (!list.every((slot) => slot.time_of_day)) return list;
+  return list.sort((a, b) => (a.time_of_day ?? '').localeCompare(b.time_of_day ?? ''));
+}
 
 /** Why an archive must go although no request row owns it (B-608-11). */
 export type ArchiveCleanupReason = 'request_removed' | 'failed_run';
@@ -1965,7 +1975,7 @@ export class DataExportService {
         ...assignment,
         plan: {
           ...plan,
-          meals: slots.map((slot) => ({
+          meals: inAppOrder(slots).map((slot) => ({
             slot: slot.slot_label,
             time_of_day: slot.time_of_day,
             ...slot.meal_template,
