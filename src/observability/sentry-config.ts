@@ -1,5 +1,6 @@
 import { ORM_ERROR_NAME, safeDiagnostic } from './orm-diagnostics';
 import { redactStripeSecretValues } from './log-redaction';
+import { moneyAlertFields } from './money-alert-fields';
 import * as Sentry from '@sentry/node';
 
 /**
@@ -219,6 +220,8 @@ export function buildSentryOptions(
         message: scrub(event.message),
         logentry: event.logentry && { ...event.logentry, message: scrub(event.logentry.message) },
         tags,
+        // MONEY-ALERTS-BE: the listed row ids and words of an alert, and its fingerprint.
+        ...moneyAlertFields(event),
       };
     },
   };
