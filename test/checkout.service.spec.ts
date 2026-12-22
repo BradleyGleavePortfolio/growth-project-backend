@@ -57,6 +57,8 @@ function makePrismaStub() {
   const accounts: any[] = [];
   const users: any[] = [];
   return {
+    // PAY-ONCE-2-BE: no web payment waits for its account step.
+    guestCheckout: { findFirst: jest.fn(async () => null) },
     _packages: packages,
     _purchases: purchases,
     _customers: customers,

@@ -5,6 +5,8 @@
  * the hosted checkout and the web form. The real controllers, services, webhook dispatcher, closing
  * code (#ALM-E166) and database run; Stripe, the login service and email are doubles.
  * Each step reads "what the person is answered | payments made / paid" for that client.
+ * PAY-ONCE-2-BE (the r cases): a repeating package on the web form, answered as the app answers it,
+ * and a web payment whose account step waits while the login service is down.
  * Runs in rls-live-tests. Gate: TEST_DATABASE_URL (CI=true without it fails).
  */
 import 'reflect-metadata';
@@ -24,6 +26,8 @@ import { BillingService } from '../../src/billing/billing.service';
 import { CheckoutWebhookHandlerService } from '../../src/checkout/checkout-webhook-handler.service';
 import { CheckoutController } from '../../src/checkout/checkout.controller';
 import { CheckoutService } from '../../src/checkout/checkout.service';
+import { SubscriptionCheckoutController } from '../../src/checkout/subscription-checkout.controller';
+import { SubscriptionCheckoutService } from '../../src/checkout/subscription-checkout.service';
 import { PurchaseSplitHandlerService } from '../../src/checkout/purchase-split-handler.service';
 import { StripeConnectApiError } from '../../src/connect/stripe-connect-api.service';
 import { HttpExceptionFilter } from '../../src/filters/http-exception.filter';
@@ -34,6 +38,7 @@ import { CheckoutCookieService } from '../../src/storefront/checkout-cookie.serv
 import { CheckoutIpRateLimiterService } from '../../src/storefront/checkout-rate-limiter.service';
 import { CheckoutRecoveryService } from '../../src/storefront/checkout-recovery.service';
 import { GuestCheckoutService } from '../../src/storefront/guest-checkout.service';
+import { GuestCheckoutReconciliationService } from '../../src/storefront/guest-checkout-reconciliation.service';
 import { StorefrontPublicController } from '../../src/storefront/storefront-public.controller';
 import { StorefrontService } from '../../src/storefront/storefront.service';
 import { ThankYouService } from '../../src/storefront/thank-you.service';
@@ -48,7 +53,10 @@ if (!DB_URL && process.env.CI === 'true') {
 type Json = Record<string, any>;
 type Person = { id: string; email: string };
 const shareToken = () => randomBytes(24).toString('base64url').slice(0, 21);
-const [ONCE, OTHER] = [0, 1].map(() => ({ id: randomUUID(), token: shareToken() }));
+const [ONCE, OTHER, MONTHLY, COMBO] = [0, 1, 2, 3].map(() => ({
+  id: randomUUID(),
+  token: shareToken(),
+}));
 const [COACH, JOIN_CODE] = [randomUUID(), `GP-${randomBytes(3).toString('hex').toUpperCase()}`];
 const MESSAGE = 'This payment is already complete. Your package is ready in your account.';
 
@@ -65,7 +73,7 @@ class HeaderGuard implements CanActivate {
 function stripeDouble() {
   const objects = new Map<string, Json>();
   const byKey = new Map<string, string>();
-  const state = { closingFails: false };
+  const state = { closingFails: false, loginDown: false };
   const once = (key: string, prefix: string, over: Json) => {
     const known = byKey.get(key);
     if (known) return { ...objects.get(known) };
@@ -83,7 +91,33 @@ function stripeDouble() {
     objects.get(id)!.status = to;
     return get(id);
   };
+  /** A subscription as Stripe has it now: it runs once its first payment went through. */
+  const plan = async (id: string) => {
+    const sub = { ...objects.get(id) };
+    const first = { ...objects.get(sub.first) };
+    const status = first.status === 'succeeded' ? 'active' : sub.status;
+    return { ...sub, status, latest_invoice: { id: `in_${id}`, payment_intent: first } };
+  };
   const api = {
+    createSubscription: async (a: Json) => {
+      const first = once(`${a.idempotencyKey}-first`, 'pi', {
+        ...{ status: 'requires_payment_method', client_secret: `secret_${randomUUID()}` },
+      });
+      const { id } = once(a.idempotencyKey, 'sub', {
+        ...{ first: first.id, status: 'incomplete', customer: a.customer, metadata: a.metadata },
+        ...{
+          cancel_at_period_end: false,
+          items: { data: [{ price: { id: a.recurringPriceId } }] },
+        },
+        current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400,
+      });
+      return plan(id!);
+    },
+    retrieveSubscription: plan,
+    retrieveSubscriptionForCheckout: plan,
+    listSubscriptionsForCustomer: async () => ({ data: [], has_more: false }),
+    pauseSubscriptionCollection: async () => ({}),
+    listOpenInvoices: async () => [],
     createCustomer: async () => ({ id: `cus_${randomUUID()}` }),
     createProduct: async () => ({ id: `prod_${randomUUID()}` }),
     createPrice: async () => ({ id: `price-${randomUUID()}` }),
@@ -115,6 +149,7 @@ function stripeDouble() {
   let base = '';
   let billing: BillingService;
   let splits: PurchaseSplitHandlerService;
+  let worker: GuestCheckoutReconciliationService;
   let seen = 0;
 
   const post = async (path: string, body: Json, user = ''): Promise<Json> => {
@@ -132,21 +167,24 @@ function stripeDouble() {
       { package_id: ONCE.id, idempotency_key: key, ...over },
       who.id,
     );
+  /** The app's pay tap for a repeating package. */
+  const planTap = (who: Person, key: string, pack = MONTHLY) =>
+    post('/v1/checkout/subscription-intent', { package_id: pack.id, idempotency_key: key }, who.id);
   const hosted = (who: Person) => post('/v1/checkout/sessions', { package_id: ONCE.id }, who.id);
-  const join = `/v1/packages/public/join/${ONCE.token}/checkout`;
-  const form = (email: string, buyer_token?: string) =>
-    post(join, {
+  const join = (pack = ONCE) => `/v1/packages/public/join/${pack.token}/checkout`;
+  const form = (email: string, buyer_token?: string, pack = ONCE, key: string = randomUUID()) =>
+    post(join(pack), {
       ...{ guest_name: 'Ann Lee', guest_phone: '+14155550100', guest_email: email },
-      ...{ idempotency_key: randomUUID(), buyer_token },
+      ...{ idempotency_key: key, buyer_token },
     });
   /** The page asks for the emailed code; the right one gives this page its proof. */
-  const proof = async (email: string): Promise<string> => {
+  const proof = async (email: string, pack = ONCE): Promise<string> => {
     codes.delete(email);
-    await post(`${join}/check-email`, { guest_email: email });
+    await post(`${join(pack)}/check-email`, { guest_email: email });
     for (let i = 0; i < 100 && !codes.has(email); i += 1)
       await new Promise((r) => setTimeout(r, 20));
     const code = codes.get(email);
-    return (await post(`${join}/verify-code`, { guest_email: email, code })).buyer_token;
+    return (await post(`${join(pack)}/verify-code`, { guest_email: email, code })).buyer_token;
   };
 
   /** The card went through at Stripe; our webhook has not landed. */
@@ -219,6 +257,21 @@ function stripeDouble() {
         ...{ published_at: new Date('2026-09-01'), share_token: token, share_link_enabled: true },
       })),
     });
+    await prisma.coachPackage.createMany({
+      data: [
+        {
+          ...{ id: MONTHLY.id, coach_id: COACH, name: 'Monthly', amount_cents: 4900 },
+          ...{ billing_type: 'recurring', interval: 'month', share_token: MONTHLY.token },
+          ...{ published_at: new Date('2026-09-01'), share_link_enabled: true },
+        },
+        {
+          ...{ id: COMBO.id, coach_id: COACH, name: 'Start and monthly', amount_cents: 9900 },
+          ...{ recurring_amount_cents: 4900, recurring_interval: 'month' },
+          ...{ share_token: COMBO.token, share_link_enabled: true },
+          published_at: new Date('2026-09-01'),
+        },
+      ],
+    });
     await prisma.coachProfile.create({
       data: { user_id: COACH, invite_code: JOIN_CODE, invite_code_package_id: ONCE.id },
     });
@@ -244,6 +297,7 @@ function stripeDouble() {
     };
     const loginService = {
       createUser: async ({ email }: Json) => {
+        if (state.loginDown) throw new Error('login service is down');
         if (logins.has(email))
           return { data: { user: null }, error: { message: 'already registered' } };
         logins.set(email, randomUUID());
@@ -280,14 +334,19 @@ function stripeDouble() {
       ...[{ createNotification: quiet }, checkout, fees, undefined, undefined, fanout],
     ]);
     Reflect.set(guests, 'sendWelcomeEmail', quiet);
+    worker = new GuestCheckoutReconciliationService(prisma, guests);
+    const plans: SubscriptionCheckoutService = Reflect.construct(SubscriptionCheckoutService, [
+      ...[prisma, api, packages, { ready: true }, fees, checkout],
+    ]);
     billing = Reflect.construct(BillingService, [
       ...[prisma, { capture: quiet, identify: quiet }, { write: quiet, list: async () => [] }],
       ...[undefined, handler, undefined, guests],
     ]);
     const module = await Test.createTestingModule({
-      controllers: [CheckoutController, StorefrontPublicController],
+      controllers: [CheckoutController, SubscriptionCheckoutController, StorefrontPublicController],
       providers: [
         { provide: CheckoutService, useValue: checkout },
+        { provide: SubscriptionCheckoutService, useValue: plans },
         { provide: StorefrontService, useValue: {} },
         { provide: GuestCheckoutService, useValue: guests },
         {
@@ -317,7 +376,7 @@ function stripeDouble() {
   });
   beforeEach(() => {
     seen = objects.size;
-    state.closingFails = false;
+    Object.assign(state, { closingFails: false, loginDown: false });
   });
   afterAll(async () => {
     if (app) await app.close();
@@ -473,5 +532,128 @@ function stripeDouble() {
     expect(
       await prisma.clientPurchase.count({ where: { client_user_id: who.id, status: 'paid' } }),
     ).toBe(1);
+  });
+
+  /** The client pays this package on the web form, with the emailed code, and it is recorded. */
+  const buysOnWeb = async (who: Person, pack = MONTHLY) => {
+    const token = await proof(who.email, pack);
+    const first = await form(who.email, token, pack);
+    pays(first.payment_intent_id);
+    await confirmed(first.payment_intent_id);
+    return { token, paymentId: String(first.payment_intent_id) };
+  };
+  const ended = { entitlement_active: false };
+
+  it.each<[string, Json, string]>([
+    ['running', {}, 'SUBSCRIPTION_ALREADY_ACTIVE'],
+    ['late with a payment', { status: 'past_due' }, 'SUBSCRIPTION_ALREADY_ACTIVE'],
+    ['unpaid', { status: 'unpaid', ...ended }, 'SUBSCRIPTION_ALREADY_ACTIVE'],
+    ['set to end', { cancel_at_period_end: true }, 'SUBSCRIPTION_ALREADY_ACTIVE'],
+    ['ended', { status: 'canceled', ...ended }, 'started'],
+    ['refunded in full', { status: 'refunded', ...ended }, 'started'],
+    ['taken back by the bank', { status: 'chargeback_lost', ...ended }, 'started'],
+  ])(
+    'r1 a monthly plan bought on the web, now %s: the web form says what the app says',
+    async (_state, data, expected) => {
+      const who = await buyer();
+      const { token } = await buysOnWeb(who);
+      await prisma.clientPurchase.updateMany({ where: { client_user_id: who.id }, data });
+      const web = await form(who.email, token, MONTHLY);
+      const app = await planTap(who, randomUUID());
+      const made = expected === 'started' ? [2, 3] : [1, 1];
+      expect([step(web), step(app)].map((s) => s.split(' | ')[0])).toEqual([expected, expected]);
+      expect(step(app)).toBe(`${expected} | ${made[1]} / 1`);
+      // Field for field: only the address and the time that every error carries differ.
+      const { path, timestamp } = web;
+      if (expected !== 'started') expect({ ...app, path, timestamp }).toEqual(web);
+      expect(step(await form(who.email, undefined, MONTHLY))).toMatch('BUYER_CODE_REQUIRED');
+    },
+  );
+
+  it.each([
+    ['monthly', MONTHLY],
+    ['a first price and a monthly one', COMBO],
+  ])('r2 two tabs, %s: the first is paid, and Pay in the second gets the answer', async (_n, p) => {
+    const who = await buyer();
+    const token = await proof(who.email, p);
+    const second = randomUUID();
+    const first = await form(who.email, token, p);
+    expect(step(await form(who.email, token, p, second))).toBe('started | 2 / 0');
+    pays(first.payment_intent_id);
+    await confirmed(first.payment_intent_id);
+    expect(step(await form(who.email, token, p, second))).toBe(
+      'SUBSCRIPTION_ALREADY_ACTIVE | 2 / 1',
+    );
+  });
+
+  it('r3 a buyer with no account, two tabs: once the first payment made the account, the second asks for the code, then says it runs', async () => {
+    const email = `new-${randomUUID()}@example.test`;
+    const second = randomUUID();
+    const first = await form(email, undefined, MONTHLY);
+    await form(email, undefined, MONTHLY, second);
+    pays(first.payment_intent_id);
+    await confirmed(first.payment_intent_id);
+    const told = [
+      step(await form(email, undefined, MONTHLY, second)),
+      step(await form(email, await proof(email, MONTHLY), MONTHLY, second)),
+    ];
+    expect(told).toEqual(['BUYER_CODE_REQUIRED | 2 / 1', 'SUBSCRIPTION_ALREADY_ACTIVE | 2 / 1']);
+  });
+
+  it('r4 an app sheet opened first, the plan then paid on the web: the app does not hand that sheet out again', async () => {
+    const who = await buyer();
+    const kept = randomUUID();
+    expect(step(await planTap(who, kept))).toBe('started | 1 / 0');
+    await buysOnWeb(who);
+    expect(step(await planTap(who, kept))).toBe('SUBSCRIPTION_ALREADY_ACTIVE | 2 / 1');
+  });
+
+  it.each([
+    ['monthly', MONTHLY],
+    ['one-time', ONCE],
+  ])(
+    'r5 the login service is down for ten minutes after a %s web payment: no door sells a second one, and a refund frees it',
+    async (_name, pack) => {
+      const who = await buyer();
+      state.loginDown = true;
+      const { token, paymentId } = await buysOnWeb(who, pack);
+      const app = () => (pack === ONCE ? tap(who, randomUUID()) : planTap(who, randomUUID()));
+      const told = new Set<string>();
+      for (let minute = 0; minute <= 10; minute += 1) {
+        const web = await form(who.email, token, pack);
+        expect(web.http === 409 && web.message).toBe(MESSAGE);
+        told.add(step(web)).add(step(await app()));
+        expect(step(await form(who.email, undefined, pack))).toBe('BUYER_CODE_REQUIRED | 1 / 1');
+        await prisma.guestCheckout.updateMany({
+          where: { guest_email: who.email },
+          data: { last_retry_at: new Date(Date.now() - 61_000) },
+        });
+        await worker.run();
+      }
+      expect([...told]).toEqual(['PAYMENT_ALREADY_COMPLETE | 1 / 1']);
+      expect(await prisma.clientPurchase.count({ where: { client_user_id: who.id } })).toBe(0);
+      const charge = { id: `ch_${paymentId}`, payment_intent: paymentId, amount: 4900 };
+      await billing.handleEvent({
+        ...{ id: `evt_refund_${paymentId}`, type: 'charge.refunded' },
+        data: { object: { ...charge, amount_refunded: 4900 } },
+      });
+      expect(step(await form(who.email, token, pack))).toBe('started | 2 / 1');
+      expect(step(await app())).toBe('started | 3 / 1');
+    },
+  );
+
+  it('r6 the login service is back within five minutes: the account step ends, and the plan itself answers', async () => {
+    const who = await buyer();
+    state.loginDown = true;
+    const { token } = await buysOnWeb(who);
+    expect(step(await form(who.email, token, MONTHLY))).toBe('PAYMENT_ALREADY_COMPLETE | 1 / 1');
+    state.loginDown = false;
+    await prisma.guestCheckout.updateMany({
+      where: { guest_email: who.email },
+      data: { last_retry_at: new Date(Date.now() - 61_000) },
+    });
+    await worker.run();
+    expect(step(await form(who.email, token, MONTHLY))).toBe('SUBSCRIPTION_ALREADY_ACTIVE | 1 / 1');
+    expect(step(await planTap(who, randomUUID()))).toBe('SUBSCRIPTION_ALREADY_ACTIVE | 1 / 1');
   });
 });

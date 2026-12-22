@@ -93,6 +93,8 @@ function world() {
   };
   prisma.guestCheckout = {
     findUnique: async ({ where }: Row) => web.find((g) => matchWhere(g, where)) ?? null,
+    // PAY-ONCE-2-BE: a web payment that waits for its account step.
+    findFirst: async ({ where }: Row) => web.find((g) => matchWhere(g, where)) ?? null,
     findMany: async ({ where }: Row) => web.filter((g) => matchWhere(g, where)),
     updateMany: async ({ where, data }: Row) => {
       const hits = web.filter((g) => matchWhere(g, where));

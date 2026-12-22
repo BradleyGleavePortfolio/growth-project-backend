@@ -25,11 +25,14 @@ import { PrismaService } from '../prisma.service';
 import { paidJoinAllowed } from '../invite-codes/invite-codes.service';
 import {
   CheckoutService,
+  finishedPaymentReplay,
   isFreePackage,
   isRecurringPackage,
   refuseKeyOfOtherPackage,
 } from './checkout.service';
 import { errorLabel } from './error-label';
+import { webPaymentWaiting } from './just-paid-guard';
+import { findIncluded, findLivePlan, refusePlanHeld } from './plan-held';
 import {
   refuseAttemptStartedSince,
   refuseWhileAttemptUnclear,
@@ -71,7 +74,6 @@ import {
 import {
   ADVISORY_LOCK_NAMESPACE_SUBSCRIPTION_CHECKOUT,
   ENDED_ATTEMPT_STATUSES,
-  LIVE_SUBSCRIPTION_STATUSES,
   OPEN_ATTEMPT_MAX_AGE_MS,
   OPEN_ATTEMPT_STATUSES,
   PAYABLE_PI_STATUSES,
@@ -280,19 +282,26 @@ export class SubscriptionCheckoutService {
       }
       // LS-1310-1 B1: a kept key mints or hands out its sheet only while no other attempt with this
       // coach may still charge (read at most once per request; its finished answers come first).
-      let unclearRead: Promise<unknown> | undefined;
-      const holdWhileUnclear = () =>
-        (unclearRead ??= refuseWhileAttemptUnclear(this.prisma, this.attemptReads(), {
+      // PAY-ONCE-2-BE: nor once this plan was bought elsewhere since (the web form, another key).
+      const hold = async () => {
+        await refuseWhileAttemptUnclear(this.prisma, this.attemptReads(), {
           clientId: client.id,
           coachId: pkg.coach_id,
           exceptKey: purchaseKey,
-        }));
+        });
+        await this.refuseWebPaymentWaiting(client.email, pkg.id);
+        await refusePlanHeld(this.prisma, client.id, pkg.id);
+      };
+      let unclearRead: Promise<unknown> | undefined;
+      const holdWhileUnclear = () => (unclearRead ??= hold());
       return this.replayAttempt(replay, pkg, pkgTrial, offeredPrice, holdWhileUnclear);
     }
 
     // R1-2 — already included (invite grant, free claim, one-time purchase):
     // answered before any Stripe object (customer, subscription) exists.
-    const included = await this.findIncluded(this.prisma, client.id, pkg.id);
+    // PAY-ONCE-2-BE: a web payment of this account's email comes first (webPaymentWaiting: why).
+    await this.refuseWebPaymentWaiting(client.email, pkg.id);
+    const included = await findIncluded(this.prisma, client.id, pkg.id);
     if (included) throw alreadyIncluded(included);
 
     const coach = await this.prisma.user.findUnique({
@@ -611,25 +620,12 @@ export class SubscriptionCheckoutService {
       //    or a one-time purchase still in its access window. Charging for it
       //    again would bill a plan they already have.
       //    Re-checked under the lock (a grant may land while this runs).
-      const included = await this.findIncluded(tx, args.clientId, args.pkg.id);
+      const included = await findIncluded(tx, args.clientId, args.pkg.id);
       if (included) return { kind: 'included', purchase: included };
 
       // 1. Already on this plan -> coded 409 the app explains. A trial counts
       //    once it started (card saved); before that it is an open attempt.
-      const live = await tx.clientPurchase.findFirst({
-        where: {
-          client_user_id: args.clientId,
-          package_id: args.pkg.id,
-          billing_type: 'recurring',
-          stripe_subscription_id: { not: null },
-          OR: [
-            { entitlement_active: true },
-            { trial_started_at: { not: null }, status: 'trialing' },
-            { status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
-          ],
-        },
-        orderBy: { created_at: 'desc' },
-      });
+      const live = await findLivePlan(tx, args.clientId, args.pkg.id);
       if (live) return { kind: 'active', purchase: live };
 
       // PACKAGE-PAY-GUARD-BE: another package's attempt that started (or moved on Stripe) after
@@ -1698,26 +1694,9 @@ export class SubscriptionCheckoutService {
     }
   }
 
-  /**
-   * R1-2 — an entitled row for this package that is not a subscription: an
-   * invite-code grant (free / prepaid), a free claim, or a one-time purchase
-   * still inside its access window.
-   */
-  private findIncluded(
-    db: Tx | PrismaService,
-    clientId: string,
-    packageId: string,
-  ): Promise<ClientPurchase | null> {
-    return db.clientPurchase.findFirst({
-      where: {
-        client_user_id: clientId,
-        package_id: packageId,
-        entitlement_active: true,
-        stripe_subscription_id: null,
-        OR: [{ access_expires_at: null }, { access_expires_at: { gt: new Date() } }],
-      },
-      orderBy: { created_at: 'desc' },
-    });
+  /** PAY-ONCE-2-BE: 409 while a web payment for this plan waits for its account step. */
+  private async refuseWebPaymentWaiting(email: string, packageId: string): Promise<void> {
+    if (await webPaymentWaiting(this.prisma, email, packageId)) throw finishedPaymentReplay('paid');
   }
 
   private async assertReady(): Promise<void> {
