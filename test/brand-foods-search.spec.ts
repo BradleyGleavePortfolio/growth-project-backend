@@ -5,6 +5,7 @@
  * last as the start of a word). The live half is test/rls/brand-foods-search-rls.spec.ts. All foods are made up.
  */
 import { Prisma } from '@prisma/client';
+import { BRAND_RANKED_ROWS, brandWordSearchStatement } from '../src/brand-foods/brand-foods.read';
 import { FoodService, FoodResult, FoodSearchResponse } from '../src/food/food.service';
 import { LogService } from '../src/log/log.service';
 import { SavedFoodsService } from '../src/log/saved-foods.service';
@@ -371,10 +372,12 @@ describe('BRAND-FOODS-BE: search reads our own brand list', () => {
       list: [
         listRow('off:41', 'Market pantry spice', 'Northpeak'),
         listRow('off:42', 'Ham steak', 'Market Pantry'),
+        // No brand and no capitals: still a packaged food, not a plain one.
+        listRow('usda-branded:43', 'Market pantry stew', null),
       ],
       vocabulary: [{ name: 'Market pantry stew', brand_or_restaurant: null }],
     });
-    expect(ids(await search(s, 'market pantry'))).toEqual(['off_42', 'off_41']);
+    expect(ids(await search(s, 'market pantry'))).toEqual(['off_42', 'usda_43', 'off_41']);
   });
 
   it('one food shows once, and the row already listed stays: same id, a stored usda: or off: tag, one barcode', async () => {
@@ -420,6 +423,21 @@ describe('BRAND-FOODS-BE: search reads our own brand list', () => {
     expect(cacheKeys(s)).toHaveLength(1);
     await search(s, 'northpeak bar');
     expect(s.requested).toHaveLength(2);
+  });
+
+  it.each([
+    ['g', null],
+    ['g h', null],
+    ['ch', 'ch'],
+    ['chicken ch', 'chicken & ch'],
+    ['chicken che', 'chicken & che:*'],
+  ])('the read for "%s" asks for %s, and ranks a bounded number of rows', (typed, words) => {
+    const statement = brandWordSearchStatement(typed, 50);
+    expect(statement?.values.find((v) => typeof v === 'string') ?? null).toBe(words);
+    if (statement) {
+      expect(statement.sql).toContain('FROM (SELECT * FROM hits LIMIT ?) b');
+      expect(statement.values).toContain(BRAND_RANKED_ROWS);
+    }
   });
 
   it('the list adds no outside request, and is not read when the catalog answers alone', async () => {
