@@ -564,6 +564,30 @@ describe('TWO-SHEETS-BE - the paid purchase never waits on it', () => {
     await w.sweep();
     expect(w.statuses(K1, ...others)).toEqual(['paid', ...Array(5).fill('expired')]);
   });
+
+  it.each([
+    [K1, K2, K3],
+    [K1, K3, K2],
+    [K2, K1, K3],
+    [K2, K3, K1],
+    [K3, K1, K2],
+    [K3, K2, K1],
+  ])(
+    'p8 three payments, recorded as %s, %s, %s: two alerts, and both name the first one as the payment to keep',
+    async (first, ...others) => {
+      const w = await twoSheets();
+      await w.open(K3);
+      later(MINUTE);
+      const runs = [await w.record(first)];
+      for (const key of others) runs.push(await w.record(key));
+      for (const run of runs) await run();
+      await w.sweep();
+      expect(w.statuses(K1, K2, K3)).toEqual(['paid', 'paid', 'paid']);
+      const ids = alerts().map((c) => Reflect.get(Object(c[1]), 'extra'));
+      expect(ids.map((x) => x.purchase_id)).toEqual([w.row(first).id, w.row(first).id]);
+      expect(ids.map((x) => x.paid_twice_id)).toEqual(others.map((key) => w.row(key).id));
+    },
+  );
 });
 
 describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
