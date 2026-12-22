@@ -32,6 +32,7 @@ interface EmailTransport {
     replyTo?: string;
     signal?: AbortSignal;
     idempotencyKey?: string;
+    headers?: Record<string, string>;
   }): Promise<{ providerMessageId: string }>;
 }
 
@@ -264,6 +265,7 @@ export class EmailService {
         replyTo,
         signal: input.signal,
         idempotencyKey: this._providerKey(input, replyTo, from, subject, html),
+        headers: input.headers,
       });
       await this._finalize(logRow.id, 'sent', providerMessageId, null);
       this.logger.log(
@@ -442,6 +444,7 @@ class ResendTransport implements EmailTransport {
     replyTo?: string;
     signal?: AbortSignal;
     idempotencyKey?: string;
+    headers?: Record<string, string>;
   }): Promise<{ providerMessageId: string }> {
     const body: Record<string, unknown> = {
       from: args.from,
@@ -450,6 +453,7 @@ class ResendTransport implements EmailTransport {
       html: args.html,
     };
     if (args.replyTo) body.reply_to = args.replyTo;
+    if (args.headers) body.headers = args.headers;
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',

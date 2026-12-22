@@ -25,12 +25,12 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
 import { PrismaService } from '../../prisma.service';
-import { ConfigService } from '@nestjs/config';
 import { NotificationsService } from '../notifications.service';
 import { NotificationKind } from '../notification-kind';
 import { muteAllStops } from '../push/push-preferences';
 import { EmailService } from '../../email/email.service';
 import { EmailTemplateKey } from '../../email/email.types';
+import { emailLinksFor, type UnsubscribeKind } from '../digest-links';
 import { nudgeCopyFor } from './copy';
 import { QuietHoursPolicy } from './quiet-hours.policy';
 import {
@@ -70,8 +70,11 @@ const TRIGGER_TO_KIND: Record<NudgeTriggerType, string> = {
  * Note: the streak_broken trigger maps to 'nudge_practice_paused' columns
  * because the schema doctrine bans the 'streak_' substring in schema.prisma.
  * The TS trigger value remains 'streak_broken' for product clarity.
+ *
+ * The prefix is also the email's unsubscribe kind (UNSUBSCRIBE_KINDS), so the
+ * link in an email turns off the switch that sent it.
  */
-const TRIGGER_TO_PREFS_PREFIX: Record<NudgeTriggerType, string> = {
+const TRIGGER_TO_PREFS_PREFIX: Record<NudgeTriggerType, Exclude<UnsubscribeKind, 'digest'>> = {
   missed_checkin: 'nudge_missed_checkin',
   streak_broken: 'nudge_practice_paused',
   onboarding_abandoned: 'nudge_onboarding_abandoned',
@@ -89,7 +92,6 @@ export class NudgeEngineService {
     // not need the full email subsystem wired up. In prod the DI graph
     // always provides it.
     @Optional() private readonly email?: EmailService,
-    @Optional() private readonly config?: ConfigService,
   ) {}
 
   /**
@@ -155,8 +157,7 @@ export class NudgeEngineService {
       }
 
       // ── Gate 5: quiet hours (defer rather than drop) ─────────────────
-      const tz =
-        (prefs as { timezone?: string }).timezone ?? 'America/Los_Angeles';
+      const tz = (prefs as { timezone?: string }).timezone ?? 'America/Los_Angeles';
       const quiet = QuietHoursPolicy.evaluate(now, tz);
       if (!quiet.allowed) {
         await this.prisma.nudgeLog.update({
@@ -195,10 +196,7 @@ export class NudgeEngineService {
       }
       return this.finalize(logRow.id, NudgeStatus.SENT, delivered, candidate, now);
     } catch (err) {
-      this.logger.error(
-        `NudgeEngine.process unexpected error user=${candidate.user_id}`,
-        err,
-      );
+      this.logger.error(`NudgeEngine.process unexpected error user=${candidate.user_id}`, err);
       return this.finalize(logRow.id, NudgeStatus.FAILED, [], candidate, now);
     }
   }
@@ -234,11 +232,15 @@ export class NudgeEngineService {
       // Then process the candidate, which will fail the dedupe gate
       // because the row already exists — so we run the gates manually
       // by mutating the existing row instead. Simpler: call processExisting.
-      await this.processExisting(row.id, {
-        user_id: row.user_id,
-        trigger_type: row.trigger_type as NudgeTriggerType,
-        signal_key: row.signal_key,
-      }, now);
+      await this.processExisting(
+        row.id,
+        {
+          user_id: row.user_id,
+          trigger_type: row.trigger_type as NudgeTriggerType,
+          signal_key: row.signal_key,
+        },
+        now,
+      );
       count++;
     }
     return count;
@@ -266,11 +268,7 @@ export class NudgeEngineService {
    * sibling deferred / suppressed_opt_out / suppressed_muted rows for
    * the same user do not collide.
    */
-  private async tryReserveCapBucket(
-    logId: string,
-    userId: string,
-    now: Date,
-  ): Promise<boolean> {
+  private async tryReserveCapBucket(logId: string, userId: string, now: Date): Promise<boolean> {
     const bucket = capBucketStart(now);
     try {
       await this.prisma.nudgeLog.update({
@@ -344,10 +342,7 @@ export class NudgeEngineService {
       }
       return this.finalize(logId, NudgeStatus.SENT, delivered, candidate, now);
     } catch (err) {
-      this.logger.error(
-        `processExisting unexpected error user=${candidate.user_id}`,
-        err,
-      );
+      this.logger.error(`processExisting unexpected error user=${candidate.user_id}`, err);
       return this.finalize(logId, NudgeStatus.FAILED, [], candidate, now);
     }
   }
@@ -379,7 +374,7 @@ export class NudgeEngineService {
   private async deliver(
     candidate: NudgeCandidate,
     channels: NudgeChannel[],
-    prefs: Record<string, unknown>,
+    _prefs: Record<string, unknown>,
   ): Promise<NudgeChannel[]> {
     const delivered: NudgeChannel[] = [];
     const firstName =
@@ -387,8 +382,9 @@ export class NudgeEngineService {
         ? (candidate.context.first_name as string)
         : undefined;
     const copy = nudgeCopyFor(candidate.trigger_type, { first_name: firstName });
-    const kind = TRIGGER_TO_KIND[candidate.trigger_type] as
-      | typeof NotificationKind[keyof typeof NotificationKind];
+    const kind = TRIGGER_TO_KIND[
+      candidate.trigger_type
+    ] as (typeof NotificationKind)[keyof typeof NotificationKind];
 
     // ── inapp ──────────────────────────────────────────────────────────
     if (channels.includes('inapp')) {
@@ -449,17 +445,21 @@ export class NudgeEngineService {
           select: { email: true, name: true },
         });
         if (user?.email) {
-          const appUrl =
-            this.config?.get<string>('APP_URL') ??
-            'https://app.thegrowthproject.app';
+          // Fixed public host, like the digests. Throws without the signing
+          // key, so no email goes out that cannot be turned off.
+          const links = emailLinksFor(
+            candidate.user_id,
+            TRIGGER_TO_PREFS_PREFIX[candidate.trigger_type],
+          );
           const result = await this.email.send({
             to: user.email,
             template: TRIGGER_TO_EMAIL_TEMPLATE[candidate.trigger_type],
             data: {
               first_name: firstName ?? deriveFirstName(user.name),
-              app_url: appUrl,
-              preferences_url: `${appUrl}/settings/notifications`,
+              open_app_url: links.openAppUrl,
+              unsubscribe_url: links.unsubscribeUrl,
             },
+            headers: links.headers,
             idempotencyKey: `nudge:${candidate.trigger_type}:${candidate.signal_key}:${candidate.user_id}`,
           });
           if (result.status === 'sent' || result.status === 'logged') {
