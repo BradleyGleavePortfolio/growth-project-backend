@@ -18,16 +18,19 @@ Run:
   python3 scripts/brand-foods/build.py FoodData_Central_branded_food_json_2026-10-29.zip \\
     en.openfoodfacts.org.products.csv.gz brand-foods.jsonl.gz
   A folder holding one cut file runs too (test/fixtures/brand-foods/usda-branded and off-us, cut by cut-fixture.py).
-  The run prints the size report (rows, bytes, peak memory, run time, the Postgres estimate).
+  The run prints the size report (rows, bytes, peak memory, run time, the Postgres estimate) and the 40 most common
+  USDA pack names with their counts: read them before a load, a name that only says "no brand" belongs in NO_BRAND.
 
 The OFF-only cut (ODbL): the list's Open Food Facts rows alone, the part to share on request:
   python3 scripts/brand-foods/build.py --off-only brand-foods.jsonl.gz brand-foods-off.jsonl.gz
 
 File: gzip (mtime 0) of JSON lines. Line 1 describes the build: each input's name, URL, date, sha256 and bytes,
 rows per source, rows left out per rule (an impossible amount's rows also by source and field), the label servings
-kept and dropped by reason, and the size report's fixed part. Every other line is one food, sorted by source_key:
+kept and dropped by reason, the 40 most common USDA pack names, and the size report's fixed
+part. Every other line is one food, sorted by source_key:
   source_key ("usda-branded:<fdcId>" or "off:<code>"), barcode (digits, as GTIN-14: leading zeros added to 14;
-  null when the code is not 8 to 14 digits once leading zeros go), name, brand, category, calories, protein_g,
+  null when the code is not 8 to 14 digits once leading zeros go), name, brand (a USDA row's: the name on the pack,
+  brandName then subbrandName, then its maker; see usda_brand), category, calories, protein_g,
   carbs_g, fat_g, saturated_fat_g, fiber_g, sugar_g, sodium_mg (per 100 g, or 100 ml), serving_description and
   serving_size_grams (the label serving, in ml for an ml product, whose description then says ml; null and null
   unless the label's own calories for it agree within 10% with calories x serving / 100, or when the serving is
@@ -80,6 +83,11 @@ OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from 
 IMPOSSIBLE = 'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g'
 LIMITS = (('sodium_mg', 100000), ('sugar_g', 100), ('saturated_fat_g', 100), ('fiber_g', 100))
 LONG_NAME, MAX_NAME = 'a name over 500 characters', 500
+MAX_BRAND = 500  # the loader's limit for a brand, counted as js_length counts
+# USDA's own words for no brand, whole value, any case; each seen in its data (read 2026-12-22): the first as the
+# brandName of fdcId 2672037 and the brandOwner of 1028841, the second as the brandOwner of 2182820.
+NO_BRAND = {'not a branded item', 'no brand owner supplied for new zealand data'}
+PACK_NAMES = 40  # how many pack names the report lists, for a person to read before the load
 
 
 def js_round(x):
@@ -214,6 +222,63 @@ def fold(text):
     return ' '.join((text or '').split())
 
 
+def words(text):
+    """Lower-case runs of letters and digits, as the food search reads words (food-stores.ts storeWords)."""
+    return re.findall(r'[^\W_]+', text.lower())
+
+
+def cut(text, limit):
+    """The first whole words of text that fit in limit characters."""
+    while text and js_length(text) > limit:
+        text = text.rpartition(' ')[0]
+    return text
+
+
+def brand_text(text):
+    """A brand cell, spaces folded; empty when it only says there is no brand, or holds no letter or digit."""
+    text = fold(text)
+    return text if words(text) and text.lower() not in NO_BRAND else ''
+
+
+def pack_names(brand_name, subbrand):
+    """The name on the pack: brandName then subbrandName ('KIRKLAND SIGNATURE'), and the part to use when that is
+    too long. A subbrandName with no word of its own adds nothing; one that repeats the brandName is used alone."""
+    first, second = brand_text(brand_name), brand_text(subbrand)
+    if not first or not second:
+        return first or second, first or second
+    if set(words(second)) <= set(words(first)):
+        return first, first
+    return (second if holds(second, first) else f'{first} {second}'), first
+
+
+def holds(text, part):
+    """Whether text holds part's words in a row."""
+    return f' {" ".join(words(part))} ' in f' {" ".join(words(text))} '
+
+
+def pack_and_maker(name, maker, pack):
+    """The pack name, then the maker; the maker alone when the food's name or the maker holds every pack word; the
+    pack name alone when there is no maker or it holds the maker's words in a row."""
+    pack, have = pack.strip(' ,'), set(words(pack))
+    if not maker or not pack:
+        return pack or maker
+    if have <= set(words(name)) or have <= set(words(maker)):
+        return maker
+    return pack if holds(pack, maker) else f'{pack}, {maker}'
+
+
+def usda_brand(name, maker, packs):
+    """A USDA row's brand: 'KIRKLAND SIGNATURE, Costco Companies Inc.' Over MAX_BRAND the subbrandName goes first, then
+    the last words of the brandName, never the maker (food-stores.ts looks for "costco" in the brand)."""
+    maker = cut(brand_text(maker), MAX_BRAND)
+    for pack in packs:
+        brand = pack_and_maker(name, maker, pack)
+        if js_length(brand) <= MAX_BRAND:
+            return brand or None
+    room = MAX_BRAND - (js_length(maker) + 2 if maker else 0)
+    return pack_and_maker(name, maker, cut(packs[-1], room)) or None
+
+
 def number(v):
     try:
         v = float(v)
@@ -256,10 +321,12 @@ def usda_food(d, date, counts):
     for x in d.get('foodNutrients') or []:
         if number(x.get('amount')) is not None:
             n.setdefault(str(x['nutrient']['id']), number(x['amount']))
+    name, packs = fold(d.get('description')), pack_names(d.get('brandName'), d.get('subbrandName'))
     m, day, y = (d.get('publicationDate') or '0/0/0').split('/')
     return {
-        'key': f'{USDA}:{d["fdcId"]}', 'code': d.get('gtinUpc'), 'name': fold(d.get('description')),
-        'brand': fold(d.get('brandOwner')) or None, 'category': fold(d.get('brandedFoodCategory')) or None,
+        'key': f'{USDA}:{d["fdcId"]}', 'code': d.get('gtinUpc'), 'name': name,
+        'brand': usda_brand(name, d.get('brandOwner'), packs), 'pack': packs[0] or None,
+        'category': fold(d.get('brandedFoodCategory')) or None,
         'kcal': [(i, n.get(i)) for i in KCAL_IDS], 'kj': (KJ_ID, n.get(KJ_ID)),
         'protein': n.get(PROTEIN), 'carbs': n.get(CARBS), 'fat': n.get(FAT), 'saturated': n.get(SATURATED),
         'fiber': n.get(FIBER), 'sugar': [n.get(i) for i in SUGARS], 'sodium_mg': n.get(SODIUM),
@@ -385,14 +452,15 @@ def main(argv):
     left_out, serving, examples, files, by_field = {USDA: {}, OFF: {}}, {}, {}, [], {USDA: {}, OFF: {}}
     with tempfile.TemporaryDirectory() as tmp:
         db = sqlite3.connect(os.path.join(tmp, 'rows.db'))
-        db.execute('CREATE TABLE rows (source_key TEXT, source TEXT, barcode TEXT, rank TEXT, line TEXT)')
+        db.execute('CREATE TABLE rows (source_key TEXT, source TEXT, barcode TEXT, rank TEXT, line TEXT, pack TEXT)')
         for source, reader, path in ((USDA, usda_foods, argv[1]), (OFF, off_foods, argv[2])):
             for seq, f in enumerate(reader(path, left_out[source])):
                 if 'sha256' in f:
                     files.append(f)
                 elif row := make_row(f, left_out[source], serving, examples, by_field[source]):
-                    db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?)', (row['source_key'], source, row['barcode'],
-                               f'{f["rank"]} {seq:010d}', json.dumps(row, ensure_ascii=False, separators=(',', ':'))))
+                    db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?, ?)', (row['source_key'], source, row['barcode'],
+                               f'{f["rank"]} {seq:010d}', json.dumps(row, ensure_ascii=False, separators=(',', ':')),
+                               f.get('pack')))
         db.execute('CREATE INDEX by_barcode ON rows (source, barcode, rank)')
         db.execute('CREATE INDEX by_key ON rows (source_key, rank)')
         # One row per code and per barcode within a source: the newest (USDA publicationDate, OFF last_modified_t,
@@ -407,6 +475,8 @@ def main(argv):
             'DELETE FROM rows WHERE source = ? AND barcode IN (SELECT barcode FROM rows WHERE source = ? AND barcode '
             'IS NOT NULL)', (OFF, USDA)).rowcount
         per_source = dict(db.execute('SELECT source, COUNT(*) FROM rows GROUP BY source'))
+        packs = db.execute('SELECT pack, COUNT(*) FROM rows WHERE pack IS NOT NULL GROUP BY pack '
+                           'ORDER BY COUNT(*) DESC, pack LIMIT ?', (PACK_NAMES,)).fetchall()
         rows = lambda: (line for (line,) in db.execute('SELECT line FROM rows ORDER BY source_key'))
         text, numbers, row_bytes = {}, 0, 0
         for line in rows():
@@ -428,12 +498,14 @@ def main(argv):
             'left_out_by_field': {IMPOSSIBLE: {s: dict(sorted(c.items())) for s, c in by_field.items()}},
             'serving': dict(sorted(serving.items())),
             'left_out_examples': {k: sorted(v, key=lambda e: e['source_key'])[:20] for k, v in sorted(examples.items())},
+            'pack_names': packs,
             'size': {'rows': total, 'row_bytes': row_bytes,
                      'postgres_estimate': postgres_estimate(total, text, numbers)},
         }
         size = write_list(argv[3], header, rows())
         db.close()
-    print(json.dumps({'rows': header['rows_per_source'], 'out': argv[3], 'gzip_bytes': size, 'row_bytes': row_bytes,
+    print(json.dumps({'rows': header['rows_per_source'], 'pack_names': packs, 'out': argv[3],
+                      'gzip_bytes': size, 'row_bytes': row_bytes,
                       'peak_memory_bytes': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
                       'run_seconds': round(time.monotonic() - started, 1),
                       'postgres_estimate_bytes': header['size']['postgres_estimate']['total_bytes']}))
