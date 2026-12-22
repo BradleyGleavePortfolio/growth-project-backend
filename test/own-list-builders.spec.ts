@@ -559,7 +559,7 @@ describe('the multi-week builder', () => {
       weight_lbs: null,
     });
     expect(beginner.coachNotes).toBe(
-      'Go. Swapped, because only a coach picks these: Muscle Up (now Chin Up).',
+      'Go. Swapped, because these need an advanced client: Muscle Up (now Chin Up).',
     );
     expect((await program(asked, { experience: 'advanced' })).names).toEqual(asked);
   });

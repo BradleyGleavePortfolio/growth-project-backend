@@ -43,8 +43,8 @@ interface Page {
 type Upstream = () => Promise<Response>;
 
 const KEY = 'outside-key-for-tests';
-const TOTAL = 382;
-const GROUPS = { calisthenics: 124, compound: 105, isolation: 89, cardio: 25, mobility: 39 };
+const TOTAL = 392;
+const GROUPS = { calisthenics: 128, compound: 108, isolation: 89, cardio: 26, mobility: 41 };
 
 const answers =
   (body: unknown, status = 200): Upstream =>
@@ -213,7 +213,12 @@ describe('the list', () => {
   });
 
   it.each([
-    ['seed:push-002', 'Press both dumbbells up over the chest to lockout.', /overhead/],
+    [
+      'seed:push-002',
+      'Press both dumbbells up over the chest until the arms are straight.',
+      /overhead/,
+    ],
+    ['seed:legs-060', 'Stand tall and hold a support.', /face down/],
     [
       'seed:push-008',
       'Lie on a flat bench and hold the bar over the chest with straight arms.',
@@ -273,6 +278,47 @@ describe('the list', () => {
     expect(owner.size).toBeGreaterThan(TOTAL * 2);
   });
 
+  it('no step says "lockout": a beginner may not know the word', () => {
+    const says = LIST.filter((r) => /lock-?outs?\b/i.test(r.instructions.join(' ')));
+    expect(says.map((r) => r.name)).toEqual([]);
+  });
+
+  it.each([
+    ['Stability Ball Rollout', 'lower_back'],
+    ['Quad Stretch', 'knee'],
+  ])('%s carries %s, as the row with the same movement does', (name, area) => {
+    expect(LIST.find((r) => r.name === name)?.injury_areas).toContain(area);
+  });
+
+  // id, name, group, equipment, target, level, unit, each side, injury areas, and the row above it.
+  it.each([
+    'mob-040 | Single Leg Balance | mobility | body weight | calves | beginner | seconds | true | ankle_foot | Arm Circle',
+    'mob-041 | Heel To Toe Walk | mobility | body weight | calves | beginner | reps | false | ankle_foot | Single Leg Balance',
+    'cardio-029 | Recumbent Bike | cardio | machine | cardiovascular | beginner | seconds | false |  | Air Bike',
+    'bw-115 | Back Lever | calisthenics | pull up bar | lats | advanced | seconds | false | shoulder,elbow_wrist | Front Lever',
+    'bw-116 | Wall Handstand Hold | calisthenics | body weight | front delts | intermediate | seconds | false | shoulder,elbow_wrist | Handstand Hold',
+    'bw-117 | Scapular Push Up | calisthenics | body weight | shoulders | beginner | reps | false |  | Scapular Pull Up',
+    'bw-118 | Weighted Push Up | calisthenics | plate | pectorals | intermediate | reps | false |  | Weighted Pull Up',
+    'legs-067 | Pause Squat | compound | barbell | quads | intermediate | reps | false | lower_back,hip,knee | Box Squat',
+    'legs-068 | Kettlebell Deadlift | compound | kettlebell | glutes | beginner | reps | false | lower_back | Dumbbell Deadlift',
+    'push-039 | Smith Machine Incline Bench Press | compound | smith machine | pectorals | beginner | reps | false |  | Smith Machine Bench Press',
+  ])('ten rows more: %s', (line) => {
+    const [id, name] = line.split(' | ');
+    const at = LIST.findIndex((x) => x.id === `seed:${id}`);
+    const r = LIST[at];
+    expect(r?.name).toBe(name);
+    const facts = [r.group, r.equipment, r.target, r.level, r.unit, r.per_side, r.injury_areas];
+    expect([id, r.name, ...facts, LIST[at - 1].name].join(' | ')).toBe(line);
+  });
+
+  it.each(['Single Leg Balance', 'Heel To Toe Walk'])(
+    '%s starts beside something to hold on to',
+    (name) => {
+      const steps = LIST.find((r) => r.name === name)?.instructions ?? [];
+      expect(steps[0]).toMatch(/^Stand near a wall or a counter/);
+    },
+  );
+
   it('ten rows are for a coach to pick by hand', () => {
     expect(
       LIST.filter((r) => r.coach_only)
@@ -302,13 +348,13 @@ const FORTY_SEARCHES: Array<[string, string[]]> = [
   ['chin up', ['Chin Up', 'Assisted Pull Up', 'Neutral Grip Pull Up']],
   ['dips', ['Dip', 'Dip Support Hold', 'Bench Dip']],
   ['muscle up', ['Muscle Up', 'Negative Muscle Up']],
-  ['handstand', ['Handstand Hold', 'Handstand Push Up', 'Freestanding Handstand Push Up']],
+  ['handstand', ['Handstand Hold', 'Handstand Push Up', 'Wall Handstand Hold']],
   ['front lever', ['Front Lever', 'Tuck Front Lever', 'Advanced Tuck Front Lever']],
   ['air squat', ['Bodyweight Squat', 'Sit To Stand']],
   ['squat', ['Back Squat', 'Bodyweight Squat', 'Pistol Squat']],
   ['rdl', ['Romanian Deadlift', 'Bodyweight Single Leg Deadlift', 'Dumbbell Romanian Deadlift']],
   ['deadlift', ['Deadlift', 'Bodyweight Single Leg Deadlift', 'Romanian Deadlift']],
-  ['bench', ['Barbell Bench Press', 'Bench Dip', 'Copenhagen Plank']],
+  ['bench', ['Barbell Bench Press', 'Bench Dip', 'Decline Sit Up']],
   ['ohp', ['Overhead Press']],
   ['military press', ['Overhead Press', 'Seated Barbell Overhead Press']],
   ['bent over row', ['Barbell Row', 'Bent Over Dumbbell Row', 'Reverse Grip Barbell Row']],
@@ -328,11 +374,11 @@ const FORTY_SEARCHES: Array<[string, string[]]> = [
   ['calf raise', ['Standing Calf Raise', 'Bodyweight Calf Raise', 'Single Leg Calf Raise']],
   ['hamstring curl', ['Leg Curl', 'Nordic Hamstring Curl', 'Sliding Leg Curl']],
   ['glutes', ['Glute Bridge', 'Single Leg Glute Bridge', 'Curtsy Lunge']],
-  ['abs', ['Crunch', 'Hanging Leg Raise', 'Ab Wheel Rollout']],
+  ['abs', ['Crunch', 'Ab Wheel Rollout', 'Hollow Hold']],
   ['plank', ['Plank', 'Plank Shoulder Tap', 'Plank To Push Up']],
   ['run', ['Outdoor Run', 'Easy Run', 'Long Run']],
   ['1 mile run', ['Outdoor Run']],
-  ['bike', ['Stationary Bike', 'Air Bike', 'Outdoor Cycling']],
+  ['bike', ['Stationary Bike', 'Air Bike', 'Recumbent Bike']],
   ['stretch', ['Hip Flexor Stretch', 'Figure Four Stretch', 'Calf Stretch']],
   ['band', ['Band Assisted Pull Up', 'Band Row', 'Band Chest Press']],
 ];
@@ -355,6 +401,40 @@ describe('typing a name', () => {
     const first: string[] = [];
     for (const q of spellings) first.push((await search({ q, limit: 1 })).items[0]?.name);
     expect(first).toEqual(spellings.map(() => name));
+  });
+
+  it.each([
+    ['barbell overhead press', 'Overhead Press'],
+    ['standing overhead press', 'Overhead Press'],
+    ['standing barbell overhead press', 'Overhead Press'],
+    ['flat barbell bench press', 'Barbell Bench Press'],
+    ['flat dumbbell bench press', 'Dumbbell Bench Press'],
+    ['barbell back squat', 'Back Squat'],
+    ['row', 'Barbell Row'],
+    ["dumbbell farmer's carry", 'Farmers Walk'],
+    ['back lever', 'Back Lever'],
+    ['squat with dumbbells', 'Dumbbell Squat'],
+    ['the plank', 'Plank'],
+    ['5k run', 'Outdoor Run'],
+    ['400m run', 'Outdoor Run'],
+    ['rope skipping', 'Jump Rope'],
+    ['planches', 'Planche'],
+  ])('an everyday name: "%s" answers %s first', async (q, name) => {
+    expect(names(await search({ q, limit: 1 }))).toEqual([name]);
+  });
+
+  it.each(['stir the pot', 'hang snatch', 'ring muscle up'])(
+    '"%s" is another exercise, so it is no other name of a row',
+    (name) => {
+      expect(LIST.filter((r) => r.aliases.includes(name)).map((r) => r.name)).toEqual([]);
+    },
+  );
+
+  it('only the first 100 letters of a typed text are read', async () => {
+    expect(names(await search({ q: `${'push up'.padEnd(100)}zzzz`, limit: 1 }))).toEqual([
+      'Push Up',
+    ]);
+    expect((await search({ q: `${'push up'.padEnd(99)}zzzz` })).total).toBe(0);
   });
 
   it('several words must all match, in any order', async () => {
@@ -398,6 +478,68 @@ describe('typing a name', () => {
   it('a word in another alphabet is an honest empty answer, and an accent is no obstacle', async () => {
     expect((await search({ q: '\u043f\u043b\u0430\u043d\u043a\u0430' })).total).toBe(0);
     expect(names(await search({ q: 'pl\u00e1nk', limit: 1 }))).toEqual(['Plank']);
+  });
+});
+
+describe('a muscle, a body part or a tool is what matched: advanced rows come last', () => {
+  beforeEach(() => start());
+  const place = new Map(LIST.map((r, i) => [r.id, i]));
+  /** The place of each row in the list, with the advanced ones moved behind all others. */
+  const wanted = (rows: Row[]) =>
+    [...rows]
+      .sort(
+        (a, b) =>
+          Number(a.level === 'advanced') - Number(b.level === 'advanced') ||
+          (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0),
+      )
+      .map((r) => r.name);
+
+  // prettier-ignore
+  it.each([
+    ['shoulders', 'Pike Push Up, Wall Handstand Hold, Scapular Push Up, Planche Lean, Overhead Press, Dumbbell Shoulder Press, Push Press, Upright Row'],
+    ['arms', 'Bench Dip, Assisted Dip, Bodyweight Triceps Extension, Dip Support Hold, Negative Dip, Frog Stand, Close Grip Bench Press, Farmers Walk'],
+    ['back', 'Pull Up, Chin Up, Inverted Row, Suspension Row, Dead Hang, Superman, Scapular Pull Up, Assisted Pull Up'],
+    ['chest', 'Push Up, Dip, Incline Push Up, Decline Push Up, Diamond Push Up, Knee Push Up, Close Grip Push Up, Wall Push Up'],
+    ['core', 'Plank, Side Plank, Dead Bug, Crunch, Ab Wheel Rollout, Russian Twist, Hanging Knee Raise, Hollow Hold'],
+  ])('typing "%s"', async (q, first) => {
+    expect(names(await search({ q, limit: 8 })).join(', ')).toBe(first);
+  });
+
+  it.each([
+    ['shoulders', (r: Row) => r.bodyPart === 'shoulders'],
+    ['triceps', (r: Row) => r.target === 'triceps' && !/^triceps/i.test(r.name)],
+    ['pull up bar', (r: Row) => r.equipment === 'pull up bar'],
+  ])('"%s": the whole answer, not only the first page', async (q, own) => {
+    const items = (await search({ q, limit: 500 })).items.filter(own);
+    expect(items.some((r) => r.level === 'advanced')).toBe(true);
+    expect(items.map((r) => r.name)).toEqual(wanted(items));
+  });
+
+  it('half a word does the same: "delt" for the front, side and rear delts', async () => {
+    const { items } = await search({ q: 'delt', limit: 500 });
+    const byMuscle = items.filter((r) => !/delt/i.test([r.name, ...r.aliases].join(' ')));
+    expect(byMuscle.some((r) => r.level === 'advanced')).toBe(true);
+    expect(byMuscle.map((r) => r.name)).toEqual(wanted(byMuscle));
+  });
+
+  it.each<Record<string, string>>([
+    { muscleGroup: 'shoulders' },
+    { muscleGroup: 'back' },
+    { equipment: 'body weight' },
+  ])('the chip %j', async (chip) => {
+    const { items } = await search({ ...chip, limit: 500 });
+    expect(items.some((r) => r.level === 'advanced')).toBe(true);
+    expect(items.map((r) => r.name)).toEqual(wanted(items));
+  });
+
+  it('a chip and a typed name: the better match stays first, advanced or not', async () => {
+    const page = await search({ q: 'handstand push up', muscleGroup: 'shoulders', limit: 1 });
+    expect(names(page)).toEqual(['Handstand Push Up']);
+  });
+
+  it('a name that matched moves nothing: Pistol Squat stays before Jump Squat', async () => {
+    const found = names(await search({ q: 'squat', limit: 500 }));
+    expect(found.indexOf('Pistol Squat')).toBeLessThan(found.indexOf('Jump Squat'));
   });
 });
 
@@ -619,6 +761,42 @@ describe('one exercise by id', () => {
     await start();
     upstream = answers(JSON.stringify(body));
     expect((await get('/exercises/0001')).status).toBe(404);
+  });
+
+  it.each([
+    ['barbell-back-squat', 'Back Squat'],
+    ['push-up', 'Push Up'],
+    ['Dumbbell_Row', 'Dumbbell Row'],
+    ['9090-hip-switch', undefined],
+  ])('a word id "%s", as a generated plan holds, costs no outside call', async (id, name) => {
+    await start();
+    const { status, text } = await get(`/exercises/${id}`);
+    const row = LIST.find((r) => r.name === name);
+    expect([status, status === 200 ? JSON.parse(text) : undefined]).toEqual([row ? 200 : 404, row]);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'SEED:push-001',
+    '..',
+    '0001/../../x',
+    '0001?limit=0',
+    '0001 ',
+    'my-own-move',
+    '\u0661',
+  ])('the id "%s" is not found, and nobody else is asked', async (id) => {
+    await start();
+    expect((await get(`/exercises/${encodeURIComponent(id)}`)).status).toBe(404);
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it('an id of digits is an outside one, even where our list has it as another name', async () => {
+    await start();
+    upstream = answers({ ...OUTSIDE, id: '9090' });
+    expect(JSON.parse((await get('/exercises/9090')).text).name).toBe('outside move');
+    expect(fetchStub.mock.calls.map(([url]) => url)).toEqual([
+      'https://exercisedb.p.rapidapi.com/exercises/exercise/9090',
+    ]);
   });
 
   it('an outside id with no key answers 503 with its code, without a call (as today)', async () => {

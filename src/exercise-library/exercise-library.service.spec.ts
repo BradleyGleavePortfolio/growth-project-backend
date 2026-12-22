@@ -72,7 +72,7 @@ describe('ExerciseLibraryService', () => {
 
     it('throws when API returns a non-200 status', async () => {
       mockFetch({ message: 'Not Found' }, 404);
-      await expect(service.getExerciseById('bad')).rejects.toThrow();
+      await expect(service.getExerciseById('0404')).rejects.toThrow();
     });
   });
 });
