@@ -1218,7 +1218,7 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     // put into NO_BRAND one day has the word "test" in it here, so no case turns red that day.
     const WANT = [
       ['TEST N/A', 3, 'USDA maker'],
-      ['NO TEST BRAND', 2, 'USDA pack name'],
+      ['NO TEST TEST BRAND', 2, 'USDA pack name'],
       ['TEST N/A', 2, 'Open Food Facts brand'],
       ['NO NAME', 1, 'USDA pack name'],
       ['No test brand specified.', 1, 'USDA maker'],
@@ -1232,8 +1232,8 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
       const usdaList = [
         // 40 real names of three foods each: none of the names below is one of the 40 most common.
         ...Array.from({ length: 120 }, (_, i) => acme(`STORE ${10 + (i % 40)}`)),
-        acme('NO TEST BRAND'),
-        acme('NO TEST', { subbrandName: 'BRAND' }),
+        acme('NO TEST TEST BRAND'),
+        acme('NO TEST', { subbrandName: 'TEST BRAND' }),
         acme('NO NAME'),
         acme('misc test'),
         acme('KIRKLAND', { subbrandName: 'TEST NONE' }),
@@ -1271,8 +1271,8 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     it('nothing is dropped by itself: the foods keep those names', () => {
       const usdaRows = list.rows.filter((r) => r.source_key.startsWith('usda-branded:'));
       expect(usdaRows.slice(120, 129).map((r) => r.brand)).toEqual([
-        'NO TEST BRAND, Acme',
-        'NO TEST BRAND, Acme',
+        'NO TEST TEST BRAND, Acme',
+        'NO TEST TEST BRAND, Acme',
         'NO NAME, Acme',
         'misc test, Acme',
         'KIRKLAND TEST NONE, Acme',
@@ -1403,19 +1403,24 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
     });
 
     it('a pasted line of either list takes its pack name out: whole, as a second name, and split over the two', () => {
-      const pasted = '["TEST NONE", 3, "USDA pack name"], ["DOES NOT APPLY", 1]';
+      const pasted = [
+        '["TEST NONE", 2, "USDA pack name"]',
+        '["TEST NULL TEST NIL", 1, "USDA pack name"]',
+        '["DOES NOT APPLY", 1]',
+      ];
       const list = [
         nuts('Acme', 'TEST NONE'),
         nuts('Acme', 'KIRKLAND', { subbrandName: 'TEST NONE' }),
-        nuts('Acme', 'TEST', { subbrandName: 'NONE' }),
+        nuts('Acme', 'TEST NULL', { subbrandName: 'TEST NIL' }),
         nuts('Acme', 'DOES NOT APPLY'),
         nuts('Acme', 'Test None'),
       ];
-      const b = buildOf(numbered(list), {}, {}, listing(pasted));
+      const b = buildOf(numbered(list), {}, {}, listing(...pasted));
       expect(usdaBrands(b)).toEqual(['Acme', 'KIRKLAND, Acme', 'Acme', 'Acme', 'Test None, Acme']);
       expect(b.header.read_as_no_brand).toEqual([
-        ['TEST NONE', 3, 'USDA pack name'],
+        ['TEST NONE', 2, 'USDA pack name'],
         ['DOES NOT APPLY', 1, 'USDA pack name'],
+        ['TEST NULL TEST NIL', 1, 'USDA pack name'],
       ]);
     });
 
@@ -1602,6 +1607,55 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         expect(page().replace(/(?<!^)\s+/g, ' ')).toMatch(says);
       });
 
+      it('its command counts KIRKLAND alone and KIRKLAND SIGNATURE, in any letter case', () => {
+        const list = [
+          ...times(3, nuts('Costco Companies Inc.', 'KIRKLAND')),
+          nuts('Costco Companies Inc.', 'Kirkland'),
+          nuts(undefined, 'Kirkland'),
+          ...times(4, nuts('Costco Companies Inc.', 'KIRKLAND', { subbrandName: 'SIGNATURE' })),
+          nuts('Costco Companies Inc.', 'Kirkland Signature'),
+          nuts('Acme', 'KIRKLAND FARMS'),
+          nuts('Acme', 'GOLD'),
+        ];
+        const dir = mkdtempSync(join(tmpdir(), 'brand-load-3-page-'));
+        writeFileSync(join(dir, 'brand-foods.jsonl.gz'), buildOf(numbered(list)).gz);
+        const [, command] = /^ *(gzip .* uniq -ci)$/m.exec(page()) ?? [];
+        const shown = spawnSync('bash', ['-c', command], { cwd: dir, encoding: 'utf8' }).stdout;
+        const counts = shown
+          .trim()
+          .split('\n')
+          .map((l) => l.trim().toLowerCase().split(/\s+/, 3));
+        expect(counts).toEqual([
+          ['5', 'brand:kirkland'],
+          ['5', 'brand:kirkland', 'signature'],
+        ]);
+      });
+
+      it('its command counts the foods of each maker of a name, so a real brand among fillers is seen', () => {
+        const list = [
+          ...times(3, nuts('Dole', 'NO TEST BRAND')),
+          ...times(12, nuts('E-MART INC.', 'NO TEST BRAND')),
+          nuts('E-MART INC.', 'No Test Brand'),
+          nuts('Acme', 'NO TEST BRANDY'),
+        ];
+        const dir = mkdtempSync(join(tmpdir(), 'brand-load-3-page-'));
+        const b = buildOf(numbered(list), {}, offCells('No Test Brand', 'No Test Brand'));
+        writeFileSync(join(dir, 'brand-foods.jsonl.gz'), b.gz);
+        const [, makers] = /^ *(gzip .* 'no name' .* uniq -c)$/m.exec(page()) ?? [];
+        const run = spawnSync('bash', ['-c', makers.replace('no name', 'NO TEST BRAND')], {
+          cwd: dir,
+          encoding: 'utf8',
+          env: { ...process.env, LC_ALL: 'C' },
+        });
+        const lines = run.stdout.split('\n').map((l) => l.trim());
+        expect(lines.filter((l) => l !== '')).toEqual([
+          '3 "brand":"NO TEST BRAND, Dole","category"',
+          '12 "brand":"NO TEST BRAND, E-MART INC.","category"',
+          '2 "brand":"No Test Brand","category"',
+          '1 "brand":"No Test Brand, E-MART INC.","category"',
+        ]);
+      });
+
       it('its command shows the foods of every name the report lists', () => {
         const names: [string, object][] = [
           ['TEST NONE', nuts('Acme', 'KIRKLAND', { subbrandName: 'TEST NONE' })],
@@ -1625,21 +1679,24 @@ describe('build.py: the brand of a USDA row keeps the name on the pack with its 
         const b = buildOf(numbered(list), report);
         writeFileSync(join(dir, 'brand-foods.jsonl.gz'), b.gz);
         const [, command] = /Its foods: (gzip .*\| head)$/m.exec(page()) ?? [];
+        const [, makers] = /^ *(gzip .* 'no name' .* uniq -c)$/m.exec(page()) ?? [];
         const printed = b.header.no_brand_names!.map(([name]) => name);
         expect([...printed].sort()).toEqual(names.map(([name]) => name).sort());
         for (const [i, [name]] of names.entries()) {
           // The name as the report prints it, without the quotes around it.
           const typed = JSON.stringify(name).slice(1, -1);
           expect(report.printed).toContain(`["${typed}", 1, "USDA `);
-          const shown = spawnSync('bash', ['-c', command.replace('no name', () => typed)], {
-            cwd: dir,
-            encoding: 'utf8',
-          });
-          const keys = shown.stdout
+          const run = (line: string) =>
+            spawnSync('bash', ['-c', line.replace('no name', () => typed)], {
+              cwd: dir,
+              encoding: 'utf8',
+            }).stdout.trim();
+          const keys = run(command)
             .split('\n')
-            .filter((l) => l !== '')
             .map((l) => (JSON.parse(l) as Row).source_key);
           expect([name, keys]).toEqual([name, [`usda-branded:${idOf(i)}`]]);
+          const { brand } = b.byKey.get(keys[0])!;
+          expect(run(makers)).toBe(`1 "brand":${JSON.stringify(brand)},"category"`);
         }
       });
     });
