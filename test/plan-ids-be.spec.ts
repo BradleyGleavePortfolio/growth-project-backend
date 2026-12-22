@@ -8,7 +8,9 @@
 import { CoachAIService } from '../src/ai/coach/coach-ai.service';
 import type { CoachAIStateService } from '../src/ai/coach/coach-ai-state.service';
 import type { AnthropicAdapter } from '../src/ai/adapters/anthropic.adapter';
+import type { CoachAIBudgetService } from '../src/ai-credits/coach-ai-budget.service';
 import type { ClientContextService } from '../src/ai/context/client-context.service';
+import type { ClientContext } from '../src/ai/context/client-context.types';
 import { coachStyleFromPlans } from '../src/ai/context/workout-context.service';
 import {
   builderMayPick,
@@ -18,9 +20,11 @@ import {
 import { substituteFor } from '../src/ai/gateway/workout-builder/training-substitutions';
 import { sumSetsByMuscle } from '../src/ai/gateway/workout-builder/week-limits';
 import { LIBRARY } from '../src/ai/gateway/workout-builder/workout-builder-ai.service';
+import { WorkoutProgramPrompt } from '../src/ai/prompts/workout-program.prompt';
 import { SEED_EXERCISES } from '../src/exercise-library/seed-catalog';
 import type { MealPlansService } from '../src/meal-plans/meal-plans.service';
 import type { PrismaService } from '../src/prisma.service';
+import { PlaybookSignalsService } from '../src/roman/playbook/playbook-signals.service';
 import type { UpsertExerciseRowDto } from '../src/workout-builder/workout-builder.dto';
 import type { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
 import { fakeOf } from './ai-egress/ai-egress.fakes';
@@ -133,6 +137,7 @@ describe('PLAN-IDS-BE: what an approved draft saves as the exercise', () => {
     ['its words are known, no name', 'push-up', undefined, 'Push Up'],
     ['its words are known, an empty name', 'push-up', '', 'Push Up'],
     ['its words are known, a null name', 'push-up', null, 'Push Up'],
+    ['its words are known, a name that is no text', 'push-up', 42, 'Push Up'],
   ])('%s: %s, %s', async (_why, id, name, row) => {
     expect(await savedId(id, name)).toBe(idOf(row));
   });
@@ -140,6 +145,8 @@ describe('PLAN-IDS-BE: what an approved draft saves as the exercise', () => {
   it.each<[string, string, unknown]>([
     ['neither is known', 'sled-drag-march', 'Sled Drag March'],
     ['a name that only holds a row', 'cable-hammer-row-x', 'Cable Hammer Row X'],
+    ['a name that only holds a row of two words', 'tempo-goblet-squat', 'Tempo Goblet Squat'],
+    ['a name that is no text', 'sled-drag-march', ['Push Up']],
     ['no name', 'sled-drag-march', undefined],
     ['an old outside id', '0025', 'Some Old Exercise'],
     ['a list id that is no row', 'seed:legs-999', 'Unheard Of Lift'],
@@ -220,5 +227,71 @@ describe('PLAN-IDS-BE: what reads the saved id', () => {
       },
     ]);
     expect(style?.top_exercise_ids).toEqual([idOf('Leg Press'), idOf('Dumbbell Curl')]);
+  });
+
+  it('the next draft is given the favourite lifts by name, each once, and no list id', async () => {
+    const [saved] = await approve([
+      drafted('barbell-back-squat', 'Barbell Back Squat'),
+      drafted('machine-leg-press', 'Leg Press'),
+      drafted('sled-drag-march', 'Sled Drag March'),
+    ]);
+    // A plan from before this change holds the word of the squat.
+    const old = { ...saved[0], exercise_external_id: 'barbell-back-squat' };
+    const rows = [...saved, old].map(({ exercise_external_id, sets }) => ({
+      exercise_external_id,
+      sets,
+      reps_or_duration_seconds: 10,
+      unit: 'reps' as const,
+      rest_seconds: null,
+      superset_group_id: null,
+    }));
+    const ctx = fakeOf<ClientContext>({ profile: {}, recent_workout_assignments: [], coach: {} });
+    const workoutContext = {
+      client: null,
+      coach_style: coachStyleFromPlans([{ exercises: rows }]),
+    };
+    const asked = { weeks: 1, daysPerWeek: 3, workoutContext };
+    const prompt = WorkoutProgramPrompt.buildUser(ctx, asked);
+    expect(prompt).toContain('"top_exercises":["Back Squat","Leg Press","sled-drag-march"]');
+    expect(prompt).not.toContain('seed:');
+    // The rest of the style is as it was; a coach with no plans yet has none.
+    expect(prompt).toContain('"plans":1');
+    const none = { ...asked, workoutContext: { client: null, coach_style: null } };
+    expect(WorkoutProgramPrompt.buildUser(ctx, none)).toContain(
+      '{"client":null,"coach_style":null}',
+    );
+  });
+
+  it('the builder is asked for the full name with its tool, the name a draft is saved by', async () => {
+    const system = WorkoutProgramPrompt.system.replace(/\s+/g, ' ');
+    expect(system).toContain('("Dumbbell Shoulder Press", not "Shoulder Press")');
+    expect(await savedId('zz-unknown', 'Dumbbell Shoulder Press')).toBe(
+      idOf('Dumbbell Shoulder Press'),
+    );
+  });
+
+  it("the coach's playbook knows a saved row the catalog table does not hold, by name and kind of day", async () => {
+    const [saved] = await approve([
+      drafted('bulgarian-split-squat', 'Split Squat'),
+      drafted('sled-drag-march', 'Sled Drag March'),
+    ]);
+    const none = { findMany: async () => [] };
+    const day = { workout_plan_id: 'p', workout_plan: { type: 'strength' } };
+    const db = {
+      teamSubCoachAssignment: none,
+      workoutAdjustmentProposal: none,
+      macroTarget: none,
+      dailyMealPlanAssignment: none,
+      exerciseCatalogItem: none,
+      workoutPlanExercise: { findMany: async () => saved.map((r) => ({ ...day, ...r })) },
+      clientWorkoutAssignment: {
+        findMany: async () =>
+          ['c1', 'c2', 'c3'].map((client_id) => ({ ...day, client_id, scheduled_for: new Date() })),
+      },
+    };
+    const budget = fakeOf<CoachAIBudgetService>({ resolveHeadCoachId: async (id: string) => id });
+    const read = await new PlaybookSignalsService(fakeOf<PrismaService>(db), budget).compute('c');
+    expect(read.top_exercises).toEqual([{ name: 'Split Squat', times_programmed: 1 }]);
+    expect(read.schedule?.day_type_pct).toEqual({ lower: 100 });
   });
 });

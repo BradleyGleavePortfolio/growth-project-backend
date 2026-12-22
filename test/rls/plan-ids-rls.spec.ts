@@ -3,13 +3,16 @@
  *
  * Three drafted days with a known word, a word with a known name, an unknown word, a list id and a weighted row. The
  * real services approve the draft, then the client reads the plan and logs a workout from it, and the coach opens the
- * plan. Only the sign-in is left out: it is not what changes. All data is made up.
+ * plan. Then Roman reads the plan: for the client, on the coach's suggestion card and in the coach's playbook. The
+ * catalog table holds four of the exercises, as scripts/seed-exercise-catalog.ts writes them; the others are only in
+ * our list. Only the sign-in is left out: it is not what changes. All data is made up.
  * Runs in rls-live-tests. Gate: TEST_DATABASE_URL (CI=true without it fails).
  */
 import { randomUUID } from 'crypto';
 import type { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { AnthropicAdapter } from '../../src/ai/adapters/anthropic.adapter';
+import type { CoachAIBudgetService } from '../../src/ai-credits/coach-ai-budget.service';
 import type { ClientAIContextService } from '../../src/ai/client-ai-context.service';
 import { CoachAIService } from '../../src/ai/coach/coach-ai.service';
 import type { CoachAIStateService } from '../../src/ai/coach/coach-ai-state.service';
@@ -19,8 +22,14 @@ import { SEED_EXERCISES } from '../../src/exercise-library/seed-catalog';
 import type { MealPlansService } from '../../src/meal-plans/meal-plans.service';
 import type { PrismaService } from '../../src/prisma.service';
 import type { PtmService } from '../../src/ptm/ptm.service';
+import { RomanAdjustService } from '../../src/roman-adjust/roman-adjust.service';
+import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
+import { RomanConsultationIntakeSource } from '../../src/roman/context/roman-consultation.source';
+import { PlaybookSignalsService } from '../../src/roman/playbook/playbook-signals.service';
+import { PlaybookSourceCollector } from '../../src/roman/playbook/playbook-sources';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { WorkoutService } from '../../src/workout/workout.service';
+import { grantAllEgress } from '../ai-egress/ai-egress.fakes';
 import { cast } from '../engagement/_fake-db';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
@@ -50,6 +59,13 @@ const day = (n: number, exercises: object[]) => ({
   type: 'strength',
   exercises,
 });
+/** Exercises of the catalog table: a drafted word that is also the word of a row there. */
+const IN_TABLE = [
+  ['barbell-bench-press', 'Barbell Bench Press'],
+  ['lat-pulldown', 'Lat Pulldown'],
+  ['leg-press', 'Leg Press'],
+  ['plank', 'Plank'],
+] as const;
 const PAYLOAD = {
   summary: 'Made up block',
   weeks: 1,
@@ -59,6 +75,7 @@ const PAYLOAD = {
     day(1, [
       row('barbell-back-squat', 'Barbell Back Squat', 1),
       row('dumbbell-bicep-curl', 'Dumbbell Curl', 2),
+      ...IN_TABLE.map(([word, name], i) => row(word, name, i + 3)),
     ]),
     day(2, [row('sled-drag-march', 'Sled Drag March', 1), row('seed:pull-002', 'Lat Pulldown', 2)]),
     day(3, [row('dip-with-belt', 'Weighted Dip', 1, { weight_lbs: 45, notes: 'Slow down' })]),
@@ -69,6 +86,7 @@ const WANT = [
   [
     [idOf('Back Squat'), 'Back Squat'],
     [idOf('Dumbbell Curl'), 'Dumbbell Curl'],
+    ...IN_TABLE.map(([, name]) => [idOf(name), name]),
   ],
   [
     ['sled-drag-march', null],
@@ -125,6 +143,14 @@ const WANT = [
         },
       });
     }
+    for (const [slug, name] of IN_TABLE) {
+      const source_ref = idOf(name);
+      await db.exerciseCatalogItem.upsert({
+        where: { slug },
+        update: { name, source_ref },
+        create: { slug, name, source_ref, category: 'made up', primary_muscle: 'made up' },
+      });
+    }
     const draft = await db.aIDraft.create({
       data: {
         coachId: coach,
@@ -142,7 +168,10 @@ const WANT = [
     await svc.approveDraft(coach, draft.id);
     shown = cast<Shown[]>((await builder.listMyAssignments(client)).items);
   });
-  afterAll(() => db.$disconnect());
+  afterAll(async () => {
+    await db.exerciseCatalogItem.deleteMany({ where: { category: 'made up' } });
+    await db.$disconnect();
+  });
 
   it('the client reads our row on every exercise the list knows, and the drafted word on the other', async () => {
     const read = await Promise.all(
@@ -206,5 +235,54 @@ const WANT = [
     });
     expect(history.sessions).toHaveLength(1);
     expect(history.best?.top_set).toMatchObject({ weight_lbs: 25, reps: 10, unit: 'reps' });
+  });
+
+  it("the client's Roman reads each exercise of the next workout by name", async () => {
+    const intake = new RomanConsultationIntakeSource(prisma);
+    const roman = new RomanClientContextService(prisma, intake, grantAllEgress());
+    const { context } = await roman.buildFresh({ id: client, role: 'student' });
+    const day = context.plan?.today_session ?? context.plan?.next_session;
+    expect(day?.exercises.map((e) => e.name)).toEqual(WANT[0].map(([, name]) => name));
+  });
+
+  it("Roman's suggestion for a day names each exercise to the coach; one our list does not know has no name", async () => {
+    for (const [i, a] of shown.entries()) {
+      const exercises = a.exercises.map((e) => ({
+        order: e.order,
+        exercise_external_id: e.exercise_external_id,
+        sets_before: 3,
+        sets_after: 2,
+      }));
+      const proposal = await db.workoutAdjustmentProposal.create({
+        data: {
+          coach_id: coach,
+          client_id: client,
+          assignment_id: a.id,
+          rule_key: 'made_up',
+          rule_version: 1,
+          severity: 'moderate',
+          signals: [],
+          proposed_change: { volume_pct: 33, sets_before: 9, sets_after: 6, exercises },
+          base_fingerprint: 'x',
+          roman_text: 'Made up',
+        },
+      });
+      const cards = await new RomanAdjustService(prisma, builder, grantAllEgress()).listForCoach(
+        coach,
+      );
+      const card = cards.proposals.find((p) => p.id === proposal.id);
+      expect(card?.exercise_names).toEqual(Object.fromEntries(WANT[i].filter(([, name]) => name)));
+    }
+  });
+
+  it("the coach's playbook names each exercise of the plans; one our list does not know is left out", async () => {
+    const budget = cast<CoachAIBudgetService>({ resolveHeadCoachId: async (id: string) => id });
+    const signals = new PlaybookSignalsService(prisma, budget);
+    const sources = new PlaybookSourceCollector(prisma, budget, grantAllEgress(), signals);
+    const read = await sources.collect(coach);
+    const plans = read.items.filter((i) => i.kind === 'program').map((i) => i.text);
+    const names = WANT.map((day) => day.flatMap(([, name]) => name ?? []));
+    for (const day of names)
+      expect(plans).toContainEqual(expect.stringMatching(`: ${day.join(', ')}$`));
   });
 });
