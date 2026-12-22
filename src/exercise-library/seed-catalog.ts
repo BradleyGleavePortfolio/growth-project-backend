@@ -123,18 +123,18 @@ interface Hit {
 /** Rows for the typed text, in the order of the list. */
 function matching(q: string): Hit[] {
   const words = wordsOf(q.slice(0, TYPED_MAX));
-  return INDEX.flatMap(({ row }, i) => {
-    const score = words.length === 0 ? 0 : scoreOf(words, INDEX[i]);
-    return score === null ? [] : [{ row, score }];
+  return INDEX.flatMap((x) => {
+    const score = words.length === 0 ? 0 : scoreOf(words, x);
+    return score === null ? [] : [{ row: x.row, score }];
   });
 }
 /** The scores of a row found by its muscle, body part or tool, not by a name (scoreOf). */
 const byMuscleOrTool = (score: number): boolean => score === 2 || score >= 9;
 
 /**
- * Search the list, best first; ties keep the order of the list. Where a muscle, a body part or a tool is what
- * matched, typed or as a chip, the advanced rows come after the others of the same score. A row found by a filter is answered with the word that was
- * asked: the phone drops any row that carries another (exerciseCatalogApi.browse).
+ * Search the list, best first; ties keep its order. Where a muscle, a body part or a tool is what matched, typed or as
+ * a chip, the advanced rows come after the others of the same score. A row found by a filter is answered with the word
+ * that was asked: the phone drops any row that carries another (exerciseCatalogApi.browse).
  */
 export function searchSeed(params: SeedSearchParams): { items: ListExercise[]; total: number } {
   const { q = '', muscleGroup, equipment, limit = 20, offset = 0 } = params;
@@ -206,13 +206,14 @@ function namesIn(written: string[]): NamedAt[] {
 // What may stand between a "no" and the name it is about: "no more than" is not here, "do not add any more" is.
 const SMALL_WORD =
   '(?:the|an?|any|all|some|more|extra|other|another|such|of|my|our|your|their|this|that|these|those|sets?|reps?|x|\\d+(?:x\\d+)?|' +
-  'add|adding|include|including|use|using|do|doing|program|programming|put|give|want|like|need)';
+  'add|adding|include|including|use|using|do|doing|program|programming|put|give|let|want|like|need|me|us|them)';
+const NOT = '(?<!why )(?:no|not|never|dont|doesnt|didnt|cant|cannot|wont|shouldnt)';
+const AVOID =
+  'without|(?:instead|rid) of|(?:rather|other) than|(?:away|swap|switch|move) from|not ready (?:yet )?for|no need for|(?:take|leave) out|' +
+  '(?<!(?:not|dont|never) )(?:avoid|avoiding|skip|skipping|exclude|excluding|except|remove|removing|omit|delete|stop|ban|cut|' +
+  'drop(?! sets?\\b)|swap|swapping|replace|replacing|switch|trade)(?: out)?';
 const REFUSED_BEFORE = new RegExp(
-  '(?:^| )(?:(?<!why )(?:no|not|never|dont|doesnt|didnt|cant|cannot|wont|shouldnt)|without|(?:instead|rid) of|(?:rather|other) than|away from|' +
-    '(?:not ready|no need) (?:yet )?for|(?:take|leave) out|' +
-    '(?<!(?:not|dont|never) )(?:avoid|avoiding|skip|skipping|exclude|excluding|except|remove|removing|omit|delete|stop|ban|cut|' +
-    'drop(?! sets?\\b)|swap|swapping|replace|replacing|switch|trade)(?: out)?)' +
-    `(?: ${SMALL_WORD})*$`,
+  `(?:^| )(?:${NOT}(?: (?:to|${SMALL_WORD}))*|(?:${AVOID})(?: ${SMALL_WORD})*)$`,
 );
 /** "no dips or muscle ups": the second name belongs to the same "no". */
 const SAME_LIST = /^(?:or|nor|and)(?: (?:the|an?|any|more))*$/;

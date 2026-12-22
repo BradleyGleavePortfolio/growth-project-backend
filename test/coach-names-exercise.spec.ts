@@ -226,6 +226,9 @@ describe('the builder inside a workout', () => {
     ['add hspu', 'Handstand Push Up'],
     ['Skip the pull ups and add muscle ups', 'Muscle Up'],
     ['Do not remove the muscle ups', 'Muscle Up'],
+    ['Why not add muscle ups?', 'Muscle Up'],
+    ['No more than 5 muscle ups a set', 'Muscle Up'],
+    ['Switch to muscle ups', 'Muscle Up'],
     ['Add drop sets of weighted pull ups', 'Weighted Pull Up'],
     ['Good mornings 3x8, then rows', 'Good Morning'],
     ['Cleans, then front squats', 'Clean'],
@@ -249,6 +252,10 @@ describe('the builder inside a workout', () => {
     ['Don\u2019t include any muscle-ups', 'Muscle Up'],
     ['Exercises to avoid: muscle ups', 'Muscle Up'],
     ['No dips or muscle ups', 'Muscle Up'],
+    ['No need to add muscle ups', 'Muscle Up'],
+    ["Don't let them do muscle ups", 'Muscle Up'],
+    ['Not ready for muscle ups', 'Muscle Up'],
+    ['Switch from muscle ups to pull ups', 'Muscle Up'],
     // The words are there, the exercise is not.
     ['Clean up this workout and add more core', 'Clean'],
     ['Use clean form on every set', 'Clean'],
@@ -343,6 +350,8 @@ describe('a longer name is checked for a sore area by the row inside it', () => 
     ['Weighted Back Extension', 'lower_back'],
     ['Isometric Wall Sit', 'knee'],
     ['Rope Skipping', 'ankle_foot'],
+    // Two names stand inside: the longer one says it.
+    ['Medicine Ball Slam And Push Up', 'shoulder'],
     // Not another name of Power Snatch any more, and still as heavy.
     ['Hang Snatch', 'shoulder'],
     ['Hang Snatch', 'lower_back'],
