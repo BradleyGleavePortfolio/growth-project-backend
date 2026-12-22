@@ -3,6 +3,7 @@ import {
   type ListExercise,
   findSeedById,
   findSeedByName,
+  findSeedInside,
 } from '../../../exercise-library/seed-catalog';
 
 export const INJURY_AREAS = [
@@ -53,11 +54,11 @@ export const INJURY_AREA_LABEL: Record<InjuryArea, string> = {
 // The areas an exercise loads are on its row in our list (exercise-list.data.ts): one source for both automatic builders. These
 // name rules are the second net, and the only one for an exercise the list does not have. `other` never auto-drops.
 const AREA_NAMES: Record<Exclude<InjuryArea, 'other'>, RegExp> = {
-  knee: /squat|lunge|leg extension|jump|burpee|plyo/i,
-  lower_back: /deadlift|good morning|back squat|sit[- ]?up/i,
+  knee: /squat|lunge|leg extension|jump|burpee|plyo|hang[- ]snatch/i,
+  lower_back: /deadlift|good morning|back squat|sit[- ]?up|hang[- ]snatch/i,
   shoulder:
-    /overhead press|shoulder press|military press|upright row|\bdips?\b|behind[- ]the[- ]neck/i,
-  elbow_wrist: /skull ?crusher|barbell curl|wrist extension/i,
+    /overhead press|shoulder press|military press|upright row|\bdips?\b|behind[- ]the[- ]neck|hang[- ]snatch/i,
+  elbow_wrist: /skull ?crusher|barbell curl|wrist extension|hang[- ]snatch/i,
   hip: /back squat|front squat|deep squat|leg press/i,
   ankle_foot: /jump|\brun\b|running|sprint|burpee|hop|plyo/i,
   upper_back_neck: /shrug|overhead carry/i,
@@ -70,6 +71,11 @@ export function listRowOf(exercise: NamedExercise): ListExercise | null {
   return findSeedById(exercise.id) ?? findSeedByName(exercise.name);
 }
 
+/** The row whose injury areas an exercise has: its own, else the one its longer name holds. For the injury check only. */
+export function injuryRowOf(exercise: NamedExercise): ListExercise | null {
+  return listRowOf(exercise) ?? findSeedInside(exercise.name);
+}
+
 /** Injury areas (of the client's) whose name rule the exercise meets. */
 export function areasByName(name: string, injuries: readonly InjuryArea[]): LoadedArea[] {
   return injuries.filter((a): a is LoadedArea => a !== 'other' && AREA_NAMES[a].test(name));
@@ -80,7 +86,7 @@ export function contraindicatedAreas(
   exercise: NamedExercise,
   injuries: readonly InjuryArea[],
 ): LoadedArea[] {
-  const onRow = listRowOf(exercise)?.injury_areas ?? [];
+  const onRow = injuryRowOf(exercise)?.injury_areas ?? [];
   const named = areasByName(exercise.name, injuries);
   return injuries.filter(
     (a): a is LoadedArea => a !== 'other' && (onRow.includes(a) || named.includes(a)),

@@ -50,12 +50,13 @@ function singular(word: string): string {
   return word;
 }
 
-/** "Push-Ups", "push ups" and "PUSH  UP" are all ["push", "up"]. */
-function wordsOf(text: string): string[] {
+function writtenWords(text: string): string[] {
   const plain = text.normalize('NFKD').toLowerCase();
   const joined = plain.replace(/\p{M}|['\u2019]/gu, '');
-  return (joined.match(/[\p{L}\p{N}/]+/gu) ?? []).map(singular);
+  return joined.match(/[\p{L}\p{N}/]+/gu) ?? [];
 }
+/** "Push-Ups", "push ups" and "PUSH  UP" are all ["push", "up"]. */
+const wordsOf = (text: string): string[] => writtenWords(text).map(singular);
 /** The same words with nothing between them, so "pushup" is "push up". */
 const tight = (text: string): string => wordsOf(text).join('');
 
@@ -115,25 +116,33 @@ function scoreOf(words: string[], x: Indexed): number | null {
   return best.length > 0 ? 6 + Math.min(...best) : null;
 }
 
-/** Rows for the typed text, best first; ties keep the order of the list. */
-function matching(q: string): ListExercise[] {
-  const words = wordsOf(q.slice(0, TYPED_MAX));
-  if (words.length === 0) return SEED_EXERCISES;
-  return INDEX.flatMap((x) => {
-    const score = scoreOf(words, x);
-    return score === null ? [] : [{ row: x.row, score }];
-  })
-    .sort((a, b) => a.score - b.score)
-    .map(({ row }) => row);
+interface Hit {
+  row: ListExercise;
+  score: number;
 }
+/** Rows for the typed text, in the order of the list. */
+function matching(q: string): Hit[] {
+  const words = wordsOf(q.slice(0, TYPED_MAX));
+  return INDEX.flatMap(({ row }, i) => {
+    const score = words.length === 0 ? 0 : scoreOf(words, INDEX[i]);
+    return score === null ? [] : [{ row, score }];
+  });
+}
+/** The scores of a row found by its muscle, body part or tool, not by a name (scoreOf). */
+const byMuscleOrTool = (score: number): boolean => score === 2 || score >= 9;
 
 /**
- * Search the list. A row found by a filter is answered with the word that was
+ * Search the list, best first; ties keep the order of the list. Where a muscle, a body part or a tool is what
+ * matched, typed or as a chip, the advanced rows come after the others of the same score. A row found by a filter is answered with the word that was
  * asked: the phone drops any row that carries another (exerciseCatalogApi.browse).
  */
 export function searchSeed(params: SeedSearchParams): { items: ListExercise[]; total: number } {
   const { q = '', muscleGroup, equipment, limit = 20, offset = 0 } = params;
-  let items = matching(q);
+  const advancedLast = ({ row, score }: Hit): number =>
+    row.level === 'advanced' && (muscleGroup || equipment || byMuscleOrTool(score)) ? 1 : 0;
+  let items = matching(q)
+    .sort((a, b) => a.score - b.score || advancedLast(a) - advancedLast(b))
+    .map(({ row }) => row);
   if (muscleGroup) {
     const asked = muscleGroup.toLowerCase();
     const own = oneCore(listWord(asked));
@@ -163,4 +172,92 @@ export function findSeedById(id: string): ListExercise | null {
 /** The row with this name or other name, however it is typed ("push-ups", "RDL"). */
 export function findSeedByName(name: string): ListExercise | null {
   return BY_NAME.get(tight(name)) ?? null;
+}
+
+/** Most words a name of the list has, and one more for a name typed in pieces ("dead lift"). */
+const NAME_WORDS_MAX =
+  1 + Math.max(...INDEX.flatMap((x) => [x.nameWords, ...x.aliasWords]).map((w) => w.length));
+/** Everyday words that are also a name: "clean up", "clean form" and "get up to 10" name no exercise. */
+const EVERYDAY: ReadonlyMap<string, RegExp> = new Map([
+  ['clean', /^(up|out|this|that|it|the|these|my|our|reps?|form|technique|movement)$/],
+  ['getup', /^to$/],
+]);
+
+interface NamedAt {
+  key: string;
+  row: ListExercise;
+  from: number;
+  to: number;
+}
+/** Every name of a row that stands in the words, whole and in order, unless it is a part of a longer name there. */
+function namesIn(written: string[]): NamedAt[] {
+  const words = written.map(singular);
+  const found = words.flatMap((_, from) =>
+    words.slice(from, from + NAME_WORDS_MAX).flatMap((_w, i): NamedAt[] => {
+      const to = from + i + 1;
+      const key = words.slice(from, to).join('');
+      const row = BY_NAME.get(key);
+      return row && !EVERYDAY.get(key)?.test(written[to] ?? '') ? [{ key, row, from, to }] : [];
+    }),
+  );
+  return found.filter((a) => !found.some((b) => b !== a && b.from <= a.from && b.to >= a.to));
+}
+
+// What may stand between a "no" and the name it is about: "no more than" is not here, "do not add any more" is.
+const SMALL_WORD =
+  '(?:the|an?|any|all|some|more|extra|other|another|such|of|my|our|your|their|this|that|these|those|sets?|reps?|x|\\d+(?:x\\d+)?|' +
+  'add|adding|include|including|use|using|do|doing|program|programming|put|give|want|like|need)';
+const REFUSED_BEFORE = new RegExp(
+  '(?:^| )(?:(?<!why )(?:no|not|never|dont|doesnt|didnt|cant|cannot|wont|shouldnt)|without|(?:instead|rid) of|(?:rather|other) than|away from|' +
+    '(?:not ready|no need) (?:yet )?for|(?:take|leave) out|' +
+    '(?<!(?:not|dont|never) )(?:avoid|avoiding|skip|skipping|exclude|excluding|except|remove|removing|omit|delete|stop|ban|cut|' +
+    'drop(?! sets?\\b)|swap|swapping|replace|replacing|switch|trade)(?: out)?)' +
+    `(?: ${SMALL_WORD})*$`,
+);
+/** "no dips or muscle ups": the second name belongs to the same "no". */
+const SAME_LIST = /^(?:or|nor|and)(?: (?:the|an?|any|more))*$/;
+/** A new thought starts here. A colon is not one: "Avoid: muscle ups". */
+const THOUGHT_END = /[.,;!?()\n]|\s[-\u2013]\s|\u2014|(?<!\d)\/|\/(?!\d)/;
+/** "Good morning, please add rows" greets; "Good morning 3x8" and "Good mornings" do not. */
+const GREETING = /^\s*good morning\b(?!\s*(?:[-:(\dx]|and\b|with\b|for\b))/i;
+
+/**
+ * The ids of the rows a coach's text asks for by name, for the check of the level alone (an injury has its own,
+ * stricter rule). Any name of the row counts, by whole words, with hyphens and plurals ignored. A name does not
+ * count when a word like "no", "avoid" or "swap" stands right before it.
+ */
+export function rowsAskedFor(text: string): ReadonlySet<string> {
+  const asked = new Set<string>();
+  const plain = text.replace(GREETING, '').replace(/\bw\/o\b/gi, 'without');
+  for (const thought of plain.split(THOUGHT_END)) {
+    const written = writtenWords(thought);
+    let refusedTo: number | null = null;
+    for (const { row, from, to } of namesIn(written)) {
+      const sameList: boolean =
+        refusedTo !== null && SAME_LIST.test(written.slice(refusedTo, from).join(' '));
+      const refused = sameList || REFUSED_BEFORE.test(written.slice(0, from).join(' '));
+      if (refused) refusedTo = to;
+      else asked.add(row.id);
+    }
+  }
+  return asked;
+}
+
+const MANY_WORDS: ReadonlySet<string> = new Set(
+  INDEX.flatMap((x) => [x.nameWords, ...x.aliasWords])
+    .filter((words) => words.length > 1)
+    .map((words) => words.join('')),
+);
+/**
+ * The row whose name stands whole and in order inside a longer written one, for a name that is no row itself:
+ * "Dumbbell Arnold Press" is an Arnold Press. Only names of two words or more; the longest, and of two as long the last.
+ */
+export function findSeedInside(name: string): ListExercise | null {
+  const inside = namesIn(writtenWords(name)).filter(({ key }) => MANY_WORDS.has(key));
+  return (
+    inside.reduce<NamedAt | null>(
+      (best, x) => (best && best.key.length > x.key.length ? best : x),
+      null,
+    )?.row ?? null
+  );
 }

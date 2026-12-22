@@ -89,7 +89,8 @@ ABSOLUTE RULES:
 11. Never choose these unless focus or coach_notes asks for them by name:
    ${ONLY_A_COACH_PICKS.join(', ')}.
    Choose an advanced exercise (muscle up, snatch, pistol squat) only when
-   profile.workout_experience is advanced. The server swaps any other.
+   profile.workout_experience is advanced or the coach asks for it by name.
+   The server swaps any other.
 
 OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
 {

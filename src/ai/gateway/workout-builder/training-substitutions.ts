@@ -5,6 +5,7 @@ import {
   type ListExercise,
   SEED_EXERCISES,
   findSeedById,
+  rowsAskedFor,
 } from '../../../exercise-library/seed-catalog';
 import { type PlanExerciseUnitValue, unitOf } from '../../../workout-builder/plan-exercise-fields';
 import {
@@ -12,6 +13,7 @@ import {
   areasByName,
   builderMayPick,
   contraindicatedAreas,
+  injuryRowOf,
   listRowOf,
 } from './training-safety.constants';
 import { muscleOfRow } from './week-limits';
@@ -105,7 +107,7 @@ export function substituteFor(
 ): NamedExercise | null {
   const areas = loadedAreas(exercise, injuries);
   if (areas.length === 0 && builderMayPick(exercise, experience)) return null;
-  const own = listRowOf(exercise);
+  const own = injuryRowOf(exercise);
   const fits = (row: ListExercise | null): row is ListExercise =>
     row !== null &&
     row.id !== own?.id &&
@@ -191,8 +193,8 @@ export interface ProgramSafetyReport {
   substituted: Array<{ from: string; to: string; area: string }>;
   removed: AreaRow[];
   kept: AreaRow[];
-  /** Exercises only a coach picks for this client, and what stands there now (null: left out). */
-  handPicked: Array<{ from: string; to: string | null }>;
+  /** Exercises an automatic builder may not pick for this client, and what stands there now (null: left out). */
+  notPicked: Array<{ from: string; to: string | null; why: 'advanced' | 'coach_only' }>;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
@@ -237,7 +239,7 @@ function swapInto(row: ProgramRowLike, sub: NamedExercise, notes: string | null)
 
 /**
  * Server-side pass over generated program days: swap any exercise that loads a client injury area, or that an automatic builder
- * may not pick at the client's level (unless the coach clearly asked to keep it), drop it when no safe swap exists, clamp sets / reps / rest / notes to the hard bounds, cap exercises
+ * may not pick at the client's level (unless the coach asked for it: clearly for an injury, by name for the level), drop it when no safe swap exists, clamp sets / reps / rest / notes to the hard bounds, cap exercises
  * per day, and keep a load only when the client has logged that exercise (at most 105% of the last logged weight).
  */
 export function applyProgramSafety(
@@ -249,9 +251,9 @@ export function applyProgramSafety(
     experience?: string | null;
   },
 ): ProgramSafetyReport {
-  const report: ProgramSafetyReport = { substituted: [], removed: [], kept: [], handPicked: [] };
+  const report: ProgramSafetyReport = { substituted: [], removed: [], kept: [], notPicked: [] };
   const experience = opts.experience ?? null;
-  const coachText = opts.coachText.replace(/-/g, ' '); // "muscle-ups" names Muscle Up
+  const asked = rowsAskedFor(opts.coachText);
   for (const day of days) {
     const kept: ProgramRowLike[] = [];
     const used = new Set(
@@ -263,14 +265,20 @@ export function applyProgramSafety(
     for (const row of day.exercises) {
       const ex = { id: row.exercise_external_id, name: row.name || row.exercise_external_id };
       const areas = loadedAreas(ex, opts.injuries);
+      const listed = listRowOf(ex);
       if (areas.length > 0 && coachAskedToKeep(opts.coachText, ex.name))
         report.kept.push({ name: ex.name, area: areas[0] });
       else if (
         areas.length > 0 ||
-        (!builderMayPick(ex, experience) && !coachAskedToKeep(coachText, ex.name))
+        (!builderMayPick(ex, experience) && !(listed && asked.has(listed.id)))
       ) {
         const sub = substituteFor(ex, opts.injuries, used, experience); // no duplicate swaps within one day
-        if (areas.length === 0) report.handPicked.push({ from: ex.name, to: sub?.name ?? null });
+        if (areas.length === 0)
+          report.notPicked.push({
+            from: ex.name,
+            to: sub?.name ?? null,
+            why: listed?.coach_only ? 'coach_only' : 'advanced',
+          });
         else if (sub) report.substituted.push({ from: ex.name, to: sub.name, area: areas[0] });
         else report.removed.push({ name: ex.name, area: areas[0] });
         if (!sub) continue;

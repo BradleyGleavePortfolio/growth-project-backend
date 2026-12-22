@@ -1625,7 +1625,7 @@ and Sprint B-3 in their own repos.
 
 ### Workout Builder + Exercise Library
 
-`src/exercise-library/` serves our own exercise list: 382 rows in rank
+`src/exercise-library/` serves our own exercise list: 392 rows in rank
 order (calisthenics, compound lifts, single muscles, cardio, mobility)
 in `exercise-list.data.ts`. It is the only list. Search, the automatic
 builders and the weekly set counts all read it, and none of them needs
@@ -1789,7 +1789,7 @@ See `.env.example` for the canonical block.
 ### Seed
 
 `npm run seed:exercise-catalog` upserts one catalog row for each row of
-our exercise list (382), read through
+our exercise list (392), read through
 `src/exercise-library/seed-catalog.ts`. The seed only manages metadata; Mux
 state on rows that already have a video is never overwritten.
 

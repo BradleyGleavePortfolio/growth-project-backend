@@ -2,7 +2,7 @@
 /**
  * scripts/seed-exercise-catalog.ts
  *
- * One-shot upsert of the canonical exercise catalog rows from the
+ * One-shot upsert of the canonical exercise catalog rows from
  * our own exercise list (SEED_EXERCISES in src/exercise-library/seed-catalog.ts).
  *
  * Idempotent: each row keys on slug (derived from the seed id) so a

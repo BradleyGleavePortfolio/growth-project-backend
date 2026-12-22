@@ -95,7 +95,7 @@ export class ExerciseLibraryController {
   @ApiOperation({
     summary: 'Retrieve a single exercise by its id.',
   })
-  @ApiParam({ name: 'id', description: 'seed:<id> from our list, or an old outside id.' })
+  @ApiParam({ name: 'id', description: 'seed:<id> or a name from our list, or an old outside id.' })
   @ApiResponse({ status: 200, description: 'Exercise found.' })
   @ApiResponse({ status: 404, description: 'Exercise not found.' })
   @ApiResponse({ status: 503, description: 'An old outside id, and the outside service is off.' })

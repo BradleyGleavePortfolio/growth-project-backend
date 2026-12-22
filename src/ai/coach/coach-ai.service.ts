@@ -361,11 +361,17 @@ export class CoachAIService {
         [...new Set(rows.map((r) => `${r.name} (${r.area.replace(/_/g, ' ')})`))]
           .slice(0, 5)
           .join(', ');
-      const handPicked = [
-        ...new Set(
-          report.handPicked.map((r) => `${r.from} (${r.to ? `now ${r.to}` : 'left out'})`),
-        ),
-      ];
+      const notPicked = (why: 'advanced' | 'coach_only') =>
+        [
+          ...new Set(
+            report.notPicked
+              .filter((r) => r.why === why)
+              .map((r) => `${r.from} (${r.to ? `now ${r.to}` : 'left out'})`),
+          ),
+        ]
+          .slice(0, 5)
+          .join(', ');
+      const [advanced, coachOnly] = [notPicked('advanced'), notPicked('coach_only')];
       const notes = [
         result.data.coach_notes ?? '',
         report.removed.length
@@ -374,9 +380,8 @@ export class CoachAIService {
         report.kept.length
           ? `Kept at the coach's request despite the client's limitations: ${list(report.kept)}.`
           : '',
-        handPicked.length
-          ? `Swapped, because only a coach picks these: ${handPicked.slice(0, 5).join(', ')}.`
-          : '',
+        advanced ? `Swapped, because these need an advanced client: ${advanced}.` : '',
+        coachOnly ? `Swapped, because only a coach picks these: ${coachOnly}.` : '',
       ];
       result.data.coach_notes = notes.filter(Boolean).join(' ');
     }

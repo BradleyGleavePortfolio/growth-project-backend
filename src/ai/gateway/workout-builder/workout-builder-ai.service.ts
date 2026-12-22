@@ -14,7 +14,7 @@ import { PrismaService } from '../../../prisma.service';
 import { SubCoachScopeService } from '../../../sub-coach/sub-coach-scope.service';
 import { computeLockToken } from '../../../workout-builder/lock-token.helper';
 import { planStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
-import { SEED_EXERCISES } from '../../../exercise-library/seed-catalog';
+import { SEED_EXERCISES, rowsAskedFor } from '../../../exercise-library/seed-catalog';
 import { ExerciseLibraryService } from '../../../exercise-library/exercise-library.service';
 import { AiGatewayService } from '../ai-gateway.service';
 import { AiGatewayConfig } from '../ai-gateway.config';
@@ -37,7 +37,6 @@ import {
 import {
   LibraryExercise,
   ValidatedChange,
-  coachNamed,
   validateProposedChanges,
 } from './workout-diff.validator';
 import { WeekRow, loadWeekOtherRows, sumSetsByMuscle, weeklySetsCap } from './week-limits';
@@ -217,10 +216,11 @@ export class WorkoutBuilderAiService {
     // The model is offered only what it may add: nothing that loads an injury area, nothing only a coach picks, and an advanced
     // exercise only for an advanced client. One the coach names is offered at any level.
     const experience = client?.experience ?? null;
+    const asked = rowsAskedFor(input.instruction);
     const promptLibrary = [...LIBRARY.values()].filter(
       (e) =>
         contraindicatedAreas(e, injuries).length === 0 &&
-        (builderMayPick(e, experience) || coachNamed(input.instruction, e.name)),
+        (builderMayPick(e, experience) || asked.has(e.id)),
     );
     const explain = input.quick_action === 'explain';
     const promptClient = client

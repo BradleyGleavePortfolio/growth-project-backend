@@ -14,6 +14,7 @@ import {
   applyWorkoutDiff,
   patchedRow,
 } from '../materialisers/__shared/workout-diff.applier';
+import { rowsAskedFor } from '../../../exercise-library/seed-catalog';
 import { type PlanExerciseUnitValue, unitOf } from '../../../workout-builder/plan-exercise-fields';
 import {
   INJURY_AREA_LABEL,
@@ -153,11 +154,6 @@ export function coachAskedToInclude(instruction: string, name: string): boolean 
   return false;
 }
 
-/** OWN-LIST-BE: a coach who names an exercise gets it, whatever its level. "muscle-ups" names Muscle Up. */
-export function coachNamed(instruction: string, name: string): boolean {
-  return coachAskedToInclude(instruction.replace(/-/g, ' '), name);
-}
-
 /**
  * OWN-LIST-BE: a row that is added or swapped in takes the unit of the list when the change does not say one. A timed exercise
  * never lands in a row of reps; without a number of its own the row's reps become seconds. A row of seconds keeps them.
@@ -252,7 +248,7 @@ function checkChange(
     swaps &&
     ex &&
     !builderMayPick(ex, input.experience) &&
-    !coachNamed(input.instruction, ex.name)
+    !rowsAskedFor(input.instruction).has(ex.id)
   ) {
     return `${ex.name} is added only when the coach asks for it by name.`;
   }

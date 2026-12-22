@@ -5,20 +5,21 @@
  * list. A search never leaves the machine and needs no key.
  *
  * Workouts saved while search still used the outside service (ExerciseDB) hold
- * its ids. Such an id, and only such an id, gets one live read when a key is
- * set, bounded in time. Nothing of that answer is stored or kept. The mobile
- * client never holds an ExerciseDB API key.
+ * its ids, which are digits. Such an id, and only such an id, gets one live read
+ * when a key is set, bounded in time. Nothing of that answer is stored or kept.
+ * The mobile client never holds an ExerciseDB API key.
  */
 
 import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Exercise, ExerciseSearchParams, ExerciseSearchResult } from './exercise.entity';
-import { findSeedById, searchSeed } from './seed-catalog';
+import { findSeedById, findSeedByName, searchSeed } from './seed-catalog';
 
 const DEFAULT_PAGE = 20;
 const EXERCISEDB_TIMEOUT_MS = 10_000;
-/** Starts the id of every row of our list, and marks a cursor that belongs to it. */
+/** Marks a cursor that belongs to our list. */
 const LIST_PREFIX = 'seed:';
+const OUTSIDE_ID = /^\d+$/;
 
 @Injectable()
 export class ExerciseLibraryService {
@@ -41,12 +42,17 @@ export class ExerciseLibraryService {
     return { items, nextCursor: next < total ? this.encodeCursor(next) : null, total };
   }
 
-  /** One exercise: a row of our list, or an old outside id. */
+  /**
+   * One exercise: a row of our list, or an old outside id. The multi-week builder
+   * saves a word for an id ("barbell-back-squat"): that is a name of our row.
+   */
   async getExerciseById(id: string): Promise<Exercise> {
-    const row = findSeedById(id);
-    if (row) return row;
     const notFound = () => new NotFoundException(`Exercise with id "${id}" not found`);
-    if (id.startsWith(LIST_PREFIX)) throw notFound();
+    if (!OUTSIDE_ID.test(id)) {
+      const row = findSeedById(id) ?? findSeedByName(id);
+      if (row) return row;
+      throw notFound();
+    }
     const exercise = await this.fetchOutside(id);
     // An answer without a name would be shown as an empty line in a workout.
     if (!exercise?.id || !String(exercise.name ?? '').trim()) throw notFound();
