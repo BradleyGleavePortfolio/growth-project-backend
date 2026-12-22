@@ -221,7 +221,7 @@ describe('/help/delete-account content', () => {
       'Food, water, fasting, weight and workout logs, meal photos, check-ins and habits',
       'Health and activity data synced from Apple Health or connected devices',
       'Your conversations with Roman, the AI assistant',
-      'Your messages, community posts, comments, photos, direct messages, voice notes and reactions',
+      'Your messages, community posts and photos, comments, direct messages, voice notes and reactions',
       'Coach media, notes and briefs, if you coach, except lessons and paid content your clients keep',
       'Your targets, recipes, lists and preferences',
       'Notification settings and push notification tokens',

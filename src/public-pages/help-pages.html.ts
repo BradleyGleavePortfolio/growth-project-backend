@@ -710,7 +710,7 @@ function deleteAccountContent(): HelpPageContent {
           'Food, water, fasting, weight and workout logs, meal photos, check-ins and habits',
           'Health and activity data synced from Apple Health or connected devices',
           'Your conversations with Roman, the AI assistant',
-          'Your messages, community posts, comments, photos, direct messages, voice notes and reactions',
+          'Your messages, community posts and photos, comments, direct messages, voice notes and reactions',
           // OPERATOR RULING (agent 160, from #1105 LEARN-FROZEN-MEDIA): a
           // coach's media that a client's kept lesson plays is kept; b#1110:
           // so is what a client paid for. Same words as the app's delete

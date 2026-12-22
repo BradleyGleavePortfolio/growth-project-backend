@@ -293,7 +293,7 @@ describe('fix round 1', () => {
     );
     const text = visible(renderHelpPage('delete-account'));
     expect(text).toContain('workout logs, meal photos, check-ins and habits');
-    expect(text).toContain('community posts, comments, photos, direct messages, voice notes');
+    expect(text).toContain('community posts and photos, comments, direct messages, voice notes');
     expect(text).not.toMatch(/blood[- ]?(?:test|work)/i);
   });
 
