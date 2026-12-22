@@ -515,6 +515,18 @@
     "body_bytes": 26,
     "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
   },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20signature%20protein%20bar&pageSize=20&dataType=Branded": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20signature%20protein%20bar&pageSize=20&dataType=Branded",
+    "recorded_at": "2026-12-22T19:57:09Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
   "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%204%20piece%20nuggets&pageSize=20": {
     "method": "GET",
     "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%204%20piece%20nuggets&pageSize=20",

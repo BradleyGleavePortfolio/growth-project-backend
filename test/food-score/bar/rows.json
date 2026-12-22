@@ -819,7 +819,8 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=costco%20protein%20bar&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20signature%20protein%20bar&pageSize=20&dataType=Branded"
       ],
       "recorded": false,
       "not_saved": [
