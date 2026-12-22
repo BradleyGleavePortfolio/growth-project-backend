@@ -2498,15 +2498,16 @@ export class CheckoutWebhookHandlerService {
   ): Promise<CheckoutWebhookResult> {
     const pi = event.data.object as {
       id?: string;
-      last_payment_error?: { message?: string };
+      last_payment_error?: { code?: string | null };
       metadata?: Record<string, string>;
     };
     if (!pi?.id) return { claimed: false };
     const db: WebhookTx | PrismaService = tx ?? this.prisma;
+    const declineCode = safeDeclineCode(pi.last_payment_error?.code, 'payment_failed');
     const failure = {
       status: 'payment_failed',
       entitlement_active: false,
-      last_error: pi.last_payment_error?.message ?? 'payment_failed',
+      last_error: declineCode,
     };
     let purchase = await db.clientPurchase.findFirst({
       where: { stripe_payment_intent_id: pi.id },
@@ -2556,11 +2557,7 @@ export class CheckoutWebhookHandlerService {
     // card paid never shows on the paid plan.
     if (purchase.billing_type === 'recurring' && purchase.stripe_subscription_id) {
       if (isNeverEntitledAttempt(purchase)) {
-        await this.recordAttemptDecline(
-          tx,
-          purchase,
-          pi.last_payment_error?.message ?? 'payment_failed',
-        );
+        await this.recordAttemptDecline(tx, purchase, declineCode);
       }
       return {
         claimed: true,
@@ -3359,8 +3356,9 @@ export class CheckoutWebhookHandlerService {
 }
 
 /** C-690-1: `last_error` stores a Stripe decline code, never its free-form message. */
-function safeDeclineCode(code: string | null | undefined): string {
-  return typeof code === 'string' && /^[a-z][a-z_]{0,63}$/.test(code)
-    ? code
-    : 'invoice_payment_failed';
+function safeDeclineCode(
+  code: string | null | undefined,
+  fallback = 'invoice_payment_failed',
+): string {
+  return typeof code === 'string' && /^[a-z][a-z_]{0,63}$/.test(code) ? code : fallback;
 }
