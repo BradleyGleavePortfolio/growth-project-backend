@@ -1,7 +1,7 @@
 // LEGAL-NOTE-BE (owner, 2026-12-22): the public pages no longer call themselves
-// company-drafted or say that a review of them is recommended. Every page a
-// stranger or a store reviewer can open from this server is rendered and read
-// here, one row per page.
+// company-drafted or say that a review of them is recommended. The policy, help,
+// download, sign-up, email-link, invite, space and pay pages are rendered and
+// read here, one row per page.
 import { POLICY_LAST_REVIEWED, renderTrustPage } from '../src/public-pages/trust-pages.html';
 import { renderHelpPage } from '../src/public-pages/help-pages.html';
 import {

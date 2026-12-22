@@ -959,12 +959,11 @@ Editorial guard rails (enforced by `test/trust-pages.spec.ts`):
   see freshness. Bump `POLICY_LAST_REVIEWED` in
   `src/public-pages/trust-pages.html.ts` when copy changes.
 
-Reviewing copy with counsel: the pages are written as a company-drafted
-statement of practice, not as legal text. Before any public launch
-outside an invite-only beta, route the rendered copy through legal
-review and update the file in a follow-up PR. A footnote on each page
-already says this; counsel can sign off on or replace the language
-without moving the URLs.
+Changing the policy copy: edit `src/public-pages/trust-pages.html.ts` in
+a PR and set `POLICY_LAST_REVIEWED` to the UTC day the change goes live.
+The URLs stay the same. No public page carries a note about how its own
+words were drafted or whether they need a review
+(`test/public-pages-legal-note.spec.ts`).
 
 ---
 
