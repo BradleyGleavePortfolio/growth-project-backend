@@ -49,7 +49,7 @@ const FULL_NAMES =
   'If you are in a space open to all of your coach’s clients, your coach’s other clients see your full name: on that space’s member list, next to your posts and comments there and in your coach’s main community feed, and next to your shared wins and leaderboard entry.';
 
 const CLIENT_CAN =
-  'You can delete your own posts and shared wins, and you can block another member, so that you no longer see each other’s posts, comments or messages.';
+  'You can delete your own posts, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments or messages.';
 
 const PUBLIC_LINK =
   'In a public space, anyone with its link can also read the coach’s posts there, exactly as the coach wrote them, including any names in them.';

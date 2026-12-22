@@ -15,6 +15,7 @@ The published promises this document has to make true:
 4. Roman conversations: "kept until you delete them or your account" (owner 2026-10-01 20:32, OR-110-1).
 
 How to read this document:
+
 - **Fact (repo)** means the behaviour is in this repository; the file is named. "#608" means backend PR #608 (head `e4e7a44d` when written), which is not on `main` yet.
 - **Fact (vendor)** means the vendor's public documentation says so; the link is given. Vendor terms change, so re-check them at each quarterly review.
 - **UNVERIFIED (owner)** means nobody has confirmed it from the account settings or contract. Before publication, the owner confirms each one or the policy wording changes.
@@ -36,6 +37,7 @@ No secrets, project credentials or personal data are in this file.
 After the commit, the Supabase auth identity is removed. The retry runs nightly until it succeeds. The tombstone then holds a one-way receipt hash for 30 days, and after that `deleted-<id>`.
 
 What stays (also stated on the Privacy Policy after the B-611-2 fix):
+
 - The tombstone `User` row: internal id, role, created/closed dates. It has no name, contact details or profile, and it does not expire. It exists so retained finance rows still point to one closed account.
 - Finance mirrors that hold only amounts, dates and Stripe ids.
 - One random-id deletion outcome row.
@@ -54,6 +56,7 @@ Everything below covers the copies the deletion run does **not** reach: vendor-s
 **What it holds:** everything in our database (`prisma/schema.prisma`), the Supabase Auth users (`auth.users`, same Postgres), and the Storage buckets `voice-notes`, `coach-media` and `bloodwork`.
 
 **Deleted by:** the deletion run (§0), automatically and within one day after the grace period:
+
 - Database rows are deleted or scrubbed.
 - Auth users are removed with `auth.admin.deleteUser`, retried nightly.
 - Storage objects are removed by key.
@@ -61,6 +64,7 @@ Everything below covers the copies the deletion run does **not** reach: vendor-s
 A client's own Roman chat delete erases messages immediately (`DELETE /roman/sessions[/:id]`, backend #635).
 
 **Backups — Fact (vendor), [Supabase database backups](https://supabase.com/docs/guides/platform/backups):**
+
 - Daily backups are kept for 7 days on Pro, 14 days on Team, and up to 30 days on Enterprise.
 - Point-in-time recovery (PITR) is a paid add-on with a 7, 14 or 28 day window. When PITR is on, daily backups stop.
 - Database backups do **not** include Storage objects, only their metadata, so a removed file is not in a database backup.
@@ -71,6 +75,7 @@ Supabase manages these backups. We cannot delete one person from them; they **ag
 **Owner (2026-10-03, O-611-4):** production is on the Supabase **Free** plan today. The public pages therefore make no plan-specific backup claim (no "7-day backups"): they promise only that database backups and copies are never kept more than six months after a confirmed deletion request, and the §1.1 dump limits. If the plan changes, record the new window in §9; any window up to six months keeps the promise.
 
 **UNVERIFIED (owner):**
+
 - Whether a Free-plan project has any automatic backup. The vendor page states no retention for it.
 - How Supabase Storage keeps redundant or replicated copies of deleted objects internally. The vendor page does not say.
 
@@ -81,6 +86,7 @@ Supabase manages these backups. We cannot delete one person from them; they **ag
 **Fact (repo).** `docs/deploy-runbook.md` §2 step 3 / §3 step 1 tells the operator to `pg_dump` a reference copy before any deploy with a migration. The business continuity plan template (`docs/soc2/policies/business-continuity-plan.md`, "Manual backup cadence") also proposes a weekly manual export. These are full copies of personal data, and no system ages them out on its own, so both documents now state the rules below (FIX ROUND 8, Opus B-611-11). If a dump is ever kept in a versioned bucket, the bucket also needs a noncurrent-version expiry, or old versions outlive the 90-day limit.
 
 **Procedure (ADOPTED by the owner 2026-10-03, O-611-4; the 30-day and 90-day limits are published on the policies):**
+
 - Every dump is named with its date and stored only in one owner-controlled location.
 - Delete a dump 30 days after the deploy it was taken for is verified.
 - Never keep any dump for more than 90 days. That bound alone keeps the six-month promise, even if a dump is taken the day before a deletion request.
@@ -116,6 +122,7 @@ The public pages promise no restore procedure. They promise that deleted data le
 **What it receives:** the AI consent categories, and only for clients who ticked box 2 (`client-ai-v4`, ledger enforcement on since #626/#638).
 
 **Fact (vendor), [Anthropic: how long do you store my organization's data](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data):** "For Anthropic API users, we automatically delete inputs and outputs on our backend within 30 days of receipt or generation." There are exceptions:
+
 - a zero data retention (ZDR) agreement;
 - longer retention to enforce the Usage Policy (inputs and outputs flagged by trust-and-safety systems are kept up to 2 years, classification scores up to 7 years);
 - retention required by law.
@@ -127,9 +134,9 @@ The public pages promise no restore procedure. They promise that deleted data le
 **Owner (2026-10-03, O-611-2):** TGP has **no** ZDR agreement with Anthropic. Both policies say: "Anthropic deletes what it receives within 30 days, except where its usage policy or the law requires it to keep it longer."
 
 **UNVERIFIED (owner):**
+
 - Whether the models in use are ZDR-eligible (only relevant if a ZDR agreement is made later) (Roman: `ROMAN_MODEL_PHASE_1` = `claude-3-7-sonnet-20250219` in `src/roman/anthropic-client.provider.ts`; coach AI: `COACH_AI_MODEL` = `claude-sonnet-4-6` in `src/ai/coach/coach-ai.constants.ts`).
 - How the Usage Policy flag exception (up to 2 years) fits with the policy's statement that providers delete their copies.
-
 
 **Procedure:** none per request beyond the deletion run. Anthropic's copies age out within 30 days.
 
@@ -138,10 +145,12 @@ The public pages promise no restore procedure. They promise that deleted data le
 ## 4. Stripe (payments, invoices, coach payouts)
 
 **What it holds:**
+
 - Customers (name, email, billing details, card fingerprint) and charges, invoices and subscriptions.
 - For coaches: Connect Express accounts with their identity verification.
 
 **Deleted by:**
+
 - **Fact (repo, #608):** the deletion run cancels every live subscription. It does **not** delete or redact the Stripe Customer, and it does not close a coach's Connect account.
 - **Fact (vendor), [Stripe: handling customer deletion requests](https://docs.stripe.com/privacy/deletion-requests):**
   - Stripe "might retain data as legally required, after redaction";
@@ -150,6 +159,7 @@ The public pages promise no restore procedure. They promise that deleted data le
   - [redaction jobs](https://docs.stripe.com/privacy/redaction) remove personal data from the Dashboard and API.
 
 **Procedure (owner, within 30 days of the deletion finalizing, or of the email request):**
+
 1. Find the person's Stripe Customer (and, for a coach, Connect account) from the retained finance mirror rows, which keep only Stripe ids.
 2. Once no payment, refund or dispute is open, run a Stripe redaction job for the Customer. For a coach, close the Connect account in the Dashboard once no payout or refund is pending (OR-111-1 recovery may keep it open until the held amount settles).
 3. Note the Stripe object ids, not personal data, in the deletion log (§9).
@@ -165,10 +175,12 @@ Stripe keeps the payment and tax records the law requires. The policy already sa
 **What it holds:** the device push token, plus the content of each notification while it is delivered.
 
 **Deleted by:**
+
 - **Fact (repo, #608):** the deletion run clears `User.expo_push_token` and deletes notification rows, so nothing more is sent.
 - **Fact (vendor), [Expo: send notifications](https://docs.expo.dev/push-notifications/sending-notifications/):** "push receipts are cleared after 24 hours".
 
 **UNVERIFIED (owner):**
+
 - Whether Expo keeps notification content or tickets beyond the receipt window. The vendor page does not say.
 - How APNs and FCM handle undelivered messages to a device that is offline. They store and forward only until expiry, per Apple and Google docs; this has not been checked.
 
@@ -179,6 +191,7 @@ Stripe keeps the payment and tax records the law requires. The policy already sa
 ## 6. Sentry (crash and error monitoring)
 
 **What it holds:**
+
 - Error events from the API. `src/observability/sentry-config.ts` `beforeSend` scrubs them, and ORM errors are replaced by `safeDiagnostic`.
 - Error events from the mobile app. **Fact (repo, mobile `src/services/sentry.ts`, mobile #330 merged 2026-10-02):** `setSentryUser` sets only the opaque user **id** on events, never the email. `src/services/sentryPrivacy.ts` `scrubEvent` also reduces any event user to `{ id }` (mobile main `367e6c48`).
 - The backend sets no Sentry user: `beforeSend` forwards an allow-listed envelope without `user` (pinned by `test/privacy-diagnostics-disclosure.spec.ts`).
@@ -209,21 +222,25 @@ Events can include health details that appear in an error, as the policy says.
 
 ## 8. Other providers named in the Privacy Policy
 
-| Provider | Holds | Deleted how, by whom, when | Status |
-|---|---|---|---|
-| PostHog (product analytics) | Events keyed by our user id (mobile `identify(user.id)`, server `distinctId` = user id; `src/analytics/`) | **Procedure (owner, within 21 days of the deletion finalizing):** delete the person in PostHog (Persons, or the persons API) with their events and recordings. [PostHog: controlling data storage](https://posthog.com/docs/privacy/data-storage): deletion runs asynchronously, and event data is cleared in off-peak runs (weekends on PostHog Cloud). The 21-day deadline leaves room for that run inside the published 30 days (Opus C-611-14). #608 does not call PostHog. | Owner (2026-10-03, O-611-5): product analytics on, session recording **off**; a deleted person is removed within 30 days of the deletion (published) |
-| Crisp (in-app support chat) | Whatever the person tells support, plus their contact | **Procedure (owner, within 30 days):** delete the contact and conversations in the Crisp inbox. [Crisp: how to delete a conversation](https://help.crisp.chat/en/article/how-to-delete-a-conversation-1g04h7j/): history is kept until deleted. | UNVERIFIED: whether the Crisp SDK is live in the production app build |
-| Mux (coach video media) | Video assets a coach uploaded; the IP address and device type of each device that uploads or plays a video (devices upload to the Mux upload URL and play from `stream.mux.com` directly; mobile `src/utils/workout/exerciseMedia.ts`) | **Fact (repo, #608 `account-deletion.storage.ts`):** Mux assets are deleted by the deletion run. Connection data ages out on Mux's schedule. | Owner (2026-10-03, O-611-3): Mux is **live**; named in both policies with what it receives (the video files coaches upload, no name, email or account details attached; the Privacy Policy also names the device IP address and device type, Opus C-611-13) |
-| OpenAI (automatic photo check, PHOTO-CHECK-BE; only once `PHOTO_CHECK_OPENAI_API_KEY` is set) | Each space chat photo a member sends, and its caption, once, before it posts, and each new caption on a photo message before it is saved (`/v1/moderations`, `omni-moderation-latest`; no user id or name; the copy sent carries no file details: only the picture's own blocks are kept (a JFIF header rebuilt without its thumbnail, the fixed Adobe colour fields, the image data), so EXIF, XMP, ICC, IPTC, comments, thumbnails, camera-maker blocks and anything after the image end are removed first, FR-1187 and FR-1187R2, `src/community/images/image-metadata.ts`; only JPEG reaches the check; `src/community/images/community-photo-check.ts`) | Nothing to delete. **Fact (vendor), [OpenAI: data controls](https://platform.openai.com/docs/guides/your-data):** for `/v1/moderations`, data used for training "No", abuse monitoring retention "None", application state retention "None" | Named in the Privacy Policy "Service providers" list (PERM-W5, owner "#184-W8 - approved", 2026-10-29); also in the Consumer Health Privacy Policy "Categories we share" (FR-1187, same words, FR1187-W1 approved (185-W2, 10-30)) |
-| Perplexity (milestone messages, if enabled) | Only the milestone type, no personal data (policy) | Nothing to delete | UNVERIFIED: flag state |
-| Apple / Google sign-in | Their own account link to TGP | Apple: token revocation by #608 when the key is set (§0); until then the policy says only that deletion ends the app's link to the Apple Account and gives Apple's steps to remove the app (§0). Google: the person removes TGP in their Google account; Supabase identity is removed by the deletion run | Apple key UNVERIFIED (not created); a follow-up restores the revocation sentence once it is set (§0) |
-| USDA FoodData Central, Open Food Facts | Search words only (policy) | Nothing to delete | n/a |
+| Provider                                                                                      | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Deleted how, by whom, when                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Status                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostHog (product analytics)                                                                   | Events keyed by our user id (mobile `identify(user.id)`, server `distinctId` = user id; `src/analytics/`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **Procedure (owner, within 21 days of the deletion finalizing):** delete the person in PostHog (Persons, or the persons API) with their events and recordings. [PostHog: controlling data storage](https://posthog.com/docs/privacy/data-storage): deletion runs asynchronously, and event data is cleared in off-peak runs (weekends on PostHog Cloud). The 21-day deadline leaves room for that run inside the published 30 days (Opus C-611-14). #608 does not call PostHog. | Owner (2026-10-03, O-611-5): product analytics on, session recording **off**; a deleted person is removed within 30 days of the deletion (published)                                                                                                        |
+| Crisp (in-app support chat)                                                                   | Whatever the person tells support, plus their contact                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | **Procedure (owner, within 30 days):** delete the contact and conversations in the Crisp inbox. [Crisp: how to delete a conversation](https://help.crisp.chat/en/article/how-to-delete-a-conversation-1g04h7j/): history is kept until deleted.                                                                                                                                                                                                                                 | UNVERIFIED: whether the Crisp SDK is live in the production app build                                                                                                                                                                                       |
+| Mux (coach video media)                                                                       | Video assets a coach uploaded; the IP address and device type of each device that uploads or plays a video (devices upload to the Mux upload URL and play from `stream.mux.com` directly; mobile `src/utils/workout/exerciseMedia.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                       | **Fact (repo, #608 `account-deletion.storage.ts`):** Mux assets are deleted by the deletion run. Connection data ages out on Mux's schedule.                                                                                                                                                                                                                                                                                                                                    | Owner (2026-10-03, O-611-3): Mux is **live**; named in both policies with what it receives (the video files coaches upload, no name, email or account details attached; the Privacy Policy also names the device IP address and device type, Opus C-611-13) |
+| OpenAI (automatic photo check, PHOTO-CHECK-BE; only once `PHOTO_CHECK_OPENAI_API_KEY` is set) | Each space chat photo a member sends, and its caption, once, before it posts, and each new caption on a photo message before it is saved (`/v1/moderations`, `omni-moderation-latest`; no user id or name; the copy sent carries no file details: only the picture's own blocks are kept (a JFIF header rebuilt without its thumbnail, the fixed Adobe colour fields, the image data), so EXIF, XMP, ICC, IPTC, comments, thumbnails, camera-maker blocks and anything after the image end are removed first, FR-1187 and FR-1187R2, `src/community/images/image-metadata.ts`; only JPEG reaches the check; `src/community/images/community-photo-check.ts`) | Nothing to delete. **Fact (vendor), [OpenAI: data controls](https://platform.openai.com/docs/guides/your-data):** for `/v1/moderations`, data used for training "No", abuse monitoring retention "None", application state retention "None"                                                                                                                                                                                                                                     | Named in the Privacy Policy "Service providers" list (PERM-W5, owner "#184-W8 - approved", 2026-10-29); also in the Consumer Health Privacy Policy "Categories we share" (FR-1187, same words, FR1187-W1 approved (185-W2, 10-30))                          |
+| Perplexity (milestone messages, if enabled)                                                   | Only the milestone type, no personal data (policy)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Nothing to delete                                                                                                                                                                                                                                                                                                                                                                                                                                                               | UNVERIFIED: flag state                                                                                                                                                                                                                                      |
+| Apple / Google sign-in                                                                        | Their own account link to TGP                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Apple: token revocation by #608 when the key is set (§0); until then the policy says only that deletion ends the app's link to the Apple Account and gives Apple's steps to remove the app (§0). Google: the person removes TGP in their Google account; Supabase identity is removed by the deletion run                                                                                                                                                                       | Apple key UNVERIFIED (not created); a follow-up restores the revocation sentence once it is set (§0)                                                                                                                                                        |
+| USDA FoodData Central                                                                         | From our servers: the search words and the code of a food a person picks, with nothing about the person                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Nothing to delete                                                                                                                                                                                                                                                                                                                                                                                                                                                               | n/a                                                                                                                                                                                                                                                         |
+| Open Food Facts                                                                               | From our servers: the search words and the code of a food a person picks, with nothing about the person. From the phone, when it shows a product photo: the IP address, the device type and which picture was asked for, with no name or account details                                                                                                                                                                                                                                                                                                                                                                                                     | Nothing we can delete: we have no agreement with this company, and it acts under its own privacy policy                                                                                                                                                                                                                                                                                                                                                                         | Named in the Privacy Policy ("Service providers" for the search, "Pictures your phone loads from other companies" for the photos) and in the Consumer Health Privacy Policy                                                                                 |
+| Unsplash (food pictures)                                                                      | From the phone: the IP address, the device type and which picture was asked for, with no name or account details (mobile `src/utils/foodImages.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Nothing we can delete, as for Open Food Facts                                                                                                                                                                                                                                                                                                                                                                                                                                   | Named in both policies                                                                                                                                                                                                                                      |
+| GitHub (exercise pictures)                                                                    | From the phone: the IP address, the device type and which picture was asked for, with no name or account details (mobile `src/db/workoutDb.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Nothing we can delete, as for Open Food Facts                                                                                                                                                                                                                                                                                                                                                                                                                                   | Named in both policies                                                                                                                                                                                                                                      |
 
 ---
 
 ## 9. The deletion log and the review
 
 **Procedure (owner):**
+
 - Keep one private deletion log, outside this repository and never committed. Each row has the deletion reference or request date, the date of finalization, and which manual steps were done (Stripe redaction, PostHog, Crisp, Sentry when requested). The row holds vendor object ids only, never name, email or health data.
 - Email requests: confirm the person's identity from the account email. Run the owner deletion within 30 days (45 days for a consumer health request, with one 45-day extension as the policy says), then do the manual steps above.
 - Every quarter (`docs/soc2/runbook-quarterly-review.md`):
@@ -231,19 +248,19 @@ Events can include health details that appear in an error, as the policy says.
   - run the §1.1 dump inventory;
   - update this table.
 
-| Item to record (owner) | Value | Checked on |
-|---|---|---|
-| Supabase plan / PITR on? / window | Free plan; no plan-specific claim published | 2026-10-03 (owner) |
-| Supabase log retention | _unverified_ | |
-| Fly log stream configured? | _unverified_ | |
-| Anthropic ZDR agreement? Models in use ZDR-eligible? | No ZDR; 30-day sentence published | 2026-10-03 (owner) |
-| Stripe redaction jobs available? | Yes, used for deletion requests | 2026-10-03 (owner) |
-| Sentry plan (retention 30 or 90 days) | 90 days | 2026-10-03 (owner) |
-| Resend plan (30 days) | 30 days | 2026-10-03 (owner) |
-| PostHog plan / recordings on? | Analytics on, recordings off, person removed within 30 days (owner deletes within 21, §8) | 2026-10-03 (owner) |
-| Crisp live in production build? | _unverified_ | |
-| Mux live? Policy updated? | Live; both policies name it | 2026-10-03 (owner) |
-| Apple Sign in key created (revocation live)? | _no (not created)_; the policy makes no revocation claim until it is (§0) | |
+| Item to record (owner)                               | Value                                                                                     | Checked on         |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------ |
+| Supabase plan / PITR on? / window                    | Free plan; no plan-specific claim published                                               | 2026-10-03 (owner) |
+| Supabase log retention                               | _unverified_                                                                              |                    |
+| Fly log stream configured?                           | _unverified_                                                                              |                    |
+| Anthropic ZDR agreement? Models in use ZDR-eligible? | No ZDR; 30-day sentence published                                                         | 2026-10-03 (owner) |
+| Stripe redaction jobs available?                     | Yes, used for deletion requests                                                           | 2026-10-03 (owner) |
+| Sentry plan (retention 30 or 90 days)                | 90 days                                                                                   | 2026-10-03 (owner) |
+| Resend plan (30 days)                                | 30 days                                                                                   | 2026-10-03 (owner) |
+| PostHog plan / recordings on?                        | Analytics on, recordings off, person removed within 30 days (owner deletes within 21, §8) | 2026-10-03 (owner) |
+| Crisp live in production build?                      | _unverified_                                                                              |                    |
+| Mux live? Policy updated?                            | Live; both policies name it                                                               | 2026-10-03 (owner) |
+| Apple Sign in key created (revocation live)?         | _no (not created)_; the policy makes no revocation claim until it is (§0)                 |                    |
 
 ## 10. Does each promise hold?
 

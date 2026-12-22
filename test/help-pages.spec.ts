@@ -67,16 +67,13 @@ const ROUTE_HANDLERS: ReadonlyArray<{
 describe('PublicPagesController help pages', () => {
   const controller = new PublicPagesController();
 
-  it.each(ROUTE_HANDLERS)(
-    'serves /help/$page as a 200 HTML page',
-    ({ method, expectInBody }) => {
-      const res = makeRes();
-      (controller as any)[method](res);
-      expect(res.statusCode).toBe(200);
-      expect(res.headers['Content-Type']).toMatch(/text\/html/);
-      expect(res.body).toContain(expectInBody);
-    },
-  );
+  it.each(ROUTE_HANDLERS)('serves /help/$page as a 200 HTML page', ({ method, expectInBody }) => {
+    const res = makeRes();
+    (controller as any)[method](res);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['Content-Type']).toMatch(/text\/html/);
+    expect(res.body).toContain(expectInBody);
+  });
 
   it('sets a sensible Cache-Control on every help page', () => {
     for (const { method } of ROUTE_HANDLERS) {
@@ -222,7 +219,9 @@ describe('PublicPagesController help pages', () => {
       const html = renderHelpPage(page);
       expect(html).toContain('mobile app');
       expect(html).not.toMatch(/coach console|console\.thegrowthproject\.app/i);
-      expect(html).not.toMatch(/start your subscription|Billing reads Active|billing status reads Active/i);
+      expect(html).not.toMatch(
+        /start your subscription|Billing reads Active|billing status reads Active/i,
+      );
       expect(html).not.toMatch(/message sends are blocked|seven-day grace window/i);
       expect(html).not.toMatch(/\b(?:I|my|we|our)\b/i);
     },
@@ -230,7 +229,15 @@ describe('PublicPagesController help pages', () => {
 
   it('setup points to the current coach setup and Settings entries', () => {
     const html = renderHelpPage('setup');
-    for (const step of ['Get paid', 'Payouts (Stripe Connect)', 'Packages', 'Invite Codes', 'Programs', 'Availability', 'Appointment Types']) {
+    for (const step of [
+      'Get paid',
+      'Payouts (Stripe Connect)',
+      'Packages',
+      'Invite Codes',
+      'Programs',
+      'Availability',
+      'Appointment Types',
+    ]) {
       expect(html).toContain(step);
     }
     expect(html).toContain('Ordinary coach tools do not require a coach subscription.');
@@ -243,7 +250,9 @@ describe('PublicPagesController help pages', () => {
     expect(html).toContain('coach name');
     expect(html).toContain('open the invite link again');
     expect(html).toContain('enter the code');
-    expect(html).not.toMatch(/shows your photo|your bio|preserved through the install|delete their account/i);
+    expect(html).not.toMatch(
+      /shows your photo|your bio|preserved through the install|delete their account/i,
+    );
   });
 
   it('tour uses the current coach tabs instead of fictional console screens', () => {
@@ -261,7 +270,9 @@ describe('PublicPagesController help pages', () => {
     expect(html).toContain('Are messages real-time');
     expect(html).toContain('Is a coach subscription required');
     expect(html).toContain('Where are earnings and payouts');
-    expect(html).not.toMatch(/promotion to coach is manual|merge the accounts|delete their account.*sign up again/i);
+    expect(html).not.toMatch(
+      /promotion to coach is manual|merge the accounts|delete their account.*sign up again/i,
+    );
   });
 
   it('faq says coach tools are in the mobile app, never that coaching is web-only', () => {
@@ -317,17 +328,21 @@ describe('PublicPagesController help pages', () => {
     for (const label of ['Type', 'Required', 'Notes']) {
       expect(html).toContain(`<td role="cell" data-label="${label}">`);
     }
-    // break-word, not anywhere: words in the wide contact table stay whole (FIX-1126-R2 B1).
-    expect(html).toMatch(/\n  main \{[^}]*overflow-wrap: break-word;/);
-    expect(html).not.toContain('overflow-wrap: anywhere');
-    expect(html).toMatch(/\n  nav\.help-nav \{[^}]*margin: 0 -8px;/);
-    expect(html).toMatch(/\n  nav\.help-nav \.nav-link \{[^}]*padding: 0 8px;/);
+    // The page breaks a long address anywhere, so large text never scrolls sideways (LO-1340 C6);
+    // break-word, not anywhere, in the contact table: its words stay whole (FIX-1126-R2 B1).
+    expect(html).toMatch(/\n {2}body \{[^}]*overflow-wrap: anywhere;/);
+    expect(html).toMatch(/\n {2}table\.intake \{[^}]*overflow-wrap: break-word;/);
+    expect(html.split('overflow-wrap: anywhere')).toHaveLength(2);
+    expect(html).toMatch(/\n {2}nav\.help-nav \{[^}]*margin: 0 -8px;/);
+    expect(html).toMatch(/\n {2}nav\.help-nav \.nav-link \{[^}]*padding: 0 8px;/);
   });
 
   // FIX-1126-R2 (Sol B1): the 12 px phone labels meet WCAG AA 4.5:1 on the page paper.
   it('contact phone labels Type / Required / Notes meet AA contrast', () => {
     const html = renderHelpPage('contact');
-    const label = /table\.intake td\[data-label\]::before \{[^}]*color: (#[0-9A-F]{6});/.exec(html)?.[1];
+    const label = /table\.intake td\[data-label\]::before \{[^}]*color: (#[0-9A-F]{6});/.exec(
+      html,
+    )?.[1];
     expect(label).toBe('#2C2C2C'); // owner 10-23: help body text #2C2C2C
     const lum = (hex: string) => {
       const [r, g, b] = [1, 3, 5].map((i) => {
