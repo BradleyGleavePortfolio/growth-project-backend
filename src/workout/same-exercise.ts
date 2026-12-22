@@ -3,7 +3,10 @@ import { listRowOf } from '../ai/gateway/workout-builder/training-safety.constan
 import { type ListExercise, findSeedByName } from '../exercise-library/seed-catalog';
 
 /** The row of our list a name and an id are: by the id, else the name, else an id written as words ("push-up"). */
-function rowOf(id: string | null | undefined, name: string | undefined): ListExercise | null {
+export function rowOf(
+  id: string | null | undefined,
+  name: string | undefined,
+): ListExercise | null {
   return listRowOf({ id: id ?? '', name: name ?? '' }) ?? findSeedByName(id ?? '');
 }
 
