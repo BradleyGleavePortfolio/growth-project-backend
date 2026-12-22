@@ -92,19 +92,71 @@ export class ConnectService {
       !(await this.prisma.connectAccount.findUnique({ where: { coach_user_id: coachUserId } }))
         ? await this.createAccountForCoach(coachUserId)
         : await this.requireRow(coachUserId);
+    // OR-1221-K1: a disconnected coach ("Connect Stripe again") gets a new
+    // Express account first; the link is for the row's current account.
+    const account = row.deauthorized_at ? await this.reconnectWithNewAccount(row) : row;
     // Idempotency key bucketed per coach + connected account + 5-minute window
     // so retried RPC calls (mobile flaky network) reuse the same Stripe row.
     // Stripe account_links expire in ~5 min so a fresh bucket every 5 min keeps
     // the user out of the "expired link" trap when they retry after a delay.
     const fiveMinBucket = Math.floor(Date.now() / (5 * 60 * 1000));
-    const idempotencyKey = `account_link:${coachUserId}:${row.stripe_account_id}:${fiveMinBucket}`;
+    const idempotencyKey = `account_link:${coachUserId}:${account.stripe_account_id}:${fiveMinBucket}`;
     const link = await this.stripeConnect.createAccountLink({
-      account: row.stripe_account_id,
+      account: account.stripe_account_id,
       refreshUrl,
       returnUrl,
       idempotencyKey,
     });
     return { url: link.url, expires_at: link.expires_at };
+  }
+
+  // OR-1221-K1 (CONNECT-FOLLOWUP-BE): TGP makes Express accounts, and for an
+  // Express account the disconnect means the account was closed, so Stripe
+  // gives it no working onboarding link. Make the coach a new Express account
+  // (createAccountForCoach's email and metadata, in the country of the old
+  // one) under a key that names the old account: connect-account-<coach>
+  // would replay the old account, and two taps at once send the same key, so
+  // Stripe makes one account. One conditional write moves the row from the
+  // old account to the new one; a request that lost the race re-reads the row.
+  // A Stripe refusal leaves the row as it was. Late events for the old account
+  // find no row, since syncFromStripe and markDeauthorized look up by account.
+  private async reconnectWithNewAccount(row: ConnectAccount): Promise<ConnectAccount> {
+    const coachUserId = row.coach_user_id;
+    const user = await this.prisma.user.findUnique({
+      where: { id: coachUserId },
+      select: { email: true },
+    });
+    const country = row.country || 'US';
+    const stripeAccount = await this.stripeConnect.createExpressAccount({
+      country,
+      email: user?.email ?? undefined,
+      metadata: { tgp_coach_user_id: coachUserId },
+      idempotencyKey: `connect-account-${coachUserId}-after-${row.stripe_account_id}`,
+    });
+    const swapped = await this.prisma.connectAccount.updateMany({
+      where: {
+        coach_user_id: coachUserId,
+        stripe_account_id: row.stripe_account_id,
+        deauthorized_at: { not: null },
+      },
+      data: {
+        stripe_account_id: stripeAccount.id,
+        deauthorized_at: null,
+        country: stripeAccount.country ?? country,
+        default_currency: stripeAccount.default_currency ?? 'usd',
+        charges_enabled: !!stripeAccount.charges_enabled,
+        payouts_enabled: !!stripeAccount.payouts_enabled,
+        details_submitted: !!stripeAccount.details_submitted,
+        requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
+        disabled_reason: this.extractDisabledReason(stripeAccount),
+      },
+    });
+    if (swapped.count === 1) {
+      this.logger.log(
+        `createOnboardingLink: code=CONNECT_RECONNECTED_NEW_ACCOUNT coach=${coachUserId} old=${row.stripe_account_id} new=${stripeAccount.id}`,
+      );
+    }
+    return this.requireRow(coachUserId);
   }
 
   // Mint an Express Dashboard login link. Stripe rejects this until the
@@ -185,6 +237,9 @@ export class ConnectService {
       );
       return null;
     }
+    // OR-1221-K1: as refreshNotReady, a disconnected row stays as it is, so a
+    // late Stripe answer never turns charges or payouts back on.
+    if (row.deauthorized_at) return row;
     let stripeAccount;
     try {
       stripeAccount = await this.stripeConnect.retrieveAccount(stripeAccountId);
@@ -224,28 +279,44 @@ export class ConnectService {
     }
   }
 
-  private writeMirror(
+  // LS-1319-1 C1: the guards above check the row as read before the Stripe
+  // call, and a disconnect (markDeauthorized, or a disconnect and "Connect
+  // Stripe again") can commit while that call is in flight. So the write
+  // names the row, its account and an empty mark in one UPDATE ... WHERE
+  // (Prisma: a where on non-unique fields). When it matches nothing (P2025)
+  // the late answer is dropped and the caller gets the row as it is now.
+  private async writeMirror(
     row: ConnectAccount,
     stripeAccount: Awaited<ReturnType<StripeConnectApiService['retrieveAccount']>>,
-  ): Promise<ConnectAccount> {
-    return this.prisma.connectAccount.update({
-      where: { stripe_account_id: row.stripe_account_id },
-      data: {
-        country: stripeAccount.country ?? row.country,
-        default_currency: stripeAccount.default_currency ?? row.default_currency,
-        charges_enabled: !!stripeAccount.charges_enabled,
-        payouts_enabled: !!stripeAccount.payouts_enabled,
-        details_submitted: !!stripeAccount.details_submitted,
-        requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
-        disabled_reason: this.extractDisabledReason(stripeAccount),
-      },
-    });
+  ): Promise<ConnectAccount | null> {
+    try {
+      return await this.prisma.connectAccount.update({
+        where: { id: row.id, stripe_account_id: row.stripe_account_id, deauthorized_at: null },
+        data: {
+          country: stripeAccount.country ?? row.country,
+          default_currency: stripeAccount.default_currency ?? row.default_currency,
+          charges_enabled: !!stripeAccount.charges_enabled,
+          payouts_enabled: !!stripeAccount.payouts_enabled,
+          details_submitted: !!stripeAccount.details_submitted,
+          requirements_due: (stripeAccount.requirements as object | null | undefined) ?? undefined,
+          disabled_reason: this.extractDisabledReason(stripeAccount),
+        },
+      });
+    } catch (err) {
+      if ((err as { code?: unknown } | null)?.code !== 'P2025') throw err;
+      this.logger.warn(
+        `writeMirror: code=CONNECT_MIRROR_SKIPPED_DISCONNECTED coach=${row.coach_user_id}`,
+      );
+      return this.prisma.connectAccount.findUnique({ where: { id: row.id } });
+    }
   }
 
-  // Called on account.application.deauthorized. The row stays but is marked
-  // deauthorized; the coach must reconnect (a new create call wipes the
-  // timestamp via createAccountForCoach upgrade flow, but for v1 the owner
-  // intervenes manually).
+  // Called on account.application.deauthorized. The row stays, marked
+  // deauthorized, with charges and payouts off; Stripe reads no longer write
+  // to it (syncFromStripe's guard and writeMirror's condition, LS-1319-1 C1).
+  // While it is marked, the coach's money is held and plans end (the
+  // DEAUTH-MONEY-BE job). "Connect Stripe again" (createOnboardingLink) makes
+  // the coach a new Express account and moves the row to it, clearing the mark.
   async markDeauthorized(stripeAccountId: string): Promise<void> {
     const row = await this.prisma.connectAccount.findUnique({
       where: { stripe_account_id: stripeAccountId },

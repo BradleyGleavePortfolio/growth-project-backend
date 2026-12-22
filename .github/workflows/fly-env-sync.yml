@@ -201,6 +201,7 @@ jobs:
           VOICE_KEY_SIGNING_SECRET: ${{ secrets.VOICE_KEY_SIGNING_SECRET }}
           SIGNUP_MARKER_SIGNING_SECRET: ${{ secrets.SIGNUP_MARKER_SIGNING_SECRET }}
           PUBLIC_LISTING_CURSOR_SECRET: ${{ secrets.PUBLIC_LISTING_CURSOR_SECRET }}
+          STRIPE_CONNECT_WEBHOOK_SECRET: ${{ secrets.STRIPE_CONNECT_WEBHOOK_SECRET }}
           GARMIN_WEBHOOK_SALT: ${{ secrets.GARMIN_WEBHOOK_SALT }}
           WHOOP_WEBHOOK_SALT: ${{ secrets.WHOOP_WEBHOOK_SALT }}
           FITBIT_CLIENT_ID: ${{ secrets.FITBIT_CLIENT_ID }}
@@ -330,6 +331,7 @@ jobs:
           VOICE_KEY_SIGNING_SECRET: ${{ secrets.VOICE_KEY_SIGNING_SECRET }}
           SIGNUP_MARKER_SIGNING_SECRET: ${{ secrets.SIGNUP_MARKER_SIGNING_SECRET }}
           PUBLIC_LISTING_CURSOR_SECRET: ${{ secrets.PUBLIC_LISTING_CURSOR_SECRET }}
+          STRIPE_CONNECT_WEBHOOK_SECRET: ${{ secrets.STRIPE_CONNECT_WEBHOOK_SECRET }}
           GARMIN_WEBHOOK_SALT: ${{ secrets.GARMIN_WEBHOOK_SALT }}
           WHOOP_WEBHOOK_SALT: ${{ secrets.WHOOP_WEBHOOK_SALT }}
           FITBIT_CLIENT_ID: ${{ secrets.FITBIT_CLIENT_ID }}
@@ -405,7 +407,7 @@ jobs:
             fi
             # Indirect expansion reads the GitHub secret without printing it.
             if [ -z "${!name:-}" ]; then
-              echo "::error::${name} is planned as github-secret but the GitHub secret ${name} is empty in this step, so nothing was staged. Fix: check that ${name} is listed in this step's env block and set with 'gh secret set ${name}', then re-run."
+              echo "::error::${name} is planned as github-secret but the GitHub secret ${name} is empty in this step, so nothing was staged. Fix: check that ${name} is listed in this step's env block and saved as an environment secret in production-secrets (https://github.com/BradleyGleavePortfolio/growth-project-backend/settings/environments), then re-run."
               exit 1
             fi
             args+=("${name}=${!name}")
