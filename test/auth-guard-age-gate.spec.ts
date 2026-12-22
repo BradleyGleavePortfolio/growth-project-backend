@@ -38,7 +38,10 @@ const methodsOf = (cls: Cls): Array<(...a: unknown[]) => unknown> =>
     .map((n) => (cls.prototype as Record<string, (...a: unknown[]) => unknown>)[n])
     .filter((m) => typeof m === 'function');
 
-function harness(users: Record<string, Record<string, unknown>>, profiles: Record<string, Date | null>) {
+function harness(
+  users: Record<string, Record<string, unknown>>,
+  profiles: Record<string, Date | null>,
+) {
   const profileReads: unknown[] = [];
   const prisma: any = {
     user: {
@@ -78,7 +81,9 @@ const refused = (outcome: unknown) =>
 // A client route: the client's own targets, food log, coach thread and Roman.
 const CLIENT_ROUTES: Array<[string, Cls, (...a: unknown[]) => unknown]> = [
   ['GET /me/macros/current', ClientMacrosController, methodsOf(ClientMacrosController)[0]],
-  ...methodsOf(LogController).slice(0, 2).map((m) => ['food log', LogController, m] as [string, Cls, typeof m]),
+  ...methodsOf(LogController)
+    .slice(0, 2)
+    .map((m) => ['food log', LogController, m] as [string, Cls, typeof m]),
   ['coach thread', ClientMessagingController, methodsOf(ClientMessagingController)[0]],
   ['Roman', RomanController, methodsOf(RomanController)[0]],
 ];
@@ -87,18 +92,58 @@ const CLIENT_ROUTES: Array<[string, Cls, (...a: unknown[]) => unknown]> = [
 // (reports/AGEGATE16.md entry-path map). None of them writes a date of birth.
 const JOIN_PATHS: Array<[string, Record<string, unknown>, Date | null | undefined]> = [
   ['POST /auth/register (email sign-up)', { role: 'student', coach_id: null }, undefined],
-  ['POST /auth/signup-with-code (coach invite code)', { role: 'student', coach_id: 'coach-1' }, undefined],
-  ['POST /auth/google (social sign-in, new account)', { role: 'student', coach_id: null }, undefined],
-  ['POST /auth/apple (social sign-in, new account)', { role: 'student', coach_id: null }, undefined],
-  ['POST /auth/select-role student (social sign-up role choice)', { role: 'student', coach_id: null }, undefined],
-  ['POST /auth/attach-invite-code (join code after sign-up)', { role: 'student', coach_id: 'coach-1' }, undefined],
-  ['POST /invites/accept/:token (coach email invite)', { role: 'student', coach_id: 'coach-1' }, undefined],
+  [
+    'POST /auth/signup-with-code (coach invite code)',
+    { role: 'student', coach_id: 'coach-1' },
+    undefined,
+  ],
+  [
+    'POST /auth/google (social sign-in, new account)',
+    { role: 'student', coach_id: null },
+    undefined,
+  ],
+  [
+    'POST /auth/apple (social sign-in, new account)',
+    { role: 'student', coach_id: null },
+    undefined,
+  ],
+  [
+    'POST /auth/select-role student (social sign-up role choice)',
+    { role: 'student', coach_id: null },
+    undefined,
+  ],
+  [
+    'POST /auth/attach-invite-code (join code after sign-up)',
+    { role: 'student', coach_id: 'coach-1' },
+    undefined,
+  ],
+  [
+    'POST /invites/accept/:token (coach email invite)',
+    { role: 'student', coach_id: 'coach-1' },
+    undefined,
+  ],
   ['coachless join code redeemed later', { role: 'student', coach_id: 'coach-1' }, undefined],
-  ['storefront guest checkout (account made at payment)', { role: 'student', coach_id: 'coach-1' }, undefined],
-  ['talent marketplace apply, later linked (import)', { role: 'student', coach_id: null }, undefined],
+  [
+    'storefront guest checkout (account made at payment)',
+    { role: 'student', coach_id: 'coach-1' },
+    undefined,
+  ],
+  [
+    'talent marketplace apply, later linked (import)',
+    { role: 'student', coach_id: null },
+    undefined,
+  ],
   ['consultation started, B2 not answered yet', { role: 'student', coach_id: null }, null],
-  ['PUT /profile onboardingCompleted true without the consultation', { role: 'student', coach_id: null }, null],
-  ['date of birth under 16 saved through PUT /profile', { role: 'student', coach_id: null }, SIXTEEN_TOMORROW],
+  [
+    'PUT /profile onboardingCompleted true without the consultation',
+    { role: 'student', coach_id: null },
+    null,
+  ],
+  [
+    'date of birth under 16 saved through PUT /profile',
+    { role: 'student', coach_id: null },
+    SIXTEEN_TOMORROW,
+  ],
 ];
 
 beforeEach(() => {
@@ -110,50 +155,81 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('AGEGATE16: every client confirms 16 or older before client routes answer', () => {
-  it.each(JOIN_PATHS)('%s: refused on every client route until confirmed', async (_path, row, stored) => {
-    const h = harness({ joiner: { id: 'u-join', ...row } }, stored === undefined ? {} : { 'u-join': stored });
-    for (const [name, cls, handler] of CLIENT_ROUTES) {
-      const { outcome, req } = await h.call('joiner', cls, handler);
-      expect([name, refused(outcome)]).toEqual([name, true]);
-      expect(req.user).toBeUndefined();
-    }
-  });
-
-  it.each(JOIN_PATHS)('%s: the routes needed to get in still answer', async (_path, row, stored) => {
-    const h = harness({ joiner: { id: 'u-join', ...row } }, stored === undefined ? {} : { 'u-join': stored });
-    for (const cls of [
-      AuthController,
-      OnboardingController,
-      ConsentController,
-      AiConsentController,
-      ProfileController,
-      AccountDeletionController,
-      DataExportController,
-    ] as Cls[]) {
-      for (const handler of methodsOf(cls)) {
-        const { outcome } = await h.call('joiner', cls, handler);
-        expect([cls.name, handler.name, outcome]).toEqual([cls.name, handler.name, true]);
+  it.each(JOIN_PATHS)(
+    '%s: refused on every client route until confirmed',
+    async (_path, row, stored) => {
+      const h = harness(
+        { joiner: { id: 'u-join', ...row } },
+        stored === undefined ? {} : { 'u-join': stored },
+      );
+      for (const [name, cls, handler] of CLIENT_ROUTES) {
+        const { outcome, req } = await h.call('joiner', cls, handler);
+        expect([name, refused(outcome)]).toEqual([name, true]);
+        expect(req.user).toBeUndefined();
       }
-    }
-  });
+    },
+  );
+
+  it.each(JOIN_PATHS)(
+    '%s: the routes needed to get in still answer',
+    async (_path, row, stored) => {
+      const h = harness(
+        { joiner: { id: 'u-join', ...row } },
+        stored === undefined ? {} : { 'u-join': stored },
+      );
+      for (const cls of [
+        AuthController,
+        OnboardingController,
+        ConsentController,
+        AiConsentController,
+        ProfileController,
+        AccountDeletionController,
+        DataExportController,
+      ] as Cls[]) {
+        for (const handler of methodsOf(cls)) {
+          const { outcome } = await h.call('joiner', cls, handler);
+          expect([cls.name, handler.name, outcome]).toEqual([cls.name, handler.name, true]);
+        }
+      }
+    },
+  );
 
   // FIXAGE2 R5: "a client the age gate refuses can sign out at once, from
   // every place that offers Sign out." Every server call the app's signOut()
   // makes, and nothing else on the same controller.
-  const SIGN_OUT_CALLS: Array<[string, Cls, (...a: unknown[]) => unknown]> = methodsOf(UsersController)
+  const SIGN_OUT_CALLS: Array<[string, Cls, (...a: unknown[]) => unknown]> = methodsOf(
+    UsersController,
+  )
     .filter((m) => m.name === 'updatePushToken')
-    .map((m): [string, Cls, (...a: unknown[]) => unknown] => ['PATCH /users/me/push-token (clear this phone)', UsersController, m]);
-  it.each(JOIN_PATHS)('%s: every call sign-out makes answers; the rest of /users stays refused', async (_path, row, stored) => {
-    const h = harness({ joiner: { id: 'u-join', ...row } }, stored === undefined ? {} : { 'u-join': stored });
-    expect(SIGN_OUT_CALLS).toHaveLength(1);
-    for (const [name, cls, handler] of SIGN_OUT_CALLS) {
-      expect([name, (await h.call('joiner', cls, handler)).outcome]).toEqual([name, true]);
-    }
-    const open = new Set(SIGN_OUT_CALLS.map(([, , m]) => m));
-    for (const handler of methodsOf(UsersController).filter((m) => !open.has(m))) {
-      expect([handler.name, refused((await h.call('joiner', UsersController, handler)).outcome)]).toEqual([handler.name, true]);
-    }
-  });
+    .map((m): [string, Cls, (...a: unknown[]) => unknown] => [
+      'PATCH /users/me/push-token (clear this phone)',
+      UsersController,
+      m,
+    ]);
+  // NAME-ASK-BE: the one-time name can be asked right after sign-up, before the age step.
+  const NAME_ASK = methodsOf(UsersController).filter((m) => m.name === 'setMyName');
+  it.each(JOIN_PATHS)(
+    '%s: every call sign-out makes answers; the rest of /users stays refused',
+    async (_path, row, stored) => {
+      const h = harness(
+        { joiner: { id: 'u-join', ...row } },
+        stored === undefined ? {} : { 'u-join': stored },
+      );
+      expect(SIGN_OUT_CALLS).toHaveLength(1);
+      for (const [name, cls, handler] of SIGN_OUT_CALLS) {
+        expect([name, (await h.call('joiner', cls, handler)).outcome]).toEqual([name, true]);
+      }
+      expect(NAME_ASK).toHaveLength(1);
+      expect((await h.call('joiner', UsersController, NAME_ASK[0])).outcome).toBe(true);
+      const open = new Set([...SIGN_OUT_CALLS.map(([, , m]) => m), ...NAME_ASK]);
+      for (const handler of methodsOf(UsersController).filter((m) => !open.has(m))) {
+        expect([
+          handler.name,
+          refused((await h.call('joiner', UsersController, handler)).outcome),
+        ]).toEqual([handler.name, true]);
+      }
+    },
+  );
 
   it('a client who confirmed 16 or older is unchanged: same user on the request, no extra refusal', async () => {
     const user = { id: 'u-ok', role: 'student', coach_id: 'coach-1' };
@@ -184,7 +260,7 @@ describe('AGEGATE16: every client confirms 16 or older before client routes answ
     expect(h.profileReads).toEqual([]);
   });
 
-  it('cross-tenant: one client is decided by their own profile only, never by another client\'s', async () => {
+  it("cross-tenant: one client is decided by their own profile only, never by another client's", async () => {
     const h = harness(
       {
         a: { id: 'client-a', role: 'student', coach_id: 'coach-1' },
