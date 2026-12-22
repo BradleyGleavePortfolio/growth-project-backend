@@ -219,10 +219,9 @@ it('the lines under "Run", copied from the file as they stand, build the list fr
   writeFileSync(join(dir, 'foods.json'), `{"BrandedFoods": [\n${usdaText([{}])}]}\n`);
   const zip = `import zipfile; zipfile.ZipFile('${zipped}.zip', 'w').write('foods.json')`;
   expect(spawnSync('python3', ['-c', zip], { cwd: dir }).status).toBe(0);
-  writeFileSync(
-    join(dir, 'en.openfoodfacts.org.products.csv.gz'),
-    gzipSync(offText([['0860129002152']])),
-  );
+  const off = gzipSync(offText([['0860129002152']]));
+  off.writeUInt32LE(Date.UTC(2026, 11, 8) / 1000, 4); // the download's day, as its gzip header has it
+  writeFileSync(join(dir, 'en.openfoodfacts.org.products.csv.gz'), off);
   const [, lines] = /\nRun:\n((?: +.*\\\n)* +.*)\n/.exec(readFileSync(SCRIPT, 'utf8')) ?? [];
   const shell = spawnSync('bash', ['-c', lines], { cwd: dir, encoding: 'utf8' });
   expect([shell.status, shell.stderr]).toEqual([0, '']);

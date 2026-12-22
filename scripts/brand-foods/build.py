@@ -15,13 +15,14 @@ Downloads (read 2026-12-10):
     curl -LO https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz
 
 Run:
-  python3 scripts/brand-foods/build.py FoodData_Central_branded_food_json_2026-10-29.zip \\
+  python3 scripts/brand-foods/build.py FoodData_Central_branded_food_json_2026-10-29.zip \
     en.openfoodfacts.org.products.csv.gz brand-foods.jsonl.gz
   A folder holding one cut file runs too (test/fixtures/brand-foods/usda-branded and off-us, cut by cut-fixture.py).
-  The run prints a report: the size (rows, the rows of a whole list, bytes, peak memory, run time, the Postgres
-  estimate), then three lists of names for a person to read before the load (steps 4 to 6), then what comes next. A
-  name is taken out only when it is in NO_BRAND, holds no letter or digit, or is not text; the third list shows each
-  one. A source that gives no food stops the build.
+  The run prints a report: the size (the foods found, those of a whole list, those left out for no barcode, the rows of
+  the list, bytes, peak memory, run time, the Postgres estimate), the foods with a name in each place, then three
+  lists of names for a person to read before the load (steps 4 to 6), then what comes next. A name is taken out only
+  when it is in NO_BRAND, holds no letter or digit, or is not text; the third list shows each one. A source that
+  gives no food stops the build.
 
 THE LOAD, step by step. It is done once, on the owner's own word.
   First: the live server must hold growth-project-backend#1343. Ask the operator. Before that a load changes nothing in
@@ -31,36 +32,48 @@ THE LOAD, step by step. It is done once, on the owner's own word.
   1. Download the two files with the two curl lines above. Then look at their sizes:
        ls -l FoodData_Central_branded_food_json_2026-10-29.zip en.openfoodfacts.org.products.csv.gz
      Good: 195941393 for the first; 1561805911 for the second on 2026-12-08, and a little more each day.
-  2. Build the list with the line under "Run" above. Good: a report that ends with "Next: step 3". Stop: an error, or
-     STOP in capital letters. After an error a brand-foods.jsonl.gz in this folder is an older list: never load it.
-  3. Read "rows". Good: near 414,509 usda-branded (USDA) and 488,556 off (Open Food Facts), as in the build of
-     growth-project-backend#1291. More than ten percent away, the report ends with STOP.
+  2. Build the list: copy the two lines under "Run" above. It takes some minutes and prints nothing until it is done.
+     Good: a report that ends with "Next: step 3". Stop: an error, or STOP in capital letters. After an error a
+     brand-foods.jsonl.gz in this folder is an older list: never load it.
+  3. Read "rows_found". Good: exactly 414,509 usda-branded (USDA, one fixed file), and near 488,556 off (Open Food
+     Facts, a new file each day), as in the build of growth-project-backend#1291. More than ten percent away, the
+     report ends with STOP.
+     "rows" is what the list holds. An off food without a barcode is not in it ("left_out_no_barcode"): nearly all of
+     them are restaurant dishes, many with wrong numbers. Stop: they are more than one in ten of the off foods found.
+     Then read "foods_with_a", the foods of the list that have a name in each place. Good: most of USDA's have a maker,
+     most of Open Food Facts' a brand. Stop: a 0 in any place, or fewer than half for one of these two.
   4. Read "pack_names", the 40 most common names on USDA's packs. Good: each is a brand. For one that only says there
-     is no brand, do step 5. Then count KIRKLAND alone, whose foods a search for "kirkland signature" misses:
-       gzip -dc brand-foods.jsonl.gz | grep -ioE '"brand":"kirkland( signature)?[",]' | tr -d '",' | sort -f | uniq -ci
-     Stop: kirkland has more than one food for every ten of KIRKLAND SIGNATURE. Good: fewer, or no line for it.
-  5. Read "no_brand_names", the names still in the list made only of words such as no, none and brand. Good: [ ] or real
-     brands only. For each name, look at its foods and their maker first. In both lines below, put what the report
-     prints between the quotes in place of no name. The first line shows ten foods, those of Open Food Facts (off)
-     before those of USDA. The second counts the foods of each maker, in every spelling:
-     Its foods: gzip -dc brand-foods.jsonl.gz | tail -n +2 | grep -iwF -- 'no name' | head
+     is no brand, do step 5. Then count KIRKLAND alone among USDA's foods; a search for "kirkland signature" misses it:
+       gzip -dc brand-foods.jsonl.gz | grep '^{"source_key":"usda' |
+         grep -ioE '"brand":"kirkland( signature)?[",]' | tr -d '",' | sort -f | uniq -ci
+     Stop: kirkland has more than one food for every ten of KIRKLAND SIGNATURE. The operator decides if the load goes
+     on. Good: fewer, or no line for it.
+  5. Read "no_brand_names", the names still in the list made only of words such as no, none and brand. Good: [ ], real
+     brands, or names you decided to leave. For each other name, look at its foods and their maker first. In both lines
+     below, put what the report prints between the quotes in place of no name. The first line shows ten foods, those of
+     Open Food Facts (off) before those of USDA. The second counts the foods of each maker, in every spelling.
+     Its foods:
+       gzip -dc brand-foods.jsonl.gz | tail -n +2 | grep -iwF -- 'no name' | head
        gzip -dc brand-foods.jsonl.gz | grep -iwF -- 'no name' | grep -oE '"brand":.*,"category"' | sort | uniq -c
-     - A real brand on any food (No Name and No Brand are shops' own labels), no food shown, or you are not sure: leave
+     Is this name, alone, a brand that one of these makers sells?
+     - Yes, a real brand (No Name and No Brand are shops' own labels), or no food is shown, or you are not sure: leave
        it. One that stays only looks odd; a real brand that goes is lost to the client.
-     - It only says there is no brand, as N/A and NONE do: copy its line from the report into this file, under the line
-       "# PASTE HERE", with a comma at its end. That takes out this name, as it is written, in this place only.
+     - No, it only says there is no brand, as N/A and NONE do: copy its line from the report into this file, under the
+       line "# PASTE HERE", with a comma at its end. That takes out this name, as it is written, in this place only.
      When you copied a line, go back to step 2. The operator puts the changed file into the repo before step 8.
   6. Read "read_as_no_brand", the names that are already out of the list. Good: each only says there is no brand, or
      holds no letter (***). Stop: one that may be a real brand, or a line that says NOT TEXT.
   7. Check the file; this writes nothing. The operator gives you <url>:
-       npx ts-node --transpile-only scripts/load-brand-foods.ts brand-foods.jsonl.gz --database-url <url> --dry-run
-     Good: the two counts of step 3, "0 already in brand_foods" and "nothing written". Stop: FAILED.
-  8. The load, on the owner's word: the same line with --confirm in place of --dry-run. Good: every row is "inserted",
-     and the last line (brand_foods after) has the rows that step 7 checked. Stop: FAILED, or another number.
+       npx ts-node --transpile-only scripts/load-brand-foods.ts brand-foods.jsonl.gz --database-url '<url>' --dry-run
+     Good: the two counts of "rows" (step 3), "0 already in brand_foods" and "nothing written". Stop: FAILED.
+  8. The load, on the owner's word: the same line with --confirm in place of --dry-run. It takes some minutes and
+     prints nothing until it is done. Good: every row is "inserted", and the last line (brand_foods after) has the rows
+     that step 7 checked. Stop: FAILED, or another number.
   9. Wait 24 hours before you judge the food search. It keeps each answer that long (SEARCH_CACHE_KEY_PREFIX in
      src/food/food.service.ts), so a search made before the load can miss the list's foods for up to a day.
-  A wrong name seen after the load: tell the operator; then list it (step 5) and do steps 2, 7 and 8 again. Only the
-  rows that differ are "updated". A food that a client logged from the list before that keeps the name it had.
+  A wrong name seen after the load: tell the operator; then list it (step 5) and do steps 2, 7 and 8 again.
+  Good this time: step 7 says 0 new; step 8 says 0 inserted, and about as many updated as the name has foods. A food
+  that a client logged from the list before that keeps the name it had.
   To go back: stop and tell the operator. On the owner's word the table brand_foods is emptied; no other table points at
   it. Food search may show its foods for up to 24 hours more.
 
@@ -73,8 +86,9 @@ kept and dropped by reason, the 40 most common USDA pack names (pack_names: name
 no brand (no_brand_names: name, foods, where it stands), the brand cells that gave none (read_as_no_brand, the same
 way), and the size report's fixed part. Every other line is one food, sorted by source_key:
   source_key ("usda-branded:<fdcId>" or "off:<code>"), barcode (digits, as GTIN-14: leading zeros added to 14;
-  null when the code is not 8 to 14 digits once leading zeros go), name, brand (a USDA row's: the name on the pack,
-  brandName then subbrandName, then its maker; see usda_brand; an Open Food Facts row's: the first of its brands that
+  null when the code is not 8 to 14 digits once leading zeros go: such a USDA row stays, such an Open Food Facts row is
+  left out), name, brand (a USDA row's: the name on the pack, brandName then subbrandName, then its maker; see
+  usda_brand; an Open Food Facts row's: the first of its brands that
   is a name; one in NO_BRAND is read as no brand), category, calories, protein_g,
   carbs_g, fat_g, saturated_fat_g, fiber_g, sugar_g, sodium_mg (per 100 g, or 100 ml), serving_description and
   serving_size_grams (the label serving, in ml for an ml product, whose description then says ml; null and null
@@ -91,7 +105,10 @@ numbers src/food/food-truth.ts refuses; an impossible amount BRAND-TABLE-BE's lo
 100,000 mg, or sugar, saturated fat or fibre over 100 g; an amount at the limit is kept); a name over 500 characters
 (JavaScript's length, in UTF-16 units, as that loader counts it). Then one row per code and per barcode, all from one
 source: within a source the newest stays (USDA publicationDate, OFF last_modified_t, then the later line) and the
-older is counted out; on a barcode in both sources the USDA row stays and the OFF row is counted out.
+older is counted out; on a barcode in both sources the USDA row stays and the OFF row is counted out. Last, an Open Food
+Facts row without a barcode is counted out. A packaged food has one; of the 248 such rows recorded for
+growth-project-backend#1343, 247 are restaurant dishes under a number of 15 to 30 digits, many with the numbers of one
+item, or broken ones, in place of those of 100 g.
 """
 import csv
 import gzip
@@ -124,6 +141,7 @@ SERVING_SHARE = 0.10
 NO_NAME, NO_KCAL, NO_MACRO = 'no name', 'no calories', 'no protein, carbohydrate or fat figure'
 OVER_CAP, NOT_TRUE = 'over 940 kcal per 100 g', 'numbers food-truth.ts refuses'
 OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from USDA Branded'
+NO_BARCODE = 'no barcode'  # an Open Food Facts row only: a restaurant dish, nearly always
 # BRAND-TABLE-BE's loader (scripts/load-brand-foods.ts) refuses these per 100 g; the written (rounded) amount is judged.
 IMPOSSIBLE = 'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g'
 LIMITS = (('sodium_mg', 100000), ('sugar_g', 100), ('saturated_fat_g', 100), ('fiber_g', 100))
@@ -428,7 +446,7 @@ def usda_food(d, date, counts):
     m, day, y = (d.get('publicationDate') or '0/0/0').split('/')
     return {
         'key': f'{USDA}:{d["fdcId"]}', 'code': d.get('gtinUpc'), 'name': name,
-        'brand': brand, 'pack': packs[0] or None,
+        'brand': brand, 'pack': packs[0] or None, 'maker': maker or None,
         'unsure': [(p, PACK) for p in seen if says_none(p)] + [(maker, MAKER)] * says_none(maker),
         'gone': gave_none([(d.get('brandOwner'), MAKER)] + [(c, PACK) for c in cells], brand),
         'category': fold(d.get('brandedFoodCategory')) or None,
@@ -455,7 +473,8 @@ def off_food(r, date, counts):
         before.append((cell, OFF_BRAND))
     return {
         'key': f'{OFF}:{r["code"]}', 'code': r['code'], 'name': fold(r['product_name']),
-        'brand': brand or None, 'unsure': [(brand, OFF_BRAND)] * says_none(brand), 'gone': gave_none(before, brand),
+        'brand': brand or None, 'maker': brand or None,  # the report counts it as it counts USDA's makers
+        'unsure': [(brand, OFF_BRAND)] * says_none(brand), 'gone': gave_none(before, brand),
         'category': fold(r['main_category_en']) or None,
         'kcal': [('energy-kcal_100g', v('energy-kcal_100g'))], 'kj': ('energy_100g', v('energy_100g')),
         'protein': v('proteins_100g'), 'carbs': v('carbohydrates_100g'), 'fat': v('fat_100g'),
@@ -549,7 +568,8 @@ def tally(db, column):
 
 
 def what_next(rows):
-    """The report's last line: the next step, or STOP when a source is more than ten percent away from a whole list."""
+    """The report's last line: the next step, or STOP when a source is more than ten percent away from a whole list.
+    rows: the foods found, those without a barcode among them, as the build of growth-project-backend#1291 counted."""
     far = [f'{LABEL[s].upper()} HAS {rows[s]:,} FOODS, NOT NEAR {n:,}' for s, n in EXPECTED.items()
            if abs(rows[s] - n) * 10 > n]
     return f'STOP: {"; ".join(far)}. TELL THE OPERATOR. {STEPS}' if far else f'Next: step 3. {STEPS}'
@@ -594,16 +614,16 @@ def main(argv):
     with tempfile.TemporaryDirectory() as tmp:
         db = sqlite3.connect(os.path.join(tmp, 'rows.db'))
         db.execute('CREATE TABLE rows (source_key TEXT, source TEXT, barcode TEXT, rank TEXT, line TEXT, pack TEXT, '
-                   'unsure TEXT, gone TEXT)')
+                   'maker TEXT, unsure TEXT, gone TEXT)')
         for source, reader, path in ((USDA, usda_foods, argv[1]), (OFF, off_foods, argv[2])):
             for seq, f in enumerate(reader(path, left_out[source])):
                 if 'sha256' in f:
                     files.append(f)
                 elif row := make_row(f, left_out[source], serving, examples, by_field[source]):
-                    db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)', (
+                    db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', (
                         row['source_key'], source, row['barcode'], f'{f["rank"]} {seq:010d}',
                         json.dumps(row, ensure_ascii=False, separators=(',', ':')), f.get('pack'),
-                        json.dumps(f['unsure']), json.dumps(f['gone'])))
+                        f.get('maker'), json.dumps(f['unsure']), json.dumps(f['gone'])))
         db.execute('CREATE INDEX by_barcode ON rows (source, barcode, rank)')
         db.execute('CREATE INDEX by_key ON rows (source_key, rank)')
         # One row per code and per barcode within a source: the newest (USDA publicationDate, OFF last_modified_t,
@@ -617,6 +637,8 @@ def main(argv):
         left_out[OFF][IN_USDA] = db.execute(
             'DELETE FROM rows WHERE source = ? AND barcode IN (SELECT barcode FROM rows WHERE source = ? AND barcode '
             'IS NOT NULL)', (OFF, USDA)).rowcount
+        # The last rule, so that these rows and the list's add up to what the build of #1291 counted.
+        left_out[OFF][NO_BARCODE] = db.execute('DELETE FROM rows WHERE source = ? AND barcode IS NULL', (OFF,)).rowcount
         per_source = {USDA: 0, OFF: 0} | dict(db.execute('SELECT source, COUNT(*) FROM rows GROUP BY source'))
         for source, path in ((USDA, argv[1]), (OFF, argv[2])):
             if not per_source[source]:
@@ -625,6 +647,8 @@ def main(argv):
         packs = db.execute('SELECT pack, COUNT(*) FROM rows WHERE pack IS NOT NULL GROUP BY pack '
                            'ORDER BY COUNT(*) DESC, pack LIMIT ?', (PACK_NAMES,)).fetchall()
         names = {'pack_names': packs, 'no_brand_names': tally(db, 'unsure'), 'read_as_no_brand': tally(db, 'gone')}
+        named = {s: n for s, *n in db.execute('SELECT source, COUNT(pack), COUNT(maker) FROM rows GROUP BY source')}
+        with_name = {PACK: named[USDA][0], MAKER: named[USDA][1], OFF_BRAND: named[OFF][1]}
         rows = lambda: (line for (line,) in db.execute('SELECT line FROM rows ORDER BY source_key'))
         text, numbers, row_bytes = {}, 0, 0
         for line in rows():
@@ -652,12 +676,15 @@ def main(argv):
         }
         size = write_list(argv[3], header, rows())
         db.close()
-    print_report({'rows': per_source, 'rows_expected': EXPECTED, 'out': argv[3], 'gzip_bytes': size,
+    no_barcode = left_out[OFF][NO_BARCODE]
+    found = per_source | {OFF: per_source[OFF] + no_barcode}
+    print_report({'rows_found': found, 'rows_expected': EXPECTED, 'left_out_no_barcode': no_barcode,
+                  'rows': per_source, 'foods_with_a': with_name, 'out': argv[3], 'gzip_bytes': size,
                   'row_bytes': row_bytes,
                   'peak_memory_bytes': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
                   'run_seconds': round(time.monotonic() - started, 1),
                   'postgres_estimate_bytes': header['size']['postgres_estimate']['total_bytes']}, names,
-                 what_next(per_source))
+                 what_next(found))
 
 
 if __name__ == '__main__':
