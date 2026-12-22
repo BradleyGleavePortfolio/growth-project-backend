@@ -73,6 +73,7 @@ function database(rows: Row[], hooks: { failOn?: number; beforeWrite?: () => voi
 }
 const names = (rows: Row[]) => Object.fromEntries(rows.map((r) => [r.id, r.name]));
 const COUNTS = {
+  members: 8, // the ten accounts, less the deleted one and the system coach
   would_change: 4,
   other_address: 1,
   first_part_only: 1,
@@ -115,7 +116,7 @@ describe('NAME-CLEANUP-BE: the dry run', () => {
       account(`id-${10000 + i}`, `p${i}@example.test`, `p${i}@example.test`),
     );
     const result = await cleanNames(database(rows), { mode: 'clear', apply: false });
-    expect(result.would_change).toBe(1203);
+    expect(result).toMatchObject({ members: 1203, would_change: 1203 });
   });
 });
 
@@ -164,6 +165,17 @@ describe('NAME-CLEANUP-BE: a real run', () => {
     });
   });
 
+  it.each([
+    ['whose address changed', { email: 'jo.new@example.test' }],
+    ['who deleted the account', { deleted_at: OLD }],
+  ])('keeps the name of a person %s between the read and the write', async (_label, change) => {
+    const rows = seed();
+    const meanwhile = () => Object.assign(rows[0], change);
+    const result = await cleanNames(database(rows, { beforeWrite: meanwhile }), apply);
+    expect(rows[0]).toEqual({ ...seed()[0], ...change });
+    expect(result).toMatchObject({ changed: 3, changed_meanwhile: 1 });
+  });
+
   it('keeps a name the person typed between the read and the write', async () => {
     const rows = seed();
     const typed = () => Object.assign(rows[0], { name: 'Jo Smith' });
@@ -191,6 +203,22 @@ describe('NAME-CLEANUP-BE: the undo', () => {
       'id-10': 'lee@example.test',
     });
   });
+});
+
+describe('NAME-CLEANUP-BE: the undo names only what a real run writes', () => {
+  it.each([' ', '   ', '\t'])(
+    'a member whose name is %j was never emptied and stays',
+    async (name) => {
+      const rows = [
+        account('id-01', name, 'ana@example.test'),
+        account('id-02', '', 'kim@example.test'),
+      ];
+      const undo = { mode: 'undo' as const, createdBefore: new Date(LIVE), apply: true, max: 2 };
+      const result = await cleanNames(database(rows), undo);
+      expect(result).toMatchObject({ no_name_now: 2, would_change: 1, changed: 1 });
+      expect(names(rows)).toEqual({ 'id-01': name, 'id-02': 'kim@example.test' });
+    },
+  );
 });
 
 // coach-selling.ts COACHING_COACH (#183-S1) sells only for a coach who has a name: an emptied one would hide
@@ -269,12 +297,28 @@ describe('NAME-CLEANUP-BE: the command line', () => {
     [['--undo', '--created-before=soon']],
     [['--undo', '--apply', `--created-before=${LIVE}`]],
     [['--created-before=2026-12-28T00:00:00Z']],
+    [['--undo', '--created-before=2999-01-01T00:00:00Z']],
+    [['--undo', '--created-before=2026-02-31T00:00:00Z']],
+    [['--undo', '--created-before=2026-04-31T00:00Z']],
+    [['--undo', '--created-before=2026-03-01T24:00:00Z']],
   ])('%j is refused before any connection', async (argv) => {
     const open = jest.fn();
     const lines: string[] = [];
     expect(await runCli(argv, open, (l) => lines.push(l))).toBe(1);
     expect(open).not.toHaveBeenCalled();
     expect(lines.join('\n')).toMatch(/^\[clear-address-names\] refused/);
+  });
+
+  it('the undo takes a time up to now and none later', () => {
+    const clock = jest.spyOn(Date, 'now');
+    const at = (before: string, now: string) => {
+      clock.mockReturnValue(Date.parse(now));
+      return parseArgs(['--undo', `--created-before=${before}`]).createdBefore;
+    };
+    expect(at(LIVE, LIVE)).toEqual(new Date(LIVE));
+    expect(at('2026-12-28T00:00Z', '2026-12-29T00:00:00Z')).toEqual(new Date(LIVE));
+    expect(() => at(LIVE, '2026-12-27T23:59:59Z')).toThrow('--created-before');
+    clock.mockRestore();
   });
 
   it.each([
@@ -297,7 +341,7 @@ describe('NAME-CLEANUP-BE: the command line', () => {
       ),
     ).toBe(code);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/^\[clear-address-names\] \{.*"would_change":4/);
+    expect(lines[0]).toMatch(/^\[clear-address-names\] \{.*"members":8,"would_change":4/);
     expect(lines[0]).not.toContain('coaches');
     expect(lines[1]).toBe('[clear-address-names] {"coaches_own_address":1}');
     expect(lines.join('\n')).not.toMatch(/@|id-\d|smith|carter|\bsam\b|lou/i);
