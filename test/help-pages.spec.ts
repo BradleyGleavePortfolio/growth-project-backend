@@ -170,35 +170,12 @@ describe('PublicPagesController help pages', () => {
     }
   });
 
-  it('contact page exposes the structured intake schema fields', () => {
+  it('contact page has no field table: it is for the people who write to us', () => {
     const html = renderHelpPage('contact');
-    // The intake schema is the contract for any future contact form
-    // built against this inbox; the field names must round-trip.
-    for (const field of [
-      'account_email',
-      'category',
-      'subject',
-      'body',
-      'client_email',
-      'attachments',
-      'console_url',
-      'user_agent',
-      'ts_iso',
-    ]) {
-      expect(html).toContain(field);
-    }
-    // And the canonical category enum.
-    for (const value of [
-      'outage',
-      'billing',
-      'client_signup',
-      'data',
-      'security',
-      'account_merge',
-      'other',
-    ]) {
-      expect(html).toContain(value);
-    }
+    expect(html).not.toMatch(/<table|table\.intake|Intake schema/);
+    for (const field of ['account_email', 'client_signup', 'console_url', 'user_agent', 'ts_iso'])
+      expect(html).not.toContain(field);
+    expect(html).toContain('<h2>What to include</h2>');
   });
 
   it('support page links to the public status page so coaches self-route outage reports', () => {
@@ -317,42 +294,16 @@ describe('PublicPagesController help pages', () => {
     expect(rule('nav.help-nav .nav-link')).toContain('min-width: 44px');
   });
 
-  // FIX-1126-R1 (LS1126-B1, C2): on a phone the contact table becomes one
-  // labelled block per field, long URLs wrap instead of widening the page, and
+  // FIX-1126-R1 (LS1126-B1, C2): long URLs wrap instead of widening the page, and
   // tab labels sit 8 px inside their targets with the row pulled out to the edge.
   // test/help-pages.geometry.spec.ts checks the real layout in a browser.
-  it('contact table stacks on a phone; long words wrap; tab row lines up', () => {
+  it('long words wrap; the tab row lines up', () => {
     const html = renderHelpPage('contact');
-    expect(html).toContain('@media (max-width: 600px)');
-    expect(html).toContain('table.intake td[data-label]::before { content: attr(data-label);');
-    for (const label of ['Type', 'Required', 'Notes']) {
-      expect(html).toContain(`<td role="cell" data-label="${label}">`);
-    }
-    // The page breaks a long address anywhere, so large text never scrolls sideways (LO-1340 C6);
-    // break-word, not anywhere, in the contact table: its words stay whole (FIX-1126-R2 B1).
+    // The page breaks a long address anywhere, so large text never scrolls sideways (LO-1340 C6).
     expect(html).toMatch(/\n {2}body \{[^}]*overflow-wrap: anywhere;/);
-    expect(html).toMatch(/\n {2}table\.intake \{[^}]*overflow-wrap: break-word;/);
     expect(html.split('overflow-wrap: anywhere')).toHaveLength(2);
     expect(html).toMatch(/\n {2}nav\.help-nav \{[^}]*margin: 0 -8px;/);
     expect(html).toMatch(/\n {2}nav\.help-nav \.nav-link \{[^}]*padding: 0 8px;/);
-  });
-
-  // FIX-1126-R2 (Sol B1): the 12 px phone labels meet WCAG AA 4.5:1 on the page paper.
-  it('contact phone labels Type / Required / Notes meet AA contrast', () => {
-    const html = renderHelpPage('contact');
-    const label = /table\.intake td\[data-label\]::before \{[^}]*color: (#[0-9A-F]{6});/.exec(
-      html,
-    )?.[1];
-    expect(label).toBe('#2C2C2C'); // owner 10-23: help body text #2C2C2C
-    const lum = (hex: string) => {
-      const [r, g, b] = [1, 3, 5].map((i) => {
-        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const ratio = (lum('#FBF8F3') + 0.05) / (lum(label as string) + 0.05);
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 });
 

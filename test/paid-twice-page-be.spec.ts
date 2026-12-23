@@ -40,25 +40,37 @@ const PART = readFileSync(join(__dirname, '../docs/runbooks/money-alerts.md'), '
   .replace(/\s+/g, ' ');
 const RULES = {
   one: 'Give back one payment, never both. One person does all the steps, and nobody else refunds.',
+  find: 'Open both payments in the Stripe Dashboard, as above.',
   keepId: '`purchase_id`: the payment to keep.',
   backId: '`paid_twice_id`: the payment to give back.',
   stop: 'Stop if either of the two is already refunded in full, has a refund in progress, or has a dispute.',
+  isBack:
+    '**Refunded in full:** press nothing more, unless it was refunded for another alert (step 3, last line).',
   wait: 'Press nothing more, and look again until it has arrived.',
   failed: 'If it failed, it does not count: start again at step 1.',
-  bothBack: '**Both refunded or in progress:** tell engineering at once',
+  toTheEnd: '**A dispute or an inquiry:** go to the end of this part.',
+  bothBack:
+    '**Both refunded or in progress, or access off with no dispute:** tell engineering at once',
   buttons: 'Stop if fewer than two payments of this package have a Refund button.',
   nothing: 'have a Refund button.** Press nothing and ask engineering.',
   headCoach: 'On a team, only the head coach can press Refund.',
   look: 'Ask that coach, or on a team the head coach, to look and not to press Refund.',
-  again: 'Look at both payments again just before you press.',
+  again: 'Look at both payments again just before you press. Then refund one in full:',
   rest: 'refund the rest of that same one',
-  either: 'either one may go back',
+  either: '**One alert, and both cost the same: either one may go back.**',
+  press: 'press **Refund** beside one of the two.',
+  keepsIn: 'That is about this purchase only: the other one keeps the client in.',
   amounts:
     '**They cost different amounts, or it is not your client:** refund `paid_twice_id` in the Dashboard.',
   anyAlert: 'More than one alert for this client and package, whatever `purchase_id` they carry:',
+  oneEach: 'one refund for each alert: one payment always stays.',
   each: 'give back exactly each `paid_twice_id`',
   otherAlert: 'A refund made for the other alert is no reason to stop.',
   lastCheck: 'Check both again, in the Dashboard too.',
+  reads:
+    'The kept one reads "Paid once. Nothing more is charged." and the other one "Refunded in full, so access to this plan has ended."',
+  stillMoving: 'While it says "refund in progress", go by step 1.',
+  alarm: 'Both went back, and neither one for another alert? Tell engineering at once.',
   hidden:
     "The client's **Payments** page does not show a dispute; the coach's Money page and Needs attention do.",
   first: 'One goes back, never both. Take the first line that fits:',
@@ -66,20 +78,27 @@ const RULES = {
   won: '**You already won the dispute:** it is over and does not count. No other reason to stop in step 1? Go on with step 2.',
   whenRefunded: '**Either one was refunded, or its refund is in progress:** do not accept it',
   answer: 'do not accept it and refund nothing',
-  access: 'access is off until the bank agrees with you. Still off then? Tell engineering.',
+  proof: 'That refund is part of your proof.',
   bank: '[Answer the bank](answer-a-dispute.md#5-answer-the-bank)',
+  coachProof: "once, with the coach's proof too (section 4 there).",
+  stillOff: 'until the bank agrees. Still off then',
+  access:
+    'Access can be off until the bank agrees. Still off then, or the bank did not agree? Tell engineering.',
   onlyOne:
     '**Both have one, or one was lost before:** accept only one of them, ever, and answer the other one.',
   lost: 'A lost one counts as accepted: nothing more goes back.',
   inquiries: 'Of two inquiries, refund only one.',
+  sameAccess: 'While the bank looks at the other one, access is off, as in the line above.',
   bothLost: 'Both lost? Tell engineering at once.',
   whenInquiry:
     '**An inquiry, no refund of either one, not even in progress, and no dispute on the other one:** in the Dashboard',
   inquiry: 'refund that payment in full, and nothing else',
+  tellBank: 'Say so in your answer to the bank. Access still off? Tell engineering.',
   whenDispute:
     '**A dispute, no refund of either one, not even in progress, and no dispute on the other one:** open',
   accept: 'choose **Accept dispute**',
   notOther: 'It cannot be undone. Do not refund the other one.',
+  accepted: 'Do not refund the other one. Access still off? Tell engineering.',
 };
 const says = (rule: keyof typeof RULES) => PART.includes(RULES[rule]);
 
@@ -145,6 +164,13 @@ async function paid(...ids: string[]) {
     stripe.charges.get(`ch_${id}`)!.amount_refunded = back(id);
     return tell('charge.refund.updated', { ...refund });
   };
+  /** A refund that had arrived comes back: rare for a card, and up to 30 days later. */
+  const comesBack = async (id: string) => {
+    const refund = refundsOf(id, 'succeeded')[0];
+    refund.status = 'failed';
+    stripe.charges.get(`ch_${id}`)!.amount_refunded = back(id);
+    await tell('charge.refund.updated', { ...refund });
+  };
   const inDashboard = async (id: string) => {
     refunded(id, PRICE - back(id), 'succeeded');
     const charge = { id: `ch_${id}`, amount: PRICE, amount_refunded: back(id) };
@@ -164,10 +190,12 @@ async function paid(...ids: string[]) {
   const is = (id: string, ...statuses: string[]) => statuses.includes(disputes.get(id)?.status);
   const asks = (id: string) => is(id, 'warning_needs_response', 'warning_closed');
   const open = (id: string) => is(id, 'warning_needs_response', 'needs_response');
-  /** Our answer reaches the bank, and the bank agrees. A decided dispute takes no answer. */
-  const answer = async (id: string) => {
+  /** Our answer reaches the bank, and the bank agrees or not. A decided dispute takes no answer. */
+  const answer = async (id: string, agrees = true) => {
     if (!open(id)) return;
     if (asks(id)) await dispute('closed', id, 'warning_closed', []);
+    else if (!agrees)
+      await accept(id); // the money stays with the client, as after an accept
     else await dispute('closed', id, 'won', [taken, { amount: PRICE, fee: 0 }]);
   };
 
@@ -211,7 +239,8 @@ async function paid(...ids: string[]) {
     };
   };
   return {
-    ...{ charged, back, moving, refundEnds, inDashboard, chargeback, inquiry, accept, answer },
+    ...{ charged, back, moving, refundEnds, comesBack, inDashboard },
+    ...{ chargeback, inquiry, accept, answer },
     ...{ is, asks, open, disputes, plans, buttons, inApp, access, outcome },
   };
 }
@@ -227,39 +256,67 @@ interface Reading {
   meanwhile?: () => Promise<void>;
   /** How a refund on its way ends. */
   ends?: 'succeeded' | 'failed';
+  /** What the bank says to our answer. */
+  agrees?: boolean;
+  /** What this reader already gave back for an earlier alert. */
+  before?: string[];
 }
 
-/** One alert at a time, as the page says. */
+/**
+ * One alert at a time, as the page says. `told`: the page sent the reader to engineering. `pressed`:
+ * the payments this reader refunded or accepted a dispute on.
+ */
 async function follow(w: World, reading: Reading = {}) {
-  const { alerts = [['keep', 'twice']], meanwhile, ends = 'succeeded' } = reading;
+  const { alerts = [['keep', 'twice']], meanwhile, ends = 'succeeded', agrees = true } = reading;
   /** What this reader refunded: for the next alert that is no reason to stop. */
-  const forAnAlert = new Set<string>();
+  const forAnAlert = new Set<string>(reading.before);
+  const pressed: string[] = [];
+  let told = false;
+  /** "Tell engineering", when the page says so there. */
+  const engineering = (rule: keyof typeof RULES) => {
+    told ||= says(rule);
+  };
+  const gone = (id: string) => w.back(id) >= PRICE || w.is(id, 'lost');
   const giveBack = (id: string, how: World['inDashboard'] = w.inDashboard) => {
     forAnAlert.add(id);
+    pressed.push(id);
     return how(id);
+  };
+  const accept = (id: string) => {
+    pressed.push(id);
+    return w.accept(id);
+  };
+  const accessOff = async (rule: keyof typeof RULES) => {
+    if (!(await w.access())) engineering(rule);
   };
 
   /** The end of the part: the first line that fits. */
   const theBankAsks = async (two: Alert, disputed: string[]) => {
     const waiting = disputed.filter(w.open);
     const answerAll = async (ids: string[]) => {
-      for (const id of ids) await w.answer(id);
+      for (const id of ids) await w.answer(id, agrees);
+      if (two.every((id) => w.is(id, 'lost'))) engineering('bothLost');
+      if (!agrees && ids.length > 0) engineering('access');
+      await accessOff('stillOff');
     };
     const proof = two.some((id) => w.back(id) > 0);
     // A refund in progress is no refund yet, unless the page says that it counts.
     if ((proof || (says('whenRefunded') && two.some(w.moving))) && says('answer'))
       return answerAll(waiting);
-    if (disputed.length > 1 && says('onlyOne')) {
-      const lost = two.some((id) => w.is(id, 'lost')) && says('lost');
+    const wasLost = two.some((id) => w.is(id, 'lost'));
+    if ((disputed.length > 1 || wasLost) && says('onlyOne')) {
+      const lost = wasLost && says('lost');
       const taken = lost ? undefined : waiting.find((id) => !w.asks(id));
-      const asked = lost || taken || !says('inquiries') ? undefined : waiting[0];
-      if (taken) await w.accept(taken);
+      // Of two inquiries, one that is still open first.
+      const asked = lost || taken || !says('inquiries') ? undefined : (waiting[0] ?? disputed[0]);
+      if (taken) await accept(taken);
       if (asked) await giveBack(asked);
       return answerAll(waiting.filter((id) => id !== taken && id !== asked));
     }
     for (const id of disputed.filter((x) => w.asks(x) || w.open(x))) {
       if (w.asks(id) && says('inquiry')) await giveBack(id);
-      else await (says('accept') && !w.asks(id) ? w.accept(id) : w.answer(id));
+      else await (says('accept') && !w.asks(id) ? accept(id) : w.answer(id, agrees));
+      await accessOff(w.asks(id) ? 'tellBank' : 'accepted');
     }
   };
 
@@ -271,13 +328,19 @@ async function follow(w: World, reading: Reading = {}) {
     const full = two.some((id) => counts(id) && w.back(id) >= PRICE);
     const bank = disputed.length > 0 && STOP.includes('has a dispute');
     const wait = moving.length > 0 && STOP.includes('a refund in progress');
+    if (two.every((id) => counts(id) && (w.moving(id) || w.back(id) >= PRICE)))
+      engineering('bothBack');
     if (bank) await theBankAsks(two, disputed);
     if (wait) {
       for (const id of moving) await w.refundEnds(id, ends);
+      if (ends === 'succeeded') await accessOff(bank ? 'stillOff' : 'bothBack');
       return ends === 'failed' && says('wait') && says('failed') ? 'again' : 'stop';
     }
+    if (full && !bank) await accessOff('bothBack');
     if (bank || (full && STOP.includes('already refunded in full'))) return 'stop';
-    return says('buttons') && (await w.buttons()).length < 2 ? 'stop' : 'go on';
+    if (!says('buttons') || (await w.buttons()).length >= 2) return 'go on';
+    engineering('nothing');
+    return 'stop';
   };
 
   /** Step 3. */
@@ -296,8 +359,13 @@ async function follow(w: World, reading: Reading = {}) {
     if (next !== 'go on') continue;
     await meanwhile?.();
     if (says('again') && (await look(two)) !== 'go on') continue;
+    const others = new Set(forAnAlert);
     await press(two);
+    // Step 5. Without the second half of the sentence, a pair refunded for two alerts is an alarm.
+    const forAnother = says('alarm') && two.some((id) => others.has(id));
+    if (two.every(gone) && !forAnother) told = true;
   }
+  return { told, pressed };
 }
 /** Three payments: which one an alert says to keep depends on when each payment was recorded. */
 const THREE: Array<[string, Alert[]]> = [
@@ -348,7 +416,15 @@ const STATES = {
     await w.inApp(id, { status: 'pending' });
     await w.refundEnds(id, 'failed');
   },
+  'refund came back': async (w, id) => {
+    await w.inDashboard(id);
+    await w.comesBack(id);
+  },
   inquiry: (w, id) => w.inquiry(id),
+  'inquiry closed': async (w, id) => {
+    await w.inquiry(id);
+    await w.answer(id);
+  },
   'open dispute': (w, id) => w.chargeback(id),
   'dispute won': async (w, id) => {
     await w.chargeback(id);
@@ -379,7 +455,14 @@ const OTHERWISE: Record<string, number> = {
   'partly refunded, dispute lost': MORE,
   // The bank is told of the part refund, and nothing more goes back.
   'partly refunded, inquiry': PART_BACK,
+  'partly refunded, inquiry closed': PART_BACK,
   'partly refunded, open dispute': PART_BACK,
+  // A refund that came back left fewer than two buttons: engineering gives one back.
+  'untouched, refund came back': 0,
+  'partly refunded, refund came back': PART_BACK,
+  'refund failed, refund came back': 0,
+  'refund came back, refund came back': 0,
+  'refund came back, dispute won': 0,
 };
 const BY_THE_BANK = { ...ONE_BACK, held_from_next_sale: FEES + DISPUTE_FEE };
 
@@ -533,16 +616,25 @@ describe('a client paid twice: the page, followed to the letter', () => {
           const w = await paid('keep', 'twice');
           await STATES[keep](w, 'keep');
           await STATES[twice](w, 'twice');
-          await follow(w, { ends });
+          const { told, pressed } = await follow(w, { ends });
           const { client_got_back, access } = await w.outcome();
-          const expected = ends === 'failed' ? PRICE : (OTHERWISE[pair] ?? PRICE);
+          const ended = ends === 'failed' ? pair.replaceAll('in progress', 'failed') : pair;
+          const expected = OTHERWISE[ended] ?? PRICE;
+          // One press at most, and nobody is left without the plan and without a next step.
+          expect({ keep, ends, pressed: pressed.length < 2 }).toEqual({
+            keep,
+            ends,
+            pressed: true,
+          });
+          expect({ keep, ends, next: access || told }).toEqual({ keep, ends, next: true });
           expect({ keep, ends, client_got_back }).toEqual({
             keep,
             ends,
             client_got_back: expected,
           });
           // After an inquiry that closed, access waits for the server's own fix (INQUIRY-CLOSED-BE).
-          if (!pair.includes('inquiry')) expect(access).toBe(expected < BOTH);
+          // A refund that came back leaves its sale ended: engineering is told (above).
+          if (!/inquiry|came back/.test(pair)) expect(access).toBe(expected < BOTH);
         }
       }
     },
@@ -583,7 +675,7 @@ describe('a client paid twice: the page, followed to the letter', () => {
 
   it.each(THREE)('three payments, %s: two go back and one stays paid', async (_name, alerts) => {
     const w = await paid('keep', 'twice', 'third');
-    await follow(w, { alerts });
+    expect((await follow(w, { alerts })).told).toBe(false); // both of a pair can be back, one for each alert
     expect(w.back('keep')).toBe(0);
     expect(await w.outcome()).toEqual({
       ...ONE_BACK,
@@ -591,6 +683,50 @@ describe('a client paid twice: the page, followed to the letter', () => {
       held_from_next_sale: 2 * FEES,
     });
   });
+
+  it('the first alert was closed with its payment to keep, then a second alert comes: one more goes back, and one always stays', async () => {
+    const w = await paid('keep', 'twice', 'third');
+    await w.inApp('keep');
+    const { told, pressed } = await follow(w, { alerts: [['keep', 'third']], before: ['keep'] });
+    expect({ told, pressed }).toEqual({ told: false, pressed: ['third'] });
+    const two = { client_got_back: 2 * PRICE, held_from_next_sale: 2 * FEES };
+    expect(await w.outcome()).toEqual({ ...ONE_BACK, ...two });
+    expect(says('oneEach')).toBe(true); // the alert that is closed has had its refund
+  });
+
+  it.each([
+    ['refunded', 'open dispute'],
+    ['refund in progress', 'open dispute'],
+    ['dispute lost', 'open dispute'],
+    ['open dispute', 'open dispute'],
+  ] as const)(
+    'one payment %s, the other one %s, and the bank does not agree with our answer: engineering is told, and nothing more is pressed',
+    async (a, b) => {
+      for (const [keep, twice] of [
+        [a, b],
+        [b, a],
+      ]) {
+        const w = await paid('keep', 'twice');
+        await STATES[keep](w, 'keep');
+        await STATES[twice](w, 'twice');
+        const { told, pressed } = await follow(w, { agrees: false });
+        expect({ told, pressed: pressed.length }).toEqual({ told: true, pressed: a === b ? 1 : 0 });
+        expect(await w.outcome()).toMatchObject({ client_got_back: BOTH, access: false });
+      }
+    },
+  );
+
+  it.each(['keep', 'twice'])(
+    'the refund of %s came back weeks later and the bank took the other one: that dispute is accepted, access stays off, and engineering is told',
+    async (id) => {
+      const w = await paid('keep', 'twice');
+      await STATES['refund came back'](w, id);
+      const other = id === 'keep' ? 'twice' : 'keep';
+      await w.chargeback(other);
+      expect(await follow(w)).toEqual({ told: true, pressed: [other] });
+      expect(await w.outcome()).toMatchObject({ client_got_back: PRICE, access: false });
+    },
+  );
 
   it('a web payment that never became a sale: nothing is pressed, and once engineering gives it back the sale stays', async () => {
     const w = await paid('keep');
@@ -609,6 +745,9 @@ describe('a client paid twice: the page, followed to the letter', () => {
     const page = readFileSync(join(__dirname, '../docs/runbooks/answer-a-dispute.md'), 'utf8');
     const section = /^## (\d+)\. Answer the bank$/m.exec(page);
     if (section) expect(PART).toContain(`answer-a-dispute.md#${section[1]}-answer-the-bank`);
+    // The coach's proof has its own section there.
+    const proof = /^## (\d+)\. Collect proof from the coach$/m.exec(page)?.[1];
+    expect(PART).toContain(`the coach's proof too (section ${proof} there)`);
   });
 
   it.each(Object.entries(RULES))('the page keeps the %s rule: %s', (_name, words) => {

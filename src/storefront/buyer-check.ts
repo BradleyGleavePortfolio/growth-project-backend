@@ -2,7 +2,8 @@ import { ConflictException, ForbiddenException, BadRequestException } from '@nes
 import type { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 import { finishedPaymentReplay } from '../checkout/checkout.service';
-import { paidWithinTheHour } from '../checkout/just-paid-guard';
+import { paidWithinTheHour, webPaymentWaiting } from '../checkout/just-paid-guard';
+import { refusePlanHeld } from '../checkout/plan-held';
 import { MIN_CHECKOUT_RECOVERY_SECRET_LENGTH } from '../common/env-validation';
 
 // GUEST-ELIGIBILITY (agent 170, owner #170-2 WELCOME-BACK-CHECK + #169-8
@@ -163,9 +164,10 @@ export function buyerTokenValid(
  * A new email passes untouched (#170-2). An existing email needs a fresh
  * proof for this email + package, then must be a buyer this coach can take.
  *
- * PAY-ONCE-BE: `oneTimePackageId` is set when the package is a one-time sale. A buyer who paid it
- * less than an hour ago is told so (409 PAYMENT_ALREADY_COMPLETE), only after the proof: an
- * unproven email learns nothing about a purchase.
+ * PAY-ONCE-BE, PAY-ONCE-2-BE: then the package itself, only after the proof (an unproven email
+ * learns nothing about a purchase). A web payment for it that still waits for its account step, or
+ * a one-time package paid less than an hour ago: 409 PAYMENT_ALREADY_COMPLETE. A repeating package
+ * the client already has: the app's own answer, from the app's own questions (plan-held.ts).
  */
 export async function assertBuyerMayPay(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -176,25 +178,22 @@ export async function assertBuyerMayPay(
     sellingCoachId: string;
     email: string;
     buyerToken?: string;
-    oneTimePackageId?: string;
+    package: { id: string; repeats: boolean };
   },
 ): Promise<BuyerVerdict> {
   const account = await findBuyerAccount(db, args.email);
   const verdict = buyerVerdict(account, args.sellingCoachId);
-  if (verdict === 'new') return verdict;
+  if (!account) return verdict;
   const key = recoverySecretKey(config);
   if (!buyerTokenValid(key, args.buyerToken, args.email, args.shareToken)) {
     throw new ForbiddenException({ error: 'BUYER_CODE_REQUIRED', message: CODE_REQUIRED_MESSAGE });
   }
   const refusal = buyerRefusal(verdict);
   if (refusal) throw refusal;
-  if (
-    account &&
-    args.oneTimePackageId &&
-    (await paidWithinTheHour(db, account.id, args.oneTimePackageId))
-  ) {
-    throw finishedPaymentReplay('paid');
-  }
+  const { id: packageId, repeats } = args.package;
+  if (await webPaymentWaiting(db, args.email, packageId)) throw finishedPaymentReplay('paid');
+  if (repeats) await refusePlanHeld(db, account.id, packageId);
+  else if (await paidWithinTheHour(db, account.id, packageId)) throw finishedPaymentReplay('paid');
   return verdict;
 }
 

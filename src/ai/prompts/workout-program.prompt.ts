@@ -1,6 +1,7 @@
 import { ClientContext } from '../context/client-context.types';
 import { CoachAIPrompt } from './prompt.types';
 import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
+import { rowOf } from '../../workout/same-exercise';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
 import { sanitizePromptInput } from '../utils/sanitize-prompt-input';
 import type { WorkoutContextV2 } from '../context/workout-context.service';
@@ -78,8 +79,9 @@ ABSOLUTE RULES:
 5. If profile.preferred_training_time is set, mention it once in coach_notes so
    the client knows the program was designed with their schedule in mind.
 6. Use exercise_external_id as a stable token (e.g. "barbell-back-squat",
-   "dumbbell-row") and the common name of the exercise as name. The server
-   finds the exercise in its own list by that name.
+   "dumbbell-row") and the full common name of the exercise as name, with its
+   tool if another tool can do it ("Dumbbell Shoulder Press", not "Shoulder Press").
+   The server finds the exercise in its own list by that name.
 7. Tone: confident, direct, zero fluff. No emoji, no exclamation marks.
 8. Stay inside hard_limits. Set weight_lbs only for exercises in
    WORKOUT_CONTEXT.client.history_6w, never above the limit; otherwise null.
@@ -160,7 +162,7 @@ function numberOf(v: unknown, field: string): number {
 
 export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutProgramPayload> = {
   name: 'workout-program',
-  version: 'v5',
+  version: 'v6',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];
@@ -183,7 +185,7 @@ export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutPro
     }
     if (input.workoutContext) {
       lines.push('WORKOUT_CONTEXT:');
-      lines.push(fenceUntrusted(input.workoutContext));
+      lines.push(fenceUntrusted(liftsByName(input.workoutContext)));
     }
     lines.push('---');
     lines.push('CLIENT_CONTEXT:');
@@ -224,6 +226,14 @@ export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutPro
     };
   },
 };
+
+/** PLAN-IDS-BE: the coach's favourite lifts by name, each once: nothing in the prompt says which lift a list id is. */
+function liftsByName({ client, coach_style }: WorkoutContextV2) {
+  if (!coach_style) return { client, coach_style };
+  const { top_exercise_ids, ...style } = coach_style;
+  const names = top_exercise_ids.map((id) => rowOf(id, undefined)?.name ?? id);
+  return { client, coach_style: { ...style, top_exercises: [...new Set(names)] } };
+}
 
 // Light serializer — drops giant arrays so the prompt stays compact.
 // B-AIB3-126 (plan section 1): workout generation gets no name, body weight, height, snacks, diet, bio, macros or

@@ -72,9 +72,9 @@ function fixtureCtx(): ClientContext {
 }
 
 describe('Prompt versions are pinned', () => {
-  it('workout-program v4 (R7: client text fenced as data; TIMED-SETS-BE: each row says reps or seconds)', () => {
+  it('workout-program v6 (R7: client text fenced as data; TIMED-SETS-BE: each row says reps or seconds; PLAN-IDS-BE: the full name with its tool)', () => {
     expect(WorkoutProgramPrompt.name).toBe('workout-program');
-    expect(WorkoutProgramPrompt.version).toBe('v5');
+    expect(WorkoutProgramPrompt.version).toBe('v6');
   });
   it('meal-plan v2 (R7)', () => {
     expect(MealPlanPrompt.name).toBe('meal-plan');

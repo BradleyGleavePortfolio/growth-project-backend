@@ -47,6 +47,7 @@ import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { coachSharingCheck } from '../../consent/coach-sharing-gate';
 import { lockClientsForDraftWrite } from '../../coach/moved-client-drafts';
 import { unitOf } from '../../workout-builder/plan-exercise-fields';
+import { rowOf } from '../../workout/same-exercise';
 import { inBlockWith } from '../../messaging/block-pair';
 
 /** B-872-SOL-H-131-1 — the Coach sharing switches a stored weekly insight can hold logs of. */
@@ -799,7 +800,11 @@ export class CoachAIService {
           coachId,
           plan.id,
           day.exercises.map((row) => ({
-            exercise_external_id: row.exercise_external_id,
+            // PLAN-IDS-BE: the plan row keeps no name, so a row our list knows is saved with that row's own id. A hand-made
+            // edit can hold a name that is no text: that counts as no name.
+            exercise_external_id:
+              rowOf(row.exercise_external_id, typeof row.name === 'string' ? row.name : undefined)
+                ?.id ?? row.exercise_external_id,
             order: row.order,
             sets: row.sets,
             reps_or_duration_seconds: row.reps_or_duration_seconds,
