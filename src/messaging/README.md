@@ -18,33 +18,33 @@ read markers.
 
 ## Key files
 
-| File | What it owns |
-|---|---|
-| `coach-messaging.controller.ts` | Coach surface: `/coach/clients/:client_id/messages*`, `/coach/messages/unread-count` |
+| File                             | What it owns                                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `coach-messaging.controller.ts`  | Coach surface: `/coach/clients/:client_id/messages*`, `/coach/messages/unread-count`               |
 | `client-messaging.controller.ts` | Client surface: `/messages*` — no client-id path param, the coach is resolved from `User.coach_id` |
-| `messaging.service.ts` | Thread reads/writes, read markers, unread counts, tenancy assertions |
-| `messaging.dto.ts` | `CreateMessageDto`, `ListThreadQueryDto` |
-| `messaging.module.ts` | Wires controllers + service; pulls in `SupabaseService` for realtime |
+| `messaging.service.ts`           | Thread reads/writes, read markers, unread counts, tenancy assertions                               |
+| `messaging.dto.ts`               | `CreateMessageDto`, `ListThreadQueryDto`                                                           |
+| `messaging.module.ts`            | Wires controllers + service; pulls in `SupabaseService` for realtime                               |
 
 ## Endpoints
 
 ### Coach
 
-| Method | Path | Behavior |
-|---|---|---|
-| `GET` | `/coach/clients/:client_id/messages?before=&limit=` | Paginated thread, newest-first |
-| `POST` | `/coach/clients/:client_id/messages` | Send a message (30/min) |
-| `POST` | `/coach/clients/:client_id/messages/read` | Mark all client → coach messages read |
-| `GET` | `/coach/messages/unread-count` | `{ total, by_client }` over the coach's roster |
+| Method | Path                                                | Behavior                                       |
+| ------ | --------------------------------------------------- | ---------------------------------------------- |
+| `GET`  | `/coach/clients/:client_id/messages?before=&limit=` | Paginated thread, newest-first                 |
+| `POST` | `/coach/clients/:client_id/messages`                | Send a message (30/min)                        |
+| `POST` | `/coach/clients/:client_id/messages/read`           | Mark all client → coach messages read          |
+| `GET`  | `/coach/messages/unread-count`                      | `{ total, by_client }` over the coach's roster |
 
 ### Client
 
-| Method | Path | Behavior |
-|---|---|---|
-| `GET` | `/messages?before=&limit=` | Thread with the assigned coach |
-| `POST` | `/messages` | Send a message (30/min) |
-| `POST` | `/messages/read` | Mark all coach → client messages read |
-| `GET` | `/messages/unread-count` | `{ total }` |
+| Method | Path                       | Behavior                              |
+| ------ | -------------------------- | ------------------------------------- |
+| `GET`  | `/messages?before=&limit=` | Thread with the assigned coach        |
+| `POST` | `/messages`                | Send a message (30/min)               |
+| `POST` | `/messages/read`           | Mark all coach → client messages read |
+| `GET`  | `/messages/unread-count`   | `{ total }`                           |
 
 ## Pagination
 
@@ -83,19 +83,19 @@ fire-and-forget so a Realtime hiccup never delays the API response.
 
 ## DTOs
 
-| DTO | Constraints |
-|---|---|
-| `CreateMessageDto.body` | non-empty string, `MaxLength(4000)` |
-| `ListThreadQueryDto.before` | optional ISO date string |
-| `ListThreadQueryDto.limit` | optional int 1..100 |
+| DTO                         | Constraints                         |
+| --------------------------- | ----------------------------------- |
+| `CreateMessageDto.body`     | non-empty string, `MaxLength(4000)` |
+| `ListThreadQueryDto.before` | optional ISO date string            |
+| `ListThreadQueryDto.limit`  | optional int 1..100                 |
 
 The global validation pipe runs in `whitelist + forbidNonWhitelisted`
 mode, so unknown fields fail closed.
 
 ## Environment variables
 
-| Var | Purpose |
-|---|---|
+| Var                                         | Purpose                            |
+| ------------------------------------------- | ---------------------------------- |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Used by `SupabaseService.pingChat` |
 
 No messaging-specific env vars beyond Supabase.
@@ -115,14 +115,14 @@ Every send fires fire-and-forget signals into `PtmService` (see
 [`src/ptm/README.md`](../ptm/README.md)). Signals are scored by `userId`
 on the **client** side of the thread — never the coach.
 
-| Signal | Path | `value` |
-|---|---|---|
-| `message_sent` | `sendAsClient` | `body.length` |
-| `message_received` | `sendAsCoach` | `body.length` |
-| `coach_note_received` | `sendAsCoach`, alongside `message_received` | `1` |
-| `message_sent` (voice) | `sendAsClient` (voice payload) | `duration_sec * 10` |
-| `message_received` (voice) | `sendAsCoach` (voice payload) | `duration_sec * 10` |
-| `coach_note_received` (voice) | `sendAsCoach` (voice payload) | `1` |
+| Signal                        | Path                                        | `value`             |
+| ----------------------------- | ------------------------------------------- | ------------------- |
+| `message_sent`                | `sendAsClient`                              | `body.length`       |
+| `message_received`            | `sendAsCoach`                               | `body.length`       |
+| `coach_note_received`         | `sendAsCoach`, alongside `message_received` | `1`                 |
+| `message_sent` (voice)        | `sendAsClient` (voice payload)              | `duration_sec * 10` |
+| `message_received` (voice)    | `sendAsCoach` (voice payload)               | `duration_sec * 10` |
+| `coach_note_received` (voice) | `sendAsCoach` (voice payload)               | `1`                 |
 
 Bodies are NEVER passed to PTM — only the length. PTM doctrine forbids
 PII in `metadata`, and the `body` would qualify. Voice signals carry
@@ -139,12 +139,12 @@ the `body` column was loosened to nullable, but at least one of
 
 ### Validation rules (server-side, never trusted from client)
 
-| Rule | Default | Env override | Hard cap |
-|---|---|---|---|
-| Max duration | 300 s | `VOICE_NOTE_MAX_DURATION_SEC` | clamp `[10, 600]` |
-| Max size | 5 MB | `VOICE_NOTE_MAX_SIZE_MB` | clamp `[1, 25]` |
-| Content type | — | (allowlist below) | — |
-| Storage bucket | `voice-notes` | `SUPABASE_VOICE_BUCKET` | — |
+| Rule           | Default       | Env override                  | Hard cap          |
+| -------------- | ------------- | ----------------------------- | ----------------- |
+| Max duration   | 300 s         | `VOICE_NOTE_MAX_DURATION_SEC` | clamp `[10, 600]` |
+| Max size       | 5 MB          | `VOICE_NOTE_MAX_SIZE_MB`      | clamp `[1, 25]`   |
+| Content type   | —             | (allowlist below)             | —                 |
+| Storage bucket | `voice-notes` | `SUPABASE_VOICE_BUCKET`       | —                 |
 
 Allowed `content_type` values: `audio/mp4`, `audio/m4a`, `audio/aac`,
 `audio/webm`, `audio/ogg`. Anything else returns `400 VOICE_CONTENT_TYPE_REJECTED`.
@@ -169,20 +169,20 @@ SDK; the rest of the messaging surface stays functional.
 
 ### Error codes
 
-| Code | When |
-|---|---|
-| `MESSAGE_EMPTY` | Both `body` and `voice` absent / empty. |
-| `VOICE_CONTENT_TYPE_REJECTED` | `content_type` not in allowlist. |
-| `VOICE_DURATION_OUT_OF_RANGE` | `duration_sec` ≤ 0 or > configured max. |
-| `VOICE_SIZE_OUT_OF_RANGE` | `size_bytes` ≤ 0 or > configured max. |
-| `VOICE_STORAGE_UNAVAILABLE` | Signed-URL issuance failed (SDK / config). |
+| Code                          | When                                       |
+| ----------------------------- | ------------------------------------------ |
+| `MESSAGE_EMPTY`               | Both `body` and `voice` absent / empty.    |
+| `VOICE_CONTENT_TYPE_REJECTED` | `content_type` not in allowlist.           |
+| `VOICE_DURATION_OUT_OF_RANGE` | `duration_sec` ≤ 0 or > configured max.    |
+| `VOICE_SIZE_OUT_OF_RANGE`     | `size_bytes` ≤ 0 or > configured max.      |
+| `VOICE_STORAGE_UNAVAILABLE`   | Signed-URL issuance failed (SDK / config). |
 
 ## Tests
 
-| File | Covers |
-|---|---|
+| File                             | Covers                                                 |
+| -------------------------------- | ------------------------------------------------------ |
 | `test/messaging.service.spec.ts` | Tenancy, pagination, send, read markers, unread counts |
-| `test/messaging.dto.spec.ts` | DTO validation matrix |
+| `test/messaging.dto.spec.ts`     | DTO validation matrix                                  |
 
 ## Operational notes
 
@@ -204,16 +204,16 @@ SDK; the rest of the messaging surface stays functional.
 answers 503 `messaging.feature_disabled`, and the thread read/send/read routes
 are byte-identical to the legacy behaviour.
 
-| Coach | Client | Behaviour |
-|---|---|---|
-| `GET /coach/messages/inbox?cursor=&limit=&filter=all\|unread` | `GET /messages/inbox` | The one inbox. Pinned first, then newest activity. Unread = the badge computation. `blocked_by_me` hides preview + unread. Coachless client: empty list. |
-| `PATCH /coach/clients/:client_id/messages/:id` | `PATCH /messages/:id` | Author edit, body only, 48 h window, conditional on not deleted, sets `edited_at`. |
-| `DELETE /coach/clients/:client_id/messages/:id` | `DELETE /messages/:id` | Author delete for everyone, 48 h window, idempotent. Tombstone: content erased, unpinned, voice object queued for durable erasure (community voice erasure ledger). |
-| `POST\|DELETE /coach/clients/:client_id/messages/:id/pin` | `POST\|DELETE /messages/:id/pin` | Thread-shared pins, max 10 per thread (advisory-locked cap). |
-| `GET /coach/clients/:client_id/messages/pins` | `GET /messages/pins` | Pins bar. |
-| `PUT /coach/clients/:client_id/messages/mute` | `PUT /messages/mute` | `{ duration: 1h\|8h\|1d\|7d\|forever\|off }`. Private to the caller; suppresses push for that thread (realtime ping still sent). |
-| `PUT /coach/clients/:client_id/messages/inbox-pin` | `PUT /messages/inbox-pin` | `{ pinned }`, max 5 per user. |
-| `POST .../messages/read { up_to_message_id? }` | `POST /messages/read { up_to_message_id? }` | Read up to a message; live read receipt ping. |
+| Coach                                                         | Client                                      | Behaviour                                                                                                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /coach/messages/inbox?cursor=&limit=&filter=all\|unread` | `GET /messages/inbox`                       | The one inbox. Pinned first, then newest activity. Unread = the badge computation. `blocked_by_me` hides preview + unread. Coachless client: empty list.            |
+| `PATCH /coach/clients/:client_id/messages/:id`                | `PATCH /messages/:id`                       | Author edit, body only, 48 h window, conditional on not deleted, sets `edited_at`.                                                                                  |
+| `DELETE /coach/clients/:client_id/messages/:id`               | `DELETE /messages/:id`                      | Author delete for everyone, 48 h window, idempotent. Tombstone: content erased, unpinned, voice object queued for durable erasure (community voice erasure ledger). |
+| `POST\|DELETE /coach/clients/:client_id/messages/:id/pin`     | `POST\|DELETE /messages/:id/pin`            | Thread-shared pins, max 10 per thread (advisory-locked cap).                                                                                                        |
+| `GET /coach/clients/:client_id/messages/pins`                 | `GET /messages/pins`                        | Pins bar.                                                                                                                                                           |
+| `PUT /coach/clients/:client_id/messages/mute`                 | `PUT /messages/mute`                        | `{ duration: 1h\|8h\|1d\|7d\|forever\|off }`. Private to the caller; suppresses push for that thread (realtime ping still sent).                                    |
+| `PUT /coach/clients/:client_id/messages/inbox-pin`            | `PUT /messages/inbox-pin`                   | `{ pinned }`, max 5 per user.                                                                                                                                       |
+| `POST .../messages/read { up_to_message_id? }`                | `POST /messages/read { up_to_message_id? }` | Read up to a message; live read receipt ping.                                                                                                                       |
 
 Send additions: `client_message_id` (UUID; or the `Idempotency-Key` header)
 makes sends idempotent for the mobile offline queue (always on: a replay
