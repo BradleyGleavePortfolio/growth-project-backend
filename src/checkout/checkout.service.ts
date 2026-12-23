@@ -1305,6 +1305,11 @@ export class CheckoutService {
       return aTs - bTs;
     });
 
+    // MESSAGE-NOT-EARLY-BE: the words of a message are its caption, or its title when it has no
+    // caption (AutoMessageAssetResolver). They stay here until the message is sent.
+    const waits = (d: { asset_type: string; status: string }) =>
+      d.asset_type === 'auto_message' && buyerDropStatus(d.status) !== 'fired';
+
     return {
       drops: sorted.map((d) => ({
         id: d.id,
@@ -1312,8 +1317,8 @@ export class CheckoutService {
         asset_id: d.asset_id,
         asset_revision_id: d.asset_revision_id,
         cadence_kind: d.cadence_kind,
-        display_title: d.display_title,
-        display_caption: d.display_caption,
+        display_title: waits(d) && d.display_caption === null ? null : d.display_title,
+        display_caption: waits(d) ? null : d.display_caption,
         fire_at: d.fire_at,
         fired_at: d.fired_at,
         // Buyer contract (mobile dropRow.buyerStatusOf, thank-you page):
