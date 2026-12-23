@@ -1493,6 +1493,22 @@ describe('WorkoutBuilderService', () => {
       });
       const result = await service.getMyAssignment(CLIENT_ID, 'asgn-r');
       expect(result.roman_adjusted_sets).toEqual([]);
+      expect(result).toMatchObject({ snapshot: null, coach_changes: null });
+    });
+
+    it('detail read: a day a coach changed has the reason of an approved count', async () => {
+      const row = { exercise_external_id: 'ex-a', order: 1, sets: 2, reps_or_duration_seconds: 8 };
+      const none = { origins: {}, versions: [], last: null, note_by: null, kept_earlier: false };
+      const coach_edits_json = { next: 2, first: [{ ...row, sets: 4 }], ...none };
+      const applied_change = { ...laterEdit.applied_change, client_reason: 'Rest' };
+      prismaMock.clientWorkoutAssignment.findUnique.mockResolvedValue({
+        ...{ id: 'asgn-r', client_id: CLIENT_ID, workout_plan: { exercises: [] } },
+        snapshot: { exercises_json: [row], coach_edits_json },
+        adjustment_proposals: [{ ...laterEdit, applied_change }],
+      });
+      const result = await service.getMyAssignment(CLIENT_ID, 'asgn-r');
+      const rows = [{ order: 1, was: { sets: 4 }, reason: 'Rest' }];
+      expect(result.coach_changes).toMatchObject({ by: null, rows });
     });
 
     it("another client's assignment is refused before any adjustment is shown", async () => {

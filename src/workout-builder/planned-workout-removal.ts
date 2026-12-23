@@ -4,12 +4,13 @@
  *
  * The phone tells the server of a workout only at its finish, so a day can be
  * open here while the client trains it, or was finished without signal. The
- * removal therefore keeps what is needed to write each day back (ids and times,
- * nothing else) in the audit row it writes in the same transaction;
+ * removal therefore keeps what is needed to write each day back (ids, times and
+ * numbers, no words) in the audit row it writes in the same transaction;
  * WorkoutBuilderService.completeAssignment reads it.
  */
 import { Prisma } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { parseAssignmentRows } from './workout-builder.service';
 
 const LOCK_NS_PROGRAM_ASSIGN = 0x4d574241; // 'MWBA': assign and removal, per (master, client)
 
@@ -29,11 +30,13 @@ const REMOVED_DAY = {
   ai_draft_id: true,
   scheduled_for: true,
   scheduled_time: true,
+  snapshot: { select: { exercises_json: true, coach_edits_json: true } },
 } as const satisfies Prisma.ClientWorkoutAssignmentSelect;
+/** PLAN-DAYS: of the snapshot only `rows`, of a day a coach changed: they are no longer those of its plan. */
 type RemovedDay = Omit<
   Prisma.ClientWorkoutAssignmentGetPayload<{ select: typeof REMOVED_DAY }>,
-  'scheduled_for'
-> & { scheduled_for: string };
+  'scheduled_for' | 'snapshot'
+> & { scheduled_for: string; rows?: ReturnType<typeof rowsThatStood> };
 
 export interface TakenOff {
   removed: number;
@@ -101,12 +104,18 @@ export async function takeOffPlan(
         asked,
         removed,
         kept,
-        days: days.map((d) => ({ ...d, scheduled_for: d.scheduled_for.toISOString() })),
+        days: days.map(({ snapshot, ...d }) => ({
+          ...{ ...d, scheduled_for: d.scheduled_for.toISOString() },
+          ...(snapshot?.coach_edits_json ? { rows: rowsThatStood(snapshot.exercises_json) } : {}),
+        })),
       },
     }),
   });
   return { removed, kept };
 }
+
+const rowsThatStood = (stored: Prisma.JsonValue) =>
+  parseAssignmentRows(stored).map(({ notes: _n, alternative_external_ids: _a, ...row }) => row);
 
 /** The numbers a removal answered when the same request (key and target) ran before. */
 export async function findTakenOff(
