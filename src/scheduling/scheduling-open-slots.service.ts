@@ -31,6 +31,20 @@ const DAY_MS = 24 * 60 * 60_000;
 
 type Db = PrismaService | Prisma.TransactionClient;
 
+/**
+ * S-SCHED-5: a request past its clear time no longer holds the slot (the
+ * booking transaction closes it before writing).
+ */
+export function notLapsed(now: Date): Prisma.CoachingSessionWhereInput {
+  return {
+    OR: [
+      { status: { not: 'requested' } },
+      { request_expires_at: null },
+      { request_expires_at: { gt: now } },
+    ],
+  };
+}
+
 export interface CoachCalendarInputs {
   timezone: string;
   windows: AvailabilityWindow[];
@@ -321,6 +335,29 @@ export class SchedulingOpenSlotsService {
     to: Date,
     opts: { sessionTypeId: string | null; excludeSessionId: string | null },
   ): Promise<CoachCalendarInputs> {
+    const inputs = await this.loadCalendarRows(db, coachId, from, to, opts.excludeSessionId);
+    // A window scoped to a session type only offers that type. Unscoped
+    // windows offer every type.
+    const windows = inputs.windows.filter(
+      (w) =>
+        w.session_type_id === null ||
+        (opts.sessionTypeId !== null && w.session_type_id === opts.sessionTypeId),
+    );
+    return { ...inputs, windows };
+  }
+
+  /**
+   * The reads under loadCalendarInputs and the coach's own calendar: the
+   * windows of every type (each with its session_type_id), time off with its
+   * note, the time that is held, and the coach's options.
+   */
+  async loadCalendarRows(
+    db: Db,
+    coachId: string,
+    from: Date,
+    to: Date,
+    excludeSessionId: string | null = null,
+  ): Promise<CoachCalendarInputs> {
     const { timezone, options } = await this.coachCalendarProfile(db, coachId);
     // S-AVAIL-122: sessions a day either side also count, for the coach's
     // daily maximum (whole local days) and for buffers reaching into range.
@@ -338,39 +375,28 @@ export class SchedulingOpenSlotsService {
         where: {
           coach_id: coachId,
           status: { in: [...OCCUPYING_SESSION_STATUSES] },
-          // S-SCHED-5: a request past its clear time no longer holds the
-          // slot (the booking transaction closes it before writing).
-          OR: [
-            { status: { not: 'requested' } },
-            { request_expires_at: null },
-            { request_expires_at: { gt: new Date() } },
-          ],
+          ...notLapsed(new Date()),
           start_at: { lt: bookingsTo },
           end_at: { gt: bookingsFrom },
-          ...(opts.excludeSessionId ? { id: { not: opts.excludeSessionId } } : {}),
+          ...(excludeSessionId ? { id: { not: excludeSessionId } } : {}),
         },
         select: { start_at: true, end_at: true },
       }),
     ]);
-    // A window scoped to a session type only offers that type. Unscoped
-    // windows offer every type.
-    const windows = rawWindows.filter(
-      (w) =>
-        w.session_type_id === null ||
-        (opts.sessionTypeId !== null && w.session_type_id === opts.sessionTypeId),
-    );
     return {
       timezone,
-      windows: windows.map((w) => ({
+      windows: rawWindows.map((w) => ({
         day_of_week: w.day_of_week,
         start_minute: w.start_minute,
         end_minute: w.end_minute,
+        session_type_id: w.session_type_id,
       })),
       overrides: rawOverrides.map((o) => ({
         date: o.date.toISOString().slice(0, 10),
         start_minute: o.start_minute,
         end_minute: o.end_minute,
         kind: o.kind as AvailabilityOverride['kind'],
+        note: o.note,
       })),
       bookings: activeSessions.map((s) => ({ start_at: s.start_at, end_at: s.end_at })),
       options,

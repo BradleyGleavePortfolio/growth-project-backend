@@ -1,0 +1,213 @@
+/**
+ * PLAN-DAYS: what a coach changed on one client's planned day, kept beside the frozen exercises in
+ * ClientWorkoutAssignmentSnapshot.coach_edits_json (null: nothing). Plain functions without a database.
+ *
+ * An exercise's number (`order`) says which version of the day it belongs to: a change of the exercises gives ALL of
+ * them new ones and none is used again. A logged set, a set count from Roman or the phone's own copy of the day finds
+ * its exercise by that number, so it never lands on another one.
+ */
+import { createHash } from 'node:crypto';
+import { Logger } from '@nestjs/common';
+import { z } from 'zod';
+import { rowOf } from '../workout/same-exercise';
+import { alternativesOf, unitOf } from './plan-exercise-fields';
+import {
+  type AssignmentExerciseRow,
+  parseAssignmentRows,
+  type RomanAdjustedSet,
+} from './workout-builder.service';
+
+/** Versions kept; when full the second oldest goes, so the day before any change always stays. */
+export const PLAN_DAY_VERSIONS_MAX = 30;
+
+const logger = new Logger('PlanDayEdits');
+
+/** Every stored row can be read and has a number of its own. If not, the day is shown but not changed. */
+export function isWhole(stored: unknown, rows: readonly AssignmentExerciseRow[]): boolean {
+  return Array.isArray(stored) && stored.length === rows.length && ownNumbers(rows);
+}
+const ownNumbers = (rows: readonly AssignmentExerciseRow[]): boolean =>
+  new Set(rows.map((r) => r.order)).size === rows.length;
+
+const ROWS = z.array(z.unknown()).transform((stored, ctx) => {
+  const rows = parseAssignmentRows(stored);
+  if (!isWhole(stored, rows)) ctx.addIssue({ code: 'custom', message: 'rows' });
+  return rows;
+});
+const TEXT = z.string().nullable();
+const CHANGE = { change_id: z.string(), by: z.string(), at: z.string() };
+const EDITS = z.object({
+  /** The next free exercise number; it never goes down. */
+  next: z.int(),
+  /** The day as first given: before any change by a coach and before Roman's set counts. */
+  first: ROWS,
+  /**
+   * Number to number in `first`, for each exercise that stands now or in a version kept. A number
+   * that is itself in `first` has no entry; one that is in neither is an exercise the coach added.
+   */
+  origins: z.record(z.string(), z.int()),
+  /** What stood BEFORE each change of the exercises, oldest first, with the change that ended it. */
+  versions: z.array(z.object({ ...CHANGE, rows: ROWS, note: TEXT, note_by: TEXT })),
+  /** The latest save of any kind: the version right after it, whether it changed the exercises, the note before it. */
+  last: z
+    .object({ ...CHANGE, version: z.string(), exercises: z.boolean(), note_before: TEXT })
+    .nullable(),
+  /** Who wrote the note that stands. */
+  note_by: TEXT,
+  /** The client finished an earlier version, and the day shows that one. */
+  kept_earlier: z.boolean(),
+});
+export type PlanDayEdits = z.infer<typeof EDITS>;
+
+/** The column as stored. One that cannot be read counts as "no edits known"; the log names the day, never its words. */
+export function readEdits(column: unknown, assignmentId: string): PlanDayEdits | null {
+  if (column === null || column === undefined) return null;
+  const read = EDITS.safeParse(column);
+  if (read.success) return read.data;
+  logger.warn(`coach edits of assignment ${assignmentId} cannot be read: no edits known`);
+  return null;
+}
+
+/** The exercise in our own list, so an old and a new id of one exercise are one; an id the list does not know is itself. */
+export const keyOf = (exerciseId: string): string => rowOf(exerciseId, undefined)?.id ?? exerciseId;
+
+/** The day as first given. Before a coach's first change: the rows with Roman's approved set counts taken back. */
+export function firstGiven(
+  rows: readonly AssignmentExerciseRow[],
+  edits: PlanDayEdits | null,
+  roman: readonly RomanAdjustedSet[],
+): AssignmentExerciseRow[] {
+  if (edits) return edits.first;
+  const before = new Map(roman.map((r) => [r.order, r.sets_before]));
+  return rows.map((r) => ({ ...r, sets: before.get(r.order) ?? r.sets }));
+}
+const originOf = (edits: PlanDayEdits | null, order: number): number =>
+  edits?.origins[order] ?? order;
+
+const WAS_FIELDS = [
+  'exercise_external_id',
+  'sets',
+  'reps_or_duration_seconds',
+  'unit',
+  'weight_lbs',
+  'rest_seconds',
+  'notes',
+] as const;
+export type Was = Partial<Pick<AssignmentExerciseRow, (typeof WAS_FIELDS)[number]>>;
+export interface RowChange {
+  /** The fields that differ from the day as first given, with their values then. */
+  was: Was | null;
+  /** Not in the day as first given. */
+  added: boolean;
+}
+
+/** An exercise is compared by its key, a note without the spaces around it (a blank one is none). */
+function compared(row: AssignmentExerciseRow, field: (typeof WAS_FIELDS)[number]): unknown {
+  if (field === 'exercise_external_id') return keyOf(row.exercise_external_id);
+  return field === 'notes' ? row.notes?.trim() || null : row[field];
+}
+
+/**
+ * What the coach sees changed, always against the day as first given: three changes read as one, and a number
+ * back where it began reads as none. `removed`: each exercise of that day no row comes from. Damaged rows get no marks.
+ */
+export function changesOf(
+  rows: readonly AssignmentExerciseRow[],
+  edits: PlanDayEdits | null,
+  roman: readonly RomanAdjustedSet[],
+): { rows: RowChange[]; removed: string[] } {
+  if (!ownNumbers(rows))
+    return { rows: rows.map(() => ({ was: null, added: false })), removed: [] };
+  const first = new Map(firstGiven(rows, edits, roman).map((r) => [r.order, r]));
+  const gone = new Map(first);
+  const changes = rows.map((row): RowChange => {
+    const origin = originOf(edits, row.order);
+    const then = first.get(origin);
+    gone.delete(origin);
+    if (!then) return { was: null, added: true };
+    const differ = WAS_FIELDS.filter((f) => compared(row, f) !== compared(then, f));
+    return {
+      was: differ.length ? Object.fromEntries(differ.map((f) => [f, then[f]])) : null,
+      added: false,
+    };
+  });
+  return { rows: changes, removed: [...gone.values()].map((r) => r.exercise_external_id) };
+}
+
+/**
+ * The version of a day: a save names the one it was made on. Over every field of the exercises and the day's note.
+ * fingerprintAssignmentRows, which Roman's waiting proposals hold, leaves some fields out and stays as it is.
+ */
+export function versionText(rows: readonly AssignmentExerciseRow[], note: string | null): string {
+  const canon = [...rows]
+    .sort((a, b) => a.order - b.order)
+    .map((r) => [
+      r.order,
+      r.exercise_external_id,
+      r.sets,
+      r.reps_or_duration_seconds,
+      unitOf(r),
+      r.weight_lbs,
+      r.rest_seconds,
+      r.superset_group_id,
+      r.notes,
+      alternativesOf(r) ?? [],
+    ]);
+  return createHash('sha256')
+    .update(JSON.stringify([canon, note]))
+    .digest('hex');
+}
+
+export interface PlanDayState {
+  rows: AssignmentExerciseRow[];
+  note: string | null;
+  edits: PlanDayEdits | null;
+  roman: readonly RomanAdjustedSet[];
+}
+/** A row of the coach's new list, with the number it came from; null for an added exercise. */
+export type PlacedRow = Omit<AssignmentExerciseRow, 'order'> & { from: number | null };
+
+/**
+ * One change of the exercises: the new rows, all with new numbers in the coach's order, and the new column. A row keeps
+ * its origin through any number of changes, also when the coach put another exercise in its place. Null, and nothing
+ * may be written, when the day's rows share a number or the list names a number twice or one that does not stand.
+ */
+export function withNewNumbers(
+  day: PlanDayState,
+  list: readonly PlacedRow[],
+  change: { id: string; by: string; at: string; note: string | null },
+): { rows: AssignmentExerciseRow[]; edits: PlanDayEdits } | null {
+  const { rows: standing, note, edits, roman } = day;
+  const numbers = new Set(standing.map((r) => r.order));
+  const from = list.flatMap((r) => r.from ?? []);
+  if (!ownNumbers(standing) || new Set(from).size !== from.length) return null;
+  if (from.some((n) => !numbers.has(n))) return null;
+
+  const start = Math.max(edits?.next ?? 0, ...standing.map((r) => r.order + 1));
+  const rows = list.map(({ from: _from, ...row }, i) => ({ ...row, order: start + i }));
+  const by = { change_id: change.id, by: change.by, at: change.at };
+  const note_by = edits?.note_by ?? null;
+  const versions = [...(edits?.versions ?? []), { ...by, rows: standing, note, note_by }];
+  if (versions.length > PLAN_DAY_VERSIONS_MAX) versions.splice(1, 1);
+
+  const first = firstGiven(standing, edits, roman);
+  const given = new Set(first.map((r) => r.order));
+  const origins = new Map(Object.entries(edits?.origins ?? {}));
+  list.forEach((r, i) => {
+    const origin = r.from === null ? null : originOf(edits, r.from);
+    if (origin !== null && given.has(origin)) origins.set(String(start + i), origin);
+  });
+  const kept = new Set([rows, ...versions.map((v) => v.rows)].flat().map((r) => String(r.order)));
+  return {
+    rows,
+    edits: {
+      next: start + rows.length,
+      first,
+      origins: Object.fromEntries([...origins].filter(([n]) => kept.has(n))),
+      versions,
+      last: { ...by, version: versionText(rows, change.note), exercises: true, note_before: note },
+      note_by: change.note === note ? note_by : change.note ? change.by : null,
+      kept_earlier: false,
+    },
+  };
+}
