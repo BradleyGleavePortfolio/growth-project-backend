@@ -550,7 +550,12 @@ describe('ROMAN-HISTORY-UNIT-BE: each session carries its stored unit; a timed h
     const args = stub<Json>(t.findMany.mock.calls[0][0]);
     expect(Object.keys(args).sort()).toEqual(['orderBy', 'select', 'take', 'where']);
     expect(args.where).toEqual({
-      exercise_name: { contains: 'plank', mode: 'insensitive' },
+      // EXERCISE-HISTORY-3-BE: "Plank" is a row's own whole name, so the names this person saved it with are asked too.
+      OR: [
+        { exercise_name: { contains: 'plank', mode: 'insensitive' } },
+        { exercise_name: { in: ['Plank'] } },
+        { exercise_external_id: { in: [] } },
+      ],
       workout: { user_id: 'client-a', date: { gte: D('2026-07-09'), lte: D('2026-10-06') } },
     });
     expect(args.orderBy).toEqual([

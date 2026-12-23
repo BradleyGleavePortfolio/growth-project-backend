@@ -18,6 +18,8 @@ export interface AvailabilityWindow {
   day_of_week: number; // 0=Sun..6=Sat
   start_minute: number; // minutes from local midnight
   end_minute: number;
+  // The one kind of session this window is for; null/omitted = every kind.
+  session_type_id?: string | null;
 }
 
 export interface AvailabilityOverride {
@@ -27,6 +29,7 @@ export interface AvailabilityOverride {
   start_minute: number | null;
   end_minute: number | null;
   kind: 'holiday' | 'block' | 'extra';
+  note?: string | null;
 }
 
 export interface SessionInterval {
@@ -303,8 +306,16 @@ export function intervalBookability(
 function containsInterval(free: MinuteRange[], startMin: number, endMin: number): boolean {
   // Free pieces can abut (a window that ends where an extra override
   // starts); merge touching pieces before testing containment.
+  return joinRanges(free).some((r) => r.startMin <= startMin && r.endMin >= endMin);
+}
+
+// Sorted, with touching and overlapping pieces as one. A piece that does not
+// end after it starts (2:30 to 3:00 on the night the clocks skip that hour) is
+// none.
+function joinRanges(ranges: MinuteRange[]): MinuteRange[] {
   const merged: MinuteRange[] = [];
-  for (const r of free.slice().sort((a, b) => a.startMin - b.startMin)) {
+  const real = ranges.filter((r) => r.endMin > r.startMin);
+  for (const r of real.sort((a, b) => a.startMin - b.startMin)) {
     const last = merged[merged.length - 1];
     if (last && r.startMin <= last.endMin) {
       last.endMin = Math.max(last.endMin, r.endMin);
@@ -312,7 +323,7 @@ function containsInterval(free: MinuteRange[], startMin: number, endMin: number)
       merged.push({ startMin: r.startMin, endMin: r.endMin });
     }
   }
-  return merged.some((r) => r.startMin <= startMin && r.endMin >= endMin);
+  return merged;
 }
 
 /** YYYY-MM-DD of `instant` on the coach's local calendar. */
@@ -321,9 +332,9 @@ export function localDayKey(instant: Date, tz: string): string {
   return ymdString(p.year, p.month, p.day);
 }
 
-// Coach-local days that already hold `dailyMax` bookings (by start time), or
-// null when there is no cap.
-function fullLocalDays(input: Omit<ComputeInput, 'durationMinutes'>): Set<string> | null {
+// Coach-local days that already hold `dailyMax` bookings (by start time) with
+// how many, or null when there is no cap.
+function fullLocalDays(input: Omit<ComputeInput, 'durationMinutes'>): Map<string, number> | null {
   const cap = input.dailyMax;
   if (cap === null || cap === undefined) return null;
   const counts = new Map<string, number>();
@@ -331,15 +342,13 @@ function fullLocalDays(input: Omit<ComputeInput, 'durationMinutes'>): Set<string
     const key = localDayKey(b.start_at, input.coachTimezone);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const full = new Set<string>();
-  for (const [key, n] of counts) if (n >= cap) full.add(key);
-  return full;
+  return new Map([...counts].filter(([, n]) => n >= cap));
 }
 
 // Free minute ranges (UTC minutes) over the local days touched by
 // [from, to]: availability minus overrides minus bookings. Not clipped.
 function computeFreeRanges(input: ComputeInput): MinuteRange[] {
-  const { from, to, coachTimezone, windows, overrides, bookings } = input;
+  const { from, to, coachTimezone, windows, overrides } = input;
 
   // Determine the local date range to walk. We expand by ±1 day on
   // each side to catch windows that span midnight in tz vs UTC.
@@ -413,14 +422,160 @@ function computeFreeRanges(input: ComputeInput): MinuteRange[] {
     solid.push(...dayResult);
   }
 
-  // Subtract bookings, widened by the buffers (S-AVAIL-122): a new session
-  // keeps `before` free ahead of it and every booked session keeps `after`
-  // free behind it (and the reverse), so each side needs before + after.
-  const gap =
-    Math.max(0, input.bufferBeforeMinutes ?? 0) + Math.max(0, input.bufferAfterMinutes ?? 0);
-  const bookingHoles: MinuteRange[] = bookings.map((b) => ({
-    startMin: b.start_at.getTime() / 60_000 - gap,
-    endMin: b.end_at.getTime() / 60_000 + gap,
+  return subtractRanges(solid, sessionRanges(input.bookings, bufferGap(input)));
+}
+
+// Bookings are widened by the buffers (S-AVAIL-122): a new session keeps
+// `before` free ahead of it and every booked session keeps `after` free
+// behind it (and the reverse), so each side needs before + after.
+function bufferGap(input: Pick<ComputeInput, 'bufferBeforeMinutes' | 'bufferAfterMinutes'>) {
+  return Math.max(0, input.bufferBeforeMinutes ?? 0) + Math.max(0, input.bufferAfterMinutes ?? 0);
+}
+
+function sessionRanges(sessions: SessionInterval[], gap = 0): MinuteRange[] {
+  return sessions.map((s) => ({
+    startMin: s.start_at.getTime() / 60_000 - gap,
+    endMin: s.end_at.getTime() / 60_000 + gap,
   }));
-  return subtractRanges(solid, bookingHoles);
+}
+
+// ---------------- The coach's own calendar (COACH-WEEK-BE) ----------------
+
+/** What a piece of a coach's calendar is while no session stands on it. */
+export interface CalendarStretch {
+  kind: 'time_off' | 'break' | 'open' | 'not_bookable' | 'outside_hours';
+  start_at: string; // ISO UTC
+  end_at: string; // ISO UTC
+  /** The coach's own note on time off; null for every other kind. */
+  note: string | null;
+}
+
+export interface CalendarDays {
+  stretches: CalendarStretch[];
+  /** The days (YYYY-MM-DD in the coach's zone) that hold the daily maximum. */
+  full_days: { date: string; taken: number; max: number }[];
+}
+
+export interface CalendarInput extends Omit<ComputeInput, 'durationMinutes'> {
+  /** The sessions of the answer: their minutes get no stretch. */
+  shown: SessionInterval[];
+  /** The coach's active kinds of session. */
+  kinds: { id: string; duration_minutes: number }[];
+}
+
+// No session is longer (CreateSessionTypeDto).
+const LONGEST_SESSION_MS = 8 * 60 * 60_000;
+
+type Layer = [CalendarStretch['kind'], MinuteRange[], string | null];
+
+/**
+ * What every minute of [from, to) is that no session of the answer holds, in
+ * order, without a gap or an overlap. It stands on the same free pieces as
+ * intervalBookability: a minute is `open` when a session over it could be
+ * booked, the coach's notice and booking window aside. A session over a minute
+ * of the range can start or end outside it, so `overrides` and `bookings` must
+ * reach a day further on both sides.
+ */
+export function computeCalendar(input: CalendarInput): CalendarDays {
+  const { from, to, coachTimezone, windows, kinds } = input;
+  const asked = sessionRanges([{ start_at: from, end_at: to }]);
+  const held = sessionRanges(input.bookings);
+  const kept = joinRanges(sessionRanges(input.bookings, bufferGap(input)));
+  const fullDays = [...(fullLocalDays(input) ?? [])].map(([date, taken]) => ({
+    ...localRange(date, 0, 24 * 60, coachTimezone),
+    day: { date, taken, max: input.dailyMax ?? taken },
+  }));
+
+  // The kinds without windows of their own share their free pieces (null), and
+  // only the shortest of them counts. The windows of an archived kind are in no
+  // set: they are not hours.
+  const sets = new Map<string | null, number>([[null, Infinity]]);
+  for (const { id, duration_minutes } of kinds) {
+    const own = windows.some((w) => w.session_type_id === id) ? id : null;
+    sets.set(own, Math.min(sets.get(own) ?? Infinity, duration_minutes));
+  }
+  const hoursOf = (kind: string | null) =>
+    computeFreeRanges({
+      ...input,
+      from: new Date(from.getTime() - LONGEST_SESSION_MS),
+      to: new Date(to.getTime() + LONGEST_SESSION_MS),
+      windows: windows.filter((w) => (w.session_type_id ?? null) === kind),
+      bookings: [],
+      durationMinutes: 0,
+    });
+  const shared = hoursOf(null);
+  const hours = [...shared];
+  const free: MinuteRange[] = [];
+  const open: MinuteRange[] = [];
+  for (const [own, shortest] of sets) {
+    const mine = own === null ? [] : hoursOf(own);
+    hours.push(...mine);
+    for (const piece of subtractRanges(joinRanges([...shared, ...mine]), kept)) {
+      free.push(piece);
+      // A session belongs to the day it starts on: beside a full day a part of
+      // the piece is open when one that starts in it ends inside the piece.
+      for (const part of subtractRanges([piece], fullDays)) {
+        if (piece.endMin - part.startMin >= shortest) open.push(part);
+      }
+    }
+  }
+
+  // The first that can be said of a minute wins.
+  const layers: Layer[] = [
+    ...timeOffLayers(input.overrides, coachTimezone),
+    ['break', subtractRanges(joinRanges(hours), joinRanges([...held, ...free])), null],
+    ['open', open, null],
+    ['not_bookable', [...hours, ...held], null],
+    ['outside_hours', asked, null],
+  ];
+  const isoOf = (minute: number) => new Date(Math.round(minute * 60_000)).toISOString();
+  const stretches: CalendarStretch[] = [];
+  let rest = subtractRanges(asked, joinRanges(sessionRanges(input.shown)));
+  for (const [kind, ranges, note] of layers) {
+    const left = subtractRanges(rest, joinRanges(ranges));
+    for (const r of subtractRanges(rest, left)) {
+      stretches.push({ kind, start_at: isoOf(r.startMin), end_at: isoOf(r.endMin), note });
+    }
+    rest = left;
+  }
+  return {
+    stretches: stretches.sort((a, b) => (a.start_at < b.start_at ? -1 : 1)),
+    full_days: fullDays
+      .filter((d) => d.startMin < asked[0].endMin && d.endMin > asked[0].startMin)
+      .map((d) => d.day)
+      .sort((a, b) => (a.date < b.date ? -1 : 1)),
+  };
+}
+
+function localRange(date: string, startMinute: number, endMinute: number, tz: string): MinuteRange {
+  const [y, m, d] = date.split('-').map(Number);
+  return {
+    startMin: utcFromLocal(y, m, d, startMinute, tz).getTime() / 60_000,
+    endMin: utcFromLocal(y, m, d, endMinute, tz).getTime() / 60_000,
+  };
+}
+
+// The coach's days off and blocked pieces by note, those without a note last.
+// The rules are computeFreeRanges': on a whole day off only an EXTRA counts,
+// and it puts its own minutes back.
+function timeOffLayers(overrides: AvailabilityOverride[], tz: string): Layer[] {
+  const pieces = (o: AvailabilityOverride) =>
+    o.start_minute === null || o.end_minute === null
+      ? []
+      : [localRange(o.date, o.start_minute, o.end_minute, tz)];
+  const isDayOff = (o: AvailabilityOverride) => o.kind !== 'extra' && o.start_minute === null;
+  const byNote = new Map<string | null, MinuteRange[]>();
+  for (const o of overrides.filter((x) => x.kind !== 'extra')) {
+    const day = overrides.filter((x) => x.date === o.date);
+    const back = joinRanges(day.filter((x) => x.kind === 'extra').flatMap(pieces));
+    const ranges = isDayOff(o)
+      ? subtractRanges([localRange(o.date, 0, 24 * 60, tz)], back)
+      : day.some(isDayOff)
+        ? []
+        : pieces(o);
+    byNote.set(o.note || null, [...(byNote.get(o.note || null) ?? []), ...ranges]);
+  }
+  return [...byNote]
+    .sort(([a], [b]) => (a === null ? 1 : b === null || a < b ? -1 : 1))
+    .map(([note, ranges]): Layer => ['time_off', ranges, note]);
 }
