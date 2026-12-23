@@ -455,6 +455,83 @@ describe('PackagePushService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  // PACKAGE-PIECES-KEPT-BE: "today" is the coach's day. The server's clock is UTC.
+  describe('a piece sent today, by the midnight of the place the coach is in', () => {
+    // [where and when, now, the midnight the coach picked]
+    const today: Array<[string, string, string]> = [
+      ['New York 19:30 on 12-23', '2026-12-24T00:30:00Z', '2026-12-23T05:00:00Z'],
+      ['Los Angeles 16:30 on 12-23', '2026-12-24T00:30:00Z', '2026-12-23T08:00:00Z'],
+      [
+        'New York 23:59, the longest day (clocks go back)',
+        '2026-11-02T04:59:00Z',
+        '2026-11-01T04:00:00Z',
+      ],
+      [
+        'New York 23:59, the shortest day (clocks go forward)',
+        '2027-03-15T03:59:00Z',
+        '2027-03-14T05:00:00Z',
+      ],
+      ['Sydney 11:00', '2026-12-23T00:00:00Z', '2026-12-22T13:00:00Z'],
+      ['New York noon (pin)', '2026-12-23T17:00:00Z', '2026-12-23T05:00:00Z'],
+    ];
+    const past: Array<[string, string, string]> = [
+      ["New York 03:00, yesterday's midnight", '2026-12-23T08:00:00Z', '2026-12-22T05:00:00Z'],
+      ['a week ago', '2026-12-23T17:00:00Z', '2026-12-16T05:00:00Z'],
+    ];
+    const push = (now: string, picked: string, key?: string) => {
+      jest.useFakeTimers({
+        now: new Date(now),
+        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
+      });
+      return svc.pushContentToExistingBuyers(
+        'coach-1',
+        'pkg-1',
+        'content-1',
+        { audience: 'all', fireAt: new Date(picked), mode: 'push_existing', notify: true },
+        key,
+      );
+    };
+    beforeEach(() => seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' }));
+    afterEach(() => jest.useRealTimers());
+
+    it.each(today)(
+      '%s: accepted, sent, and the row keeps the date the coach picked',
+      async (_where, now, picked) => {
+        expect(await push(now, picked)).toEqual({ scheduled: 1, skipped: 0 });
+        expect(prisma._drops).toHaveLength(1);
+        expect(prisma._drops[0]).toMatchObject({ fire_at: new Date(picked), status: 'fired' });
+      },
+    );
+
+    it('what waits for the dispatcher is due at its next tick', async () => {
+      resolvers.shouldDeferInline.mockResolvedValue(true);
+      await push(today[0][1], today[0][2]);
+      expect(prisma._drops[0]).toMatchObject({ fire_at: new Date(today[0][2]), status: 'pending' });
+      expect(prisma._drops[0].fire_at.getTime()).toBeLessThan(Date.now());
+    });
+
+    it('the same key twice still pushes once', async () => {
+      const key = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+      const first = await push(today[0][1], today[0][2], key);
+      expect(await push(today[0][1], today[0][2], key)).toEqual(first);
+      expect(prisma._drops).toHaveLength(1);
+      expect(resolvers.materialise).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(past)('pin: %s is refused with the same code', async (_what, now, picked) => {
+      const err = await push(now, picked).then(
+        () => null,
+        (e: BadRequestException) => e,
+      );
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err!.getResponse()).toEqual({
+        error: 'FIRE_AT_IN_PAST',
+        message: 'fire_at must be today or later',
+      });
+      expect(prisma._drops).toHaveLength(0);
+    });
+  });
+
   // ── audience scoping (#1 / §2.6) ─────────────────────────────────────
   describe('audience scoping', () => {
     beforeEach(() => {

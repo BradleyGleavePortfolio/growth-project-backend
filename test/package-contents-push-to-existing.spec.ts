@@ -481,6 +481,9 @@ function makePrismaStub() {
       findFirst: jest.fn(
         async ({ where }: any) => contents.find((c) => whereMatch(c, where)) ?? null,
       ),
+      findMany: jest.fn(async ({ where }: any) =>
+        contents.filter((c) => whereMatch(c, where)).map((c) => ({ ...c })),
+      ),
     },
     scheduledDrop: {
       findMany: jest.fn(async ({ where, select }: any) => {
@@ -600,6 +603,8 @@ function seedContent(
     cadence_payload: any;
     display_title?: string | null;
     display_caption?: string | null;
+    display_order?: number;
+    removed_at?: Date | null;
   },
 ) {
   prisma._contents.push({
@@ -612,8 +617,8 @@ function seedContent(
     cadence_payload: c.cadence_payload,
     display_title: c.display_title ?? null,
     display_caption: c.display_caption ?? null,
-    display_order: 0,
-    removed_at: null,
+    display_order: c.display_order ?? 0,
+    removed_at: c.removed_at ?? null,
   });
 }
 function seedPurchase(prisma: any, p: { id: string; created_at: Date }) {
@@ -885,6 +890,65 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
       );
       expect(snapshotAfterFirst.display_title).toBe(snapshotAfterSecond.display_title);
       expect(snapshotAfterFirst.cadence_payload).toEqual(snapshotAfterSecond.cadence_payload);
+    });
+  });
+
+  // PACKAGE-PIECES-KEPT-BE: the other writer of the client's row never forgets what it waits for.
+  describe('what a waiting row waits for', () => {
+    /** The package today: A, then N (added later), then the pushed piece, then Z. OLD was taken out. */
+    const push = async (coachs: Record<string, unknown>, row: Partial<FakeDrop>) => {
+      const piece = (id: string, display_order: number, over: Record<string, unknown> = {}) =>
+        seedContent(prisma, {
+          id,
+          package_id: 'pkg-1',
+          cadence_kind: 'immediate',
+          cadence_payload: {},
+          display_order,
+          ...over,
+        });
+      piece('OLD', 2, { removed_at: new Date() });
+      piece('A', 0);
+      piece('N', 1);
+      piece('piece', 2, { cadence_kind: 'on_completion', cadence_payload: coachs });
+      piece('Z', 3);
+      seedPurchase(prisma, { id: 'p1', created_at: new Date('2026-01-01T00:00:00.000Z') });
+      seedDrop(prisma, {
+        id: 'row',
+        content_id: 'piece',
+        client_purchase_id: 'p1',
+        status: 'pending',
+        ...row,
+      });
+      await svc.pushToExisting('coach-1', 'pkg-1', 'piece', { push: true });
+      const after = prisma._drops.find((d: FakeDrop) => d.id === 'row')!;
+      return [after.cadence_kind, after.cadence_payload, after.fire_at];
+    };
+    const waits = (cadence_payload: Record<string, unknown>) => ({
+      cadence_kind: 'on_completion',
+      cadence_payload,
+      fire_at: null,
+    });
+
+    it('a row that waits keeps the piece it waits for', async () => {
+      expect(await push({}, waits({ depends_on_content_id: 'OLD' }))).toEqual([
+        'on_completion',
+        { depends_on_content_id: 'OLD' },
+        null,
+      ]);
+    });
+
+    it('a row that becomes On completion now waits for the piece that stands before it now', async () => {
+      expect(await push({}, {})).toEqual(['on_completion', { depends_on_content_id: 'N' }, null]);
+    });
+
+    it("pin: a piece the coach's own row names is written", async () => {
+      expect(
+        await push({ depends_on_content_id: 'A' }, waits({ depends_on_content_id: 'OLD' })),
+      ).toEqual(['on_completion', { depends_on_content_id: 'A' }, null]);
+    });
+
+    it('pin: a row that waits and names none, the first piece of its purchase, stays {}', async () => {
+      expect(await push({}, waits({}))).toEqual(['on_completion', {}, null]);
     });
   });
 

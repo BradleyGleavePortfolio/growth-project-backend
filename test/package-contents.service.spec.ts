@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { PackagesService } from '../src/packages/packages.service';
 import { PackageContentsService } from '../src/packages/package-contents.service';
 
@@ -250,11 +254,15 @@ function seedWorkoutPlan(prisma: any, p: { id: string; coach_id: string }) {
     archived_at: null,
   });
 }
-function seedMealPlan(prisma: any, p: { id: string; coach_id: string }) {
+function seedMealPlan(
+  prisma: any,
+  p: { id: string; coach_id: string; meals?: number; archived_at?: Date | null },
+) {
   prisma._mealPlans.push({
     id: p.id,
     coach_id: p.coach_id,
-    archived_at: null,
+    archived_at: p.archived_at ?? null,
+    _count: { slots: p.meals ?? 1 },
   });
 }
 function seedMediaAsset(prisma: any, p: { id: string; coach_id: string; kind: 'pdf' | 'video' }) {
@@ -597,6 +605,55 @@ describe('PackageContentsService', () => {
           cadence_payload: {},
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  // PACKAGE-PIECES-KEPT-BE: a day plan without a meal opens as an empty page for the client.
+  describe('a day plan needs a meal before it goes into a package', () => {
+    const add = (asset_id: string) =>
+      svc.attach('coach-1', 'coach-1', 'pkg-1', {
+        asset_type: 'meal_plan',
+        asset_id,
+        cadence_kind: 'immediate',
+        cadence_payload: {},
+      });
+
+    it('refuses a day plan without meals in one clear sentence and adds nothing', async () => {
+      seedMealPlan(prisma, { id: 'mp-empty', coach_id: 'coach-1', meals: 0 });
+      const err = await add('mp-empty').then(
+        () => null,
+        (e: UnprocessableEntityException) => e,
+      );
+      expect(err).toBeInstanceOf(UnprocessableEntityException);
+      expect(err!.getStatus()).toBe(422);
+      expect(err!.getResponse()).toEqual({
+        error: 'MEAL_PLAN_EMPTY',
+        code: 'meal_plan_empty',
+        message:
+          'This day plan has no meals yet. Add at least one meal before adding it to a package.',
+      });
+      expect(prisma._contents).toHaveLength(0);
+    });
+
+    it('pin: with one meal it is added', async () => {
+      seedMealPlan(prisma, { id: 'mp-one', coach_id: 'coach-1', meals: 1 });
+      expect((await add('mp-one')).asset_id).toBe('mp-one');
+    });
+
+    it.each([
+      ["another coach's empty plan", { coach_id: 'coach-2' }],
+      ['an archived empty plan', { coach_id: 'coach-1', archived_at: new Date() }],
+    ])('pin: %s is not found, word for word as before', async (_name, plan) => {
+      seedMealPlan(prisma, { id: 'mp-x', meals: 0, ...plan });
+      const err = await add('mp-x').then(
+        () => null,
+        (e: NotFoundException) => e,
+      );
+      expect(err).toBeInstanceOf(NotFoundException);
+      expect(err!.getResponse()).toEqual({
+        error: 'ASSET_NOT_FOUND',
+        message: 'No meal_plan asset mp-x owned by this coach',
+      });
     });
   });
 
