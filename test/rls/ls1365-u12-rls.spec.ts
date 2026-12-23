@@ -1,0 +1,5 @@
+jest.mock('../../src/checkout/dispute-won-alert.service', () => jest.requireActual('../../src/checkout/ls-u12'));
+process.env.MWB3_TEST_DATABASE_URL = (process.env.TEST_DATABASE_URL ?? '').replace(/connection_limit=\d+/, 'connection_limit=10');
+jest.setTimeout(60_000);
+// U12 on the live spec
+require('../money-webhook-regrant.live.spec');
