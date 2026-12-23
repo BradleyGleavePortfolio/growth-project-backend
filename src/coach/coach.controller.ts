@@ -8,6 +8,7 @@ import {
   Param,
   Query,
   UseGuards,
+  Inject,
   Request,
   NotFoundException,
   HttpCode,
@@ -15,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { AuditableRequest, AuthedRequest } from '../auth/auth-request';
+import { ClientFollowsService } from './client-follows.service';
 import { CoachService } from './coach.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
@@ -34,6 +36,9 @@ export class CoachController {
     private analytics: AnalyticsService,
     private adminPtm: AdminPtmService,
   ) {}
+
+  // A property, so the specs that build this class by hand need no fourth argument; Nest still refuses to start without it.
+  @Inject(ClientFollowsService) private readonly clientFollows!: ClientFollowsService;
 
   @Get('dashboard')
   async getDashboard(@Request() req: AuthedRequest) {
@@ -256,6 +261,28 @@ export class CoachController {
   @Get('clients/:id/week')
   async getClientWeek(@Request() req: AuthedRequest, @Param('id') clientId: string) {
     return this.coachService.getClientWeek(req.user.id, clientId, req.user.role, auditContext(req));
+  }
+
+  // CLIENT-FOLLOWS-BE: what this client follows now (programs, meal plans, last and next session) and the client's
+  // past sessions with their recaps. The week's gates: 404 unless the client is the caller's now.
+  @Roles('coach', 'owner')
+  @Get('clients/:id/follows')
+  async getClientFollows(@Request() req: AuthedRequest, @Param('id') clientId: string) {
+    const caller = { id: req.user.id, role: req.user.role, ...auditContext(req) };
+    return this.clientFollows.getFollows(caller, clientId);
+  }
+
+  @Roles('coach', 'owner')
+  @Get('clients/:id/sessions/past')
+  async getClientPastSessions(
+    @Request() req: AuthedRequest,
+    @Param('id') clientId: string,
+    @Query('before') before?: string,
+    @Query('before_id') before_id?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const caller = { id: req.user.id, role: req.user.role, ...auditContext(req) };
+    return this.clientFollows.getPastSessions(caller, clientId, { before, before_id, limit });
   }
 
   // GET /coach/my-guidelines (the client's own read) lives in

@@ -694,7 +694,7 @@ export class SchedulingService {
 // Coach-entered default room link: trimmed; empty means "remove". Must be https.
 // Keyset cursor parts (S-SCHED-3 B-634-4). Unreadable values are a coded
 // 400 with a next step, never a silent full list.
-function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
+export function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
   if (raw === undefined || raw === null || raw === '') return null;
   const at = new Date(raw);
   if (Number.isNaN(at.getTime())) {
@@ -710,7 +710,7 @@ function parseCursorTime(raw: string | null | undefined, name: string): Date | n
 
 const CURSOR_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-function parseCursorId(
+export function parseCursorId(
   raw: string | null | undefined,
   name: string,
   time: Date | null,

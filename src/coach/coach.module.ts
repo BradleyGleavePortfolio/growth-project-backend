@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { CoachController } from './coach.controller';
 import { ClientGuidelinesController } from './client-guidelines.controller';
 import { CoachService } from './coach.service';
+import { ClientFollowsService } from './client-follows.service';
 import { CoachEffectivenessService } from './coach-effectiveness.service';
 import { CoachEffectivenessScheduler } from './coach-effectiveness.scheduler';
 import { CoachAlertsService } from './coach-alerts.service';
@@ -99,6 +100,8 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
   ],
   providers: [
     CoachService,
+    // CLIENT-FOLLOWS-BE: what a client follows now and their past sessions.
+    ClientFollowsService,
     CoachEffectivenessService,
     CoachEffectivenessScheduler,
     CoachAlertsService,
