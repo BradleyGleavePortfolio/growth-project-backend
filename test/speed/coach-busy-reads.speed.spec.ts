@@ -23,6 +23,7 @@
  * scratch Postgres with every migration applied) and refuses any host other
  * than localhost, so it can never seed a real database.
  */
+/* eslint-disable no-console -- the table this spec prints is its result */
 import 'reflect-metadata';
 import { appendFileSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -61,7 +62,8 @@ function turnEverySwitchOn(): string[] {
   const d = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>;
   const names = new Set<string>();
   for (const section of ['flags', 'gates', 'excluded'])
-    for (const k of Object.keys(d[section] || {})) if (/^FEATURE_[A-Z0-9_]+$/.test(k) && !/_(ALLOWLIST|IDS)$/.test(k)) names.add(k);
+    for (const k of Object.keys(d[section] || {}))
+      if (/^FEATURE_[A-Z0-9_]+$/.test(k) && !/_(ALLOWLIST|IDS)$/.test(k)) names.add(k);
   for (const n of names) process.env[n] = 'true';
   return [...names];
 }
@@ -96,91 +98,125 @@ const parse = (b: string): unknown => {
     return undefined;
   }
 };
-const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const obj = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 // Every check starts here. An answer that is not JSON, or that carries an `error`, never holds the seeded data: the
 // client summary answers 200 with { error: 'Client not found' } for a client it cannot find (coach.service.ts).
-const holds = (check: Check): Check => (b) => {
-  const v = parse(b);
-  if (v === undefined) return `is not JSON: ${b.slice(0, 80)}`;
-  const o = obj(v);
-  if (o && 'error' in o) return `answers an error: ${JSON.stringify(o.error)}`;
-  return check(b);
-};
-const both = (...checks: Check[]): Check => (b) => checks.reduce<string | null>((p, c) => p ?? c(b), null);
+const holds =
+  (check: Check): Check =>
+  (b) => {
+    const v = parse(b);
+    if (v === undefined) return `is not JSON: ${b.slice(0, 80)}`;
+    const o = obj(v);
+    if (o && 'error' in o) return `answers an error: ${JSON.stringify(o.error)}`;
+    return check(b);
+  };
+const both =
+  (...checks: Check[]): Check =>
+  (b) =>
+    checks.reduce<string | null>((p, c) => p ?? c(b), null);
 const idsIn = (body: string) => CLIENT_IDS.filter((id) => body.includes(id)).length;
-const allClients: Check = holds((b) => (idsIn(b) >= CLIENTS ? null : `has ${idsIn(b)} of ${CLIENTS} seeded clients`));
+const allClients: Check = holds((b) =>
+  idsIn(b) >= CLIENTS ? null : `has ${idsIn(b)} of ${CLIENTS} seeded clients`,
+);
 const someClient: Check = holds((b) => (idsIn(b) > 0 ? null : 'has none of the seeded clients'));
-const field = (name: string, want: unknown): Check => holds((b) => {
-  const got = obj(parse(b))?.[name];
-  return got === want ? null : `${name} is ${JSON.stringify(got)}, want ${JSON.stringify(want)}`;
-});
-const contains = (s: string): Check => holds((b) => (b.includes(s) ? null : `does not mention ${s}`));
+const field = (name: string, want: unknown): Check =>
+  holds((b) => {
+    const got = obj(parse(b))?.[name];
+    return got === want ? null : `${name} is ${JSON.stringify(got)}, want ${JSON.stringify(want)}`;
+  });
+const contains = (s: string): Check =>
+  holds((b) => (b.includes(s) ? null : `does not mention ${s}`));
 // A legitimately empty answer, said out loud: the seed holds none of these, so the list must be there and empty
 // (`null` = the answer itself is the list).
-const none = (name: string | null): Check => holds((b) => {
-  const v = parse(b);
-  const got = name === null ? v : obj(v)?.[name];
-  return Array.isArray(got) && got.length === 0 ? null : `${name ?? 'the answer'} is ${JSON.stringify(got)?.slice(0, 80)}, want [] (none seeded)`;
-});
+const none = (name: string | null): Check =>
+  holds((b) => {
+    const v = parse(b);
+    const got = name === null ? v : obj(v)?.[name];
+    return Array.isArray(got) && got.length === 0
+      ? null
+      : `${name ?? 'the answer'} is ${JSON.stringify(got)?.slice(0, 80)}, want [] (none seeded)`;
+  });
 // The money summary: usd is a seeded currency, and the 30-day window holds this month's 45 seeded charges.
 const usd: Check = holds((b) => {
   const c = obj(parse(b))?.currencies;
-  return Array.isArray(c) && c.includes('usd') ? null : `currencies is ${JSON.stringify(c)}, want the seeded usd`;
+  return Array.isArray(c) && c.includes('usd')
+    ? null
+    : `currencies is ${JSON.stringify(c)}, want the seeded usd`;
 });
 const grossed: Check = holds((b) => {
   const g = obj(obj(parse(b))?.totals)?.gross_cents;
-  return typeof g === 'number' && g > 0 ? null : `totals.gross_cents is ${JSON.stringify(g)}, want the seeded charges`;
+  return typeof g === 'number' && g > 0
+    ? null
+    : `totals.gross_cents is ${JSON.stringify(g)}, want the seeded charges`;
 });
 const PAYOUT_ID = 'po_speedtest0000';
 // Populated answers are read for the seeded values themselves, never a key or a row count alone.
 const list = (v: unknown, name: string | null): unknown[] | string => {
   const got = name === null ? v : obj(v)?.[name];
-  return Array.isArray(got) ? got : `${name ?? 'the answer'} is ${JSON.stringify(got)?.slice(0, 80)}, want a list`;
+  return Array.isArray(got)
+    ? got
+    : `${name ?? 'the answer'} is ${JSON.stringify(got)?.slice(0, 80)}, want a list`;
 };
 // The client's macro target: the seeded 2200 kcal, 160 g protein, 230 g carbs, 70 g fat.
-const seededMacros = (client: string): Check => holds((b) => {
-  const o = obj(parse(b));
-  if (o?.client_id !== client) return `client_id is ${JSON.stringify(o?.client_id)}, want ${client}`;
-  for (const [k, want] of Object.entries(MACROS)) if (o[k] !== want) return `${k} is ${JSON.stringify(o[k])}, want the seeded ${want}`;
-  return null;
-});
+const seededMacros = (client: string): Check =>
+  holds((b) => {
+    const o = obj(parse(b));
+    if (o?.client_id !== client)
+      return `client_id is ${JSON.stringify(o?.client_id)}, want ${client}`;
+    for (const [k, want] of Object.entries(MACROS))
+      if (o[k] !== want) return `${k} is ${JSON.stringify(o[k])}, want the seeded ${want}`;
+    return null;
+  });
 // This week's workouts: the seed schedules one each training day exactly d days before now, done an hour after it
 // for every day before today. Every row must be one of those.
-const seededWeek = (now: Date): Check => holds((b) => {
-  const rows = list(parse(b), 'assignments');
-  if (typeof rows === 'string') return rows;
-  if (rows.length === 0) return 'assignments is empty, want the seeded workouts of this week';
-  for (const r of rows) {
-    const o = obj(r);
-    const at = typeof o?.scheduled_for === 'string' ? Date.parse(o.scheduled_for) : NaN;
-    const d = (now.getTime() - at) / DAY_MS;
-    const done = typeof o?.completed_at === 'string' ? Date.parse(o.completed_at) : o?.completed_at;
-    if (typeof o?.id !== 'string' || !Number.isInteger(d)) return `assignment ${JSON.stringify(r)?.slice(0, 80)} is not a seeded one`;
-    if (d > 0 ? done !== at + 3_600_000 : done !== null) return `assignment ${o.id} completed_at is ${JSON.stringify(o.completed_at)}, not the seeded one`;
-  }
-  return null;
-});
+const seededWeek = (now: Date): Check =>
+  holds((b) => {
+    const rows = list(parse(b), 'assignments');
+    if (typeof rows === 'string') return rows;
+    if (rows.length === 0) return 'assignments is empty, want the seeded workouts of this week';
+    for (const r of rows) {
+      const o = obj(r);
+      const at = typeof o?.scheduled_for === 'string' ? Date.parse(o.scheduled_for) : NaN;
+      const d = (now.getTime() - at) / DAY_MS;
+      const done =
+        typeof o?.completed_at === 'string' ? Date.parse(o.completed_at) : o?.completed_at;
+      if (typeof o?.id !== 'string' || !Number.isInteger(d))
+        return `assignment ${JSON.stringify(r)?.slice(0, 80)} is not a seeded one`;
+      if (d > 0 ? done !== at + 3_600_000 : done !== null)
+        return `assignment ${o.id} completed_at is ${JSON.stringify(o.completed_at)}, not the seeded one`;
+    }
+    return null;
+  });
 // The coach's charges: exactly n, each a seeded purchase, of a seeded client, for the seeded package and price, paid.
-const seededCharges = (n: number): Check => holds((b) => {
-  const rows = list(parse(b), 'charges');
-  if (typeof rows === 'string') return rows;
-  if (rows.length !== n) return `charges has ${rows.length} rows, want ${n}`;
-  for (const r of rows) {
-    const o = obj(r);
-    const client = obj(o?.client)?.id;
-    const seeded = typeof o?.id === 'string' && PURCHASE_IDS.includes(o.id) && typeof client === 'string' && CLIENT_IDS.includes(client) &&
-      obj(o.package)?.name === PACKAGE_NAME && o.amount_cents === PRICE_CENTS && o.state === 'paid';
-    if (!seeded) return `charge ${JSON.stringify(r)?.slice(0, 120)} is not a seeded paid charge`;
-  }
-  return null;
-});
+const seededCharges = (n: number): Check =>
+  holds((b) => {
+    const rows = list(parse(b), 'charges');
+    if (typeof rows === 'string') return rows;
+    if (rows.length !== n) return `charges has ${rows.length} rows, want ${n}`;
+    for (const r of rows) {
+      const o = obj(r);
+      const client = obj(o?.client)?.id;
+      const seeded =
+        typeof o?.id === 'string' &&
+        PURCHASE_IDS.includes(o.id) &&
+        typeof client === 'string' &&
+        CLIENT_IDS.includes(client) &&
+        obj(o.package)?.name === PACKAGE_NAME &&
+        o.amount_cents === PRICE_CENTS &&
+        o.state === 'paid';
+      if (!seeded) return `charge ${JSON.stringify(r)?.slice(0, 120)} is not a seeded paid charge`;
+    }
+    return null;
+  });
 // The coach's package list holds the seeded package, with its price and its 45 subscribed clients.
 const seededPackage: Check = holds((b) => {
   const rows = list(parse(b), 'packages');
   if (typeof rows === 'string') return rows;
   const p = rows.map(obj).find((o) => o?.name === PACKAGE_NAME);
   if (!p) return `packages does not hold ${PACKAGE_NAME}`;
-  return p.coach_id === COACH_ID && p.amount_cents === PRICE_CENTS && p.subscriber_count === CLIENTS ? null
+  return p.coach_id === COACH_ID && p.amount_cents === PRICE_CENTS && p.subscriber_count === CLIENTS
+    ? null
     : `${PACKAGE_NAME} is ${JSON.stringify(p).slice(0, 120)}, want the seeded coach, price and ${CLIENTS} subscribers`;
 });
 // The team list: the seeded coach as head coach, with the 45 seeded clients assigned (no sub-coach is seeded).
@@ -188,7 +224,11 @@ const seededTeam: Check = holds((b) => {
   const rows = list(parse(b), null);
   if (typeof rows === 'string') return rows;
   const head = obj(rows[0]);
-  return rows.length === 1 && head?.id === COACH_ID && head.role === 'head_coach' && head.assigned_clients === CLIENTS ? null
+  return rows.length === 1 &&
+    head?.id === COACH_ID &&
+    head.role === 'head_coach' &&
+    head.assigned_clients === CLIENTS
+    ? null
     : `the team is ${b.slice(0, 120)}, want the seeded head coach alone with ${CLIENTS} clients`;
 });
 const connectReady: Check = both(field('charges_enabled', true), contains('acct_speedtest0000'));
@@ -201,18 +241,28 @@ function reads(now: Date): Read[] {
   const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
   const from = new Date(now.getTime() - 30 * DAY_MS).toISOString();
   const to = now.toISOString();
+  const weekOn = new Date(now.getTime() + 7 * DAY_MS).toISOString();
   const cFrom = new Date(now.getTime() - 60 * DAY_MS).toISOString();
   // The Home's month so far (command-center/coachHomeCopy.ts monthWindow; the CI runner's clock is UTC).
   const mFrom = new Date(now.getFullYear(), now.getMonth(), 1);
   const mcFrom = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const mcTo = new Date(Math.min(mcFrom.getTime() + Math.max(now.getTime() - mFrom.getTime(), 1), mFrom.getTime()));
-  const month = q({ from: mFrom.toISOString(), to, compare_from: mcFrom.toISOString(), compare_to: mcTo.toISOString() });
+  const mcTo = new Date(
+    Math.min(mcFrom.getTime() + Math.max(now.getTime() - mFrom.getTime(), 1), mFrom.getTime()),
+  );
+  const month = q({
+    from: mFrom.toISOString(),
+    to,
+    compare_from: mcFrom.toISOString(),
+    compare_to: mcTo.toISOString(),
+  });
   // Every read each screen and the parts it draws fire when it opens with nothing cached yet, from growth-project-mobile
   // main c26d4dab (no read on these six screens changed since 53d4354b). A warm open fires a subset: a cached query or
   // a loaded roster is not read again. Since the round-2 lens read c26961a3 the client file draws the nudge gate,
   // client-detail/useNudgeGate.ts, which reads the unread counts and the blocks on open, and the app shell's AI-consent
   // read is gone. The one extra row, not an opening read on the default tab, is the client file's 90-day timeline (its
   // Timeline and Weekly tabs), the heaviest read.
+  // One read on one line: coach-busy-reads.coverage.spec.ts reads this list as text.
+  // prettier-ignore
   return [
     // Needs you, the coach Home (home-v11/useCoachHomeV11.ts: the overview, the roster and unread counts, the blocks,
     // command-center/coachHomeSources.ts month so far, payouts, ltv and at-risk, hooks/usePendingAiDrafts.ts,
@@ -284,82 +334,297 @@ function reads(now: Date): Read[] {
     { screen: 'Calendar', path: '/scheduling/sessions?limit=50&status=requested', check: someClient },
     { screen: 'Calendar', path: '/scheduling/sessions?limit=50&status=scheduled%2Cpending_provider', check: someClient },
     { screen: 'Calendar', path: '/scheduling/sessions?limit=20&scope=past&status=scheduled', check: someClient },
+    { screen: 'Calendar', path: `/scheduling/coach/calendar?${q({ from: to, to: weekOn })}`, check: someClient },
   ];
 }
 
 // ─── The 45 x 90 world ──────────────────────────────────────────────────────
-type Db = Record<string, { createMany: (a: { data: unknown[] }) => Promise<unknown>; create: (a: { data: unknown }) => Promise<unknown> }>;
+type Db = Record<
+  string,
+  {
+    createMany: (a: { data: unknown[] }) => Promise<unknown>;
+    create: (a: { data: unknown }) => Promise<unknown>;
+  }
+>;
 
 async function many(db: Db, model: string, rows: unknown[]): Promise<number> {
-  for (let i = 0; i < rows.length; i += 1000) await db[model].createMany({ data: rows.slice(i, i + 1000) });
+  for (let i = 0; i < rows.length; i += 1000)
+    await db[model].createMany({ data: rows.slice(i, i + 1000) });
   return rows.length;
 }
 
 async function seed(db: Db, now: Date): Promise<Record<string, number>> {
-  const day = (d: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - d * DAY_MS);
+  const day = (d: number) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - d * DAY_MS);
   const at = (d: number, h: number) => new Date(now.getTime() - d * DAY_MS - h * 3_600_000);
   const created = new Date(now.getTime() - (DAYS + 5) * DAY_MS);
   const dob = new Date('1990-06-15T00:00:00Z');
 
-  await db.user.create({ data: { id: COACH_ID, supabase_id: COACH_SUB, email: 'speed-coach@example.test', name: 'Speed Coach', role: 'coach', created_at: created } });
+  await db.user.create({
+    data: {
+      id: COACH_ID,
+      supabase_id: COACH_SUB,
+      email: 'speed-coach@example.test',
+      name: 'Speed Coach',
+      role: 'coach',
+      created_at: created,
+    },
+  });
   const counts: Record<string, number> = {};
-  counts.clients = await many(db, 'user', CLIENT_IDS.map((id, i) => ({
-    id, supabase_id: `speed-client-${i}`, email: `speed-client-${i}@example.test`, name: `Client ${pad(i + 1, 2)}`, role: 'student', coach_id: COACH_ID, created_at: created,
-  })));
-  await many(db, 'userProfile', [COACH_ID, ...CLIENT_IDS].map((user_id) => ({ user_id, date_of_birth: dob })));
-  const food = (await db.foodItem.create({ data: { name: FOOD_NAME, serving_description: '1 bowl', serving_size_grams: 80, calories: 300, protein_g: 10, carbs_g: 54, fat_g: 6 } })) as { id: string };
+  counts.clients = await many(
+    db,
+    'user',
+    CLIENT_IDS.map((id, i) => ({
+      id,
+      supabase_id: `speed-client-${i}`,
+      email: `speed-client-${i}@example.test`,
+      name: `Client ${pad(i + 1, 2)}`,
+      role: 'student',
+      coach_id: COACH_ID,
+      created_at: created,
+    })),
+  );
+  await many(
+    db,
+    'userProfile',
+    [COACH_ID, ...CLIENT_IDS].map((user_id) => ({ user_id, date_of_birth: dob })),
+  );
+  const food = (await db.foodItem.create({
+    data: {
+      name: FOOD_NAME,
+      serving_description: '1 bowl',
+      serving_size_grams: 80,
+      calories: 300,
+      protein_g: 10,
+      carbs_g: 54,
+      fat_g: 6,
+    },
+  })) as { id: string };
 
   const meals = ['breakfast', 'lunch', 'dinner'] as const;
   // The coach's program: a strength day assigned on each training day, 90 days back to a week ahead.
-  const plan = (await db.workoutPlan.create({ data: { coach_id: COACH_ID, name: 'Full body', type: 'strength' } })) as { id: string };
-  const rows: Record<string, unknown[]> = { loggedFoodEntry: [], waterLog: [], weightLog: [], workoutSession: [], checkIn: [], coachMessage: [], clientSignal: [], coachingSession: [], clientWorkoutAssignment: [], macroTarget: [], notification: [] };
+  const plan = (await db.workoutPlan.create({
+    data: { coach_id: COACH_ID, name: 'Full body', type: 'strength' },
+  })) as { id: string };
+  const rows: Record<string, unknown[]> = {
+    loggedFoodEntry: [],
+    waterLog: [],
+    weightLog: [],
+    workoutSession: [],
+    checkIn: [],
+    coachMessage: [],
+    clientSignal: [],
+    coachingSession: [],
+    clientWorkoutAssignment: [],
+    macroTarget: [],
+    notification: [],
+  };
   CLIENT_IDS.forEach((uid, c) => {
     // One unread in-app note per client in the coach's bell (no link, so the inbox keeps it).
-    rows.notification.push({ user_id: COACH_ID, kind: 'message_received', body: `New message from client ${c + 1}`, channel: 'inapp', created_at: at(0, 9) });
-    rows.macroTarget.push({ client_id: uid, coach_id: COACH_ID, ...MACROS, effective_from: created, created_at: created });
+    rows.notification.push({
+      user_id: COACH_ID,
+      kind: 'message_received',
+      body: `New message from client ${c + 1}`,
+      channel: 'inapp',
+      created_at: at(0, 9),
+    });
+    rows.macroTarget.push({
+      client_id: uid,
+      coach_id: COACH_ID,
+      ...MACROS,
+      effective_from: created,
+      created_at: created,
+    });
     for (let d = -7; d < DAYS; d++)
       if (((d % 7) + 7) % 7 !== 6)
-        rows.clientWorkoutAssignment.push({ workout_plan_id: plan.id, client_id: uid, assigned_by_coach_id: COACH_ID, scheduled_for: at(d, 0), completed_at: d > 0 ? at(d, -1) : null });
+        rows.clientWorkoutAssignment.push({
+          workout_plan_id: plan.id,
+          client_id: uid,
+          assigned_by_coach_id: COACH_ID,
+          scheduled_for: at(d, 0),
+          completed_at: d > 0 ? at(d, -1) : null,
+        });
     for (let d = 0; d < DAYS; d++) {
-      meals.forEach((meal_type, m) => rows.loggedFoodEntry.push({ user_id: uid, date: day(d), meal_type, food_item_id: food.id, quantity_multiplier: 1, logged_at: at(d, 12 - m * 4) }));
-      for (let w = 0; w < 4; w++) rows.waterLog.push({ user_id: uid, amount_ml: 500, logged_at: at(d, 14 - w * 3), created_at: at(d, 14 - w * 3) });
-      rows.weightLog.push({ user_id: uid, date: day(d), weight_lbs: 180 - d * 0.05 + (c % 7), logged_at: at(d, 14) });
-      if (d % 7 !== 6) rows.workoutSession.push({ user_id: uid, date: day(d), workout_name: 'Full body', workout_type: 'strength', duration_minutes: 50, created_at: at(d, 10) });
-      rows.checkIn.push({ user_id: uid, coach_id: COACH_ID, date: day(d), mood: 4, energy: 4, soreness: 2, sleep_hours: 7.5, logged_at: at(d, 15), reviewed_by_coach: d > 2, coach_reviewed_at: d > 2 ? at(d, 2) : null });
-      rows.coachMessage.push({ coach_id: COACH_ID, client_id: uid, sender_id: uid, body: `Day ${d} update from client ${c + 1}`, created_at: at(d, 9), read_at: d === 0 ? null : at(d, 8) });
-      rows.coachMessage.push({ coach_id: COACH_ID, client_id: uid, sender_id: COACH_ID, body: `Nice work on day ${d}`, created_at: at(d, 7), read_at: d === 0 ? null : at(d, 6) });
-      for (const signal_type of ['meal_logged', 'meal_logged', 'meal_logged', 'weight_logged', 'checkin_streak', 'message_sent'])
+      meals.forEach((meal_type, m) =>
+        rows.loggedFoodEntry.push({
+          user_id: uid,
+          date: day(d),
+          meal_type,
+          food_item_id: food.id,
+          quantity_multiplier: 1,
+          logged_at: at(d, 12 - m * 4),
+        }),
+      );
+      for (let w = 0; w < 4; w++)
+        rows.waterLog.push({
+          user_id: uid,
+          amount_ml: 500,
+          logged_at: at(d, 14 - w * 3),
+          created_at: at(d, 14 - w * 3),
+        });
+      rows.weightLog.push({
+        user_id: uid,
+        date: day(d),
+        weight_lbs: 180 - d * 0.05 + (c % 7),
+        logged_at: at(d, 14),
+      });
+      if (d % 7 !== 6)
+        rows.workoutSession.push({
+          user_id: uid,
+          date: day(d),
+          workout_name: 'Full body',
+          workout_type: 'strength',
+          duration_minutes: 50,
+          created_at: at(d, 10),
+        });
+      rows.checkIn.push({
+        user_id: uid,
+        coach_id: COACH_ID,
+        date: day(d),
+        mood: 4,
+        energy: 4,
+        soreness: 2,
+        sleep_hours: 7.5,
+        logged_at: at(d, 15),
+        reviewed_by_coach: d > 2,
+        coach_reviewed_at: d > 2 ? at(d, 2) : null,
+      });
+      rows.coachMessage.push({
+        coach_id: COACH_ID,
+        client_id: uid,
+        sender_id: uid,
+        body: `Day ${d} update from client ${c + 1}`,
+        created_at: at(d, 9),
+        read_at: d === 0 ? null : at(d, 8),
+      });
+      rows.coachMessage.push({
+        coach_id: COACH_ID,
+        client_id: uid,
+        sender_id: COACH_ID,
+        body: `Nice work on day ${d}`,
+        created_at: at(d, 7),
+        read_at: d === 0 ? null : at(d, 6),
+      });
+      for (const signal_type of [
+        'meal_logged',
+        'meal_logged',
+        'meal_logged',
+        'weight_logged',
+        'checkin_streak',
+        'message_sent',
+      ])
         rows.clientSignal.push({ user_id: uid, signal_type, value: 1, recorded_at: at(d, 11) });
-      if (d % 7 !== 6) rows.clientSignal.push({ user_id: uid, signal_type: 'workout_logged', value: 4000, recorded_at: at(d, 10) });
+      if (d % 7 !== 6)
+        rows.clientSignal.push({
+          user_id: uid,
+          signal_type: 'workout_logged',
+          value: 4000,
+          recorded_at: at(d, 10),
+        });
     }
     // One call a week for 13 weeks behind, plus this week's: one confirmed, one requested.
     for (let wk = 1; wk <= 13; wk++) {
       const start = new Date(now.getTime() - wk * 7 * DAY_MS + c * 3_600_000);
-      rows.coachingSession.push({ coach_id: COACH_ID, client_id: uid, status: 'scheduled', start_at: start, end_at: new Date(start.getTime() + 1_800_000), title: 'Weekly call', approved_at: start });
+      rows.coachingSession.push({
+        coach_id: COACH_ID,
+        client_id: uid,
+        status: 'scheduled',
+        start_at: start,
+        end_at: new Date(start.getTime() + 1_800_000),
+        title: 'Weekly call',
+        approved_at: start,
+      });
     }
     // One coach cannot hold two live calls at once (CoachingSession_no_overlapping_active_booking): an hour apart.
     const soon = new Date(now.getTime() + DAY_MS + c * 3_600_000);
-    rows.coachingSession.push({ coach_id: COACH_ID, client_id: uid, status: 'scheduled', start_at: soon, end_at: new Date(soon.getTime() + 1_800_000), title: 'Weekly call', approved_at: now });
+    rows.coachingSession.push({
+      coach_id: COACH_ID,
+      client_id: uid,
+      status: 'scheduled',
+      start_at: soon,
+      end_at: new Date(soon.getTime() + 1_800_000),
+      title: 'Weekly call',
+      approved_at: now,
+    });
     const asked = new Date(now.getTime() + 3 * DAY_MS + c * 3_600_000);
-    rows.coachingSession.push({ coach_id: COACH_ID, client_id: uid, status: 'requested', start_at: asked, end_at: new Date(asked.getTime() + 1_800_000), title: 'Extra call', request_expires_at: new Date(now.getTime() + 2 * DAY_MS) });
+    rows.coachingSession.push({
+      coach_id: COACH_ID,
+      client_id: uid,
+      status: 'requested',
+      start_at: asked,
+      end_at: new Date(asked.getTime() + 1_800_000),
+      title: 'Extra call',
+      request_expires_at: new Date(now.getTime() + 2 * DAY_MS),
+    });
   });
   for (const [model, list] of Object.entries(rows)) counts[model] = await many(db, model, list);
 
   // Money: one monthly plan per client, three paid months each, on a Connect account.
-  await db.connectAccount.create({ data: { coach_user_id: COACH_ID, stripe_account_id: 'acct_speedtest0000', charges_enabled: true, payouts_enabled: true, details_submitted: true } });
+  await db.connectAccount.create({
+    data: {
+      coach_user_id: COACH_ID,
+      stripe_account_id: 'acct_speedtest0000',
+      charges_enabled: true,
+      payouts_enabled: true,
+      details_submitted: true,
+    },
+  });
   // The last payout, saved the way the Stripe sync mirrors it: what payouts answer with no Stripe key.
-  await db.payoutSnapshot.create({ data: { coach_user_id: COACH_ID, stripe_account_id: 'acct_speedtest0000', charges_enabled: true, payouts_enabled: true, last_payout_stripe_id: PAYOUT_ID, last_payout_amount_cents: 810000, last_payout_status: 'paid', last_payout_arrival_at: at(2, 0) } });
-  const pkg = (await db.coachPackage.create({ data: { coach_id: COACH_ID, name: PACKAGE_NAME, amount_cents: PRICE_CENTS, billing_type: 'recurring', interval: 'month' } })) as { id: string };
+  await db.payoutSnapshot.create({
+    data: {
+      coach_user_id: COACH_ID,
+      stripe_account_id: 'acct_speedtest0000',
+      charges_enabled: true,
+      payouts_enabled: true,
+      last_payout_stripe_id: PAYOUT_ID,
+      last_payout_amount_cents: 810000,
+      last_payout_status: 'paid',
+      last_payout_arrival_at: at(2, 0),
+    },
+  });
+  const pkg = (await db.coachPackage.create({
+    data: {
+      coach_id: COACH_ID,
+      name: PACKAGE_NAME,
+      amount_cents: PRICE_CENTS,
+      billing_type: 'recurring',
+      interval: 'month',
+    },
+  })) as { id: string };
   const purchases = CLIENT_IDS.map((uid, c) => ({
-    id: purchaseId(c), client_user_id: uid, coach_user_id: COACH_ID, package_id: pkg.id, amount_cents: PRICE_CENTS, billing_type: 'recurring',
-    stripe_checkout_session_id: `cs_speed_${c}`, stripe_subscription_id: `sub_speed_${c}`, status: 'active', entitlement_active: true,
-    current_period_end: new Date(now.getTime() + (c % 30) * DAY_MS), idempotency_key: `speed-purchase-${c}`, created_at: at(88, c % 24),
+    id: purchaseId(c),
+    client_user_id: uid,
+    coach_user_id: COACH_ID,
+    package_id: pkg.id,
+    amount_cents: PRICE_CENTS,
+    billing_type: 'recurring',
+    stripe_checkout_session_id: `cs_speed_${c}`,
+    stripe_subscription_id: `sub_speed_${c}`,
+    status: 'active',
+    entitlement_active: true,
+    current_period_end: new Date(now.getTime() + (c % 30) * DAY_MS),
+    idempotency_key: `speed-purchase-${c}`,
+    created_at: at(88, c % 24),
   }));
   counts.clientPurchase = await many(db, 'clientPurchase', purchases);
-  counts.splitLedgerEntry = await many(db, 'splitLedgerEntry', purchases.flatMap((p, c) => [0, 30, 60].map((d) => ({
-    purchase_id: p.id, kind: 'destination', payee_user_id: COACH_ID, payee_stripe_account_id: 'acct_speedtest0000', amount_cents: 18000, status: 'posted',
-    stripe_charge_id: `ch_speed_${c}_${d}`, idempotency_key: `speed-ledger-${c}-${d}`, posted_at: at(d + 1, c % 24), created_at: at(d + 1, c % 24),
-  }))));
+  counts.splitLedgerEntry = await many(
+    db,
+    'splitLedgerEntry',
+    purchases.flatMap((p, c) =>
+      [0, 30, 60].map((d) => ({
+        purchase_id: p.id,
+        kind: 'destination',
+        payee_user_id: COACH_ID,
+        payee_stripe_account_id: 'acct_speedtest0000',
+        amount_cents: 18000,
+        status: 'posted',
+        stripe_charge_id: `ch_speed_${c}_${d}`,
+        idempotency_key: `speed-ledger-${c}-${d}`,
+        posted_at: at(d + 1, c % 24),
+        created_at: at(d + 1, c % 24),
+      })),
+    ),
+  );
   return counts;
 }
 
@@ -408,7 +673,9 @@ const median = (xs: number[]) => {
     const { ThrottlerExceptionFilter } = require('../../src/filters/throttler-exception.filter');
     const { CacheControlInterceptor } = require('../../src/common/cache-control.interceptor');
     const { MetricsService } = require('../../src/observability/metrics.service');
-    const { featureFlagNotFoundMiddleware } = require('../../src/common/feature-flag/feature-flag-not-found.middleware');
+    const {
+      featureFlagNotFoundMiddleware,
+    } = require('../../src/common/feature-flag/feature-flag-not-found.middleware');
 
     const verify = async (token: string) => {
       if (token !== TOKEN) throw new Error('unknown speed-test token');
@@ -422,8 +689,13 @@ const median = (xs: number[]) => {
     // helmet response headers (headers only; no read depends on them).
     app = ref.createNestApplication({ rawBody: true, logger: ['error'] });
     app.use(featureFlagNotFoundMiddleware);
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-    app.useGlobalFilters(new HttpExceptionFilter(), new ThrottlerExceptionFilter(app.get(MetricsService, { strict: false })));
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    app.useGlobalFilters(
+      new HttpExceptionFilter(),
+      new ThrottlerExceptionFilter(app.get(MetricsService, { strict: false })),
+    );
     app.useGlobalInterceptors(new CacheControlInterceptor());
     app.setGlobalPrefix('api');
     await app.init();
@@ -433,7 +705,9 @@ const median = (xs: number[]) => {
     jobs.getIntervals().forEach((name: string) => jobs.deleteInterval(name));
     jobs.getTimeouts().forEach((name: string) => jobs.deleteTimeout(name));
 
-    const db = app.get(PrismaService) as unknown as Db & { $executeRawUnsafe: (sql: string) => Promise<unknown> };
+    const db = app.get(PrismaService) as unknown as Db & {
+      $executeRawUnsafe: (sql: string) => Promise<unknown>;
+    };
     counts = await seed(db, now);
     await db.$executeRawUnsafe('ANALYZE');
     await app.listen(0, '127.0.0.1');
@@ -456,25 +730,40 @@ const median = (xs: number[]) => {
         last = await call();
         times.push(last.ms);
         if (problem) continue;
-        if (last.status !== 200) problem = `timed call ${i + 1} answered ${last.status}: ${last.body.slice(0, 200)}`;
+        if (last.status !== 200)
+          problem = `timed call ${i + 1} answered ${last.status}: ${last.body.slice(0, 200)}`;
         else {
           const bad = r.check(last.body);
           if (bad) problem = `timed call ${i + 1} ${bad}`;
         }
       }
-      results.push({ ...r, status: last.status, bytes: Buffer.byteLength(last.body), median: median(times), worst: Math.max(...times), warmWorst: Math.max(...warm), problem });
+      results.push({
+        ...r,
+        status: last.status,
+        bytes: Buffer.byteLength(last.body),
+        median: median(times),
+        worst: Math.max(...times),
+        warmWorst: Math.max(...warm),
+        problem,
+      });
     }
 
     const lines = [
       `Coach busy reads, 1 coach x ${CLIENTS} clients x ${DAYS} days, real Postgres; budget ${BUDGET_MS} ms for the median and the worst of ${TIMED} timed calls, after ${WARMUP} warm-up call.`,
-      `Seeded rows: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}.`,
+      `Seeded rows: ${Object.entries(counts)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(', ')}.`,
       '',
       '| Screen | Read (GET /api...) | Status | Bytes | Median ms | Worst ms | Warm-up ms | Result |',
       '|---|---|---|---|---|---|---|---|',
-      ...results.map((x) => `| ${x.screen} | ${x.path.replace(clientId(0), ':id').replace(/\?from=.*$/, '?from=..&to=..&compare_from=..&compare_to=..')} | ${x.status} | ${x.bytes} | ${x.median.toFixed(1)} | ${x.worst.toFixed(1)} | ${x.warmWorst.toFixed(1)} | ${x.problem ? `FAIL: ${x.problem}` : x.median > BUDGET_MS || x.worst > BUDGET_MS ? 'FAIL: over budget' : 'ok'} |`),
+      ...results.map(
+        (x) =>
+          `| ${x.screen} | ${x.path.replace(clientId(0), ':id').replace(/\?from=.*$/, '?from=..&to=..&compare_from=..&compare_to=..')} | ${x.status} | ${x.bytes} | ${x.median.toFixed(1)} | ${x.worst.toFixed(1)} | ${x.warmWorst.toFixed(1)} | ${x.problem ? `FAIL: ${x.problem}` : x.median > BUDGET_MS || x.worst > BUDGET_MS ? 'FAIL: over budget' : 'ok'} |`,
+      ),
     ];
     console.log(lines.join('\n'));
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
   }, 600_000);
 
   afterAll(async () => {
@@ -495,16 +784,25 @@ const median = (xs: number[]) => {
   });
 
   it('times every read of the six screens', () => {
-    expect(new Set(results.map((r) => r.screen))).toEqual(new Set(['Needs you', 'Client list', 'Inbox', 'Client file', 'Money', 'Calendar']));
+    expect(new Set(results.map((r) => r.screen))).toEqual(
+      new Set(['Needs you', 'Client list', 'Inbox', 'Client file', 'Money', 'Calendar']),
+    );
     expect(results).toHaveLength(reads(now).length);
   });
 
   it('every read answers 200 with the seeded data in it', () => {
-    expect(results.filter((r) => r.problem).map((r) => `${r.screen} ${r.path}: ${r.problem}`)).toEqual([]);
+    expect(
+      results.filter((r) => r.problem).map((r) => `${r.screen} ${r.path}: ${r.problem}`),
+    ).toEqual([]);
   });
 
   it(`every read's median and worst timed call are within ${BUDGET_MS} ms`, () => {
     const slow = results.filter((r) => r.median > BUDGET_MS || r.worst > BUDGET_MS);
-    expect(slow.map((r) => `${r.screen} ${r.path}: median ${r.median.toFixed(1)} ms, worst ${r.worst.toFixed(1)} ms`)).toEqual([]);
+    expect(
+      slow.map(
+        (r) =>
+          `${r.screen} ${r.path}: median ${r.median.toFixed(1)} ms, worst ${r.worst.toFixed(1)} ms`,
+      ),
+    ).toEqual([]);
   });
 });
