@@ -50,8 +50,8 @@ export class PlanDaysService {
 
   /**
    * The Monday-to-Sunday week that holds `day` (none: today), in the zone getClientWeek finds, each day by the rule of
-   * plannedDay: so the read takes a day more on both sides. An unknown client (404) and one the caller does not coach
-   * now (403) are refused before anything else is read.
+   * plannedDay: a plain Monday can stand before the client's own midnight, so the read starts a day early. An unknown
+   * client (404) and one the caller does not coach now (403) are refused before anything else is read.
    */
   async readWeek(
     caller: { id: string; role: string },
@@ -76,10 +76,7 @@ export class PlanDaysService {
     const [y, m, d] = (day ?? today).split('-').map(Number);
     const week = clientWeek(zonedWallTimeToUtc(y, m, d, 12, 0, zone), zone);
     const nextMonday = dayOf(week.to);
-    const around = {
-      gte: new Date(week.from.getTime() - DAY_MS),
-      lt: new Date(week.to.getTime() + DAY_MS),
-    };
+    const around = { gte: new Date(week.from.getTime() - DAY_MS), lt: week.to };
     const rows = await this.prisma.clientWorkoutAssignment.findMany({
       where: { client_id: clientId, scheduled_for: around },
       select: WEEK_DAY,

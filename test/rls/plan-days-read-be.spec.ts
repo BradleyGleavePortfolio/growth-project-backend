@@ -323,7 +323,9 @@ const shown = (order: number, id: string, over: object = {}) =>
     it('the week the clock changes ends at its own midnight, 25 hours into the Sunday', async () => {
       const A = await person(K);
       for (const at of ['2026-11-02T07:59:00Z', '2026-11-02T08:01:00Z']) await planned(A, at);
-      expect(await get(K, A, '2026-11-01')).toMatchObject({ week_start: '2026-10-26' });
+      expect(await get(K, A, '2026-11-01')).toMatchObject({
+        ...{ week_start: '2026-10-26', today: '2026-10-14' },
+      });
       expect(await dates(A, '2026-10-27')).toEqual(['2026-11-01']);
     });
 
@@ -333,14 +335,17 @@ const shown = (order: number, id: string, over: object = {}) =>
       await planned(A, '2026-10-15', { completed_at: new Date() });
       await planned(A, '2026-10-15', { skipped_at: new Date() });
       await planned(A, '2026-10-14T06:59:00Z'); // 23:59 yesterday in Los Angeles
+      const early = await planned(A, '2026-10-14T08:00:00Z'); // 01:00 today, before the clock of this test
       const late = await planned(A, '2026-10-16T06:00:00Z'); // 23:00 on the 15th in Los Angeles
       const next = await planned(A, '2026-10-16');
+      expect((await dates(A)).map((d) => d.slice(8)).join(' ')).toBe('12 13 14 14 15 15 15 16');
       const read = await get(K, A, '2026-11-20');
       const own = { program_id: null, program_day: null, keys: [SQUAT, PUSH] };
       const today = { id: expect.any(String), day: '2026-10-14', program_id, program_day: 3 };
       expect([read.days, read.ahead_complete]).toEqual([[], true]);
       expect(read.ahead).toEqual([
         { ...today, keys: [SQUAT, PUSH] },
+        { id: early, day: '2026-10-14', ...own },
         { id: late, day: '2026-10-15', ...own },
         { id: next, day: '2026-10-16', ...own },
       ]);
@@ -354,9 +359,9 @@ const shown = (order: number, id: string, over: object = {}) =>
         await prisma.$transaction((tx) => builder.writePlanAssignmentsInTx(tx, K, A, plans, start));
         return get(K, A);
       };
-      const full = await more(0, 197);
+      const full = await more(0, 196);
       expect([full.ahead.length, full.ahead_complete]).toEqual([200, true]);
-      const over = await more(197, 198);
+      const over = await more(196, 198);
       expect([over.ahead.length, over.ahead_complete]).toEqual([200, false]);
       expect(over.ahead).toEqual(full.ahead);
     });
@@ -378,7 +383,8 @@ const shown = (order: number, id: string, over: object = {}) =>
         1, 1, 0,
       ]);
       const no = [said(T, A), said(F, A), said(O, A), said(W, A, 'owner'), said(A, A, 'student')];
-      expect(await Promise.all(no)).toEqual([403, 403, 403, 403, 403]);
+      no.push(said(K, A, 'student')); // the client's coach, but the login is no coach's any more
+      expect(await Promise.all(no)).toEqual([403, 403, 403, 403, 403, 403]);
       expect(await said(K, randomUUID())).toBe(404);
 
       const where = { action: 'coach.viewed_client_data', target_user_id: { in: [A, mine] } };
