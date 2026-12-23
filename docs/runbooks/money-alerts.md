@@ -29,51 +29,51 @@ Search again after 30 minutes. Still nothing: send the id to engineering and ask
 
 ## A client paid twice
 
-Code `ONE_TIME_PAID_TWICE`. A client paid twice for the same one-time package, on two phones or in the app and on the
-web. Give back one payment, never both. One person does all the steps, and nobody else refunds.
+Code `ONE_TIME_PAID_TWICE`. A client paid twice for the same one-time package. Give back one payment, never both. One
+person does all the steps, and nobody else refunds.
 
 - `purchase_id`: the payment to keep.
 - `paid_twice_id`: the payment to give back.
 - `paid_twice_kind`: `purchase` is a sale in the app or on Stripe's checkout page, `web_checkout` is the web pay page.
 
-1. Open both payments in the Stripe Dashboard. **Stop if either of the two is already refunded in full, has a refund in
-   progress, or has a dispute.** One payment may already be on its way back, and a second one ends access.
+1. Open both payments in the Stripe Dashboard, as above. **Stop if either of the two is already refunded in full, has a
+   refund in progress, or has a dispute.** A second one back ends access.
    - **Refunded in full:** press nothing more, unless it was refunded for another alert (step 3, last line).
-   - **A refund in progress:** it can stay so for days, and it can fail. Press nothing more, and look again until it has
+   - **A refund in progress:** it can take days, and it can fail. Press nothing more, and look again until it has
      arrived. If it failed, it does not count: start again at step 1.
    - **A dispute or an inquiry:** go to the end of this part.
-   - **Both refunded or in progress:** tell engineering at once, with both ids.
+   - **Both refunded or in progress, or access off with no dispute:** tell engineering at once, with both ids.
 2. Open the client's **Payments** in the app. **Stop if fewer than two payments of this package have a Refund button.**
    Press nothing and ask engineering. On a team, only the head coach can press Refund. Not your client? In the
-   Dashboard, a payment made in the app names the client, and its transfer names the coach's account. Ask that coach, or
-   on a team the head coach, to look and not to press Refund.
+   Dashboard, an app payment names the client, and its transfer the coach's account. Ask that coach, or on a team the
+   head coach, to look and not to press Refund.
 3. Look at both payments again just before you press. Then refund one in full:
    - **A part of one was already given back:** refund the rest of that same one. The app says "Refunding the rest".
    - **One alert, and both cost the same: either one may go back.** In the app, press **Refund** beside one of the two.
      The button says "and end access". That is about this purchase only: the other one keeps the client in.
    - **They cost different amounts, or it is not your client:** refund `paid_twice_id` in the Dashboard.
-   - **More than one alert for this client and package, whatever `purchase_id` they carry:** do the steps for each. In
-     the Dashboard, give back exactly each `paid_twice_id`. A refund made for the other alert is no reason to stop.
-4. Tell the client that one payment is on its way back.
-5. Check both again, in the Dashboard too. The kept one reads "Paid once. Nothing more is charged." and the other one
-   "Refunded in full, so access to this plan has ended." While it says "refund in progress", go by step 1. The client's
-   **Payments** page does not show a dispute; the coach's Money page and Needs attention do. Both went back? Tell
-   engineering at once.
+   - **More than one alert for this client and package, whatever `purchase_id` they carry:** one refund for each alert:
+     one payment always stays. In the Dashboard, give back exactly each `paid_twice_id`. A refund made for the other
+     alert is no reason to stop.
+4. Tell the client that one payment is on its way back. Check both again, in the Dashboard too. The kept one reads "Paid
+   once. Nothing more is charged." and the other one "Refunded in full, so access to this plan has ended." While it says
+   "refund in progress", go by step 1. The client's **Payments** page does not show a dispute; the coach's Money page
+   and Needs attention do. Both went back, and neither one for another alert? Tell engineering at once.
 
 **One of the two has a dispute.** An inquiry counts too: that is a question from the bank, before any money is taken.
-The client is right: one payment was too many. One goes back, never both. Take the first line that fits:
+One goes back, never both. Take the first line that fits:
 
 - **You already won the dispute:** it is over and does not count. No other reason to stop in step 1? Go on with step 2.
-- **Either one was refunded, or its refund is in progress:** do not accept it and refund nothing. That refund is your
-  proof: go straight to [Answer the bank](answer-a-dispute.md#5-answer-the-bank). If the other one was refunded in full,
-  access is off until the bank agrees with you. Still off then? Tell engineering.
+- **Either one was refunded, or its refund is in progress:** do not accept it and refund nothing. That refund is part of
+  your proof. [Answer the bank](answer-a-dispute.md#5-answer-the-bank) once, with the coach's proof too (section 4
+  there). Access can be off until the bank agrees. Still off then, or the bank did not agree? Tell engineering.
 - **Both have one, or one was lost before:** accept only one of them, ever, and answer the other one. A lost one counts
   as accepted: nothing more goes back. Of two inquiries, refund only one. While the bank looks at the other one, access
   is off, as in the line above. Both lost? Tell engineering at once.
 - **An inquiry, no refund of either one, not even in progress, and no dispute on the other one:** in the Dashboard,
-  refund that payment in full, and nothing else. Then say so in your answer to the bank.
-- **A dispute, no refund of either one, not even in progress, and no dispute on the other one:** open the dispute in the
-  Dashboard and choose **Accept dispute**. It cannot be undone. Do not refund the other one.
+  refund that payment in full, and nothing else. Say so in your answer to the bank. Access still off? Tell engineering.
+- **A dispute, no refund of either one, not even in progress, and no dispute on the other one:** open it in Stripe and
+  choose **Accept dispute**. It cannot be undone. Do not refund the other one. Access still off? Tell engineering.
 
 ## A refund still owes the head coach's share
 

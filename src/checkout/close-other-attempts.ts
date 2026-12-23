@@ -1,5 +1,5 @@
 import type { Logger } from '@nestjs/common';
-import type { ClientPurchase } from '@prisma/client';
+import type { ClientPurchase, Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/node';
 import {
   StripeConnectApiError,
@@ -124,17 +124,30 @@ async function endAtStripe(
   }
 }
 
-/** The paid purchase as an attempt: a web purchase is started by its web checkout row. */
-async function startOf(
-  prisma: PrismaService,
-  paid: ClientPurchase,
-): Promise<{ id: string; kind: PaymentKind; created_at: Date }> {
+/** How the paid purchase was started. `web_email` is set only when that was the web form. */
+interface Start {
+  id: string;
+  kind: PaymentKind;
+  created_at: Date;
+  web_email?: string;
+}
+
+/**
+ * The paid purchase as an attempt: a web purchase is started by its web checkout row. Our server
+ * writes the link itself: the conversion copies the row's PaymentIntent id (unique there) onto the
+ * purchase, under a `guest_pi_` mark that no other path writes, in the transaction that makes the
+ * account and marks the row converted. Without that row the purchase did not come from the web form.
+ */
+async function startOf(prisma: PrismaService, paid: ClientPurchase): Promise<Start> {
   if (paid.stripe_checkout_session_id.startsWith('guest_pi_') && paid.stripe_payment_intent_id) {
     const web = await prisma.guestCheckout.findUnique({
       where: { stripe_payment_intent_id: paid.stripe_payment_intent_id },
-      select: { id: true, created_at: true },
+      select: { id: true, created_at: true, guest_email: true },
     });
-    if (web) return { ...web, kind: 'web_checkout' };
+    if (web) {
+      const { id, created_at, guest_email } = web;
+      return { id, created_at, kind: 'web_checkout', web_email: guest_email };
+    }
   }
   return { id: paid.id, kind: 'purchase', created_at: paid.created_at };
 }
@@ -169,9 +182,9 @@ async function reportPaidTwice(
 async function reportOverlappingPayments(
   deps: Deps,
   paid: ClientPurchase,
+  start: Start,
   recordedAt: Date,
 ): Promise<void> {
-  const start = await startOf(deps.prisma, paid);
   const others = await deps.prisma.purchaseFanout.findMany({
     where: {
       created_at: { gt: start.created_at },
@@ -240,28 +253,38 @@ async function openPurchases(
 }
 
 /**
- * The web pay page. Its row names an email, not a client: only a row with this client's email,
- * started when the account already existed, is theirs (the page asks for a code from the account's
- * email first). A closed row's key is spent, as after any failed web payment.
+ * The web pay page. Its row names an email, not a client. A row with this client's email is theirs
+ * when it was started after the account existed: the page asks for a code from that email first.
+ * PAY-ONCE-3-BE: an older row is unproven, somebody may have typed another person's email, so a
+ * payment in the app leaves it open. But when the paid purchase came from the web form itself, that
+ * payment often made the account, and the form sent twice is older: then every open row with the
+ * email of the paid form closes. A closed row's key is spent, as after any failed web payment.
  */
 async function openWebPayments(
   prisma: PrismaService,
   paid: ClientPurchase,
+  { web_email }: Start,
   recordedAt: Date,
 ): Promise<Attempt[]> {
   const client = await prisma.user.findUnique({
     where: { id: paid.client_user_id },
     select: { email: true, created_at: true },
   });
-  if (!client?.email) return [];
+  const theirs: Prisma.GuestCheckoutWhereInput[] = [];
+  if (client?.email) {
+    const guest_email = client.email.toLowerCase().trim();
+    theirs.push({ guest_email, created_at: { gt: client.created_at } });
+  }
+  if (web_email) theirs.push({ guest_email: web_email });
+  if (theirs.length === 0) return [];
   const rows = await prisma.guestCheckout.findMany({
     where: {
       package_id: paid.package_id,
-      guest_email: client.email.toLowerCase().trim(),
+      OR: theirs,
       status: { in: OPEN_WEB },
       stripe_subscription_id: null,
       stripe_payment_intent_id: { startsWith: 'pi_' },
-      created_at: { gt: client.created_at, lt: recordedAt },
+      created_at: { lt: recordedAt },
       expires_at: { gt: new Date() },
     },
     select: { id: true, stripe_payment_intent_id: true },
@@ -305,10 +328,11 @@ export async function closeOtherAttempts(
       select: { created_at: true },
     });
     const recordedAt = activation?.created_at ?? paid.updated_at;
-    await reportOverlappingPayments(deps, paid, recordedAt);
+    const start = await startOf(prisma, paid);
+    await reportOverlappingPayments(deps, paid, start, recordedAt);
     const attempts = [
       ...(await openPurchases(prisma, paid, recordedAt)),
-      ...(await openWebPayments(prisma, paid, recordedAt)),
+      ...(await openWebPayments(prisma, paid, start, recordedAt)),
     ];
     for (const attempt of attempts) {
       if (isOver(pass)) return;
