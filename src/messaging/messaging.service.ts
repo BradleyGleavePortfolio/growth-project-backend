@@ -39,6 +39,7 @@ import { messagingError, MESSAGING_ERRORS } from './messaging-errors';
 import { isRomanMessageDraft } from '../ai/gateway/roman-message-draft';
 import { THREAD_UPDATED_EVENT, type ThreadUpdateKind } from './messaging-realtime';
 import { SHARE_CARD_TYPE, shareCardOf } from './share-card';
+import { TIME_OFFER_CARD_TYPE, TimeOffersService } from '../scheduling/time-offer';
 import { assertPairOpen, type ConversationClosed } from './block-pair';
 
 const DEFAULT_LIMIT = 50;
@@ -180,6 +181,8 @@ export class MessagingService {
     // lazily build one from the already-injected SupabaseService, so behaviour
     // is identical whether or not DI supplied it.
     @Optional() @Inject(VoiceUploadProvider) private voiceUpload: VoiceUploadProvider | null = null,
+    // OFFER-TIMES-BE: stateless, so one made here answers as the injected one.
+    @Optional() private readonly timeOffers: TimeOffersService = new TimeOffersService(prisma),
   ) {}
 
   // Resolve the extracted signed-upload provider, lazily constructing one from
@@ -569,6 +572,22 @@ export class MessagingService {
     );
   }
 
+  /** The message this sender already sent into this chat with this key, or null. */
+  private async earlierSend(
+    thread: { coachId: string; clientId: string },
+    senderId: string,
+    key: string,
+  ): Promise<CoachMessage | null> {
+    const existing = await this.prisma.coachMessage.findFirst({
+      where: { sender_id: senderId, client_message_id: key },
+    });
+    if (!existing) return null;
+    if (existing.coach_id !== thread.coachId || existing.client_id !== thread.clientId) {
+      throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.IDEMPOTENCY_KEY_REUSED);
+    }
+    return existing;
+  }
+
   /**
    * Idempotent, reply-validated insert shared by both send paths.
    *
@@ -586,17 +605,7 @@ export class MessagingService {
     payload: SendMessagePayload,
   ): Promise<{ row: CoachMessage; replayed: boolean }> {
     const key = payload.client_message_id;
-    const findReplay = async (): Promise<CoachMessage | null> => {
-      if (!key) return null;
-      const existing = await this.prisma.coachMessage.findFirst({
-        where: { sender_id: senderId, client_message_id: key },
-      });
-      if (!existing) return null;
-      if (existing.coach_id !== thread.coachId || existing.client_id !== thread.clientId) {
-        throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.IDEMPOTENCY_KEY_REUSED);
-      }
-      return existing;
-    };
+    const findReplay = async () => (key ? this.earlierSend(thread, senderId, key) : null);
     const replay = await findReplay();
     if (replay) return { row: replay, replayed: true };
 
@@ -684,12 +693,30 @@ export class MessagingService {
       : await this.prisma.coachMessage.findMany({ ...query, include: { card } });
     // A4: a coach card (workout, meal plan, booking, package, check-in) reads
     // only while FEATURE_COACH_BROADCASTS is on. SHARE-BE: a client's share
-    // card reads whatever that flag says. Every row carries a `card` key
-    // (null on ordinary messages), which the store build already ignores.
-    if (coachBroadcastsEnabled()) return rows;
-    return rows.map((r) =>
-      r.card && r.card.card_type !== SHARE_CARD_TYPE ? { ...r, card: null } : r,
-    );
+    // card and an offer of times read whatever that flag says. Every row carries
+    // a `card` key (null on ordinary messages), which the store build ignores.
+    const always: string[] = [SHARE_CARD_TYPE, TIME_OFFER_CARD_TYPE];
+    const shown = coachBroadcastsEnabled()
+      ? rows
+      : rows.map((r) => (r.card && !always.includes(r.card.card_type) ? { ...r, card: null } : r));
+    return this.withOfferViews({ coachId, clientId }, shown);
+  }
+
+  /**
+   * OFFER-TIMES-BE: every read that hands out a card goes through here, so an
+   * offer leaves as its live view, never as it is stored (damaged: no card).
+   */
+  private async withOfferViews(
+    chat: { coachId: string; clientId: string },
+    rows: ThreadRow[],
+  ): Promise<ThreadRow[]> {
+    if (!rows.some((r) => r.card?.card_type === TIME_OFFER_CARD_TYPE)) return rows;
+    const views = await this.timeOffers.views(chat, rows);
+    return rows.map((r) => {
+      if (r.card?.card_type !== TIME_OFFER_CARD_TYPE) return r;
+      const snapshot = views.get(r.id);
+      return { ...r, card: snapshot ? { ...r.card, snapshot } : null };
+    });
   }
 
   // A3-MSG-CORE: v2 adds `reply_to` + `deleted` to each row (flag-gated).
@@ -788,6 +815,42 @@ export class MessagingService {
 
   // ---- send ----
 
+  /**
+   * OFFER-TIMES-BE: up to three open times of the CALLER's calendar as one
+   * message. The key comes first: a phone that lost the answer reads the first
+   * message again, also when a time of it was booked or closed since.
+   */
+  async sendTimeOffer(
+    caller: { id: string; role: string },
+    clientId: string,
+    input: { session_type_id: string; starts: string[]; client_message_id: string },
+  ): Promise<ThreadRow> {
+    const thread = await this.resolveThreadForCoach(caller.id, clientId);
+    if (await this.isEitherSideBlocked(caller.id, clientId)) {
+      throw new ForbiddenException({
+        error: 'BLOCKED',
+        message: 'Messages cannot be sent to blocked users',
+      });
+    }
+    const key = input.client_message_id;
+    let sent = await this.earlierSend(thread, caller.id, key);
+    if (!sent) {
+      const { body, card } = await this.timeOffers.prepare(caller, thread, input);
+      const message = { body, client_message_id: key };
+      sent = await this.sendAsCoach(caller.id, clientId, message, { card });
+    }
+    const card = await this.prisma.coachMessageCard.findUnique({
+      where: { message_id: sent.id },
+      select: { card_type: true, ref_id: true, snapshot: true },
+    });
+    // A key that stands on a message without an offer.
+    if (card?.card_type !== TIME_OFFER_CARD_TYPE) {
+      throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.IDEMPOTENCY_KEY_REUSED);
+    }
+    const [answer] = await this.withOfferViews(thread, [{ ...sent, card }]);
+    return answer;
+  }
+
   async sendAsCoach(
     coachId: string,
     clientId: string,
@@ -804,11 +867,13 @@ export class MessagingService {
     // stored as CoachMessage.ai_draft_id (the mark both thread routes return)
     // only through romanMark (ROMANMARK-BE). `automatedBy` (HOME-BE) marks a
     // message no person sent at that moment (CoachMessage.automated_by): the
-    // welcome scheduler and the package auto-message resolver pass it.
+    // welcome scheduler and the package auto-message resolver pass it. `card`
+    // (OFFER-TIMES-BE) is written in the same insert, only by sendTimeOffer.
     options: {
       welcome?: { jobId: string; lease: string };
       aiDraftId?: string;
       automatedBy?: 'coach_welcome' | 'package_message';
+      card?: Prisma.CoachMessageCardUncheckedCreateWithoutMessageInput;
     } = {},
   ) {
     // Back-compat: existing test fixtures and pre-Phase-6C call sites pass
@@ -851,6 +916,7 @@ export class MessagingService {
       voice_content_type: voice?.content_type ?? null,
       ...(aiDraftId ? { ai_draft_id: aiDraftId } : {}),
       ...(options.automatedBy ? { automated_by: options.automatedBy } : {}),
+      ...(options.card ? { card: { create: options.card } } : {}),
     };
     // Main merge (B-609-3 + A3-MSG-CORE): a welcome-job send (internal only,
     // never carries client_message_id or reply_to_id) keeps the lease-fenced
@@ -895,7 +961,7 @@ export class MessagingService {
       targetId: created.id,
       tenantCoachId: coachId,
       metadata: {
-        message_kind: voice ? 'voice' : 'text',
+        message_kind: options.card?.card_type ?? (voice ? 'voice' : 'text'),
         body_length: body?.length ?? 0,
         voice_duration_sec: voice?.duration_sec ?? null,
       },

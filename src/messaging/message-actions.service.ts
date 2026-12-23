@@ -6,6 +6,7 @@ import { objectTargets, recordVoiceErasures } from '../community/voice/voice-era
 import { isSignableVoiceKey } from '../community/voice/voice-storage-key';
 import { MessagingService, type ResolvedThread } from './messaging.service';
 import { messagingError, MESSAGING_ERRORS } from './messaging-errors';
+import { TIME_OFFER_CARD_TYPE } from '../scheduling/time-offer';
 
 /** Authors may edit a message for 48 hours after sending (Telegram parity). */
 export const MESSAGE_EDIT_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -29,6 +30,8 @@ const MUTE_MS: Record<Exclude<MuteDuration, 'forever' | 'off'>, number> = {
 };
 
 const VOICE_BUCKET_DEFAULT = 'voice-notes';
+
+type LoadedMessage = CoachMessage & { card?: { card_type: string } | null };
 
 /**
  * A3-MSG-CORE — author edit/delete, thread pins, per-thread mute and inbox
@@ -58,9 +61,10 @@ export class MessageActionsService {
     private readonly audit: AuditService,
   ) {}
 
-  private async loadInThread(thread: ResolvedThread, messageId: string): Promise<CoachMessage> {
+  private async loadInThread(thread: ResolvedThread, messageId: string): Promise<LoadedMessage> {
     const row = await this.prisma.coachMessage.findFirst({
       where: { id: messageId, coach_id: thread.coachId, client_id: thread.clientId },
+      include: { card: { select: { card_type: true } } },
     });
     if (!row) {
       throw messagingError(HttpStatus.NOT_FOUND, MESSAGING_ERRORS.MESSAGE_NOT_FOUND);
@@ -106,7 +110,8 @@ export class MessageActionsService {
     };
   }
 
-  private serialize(row: CoachMessage) {
+  /** The answer of an action: the message without its card, whatever it carries. */
+  private serialize({ card: _card, ...row }: LoadedMessage) {
     return this.messaging.serializeMessage(row, new Set<string>());
   }
 
@@ -122,6 +127,9 @@ export class MessageActionsService {
     }
     if (Date.now() - row.created_at.getTime() > MESSAGE_EDIT_WINDOW_MS) {
       throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.EDIT_WINDOW_CLOSED);
+    }
+    if (row.card?.card_type === TIME_OFFER_CARD_TYPE) {
+      throw messagingError(HttpStatus.BAD_REQUEST, MESSAGING_ERRORS.OFFER_NOT_EDITABLE);
     }
     const body = (rawBody ?? '').trim();
     if (!body) {

@@ -62,6 +62,9 @@ const COMMUNITY_CRISIS_REFUSAL: Readonly<Record<string, DetailCheck>> = {
 const WORKOUT_REFUSAL_DETAILS: Readonly<Record<string, Readonly<Record<string, DetailCheck>>>> =
   Object.fromEntries(WORKOUT_REFUSALS.map((r) => [r.code, { next_step: oneOf(r.next_step) }]));
 
+// OFFER-TIMES-BE: which of the offered starts a coach's calendar refused, to that coach.
+const OFFERED_START: Readonly<Record<string, DetailCheck>> = { start_at: isoOrNull };
+
 /** code -> field name -> shape check. Extend only with client-safe facts. */
 export const ERROR_DETAIL_ALLOWLIST: Readonly<
   Record<string, Readonly<Record<string, DetailCheck>>>
@@ -103,6 +106,10 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
   'community.content.rejected': COMMUNITY_CRISIS_REFUSAL,
   PHOTO_NOT_ALLOWED: COMMUNITY_CRISIS_REFUSAL,
   CAPTION_NOT_ALLOWED: COMMUNITY_CRISIS_REFUSAL,
+  SLOT_TAKEN: OFFERED_START,
+  SLOT_UNAVAILABLE: OFFERED_START,
+  SESSION_IN_PAST: OFFERED_START,
+  BEYOND_BOOKING_HORIZON: OFFERED_START,
   ...MWB_HEAD_CONFLICT_DETAILS,
   ...WORKOUT_REFUSAL_DETAILS,
 };

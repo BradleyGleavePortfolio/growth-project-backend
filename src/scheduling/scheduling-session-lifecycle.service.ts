@@ -19,9 +19,11 @@ import {
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { THREAD_UPDATED_EVENT } from '../messaging/messaging-realtime';
 import { BookingEmitter } from '../notifications/emitters/booking.emitter';
 import { safeLogDiagnostic } from '../observability/orm-diagnostics';
 import { PrismaService } from '../prisma.service';
+import { SupabaseService } from '../supabase/supabase.service';
 import type {
   AttachManualVideoLinkDto,
   CancelSessionDto,
@@ -46,6 +48,7 @@ import {
   changeLockedAt,
   formatNoticeMinutes,
   hasUsableLink,
+  outsideBookingWindow,
   requestExpiresAt,
   schedulingError,
 } from './scheduling.types';
@@ -57,6 +60,7 @@ import {
   type LapsedRow,
 } from './request-expiry';
 import type { ActorContext, BookingOptions } from './scheduling.types';
+import { hasWelcomeCallAhead, markOfferBooked, takeOffer } from './time-offer';
 
 // State machine: which SessionStatus transitions the service accepts.
 // Anything outside this map is a 409 SESSION_STATE_CHANGED (the row moved
@@ -85,8 +89,6 @@ export const BOOKING_TX_OPTIONS = {
   maxWait: 5_000,
   timeout: 15_000,
 } as const;
-
-const DAY_MS = 24 * 60 * 60_000;
 
 type Tx = Prisma.TransactionClient;
 
@@ -145,6 +147,7 @@ export class SchedulingSessionLifecycleService {
     private readonly bookingEmitter: BookingEmitter,
     @Optional() access?: SchedulingAccessService,
     @Optional() openSlots?: SchedulingOpenSlotsService,
+    @Optional() private readonly supabase?: SupabaseService,
   ) {
     this.access = access ?? new SchedulingAccessService(prisma);
     this.openSlots = openSlots ?? new SchedulingOpenSlotsService(prisma, this.access);
@@ -172,10 +175,17 @@ export class SchedulingSessionLifecycleService {
     }
     const { start, end } = parseInterval(dto.start_at, dto.end_at);
     const now = new Date();
-    assertWithinBookingWindow(start, now, OUTER_BOOKING_BOUNDS);
+    if (!dto.offer_message_id) assertWithinBookingWindow(start, now, OUTER_BOOKING_BOUNDS);
 
     const sessionTypeId = dto.session_type_id;
     const session = await this.runBookingTx(dto.coach_id, async (tx) => {
+      // OFFER-TIMES-BE: an offered time needs no second yes. The offer is the
+      // yes, read again here, under the lock, from the coach's own message; an
+      // id that does not hold is refused, never turned into a request.
+      const offer = await takeOffer(tx, actor.id, dto, start, end);
+      if (offer?.session) return { again: offer.session };
+      if (offer) assertWithinBookingWindow(start, now, OUTER_BOOKING_BOUNDS);
+
       // S-SCHED-5: close this coach's requests that reached their clear time
       // first, so their slots (and the client's pending count) are free now.
       const lapsed = await expireLapsedForCoach(tx, dto.coach_id, now);
@@ -183,7 +193,7 @@ export class SchedulingSessionLifecycleService {
       assertTypeDuration(type, start, end);
 
       if (actor.role === 'student') {
-        if (!type.auto_approve) {
+        if (!type.auto_approve && !offer) {
           const pending = await tx.coachingSession.count({
             where: {
               coach_id: dto.coach_id,
@@ -201,25 +211,13 @@ export class SchedulingSessionLifecycleService {
             );
           }
         }
-        if (type.is_welcome) {
-          const welcome = await tx.coachingSession.findFirst({
-            where: {
-              coach_id: dto.coach_id,
-              client_id: actor.id,
-              status: { in: [...OCCUPYING_SESSION_STATUSES] },
-              end_at: { gt: now },
-              session_type: { is: { is_welcome: true } },
-            },
-            select: { id: true },
-          });
-          if (welcome) {
-            throw new ConflictException(
-              schedulingError(
-                SchedulingErrorCode.WELCOME_ALREADY_BOOKED,
-                'Your welcome call is already booked. You can move it from Calendar if the time no longer works.',
-              ),
-            );
-          }
+        if (type.is_welcome && (await hasWelcomeCallAhead(tx, dto.coach_id, actor.id, now))) {
+          throw new ConflictException(
+            schedulingError(
+              SchedulingErrorCode.WELCOME_ALREADY_BOOKED,
+              'Your welcome call is already booked. You can move it from Calendar if the time no longer works.',
+            ),
+          );
         }
       }
 
@@ -228,7 +226,7 @@ export class SchedulingSessionLifecycleService {
         excludeSessionId: null,
       });
 
-      const status: SessionStatus = type.auto_approve ? 'scheduled' : 'requested';
+      const status: SessionStatus = type.auto_approve || offer ? 'scheduled' : 'requested';
       const created = await tx.coachingSession.create({
         data: {
           coach_id: dto.coach_id,
@@ -237,17 +235,19 @@ export class SchedulingSessionLifecycleService {
           status,
           start_at: start,
           end_at: end,
-          title: dto.title.trim().slice(0, 200) || type.name,
+          title: (!offer && dto.title.trim().slice(0, 200)) || type.name,
           video_provider: type.default_video_provider ?? 'stub',
           calendar_provider: 'stub',
           approved_at: status === 'scheduled' ? now : null,
           request_expires_at: status === 'requested' ? requestExpiresAt(now, start) : null,
         },
       });
-      return { created, type, lapsed };
+      if (offer) await markOfferBooked(tx, offer, created);
+      return { created, type, lapsed, offer };
     });
+    if (session.again) return session.again;
 
-    const { created, type } = session;
+    const { created, type, offer } = session;
     this.openSlots.invalidateCoach(dto.coach_id);
     await this.afterLazyExpiry(session.lapsed);
     await this.audit.write({
@@ -266,8 +266,13 @@ export class SchedulingSessionLifecycleService {
         end_at: end.toISOString(),
         session_type_id: type.id,
         auto_approved: created.status === 'scheduled',
+        ...(offer ? { offer_message_id: offer.message_id } : {}),
       },
     });
+    if (offer?.chat_coach_id) {
+      const chat = { coachId: offer.chat_coach_id, clientId: actor.id };
+      void this.supabase?.pingChat(chat, THREAD_UPDATED_EVENT);
+    }
 
     if (created.status === 'requested') {
       await this.bookingEmitter.emitRequested({
@@ -1389,7 +1394,8 @@ export function assertWithinBookingWindow(
     'min_notice_minutes' | 'booking_window_days'
   > = DEFAULT_BOOKING_OPTIONS,
 ): void {
-  if (start.getTime() < now.getTime() + rules.min_notice_minutes * 60_000) {
+  const outside = outsideBookingWindow(start, now, rules);
+  if (outside === SchedulingErrorCode.SESSION_IN_PAST) {
     throw new BadRequestException(
       schedulingError(
         SchedulingErrorCode.SESSION_IN_PAST,
@@ -1397,7 +1403,7 @@ export function assertWithinBookingWindow(
       ),
     );
   }
-  if (start.getTime() > now.getTime() + rules.booking_window_days * DAY_MS) {
+  if (outside === SchedulingErrorCode.BEYOND_BOOKING_HORIZON) {
     const days = rules.booking_window_days;
     throw new BadRequestException(
       schedulingError(
