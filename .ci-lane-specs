@@ -1,0 +1,5 @@
+test/plan-day-edits.spec.ts
+test/workout-builder.service.spec.ts
+test/set-asked-be.spec.ts
+test/roman-adjust/roman-adjust.service.spec.ts
+test/k1-week.spec.ts

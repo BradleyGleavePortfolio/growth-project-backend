@@ -256,6 +256,13 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CoachPlaybook', field: 'coach_id', action: del },
   { model: 'ClientWorkoutAssignment', field: 'client_id', action: del },
   { model: 'ClientWorkoutAssignment', field: 'assigned_by_coach_id', action: retain(FROZEN_PLAN) },
+  // PLAN-DAYS: a coach's changes of one client's day, with that coach's id and notes. Kept with the day like the
+  // exercises and the note that stand (the id is the tombstone's); the row goes with the client's assignment.
+  {
+    model: 'ClientWorkoutAssignmentSnapshot',
+    field: 'coach_edits_json',
+    action: retain(FROZEN_PLAN),
+  },
   // S-MWB Programs (#640, B-640-3): the client's own program copies (bulk
   // assign, package delivery, consultation clones). Masters are coach content
   // (is_template = true, client_id null) and never match. The copy's plans,
