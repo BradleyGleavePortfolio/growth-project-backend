@@ -66,9 +66,15 @@ describe('community event state machine (v2-3)', () => {
     expect(canTransition(CommunityEventState.tomorrow, CommunityEventState.scheduled)).toBe(false);
   });
 
-  it('forbids skipping past replay straight to reflected', () => {
-    expect(canTransition(CommunityEventState.live, CommunityEventState.reflected)).toBe(false);
-    expect(canTransition(CommunityEventState.scheduled, CommunityEventState.reflected)).toBe(false);
+  it('closes a live event that has no recording (live straight to reflected)', () => {
+    expect(canTransition(CommunityEventState.live, CommunityEventState.reflected)).toBe(true);
+    expect(explainTransition(CommunityEventState.live, CommunityEventState.reflected)).toBeNull();
+  });
+
+  it('forbids closing an event that has not begun', () => {
+    for (const from of [CommunityEventState.scheduled, CommunityEventState.tomorrow]) {
+      expect(canTransition(from, CommunityEventState.reflected)).toBe(false);
+    }
   });
 
   it('treats reflected as terminal', () => {
@@ -92,7 +98,7 @@ describe('community event state machine (v2-3)', () => {
     expect(explainTransition(CommunityEventState.live, CommunityEventState.scheduled)).toBe(
       'backward',
     );
-    expect(explainTransition(CommunityEventState.live, CommunityEventState.reflected)).toBe(
+    expect(explainTransition(CommunityEventState.tomorrow, CommunityEventState.reflected)).toBe(
       'illegal_edge',
     );
     expect(
