@@ -1710,8 +1710,57 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     },
   );
 
+  // The word search takes "dried" and "dry" for one word (to_tsvector gives "dri" for both), so today's row holds it. All
+  // rows are real ones: the catalog's, and the list's that stands first on the whole list.
+  it.each<[string, Food, Food]>([
+    [
+      'dried pasta',
+      ['Pasta, dry', null, '2 oz dry (56g)', 56, 371],
+      [
+        'FREEZE DRIED PASTA PRIMAVERA',
+        'BLUE MOUNTAIN COUNTRY, Oregon Freeze Dry Foods Inc.',
+        '1 cup',
+        54,
+        407,
+      ],
+    ],
+    [
+      'dried oats',
+      ['Oats, rolled, dry', null, '1/2 cup dry (40g)', 40, 379],
+      [
+        'ORGANIC SUPER OMEGA SQUARES OATS, NUTS, SEEDS & DRIED FRUIT',
+        "WELLA ORGANICS, Gladder's Gourmet Cookies, Inc.",
+        '2 PIECES',
+        38,
+        447,
+      ],
+    ],
+    [
+      'dry basil',
+      ['Spices, basil, dried', null, '1 tsp, leaves', 0.7, 233],
+      [
+        'ROSEMARY, THYME & BASIL DRY SEASONED HERB PORK LOIN FILET, ROSEMARY, THYME & BASIL',
+        'HORMEL ALWAYS TENDER, Hormel Foods Corporation',
+        '4 ONZ',
+        112,
+        107,
+      ],
+    ],
+  ])(
+    'one reading of "dried" and "dry": "%s" starts with the catalog row of today',
+    async (typed, row, food) => {
+      const today: Setup = { catalog: [catalogRow(row)], off: 'refused' };
+      expect(await first(today, typed)).toBe(`usda_${TODAY}`);
+      const a = ids(await search(setup({ ...today, list: [listed(food, 0)] }), typed));
+      expect(a).toEqual(expect.arrayContaining(['usda_90']));
+      expect(a[0]).toBe(`usda_${TODAY}`);
+    },
+  );
+
   // A count in front, and one more live USDA row that only happens to start with that number: a dozen eggs, another cut,
-  // a brand of four. It is no food that is typed, so the number still names nothing. All rows are real ones.
+  // a size in inches. It is not the food that is typed, so the number still names nothing. Every row is a real one; that
+  // USDA sends these together is modelled, not recorded (it does send foods that lack a typed word, requireAllWords
+  // false in test/fixtures/ls-1292-3).
   it.each<[string, Food, Food, Food]>([
     [
       '1 scrambled egg',
