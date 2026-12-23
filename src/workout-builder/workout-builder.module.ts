@@ -34,6 +34,8 @@ import { MwbAutosaveUndoFeatureGuard } from './workout-builder-autosave-feature.
 import { WorkoutBuilderRevisionPruneCron } from './workout-builder-revision-prune.cron';
 import { ProgramDeliveryService } from './program-delivery.service';
 import { ProgramLibraryService } from './program-library.service';
+import { PlanDaysController } from './plan-days.controller';
+import { PlanDaysService } from './plan-days.service';
 import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-library.controller';
 
 // PR-11 — PackagesModule is imported with forwardRef so DripTriggerService
@@ -63,6 +65,7 @@ import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-
     // MwbAutosaveUndoFeatureGuard 404s the handlers while the flag is off.
     WorkoutBuilderAutosaveController,
     ProgramLibraryController,
+    PlanDaysController,
   ],
   providers: [
     WorkoutBuilderService,
@@ -77,6 +80,7 @@ import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-
     ProgramDeliveryService,
     ProgramLibraryService,
     ProgramLibraryFeatureGuard,
+    PlanDaysService,
   ],
   exports: [WorkoutBuilderService, WorkoutBuilderAutosaveService, ProgramDeliveryService],
 })
