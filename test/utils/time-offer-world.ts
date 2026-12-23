@@ -90,6 +90,8 @@ const MODELS = [
 export class OfferDb extends SchedulingFakeDb {
   messages: Row[] = [];
   cards: Row[] = [];
+  /** Rows of UserBlock, for a query that asks for a person "in no block with". */
+  blocks: Array<{ blocker_id: string; blocked_id: string }> = [];
   /** Every read since the last reset, as "model.method". */
   reads: string[] = [];
   /** Runs once, just before the card of a booked offer is marked. */
@@ -128,6 +130,23 @@ export class OfferDb extends SchedulingFakeDb {
         throw err;
       }
     };
+  }
+
+  /** A message's `sender` or `coach` is a User filter: `none` of these blocks, either way. */
+  protected matches(row: Row, where: Row | undefined, table: 'session' | 'other'): boolean {
+    const { sender, coach, ...own } = where ?? {};
+    const free = (userId: unknown, filter: unknown) => {
+      if (filter === undefined) return true;
+      const { blocks_set, blocks_received } = record(filter);
+      const made = this.blocks.filter((b) => b.blocker_id === userId);
+      const received = this.blocks.filter((b) => b.blocked_id === userId);
+      return (
+        !made.some((b) => this.matches(b, record(record(blocks_set).none), 'other')) &&
+        !received.some((b) => this.matches(b, record(record(blocks_received).none), 'other'))
+      );
+    };
+    if (!free(row.sender_id, sender) || !free(row.coach_id, coach)) return false;
+    return super.matches(row, own, table);
   }
 
   /** The card of a message, with the asked columns only. */

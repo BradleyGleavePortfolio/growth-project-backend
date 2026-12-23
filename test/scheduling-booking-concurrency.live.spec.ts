@@ -811,6 +811,23 @@ liveDescribe('S-SCHED-2 live: no double booking (Postgres)', () => {
       expect(await marksAndSessions()).toEqual({ marks: [], sessions: [] });
     });
 
+    it('a block set after the offer, either way: refused, and no session is made', async () => {
+      const [client] = CLIENT_IDS;
+      const { start } = slot(26);
+      const offer = await offerTo(client, [start]);
+      for (const [blocker_id, blocked_id] of [
+        [COACH_ID, client],
+        [client, COACH_ID],
+      ]) {
+        const block = await prisma.userBlock.create({ data: { blocker_id, blocked_id } });
+        const refused = await Promise.allSettled([tap(client, offer.id, start)]);
+        await prisma.userBlock.delete({ where: { id: block.id } });
+        expect(refused.map(codeOf)).toEqual(['OFFER_UNAVAILABLE']);
+        expect(await marksAndSessions()).toEqual({ marks: [], sessions: [] });
+      }
+      await expect(tap(client, offer.id, start)).resolves.toMatchObject({ status: 'scheduled' });
+    });
+
     it('a delete during a booking, twenty times: a session if and only if the tap was answered', async () => {
       const audit = Object.assign(Object.create(AuditService.prototype) as AuditService, {
         write: async () => undefined,

@@ -232,6 +232,20 @@ describe('one answer for every offer that cannot be used', () => {
       'the calendar of another coach of the team',
       (w, sent) => w.book(sent, TUE_10, { coach_id: SECOND, session_type_id: SECOND_KIND }),
     ],
+    [
+      'an offer of a coach who blocked the client since',
+      (w, sent) => {
+        w.db.blocks = [{ blocker_id: HEAD, blocked_id: ANA }];
+        return w.book(sent, TUE_10);
+      },
+    ],
+    [
+      'an offer of a coach the client blocked since',
+      (w, sent) => {
+        w.db.blocks = [{ blocker_id: ANA, blocked_id: HEAD }];
+        return w.book(sent, TUE_10);
+      },
+    ],
     // The next three hold one at a time: every other mark still says yes.
     [
       'a deleted message whose card still stands',
@@ -274,6 +288,16 @@ describe('one answer for every offer that cannot be used', () => {
     expect(await refusal(tap(w, sent))).toEqual(UNAVAILABLE);
     // Never a silent fall back to a request.
     expect(w.db.sessions.filter((s) => s.status === 'requested')).toEqual([]);
+  });
+
+  it('a block with the head coach closes the chat, and with it the offer of a second coach', async () => {
+    const w = offerWorld();
+    const sent = await w.send([TUE_10], { session_type_id: SECOND_KIND }, SECOND);
+    w.db.blocks = [{ blocker_id: ANA, blocked_id: HEAD }];
+    expect(await refusal(w.book(sent, TUE_10))).toEqual(UNAVAILABLE);
+    // A block between two other people changes nothing.
+    w.db.blocks = [{ blocker_id: BEN, blocked_id: HEAD }];
+    expect(await w.book(sent, TUE_10)).toMatchObject({ coach_id: SECOND, status: 'scheduled' });
   });
 
   it('the coach deletes it between the read and the mark: no session stays', async () => {
