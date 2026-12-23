@@ -1,0 +1,14 @@
+test/rls/n01-r.spec.ts
+test/rls/n02-s.spec.ts
+test/rls/n03-r.spec.ts
+test/rls/n04-u.spec.ts
+test/rls/n05-u.spec.ts
+test/rls/n05-s.spec.ts
+test/rls/n06-r.spec.ts
+test/rls/n06-s.spec.ts
+test/rls/n07-s.spec.ts
+test/rls/n08-r.spec.ts
+test/rls/n09-u.spec.ts
+test/rls/n10-u.spec.ts
+test/rls/n11-r.spec.ts
+test/rls/n11-s.spec.ts
