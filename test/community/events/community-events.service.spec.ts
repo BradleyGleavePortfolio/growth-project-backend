@@ -16,6 +16,7 @@ import 'reflect-metadata';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CommunityEvent, CommunityEventState } from '@prisma/client';
 import type { User } from '@prisma/client';
+import { CommunityEventsController } from '../../../src/community/events/community-events.controller';
 import { CommunityEventsService } from '../../../src/community/events/community-events.service';
 import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import { InMemoryPrisma } from '../safety/in-memory-prisma';
@@ -93,29 +94,35 @@ function makeService(blocks: Array<[string, string]> = [], world?: InMemoryPrism
     ),
   };
 
+  type NewEvent = {
+    title: string;
+    description: string | null;
+    startsAt: Date;
+    endsAt: Date | null;
+    cohortId: string | null;
+    liveUrl: string | null;
+  };
+  const create = jest.fn(async (p: NewEvent) => {
+    const e = baseEvent({
+      id: EVT_NEW,
+      title: p.title,
+      description: p.description ?? null,
+      starts_at: p.startsAt,
+      ends_at: p.endsAt ?? null,
+      cohort_id: p.cohortId ?? null,
+      live_url: p.liveUrl ?? null,
+    });
+    store[EVT_NEW] = e;
+    return e;
+  });
   const repo = {
-    create: jest.fn(
-      async (p: {
-        title: string;
-        description: string | null;
-        startsAt: Date;
-        endsAt: Date | null;
-        cohortId: string | null;
-        liveUrl: string | null;
-      }) => {
-        const e = baseEvent({
-          id: EVT_NEW,
-          title: p.title,
-          description: p.description ?? null,
-          starts_at: p.startsAt,
-          ends_at: p.endsAt ?? null,
-          cohort_id: p.cohortId ?? null,
-          live_url: p.liveUrl ?? null,
-        });
-        store[EVT_NEW] = e;
-        return e;
-      },
-    ),
+    create,
+    // As the repository's: the row under this id if there is one, else a new one with it (keyedWrite).
+    createKeyed: jest.fn(async (id: string, p: NewEvent) => {
+      const replayed = id in store;
+      if (!replayed) store[id] = { ...(await create(p)), id };
+      return { row: store[id], replayed };
+    }),
     findById: jest.fn(async (id: string) => store[id] ?? null),
     list: jest.fn(async () => [] as CommunityEvent[]),
     update: jest.fn(async (id: string, data: Record<string, unknown>) => {
@@ -140,7 +147,16 @@ function makeService(blocks: Array<[string, string]> = [], world?: InMemoryPrism
     // F3: CAS promotion + atomic reminder claim. casPromoteState returns the
     // count actually flipped (1 = this worker won); claimReminderRecipients
     // returns ONLY the rows this call claimed (atomic stamp).
-    casPromoteState: jest.fn(async () => 1),
+    // It changes the stored row, and only from the state it was asked for.
+    casPromoteState: jest.fn(
+      async (p: { eventId: string; fromState: string; toState: CommunityEventState }) => {
+        const e = store[p.eventId];
+        if (e && e.state !== p.fromState) return 0;
+        const reflected_at = p.toState === 'reflected' ? new Date() : null;
+        if (e) store[p.eventId] = { ...e, state: p.toState, reflected_at };
+        return 1;
+      },
+    ),
     claimReminderRecipients: jest.fn(
       async (): Promise<Array<{ id: string; user_id: string }>> => [],
     ),
@@ -163,6 +179,9 @@ function makeService(blocks: Array<[string, string]> = [], world?: InMemoryPrism
   );
   return { service, access, repo, realtime, push, store };
 }
+
+// The refusal as src/community/events/community-events.service.ts sends it.
+const ILLEGAL = { code: 'community.event.illegal_transition', reason: 'illegal_edge' };
 
 describe('CommunityEventsService (v2-3)', () => {
   describe('create', () => {
@@ -253,13 +272,24 @@ describe('CommunityEventsService (v2-3)', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('rejects skipping live → reflected', async () => {
+    it.each(['live', 'replay'] as const)('a PATCH may close an event from %s', async (state) => {
       const { service, store } = makeService();
-      store[EVT].state = CommunityEventState.live;
-      await expect(
-        service.update(coach as never, EVT, { state: 'reflected' }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      store[EVT].state = state;
+      const { event } = await service.update(coach as never, EVT, { state: 'reflected' });
+      expect(event).toMatchObject({ state: 'reflected', reflected_at: expect.any(String) });
     });
+
+    it.each(['scheduled', 'tomorrow'] as const)(
+      'rejects skipping %s → reflected',
+      async (state) => {
+        const { service, store, repo } = makeService();
+        store[EVT].state = state;
+        await expect(
+          service.update(coach as never, EVT, { state: 'reflected' }),
+        ).rejects.toMatchObject({ status: 400, response: ILLEGAL });
+        expect(repo.update).not.toHaveBeenCalled();
+      },
+    );
 
     it('rejects a client transition with 403', async () => {
       const { service } = makeService();
@@ -304,13 +334,30 @@ describe('CommunityEventsService (v2-3)', () => {
       expect(res.event.reflected_at).not.toBeNull();
     });
 
-    it('rejects reflect from a non-replay state', async () => {
-      const { service, store } = makeService();
+    it('closes a live event that has no recording', async () => {
+      const { service, store, realtime } = makeService();
       store[EVT].state = CommunityEventState.live;
-      await expect(service.reflect(coach as never, EVT)).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      const res = await service.reflect(coach as never, EVT);
+      expect(res.event).toMatchObject({ state: 'reflected', reflected_at: expect.any(String) });
+      expect(realtime.broadcastCommunityEvent).toHaveBeenCalledTimes(1);
+      // Tapped again after a lost answer: the same answer, no second change, no second broadcast.
+      expect(await service.reflect(coach as never, EVT)).toEqual(res);
+      expect(realtime.broadcastCommunityEvent).toHaveBeenCalledTimes(1);
     });
+
+    it.each(['scheduled', 'tomorrow'] as const)(
+      'rejects reflect from a state that has not begun (%s)',
+      async (state) => {
+        const { service, store, realtime } = makeService();
+        store[EVT].state = state;
+        await expect(service.reflect(coach as never, EVT)).rejects.toMatchObject({
+          status: 400,
+          response: ILLEGAL,
+        });
+        expect(store[EVT].state).toBe(state);
+        expect(realtime.broadcastCommunityEvent).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('rsvp permissions', () => {
@@ -379,6 +426,87 @@ describe('CommunityEventsService (v2-3)', () => {
       await service.list(coach as never, WS, {});
       expect(repo.list).toHaveBeenCalledWith(expect.objectContaining({ cohortScope: null }));
       expect(access.listAccessibleCohortIds).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('list pages', () => {
+    const at = new Date('2026-07-02T17:00:00.000Z');
+    const row = (n: number) =>
+      baseEvent({ id: `55555555-5555-4555-8555-${String(n).padStart(12, '0')}`, starts_at: at });
+
+    it('hands out the date and the id of the last row, and takes them back', async () => {
+      const { service, repo } = makeService();
+      repo.list.mockResolvedValue([row(3), row(2), row(1)]);
+      const page = await service.list(coach as never, WS, { limit: '2' });
+      expect(page.events.map((e) => e.id)).toEqual([row(3).id, row(2).id]);
+      expect(page.next_before).toBe(`2026-07-02T17:00:00.000Z_${row(2).id}`);
+      const query = { limit: '2', before: page.next_before as string };
+      repo.list.mockResolvedValue([row(1)]);
+      expect((await service.list(coach as never, WS, query)).next_before).toBeNull();
+      expect(repo.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ before: { startsAt: at, id: row(2).id } }),
+      );
+    });
+
+    it.each(['', 'yesterday', '1', '2026-13-40', `${at.toISOString()}_7`])(
+      'refuses a before that cannot be read (%j), never reads it as none',
+      async (before) => {
+        const { service, repo } = makeService();
+        const query = { limit: '30', before };
+        await expect(service.list(coach as never, WS, query)).rejects.toMatchObject({
+          status: 400,
+          response: { code: 'community.event.invalid_before' },
+        });
+        expect(repo.list).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('one Idempotency-Key, one event', () => {
+    const KEY = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const draft = { title: 'Members night', starts_at: '2026-07-05T17:00:00.000Z' };
+    /** POST .../events as the route takes it: login, community, body, Idempotency-Key header. */
+    const sender = () => {
+      const made = makeService();
+      const routes = new CommunityEventsController(made.service);
+      const send = (key?: string, body: object = draft, who: AnyUser = coach) =>
+        Reflect.apply(routes.create, routes, [{ user: who }, WS, body, key]);
+      return { ...made, send };
+    };
+
+    it('twice: the first event again, one row, one "created"', async () => {
+      const { send, repo, realtime } = sender();
+      const first = await send(KEY);
+      expect(await send(KEY)).toEqual(first);
+      expect(repo.create).toHaveBeenCalledTimes(1);
+      expect(realtime.broadcastCommunityEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it('with another body: 409, as posts', async () => {
+      const { send, repo } = sender();
+      await send(KEY);
+      await expect(send(KEY, { ...draft, title: 'Members day' })).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'community.message.idempotency_key_reused' },
+      });
+      expect(repo.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('not a UUID: 400, as posts', async () => {
+      const { send, repo } = sender();
+      await expect(send('tap-2')).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'community.message.idempotency_key_invalid' },
+      });
+      expect(repo.create).not.toHaveBeenCalled();
+    });
+
+    it("none, or another person's: an event each time", async () => {
+      const { send, repo } = sender();
+      const owner = { id: '99999999-9999-4999-8999-999999999999', role: 'owner' };
+      const made = [await send(KEY), await send(), await send(), await send(KEY, draft, owner)];
+      expect(repo.create).toHaveBeenCalledTimes(4);
+      expect(made[3].event.id).not.toBe(made[0].event.id);
     });
   });
 
