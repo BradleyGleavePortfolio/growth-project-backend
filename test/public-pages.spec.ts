@@ -105,7 +105,7 @@ describe('PublicPagesController', () => {
       '<script>alert(1)</script>',
       'GP A1B2C3', // space — not in [A-Za-z0-9-]
       'GP_A1B2C3', // underscore — not in [A-Za-z0-9-]
-      'AB',        // too short
+      'AB', // too short
       'A'.repeat(33), // too long
       '../etc/passwd',
       '"onload=alert(1)"',
@@ -176,7 +176,9 @@ describe('public page copy accuracy (F10)', () => {
     expect(android.body).toContain('subject=Android%20app');
     for (const body of [ios.body, android.body]) {
       expect(body).toContain('Contact support');
-      expect(body).not.toMatch(/private review|we will notify|leave us your email|Email us|Notify%20me/i);
+      expect(body).not.toMatch(
+        /private review|we will notify|leave us your email|Email us|Notify%20me/i,
+      );
     }
   });
 
@@ -200,10 +202,10 @@ describe('public page copy accuracy (F10)', () => {
     controller.openApp(res);
     const html: string = res.body;
     expect(html).not.toContain('999px');
-    expect(html).toMatch(/\n  a\.cta \{[^}]*border-radius: 12px;/);
-    expect(html).toMatch(/\n  button\.cta \{[^}]*border-radius: 12px;/);
-    expect(html).toMatch(/\n  ul\.links a \{[^}]*min-height: 44px;/);
-    expect(html).toMatch(/\n  footer a \{[^}]*min-height: 44px;/);
+    expect(html).toMatch(/\n {2}a\.cta \{[^}]*border-radius: 12px;/);
+    expect(html).toMatch(/\n {2}button\.cta \{[^}]*border-radius: 12px;/);
+    expect(html).toMatch(/\n {2}ul\.links a \{[^}]*min-height: 44px;/);
+    expect(html).toMatch(/\n {2}footer a \{[^}]*min-height: 44px;/);
   });
 });
 
