@@ -2964,6 +2964,10 @@ model ClientWorkoutAssignmentSnapshot {
   source_plan_id String
   source_version Int
   created_at     DateTime                @default(now())
+
+  // PLAN-DAYS: what a coach changed on this one day (plan-day-edits.ts has the form); null = nothing.
+  // Never sent to a client: their reads name the fields above.
+  coach_edits_json Json?
 }
 
 model WorkoutPlanExercise {

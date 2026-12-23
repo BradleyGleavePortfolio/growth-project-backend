@@ -27,6 +27,8 @@ import {
   WorkoutProgramController,
 } from './workout-builder.controller';
 import { WorkoutBuilderService } from './workout-builder.service';
+import { PlanDaysController } from './plan-days.controller';
+import { PlanDaysService } from './plan-days.service';
 import { MwbTemplatesFeatureGuard } from './mwb-templates-feature.guard';
 import { WorkoutBuilderAutosaveController } from './workout-builder-autosave.controller';
 import { WorkoutBuilderAutosaveService } from './workout-builder-autosave.service';
@@ -34,10 +36,7 @@ import { MwbAutosaveUndoFeatureGuard } from './workout-builder-autosave-feature.
 import { WorkoutBuilderRevisionPruneCron } from './workout-builder-revision-prune.cron';
 import { ProgramDeliveryService } from './program-delivery.service';
 import { ProgramLibraryService } from './program-library.service';
-import {
-  ProgramLibraryController,
-  ProgramLibraryFeatureGuard,
-} from './program-library.controller';
+import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-library.controller';
 
 // PR-11 — PackagesModule is imported with forwardRef so DripTriggerService
 // is reachable from WorkoutBuilderService.completeAssignment to fire
@@ -62,6 +61,7 @@ import {
     WorkoutBuilderController,
     WorkoutProgramController,
     AssignmentController,
+    PlanDaysController,
     // MWB-3 (§5/§6) — autosave + real-undo surface. Stays mounted at all times;
     // MwbAutosaveUndoFeatureGuard 404s the handlers while the flag is off.
     WorkoutBuilderAutosaveController,
@@ -69,6 +69,7 @@ import {
   ],
   providers: [
     WorkoutBuilderService,
+    PlanDaysService,
     RolesGuard,
     MwbTemplatesFeatureGuard,
     // MWB-3 — autosave/undo domain service, its handler-level feature guard, and
