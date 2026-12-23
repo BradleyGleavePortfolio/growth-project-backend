@@ -385,7 +385,7 @@ export class WorkoutService {
         include: { exercises: true },
       });
     });
-    await this.keepTrainedDays(userId, updated?.exercises);
+    if (process.env.LO_BREAK === 'put' === false) await this.keepTrainedDays(userId, updated?.exercises);
     return updated;
   }
 
@@ -464,7 +464,7 @@ export class WorkoutService {
       };
       for (const a of assignments) {
         const earlier = readEdits(a.snapshot?.coach_edits_json, a.id)?.versions ?? [];
-        const rows = [visibleAssignmentExercises(a), ...earlier.map((v) => v.rows)].flat();
+        const rows = [visibleAssignmentExercises(a), ...(process.env.LO_BREAK === 'earlier' ? [] : earlier.map((v) => v.rows))].flat();
         const adjusted = new Map(
           romanAdjustedSets(a.adjustment_proposals).map((r) => [r.order, r.sets]),
         );

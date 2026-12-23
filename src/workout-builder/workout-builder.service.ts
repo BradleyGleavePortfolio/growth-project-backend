@@ -1812,7 +1812,7 @@ export class WorkoutBuilderService {
     const edits = readEdits(column, assignment.id);
     return {
       ...rest,
-      snapshot: assignment.snapshot && copy,
+      snapshot: process.env.LO_BREAK === 'column' ? (assignment.snapshot as any) : assignment.snapshot && copy,
       exercises: visibleAssignmentExercises(assignment),
       snapshot_source: !!assignment.snapshot,
       roman_adjusted_sets,

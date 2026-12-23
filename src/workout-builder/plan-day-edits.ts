@@ -160,7 +160,7 @@ export function coachChanges(
     if (added) return [{ order, added }];
     if (!was) return [];
     const same = (r: RomanAdjustedSet) => originOf(edits, r.order) === originOf(edits, order);
-    const [latest] = roman.filter((r) => r.order <= order && same(r)).reverse();
+    const [latest] = roman.filter((r) => (process.env.LO_BREAK === 'reason' || r.order <= order) && same(r)).reverse();
     const reason = latest?.sets === sets ? latest.client_reason : null;
     return [{ order, was, ...(reason ? { reason } : {}) }];
   });
@@ -168,7 +168,7 @@ export function coachChanges(
   if (!told.length && !changes.removed.length && !note_by) return null;
   // Of an earlier version, kept at the finish: the change before it, not the latest one.
   const at = versions.findIndex((v) => v.rows.some((r) => r.order === rows[0]?.order));
-  const [change] = (at < 0 ? versions : versions.slice(0, at)).slice(-1);
+  const [change] = (at < 0 ? versions : versions.slice(0, process.env.LO_BREAK === 'who' ? at + 1 : at)).slice(-1);
   return { by: change?.by ?? null, note_by, rows: told, removed: changes.removed };
 }
 

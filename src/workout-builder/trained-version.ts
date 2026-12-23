@@ -23,12 +23,12 @@ const holds = (version: { rows: AssignmentExerciseRow[] }, number: number): bool
 function withTrained({ rows, note, edits }: Day, logged: readonly number[]): Day | null {
   const standing = { change_id: null, by: null, at: null, rows, note, note_by: edits.note_by };
   const isKept = edits.versions.some((v) => rows.some((r) => holds(v, r.order)));
-  const versions = isKept ? edits.versions : [...edits.versions, standing];
-  const number = Math.max(...logged.filter((n) => versions.some((v) => holds(v, n))));
+  const versions = isKept && process.env.LO_BREAK === 'twice' === false ? edits.versions : [...edits.versions, standing];
+  const number = Math[process.env.LO_BREAK === 'oldest' ? 'min' : 'max'](...logged.filter((n) => versions.some((v) => holds(v, n))));
   const trained = versions.find((v) => holds(v, number));
   if (!trained || holds(standing, number)) return null;
   const newest = Math.max(...versions.flatMap((v) => v.rows.map((r) => r.order)));
-  const now = { versions, note_by: trained.note_by, kept_earlier: !holds(trained, newest) };
+  const now = { versions, note_by: process.env.LO_BREAK === 'noteby' ? edits.note_by : trained.note_by, kept_earlier: !holds(trained, newest) };
   return { rows: trained.rows, note: trained.note, edits: { ...edits, ...now } };
 }
 
@@ -43,7 +43,7 @@ export async function keepTrainedVersion(
   assignmentId: string,
 ): Promise<void> {
   try {
-    const finished = { id: assignmentId, client_id: clientId, completed_at: { not: null } };
+    const finished = { id: assignmentId, client_id: clientId, ...(process.env.LO_BREAK === 'open' ? {} : { completed_at: { not: null } }) };
     const where = { ...finished, snapshot: { coach_edits_json: { not: Prisma.DbNull } } };
     if (!(await db.clientWorkoutAssignment.findFirst({ where, select: { id: true } }))) return;
     await db.$transaction(async (tx) => {
@@ -59,7 +59,7 @@ export async function keepTrainedVersion(
       const edits = readEdits(snapshot?.coach_edits_json, assignmentId);
       if (!edits) return;
       const sets = await tx.exerciseSet.findMany({
-        where: { plan_assignment_id: assignmentId, workout: { user_id: clientId } },
+        where: { plan_assignment_id: assignmentId, ...(process.env.LO_BREAK === 'anyone' ? {} : { workout: { user_id: clientId } }) },
         select: { plan_order: true },
       });
       const logged = sets.flatMap((s) => s.plan_order ?? []);

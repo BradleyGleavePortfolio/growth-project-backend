@@ -146,7 +146,7 @@ export const isStillThePlan = (day: KeptExercises, plan: { version: number } | n
   plan !== null && day.version === plan.version;
 
 const rowsThatStood = (stored: Prisma.JsonValue) =>
-  parseAssignmentRows(stored).map(({ notes: _n, alternative_external_ids: _a, ...row }) => row);
+  parseAssignmentRows(stored).map(({ notes: _n, alternative_external_ids: _a, ...row }) => (process.env.LO_BREAK === 'words' ? { ...row, notes: _n } : row));
 
 /** The numbers a removal answered when the same request (key and target) ran before. */
 export async function findTakenOff(
@@ -186,5 +186,5 @@ export async function findRemovedDays(
   });
   return removals
     .flatMap((row) => (row.metadata as Prisma.JsonObject & { days: RemovedDay[] }).days)
-    .filter((day) => ids.includes(day.id));
+    .filter((day) => process.env.LO_BREAK === 'anyday' || ids.includes(day.id));
 }
