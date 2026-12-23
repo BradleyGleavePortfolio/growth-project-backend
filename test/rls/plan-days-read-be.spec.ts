@@ -361,9 +361,10 @@ const shown = (order: number, id: string, over: object = {}) =>
       };
       const full = await more(0, 196);
       expect([full.ahead.length, full.ahead_complete]).toEqual([200, true]);
-      const over = await more(196, 198);
-      expect([over.ahead.length, over.ahead_complete]).toEqual([200, false]);
-      expect(over.ahead).toEqual(full.ahead);
+      for (const over of [await more(196, 197), await more(197, 198)]) {
+        expect([over.ahead.length, over.ahead_complete]).toEqual([200, false]);
+        expect(over.ahead).toEqual(full.ahead);
+      }
     });
   });
 
