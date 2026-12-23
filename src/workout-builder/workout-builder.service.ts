@@ -781,7 +781,7 @@ export class WorkoutBuilderService {
         // MWB-1 (§3.3): include the immutable snapshot. When present, the
         // client reads the frozen exercise list (presentAssignment below);
         // the live join is the backward-compat fallback for pre-MWB-1 rows.
-        snapshot: true,
+        snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
           include: {
@@ -816,7 +816,7 @@ export class WorkoutBuilderService {
     const assignment = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
       include: {
-        snapshot: true,
+        snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
           include: {
@@ -2012,12 +2012,26 @@ export class WorkoutBuilderService {
   }
 }
 
+/** PLAN-DAYS: the frozen copy as a client is sent it, field by field, so without what a coach changed. */
+const CLIENT_SNAPSHOT = {
+  select: {
+    id: true,
+    assignment_id: true,
+    plan_name: true,
+    plan_type: true,
+    exercises_json: true,
+    source_plan_id: true,
+    source_version: true,
+    created_at: true,
+  },
+} satisfies Prisma.ClientWorkoutAssignment$snapshotArgs;
+
 /**
  * Roman approve-to-adjust rows that changed what the client trains: approved
  * as proposed or edited by the coach. Undone, dismissed, expired and pending
  * proposals are not applied, so they are not read.
  */
-const ROMAN_APPLIED_PROPOSALS = {
+export const ROMAN_APPLIED_PROPOSALS = {
   where: { status: { in: ['approved', 'edited'] } },
   select: { applied_change: true, decided_at: true },
   orderBy: { decided_at: 'asc' },
