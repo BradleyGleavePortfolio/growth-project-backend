@@ -18,7 +18,7 @@ import { ClientEntitlementGuard } from '../src/common/guards/client-entitlement.
 import type { PrismaService } from '../src/prisma.service';
 import type { PtmService } from '../src/ptm/ptm.service';
 import { SchedulingController } from '../src/scheduling/scheduling.controller';
-import type { SessionView } from '../src/scheduling/scheduling-session.view';
+import type { CoachCalendarPayload } from '../src/scheduling/scheduling-coach-calendar.service';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
 import type { ActorContext } from '../src/scheduling/scheduling.types';
 import { fakeOf } from './ai-egress/ai-egress.fakes';
@@ -39,13 +39,6 @@ const CLIENT: ActorContext = { id: 'client-1', role: 'student', email: null, coa
 const GONE = { id: 'gone', coach_id: 'coach-1', name: 'Old call', duration_minutes: 30 };
 const ON_THE_TEAM = { sub_coach_id: 'coach-1', head_coach_id: 'coach-2' };
 
-// Before the change: what the route gives.
-interface CoachCalendarPayload {
-  from: string;
-  to: string;
-  sessions: SessionView[];
-  stretches: { kind: string; start_at: string; end_at: string; note: string | null }[];
-}
 type Reply = { status: number; body: CoachCalendarPayload & { code?: string; message?: string } };
 
 let db: SchedulingFakeDb;

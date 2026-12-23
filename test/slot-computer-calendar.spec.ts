@@ -6,24 +6,13 @@
  * whose whole length covers it. In every case sessions and stretches must
  * cover the range without a gap or an overlap.
  */
-import * as slots from '../src/scheduling/slot-computer.service';
-
-const { intervalBookability } = slots;
-// Before the change: what the function takes and gives, and the function by its name.
-type AvailabilityWindow = slots.AvailabilityWindow & { session_type_id: string | null };
-type AvailabilityOverride = slots.AvailabilityOverride & { note: string | null };
-interface CalendarInput extends Omit<slots.ComputeInput, 'durationMinutes'> {
-  windows: AvailabilityWindow[];
-  overrides: AvailabilityOverride[];
-  shown: slots.SessionInterval[];
-  kinds: { id: string; duration_minutes: number }[];
-}
-interface CalendarDays {
-  stretches: { kind: string; start_at: string; end_at: string; note: string | null }[];
-  full_days: { date: string; taken: number; max: number }[];
-}
-const computeCalendar = (input: CalendarInput): CalendarDays =>
-  Reflect.get(slots, 'computeCalendar')(input);
+import {
+  computeCalendar,
+  intervalBookability,
+  type AvailabilityOverride,
+  type AvailabilityWindow,
+  type CalendarInput,
+} from '../src/scheduling/slot-computer.service';
 
 const LA = 'America/Los_Angeles';
 const HOUR = 3_600_000;
@@ -131,6 +120,9 @@ describe('a day of the coach calendar', () => {
     );
     const seconds = { from: new Date(+from - 30_500), to: new Date(+from + 45_000) };
     expect(cover(wednesday(seconds)).map((p) => p.end - p.start)).toEqual([30_500, 45_000]);
+    // A time whose minutes a double cannot hold: rounded, not cut to the millisecond before.
+    const later = new Date('2035-06-21T08:56:42.325Z');
+    expect(cover(wednesday({ from: later, to: new Date(+later + 1000) }))[0].start).toBe(+later);
   });
 
   it('hours to 24:00 and from 0:00 the next day are one stretch, not cut at midnight', () => {
