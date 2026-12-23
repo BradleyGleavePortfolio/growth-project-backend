@@ -183,6 +183,11 @@ export class RequestSessionDto {
 
   @IsISO8601()
   end_at!: string;
+
+  // OFFER-TIMES-BE: the coach's message that offered this start.
+  @IsOptional()
+  @IsUUID()
+  offer_message_id?: string;
 }
 
 export class RescheduleSessionDto {
