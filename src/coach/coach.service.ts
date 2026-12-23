@@ -115,7 +115,7 @@ export class CoachService {
     @Optional() private mealPhotos?: MealPhotoService,
   ) {}
 
-  private async loadFitnessConsents(
+  async loadFitnessConsents(
     coachId: string,
     clientId: string,
     callerRole?: string,
@@ -170,10 +170,7 @@ export class CoachService {
   // B-878-SOL-I-131-1: combine it with a client id through AND
   // (`{ AND: [{ id: clientId }, scope] }`), never a spread: the sub-coach
   // fragment has its own `id` and would replace the requested one.
-  private async scopeClientsBy(
-    callerId: string,
-    callerRole?: string,
-  ): Promise<Prisma.UserWhereInput> {
+  async scopeClientsBy(callerId: string, callerRole?: string): Promise<Prisma.UserWhereInput> {
     if (callerRole === 'owner') return {};
     if (!this.subCoachScope) return { coach_id: callerId };
     const isSub = await this.subCoachScope.isSubCoach(callerId);

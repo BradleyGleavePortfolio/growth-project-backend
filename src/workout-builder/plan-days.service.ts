@@ -112,7 +112,7 @@ export class PlanDaysService {
         OR: [{ scheduled_for: { gte: todayFrom } }, { scheduled_for: new Date(today) }],
       },
       select: {
-        ...{ id: true, scheduled_for: true, snapshot: { select: { exercises_json: true } } },
+        ...{ id: true, scheduled_for: true, snapshot: true },
         workout_plan: { select: { program_id: true, day_index: true, ...LIVE } },
       },
       orderBy: IN_ORDER,
