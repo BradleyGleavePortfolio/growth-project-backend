@@ -6,7 +6,7 @@
  * assignProgramToClient and the builder UI treat these rows like any other.
  */
 import { Prisma } from '@prisma/client';
-import { alternativesOf, unitOf } from '../workout-builder/plan-exercise-fields';
+import { alternativesOf, planMetaJson, unitOf } from '../workout-builder/plan-exercise-fields';
 import { type PlanContent } from './consultation-programs';
 
 export interface ProgramTreeInput {
@@ -62,6 +62,7 @@ export async function writeProgramTree(
         name: plan.data.name,
         type: plan.data.type,
         duration_estimate_minutes: plan.data.duration_estimate_minutes,
+        day_note: plan.data.day_note,
         program_id: program.id,
         week_index: plan.data.week_index,
         day_index: plan.data.day_index,
@@ -95,7 +96,7 @@ export async function writeProgramTree(
         workout_plan_id: created.id,
         revision_index: 0,
         exercises_json: toJson(rows),
-        plan_meta_json: toJson(plan.data),
+        plan_meta_json: planMetaJson(plan.data),
         author_id: input.ownerUserId,
         author_kind: 'coach',
         cause: input.clonedFromId ? 'clone' : 'initial',

@@ -46,16 +46,18 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { WorkoutBuilderService } from './workout-builder.service';
 import { isMwbAutosaveUndoEnabled } from './workout-builder-autosave.feature';
 import { planStaysInTenantWhere } from './tenant-clients';
-import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
+import {
+  alternativesOf,
+  planMetaJson,
+  unitOf,
+  type PlanExerciseUnitValue,
+} from './plan-exercise-fields';
 import {
   buildRevisionList,
   parseRevisionsLimit,
   type RevisionListItem,
 } from './workout-plan-revision-summary';
-import {
-  assertLockTokenSecretConfigured,
-  computeLockToken,
-} from './lock-token.helper';
+import { assertLockTokenSecretConfigured, computeLockToken } from './lock-token.helper';
 import {
   AUTOSAVE_OPS_MAX_BYTES,
   AutosaveBatchInput,
@@ -133,6 +135,12 @@ export interface AutosaveActor {
    */
   isAi?: boolean;
 }
+
+/** What an undo puts back on the plan's row; the note always, as text or as none. */
+type RestoredPlanMeta = { day_note: string | null } & Pick<
+  Prisma.WorkoutPlanUpdateInput,
+  'name' | 'type' | 'duration_estimate_minutes'
+>;
 
 @Injectable()
 export class WorkoutBuilderAutosaveService implements OnModuleInit {
@@ -233,9 +241,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
         async (tx) => {
           // (a) Flag re-check as the first DB-adjacent op (mirrors clone path).
           if (!isMwbAutosaveUndoEnabled()) {
-            throw new NotFoundException(
-              `Cannot PATCH /workout-plans/${planId}/autosave`,
-            );
+            throw new NotFoundException(`Cannot PATCH /workout-plans/${planId}/autosave`);
           }
           // (b) Lock the plan row + load its current head index + version.
           // FOR UPDATE so two concurrent autosaves serialise on the same row.
@@ -246,11 +252,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           // re-derive the expected token and reject a stale client token with a
           // typed 409 BEFORE mutating any row. Issue a fresh token (derived from
           // the CURRENT state) so the client can rebase and retry.
-          const expectedToken = computeLockToken(
-            planId,
-            locked.version,
-            locked.headRevisionId,
-          );
+          const expectedToken = computeLockToken(planId, locked.version, locked.headRevisionId);
           // B-MWB409: `code` keys the filter's allowlist, so the head index and
           // token reach the HTTP body (src/filters/error-details.ts).
           if (body.lock_token !== expectedToken) {
@@ -277,11 +279,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
 
           // (d) Apply ops to the in-memory snapshot, then persist row mutations
           // + plan-meta mutations. Returns the full post-ops snapshot + meta.
-          const { snapshot, meta } = await this.applyOps(
-            tx,
-            planId,
-            body.ops,
-          );
+          const { snapshot, meta } = await this.applyOps(tx, planId, body.ops);
 
           // (e) Write the new head revision (index = head+1) with the FULL
           // post-ops snapshot, then advance head + bump version atomically.
@@ -308,11 +306,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           // follow-up request that echoes it passes the assert above.
           return {
             head_revision_index: nextIndex,
-            lock_token: computeLockToken(
-              planId,
-              locked.version + 1,
-              revision.id,
-            ),
+            lock_token: computeLockToken(planId, locked.version + 1, revision.id),
             saved_at: revision.created_at.toISOString(),
           };
         },
@@ -349,9 +343,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
       return await this.prisma.$transaction(
         async (tx) => {
           if (!isMwbAutosaveUndoEnabled()) {
-            throw new NotFoundException(
-              `Cannot POST /workout-plans/${planId}/undo`,
-            );
+            throw new NotFoundException(`Cannot POST /workout-plans/${planId}/undo`);
           }
           const locked = await this.lockPlanAndHead(tx, planId);
 
@@ -371,11 +363,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
               message:
                 'This workout changed after the undo was requested. Showing the latest saved version.',
               head_revision_index: locked.headIndex,
-              lock_token: computeLockToken(
-                planId,
-                locked.version,
-                locked.headRevisionId,
-              ),
+              lock_token: computeLockToken(planId, locked.version, locked.headRevisionId),
             };
             throw new ConflictException(conflict);
           }
@@ -408,13 +396,18 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           // advance the head pointer + version.
           await this.replaceLiveRows(tx, planId, snapshot);
           const nextIndex = locked.headIndex + 1;
+          const restored = this.restorablePlanMeta(target.plan_meta_json);
           const revision = await this.writeRevision(tx, {
             planId,
             revisionIndex: nextIndex,
             exercises: snapshot,
             // Carry the target's plan-meta snapshot forward verbatim so undo
-            // restores plan metadata too, not just the exercise rows.
-            planMeta: target.plan_meta_json,
+            // restores plan metadata too, not just the exercise rows. The note
+            // is always in it, also when the target is from before the note.
+            planMeta: {
+              ...(target.plan_meta_json as Prisma.JsonObject | null),
+              day_note: restored.day_note,
+            },
             authorId: actor.userId,
             authorKind,
             cause: 'undo',
@@ -423,14 +416,15 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           // snapshot JSON. A rename made through autosave (plan_meta op) lives
           // on the WorkoutPlan row, so without this an undo of a rename wrote
           // the old name into history while the builder kept showing the new
-          // one. Only the two builder-editable columns are restored; a
-          // snapshot without them (revision 0 baselines) leaves them as is.
+          // one. Only the builder-editable columns are restored; a snapshot
+          // without them (revision 0 baselines) leaves them as is, except the
+          // note: where no note was written there was none (BUILDER-NOTE-BE).
           await tx.workoutPlan.update({
             where: { id: planId },
             data: {
               head_revision_id: revision.id,
               version: { increment: 1 },
-              ...this.restorablePlanMeta(target.plan_meta_json),
+              ...restored,
             },
           });
 
@@ -439,11 +433,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           // a subsequent autosave can echo it through the optimistic-lock gate.
           return {
             head_revision_index: nextIndex,
-            lock_token: computeLockToken(
-              planId,
-              locked.version + 1,
-              revision.id,
-            ),
+            lock_token: computeLockToken(planId, locked.version + 1, revision.id),
           };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -494,9 +484,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           where: {
             workout_plan_id: planId,
             created_at: { lt: cutoff },
-            ...(plan.head_revision_id
-              ? { id: { not: plan.head_revision_id } }
-              : {}),
+            ...(plan.head_revision_id ? { id: { not: plan.head_revision_id } } : {}),
           },
           orderBy: [{ revision_index: 'asc' }],
           take: overflow,
@@ -581,10 +569,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
    * A non-existent plan is a 404. Every refusal carries a stable `code` plus
    * copy that says what to do next.
    */
-  private async authorisePlanAccess(
-    planId: string,
-    actingUserId: string,
-  ): Promise<void> {
+  private async authorisePlanAccess(planId: string, actingUserId: string): Promise<void> {
     const plan = await this.prisma.workoutPlan.findUnique({
       where: { id: planId },
       select: {
@@ -607,8 +592,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     let teamMember: boolean | null = null;
     const inTeam = async (): Promise<boolean> => {
       if (teamMember === null) {
-        const headCoachId =
-          await this.subCoachScope.getHeadCoachIdForSubCoach(actingUserId);
+        const headCoachId = await this.subCoachScope.getHeadCoachIdForSubCoach(actingUserId);
         teamMember = headCoachId !== null && headCoachId === plan.coach_id;
       }
       return teamMember;
@@ -618,10 +602,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     if (program?.is_template) {
       const inTenant = isTenantHead || (await inTeam());
       if (inTenant && program.owner_user_id === actingUserId) return;
-      if (
-        inTenant &&
-        (isTenantHead || program.visibility === 'tenant_shared')
-      ) {
+      if (inTenant && (isTenantHead || program.visibility === 'tenant_shared')) {
         throw new ForbiddenException({
           code: PLAN_CODE_PROGRAM_READ_ONLY,
           message: PROGRAM_READ_ONLY_MESSAGE,
@@ -661,9 +642,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
             })
           ).map((a) => a.client_id);
       if (clientIds.length > 0) {
-        const held = new Set(
-          await this.subCoachScope.getAuthorizedClientIds(actingUserId),
-        );
+        const held = new Set(await this.subCoachScope.getAuthorizedClientIds(actingUserId));
         if (clientIds.every((id) => held.has(id))) return;
       }
       throw new ForbiddenException({
@@ -704,9 +683,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     }
     const headRevisionId = rows[0].head_revision_id;
     if (!headRevisionId) {
-      throw new ConflictException(
-        'Plan has no revision baseline; cannot autosave/undo',
-      );
+      throw new ConflictException('Plan has no revision baseline; cannot autosave/undo');
     }
     const head = await tx.workoutPlanRevision.findUnique({
       where: { id: headRevisionId },
@@ -790,9 +767,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
         }
         case 'remove_exercise': {
           if (!model.delete(op.row_id)) {
-            throw new BadRequestException(
-              `remove_exercise row_id ${op.row_id} is not a live row`,
-            );
+            throw new BadRequestException(`remove_exercise row_id ${op.row_id} is not a live row`);
           }
           break;
         }
@@ -811,10 +786,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
               'reorder row_ids must be a permutation of the live row ids',
             );
           }
-          const reordered = new Map<
-            string,
-            RevisionExerciseRow & { _key: string }
-          >();
+          const reordered = new Map<string, RevisionExerciseRow & { _key: string }>();
           requested.forEach((id, idx) => {
             const existing = model.get(id)!;
             reordered.set(id, { ...existing, order: idx + 1 });
@@ -834,20 +806,18 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     // upserts that supplied an arbitrary `order` and inserts interleave
     // deterministically (the revision snapshot is the authority, not the raw
     // op-supplied order ints).
-    const finalRows: RevisionExerciseRow[] = [...model.values()].map(
-      (r, idx) => ({
-        exercise_external_id: r.exercise_external_id,
-        order: idx + 1,
-        sets: r.sets,
-        reps_or_duration_seconds: r.reps_or_duration_seconds,
-        weight_lbs: r.weight_lbs,
-        rest_seconds: r.rest_seconds,
-        superset_group_id: r.superset_group_id,
-        notes: r.notes,
-        alternative_external_ids: alternativesOf(r),
-        unit: unitOf(r),
-      }),
-    );
+    const finalRows: RevisionExerciseRow[] = [...model.values()].map((r, idx) => ({
+      exercise_external_id: r.exercise_external_id,
+      order: idx + 1,
+      sets: r.sets,
+      reps_or_duration_seconds: r.reps_or_duration_seconds,
+      weight_lbs: r.weight_lbs,
+      rest_seconds: r.rest_seconds,
+      superset_group_id: r.superset_group_id,
+      notes: r.notes,
+      alternative_external_ids: alternativesOf(r),
+      unit: unitOf(r),
+    }));
 
     // Persist: soft-archive the prior live rows, then re-create the result set.
     await this.replaceLiveRows(tx, planId, finalRows);
@@ -894,14 +864,17 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
   }
 
   /**
-   * The name / type columns an undo puts back from a revision's plan-meta
-   * snapshot (the same two fields the builder edits through `plan_meta`).
+   * The columns an undo puts back from a revision's plan-meta snapshot (the
+   * fields the builder edits through `plan_meta`). A snapshot without the
+   * minutes leaves them, one that says null clears them; one without a note is
+   * from a time without a note.
    */
-  private restorablePlanMeta(
-    meta: Prisma.JsonValue | null,
-  ): Pick<Prisma.WorkoutPlanUpdateInput, 'name' | 'type'> {
-    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {};
-    const out: Pick<Prisma.WorkoutPlanUpdateInput, 'name' | 'type'> = {};
+  private restorablePlanMeta(meta: Prisma.JsonValue | null): RestoredPlanMeta {
+    const out: RestoredPlanMeta = { day_note: null };
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return out;
+    if (typeof meta.day_note === 'string') out.day_note = meta.day_note;
+    const minutes = meta.duration_estimate_minutes;
+    if (typeof minutes === 'number' || minutes === null) out.duration_estimate_minutes = minutes;
     const name = meta.name;
     if (typeof name === 'string' && name.trim().length > 0) out.name = name;
     const type = meta.type;
@@ -911,8 +884,8 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
 
   /**
    * Apply the plan_meta patch to the WorkoutPlan row (only the columns that
-   * physically exist: name, type, duration_estimate_minutes, week_index,
-   * day_index) and return the full plan-meta JSON snapshot for the revision row.
+   * physically exist: name, type, duration_estimate_minutes, day_note,
+   * week_index, day_index) and return the full plan-meta JSON snapshot for the revision row.
    * `duration_weeks` from the op is a program-level concept with no plan column;
    * it is preserved in the JSON snapshot only (never silently dropped).
    */
@@ -931,19 +904,16 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     }
     if (typeof patch.week_index === 'number') data.week_index = patch.week_index;
     if (typeof patch.day_index === 'number') data.day_index = patch.day_index;
+    const { day_note, duration_estimate_minutes: minutes } = patch;
+    if (typeof day_note === 'string' || day_note === null) data.day_note = day_note;
+    if (typeof minutes === 'number' || minutes === null) data.duration_estimate_minutes = minutes;
 
     const plan =
       Object.keys(data).length > 0
         ? await tx.workoutPlan.update({ where: { id: planId }, data })
         : await tx.workoutPlan.findUniqueOrThrow({ where: { id: planId } });
 
-    const snapshot: Record<string, unknown> = {
-      name: plan.name,
-      type: plan.type,
-      duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
-      week_index: plan.week_index ?? null,
-      day_index: plan.day_index ?? null,
-    };
+    const snapshot: Record<string, unknown> = planMetaJson(plan);
     if (typeof patch.duration_weeks === 'number') {
       snapshot.duration_weeks = patch.duration_weeks;
     }
@@ -1038,9 +1008,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
   private assertOpsByteBudget(ops: AutosaveOpInput[]): void {
     const bytes = Buffer.byteLength(JSON.stringify(ops), 'utf8');
     if (bytes > AUTOSAVE_OPS_MAX_BYTES) {
-      throw new BadRequestException(
-        `ops payload exceeds the ${AUTOSAVE_OPS_MAX_BYTES}-byte limit`,
-      );
+      throw new BadRequestException(`ops payload exceeds the ${AUTOSAVE_OPS_MAX_BYTES}-byte limit`);
     }
   }
 
