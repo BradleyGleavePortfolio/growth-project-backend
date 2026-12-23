@@ -98,7 +98,7 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
   /** A client's own copy of a program: days 1, 3 and 5 of each week, planned `first` plus their days, as its writers do. */
   type Moved = Record<number, number>;
   type Is = { signUp?: boolean; off?: boolean; master?: boolean };
-  type Copy = Is & { by?: string; weeks?: number; moved?: Moved };
+  type Copy = Is & { by?: string; dayOneBy?: string; weeks?: number; moved?: Moved };
   const program = async (client_id: string, first: string, o: Copy = {}) => {
     const { weeks = 8, moved = {} } = o;
     const by = o.by === 'self' ? client_id : id[o.by ?? 'K'];
@@ -120,6 +120,7 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
       plans.push({ ...day, id: key, week_index, day_index });
       rows.push({ ...row, workout_plan_id: key, scheduled_for });
     }
+    if (o.dayOneBy) rows[0].assigned_by_coach_id = id[o.dayOneBy];
     await prisma.workoutPlan.createMany({ data: plans });
     await prisma.clientWorkoutAssignment.createMany({ data: rows });
     return program_id;
@@ -216,6 +217,7 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
       ["the client's own sign-up", [['10-12', { signUp: true, by: 'self' }]], ['1/8 null']],
       ['from an earlier coach', [['09-30', { by: 'E' }]], ['3/8 earlier']],
       ['from a team coach', [['09-30', { by: 'S' }]], ['3/8 team']],
+      ['one day of it given again by a team coach', [['09-30', { dayOneBy: 'S' }]], ['3/8 you']],
       ['two at once', [['09-30'], ['10-11', { weeks: 4, by: 'E' }]], ['1/4 earlier', '3/8 you']],
       ['four', [['10-01'], ['10-14'], ['10-02'], ['10-08']], ['1/8 you', '1/8 you', '2/8 you']],
       ['begins tomorrow', [['10-15']], []],
