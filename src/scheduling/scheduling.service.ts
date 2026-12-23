@@ -34,6 +34,8 @@ import type { BookableCoach } from './scheduling-access.service';
 import { SchedulingAvailabilityService } from './scheduling-availability.service';
 import { SchedulingBookingOptionsService } from './scheduling-booking-options.service';
 import type { BookingOptionsView } from './scheduling-booking-options.service';
+import { SchedulingCoachCalendarService } from './scheduling-coach-calendar.service';
+import type { CoachCalendarPayload } from './scheduling-coach-calendar.service';
 import { SchedulingOpenSlotsService } from './scheduling-open-slots.service';
 import { SchedulingSessionLifecycleService } from './scheduling-session-lifecycle.service';
 import type { TransitionOptions } from './scheduling-session-lifecycle.service';
@@ -100,6 +102,7 @@ export class SchedulingService {
   private readonly availability: SchedulingAvailabilityService;
   private readonly access: SchedulingAccessService;
   private readonly bookingOptions: SchedulingBookingOptionsService;
+  private readonly coachCalendar: SchedulingCoachCalendarService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -125,6 +128,7 @@ export class SchedulingService {
       );
     this.availability = availability ?? new SchedulingAvailabilityService(prisma);
     this.bookingOptions = new SchedulingBookingOptionsService(prisma);
+    this.coachCalendar = new SchedulingCoachCalendarService(prisma, this.access, this.openSlots);
   }
 
   // ---------------------------------------------------------------
@@ -656,6 +660,17 @@ export class SchedulingService {
     const saved = await this.bookingOptions.updateMyBookingOptions(actor, dto);
     this.openSlots.invalidateCoach(actor.id);
     return saved;
+  }
+
+  // ---------------------------------------------------------------
+  // The coach's own calendar: sessions and what the rest of the time is
+  // ---------------------------------------------------------------
+
+  async getMyCalendar(
+    actor: ActorContext,
+    args: { from?: unknown; to?: unknown },
+  ): Promise<CoachCalendarPayload> {
+    return this.coachCalendar.getMyCalendar(actor, args);
   }
 
   // ---------------------------------------------------------------
