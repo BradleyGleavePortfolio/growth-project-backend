@@ -331,7 +331,7 @@ export class NotificationsService implements OnModuleInit {
             await tx.$executeRaw`SET LOCAL lock_timeout = DEFAULT`;
             return save(tx);
           },
-          { maxWait: 10_000, timeout: 20_000 },
+          { maxWait: 10_000 },
         ),
       );
       return true;
