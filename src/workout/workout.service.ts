@@ -479,7 +479,7 @@ export class WorkoutService {
         });
         for (const day of removed) {
           const plan = plans.find((p) => p.id === day.workout_plan_id) ?? null;
-          readAsks(day.id, (isStillThePlan(day, plan) ? plan?.exercises : day.rows) ?? []);
+          readAsks(day.id, day.rows ?? (isStillThePlan(day, plan) ? plan?.exercises : null) ?? []);
         }
       }
     }
