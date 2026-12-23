@@ -114,10 +114,6 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
     CommandCenterService,
     ChurnInterventionService,
   ],
-  exports: [
-    CoachEffectivenessService,
-    CoachAlertsService,
-    CoachOnboardingService,
-  ],
+  exports: [CoachEffectivenessService, CoachAlertsService, CoachOnboardingService],
 })
 export class CoachModule {}
