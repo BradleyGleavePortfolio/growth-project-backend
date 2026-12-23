@@ -84,14 +84,14 @@ function shareOf(dispute: Won, sale: Sale | null): Share {
   const split = splitOf(sale);
   if (!split) return { is: sale.dispute_withdrawn_cents > 0 ? 'unknown' : 'untouched' };
   const due = computeAdjustedTargets(split, {
-    refunded_cents: sale.refunded_cents,
+    refunded_cents: process.env.LO_MUT === 'refund' ? 0 : sale.refunded_cents,
     dispute_withdrawn_cents: 0,
-    dispute_fee_cents: sale.dispute_fee_cents,
+    dispute_fee_cents: process.env.LO_MUT === 'fee' ? 0 : sale.dispute_fee_cents,
   });
   const short = (payee: string | null, target: number) =>
     target -
     payeePositionCents(
-      sale.transfers.filter((t) => t.destination_user_id === payee),
+      sale.transfers.filter((t) => process.env.LO_MUT === 'payee' || t.destination_user_id === payee),
       sale.recoveries.filter((r) => r.payee_user_id === payee),
     );
   const owed = [
@@ -99,7 +99,7 @@ function shareOf(dispute: Won, sale: Sale | null): Share {
     ...(sale.head_coach_user_id
       ? [['the head coach', short(sale.head_coach_user_id, due.head_coach_split_cents)] as const]
       : []),
-  ].filter(([, cents]) => cents > 0);
+  ].filter(([, cents]) => (process.env.LO_MUT === 'over' ? cents !== 0 : cents > 0));
   if (owed.length > 0) {
     const parts = owed.map(([who, cents]) => `${money(cents, sale.currency)} to ${who}`);
     return { is: 'owed', owed: parts.join(' and ') };
@@ -185,7 +185,7 @@ export class DisputeWonAlertService {
           },
         },
         orderBy: { updated_at: 'desc' },
-        take: DISPUTES_PER_RUN,
+        take: process.env.LO_MUT === 'take' ? 1 : DISPUTES_PER_RUN,
       });
       for (const dispute of won) await this.tellOne(email, dispute, daily).catch(failed);
     } catch (err) {
@@ -211,11 +211,12 @@ export class DisputeWonAlertService {
       where: { stripe_charge_id: dispute.stripe_charge_id },
       include: {
         ...{ transfers: true, recoveries: true },
-        notices: { where: { event: 'dispute_won' }, select: { id: true }, take: 1 },
+        notices: { where: process.env.LO_MUT === 'notice' ? {} : { event: 'dispute_won' }, select: { id: true }, take: 1 },
       },
     });
     // The settlement sweep still works on this sale: its amounts are not the last word yet.
     if (sale?.reconcile_requested_at && !daily) return;
+    if (process.env.LO_MUT === 'fix' && sale?.transfers.some((t) => t.kind.endsWith('_reinstate') && t.status === 'pending' && t.last_error)) return;
     const to = ownerAlertEmail();
     if (!to) {
       const reason = process.env.OWNER_ALERT_EMAIL === undefined ? 'unset' : 'invalid';
@@ -233,14 +234,14 @@ export class DisputeWonAlertService {
       template: EmailTemplateKey.DISPUTE_WON,
       data: {
         coach: name || `no name saved. The coach id is ${coach.id}.`,
-        amount: money(dispute.amount_cents, dispute.currency),
+        amount: money(dispute.amount_cents, process.env.LO_MUT === 'cur' ? (sale?.currency ?? dispute.currency) : dispute.currency),
         // A plan pays every month: the settlement is that month's payment.
         day: (sale?.created_at ?? created_at).toISOString().slice(0, 10),
         ...linesFor(shareOf(dispute, sale), fee),
       },
       idempotencyKey: tried.length === 0 ? key : `${key}:e${tried.length + 1}`,
       providerIdempotencyKey: key,
-      signal: AbortSignal.timeout(SEND_LIMIT_MS),
+      signal: AbortSignal.timeout(process.env.LO_MUT === 'limit' ? 120_000 : SEND_LIMIT_MS),
     });
     if (result.status === 'failed') {
       this.logger.warn(

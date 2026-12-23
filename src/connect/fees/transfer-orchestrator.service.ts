@@ -1036,6 +1036,12 @@ export class TransferOrchestratorService {
       if (prior) return this.outcomeOf(prior, args.fence);
     }
     await this.resolvePendingReversals(args.transfer_row_id, args.fence);
+    const early =
+      process.env.LO_MUT === 'c-look' && args.idempotency_key
+        ? await this.prisma.transferReversalOp.findUnique({
+            where: { idempotency_key: args.idempotency_key },
+          })
+        : undefined;
     const row = await this.prisma.connectTransfer.findUniqueOrThrow({
       where: { id: args.transfer_row_id },
     });
@@ -1045,7 +1051,7 @@ export class TransferOrchestratorService {
     // that, so this look finds it: the caller gets the operation to book, not
     // "nothing left to reverse". One still pending is left to its own worker.
     if (args.idempotency_key) {
-      const ended = await this.prisma.transferReversalOp.findUnique({
+      const ended = early !== undefined ? early : await this.prisma.transferReversalOp.findUnique({
         where: { idempotency_key: args.idempotency_key },
       });
       if (ended && ended.status !== 'pending') return this.outcomeOf(ended, args.fence);
