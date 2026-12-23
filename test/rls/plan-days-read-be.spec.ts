@@ -273,7 +273,7 @@ const shown = (order: number, id: string, over: object = {}) =>
     });
   });
 
-  describe('the days of the week', () => {
+  describe('the days of the week and the days ahead', () => {
     it.each([
       [LA, '2026-10-12T07:00:00Z', '2026-10-19T07:00:00Z'],
       ['Asia/Tokyo', '2026-10-11T15:00:00Z', '2026-10-18T15:00:00Z'],
@@ -300,6 +300,40 @@ const shown = (order: number, id: string, over: object = {}) =>
       for (const at of ['2026-11-02T07:59:00Z', '2026-11-02T08:01:00Z']) await planned(A, at);
       expect(await get(K, A, '2026-11-01')).toMatchObject({ week_start: '2026-10-26' });
       expect(await dates(A, '2026-10-27')).toEqual(['2026-11-01']);
+    });
+
+    it('ahead: open days from today on, by day, 200 at most, and whether there are more', async () => {
+      const A = await person(K);
+      const program_id = await delivered(A, K, 'bulk_assign');
+      await planned(A, '2026-10-15', { completed_at: new Date() });
+      await planned(A, '2026-10-15', { skipped_at: new Date() });
+      await planned(A, '2026-10-14T06:59:00Z'); // 23:59 yesterday in Los Angeles
+      const late = await planned(A, '2026-10-16T06:00:00Z'); // 23:00 on the 15th in Los Angeles
+      const next = await planned(A, '2026-10-16');
+      const read = await get(K, A, '2026-11-20');
+      const own = { program_id: null, program_day: null, keys: [SQUAT, PUSH] };
+      const today = { id: expect.any(String), day: '2026-10-14', program_id, program_day: 3 };
+      expect([read.days, read.ahead_complete]).toEqual([[], true]);
+      expect(read.ahead).toEqual([
+        { ...today, keys: [SQUAT, PUSH] },
+        { id: late, day: '2026-10-15', ...own },
+        { id: next, day: '2026-10-16', ...own },
+      ]);
+
+      const id = await planOf(K);
+      const more = async (from: number, to: number) => {
+        const plans = Array.from({ length: to - from }, (_, i) => ({
+          ...{ id, week_index: 0, day_index: from + i },
+        }));
+        const start = '2026-10-17T00:00:00Z';
+        await prisma.$transaction((tx) => builder.writePlanAssignmentsInTx(tx, K, A, plans, start));
+        return get(K, A);
+      };
+      const full = await more(0, 197);
+      expect([full.ahead.length, full.ahead_complete]).toEqual([200, true]);
+      const over = await more(197, 198);
+      expect([over.ahead.length, over.ahead_complete]).toEqual([200, false]);
+      expect(over.ahead).toEqual(full.ahead);
     });
   });
 
