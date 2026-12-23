@@ -1,0 +1,2 @@
+test/ls1376-fuzz.spec.ts
+test/ls1376-mutants.spec.ts
