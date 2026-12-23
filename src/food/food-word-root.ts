@@ -13,8 +13,12 @@
 export const KEPT_AS_WRITTEN: readonly { word: string; ending?: true; why: string }[] = [
   // As an ending, because a word is also read joined to the one after it: "waffle fried" is not "waffle fries".
   { word: 'fried', ending: true, why: 'fries are another food' },
-  { word: 'oatly', why: 'a brand people know by one word, and its root is "oat"' },
+  // Brands people know by this one word, that lost their own food to the other word's in the whole USDA list.
+  { word: 'oatly', why: 'a brand of oat drinks, and its root is "oat"' },
   { word: 'wonderful', why: 'a brand of nuts, and its root is "wonder", a brand of bread' },
+  { word: 'icee', why: 'a brand of slush drinks, and its root is "ice"' },
+  { word: 'grainful', why: 'a brand of oat meals, and its root is "grain"' },
+  { word: 'solely', why: 'a brand of fruit strips, and its root is "sole", a fish' },
 ];
 
 /** The root of one word: a lower case run of letters and digits without accents. */

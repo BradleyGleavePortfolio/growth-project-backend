@@ -1939,6 +1939,32 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
       ['WAFFLE FRIED CHIPS', 'Northpeak', '1 bag', 43, 512],
       ['NORTHPEAK, WAFFLE POTATO FRIES', 'Northpeak', '1 serving', 125, 330],
     ],
+    // A brand people know by one word stays that word, though its root is another food's ("oat", "wonder", "sole").
+    [
+      'icee orange',
+      ['ICE POPS, ORANGE', 'Northpeak', '1 pop', 55, 21],
+      ['ICEE, ORANGE SLUSH', 'Icee', '1 cup', 240, 76],
+    ],
+    [
+      'grainful oats',
+      ['WHOLE GRAIN OATS', 'Northpeak', '1/2 cup', 40, 389],
+      ['GRAINFUL, CHICKEN & OATS', 'Beetnpath, LLC', '1 meal', 283, 95],
+    ],
+    [
+      'solely',
+      ['FLOUNDER AND SOLE', 'Northpeak', '1 fillet', 113, 70],
+      ['SOLELY, MANGO STRIPS', 'Solely Inc', '4 pieces', 40, 375],
+    ],
+    [
+      'oatly',
+      ['OAT BRAN', 'Northpeak', '1 cup', 94, 246],
+      ['OATLY, OAT MILK', 'Oatly Inc.', '1 cup', 240, 58],
+    ],
+    [
+      'wonderful',
+      ['WONDER HAMBURGER ROLLS', 'Northpeak', '1 roll', 43, 273],
+      ['WONDERFUL, SALTED ALMONDS', 'Wonderful Pistachios & Almonds Llc', '1 oz', 28, 600],
+    ],
     [
       'onion rings',
       ['ONIONS, RED', 'Northpeak', '1 onion', 100, 40],
