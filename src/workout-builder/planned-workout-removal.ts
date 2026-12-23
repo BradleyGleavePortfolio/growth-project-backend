@@ -137,7 +137,7 @@ function keptExercises(
   if (!snapshot) return { version: plan.version };
   const changed = snapshot.coach_edits_json !== null || day.adjustment_proposals.length > 0;
   const version = changed ? null : snapshot.source_version;
-  if (version === plan.version && plan.program?.is_template === false) return { version };
+  if (version === plan.version && plan.program) return { version };
   return { version, rows: rowsThatStood(snapshot.exercises_json) };
 }
 

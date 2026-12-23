@@ -2050,7 +2050,7 @@ export class WorkoutBuilderService {
       select: { id: true },
     });
     if (existing) return;
-    const rows = kept && !isStillThePlan(kept, plan) ? kept.rows : undefined;
+    const rows = kept ? kept.rows : undefined;
     await tx.clientWorkoutAssignmentSnapshot.create({
       data: {
         assignment_id: assignmentId,
