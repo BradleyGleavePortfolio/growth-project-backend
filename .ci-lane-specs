@@ -1,0 +1,9 @@
+test/rls/ls1380-attack.spec.ts
+test/rls/ls1380-attack2.spec.ts
+test/rls/plan-days-save-be.spec.ts
+test/rls/plan-days-read-be.spec.ts
+test/rls/plan-days-finish-be.spec.ts
+test/rls/coach-removes-any-rls.spec.ts
+test/rls/set-asked-rls.spec.ts
+test/rls/k1-client-week.spec.ts
+test/rls/plan-ids-rls.spec.ts
