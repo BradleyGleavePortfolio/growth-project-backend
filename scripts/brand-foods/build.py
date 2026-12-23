@@ -328,7 +328,11 @@ def off_portion(r):
     pack = number(r['product_quantity'])
     if pack and size > pack * OVER:
         return none(OVER_PACK)
-    for column, step in LABEL_STEPS:
+    quantity = number(r['serving_quantity'])  # the amount the site itself read, and divided by
+    if quantity and abs(size - quantity) > 0.01 * size:
+        return none(NOT_SHOWN)
+    as_eaten = as_typed = 0
+    for (column, step), of_a_gram in zip(LABEL_STEPS, (0, 4, 4, 9)):
         eaten = (math.nan if number(r[column]) is None else number(r[column])) * size / 100
         if not math.isfinite(eaten):  # no figure, or one so large that rounding it would stop the build
             return none(NOT_SHOWN)
@@ -339,6 +343,10 @@ def off_portion(r):
             return none(NOT_SHOWN)
         luck *= min(1, 2 * near / step) if label else 1  # a zero fits every amount
         kcal = label if kcal is None else kcal
+        as_eaten += of_a_gram * eaten
+        as_typed += of_a_gram * (number(r[column]) if 2 * near >= 0.3 * step else eaten)
+    if abs(as_typed - kcal) < abs(as_eaten - kcal):  # a whole number that was never divided
+        return none(NOT_SHOWN)
     if luck >= BY_LUCK or kcal >= MANY_KCAL:
         return none(MANY if kcal >= MANY_KCAL else NOT_SHOWN)
     # The words without the amount, which label_serving or the last line writes: "1 bottle (414 ml)", "1 bar (60 g)".
@@ -352,7 +360,8 @@ def off_portion(r):
     if not re.search(r'[^\W\d_]', household) or len(household) > MAX_WORDS:
         household = ''
     size = size if one == 1 else js_round(size)
-    if A_DRINK.search(text):
+    fluid = next((float(m[2].replace(',', '.')) * AMOUNTS['f'][1] for m in amounts if m[3][0].lower() == 'f'), size)
+    if one == 1 and A_DRINK.search(text) and abs(fluid - size) <= (OVER - 1) * size:
         unit = 'ml'
     if unit == 'g' and household:
         household += f' ({amount_text(tenth(size))}\u00a0g)'
