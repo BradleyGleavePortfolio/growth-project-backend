@@ -28,6 +28,7 @@ import type {
   CompleteSessionDto,
   RequestSessionDto,
   RescheduleSessionDto,
+  SaveSessionRecapDto,
 } from './dto/scheduling.dto';
 import { SchedulingProviderRegistry } from './providers/scheduling-provider.registry';
 import { SchedulingAccessService } from './scheduling-access.service';
@@ -834,6 +835,61 @@ export class SchedulingSessionLifecycleService {
       });
     }
     return updated;
+  }
+
+  // ── recap ──────────────────────────────────────────────────────────
+
+  /**
+   * CLIENT-FOLLOWS-BE (#HIST-4b): the coach's words to the client about a completed session, written, changed or
+   * (empty) taken away. They stand on the client's phone as "Recap from" this coach, so nobody else writes them, an
+   * owner neither. The client gets no notice; the words go to no log and no audit row.
+   */
+  async saveRecap(
+    actor: ActorContext,
+    sessionId: string,
+    dto: SaveSessionRecapDto,
+  ): Promise<CoachingSession> {
+    const existing = await this.loadSessionFor(actor, sessionId);
+    this.access.assertIsSessionCoach(actor, existing);
+    if (existing.coach_id !== actor.id) {
+      throw new ForbiddenException(
+        schedulingError(
+          SchedulingErrorCode.NOT_SESSION_PARTICIPANT,
+          'Only the coach for this session can do this. Open Calendar to see the sessions you can change.',
+        ),
+      );
+    }
+    if (existing.status !== 'completed') {
+      const over = ALLOWED_TRANSITIONS[existing.status].length === 0;
+      throw new ConflictException(
+        schedulingError(
+          SchedulingErrorCode.SESSION_NOT_ACTIVE,
+          over
+            ? `This session is ${statusWord(existing.status)}, so it cannot have a recap.`
+            : 'Mark this session complete first, then write the recap.',
+        ),
+      );
+    }
+    const recap = dto.recap || null;
+    const res = await this.prisma.coachingSession.updateMany({
+      where: { id: sessionId, coach_id: actor.id, status: 'completed' },
+      data: { client_recap_md: recap },
+    });
+    if (res.count !== 1) throw stateChanged();
+    await this.audit.write({
+      action: AuditAction.SESSION_RECAP_SAVED,
+      actorId: actor.id,
+      actorRole: actor.role,
+      actorEmail: actor.email,
+      tenantCoachId: existing.coach_id,
+      targetUserId: existing.client_id ?? null,
+      targetType: 'coaching_session',
+      targetId: sessionId,
+      ip: actor.ip,
+      userAgent: actor.userAgent,
+      metadata: { removed: recap === null },
+    });
+    return this.loadSessionOrThrow(sessionId);
   }
 
   // ── helpers ────────────────────────────────────────────────────────
