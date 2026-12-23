@@ -226,7 +226,7 @@ export class ProgramLibraryService {
     return new Set(await this.subCoachScope.getAuthorizedClientIds(actor.id));
   }
 
-  private readableWhere(actor: ProgramActor): Prisma.WorkoutProgramWhereInput {
+  readableWhere(actor: ProgramActor): Prisma.WorkoutProgramWhereInput {
     return {
       coach_id: actor.tenantId,
       is_template: true,

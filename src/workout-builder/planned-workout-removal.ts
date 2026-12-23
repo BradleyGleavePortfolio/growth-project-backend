@@ -35,6 +35,11 @@ type RemovedDay = Omit<
   'scheduled_for'
 > & { scheduled_for: string };
 
+/** An open day: neither finished nor started. What a removal takes off, and what the read counts as left. */
+export const OPEN = { completed_at: null, started_at: null } as const;
+/** A client's own copy of a program, never a library program: for the removal and for the read. */
+export const OWN_COPY = { is_template: false } as const;
+
 export interface TakenOff {
   removed: number;
   kept: number;
@@ -54,7 +59,7 @@ export async function takeOffPlan(
   asked: Prisma.InputJsonObject | null = null,
 ): Promise<TakenOff> {
   const { actorId, tenantId, clientId } = who;
-  const copies = 'programIds' in what ? { id: { in: what.programIds }, is_template: false } : null;
+  const copies = 'programIds' in what ? { id: { in: what.programIds }, ...OWN_COPY } : null;
   const mine: Prisma.ClientWorkoutAssignmentWhereInput = {
     client_id: clientId,
     ...('workoutIds' in what
@@ -68,7 +73,7 @@ export async function takeOffPlan(
     WHERE "client_id" = ${clientId} AND "completed_at" IS NULL AND "started_at" IS NULL
     ORDER BY "id" FOR UPDATE`;
   const days = await tx.clientWorkoutAssignment.findMany({
-    where: { ...mine, completed_at: null, started_at: null },
+    where: { ...mine, ...OPEN },
     select: REMOVED_DAY,
   });
   await tx.clientWorkoutAssignment.deleteMany({ where: { id: { in: days.map((d) => d.id) } } });
