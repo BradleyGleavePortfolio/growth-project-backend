@@ -135,9 +135,17 @@ function withoutQuery(value: string): string {
   return cut === -1 ? value : value.slice(0, cut);
 }
 
-/** B-918-2: Crisp people URLs carry the person's email in the path. */
-function redactCrispPath(value: string): string {
-  return value.replace(/(api\.crisp\.chat)[^\s?#]*/gi, '$1/[redacted]');
+/** A part of an outgoing path that says what was called: `v1`, `payment_intents`. */
+const PLAIN_PART = /^(?:v\d{1,2}|[a-z][a-z._-]{0,23})$/;
+
+/**
+ * B-918-2: an outgoing address, or a name that holds one, as its host and the plain parts of its
+ * path. Any other part is told as `:id`, as a route tells it.
+ */
+function atPlainPath(value: string): string {
+  return withoutQuery(value).replace(/:\/\/[^/]*|(?<=\/)[^/]+/g, (part) =>
+    part.startsWith('://') || PLAIN_PART.test(part) ? part : ':id',
+  );
 }
 
 /** An incoming address as its host and route: the path itself can hold an invitation or an id. */
@@ -148,12 +156,9 @@ function atRoute(address: string, route: string): string {
 /** The allowed attributes of a trace or span. `route` is given for an incoming request only. */
 function scrubSpanData<V>(data: Record<string, V>, route?: string): Record<string, V | string> {
   const out: Record<string, V | string> = pick(data, SPAN_FIELDS);
-  const addresses = Object.entries(pick(data, ADDRESS_FIELDS));
-  const crisp = addresses.some(([, value]) => String(value).includes('api.crisp.chat'));
-  for (const [key, value] of addresses) {
-    const address = redactCrispPath(withoutQuery(String(value)));
-    if (route !== undefined) out[key] = atRoute(address, route);
-    else out[key] = crisp && address.startsWith('/') ? '/[redacted]' : address;
+  for (const [key, value] of Object.entries(pick(data, ADDRESS_FIELDS))) {
+    const address = String(value);
+    out[key] = route === undefined ? atPlainPath(address) : atRoute(address, route);
   }
   return out;
 }
@@ -161,14 +166,14 @@ function scrubSpanData<V>(data: Record<string, V>, route?: string): Record<strin
 /**
  * C-636-5: trace transactions are not error events, so beforeSend never sees them. A trace keeps
  * its name, method, route, status, times and release, and for each span what it called and for how
- * long; an address goes without its query. Returns a new event built from closed lists.
+ * long; an address goes without its query and its ids. Returns a new event from closed lists.
  */
 export function scrubTransactionEvent(event: SentryTransactionEvent): SentryTransactionEvent {
   const { transaction: name = '', request, contexts = {}, sdkProcessingMetadata = {} } = event;
   const { trace, response } = contexts;
   const route = String(trace?.data?.['http.route'] ?? '/[unmatched]');
   const incoming = trace?.op === 'http.server';
-  const title = incoming ? `${name.split(' ')[0]} ${route}` : redactCrispPath(withoutQuery(name));
+  const title = incoming ? `${name.split(' ')[0]} ${route}` : atPlainPath(name);
   const facts = sdkProcessingMetadata.dynamicSamplingContext;
   return {
     ...pick(event, ['type', 'event_id', 'platform', 'environment', 'release', 'sdk']),
@@ -195,7 +200,7 @@ export function scrubTransactionEvent(event: SentryTransactionEvent): SentryTran
       data: scrubSpanData(span.data),
       description:
         span.description && span.op?.startsWith('http')
-          ? redactCrispPath(withoutQuery(span.description))
+          ? atPlainPath(span.description)
           : span.description,
     })),
     sdkProcessingMetadata: {

@@ -191,8 +191,9 @@ it attaches to Node's `http` module before any request arrives).
   lists in `sentry-config.ts`. It keeps the route name, method, status, times,
   release, the same tags as an error report, machine facts (app, device, OS,
   runtime) and, per span, what was called and for how long. An incoming address
-  is its host and route (`/[unmatched]` without one); an outgoing address goes
-  without its query. To send one more field, add it to its list and to
+  is its host and route (`/[unmatched]` without one); an outgoing address is its
+  host and the plain lower-case words of its path, with `:id` for the rest. To
+  send one more field, add it to its list and to
   `test/observability/sentry-trace-fields.spec.ts`.
 - **Breadcrumbs** are not collected (`maxBreadcrumbs: 0`): no report carries them.
 
