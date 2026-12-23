@@ -70,7 +70,7 @@ Implemented in `src/scheduling/scheduling.permissions.ts`:
 | Reschedule               |         ✓          |     ✓      |      ✗      |   ✓   |
 | Cancel                   |         ✓          |     ✓      |      ✗      |   ✓   |
 | Complete / no-show       |         ✗          |     ✓      |      ✗      |   ✓   |
-| Edit availability        |         ✗          |   self     |      ✗      |   ✓   |
+| Edit availability        |         ✗          |    self    |      ✗      |   ✓   |
 | Attach manual video link |         ✗          |     ✓      |      ✗      |   ✓   |
 
 Sub-coaches are modelled today as a coach whose `User.coach_id` points
@@ -97,11 +97,11 @@ infrastructure failures must not 500 a user-facing endpoint.
 
 ## Provider feature flags
 
-| Env var                    | Default | Effect                                                     |
-| -------------------------- | :-----: | ---------------------------------------------------------- |
-| `GOOGLE_CALENDAR_ENABLED`  | unset   | `google_calendar` provider falls back to stub adapter      |
-| `GOOGLE_MEET_ENABLED`      | unset   | `google_meet` video provider falls back to stub            |
-| `ZOOM_ENABLED`             | unset   | `zoom` video provider falls back to stub                   |
+| Env var                   | Default | Effect                                                |
+| ------------------------- | :-----: | ----------------------------------------------------- |
+| `GOOGLE_CALENDAR_ENABLED` |  unset  | `google_calendar` provider falls back to stub adapter |
+| `GOOGLE_MEET_ENABLED`     |  unset  | `google_meet` video provider falls back to stub       |
+| `ZOOM_ENABLED`            |  unset  | `zoom` video provider falls back to stub              |
 
 Read once at registry construction. Flip → redeploy. Setting any flag
 without also providing the corresponding OAuth credentials is safe —
