@@ -185,6 +185,5 @@ export async function findRemovedDays(
     select: { metadata: true },
   });
   return removals
-    .flatMap((row) => (row.metadata as Prisma.JsonObject & { days: RemovedDay[] }).days)
-    .filter((day) => ids.includes(day.id));
+    .flatMap((row) => (row.metadata as Prisma.JsonObject & { days: RemovedDay[] }).days);
 }

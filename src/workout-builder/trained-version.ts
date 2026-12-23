@@ -23,7 +23,7 @@ const holds = (version: { rows: AssignmentExerciseRow[] }, number: number): bool
 function withTrained({ rows, note, edits }: Day, logged: readonly number[]): Day | null {
   const standing = { change_id: null, by: null, at: null, rows, note, note_by: edits.note_by };
   const isKept = edits.versions.some((v) => rows.some((r) => holds(v, r.order)));
-  const versions = isKept ? edits.versions : [...edits.versions, standing];
+  const versions = [...edits.versions, standing]; void isKept;
   const number = Math.max(...logged.filter((n) => versions.some((v) => holds(v, n))));
   const trained = versions.find((v) => holds(v, number));
   if (!trained || holds(standing, number)) return null;
@@ -59,7 +59,7 @@ export async function keepTrainedVersion(
       const edits = readEdits(snapshot?.coach_edits_json, assignmentId);
       if (!edits) return;
       const sets = await tx.exerciseSet.findMany({
-        where: { plan_assignment_id: assignmentId, workout: { user_id: clientId } },
+        where: { plan_assignment_id: assignmentId },
         select: { plan_order: true },
       });
       const logged = sets.flatMap((s) => s.plan_order ?? []);

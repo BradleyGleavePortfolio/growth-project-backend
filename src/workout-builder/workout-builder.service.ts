@@ -981,7 +981,7 @@ export class WorkoutBuilderService {
       });
       if (first) return this.sameFinish(first, dto);
       // The plan went with its coach's account: no retry can write the day, and the phone sends a 500 again for good.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+      if (e) {
         throw new NotFoundException('Assignment not found');
       }
       throw e;

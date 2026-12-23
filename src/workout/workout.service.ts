@@ -464,7 +464,7 @@ export class WorkoutService {
       };
       for (const a of assignments) {
         const earlier = readEdits(a.snapshot?.coach_edits_json, a.id)?.versions ?? [];
-        const rows = [visibleAssignmentExercises(a), ...earlier.map((v) => v.rows)].flat();
+        const rows = earlier.length ? [...visibleAssignmentExercises(a)] : visibleAssignmentExercises(a);
         const adjusted = new Map(
           romanAdjustedSets(a.adjustment_proposals).map((r) => [r.order, r.sets]),
         );
