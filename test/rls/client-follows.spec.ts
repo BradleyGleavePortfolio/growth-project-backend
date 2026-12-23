@@ -5,8 +5,8 @@
  * connection as the API runs. Stand-ins: the JWT check (the bearer token is the user's id), the rate limit and the
  * client's paid plan.
  * Fictional people, fresh ids per run. K is the head coach now, in Los Angeles; S has a seat in K's team; D has none,
- * only a client K gave D; T had a seat and left; E coached J before K; N is another coach; O is the owner. A client is
- * given to one team coach at a time. The clock: Wednesday 2026-10-14 13:41 UTC, 06:41 in Los Angeles.
+ * only a client K gave D; T had a seat and left; E coached J before K and has a seat in the team of N, another coach; O
+ * is the owner. A client is given to one team coach at a time. The clock: Wednesday 2026-10-14 13:41 UTC, 06:41 in Los Angeles.
  *
  * Runs in the rls-live-tests job on a superuser copy of rls_replay.
  * Gate: TEST_DATABASE_URL. No URL -> skip, except under CI=true (hard failure).
@@ -78,8 +78,8 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
     await prisma.user.create({ data: { id: key, supabase_id: key, email, name, role, coach_id } });
     return key;
   };
-  const client = async (zone?: string) => {
-    const user_id = await person('student', 'Some Client', id.K);
+  const client = async (zone?: string, coach = 'K') => {
+    const user_id = await person('student', 'Some Client', id[coach]);
     await prisma.userProfile.create({ data: { user_id, date_of_birth: at('1990-01-01') } });
     if (zone) {
       const data = { user_id, timezone: zone, timezone_updated_at: NOW };
@@ -87,17 +87,18 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
     }
     return user_id;
   };
-  /** K gives the client to this team coach, and takes them from the one before. */
-  const give = async (client_id: string, to: string) => {
+  /** The head coach gives the client to this team coach, and takes them from the one before. */
+  const give = async (client_id: string, to: string, by = 'K') => {
     const open = { client_id, unassigned_at: null };
     await prisma.subCoachAssignment.updateMany({ where: open, data: { unassigned_at: NOW } });
-    const data = { client_id, head_coach_id: id.K, sub_coach_id: id[to] };
+    const data = { client_id, head_coach_id: id[by], sub_coach_id: id[to] };
     await prisma.subCoachAssignment.create({ data });
   };
 
   /** A client's own copy of a program: days 1, 3 and 5 of each week, planned `first` plus their days, as its writers do. */
   type Moved = Record<number, number>;
-  type Copy = { by?: string; weeks?: number; signUp?: boolean; off?: boolean; moved?: Moved };
+  type Is = { signUp?: boolean; off?: boolean; master?: boolean };
+  type Copy = Is & { by?: string; weeks?: number; moved?: Moved };
   const program = async (client_id: string, first: string, o: Copy = {}) => {
     const { weeks = 8, moved = {} } = o;
     const by = o.by === 'self' ? client_id : id[o.by ?? 'K'];
@@ -105,7 +106,7 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
     await prisma.workoutProgram.create({
       data: {
         ...{ id: program_id, coach_id: by, owner_user_id: by, name: 'Strength base' },
-        ...{ weeks, days_per_week: 3, is_template: false, archived_at: o.off ? NOW : null },
+        ...{ weeks, days_per_week: 3, is_template: !!o.master, archived_at: o.off ? NOW : null },
         client_id: o.signUp ? null : client_id,
       },
     });
@@ -187,13 +188,14 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
     for (const [key, name] of Object.entries({ S: 'Sam Seat', D: 'Dee Given', T: 'Toni Gone' })) {
       id[key] = await person('coach', name, id.K);
     }
-    for (const [key, archived_at] of Object.entries({ S: null, T: NOW })) {
-      const data = { head_coach_id: id.K, sub_coach_id: id[key], archived_at };
-      await prisma.teamSubCoachAssignment.create({ data });
-    }
     id.E = await person('coach', 'Elena Earlier');
     id.N = await person('coach', 'Noor Other');
     id.O = await person('owner', 'Ola Owner');
+    const seat = async (head: string, sub: string, archived_at: Date | null = null) => {
+      const data = { head_coach_id: id[head], sub_coach_id: id[sub], archived_at };
+      await prisma.teamSubCoachAssignment.create({ data });
+    };
+    await Promise.all([seat('K', 'S'), seat('K', 'T', NOW), seat('N', 'E')]);
     id.J = await client();
   });
   beforeEach(() => void jest.setSystemTime(NOW));
@@ -206,6 +208,7 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
 
   describe('programs in force: week / weeks, and who set it', () => {
     const half = { 0: -1, 2: -1, 4: -1 };
+    const end = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [144 + i, -1]));
     const cases: Array<[string, Array<[string, Copy?]>, string[], string?, string?]> = [
       ['from the library, 14 days in', [['09-30']], ['3/8 you']],
       ['from a package, planned at the moment it was bought', [['10-08T02:15:33Z']], ['2/8 you']],
@@ -218,13 +221,15 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
       ['begins tomorrow', [['10-15']], []],
       ['its last day is today', [['09-17', { weeks: 4 }]], ['4/4 you']],
       ['ended yesterday', [['09-16', { weeks: 4 }]], []],
-      ['the last day of a full year', [['2025-10-16', { weeks: 52 }]], ['52/52 you']],
+      ['a full year, its end moved', [['2025-10-16', { weeks: 52, moved: end }]], ['52/52 you']],
       ['taken off', [['09-30', { off: true }]], []],
+      ['days given straight from a master program', [['09-30', { master: true }]], []],
       ['the last rest day of week 3', [['09-24']], ['3/8 you']],
-      ['days moved six back and nine on', [['09-30', { moved: { 0: -6, 5: 9 } }]], ['3/8 you']],
+      ['days moved eight back and nine on', [['09-30', { moved: { 0: -8, 5: 9 } }]], ['3/8 you']],
       ['half its days moved', [['10-08', { weeks: 2, moved: half }]], ['2/2 you']],
       // Planned for 00:30 in Los Angeles; once the clocks go back on November 1 that is 23:30 the evening before.
       ['the clocks change', [['10-25T07:30:00Z', { weeks: 2 }]], ['2/2 you'], '11-08T07:45:00Z'],
+      ['planned as a plain date, that day in any zone', [['10-01T00:00:00Z']], ['2/8 you']],
       ['the 15th in Tokyo', [['10-01']], ['3/8 you'], '10-14T15:30:00Z', 'Asia/Tokyo'],
       ['and still the 14th in Los Angeles', [['10-01']], ['2/8 you'], '10-14T15:30:00Z', LA],
     ];
@@ -235,6 +240,13 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
       type Row = { week: number; weeks: number; set_by: string | null };
       const { programs } = await follows(c);
       expect(programs.map((p: Row) => `${p.week}/${p.weeks} ${p.set_by}`)).toEqual(want);
+    });
+
+    it("no zone of the client's or their coach's: the caller's own", async () => {
+      const profile = { user_id: id.O, invite_code: `cf-${id.O}`, timezone: 'Asia/Tokyo' };
+      await prisma.coachProfile.create({ data: profile });
+      jest.setSystemTime(at('10-14T15:30:00Z'));
+      expect((await follows(await client(undefined, 'N'), 'O')).today).toBe('2026-10-15');
     });
 
     it("the whole answer, on the client's own day; a single workout is no program", async () => {
@@ -352,14 +364,14 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
       expect([mine.last_session.with, sams.last_session.with]).toEqual(['you', 'team']);
     });
 
-    it('51 in pages of 20, two at one time over the border, totals on the first page only', async () => {
+    it('51 in pages of 20, six at one time over the border, totals on the first page only', async () => {
       const c = await client();
       const ids: string[] = [];
       for (let i = 0; i < 51; i++) {
-        const start = fromNow(-(i === 20 ? 20 : i + 1) * DAY); // rows 20 and 21 start together
+        const start = fromNow(-(i > 16 && i < 23 ? 20 : i + 1) * DAY); // rows 18 to 23 start together
         ids.push(await session(i % 3 ? 'K' : 'E', c, start));
       }
-      ids.splice(19, 2, ...[ids[19], ids[20]].sort().reverse());
+      ids.splice(17, 6, ...ids.slice(17, 23).sort().reverse());
       const seen: string[] = [];
       const pages: unknown[] = [];
       for (let query = ''; pages.length < 3; ) {
@@ -415,6 +427,9 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
       await give(id.J, 'D');
       expect(await who('K')).toBe('earlier earlier team team you earlier earlier 1');
       expect(await who('D')).toBe('earlier earlier you team team earlier earlier 1');
+      await give(id.J, 'D', 'N');
+      expect(await who('K')).toBe('earlier earlier earlier team you earlier earlier 1');
+      await give(await client(), 'D');
       await give(id.J, 'T');
       expect(await who('K')).toBe('earlier earlier earlier team you earlier earlier 1');
       await give(id.J, 'S');
@@ -510,6 +525,7 @@ const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
         ['canceled', over('cancelled')],
         ['no_show', over('marked as a no-show')],
         ['declined', over('declined')],
+        ['expired', over('closed because it was not confirmed in time')],
       ];
       for (const [i, [status, message]] of cases.entries()) {
         const key = await session('K', c, `09-0${i + 1}`, status);
