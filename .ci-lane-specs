@@ -1,0 +1,8 @@
+test/rls/coach-removes-any-rls.spec.ts
+test/rls/plan-days-finish-be.spec.ts
+test/rls/plan-days-read-be.spec.ts
+test/rls/set-asked-rls.spec.ts
+test/rls/plan-ids-rls.spec.ts
+test/rls/roman-exercise-history-unit-rls.spec.ts
+test/rls/exercise-history-names-rls.spec.ts
+test/rls/workout-comments-history-rls.spec.ts

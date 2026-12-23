@@ -7,6 +7,7 @@ import { summarizeExerciseSet } from '../roman/tools/roman-exercise-history';
 import { visibleAssignmentExercises } from '../workout-builder/assignment-exercises';
 import { readEdits } from '../workout-builder/plan-day-edits';
 import { unitOf } from '../workout-builder/plan-exercise-fields';
+import { findRemovedDays, isStillThePlan } from '../workout-builder/planned-workout-removal';
 import { keepTrainedVersion } from '../workout-builder/trained-version';
 import { romanAdjustedSets } from '../workout-builder/workout-builder.service';
 import { setsOfSameExercise } from './same-exercise';
@@ -42,6 +43,20 @@ type PlanAsk = PlanRef & {
   asked_weight_lbs: number | null;
 };
 const ASSIGNMENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** What an ask is read from in a plan's live rows. */
+const PLAN_ROWS = {
+  exercises: {
+    where: { archived_at: null },
+    orderBy: { order: 'asc' },
+    select: {
+      order: true,
+      sets: true,
+      reps_or_duration_seconds: true,
+      weight_lbs: true,
+      unit: true,
+    },
+  },
+} satisfies Prisma.WorkoutPlanSelect;
 const refKey = (r: PlanRef) => `${r.plan_assignment_id}#${r.plan_order}`;
 const isCount = (n: unknown): n is number =>
   typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
@@ -391,8 +406,10 @@ export class WorkoutService {
    * rest come from one read of her own assignments: the row she was shown at that order
    * (visibleAssignmentExercises: the frozen snapshot, else the live plan rows), its sets replaced
    * by a coach-approved Roman set count for that order as the phone shows it. PLAN-DAYS: a set of an
-   * earlier version of the day finds its row there; an order is never used twice. Another member's
-   * assignment, a deleted one, or an order with no row gives no ask; the set is still saved.
+   * earlier version of the day finds its row there; an order is never used twice. A day a coach took
+   * off (its sets come before the finish that brings it back) is asked as the client had it, one read
+   * of the removals and one of the plans for all of them. Another member's assignment, one that is
+   * gone, exercises that are not known any more, or an order with no row: no ask; the set is still saved.
    */
   private async plannedAsks(
     db: Prisma.TransactionClient,
@@ -428,21 +445,7 @@ export class WorkoutService {
         select: {
           id: true,
           snapshot: { select: { exercises_json: true, coach_edits_json: true } },
-          workout_plan: {
-            select: {
-              exercises: {
-                where: { archived_at: null },
-                orderBy: { order: 'asc' },
-                select: {
-                  order: true,
-                  sets: true,
-                  reps_or_duration_seconds: true,
-                  weight_lbs: true,
-                  unit: true,
-                },
-              },
-            },
-          },
+          workout_plan: { select: PLAN_ROWS },
           // As workout-builder's ROMAN_APPLIED_PROPOSALS: the decisions the phone lays over the day.
           adjustment_proposals: {
             where: { status: { in: ['approved', 'edited'] } },
@@ -451,17 +454,32 @@ export class WorkoutService {
           },
         },
       });
+      const readAsks = (id: string, rows: unknown[], adjusted = new Map<number, number>()) => {
+        for (const ref of fresh) {
+          if (ref.plan_assignment_id !== id || asks.has(refKey(ref))) continue;
+          const row = rows.find((x) => (x as { order?: unknown } | null)?.order === ref.plan_order);
+          const ask = askOf(row, adjusted.get(ref.plan_order));
+          if (ask) asks.set(refKey(ref), { ...ref, ...ask });
+        }
+      };
       for (const a of assignments) {
         const earlier = readEdits(a.snapshot?.coach_edits_json, a.id)?.versions ?? [];
         const rows = [visibleAssignmentExercises(a), ...earlier.map((v) => v.rows)].flat();
         const adjusted = new Map(
           romanAdjustedSets(a.adjustment_proposals).map((r) => [r.order, r.sets]),
         );
-        for (const ref of fresh) {
-          if (ref.plan_assignment_id !== a.id || asks.has(refKey(ref))) continue;
-          const row = rows.find((x) => (x as { order?: unknown } | null)?.order === ref.plan_order);
-          const ask = askOf(row, adjusted.get(ref.plan_order));
-          if (ask) asks.set(refKey(ref), { ...ref, ...ask });
+        readAsks(a.id, rows, adjusted);
+      }
+      const missing = ids.filter((id) => !assignments.some((a) => a.id === id));
+      const removed = await findRemovedDays(db, userId, missing);
+      if (removed.length > 0) {
+        const plans = await db.workoutPlan.findMany({
+          where: { id: { in: removed.map((day) => day.workout_plan_id) } },
+          select: { id: true, version: true, ...PLAN_ROWS },
+        });
+        for (const day of removed) {
+          const plan = plans.find((p) => p.id === day.workout_plan_id) ?? null;
+          readAsks(day.id, (isStillThePlan(day, plan) ? plan?.exercises : day.rows) ?? []);
         }
       }
     }

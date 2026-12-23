@@ -30,13 +30,25 @@ const REMOVED_DAY = {
   ai_draft_id: true,
   scheduled_for: true,
   scheduled_time: true,
-  snapshot: { select: { exercises_json: true, coach_edits_json: true } },
-} as const satisfies Prisma.ClientWorkoutAssignmentSelect;
-/** PLAN-DAYS: of the snapshot only `rows`, of a day a coach changed: they are no longer those of its plan. */
+  snapshot: { select: { exercises_json: true, coach_edits_json: true, source_version: true } },
+  workout_plan: { select: { version: true, program: { select: { is_template: true } } } },
+  // As ROMAN_APPLIED_PROPOSALS: a set count that was applied stands in the day's own copy alone.
+  adjustment_proposals: {
+    where: { status: { in: ['approved', 'edited'] } },
+    select: { id: true },
+    take: 1,
+  },
+} satisfies Prisma.ClientWorkoutAssignmentSelect;
+type OpenDay = Prisma.ClientWorkoutAssignmentGetPayload<{ select: typeof REMOVED_DAY }>;
+/** What the client had: the exercises of this version of the plan (null: of none), and `rows` where the plan may lose them. */
+export interface KeptExercises {
+  version: number | null;
+  rows?: ReturnType<typeof rowsThatStood>;
+}
 type RemovedDay = Omit<
-  Prisma.ClientWorkoutAssignmentGetPayload<{ select: typeof REMOVED_DAY }>,
-  'scheduled_for' | 'snapshot'
-> & { scheduled_for: string; rows?: ReturnType<typeof rowsThatStood> };
+  OpenDay,
+  'scheduled_for' | 'snapshot' | 'workout_plan' | 'adjustment_proposals'
+> & { scheduled_for: string } & KeptExercises;
 
 export interface TakenOff {
   removed: number;
@@ -104,15 +116,34 @@ export async function takeOffPlan(
         asked,
         removed,
         kept,
-        days: days.map(({ snapshot, ...d }) => ({
+        days: days.map(({ snapshot, workout_plan, adjustment_proposals, ...d }) => ({
           ...{ ...d, scheduled_for: d.scheduled_for.toISOString() },
-          ...(snapshot?.coach_edits_json ? { rows: rowsThatStood(snapshot.exercises_json) } : {}),
+          ...keptExercises({ snapshot, workout_plan, adjustment_proposals }),
         })),
       },
     }),
   });
   return { removed, kept };
 }
+
+/**
+ * A coach can edit a single workout or a library day at any time, also after the removal, so its exercises are always
+ * kept. A client's own copy is theirs alone: while the plan is at the version of the day, the version is enough.
+ */
+function keptExercises(
+  day: Pick<OpenDay, 'snapshot' | 'workout_plan' | 'adjustment_proposals'>,
+): KeptExercises {
+  const { snapshot, workout_plan: plan } = day;
+  if (!snapshot) return { version: plan.version };
+  const changed = snapshot.coach_edits_json !== null || day.adjustment_proposals.length > 0;
+  const version = changed ? null : snapshot.source_version;
+  if (version === plan.version && plan.program?.is_template === false) return { version };
+  return { version, rows: rowsThatStood(snapshot.exercises_json) };
+}
+
+/** Whether the plan as it is now (null: gone) still has the exercises the client had; if not, only `rows` tells them. */
+export const isStillThePlan = (day: KeptExercises, plan: { version: number } | null): boolean =>
+  plan !== null && day.version === plan.version;
 
 const rowsThatStood = (stored: Prisma.JsonValue) =>
   parseAssignmentRows(stored).map(({ notes: _n, alternative_external_ids: _a, ...row }) => row);
@@ -138,21 +169,22 @@ export async function findTakenOff(
   return { removed, kept };
 }
 
-/** A day of this client that a coach took off, by its old id; null when no removal of theirs holds it. */
-export async function findRemovedDay(
+/** The days of this client that a coach took off, by their old ids; an id that no removal of theirs holds is left out. */
+export async function findRemovedDays(
   db: Prisma.TransactionClient,
   clientId: string,
-  assignmentId: string,
-): Promise<RemovedDay | null> {
-  const row = await db.auditLog.findFirst({
+  ids: string[],
+): Promise<RemovedDay[]> {
+  if (ids.length === 0) return [];
+  const removals = await db.auditLog.findMany({
     where: {
       action: AuditAction.COACH_PLANNED_WORKOUTS_REMOVED,
       target_user_id: clientId,
-      metadata: { path: ['days'], array_contains: [{ id: assignmentId }] },
+      OR: ids.map((id) => ({ metadata: { path: ['days'], array_contains: [{ id }] } })),
     },
     select: { metadata: true },
   });
-  if (!row) return null;
-  const { days } = row.metadata as Prisma.JsonObject & { days: RemovedDay[] };
-  return days.find((d) => d.id === assignmentId) ?? null;
+  return removals
+    .flatMap((row) => (row.metadata as Prisma.JsonObject & { days: RemovedDay[] }).days)
+    .filter((day) => ids.includes(day.id));
 }
