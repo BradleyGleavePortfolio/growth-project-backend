@@ -19,10 +19,10 @@ Run:
     en.openfoodfacts.org.products.csv.gz brand-foods.jsonl.gz
   A folder holding one cut file runs too (test/fixtures/brand-foods/usda-branded and off-us, cut by cut-fixture.py).
   The run prints a report: the size (the foods found, those of a whole list, those left out for no barcode, the rows of
-  the list, bytes, peak memory, run time, the Postgres estimate), the foods with a name in each place, then four
-  lists of names for a person to read before the load (steps 3 to 6), then what comes next. A name is taken out only
-  when it is in NO_BRAND, holds no letter or digit, or is not text; the third list shows each one. A source that
-  gives no food stops the build.
+  the list, bytes, peak memory, run time, the Postgres estimate), the foods with a name in each place and those with a
+  label serving, then four lists of names for a person to read before the load (steps 3 to 6), then what comes next. A
+  name is taken out only when it is in NO_BRAND, holds no letter or digit, or is not text; the last list,
+  "read_as_no_brand", shows each one. A source that gives no food stops the build.
 
 THE LOAD, step by step. It is done once, on the owner's own word.
   First: the live server must hold growth-project-backend#1343. Ask the operator. Before that a load changes nothing in
@@ -39,12 +39,17 @@ THE LOAD, step by step. It is done once, on the owner's own word.
      Facts, a new file each day), as in the build of growth-project-backend#1291. More than ten percent away, the
      report ends with STOP.
      "rows" is what the list holds. An off food without a barcode is not in it ("left_out_no_barcode"): nearly all of
-     them are restaurant dishes, many with wrong numbers. In that build 32,484 of the 488,556 were such foods, and some
-     hundreds more are right. More than one in ten: the report ends with STOP.
-     Read "left_out_brands", the 40 most common brands among them. Good: nearly all are restaurants. Stop: many are
-     brands of packaged foods.
+     them are restaurant dishes, many with wrong numbers. Good: about 33,000, a few thousand more or less. In that build
+     32,484 of the 488,556 were such foods; today's rules find some hundreds more. More than one in ten: the report ends
+     with STOP.
+     Read "left_out_brands", the 40 most common brands among them; "(no brand)" stands for the foods without one. Good:
+     nearly all are restaurants. Stop: many are brands of packaged foods.
      Then read "foods_with_a", the foods of the list that have a name in each place. Good: most of USDA's have a maker,
      most of Open Food Facts' a brand. Stop: a 0 in any place, or fewer than half for one of these two.
+     Then read "servings", the foods of the list by their label serving. "kept" is how many show one, such as 1 bottle
+     (414 ml); each "null" is why the others show 100 g. Good: nearly all of USDA's are kept, and many of Open Food
+     Facts' (175 of 257 everyday foods recorded in this repo; a whole list was not counted yet). Stop: no "kept" for one
+     of the two.
   4. Read "pack_names", the 40 most common names on USDA's packs. Good: each is a brand. For one that only says there
      is no brand, do step 5. Then count KIRKLAND alone among USDA's foods; a search for "kirkland signature" misses it:
        gzip -dc brand-foods.jsonl.gz | grep '^{"source_key":"usda' |
@@ -71,7 +76,8 @@ THE LOAD, step by step. It is done once, on the owner's own word.
      Good: the two counts of "rows" (step 3), "0 already in brand_foods" and "nothing written". Stop: FAILED.
   8. The load, on the owner's word: the same line with --confirm in place of --dry-run. It prints three lines, then
      nothing for some minutes; it is done when the line "brand_foods after" is there. Good: every row is "inserted",
-     and that last line has the rows that step 7 checked. Stop: FAILED, or another number.
+     and that last line has the rows that step 7 checked. Stop: FAILED, or another number. If it breaks off before that
+     line (a lost connection, a closed computer), nothing is written: do step 8 again.
   9. Wait 24 hours before you judge the food search. It keeps each answer that long (SEARCH_CACHE_KEY_PREFIX in
      src/food/food.service.ts), so a search made before the load can miss the list's foods for up to a day.
   A wrong name seen after the load: tell the operator; then list it (step 5) and do steps 2, 7 and 8 again.
@@ -97,8 +103,8 @@ way), and the size report's fixed part. Every other line is one food, sorted by 
   carbs_g, fat_g, saturated_fat_g, fiber_g, sugar_g, sodium_mg (per 100 g, or 100 ml), serving_description and
   serving_size_grams (the label serving, in ml for an ml product, whose description then says ml; null and null
   unless the label's own calories for it agree within 10% with calories x serving / 100, or when the serving is
-  under 0.05 g or ml, which would store 0; an Open Food Facts row is always null and null, as its CSV export has
-  no calories per serving), energy_from (the figure calories came
+  under 0.05 g or ml, which would store 0; an Open Food Facts row's export has no calories per serving: off_portion
+  says when its figures show them), energy_from (the figure calories came
   from), source_file_date (the input's date: USDA's from its file name, Open Food Facts' from its gzip header).
 Numbers and rounding are scripts/usda-foods/build.py's (the live import's): each figure to 0.1 (JavaScript
 Math.round, halves up), calories and sodium to a whole number, a zero fibre, sugar or sodium stored as null.
@@ -139,12 +145,25 @@ KCAL_IDS, KJ_ID = ('1008', '2047', '2048'), '1062'
 PROTEIN, FAT, CARBS, FIBER, SODIUM, SATURATED = '1003', '1004', '1005', '1079', '1093', '1258'
 SUGARS, ALCOHOL, POLYOLS = ('2000', '1063'), '1018', '1086'
 UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'ml', 'MLT': 'ml'}
+# How the portion of an Open Food Facts food is read and proven (off_portion). A US label rounds the numbers of a
+# portion to these steps, or to wider ones (21 CFR 101.9(c)): 5 kcal, 1 g of protein or carbohydrate, 0.5 g of fat.
+LABEL_STEPS = (('energy-kcal_100g', 5), ('proteins_100g', 1), ('carbohydrates_100g', 1), ('fat_100g', 0.5))
+BY_LUCK = 0.01  # figures that would fit one in a hundred amounts, or more, prove no portion
+AMOUNT = re.compile(r'(?<![\d.,])(?<!\d/)(\d+ ?[x\u00d7] ?)?(\d+(?:[.,]\d+)?) ?(ml|gr?|grams?|oz|fl\.? ?oz)\b', re.I)
+AMOUNTS = {'m': ('ml', 1), 'g': ('g', 1), 'o': ('g', 28.349523125), 'f': ('ml', 29.5735295625)}  # in g or ml
+A_DRINK = re.compile(r'\bbottles?\b|(?<![a-z])fl\b', re.I)  # these words mean ml, also when a person typed g
+OVER = 1.06  # a portion may read 6% over the pack: "11 oz" often stands for 11 fl oz, 330 ml on a label, not 312 g
+MANY_KCAL = 1500  # a "portion" of this many calories or more is a pack (12 bottles) or a slip of the pen
+MAX_WORDS = 60  # longer words of a portion are left out, its amount stays: the loader takes 200
 # src/food/food-truth.ts:7-20 (read, never changed): the caps and the energy check.
 MAX_KCAL, MAX_MACRO, GAP_SHARE, GAP_KCAL, FIBRE_KCAL, POLYOL_KCAL = 900, 100, 0.3, 40, 2, 3
 SERVING_SHARE = 0.10
 NO_NAME, NO_KCAL, NO_MACRO = 'no name', 'no calories', 'no protein, carbohydrate or fat figure'
 OVER_CAP, NOT_TRUE = 'over 940 kcal per 100 g', 'numbers food-truth.ts refuses'
 OLDER, IN_USDA = 'an older row on the same code or barcode', 'barcode kept from USDA Branded'
+NO_SERVING, OVER_PACK = 'the source states no serving', 'serving larger than the pack'
+MANY = f'serving of {MANY_KCAL:,} kcal or more'
+NOT_IN_UNITS, NOT_SHOWN = 'serving not in g or ml', "the figures are not a label's numbers for this serving"
 NO_BARCODE = 'no barcode'  # an Open Food Facts row only: a restaurant dish, nearly always
 # BRAND-TABLE-BE's loader (scripts/load-brand-foods.ts) refuses these per 100 g; the written (rounded) amount is judged.
 IMPOSSIBLE = 'an impossible amount: sodium over 100,000 mg, or sugar, saturated fat or fibre over 100 g'
@@ -265,13 +284,15 @@ def amount_text(value):
     return str(int(value)) if value == int(value) else ('%f' % value).rstrip('0').rstrip('.')
 
 
-def label_serving(kcal, size, unit, household, label_kcal):
+def label_serving(kcal, size, unit, household, label_kcal, why=None):
     """The label serving, kept only when the label's own calories for it agree with kcal x size / 100 within 10%."""
+    if why:
+        return None, None, why
     if label_kcal is None:
         return None, None, 'the source gives no calories per serving'
     unit = UNITS.get(unit)
     if unit is None or not size or size <= 0:
-        return None, None, 'serving not in g or ml'
+        return None, None, NOT_IN_UNITS
     if tenth(size) <= 0:
         return None, None, 'serving under 0.05 g or ml'
     expected = kcal * size / 100
@@ -281,6 +302,61 @@ def label_serving(kcal, size, unit, household, label_kcal):
     amount = amount_text(tenth(size)) + '\u00a0' + unit
     text = (f'{household} ({amount})' if unit == 'ml' else household) if household else amount
     return text, tenth(size), None
+
+
+def off_portion(r):
+    """The portion an Open Food Facts row states, as label_serving takes it: size, unit, words, the label's own calories
+    for it, and why there is none.
+
+    The export has no calories per serving, and the site's own figure for a serving proves nothing: it is the one per
+    100 g times the serving. The proof is how the figures per 100 g are written. A person types a label's numbers for
+    1 bottle (230 kcal, 42 g, 9 g, 3.5 g) and the site divides them by its 414 ml: 55.5555555555556, 10.1449275362319.
+    So the portion stands only when all four figures times it land on the steps of a US label, each as near as its own
+    digits allow, and fewer than one in a hundred other amounts would do that by luck. It proves that the numbers of a
+    label were divided by this amount, so the label's own calories are known. It cannot prove that the person read the
+    label right, and a whole number of portions (two bars for one) looks the same: the calories are right for both."""
+    none = lambda why: (None, None, None, None, why)
+    text = fold(r['serving_size'])
+    if not text:
+        return none(NO_SERVING)
+    amounts = [m for m in AMOUNT.finditer(text) if not m[1]]  # "12 x 340 ml" is a pack, not a portion
+    stated = min(amounts, key=lambda m: m[3][0].lower() in 'of', default=None)  # g or ml before ounces
+    if stated is None:
+        return none(NOT_IN_UNITS)
+    unit, one = AMOUNTS[stated[3][0].lower()]
+    size, luck, kcal = float(stated[2].replace(',', '.')) * one, 1, None
+    pack = number(r['product_quantity'])
+    if pack and size > pack * OVER:
+        return none(OVER_PACK)
+    for column, step in LABEL_STEPS:
+        eaten = (math.nan if number(r[column]) is None else number(r[column])) * size / 100
+        if not math.isfinite(eaten):  # no figure, or one so large that rounding it would stop the build
+            return none(NOT_SHOWN)
+        label = js_round(eaten / step) * step
+        digits = len(r[column].partition('.')[2].rstrip('0'))
+        near = max(0.5 * 10 ** -digits * size / 100, 0.01)
+        if abs(eaten - label) > near:
+            return none(NOT_SHOWN)
+        luck *= min(1, 2 * near / step) if label else 1  # a zero fits every amount
+        kcal = label if kcal is None else kcal
+    if luck >= BY_LUCK or kcal >= MANY_KCAL:
+        return none(MANY if kcal >= MANY_KCAL else NOT_SHOWN)
+    # The words without the amount, which label_serving or the last line writes: "1 bottle (414 ml)", "1 bar (60 g)".
+    # The bracket that holds the amount goes whole, so that "(1.41 oz / 40 g)" leaves no scraps.
+    same = lambda m: m[2] == stated[2]
+    words = re.sub(r'[(\[][^()\[\]]*[)\]]?', lambda b: ' ' if any(map(same, AMOUNT.finditer(b[0]))) else b[0], text)
+    if one == 1:
+        words = AMOUNT.sub(lambda m: '' if same(m) else m[0], words)
+    household = ' '.join(words.split()).strip(' ,;:/|=-')
+    household = re.sub(r'^\(([^()]*)\)$| or$', r'\1', household)
+    if not re.search(r'[^\W\d_]', household) or len(household) > MAX_WORDS:
+        household = ''
+    size = size if one == 1 else js_round(size)
+    if A_DRINK.search(text):
+        unit = 'ml'
+    if unit == 'g' and household:
+        household += f' ({amount_text(tenth(size))}\u00a0g)'
+    return size, unit, household, kcal, None
 
 
 def make_row(f, counts, serving, examples, by_field):
@@ -319,7 +395,8 @@ def make_row(f, counts, serving, examples, by_field):
         return count(counts, rule)
     text, grams, why = label_serving(kcal, *f['serving'])
     row['serving_description'], row['serving_size_grams'] = text, grams
-    count(serving, 'kept' if why is None else 'null: ' + why)
+    f['portion'] = 'kept' if why is None else 'null: ' + why
+    count(serving, f['portion'])
     return row
 
 
@@ -500,7 +577,7 @@ def off_food(r, date, counts):
         'saturated': v('saturated-fat_100g'), 'fiber': v('fiber_100g'), 'sugar': [v('sugars_100g')],
         # The live import's OFF rules: sodium in g x 1000; alcohol % by volume x 0.789 g a ml.
         'sodium_mg': times('sodium_100g', 1000), 'alcohol': times('alcohol_100g', 0.789),
-        'polyols': v('polyols_100g'), 'serving': (None, None, None, None),
+        'polyols': v('polyols_100g'), 'serving': off_portion(r),
         'date': date, 'rank': f'{int(v("last_modified_t") or 0):012d}',
     }
 
@@ -637,16 +714,16 @@ def main(argv):
     with tempfile.TemporaryDirectory() as tmp:
         db = sqlite3.connect(os.path.join(tmp, 'rows.db'))
         db.execute('CREATE TABLE rows (source_key TEXT, source TEXT, barcode TEXT, rank TEXT, line TEXT, pack TEXT, '
-                   'maker TEXT, unsure TEXT, gone TEXT)')
+                   'maker TEXT, unsure TEXT, gone TEXT, portion TEXT)')
         for source, reader, path in ((USDA, usda_foods, argv[1]), (OFF, off_foods, argv[2])):
             for seq, f in enumerate(reader(path, left_out[source])):
                 if 'sha256' in f:
                     files.append(f)
                 elif row := make_row(f, left_out[source], serving, examples, by_field[source]):
-                    db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', (
+                    db.execute('INSERT INTO rows VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (
                         row['source_key'], source, row['barcode'], f'{f["rank"]} {seq:010d}',
                         json.dumps(row, ensure_ascii=False, separators=(',', ':')), f.get('pack'),
-                        f.get('maker'), json.dumps(f['unsure']), json.dumps(f['gone'])))
+                        f.get('maker'), json.dumps(f['unsure']), json.dumps(f['gone']), f['portion']))
         db.execute('CREATE INDEX by_barcode ON rows (source, barcode, rank)')
         db.execute('CREATE INDEX by_key ON rows (source_key, rank)')
         # One row per code and per barcode within a source: the newest (USDA publicationDate, OFF last_modified_t,
@@ -675,6 +752,10 @@ def main(argv):
         names = {'pack_names': packs, 'no_brand_names': tally(db, 'unsure'), 'read_as_no_brand': tally(db, 'gone')}
         named = {s: n for s, *n in db.execute('SELECT source, COUNT(pack), COUNT(maker) FROM rows GROUP BY source')}
         with_name = {PACK: named[USDA][0], MAKER: named[USDA][1], OFF_BRAND: named[OFF][1]}
+        servings = {USDA: {}, OFF: {}}
+        for source, portion, foods in db.execute('SELECT source, portion, COUNT(*) FROM rows GROUP BY source, portion '
+                                                 'ORDER BY COUNT(*) DESC, portion'):
+            servings[source][portion] = foods
         rows = lambda: (line for (line,) in db.execute('SELECT line FROM rows ORDER BY source_key'))
         text, numbers, row_bytes = {}, 0, 0
         for line in rows():
@@ -705,8 +786,8 @@ def main(argv):
     no_barcode = left_out[OFF][NO_BARCODE]
     found = per_source | {OFF: per_source[OFF] + no_barcode}
     print_report({'rows_found': found, 'rows_expected': EXPECTED, 'left_out_no_barcode': no_barcode,
-                  'rows': per_source, 'foods_with_a': with_name, 'out': argv[3], 'gzip_bytes': size,
-                  'row_bytes': row_bytes,
+                  'rows': per_source, 'foods_with_a': with_name, 'servings': servings, 'out': argv[3],
+                  'gzip_bytes': size, 'row_bytes': row_bytes,
                   'peak_memory_bytes': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
                   'run_seconds': round(time.monotonic() - started, 1),
                   'postgres_estimate_bytes': header['size']['postgres_estimate']['total_bytes']},
