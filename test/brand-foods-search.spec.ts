@@ -1695,6 +1695,28 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
       ["DAVE'S KILLER BREAD, 21 WHOLE GRAINS AND SEEDS", 'Avb Corp.', '1 SLICE', 45, 267],
       [['21 WHOLE GRAINS AND SEEDS', "DAVE'S KILLER BREAD, Avb Corp.", '1 SLICE', 28, 250]],
     ],
+    [
+      'an ending ("dried", "dry"), one word to the word search',
+      'dry quinoa',
+      'USDA',
+      ['DRIED QUINOA', 'Family Food Distributors, Inc.', '1.58 ONZ', 45, 356],
+      [
+        [
+          'SUNFLOWER CRUNCH SALAD, SWEET ONION VINAIGRETTE, DRY ROASTED EDAMAME, TOASTED QUINOA CHOPPED KIT',
+          'Hy-Vee, Inc.',
+          '1.5 cup',
+          100,
+          170,
+        ],
+      ],
+    ],
+    [
+      'an ending ("dried", "dry"), one word to the word search',
+      'dried pasta',
+      'catalog',
+      ['Pasta, dry', null, '2 oz dry (56g)', 56, 371],
+      [['FREEZE DRIED PASTA PRIMAVERA', 'Oregon Freeze Dry Foods Inc.', '1 cup', 54, 407]],
+    ],
   ];
   it.each(asTyped)(
     '%s: "%s" starts with the %s row of today',

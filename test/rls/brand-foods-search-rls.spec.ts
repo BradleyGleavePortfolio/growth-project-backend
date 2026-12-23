@@ -367,6 +367,7 @@ const shown = (f?: FoodResult) =>
         'chobani vanilla greek yog',
       ],
     ],
+    ['P7 "dried" and "dry" are one word to the word search', ['dried pasta', 'dried soup']],
   ];
   it.each(
     asTyped.flatMap(([name, typed]) =>
