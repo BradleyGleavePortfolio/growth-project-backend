@@ -234,7 +234,10 @@ describe('a web payment without an account', () => {
 
   it.each<[string, (w: ReturnType<typeof world>) => unknown]>([
     ['the claim fails', (w) => (w.is.claims = false)],
-    ['Sentry throws', () => jest.spyOn(Sentry, 'captureMessage').mockImplementation(down)],
+    [
+      'Sentry throws',
+      () => jest.spyOn(Sentry.getClient()!, 'captureMessage').mockImplementation(down),
+    ],
   ])('p8 %s: the row ends as today, with the log line of today', async (_n, breaks) => {
     const w = world();
     breaks(w);
