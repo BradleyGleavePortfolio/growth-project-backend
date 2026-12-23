@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type { CoachingSession, Prisma, SessionType } from '@prisma/client';
 import { z } from 'zod';
+import { notInBlockWith } from '../messaging/block-pair';
 import { formatWhen } from '../notifications/emitters/booking.emitter';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PrismaService } from '../prisma.service';
@@ -117,6 +118,9 @@ export async function takeOffer(
       client_id: clientId,
       sender_id: dto.coach_id,
       deleted_at: null,
+      // A block closes the chat, and an old yes must not outlive it.
+      sender: notInBlockWith(clientId),
+      coach: notInBlockWith(clientId),
     },
     select: { id: true, coach_id: true, card: { select: { card_type: true, snapshot: true } } },
   });

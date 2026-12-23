@@ -309,6 +309,7 @@ under the calendar lock; it stands in for the coach's yes, so the session is
 cannot be used is always 409 `OFFER_UNAVAILABLE`. All rules of a normal booking
 stay. The card is marked in the booking's own transaction.
 
-An offer cannot be edited (`messaging.not_editable`); deleting the message (48 h)
-takes it back. `GET /scheduling/coach/booking-options` answers
+An offer cannot be edited (`messaging.not_editable`). Deleting the message (48 h)
+takes it back, and so does a block, either way, with the coach who offered or
+with the head coach of the chat. `GET /scheduling/coach/booking-options` answers
 `can_offer_times: true`.

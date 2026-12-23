@@ -290,11 +290,13 @@ describe('one answer for every offer that cannot be used', () => {
     expect(w.db.sessions.filter((s) => s.status === 'requested')).toEqual([]);
   });
 
-  it('a block with the head coach closes the chat, and with it the offer of a second coach', async () => {
+  it('the offer of a second coach: a block with that coach, or with the head coach whose chat it is', async () => {
     const w = offerWorld();
     const sent = await w.send([TUE_10], { session_type_id: SECOND_KIND }, SECOND);
-    w.db.blocks = [{ blocker_id: ANA, blocked_id: HEAD }];
-    expect(await refusal(w.book(sent, TUE_10))).toEqual(UNAVAILABLE);
+    for (const blocker_id of [SECOND, HEAD]) {
+      w.db.blocks = [{ blocker_id, blocked_id: ANA }];
+      expect(await refusal(w.book(sent, TUE_10))).toEqual(UNAVAILABLE);
+    }
     // A block between two other people changes nothing.
     w.db.blocks = [{ blocker_id: BEN, blocked_id: HEAD }];
     expect(await w.book(sent, TUE_10)).toMatchObject({ coach_id: SECOND, status: 'scheduled' });
