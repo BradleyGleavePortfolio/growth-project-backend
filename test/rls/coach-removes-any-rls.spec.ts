@@ -479,6 +479,31 @@ if (!DB_URL && process.env.CI === 'true') {
       expect(drip.mock.calls).toEqual(plans);
     });
 
+    it.each(KINDS)('%s: a day a coach changed comes back as it stood', async (_kind, put) => {
+      const A = await person(K);
+      await put(A);
+      const [{ id }, other] = await daysOf(A);
+      const count = { sets: 5, reps_or_duration_seconds: 40, unit: 'seconds', rest_seconds: 0 };
+      const row = { exercise_external_id: 'row', order: 3, ...count, weight_lbs: 20 };
+      const stood = { ...row, superset_group_id: 'g' };
+      const words = { notes: 'Private', alternative_external_ids: ['Private'] };
+      const data = { exercises_json: [{ ...stood, ...words }], coach_edits_json: ['Private'] };
+      await prisma.clientWorkoutAssignmentSnapshot.update({ where: { assignment_id: id }, data });
+      expect(await remove(K, A, { workout_ids: [id, other.id] })).toEqual(took(2));
+      const [{ metadata }] = await removals(A);
+      const { days } = stub<{ days: Array<{ id: string; rows?: object[] }> }>(metadata);
+      const kept = [days.find((d) => d.id === id), days.find((d) => d.id === other.id)];
+      expect(kept.map((d) => d?.rows)).toEqual([[stood], undefined]);
+      expect(JSON.stringify(metadata)).not.toContain('Private');
+      for (const day of [id, other.id]) await finish(A, day);
+      const back = (await daysOf(A)).filter((d) => d.completed_at);
+      const given = other.snapshot?.exercises_json;
+      expect(back.map((d) => d.snapshot?.exercises_json)).toEqual([
+        [{ ...stood, notes: null }],
+        given,
+      ]);
+    });
+
     it('sent two weeks later, and sent again: one workout, the same answer; another key is a conflict', async () => {
       const { A, day } = await takenOff();
       const created_at = new Date(Date.now() - 14 * 864e5);

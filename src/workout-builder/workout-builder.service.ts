@@ -57,7 +57,9 @@ import { assertLastDayMayGo, lockProgramMaster, programDaysWhere } from './progr
 import { inTenantWhere, planStaysInTenantWhere, programStaysInTenantWhere } from './tenant-clients';
 import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
 import { visibleAssignmentExercises } from './assignment-exercises';
+import { coachChanges, readEdits, type CoachChanges } from './plan-day-edits';
 import { findRemovedDay } from './planned-workout-removal';
+import { keepTrainedVersion } from './trained-version';
 import {
   AssignProgramDto,
   CloneProgramResultDto,
@@ -851,8 +853,16 @@ export class WorkoutBuilderService {
    * a foreign assignment gets a 403 (not a 404 that leaks existence).
    *
    * A day a coach took off the plan meanwhile still counts (finishRemovedDay).
+   * PLAN-DAYS: then, in a step of its own, the day shows what was trained; the
+   * answer waits for it, because the phone reads its days again right after.
    */
   async completeAssignment(clientId: string, assignmentId: string, dto: CompleteAssignmentDto) {
+    const finished = await this.recordFinish(clientId, assignmentId, dto);
+    await keepTrainedVersion(this.prisma, clientId, assignmentId);
+    return finished;
+  }
+
+  private async recordFinish(clientId: string, assignmentId: string, dto: CompleteAssignmentDto) {
     // Existence + ownership disambiguation (R22 server-authoritative gate).
     const existing = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
@@ -935,7 +945,8 @@ export class WorkoutBuilderService {
    * COACH-REMOVES-ANY: the client finished a day that a coach took off the plan
    * while it was open on the phone, or finished without signal. The training
    * happened, so the day is written back under its old id, finished, with its
-   * exercises, and everything goes on as after any finish. Only a day of a
+   * exercises (of a day a coach changed: those that stood when it was taken
+   * off), and everything goes on as after any finish. Only a day of a
    * removal of THIS client; anything else is not found, as before.
    */
   private async finishRemovedDay(
@@ -960,7 +971,7 @@ export class WorkoutBuilderService {
             ...this.finishOf(dto),
           },
         });
-        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id);
+        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, day.rows);
         return row;
       });
     } catch (e) {
@@ -1772,10 +1783,13 @@ export class WorkoutBuilderService {
    * client app overlays them on `workout_plan.exercises`, so the client trains
    * the approved sets while the coach's live plan edits stay visible. The raw
    * proposal rows (signals, Roman's coach-facing text) never leave the server.
+   * PLAN-DAYS: `coach_changes` says what a coach changed on this one day, or
+   * null; the column behind it, with the earlier versions, never leaves either.
    */
   private presentAssignment<
     T extends {
-      snapshot?: { exercises_json: unknown } | null;
+      id: string;
+      snapshot?: { exercises_json: unknown; coach_edits_json?: unknown } | null;
       workout_plan?: { exercises?: unknown[] } | null;
       adjustment_proposals?: readonly AppliedAdjustmentRow[];
     },
@@ -1785,14 +1799,20 @@ export class WorkoutBuilderService {
     exercises: unknown[];
     snapshot_source: boolean;
     roman_adjusted_sets: RomanAdjustedSet[];
+    coach_changes: CoachChanges | null;
   } {
     const { adjustment_proposals: applied, ...rest } = assignment;
     const roman_adjusted_sets = romanAdjustedSets(applied);
+    const { coach_edits_json: column, ...copy } = assignment.snapshot ?? {};
+    const rows = parseAssignmentRows(assignment.snapshot?.exercises_json);
+    const edits = readEdits(column, assignment.id);
     return {
       ...rest,
+      snapshot: assignment.snapshot && copy,
       exercises: visibleAssignmentExercises(assignment),
       snapshot_source: !!assignment.snapshot,
       roman_adjusted_sets,
+      coach_changes: coachChanges(rows, edits, roman_adjusted_sets),
     };
   }
 
@@ -1957,7 +1977,7 @@ export class WorkoutBuilderService {
       weight_lbs: number | null;
       rest_seconds: number | null;
       superset_group_id: string | null;
-      notes: string | null;
+      notes?: string | null;
       alternative_external_ids?: string[];
       unit?: string;
     }>,
@@ -1985,12 +2005,13 @@ export class WorkoutBuilderService {
    * its live (non-archived) exercise rows and writes one
    * ClientWorkoutAssignmentSnapshot row. Idempotent at the schema layer via
    * the @unique(assignment_id): a second call for the same assignment is a
-   * no-op (we upsert-by-skip). See spec §3.3.
+   * no-op (we upsert-by-skip). See spec §3.3. `rows`: in place of the plan's.
    */
   private async writeAssignmentSnapshot(
     tx: Prisma.TransactionClient,
     assignmentId: string,
     planId: string,
+    rows?: Array<Omit<AssignmentExerciseRow, 'notes' | 'alternative_external_ids'>>,
   ): Promise<void> {
     const plan = await tx.workoutPlan.findUnique({
       where: { id: planId },
@@ -2030,7 +2051,7 @@ export class WorkoutBuilderService {
         assignment_id: assignmentId,
         plan_name: plan.name,
         plan_type: plan.type,
-        exercises_json: this.serialiseExerciseRows(plan.exercises),
+        exercises_json: this.serialiseExerciseRows(rows ?? plan.exercises),
         source_plan_id: plan.id,
         source_version: plan.version,
       },
@@ -2072,7 +2093,7 @@ export class WorkoutBuilderService {
   }
 }
 
-/** PLAN-DAYS: the frozen copy as a client is sent it, field by field, so without what a coach changed. */
+/** PLAN-DAYS: the frozen copy for a client's read, field by field. presentAssignment sends coach_changes for the last. */
 const CLIENT_SNAPSHOT = {
   select: {
     id: true,
@@ -2083,6 +2104,7 @@ const CLIENT_SNAPSHOT = {
     source_plan_id: true,
     source_version: true,
     created_at: true,
+    coach_edits_json: true,
   },
 } satisfies Prisma.ClientWorkoutAssignment$snapshotArgs;
 
