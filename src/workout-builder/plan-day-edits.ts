@@ -10,13 +10,15 @@ import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { rowOf } from '../workout/same-exercise';
-import { alternativesOf, unitOf } from './plan-exercise-fields';
-import type { PlanDayRowDto } from './plan-days.dto';
 import {
+  alternativesOf,
   type AssignmentExerciseRow,
   parseAssignmentRows,
-  type RomanAdjustedSet,
-} from './workout-builder.service';
+  unitOf,
+} from './plan-exercise-fields';
+import type { PlanDayRowDto } from './plan-days.dto';
+// Its type only: the push worker loads this file (held-push-source.ts), and the service needs the notices first.
+import type { RomanAdjustedSet } from './workout-builder.service';
 
 /** Versions kept; when full the second oldest goes, so the day before any change always stays. */
 export const PLAN_DAY_VERSIONS_MAX = 30;
@@ -162,6 +164,21 @@ export function versionText(rows: readonly AssignmentExerciseRow[], note: string
     ]);
   return createHash('sha256')
     .update(JSON.stringify([canon, note]))
+    .digest('hex');
+}
+
+/**
+ * PLAN-DAYS-TELL-BE: the day as the client reads it, to tell whether it is still the same one: the exercises in order
+ * and the note, without the numbers, as a day that is put back has new ones (versionText holds them, so it cannot say).
+ */
+export function dayText(rows: readonly AssignmentExerciseRow[], note: string | null): string {
+  const read = rows.map((r) => [
+    ...WAS_FIELDS.map((f) => compared(r, f)),
+    r.superset_group_id,
+    alternativesOf(r) ?? [],
+  ]);
+  return createHash('sha256')
+    .update(JSON.stringify([read, note?.trim() || null]))
     .digest('hex');
 }
 

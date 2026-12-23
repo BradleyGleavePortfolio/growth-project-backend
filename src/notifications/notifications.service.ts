@@ -676,7 +676,10 @@ export class NotificationsService implements OnModuleInit {
         | (PushContext &
             MuteAllPass &
             RenewalOffer &
-            Pick<SendPathContext, 'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning'>)
+            Pick<
+              SendPathContext,
+              'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning' | 'workoutUpdated'
+            >)
         | null;
       dedupe_key?: string | null;
       urgent?: boolean;
@@ -1176,9 +1179,9 @@ export function pushTapData(
     bookingRole !== null &&
     typeof sessionId === 'string' &&
     sessionId.length > 0;
-  // FU-WORKLOG-126: a workout push (assigned or reminder) opens the client's
-  // Workouts tab, where the coach's workout is, instead of the inbox.
-  const workout = kind === 'workout_assigned' || kind === 'workout_reminder';
+  // FU-WORKLOG-126: a workout push (assigned, updated or reminder) opens the
+  // client's Workouts tab, where the coach's workout is, instead of the inbox.
+  const workout = ['workout_assigned', 'workout_updated', 'workout_reminder'].includes(kind);
   const drip = kind === 'drip_released' && !!purchaseId;
   const actionScreen = booking
     ? BOOKING_PUSH_SCREEN[bookingRole]
