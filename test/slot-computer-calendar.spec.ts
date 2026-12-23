@@ -130,6 +130,11 @@ describe('a day of the coach calendar', () => {
     expect(read(wednesday({ windows, to: la(15, '12:00') }))).toBe(
       '[14] 00:00 outside_hours, 22:00 open, [15] 02:00 outside_hours',
     );
+    // Also where the range ends or starts at that midnight: the piece is judged whole.
+    const short = [hours(3, 23.75, 24), hours(4, 0, 0.25)];
+    const [from, to] = [la(15, '00:00'), la(14, '23:59')];
+    expect(read(wednesday({ windows: short, to }))).toContain('23:45 open');
+    expect(read(wednesday({ windows: short, from, to: la(15, '01:00') }))).toContain('00:00 open');
   });
 
   it('a coach in Sydney, a phone in Los Angeles: the range starts in the middle of the day', () => {
@@ -165,11 +170,12 @@ describe('time off', () => {
     );
   });
 
-  it('two days off are one stretch with one note, two with two; a note wins over none', () => {
+  it('two days off are one stretch with one note, two with two; of two notes the first by letter', () => {
     const overrides = [
       change(day, 'holiday', undefined, 'Trip'),
       change('2026-10-15', 'block', undefined, 'Trip'),
       change('2026-10-16', 'holiday', undefined, ''),
+      change('2026-10-16', 'block', undefined, 'Sleep'),
       change('2026-10-16', 'block', undefined, 'Rest'),
     ];
     expect(read(wednesday({ overrides, to: la(17, '00:00') }))).toBe(
@@ -199,7 +205,7 @@ describe('what no client can book does not read as open', () => {
       hours(3, 14, 15, 'long'),
       hours(3, 20, 21, 'archived'),
     ];
-    const long = { id: 'long', duration_minutes: 90 };
+    const long = { id: 'long', duration_minutes: 120 };
     expect(read(wednesday({ windows, kinds: [long] }))).toBe(
       '[14] 00:00 outside_hours, 09:00 open, 11:00 outside_hours, 14:00 not_bookable, 15:00 outside_hours',
     );
@@ -217,6 +223,8 @@ describe('what no client can book does not read as open', () => {
       '[14] 00:00 outside_hours, 09:00 open, 09:45 break, 10:00 not_bookable, 11:00 break, ' +
         '11:15 open, 17:00 outside_hours, 18:00 not_bookable, 19:00 outside_hours',
     );
+    const overrides = [change('2026-10-14', 'holiday')];
+    expect(read(wednesday({ bookings, shown: [], overrides }))).toBe('[14] 00:00 time_off');
   });
 
   it('a session marked done before its end keeps its own minutes and no time around it', () => {
@@ -225,7 +233,7 @@ describe('what no client can book does not read as open', () => {
   });
 
   it('a full day: nothing on it is open, also not over midnight from the evening before', () => {
-    const windows = [hours(3, 22, 24), hours(4, 0, 2), hours(4, 23, 24), hours(5, 0, 1)];
+    const windows = [hours(3, 23, 24), hours(4, 0, 2), hours(4, 23, 24), hours(5, 0, 1)];
     const full = wednesday({
       windows,
       bookings: [call(15, '09:00', 60), call(15, '10:00', 60)],
@@ -233,16 +241,24 @@ describe('what no client can book does not read as open', () => {
       to: la(17, '00:00'),
       dailyMax: 2,
     });
-    // 90 minutes from 23:45 on Wednesday still end in the hours of Thursday. Friday is not full,
-    // but 0:00 to 1:00 is too short for a start on it.
+    // 90 minutes from 23:00 on Wednesday end in the hours of Thursday. Friday is not full, but
+    // 0:00 to 1:00 is too short for a start on it.
     expect(read(full)).toBe(
-      '[14] 00:00 outside_hours, 22:00 open, [15] 00:00 not_bookable, 02:00 outside_hours, ' +
+      '[14] 00:00 outside_hours, 23:00 open, [15] 00:00 not_bookable, 02:00 outside_hours, ' +
         '09:00 session, 10:00 session, 11:00 outside_hours, 23:00 not_bookable, [16] 01:00 outside_hours',
     );
     expect(computeCalendar(full).full_days).toEqual([{ date: '2026-10-15', taken: 2, max: 2 }]);
-    for (const other of [{ to: la(15, '00:00') }, { dailyMax: 3 }, { dailyMax: null }]) {
+    for (const other of [
+      { to: la(15, '00:00') },
+      { from: la(16, '00:00') },
+      { dailyMax: 3 },
+      { dailyMax: null },
+    ]) {
       expect(computeCalendar({ ...full, ...other }).full_days).toEqual([]);
     }
+    const bookings = [call(16, '09:00', 60), call(14, '09:00', 60)];
+    const days = computeCalendar({ ...full, bookings, dailyMax: 1 }).full_days;
+    expect(days.map((d) => d.date)).toEqual(['2026-10-14', '2026-10-16']);
   });
 });
 

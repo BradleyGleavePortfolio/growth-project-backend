@@ -145,7 +145,8 @@ describe('who may read the coach calendar', () => {
     options({
       booking_min_notice_minutes: 7200,
       booking_window_days: 1,
-      booking_buffer_after_min: 15,
+      booking_buffer_before_min: 5,
+      booking_buffer_after_min: 10,
       booking_daily_max: 1,
     });
     add('s1', la(14, '10:00'));
@@ -172,6 +173,8 @@ describe('who may read the coach calendar', () => {
     expect(stretches.map((s) => s.kind.slice(0, 5)).join(' ')).toBe(
       'outsi open outsi open outsi not_b break break not_b outsi time_ outsi open outsi',
     );
+    const breaks = stretches.filter((s) => s.kind === 'break').map((s) => new Date(s.start_at));
+    expect(breaks).toEqual([la(14, '09:45'), la(14, '10:30')]);
     expect(stretches.find((s) => s.kind === 'time_off')).toEqual({
       kind: 'time_off',
       start_at: la(15, '00:00').toISOString(),
@@ -181,9 +184,12 @@ describe('who may read the coach calendar', () => {
   });
 
   it('a second coach reads the own calendar and nothing of the first', async () => {
-    add('s1', la(14, '10:00'));
+    add('s1', la(14, '10:00'), { client_id: null });
     const r = await calendar(WEEK, 'coach-2');
     expect([r.status, ids(r), at(r, la(14, '10:00'))]).toEqual([200, [], 'open']);
+    // Not open by the first coach's kinds either.
+    db.sessionTypes = db.sessionTypes.filter((t) => t.coach_id === 'coach-1');
+    expect(at(await calendar(WEEK, 'coach-2'), la(14, '10:00'))).toBe('not_bookable');
   });
 
   it('an owner, a client with and without a plan, and nobody signed in are refused', async () => {
@@ -255,7 +261,7 @@ describe('the sessions of the answer', () => {
   it('every session that overlaps the range, by start and then by id', async () => {
     const day = range(la(14, '09:00'), la(14, '12:00'));
     add('over-the-first-minute', la(14, '08:45'));
-    add('ends-at-from', la(14, '08:15'));
+    add('ends-at-from', la(14, '08:30'));
     add('over-the-last-minute', la(14, '11:45'));
     add('starts-at-to', la(14, '12:00'));
     add('same-b', la(14, '10:00'), { status: 'completed' });
@@ -347,6 +353,17 @@ describe('the calendar beside the booking, and its cost', () => {
       's3',
       'not_bookable',
     ]);
+  });
+
+  it('a full evening before the range counts whole: a start on it opens nothing after midnight', async () => {
+    db.addSessionType({ id: 'long', coach_id: 'coach-1', name: 'Long', duration_minutes: 480 });
+    db.addWindow('coach-1', 3, 23 * 60, 24 * 60, 'long');
+    db.addWindow('coach-1', 4, 0, 7 * 60, 'long');
+    const morning = range(la(15, '06:00'), la(15, '08:00'));
+    expect(at(await calendar(morning), la(15, '06:00'))).toBe('open');
+    options({ booking_daily_max: 1 });
+    add('early', la(14, '00:30')); // more than a day before the range
+    expect(at(await calendar(morning), la(15, '06:00'))).toBe('not_bookable');
   });
 
   it('eight reads, the same for 3 and for 120 sessions', async () => {
