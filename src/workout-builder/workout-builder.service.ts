@@ -2058,7 +2058,7 @@ export class WorkoutBuilderService {
         plan_type: plan.type,
         exercises_json: this.serialiseExerciseRows(rows ?? plan.exercises),
         source_plan_id: plan.id,
-        source_version: (rows && kept?.version) ?? plan.version,
+        source_version: plan.version,
       },
     });
   }
