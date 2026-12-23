@@ -58,7 +58,7 @@ export const AuditAction = {
   // High-signal for privacy audits — who has looked at whose data.
   COACH_VIEWED_CLIENT_DATA: 'coach.viewed_client_data',
   // Fire when a coach takes planned workouts off a client's plan. The metadata
-  // (ids and times only) is what brings a day back when the client finishes it
+  // (ids, times and numbers, no words) is what brings a day back when the client finishes it
   // after all: workout-builder/planned-workout-removal.ts reads it.
   COACH_PLANNED_WORKOUTS_REMOVED: 'coach.planned_workouts_removed',
 
