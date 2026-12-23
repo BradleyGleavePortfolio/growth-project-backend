@@ -1,4 +1,4 @@
-// MONEY-ALERTS-BE - the five money alerts a person acts on reach Sentry with what they need: whose
+// MONEY-ALERTS-BE - the six money alerts a person acts on reach Sentry with what they need: whose
 // purchase, which kind of id, and the page that says what to do. Before this, beforeSend dropped
 // the ids and the fingerprint, so an alert said "paid twice" and not which payment, and the second
 // case joined the issue of the first (reviews of #1333).
@@ -14,6 +14,7 @@ import { closeOtherAttempts } from '../src/checkout/close-other-attempts';
 import { RefundTransferReversalScheduler } from '../src/checkout/refund-transfer-reversal.scheduler';
 import { StripeConnectApiError } from '../src/connect/stripe-connect-api.service';
 import { buildSentryOptions } from '../src/observability/sentry-config';
+import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
 import { HOUR, harness, refundRow, seedPurchase } from './support/refund-reversal-harness';
 import { stub } from './utils/trial-fakes';
 
@@ -155,8 +156,18 @@ async function sweepAlert(thrown: unknown) {
   );
   await scheduler.handleCron();
 }
+/** The fifth and last try to make the account of a paid web checkout fails. */
+async function noAccountAlert() {
+  const row = { retry_count: 4, status: 'paid', stripe_payment_intent_id: 'pi_x' };
+  const prisma = {
+    guestCheckout: { findUnique: async () => row, updateMany: async () => ({ count: 1 }) },
+    dripResolverMarker: { createMany: async () => ({ count: 1 }) },
+  };
+  const service: GuestCheckoutService = Reflect.construct(GuestCheckoutService, [prisma]);
+  await service['markRetryable'](EXTRA, 'supabase:AuthApiError');
+}
 
-describe('the five money alerts as they leave the server', () => {
+describe('the six money alerts as they leave the server', () => {
   it.each<[string, () => Promise<unknown>, string, string[], Row]>([
     [
       'a1 paid twice, the second payment from the app',
@@ -199,6 +210,13 @@ describe('the five money alerts as they leave the server', () => {
       'REFUND_TRANSFER_REVERSAL_SWEEP_FAILED',
       ['refund-transfer-reversal-sweep-failed', 'stripe'],
       { error_class: 'stripe', runbook: PAGE },
+    ],
+    [
+      'a10 a web payment without an account',
+      noAccountAlert,
+      'WEB_PAID_NO_ACCOUNT',
+      ['web-paid-no-account', EXTRA],
+      { web_checkout_id: EXTRA, stopped_at: 'login_service', runbook: PAGE },
     ],
   ])('%s: its ids, its own issue and its page', async (_name, raise, code, fingerprint, extra) => {
     await raise();
@@ -279,8 +297,10 @@ describe('nothing else gets out with them', () => {
     'charge_refund_id',
     'charge_dispute_id',
     'connect_transfer_id',
+    'web_checkout_id',
     'paid_twice_kind',
     'error_class',
+    'stopped_at',
     'runbook',
   ];
 
@@ -424,6 +444,17 @@ describe('the list and the code stay together', () => {
       expect(transfers).toContain(`\`${words} \${`);
       expect(text(PAGE)).toContain(`"${words}"`);
     }
+  });
+
+  it('e5 the counts on the page are the number of alerts it covers', () => {
+    const page = text(PAGE);
+    const codes = new Set([...page.matchAll(/Code `([A-Z_]+)`/g)].map((m) => m[1]));
+    const words = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+    const count = words[codes.size];
+    expect(page).toContain(`This page covers ${count} alerts about money`);
+    expect(page).toContain(`**Three of the ${count} come only from older sales,**`);
+    expect(text(REFUND_PAGE)).toContain(`All ${count} money alerts: [money-alerts.md]`);
+    expect(new Set(alerts).size).toBe(codes.size);
   });
 
   it('e4 the page names the two trial alerts, and the page it sends a person to has both', () => {
