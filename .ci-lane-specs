@@ -1,0 +1,14 @@
+test/roman-reply-decide-be.spec.ts
+test/ls-1374-r1.spec.ts
+test/ai-approval-materialiser-integration.spec.ts
+test/ai-approval.service.spec.ts
+test/ai-capability-materialiser-registry.spec.ts
+test/aib2b-subset-approve.spec.ts
+test/checkin-draft-be.spec.ts
+test/coach-draft-cap-be.spec.ts
+test/copilot/client-path-change.spec.ts
+test/fr-1205-saved-text-author.spec.ts
+test/ls-1205-gateway-draft-author.spec.ts
+test/moved-client-drafts.spec.ts
+test/nest-tokens-134-wiring.spec.ts
+test/wearables/wearables-module.integration.spec.ts
