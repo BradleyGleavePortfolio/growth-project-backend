@@ -288,35 +288,40 @@ const NOTHING = { programs: [], single_workouts: [], ...NONE };
 
   it('finished, started, missed, skipped and later days: each counted once, the next first', async () => {
     const A = await person(K);
-    // From Monday 12-14: finished, started, missed, skipped; today, skipped ahead, Friday, New Year.
+    // From Monday 12-14: finished, started, missed, skipped; today, skipped ahead, finished ahead, New Year.
     const days = [0, 1, 2, 3, 9, 10, 11, 18];
     const id = await deliver(A, master(K, days), K, '2026-12-14');
     await singles(A, K, days, '2026-12-14');
     const skipped = { skipped_at: new Date() };
     const begun = { started_at: new Date() };
-    const lived = [{ ...begun, completed_at: new Date() }, begun, {}, skipped, {}, skipped, {}, {}];
+    const done = { ...begun, completed_at: new Date() };
+    const lived = [done, begun, {}, skipped, {}, skipped, done, {}];
     const all = await daysOf(A);
     for (const [i, day] of all.entries()) await mark(day.id, lived[Math.floor(i / 2)]);
 
     const seen = await read(A);
-    const count = { workouts: 8, done: 1, left: 6, missed: 1, upcoming: 4 };
+    const count = { workouts: 8, done: 2, left: 5, missed: 1, upcoming: 3 };
     const when = { first_on: '2026-12-14', last_on: '2027-01-01' };
     expect(seen.programs).toMatchObject([{ id, ...when, ...count }]);
-    const ahead = ['2026-12-23', '2026-12-24', '2026-12-25', '2027-01-01'];
+    const ahead = ['2026-12-23', '2026-12-24', '2027-01-01'];
     expect(dates(seen)).toEqual([...ahead, '2026-12-17', '2026-12-16']);
-    expect(seen.single_workouts_total).toBe(6);
-    expect(await call(K, A, { program_id: id })).toEqual({ removed: 6, kept: 2 });
+    expect(seen.single_workouts_total).toBe(5);
+    expect(await call(K, A, { program_id: id })).toEqual({ removed: 5, kept: 3 });
     const workout_ids = idsOf(seen.single_workouts);
-    expect(await call(K, A, { workout_ids })).toEqual({ removed: 6, kept: 0 });
+    expect(await call(K, A, { workout_ids })).toEqual({ removed: 5, kept: 0 });
     expect(await read(A)).toEqual(NOTHING);
   });
 
-  it('the program due next comes first, one with only days gone by last', async () => {
+  it('the program due next comes first, one with only days gone by last; within a day the earlier one', async () => {
     const A = await person(K);
     const past = await deliver(A, master(K, [0]), K, '2026-12-14');
     const later = await deliver(A, master(K, [0, 9]), K, '2026-12-15');
     const next = await deliver(A, master(K, [0, 7]), K, '2026-12-16');
     expect(idsOf((await read(A)).programs)).toEqual([next, later, past]);
+    await singles(A, K, [3, 3]);
+    const [evening, noonish] = (await read(A)).single_workouts;
+    await mark(evening.id, { scheduled_for: new Date('2026-12-24T22:00:00Z') });
+    expect(idsOf((await read(A)).single_workouts)).toEqual([noonish.id, evening.id]);
   });
 
   it("a copy another client is on too (an old one): each client's own days", async () => {
@@ -324,11 +329,13 @@ const NOTHING = { programs: [], single_workouts: [], ...NONE };
     const id = await deliver(A, master(K));
     const [{ workout_plan_id, scheduled_for }] = await daysOf(A);
     const own = { workout_plan_id, scheduled_for, client_id: B, assigned_by_coach_id: K };
-    await db.clientWorkoutAssignment.create({ data: own });
+    const { id: day } = await db.clientWorkoutAssignment.create({ data: own });
     expect((await read(A)).programs).toMatchObject([{ id, workouts: 3, left: 3 }]);
     const count = { workouts: 1, left: 1, missed: 1, last_on: '2026-12-21' };
     expect((await read(B)).programs).toMatchObject([{ id, ...count }]);
-    expect(await call(K, B, { program_id: id })).toEqual({ removed: 1, kept: 0 });
+    await mark(day, { completed_at: new Date() }); // the copy still has open days, but none for B
+    expect(await read(B)).toEqual(NOTHING);
+    expect(await call(K, B, { program_id: id })).toEqual({ removed: 0, kept: 1 });
   });
 
   it('0, 1, 200 and 201 single workouts: 200 at most, and always how many there are', async () => {
