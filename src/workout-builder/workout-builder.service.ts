@@ -1816,6 +1816,11 @@ export class WorkoutBuilderService {
         fingerprint: string;
       }
   > {
+    // A coach's change of the day takes the same row first: read after it, or this write would undo it.
+    await tx.$queryRaw`
+      SELECT "id" FROM "ClientWorkoutAssignment"
+      WHERE "id" = ${assignmentId}
+      ORDER BY "id" FOR UPDATE`;
     const cur = await this.readAssignmentPrescription(tx, assignmentId);
     if (!cur.ok) return cur;
     if (cur.fingerprint !== opts.expectedFingerprint) return { ok: false, reason: 'changed' };
@@ -1927,7 +1932,7 @@ export class WorkoutBuilderService {
    * the @unique(assignment_id): a second call for the same assignment is a
    * no-op (we upsert-by-skip). See spec §3.3.
    */
-  private async writeAssignmentSnapshot(
+  async writeAssignmentSnapshot(
     tx: Prisma.TransactionClient,
     assignmentId: string,
     planId: string,

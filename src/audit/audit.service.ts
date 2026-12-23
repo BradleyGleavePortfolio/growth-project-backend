@@ -50,6 +50,8 @@ export const AuditAction = {
   COACH_PROFILE_CREATED: 'coach.profile_created',
   COACH_CLIENT_ARCHIVED: 'coach.client_archived',
   COACH_CLIENT_UNARCHIVED: 'coach.client_unarchived',
+  // A coach changed one planned day of one client: the exercises, the note, or both.
+  COACH_PLAN_DAY_CHANGED: 'coach.plan_day_changed',
   // Fire when a coach's roster assignment changes (add / remove client).
   COACH_ASSIGNED_CLIENT_CHANGE: 'coach.assigned_client_change',
   // Fire when a coach opens a client's timeline or summary view.

@@ -244,6 +244,7 @@ function world() {
       }),
     },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(txHolder.db)),
+    $queryRaw: jest.fn(async () => []),
   };
   txHolder.db = prisma;
   const { egress, reader } = egressWithGrants([MAYA]);
