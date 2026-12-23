@@ -122,6 +122,10 @@ describe('the list of the coach on the rows that stand', () => {
     const [swapped] = lib().placedRows(rows, [{ from: 1, exercise_external_id: FRONT }]);
     expect(lib().leavesAll(rows, [swapped])).toBe(false);
     expect(lib().placedRows(rows, [{ from: 2 }])).toBeNull();
+    // The same exercise twice, changed over: each keeps what it was, so it is a change.
+    const twice = [row(1, PUSH), row(2, PUSH)];
+    const over = lib().placedRows(twice, [{ from: 2 }, { from: 1 }]);
+    expect(lib().leavesAll(twice, over)).toBe(false);
   });
 
   it('a note alone keeps the day as first given, before Roman, and all that was kept', () => {

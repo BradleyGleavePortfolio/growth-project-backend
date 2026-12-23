@@ -208,7 +208,7 @@ function put(day: any, { exercises, note }: any) {
       const last = { change_id: out.change_id, by: K, at: NOW, version, note_before: null };
       const kept = { next: 6, first: expect.any(Array), origins: {}, versions: [] };
       const by = { last: { ...last, exercises: false }, note_by: K, kept_earlier: false };
-      expect(await copyOf(id)).toMatchObject({ exercises_json: old });
+      expect((await copyOf(id)).exercises_json).toEqual(old);
       expect(await column(id)).toEqual({ ...kept, ...by });
 
       const sets = await edit(A, id, { 5: { sets: 4 } });
@@ -306,6 +306,11 @@ function put(day: any, { exercises, note }: any) {
       expect(seen(day)[1]).toEqual(added);
       expect(seen(day)[3]).toEqual({ ...added, weight_lbs: 0, rest_seconds: 60 });
       expect(of(day, 'added')).toEqual([false, true, false, true]);
+      // Nothing else in the request: one more at the end is a change, and so is that one taken off.
+      const more = await change(A, id, (d) => ({ exercises: [...list(d), ADD] }));
+      expect([more.changed, of(more.day, 'order')]).toEqual([[id], [10, 11, 12, 13, 14]]);
+      const less = await change(A, id, (d) => ({ exercises: list(d).slice(0, 4) }));
+      expect([less.changed, of(less.day, 'order')]).toEqual([[id], [15, 16, 17, 18]]);
     });
 
     it.each([1, 7, 42])(
@@ -376,6 +381,10 @@ function put(day: any, { exercises, note }: any) {
         ),
         ...lists.map((exercises) => ({ exercises })),
         ...[{ note: `${long}x` }, { note: 5 }, { note: 'x', also: [] }, { note: 'x', version: '' }],
+        ...[
+          { note: 'x', version: 5 },
+          { note: 'x', exercises: null },
+        ],
         { note: 'x', version: undefined },
       ];
       const note = { version, note: 'x' };
@@ -436,13 +445,15 @@ function put(day: any, { exercises, note }: any) {
       for (const [name, prepare, code] of cases) {
         await prepare();
         const now = await read(A, id);
-        // A damaged day: with the version it reads as now, so that the damage is what is refused.
-        const version = name === 'another note' ? day.version : now.version;
+        // A finish and a day left out are told before the version; damage is refused with the version it reads as now.
+        const old: any = { done: 'old', 'left out': 'old', 'another note': day.version };
+        const version = old[name] ?? now.version;
         const body = { version, note: 'Late', exercises: [{ from: 1 }] };
         warn.mockClear();
         const out = await untouched(A, () => save(A, id, body));
         expect([name, out.status, out.code]).toEqual([name, 409, code]);
-        expect([typeof out.message, now.can_change]).toEqual(['string', name === 'another note']);
+        expect(out.message).toMatch(/^(This|The) .+\.$/);
+        expect(now.can_change).toBe(name === 'another note');
         const logged = warn.mock.calls.map(([line]) => String(line).includes(id));
         expect(logged).toEqual(name === 'no column' ? [true] : []);
       }
@@ -466,6 +477,9 @@ function put(day: any, { exercises, note }: any) {
         expect(out).toMatchObject({ status: 200, day: before, changed: [], stayed: [] });
       };
       await none({ note: ' Easy ' });
+      const spaced = { client_note: ' Easy ' }; // as another door may have stored it
+      await prisma.clientWorkoutAssignment.update({ where: { id }, data: spaced });
+      await none({ note: 'Easy' });
       await prisma.clientWorkoutAssignmentSnapshot.delete({ where: { assignment_id: id } });
       await none({});
     });
@@ -606,8 +620,13 @@ function put(day: any, { exercises, note }: any) {
     await inPlan(5);
     const late = await untouched(A, () => save(A, id, { version, note: 'x' }));
     expect(late.code).toBe('day_changed');
+    // The plan changes once more right before the copy is made: the copy is of the rows this save read.
+    const real = builder.writeAssignmentSnapshot.bind(builder);
+    jest.spyOn(builder, 'writeAssignmentSnapshot').mockImplementationOnce(async (...asked) => {
+      await inPlan(6);
+      await real(...asked);
+    });
     const { day } = await change(A, id, () => ({ note: 'x' }));
-    await inPlan(6);
     expect([day.note, of(day, 'order'), of(day, 'sets')]).toEqual([
       'x',
       [1, 2, 4, 5],
