@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { CheckoutService } from '../src/checkout/checkout.service';
 import { ThankYouService } from '../src/storefront/thank-you.service';
 import { renderThankYouPage } from '../src/storefront/thank-you.html';
 
@@ -222,4 +223,69 @@ describe('ThankYouService (PR-15A A3)', () => {
     expect(html).toMatch(/\.card \{[^}]*border-radius: 16px;/);
     expect(html).not.toContain('border-radius: 18px');
   });
+});
+
+// MESSAGE-NOT-EARLY-BE: the page after paying, over the real list of the purchase.
+// A message that waits is named, with when it unlocks, and never by its words.
+describe('a message that waits in a package keeps its words off the page', () => {
+  const WORDS = 'Proud of you. Tell me how the last set felt.';
+  const LABEL = 'After your first workout';
+  const DAY = new Date('2026-01-22T12:00:00Z');
+
+  const page = async (statuses: string[], row: Record<string, unknown>) => {
+    const drops = statuses.map((status) => ({ id: status, status, created_at: DAY, ...row }));
+    const prisma = {
+      clientPurchase: { findFirst: async () => PURCHASE },
+      scheduledDrop: { findMany: async () => drops },
+    } as never;
+    const none = {} as never;
+    const checkout = new CheckoutService(prisma, none, none, none, none, none);
+    return renderThankYouPage(
+      await new ThankYouService(prisma, checkout).buildViewModel('cs_test_abc'),
+    );
+  };
+
+  describe.each([
+    ['immediate', DAY, 'Unlocks Jan 22, 2026'],
+    ['relative_to_purchase', DAY, 'Unlocks Jan 22, 2026'],
+    ['fixed_calendar', DAY, 'Unlocks Jan 22, 2026'],
+    ['on_completion', null, 'Unlocks when you complete the prior step.'],
+    ['on_milestone', null, 'Unlocks when you hit your next milestone.'],
+  ])('%s', (cadence_kind, fire_at, when) => {
+    describe.each([
+      ['a title and a caption', LABEL, WORDS, LABEL],
+      ['a caption alone', null, WORDS, 'Coach message'],
+      ['a title alone', WORDS, null, 'Coach message'],
+    ])('with %s', (_, display_title, display_caption, name) => {
+      const row = {
+        asset_type: 'auto_message',
+        cadence_kind,
+        fire_at,
+        display_title,
+        display_caption,
+      };
+
+      it('waiting: the page says what it is and when it unlocks, not the words', async () => {
+        const html = await page(['pending', 'due', 'dispatching'], row);
+        expect(html).not.toContain(WORDS);
+        expect(html.split(`<p class="row-title">${name}</p>`)).toHaveLength(4);
+        expect(html.split(`<p class="row-caption">${when}</p>`)).toHaveLength(4);
+      });
+
+      it('sent: the words are there', async () => {
+        const html = await page(['fired', 'delivered'], { ...row, fired_at: DAY });
+        expect(html.split(WORDS)).toHaveLength(3);
+      });
+    });
+  });
+
+  it.each(['workout_program', 'workout_plan', 'meal_plan', 'pdf', 'video'])(
+    'a waiting %s keeps its title and its caption',
+    async (asset_type) => {
+      const label = { asset_type, display_title: LABEL, display_caption: 'Week 1' };
+      const html = await page(['pending'], { ...label, cadence_kind: 'on_completion' });
+      expect(html).toContain(`<p class="row-title">${LABEL}</p>`);
+      expect(html).toContain('<p class="row-caption">Week 1</p>');
+    },
+  );
 });
