@@ -28,16 +28,13 @@ function makePrisma(state: State) {
       state.purchases.find(
         (p) =>
           p.id === where.id &&
-          (where.client_user_id == null ||
-            p.client_user_id === where.client_user_id),
+          (where.client_user_id == null || p.client_user_id === where.client_user_id),
       ) ?? null
     );
   });
   const findManyDrops = jest.fn(async ({ where, select, take }: any) => {
     const allowedStatuses: string[] | undefined = where.status?.in;
-    let rows = state.drops.filter(
-      (d) => d.client_purchase_id === where.client_purchase_id,
-    );
+    let rows = state.drops.filter((d) => d.client_purchase_id === where.client_purchase_id);
     if (allowedStatuses) {
       rows = rows.filter((d) => allowedStatuses.includes(d.status));
     }
@@ -174,9 +171,7 @@ describe('CheckoutService.listDropsForBuyer (PR-15A A1)', () => {
     const state = baseState();
     state.drops = [mkDrop('d_foreign', FOREIGN_PURCHASE, 'fired')];
     const { svc } = makeService(state);
-    await expect(svc.listDropsForBuyer(BUYER, FOREIGN_PURCHASE)).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(svc.listDropsForBuyer(BUYER, FOREIGN_PURCHASE)).rejects.toThrow(NotFoundException);
   });
 
   it('unknown purchaseId returns 404', async () => {
@@ -260,6 +255,86 @@ describe('CheckoutService.listDropsForBuyer (PR-15A A1)', () => {
       ].sort(),
     );
   });
+});
+
+// MESSAGE-NOT-EARLY-BE: the words of a message are its caption, or its title when
+// it has no caption (AutoMessageAssetResolver). They stay on the server until the
+// message is sent; every other kind keeps the label the coach wrote.
+describe('a message that waits in a package keeps its words until it is sent', () => {
+  const WORDS = 'Proud of you. Tell me how the last set felt.';
+  const LABEL = 'After your first workout';
+  const DAY = new Date('2026-01-20T00:00:00Z');
+  const WAITING = ['pending', 'due', 'dispatching'];
+
+  const message = (status: string, over: Row): Row => ({
+    ...mkDrop(`d_${status}`, 'pur_1', status),
+    asset_type: 'auto_message',
+    ...over,
+  });
+  const list = (drops: Row[]) =>
+    makeService({
+      purchases: [{ id: 'pur_1', client_user_id: 'usr_buyer' }],
+      drops,
+    }).svc.listDropsForBuyer('usr_buyer', 'pur_1');
+
+  describe.each([
+    ['immediate', DAY],
+    ['relative_to_purchase', DAY],
+    ['fixed_calendar', DAY],
+    ['on_completion', null],
+    ['on_milestone', null],
+  ])('%s', (cadence_kind, fire_at) => {
+    // what the coach wrote, title, caption, the title a waiting row still shows
+    describe.each([
+      ['a title and a caption', LABEL, WORDS, LABEL],
+      ['a caption alone', null, WORDS, null],
+      ['a title alone', WORDS, null, null],
+    ])('with %s', (_, display_title, display_caption, shown) => {
+      const written = { cadence_kind, fire_at, display_title, display_caption };
+
+      it('waiting: the words are nowhere in the answer', async () => {
+        const answer = await list(WAITING.map((status) => message(status, written)));
+        expect(JSON.stringify(answer)).not.toContain(WORDS);
+        // The row itself stays, and nothing else of it changes.
+        const row = (id: string, status: string) => ({
+          id,
+          status,
+          asset_type: 'auto_message',
+          asset_id: 'asset-x',
+          asset_revision_id: null,
+          cadence_kind,
+          fire_at,
+          fired_at: null,
+          materialised_ref: null,
+          display_title: shown,
+          display_caption: null,
+        });
+        expect(answer.drops).toEqual([
+          row('d_pending', 'pending'),
+          row('d_due', 'due'),
+          row('d_dispatching', 'due'),
+        ]);
+      });
+
+      it('sent: title and caption are there as written', async () => {
+        const sent = { ...written, fired_at: DAY };
+        const { drops } = await list(['fired', 'delivered'].map((s) => message(s, sent)));
+        expect(drops).toMatchObject([
+          { id: 'd_fired', status: 'fired', display_title, display_caption },
+          { id: 'd_delivered', status: 'fired', display_title, display_caption },
+        ]);
+      });
+    });
+  });
+
+  it.each(['workout_program', 'workout_plan', 'meal_plan', 'pdf', 'video'])(
+    'a waiting %s keeps its title and its caption',
+    async (asset_type) => {
+      const label = { asset_type, display_title: LABEL, display_caption: 'Week 1' };
+      const { drops } = await list(WAITING.map((status) => message(status, label)));
+      expect(drops).toMatchObject([label, label, label]);
+    },
+  );
 });
 
 function mkDrop(id: string, purchaseId: string, status: string): Row {
