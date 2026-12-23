@@ -1,0 +1,3 @@
+test/rls/lo5-words-rls.spec.ts
+test/rls/lo5-words-plus-rls.spec.ts
+test/rls/lo5-mutants-rls.spec.ts

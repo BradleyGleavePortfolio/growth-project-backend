@@ -1,0 +1,261 @@
+[
+ {
+  "name": "0 nothing changed",
+  "edits": [],
+  "specs": [
+   "test/brand-foods-search.spec.ts",
+   "test/rls/food-word-root-rls.spec.ts"
+  ]
+ },
+ {
+  "name": "old four patterns as wordRoot",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "export const wordRoot = (word: string): string =>\n  KEPT_AS_WRITTEN.some((k) => (k.ending ? word.endsWith(k.word) : word === k.word))\n    ? word\n    : snowballRoot(word);\n\n",
+    "export const wordRoot = (w: string): string =>\n  (w.length <= 3 ? w : w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.endsWith('oes') ? w.slice(0, -2) : w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)\n    .replace(/^(.*[aeiouy].*?)([bdfgmnprt]?)\\2((?<!i)ed|ing)$/, '$1$2')\n    .replace(/(ie|y)$/, 'i')\n    .replace(/e$/, '');\nvoid ((w: string) => snowballRoot(w));\n\n"
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts",
+   "test/brand-foods-search.spec.ts"
+  ],
+  "full": true
+ },
+ {
+  "name": "6a holdsTyped out of lastPortion",
+  "edits": [
+   [
+    "src/food/food.service.ts",
+    "hasPortion(s.item) && holdsTyped(s.item)",
+    "hasPortion(s.item)"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "6b any row is a known food",
+  "edits": [
+   [
+    "src/food/food.service.ts",
+    "(s.item.basic_food || s.tier > 0) && holdsTyped(s.item)",
+    "holdsTyped(s.item)"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "fried as a whole word only",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "{ word: 'fried', ending: true, why",
+    "{ word: 'fried', why"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "solely off",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "  { word: 'solely', why: 'a brand of fruit strips, and its root is \"sole\", a fish' },\n",
+    ""
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "a needless exception, banana",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "  { word: 'solely'",
+    "  { word: 'banana', why: 'x' },\n  { word: 'solely'"
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts"
+  ]
+ },
+ {
+  "name": "a wrong exception, oats beside oat",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "  { word: 'solely'",
+    "  { word: 'oats', why: 'x' },\n  { word: 'solely'"
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts",
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "a wrong exception, dried beside dry",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "  { word: 'solely'",
+    "  { word: 'dried', why: 'x' },\n  { word: 'solely'"
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts",
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "a count needs no other word",
+  "edits": [
+   [
+    "src/food/food.service.ts",
+    "starts(q[0], written[n]) && holds(r, wanted)",
+    "starts(q[0], written[n])"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "a count never counts",
+  "edits": [
+   [
+    "src/food/food.service.ts",
+    "if (count && rows.some((r, n) => starts(q[0], written[n]) && holds(r, wanted))) wanted.push(0);",
+    "void count;"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "one letter counts through a name",
+  "edits": [
+   [
+    "src/food/food.service.ts",
+    "(w.length > 1 && inBrand.includes(asked[i][0]) && isBeside(inName))",
+    "(inBrand.includes(asked[i][0]) && isBeside(inName))"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "non alcoholic is alcohol",
+  "edits": [
+   [
+    "src/food/food-brand-list.ts",
+    "(beer|ale)s?|non alcoholic)",
+    "(beer|ale)s?)"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "a last word of two letters always counts",
+  "edits": [
+   [
+    "src/food/food.service.ts",
+    "return i < last || !/^\\p{L}{1,2}$/u.test(w) || starts(q.join(''), written.flat());",
+    "return true;"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ },
+ {
+  "name": "last y stays",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "w = w.replace(/(?<=.[^aeiouy])[yY]$/, 'i');",
+    ""
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts"
+  ]
+ },
+ {
+  "name": "digits get a root",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "if (word.length < 3 || /\\p{N}/u.test(word)) return word;",
+    "if (word.length < 3) return word;"
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts"
+  ]
+ },
+ {
+  "name": "step 4 off",
+  "edits": [
+   [
+    "src/food/food-word-root.ts",
+    "w = replaceEnding(w, r2, STEP_4);",
+    ""
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts"
+  ]
+ },
+ {
+  "name": "stores emptied",
+  "edits": [
+   [
+    "test/rls/food-word-root-rls.spec.ts",
+    "() => STORE_BRANDS.flatMap((s) => [...s.names, s.brand])",
+    "() => []"
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts"
+  ]
+ },
+ {
+  "name": "built-in foods emptied",
+  "edits": [
+   [
+    "test/rls/food-word-root-rls.spec.ts",
+    "() => names(json('prisma/data/seed-foods.json'))",
+    "() => []"
+   ]
+  ],
+  "specs": [
+   "test/rls/food-word-root-rls.spec.ts"
+  ]
+ },
+ {
+  "name": "no joined words",
+  "edits": [
+   [
+    "src/food/food.service.ts",
+    "[w, w + (list[i + 1] ?? '')].map((f) => wordRoot(f))",
+    "[w, w].map((f) => wordRoot(f))"
+   ]
+  ],
+  "specs": [
+   "test/brand-foods-search.spec.ts"
+  ]
+ }
+]
