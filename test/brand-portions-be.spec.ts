@@ -197,6 +197,7 @@ describe('the words of a portion', () => {
     ['11 fl. oz', 'fluid ounces alone', 325.3085, ['11 fl. oz (325_ml)', 325]],
     ['4 oz', 'ounces, in g', 113.3980925, ['4 oz (113_g)', 113]],
     ['1 1/2 oz', 'half ounces are not read as two', 56.69904625, null],
+    ['.5 oz', 'half an ounce is not read as five', 141.747615625, null],
     [
       '1 shake (11 fl oz) (330 g)',
       'ounces and an amount',

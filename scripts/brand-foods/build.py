@@ -149,7 +149,7 @@ UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'ml', 'MLT': 'ml'}
 # portion to these steps, or to wider ones (21 CFR 101.9(c)): 5 kcal, 1 g of protein or carbohydrate, 0.5 g of fat.
 LABEL_STEPS = (('energy-kcal_100g', 5), ('proteins_100g', 1), ('carbohydrates_100g', 1), ('fat_100g', 0.5))
 BY_LUCK = 0.01  # figures that would fit one in a hundred amounts, or more, prove no portion
-AMOUNT = re.compile(r'(?<![\d/.,])(\d+ ?[x\u00d7] ?)?(\d+(?:[.,]\d+)?) ?(ml|gr?|grams?|oz|fl\.? ?oz)\b', re.I)
+AMOUNT = re.compile(r'(?<![\d.,])(?<!\d/)(\d+ ?[x\u00d7] ?)?(\d+(?:[.,]\d+)?) ?(ml|gr?|grams?|oz|fl\.? ?oz)\b', re.I)
 AMOUNTS = {'m': ('ml', 1), 'g': ('g', 1), 'o': ('g', 28.349523125), 'f': ('ml', 29.5735295625)}  # in g or ml
 A_DRINK = re.compile(r'\bbottles?\b|(?<![a-z])fl\b', re.I)  # these words mean ml, also when a person typed g
 OVER = 1.06  # a portion may read 6% over the pack: "11 oz" often stands for 11 fl oz, 330 ml on a label, not 312 g
@@ -342,9 +342,12 @@ def off_portion(r):
     if luck >= BY_LUCK or kcal >= MANY_KCAL:
         return none(MANY if kcal >= MANY_KCAL else NOT_SHOWN)
     # The words without the amount, which label_serving or the last line writes: "1 bottle (414 ml)", "1 bar (60 g)".
-    same = lambda m: m[2] == stated[2] and (one == 1 or text[m.start() - 1:m.start()] == '(')
-    words_only = AMOUNT.sub(lambda m: '' if same(m) else m[0], text)
-    household = ' '.join(re.sub(r'\(\W*\)', ' ', words_only).split()).strip(' ,;:/=-')
+    # The bracket that holds the amount goes whole, so that "(1.41 oz / 40 g)" leaves no scraps.
+    same = lambda m: m[2] == stated[2]
+    words = re.sub(r'[(\[][^()\[\]]*[)\]]?', lambda b: ' ' if any(map(same, AMOUNT.finditer(b[0]))) else b[0], text)
+    if one == 1:
+        words = AMOUNT.sub(lambda m: '' if same(m) else m[0], words)
+    household = ' '.join(words.split()).strip(' ,;:/|=-')
     household = re.sub(r'^\(([^()]*)\)$| or$', r'\1', household)
     if not re.search(r'[^\W\d_]', household) or len(household) > MAX_WORDS:
         household = ''
