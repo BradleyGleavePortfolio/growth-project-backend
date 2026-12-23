@@ -757,6 +757,31 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       expect(await inbox('w-gone')).toEqual([await email('w-gone', ...owed('$79.80 USD'))]);
     });
 
+    it('Stripe refuses the transfer back until it has failed for good: the email says how much is owed', async () => {
+      await sale('w-refused');
+      await opened('w-refused')();
+      const where = {
+        settlement: { stripe_charge_id: 'ch_w-refused' },
+        kind: 'coach_reinstate' as const,
+      };
+      const sentBack = () => prisma.connectTransfer.findFirstOrThrow({ where });
+      stripe.transferRefusals = 99; // the balance TGP has available is too low
+      try {
+        await won('w-refused');
+        for (let n = 0; n < 9 && (await sentBack()).status === 'pending'; n += 1) {
+          stripe.expireIdempotencyKeys(); // a day later Stripe answers anew
+          await settlements.attemptTransferUnderLock(await sentBack());
+        }
+      } finally {
+        stripe.transferRefusals = 0;
+      }
+      expect((await sentBack()).status).toBe('failed');
+      await nextCheck();
+      expect((await inbox('w-refused')).join(' ')).toContain(
+        'Still owed: $79.80 USD to the coach.',
+      );
+    });
+
     it('Stripe says won before the money is back: the email says how much is owed and who pays', async () => {
       await sale('w-late');
       await opened('w-late')();
