@@ -1,23 +1,12 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { Prisma, type AiActionDraft } from '@prisma/client';
 import { PrismaService } from '../../../prisma.service';
 import { AnalyticsService } from '../../../analytics/analytics.service';
 import { Events } from '../../../analytics/events';
 import { SubCoachScopeService } from '../../../sub-coach/sub-coach-scope.service';
-import {
-  CapabilityMaterializer,
-  MaterializeResult,
-} from './capability-materialiser.interface';
-import {
-  applyWorkoutDiff,
-  WorkoutDiffApplyError,
-} from './__shared/workout-diff.applier';
+import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
+import { applyWorkoutDiff, WorkoutDiffApplyError } from './__shared/workout-diff.applier';
 import {
   emptyPlanSnapshot,
   PlanSnapshot,
@@ -28,7 +17,10 @@ import {
 } from './__shared/workout-diff.types';
 import { isMwbAiLiveCreateEnabled } from '../mwb-live-create.feature';
 import { alternativesOf, unitOf } from '../../../workout-builder/plan-exercise-fields';
-import { planStaysInTenantWhere, programStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
+import {
+  planStaysInTenantWhere,
+  programStaysInTenantWhere,
+} from '../../../workout-builder/tenant-clients';
 import {
   LiveCreateMaterialiseError,
   coercePrismaWriteConflict,
@@ -64,20 +56,15 @@ export const CreateWorkoutPlanPayloadSchema = z
       })
       .strict()
       .optional(),
-    target_program_id: z.guid({ message: 'target_program_id must be a UUID' })
-      .optional(),
+    target_program_id: z.guid({ message: 'target_program_id must be a UUID' }).optional(),
     diff: WorkoutDiffSchema,
   })
   .strict();
 
-export type CreateWorkoutPlanPayload = z.infer<
-  typeof CreateWorkoutPlanPayloadSchema
->;
+export type CreateWorkoutPlanPayload = z.infer<typeof CreateWorkoutPlanPayloadSchema>;
 
 /** Used by `AiGatewayService.invoke` to validate at draft creation. */
-export function assertCreateWorkoutPlanPayload(
-  raw: unknown,
-): CreateWorkoutPlanPayload {
+export function assertCreateWorkoutPlanPayload(raw: unknown): CreateWorkoutPlanPayload {
   const parsed = CreateWorkoutPlanPayloadSchema.parse(raw);
   // 256KB serialised cap is a property of the JSON, not the parsed array, so
   // it is checked separately here (throws a ZodError-compatible message path).
@@ -139,8 +126,7 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
       throw new ForbiddenException({
         error: 'AI_DRAFT_NO_REQUESTER',
         capability: this.capability,
-        message:
-          'Draft has no requester_id; cannot verify scope at materialisation time.',
+        message: 'Draft has no requester_id; cannot verify scope at materialisation time.',
       });
     }
 
@@ -168,8 +154,7 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
       throw new ForbiddenException({
         error: 'AI_LIVE_CREATE_CLIENT_SCOPE_FORBIDDEN',
         capability: this.capability,
-        message:
-          'Requester is not authorized to create a plan for this client.',
+        message: 'Requester is not authorized to create a plan for this client.',
       });
     }
 
@@ -264,20 +249,21 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
           // change — brief Test matrix #3). Else create a fresh program + a v1
           // WorkoutProgramRevision (cause='initial', author_kind='ai').
           const programId = payload.target_program_id
-            ? await this.assertProgramInTenant(
+            ? await this.assertProgramInTenant(tx, payload.target_program_id, tenantCoachId)
+            : await this.createProgram(
                 tx,
-                payload.target_program_id,
                 tenantCoachId,
-              )
-            : await this.createProgram(tx, tenantCoachId, requesterId, payload.target_client_id, snapshot);
+                requesterId,
+                payload.target_client_id,
+                snapshot,
+              );
 
           const plan = await tx.workoutPlan.create({
             data: {
               coach_id: tenantCoachId,
               name: snapshot.meta.name,
               type: snapshot.meta.type,
-              duration_estimate_minutes:
-                snapshot.meta.duration_estimate_minutes,
+              duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
               program_id: programId,
               is_template: false,
               version: 1,
@@ -305,8 +291,7 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
               plan_meta_json: {
                 name: snapshot.meta.name,
                 type: snapshot.meta.type,
-                duration_estimate_minutes:
-                  snapshot.meta.duration_estimate_minutes,
+                duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
               } as unknown as Prisma.InputJsonValue,
               author_id: requesterId,
               author_kind: 'ai',
@@ -414,16 +399,12 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
         select: { exercises_json: true, plan_meta_json: true },
       });
       if (head) {
-        const snap = snapshotFromRevisionJson(
-          head.exercises_json,
-          head.plan_meta_json,
-        );
+        const snap = snapshotFromRevisionJson(head.exercises_json, head.plan_meta_json);
         // The fork starts from the seed's exercises but is a brand-new plan;
         // meta name carries over from the seed plan row (authoritative).
         snap.meta.name = seed.name;
         snap.meta.type = seed.type;
-        snap.meta.duration_estimate_minutes =
-          seed.duration_estimate_minutes ?? null;
+        snap.meta.duration_estimate_minutes = seed.duration_estimate_minutes ?? null;
         return snap;
       }
     }

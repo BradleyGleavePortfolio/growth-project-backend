@@ -384,8 +384,10 @@ export function materialiseClientPlans(
       if (patch) {
         // FR-1211R1: a home swap that sets the count or changes the note's REPS./SECONDS. word replaces the prescription,
         // so the unit follows the patched note. Any other swap keeps the unit the master row states.
-        const prescribes = patch.reps_or_duration_seconds !== undefined ||
-          (patch.notes !== undefined && consultationUnit({ notes: patch.notes ?? null }) !== consultationUnit(row));
+        const prescribes =
+          patch.reps_or_duration_seconds !== undefined ||
+          (patch.notes !== undefined &&
+            consultationUnit({ notes: patch.notes ?? null }) !== consultationUnit(row));
         Object.assign(row, patch);
         if (prescribes && patch.unit === undefined) delete row.unit;
       }

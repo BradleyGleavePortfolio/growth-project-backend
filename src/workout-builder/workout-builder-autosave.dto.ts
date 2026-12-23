@@ -117,11 +117,7 @@ export const AutosaveOpSchema = z.discriminatedUnion('op', [
 // ─── Autosave batch (request body of PATCH …/autosave, spec §6.2) ─────────────
 
 /** `cause` provenance for the revision a batch produces (spec §6.2). */
-export const AutosaveCauseSchema = z.enum([
-  'manual_edit',
-  'autosave',
-  'ai_apply',
-]);
+export const AutosaveCauseSchema = z.enum(['manual_edit', 'autosave', 'ai_apply']);
 
 /**
  * Request body for `PATCH /workout-plans/:planId/autosave`. The `ops` array is
