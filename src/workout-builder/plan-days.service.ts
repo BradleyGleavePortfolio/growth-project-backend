@@ -16,6 +16,12 @@ import {
 } from './workout-builder.service';
 
 const DAY_MS = 86_400_000;
+/** Days ahead sent in one answer. */
+const AHEAD_MAX = 200;
+const IN_ORDER: Prisma.ClientWorkoutAssignmentOrderByWithRelationInput[] = [
+  { scheduled_for: 'asc' },
+  { id: 'asc' },
+];
 /** The plan's live rows: what an old day without a frozen copy shows. */
 const LIVE = { exercises: { where: { archived_at: null } } } satisfies Prisma.WorkoutPlanSelect;
 const WEEK_DAY = {
@@ -66,7 +72,7 @@ export class PlanDaysService {
       (await resolveRecipientTimeZone(this.prisma, clientId)) ??
       (await resolveRecipientTimeZone(this.prisma, caller.id)) ??
       'America/Los_Angeles';
-    const { today, dayOf } = clientWeek(new Date(), zone);
+    const { today, todayFrom, dayOf } = clientWeek(new Date(), zone);
     const [y, m, d] = (day ?? today).split('-').map(Number);
     const week = clientWeek(zonedWallTimeToUtc(y, m, d, 12, 0, zone), zone);
     const nextMonday = dayOf(week.to);
@@ -77,7 +83,7 @@ export class PlanDaysService {
     const rows = await this.prisma.clientWorkoutAssignment.findMany({
       where: { client_id: clientId, scheduled_for: around },
       select: WEEK_DAY,
-      orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
+      orderBy: IN_ORDER,
     });
     return {
       week_start: week.start,
@@ -89,7 +95,41 @@ export class PlanDaysService {
         .filter((a) => a.day >= week.start && a.day < nextMonday)
         .sort((a, b) => a.day.localeCompare(b.day))
         .map((a) => presentDay(a, today)),
+      ...(await this.daysAhead(clientId, today, todayFrom, dayOf)),
     };
+  }
+
+  /** The open days from today on: any moment from the client's own midnight, and today as a plain date (00:00 UTC). */
+  private async daysAhead(
+    clientId: string,
+    today: string,
+    todayFrom: Date,
+    dayOf: (at: Date) => string,
+  ) {
+    const rows = await this.prisma.clientWorkoutAssignment.findMany({
+      where: {
+        ...{ client_id: clientId, completed_at: null, skipped_at: null },
+        OR: [{ scheduled_for: { gte: todayFrom } }, { scheduled_for: new Date(today) }],
+      },
+      select: {
+        ...{ id: true, scheduled_for: true, snapshot: { select: { exercises_json: true } } },
+        workout_plan: { select: { program_id: true, day_index: true, ...LIVE } },
+      },
+      orderBy: IN_ORDER,
+      take: AHEAD_MAX + 1,
+    });
+    const ahead = rows
+      .map(({ id, scheduled_for, snapshot, workout_plan: plan }) => ({
+        id,
+        day: plannedDay(scheduled_for, dayOf),
+        program_id: plan.program_id,
+        program_day: fromOne(plan.day_index),
+        keys: parseAssignmentRows(snapshot ? snapshot.exercises_json : plan.exercises).map((r) =>
+          keyOf(r.exercise_external_id),
+        ),
+      }))
+      .sort((a, b) => a.day.localeCompare(b.day));
+    return { ahead: ahead.slice(0, AHEAD_MAX), ahead_complete: ahead.length <= AHEAD_MAX };
   }
 }
 
@@ -109,7 +149,7 @@ function presentDay(a: WeekDay & { day: string }, today: string) {
     day: a.day,
     name: snapshot?.plan_name ?? plan.name,
     type: snapshot?.plan_type ?? plan.type,
-    program: plan.program && { ...plan.program, week: fromOne(plan.week_index) },
+    program: plan.program && { ...plan.program, week: (plan.week_index ?? 0) + 1 },
     program_day: fromOne(plan.day_index),
     state,
     can_change: state === unfinished && isWhole(stored, rows),
