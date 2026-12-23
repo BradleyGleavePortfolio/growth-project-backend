@@ -313,7 +313,7 @@ export class NotificationsService implements OnModuleInit {
    * the account row. The deletion holds that row until it is done, so a tap in
    * those seconds waits for its end, two seconds at most: then nothing is saved,
    * and one log line says so. The limit is for that read alone: the save waits
-   * for another save of the same person, as every save does.
+   * for another save of the same person, and the whole may take twenty seconds.
    */
   async turnEmailOff(
     userId: string,
@@ -331,7 +331,7 @@ export class NotificationsService implements OnModuleInit {
             await tx.$executeRaw`SET LOCAL lock_timeout = DEFAULT`;
             return save(tx);
           },
-          { maxWait: 10_000 },
+          { maxWait: 10_000, timeout: 20_000 },
         ),
       );
       return true;

@@ -169,8 +169,8 @@ even if the dashboard shows the new one.
    git push origin staging-$(date +%F)
    ```
 
-2. **Set Fly secrets.** Use the matrix above. Example for the prod-tier
-   block (replace values with staging credentials):
+2. **Set Fly secrets.** Use the matrix above. Example for the hard- and
+   feature-tier block (replace values with staging credentials):
 
    ```sh
    fly secrets set -a <staging-app> \
