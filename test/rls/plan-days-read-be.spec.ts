@@ -80,8 +80,8 @@ const shown = (order: number, id: string, over: object = {}) =>
     await prisma.clientWorkoutAssignment.update({ where: { id }, data: over });
     return id;
   };
-  /** A program of two weeks, days 1 and 3, put on the client's plan as a coach or a purchase does. */
-  const delivered = async (clientId: string, coach: string, source: 'bulk_assign' | 'package') => {
+  /** A program of two weeks, days 1 and 3. */
+  const programOf = async (coach: string) => {
     const own = { coach_id: coach, owner_user_id: coach, name: 'Strength base' };
     const data = { ...own, weeks: 2, days_per_week: 2 };
     const { id: program_id } = await prisma.workoutProgram.create({ data });
@@ -93,9 +93,19 @@ const shown = (order: number, id: string, over: object = {}) =>
     ]) {
       await planOf(coach, { program_id, is_template: true, week_index, day_index });
     }
+    return program_id;
+  };
+  /** The same, or the one given, put on the client's plan as a coach or a purchase does. */
+  const delivered = async (
+    clientId: string,
+    coach: string,
+    source: 'bulk_assign' | 'package',
+    program?: string,
+  ) => {
+    const masterProgramId = program ?? (await programOf(coach));
     const by = { tenantCoachId: coach, actingUserId: coach, authorKind: 'coach' as const };
     const startAt = new Date('2026-10-05T00:00:00Z');
-    const what = { masterProgramId: program_id, clientId, source, startAt };
+    const what = { masterProgramId, clientId, source, startAt };
     return (await delivery.deliver({ ...what, ...by, deliveryKey: randomUUID() })).program_id;
   };
   /** The starter program as sign-up writes it: older ids, and a note that says the count is seconds. */
@@ -184,7 +194,7 @@ const shown = (order: number, id: string, over: object = {}) =>
       const A = await person(K);
       const id = await delivered(A, K, source);
       const read = await get(K, A);
-      expect(read).toMatchObject({ week_start: '2026-10-12', today: '2026-10-14', can: [] });
+      expect(read).toMatchObject({ week_start: '2026-10-12', today: '2026-10-14', can: ['save'] });
       const program = { id, name: 'Strength base', week: 2, weeks: 2 };
       const day = { id: expect.any(String), name: 'Full body A', type: 'strength', program };
       const version = expect.stringMatching(/^[0-9a-f]{64}$/);
@@ -247,6 +257,65 @@ const shown = (order: number, id: string, over: object = {}) =>
       expect(ahead[1]).toMatchObject({ id: old, keys: [SQUAT, PUSH] });
       const [first, noted, same] = read.map((d: any) => d.version);
       expect([same === first, noted === first]).toEqual([true, false]);
+    });
+
+    it('a day of a program without a week number answers no week', async () => {
+      const A = await person(K);
+      const id = await delivered(A, K, 'bulk_assign');
+      const where = { program_id: id };
+      await prisma.workoutPlan.updateMany({ where, data: { week_index: null } });
+      const program = { id, name: 'Strength base', week: null, weeks: 2 };
+      expect((await days(A)).map((d) => d.program)).toEqual([program, program]);
+    });
+
+    it('a change on each kind of plan: the library, the plans and the days of another client stay to the byte', async () => {
+      const [A, B] = [await person(K), await person(K)];
+      const [program, plan] = [await programOf(K), await planOf(K)];
+      for (const client_id of [A, B]) {
+        for (const by of ['bulk_assign', 'package'] as const) {
+          await delivered(client_id, K, by, program);
+        }
+        await signUp(client_id);
+        await builder.assignPlan(K, plan, { client_id, scheduled_for: '2026-10-15T00:00:00Z' });
+        await planned(client_id, '2026-10-16', {}, false);
+      }
+      const rest = async () => {
+        const orderBy = { id: 'asc' as const };
+        const days = { where: { client_id: B }, include: { snapshot: true }, orderBy };
+        const plans = await prisma.workoutPlan.findMany({ include: { exercises: true }, orderBy });
+        const programs = await prisma.workoutProgram.findMany({ orderBy });
+        const theirs = await prisma.clientWorkoutAssignment.findMany(days);
+        const seen = [await get(K, B), await builder.listMyAssignments(B)];
+        return JSON.stringify([plans, programs, theirs, seen]);
+      };
+      const before = await rest();
+      const week = await days(A);
+      expect(week.length).toBe(7);
+      for (const { version, note: _none, exercises, ...day } of week) {
+        const [one, two] = exercises;
+        const list = [{ from: two.order }, { from: one.order, sets: 7 }];
+        const at = `${await app.getUrl()}/coach/clients/${A}/plan-days/${day.id}`;
+        const headers = { authorization: `${K} coach`, 'idempotency-key': randomUUID() };
+        const body = JSON.stringify({ version, exercises: list, note: 'Easy' });
+        const type = { 'content-type': 'application/json' };
+        const res = await fetch(at, { method: 'PUT', headers: { ...headers, ...type }, body });
+        const now = (await res.json()).day;
+        const sets = { was: { sets: 3 }, sets: 7, order: 4 };
+        expect(now).toEqual({
+          ...{ ...day, version: expect.any(String), note: 'Easy' },
+          exercises: [
+            { ...two, order: 3 },
+            { ...one, ...sets },
+          ],
+        });
+        expect((await days(A)).find((d) => d.id === day.id)).toEqual(now);
+        const mine = (await builder.getMyAssignment(A, day.id)).exercises as any[];
+        expect(mine.map((e) => [e.order, e.sets])).toEqual([
+          [3, 3],
+          [4, 7],
+        ]);
+      }
+      expect(await rest()).toBe(before);
     });
 
     it('done, left out, missed and open; two workouts on one day; a finish that kept an earlier version', async () => {
@@ -329,6 +398,15 @@ const shown = (order: number, id: string, over: object = {}) =>
       expect(await dates(A, '2026-10-27')).toEqual(['2026-11-01']);
     });
 
+    it('ahead names the exercises of the copy the client was given, not of the plan changed since', async () => {
+      const A = await person(K);
+      const id = await planned(A, '2026-10-15');
+      const where = { workout_plan: { assignments: { some: { id } } } };
+      const data = { exercise_external_id: 'plank' };
+      expect(await prisma.workoutPlanExercise.updateMany({ where, data })).toEqual({ count: 2 });
+      expect((await get(K, A)).ahead).toMatchObject([{ id, keys: [SQUAT, PUSH] }]);
+    });
+
     it('ahead: open days from today on, by day, 200 at most, and whether there are more', async () => {
       const A = await person(K);
       const program_id = await delivered(A, K, 'bulk_assign');
@@ -387,6 +465,7 @@ const shown = (order: number, id: string, over: object = {}) =>
       no.push(said(K, A, 'student')); // the client's coach, but the login is no coach's any more
       expect(await Promise.all(no)).toEqual([403, 403, 403, 403, 403, 403]);
       expect(await said(K, randomUUID())).toBe(404);
+      expect(await said(K, 'made-up')).toBe(400);
 
       const where = { action: 'coach.viewed_client_data', target_user_id: { in: [A, mine] } };
       const views = await prisma.auditLog.findMany({ where });
