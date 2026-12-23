@@ -18,6 +18,8 @@
  *  6. S-SCHED-3: delivery-state columns, the range preflight, welcome
  *     restore against the real partial unique index, and keyset paging over
  *     tied start times with the database's own collation.
+ *  7. OFFER-TIMES-BE: a time offered in a message, taken by two clients, tapped
+ *     twice, or deleted while it is booked.
  *
  * Gated on MWB3_TEST_DATABASE_URL (the mwb-3-live-tests CI job); skipped with a
  * logged reason elsewhere.
@@ -32,6 +34,8 @@ import {
   type CreateNotificationInput,
 } from '../src/notifications/notifications.service';
 import { PrismaService } from '../src/prisma.service';
+import { MessageActionsService } from '../src/messaging/message-actions.service';
+import { MessagingService } from '../src/messaging/messaging.service';
 import { GoogleCalendarAdapter } from '../src/scheduling/providers/google-calendar.adapter';
 import { GoogleMeetAdapter } from '../src/scheduling/providers/google-meet.adapter';
 import { SchedulingProviderRegistry } from '../src/scheduling/providers/scheduling-provider.registry';
@@ -645,5 +649,203 @@ liveDescribe('S-SCHED-2 live: no double booking (Postgres)', () => {
     }
     expect(seen.slice().sort()).toEqual(ids);
     expect(new Set(seen).size).toBe(3);
+  });
+
+  // -- OFFER-TIMES-BE: times a coach offered in a message ------------------
+  describe('OFFER-TIMES-BE: offered times', () => {
+    const offerTo = (clientId: string, starts: Date[]) =>
+      prisma.coachMessage.create({
+        data: {
+          coach_id: COACH_ID,
+          client_id: clientId,
+          sender_id: COACH_ID,
+          body: 'Open times',
+          card: {
+            create: {
+              card_type: 'time_offer',
+              ref_id: TYPE_ID,
+              snapshot: {
+                coach_id: COACH_ID,
+                session_type_id: TYPE_ID,
+                title: 'Quick Q/A Call',
+                duration_minutes: 30,
+                coach_timezone: 'America/Los_Angeles',
+                times: starts.map((s) => s.toISOString()),
+                booked: null,
+              },
+            },
+          },
+        },
+      });
+    const tap = (clientId: string, messageId: string, start: Date) => {
+      const body = {
+        coach_id: COACH_ID,
+        session_type_id: TYPE_ID,
+        title: 'Quick Q/A Call',
+        start_at: start.toISOString(),
+        end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+        offer_message_id: messageId,
+      };
+      return svc.requestSession(actor(clientId), body);
+    };
+    /** Every mark in a card, and every session: they must name each other. */
+    const marksAndSessions = async () => {
+      const cards = await prisma.coachMessageCard.findMany({ where: { card_type: 'time_offer' } });
+      const marks = cards.flatMap((c) => {
+        const booked = Reflect.get(Object(c.snapshot), 'booked');
+        return booked ? [String(booked.session_id)] : [];
+      });
+      const sessions = await prisma.coachingSession.findMany({ where: { coach_id: COACH_ID } });
+      return { marks: marks.sort(), sessions: sessions.map((s) => s.id).sort() };
+    };
+    const lockWaiters = async (event: string) => {
+      const rows = await prisma.$queryRaw<Array<{ n: bigint }>>`
+        SELECT count(*)::bigint AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = ${event}`;
+      return Number(rows[0]?.n ?? 0);
+    };
+    const until = async (what: string, ready: () => Promise<boolean>) => {
+      const deadline = Date.now() + 20_000;
+      while (!(await ready())) {
+        if (Date.now() > deadline) throw new TypeError(`never happened: ${what}`);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    };
+    /** Run `during` while another transaction holds the coach's calendar lock. */
+    const whileCalendarIsHeld = async (during: () => Promise<void>) => {
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let lockHeld: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        lockHeld = resolve;
+      });
+      const blocker = prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${COACH_ID}))`;
+          lockHeld();
+          await released;
+        },
+        { timeout: 60_000, maxWait: 10_000 },
+      );
+      await held;
+      await during();
+      release();
+      await blocker;
+    };
+
+    beforeEach(async () => {
+      await prisma.coachMessage.deleteMany({ where: { coach_id: COACH_ID } });
+    });
+
+    it('two clients take one offered time in the same moment: one session, one SLOT_TAKEN', async () => {
+      const { start } = slot(20);
+      const [one, two] = CLIENT_IDS;
+      const a = await offerTo(one, [start]);
+      const b = await offerTo(two, [start]);
+      const taps: Array<Promise<unknown>> = [];
+      await whileCalendarIsHeld(async () => {
+        taps.push(tap(one, a.id, start), tap(two, b.id, start));
+        await until('both taps wait', async () => (await lockWaiters('advisory')) >= 2);
+      });
+      const results = await Promise.allSettled(taps);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.map(codeOf).filter((c) => c !== null)).toEqual(['SLOT_TAKEN']);
+      const { marks, sessions } = await marksAndSessions();
+      expect(sessions).toHaveLength(1);
+      expect(marks).toEqual(sessions);
+    });
+
+    it('one client taps twice in the same moment: one session, both answers name it', async () => {
+      const { start } = slot(21);
+      const offer = await offerTo(CLIENT_IDS[0], [start, slot(22).start]);
+      const taps: Array<ReturnType<typeof tap>> = [];
+      liveNotifications.rows.length = 0;
+      await whileCalendarIsHeld(async () => {
+        taps.push(tap(CLIENT_IDS[0], offer.id, start), tap(CLIENT_IDS[0], offer.id, start));
+        await until('both taps wait', async () => (await lockWaiters('advisory')) >= 2);
+      });
+      const [first, second] = await Promise.all(taps);
+      expect(second.id).toBe(first.id);
+      expect(first.status).toBe('scheduled');
+      const { marks, sessions } = await marksAndSessions();
+      expect(sessions).toEqual([first.id]);
+      expect(marks).toEqual([first.id]);
+      const confirmed = liveNotifications.rows.filter((n) => n.kind === 'booking_confirmed');
+      expect(confirmed).toHaveLength(2); // the client and the coach, once each
+    });
+
+    it('the delete came first and is not finished: the tap waits for it, then no session stays', async () => {
+      const { start } = slot(23);
+      const offer = await offerTo(CLIENT_IDS[0], [start]);
+      let finish: () => void = () => undefined;
+      const finished = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      let gone: () => void = () => undefined;
+      const cardGone = new Promise<void>((resolve) => {
+        gone = resolve;
+      });
+      const removal = prisma.$transaction(
+        async (tx) => {
+          await tx.coachMessage.updateMany({
+            where: { id: offer.id, deleted_at: null },
+            data: { body: null, deleted_at: new Date() },
+          });
+          await tx.coachMessageCard.deleteMany({ where: { message_id: offer.id } });
+          gone();
+          await finished;
+        },
+        { timeout: 60_000, maxWait: 10_000 },
+      );
+      await cardGone;
+      const settled = Promise.allSettled([tap(CLIENT_IDS[0], offer.id, start)]);
+      await until(
+        'the tap waits for the row',
+        async () => (await lockWaiters('transactionid')) >= 1,
+      );
+      finish();
+      await removal;
+      expect((await settled).map(codeOf)).toEqual(['OFFER_UNAVAILABLE']);
+      expect(await marksAndSessions()).toEqual({ marks: [], sessions: [] });
+    });
+
+    it('a delete during a booking, twenty times: a session if and only if the tap was answered', async () => {
+      const audit = Object.assign(Object.create(AuditService.prototype) as AuditService, {
+        write: async () => undefined,
+      });
+      const messaging = Object.assign(
+        Object.create(MessagingService.prototype) as MessagingService,
+        { notifyThreadUpdated: () => undefined },
+      );
+      const actions = new MessageActionsService(prisma, messaging, audit);
+      const thread = {
+        coachId: COACH_ID,
+        clientId: CLIENT_IDS[0],
+        actorId: COACH_ID,
+        actorSide: 'coach' as const,
+        otherPartyId: CLIENT_IDS[0],
+      };
+      for (let round = 0; round < 20; round++) {
+        await prisma.coachingSession.deleteMany({ where: { coach_id: COACH_ID } });
+        const { start } = slot(24, round);
+        const offer = await offerTo(CLIENT_IDS[0], [start]);
+        const wait = new Promise((r) => setTimeout(r, round % 10));
+        const [booked, removed] = await Promise.allSettled([
+          tap(CLIENT_IDS[0], offer.id, start),
+          wait.then(() => actions.delete(thread, offer.id)),
+        ]);
+        expect(removed.status).toBe('fulfilled');
+        const { marks, sessions } = await marksAndSessions();
+        expect(marks).toEqual([]);
+        if (booked.status === 'fulfilled') {
+          expect(sessions).toEqual([booked.value.id]);
+        } else {
+          expect(codeOf(booked)).toBe('OFFER_UNAVAILABLE');
+          expect(sessions).toEqual([]);
+        }
+      }
+    });
   });
 });
