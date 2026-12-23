@@ -419,7 +419,7 @@ if (!DB_URL && process.env.CI === 'true') {
         { id, workout_plan_id, scheduled_for }: typeof first,
         scheduled_time?: string,
       ) => ({
-        ...{ id, workout_plan_id, ...by, scheduled_time: scheduled_time ?? null },
+        ...{ id, workout_plan_id, ...by, scheduled_time: scheduled_time ?? null, version: 1 },
         scheduled_for: scheduled_for.toISOString(),
       });
       const key = randomUUID();
@@ -481,7 +481,7 @@ if (!DB_URL && process.env.CI === 'true') {
 
     it.each(KINDS)('%s: a day a coach changed comes back as it stood', async (_kind, put) => {
       const A = await person(K);
-      await put(A);
+      const copy = await put(A);
       const [{ id }, other] = await daysOf(A);
       const count = { sets: 5, reps_or_duration_seconds: 40, unit: 'seconds', rest_seconds: 0 };
       const row = { exercise_external_id: 'row', order: 3, ...count, weight_lbs: 20 };
@@ -493,15 +493,105 @@ if (!DB_URL && process.env.CI === 'true') {
       const [{ metadata }] = await removals(A);
       const { days } = stub<{ days: Array<{ id: string; rows?: object[] }> }>(metadata);
       const kept = [days.find((d) => d.id === id), days.find((d) => d.id === other.id)];
-      expect(kept.map((d) => d?.rows)).toEqual([[stood], undefined]);
+      const given = other.snapshot?.exercises_json;
+      const none = { notes: undefined, alternative_external_ids: undefined };
+      const bare = stub<object[]>(given).map((r) => ({ ...r, ...none }));
+      expect(kept.map((d) => d?.rows)).toEqual([[stood], copy ? undefined : bare]);
       expect(JSON.stringify(metadata)).not.toContain('Private');
       for (const day of [id, other.id]) await finish(A, day);
       const back = (await daysOf(A)).filter((d) => d.completed_at);
-      const given = other.snapshot?.exercises_json;
       expect(back.map((d) => d.snapshot?.exercises_json)).toEqual([
         [{ ...stood, notes: null }],
         given,
       ]);
+    });
+
+    const BENCH = { exercise_external_id: 'bench', order: 1, sets: 3, reps_or_duration_seconds: 8 };
+    const HOLD = { reps_or_duration_seconds: 60, unit: 'seconds' as const };
+    const PLANK = { ...BENCH, ...HOLD, exercise_external_id: 'plank', order: 2 };
+    const SQUAT = { ...BENCH, exercise_external_id: 'squat', sets: 5 };
+    const [SINGLE, LIBRARY, COPY] = [undefined, true, false];
+    /** One planned day, bench and plank: a single workout, a library day or a day of the client's own copy. */
+    const given = async (is_template?: boolean) => {
+      const A = await person(K);
+      const own = { coach_id: K, owner_user_id: K, name: 'Base', weeks: 1, days_per_week: 1 };
+      const program = async (data: typeof own & { is_template: boolean }) => ({
+        ...{ week_index: 0, day_index: 0 },
+        program_id: (await prisma.workoutProgram.create({ data })).id,
+      });
+      const day = is_template === undefined ? {} : await program({ ...own, is_template });
+      const planId = await plan(K, day);
+      const words = { notes: 'Slow', alternative_external_ids: ['push-up'] };
+      await builder.setExercises(K, planId, [{ ...BENCH, ...words }, PLANK]);
+      const { id } = await builder.assignPlan(K, planId, { client_id: A, scheduled_for: START });
+      const off = async () => expect(await remove(K, A, { workout_ids: [id] })).toEqual(took(1));
+      return { A, id, planId, off, edit: () => builder.setExercises(K, planId, [SQUAT]) };
+    };
+
+    it('its plan is gone: not found, each time, and nothing is written or removed', async () => {
+      const { A, id, planId, off } = await given();
+      await off();
+      await log(A, id);
+      await prisma.workoutPlan.delete({ where: { id: planId } });
+      const before = [await logged(A), await removals(A)];
+      for (let i = 0; i < 2; i++) {
+        const refused = { status: 404, message: 'Assignment not found' };
+        await expect(finish(A, id)).rejects.toMatchObject(refused);
+      }
+      expect([await logged(A), await removals(A)]).toEqual(before);
+      expect([await daysOf(A), drip.mock.calls]).toEqual([[], []]);
+    });
+
+    it.each<[string, boolean | undefined, boolean, boolean]>([
+      ['a single workout edited, then taken off', SINGLE, true, true],
+      ['a single workout taken off, then edited', SINGLE, false, true],
+      ['a library day edited, then taken off', LIBRARY, true, true],
+      ['a library day taken off, then edited', LIBRARY, false, true],
+      ["a day of the client's own copy edited, then taken off", COPY, true, true],
+      ["a day of the client's own copy taken off, then edited", COPY, false, false],
+    ])('%s: what it shows', async (_what, kind, editFirst, trained) => {
+      const { A, id, off, edit } = await given(kind);
+      for (const step of editFirst ? [edit, off] : [off, edit]) await step();
+      const [{ metadata }] = await removals(A);
+      const { days } = stub<{ days: Array<{ version: number; rows?: object[] }> }>(metadata);
+      const rows = trained ? [BENCH, PLANK] : undefined;
+      expect(days).toMatchObject([{ version: 2, ...(rows && { rows }) }]);
+      expect(days[0].rows?.length).toBe(rows?.length);
+      await finish(A, id);
+      const [{ snapshot }] = await daysOf(A);
+      expect(snapshot).toMatchObject({
+        exercises_json: rows ?? [SQUAT],
+        source_version: trained ? 2 : 3,
+      });
+    });
+
+    it.each([
+      ['a single workout', SINGLE],
+      ['a library day', LIBRARY],
+      ["a day of the client's own copy", COPY],
+    ])('%s nobody edited keeps its notes and swap choices', async (_what, kind) => {
+      const { A, id, off } = await given(kind);
+      const [{ snapshot }] = await daysOf(A);
+      const shown = { notes: 'Slow', alternative_external_ids: ['push-up'] };
+      expect(snapshot?.exercises_json).toMatchObject([{ ...BENCH, ...shown }, PLANK]);
+      await off();
+      await finish(A, id);
+      const [back] = await daysOf(A);
+      const { exercises_json, source_version } = snapshot!;
+      expect(back.snapshot).toMatchObject({ exercises_json, source_version });
+    });
+
+    it('the day and its exercises, or neither: refused once, the same finish brings both', async () => {
+      const [{ A, day }, key] = [await takenOff(), randomUUID()];
+      const copy = stub<{ writeAssignmentSnapshot(): Promise<void> }>(builder);
+      const broken = jest.spyOn(copy, 'writeAssignmentSnapshot');
+      broken.mockRejectedValueOnce(new Error('no copy'));
+      await expect(finish(A, day.id, key)).rejects.toThrow('no copy');
+      broken.mockRestore();
+      expect([await daysOf(A), drip.mock.calls]).toEqual([[], []]);
+      await finish(A, day.id, key);
+      const back = (await daysOf(A)).map((d) => [d.id, d.snapshot?.exercises_json]);
+      expect(back).toEqual([[day.id, day.snapshot?.exercises_json]]);
     });
 
     it('sent two weeks later, and sent again: one workout, the same answer; another key is a conflict', async () => {
