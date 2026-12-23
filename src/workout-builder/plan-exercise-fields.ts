@@ -11,6 +11,29 @@ export function alternativesOf(row: unknown): string[] | undefined {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
 }
 
+/**
+ * The workout's own part of a version (WorkoutPlanRevision.plan_meta_json), for
+ * every writer of one. BUILDER-NOTE-BE: a version without `day_note` would take
+ * the coach's note away on the next undo.
+ */
+export function planMetaJson(plan: {
+  name: string;
+  type: string;
+  duration_estimate_minutes?: number | null;
+  week_index?: number | null;
+  day_index?: number | null;
+  day_note?: string | null;
+}) {
+  return {
+    name: plan.name,
+    type: plan.type,
+    duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
+    week_index: plan.week_index ?? null,
+    day_index: plan.day_index ?? null,
+    day_note: plan.day_note ?? null,
+  };
+}
+
 export const PLAN_EXERCISE_UNITS = ['reps', 'seconds'] as const;
 export type PlanExerciseUnitValue = (typeof PLAN_EXERCISE_UNITS)[number];
 
