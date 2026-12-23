@@ -22,6 +22,7 @@ import { PrismaClient } from '@prisma/client';
 import { loadUsdaFoods, parseUsdaFoods } from '../../scripts/load-usda-foods';
 import { FoodService, type FoodResult } from '../../src/food/food.service';
 import type { PrismaService } from '../../src/prisma.service';
+import { emptyList, loadListRows } from '../fixtures/brand-foods-search/list-rows';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { stub } from '../utils/trial-fakes';
 
@@ -63,6 +64,7 @@ interface Answer {
 interface Mark {
   mark: Record<Group, number>;
   floors: Record<Group, number>;
+  floors_with_list: Record<Group, number>;
   note: string;
 }
 interface SeedFood {
@@ -328,6 +330,52 @@ function byGroup(out: Outcome[]): Record<Group, { hit: number; of: number }> {
       expect(worse).toBeLessThan(real);
     } finally {
       sourcesDown = false;
+    }
+  }, 240_000);
+
+  // BRAND-FOODS-BE: with every row of our own brand list that a search here matches (test/fixtures/brand-foods-search).
+  it('scores no lower with our own brand list loaded, asks nothing more, and finds the brand Open Food Facts refuses', async () => {
+    const requests = async () => {
+      const from = served.length;
+      const out = await scoreOnce(recordedRows());
+      return { out, asked: served.slice(from).sort() };
+    };
+    const without = await requests();
+    expect(await loadListRows(prisma)).toBeGreaterThan(0);
+    try {
+      const listed = await requests();
+      const score = byGroup(listed.out);
+      const per = (f: (g: Group) => string | number) =>
+        GROUPS.map((g) => `${g} ${f(g)}`).join(', ');
+      const report = [
+        `Food bar with our own brand list: ${per((g) => `${score[g].hit} of ${score[g].of}`)}`,
+        `  floors with the list (fail below): ${per((g) => mark.floors_with_list[g])}`,
+        ...listed.out
+          .filter((x) => !passes(x))
+          .map(
+            (x) =>
+              `  MISS [${x.row.group}] "${x.row.typed}" -> first: "${x.first?.name ?? '(no result)'}" (${x.first?.brand_or_restaurant ?? '-'}), ${x.firstKcal ?? '-'} kcal (want ${x.row.kcal})`,
+          ),
+      ].join('\n');
+      process.stdout.write(`\n${report}\n`);
+      if (process.env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(
+          process.env.GITHUB_STEP_SUMMARY,
+          `\n### Food bar with our own brand list\n\n\`\`\`\n${report}\n\`\`\`\n`,
+        );
+      }
+      expect(misses).toEqual([]);
+      expect(listed.asked).toEqual(without.asked);
+      expect(GROUPS.map((g) => [g, score[g].hit >= mark.floors_with_list[g]])).toEqual(
+        GROUPS.map((g) => [g, true]),
+      );
+      const refusedRow = listed.out.filter((x) => x.row.without_outside_services);
+      expect(refusedRow.map(passes)).toEqual([true]);
+      // A row found before the list is still found.
+      const lost = without.out.filter((x, i) => passes(x) && !passes(listed.out[i]));
+      expect(lost.map((x) => x.row.typed)).toEqual([]);
+    } finally {
+      await emptyList(prisma);
     }
   }, 240_000);
 
