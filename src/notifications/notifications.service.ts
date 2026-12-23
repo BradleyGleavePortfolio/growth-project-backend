@@ -328,7 +328,7 @@ export class NotificationsService implements OnModuleInit {
             const [user] = await tx.$queryRaw<Array<{ deleted_at: Date | null }>>`
               SELECT "deleted_at" FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
             if (!user || user.deleted_at) throw new AccountGoneError();
-            await tx.$executeRaw`SET LOCAL lock_timeout = DEFAULT`;
+            await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
             return save(tx);
           },
           { maxWait: 10_000, timeout: 20_000 },
