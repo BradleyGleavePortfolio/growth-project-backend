@@ -55,7 +55,7 @@ describe('PublicPagesController', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('Create an account');
     expect(res.body).toContain(
-      'Open The Growth Project app to create a client or coach account. If a coach shared an ' +
+      'Open the TGP Fitness app to create a client or coach account. If a coach shared an ' +
         'invite code, enter it during setup to connect with them. No invite code is needed to ' +
         'create an account. For help with setup, contact support.',
     );
@@ -186,7 +186,7 @@ describe('public page copy accuracy (F10)', () => {
     const res = makeRes();
     controller.signup('GP-A1B2C3', res);
     expect(res.body).toContain(
-      'Open The Growth Project app on your phone and enter the invite code below during setup to ' +
+      'Open the TGP Fitness app on your phone and enter the invite code below during setup to ' +
         'connect with your coach. If your coach shared a link, open it on your phone to launch the ' +
         'app. For help with setup, contact support and include the code.',
     );

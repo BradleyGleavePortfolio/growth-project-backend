@@ -47,7 +47,7 @@ describe('lock-screen copy is template-only (B-692-1)', () => {
       const a = lockScreenCopy(kind, 'Coach K moved the session to Tue at 3:00 PM EDT.');
       const b = lockScreenCopy(kind, PRIVATE);
       expect(a).toEqual(b);
-      expect(a.title).not.toBe('The Growth Project');
+      expect(a.title).not.toBe('TGP Fitness');
     }
   });
 
@@ -93,7 +93,7 @@ describe('lock-screen copy is template-only (B-692-1)', () => {
 
   it('unknown kinds get the generic line', () => {
     expect(lockScreenCopy('something_new', PRIVATE)).toEqual({
-      title: 'The Growth Project',
+      title: 'TGP Fitness',
       body: 'You have a new notification. Open the app to see it.',
     });
   });
