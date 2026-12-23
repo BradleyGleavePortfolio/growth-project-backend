@@ -138,14 +138,15 @@ export function notYetListed<T extends Listed>(rows: readonly T[], listed: reado
 
 /**
  * FIX-1343-1: a list row that says 0 kcal and 0 g of protein, carbohydrate and fat is shown only when its name or
- * category says so: one of `can`, and none of `cannot` (alcohol, and foods that are made with a word of `can`). The
- * soft drinks named after a beer or an ale are not alcohol.
+ * category says so: one of `can`, and none of `cannot` (alcohol, and foods that are made with a word of `can`). `soft` is
+ * no alcohol: the soft drinks named after a beer or an ale, and "non alcoholic" (USDA's category of all soft drinks). A
+ * beer or a wine without alcohol still says beer or wine, and has calories.
  */
 const ZERO_WORDS = {
   can: /\b(waters?|seltzers?|teas?|coffees?|espresso|diet|zero|sweeteners?|stevia|sucralose|erythritol|monk ?fruit|salts?|spices?|seasonings?)\b/,
   cannot:
     /\b(wines?|beers?|ales?|lagers?|spirits?|liquors?|liqueurs?|alcohol(ic)?|cocktails?|hard|proof|vodka|rum|gin|tequila|mezcal|whiske?y|bourbon|brandy|cognac|bars?|cakes?|cookies?|biscuits?|breads?|chips?|crackers?|cand(y|ies)|chocolates?|creamers?|ice cream|nuts?|peanuts?|chestnuts?|almonds?|pistachios?|proteins?|lattes?|shakes?|tuna|chicken|beef|jerky|popcorn|rice)\b/,
-  soft: /\b(root|birch|ginger) (beer|ale)s?\b/g,
+  soft: /\b((root|birch|ginger) (beer|ale)s?|non alcoholic)\b/g,
 };
 export function zeroCanBeTrue(row: Pick<BrandFood, 'name' | 'category'>): boolean {
   const text = `${row.name} ${row.category ?? ''}`

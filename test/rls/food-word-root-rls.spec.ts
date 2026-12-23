@@ -16,6 +16,7 @@ import { gunzipSync } from 'zlib';
 import { PrismaClient } from '@prisma/client';
 import { SMALL_WORDS } from '../../src/food/food.service';
 import { STORE_BRANDS } from '../../src/food/food-stores';
+import { KEPT_AS_WRITTEN, wordRoot } from '../../src/food/food-word-root';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
 const DB_URL = liveTestDatabaseUrl();
@@ -71,11 +72,6 @@ const wordsOf = (texts: string[]) =>
     ),
   );
 
-interface WordRoots {
-  wordRoot: (word: string) => string;
-  KEPT_AS_WRITTEN: readonly { word: string; ending?: true; why: string }[];
-}
-
 (DB_URL ? describe : describe.skip)('one reading of a word: the rule and Postgres', () => {
   const words = new Map(SOURCES.map(([name, , texts]) => [name, wordsOf(texts())]));
   /** The root Postgres gives each word, and the words it drops. */
@@ -94,10 +90,9 @@ interface WordRoots {
     }
   }, 60_000);
 
-  const rule = () => jest.requireActual<WordRoots>('../../src/food/food-word-root');
   /** The entry of KEPT_AS_WRITTEN that names this word. */
   const keptBy = (w: string) =>
-    rule().KEPT_AS_WRITTEN.find((k) => (k.ending ? w.endsWith(k.word) : w === k.word));
+    KEPT_AS_WRITTEN.find((k) => (k.ending ? w.endsWith(k.word) : w === k.word));
   const together = (list: Iterable<string>, by: (w: string) => string) => {
     const groups = new Map<string, string[]>();
     for (const w of list) groups.set(by(w), [...(groups.get(by(w)) ?? []), w]);
@@ -123,7 +118,6 @@ interface WordRoots {
   });
 
   it('W3 two words are one for the rule exactly when they are one for Postgres, but for the words kept as written', () => {
-    const { wordRoot, KEPT_AS_WRITTEN } = rule();
     const forPostgres = parted(byPostgres, wordRoot);
     const apart = (part: string[]) => part.every(keptBy);
     expect({
@@ -142,7 +136,6 @@ interface WordRoots {
   });
 
   it('W4 the root is the one Postgres writes', () => {
-    const { wordRoot } = rule();
     const other = [...roots].filter(([w, root]) => !keptBy(w) && wordRoot(w) !== root);
     expect(other.map(([w, root]) => `${w}: ${wordRoot(w)}, not ${root}`)).toEqual([]);
   });

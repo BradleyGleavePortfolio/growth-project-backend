@@ -46,6 +46,7 @@ import {
   storedNumbersCanBeTrue,
   withinHardCaps,
 } from './food-truth';
+import { wordRoot } from './food-word-root';
 
 export interface FoodSearchResponse {
   results: FoodResult[];
@@ -601,18 +602,22 @@ export const SMALL_WORDS: ReadonlySet<string> = new Set(
 );
 
 /**
- * FIX-1343-2, FIX-1343-3: whether a row's name and brand together hold what is typed. One reading, the word search's own
- * (foodWordQueries, brand-foods.read.ts): every typed word that names something must be there, and the last one, from
- * BRAND_MIN_PREFIX letters on, also as the start of a word, because the phone asks while the member types. What names no
- * food counts only when one of `rows` is written with it:
- *  - a small word ("a banana", "chicken so" on the way to soup): when a brand has it beside the word typed before or
- *    after it ("chicken of the sea"), or a food of such a brand has ("just egg");
- *  - a count in front ("2 boiled eggs"), or a last word of one or two letters ("a pl"): when a name or a brand starts
- *    with it, or with all that is typed ("7 up", "365"; "special k").
- * Words are the same as a person reads them: "90/10" is in "90% lean meat / 10% fat", "cookie" in "COOKIES", "mix" in
- * "mixed", and a brand is the same with or without its accents, its apostrophe or its "and", in one word or in two
- * ("land o lakes", "Land O'Lakes"; "7 up", "7UP"; "ben and jerrys", "Ben & Jerry's"). A typed store is held by a row of
- * its own brand ("costco", Kirkland Signature), as everywhere in the search.
+ * FIX-1343-2, FIX-1343-3, FIX-1343-4: whether a row's name and brand together hold what is typed. One rule: a row must hold
+ * every typed word that names something, and what names no food counts only when one of `rows` is written with it and with
+ * the words typed around it. What names no food:
+ *  - a small word ("a banana", "chicken so" on the way to soup): it counts when a brand has it beside the word typed before
+ *    or after it ("chicken of the sea"), or, from two letters on, a food of such a brand has ("just egg"; not "a waffle",
+ *    which Chick-Fil-A sells);
+ *  - a count in front ("2 boiled eggs"): when a row whose name or brand starts with it holds the other words that count
+ *    ("7 up", "365"; not "3 chicken tenders" for "3 OZ BEEF TENDER");
+ *  - a last word of one or two letters ("a pl"): when a name or a brand starts with all that is typed ("special k").
+ * Words are read as the word search reads them (foodWordQueries, brand-foods.read.ts): by their root as Postgres takes it
+ * ("dried" is "dry", "mixed" is "mix"; food-word-root.ts, with the few words that stay as they are written), and the last
+ * one, from BRAND_MIN_PREFIX letters on, also as the start of a word, because the phone asks while the member types.
+ * Beyond that they are the same as a person reads them: "90/10" is in "90% lean meat / 10% fat", and a brand is the same
+ * with or without its accents, its apostrophe or its "and", in one word or in two ("land o lakes", "Land O'Lakes"; "7 up",
+ * "7UP"; "ben and jerrys", "Ben & Jerry's"). A typed store is held by a row of its own brand ("costco", Kirkland
+ * Signature), as everywhere in the search.
  */
 function holdsEveryWord(
   typed: string,
@@ -621,36 +626,17 @@ function holdsEveryWord(
 ): (item: FoodResult) => boolean {
   const read = (text: string | null) =>
     foodWords((text ?? '').normalize('NFD').replace(/\p{M}/gu, '')).filter((w) => w !== 'and');
-  // Each word alone and joined to the next one, without the endings that only say how many or how it was made ("fried"
-  // stays: fries are another food).
+  // Each word alone and joined to the next one, by its root.
   const forms = (list: string[]) =>
-    list.map((w, i) =>
-      [w, w + (list[i + 1] ?? '')].map((f) =>
-        foldWord(f)
-          .replace(/^(.*[aeiouy].*?)([bdfgmnprt]?)\2((?<!i)ed|ing)$/, '$1$2')
-          .replace(/(ie|y)$/, 'i')
-          .replace(/e$/, ''),
-      ),
-    );
+    list.map((w, i) => [w, w + (list[i + 1] ?? '')].map((f) => wordRoot(f)));
   const q = read(foodSearchWords(typed).join(' '));
   const asked = forms(q);
   const last = q.length - 1;
   const written = rows.map((r) => [read(r.name), read(r.brand_or_restaurant)]);
-  /** Whether a name or a brand of `rows` starts with `run`, written in one word or in more. */
-  const starts = (run: string) =>
-    written.flat().some((t) => t.some((_, i) => t.slice(0, i + 1).join('') === run));
-  const counts = (w: string, i: number) => {
-    if (i === 0 && /^\d+$/.test(w)) return starts(w);
-    if (!SMALL_WORDS.has(w)) return i < last || !/^\p{L}{1,2}$/u.test(w) || starts(q.join(''));
-    const beside = [asked[i - 1]?.[1], i < last ? asked[i][1] : undefined];
-    return written.some(([name, brand]) => {
-      const [inName, inBrand] = [name, brand].map((t) => forms(t).flat());
-      const holds = (list: string[]) => list.some((f) => beside.includes(f));
-      return holds(inBrand) || (inBrand.includes(asked[i][0]) && holds(inName));
-    });
-  };
-  const wanted = [...q.keys()].filter((i) => counts(q[i], i));
-  return ({ name, brand_or_restaurant: brand }) => {
+  /** Whether a name or a brand of these starts with `run`, written in one word or in more. */
+  const starts = (run: string, texts: string[][]) =>
+    texts.some((t) => t.some((_, i) => t.slice(0, i + 1).join('') === run));
+  const holds = ({ name, brand_or_restaurant: brand }: FoodResult, wanted: number[]) => {
     const store = brandOfTypedStore(brand, brands.stores) ? [...brands.storeWords] : [];
     const row = read([name, brand ?? '', ...store].join(' '));
     const held = new Set(forms(row).flat());
@@ -662,6 +648,22 @@ function holdsEveryWord(
         (i === last && q[i].length >= BRAND_MIN_PREFIX && starting(q[i])),
     );
   };
+  const counts = (w: string, i: number) => {
+    if (!SMALL_WORDS.has(w))
+      return i < last || !/^\p{L}{1,2}$/u.test(w) || starts(q.join(''), written.flat());
+    const beside = [asked[i - 1]?.[1], i < last ? asked[i][1] : undefined];
+    return written.some(([name, brand]) => {
+      const [inName, inBrand] = [name, brand].map((t) => forms(t).flat());
+      const isBeside = (list: string[]) => list.some((f) => beside.includes(f));
+      return (
+        isBeside(inBrand) || (w.length > 1 && inBrand.includes(asked[i][0]) && isBeside(inName))
+      );
+    });
+  };
+  const count = /^\d+$/.test(q[0] ?? '');
+  const wanted = [...q.keys()].filter((i) => (i > 0 || !count) && counts(q[i], i));
+  if (count && rows.some((r, n) => starts(q[0], written[n]) && holds(r, wanted))) wanted.push(0);
+  return (item) => holds(item, wanted);
 }
 
 /**
