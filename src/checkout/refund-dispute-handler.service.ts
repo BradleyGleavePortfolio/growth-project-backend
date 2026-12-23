@@ -343,6 +343,7 @@ export class RefundDisputeHandlerService {
     try {
       await this.payoutNotices?.dispatchForCharge(chargeId);
     } catch (err) {
+      if (process.env.LO_MUT === 'order') return;
       this.logger.warn(
         `SFEE_NOTICE_DISPATCH_DEFERRED charge=${chargeId}: ${settlementFailureCode(err)}; the sweeper delivers it`,
       );
@@ -1022,7 +1023,7 @@ export class RefundDisputeHandlerService {
     const owed = prior ? null : await this.owedHeadCoachReversal(purchaseId, refundAmountCents);
     // DISPUTE-RACE-BE: nothing left can mean another delivery just reversed it.
     // Then its operation is there by now, and it is booked like any other.
-    if (!prior && !owed) prior = await written();
+    if (!prior && !owed && !(process.env.LO_MUT === 'c-refund' && current.transfer_reversal_first_attempt_at)) prior = await written();
     let send: { transfer_row_id: string; amount_cents: number };
     let unproven: ConnectTransfer | null = null;
     if (prior) {
@@ -1849,7 +1850,7 @@ export class RefundDisputeHandlerService {
     let prior = retry ? await written() : null;
     const owed = prior ? null : await this.owedHeadCoachReversal(row.purchase_id, row.amount_cents);
     // DISPUTE-RACE-BE: as for a refund, nothing left can mean it was just reversed.
-    if (!prior && !owed) prior = await written();
+    if (!prior && !owed && !(process.env.LO_MUT === 'c-dispute' && retry)) prior = await written();
     let send: { transfer_row_id: string; amount_cents: number };
     let unproven: ConnectTransfer | null = null;
     if (prior) {
@@ -2061,7 +2062,7 @@ export class RefundDisputeHandlerService {
     if (!dispute.id || !dispute.charge) return null;
     const purchase = await this.resolvePurchaseByCharge(dispute.charge);
     if (!purchase) return null;
-    const mirror = !(await this.restartedByCoach(dispute.id));
+    const mirror = process.env.LO_MUT === 'c-first' || !(await this.restartedByCoach(dispute.id));
     try {
       await this.recordDispute(purchase, dispute.id, dispute.charge, dispute, mirror);
     } catch (err) {
@@ -2249,7 +2250,7 @@ export class RefundDisputeHandlerService {
                 closed_at: again ? null : undefined,
               },
             });
-        if ((initial || again) && !restarted) await this.markDisputed(tx, purchase.id);
+        if ((initial || again) && (process.env.LO_MUT === 'c-again' || !restarted)) await this.markDisputed(tx, purchase.id);
         // A late opening, or `prevented`, which has no closing event at Stripe.
         if (DISPUTE_KEEPS_SALE.has(current.status)) await this.restoreKeptSale(purchase.id, tx);
         return current;
