@@ -229,6 +229,14 @@ describe('who may offer', () => {
     expect(w.db.messages).toEqual([]);
   });
 
+  it('a block comes before the key: an offer sent before it is not answered again', async () => {
+    const w = offerWorld();
+    const { client_message_id } = await w.send([TUE_10]);
+    w.blocked.pair = true;
+    const again = w.send([TUE_10], { client_message_id });
+    expect(await refusal(again)).toMatchObject({ status: 403, code: 'BLOCKED' });
+  });
+
   it('stands beside the normal send: same guards of the class, 30 a minute', () => {
     const of = (name: string) => {
       const route = Reflect.get(CoachMessagingController.prototype, name);

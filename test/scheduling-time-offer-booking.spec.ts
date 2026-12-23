@@ -175,6 +175,20 @@ describe('the same tap again', () => {
   });
 });
 
+describe('the same tap after the session became a request that nobody answered in time', () => {
+  it('is refused: that session holds no time any more', async () => {
+    const w = offerWorld();
+    const sent = await w.send([TUE_10]);
+    await w.book(sent, TUE_10);
+    const waiting = { status: 'requested', request_expires_at: new Date(plus(TUE_10, -60)) };
+    w.db.sessions = w.db.sessions.map((s) => ({ ...s, ...waiting }));
+    jest.setSystemTime(new Date(plus(TUE_10, -90)));
+    await expect(w.book(sent, TUE_10)).resolves.toMatchObject({ status: 'requested' });
+    jest.setSystemTime(new Date(plus(TUE_10, -30)));
+    expect(await refusal(w.book(sent, TUE_10))).toEqual(UNAVAILABLE);
+  });
+});
+
 describe('one answer for every offer that cannot be used', () => {
   const setCard = (w: OfferWorld, set: Row) => {
     w.db.cards = w.db.cards.map((c) => ({ ...c, ...set }));
@@ -217,6 +231,28 @@ describe('one answer for every offer that cannot be used', () => {
     [
       'the calendar of another coach of the team',
       (w, sent) => w.book(sent, TUE_10, { coach_id: SECOND, session_type_id: SECOND_KIND }),
+    ],
+    // The next three hold one at a time: every other mark still says yes.
+    [
+      'a deleted message whose card still stands',
+      (w, sent) => {
+        w.db.messages = w.db.messages.map((m) => ({ ...m, deleted_at: NOW }));
+        return w.book(sent, TUE_10);
+      },
+    ],
+    [
+      'a message that someone else sent',
+      (w, sent) => {
+        w.db.messages = w.db.messages.map((m) => ({ ...m, sender_id: SECOND }));
+        return w.book(sent, TUE_10);
+      },
+    ],
+    [
+      'a card that names another coach',
+      (w, sent) => {
+        setCard(w, { snapshot: { ...(w.db.cards[0].snapshot as Row), coach_id: SECOND } });
+        return w.book(sent, TUE_10);
+      },
     ],
     [
       'a card of another type',
@@ -381,6 +417,17 @@ describe('what the view calls open a booking accepts, what it calls gone it refu
     expect(await refusal(w.book(sent, TUE_10))).toMatchObject({ code: 'WELCOME_ALREADY_BOOKED' });
   });
 
+  it('too late comes before a welcome call that is coming, as without an offer', async () => {
+    const w = offerWorld();
+    const sent = await w.send([TUE_10], { session_type_id: WELCOME });
+    const own = { offer_message_id: undefined };
+    await w.book(sent, THU_18Z, own);
+    jest.setSystemTime(new Date(plus(TUE_10, -3)));
+    for (const more of [{}, own]) {
+      expect(await refusal(w.book(sent, TUE_10, more))).toMatchObject({ code: 'SESSION_IN_PAST' });
+    }
+  });
+
   it('a client who changed coach cannot book the old offer', async () => {
     const w = offerWorld();
     const sent = await w.send([TUE_10]);
@@ -403,6 +450,16 @@ describe('a booked offer shows the session as it is now', () => {
     // Nobody answered in time: the same word the calendar uses.
     jest.setSystemTime(new Date(plus(NOW.toISOString(), 49 * 60)));
     expect(viewOf(await w.read(sent)).booked).toEqual({ ...booked, status: 'expired' });
+  });
+
+  it('its other times stay gone beside an open offer of the same kind', async () => {
+    const w = offerWorld();
+    const used = await w.send([TUE_10, THU_18Z]);
+    await w.book(used, TUE_10);
+    const open = await w.send([THU_18Z]);
+    const rows = [await w.read(used), await w.read(open)];
+    expect(rows.map(statesOf)).toEqual([['gone', 'gone'], ['open']]);
+    expect(rows.map((r) => viewOf(r).cancel_notice_hours)).toEqual([null, 24]);
   });
 
   it('a session that is not there any more reads as canceled, at the booked time', async () => {
