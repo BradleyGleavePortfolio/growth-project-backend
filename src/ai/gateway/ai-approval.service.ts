@@ -19,6 +19,7 @@ import {
   checkInHashOf,
   checkInRefOf,
   isCheckInDraft,
+  isRomanMessageDraft,
 } from './roman-message-draft';
 import { checkInSent } from './private-context.service';
 import {
@@ -500,13 +501,16 @@ export class AiApprovalService {
       payload: unknown;
       rationale: string | null;
       tenant_coach_id: string | null;
-      provenance?: unknown;
+      provenance: unknown;
     },
     decider: { id: string; role: string },
   ): Promise<boolean> {
     if (decider.role !== 'coach' || draft.tenant_coach_id !== decider.id) return false;
     if (isModelAuthoredPayload(draft.payload, draft.rationale)) return true;
     if (isWorkoutBuilderModelDraft(draft.capability, draft.provenance)) return true;
+    // ROMAN-REPLY-DECIDE-BE: Roman wrote this message to the client; only the gateway sets that mark. A wearable
+    // message is left out: the coach may have retyped it, and it is stored with the same mark.
+    if (draft.capability === COACH_MESSAGE_CAPABILITY && isRomanMessageDraft(draft)) return true;
     const otherHumans = await this.prisma.teamSubCoachAssignment.count({
       where: { head_coach_id: decider.id, archived_at: null },
     });
