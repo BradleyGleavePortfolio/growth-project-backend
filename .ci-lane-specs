@@ -1,0 +1,4 @@
+test/store-links-be.spec.ts
+test/env-validation.spec.ts
+test/gc1-pay-page.spec.ts
+test/gc2-pay-done.spec.ts
