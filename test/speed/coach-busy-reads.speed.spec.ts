@@ -241,6 +241,7 @@ function reads(now: Date): Read[] {
   const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
   const from = new Date(now.getTime() - 30 * DAY_MS).toISOString();
   const to = now.toISOString();
+  const weekOn = new Date(now.getTime() + 7 * DAY_MS).toISOString();
   const cFrom = new Date(now.getTime() - 60 * DAY_MS).toISOString();
   // The Home's month so far (command-center/coachHomeCopy.ts monthWindow; the CI runner's clock is UTC).
   const mFrom = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -333,6 +334,7 @@ function reads(now: Date): Read[] {
     { screen: 'Calendar', path: '/scheduling/sessions?limit=50&status=requested', check: someClient },
     { screen: 'Calendar', path: '/scheduling/sessions?limit=50&status=scheduled%2Cpending_provider', check: someClient },
     { screen: 'Calendar', path: '/scheduling/sessions?limit=20&scope=past&status=scheduled', check: someClient },
+    { screen: 'Calendar', path: `/scheduling/coach/calendar?${q({ from: to, to: weekOn })}`, check: someClient },
   ];
 }
 
