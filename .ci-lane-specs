@@ -1,0 +1,7 @@
+test/rls/lo-1381-both.spec.ts
+test/rls/plan-days-save-be.spec.ts
+test/rls/plan-days-finish-be.spec.ts
+test/rls/plan-days-read-be.spec.ts
+test/rls/coach-removes-any-rls.spec.ts
+test/rls/set-asked-rls.spec.ts
+test/rls/roman-exercise-history-unit-rls.spec.ts
