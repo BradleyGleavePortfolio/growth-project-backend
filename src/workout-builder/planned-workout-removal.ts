@@ -30,12 +30,12 @@ const REMOVED_DAY = {
   ai_draft_id: true,
   scheduled_for: true,
   scheduled_time: true,
+  snapshot: { select: { exercises_json: true, coach_edits_json: true } },
 } as const satisfies Prisma.ClientWorkoutAssignmentSelect;
-const EXERCISES = { snapshot: { select: { exercises_json: true, coach_edits_json: true } } };
-/** PLAN-DAYS: `rows` of a day a coach changed, whose exercises are no longer those of its plan. */
+/** PLAN-DAYS: of the snapshot only `rows`, of a day a coach changed: they are no longer those of its plan. */
 type RemovedDay = Omit<
   Prisma.ClientWorkoutAssignmentGetPayload<{ select: typeof REMOVED_DAY }>,
-  'scheduled_for'
+  'scheduled_for' | 'snapshot'
 > & { scheduled_for: string; rows?: ReturnType<typeof rowsThatStood> };
 
 export interface TakenOff {
@@ -72,7 +72,7 @@ export async function takeOffPlan(
     ORDER BY "id" FOR UPDATE`;
   const days = await tx.clientWorkoutAssignment.findMany({
     where: { ...mine, completed_at: null, started_at: null },
-    select: { ...REMOVED_DAY, ...EXERCISES },
+    select: REMOVED_DAY,
   });
   await tx.clientWorkoutAssignment.deleteMany({ where: { id: { in: days.map((d) => d.id) } } });
   const removed = days.length;
