@@ -59,9 +59,63 @@ export type SentryTransactionEvent = Parameters<
 /** Value shape allowed for the application-owned `code` / `stage` tags (C-636-4). */
 const SAFE_CODE_TAG = /^[A-Za-z0-9_.:-]{1,64}$/;
 
-/** Span / trace attributes that carry a full URL or a query string (C-636-5). */
-const URL_ATTRIBUTES = ['http.url', 'http.target', 'url.full', 'url', 'http.route.full'];
-const QUERY_ATTRIBUTES = ['url.query', 'http.query', 'http.query_string'];
+/**
+ * TRACE-FIELDS-BE: what a trace or a span may say. Every list below is closed, so a header, a
+ * cookie, a body or any field that a later SDK adds is on none of them and stays on the server.
+ */
+const SPAN_FIELDS = [
+  'sentry.op',
+  'sentry.origin',
+  'sentry.source',
+  'sentry.sample_rate',
+  'otel.kind',
+  'http.method',
+  'http.request.method',
+  'http.route',
+  'http.status_code',
+  'http.response.status_code',
+  'server.address',
+  'server.port',
+  'express.name',
+  'express.type',
+  'db.system',
+  'db.system.name',
+  'method', // Prisma's operation, with its model
+  'model',
+  'gen_ai.system',
+  'gen_ai.operation.name',
+  'gen_ai.request.model',
+  'gen_ai.response.model',
+  'gen_ai.usage.input_tokens',
+  'gen_ai.usage.output_tokens',
+  'gen_ai.usage.total_tokens',
+];
+
+/** Attributes that hold an address. */
+const ADDRESS_FIELDS = ['http.url', 'http.target', 'url', 'url.full', 'url.path'];
+
+/** A copy that holds the named keys and nothing else. */
+function pick<T extends object, K extends keyof T>(from: T, keys: readonly K[]): Pick<T, K> {
+  const out = { ...from };
+  const named: readonly PropertyKey[] = keys;
+  for (const key of Reflect.ownKeys(out)) {
+    if (!named.includes(key)) Reflect.deleteProperty(out, key);
+  }
+  return out;
+}
+
+/** The application-owned tags that an error report or a trace may carry. */
+function safeTags<V>(tags: Record<string, V> = {}): Record<string, V> {
+  return pick(tags, [
+    'request_id',
+    'http.method',
+    'http.path',
+    'service',
+    'runtime',
+    'environment',
+    'release',
+  ]);
+}
 
 function withoutQuery(value: string): string {
   const cut = value.search(/[?#]/);
@@ -73,58 +127,79 @@ function redactCrispPath(value: string): string {
   return value.replace(/(api\.crisp\.chat)[^\s?#]*/gi, '$1/[redacted]');
 }
 
-function scrubSpanData<D extends object>(data: D | undefined): D | undefined {
-  if (!data) return data;
-  const out = { ...data };
-  for (const key of URL_ATTRIBUTES) {
-    const value: unknown = Reflect.get(out, key);
-    if (typeof value === 'string') Reflect.set(out, key, redactCrispPath(withoutQuery(value)));
-  }
-  for (const key of QUERY_ATTRIBUTES) Reflect.deleteProperty(out, key);
-  if (Object.values(out).some((v) => typeof v === 'string' && v.includes('api.crisp.chat'))) {
-    for (const key of ['url.path', 'http.target']) {
-      if (typeof Reflect.get(out, key) === 'string') Reflect.set(out, key, '/[redacted]');
-    }
+/** An incoming address as its host and route: the path itself can hold an invitation or an id. */
+function atRoute(address: string, route: string): string {
+  return (/^[a-z]+:\/\/[^/?#]*/i.exec(address)?.[0] ?? '') + route;
+}
+
+/** The allowed attributes of a trace or span. `route` is given for an incoming request only. */
+function scrubSpanData<V>(data: Record<string, V>, route?: string): Record<string, V | string> {
+  const out: Record<string, V | string> = pick(data, SPAN_FIELDS);
+  const addresses = Object.entries(pick(data, ADDRESS_FIELDS));
+  const crisp = addresses.some(([, value]) => String(value).includes('api.crisp.chat'));
+  for (const [key, value] of addresses) {
+    const address = redactCrispPath(withoutQuery(String(value)));
+    if (route !== undefined) out[key] = atRoute(address, route);
+    else out[key] = crisp && address.startsWith('/') ? '/[redacted]' : address;
   }
   return out;
 }
 
 /**
- * C-636-5: trace transactions are not error events, so beforeSend never sees
- * them. Incoming spans carry the request URL with its query string (a
- * `?token=` download link is a live bearer credential) and outgoing HTTP
- * spans carry signed storage URLs. Strip every query string and fragment
- * from URL attributes, HTTP span descriptions, the transaction name and the
- * request block; drop query attributes outright. Returns a copy.
+ * C-636-5: trace transactions are not error events, so beforeSend never sees them. A trace keeps
+ * its name, method, route, status, times and release, and for each span what it called and for how
+ * long; an address goes without its query. Returns a new event built from closed lists.
  */
-export function scrubTransactionEvent<T extends SentryTransactionEvent>(event: T): T {
-  const out: T = { ...event };
-  if (typeof out.transaction === 'string') {
-    out.transaction = redactCrispPath(withoutQuery(out.transaction));
-  }
-  if (out.request) {
-    const request = { ...out.request };
-    delete request.query_string;
-    if (typeof request.url === 'string') request.url = withoutQuery(request.url);
-    out.request = request;
-  }
-  if (out.contexts?.trace) {
-    out.contexts = {
-      ...out.contexts,
-      trace: { ...out.contexts.trace, data: scrubSpanData(out.contexts.trace.data) },
-    };
-  }
-  if (out.spans) {
-    out.spans = out.spans.map((span) => ({
-      ...span,
-      data: scrubSpanData(span.data) ?? span.data,
+export function scrubTransactionEvent(event: SentryTransactionEvent): SentryTransactionEvent {
+  const { transaction: name = '', request, contexts = {}, sdkProcessingMetadata = {} } = event;
+  const { trace, response } = contexts;
+  const route = String(trace?.data?.['http.route'] ?? '/[unmatched]');
+  const incoming = trace?.op === 'http.server';
+  return {
+    ...pick(event, ['type', 'event_id', 'platform', 'environment', 'release', 'sdk']),
+    ...pick(event, ['timestamp', 'start_timestamp', 'transaction_info']),
+    transaction: incoming ? `${name.split(' ')[0]} ${route}` : redactCrispPath(withoutQuery(name)),
+    tags: safeTags(event.tags),
+    request: request && {
+      method: request.method,
+      url: request.url && atRoute(request.url, route),
+    },
+    contexts: {
+      ...pick(contexts, ['app', 'device', 'os', 'runtime']),
+      response: response && pick(response, ['status_code']),
+      trace: trace && {
+        span_id: trace.span_id,
+        trace_id: trace.trace_id,
+        ...pick(trace, ['parent_span_id', 'op', 'origin', 'status']),
+        data: scrubSpanData(trace.data ?? {}, incoming ? route : undefined),
+      },
+    },
+    spans: event.spans?.map((span) => ({
+      ...pick(span, ['span_id', 'trace_id', 'parent_span_id', 'op', 'origin', 'status']),
+      ...pick(span, ['timestamp', 'start_timestamp']),
+      data: scrubSpanData(span.data),
       description:
-        typeof span.description === 'string' && (span.op ?? '').startsWith('http')
+        span.description && span.op?.startsWith('http')
           ? redactCrispPath(withoutQuery(span.description))
           : span.description,
-    }));
-  }
-  return out;
+    })),
+    // Read by the SDK on the way out (sampling, span count), never sent.
+    sdkProcessingMetadata: pick(sdkProcessingMetadata, [
+      'dynamicSamplingContext',
+      'spanCountBeforeProcessing',
+    ]),
+  };
+}
+
+/**
+ * KEYS-READY: exception and message text still pass, minus any Stripe or Supabase key value, any
+ * bearer value or signed token, and any header value that the runtime refused and quoted.
+ */
+function scrubText(text: unknown): string | undefined {
+  if (typeof text !== 'string') return undefined; // an Error can hold an object as its message
+  return redactStripeSecretValues(text)
+    .replace(/^([^"]*)"[^]*"(?= is an invalid header value)/, '$1"[REDACTED]"')
+    .replace(/\b(?:Bearer\s+|eyJ)[\w.~+/=-]{20,}/gi, '[REDACTED]');
 }
 
 /** Build the Sentry init options from the environment. Pure (no side effects). */
@@ -150,12 +225,8 @@ export function buildSentryOptions(
     beforeSendTransaction(event) {
       return scrubTransactionEvent(event);
     },
-    // B-918-2: fetch breadcrumbs ride along on transactions; drop Crisp paths.
-    beforeBreadcrumb(breadcrumb) {
-      const url: unknown = breadcrumb.data?.url;
-      if (typeof url !== 'string') return breadcrumb;
-      return { ...breadcrumb, data: { ...breadcrumb.data, url: redactCrispPath(url) } };
-    },
+    // Neither a trace nor an error report carries breadcrumbs, so none are collected.
+    maxBreadcrumbs: 0,
     beforeSend(event, hint) {
       const original = hint.originalException;
       if (
@@ -183,28 +254,13 @@ export function buildSentryOptions(
       // names, breadcrumbs or contexts). Keep application-owned correlation
       // and ordinary exception diagnostics. This is an error-event metadata
       // boundary, not a sanitizer for arbitrary exception text or trace spans.
-      const tags: NonNullable<Sentry.ErrorEvent['tags']> = {};
-      for (const key of [
-        'request_id',
-        'http.method',
-        'http.path',
-        'service',
-        'runtime',
-        'environment',
-        'release',
-      ]) {
-        if (event.tags?.[key] !== undefined) tags[key] = event.tags[key];
-      }
+      const tags: NonNullable<Sentry.ErrorEvent['tags']> = safeTags(event.tags);
       // C-636-4: application-owned machine codes (e.g. DATA_EXPORT_*,
       // STORAGE_TIMEOUT) and stage names, only when they look like a code.
       for (const key of ['code', 'stage']) {
         const value = event.tags?.[key];
         if (typeof value === 'string' && SAFE_CODE_TAG.test(value)) tags[key] = value;
       }
-      // KEYS-READY: exception and message text still pass, minus any Stripe
-      // or Supabase key value that an error message happened to carry.
-      const scrub = (text: string | undefined) =>
-        text === undefined ? undefined : redactStripeSecretValues(text);
       return {
         type: undefined,
         event_id: event.event_id,
@@ -215,10 +271,13 @@ export function buildSentryOptions(
         platform: event.platform,
         exception: event.exception && {
           ...event.exception,
-          values: event.exception.values?.map((item) => ({ ...item, value: scrub(item.value) })),
+          values: event.exception.values?.map((item) => ({
+            ...item,
+            value: scrubText(item.value),
+          })),
         },
-        message: scrub(event.message),
-        logentry: event.logentry && { ...event.logentry, message: scrub(event.logentry.message) },
+        message: scrubText(event.message),
+        logentry: event.logentry && { message: scrubText(event.logentry.message) },
         tags,
         // MONEY-ALERTS-BE: the listed row ids and words of an alert, and its fingerprint.
         ...moneyAlertFields(event),

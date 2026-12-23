@@ -17,7 +17,10 @@ Sentry.init({
   ...buildSentryOptions('https://public@example.invalid/1', env),
   tracesSampleRate: 1,
   transport: () => ({
-    send: async ([, items]) => (kept.push(...items), { statusCode: 200 }),
+    send: async ([{ trace }, items]) => {
+      kept.push(...items.map(([{ type }, event]) => ({ type, event, trace })));
+      return { statusCode: 200 };
+    },
     flush: async () => true,
   }),
 });
@@ -139,7 +142,7 @@ async function main() {
     });
     await new Promise((done) => setTimeout(done, 300)); // the trace closes after the answer
     await Sentry.flush(5000);
-    out[name] = { status, items: kept.map(([{ type }, event]) => ({ type, event })) };
+    out[name] = { status, items: kept };
   }
   process.stdout.write(JSON.stringify({ seen, ...out }), () => process.exit(0));
 }

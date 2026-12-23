@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { ErrorEvent, Event } from '@sentry/node';
 import { buildSentryOptions, SentryTransactionEvent } from '../../src/observability/sentry-config';
 
-type Report = { type: string; event: Event };
+type Report = { type: string; event: Event; trace?: { transaction?: string } };
 type Answer = { status: number; items: Report[] };
 
 describe('what a real server sends to the reporter', () => {
@@ -63,6 +63,9 @@ describe('what a real server sends to the reporter', () => {
       },
     });
     expect(trace.tags).toMatchObject({ service: 'growth-project-backend', runtime: 'node' });
+    // The facts the reporter samples by travel beside the trace.
+    const sent = run.ok.items.find(({ event }) => event.event_id === trace.event_id);
+    expect(sent?.trace?.transaction).toBe('POST /probe/ok/:id');
   });
 
   it('a trace tells which outgoing request, model call and Redis command took how long', () => {
@@ -120,6 +123,7 @@ const ATTRIBUTES = {
   cookie: VALUE,
   brand_new: VALUE,
 };
+const LINKS = [{ span_id: 'c', trace_id: 'd', attributes: ATTRIBUTES }];
 const TRACE = { span_id: 'a', trace_id: 'b' };
 const SPAN = {
   ...TRACE,
@@ -135,8 +139,12 @@ const PLACES: Array<[string, Partial<Event>]> = [
   ['request.query_string', { request: { query_string: `token=${VALUE}` } }],
   ['request.env', { request: { env: { REMOTE_ADDR: VALUE } } }],
   ['request.url', { request: { url: `https://api.test/join/${VALUE}?token=${VALUE}` } }],
-  ['the attributes of the trace', { contexts: { trace: { ...TRACE, data: ATTRIBUTES } } }],
-  ['the attributes of a span', { spans: [{ ...SPAN, data: ATTRIBUTES }] }],
+  [
+    'the attributes of the trace',
+    { contexts: { trace: { ...TRACE, data: ATTRIBUTES, links: LINKS } } },
+  ],
+  ['the attributes of a span', { spans: [{ ...SPAN, data: ATTRIBUTES, links: LINKS }] }],
+  ['the notes of the SDK', { sdkProcessingMetadata: { normalizedRequest: { headers: HEADERS } } }],
   ['the response', { contexts: { response: { status_code: 200, headers: HEADERS } } }],
   ['a context of its own', { contexts: { brand_new: { token: VALUE } } }],
   ['tags', { tags: { authorization: VALUE, brand_new: VALUE } }],
