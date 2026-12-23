@@ -657,8 +657,8 @@ What it sets:
 | ------------------------- | --------------------------------------------------------------- |
 | `PUBLIC_INVITE_BASE_URL`  | hardcoded — `https://app.trygrowthproject.com/join`             |
 | `PUBLIC_WEB_SIGNUP_URL`   | hardcoded — `https://app.trygrowthproject.com/signup`           |
-| `APP_STORE_URL`           | hardcoded — `https://app.trygrowthproject.com/download/ios`     |
-| `PLAY_STORE_URL`          | hardcoded — `https://app.trygrowthproject.com/download/android` |
+| `APP_STORE_URL`           | not written: the owner sets it; the run checks that it is there |
+| `PLAY_STORE_URL`          | not written: the owner sets it; the run checks that it is there |
 | `CORS_ORIGINS`            | hardcoded — `https://console.trygrowthproject.com`              |
 | `STRIPE_PRICE_ID_FITNESS` | hardcoded — `price_1TQij2DUoC5CCVhSDxe9Bin1`                    |
 | `STRIPE_SECRET_KEY`       | `production-secrets` environment secret of the same name        |
@@ -720,8 +720,8 @@ What it does NOT do:
 When to re-run:
 
 - After rotating any of the Stripe or Sentry credentials.
-- After changing one of the hardcoded public URLs (e.g. flipping
-  `APP_STORE_URL` to the real App Store listing once it is approved).
+- After changing one of the hardcoded public URLs (e.g.
+  `PUBLIC_WEB_SIGNUP_URL` once a marketing signup page exists).
   Update the workflow file in the same PR — the values are intentionally
   in source so the change is reviewable.
 
