@@ -58,7 +58,7 @@ import { inTenantWhere, planStaysInTenantWhere, programStaysInTenantWhere } from
 import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
 import { visibleAssignmentExercises } from './assignment-exercises';
 import { coachChanges, readEdits, type CoachChanges } from './plan-day-edits';
-import { findRemovedDay } from './planned-workout-removal';
+import { findRemovedDays, isStillThePlan, type KeptExercises } from './planned-workout-removal';
 import { keepTrainedVersion } from './trained-version';
 import {
   AssignProgramDto,
@@ -945,16 +945,16 @@ export class WorkoutBuilderService {
    * COACH-REMOVES-ANY: the client finished a day that a coach took off the plan
    * while it was open on the phone, or finished without signal. The training
    * happened, so the day is written back under its old id, finished, with its
-   * exercises (of a day a coach changed: those that stood when it was taken
-   * off), and everything goes on as after any finish. Only a day of a
-   * removal of THIS client; anything else is not found, as before.
+   * exercises (as the client had them, also when the plan was edited since),
+   * and everything goes on as after any finish. Only a day of a removal of
+   * THIS client whose plan still exists; anything else is not found.
    */
   private async finishRemovedDay(
     clientId: string,
     assignmentId: string,
     dto: CompleteAssignmentDto,
   ) {
-    const day = await findRemovedDay(this.prisma, clientId, assignmentId);
+    const [day] = await findRemovedDays(this.prisma, clientId, [assignmentId]);
     if (!day) throw new NotFoundException('Assignment not found');
     let finished: ClientWorkoutAssignment;
     try {
@@ -971,7 +971,7 @@ export class WorkoutBuilderService {
             ...this.finishOf(dto),
           },
         });
-        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, day.rows);
+        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, day);
         return row;
       });
     } catch (e) {
@@ -979,8 +979,12 @@ export class WorkoutBuilderService {
       const first = await this.prisma.clientWorkoutAssignment.findUnique({
         where: { id: assignmentId },
       });
-      if (!first) throw e;
-      return this.sameFinish(first, dto);
+      if (first) return this.sameFinish(first, dto);
+      // The plan went with its coach's account: no retry can write the day, and the phone sends a 500 again for good.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+        throw new NotFoundException('Assignment not found');
+      }
+      throw e;
     }
     await this.onFinished(finished);
     return finished;
@@ -2005,13 +2009,13 @@ export class WorkoutBuilderService {
    * its live (non-archived) exercise rows and writes one
    * ClientWorkoutAssignmentSnapshot row. Idempotent at the schema layer via
    * the @unique(assignment_id): a second call for the same assignment is a
-   * no-op (we upsert-by-skip). See spec §3.3. `rows`: in place of the plan's.
+   * no-op (we upsert-by-skip). See spec §3.3. `kept`: of a day that was taken off.
    */
   private async writeAssignmentSnapshot(
     tx: Prisma.TransactionClient,
     assignmentId: string,
     planId: string,
-    rows?: Array<Omit<AssignmentExerciseRow, 'notes' | 'alternative_external_ids'>>,
+    kept?: KeptExercises,
   ): Promise<void> {
     const plan = await tx.workoutPlan.findUnique({
       where: { id: planId },
@@ -2046,6 +2050,7 @@ export class WorkoutBuilderService {
       select: { id: true },
     });
     if (existing) return;
+    const rows = kept && !isStillThePlan(kept, plan) ? kept.rows : undefined;
     await tx.clientWorkoutAssignmentSnapshot.create({
       data: {
         assignment_id: assignmentId,
@@ -2053,7 +2058,7 @@ export class WorkoutBuilderService {
         plan_type: plan.type,
         exercises_json: this.serialiseExerciseRows(rows ?? plan.exercises),
         source_plan_id: plan.id,
-        source_version: plan.version,
+        source_version: (rows && kept?.version) ?? plan.version,
       },
     });
   }

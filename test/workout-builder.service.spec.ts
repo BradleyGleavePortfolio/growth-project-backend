@@ -105,7 +105,7 @@ interface PrismaMock {
     create: jest.Mock;
   };
   user: { findUnique: jest.Mock };
-  auditLog: { findFirst: jest.Mock };
+  auditLog: { findMany: jest.Mock };
   workoutBuilderIdempotencyKey: {
     findUnique: jest.Mock;
     create: jest.Mock;
@@ -170,7 +170,7 @@ const makePrismaMock = (): PrismaMock => ({
     delete: jest.fn(),
   },
   // completeAssignment asks here whether a coach took the missing day off; no removal by default.
-  auditLog: { findFirst: jest.fn().mockResolvedValue(null) },
+  auditLog: { findMany: jest.fn().mockResolvedValue([]) },
   $transaction: jest.fn(),
   $executeRaw: jest.fn().mockResolvedValue(1),
 });
