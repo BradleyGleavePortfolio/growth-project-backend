@@ -212,6 +212,13 @@ describe('the words of a portion', () => {
     ['53 g (1 cookie)', 'the amount first', 53, ['1 cookie (53_g)', 53]],
     ['1 portion (113.398 g)', 'an amount with digits', 113.398, ['1 portion (113.4_g)', 113.4]],
     ['3 mg (414 ml)', 'mg are not g', 414, ['3 mg (414_ml)', 414]],
+    ['1 cup (8 fl oz/240 ml)', 'the ml behind a stroke', 240, ['1 cup (240_ml)', 240]],
+    ['1 pack/40 g', 'the g behind a stroke', 40, ['1 pack (40_g)', 40]],
+    ['1 bar (60 g / 2.1 oz)', 'no scraps of a bracket', 60, ['1 bar (60_g)', 60]],
+    ['1 scoop (about 31 g)', 'no word left alone in a bracket', 31, ['1 scoop (31_g)', 31]],
+    ['2 cookies [30 g]', 'the other brackets', 30, ['2 cookies (30_g)', 30]],
+    ['1 bottle (414 ml', 'a bracket left open', 414, ['1 bottle (414_ml)', 414]],
+    ['28 g | 1 oz', 'a loose upright mark', 28, ['1 oz (28_g)', 28]],
     ['12 x 340 ml', 'a pack of 12', 340, null],
     [`1 bar ${'of the best '.repeat(20)}(52 g)`, 'longer than the loader takes', 52, ['52_g', 52]],
   ])('%s: %s', (text, _name, divisor, want) => {
