@@ -14,7 +14,12 @@ import {
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { inBlockWith } from '../../messaging/block-pair';
-import { ROMAN_MESSAGE_CAPABILITIES, checkInHashOf, checkInRefOf, isCheckInDraft } from './roman-message-draft';
+import {
+  ROMAN_MESSAGE_CAPABILITIES,
+  checkInHashOf,
+  checkInRefOf,
+  isCheckInDraft,
+} from './roman-message-draft';
 import { checkInSent } from './private-context.service';
 import {
   COACH_MESSAGE_CAPABILITY,
@@ -30,12 +35,19 @@ import { CapabilityMaterializerRegistry } from './materialisers/capability-mater
 import { WORKOUT_BUILDER_MODEL_DIFF_SOURCE } from './ai-gateway.service';
 import { isMwbLiveCreateCapability } from './mwb-live-create.feature';
 import { computeLockToken } from '../../workout-builder/lock-token.helper';
-import { emptyPlanSnapshot, snapshotFromRevisionJson } from './materialisers/__shared/workout-diff.types';
+import {
+  emptyPlanSnapshot,
+  snapshotFromRevisionJson,
+} from './materialisers/__shared/workout-diff.types';
 import { WeekLimits, subsetLimitBreach } from './workout-builder/subset-bounds';
 import { loadWeekOtherSetsByMuscle, weeklySetsCap } from './workout-builder/week-limits';
 import { planStaysInTenantWhere } from '../../workout-builder/tenant-clients';
 import {
-  CLIENT_PATH_CHANGE, ClientPathChangeMaterializer, notLapsedWhere, pathChangeLapsed, pathChangeNote,
+  CLIENT_PATH_CHANGE,
+  ClientPathChangeMaterializer,
+  notLapsedWhere,
+  pathChangeLapsed,
+  pathChangeNote,
 } from './materialisers/client-path-change.materialiser';
 
 // Human-approval workflow for consequential AI outputs. AiActionDraft
@@ -103,13 +115,23 @@ export function isBlockRefusal(err: unknown): boolean {
  * can add the marker (it strips caller provenance with that source). No payload hash: JSONB reorders keys on the way back.
  */
 export function isWorkoutBuilderModelDraft(capability: string, provenance: unknown): boolean {
-  return isMwbLiveCreateCapability(capability) && Array.isArray(provenance) && provenance.some(
-    (p) => !!p && typeof p === 'object' && (p as { source?: unknown }).source === WORKOUT_BUILDER_MODEL_DIFF_SOURCE,
+  return (
+    isMwbLiveCreateCapability(capability) &&
+    Array.isArray(provenance) &&
+    provenance.some(
+      (p) =>
+        !!p &&
+        typeof p === 'object' &&
+        (p as { source?: unknown }).source === WORKOUT_BUILDER_MODEL_DIFF_SOURCE,
+    )
   );
 }
 
 /** Accepted subset (`c<i>` = diff index i). A reorder lists every ref, so it is kept only when all other ops are kept. */
-export function selectAcceptedOps<T extends { kind: string }>(diff: readonly T[], acceptedChangeIds: readonly string[]): T[] {
+export function selectAcceptedOps<T extends { kind: string }>(
+  diff: readonly T[],
+  acceptedChangeIds: readonly string[],
+): T[] {
   const ok = new Set(acceptedChangeIds);
   const allOthers = diff.every((op, i) => op.kind === 'reorder' || ok.has(`c${i}`));
   return diff.filter((op, i) => ok.has(`c${i}`) && (op.kind !== 'reorder' || allOthers));
@@ -170,7 +192,13 @@ export class AiApprovalService {
     @Optional() private reportAlerts?: ReportAlertService,
   ) {}
 
-  async listPending(scope: { tenantCoachId?: string; subjectUserId?: string; limit?: number; status?: string; readerId?: string }) {
+  async listPending(scope: {
+    tenantCoachId?: string;
+    subjectUserId?: string;
+    limit?: number;
+    status?: string;
+    readerId?: string;
+  }) {
     const limit = Math.min(Math.max(scope.limit ?? 50, 1), 200);
     // Allow filtering by explicit status; fall back to 'pending' when omitted so
     // existing callers that don't pass a status keep their current behaviour.
@@ -213,17 +241,31 @@ export class AiApprovalService {
    * FIX-1234R1: a pending draft is also withheld once the check-in's note, mood, energy or sleep differ from what it was
    * written from (its stored hash); changing them back returns it. Decided rows keep the rule above only.
    */
-  private async unsharedCheckInDrafts<T extends DraftRowForReader>(coachId: string, drafts: T[]): Promise<Set<string>> {
+  private async unsharedCheckInDrafts<T extends DraftRowForReader>(
+    coachId: string,
+    drafts: T[],
+  ): Promise<Set<string>> {
     const bound = drafts.filter((d) => isCheckInDraft(d));
     if (bound.length === 0) return new Set();
-    const clients = [...new Set(bound.flatMap((d) => (d.subject_user_id ? [d.subject_user_id] : [])))];
+    const clients = [
+      ...new Set(bound.flatMap((d) => (d.subject_user_id ? [d.subject_user_id] : []))),
+    ];
     const [rows, shared] = await Promise.all([
       this.prisma.checkIn.findMany({
         where: { id: { in: bound.flatMap((d) => checkInRefOf(d.provenance) ?? []) } },
-        select: { id: true, user_id: true, notes: true, mood: true, energy: true, sleep_hours: true },
+        select: {
+          id: true,
+          user_id: true,
+          notes: true,
+          mood: true,
+          energy: true,
+          sleep_hours: true,
+        },
       }),
       this.consent
-        ? this.consent.grantedScopesByClient(coachId, clients, [ConsentScope.FITNESS_HABITS_PROGRESS])
+        ? this.consent.grantedScopesByClient(coachId, clients, [
+            ConsentScope.FITNESS_HABITS_PROGRESS,
+          ])
         : new Map<string, Set<string>>(),
     ]);
     const now = new Map(rows.map((r) => [r.id, { owner: r.user_id, hash: checkInSent(r).hash }]));
@@ -244,25 +286,54 @@ export class AiApprovalService {
    * COPILOT-BE: the coach's paged queue of pending drafts, oldest first, with the total still waiting. Same scope as
    * listPending (his tenant, his current clients); `after` is the id of the last draft of the previous page.
    */
-  async pageQueue(scope: { tenantCoachId?: string; limit: number; after?: string; readerId?: string }) {
+  async pageQueue(scope: {
+    tenantCoachId?: string;
+    limit: number;
+    after?: string;
+    readerId?: string;
+  }) {
     const coachId = scope.tenantCoachId;
     // #CP-LAPSE: a Copilot change past its wait is gone from the queue and from the total.
     const where: Prisma.AiActionDraftWhereInput = { status: 'pending', AND: [notLapsedWhere()] };
     if (coachId) {
-      const roster = await this.prisma.user.findMany({ where: { coach_id: coachId }, select: { id: true } });
+      const roster = await this.prisma.user.findMany({
+        where: { coach_id: coachId },
+        select: { id: true },
+      });
       where.tenant_coach_id = coachId;
-      where.OR = [{ subject_user_id: null }, { subject_user_id: { in: [coachId, ...roster.map((u) => u.id)] } }];
+      where.OR = [
+        { subject_user_id: null },
+        { subject_user_id: { in: [coachId, ...roster.map((u) => u.id)] } },
+      ];
     }
     const anchor = scope.after
-      ? await this.prisma.aiActionDraft.findFirst({ where: { id: scope.after, ...(coachId ? { tenant_coach_id: coachId } : {}) }, select: { id: true, created_at: true } })
+      ? await this.prisma.aiActionDraft.findFirst({
+          where: { id: scope.after, ...(coachId ? { tenant_coach_id: coachId } : {}) },
+          select: { id: true, created_at: true },
+        })
       : null;
-    if (scope.after && !anchor) throw new BadRequestException({ code: 'INVALID_CURSOR', message: 'Reload the list.' });
+    if (scope.after && !anchor)
+      throw new BadRequestException({ code: 'INVALID_CURSOR', message: 'Reload the list.' });
     const page = anchor
-      ? { AND: [where, { OR: [{ created_at: { gt: anchor.created_at } }, { created_at: anchor.created_at, id: { gt: anchor.id } }] }] }
+      ? {
+          AND: [
+            where,
+            {
+              OR: [
+                { created_at: { gt: anchor.created_at } },
+                { created_at: anchor.created_at, id: { gt: anchor.id } },
+              ],
+            },
+          ],
+        }
       : where;
     const [total, rows] = await Promise.all([
       this.prisma.aiActionDraft.count({ where }),
-      this.prisma.aiActionDraft.findMany({ where: page, orderBy: [{ created_at: 'asc' }, { id: 'asc' }], take: scope.limit + 1 }),
+      this.prisma.aiActionDraft.findMany({
+        where: page,
+        orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+        take: scope.limit + 1,
+      }),
     ]);
     const items = rows.slice(0, scope.limit);
     const next_cursor = rows.length > scope.limit ? items[items.length - 1].id : null;
@@ -283,7 +354,11 @@ export class AiApprovalService {
     const refsOf = (d: T) =>
       Array.isArray(d.provenance)
         ? d.provenance.flatMap((p) =>
-            p && typeof p === 'object' && !Array.isArray(p) && p.source === 'coach_messages' && typeof p.ref === 'string'
+            p &&
+            typeof p === 'object' &&
+            !Array.isArray(p) &&
+            p.source === 'coach_messages' &&
+            typeof p.ref === 'string'
               ? [p.ref]
               : [],
           )
@@ -313,10 +388,9 @@ export class AiApprovalService {
     return withheld.size === 0 ? drafts : drafts.filter((d) => !withheld.has(d.id));
   }
 
-  private async keepOnRoster<T extends { capability: string; subject_user_id: string | null; payload: Prisma.JsonValue }>(
-    coachId: string,
-    drafts: T[],
-  ) {
+  private async keepOnRoster<
+    T extends { capability: string; subject_user_id: string | null; payload: Prisma.JsonValue },
+  >(coachId: string, drafts: T[]) {
     // The tenant was stamped when the draft was made; a client who has since
     // moved to another coach takes their drafts with them (same rule as decide),
     // whether the draft names them as its subject or in its payload.
@@ -329,10 +403,17 @@ export class AiApprovalService {
     const onRoster = new Set(roster.map((u) => u.id));
     // FX-1141 (Sol B2): a message draft for a client in a block with this
     // coach, either way, leaves the queue (no stored words, no approve).
-    const words = (d: T) => ROMAN_MESSAGE_CAPABILITIES.has(d.capability) || d.capability === 'draft.send_notification';
-    const blocked = await inBlockWith(this.prisma, coachId, drafts.filter(words).flatMap(clientsOf));
+    const words = (d: T) =>
+      ROMAN_MESSAGE_CAPABILITIES.has(d.capability) || d.capability === 'draft.send_notification';
+    const blocked = await inBlockWith(
+      this.prisma,
+      coachId,
+      drafts.filter(words).flatMap(clientsOf),
+    );
     return drafts.filter(
-      (d) => clientsOf(d).every((id) => onRoster.has(id)) && !(words(d) && clientsOf(d).some((id) => blocked.has(id))),
+      (d) =>
+        clientsOf(d).every((id) => onRoster.has(id)) &&
+        !(words(d) && clientsOf(d).some((id) => blocked.has(id))),
     );
   }
 
@@ -354,36 +435,73 @@ export class AiApprovalService {
    * Owner 4: the plan is read in the draft's tenant only, so a day of a moved client's program copy is not found.
    */
   private async subsetLimitBreachFor(
-    tenantCoachId: string | null, subjectUserId: string | null, payload: Record<string, unknown>,
-    fullDiff: readonly unknown[], subset: readonly unknown[],
+    tenantCoachId: string | null,
+    subjectUserId: string | null,
+    payload: Record<string, unknown>,
+    fullDiff: readonly unknown[],
+    subset: readonly unknown[],
   ): Promise<string | null> {
     const planId = typeof payload.target_plan_id === 'string' ? payload.target_plan_id : null;
     if (!planId) return subsetLimitBreach(emptyPlanSnapshot(), fullDiff, subset, null);
-    const inTenant = tenantCoachId ? { coach_id: tenantCoachId, AND: [planStaysInTenantWhere(tenantCoachId)] } : {};
+    const inTenant = tenantCoachId
+      ? { coach_id: tenantCoachId, AND: [planStaysInTenantWhere(tenantCoachId)] }
+      : {};
     const plan = await this.prisma.workoutPlan.findUnique({
-      where: { id: planId, ...inTenant }, select: { id: true, coach_id: true, head_revision_id: true, program_id: true, week_index: true },
+      where: { id: planId, ...inTenant },
+      select: {
+        id: true,
+        coach_id: true,
+        head_revision_id: true,
+        program_id: true,
+        week_index: true,
+      },
     });
     const head = plan?.head_revision_id
-      ? await this.prisma.workoutPlanRevision.findUnique({ where: { id: plan.head_revision_id }, select: { exercises_json: true, plan_meta_json: true } })
+      ? await this.prisma.workoutPlanRevision.findUnique({
+          where: { id: plan.head_revision_id },
+          select: { exercises_json: true, plan_meta_json: true },
+        })
       : null;
     if (!plan || !head) {
-      throw new ConflictException({ code: 'REVISION_STALE', message: 'This workout changed on another screen. Reload it and ask again.' });
+      throw new ConflictException({
+        code: 'REVISION_STALE',
+        message: 'This workout changed on another screen. Reload it and ask again.',
+      });
     }
     let week: WeekLimits | null = null;
     if (plan.program_id && plan.week_index != null) {
       const profile = subjectUserId
-        ? await this.prisma.userProfile.findUnique({ where: { user_id: subjectUserId }, select: { workout_experience: true } })
+        ? await this.prisma.userProfile.findUnique({
+            where: { user_id: subjectUserId },
+            select: { workout_experience: true },
+          })
         : null;
       week = {
-        otherSetsByMuscle: await loadWeekOtherSetsByMuscle(this.prisma, { planId: plan.id, coachId: plan.coach_id, programId: plan.program_id, weekIndex: plan.week_index }),
+        otherSetsByMuscle: await loadWeekOtherSetsByMuscle(this.prisma, {
+          planId: plan.id,
+          coachId: plan.coach_id,
+          programId: plan.program_id,
+          weekIndex: plan.week_index,
+        }),
         cap: weeklySetsCap(profile ? { experience: profile.workout_experience } : null),
       };
     }
-    return subsetLimitBreach(snapshotFromRevisionJson(head.exercises_json, head.plan_meta_json), fullDiff, subset, week);
+    return subsetLimitBreach(
+      snapshotFromRevisionJson(head.exercises_json, head.plan_meta_json),
+      fullDiff,
+      subset,
+      week,
+    );
   }
 
   private async tenantCoachMayDecideOwnDraft(
-    draft: { capability: string; payload: unknown; rationale: string | null; tenant_coach_id: string | null; provenance?: unknown },
+    draft: {
+      capability: string;
+      payload: unknown;
+      rationale: string | null;
+      tenant_coach_id: string | null;
+      provenance?: unknown;
+    },
     decider: { id: string; role: string },
   ): Promise<boolean> {
     if (decider.role !== 'coach' || draft.tenant_coach_id !== decider.id) return false;
@@ -396,14 +514,24 @@ export class AiApprovalService {
   }
 
   /** The decider is the coach of the draft's tenant and the client is on his roster now. */
-  private async isCurrentCoach(draft: { tenant_coach_id: string | null; subject_user_id: string | null }, decider: { id: string; role: string }) {
-    if (decider.role !== 'coach' || draft.tenant_coach_id !== decider.id || !draft.subject_user_id) return false;
-    const subject = await this.prisma.user.findUnique({ where: { id: draft.subject_user_id }, select: { coach_id: true } });
+  private async isCurrentCoach(
+    draft: { tenant_coach_id: string | null; subject_user_id: string | null },
+    decider: { id: string; role: string },
+  ) {
+    if (decider.role !== 'coach' || draft.tenant_coach_id !== decider.id || !draft.subject_user_id)
+      return false;
+    const subject = await this.prisma.user.findUnique({
+      where: { id: draft.subject_user_id },
+      select: { coach_id: true },
+    });
     return subject?.coach_id === decider.id;
   }
 
   /** decide's access checks, shared with Report: tenant, roster, every client the payload names, the requester rule. */
-  private async assertMayDecide(draft: AiActionDraft, decider: { id: string; role: string }): Promise<void> {
+  private async assertMayDecide(
+    draft: AiActionDraft,
+    decider: { id: string; role: string },
+  ): Promise<void> {
     // Tenant boundary: coaches can only decide drafts inside their own
     // tenant, for their own clients. Owners can decide any draft. Other
     // roles are rejected. B-AIB1-125: a draft with no tenant is no coach's
@@ -468,7 +596,11 @@ export class AiApprovalService {
     if (!draft) throw new NotFoundException('AI draft not found');
     // COPILOT-BE: a client's Copilot change is invisible to every coach but the client's current one: 404, as for an
     // unknown id (the roster checks below still run).
-    if (draft.capability === CLIENT_PATH_CHANGE && input.decider.role !== 'owner' && !(await this.isCurrentCoach(draft, input.decider))) {
+    if (
+      draft.capability === CLIENT_PATH_CHANGE &&
+      input.decider.role !== 'owner' &&
+      !(await this.isCurrentCoach(draft, input.decider))
+    ) {
       throw new NotFoundException('AI draft not found');
     }
     // FR-1205 (LS-1205 B4): a draft whose source author is in a block with the
@@ -485,7 +617,10 @@ export class AiApprovalService {
     await this.assertMayDecide(draft, input.decider);
 
     // CHECKIN-DRAFT-BE: after the tenant and roster checks, which keep today's 403s. An owner decides as today.
-    if (input.decider.role !== 'owner' && (await this.unsharedCheckInDrafts(input.decider.id, [draft])).size > 0) {
+    if (
+      input.decider.role !== 'owner' &&
+      (await this.unsharedCheckInDrafts(input.decider.id, [draft])).size > 0
+    ) {
       throw new NotFoundException('AI draft not found');
     }
     // CHECKIN-DRAFT-BE: a reply to a client's check-in reaches them only on the Send of the coach who holds them.
@@ -495,8 +630,14 @@ export class AiApprovalService {
 
     // #CP-LAPSE: a Copilot change the coach did not decide in time expires (the client sees "expired"); nothing applies.
     if (pathChangeLapsed(draft)) {
-      await this.prisma.aiActionDraft.updateMany({ where: { id: draft.id, status: 'pending', materialised_at: null }, data: { status: 'expired' } });
-      throw new ConflictException({ code: 'COPILOT_SUGGESTION_EXPIRED', message: 'This suggestion has expired.' });
+      await this.prisma.aiActionDraft.updateMany({
+        where: { id: draft.id, status: 'pending', materialised_at: null },
+        data: { status: 'expired' },
+      });
+      throw new ConflictException({
+        code: 'COPILOT_SUGGESTION_EXPIRED',
+        message: 'This suggestion has expired.',
+      });
     }
 
     const status = input.decision;
@@ -504,11 +645,20 @@ export class AiApprovalService {
     // CHECKIN-DRAFT-BE: Roman's reply to one check-in may carry the coach's edit on approval; no other draft gains this.
     const edited = input.editedPayload !== undefined;
     const editableCheckIn = isCheckInDraft(draft);
-    const note = draft.capability === CLIENT_PATH_CHANGE
-      ? pathChangeNote(input.note)
-      : edited && editableCheckIn ? COACH_EDIT_NOTE : input.note ?? null;
-    if (edited && ((draft.capability !== CLIENT_PATH_CHANGE && !editableCheckIn) || status !== 'approved')) {
-      throw new BadRequestException({ code: 'PAYLOAD_EDIT_UNSUPPORTED', message: 'This draft cannot be edited.' });
+    const note =
+      draft.capability === CLIENT_PATH_CHANGE
+        ? pathChangeNote(input.note)
+        : edited && editableCheckIn
+          ? COACH_EDIT_NOTE
+          : (input.note ?? null);
+    if (
+      edited &&
+      ((draft.capability !== CLIENT_PATH_CHANGE && !editableCheckIn) || status !== 'approved')
+    ) {
+      throw new BadRequestException({
+        code: 'PAYLOAD_EDIT_UNSUPPORTED',
+        message: 'This draft cannot be edited.',
+      });
     }
 
     // B-AIB2-126 — subset approval: materialise only the accepted ops (the
@@ -517,13 +667,20 @@ export class AiApprovalService {
     let appliedPayload: Prisma.JsonObject | undefined;
     if (status === 'approved' && input.acceptedChangeIds) {
       const payload = draft.payload as { diff?: unknown } | null;
-      if (!isMwbLiveCreateCapability(draft.capability) || !payload || !Array.isArray(payload.diff)) {
+      if (
+        !isMwbLiveCreateCapability(draft.capability) ||
+        !payload ||
+        !Array.isArray(payload.diff)
+      ) {
         throw new BadRequestException({
           code: 'ACCEPTED_CHANGES_UNSUPPORTED',
           message: 'This draft cannot be applied in part.',
         });
       }
-      const subset = selectAcceptedOps(payload.diff as Array<{ kind: string } & Prisma.JsonObject>, input.acceptedChangeIds);
+      const subset = selectAcceptedOps(
+        payload.diff as Array<{ kind: string } & Prisma.JsonObject>,
+        input.acceptedChangeIds,
+      );
       if (subset.length === 0) {
         throw new BadRequestException({
           code: 'NO_CHANGES_ACCEPTED',
@@ -533,7 +690,13 @@ export class AiApprovalService {
       // B-815-1: a partial selection is re-checked against the training ceilings the full proposal was validated
       // against (sets per muscle per workout and per program week, exercises per workout). Refused = draft stays pending.
       if (subset.length < payload.diff.length) {
-        const breach = await this.subsetLimitBreachFor(draft.tenant_coach_id, draft.subject_user_id, payload as Record<string, unknown>, payload.diff, subset);
+        const breach = await this.subsetLimitBreachFor(
+          draft.tenant_coach_id,
+          draft.subject_user_id,
+          payload as Record<string, unknown>,
+          payload.diff,
+          subset,
+        );
         if (breach) {
           throw new UnprocessableEntityException({
             code: 'SELECTION_OVER_LIMITS',
@@ -548,14 +711,21 @@ export class AiApprovalService {
     if (edited && editableCheckIn) {
       const editor = this.materialisers?.resolve(draft.capability);
       if (!(editor instanceof CoachMessageMaterializer)) {
-        throw new BadRequestException({ code: 'PAYLOAD_EDIT_UNSUPPORTED', message: 'This draft cannot be edited.' });
+        throw new BadRequestException({
+          code: 'PAYLOAD_EDIT_UNSUPPORTED',
+          message: 'This draft cannot be edited.',
+        });
       }
       const parsed = parseCoachMessageEdit(input.editedPayload);
       if (!parsed.success) {
         throw new BadRequestException({
           error: 'AI_DRAFT_PAYLOAD_INVALID',
           capability: draft.capability,
-          issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message, code: i.code })),
+          issues: parsed.error.issues.map((i) => ({
+            path: i.path.join('.'),
+            message: i.message,
+            code: i.code,
+          })),
         });
       }
       sendEdited = () => editor.materializeEdited(draft, parsed.data.body);
@@ -563,7 +733,10 @@ export class AiApprovalService {
       // The coach's Edit: his one field on a baseline refreshed to the live plan, re-checked (owner, consent, bounds).
       const editor = this.materialisers?.resolve(draft.capability);
       if (!(editor instanceof ClientPathChangeMaterializer)) {
-        throw new BadRequestException({ code: 'PAYLOAD_EDIT_UNSUPPORTED', message: 'This draft cannot be edited.' });
+        throw new BadRequestException({
+          code: 'PAYLOAD_EDIT_UNSUPPORTED',
+          message: 'This draft cannot be edited.',
+        });
       }
       appliedPayload = { ...(await editor.edit(draft, input.editedPayload)) };
       toMaterialise = { ...draft, payload: appliedPayload };
@@ -584,7 +757,9 @@ export class AiApprovalService {
       const materialiser = this.materialisers.resolve(draft.capability);
       if (materialiser) {
         try {
-          const result = await (sendEdited ? sendEdited() : materialiser.materialize(toMaterialise));
+          const result = await (sendEdited
+            ? sendEdited()
+            : materialiser.materialize(toMaterialise));
           materialisationRef = result.ref ?? null;
           if (result.status === 'racing') {
             // P1-1: a concurrent approver holds the materialisation claim
@@ -609,7 +784,10 @@ export class AiApprovalService {
         } catch (err) {
           // COPILOT-BE: a Copilot change's expected refusals (consent off 403, not his client 404, bad change and the
           // calorie floor / hold 400s, plan changed 409) reach the phone as they are; nothing was applied.
-          const refusal = draft.capability === CLIENT_PATH_CHANGE && err instanceof HttpException && err.getStatus() < 500;
+          const refusal =
+            draft.capability === CLIENT_PATH_CHANGE &&
+            err instanceof HttpException &&
+            err.getStatus() < 500;
           // FR-1141R4 (Opus C-2): so does a send a block refused (403, as it is), for every capability.
           if (err instanceof ConflictException || refusal || isBlockRefusal(err)) {
             // Don't audit-log the race state as a materialisation failure
@@ -763,8 +941,7 @@ export class AiApprovalService {
       throw new ConflictException({
         error: 'AI_DRAFT_ALREADY_DECIDED',
         capability: draft.capability,
-        reason:
-          'Draft was decided by another approver before this request landed.',
+        reason: 'Draft was decided by another approver before this request landed.',
       });
     }
     const updated = await this.prisma.aiActionDraft.findUnique({
@@ -796,23 +973,39 @@ export class AiApprovalService {
     });
 
     // B-AIB2-126 — the AI workout builder adopts the new head at once (plan section 3): plan id, head revision, fresh lock token.
-    if (status === 'approved' && materialisationRef && isWorkoutBuilderModelDraft(draft.capability, draft.provenance)) {
+    if (
+      status === 'approved' &&
+      materialisationRef &&
+      isWorkoutBuilderModelDraft(draft.capability, draft.provenance)
+    ) {
       return { ...updated, materialised_ref: await this.workoutBuilderRef(materialisationRef) };
     }
     return updated;
   }
 
-  private async workoutBuilderRef(planId: string): Promise<{ plan_id: string; revision_index: number; lock_token?: string }> {
-    const plan = await this.prisma.workoutPlan.findUnique({ where: { id: planId }, select: { version: true, head_revision_id: true } });
+  private async workoutBuilderRef(
+    planId: string,
+  ): Promise<{ plan_id: string; revision_index: number; lock_token?: string }> {
+    const plan = await this.prisma.workoutPlan.findUnique({
+      where: { id: planId },
+      select: { version: true, head_revision_id: true },
+    });
     const headId = plan?.head_revision_id;
-    const head = headId ? await this.prisma.workoutPlanRevision.findUnique({ where: { id: headId }, select: { revision_index: true } }) : null;
+    const head = headId
+      ? await this.prisma.workoutPlanRevision.findUnique({
+          where: { id: headId },
+          select: { revision_index: true },
+        })
+      : null;
     const ref = { plan_id: planId, revision_index: head?.revision_index ?? 0 };
     if (!plan || !headId) return ref;
     try {
       return { ...ref, lock_token: computeLockToken(planId, plan.version, headId) };
     } catch (err) {
       // No autosave secret: the builder re-reads the plan instead of adopting the token.
-      this.logger.warn(`workout builder lock token unavailable: ${err instanceof Error ? err.name : 'unknown'}`);
+      this.logger.warn(
+        `workout builder lock token unavailable: ${err instanceof Error ? err.name : 'unknown'}`,
+      );
       return ref;
     }
   }
@@ -822,10 +1015,17 @@ export class AiApprovalService {
    * Whatever this coach cannot see or decide, or that is no longer pending, is 404 as an unknown id. Nothing is sent
    * and the draft stays pending.
    */
-  async reportDraft(input: ReportDraftInput): Promise<{ reportId: string; status: 'received' | 'already_reported' }> {
+  async reportDraft(
+    input: ReportDraftInput,
+  ): Promise<{ reportId: string; status: 'received' | 'already_reported' }> {
     const gone = () => new NotFoundException('AI draft not found');
     const draft = await this.prisma.aiActionDraft.findUnique({ where: { id: input.draftId } });
-    if (!draft || draft.status !== 'pending' || draft.capability !== COACH_MESSAGE_CAPABILITY || input.reporter.role !== 'coach') {
+    if (
+      !draft ||
+      draft.status !== 'pending' ||
+      draft.capability !== COACH_MESSAGE_CAPABILITY ||
+      input.reporter.role !== 'coach'
+    ) {
       throw gone();
     }
     try {
@@ -834,7 +1034,8 @@ export class AiApprovalService {
       if (err instanceof ForbiddenException) throw gone();
       throw err;
     }
-    if ((await this.readableBy(input.reporter.id, input.reporter.id, [draft])).length === 0) throw gone();
+    if ((await this.readableBy(input.reporter.id, input.reporter.id, [draft])).length === 0)
+      throw gone();
 
     // The row lock makes "already reported" true under concurrent taps, and a decided draft stops here too.
     const status = await this.prisma.$transaction(async (tx) => {
