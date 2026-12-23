@@ -35,6 +35,8 @@ import { WorkoutBuilderAutosaveService } from './workout-builder-autosave.servic
 import { MwbAutosaveUndoFeatureGuard } from './workout-builder-autosave-feature.guard';
 import { WorkoutBuilderRevisionPruneCron } from './workout-builder-revision-prune.cron';
 import { ProgramDeliveryService } from './program-delivery.service';
+import { PlannedWorkoutsController } from './planned-workouts.controller';
+import { PlannedWorkoutsService } from './planned-workouts.service';
 import { ProgramLibraryService } from './program-library.service';
 import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-library.controller';
 
@@ -66,6 +68,7 @@ import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-
     // MwbAutosaveUndoFeatureGuard 404s the handlers while the flag is off.
     WorkoutBuilderAutosaveController,
     ProgramLibraryController,
+    PlannedWorkoutsController,
   ],
   providers: [
     WorkoutBuilderService,
@@ -81,6 +84,7 @@ import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-
     ProgramDeliveryService,
     ProgramLibraryService,
     ProgramLibraryFeatureGuard,
+    PlannedWorkoutsService,
   ],
   exports: [WorkoutBuilderService, WorkoutBuilderAutosaveService, ProgramDeliveryService],
 })
