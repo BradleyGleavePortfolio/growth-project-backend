@@ -219,7 +219,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     ['the first save of that person', false],
     ['a change of the row', true],
   ])(
-    '%s is held open for longer than two seconds by another request: the tap waits for it and the choice is saved',
+    '%s is held open for six seconds by another request: the tap waits for it and the choice is saved',
     async (_name, withRow) => {
       const id = await person(withRow);
       let saved: () => void = () => undefined;
@@ -235,7 +235,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
             await tx.notificationPreferences.create({ data: { user_id: id, message_push: false } });
           }
           saved();
-          await wait(3_000);
+          await wait(6_000);
         },
         { timeout: 20_000 },
       );
@@ -243,7 +243,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
       const answer = await tap(id);
       await other;
       expect(answer).toMatchObject({ status: 200, calm: true });
-      expect(answer.ms).toBeGreaterThan(2_500);
+      expect(answer.ms).toBeGreaterThan(5_500);
       expect(await stored(id)).toEqual({ rows: 1, audits: 1 });
       const row = await prisma.notificationPreferences.findUnique({ where: { user_id: id } });
       expect(row).toMatchObject({ digest_email: false, message_push: false });

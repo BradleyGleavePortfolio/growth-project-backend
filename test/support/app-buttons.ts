@@ -10,7 +10,7 @@ export const LISTING: Record<Shown, string> = {
   ios: 'https://apps.apple.com/us/app/the-growth-project/id6765847915',
   android: 'https://play.google.com/store/apps/details?id=com.growthproject.app',
 };
-/** Stands above the pay button, and with the button to the app on an Android phone, while Google Play has no listing. */
+/** Stands above every way to pay, and with the button to the app on an Android phone, while Google Play has no listing. */
 export const IPHONE_ONLY = 'TGP Fitness is on iPhone for now.';
 
 /** [device, what its browser says, the buttons it gets in order once both apps have a listing] */

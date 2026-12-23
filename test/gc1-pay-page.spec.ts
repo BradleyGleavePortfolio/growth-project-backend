@@ -265,32 +265,30 @@ describe('GC-1 pay page GET /p/:token', () => {
     expect((await get(`/p/${A}?resume=gc_1`)).status).toBe(200);
   });
 
-  // STORE-LINKS-2-BE: v1 is on iPhone only, and a person reads that before paying.
-  describe('the line above the pay button', () => {
+  // STORE-LINKS-2-BE: v1 is on iPhone only, and a person reads that before paying, with Apple Pay too.
+  describe('the line above every way to pay', () => {
     const PLANS: Array<[string, Record<string, unknown>, string]> = [
       ['a renewing plan', {}, 'Subscribe for $149.00 a month'],
       ['a single payment', { billing_type: 'one_time', interval: null }, 'Pay $149.00'],
       ['a free trial', { trial_days: 7 }, PAY_PAGE_COPY.startTrial],
     ];
-    /** What stands between the card fields and the pay button. */
-    const abovePay = (html: string) =>
-      /<div id="card"><\/div>(.*?)<button id="go" type="submit">([^<]*)<\/button>/s
+    const NO_MESSAGE = '<p id="msg" class="msg" role="alert"></p>';
+    /** What stands between the email and Apple Pay, between the card fields and the pay button, and on that button. */
+    const payForm = (html: string) =>
+      /<button id="ce"[^>]*>[^<]*<\/button><\/p>(.*?)<div id="express"><\/div>.*<div id="card"><\/div>(.*?)<button id="go" type="submit">([^<]*)<\/button>/s
         .exec(html)
         ?.slice(1)
         .map((part) => part.trim());
 
     it.each(PLANS)(
-      '%s: there for everybody while there is no Android app',
+      '%s: there for everybody, above Apple Pay and once, while there is no Android app',
       async (_n, over, cta) => {
         rows[A] = pkg(A, over);
         for (const [, setting] of NO_ANDROID_APP)
           for (const [, userAgent] of DEVICES) {
             env.PLAY_STORE_URL = setting;
             const { body } = await get(`/p/${A}`, userAgent ? { 'user-agent': userAgent } : {});
-            expect(abovePay(body)).toEqual([
-              `<p class="note">${IPHONE_ONLY}</p><p id="msg" class="msg" role="alert"></p>`,
-              cta,
-            ]);
+            expect(payForm(body)).toEqual([`<p class="note">${IPHONE_ONLY}</p>`, NO_MESSAGE, cta]);
             expect(body.split(IPHONE_ONLY)).toHaveLength(2);
           }
       },
@@ -301,7 +299,7 @@ describe('GC-1 pay page GET /p/:token', () => {
       env.PLAY_STORE_URL = LISTING.android;
       for (const [, userAgent] of DEVICES) {
         const { body } = await get(`/p/${A}`, userAgent ? { 'user-agent': userAgent } : {});
-        expect(abovePay(body)).toEqual(['<p id="msg" class="msg" role="alert"></p>', cta]);
+        expect(payForm(body)).toEqual(['', NO_MESSAGE, cta]);
         expect(body).not.toContain('for now');
       }
     });
