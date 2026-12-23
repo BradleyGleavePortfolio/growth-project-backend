@@ -31,10 +31,11 @@ const PURCHASE = {
 function makePrisma(state: { purchases: any[] }) {
   return {
     clientPurchase: {
-      findFirst: jest.fn(async ({ where }: any) =>
-        state.purchases.find(
-          (p) => p.stripe_checkout_session_id === where.stripe_checkout_session_id,
-        ) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) =>
+          state.purchases.find(
+            (p) => p.stripe_checkout_session_id === where.stripe_checkout_session_id,
+          ) ?? null,
       ),
     },
   };
@@ -211,8 +212,12 @@ describe('ThankYouService (PR-15A A3)', () => {
   // PUBLIC-WEB (op164): the receipt card uses the 16 px card radius.
   it('the receipt card uses 16 px corners', () => {
     const html = renderThankYouPage({
-      packageName: 'P', amountFormatted: '$1.00', isRecurring: false, nextChargeAt: null,
-      unlocked: [], upcoming: [],
+      packageName: 'P',
+      amountFormatted: '$1.00',
+      isRecurring: false,
+      nextChargeAt: null,
+      unlocked: [],
+      upcoming: [],
     });
     expect(html).toMatch(/\.card \{[^}]*border-radius: 16px;/);
     expect(html).not.toContain('border-radius: 18px');

@@ -28,16 +28,13 @@ function makePrisma(state: State) {
       state.purchases.find(
         (p) =>
           p.id === where.id &&
-          (where.client_user_id == null ||
-            p.client_user_id === where.client_user_id),
+          (where.client_user_id == null || p.client_user_id === where.client_user_id),
       ) ?? null
     );
   });
   const findManyDrops = jest.fn(async ({ where, select, take }: any) => {
     const allowedStatuses: string[] | undefined = where.status?.in;
-    let rows = state.drops.filter(
-      (d) => d.client_purchase_id === where.client_purchase_id,
-    );
+    let rows = state.drops.filter((d) => d.client_purchase_id === where.client_purchase_id);
     if (allowedStatuses) {
       rows = rows.filter((d) => allowedStatuses.includes(d.status));
     }
@@ -174,9 +171,7 @@ describe('CheckoutService.listDropsForBuyer (PR-15A A1)', () => {
     const state = baseState();
     state.drops = [mkDrop('d_foreign', FOREIGN_PURCHASE, 'fired')];
     const { svc } = makeService(state);
-    await expect(svc.listDropsForBuyer(BUYER, FOREIGN_PURCHASE)).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(svc.listDropsForBuyer(BUYER, FOREIGN_PURCHASE)).rejects.toThrow(NotFoundException);
   });
 
   it('unknown purchaseId returns 404', async () => {
