@@ -186,7 +186,7 @@ it('the version text changes with every field of an exercise and with the note, 
   expect(base).toMatch(/^[0-9a-f]{64}$/);
   const words = { exercise_external_id: 'back-squat', unit: 'seconds', superset_group_id: 'g' };
   const counts = {
-    order: 9,
+    order: 0,
     sets: 4,
     reps_or_duration_seconds: 11,
     weight_lbs: 5,
