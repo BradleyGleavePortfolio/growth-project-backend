@@ -40,12 +40,13 @@ let redis;
 async function callVendor() {
   const headers = { apikey: made('fetch-key'), authorization: `Bearer ${made('fetch-token')}` };
   const body = made('fetch-body');
-  await fetch(`${vendor}/fetch?token=${made('fetch-query')}`, { method: 'POST', headers, body });
+  const place = `/fetch/${made('path')}%40example.test`;
+  await fetch(`${vendor}${place}?token=${made('fetch-query')}`, { method: 'POST', headers, body });
 }
 class ProbeController {
   async ok() {
     await callVendor();
-    await axios.post(`${vendor}/axios?key=${made('axios-query')}`, made('axios-body'), {
+    await axios.post(`${vendor}/axios/${made('hook')}-7?x=${made('query')}`, made('axios-body'), {
       headers: { 'X-API-KEY': made('axios-key') },
     });
     const options = { auth: { persistSession: false } };
@@ -116,7 +117,7 @@ async function main() {
   };
   const seen = [];
   const outside = http.createServer((req, res) => {
-    seen.push(req.url.split('?')[0]);
+    seen.push(req.url.split(/[?]|.made-up/)[0]);
     req.resume().on('end', () => res.writeHead(200, json).end(JSON.stringify(answer)));
   });
   const listen = (server) =>

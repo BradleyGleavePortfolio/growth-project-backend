@@ -73,8 +73,8 @@ describe('what a real server sends to the reporter', () => {
     const told = spans.map(([op, text]) => `${op} ${text?.replace(/:\d+\//, '/')}`);
     expect(told).toEqual(
       expect.arrayContaining([
-        'http.client POST http://127.0.0.1/fetch',
-        'http.client POST http://127.0.0.1/axios',
+        'http.client POST http://127.0.0.1/fetch/:id',
+        'http.client POST http://127.0.0.1/axios/:id',
         'http.client GET http://127.0.0.1/auth/v1/user',
         'gen_ai.chat chat model-x',
         'db.redis redis-get',
@@ -136,6 +136,7 @@ const SPAN = {
 };
 /** Facts beside the trace: the name of a caller's trace stays, a field of its own does not. */
 const FACTS = { transaction: 'Home', ...{ brand_new: VALUE } };
+const PERSON = `/people/${VALUE}%40example.test`;
 const PLACES: Array<[string, Partial<Event>]> = [
   ['request.headers', { request: { headers: HEADERS } }],
   ['request.cookies', { request: { cookies: { a: VALUE } } }],
@@ -149,6 +150,11 @@ const PLACES: Array<[string, Partial<Event>]> = [
     { contexts: { trace: { ...TRACE, data: ATTRIBUTES, links: LINKS } } },
   ],
   ['the attributes of a span', { spans: [{ ...SPAN, data: ATTRIBUTES, links: LINKS }] }],
+  ['the path of an outgoing call', { spans: [{ ...SPAN, data: { 'url.path': PERSON } }] }],
+  [
+    'the text of an outgoing call',
+    { spans: [{ ...SPAN, description: `GET https://v.test${PERSON}`, data: {} }] },
+  ],
   ['the notes of the SDK', { sdkProcessingMetadata: { normalizedRequest: { headers: HEADERS } } }],
   ['the facts beside the trace', { sdkProcessingMetadata: { dynamicSamplingContext: FACTS } }],
   ['the response', { contexts: { response: { status_code: 200, headers: HEADERS } } }],
@@ -168,6 +174,18 @@ describe('one made-up value in every place of an event', () => {
     const out = await options.beforeSendTransaction?.(event, {});
     expect(out?.type).toBe('transaction');
     expect(JSON.stringify(out)).not.toContain(VALUE);
+  });
+
+  it('an outgoing address keeps its host and its plain words', async () => {
+    const url = `https://v.test:8443/v1/pay_items/${VALUE}-1/files/x.json/Ab?token=${VALUE}`;
+    const event: SentryTransactionEvent = { type: 'transaction', transaction: `GET ${url}` };
+    event.spans = [{ ...SPAN, description: `GET ${url}`, data: { 'url.full': url } }];
+    const out = await options.beforeSendTransaction?.(event, {});
+    const kept = 'https://v.test:8443/v1/pay_items/:id/files/x.json/:id';
+    expect(out?.transaction).toBe(`GET ${kept}`);
+    expect(out).toMatchObject({
+      spans: [{ description: `GET ${kept}`, data: { 'url.full': kept } }],
+    });
   });
 
   it.each(PLACES)('an error report leaves out %s', async (_place, part) => {
