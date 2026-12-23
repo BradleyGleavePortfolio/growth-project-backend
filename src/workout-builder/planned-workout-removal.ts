@@ -146,7 +146,7 @@ export const isStillThePlan = (day: KeptExercises, plan: { version: number } | n
   plan !== null && day.version === plan.version;
 
 const rowsThatStood = (stored: Prisma.JsonValue) =>
-  parseAssignmentRows(stored).map(({ notes: _n, alternative_external_ids: _a, ...row }) => row);
+  parseAssignmentRows(stored).map((row) => row);
 
 /** The numbers a removal answered when the same request (key and target) ran before. */
 export async function findTakenOff(

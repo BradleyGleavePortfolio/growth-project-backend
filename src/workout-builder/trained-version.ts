@@ -48,7 +48,7 @@ export async function keepTrainedVersion(
     if (!(await db.clientWorkoutAssignment.findFirst({ where, select: { id: true } }))) return;
     await db.$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
-      await tx.$queryRaw`SELECT "id" FROM "ClientWorkoutAssignment" WHERE "id" = ${assignmentId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "ClientWorkoutAssignment" WHERE "id" = ${assignmentId}`;
       const { client_note: note, snapshot } = await tx.clientWorkoutAssignment.findUniqueOrThrow({
         where: { id: assignmentId },
         select: {

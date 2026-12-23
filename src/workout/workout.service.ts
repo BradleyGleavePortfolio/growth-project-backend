@@ -385,7 +385,6 @@ export class WorkoutService {
         include: { exercises: true },
       });
     });
-    await this.keepTrainedDays(userId, updated?.exercises);
     return updated;
   }
 
