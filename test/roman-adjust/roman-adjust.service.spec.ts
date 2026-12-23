@@ -67,24 +67,74 @@ function world() {
   let seq = 0;
   const id = (p: string) => `${p}-${String(++seq).padStart(4, '0')}-0000-0000-000000000000`;
   const users: Row[] = [
-    { id: MAYA, name: 'Maya Chen', coach_id: COACH, role: 'student', deleted_at: null, notification_prefs: { timezone: 'America/Los_Angeles' } },
-    { id: OMAR, name: 'Omar Haddad', coach_id: COACH, role: 'student', deleted_at: null, notification_prefs: { timezone: 'America/Los_Angeles' } },
+    {
+      id: MAYA,
+      name: 'Maya Chen',
+      coach_id: COACH,
+      role: 'student',
+      deleted_at: null,
+      notification_prefs: { timezone: 'America/Los_Angeles' },
+    },
+    {
+      id: OMAR,
+      name: 'Omar Haddad',
+      coach_id: COACH,
+      role: 'student',
+      deleted_at: null,
+      notification_prefs: { timezone: 'America/Los_Angeles' },
+    },
   ];
   const assignments: Row[] = [
     // Tomorrow's workout for each client.
-    { id: 'asg-maya', client_id: MAYA, workout_plan_id: 'plan-1', scheduled_for: new Date('2026-10-03T16:00:00Z'), started_at: null, completed_at: null, post_rpe: null },
-    { id: 'asg-omar', client_id: OMAR, workout_plan_id: 'plan-1', scheduled_for: new Date('2026-10-03T16:00:00Z'), started_at: null, completed_at: null, post_rpe: null },
+    {
+      id: 'asg-maya',
+      client_id: MAYA,
+      workout_plan_id: 'plan-1',
+      scheduled_for: new Date('2026-10-03T16:00:00Z'),
+      started_at: null,
+      completed_at: null,
+      post_rpe: null,
+    },
+    {
+      id: 'asg-omar',
+      client_id: OMAR,
+      workout_plan_id: 'plan-1',
+      scheduled_for: new Date('2026-10-03T16:00:00Z'),
+      started_at: null,
+      completed_at: null,
+      post_rpe: null,
+    },
   ];
   const snapshots: Row[] = [
-    { assignment_id: 'asg-maya', plan_name: 'Lower Body A', exercises_json: exercises([5, 4, 3, 3, 3]) },
-    { assignment_id: 'asg-omar', plan_name: 'Lower Body A', exercises_json: exercises([5, 4, 3, 3, 3]) },
+    {
+      assignment_id: 'asg-maya',
+      plan_name: 'Lower Body A',
+      exercises_json: exercises([5, 4, 3, 3, 3]),
+    },
+    {
+      assignment_id: 'asg-omar',
+      plan_name: 'Lower Body A',
+      exercises_json: exercises([5, 4, 3, 3, 3]),
+    },
   ];
   const samples: Row[] = [];
   for (const uid of [MAYA, OMAR]) {
     for (let d = 0; d < 30; d += 1) {
       const at = new Date(Date.UTC(2026, 9, 2 - d, 15));
-      samples.push({ user_id: uid, metric: 'HRV_MS', value: d < 3 ? 46 : 60, start_at: at, end_at: at });
-      samples.push({ user_id: uid, metric: 'RESTING_HEART_RATE_BPM', value: d < 3 ? 61 : 55, start_at: at, end_at: at });
+      samples.push({
+        user_id: uid,
+        metric: 'HRV_MS',
+        value: d < 3 ? 46 : 60,
+        start_at: at,
+        end_at: at,
+      });
+      samples.push({
+        user_id: uid,
+        metric: 'RESTING_HEART_RATE_BPM',
+        value: d < 3 ? 61 : 55,
+        start_at: at,
+        end_at: at,
+      });
     }
   }
   const proposals: Row[] = [];
@@ -99,22 +149,37 @@ function world() {
   const txHolder: { db: unknown } = { db: null };
   const prisma = {
     user: {
-      findMany: jest.fn(async ({ where }: { where: Row }) => users.filter((u) => matches(u, where))),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => users.find((u) => u.id === where.id) ?? null),
+      findMany: jest.fn(async ({ where }: { where: Row }) =>
+        users.filter((u) => matches(u, where)),
+      ),
+      findUnique: jest.fn(
+        async ({ where }: { where: { id: string } }) =>
+          users.find((u) => u.id === where.id) ?? null,
+      ),
     },
     clientWorkoutAssignment: {
       findMany: jest.fn(async ({ where }: { where: Row }) =>
-        assignments.filter((a) => matches(a, where)).sort((x, y) => (x.scheduled_for as Date).getTime() - (y.scheduled_for as Date).getTime()),
+        assignments
+          .filter((a) => matches(a, where))
+          .sort(
+            (x, y) => (x.scheduled_for as Date).getTime() - (y.scheduled_for as Date).getTime(),
+          ),
       ),
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
         const a = assignments.find((x) => x.id === where.id);
         if (!a) return null;
         const s = snapshots.find((x) => x.assignment_id === a.id);
-        return { ...a, snapshot: s ? { plan_name: s.plan_name, exercises_json: s.exercises_json } : null };
+        return {
+          ...a,
+          snapshot: s ? { plan_name: s.plan_name, exercises_json: s.exercises_json } : null,
+        };
       }),
     },
     clientWorkoutAssignmentSnapshot: {
-      findUnique: jest.fn(async ({ where }: { where: { assignment_id: string } }) => snapshots.find((s) => s.assignment_id === where.assignment_id) ?? null),
+      findUnique: jest.fn(
+        async ({ where }: { where: { assignment_id: string } }) =>
+          snapshots.find((s) => s.assignment_id === where.assignment_id) ?? null,
+      ),
       update: jest.fn(async ({ where, data }: { where: { assignment_id: string }; data: Row }) => {
         const s = snapshots.find((x) => x.assignment_id === where.assignment_id) as Row;
         Object.assign(s, data);
@@ -122,20 +187,44 @@ function world() {
       }),
     },
     wearableSample: {
-      findMany: jest.fn(async ({ where }: { where: Row }) => samples.filter((s) => matches(s, where))),
+      findMany: jest.fn(async ({ where }: { where: Row }) =>
+        samples.filter((s) => matches(s, where)),
+      ),
     },
     workoutAdjustmentProposal: {
       findUnique: jest.fn(async ({ where }: { where: Row }) => {
         const key = where.assignment_id_rule_key as Row | undefined;
         const p = key
-          ? proposals.find((x) => x.assignment_id === key.assignment_id && x.rule_key === key.rule_key)
+          ? proposals.find(
+              (x) => x.assignment_id === key.assignment_id && x.rule_key === key.rule_key,
+            )
           : proposals.find((x) => x.id === where.id);
         return p ? withAssignment(p) : null;
       }),
-      findMany: jest.fn(async ({ where }: { where: Row }) => proposals.filter((p) => matches(p, where)).map(withAssignment)),
+      findMany: jest.fn(async ({ where }: { where: Row }) =>
+        proposals.filter((p) => matches(p, where)).map(withAssignment),
+      ),
       create: jest.fn(async ({ data }: { data: Row }) => {
-        if (proposals.some((p) => p.assignment_id === data.assignment_id && p.rule_key === data.rule_key)) throw new Error('P2002');
-        const row = { id: id('prop'), status: 'pending', applied_change: null, applied_fingerprint: null, before_exercises: null, decided_by_id: null, decided_at: null, dismiss_reason: null, undo_until: null, created_at: NOW, updated_at: NOW, ...data };
+        if (
+          proposals.some(
+            (p) => p.assignment_id === data.assignment_id && p.rule_key === data.rule_key,
+          )
+        )
+          throw new Error('P2002');
+        const row = {
+          id: id('prop'),
+          status: 'pending',
+          applied_change: null,
+          applied_fingerprint: null,
+          before_exercises: null,
+          decided_by_id: null,
+          decided_at: null,
+          dismiss_reason: null,
+          undo_until: null,
+          created_at: NOW,
+          updated_at: NOW,
+          ...data,
+        };
         proposals.push(row);
         return row;
       }),
@@ -161,7 +250,9 @@ function world() {
   const builder = new WorkoutBuilderService(fakeOf(prisma));
   const svc = new RomanAdjustService(fakeOf(prisma), builder, egress);
   const setsOf = (asg: string) =>
-    parseAssignmentRows(snapshots.find((s) => s.assignment_id === asg)?.exercises_json).map((e) => e.sets);
+    parseAssignmentRows(snapshots.find((s) => s.assignment_id === asg)?.exercises_json).map(
+      (e) => e.sets,
+    );
   return { prisma, svc, reader, users, proposals, events, assignments, snapshots, setsOf };
 }
 
@@ -271,7 +362,9 @@ describe('approve / edit / dismiss / undo', () => {
 
     const second = await pending();
     await second.w.svc.approve(COACH, second.id, NOW);
-    await expect(second.w.svc.undo(COACH, second.id, new Date(NOW.getTime() + ADJUST_UNDO_WINDOW_MS + 1))).rejects.toMatchObject(codeOf('UNDO_EXPIRED'));
+    await expect(
+      second.w.svc.undo(COACH, second.id, new Date(NOW.getTime() + ADJUST_UNDO_WINDOW_MS + 1)),
+    ).rejects.toMatchObject(codeOf('UNDO_EXPIRED'));
   });
 
   it('undo never overwrites a newer edit', async () => {
@@ -294,13 +387,21 @@ describe('approve / edit / dismiss / undo', () => {
     const { w, id } = await pending();
     const v = await w.svc.approve(COACH, id, NOW, '  Bench drops today.  ');
     expect(v.applied_change).toMatchObject({ client_reason: 'Bench drops today.' });
-    const row = { applied_change: w.proposals[0].applied_change as Prisma.JsonValue, decided_at: NOW };
+    const row = {
+      applied_change: w.proposals[0].applied_change as Prisma.JsonValue,
+      decided_at: NOW,
+    };
     expect(romanAdjustedSets([row])).toEqual([
       { order: 0, sets: 3, sets_before: 5, client_reason: 'Bench drops today.' },
       { order: 1, sets: 3, sets_before: 4, client_reason: 'Bench drops today.' },
     ]);
     const edited = await pending();
-    await edited.w.svc.edit(COACH, edited.id, { sets: [{ order: 0, sets: 4 }], client_reason: 'Lighter.' }, NOW);
+    await edited.w.svc.edit(
+      COACH,
+      edited.id,
+      { sets: [{ order: 0, sets: 4 }], client_reason: 'Lighter.' },
+      NOW,
+    );
     expect(edited.w.proposals[0].applied_change).toMatchObject({ client_reason: 'Lighter.' });
   });
 
@@ -355,7 +456,9 @@ describe('approve / edit / dismiss / undo', () => {
     const { w, id } = await pending();
     await w.svc.approve(COACH, id, NOW);
     await expect(w.svc.approve(COACH, id, NOW)).rejects.toMatchObject(codeOf('ALREADY_DECIDED'));
-    await expect(w.svc.dismiss(COACH, id, 'not_now')).rejects.toMatchObject(codeOf('ALREADY_DECIDED'));
+    await expect(w.svc.dismiss(COACH, id, 'not_now')).rejects.toMatchObject(
+      codeOf('ALREADY_DECIDED'),
+    );
   });
 
   it('dismiss leaves the workout as it is and the rule never re-raises it', async () => {
@@ -370,7 +473,9 @@ describe('approve / edit / dismiss / undo', () => {
 
   it('an unexpected database failure on list is the specific unavailable copy', async () => {
     const w = world();
-    w.prisma.user.findMany.mockRejectedValueOnce(new Error('connection reset for maya@example.com'));
+    w.prisma.user.findMany.mockRejectedValueOnce(
+      new Error('connection reset for maya@example.com'),
+    );
     await expect(w.svc.listForCoach(COACH, NOW)).rejects.toMatchObject(codeOf('UNAVAILABLE'));
   });
 });
@@ -397,7 +502,9 @@ describe('fix round 1 (B-ADJB-122): what the coach reads is true when it is read
     const { proposals } = await w.svc.listForCoach(COACH, NOW);
     const c = proposals[0].proposed_change;
     expect(c.volume_pct).toBe(Math.round(((c.sets_before - c.sets_after) / c.sets_before) * 100));
-    expect(proposals[0].roman_text).toContain(`by ${c.volume_pct}%, from ${c.sets_before} to ${c.sets_after} sets`);
+    expect(proposals[0].roman_text).toContain(
+      `by ${c.volume_pct}%, from ${c.sets_before} to ${c.sets_after} sets`,
+    );
     const v = await w.svc.approve(COACH, proposals[0].id, NOW);
     expect(w.setsOf('asg-maya').reduce((a, b) => a + b, 0)).toBe(v.applied_change?.sets_after);
   });
@@ -406,7 +513,9 @@ describe('fix round 1 (B-ADJB-122): what the coach reads is true when it is read
     const w = world();
     const { proposals } = await w.svc.listForCoach(COACH, NOW);
     w.snapshots[0].exercises_json = exercises([6, 4, 3, 3, 3]);
-    await expect(w.svc.approve(COACH, proposals[0].id, NOW)).rejects.toMatchObject(codeOf('WORKOUT_CHANGED'));
+    await expect(w.svc.approve(COACH, proposals[0].id, NOW)).rejects.toMatchObject(
+      codeOf('WORKOUT_CHANGED'),
+    );
     expect(ADJUST_ERRORS.WORKOUT_CHANGED.message).not.toMatch(/new suggestion|refresh/i);
     // No new suggestion is made for that workout, so the copy must not offer one.
     await w.svc.refreshForCoach(COACH, NOW, true);
@@ -431,14 +540,19 @@ describe('fix round 1 (B-ADJB-122): what the coach reads is true when it is read
     const { proposals } = await w.svc.listForCoach(COACH, NOW);
     await w.svc.approve(COACH, proposals[0].id, NOW);
     (w.users.find((u) => u.id === MAYA) as Row).coach_id = 'coach-2';
-    await expect(w.svc.undo(COACH, proposals[0].id, NOW)).rejects.toMatchObject(codeOf('NOT_FOUND'));
+    await expect(w.svc.undo(COACH, proposals[0].id, NOW)).rejects.toMatchObject(
+      codeOf('NOT_FOUND'),
+    );
     expect(w.setsOf('asg-maya')).toEqual([3, 3, 3, 3, 3]);
   });
 });
 
 describe('copy rules', () => {
-  it.each(Object.entries(ADJUST_ERRORS))('%s says what happened and what to do, in the house voice', (_k, e) => {
-    expect(e.message).not.toMatch(/!|\bwe\b|\bus\b|something went wrong|error occurred/i);
-    expect(e.message.split('. ').length).toBeGreaterThanOrEqual(2);
-  });
+  it.each(Object.entries(ADJUST_ERRORS))(
+    '%s says what happened and what to do, in the house voice',
+    (_k, e) => {
+      expect(e.message).not.toMatch(/!|\bwe\b|\bus\b|something went wrong|error occurred/i);
+      expect(e.message.split('. ').length).toBeGreaterThanOrEqual(2);
+    },
+  );
 });
