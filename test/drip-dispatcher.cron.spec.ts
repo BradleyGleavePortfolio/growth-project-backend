@@ -1,6 +1,7 @@
 import { DripDispatcherCron, __dripDispatcherConsts } from '../src/packages/drip-dispatcher.cron';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
+import { MealPlanNotFoundError } from '../src/packages/asset-resolvers/assignable-asset-resolver.errors';
 
 // PR-10 — DripDispatcherCron tests.
 //
@@ -395,6 +396,33 @@ describe('DripDispatcherCron', () => {
     expect(call.payload.client_purchase_id).toBe('purchase-1');
     expect(call.payload.content_id).toBe('content-1');
     expect(call.payload.attempts).toBe(__dripDispatcherConsts.MAX_ATTEMPTS);
+  });
+
+  // PACKAGE-PIECES-KEPT-BE: an archived plan never comes back, so no second try is spent on it.
+  it('an archived day plan fails at the first try and the coach is told once', async () => {
+    const state: MockPrismaState = { drops: [makeDrop()], purchases: [makePurchase()] };
+    const materialise = jest.fn().mockRejectedValue(new MealPlanNotFoundError('asset-1'));
+    const notifications = makeNotifications();
+    const cron = new DripDispatcherCron(
+      makeMockPrisma(state) as any,
+      makeRegistry(materialise),
+      notifications,
+    );
+
+    const first = await cron.runOnce(NOW);
+    await cron.runOnce(new Date(NOW.getTime() + 2 * 60 * 60 * 1000));
+
+    expect(first).toEqual({ claimed: 1, delivered: 0, retried: 0, failed_permanently: 1 });
+    expect(materialise).toHaveBeenCalledTimes(1);
+    expect(state.drops[0]).toMatchObject({
+      status: 'failed',
+      attempt_count: 1,
+      next_retry_at: null,
+    });
+    expect(
+      notifications.createNotification.mock.calls.map(([n]: any[]) => [n.kind, n.user_id]),
+    ).toEqual([['coach_alert', 'coach-1']]);
+    expect(notifications.sendPush).not.toHaveBeenCalled();
   });
 
   it('drop with attempt_count >= MAX_ATTEMPTS is NOT picked up (no infinite retry)', async () => {
