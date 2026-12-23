@@ -83,7 +83,8 @@ describe('what a real server sends to the reporter', () => {
   });
 
   it.each(['ok', 'fail', 'odd', 'own', 'early'])('the traces of case "%s" stay trimmed', (name) => {
-    expect(madeUp(kept(name, 'transaction'))).toEqual([]);
+    // The whole item: the facts beside the trace name it too.
+    expect(madeUp(run[name].items.filter((item) => item.type === 'transaction'))).toEqual([]);
   });
 
   it.each(['fail', 'odd', 'own'])('the error report of case "%s" stays trimmed', (name) => {
@@ -98,6 +99,8 @@ describe('what a real server sends to the reporter', () => {
 
   it('a request that met no route is named without its address', () => {
     expect(own('early').transaction).toBe('POST /[unmatched]');
+    const sent = run.early.items.find(({ event }) => event.event_id === own('early').event_id);
+    expect(sent?.trace?.transaction).toBe('POST /[unmatched]');
   });
 });
 
@@ -131,6 +134,8 @@ const SPAN = {
   op: 'http.client',
   description: 'GET https://v.test/x',
 };
+/** Facts beside the trace: the name of a caller's trace stays, a field of its own does not. */
+const FACTS = { transaction: 'Home', ...{ brand_new: VALUE } };
 const PLACES: Array<[string, Partial<Event>]> = [
   ['request.headers', { request: { headers: HEADERS } }],
   ['request.cookies', { request: { cookies: { a: VALUE } } }],
@@ -145,6 +150,7 @@ const PLACES: Array<[string, Partial<Event>]> = [
   ],
   ['the attributes of a span', { spans: [{ ...SPAN, data: ATTRIBUTES, links: LINKS }] }],
   ['the notes of the SDK', { sdkProcessingMetadata: { normalizedRequest: { headers: HEADERS } } }],
+  ['the facts beside the trace', { sdkProcessingMetadata: { dynamicSamplingContext: FACTS } }],
   ['the response', { contexts: { response: { status_code: 200, headers: HEADERS } } }],
   ['a context of its own', { contexts: { brand_new: { token: VALUE } } }],
   ['tags', { tags: { authorization: VALUE, brand_new: VALUE } }],
