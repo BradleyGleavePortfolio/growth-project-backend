@@ -136,6 +136,42 @@ export function changesOf(
   return { rows: changes, removed: [...gone.values()].map((r) => r.exercise_external_id) };
 }
 
+export interface CoachChanges {
+  /** Whose change gave the exercises that stand; null when the coach changed none. */
+  by: string | null;
+  note_by: string | null;
+  rows: Array<{ order: number; added: true } | { order: number; was: Was; reason?: string }>;
+  removed: string[];
+}
+
+/**
+ * What a client is told of the coach's changes on a day: only what differs from the day as first given, Roman's part
+ * too. Null: nothing. A set count of Roman keeps its reason while it is the latest one for the exercise and stands.
+ */
+export function coachChanges(
+  rows: readonly AssignmentExerciseRow[],
+  edits: PlanDayEdits | null,
+  roman: readonly RomanAdjustedSet[],
+): CoachChanges | null {
+  if (!edits) return null;
+  const changes = changesOf(rows, edits, roman);
+  const told = rows.flatMap(({ order, sets }, i): CoachChanges['rows'] => {
+    const { was, added } = changes.rows[i];
+    if (added) return [{ order, added }];
+    if (!was) return [];
+    const same = (r: RomanAdjustedSet) => originOf(edits, r.order) === originOf(edits, order);
+    const [latest] = roman.filter((r) => r.order <= order && same(r)).reverse();
+    const reason = latest?.sets === sets ? latest.client_reason : null;
+    return [{ order, was, ...(reason ? { reason } : {}) }];
+  });
+  const { note_by, versions } = edits;
+  if (!told.length && !changes.removed.length && !note_by) return null;
+  // Of an earlier version, kept at the finish: the change before it, not the latest one.
+  const at = versions.findIndex((v) => v.rows.some((r) => r.order === rows[0]?.order));
+  const [change] = (at < 0 ? versions : versions.slice(0, at)).slice(-1);
+  return { by: change?.by ?? null, note_by, rows: told, removed: changes.removed };
+}
+
 /**
  * The version of a day: a save names the one it was made on. Over every field of the exercises and the day's note.
  * fingerprintAssignmentRows, which Roman's waiting proposals hold, leaves some fields out and stays as it is.

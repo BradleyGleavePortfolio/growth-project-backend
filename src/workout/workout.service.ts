@@ -5,7 +5,9 @@ import { PtmService } from '../ptm/ptm.service';
 import { ClientAIContextService } from '../ai/client-ai-context.service';
 import { summarizeExerciseSet } from '../roman/tools/roman-exercise-history';
 import { visibleAssignmentExercises } from '../workout-builder/assignment-exercises';
+import { readEdits } from '../workout-builder/plan-day-edits';
 import { unitOf } from '../workout-builder/plan-exercise-fields';
+import { keepTrainedVersion } from '../workout-builder/trained-version';
 import { romanAdjustedSets } from '../workout-builder/workout-builder.service';
 import { setsOfSameExercise } from './same-exercise';
 import {
@@ -201,6 +203,7 @@ export class WorkoutService {
       exercise_count: created.exercises.length,
       duration_min: created.duration_minutes,
     });
+    await this.keepTrainedDays(userId, created.exercises);
     // M2 — bust AI context cache so next chat sees the new workout.
     this.aiContext.invalidateForUser(userId);
 
@@ -367,7 +370,18 @@ export class WorkoutService {
         include: { exercises: true },
       });
     });
+    await this.keepTrainedDays(userId, updated?.exercises);
     return updated;
+  }
+
+  /** PLAN-DAYS: a workout can arrive, or be corrected, after the finish of the day its sets name. */
+  private async keepTrainedDays(
+    userId: string,
+    sets: ReadonlyArray<{ plan_assignment_id: string | null }> = [],
+  ): Promise<void> {
+    for (const day of new Set(sets.flatMap((s) => s.plan_assignment_id ?? []))) {
+      await keepTrainedVersion(this.prisma, userId, day);
+    }
   }
 
   /**
@@ -376,7 +390,8 @@ export class WorkoutService {
    * `workoutId` (PUT), an ask already stored for the same plan row is kept (first one wins). The
    * rest come from one read of her own assignments: the row she was shown at that order
    * (visibleAssignmentExercises: the frozen snapshot, else the live plan rows), its sets replaced
-   * by a coach-approved Roman set count for that order as the phone shows it. Another member's
+   * by a coach-approved Roman set count for that order as the phone shows it. PLAN-DAYS: a set of an
+   * earlier version of the day finds its row there; an order is never used twice. Another member's
    * assignment, a deleted one, or an order with no row gives no ask; the set is still saved.
    */
   private async plannedAsks(
@@ -412,7 +427,7 @@ export class WorkoutService {
         where: { id: { in: ids }, client_id: userId },
         select: {
           id: true,
-          snapshot: { select: { exercises_json: true } },
+          snapshot: { select: { exercises_json: true, coach_edits_json: true } },
           workout_plan: {
             select: {
               exercises: {
@@ -437,7 +452,8 @@ export class WorkoutService {
         },
       });
       for (const a of assignments) {
-        const rows = visibleAssignmentExercises(a);
+        const earlier = readEdits(a.snapshot?.coach_edits_json, a.id)?.versions ?? [];
+        const rows = [visibleAssignmentExercises(a), ...earlier.map((v) => v.rows)].flat();
         const adjusted = new Map(
           romanAdjustedSets(a.adjustment_proposals).map((r) => [r.order, r.sets]),
         );
