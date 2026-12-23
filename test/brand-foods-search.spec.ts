@@ -1710,6 +1710,56 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     },
   );
 
+  // A count in front, and one more live USDA row that only happens to start with that number: a dozen eggs, another cut,
+  // a brand of four. It is no food that is typed, so the number still names nothing. All rows are real ones.
+  it.each<[string, Food, Food, Food]>([
+    [
+      '1 scrambled egg',
+      ['SCRAMBLED EGGS', "Eggland's Best, Inc.", '0.5 cup', 124, 113],
+      ['1 DOZEN FARM FRESH EGGS', 'SPARTAN', '1 EGG', 50, 143],
+      ["Denny's, 1 Egg, Scrambled", "Denny's", HUNDRED, 100, 353],
+    ],
+    [
+      '2 scrambled eggs',
+      ['SCRAMBLED EGGS', "Eggland's Best, Inc.", '0.5 cup', 124, 113],
+      ['2 HARD COOKED PEELED EGGS', "Eggland's Best, Inc.", '1 egg', 44, 114],
+      ['IHOP, 2 Scrambled Eggs', 'IHOP', HUNDRED, 100, 221],
+    ],
+    [
+      '3 chicken tenders',
+      ['CHICKEN TENDERS', 'Meijer, Inc.', '5 PIECES', 88, 250],
+      ['3 OZ BEEF TENDER MED07', 'Beaver Street Fisheries Inc.', '4 oz', 113, 142],
+      [
+        'Tyson True Tenderpressed IF Unbreaded Boneless Skinless Chicken Breast Filets, 3 oz.',
+        'Tyson Foods Inc.',
+        '100 GRAM',
+        100,
+        97,
+      ],
+    ],
+    [
+      '4 corn tortillas',
+      ['CORN TORTILLA', 'El Tortillero LLC', '2 TORTILLAS', 51, 216],
+      ['4"" TACO SHELLS', 'Moctec Enterprises, Inc.', '4 TACO SHELLS', 31, 419],
+      [
+        'SANTA FE A BLEND OF ICEBERG & GREEN LEAF LETTUCE, SHREDDED 4-CHEESE BLEND, SEASONED TORTILLA CHIPS, CRISPY CORN',
+        'READY PAC FOODS BISTRO, Ready Pac Produce, Inc.',
+        '1 cup',
+        100,
+        150,
+      ],
+    ],
+  ])(
+    'a count in front: "%s" starts with the USDA row of today when another live food starts with that number',
+    async (typed, row, other, food) => {
+      const today: Setup = { usda: [usdaRow(row), usdaRow(other, 2)], off: 'refused' };
+      expect(await first(today, typed)).toBe(`usda_${TODAY}`);
+      const a = ids(await search(setup({ ...today, list: [listed(food, 0)] }), typed));
+      expect(a).toEqual(expect.arrayContaining(['usda_90', 'usda_2']));
+      expect(a[0]).toBe(`usda_${TODAY}`);
+    },
+  );
+
   it.each([
     ['land o lakes butter', 'BUTTER', "Land O'Lakes, Inc."],
     ["land o'lakes butter", 'BUTTER', 'LAND O LAKES'],
