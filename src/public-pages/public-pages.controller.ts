@@ -17,7 +17,7 @@ import { renderTrustPage } from './trust-pages.html';
 import { renderHelpPage, type HelpPage } from './help-pages.html';
 
 // Durable, server-rendered status pages used as the operator-facing
-// destinations for the prod-tier env vars APP_STORE_URL, PLAY_STORE_URL,
+// destinations for the feature-tier env vars APP_STORE_URL, PLAY_STORE_URL,
 // and PUBLIC_WEB_SIGNUP_URL until the real App Store / Play Store
 // listings and the marketing signup page exist.
 //

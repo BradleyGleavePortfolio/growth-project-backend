@@ -4,7 +4,7 @@ Durable, server-rendered status and trust pages mounted under the
 public host `app.trygrowthproject.com`. Two clusters live here:
 
 - **Status pages** — `/download/ios`, `/download/android`, `/signup`,
-  `/signup/:code`. Used as the destinations for the prod-tier env
+  `/signup/:code`. Used as the destinations for the feature-tier env
   vars `APP_STORE_URL`, `PLAY_STORE_URL`, and
   `PUBLIC_WEB_SIGNUP_URL` until the real App Store / Play Store
   listings and the marketing signup page exist.
