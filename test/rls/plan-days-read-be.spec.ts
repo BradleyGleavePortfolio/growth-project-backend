@@ -112,7 +112,10 @@ const shown = (order: number, id: string, over: object = {}) =>
     });
   const get = async (who: string, client: string, week?: string, role = 'coach') => {
     const at = `/coach/clients/${client}/plan-days${week === undefined ? '' : `?week=${week}`}`;
-    const headers = { authorization: `${who} ${role}` };
+    const headers = {
+      authorization: `${who} ${role}`,
+      'x-forwarded-for': '203.0.113.7, 10.0.0.1',
+    };
     const res = await fetch((await app.getUrl()) + at, { headers });
     return res.status === 200 ? res.json() : res.status;
   };
@@ -139,7 +142,7 @@ const shown = (order: number, id: string, over: object = {}) =>
   beforeAll(async () => {
     const now = new Date('2026-10-14T18:00:00Z');
     jest.useFakeTimers({ now, doNotFake: [...REAL, ...CLOCK] });
-    for (const id of [K, O, F, W]) await person(null, LA, id);
+    for (const id of [K, O, F, W]) await person(null, id === K ? 'America/New_York' : 'UTC', id);
     for (const id of [S, T]) {
       await person(K, LA, id);
       await prisma.teamSubCoachAssignment.create({ data: { head_coach_id: K, sub_coach_id: id } });
@@ -201,17 +204,19 @@ const shown = (order: number, id: string, over: object = {}) =>
     it('the sign-up program: older ids with the key of our list, and seconds as its note says', async () => {
       const A = await person(K);
       const id = await signUp(A);
-      const [d] = await days(A);
+      const { days: week, ahead } = await get(K, A);
+      const [d] = week;
+      expect(ahead[0].keys).toEqual([SQUAT, d.exercises[1].key]);
       expect(d.program).toEqual({ id, name: 'Starter', week: 1, weeks: 4 });
       expect(d.exercises[0]).toEqual(shown(1, 'back-squat', { key: SQUAT }));
       expect(d.exercises[1]).toMatchObject({ exercise_external_id: 'plank', unit: 'seconds' });
       // A change of the sets that also writes the newer id of the same exercise is a change of the sets alone.
       const [squat, plank] = d.exercises;
-      await store(d.id, edits([squat, plank]));
+      await store(d.id, edits([squat, plank, exercise(3, PUSH)]));
       await rowsOf(d.id, [{ ...squat, exercise_external_id: SQUAT, sets: 4 }, plank]);
       const [after] = await days(A);
       expect(after.exercises.map((e: any) => e.was)).toEqual([{ sets: 3 }, null]);
-      expect(after.version).not.toBe(d.version);
+      expect(after.removed).toEqual([PUSH]);
     });
 
     it('a program of the former coach, a single workout and an old day without a copy', async () => {
@@ -220,17 +225,28 @@ const shown = (order: number, id: string, over: object = {}) =>
       await prisma.user.update({ where: { id: A }, data: { coach_id: K } });
       const single = await planned(A, '2026-10-13', { client_note: 'Easy today' });
       const old = await planned(A, '2026-10-16', {}, false);
-      const read = await days(A);
-      expect(read.map((d) => [d.day.slice(8), d.program?.name, d.note])).toEqual([
+      // The coach renames the plans later and archives a row: only the day without a copy follows.
+      const plans = { assignments: { some: { client_id: A } } };
+      const later = { name: 'Renamed', type: 'mobility' as const };
+      await prisma.workoutPlan.updateMany({ where: plans, data: later });
+      const by = { where: { id: old } };
+      const { workout_plan_id } = await prisma.clientWorkoutAssignment.findFirstOrThrow(by);
+      const gone = { ...exercise(3, 'plank'), workout_plan_id, archived_at: new Date() };
+      await prisma.workoutPlanExercise.create({ data: gone });
+      const { days: read, ahead } = await get(K, A);
+      expect(read.map((d: any) => [d.day.slice(8), d.program?.name, d.note])).toEqual([
         ['12', 'Strength base', null],
         ['13', undefined, 'Easy today'],
         ['14', 'Strength base', null],
         ['16', undefined, null],
       ]);
-      expect(read[1]).toMatchObject({ id: single, program: null, program_day: null });
+      const copy = { name: 'Full body A', type: 'strength' };
+      expect(read[1]).toMatchObject({ id: single, ...copy, program: null, program_day: null });
       const both = [shown(1, SQUAT), shown(2, PUSH)];
-      const day = { id: old, name: 'Full body A', type: 'strength', exercises: both };
-      expect(read[3]).toMatchObject({ ...day, can_change: true });
+      expect(read[3]).toMatchObject({ id: old, ...later, exercises: both, can_change: true });
+      expect(ahead[1]).toMatchObject({ id: old, keys: [SQUAT, PUSH] });
+      const [first, noted, same] = read.map((d: any) => d.version);
+      expect([same === first, noted === first]).toEqual([true, false]);
     });
 
     it('done, left out, missed and open; two workouts on one day; a finish that kept an earlier version', async () => {
@@ -278,7 +294,7 @@ const shown = (order: number, id: string, over: object = {}) =>
       [LA, '2026-10-12T07:00:00Z', '2026-10-19T07:00:00Z'],
       ['Asia/Tokyo', '2026-10-11T15:00:00Z', '2026-10-18T15:00:00Z'],
       ['Africa/Abidjan', '2026-10-12T00:00:00Z', '2026-10-19T00:00:00Z'], // UTC all year
-      ['UTC', '2026-10-12T07:00:00Z', '2026-10-19T07:00:00Z'], // no zone of a person: the coach's stands
+      ['UTC', '2026-10-12T04:00:00Z', '2026-10-19T04:00:00Z'], // no zone of a person: K's New York
     ])('Monday to Sunday in %s, by local moment and by plain date', async (zone, from, to) => {
       const A = await person(K, zone);
       for (const at of [from, to]) {
@@ -293,6 +309,15 @@ const shown = (order: number, id: string, over: object = {}) =>
       }
       expect(await dates(A, '2026-10-19')).toEqual(['2026-10-19', '2026-10-19']);
       expect(await dates(A, '2026-10-05')).toEqual(['2026-10-11', '2026-10-11']);
+    });
+
+    it('without a zone of the client the one of the coach who reads, and without that Pacific', async () => {
+      const A = await person(K, 'UTC');
+      await planned(A, '2026-10-12T05:00:00Z');
+      expect(await dates(A)).toEqual(['2026-10-12']);
+      await prisma.user.update({ where: { id: A }, data: { coach_id: O } });
+      const [now, before] = [await get(O, A), await get(O, A, '2026-10-05')];
+      expect([now.days, before.days[0].day]).toEqual([[], '2026-10-11']);
     });
 
     it('the week the clock changes ends at its own midnight, 25 hours into the Sunday', async () => {
@@ -359,7 +384,15 @@ const shown = (order: number, id: string, over: object = {}) =>
       const where = { action: 'coach.viewed_client_data', target_user_id: { in: [A, mine] } };
       const views = await prisma.auditLog.findMany({ where });
       expect(views.map((v) => v.actor_id).sort()).toEqual([K, S, W].sort());
-      for (const v of views) expect(v.metadata).toEqual({ view: 'plan_days' });
+      for (const v of views) {
+        const who = {
+          tenant_coach_id: v.actor_id,
+          actor_role: v.actor_id === W ? 'owner' : 'coach',
+        };
+        const about = { target_type: 'user', target_id: v.target_user_id };
+        expect(v).toMatchObject({ ...who, ...about, ip: '203.0.113.7', user_agent: 'node' });
+        expect(v.metadata).toEqual({ view: 'plan_days' });
+      }
     });
 
     it.each(['', '2026-02-30', '2026-W42-1', '2026-10-14T00:00:00Z'])(

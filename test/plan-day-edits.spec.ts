@@ -173,7 +173,7 @@ describe('new numbers', () => {
     const whole = [
       [twin.rows, twin.rows],
       [[...d.rows, 'x'], d.rows],
-      [{}, []],
+      ['', []],
       [d.rows, d.rows],
     ];
     expect(whole.map(([a, b]) => lib().isWhole(a, b))).toEqual([false, false, false, true]);
