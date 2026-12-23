@@ -31,14 +31,12 @@ const REMOVED_DAY = {
   scheduled_for: true,
   scheduled_time: true,
 } as const satisfies Prisma.ClientWorkoutAssignmentSelect;
-/** PLAN-DAYS: and `rows` of a day a coach changed, whose exercises are no longer those of its plan. */
-const EXERCISES = {
-  snapshot: { select: { exercises_json: true, coach_edits_json: true } },
-} as const;
+const EXERCISES = { snapshot: { select: { exercises_json: true, coach_edits_json: true } } };
+/** PLAN-DAYS: `rows` of a day a coach changed, whose exercises are no longer those of its plan. */
 type RemovedDay = Omit<
   Prisma.ClientWorkoutAssignmentGetPayload<{ select: typeof REMOVED_DAY }>,
   'scheduled_for'
-> & { scheduled_for: string; rows?: Prisma.JsonArray };
+> & { scheduled_for: string; rows?: ReturnType<typeof rowsThatStood> };
 
 export interface TakenOff {
   removed: number;

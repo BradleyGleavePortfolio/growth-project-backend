@@ -971,8 +971,7 @@ export class WorkoutBuilderService {
             ...this.finishOf(dto),
           },
         });
-        const changed = day.rows && parseAssignmentRows(day.rows);
-        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, changed);
+        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, day.rows);
         return row;
       });
     } catch (e) {
@@ -1978,7 +1977,7 @@ export class WorkoutBuilderService {
       weight_lbs: number | null;
       rest_seconds: number | null;
       superset_group_id: string | null;
-      notes: string | null;
+      notes?: string | null;
       alternative_external_ids?: string[];
       unit?: string;
     }>,
@@ -2012,7 +2011,7 @@ export class WorkoutBuilderService {
     tx: Prisma.TransactionClient,
     assignmentId: string,
     planId: string,
-    rows?: AssignmentExerciseRow[],
+    rows?: Array<Omit<AssignmentExerciseRow, 'notes' | 'alternative_external_ids'>>,
   ): Promise<void> {
     const plan = await tx.workoutPlan.findUnique({
       where: { id: planId },
