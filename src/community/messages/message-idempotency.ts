@@ -52,7 +52,12 @@ export function keyedMessageId(senderId: string, cohortId: string, key: string):
  * the session). The space chat keeps keyedMessageId's derivation unchanged (its keyed rows already exist).
  */
 export type KeyedPlace = 'dm' | 'post' | 'comment' | 'challenge-comment' | 'roman' | 'roman-reply';
-export function keyedSendId(place: KeyedPlace, senderId: string, placeId: string, key: string): string {
+export function keyedSendId(
+  place: KeyedPlace,
+  senderId: string,
+  placeId: string,
+  key: string,
+): string {
   return keyedRowId(`send-once.key\0${place}\0${senderId}\0${placeId}\0${key}`);
 }
 

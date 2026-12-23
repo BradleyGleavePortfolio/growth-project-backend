@@ -392,7 +392,11 @@ describe('CommunityEventsService (v2-3)', () => {
       w.seed('communityWorkspace', { id: WS, coach_id: coach.id });
       w.seed('user', { id: coach.id, role: 'coach', coach_id: null });
       w.seed('user', { id: client.id, role: 'student', coach_id: coach.id });
-      w.seed('user', { id: LEFT, role: 'student', coach_id: '99999999-9999-4999-8999-999999999999' });
+      w.seed('user', {
+        id: LEFT,
+        role: 'student',
+        coach_id: '99999999-9999-4999-8999-999999999999',
+      });
       return w;
     }
 
@@ -400,7 +404,8 @@ describe('CommunityEventsService (v2-3)', () => {
       const { service, repo, store } = makeService([], world());
       store[EVT_LEFT] = baseEvent({ id: EVT_LEFT, created_by_id: LEFT });
       repo.list.mockResolvedValue([store[EVT], store[EVT_LEFT]]);
-      const ids = async (u: AnyUser) => (await service.list(u as never, WS, {})).events.map((e) => e.id);
+      const ids = async (u: AnyUser) =>
+        (await service.list(u as never, WS, {})).events.map((e) => e.id);
       expect(await ids(coach)).toEqual([EVT]);
       expect(await ids(client)).toEqual([EVT]);
     });
@@ -409,7 +414,9 @@ describe('CommunityEventsService (v2-3)', () => {
       const { service, store } = makeService([], world());
       store[EVT_LEFT] = baseEvent({ id: EVT_LEFT, created_by_id: LEFT });
       await expect(service.getOne(asUser(client), EVT)).resolves.toBeDefined();
-      await expect(service.getOne(asUser(coach), EVT_LEFT)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.getOne(asUser(coach), EVT_LEFT)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 
@@ -548,12 +555,23 @@ describe('CommunityEventsService (v2-3)', () => {
 
     it('reminds only the RSVPs who may still read the event (C6-BVIS: a client who moved is skipped)', async () => {
       const { service, access, repo, push } = makeService();
-      repo.findScheduledStartingBefore.mockResolvedValue([baseEvent({ starts_at: new Date('2026-07-01T20:00:00.000Z') })]);
-      repo.claimReminderRecipients.mockResolvedValue([{ id: 'r1', user_id: client.id }, { id: 'r2', user_id: stranger.id }]);
+      repo.findScheduledStartingBefore.mockResolvedValue([
+        baseEvent({ starts_at: new Date('2026-07-01T20:00:00.000Z') }),
+      ]);
+      repo.claimReminderRecipients.mockResolvedValue([
+        { id: 'r1', user_id: client.id },
+        { id: 'r2', user_id: stranger.id },
+      ]);
       access.readersOf.mockResolvedValue([client.id]);
-      await service.runTomorrowPromotion(new Date('2026-07-01T12:00:00.000Z'), 24 * 60 * 60 * 1000, 100);
+      await service.runTomorrowPromotion(
+        new Date('2026-07-01T12:00:00.000Z'),
+        24 * 60 * 60 * 1000,
+        100,
+      );
       expect(access.readersOf).toHaveBeenCalledWith(WS, null, [client.id, stranger.id]);
-      expect(push.sendCommunityPush.mock.calls).toEqual([[expect.objectContaining({ recipientId: client.id })]]);
+      expect(push.sendCommunityPush.mock.calls).toEqual([
+        [expect.objectContaining({ recipientId: client.id })],
+      ]);
     });
 
     it('CAS loser (count===0) promotes nothing and emits no ping/push', async () => {

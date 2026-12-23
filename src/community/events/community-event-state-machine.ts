@@ -73,10 +73,7 @@ export const EVENT_STATE_TRANSITIONS: Readonly<
     CommunityEventState.replay,
   ],
   // From tomorrow: go live, or skip straight to replay.
-  [CommunityEventState.tomorrow]: [
-    CommunityEventState.live,
-    CommunityEventState.replay,
-  ],
+  [CommunityEventState.tomorrow]: [CommunityEventState.live, CommunityEventState.replay],
   // From live the only forward step is attaching the replay artifact.
   [CommunityEventState.live]: [CommunityEventState.replay],
   // From replay the coach posts the reflection/recap.
@@ -86,10 +83,7 @@ export const EVENT_STATE_TRANSITIONS: Readonly<
 };
 
 /** True when `from → to` is a legal forward edge of the machine. */
-export function canTransition(
-  from: CommunityEventState,
-  to: CommunityEventState,
-): boolean {
+export function canTransition(from: CommunityEventState, to: CommunityEventState): boolean {
   if (from === to) return false;
   return EVENT_STATE_TRANSITIONS[from].includes(to);
 }
@@ -103,10 +97,7 @@ export function isTerminalEventState(state: CommunityEventState): boolean {
  * Reason codes for a rejected transition — typed so the service maps each to a
  * stable error code (no string drift). Returned by `explainTransition`.
  */
-export type EventTransitionRejection =
-  | 'same_state'
-  | 'backward'
-  | 'illegal_edge';
+export type EventTransitionRejection = 'same_state' | 'backward' | 'illegal_edge';
 
 /**
  * Describe why a transition is (or is not) allowed. `null` = allowed. The

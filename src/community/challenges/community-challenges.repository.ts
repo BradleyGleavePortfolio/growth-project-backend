@@ -90,19 +90,14 @@ export class CommunityChallengesRepository {
         starts_at: params.startsAt,
         ends_at: params.endsAt,
         metric_key: params.metricKey,
-        target_value:
-          params.targetValue === null
-            ? null
-            : new Prisma.Decimal(params.targetValue),
+        target_value: params.targetValue === null ? null : new Prisma.Decimal(params.targetValue),
         unit: params.unit,
         leaderboard_enabled: params.leaderboardEnabled,
       },
     });
   }
 
-  async findChallengeById(
-    challengeId: string,
-  ): Promise<CommunityChallenge | null> {
+  async findChallengeById(challengeId: string): Promise<CommunityChallenge | null> {
     return this.prisma.communityChallenge.findUnique({
       where: { id: challengeId },
     });
@@ -150,10 +145,7 @@ export class CommunityChallengesRepository {
       ...(params.status !== null ? { status: params.status } : {}),
       ...(params.visibleCohortIds !== null
         ? {
-            OR: [
-              { cohort_id: null },
-              { cohort_id: { in: params.visibleCohortIds } },
-            ],
+            OR: [{ cohort_id: null }, { cohort_id: { in: params.visibleCohortIds } }],
           }
         : {}),
     };
@@ -184,10 +176,7 @@ export class CommunityChallengesRepository {
    * and the last KEPT row's id is the cursor; otherwise this is the final page
    * and the cursor is null. Shared by every id-keyed paginated read here.
    */
-  private paginate<T extends { id: string }>(
-    rows: T[],
-    limit: number,
-  ): Page<T> {
+  private paginate<T extends { id: string }>(rows: T[], limit: number): Page<T> {
     if (rows.length > limit) {
       const items = rows.slice(0, limit);
       return { items, nextCursor: items[items.length - 1].id };
@@ -282,9 +271,7 @@ export class CommunityChallengesRepository {
     completionTransitioned: boolean;
   }> {
     const hasTarget = params.target !== null && params.target.greaterThan(0);
-    const targetSql = hasTarget
-      ? (params.target as Prisma.Decimal).toString()
-      : null;
+    const targetSql = hasTarget ? (params.target as Prisma.Decimal).toString() : null;
 
     // Write 1 — monotonic progress. GREATEST keeps the higher of the stored and
     // incoming value so concurrent writers never regress the bar; this write
@@ -422,11 +409,10 @@ export class CommunityChallengesRepository {
 
     let cursorClause: { cursor: { id: string }; skip: 1 } | null = null;
     if (params.cursor) {
-      const anchor =
-        await this.prisma.communityChallengeParticipation.findFirst({
-          where: { ...filter, id: params.cursor },
-          select: { id: true },
-        });
+      const anchor = await this.prisma.communityChallengeParticipation.findFirst({
+        where: { ...filter, id: params.cursor },
+        select: { id: true },
+      });
       if (anchor) {
         cursorClause = { cursor: { id: anchor.id }, skip: 1 };
       }
@@ -434,11 +420,7 @@ export class CommunityChallengesRepository {
 
     const rows = await this.prisma.communityChallengeParticipation.findMany({
       where: filter,
-      orderBy: [
-        { progress_value: 'desc' },
-        { last_logged_at: 'asc' },
-        { id: 'asc' },
-      ],
+      orderBy: [{ progress_value: 'desc' }, { last_logged_at: 'asc' }, { id: 'asc' }],
       take: limit + 1,
       ...(cursorClause ?? {}),
     });
@@ -447,10 +429,7 @@ export class CommunityChallengesRepository {
 
   // ── Leaderboard opt-in (CommunityMessage sentinel) ──────────────────────────
 
-  async findOptIn(
-    challengeId: string,
-    userId: string,
-  ): Promise<CommunityMessage | null> {
+  async findOptIn(challengeId: string, userId: string): Promise<CommunityMessage | null> {
     return this.prisma.communityMessage.findFirst({
       where: {
         plan_context_type: CHALLENGE_OPTIN_CONTEXT_TYPE,
@@ -509,10 +488,18 @@ export class CommunityChallengesRepository {
 
   /** SEND-ONCE-SERVER: a challenge comment under an Idempotency-Key, by the space chat's rule (keyedWrite): the
    *  first row with the keyed id (`replayed`), else a new one with it. */
-  async createKeyedComment(id: string, params: NewChallengeComment): Promise<{ row: CommunityMessage; replayed: boolean }> {
+  async createKeyedComment(
+    id: string,
+    params: NewChallengeComment,
+  ): Promise<{ row: CommunityMessage; replayed: boolean }> {
     return this.prisma.$transaction((tx) =>
-      keyedWrite(tx, id, () => tx.communityMessage.findFirst({ where: { id } }), () =>
-        tx.communityMessage.create({ data: { ...challengeCommentData(params), id } })));
+      keyedWrite(
+        tx,
+        id,
+        () => tx.communityMessage.findFirst({ where: { id } }),
+        () => tx.communityMessage.create({ data: { ...challengeCommentData(params), id } }),
+      ),
+    );
   }
 
   /**
@@ -591,7 +578,10 @@ export class CommunityChallengesRepository {
 
   /** FR-1165R3: stored names, keyed by id, for "Removed by Coach {name}". */
   async namesByUserId(ids: string[]): Promise<Map<string, string | null>> {
-    const rows = await this.prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } });
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(ids)] } },
+      select: { id: true, name: true },
+    });
     return new Map(rows.map((u) => [u.id, u.name]));
   }
 }
@@ -614,7 +604,13 @@ export const CHALLENGE_COMMENT_CONTEXT_TYPE = 'community_challenge_comment';
  */
 export const CHALLENGE_OPTIN_CONTEXT_TYPE = 'community_challenge_optin';
 
-type NewChallengeComment = { workspaceId: string; cohortId: string | null; senderId: string; challengeId: string; body: string };
+type NewChallengeComment = {
+  workspaceId: string;
+  cohortId: string | null;
+  senderId: string;
+  challengeId: string;
+  body: string;
+};
 
 function challengeCommentData(params: NewChallengeComment) {
   return {

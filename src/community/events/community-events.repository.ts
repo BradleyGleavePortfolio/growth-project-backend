@@ -67,10 +67,7 @@ export class CommunityEventsRepository {
    */
   async list(params: {
     workspaceId: string;
-    cohortScope:
-      | null
-      | { cohortId: string }
-      | { accessibleCohortIds: string[] };
+    cohortScope: null | { cohortId: string } | { accessibleCohortIds: string[] };
     state: CommunityEventState | null;
     before: Date | null;
     limit: number;
@@ -83,10 +80,7 @@ export class CommunityEventsRepository {
       cohortWhere =
         scope.accessibleCohortIds.length > 0
           ? {
-              OR: [
-                { cohort_id: null },
-                { cohort_id: { in: scope.accessibleCohortIds } },
-              ],
+              OR: [{ cohort_id: null }, { cohort_id: { in: scope.accessibleCohortIds } }],
             }
           : { cohort_id: null };
     }
@@ -103,10 +97,7 @@ export class CommunityEventsRepository {
     });
   }
 
-  async update(
-    eventId: string,
-    data: Prisma.CommunityEventUpdateInput,
-  ): Promise<CommunityEvent> {
+  async update(eventId: string, data: Prisma.CommunityEventUpdateInput): Promise<CommunityEvent> {
     return this.prisma.communityEvent.update({
       where: { id: eventId },
       data,
@@ -139,10 +130,7 @@ export class CommunityEventsRepository {
 
   // ── RSVP ──────────────────────────────────────────────────────────────────
 
-  async findRsvp(
-    eventId: string,
-    userId: string,
-  ): Promise<CommunityEventRsvp | null> {
+  async findRsvp(eventId: string, userId: string): Promise<CommunityEventRsvp | null> {
     return this.prisma.communityEventRsvp.findUnique({
       where: { event_id_user_id: { event_id: eventId, user_id: userId } },
     });
@@ -188,9 +176,7 @@ export class CommunityEventsRepository {
   }): Promise<Array<{ id: string; user_id: string }>> {
     if (params.statuses.length === 0) return [];
     const statusList = Prisma.join(params.statuses.map((s) => Prisma.sql`${s}`));
-    const rows = await this.prisma.$queryRaw<
-      Array<{ id: string; user_id: string }>
-    >`
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; user_id: string }>>`
       UPDATE "community_event_rsvps"
          SET "reminded_at" = ${params.at}
        WHERE "event_id" = ${params.eventId}::uuid
@@ -202,9 +188,7 @@ export class CommunityEventsRepository {
   }
 
   /** Per-status RSVP counts for one event. */
-  async rsvpCounts(
-    eventId: string,
-  ): Promise<Record<CommunityEventRsvpStatus, number>> {
+  async rsvpCounts(eventId: string): Promise<Record<CommunityEventRsvpStatus, number>> {
     const grouped = await this.prisma.communityEventRsvp.groupBy({
       by: ['status'],
       where: { event_id: eventId },
@@ -230,10 +214,7 @@ export class CommunityEventsRepository {
    * [now, windowEnd] — candidates for the `tomorrow` auto-promotion. Excludes
    * canceled rows. Ordered soonest-first and batch-capped by the caller.
    */
-  async findScheduledStartingBefore(
-    windowEnd: Date,
-    limit: number,
-  ): Promise<CommunityEvent[]> {
+  async findScheduledStartingBefore(windowEnd: Date, limit: number): Promise<CommunityEvent[]> {
     return this.prisma.communityEvent.findMany({
       where: {
         state: CommunityEventState.scheduled,

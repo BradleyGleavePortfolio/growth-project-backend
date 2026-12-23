@@ -44,12 +44,7 @@ export class CommunityEventsController {
   constructor(private readonly events: CommunityEventsService) {}
 
   @Post('workspaces/:workspaceId/events')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityEventsEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityEventsEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: {
@@ -89,12 +84,7 @@ export class CommunityEventsController {
   }
 
   @Patch('events/:eventId')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityEventsEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityEventsEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: {
@@ -111,12 +101,7 @@ export class CommunityEventsController {
   }
 
   @Post('events/:eventId/rsvp')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityEventsEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityEventsEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: {
@@ -133,12 +118,7 @@ export class CommunityEventsController {
   }
 
   @Post('events/:eventId/replay')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityEventsEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityEventsEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: {
@@ -155,12 +135,7 @@ export class CommunityEventsController {
   }
 
   @Post('events/:eventId/reflect')
-  @UseGuards(
-    JwtAuthGuard,
-    RolesGuard,
-    CommunityFeatureFlagGuard,
-    CommunityEventsEnabledGuard,
-  )
+  @UseGuards(JwtAuthGuard, RolesGuard, CommunityFeatureFlagGuard, CommunityEventsEnabledGuard)
   @Roles('student', 'coach', 'owner')
   @Throttle({
     default: {
