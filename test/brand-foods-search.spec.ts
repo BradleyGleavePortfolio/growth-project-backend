@@ -1289,6 +1289,9 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
     ['Zero sugar', 'Sodas', true],
     ['Diet root beer', 'Sodas', true],
     ['Zero ginger ale', 'en:ginger-ales', true],
+    ['Diet Cola', 'Non Alcoholic Beverages - Ready to Drink', true],
+    ['Zero sugar non-alcoholic beer', 'Non Alcoholic Beverages - Ready to Drink', false],
+    ['Zero sugar non alcoholic wine', null, false],
     ['Stevia packets', 'Sugars & Sweeteners', true],
     ['Sea Salt', null, true],
     ['Blackened rub', 'Herbs & Spices', true],
@@ -1695,6 +1698,65 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
       ["DAVE'S KILLER BREAD, 21 WHOLE GRAINS AND SEEDS", 'Avb Corp.', '1 SLICE', 45, 267],
       [['21 WHOLE GRAINS AND SEEDS', "DAVE'S KILLER BREAD, Avb Corp.", '1 SLICE', 28, 250]],
     ],
+    [
+      'an ending ("dried", "dry")',
+      'dry quinoa',
+      'USDA',
+      ['DRIED QUINOA', 'Family Food Distributors, Inc.', '1.58 ONZ', 45, 356],
+      [
+        [
+          'SUNFLOWER CRUNCH SALAD, SWEET ONION VINAIGRETTE, DRY ROASTED EDAMAME, TOASTED QUINOA CHOPPED KIT',
+          'Hy-Vee, Inc.',
+          '1.5 cup',
+          100,
+          170,
+        ],
+      ],
+    ],
+    [
+      'an ending ("dried", "dry")',
+      'dried pasta',
+      'catalog',
+      ['Pasta, dry', null, '2 oz dry (56g)', 56, 371],
+      [['FREEZE DRIED PASTA PRIMAVERA', 'Oregon Freeze Dry Foods Inc.', '1 cup', 54, 407]],
+    ],
+    [
+      'an ending ("dried", "dry")',
+      'dried oats',
+      'catalog',
+      ['Oats, rolled, dry', null, '1/2 cup dry (40g)', 40, 379],
+      [
+        [
+          'ORGANIC SUPER OMEGA SQUARES OATS, NUTS, SEEDS & DRIED FRUIT',
+          "WELLA ORGANICS, Gladder's Gourmet Cookies, Inc.",
+          '2 PIECES',
+          38,
+          447,
+        ],
+      ],
+    ],
+    [
+      'an ending ("dried", "dry")',
+      'dry basil',
+      'catalog',
+      ['Spices, basil, dried', null, '1 tsp, leaves', 0.7, 233],
+      [
+        [
+          'ROSEMARY, THYME & BASIL DRY SEASONED HERB PORK LOIN FILET, ROSEMARY, THYME & BASIL',
+          'HORMEL ALWAYS TENDER, Hormel Foods Corporation',
+          '4 ONZ',
+          112,
+          107,
+        ],
+      ],
+    ],
+    [
+      'a small word of one letter, beside its neighbour in the name of a brand that has it',
+      'a waffle',
+      'catalog',
+      ['Waffles, plain, frozen, ready-to-heat', null, '1 waffle', 39, 285],
+      [['Chick-Fil-A, Waffle Potato Fries', 'Chick-Fil-A', HUNDRED, 100, 464]],
+    ],
   ];
   it.each(asTyped)(
     '%s: "%s" starts with the %s row of today',
@@ -1706,6 +1768,57 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
       expect(await first(today, typed)).toBe(`usda_${TODAY}`);
       const a = ids(await search(setup({ ...today, list: rows.map(listed) }), typed));
       expect(a).toEqual(expect.arrayContaining(['usda_90']));
+      expect(a[0]).toBe(`usda_${TODAY}`);
+    },
+  );
+
+  // A count in front, and one more live USDA row that only happens to start with that number: a dozen eggs, another cut, a
+  // size in inches. It is not the food that is typed, so the number still names nothing. Every row is a real one; that USDA
+  // sends these together is modelled, not recorded.
+  it.each<[string, Food, Food, Food]>([
+    [
+      '1 scrambled egg',
+      ['SCRAMBLED EGGS', "Eggland's Best, Inc.", '0.5 cup', 124, 113],
+      ['1 DOZEN FARM FRESH EGGS', 'SPARTAN', '1 EGG', 50, 143],
+      ["Denny's, 1 Egg, Scrambled", "Denny's", HUNDRED, 100, 353],
+    ],
+    [
+      '2 scrambled eggs',
+      ['SCRAMBLED EGGS', "Eggland's Best, Inc.", '0.5 cup', 124, 113],
+      ['2 HARD COOKED PEELED EGGS', "Eggland's Best, Inc.", '1 egg', 44, 114],
+      ['IHOP, 2 Scrambled Eggs', 'IHOP', HUNDRED, 100, 221],
+    ],
+    [
+      '3 chicken tenders',
+      ['CHICKEN TENDERS', 'Meijer, Inc.', '5 PIECES', 88, 250],
+      ['3 OZ BEEF TENDER MED07', 'Beaver Street Fisheries Inc.', '4 oz', 113, 142],
+      [
+        'Tyson True Tenderpressed IF Unbreaded Boneless Skinless Chicken Breast Filets, 3 oz.',
+        'Tyson Foods Inc.',
+        '100 GRAM',
+        100,
+        97,
+      ],
+    ],
+    [
+      '4 corn tortillas',
+      ['CORN TORTILLA', 'El Tortillero LLC', '2 TORTILLAS', 51, 216],
+      ['4"" TACO SHELLS', 'Moctec Enterprises, Inc.', '4 TACO SHELLS', 31, 419],
+      [
+        'SANTA FE A BLEND OF ICEBERG & GREEN LEAF LETTUCE, SHREDDED 4-CHEESE BLEND, SEASONED TORTILLA CHIPS, CRISPY CORN',
+        'READY PAC FOODS BISTRO, Ready Pac Produce, Inc.',
+        '1 cup',
+        100,
+        150,
+      ],
+    ],
+  ])(
+    'a count in front: "%s" starts with the USDA row of today when another live food starts with that number',
+    async (typed, row, other, food) => {
+      const today: Setup = { usda: [usdaRow(row), usdaRow(other, 2)], off: 'refused' };
+      expect(await first(today, typed)).toBe(`usda_${TODAY}`);
+      const a = ids(await search(setup({ ...today, list: [listed(food, 0)] }), typed));
+      expect(a).toEqual(expect.arrayContaining(['usda_90', 'usda_2']));
       expect(a[0]).toBe(`usda_${TODAY}`);
     },
   );
@@ -1799,6 +1912,11 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
       ['ALMOND DRINK WITH MILK', 'Northpeak', '1 cup', 240, 15],
       ['365 ALMOND MILK', 'Whole Foods Market', '1 cup', 240, 15],
     ],
+    [
+      '365',
+      ['ALMOND BUTTER', 'Northpeak', '2 tbsp', 32, 600],
+      ['365 ALMOND BUTTER', 'Whole Foods Market', '2 tbsp', 32, 600],
+    ],
     // A number at the end or inside a word is what is asked for; only the last word is held by a word it starts.
     [
       'core power 42',
@@ -1853,6 +1971,23 @@ describe('BRAND-FOODS-BE: the list never makes a search start worse than today',
     ];
     const s = setup({ usda, off: 'refused', list: [listRow('off:3', 'Northpeak oat bar', null)] });
     expect(ids(await search(s, 'northpeak oat bar'))).toEqual(['usda_1', 'usda_2', 'off_3']);
+  });
+
+  it('a list row with no portion does not wait behind a row that has one and is another food', async () => {
+    const usda = [usdaRow(['BARLEY', 'Southfork', '1 cup', 184, 350])];
+    const list = [listRow('off:3', 'Northpeak Oats', 'Northpeak')];
+    const s = setup({ usda, off: 'refused', list });
+    expect(ids(await search(s, 'northpeak oats'))).toEqual(['off_3', 'usda_1']);
+  });
+
+  it("two typed words stay a brand when only another brand's packaged food holds them both", async () => {
+    const usda = [usdaRow(['PANTRY MIX, MARKET STYLE', 'Southfork Foods', '1 cup', 60, 400])];
+    const list = [
+      listed(['PANTRY MARKET SPICE', 'Eastvale', '1 tsp', 2, 300], 0),
+      listed(['WHOLE MILK', 'MARKET PANTRY, Target Stores', '1 cup', 240, 60], 1),
+    ];
+    const s = setup({ usda, off: 'refused', list });
+    expect(ids(await search(s, 'market pantry'))).toEqual(['usda_1', 'usda_91', 'usda_90']);
   });
 
   it('a brand of one word is a brand by the vocabulary only, not by standing in the typed words', async () => {

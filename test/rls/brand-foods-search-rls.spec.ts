@@ -4,8 +4,8 @@
  *   P1 the 100 plain foods of test/food-score/foods.json: with the list loaded the same requests go out and a plain
  *      food keeps first place; P2 the same with both outside sources refusing; P3 a brand's food the catalog holds
  *      keeps the first place it has without the list, before and after one log of a list row; P4 a small word and a
- *      count in front, P5 a last word half typed, as the phone asks: today's first food; P6 the small words the service
- *      knows are the ones Postgres drops;
+ *      count in front, P5 a last word half typed, as the phone asks, P7 "dried" for "dry": today's first food; P6 the
+ *      small words the service knows are the ones Postgres drops (each word's root: food-word-root-rls.spec.ts);
  *   B1 both sources refusing: a brand's and a store's food is found first; B2 "market pantry" and "fairlife protien
  *      shake"; B3 a plain food typed as a chain sells it too; B4 odd input is only words;
  *   L1 a found list food is stored and read back; L2 saves at once store one row; L3 another member's own food with the
@@ -367,6 +367,7 @@ const shown = (f?: FoodResult) =>
         'chobani vanilla greek yog',
       ],
     ],
+    ['P7 "dried" and "dry" are one word, as in the word search', ['dried pasta', 'dried soup']],
   ];
   it.each(
     asTyped.flatMap(([name, typed]) =>
