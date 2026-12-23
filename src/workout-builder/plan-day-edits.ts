@@ -11,6 +11,7 @@ import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { rowOf } from '../workout/same-exercise';
 import { alternativesOf, unitOf } from './plan-exercise-fields';
+import type { PlanDayRowDto } from './plan-days.dto';
 import {
   type AssignmentExerciseRow,
   parseAssignmentRows,
@@ -26,8 +27,11 @@ const logger = new Logger('PlanDayEdits');
 export function isWhole(stored: unknown, rows: readonly AssignmentExerciseRow[]): boolean {
   return Array.isArray(stored) && stored.length === rows.length && ownNumbers(rows);
 }
+/** A logged set keeps the number in 32 bits (ExerciseSet.plan_order); below this end there is room for more changes. */
+const NUMBERS_END = 2_000_000_000;
 const ownNumbers = (rows: readonly AssignmentExerciseRow[]): boolean =>
-  new Set(rows.map((r) => r.order)).size === rows.length;
+  new Set(rows.map((r) => r.order)).size === rows.length &&
+  rows.every((r) => Number.isInteger(r.order) && r.order < NUMBERS_END);
 
 const ROWS = z.array(z.unknown()).transform((stored, ctx) => {
   const rows = parseAssignmentRows(stored);
@@ -102,7 +106,10 @@ export interface RowChange {
 }
 
 /** An exercise is compared by its key, a note without the spaces around it (a blank one is none). */
-function compared(row: AssignmentExerciseRow, field: (typeof WAS_FIELDS)[number]): unknown {
+function compared(
+  row: Omit<AssignmentExerciseRow, 'order'>,
+  field: (typeof WAS_FIELDS)[number],
+): unknown {
   if (field === 'exercise_external_id') return keyOf(row.exercise_external_id);
   return field === 'notes' ? row.notes?.trim() || null : row[field];
 }
@@ -167,6 +174,90 @@ export interface PlanDayState {
 /** A row of the coach's new list, with the number it came from; null for an added exercise. */
 export type PlacedRow = Omit<AssignmentExerciseRow, 'order'> & { from: number | null };
 
+/** What an added exercise has of what the request leaves out; the first four always come with it (PlanDayRowDto). */
+const ADDED = {
+  ...{ exercise_external_id: '', sets: 1, reps_or_duration_seconds: 1, unit: 'reps' as const },
+  ...{ weight_lbs: null, rest_seconds: null, superset_group_id: null, notes: null },
+  alternative_external_ids: [],
+};
+
+/**
+ * The coach's list put on the rows that stand: a field left out keeps its value. With another exercise in a row's
+ * place the weight, the note and the swap choices go, as they were those of the old one; the unit is the row's, never
+ * read from a note. Null when the list names a number that does not stand.
+ */
+export function placedRows(
+  standing: readonly AssignmentExerciseRow[],
+  list: readonly PlanDayRowDto[],
+): PlacedRow[] | null {
+  const byNumber = new Map(standing.map(({ order, ...row }) => [order, row]));
+  const rows = list.map(({ from = null, ...sent }): PlacedRow | null => {
+    const old = from === null ? ADDED : byNumber.get(from);
+    if (!old) return null;
+    const id = sent.exercise_external_id ?? old.exercise_external_id;
+    const swapped = keyOf(id) !== keyOf(old.exercise_external_id);
+    const gone = swapped ? { weight_lbs: null, notes: null, alternative_external_ids: [] } : {};
+    return { ...old, ...gone, ...sent, from };
+  });
+  return rows.every((r) => r !== null) ? rows : null;
+}
+
+/** Whether the list leaves every exercise as and where it stands. */
+export const leavesAll = (
+  standing: readonly AssignmentExerciseRow[],
+  list: readonly PlacedRow[],
+): boolean =>
+  list.length === standing.length &&
+  standing.every(
+    (r, i) =>
+      list[i].from === r.order && WAS_FIELDS.every((f) => compared(r, f) === compared(list[i], f)),
+  );
+
+/** An exercise without a neighbour in its superset is a normal one, as the phone draws it. */
+export const aloneIsNormal = (list: readonly PlacedRow[]): PlacedRow[] =>
+  list.map((r, i) => {
+    const group = r.superset_group_id;
+    const together = [list[i - 1], list[i + 1]].some((next) => next?.superset_group_id === group);
+    return { ...r, superset_group_id: together ? group : null };
+  });
+
+const nextNumber = ({ rows, edits }: PlanDayState): number =>
+  Math.max(edits?.next ?? 0, ...rows.map((r) => r.order + 1));
+
+/** One save: its key, who, when, and the day's note after it. */
+export interface PlanDayChange {
+  id: string;
+  by: string;
+  at: string;
+  note: string | null;
+}
+/** Who wrote the note that stands after the change. */
+const noteBy = ({ note, edits }: PlanDayState, change: PlanDayChange): string | null => {
+  if (change.note === note) return edits?.note_by ?? null;
+  return change.note ? change.by : null;
+};
+
+/** The new column after a change of the day's note alone: the exercises keep their numbers. */
+export function withNewNote(day: PlanDayState, change: PlanDayChange): PlanDayEdits {
+  const { rows, note, edits, roman } = day;
+  return {
+    next: nextNumber(day),
+    first: firstGiven(rows, edits, roman),
+    origins: edits?.origins ?? {},
+    versions: edits?.versions ?? [],
+    last: {
+      ...{ change_id: change.id, by: change.by, at: change.at },
+      ...{ version: versionText(rows, change.note), exercises: false, note_before: note },
+    },
+    note_by: noteBy(day, change),
+    kept_earlier: edits?.kept_earlier ?? false,
+  };
+}
+
+/** Whether this key saved the day before: a second tap, or an answer that never arrived. */
+export const isKnownKey = (edits: PlanDayEdits | null, key: string): boolean =>
+  edits !== null && [edits.last, ...edits.versions].some((c) => c?.change_id === key);
+
 /**
  * One change of the exercises: the new rows, all with new numbers in the coach's order, and the new column. A row keeps
  * its origin through any number of changes, also when the coach put another exercise in its place. Null, and nothing
@@ -175,7 +266,7 @@ export type PlacedRow = Omit<AssignmentExerciseRow, 'order'> & { from: number | 
 export function withNewNumbers(
   day: PlanDayState,
   list: readonly PlacedRow[],
-  change: { id: string; by: string; at: string; note: string | null },
+  change: PlanDayChange,
 ): { rows: AssignmentExerciseRow[]; edits: PlanDayEdits } | null {
   const { rows: standing, note, edits, roman } = day;
   const numbers = new Set(standing.map((r) => r.order));
@@ -183,7 +274,7 @@ export function withNewNumbers(
   if (!ownNumbers(standing) || new Set(from).size !== from.length) return null;
   if (from.some((n) => !numbers.has(n))) return null;
 
-  const start = Math.max(edits?.next ?? 0, ...standing.map((r) => r.order + 1));
+  const start = nextNumber(day);
   const rows = list.map(({ from: _from, ...row }, i) => ({ ...row, order: start + i }));
   const by = { change_id: change.id, by: change.by, at: change.at };
   const note_by = edits?.note_by ?? null;
@@ -206,7 +297,7 @@ export function withNewNumbers(
       origins: Object.fromEntries([...origins].filter(([n]) => kept.has(n))),
       versions,
       last: { ...by, version: versionText(rows, change.note), exercises: true, note_before: note },
-      note_by: change.note === note ? note_by : change.note ? change.by : null,
+      note_by: noteBy(day, change),
       kept_earlier: false,
     },
   };
