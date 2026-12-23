@@ -91,6 +91,19 @@ const SPAN_FIELDS = [
   'gen_ai.usage.total_tokens',
 ];
 
+/** What the SDK samples a trace by; it leaves beside the trace, not in it. */
+const SAMPLING_FACTS = [
+  'trace_id',
+  'public_key',
+  'org_id',
+  'environment',
+  'release',
+  'transaction',
+  'sampled',
+  'sample_rate',
+  'sample_rand',
+] as const;
+
 /** Attributes that hold an address. */
 const ADDRESS_FIELDS = ['http.url', 'http.target', 'url', 'url.full', 'url.path'];
 
@@ -155,10 +168,12 @@ export function scrubTransactionEvent(event: SentryTransactionEvent): SentryTran
   const { trace, response } = contexts;
   const route = String(trace?.data?.['http.route'] ?? '/[unmatched]');
   const incoming = trace?.op === 'http.server';
+  const title = incoming ? `${name.split(' ')[0]} ${route}` : redactCrispPath(withoutQuery(name));
+  const facts = sdkProcessingMetadata.dynamicSamplingContext;
   return {
     ...pick(event, ['type', 'event_id', 'platform', 'environment', 'release', 'sdk']),
     ...pick(event, ['timestamp', 'start_timestamp', 'transaction_info']),
-    transaction: incoming ? `${name.split(' ')[0]} ${route}` : redactCrispPath(withoutQuery(name)),
+    transaction: title,
     tags: safeTags(event.tags),
     request: request && {
       method: request.method,
@@ -183,11 +198,14 @@ export function scrubTransactionEvent(event: SentryTransactionEvent): SentryTran
           ? redactCrispPath(withoutQuery(span.description))
           : span.description,
     })),
-    // Read by the SDK on the way out (sampling, span count), never sent.
-    sdkProcessingMetadata: pick(sdkProcessingMetadata, [
-      'dynamicSamplingContext',
-      'spanCountBeforeProcessing',
-    ]),
+    sdkProcessingMetadata: {
+      ...pick(sdkProcessingMetadata, ['spanCountBeforeProcessing']),
+      dynamicSamplingContext: facts && {
+        ...pick(facts, SAMPLING_FACTS),
+        // A trace that a caller began is known by the caller's name for it.
+        ...(!trace?.parent_span_id && { transaction: title }),
+      },
+    },
   };
 }
 
