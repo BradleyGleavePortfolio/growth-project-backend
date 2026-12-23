@@ -216,7 +216,7 @@ ${billing}
 </div></section>
 <form id="pay" class="card" hidden>
 <p class="who"><span>${PAY_PAGE_COPY.email}</span><strong id="pe"></strong></p><p class="links"><button id="ce" type="button" class="link">${PAY_PAGE_COPY.otherEmail}</button></p>
-${iphoneOnlyLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
+<div id="express"></div>${iphoneOnlyLine(ctx.playStoreUrl)}<p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
 <label for="nm">${PAY_PAGE_COPY.name}</label><input id="nm" autocomplete="name" required minlength="2" maxlength="120">
 <label for="ph">${PAY_PAGE_COPY.phone}</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" required maxlength="32">
 <div id="card"></div><p id="msg" class="msg" role="alert"></p>
