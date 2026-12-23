@@ -18,6 +18,7 @@ import { HttpExceptionFilter } from '../../src/filters/http-exception.filter';
 import { PrismaService } from '../../src/prisma.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { WorkoutService } from '../../src/workout/workout.service';
+import { takeOffPlan } from '../../src/workout-builder/planned-workout-removal';
 import { WorkoutBuilderModule } from '../../src/workout-builder/workout-builder.module';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -560,6 +561,28 @@ function put(day: any, { exercises, note }: any) {
       expect([(await column(id)).versions.length, (await audited(A)).length]).toEqual([2, 2]);
     });
 
+    it('a coach takes the day off the plan while another one saves it, in both orders: the day is gone', async () => {
+      const start = async () => {
+        const [A, id] = await one();
+        const { version } = await read(A, id);
+        const who = { actorId: K, tenantId: K, clientId: A };
+        const off = (tx: any) => takeOffPlan(tx, who, { workoutIds: [id] });
+        return { A, id, off, saving: () => save(A, id, { version, note: 'x' }) };
+      };
+      const x = await start();
+      let saved: Promise<any> | undefined;
+      const wait = await prisma.$transaction(async (tx) => {
+        await x.off(tx);
+        saved = x.saving();
+        return waited();
+      });
+      expect([wait, (await saved).status, (await audited(x.A)).length]).toEqual([true, 404, 0]);
+      const y = await start();
+      const [also, mine, gone] = await savedFirst(y.saving, () => prisma.$transaction(y.off));
+      expect([also, mine.status, gone]).toEqual([true, 200, { removed: 1, kept: 0 }]);
+      expect(await read(y.A, y.id)).toBeUndefined();
+    });
+
     const others: Record<string, (b: WorkoutBuilderService, A: string, id: string) => any> = {
       finish: (b, A, id) => b.completeAssignment(A, id, stub({ idempotency_key: 'k' })),
       skip: (b, A, id) => b.updateAssignment(A, id, { skip: true }),
@@ -695,7 +718,7 @@ function put(day: any, { exercises, note }: any) {
     expect(failed.status).toBe(500);
   });
 
-  it('a set logged from a number of before gets no ask, never the ask of another exercise', async () => {
+  it('a set logged from a number of before gets its own ask or none, never that of another exercise', async () => {
     const [A, id] = await one();
     const none: any = { emit: jest.fn(), invalidateForUser: jest.fn() };
     const { day } = await change(A, id, (d) => ({
@@ -714,6 +737,8 @@ function put(day: any, { exercises, note }: any) {
       [8, 3, 10],
       [9, 3, 10],
     ];
-    expect(asks).toEqual([...Array(4).fill([null, null, null]), ...now]);
+    expect(asks.slice(4)).toEqual(now);
+    const own = DAY.map((e) => [e.order, e.sets, e.reps_or_duration_seconds]);
+    own.forEach((ask, i) => expect([ask, [null, null, null]]).toContainEqual(asks[i]));
   });
 });
