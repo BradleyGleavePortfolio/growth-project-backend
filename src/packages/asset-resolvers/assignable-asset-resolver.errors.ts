@@ -6,9 +6,7 @@
 export class UnknownAssignableAssetTypeError extends Error {
   readonly code = 'ASSIGNABLE_ASSET_RESOLVER_UNKNOWN_TYPE';
   constructor(public readonly assetType: string) {
-    super(
-      `No AssignableAssetResolver registered for asset_type=${assetType}`,
-    );
+    super(`No AssignableAssetResolver registered for asset_type=${assetType}`);
     this.name = 'UnknownAssignableAssetTypeError';
   }
 }
@@ -29,9 +27,7 @@ export class SubCoachOutOfScopeError extends Error {
 export class MediaAssetNotFoundError extends Error {
   readonly code = 'ASSIGNABLE_ASSET_RESOLVER_MEDIA_ASSET_NOT_FOUND';
   constructor(public readonly mediaAssetId: string) {
-    super(
-      `CoachMediaAsset ${mediaAssetId} does not exist (upload pipeline is PR-12)`,
-    );
+    super(`CoachMediaAsset ${mediaAssetId} does not exist (upload pipeline is PR-12)`);
     this.name = 'MediaAssetNotFoundError';
   }
 }

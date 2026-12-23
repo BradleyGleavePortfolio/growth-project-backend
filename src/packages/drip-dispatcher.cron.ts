@@ -95,11 +95,7 @@ export class DripDispatcherCron {
     this.running = true;
     try {
       const stats = await this.runOnce();
-      if (
-        stats.delivered > 0 ||
-        stats.retried > 0 ||
-        stats.failed_permanently > 0
-      ) {
+      if (stats.delivered > 0 || stats.retried > 0 || stats.failed_permanently > 0) {
         this.logger.log(
           `drip-dispatcher tick: claimed=${stats.claimed} delivered=${stats.delivered} retried=${stats.retried} failed_permanently=${stats.failed_permanently}`,
         );
@@ -131,8 +127,7 @@ export class DripDispatcherCron {
     let claimed = 0;
     let reclaimed = 0;
     for (const candidate of candidates) {
-      const priorStatus =
-        candidate.status === 'dispatching' ? 'dispatching' : 'pending';
+      const priorStatus = candidate.status === 'dispatching' ? 'dispatching' : 'pending';
       const claim = await this.claim(candidate.id, priorStatus, now);
       if (!claim) continue; // lost the race to another worker (or no longer eligible)
       claimed += 1;
@@ -148,9 +143,7 @@ export class DripDispatcherCron {
       else if (outcome === 'failed_permanently') failedPermanently += 1;
     }
     if (reclaimed > 0) {
-      this.logger.log(
-        `drip-dispatcher reclaimed ${reclaimed} stranded dispatching drop(s)`,
-      );
+      this.logger.log(`drip-dispatcher reclaimed ${reclaimed} stranded dispatching drop(s)`);
     }
     return { claimed, delivered, retried, failed_permanently: failedPermanently };
   }
@@ -241,16 +234,10 @@ export class DripDispatcherCron {
           status: 'pending',
           AND: [
             {
-              OR: [
-                { next_retry_at: null },
-                { next_retry_at: { lte: now } },
-              ],
+              OR: [{ next_retry_at: null }, { next_retry_at: { lte: now } }],
             },
             {
-              OR: [
-                { locked_at: null },
-                { locked_at: { lte: staleBefore } },
-              ],
+              OR: [{ locked_at: null }, { locked_at: { lte: staleBefore } }],
             },
           ],
         },
@@ -296,10 +283,7 @@ export class DripDispatcherCron {
     };
     if (priorStatus === 'pending') {
       // Pending row must be unlocked OR stale-locked.
-      where.OR = [
-        { locked_at: null },
-        { locked_at: { lte: staleBefore } },
-      ];
+      where.OR = [{ locked_at: null }, { locked_at: { lte: staleBefore } }];
     } else {
       // Reclaim path: row is dispatching AND locked_at is stale.
       where.locked_at = { lte: staleBefore };
@@ -349,9 +333,7 @@ export class DripDispatcherCron {
     // got and ships nothing more. Its refund cancels the waiting drops in the same transaction;
     // this stops one that still reaches dispatch (a stale claim reclaimed after the refund, or a
     // refund writer that only flips the purchase).
-    const stop = !purchase
-      ? 'parent ClientPurchase row missing'
-      : REFUND_STOPS[purchase.status];
+    const stop = !purchase ? 'parent ClientPurchase row missing' : REFUND_STOPS[purchase.status];
     if (!purchase || stop) {
       await this.prisma.scheduledDrop.updateMany({
         where: { id: drop.id, status: 'dispatching' },

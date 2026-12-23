@@ -183,10 +183,7 @@ export class DripTriggerService {
 
       const flippedIds: string[] = [];
       for (const cd of completedDrops) {
-        const ids = await this.flipMatchingOnCompletion(
-          cd.client_purchase_id,
-          cd.content_id,
-        );
+        const ids = await this.flipMatchingOnCompletion(cd.client_purchase_id, cd.content_id);
         flippedIds.push(...ids);
       }
 
@@ -229,8 +226,8 @@ export class DripTriggerService {
         },
       });
 
-      const matches = candidates.filter((c) =>
-        this.payloadMilestoneKey(c.cadence_payload) === input.milestoneKey,
+      const matches = candidates.filter(
+        (c) => this.payloadMilestoneKey(c.cadence_payload) === input.milestoneKey,
       );
 
       if (matches.length === 0) {
@@ -309,9 +306,7 @@ export class DripTriggerService {
           },
           select: { id: true, display_order: true },
         });
-    const orderById = new Map<string, number>(
-      orderingRows.map((r) => [r.id, r.display_order]),
-    );
+    const orderById = new Map<string, number>(orderingRows.map((r) => [r.id, r.display_order]));
     const completedOrder = orderById.get(completedContentId);
 
     const toFlip: string[] = [];
@@ -396,9 +391,7 @@ export class DripTriggerService {
     return flipped.map((f) => f.id);
   }
 
-  private payloadDependsOnContentId(
-    payload: Prisma.JsonValue,
-  ): string | null {
+  private payloadDependsOnContentId(payload: Prisma.JsonValue): string | null {
     const p = this.coercePayload(payload);
     if (!p) return null;
     const v = p['depends_on_content_id'];

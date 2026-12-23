@@ -1,7 +1,4 @@
-import {
-  DripDispatcherCron,
-  __dripDispatcherConsts,
-} from '../src/packages/drip-dispatcher.cron';
+import { DripDispatcherCron, __dripDispatcherConsts } from '../src/packages/drip-dispatcher.cron';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 
@@ -50,22 +47,19 @@ function makeMockPrisma(state: MockPrismaState) {
         if ('lte' in cond) {
           if (cur == null) return false;
           const a = cur instanceof Date ? cur.getTime() : cur;
-          const b =
-            cond.lte instanceof Date ? cond.lte.getTime() : cond.lte;
+          const b = cond.lte instanceof Date ? cond.lte.getTime() : cond.lte;
           if (a > b) return false;
         }
         if ('lt' in cond) {
           if (cur == null) return false;
           const a = cur instanceof Date ? cur.getTime() : cur;
-          const b =
-            cond.lt instanceof Date ? cond.lt.getTime() : cond.lt;
+          const b = cond.lt instanceof Date ? cond.lt.getTime() : cond.lt;
           if (a >= b) return false;
         }
         if ('gte' in cond) {
           if (cur == null) return false;
           const a = cur instanceof Date ? cur.getTime() : cur;
-          const b =
-            cond.gte instanceof Date ? cond.gte.getTime() : cond.gte;
+          const b = cond.gte instanceof Date ? cond.gte.getTime() : cond.gte;
           if (a < b) return false;
         }
         if ('not' in cond) {
@@ -208,9 +202,7 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-assignment-99' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-assignment-99' });
     const registry = makeRegistry(materialise);
     const notifications = makeNotifications();
     const cron = new DripDispatcherCron(prisma as any, registry, notifications);
@@ -240,9 +232,7 @@ describe('DripDispatcherCron', () => {
     // we expect both an in-app and a push channel write, plus sendPush.
     expect(notifications.sendPush).toHaveBeenCalledTimes(1);
     expect(notifications.createNotification).toHaveBeenCalledTimes(2);
-    const channels = notifications.createNotification.mock.calls.map(
-      (c: any[]) => c[0].channel,
-    );
+    const channels = notifications.createNotification.mock.calls.map((c: any[]) => c[0].channel);
     expect(channels.sort()).toEqual(['inapp', 'push']);
   });
 
@@ -330,19 +320,14 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-once' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-once' });
     const cron = new DripDispatcherCron(
       prisma as any,
       makeRegistry(materialise),
       makeNotifications(),
     );
 
-    const [a, b] = await Promise.all([
-      cron.runOnce(NOW),
-      cron.runOnce(NOW),
-    ]);
+    const [a, b] = await Promise.all([cron.runOnce(NOW), cron.runOnce(NOW)]);
 
     // Exactly one of the two passes claimed; the other got 0.
     expect(a.claimed + b.claimed).toBe(1);
@@ -357,15 +342,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockRejectedValue(new Error('transient downstream blip'));
+    const materialise = jest.fn().mockRejectedValue(new Error('transient downstream blip'));
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -380,9 +359,9 @@ describe('DripDispatcherCron', () => {
     expect(state.drops[0].materialised_ref).toBeNull();
     expect(state.drops[0].failure_reason).toContain('transient');
     expect(state.drops[0].next_retry_at).toBeInstanceOf(Date);
-    expect(
-      (state.drops[0].next_retry_at as Date).getTime() - NOW.getTime(),
-    ).toBe(__dripDispatcherConsts.BACKOFF_MS[0]);
+    expect((state.drops[0].next_retry_at as Date).getTime() - NOW.getTime()).toBe(
+      __dripDispatcherConsts.BACKOFF_MS[0],
+    );
     // No COACH_ALERT yet (not permanent).
     expect(notifications.createNotification).not.toHaveBeenCalled();
   });
@@ -393,15 +372,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockRejectedValue(new Error('still broken'));
+    const materialise = jest.fn().mockRejectedValue(new Error('still broken'));
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -412,9 +385,7 @@ describe('DripDispatcherCron', () => {
       failed_permanently: 1,
     });
     expect(state.drops[0].status).toBe('failed');
-    expect(state.drops[0].attempt_count).toBe(
-      __dripDispatcherConsts.MAX_ATTEMPTS,
-    );
+    expect(state.drops[0].attempt_count).toBe(__dripDispatcherConsts.MAX_ATTEMPTS);
     // COACH_ALERT sent.
     expect(notifications.createNotification).toHaveBeenCalledTimes(1);
     const call = notifications.createNotification.mock.calls[0][0];
@@ -488,20 +459,12 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-ok' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-ok' });
     const notifications = {
-      createNotification: jest
-        .fn()
-        .mockRejectedValue(new Error('expo blew up')),
+      createNotification: jest.fn().mockRejectedValue(new Error('expo blew up')),
       sendPush: jest.fn().mockRejectedValue(new Error('expo blew up')),
     } as any;
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -525,9 +488,7 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'x' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'x' });
     const cron = new DripDispatcherCron(
       prisma as any,
       makeRegistry(materialise),
@@ -537,9 +498,7 @@ describe('DripDispatcherCron', () => {
     const stats = await cron.runOnce(NOW);
 
     expect(stats.claimed).toBe(__dripDispatcherConsts.TICK_BATCH_SIZE);
-    expect(materialise).toHaveBeenCalledTimes(
-      __dripDispatcherConsts.TICK_BATCH_SIZE,
-    );
+    expect(materialise).toHaveBeenCalledTimes(__dripDispatcherConsts.TICK_BATCH_SIZE);
   });
 
   it('cron tick wrapper: env-gated (NODE_ENV=test → no-op)', async () => {
@@ -635,9 +594,7 @@ describe('DripDispatcherCron', () => {
   // delivery the buyer paid for. The test must FAIL if the reclaim
   // branch is removed from findDue/claim.
   it('stranded-dispatching reclaim: a worker-crash drop (status=dispatching + stale locked_at) IS materialised on a later tick', async () => {
-    const crashedAt = new Date(
-      NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000,
-    );
+    const crashedAt = new Date(NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000);
     const state: MockPrismaState = {
       drops: [
         makeDrop({
@@ -648,15 +605,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-reclaimed' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-reclaimed' });
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -706,9 +657,7 @@ describe('DripDispatcherCron', () => {
   });
 
   it('stranded-dispatching reclaim: respects MAX_ATTEMPTS — a poison drop that has already failed MAX times is NOT reclaimed', async () => {
-    const crashedAt = new Date(
-      NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000,
-    );
+    const crashedAt = new Date(NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000);
     const state: MockPrismaState = {
       drops: [
         makeDrop({
@@ -760,9 +709,7 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'x' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'x' });
     const cron = new DripDispatcherCron(
       prisma as any,
       makeRegistry(materialise),
@@ -827,14 +774,8 @@ describe('DripDispatcherCron', () => {
     };
 
     const realNotifications = new NotificationsService(sharedPrisma);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-ok' });
-    const cron = new DripDispatcherCron(
-      sharedPrisma,
-      makeRegistry(materialise),
-      realNotifications,
-    );
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-ok' });
+    const cron = new DripDispatcherCron(sharedPrisma, makeRegistry(materialise), realNotifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -894,14 +835,8 @@ describe('DripDispatcherCron', () => {
       user: realPrisma.user,
     };
     const realNotifications = new NotificationsService(sharedPrisma);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-ok' });
-    const cron = new DripDispatcherCron(
-      sharedPrisma,
-      makeRegistry(materialise),
-      realNotifications,
-    );
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-ok' });
+    const cron = new DripDispatcherCron(sharedPrisma, makeRegistry(materialise), realNotifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -927,9 +862,7 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-original' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-original' });
     const cron = new DripDispatcherCron(
       prisma as any,
       makeRegistry(materialise),
@@ -959,9 +892,7 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-resend-fresh' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-resend-fresh' });
     const cron = new DripDispatcherCron(
       prisma as any,
       makeRegistry(materialise),
@@ -995,15 +926,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-silent' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-silent' });
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -1025,15 +950,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-loud' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-loud' });
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -1113,15 +1032,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-dedup' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-dedup' });
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     // First worker: delivers + wins the alert claim.
     const first = await cron.runOnce(NOW);
@@ -1155,15 +1068,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-claim' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-claim' });
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     await cron.runOnce(NOW);
 
@@ -1191,15 +1098,9 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-notify-off' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-notify-off' });
     const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -1224,20 +1125,12 @@ describe('DripDispatcherCron', () => {
       purchases: [makePurchase()],
     };
     const prisma = makeMockPrisma(state);
-    const materialise = jest
-      .fn()
-      .mockResolvedValue({ materialisedRef: 'mp-fail-alert' });
+    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'mp-fail-alert' });
     const notifications = {
-      createNotification: jest
-        .fn()
-        .mockRejectedValue(new Error('expo blew up')),
+      createNotification: jest.fn().mockRejectedValue(new Error('expo blew up')),
       sendPush: jest.fn().mockRejectedValue(new Error('expo blew up')),
     } as any;
-    const cron = new DripDispatcherCron(
-      prisma as any,
-      makeRegistry(materialise),
-      notifications,
-    );
+    const cron = new DripDispatcherCron(prisma as any, makeRegistry(materialise), notifications);
 
     const stats = await cron.runOnce(NOW);
 
@@ -1291,23 +1184,33 @@ describe('DripDispatcherCron', () => {
       // expiry ends their coached access (see endedPlanWhere), not a webhook.
       for (const expired of [false, true]) {
         const state: MockPrismaState = {
-          drops: [makeDrop({
-            status,
-            locked_at: status === 'dispatching'
-              ? new Date(NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000)
-              : null,
-          })],
-          purchases: [makePurchase({
-            status: 'paid', billing_type: 'one_time', entitlement_active: true,
-            access_expires_at: new Date(NOW.getTime() + (expired ? -1 : 1) * 86_400_000),
-            dunning: null,
-            client: { deleted_at: null }, coach: { deleted_at: null },
-          })],
+          drops: [
+            makeDrop({
+              status,
+              locked_at:
+                status === 'dispatching'
+                  ? new Date(NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000)
+                  : null,
+            }),
+          ],
+          purchases: [
+            makePurchase({
+              status: 'paid',
+              billing_type: 'one_time',
+              entitlement_active: true,
+              access_expires_at: new Date(NOW.getTime() + (expired ? -1 : 1) * 86_400_000),
+              dunning: null,
+              client: { deleted_at: null },
+              coach: { deleted_at: null },
+            }),
+          ],
         };
         const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'new-paid-assignment' });
         const notifications = makeNotifications();
         const cron = new DripDispatcherCron(
-          asPrisma(makeMockPrisma(state)), makeRegistry(materialise), notifications,
+          asPrisma(makeMockPrisma(state)),
+          makeRegistry(materialise),
+          notifications,
         );
         await cron.runOnce(NOW);
         if (!expired) {
@@ -1324,35 +1227,49 @@ describe('DripDispatcherCron', () => {
   it.each([
     ['refunded', 'canceled:refund'],
     ['chargeback_lost', 'canceled:dispute'],
-  ])('a %s purchase: a drop that still reaches dispatch is canceled (%s), nothing is materialised', async (status, reason) => {
-    const crashedAt = new Date(NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000);
-    const state: MockPrismaState = {
-      // A claim stranded before the refund and a waiting drop the refund writer did not cancel.
-      drops: [
-        makeDrop({ status: 'dispatching', locked_at: crashedAt }),
-        makeDrop({ id: 'drop-2', content_id: 'content-2' }),
-      ],
-      purchases: [makePurchase({ status })],
-    };
-    const materialise = jest.fn();
-    const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(asPrisma(makeMockPrisma(state)), makeRegistry(materialise), notifications);
+  ])(
+    'a %s purchase: a drop that still reaches dispatch is canceled (%s), nothing is materialised',
+    async (status, reason) => {
+      const crashedAt = new Date(NOW.getTime() - __dripDispatcherConsts.STALE_CLAIM_MS - 60_000);
+      const state: MockPrismaState = {
+        // A claim stranded before the refund and a waiting drop the refund writer did not cancel.
+        drops: [
+          makeDrop({ status: 'dispatching', locked_at: crashedAt }),
+          makeDrop({ id: 'drop-2', content_id: 'content-2' }),
+        ],
+        purchases: [makePurchase({ status })],
+      };
+      const materialise = jest.fn();
+      const notifications = makeNotifications();
+      const cron = new DripDispatcherCron(
+        asPrisma(makeMockPrisma(state)),
+        makeRegistry(materialise),
+        notifications,
+      );
 
-    const stats = await cron.runOnce(NOW);
+      const stats = await cron.runOnce(NOW);
 
-    expect(stats).toEqual({ claimed: 2, delivered: 0, retried: 0, failed_permanently: 0 });
-    expect(state.drops.map((d) => [d.status, d.failure_reason, d.locked_at])).toEqual([
-      ['canceled', reason, null],
-      ['canceled', reason, null],
-    ]);
-    expect(materialise).not.toHaveBeenCalled();
-    expect(notifications.sendPush).not.toHaveBeenCalled();
-  });
+      expect(stats).toEqual({ claimed: 2, delivered: 0, retried: 0, failed_permanently: 0 });
+      expect(state.drops.map((d) => [d.status, d.failure_reason, d.locked_at])).toEqual([
+        ['canceled', reason, null],
+        ['canceled', reason, null],
+      ]);
+      expect(materialise).not.toHaveBeenCalled();
+      expect(notifications.sendPush).not.toHaveBeenCalled();
+    },
+  );
 
   it('a paid purchase still ships (the refund stop reads the purchase status only)', async () => {
-    const state: MockPrismaState = { drops: [makeDrop()], purchases: [makePurchase({ status: 'paid' })] };
+    const state: MockPrismaState = {
+      drops: [makeDrop()],
+      purchases: [makePurchase({ status: 'paid' })],
+    };
     const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'grant-1' });
-    const cron = new DripDispatcherCron(asPrisma(makeMockPrisma(state)), makeRegistry(materialise), makeNotifications());
+    const cron = new DripDispatcherCron(
+      asPrisma(makeMockPrisma(state)),
+      makeRegistry(materialise),
+      makeNotifications(),
+    );
     expect((await cron.runOnce(NOW)).delivered).toBe(1);
     expect(state.drops[0].status).toBe('delivered');
   });
@@ -1364,19 +1281,25 @@ describe('DripDispatcherCron', () => {
       // and revokes entitlement_active. Neither person has left or been deleted.
       const state: MockPrismaState = {
         drops: [makeDrop({ display_title: 'New coached week after lockout' })],
-        purchases: [makePurchase({
-          status,
-          billing_type: 'recurring',
-          entitlement_active: false,
-          current_period_end: new Date(NOW.getTime() + 20 * 86_400_000),
-          access_expires_at: new Date(NOW.getTime() + 21 * 86_400_000),
-          client: { deleted_at: null },
-          coach: { deleted_at: null },
-        })],
+        purchases: [
+          makePurchase({
+            status,
+            billing_type: 'recurring',
+            entitlement_active: false,
+            current_period_end: new Date(NOW.getTime() + 20 * 86_400_000),
+            access_expires_at: new Date(NOW.getTime() + 21 * 86_400_000),
+            client: { deleted_at: null },
+            coach: { deleted_at: null },
+          }),
+        ],
       };
       const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'new-coached-plan' });
       const notifications = makeNotifications();
-      const cron = new DripDispatcherCron(asPrisma(makeMockPrisma(state)), makeRegistry(materialise), notifications);
+      const cron = new DripDispatcherCron(
+        asPrisma(makeMockPrisma(state)),
+        makeRegistry(materialise),
+        notifications,
+      );
 
       await cron.runOnce(NOW);
 
@@ -1391,31 +1314,55 @@ describe('DripDispatcherCron', () => {
   const LOCKED = { status: 'active', locked_out_at: NOW };
   it.each([
     ['the lock revoked entitlement', { entitlement_active: false, dunning: LOCKED }],
-    ['a Stripe resync re-set entitlement under the lock (F6)', { entitlement_active: true, dunning: LOCKED }],
-  ])('PF-2-BE: %s: the drop is held with its attempts, then delivers once the client pays', async (_case, held) => {
-    const purchase = makePurchase({ status: 'past_due', billing_type: 'recurring', ...held });
-    const state: MockPrismaState = { drops: [makeDrop()], purchases: [purchase] };
-    const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'week-3' });
-    const notifications = makeNotifications();
-    const cron = new DripDispatcherCron(asPrisma(makeMockPrisma(state)), makeRegistry(materialise), notifications);
+    [
+      'a Stripe resync re-set entitlement under the lock (F6)',
+      { entitlement_active: true, dunning: LOCKED },
+    ],
+  ])(
+    'PF-2-BE: %s: the drop is held with its attempts, then delivers once the client pays',
+    async (_case, held) => {
+      const purchase = makePurchase({ status: 'past_due', billing_type: 'recurring', ...held });
+      const state: MockPrismaState = { drops: [makeDrop()], purchases: [purchase] };
+      const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'week-3' });
+      const notifications = makeNotifications();
+      const cron = new DripDispatcherCron(
+        asPrisma(makeMockPrisma(state)),
+        makeRegistry(materialise),
+        notifications,
+      );
 
-    await cron.runOnce(NOW);
-    expect(materialise).not.toHaveBeenCalled();
-    expect(notifications.sendPush).not.toHaveBeenCalled();
-    expect(state.drops[0]).toMatchObject({ status: 'pending', locked_at: null, attempt_count: 0 });
-    // invoice.paid: the cycle resolves (locked_out_at cleared) and the plan is active again.
-    Object.assign(purchase, { status: 'active', entitlement_active: true, dunning: { status: 'resolved', locked_out_at: null } });
-    expect((await cron.runOnce(NOW)).delivered).toBe(1);
-    expect(state.drops[0].status).toBe('delivered');
-  });
+      await cron.runOnce(NOW);
+      expect(materialise).not.toHaveBeenCalled();
+      expect(notifications.sendPush).not.toHaveBeenCalled();
+      expect(state.drops[0]).toMatchObject({
+        status: 'pending',
+        locked_at: null,
+        attempt_count: 0,
+      });
+      // invoice.paid: the cycle resolves (locked_out_at cleared) and the plan is active again.
+      Object.assign(purchase, {
+        status: 'active',
+        entitlement_active: true,
+        dunning: { status: 'resolved', locked_out_at: null },
+      });
+      expect((await cron.runOnce(NOW)).delivered).toBe(1);
+      expect(state.drops[0].status).toBe('delivered');
+    },
+  );
 
   it('PF-2-BE: grace days (an active, unlocked cycle on a past_due plan) still deliver', async () => {
     const state: MockPrismaState = {
       drops: [makeDrop()],
-      purchases: [makePurchase({ status: 'past_due', dunning: { status: 'active', locked_out_at: null } })],
+      purchases: [
+        makePurchase({ status: 'past_due', dunning: { status: 'active', locked_out_at: null } }),
+      ],
     };
     const materialise = jest.fn().mockResolvedValue({ materialisedRef: 'week-2' });
-    const cron = new DripDispatcherCron(asPrisma(makeMockPrisma(state)), makeRegistry(materialise), makeNotifications());
+    const cron = new DripDispatcherCron(
+      asPrisma(makeMockPrisma(state)),
+      makeRegistry(materialise),
+      makeNotifications(),
+    );
     expect((await cron.runOnce(NOW)).delivered).toBe(1);
   });
 });

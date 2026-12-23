@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PackagesService } from '../src/packages/packages.service';
 import { CoachPackageContentsController } from '../src/packages/package-contents.controller';
 import {
@@ -154,12 +150,10 @@ function makePrismaStub() {
       ),
     },
     coachPackageContent: {
-      findFirst: jest.fn(
-        async ({ where }: any) => {
-          const row = contents.find((c) => filterMatch(c, where));
-          return row ? { ...row } : null;
-        },
-      ),
+      findFirst: jest.fn(async ({ where }: any) => {
+        const row = contents.find((c) => filterMatch(c, where));
+        return row ? { ...row } : null;
+      }),
     },
     clientPurchase: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -240,9 +234,7 @@ function makePrismaStub() {
 
 function makeSubCoachStub(headMap: Record<string, string | null> = {}) {
   return {
-    getHeadCoachIdForSubCoach: jest.fn(
-      async (userId: string) => headMap[userId] ?? null,
-    ),
+    getHeadCoachIdForSubCoach: jest.fn(async (userId: string) => headMap[userId] ?? null),
   };
 }
 
@@ -377,12 +369,7 @@ describe('PackagePushService', () => {
     packages = new PackagesService(prisma as any, subCoach as any);
     resolvers = makeResolverStub();
     notifications = makeNotificationsStub();
-    svc = new PackagePushService(
-      prisma as any,
-      packages,
-      resolvers as any,
-      notifications as any,
-    );
+    svc = new PackagePushService(prisma as any, packages, resolvers as any, notifications as any);
     seedPackage(prisma, { id: 'pkg-1', coach_id: 'coach-1' });
     seedContent(prisma, { id: 'content-1', package_id: 'pkg-1' });
   });
@@ -398,21 +385,30 @@ describe('PackagePushService', () => {
       const store = new FakePrisma();
       for (const p of prisma._purchases) store.seed('clientPurchase', p);
       store.seed('dunningState', {
-        id: 'locked-cycle', purchase_id: 'locked-plan', status: 'active',
+        id: 'locked-cycle',
+        purchase_id: 'locked-plan',
+        status: 'active',
         locked_out_at: new Date(Date.now() - 60_000),
       });
       prisma.clientPurchase.findMany = store.client().clientPurchase.findMany;
       const now = new Date();
       await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
-        audience, cohortPurchaseIds: ['locked-plan', 'live-plan'],
-        fireAt: now, mode: 'push_existing', notify: true,
+        audience,
+        cohortPurchaseIds: ['locked-plan', 'live-plan'],
+        fireAt: now,
+        mode: 'push_existing',
+        notify: true,
       });
 
-      expect(resolvers.materialise.mock.calls.map((call) => call[1].clientId))
-        .toEqual(['client-live-plan']);
-      expect(prisma._drops.filter((d: { client_purchase_id: string; status: string }) =>
-        d.client_purchase_id === 'locked-plan' && ['fired', 'delivered'].includes(d.status),
-      )).toHaveLength(0);
+      expect(resolvers.materialise.mock.calls.map((call) => call[1].clientId)).toEqual([
+        'client-live-plan',
+      ]);
+      expect(
+        prisma._drops.filter(
+          (d: { client_purchase_id: string; status: string }) =>
+            d.client_purchase_id === 'locked-plan' && ['fired', 'delivered'].includes(d.status),
+        ),
+      ).toHaveLength(0);
     },
   );
 
@@ -425,23 +421,23 @@ describe('PackagePushService', () => {
     seedPackage(prisma, { id: 'pkg-2', coach_id: 'coach-2' });
     seedContent(prisma, { id: 'content-2', package_id: 'pkg-2' });
     await expect(
-      svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-2',
-        'content-2',
-        { audience: 'all', fireAt: FUTURE, mode: 'push_existing', notify: true },
-      ),
+      svc.pushContentToExistingBuyers('coach-1', 'pkg-2', 'content-2', {
+        audience: 'all',
+        fireAt: FUTURE,
+        mode: 'push_existing',
+        notify: true,
+      }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('404s when the content row does not exist on the package', async () => {
     await expect(
-      svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'missing',
-        { audience: 'all', fireAt: FUTURE, mode: 'push_existing', notify: true },
-      ),
+      svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'missing', {
+        audience: 'all',
+        fireAt: FUTURE,
+        mode: 'push_existing',
+        notify: true,
+      }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -450,12 +446,12 @@ describe('PackagePushService', () => {
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
     const past = new Date(Date.now() - 2 * 24 * 3600 * 1000);
     await expect(
-      svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: past, mode: 'push_existing', notify: true },
-      ),
+      svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: past,
+        mode: 'push_existing',
+        notify: true,
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -468,38 +464,33 @@ describe('PackagePushService', () => {
     });
 
     it('all → every purchase for the package', async () => {
-      const res = await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: FUTURE, mode: 'push_existing', notify: true },
-      );
+      const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: FUTURE,
+        mode: 'push_existing',
+        notify: true,
+      });
       expect(res.scheduled).toBe(3);
     });
 
     it('active → only entitlement_active purchases', async () => {
-      const res = await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'active', fireAt: FUTURE, mode: 'push_existing', notify: true },
-      );
+      const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'active',
+        fireAt: FUTURE,
+        mode: 'push_existing',
+        notify: true,
+      });
       expect(res.scheduled).toBe(2);
     });
 
     it('cohort → only the listed purchase ids', async () => {
-      const res = await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        {
-          audience: 'cohort',
-          cohortPurchaseIds: ['p1'],
-          fireAt: FUTURE,
-          mode: 'push_existing',
-          notify: true,
-        },
-      );
+      const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'cohort',
+        cohortPurchaseIds: ['p1'],
+        fireAt: FUTURE,
+        mode: 'push_existing',
+        notify: true,
+      });
       expect(res.scheduled).toBe(1);
     });
 
@@ -541,18 +532,13 @@ describe('PackagePushService', () => {
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
     // p-foreign belongs to pkg-2 — a coach-1 push must NOT reach it.
     seedPurchase(prisma, { id: 'p-foreign', package_id: 'pkg-2' });
-    const res = await svc.pushContentToExistingBuyers(
-      'coach-1',
-      'pkg-1',
-      'content-1',
-      {
-        audience: 'cohort',
-        cohortPurchaseIds: ['p1', 'p-foreign'],
-        fireAt: FUTURE,
-        mode: 'push_existing',
-        notify: true,
-      },
-    );
+    const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+      audience: 'cohort',
+      cohortPurchaseIds: ['p1', 'p-foreign'],
+      fireAt: FUTURE,
+      mode: 'push_existing',
+      notify: true,
+    });
     // Only p1 (in pkg-1) is seeded; p-foreign is filtered out by package_id.
     expect(res.scheduled).toBe(1);
     const seeded = prisma._drops.map((d: any) => d.client_purchase_id);
@@ -565,12 +551,12 @@ describe('PackagePushService', () => {
       seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' }); // already has a drop
       seedPurchase(prisma, { id: 'p2', package_id: 'pkg-1' }); // fresh
       seedDrop(prisma, { client_purchase_id: 'p1', content_id: 'content-1', status: 'delivered' });
-      const res = await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: FUTURE, mode: 'push_existing', notify: true },
-      );
+      const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: FUTURE,
+        mode: 'push_existing',
+        notify: true,
+      });
       expect(res.scheduled).toBe(1);
       expect(res.skipped).toBe(1);
       const newRow = prisma._drops.find(
@@ -583,14 +569,24 @@ describe('PackagePushService', () => {
       seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' }); // delivered → resend
       seedPurchase(prisma, { id: 'p2', package_id: 'pkg-1' }); // pending → skip
       seedPurchase(prisma, { id: 'p3', package_id: 'pkg-1' }); // no drop → skip
-      seedDrop(prisma, { client_purchase_id: 'p1', content_id: 'content-1', status: 'delivered', push_seq: 0 });
-      seedDrop(prisma, { client_purchase_id: 'p2', content_id: 'content-1', status: 'pending', push_seq: 0 });
-      const res = await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: FUTURE, mode: 'resend', notify: true },
-      );
+      seedDrop(prisma, {
+        client_purchase_id: 'p1',
+        content_id: 'content-1',
+        status: 'delivered',
+        push_seq: 0,
+      });
+      seedDrop(prisma, {
+        client_purchase_id: 'p2',
+        content_id: 'content-1',
+        status: 'pending',
+        push_seq: 0,
+      });
+      const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: FUTURE,
+        mode: 'resend',
+        notify: true,
+      });
       expect(res.scheduled).toBe(1);
       expect(res.skipped).toBe(2);
       const resendRow = prisma._drops.find(
@@ -602,18 +598,26 @@ describe('PackagePushService', () => {
 
     it('resend off an already-resent drop computes max+1 (seq 2)', async () => {
       seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
-      seedDrop(prisma, { client_purchase_id: 'p1', content_id: 'content-1', status: 'fired', push_seq: 0 });
-      seedDrop(prisma, { client_purchase_id: 'p1', content_id: 'content-1', status: 'delivered', push_seq: 1 });
-      const res = await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: FUTURE, mode: 'resend', notify: true },
-      );
+      seedDrop(prisma, {
+        client_purchase_id: 'p1',
+        content_id: 'content-1',
+        status: 'fired',
+        push_seq: 0,
+      });
+      seedDrop(prisma, {
+        client_purchase_id: 'p1',
+        content_id: 'content-1',
+        status: 'delivered',
+        push_seq: 1,
+      });
+      const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: FUTURE,
+        mode: 'resend',
+        notify: true,
+      });
       expect(res.scheduled).toBe(1);
-      const row = prisma._drops.find(
-        (d: any) => d.client_purchase_id === 'p1' && d.push_seq === 2,
-      );
+      const row = prisma._drops.find((d: any) => d.client_purchase_id === 'p1' && d.push_seq === 2);
       expect(row).toBeTruthy();
     });
   });
@@ -623,12 +627,12 @@ describe('PackagePushService', () => {
     for (let i = 0; i < 1201; i++) {
       seedPurchase(prisma, { id: `pp${i}`, package_id: 'pkg-1' });
     }
-    const res = await svc.pushContentToExistingBuyers(
-      'coach-1',
-      'pkg-1',
-      'content-1',
-      { audience: 'all', fireAt: FUTURE, mode: 'push_existing', notify: true },
-    );
+    const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+      audience: 'all',
+      fireAt: FUTURE,
+      mode: 'push_existing',
+      notify: true,
+    });
     expect(res.scheduled).toBe(1201);
     // Exactly ONE $transaction opened.
     expect((prisma as any).$transaction).toHaveBeenCalledTimes(1);
@@ -692,9 +696,7 @@ describe('PackagePushService', () => {
       'resend-key-1',
     );
     expect(first.scheduled).toBe(1);
-    const seq1 = prisma._drops.find(
-      (d: any) => d.client_purchase_id === 'p1' && d.push_seq === 1,
-    );
+    const seq1 = prisma._drops.find((d: any) => d.client_purchase_id === 'p1' && d.push_seq === 1);
     expect(seq1).toBeTruthy();
     expect(seq1.status).toBe('fired');
     expect(resolvers.materialise).toHaveBeenCalledTimes(1);
@@ -713,9 +715,7 @@ describe('PackagePushService', () => {
     );
     expect(replay).toEqual(first);
     expect(prisma._drops.length).toBe(dropCountAfterFirst);
-    const seq2 = prisma._drops.find(
-      (d: any) => d.client_purchase_id === 'p1' && d.push_seq === 2,
-    );
+    const seq2 = prisma._drops.find((d: any) => d.client_purchase_id === 'p1' && d.push_seq === 2);
     expect(seq2).toBeUndefined();
     // No SECOND materialise call (still exactly the one from the first push).
     expect(resolvers.materialise).toHaveBeenCalledTimes(1);
@@ -810,12 +810,12 @@ describe('PackagePushService', () => {
   it('notify=false stamps alert_dispatched_at at seed time and sends NO inline alert', async () => {
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
     // due-now so inline materialise runs; notify false must still suppress.
-    const res = await svc.pushContentToExistingBuyers(
-      'coach-1',
-      'pkg-1',
-      'content-1',
-      { audience: 'all', fireAt: new Date(), mode: 'push_existing', notify: false },
-    );
+    const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+      audience: 'all',
+      fireAt: new Date(),
+      mode: 'push_existing',
+      notify: false,
+    });
     expect(res.scheduled).toBe(1);
     const row = prisma._drops.find((d: any) => d.client_purchase_id === 'p1');
     expect(row.alert_dispatched_at).not.toBeNull();
@@ -826,12 +826,12 @@ describe('PackagePushService', () => {
 
   it('notify=true leaves alert_dispatched_at NULL at seed for a forward-dated push (cron alerts later)', async () => {
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
-    await svc.pushContentToExistingBuyers(
-      'coach-1',
-      'pkg-1',
-      'content-1',
-      { audience: 'all', fireAt: FUTURE, mode: 'push_existing', notify: true },
-    );
+    await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+      audience: 'all',
+      fireAt: FUTURE,
+      mode: 'push_existing',
+      notify: true,
+    });
     const row = prisma._drops.find((d: any) => d.client_purchase_id === 'p1');
     // Forward-dated, not materialised inline → alert_dispatched_at stays NULL
     // so the cron fires DRIP_RELEASED when it delivers.
@@ -841,25 +841,30 @@ describe('PackagePushService', () => {
   // ── NO Stripe (decision #7 / watchpoint §6.3) ────────────────────────
   it('never touches a Stripe / billing client on the push path', async () => {
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
-    await svc.pushContentToExistingBuyers(
-      'coach-1',
-      'pkg-1',
-      'content-1',
-      { audience: 'all', fireAt: new Date(), mode: 'push_existing', notify: true },
-    );
+    await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+      audience: 'all',
+      fireAt: new Date(),
+      mode: 'push_existing',
+      notify: true,
+    });
     expect((prisma as any)._stripeTouch.touched).toBe(false);
   });
 
   // ── resolver-key bypass (#5, the single most fragile rule) ───────────
   describe('resolver-key bypass on inline due-now materialise', () => {
     it('push_seq===0 backfill → resolver called WITH the (clientPurchaseId, contentId) pair', async () => {
-      seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1', client_user_id: 'cl1', coach_user_id: 'coach-1' });
-      await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: new Date(), mode: 'push_existing', notify: true },
-      );
+      seedPurchase(prisma, {
+        id: 'p1',
+        package_id: 'pkg-1',
+        client_user_id: 'cl1',
+        coach_user_id: 'coach-1',
+      });
+      await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: new Date(),
+        mode: 'push_existing',
+        notify: true,
+      });
       expect(resolvers.materialise).toHaveBeenCalledTimes(1);
       const input = resolvers._calls[0].input;
       expect(input.clientPurchaseId).toBe('p1');
@@ -868,15 +873,25 @@ describe('PackagePushService', () => {
     });
 
     it('push_seq>0 resend → resolver called WITHOUT the pair (scheduledDropId only) for a FRESH delivery', async () => {
-      seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1', client_user_id: 'cl1', coach_user_id: 'coach-1' });
+      seedPurchase(prisma, {
+        id: 'p1',
+        package_id: 'pkg-1',
+        client_user_id: 'cl1',
+        coach_user_id: 'coach-1',
+      });
       // Existing shipped drop so resend lands at push_seq=1.
-      seedDrop(prisma, { client_purchase_id: 'p1', content_id: 'content-1', status: 'delivered', push_seq: 0 });
-      await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: new Date(), mode: 'resend', notify: true },
-      );
+      seedDrop(prisma, {
+        client_purchase_id: 'p1',
+        content_id: 'content-1',
+        status: 'delivered',
+        push_seq: 0,
+      });
+      await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: new Date(),
+        mode: 'resend',
+        notify: true,
+      });
       expect(resolvers.materialise).toHaveBeenCalledTimes(1);
       const input = resolvers._calls[0].input;
       // The pair MUST be omitted so the resolver does not collapse to the
@@ -887,7 +902,11 @@ describe('PackagePushService', () => {
     });
 
     it('S-MWB B-640-4: a due-now push of a whole program to many buyers copies NOTHING inside the push transaction; every drop stays pending for the dispatcher (own transaction per buyer) and no inline alert fires', async () => {
-      seedContent(prisma, { id: 'content-prog', package_id: 'pkg-1', asset_type: 'workout_program' });
+      seedContent(prisma, {
+        id: 'content-prog',
+        package_id: 'pkg-1',
+        asset_type: 'workout_program',
+      });
       for (let i = 0; i < 40; i += 1) {
         seedPurchase(prisma, {
           id: `pp${i}`,
@@ -896,15 +915,15 @@ describe('PackagePushService', () => {
           coach_user_id: 'coach-1',
         });
       }
-      resolvers.shouldDeferInline.mockImplementation(async (assetType: string) =>
-        assetType === 'workout_program',
+      resolvers.shouldDeferInline.mockImplementation(
+        async (assetType: string) => assetType === 'workout_program',
       );
-      const res = await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-prog',
-        { audience: 'all', fireAt: new Date(), mode: 'push_existing', notify: true },
-      );
+      const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-prog', {
+        audience: 'all',
+        fireAt: new Date(),
+        mode: 'push_existing',
+        notify: true,
+      });
       expect(res.scheduled).toBe(40);
       // C-640-13: decided once per asset for the whole push, not per buyer.
       expect(resolvers.shouldDeferInline).toHaveBeenCalledTimes(1);
@@ -920,12 +939,12 @@ describe('PackagePushService', () => {
 
     it('forward-dated push does NOT materialise inline (cron handles it)', async () => {
       seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
-      await svc.pushContentToExistingBuyers(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { audience: 'all', fireAt: FUTURE, mode: 'push_existing', notify: true },
-      );
+      await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+        audience: 'all',
+        fireAt: FUTURE,
+        mode: 'push_existing',
+        notify: true,
+      });
       expect(resolvers.materialise).not.toHaveBeenCalled();
       const row = prisma._drops.find((d: any) => d.client_purchase_id === 'p1');
       expect(row.status).toBe('pending');
@@ -936,14 +955,19 @@ describe('PackagePushService', () => {
   // ── immutable fired drop (watchpoint §6.5) ───────────────────────────
   it('resend leaves the original shipped row byte-identical (new row at max+1)', async () => {
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1', client_user_id: 'cl1' });
-    seedDrop(prisma, { client_purchase_id: 'p1', content_id: 'content-1', status: 'delivered', push_seq: 0 });
+    seedDrop(prisma, {
+      client_purchase_id: 'p1',
+      content_id: 'content-1',
+      status: 'delivered',
+      push_seq: 0,
+    });
     const original = { ...prisma._drops[0] };
-    await svc.pushContentToExistingBuyers(
-      'coach-1',
-      'pkg-1',
-      'content-1',
-      { audience: 'all', fireAt: new Date(), mode: 'resend', notify: true },
-    );
+    await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
+      audience: 'all',
+      fireAt: new Date(),
+      mode: 'resend',
+      notify: true,
+    });
     const stillOriginal = prisma._drops.find((d: any) => d.push_seq === 0);
     expect(stillOriginal.materialised_ref).toBe(original.materialised_ref);
     expect(stillOriginal.status).toBe('delivered');
@@ -1008,14 +1032,8 @@ describe('PackagePushService', () => {
     };
 
     beforeEach(() => {
-      jest
-        .spyOn(packages, 'resolveEffectiveCoachId')
-        .mockResolvedValue('coach-1');
-      controller = new CoachPackageContentsController(
-        packages,
-        {} as any,
-        svc,
-      );
+      jest.spyOn(packages, 'resolveEffectiveCoachId').mockResolvedValue('coach-1');
+      controller = new CoachPackageContentsController(packages, {} as any, svc);
       seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
     });
 
@@ -1038,13 +1056,7 @@ describe('PackagePushService', () => {
     });
 
     it('accepts a valid UUID Idempotency-Key and schedules the push', async () => {
-      const res = await controller.pushToExisting(
-        req,
-        'pkg-1',
-        'content-1',
-        body,
-        VALID_KEY,
-      );
+      const res = await controller.pushToExisting(req, 'pkg-1', 'content-1', body, VALID_KEY);
       expect(res.scheduled).toBe(1);
       expect(res.audience).toBe('all');
     });
