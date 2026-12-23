@@ -179,7 +179,6 @@ export async function findRemovedDays(
   const removals = await db.auditLog.findMany({
     where: {
       action: AuditAction.COACH_PLANNED_WORKOUTS_REMOVED,
-      target_user_id: clientId,
       OR: ids.map((id) => ({ metadata: { path: ['days'], array_contains: [{ id }] } })),
     },
     select: { metadata: true },
