@@ -94,6 +94,8 @@ export const AuditAction = {
   // S-SCHED-5: a request reached its clear time without an answer (system actor).
   SESSION_EXPIRED: 'session.expired',
   SESSION_VIDEO_LINK_ATTACHED: 'session.video_link_attached',
+  // CLIENT-FOLLOWS-BE: the coach saved or removed a session's recap (never the words).
+  SESSION_RECAP_SAVED: 'session.recap_saved',
   SESSION_PROVIDER_CALENDAR_CREATED: 'session.provider.calendar_created',
   SESSION_PROVIDER_VIDEO_CREATED: 'session.provider.video_created',
   SESSION_PROVIDER_CANCELED: 'session.provider.canceled',

@@ -24,6 +24,7 @@ import {
   CreateSessionTypeDto,
   RequestSessionDto,
   RescheduleSessionDto,
+  SaveSessionRecapDto,
   UpdateAvailabilityOverrideDto,
   UpdateBookingOptionsDto,
   UpdateSessionTypeDto,
@@ -483,6 +484,14 @@ export class SchedulingService {
     dto: AttachManualVideoLinkDto,
   ): Promise<SessionView> {
     return this.view(actor, await this.lifecycle.attachManualVideoLink(actor, sessionId, dto));
+  }
+
+  async saveRecap(
+    actor: ActorContext,
+    sessionId: string,
+    dto: SaveSessionRecapDto,
+  ): Promise<SessionView> {
+    return this.view(actor, await this.lifecycle.saveRecap(actor, sessionId, dto));
   }
 
   // ---------------------------------------------------------------

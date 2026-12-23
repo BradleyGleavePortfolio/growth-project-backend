@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Request,
   UseGuards,
@@ -18,6 +19,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { isUUID } from 'class-validator';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guard';
 import {
   ApproveSessionDto,
@@ -28,6 +30,7 @@ import {
   CreateSessionTypeDto,
   RequestSessionDto,
   RescheduleSessionDto,
+  SaveSessionRecapDto,
   SetAvailabilityDto,
   UpdateAvailabilityOverrideDto,
   UpdateBookingOptionsDto,
@@ -59,6 +62,7 @@ import { SchedulingErrorCode, schedulingError } from './scheduling.types';
 //   POST   /scheduling/sessions/:id/complete           (coach)
 //   POST   /scheduling/sessions/:id/no-show            (coach)
 //   POST   /scheduling/sessions/:id/manual-video-link  (coach)
+//   PUT    /scheduling/sessions/:id/recap              (the session's own coach)
 // ClientEntitlementGuard is applied class-level. It is a no-op for coaches
 // and owners (the guard short-circuits on `user.role !== 'student'`), so
 // coach-facing endpoints (approve, decline, complete, no-show, manual-video-link,
@@ -342,6 +346,22 @@ export class SchedulingController {
     @Body() body: AttachManualVideoLinkDto,
   ) {
     return this.scheduling.attachManualVideoLink(toActor(req), id, body);
+  }
+
+  @ApiOperation({
+    summary: "Write, change or remove a completed session's recap (its own coach only)",
+    description:
+      'The recap is for the client, who reads it in Calendar, and is 1,000 characters at most. Empty or null removes it. The private coach notes are not touched and no notice is sent.',
+  })
+  @ApiResponse({ status: 200, description: 'Recap saved or removed.' })
+  @Roles('coach', 'owner')
+  @Put('sessions/:id/recap')
+  async saveRecap(
+    @Request() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body() body: SaveSessionRecapDto,
+  ) {
+    return this.scheduling.saveRecap(toActor(req), id, body);
   }
 
   // ---------------- Open slots (Phase 1 — TGP-exclusive) ----------------
