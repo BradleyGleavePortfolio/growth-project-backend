@@ -1,10 +1,11 @@
-// INVITE-GET-PAID-BE (ALM-D119, #ALM-E131) — a coach shares nothing a client cannot pay for yet. The
-// coach's link and codes answer `share_needs_get_paid`: true when a new client on that very code
-// would be asked to pay in the app AND the coach whose package it is cannot sell now. The phone then
-// shows "Finish Get paid setup to share this package." in place of Share.
+// INVITE-GET-PAID-BE (ALM-D119, #ALM-E131, #DYN-E29 "make all coaches sign up for stripe payouts") —
+// a coach shares nothing before Get paid is finished, free or paid. The coach's link and codes answer
+// `share_needs_get_paid`: true while the coach cannot sell now, whatever the link or code gives. The
+// phone then shows the Get paid stop in place of Share. The server refuses nothing for it.
 //
 // These specs run the real answers, the real ConnectService (over a Stripe double), the real join and
-// both real checkouts on one in-memory store, so the field is held against what a client meets.
+// both real checkouts on one in-memory store, so both halves are held: the field, and that whoever
+// holds the same link or code joins as before.
 import { ConflictException, Logger } from '@nestjs/common';
 import type { CoachPackage, ConnectCustomer } from '@prisma/client';
 import { CheckoutService } from '../src/checkout/checkout.service';
@@ -151,7 +152,9 @@ function world(opts: { account?: Row | null; atStripe?: Row; rows?: CoachPackage
     jest.fn(async ({ where }: Row) => list.find((r) => matchWhere(r, where)) ?? null);
   const change = (list: Row[]) => async (args: Row) => {
     const hits = list.filter((r) => matchWhere(r, args.where));
-    for (const r of hits) Object.assign(r, args.data);
+    for (const r of hits)
+      for (const [key, value] of Object.entries<any>(args.data))
+        r[key] = value?.increment ? r[key] + value.increment : value;
     return { count: hits.length };
   };
   db.user.updateMany = jest.fn(change(db._users));
@@ -162,7 +165,16 @@ function world(opts: { account?: Row | null; atStripe?: Row; rows?: CoachPackage
     ),
   };
   db.teamAuditEvent = { create: jest.fn(async () => ({})) };
-  db.inviteRedemption = { groupBy: jest.fn(async () => []), create: jest.fn(async () => ({})) };
+  const ledger: Row[] = [];
+  db.inviteRedemption = {
+    groupBy: jest.fn(async () =>
+      [...new Set(ledger.map((r) => r.code))].map((code) => ({
+        code,
+        _count: { _all: ledger.filter((r) => r.code === code).length },
+      })),
+    ),
+    create: jest.fn(async ({ data }: Row) => ledger[ledger.push(data) - 1]),
+  };
   db.inviteCode = {
     findUnique: jest.fn(async ({ where: { coach: _coach, ...where } }: Row) => {
       const hit = codes.find((c) => matchWhere(c, where));
@@ -313,19 +325,19 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-describe('INVITE-GET-PAID-BE the field is what a new client meets', () => {
+describe('INVITE-GET-PAID-BE the field, and what a client with that link meets', () => {
   const cases = ACCOUNTS.flatMap(([a, account, ready]) =>
     PICKS.map(([p, rows, pick, paid]) => ({ a, p, account, rows, pick, paid, ready })),
   );
 
   it.each(cases)('$p, $a', async ({ account, rows, pick, paid, ready }) => {
     const w = world({ account, rows, pick });
-    const needs = paid && !ready;
-    expect(await answers(w)).toEqual(all(needs));
+    // One half: every coach who cannot be paid yet finishes Get paid first, whatever the pick gives.
+    expect(await answers(w)).toEqual(all(!ready));
     expect(w.db.coachPackage.create).not.toHaveBeenCalled(); // reading never makes a package
-    // The same question to the join and to the checkout of that package, for the link and the code.
+    // The other half: a client who holds the link or the code joins as before.
     const refused = `sale refused ${account ? 'COACH_NOT_PAYOUT_READY' : 'COACH_NOT_CONNECTED'}`;
-    const meets = needs ? refused : paid ? 'sale starts' : 'join granted';
+    const meets = !paid ? 'join granted' : ready ? 'sale starts' : refused;
     expect(await w.client(LINK)).toBe(meets);
     expect(await world({ account, rows, pick }).client(ROW)).toBe(meets);
   });
@@ -343,14 +355,15 @@ describe('INVITE-GET-PAID-BE the exact answers', () => {
   });
 
   it('create, rotate and revoke carry it on their code; a code turned off answers false', async () => {
-    const w = world({ pick: { package_id: ONCE.id } });
+    const w = world({ rows: [ONCE, FREE], pick: { package_id: ONCE.id } });
     const made = await w.tools.create(actor, { label: 'Front desk' }, null);
     expect(saysOf(made.code)).toBe(true);
-    const free = { package_id: ONCE.id, grant_mode: 'free' as const };
-    expect(saysOf((await w.tools.create(actor, free, null)).code)).toBe(false);
-    // One list, one package: the link and the plain codes are paid, the free code is not.
+    for (const id of [ONCE.id, FREE.id]) {
+      const free = { package_id: id, grant_mode: 'free' as const };
+      expect(saysOf((await w.tools.create(actor, free, null)).code)).toBe(true);
+    }
     const listed = (await w.tools.list(COACH)).codes.map((c) => `${c.grant_mode} ${saysOf(c)}`);
-    expect(listed.sort()).toEqual(['free false', 'none true', 'none true', 'none true']);
+    expect(listed.sort()).toEqual(['free true', 'free true', ...Array(3).fill('none true')]);
     const turned = await w.tools.rotate(actor, made.code.id, 0);
     expect([saysOf(turned.code), saysOf(turned.previous)]).toEqual([true, false]);
     expect(saysOf((await w.tools.revoke(actor, turned.code.id)).code)).toBe(false);
@@ -370,7 +383,7 @@ describe('INVITE-GET-PAID-BE the exact answers', () => {
     await expect(w.client(ROW)).rejects.toMatchObject({ status: 400 });
   });
 
-  it("a team member's code: the head coach's package and the head coach's account", async () => {
+  it("a team member's code follows the head coach's account, never the member's own", async () => {
     const w = world({});
     w.db._accounts.push({ id: 'ca-2', coach_user_id: SUB, stripe_account_id: 'acct_s', ...READY });
     const member = { id: SUB, role: 'coach' };
@@ -378,6 +391,79 @@ describe('INVITE-GET-PAID-BE the exact answers', () => {
     expect((await w.tools.list(SUB)).codes.map(saysOf)).toEqual([true]);
     w.db._accounts.push({ id: 'ca-1', coach_user_id: COACH, stripe_account_id: ACCOUNT, ...READY });
     expect((await w.tools.list(SUB)).codes.map(saysOf)).toEqual([false]);
+  });
+
+  it.each([
+    ['not ready', null, true],
+    ['ready', READY, false],
+  ])("a team member's free code, the head coach %s", async (_name, account, needs) => {
+    const pick = { package_id: FREE.id, grant_mode: 'free', invited_by_user_id: SUB };
+    const w = world({ account, rows: [ONCE, FREE], pick });
+    expect((await w.tools.list(SUB)).codes.map((c) => [c.code, saysOf(c)])).toEqual([[ROW, needs]]);
+    expect((await answers(w)).row).toBe(needs);
+    expect(await w.client(ROW)).toBe('join granted');
+  });
+});
+
+describe('INVITE-GET-PAID-BE a coach with clients keeps everything, only new sharing waits', () => {
+  const BEN = '44444444-4444-4444-8444-444444444444';
+  /** Everything the coach has besides the field: the clients, the packages, the codes and counts. */
+  const keeps = async (w: ReturnType<typeof world>) => {
+    const { codes } = await w.tools.list(COACH);
+    return {
+      clients: w.db._users.filter((u: Row) => u.coach_id === COACH).map((u: Row) => u.id),
+      packages: w.db._packages.map((p: Row) => ({ ...p })),
+      codes: codes.map((c) => ({ ...c, [FIELD]: undefined })),
+    };
+  };
+  const withBen = async (account: Row | null, atStripe?: Row) => {
+    const w = world({ account, atStripe, rows: [FREE] });
+    w.db._users.push({
+      id: BEN,
+      email: 'ben@example.com',
+      name: 'Ben',
+      role: 'student',
+      coach_id: null,
+    });
+    await w.invites.attachUserToCoachByCode(BEN, ROW);
+    return w;
+  };
+
+  it('no account: the link and the free code wait, a client with an old link joins', async () => {
+    const w = await withBen(null);
+    const before = await keeps(w);
+    expect(before.clients).toEqual([BEN]);
+    expect(before.codes.map((c) => [c.code, c.signups_total, c.used_count])).toEqual([
+      [LINK, 0, null],
+      [ROW, 1, 1],
+    ]);
+    expect(await answers(w)).toEqual(all(true));
+    expect(await keeps(w)).toEqual(before);
+    // The same coach with Get paid finished has the same clients and the same codes.
+    expect(await keeps(await withBen(READY))).toEqual(before);
+    expect(await w.client(LINK)).toBe('join granted');
+    const after = await keeps(w);
+    expect(after.clients.sort()).toEqual([CLIENT, BEN].sort());
+    expect(after.codes.map((c) => c.signups_total)).toEqual([1, 1]);
+  });
+
+  it('ready, stopped by Stripe, ready again: the field follows, nothing else moves', async () => {
+    const atStripe: Row = { ...READY };
+    const w = await withBen(READY, atStripe);
+    const before = await keeps(w);
+    expect(await answers(w)).toEqual(all(false));
+    // Stripe asks for a paper: the saved row says so from now on.
+    const stop = { payouts_enabled: false, disabled_reason: 'requirements.past_due' };
+    Object.assign(atStripe, stop);
+    Object.assign(w.db._accounts[0], stop);
+    expect(await answers(w)).toEqual(all(true));
+    expect(await keeps(w)).toEqual(before);
+    expect(await w.client(ROW)).toBe('join granted');
+    // The paper is in; nobody tells the saved row, the next read a minute later asks Stripe itself.
+    Object.assign(atStripe, READY);
+    jest.setSystemTime(NOW.getTime() + 60_000);
+    expect(await answers(w)).toEqual(all(false));
+    expect((await keeps(w)).clients.sort()).toEqual([CLIENT, BEN].sort());
   });
 });
 
@@ -410,7 +496,7 @@ describe('INVITE-GET-PAID-BE what it costs', () => {
     expect(await answers(w)).toEqual(all(true));
   });
 
-  it('100 codes with three packages: one account read and one answer per different pick', async () => {
+  it('100 codes with three packages: one account read and no package read', async () => {
     const picks = [ONCE, MONTHLY, FREE].map((p) => ({ package_id: p.id }));
     const many = Array.from({ length: 99 }, (_, i) =>
       codeRow({ code: `TGP-N${String(i).padStart(6, '0')}`, ...picks[(i + 1) % 3] }),
@@ -424,25 +510,36 @@ describe('INVITE-GET-PAID-BE what it costs', () => {
       w.codes.push(...many);
       const { codes } = await w.tools.list(COACH);
       expect(codes).toHaveLength(101);
-      expect(codes.filter((c) => saysOf(c) === true)).toHaveLength(ready ? 0 : 68);
-      expect(codes.filter((c) => saysOf(c) === false)).toHaveLength(ready ? 101 : 33);
+      expect(codes.filter((c) => saysOf(c) === !ready)).toHaveLength(101);
       expect(w.db.connectAccount.findUnique).toHaveBeenCalledTimes(1);
-      expect(w.db.coachPackage.findUnique).toHaveBeenCalledTimes(ready ? 0 : 3);
+      expect(w.db.coachPackage.findUnique).not.toHaveBeenCalled();
       expect(w.db.coachPackage.findFirst).not.toHaveBeenCalled();
+      expect(w.db.coachPackage.findMany).toHaveBeenCalledTimes(1); // the names on the codes, as today
       expect(w.retrieveAccount).not.toHaveBeenCalled();
     }
   });
 
-  it.each([
-    ['account', 'connectAccount'],
-    ['package', 'coachPackage'],
-  ])('the %s read fails: every answer as today, one line that names nobody', async (_n, table) => {
-    const w = world({ account: { ...NOT_YET, deauthorized_at: NOW } });
+  it('no package can be read: the answers still carry the field, no line is written', async () => {
     const broken = jest.fn(async () => {
+      throw new Error('cannot read a package');
+    });
+    for (const [account, needs] of [
+      [null, true],
+      [READY, false],
+    ] as const) {
+      const w = world({ account });
+      for (const read of ['findUnique', 'findFirst', 'findMany']) w.db.coachPackage[read] = broken;
+      expect(await answers(w)).toEqual(all(needs));
+    }
+    expect(broken).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('the account read fails: every answer as today, one line that names nobody', async () => {
+    const w = world({ account: NOT_YET });
+    w.db.connectAccount.findUnique = jest.fn(async () => {
       throw new Error(`cannot read ${COACH} ${ACCOUNT}`);
     });
-    if (table === 'coachPackage') w.db.coachPackage.findFirst = broken;
-    else w.db.connectAccount.findUnique = broken;
     const link = await w.link.getMyInviteLink(w.req);
     expect(Object.keys(JSON.parse(JSON.stringify(link)))).toEqual(['code', 'url']);
     expect(warn).toHaveBeenCalledTimes(1);
