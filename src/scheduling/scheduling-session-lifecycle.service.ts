@@ -223,7 +223,7 @@ export class SchedulingSessionLifecycleService {
         }
       }
 
-      await this.assertIntervalBookable(tx, dto.coach_id, start, end, now, {
+      await this.assertIntervalBookable(tx, actor, dto.coach_id, start, end, now, {
         sessionTypeId: type.id,
         excludeSessionId: null,
       });
@@ -452,7 +452,7 @@ export class SchedulingSessionLifecycleService {
           ? type.duration_minutes
           : Math.round((current.end_at.getTime() - current.start_at.getTime()) / 60_000);
         assertDurationMinutes(expected, start, end);
-        await this.assertIntervalBookable(tx, current.coach_id, start, end, now, {
+        await this.assertIntervalBookable(tx, actor, current.coach_id, start, end, now, {
           sessionTypeId: type?.id ?? null,
           excludeSessionId: current.id,
         });
@@ -886,6 +886,7 @@ export class SchedulingSessionLifecycleService {
   // checked under the per-coach lock.
   private async assertIntervalBookable(
     tx: Tx,
+    actor: ActorContext,
     coachId: string,
     start: Date,
     end: Date,
@@ -900,6 +901,8 @@ export class SchedulingSessionLifecycleService {
       opts,
     );
     assertWithinBookingWindow(start, now, options);
+    // Before the overlap read: a blocked client learns nothing of who the coach is with.
+    if (await this.access.inBlockWithCoach(actor, coachId, tx)) throw outsideOpenHours();
     if (verdict === 'open') return;
     // Explain why: someone else holds it, the coach's day is full, it is too
     // close to another session (buffers), or it is outside the coach's hours.
@@ -920,12 +923,7 @@ export class SchedulingSessionLifecycleService {
         ),
       );
     }
-    throw new ConflictException(
-      schedulingError(
-        SchedulingErrorCode.SLOT_UNAVAILABLE,
-        "That time is outside your coach's open hours for this type. Pick one of the times shown.",
-      ),
-    );
+    throw outsideOpenHours();
   }
 
   private async assertNoOverlap(
@@ -1525,6 +1523,15 @@ function slotTaken(): ConflictException {
     schedulingError(
       SchedulingErrorCode.SLOT_TAKEN,
       'Someone just took that time. Pick another time from the list.',
+    ),
+  );
+}
+
+function outsideOpenHours(): ConflictException {
+  return new ConflictException(
+    schedulingError(
+      SchedulingErrorCode.SLOT_UNAVAILABLE,
+      "That time is outside your coach's open hours for this type. Pick one of the times shown.",
     ),
   );
 }
