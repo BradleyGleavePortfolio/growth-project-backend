@@ -1,0 +1,17 @@
+test/messaging/time-offer.spec.ts
+test/scheduling-time-offer-booking.spec.ts
+test/coach-calendar.spec.ts
+test/slot-computer.spec.ts
+test/slot-computer-bookable.spec.ts
+test/slot-computer-calendar.spec.ts
+test/slot-computer-dst-daytime.spec.ts
+test/scheduling-booking-options.spec.ts
+test/scheduling-lifecycle-integrity.spec.ts
+test/scheduling-permissions.spec.ts
+test/scheduling-request-expiry.spec.ts
+test/scheduling.service.spec.ts
+test/speed/coach-busy-reads.coverage.spec.ts
+test/community/access/member-content-access.spec.ts
+test/ls1376-fuzz.spec.ts
+test/ls1376-line.spec.ts
+test/ls1376-types.spec.ts
