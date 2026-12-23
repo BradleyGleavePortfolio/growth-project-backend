@@ -81,7 +81,8 @@ links into [`docs/README.md`](docs/README.md) and the module READMEs.
   product analytics. Both no-op when their credentials are not set.
 - **Perplexity** (OpenAI-compatible endpoint) for the in-app AI coach.
   Falls back to a deterministic responder when the API key is unset.
-- **USDA FoodData Central** + **OpenFoodFacts** for food lookup.
+- **USDA FoodData Central** + **OpenFoodFacts** for food lookup, with our own
+  copy of their brand foods (`brand_foods`) read beside them.
   `USDA_API_KEY` is **required at boot** (free at
   https://api.data.gov/signup, takes ~1 minute). See
   [Food logger](#food-logger--trainerize-grade-floor) below for the
@@ -108,8 +109,9 @@ are excluded from the global prefix in `src/main.ts`.
 
 ## Food logger — Trainerize-grade floor
 
-The food logger reads from three sources (USDA FDC, OpenFoodFacts, local
-`FoodItem` table) and persists logs to `LoggedFoodEntry`. The
+The food logger reads from four sources (USDA FDC, OpenFoodFacts, local
+`FoodItem` table, and our own brand list `brand_foods`, which is empty until
+`scripts/load-brand-foods.ts` is run) and persists logs to `LoggedFoodEntry`. The
 "Trainerize-grade floor" PR
 (`fix/food-logger-trainerize-floor`) landed five contracts the mobile
 client now relies on:
@@ -165,8 +167,9 @@ optional on `POST /log/food`, returned by `GET /log/daily`, never editable.
 
 `FoodService` caches the merged + scored search result list in Redis
 (when `REDIS_URL` is set) or an in-process map otherwise. Key:
-`food:search:v6:<normalized food name>`, TTL 24h. Cache hits skip both
-USDA + OFF.
+`food:search:v8:<normalized food name>`, TTL 24h, always the 50-row list.
+Cache hits skip USDA, OFF and the brand list. An answer is not cached when
+any of those failed.
 
 ### Seeded common foods
 
