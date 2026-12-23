@@ -46,8 +46,10 @@ const EDITS = z.object({
    * that is itself in `first` has no entry; one that is in neither is an exercise the coach added.
    */
   origins: z.record(z.string(), z.int()),
-  /** What stood BEFORE each change of the exercises, oldest first, with the change that ended it. */
-  versions: z.array(z.object({ ...CHANGE, rows: ROWS, note: TEXT, note_by: TEXT })),
+  /** What stood BEFORE each change of the exercises, oldest first, with the change that ended it (null: a finish did). */
+  versions: z.array(
+    z.object({ change_id: TEXT, by: TEXT, at: TEXT, rows: ROWS, note: TEXT, note_by: TEXT }),
+  ),
   /** The latest save of any kind: the version right after it, whether it changed the exercises, the note before it. */
   last: z
     .object({ ...CHANGE, version: z.string(), exercises: z.boolean(), note_before: TEXT })
