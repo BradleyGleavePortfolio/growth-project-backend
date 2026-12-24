@@ -115,7 +115,7 @@ export class CoachService {
     @Optional() private mealPhotos?: MealPhotoService,
   ) {}
 
-  private async loadFitnessConsents(
+  async loadFitnessConsents(
     coachId: string,
     clientId: string,
     callerRole?: string,
@@ -170,10 +170,7 @@ export class CoachService {
   // B-878-SOL-I-131-1: combine it with a client id through AND
   // (`{ AND: [{ id: clientId }, scope] }`), never a spread: the sub-coach
   // fragment has its own `id` and would replace the requested one.
-  private async scopeClientsBy(
-    callerId: string,
-    callerRole?: string,
-  ): Promise<Prisma.UserWhereInput> {
+  async scopeClientsBy(callerId: string, callerRole?: string): Promise<Prisma.UserWhereInput> {
     if (callerRole === 'owner') return {};
     if (!this.subCoachScope) return { coach_id: callerId };
     const isSub = await this.subCoachScope.isSubCoach(callerId);
@@ -618,7 +615,7 @@ export class CoachService {
     const scope = await this.scopeClientsBy(coachId, callerRole);
     const client = await this.prisma.user.findFirst({
       where: { AND: [{ id: clientId, role: 'student', deleted_at: null }, scope] },
-      select: { id: true },
+      select: { id: true, coach_id: true },
     });
     if (!client) throw new NotFoundException('Client not found');
 
@@ -661,6 +658,9 @@ export class CoachService {
       week_start: week.start,
       today: week.today,
       shared,
+      // PLAN-DAYS: whether this caller may change the days (assertCanAccessClient). An owner reads every client's week
+      // but changes only the plans of clients they coach; everyone else in `scope` may do both.
+      can_edit_days: callerRole !== 'owner' || client.coach_id === coachId,
       // Read by moment, then id; the sort by day keeps that order within a day.
       assignments: rows
         .map((r) => ({ ...r, day: plannedDay(r.scheduled_for, week.dayOf) }))

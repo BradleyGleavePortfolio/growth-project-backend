@@ -24,6 +24,7 @@ import {
   CreateSessionTypeDto,
   RequestSessionDto,
   RescheduleSessionDto,
+  SaveSessionRecapDto,
   UpdateAvailabilityOverrideDto,
   UpdateBookingOptionsDto,
   UpdateSessionTypeDto,
@@ -371,6 +372,7 @@ export class SchedulingService {
   /** S-SCHED-2 (T4): weekly hours are readable by the coach, owner, and that coach's assigned clients only. */
   async getAvailability(actor: ActorContext, coachId: string) {
     await this.access.assertCanBrowseCoach(actor, coachId);
+    if (await this.access.inBlockWithCoach(actor, coachId)) return [];
     return this.readAvailability(coachId);
   }
 
@@ -487,6 +489,14 @@ export class SchedulingService {
     dto: AttachManualVideoLinkDto,
   ): Promise<SessionView> {
     return this.view(actor, await this.lifecycle.attachManualVideoLink(actor, sessionId, dto));
+  }
+
+  async saveRecap(
+    actor: ActorContext,
+    sessionId: string,
+    dto: SaveSessionRecapDto,
+  ): Promise<SessionView> {
+    return this.view(actor, await this.lifecycle.saveRecap(actor, sessionId, dto));
   }
 
   // ---------------------------------------------------------------
@@ -642,7 +652,11 @@ export class SchedulingService {
       session_type_id?: string | null;
     },
   ): Promise<OpenSlotsPayload> {
-    return this.openSlots.getOpenSlots(actor, coachId, args);
+    const payload = await this.openSlots.getOpenSlots(actor, coachId, args);
+    // A new object: the payload may be the stored list that every client of this coach reads.
+    return (await this.access.inBlockWithCoach(actor, coachId))
+      ? { ...payload, slots: [] }
+      : payload;
   }
 
   // ---------------------------------------------------------------
@@ -709,7 +723,7 @@ export class SchedulingService {
 // Coach-entered default room link: trimmed; empty means "remove". Must be https.
 // Keyset cursor parts (S-SCHED-3 B-634-4). Unreadable values are a coded
 // 400 with a next step, never a silent full list.
-function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
+export function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
   if (raw === undefined || raw === null || raw === '') return null;
   const at = new Date(raw);
   if (Number.isNaN(at.getTime())) {
@@ -725,7 +739,7 @@ function parseCursorTime(raw: string | null | undefined, name: string): Date | n
 
 const CURSOR_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-function parseCursorId(
+export function parseCursorId(
   raw: string | null | undefined,
   name: string,
   time: Date | null,

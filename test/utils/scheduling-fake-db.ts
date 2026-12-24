@@ -134,6 +134,8 @@ export class SchedulingFakeDb {
   deliveryLogs: Row[] = [];
   /** S-SCHED-5: SchedulingJobLease rows (name is the primary key). */
   leases: Row[] = [];
+  /** Rows of UserBlock, for a query that asks for a person "in no block with". */
+  blocks: Array<{ blocker_id: string; blocked_id: string }> = [];
 
   enforceLock = true;
   enforceExclusion = true;
@@ -220,7 +222,7 @@ export class SchedulingFakeDb {
 
   // ── matching ─────────────────────────────────────────────────────
 
-  private matches(row: Row, where: Row | undefined, table: 'session' | 'other'): boolean {
+  protected matches(row: Row, where: Row | undefined, table: 'session' | 'other'): boolean {
     if (!where) return true;
     for (const [key, cond] of Object.entries(where)) {
       if (key === 'OR') {
@@ -229,6 +231,13 @@ export class SchedulingFakeDb {
       }
       if (key === 'AND') {
         if (!(cond as Row[]).every((w) => this.matches(row, w, table))) return false;
+        continue;
+      }
+      // A User's own blocks, `none` of these (notInBlockWith, src/messaging/block-pair.ts).
+      if (key === 'blocks_set' || key === 'blocks_received') {
+        const side = key === 'blocks_set' ? 'blocker_id' : 'blocked_id';
+        const own = this.blocks.filter((b) => b[side] === row.id);
+        if (own.some((b) => this.matches(b, (cond as { none: Row }).none, 'other'))) return false;
         continue;
       }
       if (table === 'session' && key === 'session_type') {
@@ -310,16 +319,18 @@ export class SchedulingFakeDb {
     }
   }
 
-  private async tick(): Promise<void> {
+  protected async tick(): Promise<void> {
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
 
   // ── delegates ────────────────────────────────────────────────────
 
   user = {
-    findUnique: async (args: { where: { id: string } }) => {
+    // The id and every other condition beside it, like Prisma.
+    findUnique: async ({ where }: { where: Row & { id: string } }) => {
       await this.tick();
-      return this.users.find((u) => u.id === args.where.id) ?? null;
+      const row = this.users.find((u) => u.id === where.id);
+      return row && this.matches(row, where, 'other') ? row : null;
     },
     findMany: async (args: { where?: Row }) => {
       await this.tick();

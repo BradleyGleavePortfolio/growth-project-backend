@@ -43,7 +43,9 @@ recovered automatically: the next `charge.dispute.closed` delivery or the 15-min
 holds for that dispute and resends (same key and amount) only when Stripe holds none, so an expired key cannot make a
 second reversal. Still owed 23 hours after the first attempt: Sentry `code=DISPUTE_TRANSFER_REVERSAL_STUCK` (one issue per
 dispute; extra `charge_dispute_id`, `purchase_id`). Next action: escalate to engineering with both ids and the `code=` of
-the dispute's `head-coach transfer reverse pending` log line. Do not reverse it by hand; the sweep keeps retrying.
+the dispute's `head-coach transfer reverse pending` log line. Do not reverse it by hand. The sweep sends a call again only
+while Stripe has not answered it. One that Stripe refused once (`code=stripe_refused` in that line, for example because the
+head coach's balance is too low) is not sent again: the share stays owed until engineering takes it back.
 
 ## Stripe total above the recorded total
 

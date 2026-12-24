@@ -10,12 +10,15 @@ import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { rowOf } from '../workout/same-exercise';
-import { alternativesOf, unitOf } from './plan-exercise-fields';
 import {
+  alternativesOf,
   type AssignmentExerciseRow,
   parseAssignmentRows,
-  type RomanAdjustedSet,
-} from './workout-builder.service';
+  unitOf,
+} from './plan-exercise-fields';
+import type { PlanDayRowDto } from './plan-days.dto';
+// Its type only: the push worker loads this file (held-push-source.ts), and the service needs the notices first.
+import type { RomanAdjustedSet } from './workout-builder.service';
 
 /** Versions kept; when full the second oldest goes, so the day before any change always stays. */
 export const PLAN_DAY_VERSIONS_MAX = 30;
@@ -26,8 +29,11 @@ const logger = new Logger('PlanDayEdits');
 export function isWhole(stored: unknown, rows: readonly AssignmentExerciseRow[]): boolean {
   return Array.isArray(stored) && stored.length === rows.length && ownNumbers(rows);
 }
+/** A logged set keeps the number in 32 bits (ExerciseSet.plan_order); below this end there is room for more changes. */
+const NUMBERS_END = 2_000_000_000;
 const ownNumbers = (rows: readonly AssignmentExerciseRow[]): boolean =>
-  new Set(rows.map((r) => r.order)).size === rows.length;
+  new Set(rows.map((r) => r.order)).size === rows.length &&
+  rows.every((r) => Number.isInteger(r.order) && r.order < NUMBERS_END);
 
 const ROWS = z.array(z.unknown()).transform((stored, ctx) => {
   const rows = parseAssignmentRows(stored);
@@ -46,8 +52,10 @@ const EDITS = z.object({
    * that is itself in `first` has no entry; one that is in neither is an exercise the coach added.
    */
   origins: z.record(z.string(), z.int()),
-  /** What stood BEFORE each change of the exercises, oldest first, with the change that ended it. */
-  versions: z.array(z.object({ ...CHANGE, rows: ROWS, note: TEXT, note_by: TEXT })),
+  /** What stood BEFORE each change of the exercises, oldest first, with the change that ended it (null: a finish did). */
+  versions: z.array(
+    z.object({ change_id: TEXT, by: TEXT, at: TEXT, rows: ROWS, note: TEXT, note_by: TEXT }),
+  ),
   /** The latest save of any kind: the version right after it, whether it changed the exercises, the note before it. */
   last: z
     .object({ ...CHANGE, version: z.string(), exercises: z.boolean(), note_before: TEXT })
@@ -102,7 +110,10 @@ export interface RowChange {
 }
 
 /** An exercise is compared by its key, a note without the spaces around it (a blank one is none). */
-function compared(row: AssignmentExerciseRow, field: (typeof WAS_FIELDS)[number]): unknown {
+function compared(
+  row: Omit<AssignmentExerciseRow, 'order'>,
+  field: (typeof WAS_FIELDS)[number],
+): unknown {
   if (field === 'exercise_external_id') return keyOf(row.exercise_external_id);
   return field === 'notes' ? row.notes?.trim() || null : row[field];
 }
@@ -134,6 +145,42 @@ export function changesOf(
   return { rows: changes, removed: [...gone.values()].map((r) => r.exercise_external_id) };
 }
 
+export interface CoachChanges {
+  /** Whose change gave the exercises that stand; null when the coach changed none. */
+  by: string | null;
+  note_by: string | null;
+  rows: Array<{ order: number; added: true } | { order: number; was: Was; reason?: string }>;
+  removed: string[];
+}
+
+/**
+ * What a client is told of the coach's changes on a day: only what differs from the day as first given, Roman's part
+ * too. Null: nothing. A set count of Roman keeps its reason while it is the latest one for the exercise and stands.
+ */
+export function coachChanges(
+  rows: readonly AssignmentExerciseRow[],
+  edits: PlanDayEdits | null,
+  roman: readonly RomanAdjustedSet[],
+): CoachChanges | null {
+  if (!edits) return null;
+  const changes = changesOf(rows, edits, roman);
+  const told = rows.flatMap(({ order, sets }, i): CoachChanges['rows'] => {
+    const { was, added } = changes.rows[i];
+    if (added) return [{ order, added }];
+    if (!was) return [];
+    const same = (r: RomanAdjustedSet) => originOf(edits, r.order) === originOf(edits, order);
+    const [latest] = roman.filter((r) => r.order <= order && same(r)).reverse();
+    const reason = latest?.sets === sets ? latest.client_reason : null;
+    return [{ order, was, ...(reason ? { reason } : {}) }];
+  });
+  const { note_by, versions } = edits;
+  if (!told.length && !changes.removed.length && !note_by) return null;
+  // Of an earlier version, kept at the finish: the change before it, not the latest one.
+  const at = versions.findIndex((v) => v.rows.some((r) => r.order === rows[0]?.order));
+  const [change] = (at < 0 ? versions : versions.slice(0, at)).slice(-1);
+  return { by: change?.by ?? null, note_by, rows: told, removed: changes.removed };
+}
+
 /**
  * The version of a day: a save names the one it was made on. Over every field of the exercises and the day's note.
  * fingerprintAssignmentRows, which Roman's waiting proposals hold, leaves some fields out and stays as it is.
@@ -158,6 +205,22 @@ export function versionText(rows: readonly AssignmentExerciseRow[], note: string
     .digest('hex');
 }
 
+/**
+ * PLAN-DAYS-TELL-BE: the day as the client reads it, to tell whether it is still the same one: the exercises in order
+ * and the note, without the numbers, as a day that is put back has new ones (versionText holds them, so it cannot say),
+ * and without a superset of one, which the phone draws as a normal exercise and the first save makes one.
+ */
+export function dayText(rows: readonly AssignmentExerciseRow[], note: string | null): string {
+  const read = aloneIsNormal(rows).map((r) => [
+    ...WAS_FIELDS.map((f) => compared(r, f)),
+    r.superset_group_id,
+    alternativesOf(r) ?? [],
+  ]);
+  return createHash('sha256')
+    .update(JSON.stringify([read, note?.trim() || null]))
+    .digest('hex');
+}
+
 export interface PlanDayState {
   rows: AssignmentExerciseRow[];
   note: string | null;
@@ -167,6 +230,92 @@ export interface PlanDayState {
 /** A row of the coach's new list, with the number it came from; null for an added exercise. */
 export type PlacedRow = Omit<AssignmentExerciseRow, 'order'> & { from: number | null };
 
+/** What an added exercise has of what the request leaves out; the first four always come with it (PlanDayRowDto). */
+const ADDED = {
+  ...{ exercise_external_id: '', sets: 1, reps_or_duration_seconds: 1, unit: 'reps' as const },
+  ...{ weight_lbs: null, rest_seconds: null, superset_group_id: null, notes: null },
+  alternative_external_ids: [],
+};
+
+/**
+ * The coach's list put on the rows that stand: a field left out keeps its value. With another exercise in a row's
+ * place the weight, the note and the swap choices go, as they were those of the old one; the unit is the row's, never
+ * read from a note. Null when the list names a number that does not stand.
+ */
+export function placedRows(
+  standing: readonly AssignmentExerciseRow[],
+  list: readonly PlanDayRowDto[],
+): PlacedRow[] | null {
+  const byNumber = new Map(standing.map(({ order, ...row }) => [order, row]));
+  const rows = list.map(({ from = null, ...sent }): PlacedRow | null => {
+    const old = from === null ? ADDED : byNumber.get(from);
+    if (!old) return null;
+    const id = sent.exercise_external_id ?? old.exercise_external_id;
+    const swapped = keyOf(id) !== keyOf(old.exercise_external_id);
+    const gone = swapped ? { weight_lbs: null, notes: null, alternative_external_ids: [] } : {};
+    return { ...old, ...gone, ...sent, from };
+  });
+  return rows.every((r) => r !== null) ? rows : null;
+}
+
+/** Whether the list leaves every exercise as and where it stands. */
+export const leavesAll = (
+  standing: readonly AssignmentExerciseRow[],
+  list: readonly PlacedRow[],
+): boolean =>
+  list.length === standing.length &&
+  standing.every(
+    (r, i) =>
+      list[i].from === r.order && WAS_FIELDS.every((f) => compared(r, f) === compared(list[i], f)),
+  );
+
+/** An exercise without a neighbour in its superset is a normal one, as the phone draws it. */
+export const aloneIsNormal = <R extends Pick<PlacedRow, 'superset_group_id'>>(
+  list: readonly R[],
+): R[] =>
+  list.map((r, i) => {
+    const group = r.superset_group_id;
+    const together = [list[i - 1], list[i + 1]].some((next) => next?.superset_group_id === group);
+    return { ...r, superset_group_id: together ? group : null };
+  });
+
+const nextNumber = ({ rows, edits }: PlanDayState): number =>
+  Math.max(edits?.next ?? 0, ...rows.map((r) => r.order + 1));
+
+/** One save: its key, who, when, and the day's note after it. */
+export interface PlanDayChange {
+  id: string;
+  by: string;
+  at: string;
+  note: string | null;
+}
+/** Who wrote the note that stands after the change. */
+const noteBy = ({ note, edits }: PlanDayState, change: PlanDayChange): string | null => {
+  if (change.note === note) return edits?.note_by ?? null;
+  return change.note ? change.by : null;
+};
+
+/** The new column after a change of the day's note alone: the exercises keep their numbers. */
+export function withNewNote(day: PlanDayState, change: PlanDayChange): PlanDayEdits {
+  const { rows, note, edits, roman } = day;
+  return {
+    next: nextNumber(day),
+    first: firstGiven(rows, edits, roman),
+    origins: edits?.origins ?? {},
+    versions: edits?.versions ?? [],
+    last: {
+      ...{ change_id: change.id, by: change.by, at: change.at },
+      ...{ version: versionText(rows, change.note), exercises: false, note_before: note },
+    },
+    note_by: noteBy(day, change),
+    kept_earlier: edits?.kept_earlier ?? false,
+  };
+}
+
+/** Whether this key saved the day before: a second tap, or an answer that never arrived. */
+export const isKnownKey = (edits: PlanDayEdits | null, key: string): boolean =>
+  edits !== null && [edits.last, ...edits.versions].some((c) => c?.change_id === key);
+
 /**
  * One change of the exercises: the new rows, all with new numbers in the coach's order, and the new column. A row keeps
  * its origin through any number of changes, also when the coach put another exercise in its place. Null, and nothing
@@ -175,7 +324,7 @@ export type PlacedRow = Omit<AssignmentExerciseRow, 'order'> & { from: number | 
 export function withNewNumbers(
   day: PlanDayState,
   list: readonly PlacedRow[],
-  change: { id: string; by: string; at: string; note: string | null },
+  change: PlanDayChange,
 ): { rows: AssignmentExerciseRow[]; edits: PlanDayEdits } | null {
   const { rows: standing, note, edits, roman } = day;
   const numbers = new Set(standing.map((r) => r.order));
@@ -183,7 +332,7 @@ export function withNewNumbers(
   if (!ownNumbers(standing) || new Set(from).size !== from.length) return null;
   if (from.some((n) => !numbers.has(n))) return null;
 
-  const start = Math.max(edits?.next ?? 0, ...standing.map((r) => r.order + 1));
+  const start = nextNumber(day);
   const rows = list.map(({ from: _from, ...row }, i) => ({ ...row, order: start + i }));
   const by = { change_id: change.id, by: change.by, at: change.at };
   const note_by = edits?.note_by ?? null;
@@ -206,7 +355,7 @@ export function withNewNumbers(
       origins: Object.fromEntries([...origins].filter(([n]) => kept.has(n))),
       versions,
       last: { ...by, version: versionText(rows, change.note), exercises: true, note_before: note },
-      note_by: change.note === note ? note_by : change.note ? change.by : null,
+      note_by: noteBy(day, change),
       kept_earlier: false,
     },
   };
