@@ -224,7 +224,9 @@ const STORAGE_FIXTURE = [
       return !row ? 'absent' : row.c === MARK ? 'fixture' : 'foreign';
     };
 
+    const contracts = process.env.FEATURE_CONTRACTS_ENABLED;
     beforeAll(async () => {
+      process.env.FEATURE_CONTRACTS_ENABLED = 'false'; // as in production; a test run turns it on by itself
       if ((await storageSchema()) !== 'absent')
         throw new Error('A storage schema this suite did not create exists; refusing to touch it.');
       await person(K, 'coach', null);
@@ -248,6 +250,8 @@ const STORAGE_FIXTURE = [
       }
     });
     afterAll(async () => {
+      if (contracts === undefined) delete process.env.FEATURE_CONTRACTS_ENABLED;
+      else process.env.FEATURE_CONTRACTS_ENABLED = contracts;
       try {
         if ((await storageSchema()) === 'fixture') await sql('DROP SCHEMA storage CASCADE');
       } finally {

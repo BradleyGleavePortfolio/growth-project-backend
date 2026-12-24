@@ -1,0 +1,10 @@
+test/rls/coach-media-bucket-rls.spec.ts
+test/rls/mut-m1-stays-public.spec.ts
+test/rls/mut-m2-made-public.spec.ts
+test/rls/mut-m3-no-fence.spec.ts
+test/rls/mut-m4-fence-reads-only.spec.ts
+test/rls/mut-m5-own-limit.spec.ts
+test/rls/mut-m6-writes-again.spec.ts
+test/rls/mut-m7-down-takes-bucket.spec.ts
+test/rls/mut-m8-buyer-without-grant.spec.ts
+test/rls/mut-m9-other-coach-owns.spec.ts
