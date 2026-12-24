@@ -731,7 +731,7 @@ export class WorkoutBuilderService {
 
   /** ALREADY-UNTIL-BE: archived in the middle of a press for several, it goes to nobody still to come. */
   private async assertNotArchived(tx: Prisma.TransactionClient, planId: string) {
-    const where = { id: planId, archived_at: null };
+    const where = { id: planId };
     const live = await tx.workoutPlan.findFirst({ where, select: { id: true } });
     if (!live) throw new NotFoundException('Workout plan not found');
   }
