@@ -94,6 +94,8 @@ describe.each(REMINDERS)('$template', ({ trigger, column, name }) => {
     expect(html).toMatch(/You can turn <a href="[^"]+"[^>]*>these emails off<\/a>\.<\/p>/);
     expect(html).not.toContain('turn them off in one tap');
     expect(html).not.toContain('Open The Growth Project');
+    // The quiet-week email is the one whose button names the app.
+    expect(html.includes('>Open TGP Fitness</a>')).toBe(column === 'nudge_inactive_email');
   });
 
   it('end to end: GET shows the page, POST turns off that email only, a second POST is calm', async () => {
