@@ -202,7 +202,6 @@ export class ChatPhotosService {
       const read = readPhotoCard(card, sender_id);
       return read && sender_id ? [{ id, ownerId: sender_id, ...read }] : [];
     });
-    if (cards.length === 0) return new Map();
     const expires_at = new Date(Date.now() + IMAGE_READ_TTL_SEC * 1000).toISOString();
     const urls = await this.store.createSignedDownloads(
       cards.flatMap(({ ownerId, photos }) => photos.map(({ key }) => ({ key, ownerId }))),

@@ -94,7 +94,11 @@ export const bucket = {
     ask(`sign ${key}`, () => ({ signedUrl: linkTo(key, life) })),
   createSignedUrls: (keys: string[], life: number) =>
     ask(`sign-all ${keys.join(' ')}`, () =>
-      keys.map((path) => ({ error: null, path, signedUrl: linkTo(path, life) })),
+      keys.map((path) =>
+        files.has(path)
+          ? { error: null, path, signedUrl: linkTo(path, life) }
+          : { error: 'Either the object does not exist', path, signedUrl: null },
+      ),
     ),
   info: (key: string) =>
     ask(`info ${key}`, () => {
