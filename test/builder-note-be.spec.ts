@@ -160,6 +160,11 @@ describe('BUILDER-NOTE: every place in the source', () => {
     const silent = makers.filter((w) => !/client_note/.test(w.row)).map((w) => w.name);
     // finishRemovedDay: a day the coach took away while the client did it; it has no text, as before.
     expect(silent).toEqual(['workout-builder/workout-builder.service.ts']);
+    // Many days in one go: only from the rows that are looked at above.
+    const inOneGo = after(/\bclientWorkoutAssignment\.(createMany\w*|upsert)\(/g, 80);
+    expect(inOneGo.length).toBeGreaterThanOrEqual(1);
+    const others = inOneGo.filter((w) => !/data: assignmentRows/.test(w.row));
+    expect(others.map((w) => w.name)).toEqual([]);
   });
 
   it('that makes a workout takes the note along, except a new workout and an import', () => {
