@@ -391,20 +391,18 @@ describe('DunningLockoutGuard allow-list vs the real mounted route table', () =>
     expect(reachable).toEqual([...EXPECTED_REACHABLE_WHILE_LOCKED].sort());
   });
 
-  it('of the coach thread and the block it admits exactly these nine operations', () => {
+  // JOIN-LINK-FREE-BE: the method counts too, and nothing stands beside the four. The thread itself
+  // (messages/*) is pinned path by path above and pair by pair in dunning-v2-lockout-coach-thread.spec.ts.
+  it('beside the coach thread it admits exactly block, unblock, the own block list and the own coach', () => {
     const admitted = table.routes
       .filter((r) => isCoachThreadOperationWhileLocked(r.method, asSent(r.normalized)))
       .map((r) => `${r.method} ${r.normalized} ${r.controller}`)
+      .filter((route) => !/^\w+ messages\b/.test(route))
       .sort();
     expect(admitted).toEqual([
       'DELETE users/:id/block MessagesSafetyController',
       'GET clients/me/coach ClientPackagesController',
-      'GET messages ClientMessagingController',
-      'GET messages/unread-count ClientMessagingController',
       'GET users/blocks MessagesSafetyController',
-      'POST messages ClientMessagingController',
-      'POST messages/read ClientMessagingController',
-      'POST messages/report MessagesSafetyController',
       'POST users/:id/block MessagesSafetyController',
     ]);
   });
