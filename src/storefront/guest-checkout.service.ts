@@ -156,8 +156,8 @@ class GuestTrialRefusedError extends Error {
   }
 }
 
-// DISPUTE-MENDS-BE - the row was closed while this try ran (a refund, a dispute, or another
-// worker's last try): roll the conversion transaction back, and try no more from here.
+// DISPUTE-MENDS-BE - the row was closed while this try ran (a refund, a dispute, another worker's
+// failed try, or another run that made the account): roll back, and try no more from here.
 class CheckoutClosedError extends Error {
   constructor() {
     super('checkout_closed');
@@ -1853,7 +1853,6 @@ export class GuestCheckoutService {
     }
 
     let entitledPurchaseId: string | null = null;
-    let lostConversionClaim = false;
     let convertedUserId = '';
 
     try {
@@ -2078,18 +2077,9 @@ export class GuestCheckoutService {
           where: { id: checkout.id, status: 'paid' },
           data: { status: 'converted', created_user_id: dbUser.id },
         });
-        if (won.count !== 1) {
-          // Another run made the account: this one has nothing to add. Anything else (refunded,
-          // disputed, or ended by another worker's last try) means no account from this payment
-          // now: what this try wrote goes back, so nobody has the package and the money.
-          const now = await tx.guestCheckout.findUnique({
-            where: { id: checkout.id },
-            select: { status: true },
-          });
-          if (now?.status !== 'converted') throw new CheckoutClosedError();
-          lostConversionClaim = true;
-          return;
-        }
+        // What the late copy wrote goes back: after a refund or a dispute nobody
+        // may have the package too, and a run that won has written it already.
+        if (won.count !== 1) throw new CheckoutClosedError();
 
         // FIRST-PAY-WEB: a web sale is the coach's first payment under the
         // in-app rule: same flag, the money Stripe collected (collectedCents,
@@ -2141,7 +2131,9 @@ export class GuestCheckoutService {
         return;
       }
       if (err instanceof CheckoutClosedError) {
-        this.logger.warn(`convertGuestToUser: ${checkout.id} closed meanwhile; nothing was kept`);
+        this.logger.log(
+          `convertGuestToUser: ${checkout.id} was closed or converted meanwhile; nothing kept, no welcome email`,
+        );
         return;
       }
       // Audit #3 P1-6 — DB transaction failures (deadlocks, unique
@@ -2162,13 +2154,6 @@ export class GuestCheckoutService {
         }
       }
       await this.markRetryable(checkout.id, `db:${safeErrorTag(err)}`);
-      return;
-    }
-
-    if (lostConversionClaim) {
-      this.logger.log(
-        `convertGuestToUser: ${checkout.id} already converted by another run; welcome email not re-sent`,
-      );
       return;
     }
 

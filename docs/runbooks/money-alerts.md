@@ -88,8 +88,8 @@ One goes back, never both. Take the first line that fits:
 ## A client paid on the web and has no account
 
 Code `WEB_PAID_NO_ACCOUNT`. Somebody paid on a coach's web pay page, and the server could not finish the sale. It tried
-five times and stopped. TGP has the money. The buyer has no account, or an account without this purchase, and got no
-mail. The coach was not told.
+five times and stopped. TGP has the money. Only when `stopped_at` is `stripe` is it not known if the buyer paid: step 1
+shows it. The buyer has no account, or an account without this purchase, and got no mail. The coach was not told.
 
 Within a day, two at most, the buyer gets the account or the money back, never both and never neither. One person does
 all the steps, in this order. The server can still finish the sale by itself, when a notice from Stripe comes late. So

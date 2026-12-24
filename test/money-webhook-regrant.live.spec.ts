@@ -885,7 +885,8 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
 
         await won(id); // Stripe sends the notice again
         await nextCheck();
-        expect((await share(id)).held).toBe(0);
+        // Only the fee that Stripe kept stays held; a transfer back is smaller by it instead.
+        expect((await share(id)).held).toBe(id === 'w-cut' ? 0 : FEE);
         expect(stripe.transfers.length - before).toBe(id === 'w-cut' ? 1 : 0);
         const text = await email(id, BACK + FEE_STAYS, 'Nothing.', ['Kim Vale', coach]);
         expect(await inbox(id)).toEqual([text]);

@@ -1435,6 +1435,22 @@ const MONEY = { ...NOTHING, refunds: 1 };
     },
   );
 
+  it('x4b an earlier try in two workers, one fails while the other one gets through: counted once, and the next try makes the account', async () => {
+    const email = ana();
+    loginDown = true;
+    const row = { stripe_payment_intent_id: (await pays(email, ONCE)).id };
+    const { id } = await prisma.guestCheckout.findFirstOrThrow({ where: row });
+    loginDown = false;
+    meanwhile = () => guests['markRetryable'](id, 'supabase:Error');
+    await guests.reconcilePaidCheckout(id);
+    expect([await look(id), await has(email)]).toEqual([RETRYABLE, NOTHING]);
+    const { retry_count } = await prisma.guestCheckout.findFirstOrThrow({ where: row });
+    expect(retry_count).toBe(2);
+    await minutes(2);
+    expect(await has(email)).toEqual(ACCOUNT);
+    expect(await alerts()).toEqual([]);
+  });
+
   /** Stripe's notice does not get through, and Stripe does not answer the five looks either. */
   const unseen = async (email: string, pack: Pack, status?: string) => {
     const payment = await pays(email, pack, { hears: false, status });
@@ -1457,6 +1473,9 @@ const MONEY = { ...NOTHING, refunds: 1 };
       const runbook = 'docs/runbooks/money-alerts.md';
       expect(await alerts()).toEqual([{ web_checkout_id: id, stopped_at: 'stripe', runbook }]);
       page('`stripe` is Stripe itself: the server could not see if the buyer paid.');
+      page(
+        'Only when `stopped_at` is `stripe` is it not known if the buyer paid: step 1 shows it.',
+      );
       expect(await look(id)).toBe(TERMINAL);
       expect(await follow(id)).toEqual(['put back: 1', 'done']);
       expect(await has(email)).toEqual(ACCOUNT);
