@@ -52,7 +52,10 @@ const FixedCalendarPayload = z
     // immediate. We only validate the SHAPE here.
     release_at: z
       .string()
-      .refine((v) => !Number.isNaN(Date.parse(v)), 'release_at must be an ISO 8601 datetime'),
+      .refine(
+        (v) => !Number.isNaN(Date.parse(v)),
+        'release_at must be an ISO 8601 datetime',
+      ),
   })
   .strict();
 
@@ -83,7 +86,9 @@ export const CADENCE_PAYLOAD_SCHEMAS = {
 } as const;
 
 export type CadenceKind = keyof typeof CADENCE_PAYLOAD_SCHEMAS;
-export const CADENCE_KINDS = Object.keys(CADENCE_PAYLOAD_SCHEMAS) as CadenceKind[];
+export const CADENCE_KINDS = Object.keys(
+  CADENCE_PAYLOAD_SCHEMAS,
+) as CadenceKind[];
 
 // ── create body ──────────────────────────────────────────────────────────
 // asset_type/asset_id + cadence + optional display_* + optional
@@ -210,7 +215,10 @@ export const PushRequestSchema = z
     cohort_purchase_ids: z.array(z.string().min(1)).optional(),
     fire_at: z
       .string()
-      .refine((v) => !Number.isNaN(Date.parse(v)), 'fire_at must be an ISO 8601 datetime'),
+      .refine(
+        (v) => !Number.isNaN(Date.parse(v)),
+        'fire_at must be an ISO 8601 datetime',
+      ),
     mode: z.enum(PUSH_MODES),
     notify: z.boolean().optional().default(true),
   })
@@ -221,7 +229,8 @@ export const PushRequestSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['cohort_purchase_ids'],
-          message: 'cohort_purchase_ids is required and non-empty when audience is cohort',
+          message:
+            'cohort_purchase_ids is required and non-empty when audience is cohort',
         });
       }
     } else if (val.cohort_purchase_ids != null) {
@@ -297,4 +306,6 @@ export const PushToExistingResponseSchema = z
     skipped_delivered: z.number().int().nonnegative(),
   })
   .strict();
-export type PushToExistingResponse = z.infer<typeof PushToExistingResponseSchema>;
+export type PushToExistingResponse = z.infer<
+  typeof PushToExistingResponseSchema
+>;
