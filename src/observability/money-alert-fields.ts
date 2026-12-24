@@ -30,7 +30,6 @@ const SWEEP_ERROR_CLASSES = ['ledger_write_conflict', 'stripe', 'database', 'unk
 const WORD_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
   ['paid_twice_kind', ['purchase', 'web_checkout']],
   ['error_class', SWEEP_ERROR_CLASSES],
-  ['stopped_at', ['login_service', 'coach_account', 'database', 'unknown']],
   ['runbook', [MONEY_ALERTS_RUNBOOK, 'docs/runbooks/refund-transfer-reversal-review.md']],
 ]);
 
