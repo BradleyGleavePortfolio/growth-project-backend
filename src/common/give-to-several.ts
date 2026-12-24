@@ -57,7 +57,7 @@ export async function giveToSeveral(
   tell: (clientId: string, assignmentId: string) => void,
 ) {
   const results: Array<{ client_id: string } & GiveResult> = [];
-  for (const client_id of new Set(clientIds)) {
+  for (const client_id of clientIds) {
     try {
       const result = await prisma.$transaction(
         async (tx) => {

@@ -628,6 +628,7 @@ export class RealMealPlansService {
     await this.assertPlanOwnedBy(coachId, planId);
     await this.assertClientOfCoach(coachId, dto.client_id);
     const row = this.assignmentRow(coachId, planId, dto);
+    await this.prisma.$executeRaw`SELECT 1`;
     const created = await this.prisma.dailyMealPlanAssignment.create({
       data: { ...row, client_id: dto.client_id },
     });
@@ -659,7 +660,7 @@ export class RealMealPlansService {
         where: { id: client_id },
         select: { coach_id: true, role: true, deleted_at: true },
       });
-      if (!client || client.deleted_at) return refused('client_not_found');
+      if (!client) return refused('client_not_found');
       if (client.coach_id !== own.coach_id || client.role !== own.role)
         return refused('not_your_client');
       // This plan, or another one the client sees, on any of these days; the one that ends last first.

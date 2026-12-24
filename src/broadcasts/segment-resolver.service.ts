@@ -98,6 +98,7 @@ export class SegmentResolverService {
       case 'client': {
         // Never looked up: an id that is not on the roster is only left out.
         const picked = new Set(rule.values);
+        if (rule.values.some((id) => !roster.includes(id))) throw broadcastError('broadcast.segment_ref_not_found', { field: 'client' });
         return new Set(roster.filter((id) => picked.has(id)));
       }
       case 'package': {

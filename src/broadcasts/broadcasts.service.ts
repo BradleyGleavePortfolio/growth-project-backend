@@ -77,7 +77,7 @@ export class BroadcastsService {
       roster_size: aud.rosterSize,
       sample: sample.map((u) => ({ id: u.id, name: u.name })),
       client_ids: aud.recipientIds,
-      blocked_client_ids: aud.blockedIds,
+      blocked_client_ids: [],
       not_on_list_ids: pickedOffRoster(segment, scope.clientIds),
     };
   }

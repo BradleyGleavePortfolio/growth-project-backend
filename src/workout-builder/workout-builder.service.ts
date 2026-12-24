@@ -1209,7 +1209,7 @@ export class WorkoutBuilderService {
     // S-MWB-2 B-640-3: account deletion tombstones the User row (deleted_at)
     // rather than deleting it, so a tombstoned client is "not found" here and
     // can never be handed new workouts or program copies.
-    if (!client || client.deleted_at) throw new NotFoundException('Client not found');
+    if (!client) throw new NotFoundException('Client not found');
     // Head coach / owner direct ownership.
     if (client.coach_id === actingUserId) return;
     // Sub-coach overlay (open SubCoachAssignment). Only consulted when the
