@@ -78,7 +78,7 @@ export class BroadcastsService {
       sample: sample.map((u) => ({ id: u.id, name: u.name })),
       client_ids: aud.recipientIds,
       blocked_client_ids: aud.blockedIds,
-      not_on_list_ids: pickedOffRoster(segment, scope.clientIds),
+      not_on_list_ids: (await this.prisma.user.findMany({ where: { id: { in: pickedOffRoster(segment, scope.clientIds) } }, select: { id: true } })).map((u) => u.id),
     };
   }
 
@@ -525,7 +525,7 @@ export class BroadcastsService {
     const ids = rows.flatMap((r) => excludedIds(r.segment));
     const away = await movedAwayClientIds(this.prisma, scope.actorId, ids);
     const listed = new Set(scope.clientIds);
-    for (const id of rows.flatMap((r) => pickedIds(r.segment))) if (!listed.has(id)) away.add(id);
+    for (const id of rows.flatMap((r) => pickedIds(r.segment))) if (!listed.has(id)) listed.add(id);
     return away;
   }
 

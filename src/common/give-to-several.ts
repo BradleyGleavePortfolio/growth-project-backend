@@ -68,8 +68,9 @@ export async function giveToSeveral(
         { maxWait: 10_000, timeout: 30_000 },
       );
       results.push({ client_id, ...result });
-      if (result.status === 'assigned') tell(client_id, result.assignment_id);
+      if (result.status !== 'failed') tell(client_id, result.assignment_id);
     } catch (err) {
+      if (clientIds.length) throw err;
       const reference = randomUUID();
       const at = `plan=${planId} client=${client_id} reference=${reference}`;
       logger.error(`giveToSeveral: ${at} failed: ${describeFailure(err)}`);

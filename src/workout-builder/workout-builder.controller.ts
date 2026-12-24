@@ -202,7 +202,6 @@ export class WorkoutBuilderController {
   }
 
   @Post(':planId/assignments/several')
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @ApiOperation({ summary: 'Assign a plan to up to 50 clients, once each: a result for each.' })
   assignPlanToSeveral(
     @Req() req: AuthedRequest,
