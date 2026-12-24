@@ -18,6 +18,7 @@
  *   DELETE /workout-plans/:planId                 archive plan
  *   PUT    /workout-plans/:planId/exercises       replace exercise rows
  *   POST   /workout-plans/:planId/assignments     assign plan to a client
+ *   POST   /workout-plans/:planId/assignments/several  the same for clients picked by hand
  *   GET    /workout-plans/:planId/assignments     list assignments (paginated)
  *
  * Route overview (assignments / client-facing):
@@ -44,6 +45,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -56,6 +58,7 @@ import {
   CloneProgramToClientDto,
   CompleteAssignmentDto,
   CreateAssignmentDto,
+  CreateSeveralAssignmentsDto,
   CreateWorkoutPlanDto,
   UpdateAssignmentDto,
   UpdateWorkoutPlanDto,
@@ -196,6 +199,21 @@ export class WorkoutBuilderController {
     idempotencyKey: string,
   ) {
     return this.workoutBuilder.assignPlan(req.user.id, planId, dto, idempotencyKey);
+  }
+
+  @Post(':planId/assignments/several')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({
+    summary:
+      'Assign a plan to up to 50 clients, a result for each. No Idempotency-Key: a client who ' +
+      'has this workout open on that day is already_assigned, so pressed twice gives it once.',
+  })
+  assignPlanToSeveral(
+    @Req() req: AuthedRequest,
+    @Param('planId', new ParseUUIDPipe()) planId: string,
+    @Body() dto: CreateSeveralAssignmentsDto,
+  ) {
+    return this.workoutBuilder.assignPlanToSeveral(req.user.id, planId, dto);
   }
 
   @Get(':planId/assignments')

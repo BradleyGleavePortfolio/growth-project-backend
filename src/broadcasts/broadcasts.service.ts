@@ -12,7 +12,7 @@ import {
   parseRecurrence,
   type RecurrenceRule,
 } from './recurrence';
-import { parseSegment, type Segment } from './segment';
+import { parseSegment, pickedOffRoster, type Segment } from './segment';
 import { SegmentResolverService } from './segment-resolver.service';
 import { isValidTimeZone } from './tz';
 
@@ -76,6 +76,9 @@ export class BroadcastsService {
       excluded_blocked_count: aud.blockedIds.length,
       roster_size: aud.rosterSize,
       sample: sample.map((u) => ({ id: u.id, name: u.name })),
+      client_ids: aud.recipientIds,
+      blocked_client_ids: aud.blockedIds,
+      not_on_list_ids: pickedOffRoster(segment, scope.clientIds),
     };
   }
 
@@ -515,10 +518,15 @@ export class BroadcastsService {
    * ALL-ON-FIX-BE (owner rule 1, C6-WINS-MOVE): the excluded clients in a
    * stored segment who have since moved off the reader's roster, by the same
    * roster rule every coach money read uses. They are left out of the read.
+   * SEVERAL-CLIENTS-BE: so is whoever was picked by hand and is not on the
+   * reader's list now, for whatever reason (nothing is looked up about them).
    */
   private async movedAway(scope: CoachScope, rows: BroadcastRow[]): Promise<Set<string>> {
     const ids = rows.flatMap((r) => excludedIds(r.segment));
-    return movedAwayClientIds(this.prisma, scope.actorId, ids);
+    const away = await movedAwayClientIds(this.prisma, scope.actorId, ids);
+    const listed = new Set(scope.clientIds);
+    for (const id of rows.flatMap((r) => pickedIds(r.segment))) if (!listed.has(id)) away.add(id);
+    return away;
   }
 
   /**
@@ -622,19 +630,38 @@ export interface DeliveryStats {
   read: number;
 }
 
+const fieldsOf = (v: Prisma.JsonValue | undefined): Prisma.JsonObject =>
+  v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+const listOf = (v: Prisma.JsonValue | undefined) => (Array.isArray(v) ? v : []);
+const idsOf = (v: Prisma.JsonValue | undefined) =>
+  listOf(v).filter((x): x is string => typeof x === 'string');
+
 function excludedIds(segment: Prisma.JsonValue): string[] {
-  const ex =
-    segment && typeof segment === 'object' && !Array.isArray(segment)
-      ? (segment as Prisma.JsonObject).exclude_client_ids
-      : undefined;
-  return Array.isArray(ex) ? ex.filter((x): x is string => typeof x === 'string') : [];
+  return idsOf(fieldsOf(segment).exclude_client_ids);
 }
 
-/** The stored segment with `away` clients left out of exclude_client_ids. */
+/** The clients a stored segment names by hand (its rules 'client'). */
+function pickedIds(segment: Prisma.JsonValue): string[] {
+  const rules = listOf(fieldsOf(segment).rules).map(fieldsOf);
+  return rules.flatMap((r) => (r.field === 'client' ? idsOf(r.values) : []));
+}
+
+/**
+ * The stored segment without the `away` clients: not among the exclusions, not among the picked. A rule
+ * whose picked have all left stays, with no ids: without it the segment would mean every client.
+ */
 function withoutMovedAway(segment: Prisma.JsonValue, away: ReadonlySet<string>): Prisma.JsonValue {
-  if (away.size === 0 || excludedIds(segment).length === 0) return segment;
-  const obj = segment as Prisma.JsonObject;
-  return { ...obj, exclude_client_ids: excludedIds(segment).filter((id) => !away.has(id)) };
+  if (![...excludedIds(segment), ...pickedIds(segment)].some((id) => away.has(id))) return segment;
+  const { rules, exclude_client_ids: excluded, ...rest } = fieldsOf(segment);
+  const stay = (v: Prisma.JsonValue | undefined) => idsOf(v).filter((id) => !away.has(id));
+  return {
+    ...rest,
+    rules: listOf(rules).map((r) => {
+      const rule = fieldsOf(r);
+      return rule.field === 'client' ? { ...rule, values: stay(rule.values) } : r;
+    }),
+    ...(excluded ? { exclude_client_ids: stay(excluded) } : {}),
+  };
 }
 
 function emptyStats(): DeliveryStats {

@@ -27,6 +27,7 @@ import {
   ValidateBy,
   ValidateNested,
 } from 'class-validator';
+import { IsSeveralClients } from '../common/give-to-several';
 import { IsTimeOfDay } from '../common/validators/time-of-day';
 import { PLAN_EXERCISE_UNITS, type PlanExerciseUnitValue } from './plan-exercise-fields';
 
@@ -161,6 +162,19 @@ export class CreateAssignmentDto {
   scheduled_for!: string;
 
   /** C2-C0: the coach's planned training time that day, "HH:MM"; absent = no time. */
+  @IsOptional()
+  @IsTimeOfDay()
+  scheduled_time?: string | null;
+}
+
+/** SEVERAL-CLIENTS-BE: one workout on one day for clients picked by hand. */
+export class CreateSeveralAssignmentsDto {
+  @IsSeveralClients()
+  client_ids!: string[];
+
+  @IsDateString({ strict: true })
+  scheduled_for!: string;
+
   @IsOptional()
   @IsTimeOfDay()
   scheduled_time?: string | null;
