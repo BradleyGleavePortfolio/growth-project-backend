@@ -1096,8 +1096,10 @@ describe('JOIN-LINK-FREE-BE - the free Getting started package steps back once t
 
   it("n9 renamed or repriced, it is the coach's own and stays the default", async () => {
     const renamed = { ...AUTO, name: 'Say hello' };
-    const free = await world([renamed, P1]).join(LINK);
+    const w = world([renamed, P1]);
+    const free = await w.join(LINK);
     expect(free.join).toMatchObject({ status: 'granted', package: { id: AUTO.id } });
+    expect(w.prisma.coachPackage.findMany).not.toHaveBeenCalled(); // one read, as before
     const repriced = { ...AUTO, amount_cents: 2900 };
     const paid = await world([repriced, P1]).join(LINK);
     expect(paid.join).toMatchObject({ status: 'checkout_required', package: { id: AUTO.id } });
@@ -1195,6 +1197,14 @@ describe('JOIN-LINK-FREE-BE - the free Getting started package steps back once t
     holds(w, { package_id: ARCHIVED.id });
     const res = await simplyIn(w, code, ARCHIVED.id);
     expect(res.join).toMatchObject({ grant_mode: 'none', package: { is_free: false } });
+    // Two that the join does not offer: the one held longest.
+    const two = world([AUTO, ARCHIVED, P1]);
+    holds(
+      two,
+      { package_id: AUTO.id, created_at: NOW },
+      { package_id: ARCHIVED.id, created_at: new Date(+NOW - DAY) },
+    );
+    await simplyIn(two, code, ARCHIVED.id);
   });
 
   it('h5 a free one and a listed paid one held: the paid one is answered, as before', async () => {
@@ -1203,9 +1213,16 @@ describe('JOIN-LINK-FREE-BE - the free Getting started package steps back once t
     const res = await w.join(LINK);
     expect(res).toMatchObject({
       already_attached: true,
+      grant: { status: 'already_active', package_id: P2.id },
       join: { status: 'granted', package: { id: P2.id } },
     });
     expect(res.join).not.toHaveProperty('options');
+    // A listed one whose time is over is answered as before, and nobody calls it active.
+    const over = world([AUTO, P1, P2]);
+    holds(over, { package_id: P2.id, access_expires_at: new Date(+NOW - 1) });
+    const ended = await over.join(LINK);
+    expect(ended.join).toMatchObject({ status: 'granted', package: { id: P2.id } });
+    expect(ended).not.toHaveProperty('grant');
   });
 
   it.each<[string, Array<Record<string, unknown>>]>([
