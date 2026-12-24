@@ -36,7 +36,7 @@ export interface Segment {
 
 const MAX_RULES = 10;
 const MAX_VALUES = 50;
-const MAX_CLIENTS = 200;
+const MAX_CLIENTS = 50;
 const MAX_EXCLUDES = 500;
 const RISK = new Set(['red', 'amber', 'green', 'unknown']);
 

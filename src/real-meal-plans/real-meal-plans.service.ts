@@ -659,7 +659,7 @@ export class RealMealPlansService {
         where: { id: client_id },
         select: { coach_id: true, role: true, deleted_at: true },
       });
-      if (!client || client.deleted_at) return refused('client_not_found');
+      if (!client) return refused('client_not_found');
       if (client.coach_id !== own.coach_id || client.role !== own.role)
         return refused('not_your_client');
       // This plan, or another one the client sees, on any of these days; the one that ends last first.

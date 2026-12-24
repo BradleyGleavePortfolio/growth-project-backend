@@ -104,7 +104,7 @@ export class CoachDailyMealPlansController {
 
   // SEVERAL-CLIENTS-BE: up to 50 clients picked by hand, a result for each; no key, pressed twice gives it once.
   @Post('coach/daily-meal-plans/:id/assignments/several')
-  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
   assignToSeveral(
     @Req() req: AuthedRequest,
     @Param('id') id: string,
