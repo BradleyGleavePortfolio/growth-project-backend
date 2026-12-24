@@ -261,11 +261,17 @@ complete writes `User.name` + the `CoachProfile` card columns and sets
 `consultation_completed_at` and `completed_at` (the app gate) in one
 transaction. No Stripe, package or subscription check (B02).
 
-| Method | Path                           | Who           | Behavior                                                                |
-| ------ | ------------------------------ | ------------- | ----------------------------------------------------------------------- |
-| `GET`  | `/coach/consultation`          | coach / owner | Draft or prefill, resume step, `/join` link                             |
-| `PUT`  | `/coach/consultation`          | coach / owner | Save a partial draft; 409 once complete                                 |
-| `POST` | `/coach/consultation/complete` | coach / owner | Validate (name 1-80, clients today), write the card, finish; idempotent |
+| Method  | Path                           | Who           | Behavior                                                                |
+| ------- | ------------------------------ | ------------- | ----------------------------------------------------------------------- |
+| `GET`   | `/coach/consultation`          | coach / owner | Draft or prefill, resume step, `/join` link                             |
+| `PUT`   | `/coach/consultation`          | coach / owner | Save a partial draft; 409 once complete                                 |
+| `POST`  | `/coach/consultation/complete` | coach / owner | Validate (name 1-80, clients today), write the card, finish; idempotent |
+| `GET`   | `/coach/card`                  | coach / owner | `{ bio }`, the bio clients read (`CoachProfile.bio`)                    |
+| `PATCH` | `/coach/card`                  | coach / owner | Change it, before and after the consultation is finished                |
+
+`PATCH /coach/card` takes `{ bio: string | null }`: at most 280 characters, trimmed, an empty text is null. While the
+consultation is open its draft takes the same words, so finishing it puts no older bio back. A coach without a
+`CoachProfile` row gets 404 `coach_profile_missing`.
 
 ## Module dependency note (Phase 1E)
 

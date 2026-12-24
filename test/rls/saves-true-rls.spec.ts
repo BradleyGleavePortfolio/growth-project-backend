@@ -9,6 +9,8 @@
  */
 import 'reflect-metadata';
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { gunzipSync } from 'zlib';
 import type { AddressInfo } from 'node:net';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -338,6 +340,18 @@ const SWITCHES = {
       }
     });
 
+    it('one serving of every food of our own catalogue is taken, the amount the app fills in', async () => {
+      const lines = gunzipSync(readFileSync('prisma/data/usda-foods.jsonl.gz'))
+        .toString()
+        .split('\n');
+      const foods = lines.slice(1).flatMap((l) => (l ? [JSON.parse(l).serving_size_grams] : []));
+      const small = foods.filter((grams: number) => grams < 1);
+      expect([foods.length, small.length]).toEqual([7980, 28]);
+      for (const grams of new Set<number>(small)) {
+        expect([grams, (await log(grams / 100)).status]).toEqual([grams, 201]);
+      }
+    });
+
     it("four pinches: each stands in the day, and the day's sum, the week's, the coach's and Roman's count them", async () => {
       // 0.3 kcal each: 0 when each is rounded, 1 when the day is.
       for (let i = 0; i < 4; i += 1) expect((await log(0.003)).status).toBe(201);
@@ -406,7 +420,7 @@ const SWITCHES = {
 
     it.each([
       ['an emailed invite', true],
-      ['a code for one person, handed over', false],
+      ['a code for one person', false],
     ])(
       '%s that somebody joined with: 409, and the list still says who joined',
       async (_name, mailed) => {
