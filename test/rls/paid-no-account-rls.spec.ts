@@ -92,7 +92,6 @@ const LINES = {
     '`refunded`: the server makes no account from this payment any more. Go back to step 1 and see where the refund is.',
   won: 'Was it won, or was the inquiry closed? TGP has the money: give the money back.',
   noRow: '**No such row:** the id is not right. Copy it again from the alert, and ask again.',
-  oneStays: '4. **Paid twice: one payment stays, and every other one goes back first,**',
   onlyThis:
     '**Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The other one gives the buyer the package.',
   otherCoach:
@@ -112,6 +111,7 @@ const LINES = {
     '**No row changed:** the id is wrong, or something happened since the alert. Change nothing else. Run the first command and tell the owner what it says.',
   failedAgain:
     '`conversion_failed_terminal`: the five new tries failed as well. Give the money back.',
+  oneEach: 'Did that refund already settle another alert like this one? Then go by this part.',
   letter: 'Write to the buyer, at the email on the payment, that the money is on its way back.',
 };
 const [RETRYABLE, TERMINAL] = ['conversion_failed_retryable', 'conversion_failed_terminal'];
@@ -261,9 +261,9 @@ const MONEY = { ...NOTHING, refunds: 1 };
   const checkoutOf = (payment: Json): string =>
     payment.metadata?.guest_checkout_id ?? planOf(payment)?.metadata.tgp_guest_checkout_id;
 
-  /** Step 2 of the page: the other payment of a buyer who paid twice, or more of them. */
-  const otherPayments = (payment: Json) =>
-    search(payment.email).filter((o) => {
+  /** Step 2 of the page: the other payment of a buyer who paid twice. */
+  const secondPayment = (payment: Json) =>
+    search(payment.email).find((o) => {
       if (o === payment || o.pack !== payment.pack) return false;
       const gone = ['succeeded', 'pending'].includes(o.refund);
       const over = o.status !== 'succeeded' || o.dispute || gone;
@@ -308,7 +308,6 @@ const MONEY = { ...NOTHING, refunds: 1 };
     let [step, id, evening, again] = [1, alert, false, false];
     /** What step 2 found, and what engineering said in step 3. */
     let other: Json | undefined;
-    let more: Json[] = [];
     let [answer, news]: [string, string?] = ['not asked'];
     const copied = (row: string, into: Story['typo']) => {
       if (typo !== into) return row;
@@ -368,7 +367,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
         step = 2;
       } else if (step === 2) {
         page('2. **Did the buyer pay twice?**');
-        [other, ...more] = otherPayments(payment);
+        other = secondPayment(payment);
         if (other) page('**There is one:** the buyer paid twice.');
         else page('**There is none:** the buyer paid once. Go to step 3.');
         if (other) page('of the other `WEB_PAID_NO_ACCOUNT` alerts. Then go to step 3.');
@@ -415,9 +414,8 @@ const MONEY = { ...NOTHING, refunds: 1 };
         }
         if (step !== 4) continue;
 
-        page('as under "Give the money back" below. Paid once? Go to step 5.');
-        if (says(LINES.oneStays))
-          for (const extra of more) await giveBack(extra, 'refund one more');
+        page('4. **Paid twice: give one back first,** as under "Give the money back" below.');
+        page('below. Paid once? Go to step 5.');
         if (other && !twin && says(LINES.onlyThis)) return giveBack(payment, 'refund this one');
         if (
           other &&
@@ -432,7 +430,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
           const [stays, goes] = keepThis ? [payment, other] : [other, payment];
           await giveBack(goes, `refund the ${goes.day > stays.day ? 'newer' : 'older'} one`);
           if (!keepThis) [id, answer] = [twin, second];
-          [other, more] = [undefined, []];
+          other = undefined;
           if (!says('Then do step 5 for the one you keep, and for that one alone.')) return did;
         }
         step = 5;
@@ -477,8 +475,15 @@ const MONEY = { ...NOTHING, refunds: 1 };
     return [...did, 'no end'];
   };
 
-  /** The person who got an alert of "A client paid twice", as far as it touches this part. */
-  const settle = async (twice: Json, web: string[]): Promise<string[]> => {
+  /**
+   * The person who got an alert of "A client paid twice", as far as it touches this part. `settled`: the
+   * web checkouts whose refund stood for an earlier alert of that kind.
+   */
+  const settle = async (
+    twice: Json,
+    web: string[],
+    settled = new Set<string>(),
+  ): Promise<string[]> => {
     const purchase = (id: string) => prisma.clientPurchase.findUniqueOrThrow({ where: { id } });
     const kept = await purchase(twice.purchase_id);
     const named =
@@ -492,8 +497,16 @@ const MONEY = { ...NOTHING, refunds: 1 };
     const seen = TWICE.includes(whose) ? two.map(checkoutOf) : [twice.paid_twice_id];
     const same = web.find((id) => seen.includes(id));
     const next = 'account", and not by this one. One refund settles both alerts.';
-    if (same && TWICE.includes('for one of these two payments?**') && TWICE.includes(next))
+    const already = same && settled.has(same) && TWICE.includes(LINES.oneEach);
+    if (
+      same &&
+      !already &&
+      TWICE.includes('for one of these two payments?**') &&
+      TWICE.includes(next)
+    ) {
+      settled.add(same);
       return follow(same, { alerts: web.filter((id) => id !== same) });
+    }
     const goesOn = 'A refund made for the other alert is no reason to stop.';
     if (two.some((payment) => payment.refund) && !TWICE.includes(goesOn)) return ['stop'];
     await refund(two[1]);
@@ -821,9 +834,14 @@ const MONEY = { ...NOTHING, refunds: 1 };
     },
   );
 
-  it.each([[[0, 1, 2]], [[1, 0, 2]], [[1, 2, 0]]])(
-    'w3k three payments, one with this alert, and all three made the account, the three alerts are read in the order %j: one stays, two go back',
-    async (order) => {
+  it.each<[number[], string]>([
+    [[0, 1, 2], 'this payment'],
+    [[1, 0, 2], 'this payment'],
+    [[1, 2, 0], 'this payment'],
+    [[0, 1, 2], 'any earlier one'],
+  ])(
+    'w3k three payments, one with this alert, all three made the account, the alerts are read in the order %j and keep %s: one stays, two go back',
+    async (order, keep) => {
       const email = ana();
       const first = await stranded(email, ONCE);
       const others = [await pays(email, ONCE), await pays(email, ONCE)];
@@ -837,7 +855,16 @@ const MONEY = { ...NOTHING, refunds: 1 };
         others.map(checkoutOf).sort(),
       );
       expect(await has(email)).toMatchObject({ packages: 3 });
-      const read = [() => follow(first.id), ...twice.map((t) => () => settle(t, [first.id]))];
+      // The server names any earlier payment as the one to keep, in no fixed order.
+      const { id } = await prisma.clientPurchase.findFirstOrThrow({
+        where: { stripe_payment_intent_id: first.payment.id },
+      });
+      if (keep === 'this payment') for (const alert of twice) alert.purchase_id = id;
+      const settled = new Set<string>();
+      const read = [
+        () => follow(first.id),
+        ...twice.map((alert) => () => settle(alert, [first.id], settled)),
+      ];
       for (const n of order) await read[n]();
       expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 2 });
     },
