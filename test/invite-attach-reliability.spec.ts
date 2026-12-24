@@ -519,7 +519,9 @@ describe('C03 — auth flows report invite_attached / invite_attach_error', () =
     expect(paid.invite_join).toEqual(join('checkout_required'));
     const free = await signup('c', 'granted');
     expect(free.invite_attached).toBe(true);
-    expect(free.invite_join).toEqual(expect.objectContaining({ status: 'granted', grant_mode: 'free' }));
+    expect(free.invite_join).toEqual(
+      expect.objectContaining({ status: 'granted', grant_mode: 'free' }),
+    );
   });
 
   it('signupWithCode: attach failure is reported, not swallowed; account still returned', async () => {
@@ -683,7 +685,10 @@ describe('C03 — signup-with-code throttle burst for invite-code holders', () =
   it('config + handler metadata: both buckets are registered and mutually exclusive on the handler', () => {
     const byName: Record<string, { ttl: number; limit: number; skipIf?: unknown }> =
       Object.fromEntries(THROTTLER_LIMITS.map((t) => [t.name, t]));
-    expect(byName[THROTTLER_NAMES.AUTH_SIGNUP]).toMatchObject({ ttl: 3_600_000, limit: CODELESS_PER_HOUR });
+    expect(byName[THROTTLER_NAMES.AUTH_SIGNUP]).toMatchObject({
+      ttl: 3_600_000,
+      limit: CODELESS_PER_HOUR,
+    });
     expect(byName[THROTTLER_NAMES.AUTH_SIGNUP].skipIf).toBe(skipSignupBaselineWhenCodePresent);
     expect(byName[THROTTLER_NAMES.AUTH_SIGNUP_WITH_CODE]).toMatchObject({ ttl: 3_600_000 });
     expect(byName[THROTTLER_NAMES.AUTH_SIGNUP_WITH_CODE].skipIf).toBe(
@@ -762,7 +767,10 @@ describe('C03 — signup-with-code throttle burst for invite-code holders', () =
         body: { email: 'a@b.c', password: 'x' },
         ip: '10.0.0.1',
       }).ctx;
-    expect(await hammer(guard, build, CODELESS_PER_HOUR + 1)).toEqual({ allowed: CODELESS_PER_HOUR, blocked: 1 });
+    expect(await hammer(guard, build, CODELESS_PER_HOUR + 1)).toEqual({
+      allowed: CODELESS_PER_HOUR,
+      blocked: 1,
+    });
   });
 
   it('signups carrying a well-formed code from one IP: 100 allowed, the 101st is 429', async () => {
@@ -816,7 +824,10 @@ describe('C03 — signup-with-code throttle burst for invite-code holders', () =
           body: { email: 'bot@example.test', password: 'x' },
           ip: venueIp,
         }).ctx;
-      expect(await hammer(guard, codeless, CODELESS_PER_HOUR + 1)).toEqual({ allowed: CODELESS_PER_HOUR, blocked: 1 });
+      expect(await hammer(guard, codeless, CODELESS_PER_HOUR + 1)).toEqual({
+        allowed: CODELESS_PER_HOUR,
+        blocked: 1,
+      });
 
       // Abuse limit 2: a malformed code does not unlock the burst bucket; it
       // lands on the (now exhausted) codeless baseline.
@@ -844,7 +855,10 @@ describe('C03 — signup-with-code throttle burst for invite-code holders', () =
       makeCtx({ path: '/auth/signup-with-code', body: { email: 'a@b.c' }, ip }).ctx;
     const withCode = () =>
       makeCtx({ path: '/auth/signup-with-code', body: { invite_code: 'GP-GROUPS' }, ip }).ctx;
-    expect(await hammer(guard, codeless, CODELESS_PER_HOUR + 1)).toEqual({ allowed: CODELESS_PER_HOUR, blocked: 1 });
+    expect(await hammer(guard, codeless, CODELESS_PER_HOUR + 1)).toEqual({
+      allowed: CODELESS_PER_HOUR,
+      blocked: 1,
+    });
     expect(await hammer(guard, withCode, 100)).toEqual({ allowed: 100, blocked: 0 });
     // Codeless is still blocked; code-bearing is now blocked too.
     expect(await hammer(guard, codeless, 1)).toEqual({ allowed: 0, blocked: 1 });
@@ -860,6 +874,9 @@ describe('C03 — signup-with-code throttle burst for invite-code holders', () =
         body: { invite_code: 'not a code!!' },
         ip: '10.0.0.4',
       }).ctx;
-    expect(await hammer(guard, build, CODELESS_PER_HOUR + 1)).toEqual({ allowed: CODELESS_PER_HOUR, blocked: 1 });
+    expect(await hammer(guard, build, CODELESS_PER_HOUR + 1)).toEqual({
+      allowed: CODELESS_PER_HOUR,
+      blocked: 1,
+    });
   });
 });
