@@ -988,7 +988,8 @@ export class MessagingService {
     // A3-MSG-CORE: an idempotent replay likewise returns the original row and
     // runs NO side effects (no second ping, push, audit, analytics or PTM signal).
     const chat = { coachId: threadCoachId, clientId };
-    if (duplicate) return photos ? this.withCard(chat, created) : created;
+    if (duplicate && photos) return this.withCard(chat, created);
+    if (duplicate) return created;
     // Realtime ping to both people in the chat (MSGRT: their private topics).
     // No body is sent over the wire — just a refresh signal. The mobile client
     // refetches via the authenticated REST endpoint when it receives the ping.
@@ -1122,7 +1123,8 @@ export class MessagingService {
       : created;
     const chat = { coachId, clientId };
     // A3-MSG-CORE: replay → original row, no side effects (see sendAsCoach).
-    if (replayed) return photos ? this.withCard(chat, created) : out;
+    if (replayed && photos) return this.withCard(chat, created);
+    if (replayed) return out;
     // Ping both people in the chat (MSGRT).
     void this.supabase.pingChat({ coachId, clientId }, 'new-message');
     // Push notification — block check already ran above. Skipped when the

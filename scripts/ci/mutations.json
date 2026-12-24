@@ -1,0 +1,1 @@
+[{"file": "src/messaging/messaging.service.ts", "from": "    if (duplicate && photos) return this.withCard(chat, created);\n", "to": ""}, {"file": "src/messaging/messaging.service.ts", "from": "    if (replayed && photos) return this.withCard(chat, created);\n", "to": ""}]
