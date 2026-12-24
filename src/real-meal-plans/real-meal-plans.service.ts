@@ -689,7 +689,7 @@ export class RealMealPlansService {
       const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last(other) } : null;
       const same = held.find((a) => a.daily_meal_plan_id === planId);
       if (same) {
-        const days = { starts_on: day(same.starts_on), ends_on: last(same) };
+        const days = { starts_on: day(row.starts_on), ends_on: last(same) };
         return { status: 'already_assigned', assignment_id: same.id, also_on, held: days };
       }
       const { id } = await tx.dailyMealPlanAssignment.create({ data: { ...row, client_id } });
