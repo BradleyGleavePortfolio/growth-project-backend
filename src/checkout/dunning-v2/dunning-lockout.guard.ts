@@ -163,6 +163,7 @@ const ACCOUNT_RIGHTS_PREFIXES: readonly string[] = [
 const COACH_THREAD_OPERATIONS: ReadonlyArray<readonly [method: string, path: string]> = [
   ['GET', 'messages'], // ClientMessagingController.listThread
   ['POST', 'messages'], // ClientMessagingController.send
+  ['POST', 'messages/photos/upload-url'], // ClientMessagingController.photoUploadUrl
   ['POST', 'messages/read'], // ClientMessagingController.markRead
   ['GET', 'messages/unread-count'], // ClientMessagingController.unreadCount
   ['POST', 'messages/report'], // MessagesSafetyController — report a message

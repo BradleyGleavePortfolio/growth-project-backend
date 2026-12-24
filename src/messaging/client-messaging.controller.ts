@@ -18,6 +18,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
+import { ImageUploadUrlDto } from '../community/dto/community-message.dto';
 import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -87,10 +88,21 @@ export class ClientMessagingController {
     return this.messaging.sendAsClient(req.user.id, {
       body: body.body,
       voice: body.voice,
+      ...(body.photos ? { photos: body.photos } : {}),
       ...(key ? { client_message_id: key } : {}),
       ...(body.reply_to_id ? { reply_to_id: body.reply_to_id } : {}),
       ...(body.card !== undefined ? { card: body.card } : {}),
     });
+  }
+
+  // CHAT-PHOTO-BE: a signed upload link for one photo, for who may write here.
+  // Free as words are (see the controller header).
+  @Throttle({ default: { ttl: 60000, limit: 30 } })
+  @Post('photos/upload-url')
+  async photoUploadUrl(@Request() req: AuthedRequest, @Body() _body: ImageUploadUrlDto) {
+    return this.messaging.createPhotoUpload(
+      await this.messaging.resolveThreadForClient(req.user.id),
+    );
   }
 
   // Phase 6C — pre-signed upload URL for client-side voice attachments. The
