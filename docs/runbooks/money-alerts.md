@@ -115,9 +115,9 @@ neither. One person does all the steps.
    - **The cause is gone: give the account.** For `login_service`, look at
      [Supabase's status page](https://status.supabase.com). For the others, ask engineering. Then send `web_checkout_id`
      to engineering and ask for five more tries. The server makes the account, or adds the purchase to the one that is
-     there, and sends the welcome mail. The buyer pays nothing more. Do not refund while the server tries.
+     there, and sends the welcome mail. The buyer pays nothing more.
    - **The cause is still there at the end of the day, or the buyer paid twice: give the money back.** Refund the
-     payment in full in the Dashboard. The server tells the coach, and stops the charges of a plan. No account can come
+     payment in full in the Dashboard. No account can come
      from this payment any more. Write to the buyer, at the email on the payment, that the money is on its way back.
 
 **Five more tries, for engineering.** This has no screen. Run it on the database of the live server:
