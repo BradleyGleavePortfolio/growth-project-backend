@@ -262,7 +262,7 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
                 type: snapshot.meta.type,
                 duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
                 // The coach's note, from the row: the draft neither sees nor changes it.
-                day_note: locked.day_note ?? null,
+                day_note: null,
               } as unknown as Prisma.InputJsonValue,
               author_id: requesterId,
               author_kind: 'ai',

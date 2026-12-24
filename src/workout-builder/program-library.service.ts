@@ -790,7 +790,7 @@ export class ProgramLibraryService {
       name: src.name,
       type: src.type,
       duration: src.duration_estimate_minutes ?? null,
-      dayNote: src.day_note,
+      dayNote: null,
       sourcePlanId: src.id,
       exercises: src.exercises.map((e) => ({
         exercise_external_id: e.exercise_external_id,

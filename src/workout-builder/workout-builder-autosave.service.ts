@@ -872,7 +872,6 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
   private restorablePlanMeta(meta: Prisma.JsonValue | null): RestoredPlanMeta {
     const out: RestoredPlanMeta = { day_note: null };
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return out;
-    if (typeof meta.day_note === 'string') out.day_note = meta.day_note;
     const minutes = meta.duration_estimate_minutes;
     if (typeof minutes === 'number' || minutes === null) out.duration_estimate_minutes = minutes;
     const name = meta.name;

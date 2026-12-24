@@ -849,7 +849,6 @@ export class WorkoutBuilderService {
         snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
-          omit: { day_note: true },
           include: {
             exercises: {
               where: { archived_at: null },
@@ -885,7 +884,6 @@ export class WorkoutBuilderService {
         snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
-          omit: { day_note: true },
           include: {
             exercises: {
               where: { archived_at: null },
@@ -1817,7 +1815,7 @@ export class WorkoutBuilderService {
       const scheduledFor = new Date(startDate.getTime() + offsetDays * DAY_MS);
       const source = await this.readPlanOfADay(tx, plan.id);
       // The text the caller brings (the AI week note) goes before the workout's own.
-      const client_note = plan.client_note || source.day_note;
+      const client_note = source.day_note || plan.client_note;
       const assignment = await tx.clientWorkoutAssignment.create({
         data: {
           workout_plan_id: plan.id,

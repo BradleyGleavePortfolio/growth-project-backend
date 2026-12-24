@@ -227,7 +227,7 @@ export class ProgramDeliveryService {
         assigned_by_coach_id: input.actingUserId,
         scheduled_for: scheduledFor,
         scheduled_time: input.scheduledTime ?? null,
-        client_note: src.day_note,
+        client_note: null,
       });
       snapshotRows.push({
         assignment_id: assignmentId,
