@@ -36,11 +36,13 @@ export function androidChannelFor(kind: string): AndroidPushChannel {
   if (prefix === 'message') return ANDROID_PUSH_CHANNELS.COACH_MESSAGES;
   if (prefix === 'booking') return ANDROID_PUSH_CHANNELS.SYSTEM;
   if (prefix === 'milestone' || prefix === 'weight_trend') return ANDROID_PUSH_CHANNELS.MILESTONES;
-  if (kind === NotificationKind.WORKOUT_REMINDER || kind.startsWith('nudge_')) return ANDROID_PUSH_CHANNELS.DEFAULT;
+  if (kind === NotificationKind.WORKOUT_REMINDER || kind.startsWith('nudge_'))
+    return ANDROID_PUSH_CHANNELS.DEFAULT;
   if (
     kind === NotificationKind.MISSED_CHECKIN ||
     kind === NotificationKind.BUILD_WEEK_DAY_UNLOCKED ||
     kind === NotificationKind.WORKOUT_ASSIGNED ||
+    kind === NotificationKind.WORKOUT_UPDATED ||
     kind === NotificationKind.MEAL_PLAN_ASSIGNED ||
     kind === NotificationKind.MEAL_PLAN_UPDATED ||
     kind === NotificationKind.DRIP_RELEASED

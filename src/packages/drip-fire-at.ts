@@ -49,6 +49,29 @@ export function computeFireAt(
   }
 }
 
+/**
+ * What a CLIENT'S row waits for (its cadence_payload). An On completion piece whose coach named none gets
+ * the nearest piece before it in `pieces`, the package as it is now without pieces taken out. Named by id,
+ * it no longer matters where the pieces stand when the coach changes the package later. The first piece
+ * has none before it and stays {}; every other kind keeps its payload.
+ * `row` is the client's row as it is, for push-to-existing: one that waits already keeps what it waits for.
+ */
+export function clientCadencePayload(
+  piece: { cadence_kind: string; cadence_payload: unknown; display_order: number },
+  pieces: ReadonlyArray<{ id: string; display_order: number }>,
+  row?: { cadence_kind: string; cadence_payload: unknown },
+): unknown {
+  const own = piece.cadence_payload as { depends_on_content_id?: unknown } | null;
+  if (piece.cadence_kind !== 'on_completion' || own?.depends_on_content_id) return own;
+  if (row?.cadence_kind === 'on_completion') return row.cadence_payload;
+  let before: { id: string; display_order: number } | undefined;
+  for (const p of pieces) {
+    if (p.display_order >= piece.display_order) continue;
+    if (!before || p.display_order > before.display_order) before = p;
+  }
+  return before ? { depends_on_content_id: before.id } : own;
+}
+
 function readOffsetDays(payload: unknown): number {
   if (
     payload &&

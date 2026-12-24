@@ -182,10 +182,20 @@ it attaches to Node's `http` module before any request arrives).
   too, except the row ids and words listed by name in `money-alert-fields.ts`;
   a fingerprint passes only when all its parts are on that list (the money
   alerts, `docs/runbooks/money-alerts.md`).
-  This boundary does not sanitize arbitrary exception/message text, source
-  context in stack frames, sampled transactions/spans, or attachments. It is
-  not a claim of universal telemetry privacy; those surfaces require separate
+  Exception and message text passes without Stripe or Supabase keys, bearer
+  values, signed tokens, and header values that the runtime quotes. Any other
+  text, the source lines in stack frames and attachments are not sanitized. It
+  is not a claim of universal telemetry privacy; those surfaces require separate
   release evidence. Client-facing error-response paths are unchanged.
+- **Trace boundary** (`beforeSendTransaction`): a trace is rebuilt from closed
+  lists in `sentry-config.ts`. It keeps the route name, method, status, times,
+  release, the same tags as an error report, machine facts (app, device, OS,
+  runtime) and, per span, what was called and for how long. An incoming address
+  is its host and route (`/[unmatched]` without one); an outgoing address is its
+  host and the plain lower-case words of its path, with `:id` for the rest. To
+  send one more field, add it to its list and to
+  `test/observability/sentry-trace-fields.spec.ts`.
+- **Breadcrumbs** are not collected (`maxBreadcrumbs: 0`): no report carries them.
 
 ---
 
