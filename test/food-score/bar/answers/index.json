@@ -515,6 +515,18 @@
     "body_bytes": 26,
     "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
   },
+  "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20signature%20protein%20bar&pageSize=20&dataType=Branded": {
+    "method": "GET",
+    "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20signature%20protein%20bar&pageSize=20&dataType=Branded",
+    "recorded_at": "2026-12-22T19:57:09Z",
+    "status": 200,
+    "content_type": "application/json",
+    "body_file": "bodies/eb550d317282cea8.br",
+    "body_encoding": "br",
+    "body_sha256": "eb550d317282cea8705babf83d2151807801beba6d8e5256b51fa3a1d12c66e2",
+    "body_bytes": 26,
+    "from_catalog": "prisma/data/usda-foods.jsonl.gz sha256 8bfed1abe89dfa3870c369591abb0f34f12f1358607d1c856708ee726bb3b72e; no call to USDA"
+  },
   "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%204%20piece%20nuggets&pageSize=20": {
     "method": "GET",
     "url": "https://api.nal.usda.gov/fdc/v1/foods/search?query=mcdonalds%204%20piece%20nuggets&pageSize=20",
@@ -879,6 +891,48 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:03:13Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/df6a12452c3c97cc.br",
+    "body_encoding": "br",
+    "body_sha256": "df6a12452c3c97ccf2370e17e2466712e7226f2afae8945a675d276857f5a208",
+    "body_bytes": 33241,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:37:24Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:03:08Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/aed3fc01ef10fa06.br",
+    "body_encoding": "br",
+    "body_sha256": "aed3fc01ef10fa065fd4a546ba75ade107e608aa5f473126fa7915b54abfbaa5",
+    "body_bytes": 113991,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20",
@@ -905,6 +959,20 @@
     "body_bytes": 160199,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:33:18Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/799b86ee7b454aa9.br",
+    "body_encoding": "br",
+    "body_sha256": "799b86ee7b454aa9d346f0e24321f311d66635d2436407bf0806096c66179a5f",
+    "body_bytes": 377422,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mak&search_simple=1&action=process&json=1&page_size=20": {
@@ -1033,6 +1101,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:35:52Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chobani%20vanilla%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20",
@@ -1061,6 +1143,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:29Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/d68de20156b1cf53.br",
+    "body_encoding": "br",
+    "body_sha256": "d68de20156b1cf53a16c53be331d9a956e19be0e1dc6d17d1c892549f8937113",
+    "body_bytes": 313400,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20vanilla%20protein%20shake&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20vanilla%20protein%20shake&search_simple=1&action=process&json=1&page_size=20",
@@ -1087,6 +1183,20 @@
     "body_bytes": 73,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:22Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/3719ef1f1d87c362.br",
+    "body_encoding": "br",
+    "body_sha256": "3719ef1f1d87c362a62bbdd324532b6903a6fd0623be55da84d62ddbb46817a7",
+    "body_bytes": 75502,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20protein%20shake&search_simple=1&action=process&json=1&page_size=20": {
@@ -1187,6 +1297,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:45Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/d82aa7135ce29be8.br",
+    "body_encoding": "br",
+    "body_sha256": "d82aa7135ce29be81ddf2a2962e7dbced2938b72b13e9a83413dd95d854f818e",
+    "body_bytes": 382835,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protien%20shake&search_simple=1&action=process&json=1&page_size=20",
@@ -1199,6 +1323,34 @@
     "body_bytes": 150916,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:52Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/cce8279a1cb63b94.br",
+    "body_encoding": "br",
+    "body_sha256": "cce8279a1cb63b94fe9a5dd1cf33c9974b2dc972a85384211b5d0c4467e15b8f",
+    "body_bytes": 396175,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:02:58Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/30b14e32ae331595.br",
+    "body_encoding": "br",
+    "body_sha256": "30b14e32ae3315955a441a39dd87b0069f26f53b9693566fe335192d06de5f0f",
+    "body_bytes": 292497,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20cookies%20and%20cream%20protein%20bar&search_simple=1&action=process&json=1&page_size=20": {
@@ -1227,6 +1379,20 @@
     "body_bytes": 42037,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:34:50Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20grilled%20chicken%20sub&search_simple=1&action=process&json=1&page_size=20": {
@@ -1299,6 +1465,20 @@
       "User-Agent": "TheGrowthProject/1.0"
     }
   },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:29:25Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
+    }
+  },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20tuna%20sub&search_simple=1&action=process&json=1&page_size=20": {
     "method": "GET",
     "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20tuna%20sub&search_simple=1&action=process&json=1&page_size=20",
@@ -1325,6 +1505,20 @@
     "body_bytes": 61137,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:36:23Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/920352305af4f516.br",
+    "body_encoding": "br",
+    "body_sha256": "920352305af4f51669bdfce174fe266a6a33c1c00ee361fd22df390889cb5866",
+    "body_bytes": 73,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   },
   "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20veggie%20delight&search_simple=1&action=process&json=1&page_size=20": {
@@ -1367,6 +1561,20 @@
     "body_bytes": 715757,
     "request_headers": {
       "User-Agent": "TheGrowthProject/1.0"
+    }
+  },
+  "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20": {
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20",
+    "recorded_at": "2026-12-22T21:28:57Z",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "body_file": "bodies/ce8d34eece87cb5b.br",
+    "body_encoding": "br",
+    "body_sha256": "ce8d34eece87cb5be8ad7c21a9718b15310080f58f1f67eed593c94bc3d27640",
+    "body_bytes": 339145,
+    "request_headers": {
+      "User-Agent": "food-search-test/1.0"
     }
   }
 }
