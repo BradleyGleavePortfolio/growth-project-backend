@@ -215,6 +215,19 @@ describe('7. exactly these starts', () => {
     expect(starts[1]).toBe('2027-03-14T10:30:00.000Z');
     expect((await world.book({ starts })).body.count).toBe(3);
   });
+
+  it('7. also when March 14 is the first of them, an hour later than the others', async () => {
+    const start_at = '2027-03-07T10:30:00.000Z';
+    world.add('of-ana', new Date(start_at));
+    const { dates } = (await world.look({ start_at, count: '3' })).body;
+    const starts = dates.flatMap((d) => (d.skipped ? [] : [d.start_at]));
+    expect(starts).toEqual([
+      '2027-03-14T10:30:00.000Z',
+      '2027-03-21T09:30:00.000Z',
+      '2027-03-28T09:30:00.000Z',
+    ]);
+    expect((await world.book({ starts })).body.count).toBe(3);
+  });
 });
 
 describe('8. all or nothing', () => {
@@ -420,12 +433,14 @@ describe('11. what follows a press', () => {
     let asked = 0;
     jest.spyOn(world.calendar, 'createEvent').mockImplementation(async (input) => {
       asked += 1;
-      if (asked === 2) throw new TypeError('no calendar');
-      return real(input);
+      if (asked !== 2) return real(input);
+      // The second session is gone too, so that nothing about it can be read again.
+      world.db.sessions.splice(1, 1);
+      throw new TypeError('no calendar');
     });
     expect((await world.book({ starts: weeks(3) })).status).toBe(201);
     await until(() => world.db.sessions.filter((s) => s.calendar_event_id).length, 2);
-    expect(world.db.sessions.map((s) => s.status)).toEqual(Array(3).fill('scheduled'));
+    expect(held()).toEqual([0, 14].map((days) => ['jordan', 'scheduled', iso(nine(days))]));
     expect(world.inbox.map((n) => n.user_id)).toEqual(['jordan']);
   });
 });

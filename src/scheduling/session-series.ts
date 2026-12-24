@@ -32,14 +32,19 @@ export function weeklyStart(first: Date, weeks: number, tz: string): Date {
 
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 
-/** True when every start stands a whole number of weeks after the first, by `weeklyStart`, and after the one before it. */
+/**
+ * True when the starts rise and stand whole weeks apart by `weeklyStart`. The
+ * first one may itself stand an hour late, on the night when the clocks skip
+ * its minute; then the last one tells the time of the row.
+ */
 export function areWeeksApart(starts: Date[], tz: string): boolean {
-  const weeksOf = (start: Date) => Math.round((start.getTime() - starts[0].getTime()) / WEEK_MS);
-  return starts.every(
-    (start, i) =>
-      weeklyStart(starts[0], weeksOf(start), tz).getTime() === start.getTime() &&
-      (i === 0 || start > starts[i - 1]),
-  );
+  const follow = (one: Date) =>
+    starts.every((start) => {
+      const weeks = Math.round((start.getTime() - one.getTime()) / WEEK_MS);
+      return weeklyStart(one, weeks, tz).getTime() === start.getTime();
+    });
+  const rise = starts.every((start, i) => i === 0 || start > starts[i - 1]);
+  return rise && (follow(starts[0]) || follow(starts[starts.length - 1]));
 }
 
 /**
