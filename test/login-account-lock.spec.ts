@@ -59,7 +59,8 @@ const mockPasswords: Record<string, string> = {
   'victim@example.test': 'right-v',
   'attacker@example.test': 'right-a',
 };
-const mockSignIns: { count: number } = { count: 0 };
+// `fault`: what the sign-in service answers in place of checking the password.
+const mockSignIns: { count: number; fault: object | null } = { count: 0, fault: null };
 jest.mock('@supabase/supabase-js', () => {
   const actual = jest.requireActual('@supabase/supabase-js');
   return {
@@ -68,6 +69,8 @@ jest.mock('@supabase/supabase-js', () => {
       auth: {
         signInWithPassword: async ({ email, password }: { email: string; password: string }) => {
           mockSignIns.count += 1;
+          if (mockSignIns.fault)
+            return { data: { session: null, user: null }, error: mockSignIns.fault };
           if (mockPasswords[email] !== undefined && mockPasswords[email] === password) {
             return {
               data: { session: { access_token: `tok-${email}`, refresh_token: `rt-${email}` } },
@@ -76,7 +79,7 @@ jest.mock('@supabase/supabase-js', () => {
           }
           return {
             data: { session: null, user: null },
-            error: { message: 'Invalid login credentials' },
+            error: { message: 'Invalid login credentials', status: 400 },
           };
         },
       },
@@ -153,6 +156,7 @@ function buildController(storage: ThrottlerStorage | undefined) {
 
 beforeEach(() => {
   mockSignIns.count = 0;
+  mockSignIns.fault = null;
 });
 
 function lockSuite(
@@ -188,6 +192,26 @@ function lockSuite(
       expect(await login(victim, 'right-v')).toBe('429');
       // The locked attempts never reached the password check.
       expect(mockSignIns.count).toBe(limit);
+    });
+
+    // COACH-COUNT-BE (DECISION 8042290180): a fault of the sign-in service is no wrong password.
+    it.each([
+      ['no status', { message: 'unexpected' }],
+      ['no answer (0)', { message: 'fetch failed', status: 0 }],
+      ['too many requests (429)', { message: 'Request rate limit reached', status: 429 }],
+      ['500', { message: 'Database error', status: 500 }],
+      ['503', { message: 'Email service down, confirm later', status: 503 }],
+    ])('a sign-in service fault, %s, answers 503 and is never counted', async (_name, fault) => {
+      const { login, extensionLogin } = buildController(storage);
+      // One wrong try short of the lock: a single counted fault would lock the account.
+      for (let i = 0; i < limit - 1; i += 1) expect(await login(victim, `guess-${i}`)).toBe('401');
+      mockSignIns.fault = fault;
+      for (let i = 0; i < 3; i += 1) {
+        expect(await login(victim, 'right-v')).toBe('503');
+        expect(await extensionLogin(victim, 'right-v')).toBe('503');
+      }
+      mockSignIns.fault = null;
+      expect(await login(victim, 'right-v')).toBe('ok');
     });
 
     // ---- #604 Opus final A1: /auth/extension/login shares the lock ----------
@@ -544,5 +568,63 @@ describe('tracker: unverified Bearer subjects never pick a bucket', () => {
     expect(await tracker({ authorization: forged('x') }, { id: 'u-verified' })).toBe(
       'user:u-verified',
     );
+  });
+});
+
+describe('what a refused sign-in says (COACH-COUNT-BE)', () => {
+  const known = 'victim@example.test';
+  const stranger = 'nobody@example.test';
+  async function answer(email: string, fault: object | null = null) {
+    const audit = auditDouble();
+    const service = new AuthService(
+      cast(prismaDouble()),
+      cast({}),
+      cast({}),
+      cast(audit),
+      cast({}),
+      cast({}),
+      new LoginThrottleResetService(undefined),
+    );
+    mockSignIns.fault = fault;
+    const err = await service.login(email, 'guess').then(
+      () => null,
+      (e: { getResponse(): unknown }) => e,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    return { says: err?.getResponse(), audited: audit.write.mock.calls.length };
+  }
+
+  it('pin: a wrong password and an unknown address say the same words', async () => {
+    const wrong = await answer(known);
+    expect(wrong).toEqual({
+      says: { statusCode: 401, error: 'Unauthorized', message: 'Invalid email or password' },
+      audited: 1,
+    });
+    expect((await answer(stranger)).says).toEqual(wrong.says);
+  });
+
+  it('pin: an unconfirmed address is told to confirm it', async () => {
+    const { says } = await answer(known, {
+      message: 'Email not confirmed',
+      code: 'email_not_confirmed',
+      status: 400,
+    });
+    expect(says).toMatchObject({
+      statusCode: 401,
+      message: 'Email not confirmed. Please check your inbox and verify your email first.',
+    });
+  });
+
+  it('a fault says so, the same for everybody, and is no failed sign-in in the audit', async () => {
+    const fault = { message: `upstream error for ${known}`, status: 502 };
+    const told = await answer(known, fault);
+    expect(told).toEqual({
+      says: {
+        code: 'login_temporarily_unavailable',
+        message: 'Sign-in is temporarily unavailable. Please try again shortly.',
+      },
+      audited: 0,
+    });
+    expect(await answer(stranger, fault)).toEqual(told);
   });
 });
