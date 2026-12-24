@@ -165,8 +165,7 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
     expect(outcomes(await giveWorkout(push, both, MON, '', S))).toEqual([given, no]);
     expect(outcomes(await giveMeal(lean, both, MON, SUN, S))).toEqual([no, no]);
     const one = { client_id: mine, starts_on: MON };
-    const today = await (await app).post(S, `/coach/daily-meal-plans/${lean}/assignments`, one);
-    expect(today.status).toBe(404);
+    await expect(meals.assignPlan(S, lean, one)).rejects.toThrow('Client not found');
     await prisma.subCoachAssignment.updateMany({
       data: { unassigned_at: new Date() },
       where: handed,

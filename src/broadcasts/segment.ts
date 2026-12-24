@@ -93,16 +93,12 @@ export function parseSegment(input: unknown): Segment {
     if (!isPlainObject(r)) throw bad('rule');
     switch (r.field) {
       case 'client':
-        if (r.op !== 'in') throw bad('op');
-        return {
-          field: 'client',
-          op: 'in',
-          values: stringValues(r.values, 'id', bad, MAX_CLIENTS),
-        };
       case 'package':
-      case 'program':
+      case 'program': {
         if (r.op !== 'in') throw bad('op');
-        return { field: r.field, op: 'in', values: stringValues(r.values, 'id', bad) };
+        const max = r.field === 'client' ? MAX_CLIENTS : MAX_VALUES;
+        return { field: r.field, op: 'in', values: stringValues(r.values, 'id', bad, max) };
+      }
       case 'tag':
         if (r.op !== 'in' && r.op !== 'not_in') throw bad('op');
         return { field: 'tag', op: r.op, values: stringValues(r.values, 'tag', bad) };

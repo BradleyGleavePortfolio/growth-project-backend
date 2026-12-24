@@ -169,15 +169,9 @@ export class CreateAssignmentDto {
 
 /** SEVERAL-CLIENTS-BE: one workout on one day for clients picked by hand. */
 export class CreateSeveralAssignmentsDto {
-  @IsSeveralClients()
-  client_ids!: string[];
-
-  @IsDateString({ strict: true })
-  scheduled_for!: string;
-
-  @IsOptional()
-  @IsTimeOfDay()
-  scheduled_time?: string | null;
+  @IsSeveralClients() client_ids!: string[];
+  @IsDateString({ strict: true }) scheduled_for!: string;
+  @IsOptional() @IsTimeOfDay() scheduled_time?: string | null;
 }
 
 // MWB-1 (§3.4): program-level assignment fan-out. Assigns every plan
