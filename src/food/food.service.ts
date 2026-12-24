@@ -282,6 +282,16 @@ const sameWords = (list: string[], q: string[]) =>
 const containsRun = (list: string[], q: string[]) =>
   list.some((_, i) => startsWithWords(list.slice(i), q));
 
+/**
+ * FOOD-RANK-BE: a plant drink is a milk: "Almond Non-Dairy Beverage", "Oat Beverage" and "Almondmilk" are read as "Almond
+ * milk" and "Oat milk". Only to compare; the name a member sees stays.
+ */
+const PLANT_DRINK =
+  /\b(almond|oat|soy|coconut|cashew|rice)(?:milk| (?:(?:non-? ?dairy|dairy-? ?free) )?beverage)\b/gi;
+const asMilk = (text: string) => text.replace(PLANT_DRINK, '$1 milk');
+/** A row's name as it is written, and as the milk it is. */
+const namesOf = (item: Pick<FoodResult, 'name'>) => [...new Set([item.name, asMilk(item.name)])];
+
 function isBranded(item: FoodResult): boolean {
   return (
     !!item.brand_or_restaurant ||
@@ -420,7 +430,13 @@ function namesTheFood(item: FoodResult, q: string): boolean {
   const { score, whole } = matchOf(item, q);
   return whole && !isBranded(item) && namesFood(item, score, q) === 2;
 }
-const wholeName = (item: FoodResult, q: string[]) => (sameWords(words(item.name), q) ? 1 : 0);
+/** The best match of a row, its name and what is typed read in each of their ways. */
+const bestMatch = (item: FoodResult, typed: readonly string[]) =>
+  namesOf(item)
+    .flatMap((name) => typed.map((q) => matchOf({ ...item, name }, q)))
+    .reduce((best, match) => (match.score > best.score ? match : best));
+const wholeName = (item: FoodResult, q: string[]) =>
+  namesOf(item).some((name) => sameWords(words(name), q)) ? 1 : 0;
 const builtIn = (item: FoodResult) => ((item.tags ?? []).includes(SEED_TAG) ? 1 : 0);
 
 /**
@@ -444,12 +460,13 @@ const builtIn = (item: FoodResult) => ((item.tags ?? []).includes(SEED_TAG) ? 1 
  */
 function rankFoodResults(
   items: FoodResult[],
-  q: string,
+  typed: string,
   limit: number,
   own: ReadonlySet<string> = new Set(),
   brands: TypedBrands = NO_BRANDS,
   fromList: ReadonlySet<string> = new Set(),
 ): FoodResult[] {
+  const q = asMilk(typed);
   const byIdentity = new Map<string, FoodResult>();
   // FOOD-TRUE-BE (LO-FOOD C9): one food from two sources shows once. A name plus brand already listed from another
   // source is that food again (the first source listed wins: catalog, then USDA, then Open Food Facts); one source's
@@ -494,14 +511,14 @@ function rankFoodResults(
     // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
     // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
     // and each part keeps the order below on the whole typed words.
-    const head = words(item.name.split(/,| - /)[0]);
+    const heads = namesOf(item).map((name) => words(name.split(/,| - /)[0]));
     const namesOther =
       brand &&
       otherWordsTyped.length > 0 &&
-      sameWords(head.slice(-otherWordsTyped.length), otherWordsTyped)
+      heads.some((head) => sameWords(head.slice(-otherWordsTyped.length), otherWordsTyped))
         ? 1
         : 0;
-    const { score, whole } = matchOf(item, q);
+    const { score, whole } = bestMatch(item, [q]);
     const tier = tierOf(item);
     const named = whole && tier > 0 ? namesFood(item, score, q) : 0;
     // FR-1212R1 (LO-1212 B3): a whole-word unbranded row whose first comma part holds a typed word ("Milk, ...",
@@ -638,7 +655,7 @@ function holdsEveryWord(
     texts.some((t) => t.some((_, i) => t.slice(0, i + 1).join('') === run));
   const holds = ({ name, brand_or_restaurant: brand }: FoodResult, wanted: number[]) => {
     const store = brandOfTypedStore(brand, brands.stores) ? [...brands.storeWords] : [];
-    const row = read([name, brand ?? '', ...store].join(' '));
+    const row = read([...namesOf({ name }), brand ?? '', ...store].join(' '));
     const held = new Set(forms(row).flat());
     const starting = (start: string) =>
       row.some((w, i) => (w + (row[i + 1] ?? '')).startsWith(start));
@@ -1046,7 +1063,7 @@ export class FoodService implements OnModuleInit {
       searched,
       limit,
       new Set(own.map((item) => item.id)),
-      typedBrands(searched, vocabulary),
+      typedBrands(asMilk(searched), vocabulary),
       new Set(shared.list_ids ?? []),
     );
 
@@ -1186,7 +1203,7 @@ export class FoodService implements OnModuleInit {
       q,
       limit,
       undefined,
-      typedBrands(q, vocabulary),
+      typedBrands(asMilk(q), vocabulary),
       new Set(listRows.map((item) => item.id)),
     );
 
