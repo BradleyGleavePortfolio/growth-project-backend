@@ -22,7 +22,7 @@ export function planMetaJson(plan: {
   duration_estimate_minutes?: number | null;
   week_index?: number | null;
   day_index?: number | null;
-  day_note?: string | null;
+  day_note: string | null;
 }) {
   return {
     name: plan.name,
