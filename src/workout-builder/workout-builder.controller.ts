@@ -18,6 +18,7 @@
  *   DELETE /workout-plans/:planId                 archive plan
  *   PUT    /workout-plans/:planId/exercises       replace exercise rows
  *   POST   /workout-plans/:planId/assignments     assign plan to a client
+ *   POST   /workout-plans/:planId/assignments/several  the same for clients picked by hand
  *   GET    /workout-plans/:planId/assignments     list assignments (paginated)
  *
  * Route overview (assignments / client-facing):
@@ -43,13 +44,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiHeader,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -62,6 +58,7 @@ import {
   CloneProgramToClientDto,
   CompleteAssignmentDto,
   CreateAssignmentDto,
+  CreateSeveralAssignmentsDto,
   CreateWorkoutPlanDto,
   UpdateAssignmentDto,
   UpdateWorkoutPlanDto,
@@ -72,8 +69,7 @@ import { WorkoutBuilderService } from './workout-builder.service';
 
 const IDEMPOTENCY_HEADER = 'idempotency-key';
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
  * Reads + validates the `Idempotency-Key` request header.
@@ -92,9 +88,7 @@ export const RequiredIdempotencyKey = createParamDecorator(
     const raw = req.headers[IDEMPOTENCY_HEADER];
     const value = Array.isArray(raw) ? raw[0] : raw;
     if (typeof value !== 'string' || !value || !UUID_RE.test(value)) {
-      throw new BadRequestException(
-        'Idempotency-Key header is required and must be a UUID',
-      );
+      throw new BadRequestException('Idempotency-Key header is required and must be a UUID');
     }
     return value;
   },
@@ -145,10 +139,7 @@ export class WorkoutBuilderController {
 
   @Get(':planId')
   @ApiOperation({ summary: 'Get a single plan (with live exercises).' })
-  getPlan(
-    @Req() req: AuthedRequest,
-    @Param('planId', new ParseUUIDPipe()) planId: string,
-  ) {
+  getPlan(@Req() req: AuthedRequest, @Param('planId', new ParseUUIDPipe()) planId: string) {
     return this.workoutBuilder.getPlan(req.user.id, planId);
   }
 
@@ -174,10 +165,7 @@ export class WorkoutBuilderController {
       're-stamping archived_at, so no Idempotency-Key header is required.',
   })
   @ApiResponse({ status: 200, description: 'Plan archived (or already archived).' })
-  archivePlan(
-    @Req() req: AuthedRequest,
-    @Param('planId', new ParseUUIDPipe()) planId: string,
-  ) {
+  archivePlan(@Req() req: AuthedRequest, @Param('planId', new ParseUUIDPipe()) planId: string) {
     return this.workoutBuilder.archivePlan(req.user.id, planId);
   }
 
@@ -196,12 +184,7 @@ export class WorkoutBuilderController {
     @RequiredIdempotencyKey()
     idempotencyKey: string,
   ) {
-    return this.workoutBuilder.setExercises(
-      req.user.id,
-      planId,
-      body.rows,
-      idempotencyKey,
-    );
+    return this.workoutBuilder.setExercises(req.user.id, planId, body.rows, idempotencyKey);
   }
 
   @Post(':planId/assignments')
@@ -216,6 +199,17 @@ export class WorkoutBuilderController {
     idempotencyKey: string,
   ) {
     return this.workoutBuilder.assignPlan(req.user.id, planId, dto, idempotencyKey);
+  }
+
+  @Post(':planId/assignments/several')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Assign a plan to up to 50 clients, once each: a result for each.' })
+  assignPlanToSeveral(
+    @Req() req: AuthedRequest,
+    @Param('planId', new ParseUUIDPipe()) planId: string,
+    @Body() dto: CreateSeveralAssignmentsDto,
+  ) {
+    return this.workoutBuilder.assignPlanToSeveral(req.user.id, planId, dto);
   }
 
   @Get(':planId/assignments')
@@ -267,10 +261,7 @@ export class WorkoutProgramController {
   @ApiResponse({ status: 201, description: 'Forked program + plans.' })
   @ApiResponse({ status: 403, description: 'Not a coach, or source not forkable.' })
   @ApiResponse({ status: 404, description: 'Source template not found.' })
-  fork(
-    @Req() req: AuthedRequest,
-    @Param('programId', new ParseUUIDPipe()) programId: string,
-  ) {
+  fork(@Req() req: AuthedRequest, @Param('programId', new ParseUUIDPipe()) programId: string) {
     return this.workoutBuilder.forkTemplate(programId, req.user.id);
   }
 
@@ -292,11 +283,7 @@ export class WorkoutProgramController {
     if (!body || typeof body.client_id !== 'string' || !body.client_id) {
       throw new BadRequestException('client_id is required');
     }
-    return this.workoutBuilder.cloneProgramToClient(
-      programId,
-      body.client_id,
-      req.user.id,
-    );
+    return this.workoutBuilder.cloneProgramToClient(programId, body.client_id, req.user.id);
   }
 
   // MWB-2 (§3.3) — the flag-gated clone-to-client surface. Returns the typed
@@ -327,11 +314,7 @@ export class WorkoutProgramController {
     @Param('programId', new ParseUUIDPipe()) programId: string,
     @Body() dto: CloneProgramToClientDto,
   ): Promise<CloneProgramResultDto> {
-    return this.workoutBuilder.cloneProgramToClientResult(
-      programId,
-      dto.client_id,
-      req.user.id,
-    );
+    return this.workoutBuilder.cloneProgramToClientResult(programId, dto.client_id, req.user.id);
   }
 
   @Post(':programId/assignments')
@@ -352,12 +335,7 @@ export class WorkoutProgramController {
     @RequiredIdempotencyKey()
     idempotencyKey: string,
   ) {
-    return this.workoutBuilder.assignProgramToClient(
-      req.user.id,
-      programId,
-      dto,
-      idempotencyKey,
-    );
+    return this.workoutBuilder.assignProgramToClient(req.user.id, programId, dto, idempotencyKey);
   }
 }
 
@@ -439,7 +417,10 @@ export class AssignmentController {
       "the client's coach writes the day's note (client_note) or planned time (scheduled_time, HH:MM). One field per call.",
   })
   @ApiResponse({ status: 200, description: 'Assignment.' })
-  @ApiResponse({ status: 403, description: "Not this assignment's client (move, skip) or coach (note, time)." })
+  @ApiResponse({
+    status: 403,
+    description: "Not this assignment's client (move, skip) or coach (note, time).",
+  })
   @ApiResponse({ status: 409, description: 'Already completed or skipped.' })
   update(
     @Req() req: AuthedRequest,

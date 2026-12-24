@@ -8,6 +8,7 @@ import {
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { Prisma } from '@prisma/client';
+import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
 import { PrismaService } from '../prisma.service';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -35,6 +36,7 @@ import {
 } from './plan-swaps';
 import {
   AssignDailyPlanDto,
+  AssignDailyPlanToSeveralDto,
   CreateDailyMealPlanDto,
   CreateMealTemplateDto,
   EndDailyPlanAssignmentDto,
@@ -625,24 +627,65 @@ export class RealMealPlansService {
   async assignPlan(coachId: string, planId: string, dto: AssignDailyPlanDto) {
     await this.assertPlanOwnedBy(coachId, planId);
     await this.assertClientOfCoach(coachId, dto.client_id);
-
-    const startsOn = new Date(dto.starts_on);
-    const endsOn = dto.ends_on ? new Date(dto.ends_on) : null;
-    if (endsOn && endsOn.getTime() < startsOn.getTime()) {
-      throw new BadRequestException('ends_on must not precede starts_on');
-    }
-
+    const row = this.assignmentRow(coachId, planId, dto);
     const created = await this.prisma.dailyMealPlanAssignment.create({
-      data: {
-        daily_meal_plan_id: planId,
-        client_id: dto.client_id,
-        assigned_by_coach_id: coachId,
-        starts_on: startsOn,
-        ends_on: endsOn,
-      },
+      data: { ...row, client_id: dto.client_id },
     });
     this.tell(coachId, NotificationKind.MEAL_PLAN_ASSIGNED, 'created', [created]);
     return created;
+  }
+
+  /** What an assignment holds beside its client: for one client, and for each of several. */
+  private assignmentRow(
+    coachId: string,
+    planId: string,
+    dto: Omit<AssignDailyPlanDto, 'client_id'>,
+  ) {
+    const starts_on = new Date(dto.starts_on);
+    const ends_on = dto.ends_on ? new Date(dto.ends_on) : null;
+    if (ends_on && ends_on.getTime() < starts_on.getTime()) {
+      throw new BadRequestException('ends_on must not precede starts_on');
+    }
+    return { daily_meal_plan_id: planId, assigned_by_coach_id: coachId, starts_on, ends_on };
+  }
+
+  /** SEVERAL-CLIENTS-BE: the plan is checked once, then each client on its own (giveToSeveral). */
+  async assignPlanToSeveral(coachId: string, planId: string, dto: AssignDailyPlanToSeveralDto) {
+    await this.assertPlanOwnedBy(coachId, planId);
+    const row = this.assignmentRow(coachId, planId, dto);
+    const own = coachStudent(coachId);
+    const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
+      const client = await tx.user.findUnique({
+        where: { id: client_id },
+        select: { coach_id: true, role: true, deleted_at: true },
+      });
+      if (!client || client.deleted_at) return refused('client_not_found');
+      if (client.coach_id !== own.coach_id || client.role !== own.role)
+        return refused('not_your_client');
+      // This plan, or another one the client sees, on any of these days; the one that ends last first.
+      const { daily_meal_plan: seen } = inForceWhere(client_id, row.starts_on);
+      const held = await tx.dailyMealPlanAssignment.findMany({
+        where: {
+          client_id,
+          ...(row.ends_on ? { starts_on: { lte: row.ends_on } } : {}),
+          OR: [{ ends_on: null }, { ends_on: { gte: row.starts_on } }],
+          AND: { OR: [{ daily_meal_plan_id: planId }, { daily_meal_plan: seen }] },
+        },
+        orderBy: [{ ends_on: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }],
+        include: { daily_meal_plan: { select: { name: true } } },
+      });
+      const other = held.find((a) => a.daily_meal_plan_id !== planId);
+      const last = other?.ends_on?.toISOString().slice(0, 10) ?? null;
+      const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last } : null;
+      const same = held.find((a) => a.daily_meal_plan_id === planId);
+      if (same) return { status: 'already_assigned', assignment_id: same.id, also_on };
+      const { id } = await tx.dailyMealPlanAssignment.create({ data: { ...row, client_id } });
+      return { status: 'assigned', assignment_id: id, also_on };
+    };
+    const { prisma, logger } = this;
+    return giveToSeveral({ prisma, logger }, planId, dto.client_ids, give, (client_id, id) =>
+      this.tell(coachId, NotificationKind.MEAL_PLAN_ASSIGNED, 'created', [{ id, client_id }]),
+    );
   }
 
   // Owner 4: a client who moved to another coach leaves this list at once,
