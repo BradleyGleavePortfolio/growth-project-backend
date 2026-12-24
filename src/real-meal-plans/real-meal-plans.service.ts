@@ -664,7 +664,7 @@ export class RealMealPlansService {
     const own = coachStudent(coachId);
     const day = (at: Date) => at.toISOString().slice(0, 10);
     const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
-      await this.assertPlanOwnedBy(coachId, planId, tx);
+      await this.assertPlanOwnedBy(coachId, planId);
       const client = await tx.user.findUnique({
         where: { id: client_id },
         select: { coach_id: true, role: true, deleted_at: true },
@@ -688,8 +688,9 @@ export class RealMealPlansService {
       const last = (a: { ends_on: Date | null }) => (a.ends_on ? day(a.ends_on) : null);
       const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last(other) } : null;
       const same = held.find((a) => a.daily_meal_plan_id === planId);
+      const other_row = [...held].reverse().find((a) => a.daily_meal_plan_id === planId);
       if (same) {
-        const days = { starts_on: day(same.starts_on), ends_on: last(same) };
+        const days = { starts_on: day(other_row!.starts_on), ends_on: last(other_row!) };
         return { status: 'already_assigned', assignment_id: same.id, also_on, held: days };
       }
       const { id } = await tx.dailyMealPlanAssignment.create({ data: { ...row, client_id } });

@@ -662,7 +662,7 @@ interface Away {
 function withoutMovedAway(segment: Prisma.JsonValue, away: Away): Prisma.JsonValue {
   if (away.excluded.size + away.picked.size === 0) return segment;
   return JSON.parse(JSON.stringify(segment), (key, v: Prisma.JsonValue) => {
-    const left = key === 'exclude_client_ids' ? away.excluded : away.picked;
+    const left = new Set([...away.excluded, ...away.picked]); void key;
     return Array.isArray(v) ? v.filter((x) => typeof x !== 'string' || !left.has(x)) : v;
   });
 }

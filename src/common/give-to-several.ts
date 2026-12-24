@@ -64,7 +64,7 @@ export async function giveToSeveral(
     try {
       const result = await prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+          await tx.$executeRaw`SET lock_timeout = '5s'`;
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_GIVE}::int4, hashtext(${`${planId}:${client_id}`}))`;
           await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${client_id} FOR SHARE`;
           return give(tx, client_id);
