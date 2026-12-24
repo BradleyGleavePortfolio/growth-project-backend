@@ -94,13 +94,15 @@ Never reverse or send the coach's share by hand. The books can fall out of step,
 
 - **When the bank takes the money:** usually as the dispute opens. The server takes the coach's share back, and the head
   coach's share on a team sale. What it cannot take back is held from the next sale. An inquiry moves nothing.
-- **Won:** the server pays the share back, less any fee Stripe kept, releases the hold, and emails you. Look on the
-  coach's account, not on the payment, for a new transfer that starts with "TGP coach payout reinstated after dispute".
-  Only when the email says "Still owed" does a person pay: see [A dispute was won](money-alerts.md#a-dispute-was-won).
+- **Won:** the server pays the share back, less any fee Stripe kept, releases the hold, and emails you, up to four days
+  later. Look on the coach's account, not on the payment, for a new transfer that starts with "TGP coach payout
+  reinstated after dispute". Only when the email says "Still owed" does a person pay: see
+  [A dispute was won](money-alerts.md#a-dispute-was-won).
 - **Lost:** nothing more is taken. The coach is told it closed for the client. If a part was refunded before, Stripe can
   still give that part back: look there, and check the coach's share as after a win.
 - **The client's access:** a dispute or an inquiry ends it. A win, or an inquiry closed in our favor, gives it back on a
-  one-time sale. A plan that repeats needs the coach's restart. The buyer never got an account? Then go back to step 1 of [the alert](money-alerts.md#a-client-paid-on-the-web-and-has-no-account).
+  one-time sale. A plan that repeats needs the coach's restart. The buyer never got the account or the package? Then go
+  back to step 1 of [the alert](money-alerts.md#a-client-paid-on-the-web-and-has-no-account).
 
 ## 7. A coach's own purchase
 

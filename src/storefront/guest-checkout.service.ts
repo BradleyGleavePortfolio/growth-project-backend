@@ -156,6 +156,14 @@ class GuestTrialRefusedError extends Error {
   }
 }
 
+// DISPUTE-MENDS-BE - the row was closed while this try ran (a refund, a dispute, or another
+// worker's last try): roll the conversion transaction back, and try no more from here.
+class CheckoutClosedError extends Error {
+  constructor() {
+    super('checkout_closed');
+  }
+}
+
 // Audit #3 P1-6 — reconciliation retry cap. After 5 consecutive failures
 // the row moves to `conversion_failed_terminal`, and a payment raises one
 // money alert (paid-no-account-alert.ts). The cap exists to bound how long a
@@ -1436,17 +1444,7 @@ export class GuestCheckoutService {
       // A guest can be refunded while account conversion is still pending.
       // The local refunded mirror must not leave that subscription billing.
       if (fullyRefunded && row?.stripe_subscription_id) {
-        await this.stripe.pauseSubscriptionCollection({
-          subscriptionId: row.stripe_subscription_id,
-          idempotencyKey: `tgp-guest-full-refund-pause-${row.id}`,
-        });
-        const open = await this.stripe.listOpenInvoices(row.stripe_subscription_id);
-        for (const invoice of open) {
-          await this.stripe.markInvoiceUncollectible({
-            invoiceId: invoice.id,
-            idempotencyKey: `tgp-guest-full-refund-invoice-${invoice.id}`,
-          });
-        }
+        await this.stopCharges(row.id, row.stripe_subscription_id, 'full-refund');
       }
       // A276 P0-1: 'refunded' is admitted by GuestCheckout_status_check
       // as of migration 20260921000000_add_refunded_disputed_to_guest_checkout_status.
@@ -1594,6 +1592,24 @@ export class GuestCheckoutService {
     }
   }
 
+  /** The plan charges nothing more, and what is open is written off. Done again, it does nothing. */
+  private async stopCharges(
+    checkoutId: string,
+    subscriptionId: string,
+    why: 'full-refund' | 'dispute',
+  ): Promise<void> {
+    await this.stripe.pauseSubscriptionCollection({
+      subscriptionId,
+      idempotencyKey: `tgp-guest-${why}-pause-${checkoutId}`,
+    });
+    for (const invoice of await this.stripe.listOpenInvoices(subscriptionId)) {
+      await this.stripe.markInvoiceUncollectible({
+        invoiceId: invoice.id,
+        idempotencyKey: `tgp-guest-${why}-invoice-${invoice.id}`,
+      });
+    }
+  }
+
   // r48 #13 + A276-P1-4 — dispute opened handler.
   //
   // A dispute is NOT a refund — Stripe has only flagged the charge for
@@ -1603,6 +1619,12 @@ export class GuestCheckoutService {
   // answers the bank, before the deadline.  Entitlement revocation
   // happens later if/when charge.refunded fires (Stripe issues an
   // automatic refund on a lost dispute).
+  //
+  // DISPUTE-MENDS-BE: a plan without an account can never get one after this
+  // write, so nobody would ever use it or stop it: its charges stop here, as
+  // after a refund. After the write, so that no account comes in between, and
+  // after the notice, so that a failure at Stripe (the event comes again) never
+  // costs the coach the notice. With an account, dunning pauses it.
   async handleDisputeOpened(
     paymentIntentId: string,
     reason: string | null,
@@ -1658,6 +1680,10 @@ export class GuestCheckoutService {
               `coach dispute notification failed pi=${paymentIntentId} (tag=${safeErrorTag(err)})`,
             );
           });
+      }
+
+      if (row.stripe_subscription_id && !row.created_user_id) {
+        await this.stopCharges(row.id, row.stripe_subscription_id, 'dispute');
       }
 
       this.logger.warn(`guest checkout disputed: pi=${paymentIntentId} reason=${reason ?? 'none'}`);
@@ -2053,6 +2079,14 @@ export class GuestCheckoutService {
           data: { status: 'converted', created_user_id: dbUser.id },
         });
         if (won.count !== 1) {
+          // Another run made the account: this one has nothing to add. Anything else (refunded,
+          // disputed, or ended by another worker's last try) means no account from this payment
+          // now: what this try wrote goes back, so nobody has the package and the money.
+          const now = await tx.guestCheckout.findUnique({
+            where: { id: checkout.id },
+            select: { status: true },
+          });
+          if (now?.status !== 'converted') throw new CheckoutClosedError();
           lostConversionClaim = true;
           return;
         }
@@ -2104,6 +2138,10 @@ export class GuestCheckoutService {
       }
       if (err instanceof GuestTrialRefusedError) {
         await this.refuseSecondTrial(checkout);
+        return;
+      }
+      if (err instanceof CheckoutClosedError) {
+        this.logger.warn(`convertGuestToUser: ${checkout.id} closed meanwhile; nothing was kept`);
         return;
       }
       // Audit #3 P1-6 — DB transaction failures (deadlocks, unique
