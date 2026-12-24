@@ -575,6 +575,22 @@ const MONEY = { ...NOTHING, refunds: 1 };
     },
   );
 
+  it('w3f paid again while it is still down: this one goes back, and the other one rings by itself', async () => {
+    const email = ana();
+    const first = await stranded(email, ONCE);
+    const second = await pays(email, ONCE);
+    expect(await alerts()).toMatchObject([{ web_checkout_id: first.id }]);
+    page('give one back first,** as under "Give the money back" below.');
+    expect(await follow(first.id)).toEqual(['refund this one']);
+    page('If it cannot, an alert of its own comes.');
+    await minutes(4);
+    const id = checkoutOf(second);
+    expect(await alerts()).toMatchObject([{ web_checkout_id: id }]);
+    loginDown = false;
+    expect(await follow(id, { alerts: [first.id] })).toEqual(['put back: 1', 'done']);
+    expect(await has(email)).toEqual({ ...ACCOUNT, refunds: 1 });
+  });
+
   it.each(['older', 'newer'])(
     'w3b both payments have an alert, the %s one is read first: the older one makes the account, one refund',
     async (read) => {
@@ -772,6 +788,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
     expect([await look(first.id), await has(email)]).toMatchObject(['converted', { packages: 2 }]);
     expect(await follow(first.id)).toEqual(['refund this one']);
     expect(second.refund).toBeUndefined();
+    page('Refund it only if the buyer paid twice.');
     expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 1 });
   });
 

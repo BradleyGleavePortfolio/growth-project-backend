@@ -117,9 +117,9 @@ before a step says so.
      of the other `WEB_PAID_NO_ACCOUNT` alerts. Then go to step 3.
 3. **Ask for the status of the row.** Send `web_checkout_id` to engineering and ask: "What is the status of this row?"
    Do both payments have an alert? Send both ids. The answer is one word for each id. Do what stands beside it:
-   - `converted`: the server made the account from this payment after all. The buyer has the package and the mail. Go to
-     step 4.
-   - `conversion_failed_terminal`: the server has stopped. Go to step 4.
+   - `converted`: the server made the account from this payment after all. The buyer has the package and the mail.
+     Refund it only if the buyer paid twice. Go to step 4.
+   - `conversion_failed_terminal`: the server has stopped. The buyer has nothing for this payment yet. Go to step 4.
    - `conversion_failed_retryable` or `paid`: the server is trying right now. Wait, and refund nothing. Ask again after
      ten minutes.
    - `refunded`: the server makes no account from this payment any more. Go back to step 1 and see where the refund is.
@@ -127,10 +127,10 @@ before a step says so.
      open, or was it lost? Go back to step 1. Was it won, or was the inquiry closed? TGP has the money: give the money
      back.
    - **No such row:** the id is not right. Copy it again from the alert, and ask again.
-4. **Paid twice: give one back first.** Paid once? Go to step 5.
-   - **Only this payment has an alert:** give this one back, never the other one. The buyer keeps the package from the
-     other one, and you are done. "A client paid twice" can name this same payment as its `paid_twice_id`: one refund
-     settles both alerts.
+4. **Paid twice: give one back first,** as under "Give the money back" below. Paid once? Go to step 5.
+   - **Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The
+     other one gives the buyer the package. If it cannot, an alert of its own comes. "A client paid twice" can name this
+     same payment as its `paid_twice_id`: one refund settles both alerts.
    - **Both have an alert:** keep one, and give the other one back. Keep the one that says `converted`. Does neither say
      so, or do both? Keep the older one. Then do step 5 for the one you keep, and for that one alone.
 5. **Paid once, or the payment you keep.** Take the first line that fits, and only that one:
