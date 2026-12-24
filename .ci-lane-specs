@@ -1,0 +1,7 @@
+test/rls/scheduling-block-rule-rls.spec.ts
+test/rls/client-follows.spec.ts
+test/rls/zz-m08-before-the-lock-rls.spec.ts
+test/rls/zz-m14-the-id-only-rls.spec.ts
+test/rls/zz-m15-only-who-was-blocked-rls.spec.ts
+test/rls/zz-m16-only-who-blocked-rls.spec.ts
+test/rls/zz-m17-on-prisma-inside-the-lock-rls.spec.ts
