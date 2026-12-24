@@ -7,10 +7,16 @@
     "misspelled": 16
   },
   "floors": {
-    "brand": 3,
+    "brand": 5,
     "store": 3,
     "chain": 2,
-    "misspelled": 1
+    "misspelled": 3
   },
-  "note": "mark: the owner's bar for food search before launch (#ALM-E94, ledger 7498189078: MyFitnessPal-level food search as the bare minimum); brand 13 of 14, and store, chain and misspelled each their rows minus ceil(rows / 8) (OR-1210-13 point 5); printed beside the score, never fails the spec; below it is not \"done\" without the owner's word. floors: the score at base 06dbe5ef, which the spec fails below; raise a floor when search gets better, never lower it."
+  "floors_with_list": {
+    "brand": 6,
+    "store": 3,
+    "chain": 2,
+    "misspelled": 3
+  },
+  "note": "mark: the owner's bar for food search before launch (#ALM-E94, ledger 7498189078: MyFitnessPal-level food search as the bare minimum); brand 13 of 14, and store, chain and misspelled each their rows minus ceil(rows / 8) (OR-1210-13 point 5); printed beside the score, never fails the spec; below it is not \"done\" without the owner's word. floors: the score at main 865c8463 (the same since b#1292 at 8c8b3bd1), which the spec fails below; raise a floor when search gets better, never lower it. floors_with_list: the same with our own brand list loaded (BRAND-FOODS-BE)."
 }

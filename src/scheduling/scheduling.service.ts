@@ -24,6 +24,7 @@ import {
   CreateSessionTypeDto,
   RequestSessionDto,
   RescheduleSessionDto,
+  SaveSessionRecapDto,
   UpdateAvailabilityOverrideDto,
   UpdateBookingOptionsDto,
   UpdateSessionTypeDto,
@@ -34,6 +35,8 @@ import type { BookableCoach } from './scheduling-access.service';
 import { SchedulingAvailabilityService } from './scheduling-availability.service';
 import { SchedulingBookingOptionsService } from './scheduling-booking-options.service';
 import type { BookingOptionsView } from './scheduling-booking-options.service';
+import { SchedulingCoachCalendarService } from './scheduling-coach-calendar.service';
+import type { CoachCalendarPayload } from './scheduling-coach-calendar.service';
 import { SchedulingOpenSlotsService } from './scheduling-open-slots.service';
 import { SchedulingSessionLifecycleService } from './scheduling-session-lifecycle.service';
 import type { TransitionOptions } from './scheduling-session-lifecycle.service';
@@ -100,6 +103,7 @@ export class SchedulingService {
   private readonly availability: SchedulingAvailabilityService;
   private readonly access: SchedulingAccessService;
   private readonly bookingOptions: SchedulingBookingOptionsService;
+  private readonly coachCalendar: SchedulingCoachCalendarService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -125,6 +129,7 @@ export class SchedulingService {
       );
     this.availability = availability ?? new SchedulingAvailabilityService(prisma);
     this.bookingOptions = new SchedulingBookingOptionsService(prisma);
+    this.coachCalendar = new SchedulingCoachCalendarService(prisma, this.access, this.openSlots);
   }
 
   // ---------------------------------------------------------------
@@ -485,6 +490,14 @@ export class SchedulingService {
     return this.view(actor, await this.lifecycle.attachManualVideoLink(actor, sessionId, dto));
   }
 
+  async saveRecap(
+    actor: ActorContext,
+    sessionId: string,
+    dto: SaveSessionRecapDto,
+  ): Promise<SessionView> {
+    return this.view(actor, await this.lifecycle.saveRecap(actor, sessionId, dto));
+  }
+
   // ---------------------------------------------------------------
   // Reads
   // ---------------------------------------------------------------
@@ -659,6 +672,17 @@ export class SchedulingService {
   }
 
   // ---------------------------------------------------------------
+  // The coach's own calendar: sessions and what the rest of the time is
+  // ---------------------------------------------------------------
+
+  async getMyCalendar(
+    actor: ActorContext,
+    args: { from?: unknown; to?: unknown },
+  ): Promise<CoachCalendarPayload> {
+    return this.coachCalendar.getMyCalendar(actor, args);
+  }
+
+  // ---------------------------------------------------------------
   // Coach availability overrides — delegated to
   // SchedulingAvailabilityService
   // ---------------------------------------------------------------
@@ -694,7 +718,7 @@ export class SchedulingService {
 // Coach-entered default room link: trimmed; empty means "remove". Must be https.
 // Keyset cursor parts (S-SCHED-3 B-634-4). Unreadable values are a coded
 // 400 with a next step, never a silent full list.
-function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
+export function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
   if (raw === undefined || raw === null || raw === '') return null;
   const at = new Date(raw);
   if (Number.isNaN(at.getTime())) {
@@ -710,7 +734,7 @@ function parseCursorTime(raw: string | null | undefined, name: string): Date | n
 
 const CURSOR_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-function parseCursorId(
+export function parseCursorId(
   raw: string | null | undefined,
   name: string,
   time: Date | null,

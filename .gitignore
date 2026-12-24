@@ -18,3 +18,7 @@ node_modules
 
 # Roman live eval output (scripts/eval-roman-live.ts); attach to the go/no-go, never commit
 eval-results/
+
+# The two downloads for the brand list (scripts/brand-foods/build.py): large files, never commit
+FoodData_Central_branded_food_json_*.zip
+en.openfoodfacts.org.products.csv.gz

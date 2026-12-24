@@ -95,6 +95,11 @@ export class SegmentResolverService {
     now: Date,
   ): Promise<Set<string>> {
     switch (rule.field) {
+      case 'client': {
+        // Never looked up: an id that is not on the roster is only left out.
+        const picked = new Set(rule.values);
+        return new Set(roster.filter((id) => picked.has(id)));
+      }
       case 'package': {
         const rows = await this.prisma.clientPurchase.findMany({
           where: {

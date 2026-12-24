@@ -68,7 +68,7 @@ function pageFor(platform: DownloadPlatform): PageContent {
     };
   }
   return {
-    title: 'TGP Fitness for Android',
+    title: 'The Growth Project for Android',
     headline: 'Coming to Google Play',
     body:
       'The Android app is not on Google Play yet. It can be downloaded there ' +
@@ -96,7 +96,7 @@ export function renderBillingUpdateCardPage(): string {
     title: 'TGP Fitness — Update your card',
     headline: 'Update your card in the app',
     body:
-      'Card updates happen inside the TGP Fitness app, so card details ' +
+      'Card updates happen inside TGP Fitness app, so card details ' +
       'stay with the payment provider and never pass through a web page. ' +
       'Open the app on your phone and it takes you straight to the card ' +
       'screen. After the new card is saved, the app tries the amount owed ' +
@@ -129,7 +129,7 @@ export function renderBillingUpdateCardPage(): string {
  */
 export const EMAIL_CONFIRMED_LINK_PROBLEM_HEADLINE = 'This link has expired or was already used';
 export const EMAIL_CONFIRMED_LINK_PROBLEM_BODY =
-  'If the email address is already confirmed, open the TGP Fitness app and ' +
+  'If the email address is already confirmed, open The TGP Fitness app and ' +
   'sign in. If sign-in still asks for confirmation, contact support for a new link.';
 export const EMAIL_CONFIRMED_SCRIPT = [
   '(function () {',
@@ -187,7 +187,7 @@ const APP_LINKS = (subject: string): ReadonlyArray<{ label: string; href: string
 export function renderOpenAppPage(): string {
   return baseDocument({
     title: 'TGP Fitness — Open the app',
-    headline: 'Open TGP Fitness',
+    headline: 'Open The Growth Project',
     body:
       'Summaries, check-ins, messages and training all live in the ' +
       'TGP Fitness app. Open it on your phone to see the details.',
@@ -235,7 +235,7 @@ export function renderDigestUnsubscribePage(
   const { emails, latest } = UNSUBSCRIBE_NAMES[kind];
   const named = emails.charAt(0).toUpperCase() + emails.slice(1);
   const allOfThem = kind === 'digest' ? 'Daily and weekly summary emails' : named;
-  const title = `TGP Fitness — ${named}`;
+  const title = `TGP Fitness - ${named}`;
   if (state === 'confirm' && formAction) {
     return baseDocument({
       title,
@@ -287,7 +287,7 @@ export function renderSignupPage(inviteCode?: string | null): string {
       // F10 (C-1): no first person and no promise of a manual setup step;
       // the code is entered in the app, support is the fallback.
       body:
-        'Open the TGP Fitness app on your phone and enter the invite code ' +
+        'Open The Growth Project app on your phone and enter the invite code ' +
         'below during setup to connect with your coach. If your coach shared ' +
         'a link, open it on your phone to launch the app. For help with ' +
         'setup, contact support and include the code.',
@@ -297,7 +297,7 @@ export function renderSignupPage(inviteCode?: string | null): string {
     });
   }
   return baseDocument({
-    title: 'TGP Fitness — Sign up',
+    title: 'The Growth Project — Sign up',
     // Signup is open (owner decision; B-STORECOPY-2): no invite code is
     // needed. A coach's invite code only connects the new client to them.
     headline: 'Create an account',
