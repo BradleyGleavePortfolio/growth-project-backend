@@ -1,0 +1,11 @@
+test/ls-block-attack.spec.ts
+test/m1-refusal-names-a-taken-time.spec.ts
+test/m10-times-closed-only-from-the-store.spec.ts
+test/m2-hours-block-before-access.spec.ts
+test/m3-times-own-zero-notice.spec.ts
+test/m4-words-tell.spec.ts
+test/m5-owner-asked-too.spec.ts
+test/m6-welcome-goes-through.spec.ts
+test/m7-only-kinds-that-confirm.spec.ts
+test/m8-waiting-request-moves.spec.ts
+test/m9-buffer-and-full-day-tell.spec.ts
