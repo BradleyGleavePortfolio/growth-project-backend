@@ -254,6 +254,10 @@ describe('InviteCodesService', () => {
         coach_id: 'coach-1',
         intended_email: email,
         accepted_by_user_id: by,
+        // As stored: an emailed invite has one place, this shareable code any number.
+        max_uses: email ? 1 : null,
+        used_count: by ? 1 : 0,
+        revoked: false,
         revoked_at: null,
       });
       const revoke = (r: ReturnType<typeof row>) => {

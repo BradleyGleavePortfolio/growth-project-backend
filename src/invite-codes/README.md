@@ -209,7 +209,9 @@ collapsed to `{ valid: false }`.
   `JwtAuthGuard + CoachGuard`. CoachGuard is widened in Phase 1B so
   OWNER passes through.
 - `revokeForCoach` checks the IDOR guard explicitly — a coach can
-  only revoke their own codes.
+  only revoke their own codes. An invite whose every place is taken answers
+  409 `invite_already_accepted` and stays as it is; a shared code with places
+  left is turned off, joined or not.
 - `previewCode` and `validate` deliberately collapse not-found,
   revoked, expired, max-uses-reached, and non-coach-role into a
   single `{ valid: false }` so callers cannot enumerate which case
