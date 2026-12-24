@@ -156,6 +156,13 @@ class GuestTrialRefusedError extends Error {
   }
 }
 
+/** The row was refunded, disputed or ended while this run made the account. */
+class CheckoutClosedError extends Error {
+  constructor() {
+    super('checkout_closed');
+  }
+}
+
 // Audit #3 P1-6 — reconciliation retry cap. After 5 consecutive failures
 // the row moves to `conversion_failed_terminal`, and a payment raises one
 // money alert (paid-no-account-alert.ts). The cap exists to bound how long a
@@ -2053,6 +2060,13 @@ export class GuestCheckoutService {
           data: { status: 'converted', created_user_id: dbUser.id },
         });
         if (won.count !== 1) {
+          // Converted by another run: this copy is done. Refunded, disputed or ended in the
+          // meantime: nothing of this run may stay, or the buyer has the package and the money.
+          const now = await tx.guestCheckout.findUnique({
+            where: { id: checkout.id },
+            select: { status: true },
+          });
+          if (now?.status !== 'converted') throw new CheckoutClosedError();
           lostConversionClaim = true;
           return;
         }
@@ -2104,6 +2118,10 @@ export class GuestCheckoutService {
       }
       if (err instanceof GuestTrialRefusedError) {
         await this.refuseSecondTrial(checkout);
+        return;
+      }
+      if (err instanceof CheckoutClosedError) {
+        this.logger.warn(`convertGuestToUser: ${checkout.id} closed meanwhile; nothing was kept`);
         return;
       }
       // Audit #3 P1-6 — DB transaction failures (deadlocks, unique
