@@ -23,7 +23,7 @@ export async function shareNeedsGetPaid(
   if (!db) return takesNewClients.map(() => undefined); // hand-built test wiring only
   try {
     const saved = await db.connectAccount.findUnique({ where: { coach_user_id: coachId } });
-    const ready = !!saved && isConnectAccountReadyForSale(await readinessRow(saved, connect));
+    const ready = !!saved && isConnectAccountReadyForSale(saved);
     return takesNewClients.map((takes) => takes && !ready);
   } catch (err) {
     logger.warn(
