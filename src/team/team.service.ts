@@ -76,8 +76,7 @@ export class TeamService {
     // Recompute counters on read so the view is always honest even if
     // a write path forgot to bump them. This is bounded — one head
     // coach has O(sub-coaches + clients) rows.
-    const { client_capacity, clients_assigned } =
-      await this.computeCounters(headCoachId);
+    const { client_capacity, clients_assigned } = await this.computeCounters(headCoachId);
     if (
       profile.client_capacity !== client_capacity ||
       profile.clients_assigned !== clients_assigned
@@ -108,7 +107,8 @@ export class TeamService {
     const existing = await this.prisma.teamProfile.findUnique({
       where: { head_coach_id: headCoachId },
     });
-    const teamCode = input.team_code?.trim() || existing?.team_code || (await this.generateUniqueTeamCode());
+    const teamCode =
+      input.team_code?.trim() || existing?.team_code || (await this.generateUniqueTeamCode());
 
     if (input.team_code && input.team_code !== existing?.team_code) {
       const collide = await this.prisma.teamProfile.findUnique({
@@ -122,8 +122,7 @@ export class TeamService {
       }
     }
 
-    const { client_capacity, clients_assigned } =
-      await this.computeCounters(headCoachId);
+    const { client_capacity, clients_assigned } = await this.computeCounters(headCoachId);
     const payoutsEnabled = await this.resolvePayoutsEnabled(headCoachId);
 
     const updated = await this.prisma.teamProfile.upsert({
@@ -204,8 +203,7 @@ export class TeamService {
         email: u.email,
         role: 'sub_coach' as const,
         assigned_clients: countByCoach.get(u.id) ?? 0,
-        max_clients:
-          TIER_MAX_CLIENTS[subTiers.get(u.id) ?? 'growth'] ?? DEFAULT_MAX_CLIENTS,
+        max_clients: TIER_MAX_CLIENTS[subTiers.get(u.id) ?? 'growth'] ?? DEFAULT_MAX_CLIENTS,
         created_at: u.created_at,
       })),
     ];
@@ -324,10 +322,7 @@ export class TeamService {
     return { revenue_sharing_enabled: enabled };
   }
 
-  private async assertSubCoachRelationship(
-    headCoachId: string,
-    subCoachId: string,
-  ): Promise<void> {
+  private async assertSubCoachRelationship(headCoachId: string, subCoachId: string): Promise<void> {
     const assignment = await this.prisma.teamSubCoachAssignment.findFirst({
       where: {
         head_coach_id: headCoachId,
@@ -394,9 +389,7 @@ export class TeamService {
     return this.priceIdToTier(sub?.stripe_price_id ?? null);
   }
 
-  private async bulkResolveTiers(
-    coachIds: string[],
-  ): Promise<Map<string, string>> {
+  private async bulkResolveTiers(coachIds: string[]): Promise<Map<string, string>> {
     const subs = await this.prisma.coachSubscription.findMany({
       where: { coach_id: { in: coachIds } },
       select: { coach_id: true, stripe_price_id: true },
@@ -416,10 +409,7 @@ export class TeamService {
     return 'unknown';
   }
 
-  private toView(
-    row: TeamProfile,
-    payoutsEnabled: boolean,
-  ): TeamProfileView {
+  private toView(row: TeamProfile, payoutsEnabled: boolean): TeamProfileView {
     return {
       id: row.id,
       business_name: row.business_name,

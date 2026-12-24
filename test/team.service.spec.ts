@@ -46,10 +46,12 @@ function buildPrisma(overrides: Partial<MockPrisma> = {}): MockPrisma {
         created_at: new Date(),
         updated_at: new Date(),
       })),
-      update: jest.fn(async ({ data, where }: { data: Record<string, unknown>; where: { id: string } }) => ({
-        id: where.id,
-        ...data,
-      })),
+      update: jest.fn(
+        async ({ data, where }: { data: Record<string, unknown>; where: { id: string } }) => ({
+          id: where.id,
+          ...data,
+        }),
+      ),
     },
     teamSubCoachAssignment: {
       findMany: jest.fn(async () => []),
@@ -127,9 +129,9 @@ describe('TeamService.upsertProfile', () => {
   it('rejects empty business_name with BadRequestException', async () => {
     const prisma = buildPrisma();
     const svc = new TeamService(prisma as never, null as never, null as never);
-    await expect(
-      svc.upsertProfile('head-1', { business_name: '   ' }),
-    ).rejects.toThrow(BadRequestException);
+    await expect(svc.upsertProfile('head-1', { business_name: '   ' })).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it('generates a unique team_code on first create', async () => {

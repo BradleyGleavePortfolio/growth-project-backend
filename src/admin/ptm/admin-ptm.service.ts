@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type {
   ClientOutcome,
   PtmPrediction,
@@ -172,9 +168,7 @@ export class AdminPtmService {
       throw new NotFoundException('Student not found');
     }
 
-    const since = new Date(
-      Date.now() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * 24 * 3600 * 1000,
-    );
+    const since = new Date(Date.now() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * 24 * 3600 * 1000);
 
     // Aggregate signal counts in the last 30 days, grouped by signal_type.
     // The shape `{ [signal_type]: count }` is what the weighted engine
@@ -236,9 +230,7 @@ export class AdminPtmService {
       await this.recompute.recomputeOne(targetUserId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      this.logger.error(
-        `PTM recompute after outcome label failed (user=${targetUserId}): ${msg}`,
-      );
+      this.logger.error(`PTM recompute after outcome label failed (user=${targetUserId}): ${msg}`);
     }
 
     const prediction = await this.ptm.getLatestPrediction(targetUserId);
@@ -292,7 +284,13 @@ export class AdminPtmService {
     bucket?: PtmRiskBucket;
     cursor?: string;
     limit?: number;
-    actor?: { actorId?: string; actorRole?: string; actorEmail?: string; ip?: string | null; userAgent?: string | null };
+    actor?: {
+      actorId?: string;
+      actorRole?: string;
+      actorEmail?: string;
+      ip?: string | null;
+      userAgent?: string | null;
+    };
   }): Promise<RiskBoardResponse> {
     const limit = clampPageSize(
       opts.limit,
@@ -325,9 +323,7 @@ export class AdminPtmService {
     const groups = await this.prisma.ptmPrediction.groupBy({
       by: ['user_id'],
       _max: { computed_at: true },
-      ...(cursorDate
-        ? { where: { computed_at: { lt: cursorDate } } }
-        : {}),
+      ...(cursorDate ? { where: { computed_at: { lt: cursorDate } } } : {}),
     });
 
     if (groups.length === 0) {
@@ -357,9 +353,7 @@ export class AdminPtmService {
     // Step 3: bucket filter, sort by risk_score desc, then by computed_at
     // desc as a tiebreaker so the cursor remains monotonic.
     const filtered = predictions
-      .filter((p) =>
-        opts.bucket ? bucketize(p.risk_score) === opts.bucket : true,
-      )
+      .filter((p) => (opts.bucket ? bucketize(p.risk_score) === opts.bucket : true))
       .sort((a, b) => {
         if (b.risk_score !== a.risk_score) return b.risk_score - a.risk_score;
         return b.computed_at.getTime() - a.computed_at.getTime();
@@ -367,9 +361,7 @@ export class AdminPtmService {
 
     const page = filtered.slice(0, limit);
     const next =
-      filtered.length > limit
-        ? page[page.length - 1]?.computed_at.toISOString() ?? null
-        : null;
+      filtered.length > limit ? (page[page.length - 1]?.computed_at.toISOString() ?? null) : null;
 
     const data: RiskBoardRow[] = page.map((p) => ({
       user_id: p.user_id,
@@ -503,9 +495,7 @@ export class AdminPtmService {
 
     // Bucket filter + sort by risk_score DESC, computed_at DESC tiebreak.
     const filtered = predictions
-      .filter((p) =>
-        opts.bucket ? bucketize(p.risk_score) === opts.bucket : true,
-      )
+      .filter((p) => (opts.bucket ? bucketize(p.risk_score) === opts.bucket : true))
       .sort((a, b) => {
         if (b.risk_score !== a.risk_score) return b.risk_score - a.risk_score;
         return b.computed_at.getTime() - a.computed_at.getTime();
@@ -513,9 +503,7 @@ export class AdminPtmService {
 
     const page = filtered.slice(0, limit);
     const next =
-      filtered.length > limit
-        ? page[page.length - 1]?.computed_at.toISOString() ?? null
-        : null;
+      filtered.length > limit ? (page[page.length - 1]?.computed_at.toISOString() ?? null) : null;
 
     // risk_score and success_score are intentionally null for this path.
     // The mobile coach screen renders the bucket label / RiskDot and
@@ -530,10 +518,8 @@ export class AdminPtmService {
       bucket: bucketize(p.risk_score),
       computed_at: p.computed_at,
       factors_count: countFactors(p.factors),
-      last_signal_at:
-        p.user.ptm_signals[0]?.recorded_at.toISOString() ?? null,
-      outcome_label:
-        p.user.ptm_outcomes_target[0]?.outcome_type ?? null,
+      last_signal_at: p.user.ptm_signals[0]?.recorded_at.toISOString() ?? null,
+      outcome_label: p.user.ptm_outcomes_target[0]?.outcome_type ?? null,
     }));
 
     return { data, next_cursor: next, generated_at: new Date().toISOString() };
@@ -585,23 +571,15 @@ export class AdminPtmService {
       labelled_by_id: r.labelled_by_id,
       labelled_at: r.labelled_at,
       signal_snapshot: r.signal_snapshot,
-      user: r.user
-        ? { id: r.user.id, email: r.user.email }
-        : null,
-      labelled_by: r.labelled_by
-        ? { id: r.labelled_by.id, email: r.labelled_by.email }
-        : null,
+      user: r.user ? { id: r.user.id, email: r.user.email } : null,
+      labelled_by: r.labelled_by ? { id: r.labelled_by.id, email: r.labelled_by.email } : null,
     }));
 
     return { data, next_cursor: next };
   }
 
-  private async recentSignalAggregates(
-    userId: string,
-  ): Promise<RecentSignalAggregate[]> {
-    const since = new Date(
-      Date.now() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * 24 * 3600 * 1000,
-    );
+  private async recentSignalAggregates(userId: string): Promise<RecentSignalAggregate[]> {
+    const since = new Date(Date.now() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * 24 * 3600 * 1000);
     const grouped = await this.prisma.clientSignal.groupBy({
       by: ['signal_type'],
       where: { user_id: userId, recorded_at: { gte: since } },

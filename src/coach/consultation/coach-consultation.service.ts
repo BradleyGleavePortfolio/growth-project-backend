@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AnalyticsService } from '../../analytics/analytics.service';
@@ -178,7 +174,10 @@ export class CoachConsultationService {
     return this.view({ ...ctx, progress });
   }
 
-  async complete(coachId: string, body: CoachConsultationAnswersDto): Promise<CoachConsultationView> {
+  async complete(
+    coachId: string,
+    body: CoachConsultationAnswersDto,
+  ): Promise<CoachConsultationView> {
     const ctx = await this.load(coachId);
     // Idempotent: a second call (double tap, retry after a lost response)
     // returns the saved state and changes nothing.
@@ -235,14 +234,22 @@ export class CoachConsultationService {
       programming_style: a.programming_style,
     });
 
-    return this.view({ ...ctx, name: a.display_name, profile: { ...ctx.profile, ...profile }, progress });
+    return this.view({
+      ...ctx,
+      name: a.display_name,
+      profile: { ...ctx.profile, ...profile },
+      progress,
+    });
   }
 
   // ─── internals ────────────────────────────────────────────────────────────
 
-  private async load(
-    coachId: string,
-  ): Promise<{ name: string; photoUrl: string | null; profile: ProfileRow; progress: ProgressRow }> {
+  private async load(coachId: string): Promise<{
+    name: string;
+    photoUrl: string | null;
+    profile: ProfileRow;
+    progress: ProgressRow;
+  }> {
     // Lazily creates the CoachProfile + invite code exactly like
     // GET /coaches/me/invite-link, so K6 always has a real link.
     const base = await this.inviteCodes.getOrCreateDefaultForCoach(coachId);
@@ -273,7 +280,8 @@ export class CoachConsultationService {
     const raw = progress?.consultation_draft;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const d = raw as Record<string, unknown>;
-    const ans = d.answers && typeof d.answers === 'object' ? (d.answers as Record<string, unknown>) : {};
+    const ans =
+      d.answers && typeof d.answers === 'object' ? (d.answers as Record<string, unknown>) : {};
     return {
       answers: normalizeAnswers(ans),
       step: oneOf(CONSULTATION_STEPS, d.step),
@@ -289,7 +297,10 @@ export class CoachConsultationService {
   ): StoredDraft {
     const prior = this.storedDraft(ctx.progress);
     const sent = Object.entries(body ?? {}).filter(([, v]) => v !== undefined);
-    const answers = normalizeAnswers({ ...(prior?.answers ?? this.saved(ctx)), ...Object.fromEntries(sent) });
+    const answers = normalizeAnswers({
+      ...(prior?.answers ?? this.saved(ctx)),
+      ...Object.fromEntries(sent),
+    });
     const step = oneOf(CONSULTATION_STEPS, body?.step) ?? prior?.step ?? null;
     return { answers, step, updated_at: new Date().toISOString() };
   }

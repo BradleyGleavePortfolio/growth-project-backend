@@ -23,14 +23,8 @@ import { CoachOrOwnerGuard } from '../common/guards/coach-or-owner.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { PackagesService } from './packages.service';
 import { PackageContentsService } from './package-contents.service';
-import {
-  IDEMPOTENCY_KEY_UUID_RE,
-  PackagePushService,
-} from './package-push.service';
-import {
-  PushPreviewQuerySchema,
-  PushRequestSchema,
-} from './package-contents.dto';
+import { IDEMPOTENCY_KEY_UUID_RE, PackagePushService } from './package-push.service';
+import { PushPreviewQuerySchema, PushRequestSchema } from './package-contents.dto';
 
 // PR-8 — Coach package CONTENTS authoring endpoints.
 //
@@ -82,9 +76,7 @@ export class CoachPackageContentsController {
     @Body() body: unknown,
   ) {
     const actorUserId = req.user.id;
-    const tenantCoachId = await this.packages.resolveEffectiveCoachId(
-      actorUserId,
-    );
+    const tenantCoachId = await this.packages.resolveEffectiveCoachId(actorUserId);
     return this.contents.attach(actorUserId, tenantCoachId, packageId, body);
   }
 
@@ -215,8 +207,7 @@ export class CoachPackageContentsController {
     if (!idempotencyKey || !IDEMPOTENCY_KEY_UUID_RE.test(idempotencyKey)) {
       throw new BadRequestException({
         error: 'INVALID_IDEMPOTENCY_KEY',
-        message:
-          'A valid UUID Idempotency-Key header is required for the push endpoint',
+        message: 'A valid UUID Idempotency-Key header is required for the push endpoint',
       });
     }
     const parsed = PushRequestSchema.safeParse(body);
