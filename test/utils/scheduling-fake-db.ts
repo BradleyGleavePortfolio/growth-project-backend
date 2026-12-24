@@ -300,9 +300,9 @@ export class SchedulingFakeDb {
 
   // Postgres EXCLUDE USING gist (coach_id WITH =, tsrange(start_at, end_at, '[)') WITH &&)
   // WHERE status IN ('requested','scheduled','pending_provider').
-  private assertExclusion(candidate: Row): void {
+  private assertExclusion(candidate: Row, beside: Row[] = this.sessions): void {
     if (!this.enforceExclusion || !OCCUPYING.has(String(candidate.status))) return;
-    const clash = this.sessions.find(
+    const clash = beside.find(
       (s) =>
         s.id !== candidate.id &&
         s.coach_id === candidate.coach_id &&
@@ -552,6 +552,18 @@ export class SchedulingFakeDb {
       this.assertExclusion(row);
       this.sessions.push(row);
       return { ...row };
+    },
+    // One statement: every row or none, held against each other too (SESSIONS-REPEAT-BE).
+    createMany: async (args: { data: Row[] }) => {
+      await this.tick();
+      const rows = args.data.map((d) => this.sessionDefaults(d));
+      const all = [...this.sessions, ...rows];
+      if (new Set(all.map((s) => s.id)).size < all.length) {
+        throw Object.assign(new TypeError('Unique constraint failed'), { code: 'P2002' });
+      }
+      for (const row of rows) this.assertExclusion(row, all);
+      this.sessions.push(...rows);
+      return { count: rows.length };
     },
     update: async (args: { where: { id: string }; data: Row }) => {
       await this.tick();
