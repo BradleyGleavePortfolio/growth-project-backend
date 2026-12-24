@@ -207,10 +207,11 @@ export function versionText(rows: readonly AssignmentExerciseRow[], note: string
 
 /**
  * PLAN-DAYS-TELL-BE: the day as the client reads it, to tell whether it is still the same one: the exercises in order
- * and the note, without the numbers, as a day that is put back has new ones (versionText holds them, so it cannot say).
+ * and the note, without the numbers, as a day that is put back has new ones (versionText holds them, so it cannot say),
+ * and without a superset of one, which the phone draws as a normal exercise and the first save makes one.
  */
 export function dayText(rows: readonly AssignmentExerciseRow[], note: string | null): string {
-  const read = rows.map((r) => [
+  const read = aloneIsNormal(rows).map((r) => [
     ...WAS_FIELDS.map((f) => compared(r, f)),
     r.superset_group_id,
     alternativesOf(r) ?? [],
@@ -269,7 +270,9 @@ export const leavesAll = (
   );
 
 /** An exercise without a neighbour in its superset is a normal one, as the phone draws it. */
-export const aloneIsNormal = (list: readonly PlacedRow[]): PlacedRow[] =>
+export const aloneIsNormal = <R extends Pick<PlacedRow, 'superset_group_id'>>(
+  list: readonly R[],
+): R[] =>
   list.map((r, i) => {
     const group = r.superset_group_id;
     const together = [list[i - 1], list[i + 1]].some((next) => next?.superset_group_id === group);

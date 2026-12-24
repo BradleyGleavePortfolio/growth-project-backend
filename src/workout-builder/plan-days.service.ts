@@ -146,11 +146,12 @@ export class PlanDaysService {
     const zone = await this.zoneOf(clientId, caller.id);
     const { today, dayOf } = clientWeek(new Date(), zone);
     const { saved, was } = await this.prisma.$transaction(async (tx) => {
-      await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
       await tx.$queryRaw`
         SELECT "id" FROM "ClientWorkoutAssignment"
         WHERE "id" = ${id} AND "client_id" = ${clientId}
         ORDER BY "id" FOR UPDATE`;
+      // Below the lock: a client who moved to another coach while this save waited is no longer this coach's.
+      await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
       const a = await tx.clientWorkoutAssignment.findFirst({
         where: { id, client_id: clientId },
         select: WEEK_DAY,
