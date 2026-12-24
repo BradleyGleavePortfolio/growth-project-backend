@@ -1,0 +1,11 @@
+test/ls1399/attack.spec.ts
+test/ls1399/b1-scoped-by-the-planning-coach.spec.ts
+test/ls1399/b2-by-place-not-by-id.spec.ts
+test/ls1399/b3-note-only-with-a-rating.spec.ts
+test/ls1399/b4-rating-only-with-a-note.spec.ts
+test/ls1399/b5-the-last-day-wins.spec.ts
+test/ls1399/b6-one-day-read-only.spec.ts
+test/ls1399/b7-older-than-the-list.spec.ts
+test/ls1399/b8-the-words-in-the-log.spec.ts
+test/ls1399/b9-a-foreign-day-counts-as-own.spec.ts
+test/coach-sees-note.spec.ts
