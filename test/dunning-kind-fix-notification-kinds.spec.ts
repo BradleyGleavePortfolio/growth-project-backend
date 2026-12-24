@@ -240,6 +240,7 @@ const NOT_MONEY: NotificationKindValue[] = [
   NotificationKind.NUDGE_ONBOARDING_ABANDONED,
   NotificationKind.NUDGE_INACTIVE,
   NotificationKind.WORKOUT_ASSIGNED,
+  NotificationKind.WORKOUT_UPDATED,
   NotificationKind.WORKOUT_REMINDER,
   NotificationKind.MEAL_PLAN_ASSIGNED,
   NotificationKind.MEAL_PLAN_UPDATED,

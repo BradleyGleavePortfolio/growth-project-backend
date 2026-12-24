@@ -24,6 +24,7 @@ import {
 } from './package-contents.dto';
 import { computeFireAt as sharedComputeFireAt } from './drip-fire-at';
 import { AuditService } from '../audit/audit.service';
+import { nameForClient } from '../workout-builder/program-name';
 
 // Prisma's `TransactionClient` minus `$transaction` / `$connect` / etc.
 // Used as the in-transaction handle we thread through the read+write
@@ -186,7 +187,11 @@ export class PackageContentsService {
           // zod has already validated the inner shape; storing as Prisma
           // expects a plain object for a Json column.
           cadence_payload: input.cadence_payload as object,
-          display_title: input.display_title ?? null,
+          // PLAN-DAYS-TELL-BE: the app sends a program's library name here, and a buyer reads it as the piece's title.
+          display_title:
+            input.asset_type === 'workout_program' && input.display_title
+              ? nameForClient(input.display_title)
+              : (input.display_title ?? null),
           display_caption: input.display_caption ?? null,
         },
       });

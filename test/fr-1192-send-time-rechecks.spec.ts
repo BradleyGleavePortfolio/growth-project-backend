@@ -271,6 +271,7 @@ describe("FR-1192 R2: the nudges and the workout reminder keep Android channel '
     [NotificationKind.NUDGE_MISSED_CHECKIN, 'default'],
     [NotificationKind.WORKOUT_REMINDER, 'default'],
     [NotificationKind.WORKOUT_ASSIGNED, 'client-bot'],
+    [NotificationKind.WORKOUT_UPDATED, 'client-bot'],
     [NotificationKind.MISSED_CHECKIN, 'client-bot'],
   ])('%s goes on %s', async (kind, channel) => {
     const r = rig();

@@ -64,7 +64,7 @@ export async function workoutReminderSkip(
  * lockout): any active DunningState with locked_out_at set on one of the
  * client's purchases whose entitlement is off.
  */
-async function isDunningLockedOut(
+export async function isDunningLockedOut(
   prisma: Pick<WorkoutDb, 'dunningState'>,
   clientId: string,
 ): Promise<boolean> {

@@ -206,7 +206,7 @@ it('Nest hands the notices to the save (a load circle would leave that place emp
 describe('which workout: only one on the first day, from today on, that has an open one', () => {
   const done = { completed_at: new Date(NOON) };
   const left = { skipped_at: new Date(NOON) };
-  const missed = workout('w0', '2026-10-13T00:00:00Z');
+  const missed = () => workout('w0', '2026-10-13T00:00:00Z');
   it.each<[string, any[], string, boolean]>([
     ["tomorrow's, today's is open", [workout('w1', TODAY), workout('w2', TOMORROW)], 'w2', false],
     ["tomorrow's, today's done", [workout('w1', TODAY, done), workout('w2', TOMORROW)], 'w2', true],
@@ -216,8 +216,8 @@ describe('which workout: only one on the first day, from today on, that has an o
       'w2',
       true,
     ],
-    ['a missed day', [missed], 'w0', false],
-    ['the next one, a missed day behind it', [missed, workout('w2', TOMORROW)], 'w2', true],
+    ['a missed day', [missed()], 'w0', false],
+    ['the next one, a missed day behind it', [missed(), workout('w2', TOMORROW)], 'w2', true],
     [
       'the later one of two',
       [workout('w1', TODAY), workout('w2', '2026-10-15T01:00:00Z')],
@@ -225,7 +225,7 @@ describe('which workout: only one on the first day, from today on, that has an o
       true,
     ],
   ])('%s', async (_what, days, changed, told) => {
-    const g = gym(NOON, structuredClone(days));
+    const g = gym(NOON, days);
     expect(await g.sets(changed, 4)).toMatchObject({ changed: [changed] });
     expect([g.links(), (await g.phone()).length]).toEqual([told ? [changed] : [], Number(told)]);
   });
