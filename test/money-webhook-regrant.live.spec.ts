@@ -226,16 +226,16 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
   });
   beforeEach(() => alerts.mockClear());
 
-  async function sale(id: string, recurring = false) {
+  async function sale(id: string, recurring = false, coach = COACH) {
     await prisma.user.create({
       data: {
         ...{ id: `c-${id}`, supabase_id: id, email: `${id}@example.test`, name: id },
-        coach_id: COACH,
+        coach_id: coach,
       },
     });
     const purchase = await prisma.clientPurchase.create({
       data: {
-        ...{ id, client_user_id: `c-${id}`, coach_user_id: COACH, package_id: PKG },
+        ...{ id, client_user_id: `c-${id}`, coach_user_id: coach, package_id: PKG },
         ...{ amount_cents: 10_000, entitlement_active: true, idempotency_key: id },
         ...{ stripe_checkout_session_id: `cs_${id}`, status: recurring ? 'active' : 'paid' },
         billing_type: recurring ? 'recurring' : 'one_time',
@@ -588,11 +588,16 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
     /** What the owner reads about this dispute: the text of every accepted email. */
     const inbox = async (name: string) =>
       (await tries(name)).filter((m) => m.accepted).map((m) => words(m.html));
-    async function email(id: string, happens: string, todo: string, coach = COACH_NAME) {
+    async function email(
+      id: string,
+      happens: string,
+      todo: string,
+      [coach, coachId] = [COACH_NAME, COACH],
+    ) {
       const where = { stripe_charge_id: `ch_${id}` };
       const { created_at } = await prisma.chargeSettlement.findUniqueOrThrow({ where });
       return [
-        `A dispute was won Coach: ${coach} Amount: $100.00 USD`,
+        `A dispute was won Coach: ${coach}. The coach id is ${coachId}. Amount: $100.00 USD`,
         `Payment made on: ${created_at.toISOString().slice(0, 10)} (UTC)`,
         `What happens by itself: ${happens} What a person has to do: ${todo}`,
         'One email for each dispute that is won, sent to the address in the server setting OWNER_ALERT_EMAIL. It holds no client name, card detail or Stripe id.',
@@ -604,9 +609,9 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       "The coach's share goes back to the coach: the server sends what it took and lifts what it held.";
     const FEE_STAYS =
       ' Stripe kept its dispute fee of $15.00 USD, so that part does not come back.';
-    const owed = (amount: string): [string, string] => [
+    const owed = (id: string, amount: string): [string, string] => [
       `Not everything went back, and the server may never send the rest. Still owed: ${amount} to the coach.`,
-      'Look first, then pay. 1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after the dispute closed that starts with "TGP coach payout reinstated after dispute". It is there: you are done. ' +
+      `Look first, then pay. 1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after the dispute closed with the text "TGP coach payout reinstated after dispute (purchase ${id})" and an amount of ${amount} or less. Another id is another sale, and one transfer counts for one dispute only. It is there: you are done. ` +
         `2. It is not there: a person has to pay ${amount} to the coach. The steps are under "A dispute was won" on this page: ${PAGE}`,
     ];
 
@@ -719,8 +724,10 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
     it.each([
       ['no name', ''],
       ['only an email address as the name', `${COACH}@example.test`],
+      ['deleted the account', 'Deleted user'],
     ])('the coach has %s: the email says so and gives our own coach id', async (_case, name) => {
-      const id = name ? 'w-address' : 'w-noname';
+      const gone = name === 'Deleted user';
+      const id = gone ? 'w-deleted' : name ? 'w-address' : 'w-noname';
       await sale(id);
       await prisma.user.update({ where: { id: COACH }, data: { name } });
       try {
@@ -729,7 +736,7 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       } finally {
         await prisma.user.update({ where: { id: COACH }, data: { name: COACH_NAME } });
       }
-      const nobody = `no name saved. The coach id is ${COACH}.`;
+      const nobody: [string, string] = [gone ? name : 'no name saved', COACH];
       const text = await email(id, BACK + FEE_STAYS, 'Nothing.', nobody);
       expect(await inbox(id)).toEqual([text]);
     });
@@ -754,7 +761,87 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       } finally {
         await prisma.connectAccount.create({ data: ACCOUNT });
       }
-      expect(await inbox('w-gone')).toEqual([await email('w-gone', ...owed('$79.80 USD'))]);
+      expect(await tries('w-gone')).toEqual([]);
+      await nextCheck();
+      const text = await email('w-gone', ...owed('w-gone', '$79.80 USD'));
+      expect(await inbox('w-gone')).toEqual([text]);
+    });
+
+    it('Stripe refuses the transfer back until it has failed for good: the email says how much is owed', async () => {
+      await sale('w-refused');
+      await opened('w-refused')();
+      const where = {
+        settlement: { stripe_charge_id: 'ch_w-refused' },
+        kind: 'coach_reinstate' as const,
+      };
+      const sentBack = () => prisma.connectTransfer.findFirstOrThrow({ where });
+      stripe.transferRefusals = 99; // the balance TGP has available is too low
+      try {
+        await won('w-refused');
+        await alert?.tellOwnerOfMissed(new Date());
+        expect(await tries('w-refused')).toEqual([]); // Stripe may still take it: nobody can tell yet
+        for (let n = 0; n < 9 && (await sentBack()).status === 'pending'; n += 1) {
+          stripe.expireIdempotencyKeys(); // a day later Stripe answers anew
+          await settlements.attemptTransferUnderLock(await sentBack());
+        }
+      } finally {
+        stripe.transferRefusals = 0;
+      }
+      expect((await sentBack()).status).toBe('failed');
+      await alert?.tellOwnerOfMissed(new Date()); // the next check, not three days later
+      await nextCheck();
+      const text = await email('w-refused', ...owed('w-refused', '$79.80 USD'));
+      expect(await inbox('w-refused')).toEqual([text]);
+    });
+
+    it('Stripe takes the transfer back only later: one email, once the money went', async () => {
+      await sale('w-slow');
+      await opened('w-slow')();
+      const where = { settlement: { stripe_charge_id: 'ch_w-slow' }, kind: 'coach_reinstate' };
+      const sentBack = () => prisma.connectTransfer.findFirstOrThrow({ where });
+      stripe.transferRefusals = 1;
+      await won('w-slow');
+      await won('w-slow', 'updated'); // the same win again, while the transfer waits
+      expect((await sentBack()).status).toBe('pending');
+      expect(await tries('w-slow')).toEqual([]);
+      stripe.expireIdempotencyKeys();
+      await settlements.attemptTransferUnderLock(await sentBack());
+      await nextCheck();
+      await nextCheck();
+      expect(await inbox('w-slow')).toEqual([await email('w-slow', BACK + FEE_STAYS, 'Nothing.')]);
+    });
+
+    // Stripe says won in an update, and the closing brings the money a moment later.
+    it.each([
+      ['the share had been sent back', 'w-sent', 'Kim Vale'],
+      ['the share was only held, so the server lifts the hold', 'w-held', 'Robin Hale'],
+      ['the coach owes on another sale, so it is netted', 'w-net', 'Lee Ford'],
+    ])('won before the money, then with it, %s: nobody is asked to pay', async (_c, id, name) => {
+      const coach = `co-${id}`;
+      const address = `${coach}@example.test`;
+      await prisma.user.create({ data: { id: coach, supabase_id: coach, email: address, name } });
+      const account = { stripe_account_id: `acct_${coach}`, charges_enabled: true };
+      await prisma.connectAccount.create({ data: { coach_user_id: coach, ...account } });
+      const refusing = async (event: () => Promise<void>) => {
+        stripe.failReversals = true;
+        await event().finally(() => (stripe.failReversals = false));
+      };
+      await sale(id, false, coach);
+      if (id === 'w-held') await refusing(opened(id));
+      else await opened(id)();
+      if (id === 'w-net') {
+        await sale('w-net-debt', false, coach);
+        await refusing(opened('w-net-debt'));
+      }
+      await dispute(id, 'updated', 'won', id, took, FEE);
+      const atFirst = await tries(id);
+      const before = stripe.transfers.length;
+      await won(id);
+      await nextCheck();
+      expect(atFirst).toEqual([]);
+      expect(stripe.transfers.length - before).toBe(id === 'w-sent' ? 1 : 0);
+      const text = await email(id, BACK + FEE_STAYS, 'Nothing.', [name, coach]);
+      expect(await inbox(id)).toEqual([text]);
     });
 
     it('Stripe says won before the money is back: the email says how much is owed and who pays', async () => {
@@ -762,7 +849,10 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       await opened('w-late')();
       await dispute('w-late', 'closed', 'won', 'w-late', took, FEE);
       expect(await share('w-late')).toEqual({ holds: 0, held: 2_020 });
-      expect(await inbox('w-late')).toEqual([await email('w-late', ...owed('$100.00 USD'))]);
+      expect(await tries('w-late')).toEqual([]);
+      await nextCheck();
+      const text = await email('w-late', ...owed('w-late', '$100.00 USD'));
+      expect(await inbox('w-late')).toEqual([text]);
     });
 
     it('a plan that repeats: the day of the month that was disputed, not the day it was bought', async () => {
