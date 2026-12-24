@@ -8,7 +8,6 @@ import {
   both,
   bucket,
   copies,
-  DB_URL,
   files,
   JPEG,
   type Json,
@@ -47,13 +46,15 @@ import { ClientMessagingController } from '../../src/messaging/client-messaging.
 import { CoachMessagingController } from '../../src/messaging/coach-messaging.controller';
 import { LOCATED } from '../community/images/jpeg-fixtures';
 import { cast } from '../engagement/_fake-db';
+import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
+const DB_URL = liveTestDatabaseUrl();
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 type Write = Parameters<ChatPhotosService['save']>[3];
 type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => Promise<unknown>;
 
 (DB_URL ? describe : describe.skip)('CHAT-PHOTO-BE: photos of the coach and client chat', () => {
-  const world = chatPhotoWorld();
+  const world = chatPhotoWorld(DB_URL);
   const { db, H, S, N, said, server, person, coachOf, newChat, link, photo, ledger } = world;
   const service = () =>
     cast<{ get: (t: unknown) => ChatPhotosService }>(server.app).get(ChatPhotosService);
