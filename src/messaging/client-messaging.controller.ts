@@ -88,7 +88,6 @@ export class ClientMessagingController {
     return this.messaging.sendAsClient(req.user.id, {
       body: body.body,
       voice: body.voice,
-      ...(body.photos ? { photos: body.photos } : {}),
       ...(key ? { client_message_id: key } : {}),
       ...(body.reply_to_id ? { reply_to_id: body.reply_to_id } : {}),
       ...(body.card !== undefined ? { card: body.card } : {}),

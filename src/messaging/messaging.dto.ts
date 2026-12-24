@@ -1,7 +1,5 @@
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
-  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -59,23 +57,6 @@ export class CreateMessageVoiceDto {
   content_type!: string;
 }
 
-// CHAT-PHOTO-BE - one uploaded photo; chat-photos.ts checks the key and the file.
-export class ChatPhotoDto {
-  @IsString()
-  @MaxLength(200)
-  key!: string;
-
-  @IsInt()
-  @Min(1)
-  @Max(10_000)
-  width!: number;
-
-  @IsInt()
-  @Min(1)
-  @Max(10_000)
-  height!: number;
-}
-
 // The body length is bounded at 4000 chars (per spec). We trim whitespace
 // before validation so a message of spaces only fails the MinLength(1) check
 // instead of quietly storing an empty-looking thread entry.
@@ -95,16 +76,6 @@ export class CreateMessageDto {
   @ValidateNested()
   @Type(() => CreateMessageVoiceDto)
   voice?: CreateMessageVoiceDto;
-
-  // CHAT-PHOTO-BE: one to three photos, in the order they are shown.
-  @IsOptional()
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(3)
-  @IsObject({ each: true })
-  @ValidateNested({ each: true })
-  @Type(() => ChatPhotoDto)
-  photos?: ChatPhotoDto[];
 
   // A3-MSG-CORE: device-minted idempotency key for the offline send queue
   // (UUID v4 from the device). Same key from the same sender → the original

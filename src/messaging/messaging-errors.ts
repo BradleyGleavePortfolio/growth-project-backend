@@ -43,11 +43,6 @@ export const MESSAGING_ERRORS = {
     code: 'messaging.not_editable',
     message: 'A voice note without text cannot be edited. Delete it and record a new one instead.',
   },
-  // CHAT-PHOTO-BE: the same code; the line of a photo without words is not a person's.
-  PHOTO_NOT_EDITABLE: {
-    code: 'messaging.not_editable',
-    message: 'A photo without words cannot be edited. Delete it and send a new one instead.',
-  },
   // OFFER-TIMES-BE: the same code; an offer's line and its card say one thing.
   OFFER_NOT_EDITABLE: {
     code: 'messaging.not_editable',

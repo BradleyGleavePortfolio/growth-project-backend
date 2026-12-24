@@ -42,12 +42,7 @@ import { SHARE_CARD_TYPE, shareCardOf } from './share-card';
 import { TIME_OFFER_CARD_TYPE, TimeOffersService } from '../scheduling/time-offer';
 import { assertPairOpen, type ConversationClosed } from './block-pair';
 import { CommunityImageStore } from '../community/images/community-image-store';
-import {
-  assertPhotoSend,
-  type ChatPhotoInput,
-  ChatPhotosService,
-  PHOTO_CARD_TYPE,
-} from './chat-photos';
+import { ChatPhotosService } from './chat-photos';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -67,8 +62,6 @@ export interface VoicePayload {
 export interface SendMessagePayload {
   body?: string;
   voice?: VoicePayload;
-  // CHAT-PHOTO-BE: one to three uploaded photos, with or without words.
-  photos?: ChatPhotoInput[];
   // A3-MSG-CORE: device-minted idempotency key (offline send queue). A replay
   // with the same (sender, key) returns the original row with no side effects.
   client_message_id?: string;
@@ -192,7 +185,7 @@ export class MessagingService {
     @Optional() @Inject(VoiceUploadProvider) private voiceUpload: VoiceUploadProvider | null = null,
     // OFFER-TIMES-BE: stateless, so one made here answers as the injected one.
     @Optional() private readonly timeOffers: TimeOffersService = new TimeOffersService(prisma),
-    // CHAT-PHOTO-BE: stateless too. MessageActionsService erases through it.
+    // CHAT-PHOTO-BE: stateless too.
     @Optional()
     readonly photos: ChatPhotosService = new ChatPhotosService(
       prisma,
@@ -612,9 +605,6 @@ export class MessagingService {
    *   loses the unique-index race (P2002) re-reads and replays the winner.
    * - `reply_to_id` set: requires the v2 flag; the target must be a live
    *   message in the same thread, else 409 `messaging.reply_target_unavailable`.
-   * - `photos` set (CHAT-PHOTO-BE): the same insert runs inside
-   *   ChatPhotosService.save, after its checks. Whatever refuses it, a row that
-   *   was saved with this key in the meantime is the answer.
    */
   private async insertThreadMessage(
     thread: { coachId: string; clientId: string },
@@ -645,8 +635,8 @@ export class MessagingService {
       }
     }
 
-    const create = (db: Pick<Prisma.TransactionClient, 'coachMessage'>, more: object = {}) =>
-      db.coachMessage.create({
+    try {
+      const row = await this.prisma.coachMessage.create({
         data: {
           coach_id: thread.coachId,
           client_id: thread.clientId,
@@ -654,17 +644,11 @@ export class MessagingService {
           ...data,
           ...(key ? { client_message_id: key } : {}),
           ...(payload.reply_to_id ? { reply_to_id: payload.reply_to_id } : {}),
-          ...more,
         },
       });
-    try {
-      const row = payload.photos
-        ? await this.photos.save(senderId, payload.photos, data.body ?? null, create)
-        : await create(this.prisma);
       return { row, replayed: false };
     } catch (err) {
-      const taken = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
-      if (key && (taken || payload.photos)) {
+      if (key && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const winner = await findReplay();
         if (winner) return { row: winner, replayed: true };
       }
@@ -717,48 +701,30 @@ export class MessagingService {
       : await this.prisma.coachMessage.findMany({ ...query, include: { card } });
     // A4: a coach card (workout, meal plan, booking, package, check-in) reads
     // only while FEATURE_COACH_BROADCASTS is on. SHARE-BE: a client's share
-    // card, an offer of times and photos read whatever that flag says. Every row
-    // carries a `card` key (null on ordinary messages), which the store build ignores.
-    const always: string[] = [SHARE_CARD_TYPE, TIME_OFFER_CARD_TYPE, PHOTO_CARD_TYPE];
+    // card and an offer of times read whatever that flag says. Every row carries
+    // a `card` key (null on ordinary messages), which the store build ignores.
+    const always: string[] = [SHARE_CARD_TYPE, TIME_OFFER_CARD_TYPE];
     const shown = coachBroadcastsEnabled()
       ? rows
       : rows.map((r) => (r.card && !always.includes(r.card.card_type) ? { ...r, card: null } : r));
-    return this.withCardViews({ coachId, clientId }, shown);
+    return this.withOfferViews({ coachId, clientId }, shown);
   }
 
   /**
    * OFFER-TIMES-BE: every read that hands out a card goes through here, so an
    * offer leaves as its live view, never as it is stored (damaged: no card).
-   * CHAT-PHOTO-BE: the same for photos, which leave as links.
    */
-  private async withCardViews(
+  private async withOfferViews(
     chat: { coachId: string; clientId: string },
     rows: ThreadRow[],
   ): Promise<ThreadRow[]> {
-    const viewed = [TIME_OFFER_CARD_TYPE, PHOTO_CARD_TYPE];
-    if (!rows.some((r) => r.card && viewed.includes(r.card.card_type))) return rows;
-    const views = new Map<string, Prisma.JsonObject>([
-      ...(await this.timeOffers.views(chat, rows)),
-      ...(await this.photos.views(rows)),
-    ]);
+    if (!rows.some((r) => r.card?.card_type === TIME_OFFER_CARD_TYPE)) return rows;
+    const views = await this.timeOffers.views(chat, rows);
     return rows.map((r) => {
-      if (!r.card || !viewed.includes(r.card.card_type)) return r;
+      if (r.card?.card_type !== TIME_OFFER_CARD_TYPE) return r;
       const snapshot = views.get(r.id);
       return { ...r, card: snapshot ? { ...r.card, snapshot } : null };
     });
-  }
-
-  /** CHAT-PHOTO-BE: a sent message with its card as a person may see it. */
-  private async withCard(
-    chat: { coachId: string; clientId: string },
-    row: CoachMessage,
-  ): Promise<ThreadRow> {
-    const card = await this.prisma.coachMessageCard.findUnique({
-      where: { message_id: row.id },
-      select: { card_type: true, ref_id: true, snapshot: true },
-    });
-    const [seen] = await this.withCardViews(chat, [{ ...row, card }]);
-    return seen;
   }
 
   // A3-MSG-CORE: v2 adds `reply_to` + `deleted` to each row (flag-gated).
@@ -889,7 +855,7 @@ export class MessagingService {
     if (card?.card_type !== TIME_OFFER_CARD_TYPE) {
       throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.IDEMPOTENCY_KEY_REUSED);
     }
-    const [answer] = await this.withCardViews(thread, [{ ...sent, card }]);
+    const [answer] = await this.withOfferViews(thread, [{ ...sent, card }]);
     return answer;
   }
 
@@ -924,9 +890,7 @@ export class MessagingService {
     const normalized: SendMessagePayload =
       typeof payload === 'string' ? { body: payload } : payload;
     const client = await this.assertClientOfCoach(coachId, clientId);
-    const { photos } = normalized;
-    if (photos) assertPhotoSend(normalized);
-    else this.assertSendablePayload(normalized, coachId);
+    this.assertSendablePayload(normalized, coachId);
     const trimmedBody = typeof normalized.body === 'string' ? normalized.body.trim() : '';
     const body = trimmedBody.length > 0 ? trimmedBody : null;
     const voice = normalized.voice;
@@ -987,8 +951,7 @@ export class MessagingService {
     // one message, one ping and one push.
     // A3-MSG-CORE: an idempotent replay likewise returns the original row and
     // runs NO side effects (no second ping, push, audit, analytics or PTM signal).
-    const chat = { coachId: threadCoachId, clientId };
-    if (duplicate) return photos ? this.withCard(chat, created) : created;
+    if (duplicate) return created;
     // Realtime ping to both people in the chat (MSGRT: their private topics).
     // No body is sent over the wire — just a refresh signal. The mobile client
     // refetches via the authenticated REST endpoint when it receives the ping.
@@ -1006,8 +969,7 @@ export class MessagingService {
       targetId: created.id,
       tenantCoachId: coachId,
       metadata: {
-        message_kind: options.card?.card_type ?? (photos ? 'photo' : voice ? 'voice' : 'text'),
-        ...(photos ? { photo_count: photos.length } : {}),
+        message_kind: options.card?.card_type ?? (voice ? 'voice' : 'text'),
         body_length: body?.length ?? 0,
         voice_duration_sec: voice?.duration_sec ?? null,
       },
@@ -1039,7 +1001,7 @@ export class MessagingService {
     // M2 — bust the client's AI context cache so the next chat reflects the
     // new coach message in last_coach_message_excerpt.
     this.aiContext.invalidateForUser(clientId);
-    return photos ? this.withCard(chat, created) : created;
+    return created;
   }
 
   /**
@@ -1080,14 +1042,12 @@ export class MessagingService {
     const normalized: ClientSendPayload = typeof payload === 'string' ? { body: payload } : payload;
     // Only ever the thread with the client's CURRENT coach (409 when none).
     const coachId = await this.requireClientCoachId(clientId);
-    const { photos } = normalized;
-    const share = photos ? null : shareCardOf(normalized);
+    const share = shareCardOf(normalized);
     // SHARE-BE: only a client sends a share, only to their current coach. A
     // coach reaching this route by the coach-to-student role bypass gets the
-    // same 404 as a foreign thread. CHAT-PHOTO-BE: photos too.
-    if (share || photos) await this.assertClientOfCoach(coachId, clientId);
-    if (photos) assertPhotoSend(normalized);
-    else if (!share) this.assertSendablePayload(normalized, clientId);
+    // same 404 as a foreign thread.
+    if (share) await this.assertClientOfCoach(coachId, clientId);
+    else this.assertSendablePayload(normalized, clientId);
     const trimmedBody = typeof normalized.body === 'string' ? normalized.body.trim() : '';
     const body = trimmedBody.length > 0 ? trimmedBody : null;
     const voice = normalized.voice;
@@ -1120,9 +1080,8 @@ export class MessagingService {
     const out = share
       ? { ...created, card: { card_type: SHARE_CARD_TYPE, ref_id: null, snapshot: share } }
       : created;
-    const chat = { coachId, clientId };
     // A3-MSG-CORE: replay → original row, no side effects (see sendAsCoach).
-    if (replayed) return photos ? this.withCard(chat, created) : out;
+    if (replayed) return out;
     // Ping both people in the chat (MSGRT).
     void this.supabase.pingChat({ coachId, clientId }, 'new-message');
     // Push notification — block check already ran above. Skipped when the
@@ -1137,8 +1096,7 @@ export class MessagingService {
       targetId: created.id,
       tenantCoachId: coachId,
       metadata: {
-        message_kind: share ? 'share' : photos ? 'photo' : voice ? 'voice' : 'text',
-        ...(photos ? { photo_count: photos.length } : {}),
+        message_kind: share ? 'share' : voice ? 'voice' : 'text',
         body_length: body?.length ?? 0,
         voice_duration_sec: voice?.duration_sec ?? null,
       },
@@ -1160,7 +1118,7 @@ export class MessagingService {
         voice: false,
       });
     }
-    return photos ? this.withCard(chat, created) : out;
+    return out;
   }
 
   // ---- photo upload (signed URL) ----
@@ -1168,7 +1126,7 @@ export class MessagingService {
   /** CHAT-PHOTO-BE: a link for one photo, for who may write in this chat (chat-photos.ts). */
   async createPhotoUpload(thread: ResolvedThread) {
     const { actorSide, actorId, otherPartyId } = thread;
-    // A coach on the client's route: the 404 of a foreign thread, as at send.
+    // A coach on the client's route: the 404 of a foreign thread, as for a share.
     if (actorSide === 'client') await this.assertClientOfCoach(thread.coachId, actorId);
     await assertPairOpen(this.prisma, actorId, otherPartyId);
     return this.photos.uploadUrl(actorId);
