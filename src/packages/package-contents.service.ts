@@ -1136,7 +1136,7 @@ export class PackageContentsService {
           where: {
             id: input.asset_id,
             coach_id: tenantCoachId,
-            archived_at: null,
+            
           },
           select: { _count: { select: { slots: true } } },
         });

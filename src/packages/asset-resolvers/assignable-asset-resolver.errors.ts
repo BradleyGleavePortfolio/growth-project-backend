@@ -49,7 +49,7 @@ export class MealPlanNotFoundError extends Error {
  * the coach. Nothing else counts: every other error still undoes the purchase.
  */
 export function isSourceGone(err: unknown): boolean {
-  return err instanceof NotFoundException || err instanceof MealPlanNotFoundError;
+  return err instanceof NotFoundException || err instanceof MealPlanNotFoundError || err instanceof SubCoachOutOfScopeError;
 }
 
 export class AutoMessageBodyMissingError extends Error {
