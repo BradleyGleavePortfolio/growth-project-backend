@@ -1,3 +1,4 @@
+import { CLIENT_ID_RE as ID_RE } from '../common/give-to-several';
 import { broadcastError } from './broadcast-errors';
 
 /**
@@ -9,6 +10,8 @@ import { broadcastError } from './broadcast-errors';
  *   rules: [] means "every client on my roster".
  *
  * Rule fields:
+ *   client       op in            values: 1 to 200 client ids, picked by hand;
+ *                                 who is not on the roster is left out
  *   package      op in            values: package ids (active entitlement)
  *   program      op in            values: workout program ids (assigned)
  *   tag          op in | not_in   values: coach-private tags
@@ -17,6 +20,7 @@ import { broadcastError } from './broadcast-errors';
  *   risk         op in            values: red | amber | green | unknown
  */
 export type SegmentRule =
+  | { field: 'client'; op: 'in'; values: string[] }
   | { field: 'package'; op: 'in'; values: string[] }
   | { field: 'program'; op: 'in'; values: string[] }
   | { field: 'tag'; op: 'in' | 'not_in'; values: string[] }
@@ -32,8 +36,8 @@ export interface Segment {
 
 const MAX_RULES = 10;
 const MAX_VALUES = 50;
+const MAX_CLIENTS = 200;
 const MAX_EXCLUDES = 500;
-const ID_RE = /^[0-9a-fA-F-]{8,64}$/;
 const RISK = new Set(['red', 'amber', 'green', 'unknown']);
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -48,8 +52,13 @@ export function normalizeTag(raw: unknown): string | null {
   return t;
 }
 
-function stringValues(v: unknown, kind: 'id' | 'tag', bad: (r: string) => Error): string[] {
-  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_VALUES) throw bad('values');
+function stringValues(
+  v: unknown,
+  kind: 'id' | 'tag',
+  bad: (r: string) => Error,
+  max = MAX_VALUES,
+): string[] {
+  if (!Array.isArray(v) || v.length === 0 || v.length > max) throw bad('values');
   const out = new Set<string>();
   for (const x of v) {
     if (kind === 'id') {
@@ -83,10 +92,13 @@ export function parseSegment(input: unknown): Segment {
   const rules: SegmentRule[] = rawRules.map((r): SegmentRule => {
     if (!isPlainObject(r)) throw bad('rule');
     switch (r.field) {
+      case 'client':
       case 'package':
-      case 'program':
+      case 'program': {
         if (r.op !== 'in') throw bad('op');
-        return { field: r.field, op: 'in', values: stringValues(r.values, 'id', bad) };
+        const max = r.field === 'client' ? MAX_CLIENTS : MAX_VALUES;
+        return { field: r.field, op: 'in', values: stringValues(r.values, 'id', bad, max) };
+      }
       case 'tag':
         if (r.op !== 'in' && r.op !== 'not_in') throw bad('op');
         return { field: 'tag', op: r.op, values: stringValues(r.values, 'tag', bad) };
@@ -123,6 +135,13 @@ export function parseSegment(input: unknown): Segment {
     seg.exclude_client_ids = [...set];
   }
   return seg;
+}
+
+/** The clients picked by hand who are not on this roster: one who left, a foreign id and nobody look alike. */
+export function pickedOffRoster(segment: Segment, roster: string[]): string[] {
+  const listed = new Set(roster);
+  const picked = segment.rules.flatMap((r) => (r.field === 'client' ? r.values : []));
+  return [...new Set(picked)].filter((id) => !listed.has(id));
 }
 
 /** Pure combination step, unit-tested on its own. */

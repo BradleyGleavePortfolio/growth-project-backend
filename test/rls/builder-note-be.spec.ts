@@ -25,6 +25,7 @@ import { WorkoutBuilderAutosaveService } from '../../src/workout-builder/workout
 import { WorkoutType } from '../../src/workout-builder/workout-builder.dto';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
+import { outcomes, severalClientsApp, type SeveralAnswer } from '../utils/several-clients-app';
 import { stub } from '../utils/trial-fakes';
 
 const DB_URL = liveTestDatabaseUrl();
@@ -150,6 +151,38 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
     await write(id, { day_note: '   ' });
     expect((await planRow(id)).day_note).toBeNull();
     expect(await daysOf(A)).toEqual([null, NOTE, 'Slow today.']);
+  });
+
+  describe('given over the routes, while another workout of the coach has a note of its own', () => {
+    const when = { scheduled_for: '2026-10-15T00:00:00Z' };
+    const press = async <T = SeveralAnswer>(path: string, body: object) => {
+      const app = await severalClientsApp(stub({}), builder);
+      return app.post<T>(K, `/workout-plans/${path}`, body, randomUUID()).finally(app.close);
+    };
+    const two = async () => {
+      const [id, other] = [await workout(), await workout()];
+      await write(id, { day_note: 'Slow on the way down.' });
+      await write(other, { day_note: 'Not for this day.' });
+      return id;
+    };
+
+    it('to three clients in one press: each new day has the note, and keeps it at the next press', async () => {
+      const [id, three] = [await two(), [await person(K), await person(K), await person(K)]];
+      const give = () => press(`${id}/assignments/several`, { client_ids: three, ...when });
+      const notes = () => Promise.all(three.map(daysOf));
+      expect(outcomes((await give()).data)).toEqual(three.map(() => 'assigned'));
+      expect(await notes()).toEqual(three.map(() => ['Slow on the way down.']));
+      await write(id, { day_note: 'Later.' });
+      expect(outcomes((await give()).data)).toEqual(three.map(() => 'already_assigned'));
+      expect(await notes()).toEqual(three.map(() => ['Slow on the way down.']));
+    });
+
+    it('to one client alone: the new day has the note', async () => {
+      const [id, client_id] = [await two(), await person(K)];
+      const sent = await press<Row>(`${id}/assignments`, { client_id, ...when });
+      expect(sent).toMatchObject({ status: 201, data: { client_note: 'Slow on the way down.' } });
+      expect(await daysOf(client_id)).toEqual(['Slow on the way down.']);
+    });
   });
 
   it('undo twice, redo twice, back to an older version: note, minutes, name, type and rows are those of that version', async () => {
