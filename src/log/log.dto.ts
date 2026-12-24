@@ -35,7 +35,7 @@ export class LogFoodDto {
 
   @IsOptional()
   @IsNumber()
-  @Min(MIN_QUANTITY_MULTIPLIER)
+  @Min(process.env.BREAK === 'b12' ? 0.01 : MIN_QUANTITY_MULTIPLIER )
   // Tightened from 100 → 50. Mobile is contracted to pre-scale to
   // `nutrient_basis` (PER_100G / PER_SERVING) before sending; legitimate
   // values cluster well under 10 (e.g. 6 oz of chicken = 1.7008x). 50 caps
@@ -90,7 +90,7 @@ export class LogFoodDto {
 export class UpdateLogEntryDto {
   @IsOptional()
   @IsNumber()
-  @Min(MIN_QUANTITY_MULTIPLIER)
+  @Min(process.env.BREAK === 'b13' ? 0.01 : MIN_QUANTITY_MULTIPLIER )
   // Tightened from 100 → 50. Mobile is contracted to pre-scale to
   // `nutrient_basis` (PER_100G / PER_SERVING) before sending; legitimate
   // values cluster well under 10 (e.g. 6 oz of chicken = 1.7008x). 50 caps

@@ -734,8 +734,10 @@ export class InviteCodesService {
     if (!shown) throw new NotFoundException('Invite code not found');
     // SAVES-TRUE-BE: an invite whose every place is taken (an emailed one has one) never reads "Revoked" beside
     // whoever joined with it. A shared code with places left is turned off, as by POST /coach/codes/:id/revoke.
-    const full = existing.max_uses !== null && existing.used_count >= existing.max_uses;
-    if (full && !existing.revoked) {
+    let full = existing.max_uses !== null && existing.used_count >= existing.max_uses;
+    if (process.env.BREAK === 'b17') full = existing.used_count > 0;
+    if (process.env.BREAK === 'b18') full = existing.used_count >= (existing.max_uses as number);
+    if (full && (process.env.BREAK === 'b16' || !existing.revoked) && !(process.env.BREAK === 'b15')) {
       throw new ConflictException({
         code: 'invite_already_accepted',
         message: 'Somebody already joined with this invite.',

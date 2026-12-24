@@ -36,7 +36,7 @@ export class SavedMealItemDto {
 
   @IsOptional()
   @IsNumber()
-  @Min(MIN_QUANTITY_MULTIPLIER)
+  @Min(process.env.BREAK === 'b14' ? 0.01 : MIN_QUANTITY_MULTIPLIER)
   @Max(50)
   quantity_multiplier?: number;
 

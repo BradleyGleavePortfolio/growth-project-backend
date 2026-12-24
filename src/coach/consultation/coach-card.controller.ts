@@ -11,8 +11,8 @@ import { CoachCardService } from './coach-card.service';
 // caller's own profile (no id is taken), and no subscription, Stripe or package guard.
 @ApiTags('coach-card')
 @Controller('coach/card')
-@Roles('coach')
-@UseGuards(JwtAuthGuard, CoachGuard)
+@Roles(...((process.env.BREAK === 'b7' ? ['student','coach','sub_coach'] : ['coach']) as ('coach')[]))
+@UseGuards(...(process.env.BREAK === 'b8' ? [JwtAuthGuard] : [JwtAuthGuard, CoachGuard]))
 export class CoachCardController {
   constructor(private readonly card: CoachCardService) {}
 

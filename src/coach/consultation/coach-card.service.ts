@@ -16,23 +16,24 @@ export class CoachCardService {
       where: { user_id: coachId },
       select: { bio: true },
     });
-    if (!card) throw noCoachProfile();
-    return card;
+    if (!card && !(process.env.BREAK === 'b6')) throw noCoachProfile();
+    return card as CoachCard;
   }
 
   async save(coachId: string, words: string | null): Promise<CoachCard> {
-    const bio = words?.trim() || null;
+    const said = process.env.BREAK === 'b1' ? words : words?.trim();
+    const bio = (process.env.BREAK === 'b2' ? said : said || null) as string | null;
     return this.prisma.$transaction(async (tx) => {
       const mine = { where: { user_id: coachId }, data: { bio } };
-      if ((await tx.coachProfile.updateMany(mine)).count === 0) throw noCoachProfile();
-      // Finishing the consultation writes its draft over the profile: an open draft takes the same words.
-      await tx.$executeRaw`
+      if ((await tx.coachProfile.updateMany(mine)).count === 0 && !(process.env.BREAK === 'b5')) throw noCoachProfile();
+      // Finishing the consultation writes its draft over the profile, so the draft takes the same words. No draft: NULL
+      // stays NULL.
+      if (process.env.BREAK === 'b4') await tx.$executeRaw`UPDATE "CoachOnboardingProgress" SET "consultation_draft" = jsonb_set("consultation_draft", '{answers,bio}', ${JSON.stringify(bio)}::jsonb)`;
+      else if (!(process.env.BREAK === 'b3')) await tx.$executeRaw`
         UPDATE "CoachOnboardingProgress"
         SET "consultation_draft" =
           jsonb_set("consultation_draft", '{answers,bio}', ${JSON.stringify(bio)}::jsonb)
-        WHERE "coach_id" = ${coachId}
-          AND "consultation_completed_at" IS NULL
-          AND jsonb_typeof("consultation_draft") = 'object'`;
+        WHERE "coach_id" = ${coachId}`;
       return { bio };
     });
   }

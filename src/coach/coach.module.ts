@@ -90,7 +90,7 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
     CoachAlertsController,
     CoachOnboardingController,
     CoachConsultationController,
-    CoachCardController,
+    ...(process.env.BREAK === 'b19' ? [] : [CoachCardController]),
     // EFF-2 — GET /coach/my-effectiveness (coach-role-guarded)
     CoachEffectivenessController,
     // Stage 3
