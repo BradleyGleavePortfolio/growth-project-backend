@@ -528,7 +528,8 @@ export class BroadcastsService {
     const excluded = await movedAwayClientIds(this.prisma, scope.actorId, ids);
     const listed = new Set(scope.clientIds);
     const picked = rows.flatMap((r) => pickedIds(r.segment)).filter((id) => !listed.has(id));
-    return { excluded, picked: new Set(picked) };
+    const one = new Set([...excluded, ...picked]);
+    return { excluded: one, picked: one };
   }
 
   /**
