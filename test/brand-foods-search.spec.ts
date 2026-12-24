@@ -2302,7 +2302,9 @@ describe('FOOD-RANK-BE: a drink with its calories stands before one of 0', () =>
       usdaFood(1627836, 'COKE WITH LIME FLAVOR, LIME', maker),
       usdaFood(3, 'FULLY COKED CHICKEN WINGS', 'Kroger'),
     ],
-    off: [offProduct('04927103', 'Cocacola zero sugar', coca, { nutriments: liveZero() })],
+    off: ['Cocacola zero sugar', 'Coke'].map((name, i) =>
+      offProduct(`0492710${i}`, name, coca, { nutriments: liveZero() }),
+    ),
   };
   function liveZero() {
     const [kcal, ...rest] = ['energy-kcal', 'proteins', 'carbohydrates', 'fat'];
@@ -2379,8 +2381,39 @@ describe('FOOD-RANK-BE: a drink with its calories stands before one of 0', () =>
     );
   });
 
+  it('a nickname is the brand and not its maker, and the match with the brand counts', async () => {
+    const diets = [
+      drink(4, 'DIET COLA', `DIET COKE PLUS, ${maker}`, 0, 355),
+      drink(5, 'DIET COLA', `DIET COKE, ${maker}`, 0, 355),
+    ];
+    const words = [...vocabulary, { name: 'Drink, diet', brand_or_restaurant: null }];
+    expect(ids(await search(setup({ list: diets, vocabulary: words }), 'diet coke'))[0]).toBe(
+      'usda_5',
+    );
+    const list = [drink(3, 'ORANGE', `FANTA, ${maker}`, 42, 355), cokes[5]];
+    expect(ids(await search(setup({ list, vocabulary }), 'coke'))).toEqual([
+      'usda_1627836',
+      'usda_3',
+    ]);
+    const plain = [
+      drink(6, 'Original Coca-Cola', coca, 39, 355),
+      drink(7, 'Coca-Cola Can, 12 fl oz', coca, 39, 355),
+    ];
+    expect(ids(await search(setup({ list: plain, vocabulary }), 'coke'))[0]).toBe('usda_7');
+    const off = [
+      offProduct('8', 'Coca-Cola Lime', coca),
+      offProduct('9', 'Coca-Cola Classic Bottle', coca),
+      offProduct('10', 'Coke', coca, { nutriments: liveZero() }),
+    ];
+    expect(ids(await search(setup({ usda: 'refused', off, vocabulary }), 'coke'))[0]).toBe('off_9');
+  });
+
   it("the member's own food of 0 kcal keeps its place", async () => {
-    const mine = storedRow('mine', 'Coke', null, { ...zero, created_by_user_id: VIEWER });
+    const mine = storedRow('mine', 'Coca-Cola', coca, {
+      ...zero,
+      serving_description: '1 can',
+      created_by_user_id: VIEWER,
+    });
     const s = setup({ list: cokes, vocabulary, own: [mine] });
     expect(ids(await search(s, 'coke'))[0]).toBe('mine');
   });
