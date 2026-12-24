@@ -164,11 +164,7 @@ export class PackagePushService {
     await this.requireContent(packageId, contentId);
 
     // (3) Resolve audience → purchases.
-    const purchases = await this.resolveAudience(
-      packageId,
-      opts.audience,
-      opts.cohortPurchaseIds,
-    );
+    const purchases = await this.resolveAudience(packageId, opts.audience, opts.cohortPurchaseIds);
     const purchaseIds = purchases.map((p) => p.id);
 
     // Existing drops for the (purchase, content) pair across all push_seq.
@@ -215,19 +211,15 @@ export class PackagePushService {
 
     // (2) Server-side past-date guard (#2/#6). The coach's chosen fire_at is
     // used DIRECTLY as the drop's fire_at — we do NOT double-normalise it
-    // through the cadence-derived timing. We only reject a date before the
-    // start of today (defense-in-depth behind the disabled mobile picker).
+    // through the cadence-derived timing. We only reject a date before today
+    // (defense-in-depth behind the disabled mobile picker).
+    // PACKAGE-PIECES-KEPT-BE: today is the coach's day, and a day is named by its
+    // midnight where the coach is. The server's own midnight is UTC's: a coach in
+    // New York at 19:30 was refused. No time zone is known here, so a midnight up
+    // to 26 hours back counts as today: 25 for the longest day of the year, one
+    // for a slow phone. It goes out at the next tick.
     const now = new Date();
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      0,
-      0,
-      0,
-      0,
-    );
-    if (opts.fireAt.getTime() < startOfToday.getTime()) {
+    if (now.getTime() - opts.fireAt.getTime() > 26 * 3600 * 1000) {
       throw new BadRequestException({
         error: 'FIRE_AT_IN_PAST',
         message: 'fire_at must be today or later',
@@ -242,11 +234,8 @@ export class PackagePushService {
     // content) so the same key for a DIFFERENT content stays independent.
     // A key-less call (e.g. internal/test) simply runs the op once.
     const routeKey = `package-push:${packageId}:${contentId}`;
-    return this.claimAndRun<PushResult>(
-      coachUserId,
-      routeKey,
-      idempotencyKey,
-      () => this.runPush(coachUserId, packageId, contentId, content, opts, now),
+    return this.claimAndRun<PushResult>(coachUserId, routeKey, idempotencyKey, () =>
+      this.runPush(coachUserId, packageId, contentId, content, opts, now),
     );
   }
 
@@ -272,11 +261,7 @@ export class PackagePushService {
   ): Promise<PushResult> {
     void coachUserId;
     // (3) Resolve audience → ClientPurchase rows.
-    const purchases = await this.resolveAudience(
-      packageId,
-      opts.audience,
-      opts.cohortPurchaseIds,
-    );
+    const purchases = await this.resolveAudience(packageId, opts.audience, opts.cohortPurchaseIds);
     if (purchases.length === 0) {
       return { scheduled: 0, skipped: 0 };
     }
@@ -317,9 +302,7 @@ export class PackagePushService {
           skipped += 1;
           continue;
         }
-        seedRows.push(
-          this.buildSeedRow(purchase.id, content, cadencePayload, opts, 0),
-        );
+        seedRows.push(this.buildSeedRow(purchase.id, content, cadencePayload, opts, 0));
       } else {
         // resend: only buyers whose LATEST drop for the pair is shipped
         // (G4). A buyer whose original is still pending is skipped — there's
@@ -329,15 +312,7 @@ export class PackagePushService {
           continue;
         }
         const maxSeq = drops.reduce((m, d) => Math.max(m, d.push_seq), 0);
-        seedRows.push(
-          this.buildSeedRow(
-            purchase.id,
-            content,
-            cadencePayload,
-            opts,
-            maxSeq + 1,
-          ),
-        );
+        seedRows.push(this.buildSeedRow(purchase.id, content, cadencePayload, opts, maxSeq + 1));
       }
     }
 
@@ -519,20 +494,16 @@ export class PackagePushService {
       });
       claimId = claim.id;
     } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
-        const existing =
-          await this.prisma.workoutBuilderIdempotencyKey.findUnique({
-            where: {
-              WorkoutBuilderIdempotencyKey_user_route_key_key: {
-                user_id: userId,
-                route_key: routeKey,
-                idempotency_key: idempotencyKey,
-              },
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const existing = await this.prisma.workoutBuilderIdempotencyKey.findUnique({
+          where: {
+            WorkoutBuilderIdempotencyKey_user_route_key_key: {
+              user_id: userId,
+              route_key: routeKey,
+              idempotency_key: idempotencyKey,
             },
-          });
+          },
+        });
         if (existing && existing.status === 'completed') {
           // Replay of a finished push → return the cached {scheduled,skipped}
           // WITHOUT re-running the mutation (no second push_seq).
@@ -708,9 +679,7 @@ export class PackagePushService {
         },
       });
     } catch (err) {
-      this.logger.warn(
-        `push: inline alert re-read failed: ${(err as Error).message}`,
-      );
+      this.logger.warn(`push: inline alert re-read failed: ${(err as Error).message}`);
       return;
     }
 
