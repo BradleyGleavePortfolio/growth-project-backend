@@ -677,7 +677,7 @@ function holdsEveryWord(
       );
     });
   };
-  const count = /^\d+$/.test(q[0] ?? '');
+  const count = /^\d+$/.test(q[0] ?? '') && !brands.storeWords.has(q[0]);
   const wanted = [...q.keys()].filter((i) => (i > 0 || !count) && counts(q[i], i));
   if (count && rows.some((r, n) => starts(q[0], written[n]) && holds(r, wanted))) wanted.push(0);
   return (item) => holds(item, wanted);
