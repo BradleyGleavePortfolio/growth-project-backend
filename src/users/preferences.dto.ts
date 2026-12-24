@@ -3,7 +3,13 @@
  * UX Psychology Report #4 — Preference-Controlled Personalization
  */
 
-export const HOME_MODULE_VALUES = ['hero', 'milestone', 'trustcues', 'secondary', 'community'] as const;
+export const HOME_MODULE_VALUES = [
+  'hero',
+  'milestone',
+  'trustcues',
+  'secondary',
+  'community',
+] as const;
 export type HomeModule = (typeof HOME_MODULE_VALUES)[number];
 
 export const NOTIFICATION_CADENCE_VALUES = ['daily', 'weekly', 'off'] as const;

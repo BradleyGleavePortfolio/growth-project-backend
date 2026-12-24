@@ -42,7 +42,7 @@ export class PreferencesService {
 
     if (patch.homeModules !== undefined && Array.isArray(patch.homeModules)) {
       // Keep only recognised module names
-      const valid = patch.homeModules.filter((m): m is typeof HOME_MODULE_VALUES[number] =>
+      const valid = patch.homeModules.filter((m): m is (typeof HOME_MODULE_VALUES)[number] =>
         (HOME_MODULE_VALUES as readonly string[]).includes(m),
       );
       if (valid.length > 0) merged.homeModules = valid;
@@ -62,10 +62,7 @@ export class PreferencesService {
       merged.motivationalTone = patch.motivationalTone;
     }
 
-    if (
-      patch.units !== undefined &&
-      (UNITS_VALUES as readonly string[]).includes(patch.units)
-    ) {
+    if (patch.units !== undefined && (UNITS_VALUES as readonly string[]).includes(patch.units)) {
       merged.units = patch.units;
     }
 
@@ -108,15 +105,14 @@ export class PreferencesService {
     first_day_of_week: number;
   }): UserPreferencesDto {
     return {
-      homeModules: (
-        row.home_modules.filter((m): m is typeof HOME_MODULE_VALUES[number] =>
+      homeModules:
+        row.home_modules.filter((m): m is (typeof HOME_MODULE_VALUES)[number] =>
           (HOME_MODULE_VALUES as readonly string[]).includes(m),
         ).length > 0
-          ? row.home_modules.filter((m): m is typeof HOME_MODULE_VALUES[number] =>
+          ? row.home_modules.filter((m): m is (typeof HOME_MODULE_VALUES)[number] =>
               (HOME_MODULE_VALUES as readonly string[]).includes(m),
             )
-          : DEFAULT_PREFERENCES.homeModules
-      ),
+          : DEFAULT_PREFERENCES.homeModules,
       notificationCadence: (NOTIFICATION_CADENCE_VALUES as readonly string[]).includes(
         row.notification_cadence,
       )
