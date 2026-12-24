@@ -348,7 +348,8 @@ describe('5. cancel this session and all that follow', () => {
     // One of the row was moved off its Monday; one of Jordan's own stands there at the same hour.
     Object.assign(stored('m8'), { start_at: nine(51), end_at: plus(nine(51), 60) });
     add('own', nine(49));
-    Object.assign(stored('m7'), { calendar_event_id: 'event', video_meeting_id: 'room' });
+    const copies = { calendar_event_id: 'event', video_meeting_id: 'room', video_provider: 'zoom' };
+    Object.assign(stored('m7'), copies);
     const r = await cancel('sam', 'm5', { ...following, expected_start_at: iso(nine(28)) });
     expect([r.status, r.body]).toMatchObject([
       200,
