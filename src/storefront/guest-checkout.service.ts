@@ -160,7 +160,7 @@ class GuestTrialRefusedError extends Error {
 // the row moves to `conversion_failed_terminal`, and a payment raises one
 // money alert (paid-no-account-alert.ts). The cap exists to bound how long a
 // stuck row can churn through Supabase / DB before a human looks at it.
-export const RECONCILIATION_MAX_ATTEMPTS = 5;
+export const RECONCILIATION_MAX_ATTEMPTS = 6;
 
 // Used by BillingService to detect a guest-checkout PaymentIntent without
 // pulling GuestCheckoutService into its constructor. The same key is
