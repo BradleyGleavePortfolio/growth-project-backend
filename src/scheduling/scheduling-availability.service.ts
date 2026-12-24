@@ -25,16 +25,11 @@ export class SchedulingAvailabilityService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async listMyAvailabilityOverrides(
-    actor: ActorContext,
-    args: { from?: string; to?: string },
-  ) {
+  async listMyAvailabilityOverrides(actor: ActorContext, args: { from?: string; to?: string }) {
     // Only coaches and owners list their own overrides. A student has
     // no business reading override notes (note may be private).
     if (actor.role !== 'coach' && actor.role !== 'owner') {
-      throw new ForbiddenException(
-        'Only coaches may list their availability overrides',
-      );
+      throw new ForbiddenException('Only coaches may list their availability overrides');
     }
     const where: Prisma.CoachAvailabilityOverrideWhereInput = {
       coach_id: actor.id,
@@ -50,14 +45,9 @@ export class SchedulingAvailabilityService {
     });
   }
 
-  async createAvailabilityOverride(
-    actor: ActorContext,
-    dto: CreateAvailabilityOverrideDto,
-  ) {
+  async createAvailabilityOverride(actor: ActorContext, dto: CreateAvailabilityOverrideDto) {
     if (actor.role !== 'coach' && actor.role !== 'owner') {
-      throw new ForbiddenException(
-        'Only coaches may create availability overrides',
-      );
+      throw new ForbiddenException('Only coaches may create availability overrides');
     }
     let validated: { minutes: { start: number | null; end: number | null } };
     try {
@@ -94,9 +84,7 @@ export class SchedulingAvailabilityService {
     });
     if (!existing) throw new NotFoundException('Override not found');
     if (actor.role !== 'owner' && existing.coach_id !== actor.id) {
-      throw new ForbiddenException(
-        'You can only update your own availability overrides',
-      );
+      throw new ForbiddenException('You can only update your own availability overrides');
     }
     const mergedKind = dto.kind ?? (existing.kind as 'holiday' | 'block' | 'extra');
     const hasStart = dto.start_time !== undefined;
@@ -135,9 +123,7 @@ export class SchedulingAvailabilityService {
     });
     if (!existing) throw new NotFoundException('Override not found');
     if (actor.role !== 'owner' && existing.coach_id !== actor.id) {
-      throw new ForbiddenException(
-        'You can only delete your own availability overrides',
-      );
+      throw new ForbiddenException('You can only delete your own availability overrides');
     }
     await this.prisma.coachAvailabilityOverride.delete({ where: { id } });
     return { ok: true };

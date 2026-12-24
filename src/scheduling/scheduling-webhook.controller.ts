@@ -82,9 +82,7 @@ export class SchedulingWebhookController {
       const provided = req.headers['x-webhook-secret'];
       if (provided !== secret) throw new ForbiddenException('Invalid webhook secret');
     }
-    this.logger.debug(
-      `zoom webhook stub received payload (no-op): ${payloadShape(body)}`,
-    );
+    this.logger.debug(`zoom webhook stub received payload (no-op): ${payloadShape(body)}`);
     return { ok: true, handler: 'stub' };
   }
 }

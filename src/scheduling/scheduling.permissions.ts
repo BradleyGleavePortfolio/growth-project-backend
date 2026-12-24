@@ -55,14 +55,10 @@ export function assertCanRequestSession(
   // sessions directly via the coach-side path. Block here so the
   // request-flow does not pollute the audit log with self-bookings.
   if (user.role === 'coach') {
-    throw new ForbiddenException(
-      'Coaches book sessions directly; the request flow is client-only',
-    );
+    throw new ForbiddenException('Coaches book sessions directly; the request flow is client-only');
   }
   if (user.role === 'student' && user.coach_id === coachId) return;
-  throw new ForbiddenException(
-    'You can only request sessions with your assigned coach',
-  );
+  throw new ForbiddenException('You can only request sessions with your assigned coach');
 }
 
 export function assertCanApproveOrDecline(
@@ -108,9 +104,7 @@ export function assertCanCompleteOrNoShow(
 ): void {
   if (user.role === 'owner') return;
   if (user.role === 'coach' && target.coach_id === user.id) return;
-  throw new ForbiddenException(
-    'Only the coach can mark a session complete or no-show',
-  );
+  throw new ForbiddenException('Only the coach can mark a session complete or no-show');
 }
 
 export function assertCanManageAvailability(

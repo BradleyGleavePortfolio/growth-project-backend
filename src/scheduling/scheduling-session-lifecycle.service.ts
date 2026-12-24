@@ -1499,7 +1499,10 @@ export function parseInterval(startIso: string, endIso: string): { start: Date; 
 
 // Checked before the lock: the loosest rules any coach can set (5 minutes,
 // 365 days). The coach's own rules are checked again inside the lock.
-const OUTER_BOOKING_BOUNDS: Pick<BookingOptions, 'min_notice_minutes' | 'booking_window_days'> = {
+export const OUTER_BOOKING_BOUNDS: Pick<
+  BookingOptions,
+  'min_notice_minutes' | 'booking_window_days'
+> = {
   min_notice_minutes: MIN_BOOKING_LEAD_MINUTES,
   booking_window_days: BOOKING_OPTION_LIMITS.booking_window_days.max,
 };
