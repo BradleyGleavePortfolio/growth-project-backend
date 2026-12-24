@@ -600,7 +600,10 @@ describe('C03 — auth flows report invite_attached / invite_attach_error', () =
       coach_id: 'coach-a',
       already_attached: true,
     });
-    expect(await helper('appleAuth', 'u-1', 'GP-COACHA')).toEqual({ invite_attached: true });
+    expect(await helper('appleAuth', 'u-1', 'GP-COACHA')).toEqual({
+      invite_attached: true,
+      already_attached: true,
+    });
   });
 });
 
