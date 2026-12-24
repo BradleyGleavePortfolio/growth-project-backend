@@ -317,9 +317,10 @@ async function seed(state: State): Promise<void> {
     'WorkoutPlan',
     'ClientWorkoutAssignment',
   ].map((m) => world.table(m)[0]);
+  const copyOf = { ...program, weeks: 8 }; // 8 weeks from its first day, so it runs now
   world
     .table('WorkoutProgram')
-    .push({ ...program, id: COPY, is_template: false, cloned_from_id: ROW, delivery_key: null });
+    .push({ ...copyOf, id: COPY, is_template: false, cloned_from_id: ROW, delivery_key: null });
   world
     .table('WorkoutPlan')
     .push({ ...plan, id: COPY, program_id: COPY, coach_id: program.coach_id });
@@ -327,6 +328,8 @@ async function seed(state: State): Promise<void> {
   Object.assign(program, { client_id: null, coach_id: OLD, owner_user_id: OLD });
   // HIST-2b: the generic session is past; this one, a week out with the old coach, is what a move cancels.
   const [session] = world.table('CoachingSession');
+  // One more is past and was held.
+  world.table('CoachingSession').push({ ...session, id: uuid(10), status: 'completed' });
   const soon = SEED_DATE.getTime() + 8 * 86_400_000;
   world.table('CoachingSession').push({
     ...session,
@@ -429,7 +432,8 @@ const normal = (t: string) =>
     .split(NEW)
     .join('C')
     .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z|gen-\d+|"request_id":"\w+"|\bTGP-[A-Z0-9]{7}\b/g, '_')
-    .replace(/"s:CoachingSession\.coach_notes_md"/g, 'null');
+    .replace(/"s:CoachingSession\.coach_notes_md"/g, 'null')
+    .replace(/"(set_by|with)":"(you|team|earlier)"|"(with_you)":\d+/g, '"$1$3":_');
 const listed = (rule: Rule) =>
   new Set([...KNOWN_GAPS, ...EXEMPT].filter((g) => g.rule === rule).map((g) => g.key));
 const unexpected = (rule: Rule, keys: string[]) => keys.filter((k) => !listed(rule).has(k));

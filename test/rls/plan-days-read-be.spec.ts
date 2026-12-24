@@ -408,7 +408,7 @@ const shown = (order: number, id: string, over: object = {}) =>
     );
   });
 
-  it('a client is sent a day byte for byte as before, and never a word of the new column', async () => {
+  it('a client is sent a day byte for byte as before and what a coach changed, never a word of the column', async () => {
     const [A, plan, id, copy] = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
     const at = new Date('2026-10-01T00:00:00Z');
     await person(K, LA, A);
@@ -426,11 +426,12 @@ const shown = (order: number, id: string, over: object = {}) =>
       expect(list).toBe(`{"items":[${one}],"nextCursor":null}`);
       return one.replaceAll(K, 'K');
     };
-    expect(await sent()).toBe(CLIENT_DAY);
+    const told = (changes: string) => CLIENT_DAY.replace(/}$/, `,"coach_changes":${changes}}`);
+    expect(await sent()).toBe(told('null'));
     const version = { change_id: 'c', by: K, at: '', rows: exercises_json, note: 'SECRET' };
     const versions = [{ ...version, note_by: K }];
     expect(await store(id, edits(exercises_json, { versions, note_by: K }))).toBe(1);
-    expect(await sent()).toBe(CLIENT_DAY);
+    expect(await sent()).toBe(told('{"by":null,"note_by":"K","rows":[],"removed":[]}'));
   });
 
   it('the migration adds one empty column, goes back and comes again; no row rule changes and no row is lost', async () => {
