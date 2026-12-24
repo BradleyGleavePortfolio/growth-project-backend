@@ -1,0 +1,5 @@
+test/product-rules/product-rules.contract.spec.ts
+test/plan-day-edits.spec.ts
+test/k1-week.spec.ts
+test/client-guidelines-read.spec.ts
+test/workout-builder.service.spec.ts
