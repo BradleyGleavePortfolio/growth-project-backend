@@ -283,7 +283,6 @@ async function openWebPayments(
       OR: theirs,
       status: { in: OPEN_WEB },
       stripe_subscription_id: null,
-      stripe_payment_intent_id: { startsWith: 'pi_' },
       created_at: { lt: recordedAt },
       expires_at: { gt: new Date() },
     },

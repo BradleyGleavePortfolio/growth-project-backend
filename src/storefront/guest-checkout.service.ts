@@ -2785,7 +2785,7 @@ ${lines}</body></html>`,
         // FR-1199 (LS-1199 B1): a web trial ending here gets TW-F1.
         if (moved.count > 0) void this.sendOutcomeMail(checkoutId, { opening: true });
         // PAID-NO-ACCOUNT-BE: nothing tries again from here. A web trial took no money.
-        if (moved.count > 0 && !closeTrial) {
+        if (moved.count > 0) {
           const { prisma, logger } = this;
           await reportPaidNoAccount({ prisma, logger }, checkoutId, lastError);
         }

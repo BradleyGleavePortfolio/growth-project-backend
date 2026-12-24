@@ -15,8 +15,6 @@ const PAID_NO_ACCOUNT_MARKER = 'web_paid_no_account';
 /** What did not answer, by the first part of last_error. The text itself never leaves the server. */
 const STOPPED_AT: ReadonlyMap<string, string> = new Map([
   ['supabase', 'login_service'],
-  ['dest_account', 'coach_account'],
-  ['db', 'database'],
 ]);
 
 /** Never throws: an alert that fails changes nothing for the buyer. */
@@ -37,7 +35,7 @@ export async function reportPaidNoAccount(
       tags: { code: PAID_NO_ACCOUNT_CODE },
       extra: {
         web_checkout_id: webCheckoutId,
-        stopped_at: STOPPED_AT.get(lastError.split(':')[0]) ?? 'unknown',
+        stopped_at: STOPPED_AT.get(lastError.split(':')[0]),
         runbook: MONEY_ALERTS_RUNBOOK,
       },
     });
