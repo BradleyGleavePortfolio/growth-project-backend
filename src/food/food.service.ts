@@ -17,6 +17,7 @@ import {
   storedFromList,
   withBarcode,
   zeroCanBeTrue,
+  zeroTyped,
 } from './food-brand-list';
 import { volumeWeightsFor } from './food-density';
 import { parseFoodQuery } from './food-query-parser';
@@ -473,6 +474,7 @@ function rankFoodResults(
   // other products with that name and brand (another barcode or USDA id) stay, as R5 keeps them.
   const sourceOfName = new Map<string, string>();
   for (const item of items) {
+    if (fromList.has(item.id) && isZero(item) && countsThePack(typed, item)) continue;
     const key = identityOf(item);
     const kept = byIdentity.get(key);
     if (kept) {
@@ -644,7 +646,8 @@ function rankFoodResults(
         plainest: more || nickname,
       })
     : scored;
-  return ranked.slice(0, limit).map((s) => s.item);
+  const inOrder = zeroTyped(typed) ? ranked : zeroBehind(ranked, own, !more && !nickname);
+  return inOrder.slice(0, limit).map((s) => s.item);
 }
 
 /**
@@ -654,6 +657,48 @@ function rankFoodResults(
 const byPlainness = (a: Scored, b: Scored) =>
   a.names - b.names || a.extra - b.extra || byPortion(a, b);
 const byPortion = (a: Scored, b: Scored) => Number(hasPortion(b.item)) - Number(hasPortion(a.item));
+
+const isZero = (item: FoodResult) => Number(item.calories) === 0;
+/** So many calories in 100 g are as good as none: a public row of Dasani water has 5. */
+const NO_KCAL = 5;
+/**
+ * FOOD-RANK-BE: a packaged food of 0 kcal stands behind every row that holds all that is typed and has calories ("coke": a
+ * Coke before Coke Zero). Not when a typed word says that it can be 0 (zeroTyped); the member's own foods are theirs. A
+ * food of the typed brand gives way to that brand's foods only, and when the brand is all that is typed (`brandAlone`) its
+ * plain food stays ("bubly" before "Bubly burst"). None gives way to a packaged row that names no brand: "dasani" has a
+ * public one of 200 kcal.
+ */
+function zeroBehind(ranked: Scored[], own: ReadonlySet<string>, brandAlone: boolean): Scored[] {
+  const place = ranked.map((zero, i) => {
+    const stays =
+      zero.tier > 0 ||
+      !isZero(zero.item) ||
+      own.has(zero.item.id) ||
+      (brandAlone && zero.inBrand > 0 && zero.extra === 0);
+    if (stays) return [i, 0, i];
+    const ahead = (s: Scored) =>
+      s.holdsAll &&
+      Number(s.item.calories) > NO_KCAL &&
+      s.inBrand >= zero.inBrand &&
+      (s.tier > 0 || !!s.item.brand_or_restaurant);
+    return [ranked.reduce((at, s, n) => (n > at && ahead(s) ? n : at), i), 1, i];
+  });
+  return place
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
+    .map(([, , i]) => ranked[i]);
+}
+
+/** The text about a pack: "6 Pack", "6-16.9 Fl Oz", "1 L BOTTLE". */
+const PACK_TEXT =
+  /\b\d+(?:[-.x\s]+\d+)*[-\s]*(?:pack|pk|ct|count|l|liter|litre|ml|fl|oz|ounce|can|bottle)s?\b/gi;
+/** FOOD-RANK-BE: a count typed in front ("6 grapes") that a row holds only in the text about its pack. */
+function countsThePack(typed: string, item: FoodResult): boolean {
+  const count = /^\s*(\d+)\s/.exec(typed)?.[1];
+  if (!count || zeroTyped(typed)) return false;
+  const text = `${item.name} ${item.brand_or_restaurant ?? ''}`;
+  const holds = (t: string) => foodWords(t).includes(count);
+  return holds(text) && !holds(text.replace(PACK_TEXT, ' '));
+}
 
 /** Words that name no other food of a brand: the plain one, the trade's words, and the text about a pack. */
 const PLAIN_WORDS: ReadonlySet<string> = new Set(
