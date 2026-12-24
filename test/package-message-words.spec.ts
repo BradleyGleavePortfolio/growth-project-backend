@@ -197,4 +197,12 @@ describe('sending a message', () => {
     const all = await Promise.all(names.map((name) => sent(text, name)));
     expect(all).toEqual(names.map(() => [reads]));
   });
+
+  it('14: a long row of brackets, dots or spaces does not hold up a purchase', async () => {
+    const began = Date.now();
+    for (const mark of ['{', '.', ' ']) {
+      expect((await sent(`a${mark.repeat(100_000)}b {name}`, null))[0]).not.toContain('first_name');
+    }
+    expect(Date.now() - began).toBeLessThan(2000);
+  });
 });

@@ -4,8 +4,8 @@ import { BadRequestException } from '@nestjs/common';
 import { realNameOrEmpty } from '../common/person-name';
 import { firstNameOf } from '../engagement/welcome-template';
 
-/** {any word}, {{any word}} or [any word]. */
-const BRACKETS = /\{+([^{}]*)\}+|\[([^[\]{}]*)\]/g;
+/** {any word}, {{any word}} or [any word]. The look behind keeps a long row of brackets quick to read. */
+const BRACKETS = /(?<!\{)\{+([^{}]*)\}+|\[([^[\]{}]*)\]/g;
 const KEPT = '{first_name}';
 /** The ways a coach writes it, in any letter case, with a space, a line, a dash or nothing between the words. */
 const FIRST_NAME = new Set(['firstname', 'name', 'clientname', 'clientfirstname']);
@@ -57,11 +57,11 @@ function withoutName(text: string): string {
     .replace(/\b(hi|hey|hello|good morning)( +)\{first_name\}/gi, '$1$2there')
     .replace(/, *\{first_name\}/g, '')
     .replace(
-      /((?:^|[.!?\n])[^\p{L}\p{N}{]*)\{first_name\}[\s,.!?:;\u2013\u2014-]*([^\p{L}\p{N}{]*)(\p{L}?)/gu,
+      /((?:^|[.!?\n])[^\p{L}\p{N}{.!?\n]*)\{first_name\}[\s,.!?:;\u2013\u2014-]*([^\p{L}\p{N}{]*)(\p{L}?)/gu,
       (_all, before: string, between: string, next: string) =>
         before + between + next.toUpperCase(),
     )
     .replace(/([^\p{L}\p{N}\s] *)\{first_name\},? */gu, '$1')
-    .replace(/ *\{first_name\}/g, '');
+    .replace(/(?<! ) *\{first_name\}/g, '');
   return /\p{L}/u.test(bare) ? bare : text.replaceAll(KEPT, 'there');
 }
