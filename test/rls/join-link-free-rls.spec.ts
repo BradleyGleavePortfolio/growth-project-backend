@@ -190,16 +190,12 @@ if (!DB_URL && process.env.CI === 'true') {
     expect(await written(friend)).toEqual(before);
   });
 
-  it('Kim puts the free one away, then sells a free first week: the friend is still simply in', async () => {
-    const auto = await prisma.coachPackage.findFirstOrThrow({
-      where: { coach_id: KIM, name: 'Getting started' },
-    });
-    await packages.archive(KIM, auto.id);
-    expect(await reads(friend)).toBe(`already in: ${FREE}`);
+  it('Kim stops both and offers a free first week: that is the default, the friend is still simply in', async () => {
     for (const p of [monthly, once]) await packages.archive(KIM, p.id);
+    expect(await reads(await newClient('between'))).toBe(`just in: ${FREE}`); // nothing else to join
     await sell(KIM, { name: 'First week', amount_cents: 0 });
     const before = await written(friend);
-    expect(await reads(friend)).toBe(`already in: ${FREE}`);
+    expect(await enter(friend)).toEqual(again);
     expect(await written(friend)).toEqual(before);
     expect(await reads(await newClient('third'))).toBe('just in: First week $0');
   });
