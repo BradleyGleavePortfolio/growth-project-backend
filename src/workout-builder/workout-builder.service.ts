@@ -730,7 +730,7 @@ export class WorkoutBuilderService {
         throw err;
       }
       const open = await tx.clientWorkoutAssignment.findFirst({
-        where: { workout_plan_id: planId, client_id, completed_at: null, scheduled_for: that_day },
+        where: { workout_plan_id: planId, client_id, scheduled_for: that_day },
         select: { id: true },
       });
       if (open) return { status: 'already_assigned', assignment_id: open.id };
