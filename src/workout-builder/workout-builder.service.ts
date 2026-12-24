@@ -60,6 +60,7 @@ import {
   alternativesOf,
   type AssignmentExerciseRow,
   parseAssignmentRows,
+  planMetaJson,
   unitOf,
 } from './plan-exercise-fields';
 import { nameForClient } from './program-name';
@@ -104,22 +105,31 @@ export interface Paginated<T> {
 // legacy plan archive route and the library grid writes serialise per program.
 const LOCK_NS_PROGRAM_GRID = 0x4d574247;
 
-/** Plan-level metadata snapshot stored with each revision (same fields the clone paths write). */
-function planMetaJson(plan: {
-  name: string;
-  type: string;
-  duration_estimate_minutes: number | null;
-  week_index?: number | null;
-  day_index?: number | null;
-}): Prisma.InputJsonValue {
-  return {
-    name: plan.name,
-    type: plan.type,
-    duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
-    week_index: plan.week_index ?? null,
-    day_index: plan.day_index ?? null,
-  };
-}
+/** What a client's day takes from the workout it is made of: the frozen copy (§3.3) and the coach's note. */
+const PLAN_OF_A_DAY = {
+  id: true,
+  name: true,
+  type: true,
+  version: true,
+  day_note: true,
+  exercises: {
+    where: { archived_at: null },
+    orderBy: { order: 'asc' },
+    select: {
+      exercise_external_id: true,
+      order: true,
+      sets: true,
+      reps_or_duration_seconds: true,
+      weight_lbs: true,
+      rest_seconds: true,
+      superset_group_id: true,
+      notes: true,
+      alternative_external_ids: true,
+      unit: true,
+    },
+  },
+} satisfies Prisma.WorkoutPlanSelect;
+type PlanOfADay = Prisma.WorkoutPlanGetPayload<{ select: typeof PLAN_OF_A_DAY }>;
 
 @Injectable()
 export class WorkoutBuilderService {
@@ -704,6 +714,7 @@ export class WorkoutBuilderService {
     planId: string,
     dto: CreateAssignmentDto,
   ) {
+    const plan = await this.readPlanOfADay(tx, planId);
     const assignment = await tx.clientWorkoutAssignment.create({
       data: {
         workout_plan_id: planId,
@@ -711,9 +722,10 @@ export class WorkoutBuilderService {
         assigned_by_coach_id: coachId,
         scheduled_for: new Date(dto.scheduled_for),
         scheduled_time: dto.scheduled_time ?? null,
+        ...(plan.day_note ? { client_note: plan.day_note } : {}),
       },
     });
-    await this.writeAssignmentSnapshot(tx, assignment.id, planId);
+    await this.writeAssignmentSnapshot(tx, assignment.id, plan);
     return assignment;
   }
 
@@ -837,6 +849,7 @@ export class WorkoutBuilderService {
         snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
+          omit: { day_note: true },
           include: {
             exercises: {
               where: { archived_at: null },
@@ -872,6 +885,7 @@ export class WorkoutBuilderService {
         snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
+          omit: { day_note: true },
           include: {
             exercises: {
               where: { archived_at: null },
@@ -1286,6 +1300,7 @@ export class WorkoutBuilderService {
           name: src.name,
           type: src.type,
           duration_estimate_minutes: src.duration_estimate_minutes,
+          day_note: src.day_note,
           program_id: newProgramId,
           week_index: src.week_index,
           day_index: src.day_index,
@@ -1320,13 +1335,7 @@ export class WorkoutBuilderService {
           workout_plan_id: newPlan.id,
           revision_index: 0,
           exercises_json: this.serialiseExerciseRows(rows),
-          plan_meta_json: {
-            name: newPlan.name,
-            type: newPlan.type,
-            duration_estimate_minutes: newPlan.duration_estimate_minutes ?? null,
-            week_index: newPlan.week_index ?? null,
-            day_index: newPlan.day_index ?? null,
-          } as unknown as Prisma.InputJsonValue,
+          plan_meta_json: planMetaJson(newPlan),
           author_id: opts.actingUserId,
           author_kind: opts.authorKind,
           cause: opts.cause,
@@ -1806,6 +1815,9 @@ export class WorkoutBuilderService {
       // Offset = full weeks (7 days each) + day-of-week within the week.
       const offsetDays = (plan.week_index ?? 0) * 7 + (plan.day_index ?? 0);
       const scheduledFor = new Date(startDate.getTime() + offsetDays * DAY_MS);
+      const source = await this.readPlanOfADay(tx, plan.id);
+      // The text the caller brings (the AI week note) goes before the workout's own.
+      const client_note = plan.client_note || source.day_note;
       const assignment = await tx.clientWorkoutAssignment.create({
         data: {
           workout_plan_id: plan.id,
@@ -1813,10 +1825,10 @@ export class WorkoutBuilderService {
           assigned_by_coach_id: coachId,
           scheduled_for: scheduledFor,
           scheduled_time: scheduledTime,
-          ...(plan.client_note ? { client_note: plan.client_note } : {}),
+          ...(client_note ? { client_note } : {}),
         },
       });
-      await this.writeAssignmentSnapshot(tx, assignment.id, plan.id);
+      await this.writeAssignmentSnapshot(tx, assignment.id, source);
       out.push({ id: assignment.id });
     }
     return out;
@@ -2060,9 +2072,23 @@ export class WorkoutBuilderService {
   }
 
   /**
-   * Take an immutable point-in-time snapshot of `planId` and attach it to
-   * `assignmentId`, inside the caller's transaction (`tx`). Reads the plan +
-   * its live (non-archived) exercise rows and writes one
+   * BUILDER-NOTE-BE: a workout as a client's day takes it. A new day reads it
+   * before it is written, for the coach's note, and hands it on to
+   * writeAssignmentSnapshot, so the workout is still read once per day.
+   */
+  private async readPlanOfADay(tx: Prisma.TransactionClient, planId: string): Promise<PlanOfADay> {
+    const plan = await tx.workoutPlan.findUnique({
+      where: { id: planId },
+      select: PLAN_OF_A_DAY,
+    });
+    if (!plan) throw new NotFoundException('Workout plan not found');
+    return plan;
+  }
+
+  /**
+   * Take an immutable point-in-time snapshot of a plan and attach it to
+   * `assignmentId`, inside the caller's transaction (`tx`). Takes the plan +
+   * its live (non-archived) exercise rows, or reads them by its id, and writes one
    * ClientWorkoutAssignmentSnapshot row. Idempotent at the schema layer via
    * the @unique(assignment_id): a second call for the same assignment is a
    * no-op (we upsert-by-skip). See spec §3.3. `kept`: of a day that was taken off.
@@ -2070,35 +2096,10 @@ export class WorkoutBuilderService {
   async writeAssignmentSnapshot(
     tx: Prisma.TransactionClient,
     assignmentId: string,
-    planId: string,
+    from: string | PlanOfADay,
     kept?: KeptExercises,
   ): Promise<void> {
-    const plan = await tx.workoutPlan.findUnique({
-      where: { id: planId },
-      select: {
-        id: true,
-        name: true,
-        type: true,
-        version: true,
-        exercises: {
-          where: { archived_at: null },
-          orderBy: { order: 'asc' },
-          select: {
-            exercise_external_id: true,
-            order: true,
-            sets: true,
-            reps_or_duration_seconds: true,
-            weight_lbs: true,
-            rest_seconds: true,
-            superset_group_id: true,
-            notes: true,
-            alternative_external_ids: true,
-            unit: true,
-          },
-        },
-      },
-    });
-    if (!plan) throw new NotFoundException('Workout plan not found');
+    const plan = typeof from === 'string' ? await this.readPlanOfADay(tx, from) : from;
     // @unique(assignment_id) means a re-emit would P2002; guard with a
     // pre-check so a retried fan-out (same assignment) is a clean no-op.
     const existing = await tx.clientWorkoutAssignmentSnapshot.findUnique({

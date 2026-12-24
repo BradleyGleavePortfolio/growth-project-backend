@@ -2802,6 +2802,7 @@ model WorkoutPlan {
   name                      String
   type                      WorkoutPlanType
   duration_estimate_minutes Int?
+  day_note                  String? // the coach's note to whoever gets the workout: a new day takes it as client_note
   created_at                DateTime        @default(now())
   updated_at                DateTime        @updatedAt
   archived_at               DateTime?
