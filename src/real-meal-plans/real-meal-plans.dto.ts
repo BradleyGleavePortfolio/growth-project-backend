@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -16,6 +17,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { IsSeveralClients } from '../common/give-to-several';
 import { IsTimeOfDay } from '../common/validators/time-of-day';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -140,9 +142,20 @@ export class AssignDailyPlanDto {
   @IsOptional() @IsISO8601() ends_on?: string;
 }
 
+const IsDay = () =>
+  applyDecorators(
+    IsISO8601({ strict: true }),
+    Matches(/^\d{4}-\d{2}-\d{2}$/, { message: '$property must be a date in the form YYYY-MM-DD' }),
+  );
+
+/** SEVERAL-CLIENTS-BE: one plan and its days for clients picked by hand. */
+export class AssignDailyPlanToSeveralDto {
+  @IsSeveralClients() client_ids!: string[];
+  @IsDay() starts_on!: string;
+  @IsOptional() @IsDay() ends_on?: string;
+}
+
 /** MEALPLAN-END: the client's last day on the plan. A day before it starts removes it. */
 export class EndDailyPlanAssignmentDto {
-  @IsISO8601({ strict: true })
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'ends_on must be a date in the form YYYY-MM-DD' })
-  ends_on!: string;
+  @IsDay() ends_on!: string;
 }
