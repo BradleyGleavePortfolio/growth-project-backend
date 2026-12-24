@@ -72,7 +72,7 @@ export type CoachCodeView = {
   grant_mode: InviteGrantMode;
   rotated_from: { id: string; code: string } | null;
   rotated_to: { id: string; code: string } | null;
-  /** A client on this code would be asked to pay the coach, who cannot sell yet. Absent: not read. */
+  /** The coach must finish Get paid before this code is shared (share-readiness.ts). Absent: not read. */
   share_needs_get_paid?: boolean;
 };
 
@@ -770,14 +770,10 @@ export class CoachCodeToolsService {
     return (await this.withShare(scope, [this.rowView(row, usage, packages, Date.now())]))[0];
   }
 
-  /** INVITE-GET-PAID-BE: the views with `share_needs_get_paid`, by the head coach's package and account. */
+  /** INVITE-GET-PAID-BE: the views with `share_needs_get_paid`, by the head coach's account. */
   private async withShare(scope: Scope, views: CoachCodeView[]): Promise<CoachCodeView[]> {
-    const picks = views.map((v) =>
-      v.status === 'active' || v.status === 'retiring'
-        ? { package_id: v.package?.id ?? null, grant_mode: v.grant_mode }
-        : null,
-    );
-    const needs = await shareNeedsGetPaid(this.prisma, this.connect, scope.tenantId, picks);
+    const takes = views.map((v) => v.status === 'active' || v.status === 'retiring');
+    const needs = await shareNeedsGetPaid(this.prisma, this.connect, scope.tenantId, takes);
     return views.map((v, i) => ({ ...v, share_needs_get_paid: needs[i] }));
   }
 
