@@ -57,7 +57,7 @@ depend on the visitor's platform (User-Agent; the response sets
 1. **iPhone** → main button **Get the app on the App Store**
    (`APP_STORE_URL`), then **Already have the app? Open it** →
    `tgp://join/<code>`.
-2. **Android** → main button **Open in The Growth Project** →
+2. **Android** → main button **Open in TGP Fitness** →
    `intent://join/<code>#Intent;scheme=tgp;package=<ANDROID_PACKAGE_NAME>;S.browser_fallback_url=<PLAY_STORE_URL>;end`
    (opens the installed app with the code filled in, otherwise Google Play),
    plus a Google Play link.

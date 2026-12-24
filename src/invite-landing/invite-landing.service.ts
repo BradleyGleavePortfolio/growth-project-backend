@@ -80,14 +80,14 @@ export class InviteLandingService {
         params.play_store_url,
       );
       actions = `
-    <a class="primary" href="${escapeHtml(intentUrl)}">Open in The Growth Project</a>
+    <a class="primary" href="${escapeHtml(intentUrl)}">Open in TGP Fitness</a>
     <p class="lead">Without the app, this opens Google Play. After installing, open this invite link again, or enter code ${codeInLead} when you create your account.</p>
     <div class="stores">
       <a href="${playStore}" rel="noopener">Google Play</a>
     </div>`;
     } else {
       actions = `
-    <p class="lead">Open this invite on your phone to join. Install The Growth Project, then enter code ${codeInLead} when you create your account.</p>
+    <p class="lead">Open this invite on your phone to join. Install TGP Fitness, then enter code ${codeInLead} when you create your account.</p>
     <div class="stores">
       <a href="${appStore}" rel="noopener">App Store</a>
       <a href="${playStore}" rel="noopener">Google Play</a>
