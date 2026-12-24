@@ -162,8 +162,10 @@ CODE-PACKAGES-FOLLOWUP-BE); any other error, and a throw on `join.package` itsel
 JOIN-LINK-FREE-BE: a client of this coach who enters the code again is never asked to pay for what is held. The
 answer is `already_attached: true`, `join.status: 'granted'` and the package held: a listed one first, else the
 oldest live one of this coach, also one the coach has archived, or a grant that waits for the agreement
-(`heldJoin`), and no grant, seat or ledger row is written. A free or prepaid package the coach picked for that code is still given, and a
-client who holds nothing gets the answer of a new join. Tests: `test/code-packages-pick-be.spec.ts`,
+(`heldJoin`). No seat and no ledger row is written and no second package is given; when the package held is the
+free one the code gives, the grant path answers with that same row. A free or prepaid package the coach picked for
+that code is still given. A client who holds nothing live, or only a plan that has ended and is no longer listed,
+reads the `join` of a new client. Tests: `test/code-packages-pick-be.spec.ts`,
 `test/rls/join-link-free-rls.spec.ts`.
 
 Tests: `test/invite-attach-idempotent-replay.spec.ts`,
