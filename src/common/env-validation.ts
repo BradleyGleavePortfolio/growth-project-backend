@@ -1252,9 +1252,10 @@ export const ENV_RULES: EnvRule[] = [
   {
     name: 'OWNER_ALERT_EMAIL',
     tier: 'feature',
-    default: 'unset → no money-check email; the inbox row and push are unchanged',
+    default:
+      'unset → no money-check email and none when a dispute is won; the inbox row and push are unchanged',
     reason:
-      "MONEY-EMAIL-BE (owner #203-E125) — the one address the daily money check (src/checkout/reconciliation-daily.cron.ts) emails its result to, counts only, once a day after its 11:00 UTC run; a day also counts as finished when the email provider accepts that email. One address (a bare address or 'Name <address>', as parseEmailSender in src/email/email-sender.ts reads it); anything else sends nothing and logs MONEY_DAILY_NO_EMAIL. The owner sets it himself as a Fly secret; it is never written in code, tests or records.",
+      "MONEY-EMAIL-BE (owner #203-E125) — the one address the daily money check (src/checkout/reconciliation-daily.cron.ts) emails its result to, counts only, once a day after its 11:00 UTC run; a day also counts as finished when the email provider accepts that email. One address (a bare address or 'Name <address>', as parseEmailSender in src/email/email-sender.ts reads it); anything else sends nothing and logs MONEY_DAILY_NO_EMAIL. It also gets one email for each dispute that a bank decides for a coach, with the coach, the amount and what is left to do (src/checkout/dispute-won-alert.service.ts; DISPUTE_WON_NO_EMAIL when no address is set). The owner sets it himself as a Fly secret; it is never written in code, tests or records.",
   },
   {
     name: 'SENDGRID_API_KEY',

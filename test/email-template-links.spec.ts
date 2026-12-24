@@ -59,6 +59,7 @@ const SENT: Record<string, Sent> = {
     links: [{ accept_url: `${ORIGIN}/join/GP-ABC123` }],
   },
   'coach-payout-adjustment': noLink('src/checkout/payout-notice.service.ts'),
+  'dispute-won': noLink('src/checkout/dispute-won-alert.service.ts'),
   'dunning-final': dunningV1,
   'dunning-v2-client': {
     sender: 'src/checkout/dunning-v2/dunning-v2.dispatcher.ts',

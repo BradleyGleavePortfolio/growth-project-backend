@@ -83,6 +83,8 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   'buyer-email-code': 'Your TGP Fitness code',
   // MONEY-EMAIL-BE — the daily money check passes its title ("Money check: clean" or "...: needs review").
   'money-check-daily': '{{#if subject}}{{subject}}{{else}}Money check{{/if}}',
+  // DISPUTE-WON-ALERT-BE: to the TGP owner (dispute-won-alert.service.ts).
+  'dispute-won': 'A dispute was won',
 };
 
 // MONEY-MAIL-128 (FW-MONEY-128 B-2) — payment and dunning emails come from a
