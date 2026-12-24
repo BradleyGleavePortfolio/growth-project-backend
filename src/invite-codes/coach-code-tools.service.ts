@@ -767,7 +767,7 @@ export class CoachCodeToolsService {
   private async viewOne(scope: Scope, row: InviteRow): Promise<CoachCodeView> {
     const usage = await this.usageByCode(scope);
     const packages = await this.packageNames([row.package_id]);
-    return (await this.withShare(scope, [this.rowView(row, usage, packages, Date.now())]))[0];
+    return this.rowView(row, usage, packages, Date.now());
   }
 
   /** INVITE-GET-PAID-BE: the views with `share_needs_get_paid`, by the head coach's account. */

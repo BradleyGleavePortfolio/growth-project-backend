@@ -154,7 +154,7 @@ export class InviteCodesController {
   private async linkAnswer(
     profile: Awaited<ReturnType<InviteCodesService['getOrCreateDefaultForCoach']>>,
   ) {
-    const [needsGetPaid] = await shareNeedsGetPaid(this.prisma, this.connect, profile.user_id, [
+    const [needsGetPaid] = await shareNeedsGetPaid(this.prisma, undefined, profile.user_id, [
       true, // the link always takes new clients
     ]);
     return {
