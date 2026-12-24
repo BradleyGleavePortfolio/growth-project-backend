@@ -1,0 +1,14 @@
+test/ls-1370-r2.spec.ts
+test/brand-portions-be.spec.ts
+test/brand-foods-file.spec.ts
+test/zz-fix-calories-too.spec.ts
+test/zz-fix-each-figure.spec.ts
+test/zz-m1-little-06.spec.ts
+test/zz-m2-little-01.spec.ts
+test/zz-m3-amount-2pc.spec.ts
+test/zz-m4-small-fl-only.spec.ts
+test/zz-m5-quantity-zero.spec.ts
+test/zz-m6-luck-2pc.spec.ts
+test/zz-m7-first-step-kcal.spec.ts
+test/zz-r2-fix-calories-too.spec.ts
+test/zz-r2-fix-each-figure.spec.ts
