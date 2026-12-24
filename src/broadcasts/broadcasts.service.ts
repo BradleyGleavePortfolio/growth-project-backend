@@ -520,15 +520,13 @@ export class BroadcastsService {
    * roster rule every coach money read uses. They are left out of the read.
    * SEVERAL-CLIENTS-BE: so is whoever was picked by hand and is not on the
    * reader's list now, for whatever reason (nothing is looked up about them).
-   * ALREADY-UNTIL-BE: two sets, so an exclusion is never judged by the rule for
-   * a pick, not even when another message of the page picks the same client.
    */
-  private async movedAway(scope: CoachScope, rows: BroadcastRow[]): Promise<Away> {
+  private async movedAway(scope: CoachScope, rows: BroadcastRow[]): Promise<Set<string>> {
     const ids = rows.flatMap((r) => excludedIds(r.segment));
-    const excluded = await movedAwayClientIds(this.prisma, scope.actorId, ids);
+    const away = await movedAwayClientIds(this.prisma, scope.actorId, ids);
     const listed = new Set(scope.clientIds);
-    const picked = rows.flatMap((r) => pickedIds(r.segment)).filter((id) => !listed.has(id));
-    return { excluded, picked: new Set(picked) };
+    for (const id of rows.flatMap((r) => pickedIds(r.segment))) if (!listed.has(id)) away.add(id);
+    return away;
   }
 
   /**
@@ -540,7 +538,7 @@ export class BroadcastsService {
   }
 
   /** No default set: each caller must say which moved-away ids to leave out. */
-  private present(row: BroadcastRow, away: Away) {
+  private present(row: BroadcastRow, away: ReadonlySet<string>) {
     return {
       id: row.id,
       status: row.status,
@@ -649,22 +647,15 @@ function pickedIds(segment: Prisma.JsonValue): string[] {
   });
 }
 
-/** Who a read leaves out: of the exclusions those who moved, of the picked those not on the list now. */
-interface Away {
-  excluded: ReadonlySet<string>;
-  picked: ReadonlySet<string>;
-}
-
 /**
- * The stored segment without the `away` clients. A rule whose picked have all left stays, with no ids:
- * without it the segment would mean every client.
+ * The stored segment without the `away` clients: not among the exclusions, not among the picked. A rule
+ * whose picked have all left stays, with no ids: without it the segment would mean every client.
  */
-function withoutMovedAway(segment: Prisma.JsonValue, away: Away): Prisma.JsonValue {
-  if (away.excluded.size + away.picked.size === 0) return segment;
-  return JSON.parse(JSON.stringify(segment), (key, v: Prisma.JsonValue) => {
-    const left = key === 'exclude_client_ids' ? away.excluded : away.picked;
-    return Array.isArray(v) ? v.filter((x) => typeof x !== 'string' || !left.has(x)) : v;
-  });
+function withoutMovedAway(segment: Prisma.JsonValue, away: ReadonlySet<string>): Prisma.JsonValue {
+  if (away.size === 0) return segment;
+  return JSON.parse(JSON.stringify(segment), (_key, v: Prisma.JsonValue) =>
+    Array.isArray(v) ? v.filter((x) => typeof x !== 'string' || !away.has(x)) : v,
+  );
 }
 
 function emptyStats(): DeliveryStats {
