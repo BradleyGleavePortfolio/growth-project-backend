@@ -242,7 +242,8 @@ export class DunningLockoutGuard implements CanActivate {
     if (isPrivacyOperationWhileLocked(req.method, path)) return true;
     if (isCoachThreadOperationWhileLocked(req.method, path)) return true;
     if (isBasicFunctionWhileLocked(this.isMarkedOpen(context), path)) return true;
-    if (isAgeConfirmationWhileLocked(req.method, path, (req as { body?: unknown }).body)) return true;
+    if (isAgeConfirmationWhileLocked(req.method, path, (req as { body?: unknown }).body))
+      return true;
     if (isOwnDeviceOperationWhileLocked(req.method, path)) return true;
 
     const userId = req.user?.id;
@@ -284,7 +285,9 @@ export class DunningLockoutGuard implements CanActivate {
     if (typeof context.getHandler === 'function') targets.push(context.getHandler());
     if (typeof context.getClass === 'function') targets.push(context.getClass());
     if (targets.length === 0) return false;
-    return this.reflector.getAllAndOverride<boolean>(OPEN_TO_COACHLESS_CLIENT_KEY, targets) === true;
+    return (
+      this.reflector.getAllAndOverride<boolean>(OPEN_TO_COACHLESS_CLIENT_KEY, targets) === true
+    );
   }
 
   /**
@@ -364,7 +367,11 @@ export function isCoachThreadOperationWhileLocked(
  * client the age gate refuses can make that one save, then meets this lock
  * as usual, with its payment recovery. Any other profile write stays locked.
  */
-export function isAgeConfirmationWhileLocked(method: string | undefined, path: string, body: unknown): boolean {
+export function isAgeConfirmationWhileLocked(
+  method: string | undefined,
+  path: string,
+  body: unknown,
+): boolean {
   if (!matchesOperation([['PUT', 'profile']], method, path)) return false;
   const keys = body && typeof body === 'object' ? Object.keys(body) : [];
   return keys.length === 1 && keys[0] === 'date_of_birth';

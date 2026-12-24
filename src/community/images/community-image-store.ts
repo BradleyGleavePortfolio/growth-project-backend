@@ -38,12 +38,19 @@ export const IMAGE_UPLOAD_TTL_SEC = 600;
 export const IMAGE_READ_TTL_SEC = 900;
 
 /** FEATURE_COMMUNITY_IMAGES: on only for the exact value "true" (default off). */
-export const communityImagesEnabled = (): boolean => process.env.FEATURE_COMMUNITY_IMAGES === 'true';
+export const communityImagesEnabled = (): boolean =>
+  process.env.FEATURE_COMMUNITY_IMAGES === 'true';
 
-const unavailable = () => new ServiceUnavailableException({ error: 'unavailable', code: 'community.image.storage_unavailable' });
+const unavailable = () =>
+  new ServiceUnavailableException({
+    error: 'unavailable',
+    code: 'community.image.storage_unavailable',
+  });
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const KEY_RE = new RegExp(`^([A-Za-z0-9-]{1,64})/(${UUID})-(\\d{13})-([0-9a-f]{16})-([0-9a-f]{32})(\\.sent)?\\.jpg$`);
+const KEY_RE = new RegExp(
+  `^([A-Za-z0-9-]{1,64})/(${UUID})-(\\d{13})-([0-9a-f]{16})-([0-9a-f]{32})(\\.sent)?\\.jpg$`,
+);
 const UPLOAD_LINK_FALLBACK_MS = 24 * 3600 * 1000;
 const SWEEP_MARGIN_MS = 5 * 60 * 1000;
 
@@ -66,11 +73,17 @@ export const imageErasureTargets = (sentKey: string): VoiceErasureTarget[] => [
 function sweepAfter(token: string | undefined, nowMs: number): Date {
   let exp = NaN;
   try {
-    exp = Number(JSON.parse(Buffer.from(String(token).split('.')[1] ?? '', 'base64url').toString('utf8')).exp) * 1000;
+    exp =
+      Number(
+        JSON.parse(Buffer.from(String(token).split('.')[1] ?? '', 'base64url').toString('utf8'))
+          .exp,
+      ) * 1000;
   } catch {
     // not a JWT: fall back to the long bound
   }
-  return new Date((Number.isFinite(exp) && exp > nowMs ? exp : nowMs + UPLOAD_LINK_FALLBACK_MS) + SWEEP_MARGIN_MS);
+  return new Date(
+    (Number.isFinite(exp) && exp > nowMs ? exp : nowMs + UPLOAD_LINK_FALLBACK_MS) + SWEEP_MARGIN_MS,
+  );
 }
 
 /**
@@ -79,17 +92,36 @@ function sweepAfter(token: string | undefined, nowMs: number): Date {
  */
 type KeyDomain = 'img1' | 'meal1';
 
-function macFor(secret: Buffer, owner: string, cohort: string, ts: string, nonce: string, domain: KeyDomain = 'img1'): string {
-  return createHmac('sha256', secret).update(`${domain}|${owner}|${cohort}|${ts}|${nonce}`).digest('hex').slice(0, 32);
+function macFor(
+  secret: Buffer,
+  owner: string,
+  cohort: string,
+  ts: string,
+  nonce: string,
+  domain: KeyDomain = 'img1',
+): string {
+  return createHmac('sha256', secret)
+    .update(`${domain}|${owner}|${cohort}|${ts}|${nonce}`)
+    .digest('hex')
+    .slice(0, 32);
 }
 
 /** Shape, owner and normalization only (sign, stat, erase); never proof the server minted it. */
 export function isImageStoreKey(key: string, ownerId?: string): boolean {
   const m = typeof key === 'string' ? KEY_RE.exec(key) : null;
-  return !!m && (ownerId === undefined || m[1] === ownerId) && normalizesToItself(COMMUNITY_IMAGES_BUCKET, key);
+  return (
+    !!m &&
+    (ownerId === undefined || m[1] === ownerId) &&
+    normalizesToItself(COMMUNITY_IMAGES_BUCKET, key)
+  );
 }
 
-export function mintImageKey(ownerId: string, cohortId: string, nowMs = Date.now(), domain: KeyDomain = 'img1'): string {
+export function mintImageKey(
+  ownerId: string,
+  cohortId: string,
+  nowMs = Date.now(),
+  domain: KeyDomain = 'img1',
+): string {
   const secret = voiceKeySecret();
   if (!secret) throw unavailable();
   const ts = String(nowMs).padStart(13, '0');
@@ -103,18 +135,34 @@ export function mintImageKey(ownerId: string, cohortId: string, nowMs = Date.now
 export const mintMealImageKey = (ownerId: string, nowMs = Date.now()): string =>
   mintImageKey(ownerId, randomUUID(), nowMs, 'meal1');
 
-function keyProof(key: string, ownerId: string, nowMs: number, domain: KeyDomain, cohortId?: string): boolean {
+function keyProof(
+  key: string,
+  ownerId: string,
+  nowMs: number,
+  domain: KeyDomain,
+  cohortId?: string,
+): boolean {
   const m = isImageStoreKey(key, ownerId) ? KEY_RE.exec(key) : null;
   const secret = voiceKeySecret();
   if (!m || !secret || (cohortId !== undefined && m[2] !== cohortId) || m[6]) return false;
   const want = Buffer.from(macFor(secret, ownerId, m[2], m[3], m[4], domain), 'utf8');
   const given = Buffer.from(m[5], 'utf8');
   const age = nowMs - Number(m[3]);
-  return want.length === given.length && timingSafeEqual(want, given) && age > -300_000 && age <= IMAGE_UPLOAD_TTL_SEC * 1000;
+  return (
+    want.length === given.length &&
+    timingSafeEqual(want, given) &&
+    age > -300_000 &&
+    age <= IMAGE_UPLOAD_TTL_SEC * 1000
+  );
 }
 
 /** True only for an upload key this server minted for this uploader and this space, still inside its window. */
-export function isPublishableImageKey(key: string, ownerId: string, cohortId: string, nowMs = Date.now()): boolean {
+export function isPublishableImageKey(
+  key: string,
+  ownerId: string,
+  cohortId: string,
+  nowMs = Date.now(),
+): boolean {
   return keyProof(key, ownerId, nowMs, 'img1', cohortId);
 }
 
@@ -124,7 +172,13 @@ export function isAttachableMealKey(key: string, ownerId: string, nowMs = Date.n
 }
 
 /** PHOTO-GPS: 'has_location' = the photo carries a location (image-location.ts); send refuses it. */
-export type ImageCheck = 'ok' | 'missing' | 'not_jpeg' | 'too_large' | 'has_location' | 'unavailable';
+export type ImageCheck =
+  | 'ok'
+  | 'missing'
+  | 'not_jpeg'
+  | 'too_large'
+  | 'has_location'
+  | 'unavailable';
 
 @Injectable()
 export class CommunityImageStore extends VoiceUploadProvider {
@@ -149,17 +203,29 @@ export class CommunityImageStore extends VoiceUploadProvider {
   }
 
   /** MEAL-PHOTO-BE: the same signed upload for a freshly minted meal photo key. */
-  async signMealUpload(ownerId: string): Promise<{ upload_url: string; key: string; expires_at: string; sweep_at: Date }> {
+  async signMealUpload(
+    ownerId: string,
+  ): Promise<{ upload_url: string; key: string; expires_at: string; sweep_at: Date }> {
     return this.signKey(mintMealImageKey(ownerId));
   }
 
-  private async signKey(key: string): Promise<{ upload_url: string; key: string; expires_at: string; sweep_at: Date }> {
+  private async signKey(
+    key: string,
+  ): Promise<{ upload_url: string; key: string; expires_at: string; sweep_at: Date }> {
     try {
-      const { data, error } = await this.supabase.getClient().storage.from(this.bucket()).createSignedUploadUrl(key);
+      const { data, error } = await this.supabase
+        .getClient()
+        .storage.from(this.bucket())
+        .createSignedUploadUrl(key);
       if (error || !data?.signedUrl) throw new Error(error?.message ?? 'no signed URL');
       const now = Date.now();
       const expires = new Date(now + IMAGE_UPLOAD_TTL_SEC * 1000).toISOString();
-      return { upload_url: data.signedUrl, key, expires_at: expires, sweep_at: sweepAfter(data.token, now) };
+      return {
+        upload_url: data.signedUrl,
+        key,
+        expires_at: expires,
+        sweep_at: sweepAfter(data.token, now),
+      };
     } catch {
       throw unavailable();
     }
@@ -168,7 +234,10 @@ export class CommunityImageStore extends VoiceUploadProvider {
   /** FX-1139: copy a checked upload to its sent key (storage refuses if that key exists); 503 on failure. */
   async publish(uploadKey: string): Promise<void> {
     try {
-      const { error } = await this.supabase.getClient().storage.from(this.bucket()).copy(uploadKey, sentImageKey(uploadKey));
+      const { error } = await this.supabase
+        .getClient()
+        .storage.from(this.bucket())
+        .copy(uploadKey, sentImageKey(uploadKey));
       if (!error) return;
     } catch {
       // storage down: refused below
@@ -187,14 +256,16 @@ export class CommunityImageStore extends VoiceUploadProvider {
     const stat = await this.statObject(key, ownerId);
     if (stat.state !== 'present') return { result: stat.state, size: 0 };
     const size = stat.size ?? 0;
-    if (size <= 0 || size > IMAGE_MAX_BYTES) return { result: size <= 0 ? 'missing' : 'too_large', size };
+    if (size <= 0 || size > IMAGE_MAX_BYTES)
+      return { result: size <= 0 ? 'missing' : 'too_large', size };
     if (stat.contentType !== IMAGE_MIME) return { result: 'not_jpeg', size };
     const url = await this.createSignedDownload(key, 60, ownerId);
     if (!url) return { result: 'unavailable', size };
     try {
       const res = await fetch(url, { headers: { Range: `bytes=0-${size - 1}` } });
       const photo = new Uint8Array(await res.arrayBuffer());
-      if (!(photo[0] === 0xff && photo[1] === 0xd8 && photo[2] === 0xff)) return { result: 'not_jpeg', size };
+      if (!(photo[0] === 0xff && photo[1] === 0xd8 && photo[2] === 0xff))
+        return { result: 'not_jpeg', size };
       if (photo.length < size) return { result: 'unavailable', size };
       return { result: carriesLocation(photo.subarray(0, size)) ? 'has_location' : 'ok', size };
     } catch {

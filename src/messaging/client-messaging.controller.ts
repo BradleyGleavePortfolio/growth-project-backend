@@ -99,10 +99,7 @@ export class ClientMessagingController {
   @Throttle({ default: { ttl: 60000, limit: 20 } })
   @Post('voice-upload')
   @UseGuards(JwtAuthGuard, ClientEntitlementGuard)
-  async voiceUpload(
-    @Request() req: AuthedRequest,
-    @Body() body: VoiceUploadRequestDto,
-  ) {
+  async voiceUpload(@Request() req: AuthedRequest, @Body() body: VoiceUploadRequestDto) {
     return this.messaging.createThreadVoiceUpload(req.user.id, null, body);
   }
 
