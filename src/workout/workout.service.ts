@@ -444,7 +444,7 @@ export class WorkoutService {
         where: { id: { in: ids }, client_id: userId },
         select: {
           id: true,
-          snapshot: { select: { exercises_json: true, coach_edits_json: true } },
+          snapshot: true,
           workout_plan: { select: PLAN_ROWS },
           // As workout-builder's ROMAN_APPLIED_PROPOSALS: the decisions the phone lays over the day.
           adjustment_proposals: {
