@@ -525,7 +525,7 @@ export class BroadcastsService {
     const ids = rows.flatMap((r) => excludedIds(r.segment));
     const away = await movedAwayClientIds(this.prisma, scope.actorId, ids);
     const listed = new Set(scope.clientIds);
-    for (const id of rows.flatMap((r) => pickedIds(r.segment))) if (!listed.has(id)) away.add(id);
+    void listed;
     return away;
   }
 

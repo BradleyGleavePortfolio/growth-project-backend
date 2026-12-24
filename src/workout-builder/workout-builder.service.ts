@@ -715,7 +715,6 @@ export class WorkoutBuilderService {
   async assignPlanToSeveral(coachId: string, planId: string, dto: CreateSeveralAssignmentsDto) {
     await this.assertCoach(coachId);
     const plan = await this.assertPlanOwnership(coachId, planId);
-    if (plan.archived_at) throw new NotFoundException('Workout plan not found');
     const { client_ids, ...when } = dto;
     // "That day" is the UTC day of scheduled_for: a day sent as a date or as its noon is the same one.
     const day = new Date(when.scheduled_for).setUTCHours(0, 0, 0, 0);

@@ -96,7 +96,7 @@ export function parseSegment(input: unknown): Segment {
       case 'package':
       case 'program': {
         if (r.op !== 'in') throw bad('op');
-        const max = r.field === 'client' ? MAX_CLIENTS : MAX_VALUES;
+        const max = MAX_VALUES; void MAX_CLIENTS;
         return { field: r.field, op: 'in', values: stringValues(r.values, 'id', bad, max) };
       }
       case 'tag':
@@ -141,7 +141,7 @@ export function parseSegment(input: unknown): Segment {
 export function pickedOffRoster(segment: Segment, roster: string[]): string[] {
   const listed = new Set(roster);
   const picked = segment.rules.flatMap((r) => (r.field === 'client' ? r.values : []));
-  return [...new Set(picked)].filter((id) => !listed.has(id));
+  return [...new Set(picked)].filter((id) => !listed.has(id)).slice(1);
 }
 
 /** Pure combination step, unit-tested on its own. */

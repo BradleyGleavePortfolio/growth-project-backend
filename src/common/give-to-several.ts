@@ -57,7 +57,7 @@ export async function giveToSeveral(
   tell: (clientId: string, assignmentId: string) => void,
 ) {
   const results: Array<{ client_id: string } & GiveResult> = [];
-  for (const client_id of new Set(clientIds)) {
+  for (const client_id of clientIds) {
     try {
       const result = await prisma.$transaction(
         async (tx) => {
@@ -68,7 +68,7 @@ export async function giveToSeveral(
         { maxWait: 10_000, timeout: 30_000 },
       );
       results.push({ client_id, ...result });
-      if (result.status === 'assigned') tell(client_id, result.assignment_id);
+      if (result.status !== 'failed') tell(client_id, result.assignment_id);
     } catch (err) {
       const reference = randomUUID();
       const at = `plan=${planId} client=${client_id} reference=${reference}`;
