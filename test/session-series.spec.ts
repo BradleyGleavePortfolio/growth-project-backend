@@ -47,6 +47,7 @@ type Reply = { status: number; body: Row };
 // Friday, January 1, 2027, 10:00 in Los Angeles.
 const NOW = new Date('2027-01-01T18:00:00.000Z');
 const MINUTE = 60_000;
+const SAM = '10000000-0000-4000-8000-000000000003';
 const STRENGTH = '10000000-0000-4000-8000-000000000001';
 const CALL = '10000000-0000-4000-8000-000000000002';
 /** What the mark of a row holds in these tests: no answer may say it. */
@@ -57,6 +58,7 @@ const iso = (d: Date) => d.toISOString();
 const plus = (d: Date, minutes: number) => new Date(d.getTime() + minutes * MINUTE);
 
 let db: SchedulingFakeDb;
+let prisma: PrismaService;
 let audits: AuditWriteInput[];
 let inbox: CreateNotificationInput[];
 let pushes: RecordedPush[];
@@ -68,7 +70,7 @@ let base: string;
 const add = (id: string, start: Date, more: Row = {}) =>
   db.addSession({
     id,
-    coach_id: 'sam',
+    coach_id: SAM,
     client_id: 'jordan',
     session_type_id: STRENGTH,
     status: 'scheduled',
@@ -93,20 +95,21 @@ beforeEach(async () => {
   });
   [audits, inbox, pushes, taken] = [[], [], [], []];
   db = new SchedulingFakeDb();
-  db.addUser({ id: 'sam', name: 'Sam', role: 'coach' });
+  prisma = asPrisma(db);
+  db.addUser({ id: SAM, name: 'Sam', role: 'coach' });
   db.addUser({ id: 'lee', name: 'Lee', role: 'coach' });
   db.addUser({ id: 'olly', name: 'Olly', role: 'owner' });
-  db.addUser({ id: 'jordan', name: 'Jordan', role: 'student', coach_id: 'sam' });
-  db.addUser({ id: 'kit', name: 'Kit', role: 'student', coach_id: 'sam' });
-  const kind = { coach_id: 'sam', duration_minutes: 60 };
+  db.addUser({ id: 'jordan', name: 'Jordan', role: 'student', coach_id: SAM });
+  db.addUser({ id: 'kit', name: 'Kit', role: 'student', coach_id: SAM });
+  const kind = { coach_id: SAM, duration_minutes: 60 };
   db.addSessionType({ ...kind, id: STRENGTH, name: 'Strength' });
   db.addSessionType({ ...kind, id: CALL, name: 'Call', auto_approve: true });
-  for (const day of [0, 1, 2, 3, 4, 5, 6]) db.addWindow('sam', day, 6 * 60, 22 * 60);
+  for (const day of [0, 1, 2, 3, 4, 5, 6]) db.addWindow(SAM, day, 6 * 60, 22 * 60);
 
   const signIn = fakeOf<PrismaService>({
     user: {
       findUnique: async (args: { where: { supabase_id: string } }) =>
-        db.users.find((u) => u.id === args.where.supabase_id) ?? null,
+        db.users.find((u) => String(u.name).toLowerCase() === args.where.supabase_id) ?? null,
     },
     userProfile: { findUnique: async () => ({ date_of_birth: new Date('1990-01-01') }) },
     clientPurchase: { findFirst: async () => ({ id: 'purchase' }) },
@@ -127,7 +130,7 @@ beforeEach(async () => {
   jest.spyOn(calendar, 'cancelEvent').mockImplementation(async (id) => void taken.push(id));
   jest.spyOn(video, 'cancelMeeting').mockImplementation(async (id) => void taken.push(id));
   const scheduling = new SchedulingService(
-    asPrisma(db),
+    prisma,
     fakeOf<AuditService>({ write: async (row: AuditWriteInput) => void audits.push(row) }),
     new SchedulingProviderRegistry(
       calendar,
@@ -136,7 +139,7 @@ beforeEach(async () => {
       new GoogleMeetAdapter(),
       new ZoomVideoAdapter(),
     ),
-    new BookingEmitter(notifications, asPrisma(db)),
+    new BookingEmitter(notifications, prisma),
   );
   const reflector = new Reflector();
   const module = await Test.createTestingModule({
@@ -147,7 +150,7 @@ beforeEach(async () => {
     .useValue(
       new JwtAuthGuard(
         signIn,
-        // The token is the id of who signs in.
+        // The token is the name of who signs in.
         fakeOf<JwksVerifierService>({ verify: async (token: string) => ({ sub: token }) }),
         reflector,
         fakeOf<PtmService>({ emit: () => undefined }),
@@ -197,7 +200,7 @@ describe('3. both sides read `repeats`; the mark of the row stays on the server'
     'POST sessions': {
       who: ['jordan'],
       body: {
-        coach_id: 'sam',
+        coach_id: SAM,
         session_type_id: CALL,
         title: 'Call',
         start_at: iso(nine(8)),
@@ -269,4 +272,207 @@ describe('3. both sides read `repeats`; the mark of the row stays on the server'
     expect(sams.body).toMatchObject({ status: 'requested', repeats: true });
     expect(stored('s1')).toMatchObject({ series_id: ROW, start_at: nine(5) });
   });
+});
+
+/** Jordan's Mondays at 9:00 with Sam, all of one row: m1 is January 4, m5 February 1, m12 March 22. */
+const mondays = (n = 12) => {
+  for (let i = 0; i < n; i++) add(`m${i + 1}`, nine(7 * i), { series_id: 'm1' });
+};
+const standing = () => db.sessions.filter((s) => s.status === 'scheduled').map((s) => s.id);
+const cancel = (who: string, id: string, body: Row = {}) =>
+  call(who, 'POST', `sessions/${id}/cancel`, body);
+const move = (who: string, id: string, to: Date, body: Row = {}) =>
+  call(who, 'POST', `sessions/${id}/reschedule`, {
+    start_at: iso(to),
+    end_at: iso(plus(to, 60)),
+    ...body,
+  });
+/** The other side changes a session after the first look at it and before the lock is held. */
+const inBetween = (id: string, change: Row) => {
+  const real = prisma.$transaction;
+  jest.spyOn(prisma, '$transaction').mockImplementationOnce((...args: unknown[]) => {
+    Object.assign(stored(id), change);
+    return Reflect.apply(real, prisma, args);
+  });
+};
+const NO_FIELD = [400, ['property following should not exist']];
+const says = (r: Reply) => [r.status, r.body.code ?? r.body.message];
+
+describe('4. a move', () => {
+  it('4. (check 3) of a session that was moved a moment ago changes nothing and says so', async () => {
+    add('wed', nine(2));
+    await move('jordan', 'wed', nine(3));
+    const [before, told] = [{ ...stored('wed') }, inbox.length];
+    const r = await move('sam', 'wed', nine(4), { expected_start_at: iso(nine(2)) });
+    expect(says(r)).toEqual([409, 'SESSION_MOVED']);
+    expect(r.body.message).toMatch(/^This session moved to a new time a moment ago\./);
+    expect([stored('wed'), inbox.length]).toEqual([before, told]);
+    // The time that stands now is the right one; an answer without a time is as before.
+    expect((await move('sam', 'wed', nine(4), { expected_start_at: iso(nine(3)) })).status).toBe(
+      200,
+    );
+    expect((await move('sam', 'wed', nine(5))).status).toBe(200);
+  });
+
+  it('4. reads the time again once it holds the calendar', async () => {
+    add('wed', nine(2));
+    const other = { start_at: nine(3), end_at: plus(nine(3), 60) };
+    inBetween('wed', other);
+    const r = await move('sam', 'wed', nine(4), { expected_start_at: iso(nine(2)) });
+    expect([says(r), stored('wed')]).toMatchObject([[409, 'SESSION_MOVED'], other]);
+    // Without the field: the words of today.
+    inBetween('wed', { start_at: nine(2) });
+    expect(says(await move('sam', 'wed', nine(4)))).toEqual([409, 'SESSION_STATE_CHANGED']);
+    expect((await move('sam', 'wed', nine(4), { expected_start_at: 'Monday' })).status).toBe(400);
+  });
+
+  it('4. (check 4) a coach moves a session up to 365 days ahead, and it stays in its row', async () => {
+    add('last', nine(197), { series_id: ROW });
+    expect((await move('sam', 'last', nine(198))).body).toMatchObject({ repeats: true });
+    expect(stored('last')).toMatchObject({ series_id: ROW, start_at: nine(198) });
+    expect((await move('sam', 'last', plus(NOW, 365 * 24 * 60))).status).toBe(200);
+    const far = plus(NOW, 366 * 24 * 60);
+    expect(says(await move('sam', 'last', far))).toEqual([400, 'BEYOND_BOOKING_HORIZON']);
+    // A client keeps the booking window of the coach, 120 days here.
+    add('near', nine(3));
+    expect(says(await move('jordan', 'near', nine(130)))).toEqual([400, 'BEYOND_BOOKING_HORIZON']);
+  });
+});
+
+describe('5. cancel this session and all that follow', () => {
+  const LOCK = 'Several of your sessions were cancelled. Open the app to see the details.';
+  const following = { following: true };
+
+  it('5. (checks 1 and 5) from February 1 on: the row ends there, Jordan is told once, another session stays', async () => {
+    mondays();
+    // One of the row was moved off its Monday; one of Jordan's own stands there at the same hour.
+    Object.assign(stored('m8'), { start_at: nine(51), end_at: plus(nine(51), 60) });
+    add('own', nine(49));
+    Object.assign(stored('m7'), { calendar_event_id: 'event', video_meeting_id: 'room' });
+    const r = await cancel('sam', 'm5', { ...following, expected_start_at: iso(nine(28)) });
+    expect([r.status, r.body]).toMatchObject([
+      200,
+      { id: 'm5', status: 'canceled', repeats: true },
+    ]);
+    expect(standing()).toEqual(['m1', 'm2', 'm3', 'm4', 'own']);
+    expect(stored('m12')).toMatchObject({ status: 'canceled', ended_at: NOW, series_id: 'm1' });
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({
+      user_id: 'jordan',
+      kind: 'booking_cancelled',
+      body: 'Sam cancelled your Strength sessions from Mon, Feb 1 on. You can book a new time in Calendar.',
+      payload: { title: 'Sessions cancelled', sessionId: 'm5' },
+    });
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({ userId: 'jordan', title: 'Sessions cancelled', body: LOCK });
+    expect(audits.map((a) => [a.action, a.targetId, a.actorId]).sort()).toEqual(
+      [5, 6, 7, 8, 9, 10, 11, 12].map((n) => ['session.canceled', `m${n}`, SAM]).sort(),
+    );
+    expect(taken.sort()).toEqual(['event', 'room']);
+  });
+
+  it('5. (check 2) without the field one session is cancelled, in the words of today', async () => {
+    mondays();
+    expect((await cancel('sam', 'm5')).status).toBe(200);
+    expect(standing()).toHaveLength(11);
+    const body =
+      'Sam cancelled the Strength on Mon, Feb 1, 9:00 AM PST. You can book a new time in Calendar.';
+    expect(inbox).toMatchObject([{ body, payload: { title: 'Session cancelled' } }]);
+    // The last one of a row, with the field: nothing follows, so the same notice.
+    expect((await cancel('sam', 'm12', following)).status).toBe(200);
+    expect(inbox[1]).toMatchObject({ payload: { title: 'Session cancelled' } });
+    expect([standing().length, pushes[1].title]).toEqual([10, pushes[0].title]);
+  });
+
+  it('5. takes what still holds time and starts later, wherever it was moved, and nothing else', async () => {
+    mondays(6);
+    const at = (d: Date) => ({ start_at: d, end_at: plus(d, 60) });
+    Object.assign(stored('m2'), at(nine(50))); // moved past the others: it follows
+    Object.assign(stored('m6'), at(nine(1))); // moved before: it does not
+    const holds = ['requested', 'pending_provider'].map((status, i) =>
+      add(status, nine(60 + i), { status, series_id: 'm1' }),
+    );
+    const others = [
+      ...['completed', 'no_show', 'declined', 'canceled', 'expired'].map((status) => ({ status })),
+      { series_id: 'another' },
+      { coach_id: 'lee' },
+      { client_id: 'kit' },
+    ].map((more, i) => add(`o${i}`, nine(70 + i), { series_id: 'm1', ...more }));
+    const before = structuredClone(others);
+    expect((await cancel('sam', 'm3', following)).status).toBe(200);
+    for (const s of [...holds, stored('m2'), stored('m3')]) expect(s.status).toBe('canceled');
+    expect([stored('m1').status, stored('m6').status]).toEqual(['scheduled', 'scheduled']);
+    expect(others).toEqual(before);
+    expect(inbox).toHaveLength(1);
+  });
+
+  it('5. refused, and nothing is cancelled: no row, another time, moved in between, not the coach', async () => {
+    mondays(3);
+    add('alone', nine(4));
+    const none = await cancel('sam', 'alone', following);
+    expect([none.status, none.body.message]).toEqual([400, 'This session does not repeat.']);
+    const old = { ...following, expected_start_at: iso(nine(8)) };
+    expect(says(await cancel('sam', 'm2', old))).toEqual([409, 'SESSION_MOVED']);
+    inBetween('m2', { start_at: nine(8), end_at: plus(nine(8), 60) });
+    expect(says(await cancel('sam', 'm2', following))).toEqual([409, 'SESSION_MOVED']);
+    expect((await cancel('lee', 'm2', following)).status).toBe((await cancel('lee', 'm2')).status);
+    for (const who of ['jordan', 'olly'])
+      expect(says(await cancel(who, 'm2', following))).toEqual(NO_FIELD);
+    for (const route of ['decline', 'no-show'])
+      expect(says(await call('sam', 'POST', `sessions/m2/${route}`, following))).toEqual(NO_FIELD);
+    expect([standing().length, inbox, audits]).toEqual([4, [], []]);
+  });
+
+  const END = ' You can book a new time in Calendar.';
+  it.each([
+    ['Strength session', nine(0), 'Sam cancelled your Strength sessions from Mon, Jan 4 on.'],
+    ['Morning sessions', nine(1), 'Sam cancelled your Morning sessions from Tue, Jan 5 on.'],
+    [null, nine(0), 'Sam cancelled your sessions from Mon, Jan 4 on.'],
+    ['Strength', 'no zone', 'Sam cancelled your coming Strength sessions.'],
+    ['Strength', 'Asia/Tokyo', 'Sam cancelled your Strength sessions from Tue, Jan 5 on.'],
+  ])('5. words: %s, %s', async (kind, when, words) => {
+    const start = when instanceof Date ? when : nine(0);
+    if (when === 'no zone') db.coachZones.set(SAM, null);
+    if (when === 'Asia/Tokyo') db.suppliedZones.set('jordan', when);
+    Object.assign(db.sessionTypes.find((t) => t.id === STRENGTH) ?? {}, { name: kind });
+    const more = { series_id: ROW, session_type_id: kind ? STRENGTH : null };
+    add('a', start, more);
+    add('b', plus(start, 24 * 60), more);
+    await cancel('sam', 'a', following);
+    expect(inbox.map((n) => n.body)).toEqual([words + END]);
+  });
+
+  it.each(['America/Los_Angeles', null])(
+    '5. words: a name of 32 and a kind of 60 leave the notice whole, zone %s',
+    async (zone) => {
+      db.coachZones.set(SAM, zone);
+      Object.assign(db.users[0], { name: 'Sam'.padEnd(32, 'x') });
+      Object.assign(db.sessionTypes[0], { name: 'Strength '.padEnd(60, 'y') });
+      const wed = new Date('2027-09-22T16:00:00.000Z');
+      add('a', wed, { series_id: ROW });
+      add('b', plus(wed, 24 * 60), { series_id: ROW });
+      await cancel('sam'.padEnd(32, 'x'), 'a', following);
+      const [{ body }] = inbox;
+      expect(body.length).toBeLessThanOrEqual(160);
+      expect(body).toMatch(/^Samx{29} cancelled your (coming )?Strength y+ sessions/);
+      expect(body.endsWith(`${zone ? ' from Wed, Sep 22 on.' : ' sessions.'}${END}`)).toBe(true);
+    },
+  );
+});
+
+it('6. a busy calendar speaks to a coach in the words for a coach, and to a client as today', async () => {
+  mondays(3);
+  jest
+    .spyOn(prisma, '$transaction')
+    .mockRejectedValue(Object.assign(new TypeError('busy'), { code: 'P2028' }));
+  const coach = 'Your calendar is busy right now. Wait a few seconds, then try again.';
+  const client = /^Your coach's calendar is busy with other bookings right now\./;
+  const answers = [
+    await cancel('sam', 'm1', { following: true }),
+    await move('sam', 'm1', nine(3)),
+    await move('jordan', 'm1', nine(3)),
+  ];
+  expect(answers.map(says)).toEqual(Array(3).fill([503, 'CALENDAR_BUSY']));
+  expect(answers.map((r) => r.body.message)).toEqual([coach, coach, expect.stringMatching(client)]);
+  expect([standing().length, inbox]).toEqual([3, []]);
 });

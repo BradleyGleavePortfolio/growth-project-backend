@@ -10,8 +10,20 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
+import type { AuditService, AuditWriteInput } from '../../src/audit/audit.service';
+import { BookingEmitter } from '../../src/notifications/emitters/booking.emitter';
+import type { NotificationsService } from '../../src/notifications/notifications.service';
 import { PrismaService } from '../../src/prisma.service';
+import { GoogleCalendarAdapter } from '../../src/scheduling/providers/google-calendar.adapter';
+import { GoogleMeetAdapter } from '../../src/scheduling/providers/google-meet.adapter';
+import { SchedulingProviderRegistry } from '../../src/scheduling/providers/scheduling-provider.registry';
+import { StubCalendarAdapter } from '../../src/scheduling/providers/stub-calendar.adapter';
+import { StubVideoAdapter } from '../../src/scheduling/providers/stub-video.adapter';
+import { ZoomVideoAdapter } from '../../src/scheduling/providers/zoom-video.adapter';
+import { ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR } from '../../src/scheduling/scheduling-session-lifecycle.service';
+import { SchedulingService } from '../../src/scheduling/scheduling.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
+import { stub } from '../utils/trial-fakes';
 
 const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
@@ -124,6 +136,106 @@ const statements = (file: string) =>
       await run('migration.sql');
       await run('migration.sql');
       expect(await table()).toEqual(before);
+    });
+  });
+
+  describe('two at once, and all or none', () => {
+    const audits: string[] = [];
+    const told: string[] = [];
+    const svc = new SchedulingService(
+      prisma,
+      stub<AuditService>({ write: async (a: AuditWriteInput) => audits.push(String(a.targetId)) }),
+      new SchedulingProviderRegistry(
+        new StubCalendarAdapter(),
+        new GoogleCalendarAdapter(),
+        new StubVideoAdapter(),
+        new GoogleMeetAdapter(),
+        new ZoomVideoAdapter(),
+      ),
+      new BookingEmitter(
+        stub<NotificationsService>({
+          createNotification: async (n: { body: string }) => ({ id: `${told.push(n.body)}` }),
+          getPreferences: async (user_id: string) => ({ user_id, booking_push: true }),
+          sendPush: async () => ({ code: 'queued', notBefore: new Date(0) }),
+        }),
+        prisma,
+      ),
+    );
+    const coach = { id: sam, role: 'coach', email: null, coach_id: null } as const;
+    /** 10:00 UTC on a day this many weeks and days from now. */
+    const at = (weeks: number, days = 0) => {
+      const d = new Date();
+      d.setUTCDate(d.getUTCDate() + 7 * weeks + days);
+      d.setUTCHours(10, 0, 0, 0);
+      return d;
+    };
+    const hour = (d: Date) => ({ start_at: d, end_at: new Date(d.getTime() + 3_600_000) });
+    const sent = (d: Date) => ({
+      start_at: hour(d).start_at.toISOString(),
+      end_at: hour(d).end_at.toISOString(),
+    });
+    /** A row of `n` weekly sessions, the first a week from now. */
+    const row = async (n: number) => {
+      const ids = Array.from({ length: n }, () => randomUUID());
+      await prisma.coachingSession.createMany({
+        data: ids.map((id, i) => ({
+          id,
+          series_id: ids[0],
+          coach_id: sam,
+          client_id: jordan,
+          status: 'scheduled' as const,
+          title: 'Strength',
+          ...hour(at(i + 1)),
+        })),
+      });
+      return ids;
+    };
+    const standing = () =>
+      prisma.coachingSession.count({ where: { coach_id: sam, status: 'scheduled' } });
+    const code = (e: { response?: { code?: string } }) => e.response?.code ?? 'not a coded answer';
+    beforeEach(() => void [audits, told].forEach((list) => list.splice(0)));
+
+    it('4. a move that waited for the calendar while the other side moved the session says so', async () => {
+      const [id] = await row(1);
+      let answer: Promise<unknown> = Promise.resolve();
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${sam}))`;
+          await tx.coachingSession.update({ where: { id }, data: hour(at(1, 1)) });
+          const body = { ...sent(at(1, 2)), expected_start_at: at(1).toISOString() };
+          answer = svc.rescheduleSession(coach, id, body).then(() => 'moved', code);
+          for (let i = 0, n = 0; n < 1; i++) {
+            if (i > 200) throw new TypeError('the move never waited for the calendar');
+            await new Promise((r) => setTimeout(r, 50));
+            [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+              SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'`;
+          }
+        },
+        { timeout: 30_000, maxWait: 10_000 },
+      );
+      expect(await answer).toBe('SESSION_MOVED');
+      const now = await prisma.coachingSession.findUniqueOrThrow({ where: { id } });
+      expect([now.start_at, told]).toEqual([at(1, 1), []]);
+    }, 40_000);
+
+    it('5. all or none: one session that cannot be cancelled keeps the whole row, then 11 go at once', async () => {
+      const ids = await row(12);
+      const body = { reason: 'Away', following: true };
+      const all = () => svc.cancelSession(coach, ids[1], body);
+      const sql = (s: string) => prisma.$executeRawUnsafe(s);
+      await sql(`CREATE FUNCTION series_test_refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'refused for the test'; END $$`);
+      try {
+        await sql(`CREATE TRIGGER series_test_refuse BEFORE UPDATE ON "CoachingSession" FOR EACH ROW
+          WHEN (OLD."id" = '${ids[7]}') EXECUTE FUNCTION series_test_refuse()`);
+        await expect(all()).rejects.toThrow(/refused for the test/);
+      } finally {
+        await sql('DROP FUNCTION series_test_refuse() CASCADE');
+      }
+      expect([await standing(), audits, told]).toEqual([12, [], []]);
+      expect(await all()).toMatchObject({ id: ids[1], status: 'canceled', repeats: true });
+      expect([await standing(), audits.length, told.length]).toEqual([1, 11, 1]);
     });
   });
 });
