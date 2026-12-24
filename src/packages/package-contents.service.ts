@@ -683,7 +683,6 @@ export class PackageContentsService {
             cadence_payload: clientCadencePayload(
               liveContent,
               pieces,
-              drop,
             ) as Prisma.InputJsonValue,
             fire_at: newFireAt,
           },
