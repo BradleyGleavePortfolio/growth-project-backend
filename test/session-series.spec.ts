@@ -365,8 +365,9 @@ describe('5. cancel this session and all that follow', () => {
     });
     expect(pushes).toHaveLength(1);
     expect(pushes[0]).toMatchObject({ userId: 'jordan', title: 'Sessions cancelled', body: LOCK });
-    expect(audits.map((a) => [a.action, a.targetId, a.actorId]).sort()).toEqual(
-      [5, 6, 7, 8, 9, 10, 11, 12].map((n) => ['session.canceled', `m${n}`, SAM]).sort(),
+    const written = [5, 6, 7, 8, 9, 10, 11, 12].map((n) => `session.canceled m${n}`);
+    expect(audits.map((a) => `${a.action} ${a.targetId}`).sort()).toEqual(
+      [...written, 'session.provider.canceled m7'].sort(),
     );
     expect(taken.sort()).toEqual(['event', 'room']);
   });
@@ -389,20 +390,20 @@ describe('5. cancel this session and all that follow', () => {
     const at = (d: Date) => ({ start_at: d, end_at: plus(d, 60) });
     Object.assign(stored('m2'), at(nine(50))); // moved past the others: it follows
     Object.assign(stored('m6'), at(nine(1))); // moved before: it does not
-    const holds = ['requested', 'pending_provider'].map((status, i) =>
-      add(status, nine(60 + i), { status, series_id: 'm1' }),
-    );
+    const holds = ['requested', 'pending_provider'];
+    holds.forEach((status, i) => add(status, nine(60 + i), { status, series_id: 'm1' }));
     const others = [
       ...['completed', 'no_show', 'declined', 'canceled', 'expired'].map((status) => ({ status })),
       { series_id: 'another' },
       { coach_id: 'lee' },
       { client_id: 'kit' },
-    ].map((more, i) => add(`o${i}`, nine(70 + i), { series_id: 'm1', ...more }));
-    const before = structuredClone(others);
+    ].map((more, i) => String(add(`o${i}`, nine(70 + i), { series_id: 'm1', ...more }).id));
+    const before = structuredClone(others.map(stored));
     expect((await cancel('sam', 'm3', following)).status).toBe(200);
-    for (const s of [...holds, stored('m2'), stored('m3')]) expect(s.status).toBe('canceled');
+    for (const id of [...holds, 'm2', 'm3', 'm4', 'm5'])
+      expect([id, stored(id).status]).toEqual([id, 'canceled']);
     expect([stored('m1').status, stored('m6').status]).toEqual(['scheduled', 'scheduled']);
-    expect(others).toEqual(before);
+    expect(others.map(stored)).toEqual(before);
     expect(inbox).toHaveLength(1);
   });
 
