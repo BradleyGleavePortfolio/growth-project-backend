@@ -6,9 +6,13 @@ typed words, because search sends the words it parsed (food.service.ts parseFood
 usda: each USDA search answer is taken from our own USDA catalog file, prisma/data/usda-foods.jsonl.gz, as
   record.py usda does: the catalog foods the app's catalog search finds for the query, first 20, in FoodData Central's
   search answer shape. No call to USDA, no key.
-off: Open Food Facts, one real call per URL, at least 4 s apart, User-Agent TheGrowthProject/1.0, never a retry.
-  Only a 200 is saved. Any other answer is not saved: the URL goes in its row's `not_saved` with the status, the row
-  stays recorded=false (printed "not recorded" by the spec), and the URL is never called again. A 429 stops the run.
+off: Open Food Facts, one real call per URL, at least 4 s apart, under a plain client name, never a retry in a run.
+  Only a 200 holding a list of products is saved, without the user names of the people who edited a product's page
+  (PEOPLE) and without the text read off its label (LABEL: search never reads it, and it can hold the maker's address
+  and phone). Any other answer is not saved: the URL goes in its row's `not_saved` with the status and the row stays
+  recorded=false (printed "not recorded" by the spec). A URL whose only refusal is of 2026-12-11 is called once more
+  (FOOD-BAR-ANSWERS-BE); any other refused URL is never called again. A 429 stops the run. So does a call
+  that never left our own network: the source did not refuse it, so it is not noted.
   The "without outside services" row's Open Food Facts request is never called: the spec refuses it by design.
 A row is recorded once every request it sends has a saved answer (its refused Open Food Facts request aside).
 usage: python3 test/food-score/bar/record.py usda | off [limit-of-new-calls] [min-seconds-between-calls]"""
@@ -20,7 +24,11 @@ ROOT = os.path.join(BAR, '..', '..', '..')
 CATALOG = os.path.join(ROOT, 'prisma', 'data', 'usda-foods.jsonl.gz')
 USDA = 'https://api.nal.usda.gov/'
 OFF = 'https://world.openfoodfacts.org/'
-UA = 'TheGrowthProject/1.0'
+UA = 'food-search-test/1.0'
+ASK_ONCE_MORE = '2026-12-11'
+PEOPLE = re.compile(r'(creator|uploader|userid|last_(editor|modified_by|checker)'
+                    r'|(editors|checkers|correctors|informers|photographers|weight?ers|teams)(_tags)?)$')
+LABEL = re.compile(r'(ingredients|customer_service|producer)(_|$)')
 BR = "const z=require('zlib'),fs=require('fs');const b=fs.readFileSync(process.argv[1]);const c=z.brotliCompressSync(b,{params:{[z.constants.BROTLI_PARAM_QUALITY]:11,[z.constants.BROTLI_PARAM_LGWIN]:24,[z.constants.BROTLI_PARAM_SIZE_HINT]:b.length}});if(Buffer.compare(z.brotliDecompressSync(c),b))process.exit(3);fs.writeFileSync(process.argv[2],c);"
 
 which = sys.argv[1]
@@ -66,6 +74,19 @@ def wanted(r):
     """The requests of a row that need a saved answer."""
     return [u for u in r.get('requests', []) if not (r.get('without_outside_services') and u.startswith(OFF))]
 
+def without_people(v):
+    if isinstance(v, list): return [without_people(x) for x in v]
+    if isinstance(v, dict):
+        return {k: without_people(x) for k, x in v.items() if not (PEOPLE.match(k) or LABEL.match(k))}
+    return v
+
+def food_facts(data):
+    """The answer without PEOPLE and LABEL, or None when it is no search answer (a "busy" page sent with a 200)."""
+    try: answer = json.loads(data)
+    except ValueError: return None
+    if not isinstance(answer, dict) or not isinstance(answer.get('products'), list): return None
+    return json.dumps(without_people(answer), ensure_ascii=False, separators=(',', ':')).encode()
+
 def save(u, data, status, ctype, extra):
     sha = hashlib.sha256(data).hexdigest()
     os.makedirs(ANS + '/bodies', exist_ok=True)
@@ -95,11 +116,13 @@ for r in rows:
             save(u, data, 200, 'application/json', dict(from_catalog=from_catalog))
             print(r['id'], 'catalog', len(data), u, flush=True)
         elif which == 'off' and u.startswith(OFF):
-            if any(n['url'] == u for n in r.get('not_saved', [])): continue  # refused once: never called again
+            before = {n['at'] for row in rows for n in row.get('not_saved', []) if n['url'] == u}
+            if before and not (len(before) == 1 and before.pop().startswith(ASK_ONCE_MORE)): continue
             done += 1
             with tempfile.TemporaryDirectory() as t:
-                p = subprocess.run(['curl', '-s', '-m', '60', '-D', t + '/h', '-o', t + '/b', '-H', 'User-Agent: ' + UA, u],
-                                   capture_output=True)
+                p = subprocess.run(['curl', '-s', '-m', '60', '-D', t + '/h', '-o', t + '/b', '-H', 'User-Agent: ' + UA,
+                                    '--suppress-connect-headers', '-w', '%{http_connect} %{http_code}', u],
+                                   capture_output=True, text=True)
                 h = open(t + '/h', encoding='latin-1').read().replace('\r', '') if os.path.exists(t + '/h') else ''
                 blocks = [b for b in h.split('\n\n') if b.strip()]
                 last = blocks[-1].splitlines() if blocks else ['HTTP/0 0']
@@ -107,8 +130,14 @@ for r in rows:
                 H = {l.split(':', 1)[0].lower(): l.split(':', 1)[1].strip() for l in last[1:] if ':' in l}
                 data = open(t + '/b', 'rb').read() if os.path.exists(t + '/b') else b''
             print(r['id'], status, len(data), u, flush=True)
-            if status == 200:
-                save(u, data, 200, H.get('content-type'), dict(request_headers={'User-Agent': UA}))
+            connect, code = p.stdout.split()
+            # Our own proxy said no, or curl found no host or no way to it (exit 5, 6, 7): the source was never asked.
+            if code == '000' and (connect not in ('000', '200') or p.returncode in (5, 6, 7)):
+                print(f'the call never left our network (proxy {connect}, curl {p.returncode}): stopping'); stop = True
+                continue
+            facts = food_facts(data) if status == 200 else None
+            if facts is not None:
+                save(u, facts, 200, H.get('content-type'), dict(request_headers={'User-Agent': UA}))
             else:
                 at = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
                 for row in rows:  # every row sending this URL keeps the refusal
