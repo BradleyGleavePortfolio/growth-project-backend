@@ -27,7 +27,7 @@ export async function reportPaidNoAccount(
 ): Promise<void> {
   try {
     const claimed = await prisma.dripResolverMarker.createMany({
-      data: [{ purpose: PAID_NO_ACCOUNT_MARKER, purchase_id: webCheckoutId, content_id: '-' }],
+      data: [{ purpose: PAID_NO_ACCOUNT_MARKER, purchase_id: 'web', content_id: '-' }],
       skipDuplicates: true,
     });
     if (claimed.count === 0) return;
