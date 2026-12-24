@@ -39,7 +39,8 @@ person does all the steps, and nobody else refunds.
 
 **Is there also an alert `WEB_PAID_NO_ACCOUNT` for one of these two payments?** Its `web_checkout_id` stands under
 **Metadata** on that payment, as `guest_checkout_id`. Then go by the next part, "A client paid on the web and has no
-account", and not by this one. One refund settles both alerts.
+account", and not by this one. One refund settles both alerts. Did that refund already settle another alert like this
+one? Then go by this part.
 
 1. Open both payments in the Stripe Dashboard, as above. **Stop if either of the two is already refunded in full, has a
    refund in progress, or has a dispute.** A second one back ends access.
@@ -132,8 +133,7 @@ before a step says so.
      open, or was it lost? Go back to step 1. Was it won, or was the inquiry closed? TGP has the money: give the money
      back.
    - **No such row:** the id is not right. Copy it again from the alert, and ask again.
-4. **Paid twice: one payment stays, and every other one goes back first,** as under "Give the money back" below. Paid
-   once? Go to step 5.
+4. **Paid twice: give one back first,** as under "Give the money back" below. Paid once? Go to step 5.
    - **Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The
      other one gives the buyer the package. If it cannot, an alert of its own comes. Does the buyer have another coach?
      Then only the coach who sold it is told, "Refund needed": refund that one too. "A client paid twice" can name either
