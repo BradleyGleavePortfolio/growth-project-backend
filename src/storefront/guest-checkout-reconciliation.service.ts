@@ -17,7 +17,8 @@ import {
 //      last_retry_at older than the backoff window. These rows already
 //      know they failed; we just need to re-run convertGuestToUser. After
 //      RECONCILIATION_MAX_ATTEMPTS attempts the row moves to
-//      `conversion_failed_terminal` and pages on-call.
+//      `conversion_failed_terminal`, and a payment raises one money alert
+//      (paid-no-account-alert.ts).
 //   2. `paid` rows with no created_user_id past a short grace window —
 //      covers the P1-7 case where handlePaymentSucceeded crashed between
 //      flipping the row to `paid` and calling markRetryable. Without
