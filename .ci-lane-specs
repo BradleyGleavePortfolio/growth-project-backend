@@ -1,0 +1,8 @@
+test/coach-booking-dates.spec.ts
+test/scheduling-coach-booking.spec.ts
+test/slot-computer-bookable.spec.ts
+test/slot-computer-calendar.spec.ts
+test/slot-computer-dst-daytime.spec.ts
+test/slot-computer.spec.ts
+test/coach-calendar.spec.ts
+test/session-series.spec.ts

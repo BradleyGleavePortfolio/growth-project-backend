@@ -35,6 +35,8 @@ import type { BookableCoach } from './scheduling-access.service';
 import { SchedulingAvailabilityService } from './scheduling-availability.service';
 import { SchedulingBookingOptionsService } from './scheduling-booking-options.service';
 import type { BookingOptionsView } from './scheduling-booking-options.service';
+import { SchedulingCoachBookingService } from './scheduling-coach-booking.service';
+import type { BookingDatesPayload, BookingDatesQuery } from './scheduling-coach-booking.service';
 import { SchedulingCoachCalendarService } from './scheduling-coach-calendar.service';
 import type { CoachCalendarPayload } from './scheduling-coach-calendar.service';
 import { SchedulingOpenSlotsService } from './scheduling-open-slots.service';
@@ -104,6 +106,7 @@ export class SchedulingService {
   private readonly access: SchedulingAccessService;
   private readonly bookingOptions: SchedulingBookingOptionsService;
   private readonly coachCalendar: SchedulingCoachCalendarService;
+  private readonly coachBooking: SchedulingCoachBookingService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -130,6 +133,7 @@ export class SchedulingService {
     this.availability = availability ?? new SchedulingAvailabilityService(prisma);
     this.bookingOptions = new SchedulingBookingOptionsService(prisma);
     this.coachCalendar = new SchedulingCoachCalendarService(prisma, this.access, this.openSlots);
+    this.coachBooking = new SchedulingCoachBookingService(prisma, this.access, this.openSlots);
   }
 
   // ---------------------------------------------------------------
@@ -685,6 +689,17 @@ export class SchedulingService {
     args: { from?: unknown; to?: unknown },
   ): Promise<CoachCalendarPayload> {
     return this.coachCalendar.getMyCalendar(actor, args);
+  }
+
+  // ---------------------------------------------------------------
+  // A coach books a client: the dates before the press
+  // ---------------------------------------------------------------
+
+  async getBookingDates(
+    actor: ActorContext,
+    query: BookingDatesQuery,
+  ): Promise<BookingDatesPayload> {
+    return this.coachBooking.getDates(actor, query);
   }
 
   // ---------------------------------------------------------------
