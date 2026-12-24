@@ -12,7 +12,12 @@ import {
   FetchExpoPushClient,
   deadlineSignal,
 } from './expo-push-client';
-import { COMMUNITY_CRISIS_ALERT_KEY, PushContext, SAFETY_ALERT_PUSH_BODY, lockScreenCopy } from './lock-screen-copy';
+import {
+  COMMUNITY_CRISIS_ALERT_KEY,
+  PushContext,
+  SAFETY_ALERT_PUSH_BODY,
+  lockScreenCopy,
+} from './lock-screen-copy';
 import { COMMUNITY_CRISIS_STAFF_ALERT_ON } from './community-crisis-staff-alert';
 import { androidChannelFor } from './push-channels';
 import { quietHoursFor } from './push-quiet-hours';
@@ -21,7 +26,10 @@ import { usableTimeZone } from '../local-time';
 import { resolveRecipientTimeZone } from '../recipient-timezone';
 import { pushStillCurrent } from '../current-coach-inbox';
 import { planRenewalPushStillDue } from '../../checkout/plan-renewal/plan-renewal.state';
-import { asSpacePushContext, spacePushExpoFields } from '../../community/space-push/space-push-policy';
+import {
+  asSpacePushContext,
+  spacePushExpoFields,
+} from '../../community/space-push/space-push-policy';
 import { spacePushDropReason } from '../../community/space-push/space-push-still-due';
 import {
   HeldPushSource,
@@ -536,9 +544,13 @@ export class PushDeliveryService {
   }
 
   /** Whether a due push is still owed by its sender's own check; 'unread' when a read fails (ruling R4). */
-  private async stillOwed(row: OutboxRow, context: OutboxContext | null): Promise<'owed' | 'ended' | 'unread'> {
+  private async stillOwed(
+    row: OutboxRow,
+    context: OutboxContext | null,
+  ): Promise<'owed' | 'ended' | 'unread'> {
     // CRISIS-STAFF-OFF-BE (#203-E34): the community crisis staff alert is off for v1; one queued before is not sent.
-    if (!COMMUNITY_CRISIS_STAFF_ALERT_ON && context?.safetyAlert === COMMUNITY_CRISIS_ALERT_KEY) return 'ended';
+    if (!COMMUNITY_CRISIS_STAFF_ALERT_ON && context?.safetyAlert === COMMUNITY_CRISIS_ALERT_KEY)
+      return 'ended';
     if (row.kind === NotificationKind.PLAN_RENEWAL) {
       let due: boolean;
       try {
@@ -575,7 +587,12 @@ export class PushDeliveryService {
       // Sol B-2 (FR-1138): a space push that waited is planned again for its reader now (a block, a ban, a
       // deleted message or Mute all since enqueue drops it).
       if (context?.spacePush) {
-        const why = await spacePushDropReason(this.prisma, row.user_id, context.spacePush, this.now());
+        const why = await spacePushDropReason(
+          this.prisma,
+          row.user_id,
+          context.spacePush,
+          this.now(),
+        );
         if (why) {
           this.logger.log(`push dropped: row=${row.id} kind=${row.kind} reason=space-${why}`);
           return await this.finish(row, 'dropped', 'obsolete');
@@ -587,7 +604,9 @@ export class PushDeliveryService {
       // has blocked the other (owner 10-22: a block hides all messaging).
       // FR-1192: nor once the reader or that person is banned from the
       // community it came from, nor once the reader muted its thread.
-      const held = context ? await heldPushDropReason(this.prisma, row.user_id, context, this.now()) : null;
+      const held = context
+        ? await heldPushDropReason(this.prisma, row.user_id, context, this.now())
+        : null;
       if (held) {
         this.logger.log(`push dropped: row=${row.id} kind=${row.kind} reason=${held}`);
         return await this.finish(row, 'dropped', 'obsolete');
@@ -679,7 +698,9 @@ export class PushDeliveryService {
           select: { expo_push_token: true },
         }),
       ]);
-      if (!switchesAllowPush(prefsAtSend as Record<string, unknown> | null, row.kind, row.context)) {
+      if (
+        !switchesAllowPush(prefsAtSend as Record<string, unknown> | null, row.kind, row.context)
+      ) {
         return await this.finish(row, 'dropped', 'preference-off');
       }
       const to = userAtSend?.expo_push_token ?? null;

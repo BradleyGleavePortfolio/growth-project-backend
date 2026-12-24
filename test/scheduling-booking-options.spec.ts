@@ -670,7 +670,11 @@ describe('moved fields (moved_from_start_at, moved_by_role, last_moved_at)', () 
     const before = await svc.getSession(CLIENT, 's1');
     expect(before).toMatchObject(UNMOVED);
     // The keys the session view had before C4MOVED, unchanged.
-    expect(Object.keys(before).filter((k) => !NEW_KEYS.includes(k)).sort()).toEqual(
+    expect(
+      Object.keys(before)
+        .filter((k) => !NEW_KEYS.includes(k))
+        .sort(),
+    ).toEqual(
       [
         ...['id', 'coach_id', 'client_id', 'session_type_id', 'status', 'start_at', 'end_at'],
         ...['title', 'coach_notes_md', 'client_recap_md', 'video_provider', 'video_url'],
