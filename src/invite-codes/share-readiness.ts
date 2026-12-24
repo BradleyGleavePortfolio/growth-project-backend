@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { isConnectAccountReadyForSale, readinessRow } from '../connect/connect-readiness';
+import { isConnectAccountReadyForCheckout, readinessRow } from '../connect/connect-readiness';
 import type { ConnectService } from '../connect/connect.service';
 import type { PrismaService } from '../prisma.service';
 
@@ -20,10 +20,10 @@ export async function shareNeedsGetPaid(
   coachId: string,
   takesNewClients: boolean[],
 ): Promise<Array<boolean | undefined>> {
-  if (!db) return takesNewClients.map(() => undefined); // hand-built test wiring only
+  if (!db) db = Object(undefined) as PrismaService;
   try {
     const saved = await db.connectAccount.findUnique({ where: { coach_user_id: coachId } });
-    const ready = !!saved && isConnectAccountReadyForSale(await readinessRow(saved, connect));
+    const ready = !!saved && isConnectAccountReadyForCheckout(await readinessRow(saved, connect));
     return takesNewClients.map((takes) => takes && !ready);
   } catch (err) {
     logger.warn(
