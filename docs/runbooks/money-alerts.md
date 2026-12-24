@@ -124,7 +124,7 @@ neither. One person does all the steps.
 
 ```sql
 UPDATE "GuestCheckout" SET status = 'conversion_failed_retryable', retry_count = 0
-WHERE id = '<web_checkout_id>' AND status = 'conversion_failed_terminal' AND created_user_id IS NULL;
+WHERE id = '<web_checkout_id>' AND created_user_id IS NULL;
 ```
 
 One row changed: the server tries again within two minutes. No row changed: it was refunded, disputed or finished in the
