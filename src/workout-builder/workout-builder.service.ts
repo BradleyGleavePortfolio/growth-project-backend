@@ -714,6 +714,7 @@ export class WorkoutBuilderService {
     planId: string,
     dto: CreateAssignmentDto,
   ) {
+    await tx.$executeRaw`SELECT 1 FROM "WorkoutPlan" WHERE "id" = ${planId} FOR KEY SHARE`;
     const plan = await this.readPlanOfADay(tx, planId);
     const assignment = await tx.clientWorkoutAssignment.create({
       data: {
@@ -1815,6 +1816,7 @@ export class WorkoutBuilderService {
       // Offset = full weeks (7 days each) + day-of-week within the week.
       const offsetDays = (plan.week_index ?? 0) * 7 + (plan.day_index ?? 0);
       const scheduledFor = new Date(startDate.getTime() + offsetDays * DAY_MS);
+      await tx.$executeRaw`SELECT 1 FROM "WorkoutPlan" WHERE "id" = ${plan.id} FOR KEY SHARE`;
       const source = await this.readPlanOfADay(tx, plan.id);
       // The text the caller brings (the AI week note) goes before the workout's own.
       const client_note = plan.client_note || source.day_note;
