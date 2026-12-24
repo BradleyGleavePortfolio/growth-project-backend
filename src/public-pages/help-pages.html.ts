@@ -243,7 +243,7 @@ function firstClientContent(): HelpPageContent {
         bullets: [
           'Open Invite your first client on Overview to copy or share the setup link.',
           'For a new code, open Clients → Invite or Settings → Invite Codes. Review any expiry or use limit before sharing.',
-          'Check Settings → Packages and Payouts (Stripe Connect): invites can be shared once Get paid setup is finished. Inviting and messaging do not require a coach subscription.',
+          'If offering a paid package, check Settings → Packages and Payouts (Stripe Connect). Inviting and messaging do not require a coach subscription.',
         ],
       },
       {

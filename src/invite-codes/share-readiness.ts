@@ -27,7 +27,7 @@ export async function shareNeedsGetPaid(
     return takesNewClients.map((takes) => takes && !ready);
   } catch (err) {
     logger.warn(
-      `share_needs_get_paid left out: class=${err instanceof Error ? err.name : 'other'}`,
+      `share_needs_get_paid left out: coach=${coachId} class=${err instanceof Error ? err.name : 'other'}`,
     );
     return takesNewClients.map(() => undefined);
   }
