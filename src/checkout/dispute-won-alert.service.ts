@@ -247,6 +247,7 @@ export class DisputeWonAlertService {
     // Not the last word yet: the settlement sweep still works on this sale, or money is missing that
     // the next notice can bring.
     if (!daily && (sale?.reconcile_requested_at || share.is === 'owed')) return;
+    if (daily && share.is === 'owed' && +daily - +wonAt(dispute) < DAY_MS / 2) return;
     // Stripe has not taken the transfer yet, and may never do so.
     if (isPending(sale) && !(daily && +daily - +wonAt(dispute) >= PENDING_LIMIT_MS)) return;
     const to = ownerAlertEmail();

@@ -1,0 +1,3 @@
+test/rls/ls1365r2-rls.spec.ts
+test/rls/ls1365r2-live-rls.spec.ts
+test/rls/ls1365r2-unit-rls.spec.ts
