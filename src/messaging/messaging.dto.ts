@@ -98,7 +98,6 @@ export class CreateMessageDto {
 
   // CHAT-PHOTO-BE: one to three photos, in the order they are shown.
   @IsOptional()
-  @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(3)
   @IsObject({ each: true })
