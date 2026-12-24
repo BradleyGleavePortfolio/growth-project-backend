@@ -632,6 +632,7 @@ export class RealMealPlansService {
   async assignPlan(coachId: string, planId: string, dto: AssignDailyPlanDto) {
     await this.assertPlanOwnedBy(coachId, planId);
     await this.assertClientOfCoach(coachId, dto.client_id);
+    await this.prisma.$executeRaw`SET LOCAL lock_timeout = '5s'`;
     const row = this.assignmentRow(coachId, planId, dto);
     const created = await this.prisma.dailyMealPlanAssignment.create({
       data: { ...row, client_id: dto.client_id },
@@ -689,11 +690,12 @@ export class RealMealPlansService {
       const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last(other) } : null;
       const same = held.find((a) => a.daily_meal_plan_id === planId);
       if (same) {
-        const days = { starts_on: day(same.starts_on), ends_on: last(same) };
+        const early = held.filter((a) => a.daily_meal_plan_id === planId).at(-1) ?? same;
+        const days = { starts_on: day(early.starts_on), ends_on: last(early) };
         return { status: 'already_assigned', assignment_id: same.id, also_on, held: days };
       }
       const { id } = await tx.dailyMealPlanAssignment.create({ data: { ...row, client_id } });
-      return { status: 'assigned', assignment_id: id, also_on };
+      return { status: 'assigned', assignment_id: id, also_on, held: { starts_on: day(row.starts_on), ends_on: last(row) } };
     };
     const { prisma, logger } = this;
     return giveToSeveral({ prisma, logger }, planId, dto.client_ids, give, (client_id, id) =>
