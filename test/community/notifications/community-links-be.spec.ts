@@ -27,13 +27,20 @@ import { CommunityPostsRepository } from '../../../src/community/posts/community
 import { CommunityMessagesRepository } from '../../../src/community/messages/community-messages.repository';
 import { CommunityReactionsRepository } from '../../../src/community/reactions/community-reactions.repository';
 import type { CommunityRealtimeService } from '../../../src/community/realtime/community-realtime.service';
-import { NotificationsService, pushTapData, BOOKING_PUSH_SCREEN } from '../../../src/notifications/notifications.service';
+import {
+  NotificationsService,
+  pushTapData,
+  BOOKING_PUSH_SCREEN,
+} from '../../../src/notifications/notifications.service';
 import { NotificationKind } from '../../../src/notifications/notification-kind';
 import { NotificationCategory } from '../../../src/notifications/notification-category.enum';
 import { notificationPrefsPrefix } from '../../../src/notifications/push/push-preferences';
 import type { ExpoPushClient } from '../../../src/notifications/push/expo-push-client';
 import { PushDeliveryService } from '../../../src/notifications/push/push-delivery.service';
-import { currentCoachInbox, pushStillCurrent } from '../../../src/notifications/current-coach-inbox';
+import {
+  currentCoachInbox,
+  pushStillCurrent,
+} from '../../../src/notifications/current-coach-inbox';
 import { DripDispatcherCron } from '../../../src/packages/drip-dispatcher.cron';
 import { PackagePushService } from '../../../src/packages/package-push.service';
 import type { PrismaService } from '../../../src/prisma.service';
@@ -50,7 +57,11 @@ import {
   rowTap,
 } from '../../utils/phone-link-routes';
 
-const SWITCHES = ['FEATURE_COMMUNITY_PUSH', 'FEATURE_COMMUNITY_API', 'FEATURE_COMMUNITY_TELEMETRY'] as const;
+const SWITCHES = [
+  'FEATURE_COMMUNITY_PUSH',
+  'FEATURE_COMMUNITY_API',
+  'FEATURE_COMMUNITY_TELEMETRY',
+] as const;
 const saved: Record<string, string | undefined> = {};
 beforeAll(() => {
   for (const k of SWITCHES) {
@@ -75,7 +86,12 @@ const REPLY = 'Bringing the striped umbrella';
 const CLIENT_LANDING = { root: 'CommunityTab' };
 const COACH_LANDING = { root: 'ClientsStack', screen: 'NotificationCenter' };
 
-type Row = Record<string, unknown> & { user_id: string; kind: string; deep_link?: string | null; payload?: unknown };
+type Row = Record<string, unknown> & {
+  user_id: string;
+  kind: string;
+  deep_link?: string | null;
+  payload?: unknown;
+};
 
 /** The real send path over in-memory tables: Notification rows, the push outbox, Expo mocked. */
 function rig() {
@@ -92,9 +108,18 @@ function rig() {
       return (n[k] ?? null) === v;
     });
   const notification = {
-    findFirst: jest.fn(async ({ where }: { where?: Record<string, unknown> }) => notes.find((n) => hit(n, where)) ?? null),
+    findFirst: jest.fn(
+      async ({ where }: { where?: Record<string, unknown> }) =>
+        notes.find((n) => hit(n, where)) ?? null,
+    ),
     create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
-      const row = { id: randomUUID(), created_at: new Date(clock.at), read_at: null, inbox_hidden: false, ...data } as unknown as Row;
+      const row = {
+        id: randomUUID(),
+        created_at: new Date(clock.at),
+        read_at: null,
+        inbox_hidden: false,
+        ...data,
+      } as unknown as Row;
       notes.push(row);
       return row;
     }),
@@ -106,14 +131,19 @@ function rig() {
     communityWorkspaceBan: { findMany: jest.fn(async () => []) },
   };
   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
-  const sent = jest.fn(async (messages: unknown[]) => messages.map((_m, i) => ({ status: 'ok', id: `links-${i}` })));
+  const sent = jest.fn(async (messages: unknown[]) =>
+    messages.map((_m, i) => ({ status: 'ok', id: `links-${i}` })),
+  );
   const transport = stub<ExpoPushClient>({ send: sent, getReceipts: jest.fn(async () => ({})) });
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
     }
   }
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), transport);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    transport,
+  );
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
@@ -150,14 +180,21 @@ async function replyWorld() {
   const real = r.community.sendCommunityPush.bind(r.community);
   const push = stub<CommunityNotificationsService>({
     pushEnabled: () => true,
-    sendCommunityPush: (input: Parameters<CommunityNotificationsService['sendCommunityPush']>[0]) => {
+    sendCommunityPush: (
+      input: Parameters<CommunityNotificationsService['sendCommunityPush']>[0],
+    ) => {
       const p = real(input);
       sends.push(p);
       return p;
     },
   });
   const realtime = stub<CommunityRealtimeService>({
-    channels: { cohort: () => 'cohort', workspace: () => 'workspace', user: () => 'user', moderation: () => 'moderation' },
+    channels: {
+      cohort: () => 'cohort',
+      workspace: () => 'workspace',
+      user: () => 'user',
+      moderation: () => 'moderation',
+    },
     cohortShard: () => 0,
     broadcastCommunityEvent: async () => undefined,
   });
@@ -220,8 +257,17 @@ describe('COMMUNITY-LINKS-BE: the post reply (F1, F3)', () => {
     expect(message.data).toEqual(outbox[0].data);
     expect(message.data).not.toHaveProperty('actionScreen');
     expect(message.data).not.toHaveProperty('actionParams');
-    const everything = JSON.stringify([row.payload, row.body, outbox[0].data, outbox[0].context, outbox[0].title, outbox[0].body, message]);
-    for (const words of [REPLIER, POST_TITLE, POST_BODY, REPLY]) expect(everything).not.toContain(words);
+    const everything = JSON.stringify([
+      row.payload,
+      row.body,
+      outbox[0].data,
+      outbox[0].context,
+      outbox[0].title,
+      outbox[0].body,
+      message,
+    ]);
+    for (const words of [REPLIER, POST_TITLE, POST_BODY, REPLY])
+      expect(everything).not.toContain(words);
   });
 
   it("8. a coach who wrote the post: the reply row lists in the coach's inbox with the new link and the old one, and the coach's send-time check reads nothing", async () => {
@@ -244,7 +290,11 @@ describe('COMMUNITY-LINKS-BE: the post reply (F1, F3)', () => {
                   {
                     get: (_m, method) => async () => {
                       reads.push(`${String(model)}.${String(method)}`);
-                      return String(method).startsWith('findMany') ? [] : String(method) === 'count' ? 0 : null;
+                      return String(method).startsWith('findMany')
+                        ? []
+                        : String(method) === 'count'
+                          ? 0
+                          : null;
                     },
                   },
                 ),
@@ -252,7 +302,10 @@ describe('COMMUNITY-LINKS-BE: the post reply (F1, F3)', () => {
       ),
     );
     const inbox = await currentCoachInbox(empty, w.coach.id);
-    for (const link of [`tgp://community/thread/${w.postId}`, `tgp://community/posts/${w.postId}`]) {
+    for (const link of [
+      `tgp://community/thread/${w.postId}`,
+      `tgp://community/posts/${w.postId}`,
+    ]) {
       expect([link, whereMatches({ ...row, deep_link: link }, inbox)]).toEqual([link, true]);
     }
     reads.length = 0;
@@ -336,7 +389,10 @@ describe('COMMUNITY-LINKS-BE: every community push carries its own link (F3)', (
       const [row] = r.rowsOf(member);
       const [outbox] = r.outboxOf(member);
       expect([call.input.kind, row?.deep_link]).toEqual([call.input.kind, call.input.deepLink]);
-      expect([call.input.kind, outbox?.data.deepLink]).toEqual([call.input.kind, call.input.deepLink]);
+      expect([call.input.kind, outbox?.data.deepLink]).toEqual([
+        call.input.kind,
+        call.input.deepLink,
+      ]);
       expect(Object.keys(outbox.data).sort()).toEqual(KEYS);
     }
     await r.delivery.drain();
@@ -350,7 +406,11 @@ describe('COMMUNITY-LINKS-BE: every community push carries its own link (F3)', (
     const community = Object.values(NotificationKind).filter((k) => k.startsWith('community_'));
     expect(community.length).toBeGreaterThanOrEqual(7);
     for (const kind of community) {
-      expect([kind, fallbackScreenForKind(kind), inboxScreenForKind(kind)]).toEqual([kind, 'Community', 'Community']);
+      expect([kind, fallbackScreenForKind(kind), inboxScreenForKind(kind)]).toEqual([
+        kind,
+        'Community',
+        'Community',
+      ]);
     }
     const r = rig();
     const post = ID();
@@ -378,7 +438,11 @@ describe('COMMUNITY-LINKS-BE: every community push carries its own link (F3)', (
         const [row] = r.rowsOf(member);
         const [outbox] = r.outboxOf(member);
         const want = role === 'student' ? CLIENT_LANDING : COACH_LANDING;
-        expect([input.kind, role, devicePushTap(role, outbox.data)]).toEqual([input.kind, role, want]);
+        expect([input.kind, role, devicePushTap(role, outbox.data)]).toEqual([
+          input.kind,
+          role,
+          want,
+        ]);
         expect([input.kind, role, rowTap(role, row)]).toEqual([input.kind, role, want]);
       }
     }
@@ -411,7 +475,12 @@ describe('COMMUNITY-LINKS-BE: every community push carries its own link (F3)', (
   it('10. a push queued before the change (no deepLink) sends as stored, and an old post link row still opens Community', async () => {
     const r = rig();
     const member = r.person();
-    const old = { kind: NotificationKind.COMMUNITY_POST_REPLIED, category: 'client_bot', target_type: 'post', target_id: ID() };
+    const old = {
+      kind: NotificationKind.COMMUNITY_POST_REPLIED,
+      category: 'client_bot',
+      target_type: 'post',
+      target_id: ID(),
+    };
     await r.delivery.enqueue({
       userId: member,
       kind: NotificationKind.COMMUNITY_POST_REPLIED,
@@ -425,7 +494,11 @@ describe('COMMUNITY-LINKS-BE: every community push carries its own link (F3)', (
     });
     await r.delivery.drain();
     expect(r.expoTo(member).map((m) => m.data)).toEqual([old]);
-    const stored = { user_id: member, kind: old.kind, deep_link: `tgp://community/posts/${old.target_id}` };
+    const stored = {
+      user_id: member,
+      kind: old.kind,
+      deep_link: `tgp://community/posts/${old.target_id}`,
+    };
     expect(rowTap('student', stored)).toEqual(CLIENT_LANDING);
     expect(devicePushTap('student', old)).toEqual(CLIENT_LANDING);
   });
@@ -440,7 +513,11 @@ function pushTapDataAtMain(
   clientId?: string,
 ): Record<string, unknown> {
   const prefix = notificationPrefsPrefix(kind);
-  const booking = prefix === 'booking' && bookingRole !== null && typeof sessionId === 'string' && sessionId.length > 0;
+  const booking =
+    prefix === 'booking' &&
+    bookingRole !== null &&
+    typeof sessionId === 'string' &&
+    sessionId.length > 0;
   const workout = kind === 'workout_assigned' || kind === 'workout_reminder';
   const actionScreen = booking
     ? BOOKING_PUSH_SCREEN[bookingRole as 'client' | 'coach']
@@ -472,7 +549,11 @@ function drop(purchaseId: string) {
   };
 }
 
-const DELIVERABLES = (purchaseId: string) => ({ root: 'MoreTab', screen: 'Deliverables', params: { purchaseId } });
+const DELIVERABLES = (purchaseId: string) => ({
+  root: 'MoreTab',
+  screen: 'Deliverables',
+  params: { purchaseId },
+});
 
 describe('COMMUNITY-LINKS-BE: the "New content" push opens that purchase (F2)', () => {
   it("9a. the drip cron's push: actionScreen 'Deliverables' with actionParams {purchaseId}, deepLink kept, and the tap opens that purchase", async () => {
@@ -481,11 +562,9 @@ describe('COMMUNITY-LINKS-BE: the "New content" push opens that purchase (F2)', 
     const purchase = ID();
     const prisma = { scheduledDrop: { updateMany: jest.fn(async () => ({ count: 1 })) } };
     const cron = new DripDispatcherCron(stub<PrismaService>(prisma), undefined, r.notifications);
-    await (cron as unknown as { dispatchBuyerAlert(d: unknown, c: string, n: Date): Promise<void> }).dispatchBuyerAlert(
-      drop(purchase),
-      client,
-      new Date('2026-06-02T16:00:00Z'),
-    );
+    await (
+      cron as unknown as { dispatchBuyerAlert(d: unknown, c: string, n: Date): Promise<void> }
+    ).dispatchBuyerAlert(drop(purchase), client, new Date('2026-06-02T16:00:00Z'));
     const [outbox] = r.outboxOf(client);
     expect(outbox.data).toEqual({
       actionScreen: 'Deliverables',
@@ -513,10 +592,27 @@ describe('COMMUNITY-LINKS-BE: the "New content" push opens that purchase (F2)', 
         update: jest.fn(async () => ({})),
       },
     };
-    const svc = new PackagePushService(stub<PrismaService>(prisma), stub<never>({}), undefined, r.notifications);
-    await (svc as unknown as {
-      dispatchInlineAlerts(ids: string[], by: Map<string, { client_user_id: string }>, contentId: string, now: Date): Promise<void>;
-    }).dispatchInlineAlerts([d.id], new Map([[purchase, { client_user_id: client }]]), d.content_id, new Date('2026-06-02T16:00:00Z'));
+    const svc = new PackagePushService(
+      stub<PrismaService>(prisma),
+      stub<never>({}),
+      undefined,
+      r.notifications,
+    );
+    await (
+      svc as unknown as {
+        dispatchInlineAlerts(
+          ids: string[],
+          by: Map<string, { client_user_id: string }>,
+          contentId: string,
+          now: Date,
+        ): Promise<void>;
+      }
+    ).dispatchInlineAlerts(
+      [d.id],
+      new Map([[purchase, { client_user_id: client }]]),
+      d.content_id,
+      new Date('2026-06-02T16:00:00Z'),
+    );
     const [outbox] = r.outboxOf(client);
     expect(outbox.data).toEqual({
       actionScreen: 'Deliverables',
@@ -539,7 +635,15 @@ describe('COMMUNITY-LINKS-BE: the "New content" push opens that purchase (F2)', 
     ];
     for (const kind of kinds) {
       for (const input of inputs) {
-        const before = pushTapDataAtMain(kind, ...(input as [string | undefined, string | undefined, 'client' | 'coach' | null, string | undefined]));
+        const before = pushTapDataAtMain(
+          kind,
+          ...(input as [
+            string | undefined,
+            string | undefined,
+            'client' | 'coach' | null,
+            string | undefined,
+          ]),
+        );
         expect([kind, input, tap(kind, ...input)]).toEqual([kind, input, before]);
         if (kind !== NotificationKind.DRIP_RELEASED) {
           expect([kind, input, tap(kind, ...input, 'purchase-1')]).toEqual([kind, input, before]);
@@ -588,53 +692,192 @@ describe('COMMUNITY-LINKS-BE: guards', () => {
     const u = randomUUID();
     const table: Array<[file: string, literal: string, sent: string]> = [
       // The post reply: tgp://community/thread/<post id> after F1 (tgp://community/posts/<post id> on older rows).
-      ['src/community/posts/community-posts.service.ts', 'deepLink: `tgp://community/', `tgp://community/thread/${u}`],
-      ['src/community/posts/community-posts.service.ts', 'deepLink: `tgp://community/', `tgp://community/posts/${u}`],
-      ['src/community/challenges/community-challenges.service.ts', 'tgp://community/challenges/${challengeId}', `tgp://community/challenges/${u}`],
-      ['src/community/events/community-events.service.ts', 'tgp://community/events/${event.id}', `tgp://community/events/${u}`],
-      ['src/community/moderation/community-moderation.service.ts', "'tgp://community/moderation'", 'tgp://community/moderation'],
-      ['src/community/safety/community-moderation-notices.ts', "'tgp://community/safety'", 'tgp://community/safety'],
-      ['src/community/messages/community-messages.service.ts', 'tgp://community/cohorts/${cohortId}', `tgp://community/cohorts/${u}`],
-      ['src/community/space-push/community-space-push.service.ts', 'tgp://community/cohorts/${cohortId}', `tgp://community/cohorts/${u}?message=${u}`],
-      ['src/community/dms/community-dms.service.ts', 'tgp://community/dm/${user.id}', `tgp://community/dm/${u}`],
+      [
+        'src/community/posts/community-posts.service.ts',
+        'deepLink: `tgp://community/',
+        `tgp://community/thread/${u}`,
+      ],
+      [
+        'src/community/posts/community-posts.service.ts',
+        'deepLink: `tgp://community/',
+        `tgp://community/posts/${u}`,
+      ],
+      [
+        'src/community/challenges/community-challenges.service.ts',
+        'tgp://community/challenges/${challengeId}',
+        `tgp://community/challenges/${u}`,
+      ],
+      [
+        'src/community/events/community-events.service.ts',
+        'tgp://community/events/${event.id}',
+        `tgp://community/events/${u}`,
+      ],
+      [
+        'src/community/moderation/community-moderation.service.ts',
+        "'tgp://community/moderation'",
+        'tgp://community/moderation',
+      ],
+      [
+        'src/community/safety/community-moderation-notices.ts',
+        "'tgp://community/safety'",
+        'tgp://community/safety',
+      ],
+      [
+        'src/community/messages/community-messages.service.ts',
+        'tgp://community/cohorts/${cohortId}',
+        `tgp://community/cohorts/${u}`,
+      ],
+      [
+        'src/community/space-push/community-space-push.service.ts',
+        'tgp://community/cohorts/${cohortId}',
+        `tgp://community/cohorts/${u}?message=${u}`,
+      ],
+      [
+        'src/community/dms/community-dms.service.ts',
+        'tgp://community/dm/${user.id}',
+        `tgp://community/dm/${u}`,
+      ],
       ['src/packages/drip-dispatcher.cron.ts', "'tgp://client/library'", 'tgp://client/library'],
       ['src/packages/package-push.service.ts', "'tgp://client/library'", 'tgp://client/library'],
-      ['src/packages/drip-dispatcher.cron.ts', 'tgp://coach/clients/${purchase.client_user_id}', `tgp://coach/clients/${u}`],
-      ['src/packages/purchase-fanout.service.ts', 'tgp://coach/purchases/${alert.purchaseId}', `tgp://coach/purchases/${u}`],
+      [
+        'src/packages/drip-dispatcher.cron.ts',
+        'tgp://coach/clients/${purchase.client_user_id}',
+        `tgp://coach/clients/${u}`,
+      ],
+      [
+        'src/packages/purchase-fanout.service.ts',
+        'tgp://coach/purchases/${alert.purchaseId}',
+        `tgp://coach/purchases/${u}`,
+      ],
       ['src/packages/trials/trial-notice.service.ts', "'tgp://plan'", 'tgp://plan'],
-      ['src/billing/billing.service.ts', "'tgp://coach/billing/transfers'", 'tgp://coach/billing/transfers'],
-      ['src/checkout/refund-dispute-handler.service.ts', "'tgp://coach/billing/refunds'", 'tgp://coach/billing/refunds'],
-      ['src/checkout/refund-dispute-handler.service.ts', "'tgp://coach/billing/disputes'", 'tgp://coach/billing/disputes'],
-      ['src/storefront/guest-checkout.service.ts', "'tgp://coach/billing/refunds'", 'tgp://coach/billing/refunds'],
-      ['src/storefront/guest-checkout.service.ts', "'tgp://coach/billing/disputes'", 'tgp://coach/billing/disputes'],
+      [
+        'src/billing/billing.service.ts',
+        "'tgp://coach/billing/transfers'",
+        'tgp://coach/billing/transfers',
+      ],
+      [
+        'src/checkout/refund-dispute-handler.service.ts',
+        "'tgp://coach/billing/refunds'",
+        'tgp://coach/billing/refunds',
+      ],
+      [
+        'src/checkout/refund-dispute-handler.service.ts',
+        "'tgp://coach/billing/disputes'",
+        'tgp://coach/billing/disputes',
+      ],
+      [
+        'src/storefront/guest-checkout.service.ts',
+        "'tgp://coach/billing/refunds'",
+        'tgp://coach/billing/refunds',
+      ],
+      [
+        'src/storefront/guest-checkout.service.ts',
+        "'tgp://coach/billing/disputes'",
+        'tgp://coach/billing/disputes',
+      ],
       ['src/checkout/payout-notice.service.ts', "'tgp://coach/money'", 'tgp://coach/money'],
-      ['src/checkout/dunning-v2/dunning-v2.dispatcher.ts', "'tgp://billing/update'", 'tgp://billing/update'],
+      [
+        'src/checkout/dunning-v2/dunning-v2.dispatcher.ts',
+        "'tgp://billing/update'",
+        'tgp://billing/update',
+      ],
       ['src/checkout/plan-renewal/plan-renewal.service.ts', "'tgp://home'", 'tgp://home'],
-      ['src/coach/brief/coach-brief.scheduler.ts', "'tgp://coach/brief/today'", 'tgp://coach/brief/today'],
+      [
+        'src/coach/brief/coach-brief.scheduler.ts',
+        "'tgp://coach/brief/today'",
+        'tgp://coach/brief/today',
+      ],
       ['src/messaging/messaging.service.ts', 'tgp://messages/${clientId}', `tgp://messages/${u}`],
-      ['src/notifications/emitters/message-received.emitter.ts', "'tgp://messages'", 'tgp://messages'],
-      ['src/notifications/emitters/booking.emitter.ts', 'tgp://coach/sessions/${p.sessionId}', `tgp://coach/sessions/${u}`],
-      ['src/notifications/emitters/booking.emitter.ts', 'tgp://client/sessions/${p.sessionId}', `tgp://client/sessions/${u}`],
-      ['src/notifications/emitters/booking.emitter.ts', 'tgp://sessions/${p.sessionId}', `tgp://sessions/${u}`],
-      ['src/notifications/emitters/build-week-day-unlocked.emitter.ts', 'tgp://build-week/day/${dayNumber}', 'tgp://build-week/day/3'],
-      ['src/notifications/emitters/checkin-submitted.emitter.ts', 'tgp://coach/clients/${clientUserId}/checkins', `tgp://coach/clients/${u}/checkins`],
-      ['src/notifications/emitters/coach-alert.emitter.ts', "'tgp://coach/alerts'", 'tgp://coach/alerts'],
-      ['src/notifications/push/lock-screen-copy.ts', "'tgp://coach/space-alerts/'", `tgp://coach/space-alerts/${u}`],
-      ['src/notifications/push/lock-screen-copy.ts', "'tgp://coach/clients/'", `tgp://coach/clients/${u}`],
-      ['src/notifications/emitters/milestone-reached.emitter.ts', "'tgp://timeline'", 'tgp://timeline'],
-      ['src/notifications/emitters/missed-checkin.emitter.ts', "'tgp://checkin/today'", 'tgp://checkin/today'],
-      ['src/notifications/emitters/weight-trend-alert.emitter.ts', "'tgp://weight'", 'tgp://weight'],
+      [
+        'src/notifications/emitters/message-received.emitter.ts',
+        "'tgp://messages'",
+        'tgp://messages',
+      ],
+      [
+        'src/notifications/emitters/booking.emitter.ts',
+        'tgp://coach/sessions/${p.sessionId}',
+        `tgp://coach/sessions/${u}`,
+      ],
+      [
+        'src/notifications/emitters/booking.emitter.ts',
+        'tgp://client/sessions/${p.sessionId}',
+        `tgp://client/sessions/${u}`,
+      ],
+      [
+        'src/notifications/emitters/booking.emitter.ts',
+        'tgp://sessions/${p.sessionId}',
+        `tgp://sessions/${u}`,
+      ],
+      [
+        'src/notifications/emitters/build-week-day-unlocked.emitter.ts',
+        'tgp://build-week/day/${dayNumber}',
+        'tgp://build-week/day/3',
+      ],
+      [
+        'src/notifications/emitters/checkin-submitted.emitter.ts',
+        'tgp://coach/clients/${clientUserId}/checkins',
+        `tgp://coach/clients/${u}/checkins`,
+      ],
+      [
+        'src/notifications/emitters/coach-alert.emitter.ts',
+        "'tgp://coach/alerts'",
+        'tgp://coach/alerts',
+      ],
+      [
+        'src/notifications/push/lock-screen-copy.ts',
+        "'tgp://coach/space-alerts/'",
+        `tgp://coach/space-alerts/${u}`,
+      ],
+      [
+        'src/notifications/push/lock-screen-copy.ts',
+        "'tgp://coach/clients/'",
+        `tgp://coach/clients/${u}`,
+      ],
+      [
+        'src/notifications/emitters/milestone-reached.emitter.ts',
+        "'tgp://timeline'",
+        'tgp://timeline',
+      ],
+      [
+        'src/notifications/emitters/missed-checkin.emitter.ts',
+        "'tgp://checkin/today'",
+        'tgp://checkin/today',
+      ],
+      [
+        'src/notifications/emitters/weight-trend-alert.emitter.ts',
+        "'tgp://weight'",
+        'tgp://weight',
+      ],
       ['src/notifications/nudges/copy.ts', "'tgp://onboarding'", 'tgp://onboarding'],
-      ['src/engagement/workout-reminder.service.ts', 'tgp://workouts/${assignments[0].id}', `tgp://workouts/${u}`],
-      ['src/workout-builder/workout-builder.service.ts', 'tgp://workouts/${assignmentId}', `tgp://workouts/${u}`],
+      [
+        'src/engagement/workout-reminder.service.ts',
+        'tgp://workouts/${assignments[0].id}',
+        `tgp://workouts/${u}`,
+      ],
+      [
+        'src/workout-builder/workout-builder.service.ts',
+        'tgp://workouts/${assignmentId}',
+        `tgp://workouts/${u}`,
+      ],
       ['src/workout-builder/program-library.service.ts', "'tgp://workouts'", 'tgp://workouts'],
       // MEAL-PLAN-NOTICE-BE: every meal plan notice (the AI assign included) takes its link from the one function.
-      ['src/real-meal-plans/meal-plan-notice.ts', 'tgp://meal-plan/${a.id}', `tgp://meal-plan/${u}`],
+      [
+        'src/real-meal-plans/meal-plan-notice.ts',
+        'tgp://meal-plan/${a.id}',
+        `tgp://meal-plan/${u}`,
+      ],
       ['src/real-meal-plans/meal-plan-notice.ts', "'tgp://plan'", 'tgp://plan'],
-      ['src/ai/gateway/materialisers/assign-workout.materialiser.ts', 'tgp://workouts/${assignmentId}', `tgp://workouts/${u}`],
+      [
+        'src/ai/gateway/materialisers/assign-workout.materialiser.ts',
+        'tgp://workouts/${assignmentId}',
+        `tgp://workouts/${u}`,
+      ],
     ];
     for (const [file, literal, link] of table) {
-      expect([file, readFileSync(join(__dirname, '../../..', file), 'utf8').includes(literal)]).toEqual([file, true]);
+      expect([
+        file,
+        readFileSync(join(__dirname, '../../..', file), 'utf8').includes(literal),
+      ]).toEqual([file, true]);
       expect([link, incomingLinkPath(link)]).toEqual([link, expect.any(String)]);
     }
   });
