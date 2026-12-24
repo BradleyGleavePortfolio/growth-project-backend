@@ -222,8 +222,17 @@ describe('a portion shows the protein, carbohydrate and fat of its label, or no 
       cells('0818290010476', '0.75 cup (170 g)', 170, ['76.4705882352941', '14', '17', '0']),
     ],
     [
-      'a wrap of 82 g, 230 kcal, 20 g, 20 g and 8 g: 16.4 g of protein',
-      cells('0888849000067', '1 wrap (82 g)', 82, ['280.487804878049', '20', '20', '8']),
+      'a yogurt whose protein alone was typed as it is: 10.2 g of protein for 6 g',
+      cells('0818290010476', '0.75 cup (170 g)', 170, [
+        '85.2941176470588',
+        '6',
+        '17.6470588235294',
+        '0',
+      ]),
+    ],
+    [
+      'a wrap of 82 g, 200 kcal, 20 g and 30 g: 16.4 g of protein',
+      cells('0888849000067', '1 wrap (82 g)', 82, ['243.90243902439', '20', '30', '0']),
     ],
   ])('left out: %s', (_name, food) => {
     const b = build([food]);
@@ -254,7 +263,8 @@ describe('a portion shows the protein, carbohydrate and fat of its label, or no 
     ['1 packet mixed with 240 ml water (24 g)', 24, [80, 15, 1, 3]],
     ['2 bars (21 g each) 42 g', 42, [200, 4, 10, 24]],
     ['1 scoop (24 g protein) 32 g', 32, [120, 24, 1, 3]],
-  ])('the site divided by another amount than the one read first: %s, %s g', (text, by, label) => {
+    ['1 shake (11 fl oz)', 330, [160, 30, 3, 3]],
+  ])('the site divided by another amount than the one read first: %s, %s', (text, by, label) => {
     const b = build([typed(label, by, { serving_size: text, serving_quantity: String(by) })]);
     expect(portion(b.rows.find((r) => r.source_key.startsWith('off:')))).toEqual(NONE);
     expect(b.servings.off).toEqual({ 'null: the source counts another amount as the serving': 1 });
@@ -299,6 +309,7 @@ describe('the words of a portion', () => {
       ['1 cup (8 fl oz) (255_g)', 255],
     ],
     ['approx. 30 g', 'no word left alone', 30, ['30_g', 30]],
+    ['1 cup, about 240 ml', 'no word left behind', 240, ['1 cup (240_ml)', 240]],
     ['85 g or 1 3/4 cup', 'no "or" left in front', 85, ['1 3/4 cup (85_g)', 85]],
     ['1 serving (4 oz (112 g))', 'a bracket in a bracket', 112, ['1 serving (4 oz) (112_g)', 112]],
     ['52g', 'an amount alone', 52, ['52_g', 52]],
@@ -433,7 +444,7 @@ describe('the page', () => {
 
   it('step 3 reads "servings", says what is good and when to stop', () => {
     expect(page).toMatch(
-      / 3\. .*"servings".* Good: more than 400,000 of USDA's [^:]* and more than 45,000 of Open Food Facts' .* Stop: fewer for one of the two\. .* 4\. /,
+      / 3\. .*"servings".* Good: "kept" is more than 400,000 for USDA [^:]* and more than 45,000 for Open Food Facts .* Stop: fewer for one of the two\. .* 4\. /,
     );
     expect(page).not.toMatch(/Open Food Facts row is always null and null/);
   });
@@ -454,8 +465,8 @@ describe('the page', () => {
     ],
     [
       // The loader says "loaded" once the rows are in, and reads the size of the table after that.
-      'a load that ends early: all rows are in or none, all of them behind "loaded"; start again',
-      / 8\. .* If it ends without that last line \(FAILED, [^)]*\), all rows are in or none is: all of them when the line "loaded" is there\. Do step 8 again\. Good is then: every row "inserted"; or 0 inserted, 0 updated and every row "unchanged", when the first run had written them\. Stop: FAILED again, or another number\. 9\. /,
+      'a load that ends early: every row is written or none, every row behind "loaded"; start again',
+      / 8\. .* If it ends before that last line \(FAILED, [^)]*\), either every row is written or none: every row when the line "loaded" is there\. Do step 8 again\. Good is then: every row "inserted"; or 0 inserted, 0 updated and every row "unchanged", when the first run had written them\. Stop: FAILED again, or another number\. 9\. /,
     ],
   ])('%s', (_name, says) => {
     expect(page).toMatch(says);

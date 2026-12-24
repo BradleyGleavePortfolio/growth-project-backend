@@ -47,9 +47,10 @@ THE LOAD, step by step. It is done once, on the owner's own word.
      Then read "foods_with_a", the foods of the list that have a name in each place. Good: most of USDA's have a maker,
      most of Open Food Facts' a brand. Stop: a 0 in any place, or fewer than half for one of these two.
      Then read "servings", the foods of the list by their label serving. "kept" is how many show one, such as 1 bottle
-     (414 ml); each "null" is why the others show 100 g. Good: nearly all of USDA's are kept, and many of Open Food
-     Facts' (175 of 257 everyday foods recorded in this repo; a whole list was not counted yet). Stop: no "kept" for one
-     of the two.
+     (414 ml); each "null" is why the others show 100 g. Good: "kept" is more than 400,000 for USDA (409,243 in that
+     build) and more than 45,000 for Open Food Facts (one in ten). Stop: fewer for one of the two. Tell the operator
+     both numbers before step 8. Nobody has counted a whole Open Food Facts list yet: of the 257 everyday foods recorded
+     in this repo, 173 are kept.
   4. Read "pack_names", the 40 most common names on USDA's packs. Good: each is a brand. For one that only says there
      is no brand, do step 5. Then count KIRKLAND alone among USDA's foods; a search for "kirkland signature" misses it:
        gzip -dc brand-foods.jsonl.gz | grep '^{"source_key":"usda' |
@@ -76,8 +77,11 @@ THE LOAD, step by step. It is done once, on the owner's own word.
      Good: the two counts of "rows" (step 3), "0 already in brand_foods" and "nothing written". Stop: FAILED.
   8. The load, on the owner's word: the same line with --confirm in place of --dry-run. It prints three lines, then
      nothing for some minutes; it is done when the line "brand_foods after" is there. Good: every row is "inserted",
-     and that last line has the rows that step 7 checked. Stop: FAILED, or another number. If it breaks off before that
-     line (a lost connection, a closed computer), nothing is written: do step 8 again.
+     and that last line has the rows that step 7 checked. Stop: another number.
+     If it ends before that last line (FAILED, a lost connection, a closed computer), either every row is written or
+     none: every row when the line "loaded" is there. Do step 8 again. Good is then: every row "inserted"; or 0
+     inserted, 0 updated and every row "unchanged", when the first run had written them. Stop: FAILED again, or another
+     number.
   9. Wait 24 hours before you judge the food search. It keeps each answer that long (SEARCH_CACHE_KEY_PREFIX in
      src/food/food.service.ts), so a search made before the load can miss the list's foods for up to a day.
   A wrong name seen after the load: tell the operator; then list it (step 5) and do steps 2, 7 and 8 again.
@@ -147,12 +151,15 @@ SUGARS, ALCOHOL, POLYOLS = ('2000', '1063'), '1018', '1086'
 UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'ml', 'MLT': 'ml'}
 # How the portion of an Open Food Facts food is read and proven (off_portion). A US label rounds the numbers of a
 # portion to these steps, or to wider ones (21 CFR 101.9(c)): 5 kcal, 1 g of protein or carbohydrate, 0.5 g of fat.
-LABEL_STEPS = (('energy-kcal_100g', 5), ('proteins_100g', 1), ('carbohydrates_100g', 1), ('fat_100g', 0.5))
+# The last number is the calories in a gram.
+LABEL_STEPS = (('energy-kcal_100g', 5, 0), ('proteins_100g', 1, 4), ('carbohydrates_100g', 1, 4), ('fat_100g', 0.5, 9))
 BY_LUCK = 0.01  # figures that would fit one in a hundred amounts, or more, prove no portion
+SHOWS_LITTLE = 0.3  # a figure that alone would fit three in ten amounts, or more: the calories say how it was typed
 AMOUNT = re.compile(r'(?<![\d.,])(?<!\d/)(\d+ ?[x\u00d7] ?)?(\d+(?:[.,]\d+)?) ?(ml|gr?|grams?|oz|fl\.? ?oz)\b', re.I)
 AMOUNTS = {'m': ('ml', 1), 'g': ('g', 1), 'o': ('g', 28.349523125), 'f': ('ml', 29.5735295625)}  # in g or ml
 A_DRINK = re.compile(r'\bbottles?\b|(?<![a-z])fl\b', re.I)  # these words mean ml, also when a person typed g
 OVER = 1.06  # a portion may read 6% over the pack: "11 oz" often stands for 11 fl oz, 330 ml on a label, not 312 g
+OTHER_AMOUNT = 'the source counts another amount as the serving'
 MANY_KCAL = 1500  # a "portion" of this many calories or more is a pack (12 bottles) or a slip of the pen
 MAX_WORDS = 60  # longer words of a portion are left out, its amount stays: the loader takes 200
 # src/food/food-truth.ts:7-20 (read, never changed): the caps and the energy check.
@@ -312,9 +319,12 @@ def off_portion(r):
     100 g times the serving. The proof is how the figures per 100 g are written. A person types a label's numbers for
     1 bottle (230 kcal, 42 g, 9 g, 3.5 g) and the site divides them by its 414 ml: 55.5555555555556, 10.1449275362319.
     So the portion stands only when all four figures times it land on the steps of a US label, each as near as its own
-    digits allow, and fewer than one in a hundred other amounts would do that by luck. It proves that the numbers of a
-    label were divided by this amount, so the label's own calories are known. It cannot prove that the person read the
-    label right, and a whole number of portions (two bars for one) looks the same: the calories are right for both."""
+    digits allow, and fewer than one in a hundred other amounts would do that by luck. A whole number shows little: 22 g
+    per 100 g fits every portion of 100 g or more. Some people divide the calories alone and type the 22 g of the label
+    as it is, so there the calories decide: when they fit the whole numbers as typed better, the portion goes.
+    It proves that the label's calories were divided by this amount, so they are known. It cannot prove that the person
+    read the label right, and it can miss a single number typed as it is, when the calories fit nearly as well. A whole
+    number of portions (two bars for one) looks the same: the calories are right for both."""
     none = lambda why: (None, None, None, None, why)
     text = fold(r['serving_size'])
     if not text:
@@ -323,13 +333,18 @@ def off_portion(r):
     stated = min(amounts, key=lambda m: m[3][0].lower() in 'of', default=None)  # g or ml before ounces
     if stated is None:
         return none(NOT_IN_UNITS)
+    amount = lambda m: float(m[2].replace(',', '.')) * AMOUNTS[m[3][0].lower()][1]
     unit, one = AMOUNTS[stated[3][0].lower()]
-    size, luck, kcal = float(stated[2].replace(',', '.')) * one, 1, None
+    size, luck, kcal, divided, as_typed = amount(stated), 1, None, 0, 0
     pack = number(r['product_quantity'])
     if pack and size > pack * OVER:
         return none(OVER_PACK)
-    for column, step in LABEL_STEPS:
-        eaten = (math.nan if number(r[column]) is None else number(r[column])) * size / 100
+    quantity = number(r['serving_quantity'])  # the amount the site itself read in these words
+    if quantity and abs(quantity - size) > 0.01 * size:
+        return none(OTHER_AMOUNT)
+    for column, step, energy in LABEL_STEPS:
+        typed = math.nan if number(r[column]) is None else number(r[column])
+        eaten = typed * size / 100
         if not math.isfinite(eaten):  # no figure, or one so large that rounding it would stop the build
             return none(NOT_SHOWN)
         label = js_round(eaten / step) * step
@@ -339,7 +354,9 @@ def off_portion(r):
             return none(NOT_SHOWN)
         luck *= min(1, 2 * near / step) if label else 1  # a zero fits every amount
         kcal = label if kcal is None else kcal
-    if luck >= BY_LUCK or kcal >= MANY_KCAL:
+        divided += energy * eaten
+        as_typed += energy * (typed if 2 * near >= SHOWS_LITTLE * step else eaten)
+    if luck >= BY_LUCK or kcal >= MANY_KCAL or abs(as_typed - kcal) < abs(divided - kcal):
         return none(MANY if kcal >= MANY_KCAL else NOT_SHOWN)
     # The words without the amount, which label_serving or the last line writes: "1 bottle (414 ml)", "1 bar (60 g)".
     # The bracket that holds the amount goes whole, so that "(1.41 oz / 40 g)" leaves no scraps.
@@ -347,12 +364,15 @@ def off_portion(r):
     words = re.sub(r'[(\[][^()\[\]]*[)\]]?', lambda b: ' ' if any(map(same, AMOUNT.finditer(b[0]))) else b[0], text)
     if one == 1:
         words = AMOUNT.sub(lambda m: '' if same(m) else m[0], words)
-    household = ' '.join(words.split()).strip(' ,;:/|=-')
-    household = re.sub(r'^\(([^()]*)\)$| or$', r'\1', household)
+    marks = ' ,;:/|=-'
+    household = re.sub(r' (?=[)\]])', '', ' '.join(words.split())).strip(marks)
+    household = re.sub(r'(?i)^\(([^()]*)\)$|^or | or$|\b(?:about|approx\.?)$', r'\1', household).strip(marks)
     if not re.search(r'[^\W\d_]', household) or len(household) > MAX_WORDS:
         household = ''
     size = size if one == 1 else js_round(size)
-    if A_DRINK.search(text):
+    # Typed g become ml for a drink, but not beside fluid ounces of another amount: 1 fl oz of honey weighs 42 g.
+    if one == 1 and A_DRINK.search(text) and all(
+            abs(amount(m) - size) <= (OVER - 1) * size for m in amounts if m[3][0] in 'fF'):
         unit = 'ml'
     if unit == 'g' and household:
         household += f' ({amount_text(tenth(size))}\u00a0g)'
