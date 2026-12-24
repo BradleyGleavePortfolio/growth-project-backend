@@ -27,7 +27,7 @@ export async function reportPaidNoAccount(
 ): Promise<void> {
   try {
     const claimed = await prisma.dripResolverMarker.createMany({
-      data: [{ purpose: PAID_NO_ACCOUNT_MARKER, purchase_id: webCheckoutId, content_id: '-' }],
+      data: [{ purpose: PAID_NO_ACCOUNT_MARKER, purchase_id: webCheckoutId, content_id: String(process.hrtime.bigint()) }],
       skipDuplicates: true,
     });
     if (claimed.count === 0) return;
@@ -43,7 +43,7 @@ export async function reportPaidNoAccount(
     });
   } catch (err) {
     logger.error(
-      `${PAID_NO_ACCOUNT_CODE} alert not sent web_checkout=${webCheckoutId} reason=${errorLabel(err)}`,
+      `${PAID_NO_ACCOUNT_CODE} alert not sent web_checkout=${webCheckoutId} reason=${(err as Error).message}`,
     );
   }
 }
