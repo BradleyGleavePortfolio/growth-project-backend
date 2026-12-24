@@ -328,7 +328,10 @@ const MONEY = { ...NOTHING, refunds: 1 };
         did.push('waited');
         continue;
       }
-      if (answer === 'refunded' && says(LINES.refunded)) continue;
+      if (answer === 'refunded') {
+        page(LINES.refunded);
+        continue;
+      }
       if (answer === 'disputed') {
         page('`disputed`: the bank asked for the money, and the server makes no account from this');
         if (payment.dispute === 'won' && says(LINES.won)) return giveBack(payment);
@@ -566,6 +569,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
     expect(await follow(id)).toEqual(['put back: 1', 'done']);
     expect(await has(email)).toEqual(ACCOUNT);
     page('The buyer pays nothing now.');
+    page('- `converted`: done, as in step 5.');
     // Pressed a second time it does nothing.
     expect(await setBack(id)).toBe(0);
   });
