@@ -47,6 +47,7 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { ClientWorkoutAssignment, Prisma } from '@prisma/client';
+import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
 import { PrismaService } from '../prisma.service';
 import { DripTriggerService } from '../packages/drip-trigger.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -65,6 +66,7 @@ import {
   CloneProgramResultDto,
   CompleteAssignmentDto,
   CreateAssignmentDto,
+  CreateSeveralAssignmentsDto,
   CreateWorkoutPlanDto,
   UpdateAssignmentDto,
   UpdateWorkoutPlanDto,
@@ -677,25 +679,67 @@ export class WorkoutBuilderService {
         // written in one transaction so a client can never observe an
         // assignment without its frozen exercise list. Later coach edits to
         // the source plan never mutate the snapshot (read path renders it).
-        const created = await this.prisma.$transaction(async (tx) => {
-          const assignment = await tx.clientWorkoutAssignment.create({
-            data: {
-              workout_plan_id: planId,
-              client_id: dto.client_id,
-              assigned_by_coach_id: coachId,
-              scheduled_for: new Date(dto.scheduled_for),
-              scheduled_time: dto.scheduled_time ?? null,
-            },
-          });
-          await this.writeAssignmentSnapshot(tx, assignment.id, planId);
-          return assignment;
-        });
+        const created = await this.prisma.$transaction((tx) =>
+          this.giveWorkout(tx, coachId, planId, dto),
+        );
 
         // Fire-and-forget WORKOUT_ASSIGNED push (mirrors the AI assign path).
         this.emitAssignmentPush(dto.client_id, created.id, planId);
         return created;
       },
       (cached) => [cached.id],
+    );
+  }
+
+  /** The assignment and its frozen copy: for one client, and for each of several. */
+  private async giveWorkout(
+    tx: Prisma.TransactionClient,
+    coachId: string,
+    planId: string,
+    dto: CreateAssignmentDto,
+  ) {
+    const assignment = await tx.clientWorkoutAssignment.create({
+      data: {
+        workout_plan_id: planId,
+        client_id: dto.client_id,
+        assigned_by_coach_id: coachId,
+        scheduled_for: new Date(dto.scheduled_for),
+        scheduled_time: dto.scheduled_time ?? null,
+      },
+    });
+    await this.writeAssignmentSnapshot(tx, assignment.id, planId);
+    return assignment;
+  }
+
+  /** SEVERAL-CLIENTS-BE: the workout is checked once, then each client on its own (giveToSeveral). */
+  async assignPlanToSeveral(coachId: string, planId: string, dto: CreateSeveralAssignmentsDto) {
+    await this.assertCoach(coachId);
+    const plan = await this.assertPlanOwnership(coachId, planId);
+    if (plan.archived_at) throw new NotFoundException('Workout plan not found');
+    const { client_ids, ...when } = dto;
+    // "That day" is the UTC day of scheduled_for: a day sent as a date or as its noon is the same one.
+    const day = new Date(when.scheduled_for).setUTCHours(0, 0, 0, 0);
+    if (Number.isNaN(day)) throw new BadRequestException('scheduled_for must be a day');
+    const that_day = { gte: new Date(day), lt: new Date(day + 24 * 60 * 60 * 1000) };
+    const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
+      try {
+        await this.assertCanAccessClient(coachId, client_id, tx);
+      } catch (err) {
+        if (err instanceof NotFoundException) return refused('client_not_found');
+        if (err instanceof ForbiddenException) return refused('not_your_client');
+        throw err;
+      }
+      const open = await tx.clientWorkoutAssignment.findFirst({
+        where: { workout_plan_id: planId, client_id, completed_at: null, scheduled_for: that_day },
+        select: { id: true },
+      });
+      if (open) return { status: 'already_assigned', assignment_id: open.id };
+      const { id } = await this.giveWorkout(tx, coachId, planId, { client_id, ...when });
+      return { status: 'assigned', assignment_id: id };
+    };
+    const { prisma, logger } = this;
+    return giveToSeveral({ prisma, logger }, planId, client_ids, give, (client_id, id) =>
+      this.emitAssignmentPush(client_id, id, planId),
     );
   }
 
@@ -1098,6 +1142,7 @@ export class WorkoutBuilderService {
     if (!plan) throw new NotFoundException('Workout plan not found');
     if (plan.coach_id !== coachId) throw new ForbiddenException();
     await this.assertNotMovedClientCopy(plan);
+    return plan;
   }
 
   /**

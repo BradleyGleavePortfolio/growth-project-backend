@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -16,10 +17,10 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { IsSeveralClients } from '../common/give-to-several';
 import { IsTimeOfDay } from '../common/validators/time-of-day';
 
-const trim = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() : value;
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 /** PLAN-SWAPS-BE: at most this many swaps per meal. */
 export const MAX_MEAL_SWAPS = 10;
@@ -57,7 +58,11 @@ export class CreateMealTemplateDto {
   // MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but never null (the
   // CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
   @ValidateIf((_dto, value) => value !== undefined)
-  @IsArray() @ArrayMaxSize(MAX_MEAL_SWAPS) @ArrayUnique() @IsString({ each: true }) @MaxLength(64, { each: true })
+  @IsArray()
+  @ArrayMaxSize(MAX_MEAL_SWAPS)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
   swap_template_ids?: string[];
   @IsOptional() @IsString() @MaxLength(64) recipe_id?: string | null;
 }
@@ -70,7 +75,9 @@ export class UpdateMealTemplateDto {
   @IsOptional() @IsInt() @Min(0) @Max(400) carbs_g?: number;
   @IsOptional() @IsInt() @Min(0) @Max(200) fats_g?: number;
   @IsOptional() @IsInt() @Min(0) @Max(100) fiber_g?: number;
-  @IsOptional() @IsArray() @ArrayMaxSize(20)
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
   items?: { name: string; grams?: number; portion?: string }[];
 
   // PLAN-SWAPS-BE (C2 S2): the coach's swaps for this meal (their own live meals, never this one) and
@@ -78,7 +85,11 @@ export class UpdateMealTemplateDto {
   // MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but never null (the
   // CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
   @ValidateIf((_dto, value) => value !== undefined)
-  @IsArray() @ArrayMaxSize(MAX_MEAL_SWAPS) @ArrayUnique() @IsString({ each: true }) @MaxLength(64, { each: true })
+  @IsArray()
+  @ArrayMaxSize(MAX_MEAL_SWAPS)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
   swap_template_ids?: string[];
   @IsOptional() @IsString() @MaxLength(64) recipe_id?: string | null;
 }
@@ -94,8 +105,9 @@ export const SLOT_LABELS = [
 
 export class DailyPlanSlotInputDto {
   @IsString() meal_template_id!: string;
-  @IsString() @IsIn(SLOT_LABELS as unknown as string[])
-  slot_label!: typeof SLOT_LABELS[number];
+  @IsString()
+  @IsIn(SLOT_LABELS as unknown as string[])
+  slot_label!: (typeof SLOT_LABELS)[number];
   @IsOptional() @IsInt() @Min(0) @Max(20) order?: number;
   // C2-C0: the coach's planned time for the meal, "HH:MM"; absent or null = no time.
   @IsOptional() @IsTimeOfDay() time_of_day?: string | null;
@@ -130,9 +142,20 @@ export class AssignDailyPlanDto {
   @IsOptional() @IsISO8601() ends_on?: string;
 }
 
+const IsDay = () =>
+  applyDecorators(
+    IsISO8601({ strict: true }),
+    Matches(/^\d{4}-\d{2}-\d{2}$/, { message: '$property must be a date in the form YYYY-MM-DD' }),
+  );
+
+/** SEVERAL-CLIENTS-BE: one plan and its days for clients picked by hand. */
+export class AssignDailyPlanToSeveralDto {
+  @IsSeveralClients() client_ids!: string[];
+  @IsDay() starts_on!: string;
+  @IsOptional() @IsDay() ends_on?: string;
+}
+
 /** MEALPLAN-END: the client's last day on the plan. A day before it starts removes it. */
 export class EndDailyPlanAssignmentDto {
-  @IsISO8601({ strict: true })
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'ends_on must be a date in the form YYYY-MM-DD' })
-  ends_on!: string;
+  @IsDay() ends_on!: string;
 }
