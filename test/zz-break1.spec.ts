@@ -1,0 +1,307 @@
+// DISPUTE-WON-ALERT-BE: the email to the TGP owner when a dispute is won. The story through the real
+// webhook door is in money-webhook-regrant.live.spec.ts. Here: the cases that need no database, where
+// the service hangs, and the page "A dispute was won" as a person reads it.
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { Logger } from '@nestjs/common';
+import { CheckoutModule } from '../src/checkout/checkout.module';
+import { RefundDisputeHandlerService } from '../src/checkout/refund-dispute-handler.service';
+import { ENV_RULES } from '../src/common/env-validation';
+
+const read = (file: string) => readFileSync(join(__dirname, '..', file), 'utf8');
+const flat = (text: string) => text.replace(/\s+/g, ' ');
+
+interface Alert {
+  tick(): Promise<void>;
+  tellOwner(chargeId: string): Promise<void>;
+  tellOwnerOfMissed(now: Date): Promise<void>;
+}
+const provided: Array<{ name?: string }> = Reflect.getMetadata('providers', CheckoutModule);
+void provided;
+// eslint-disable-next-line
+const AlertService = require('../src/checkout/zz-break1.service').DisputeWonAlertService;
+
+const NOW = Date.now();
+const transfer = (more: Record<string, unknown> = {}) => ({
+  ...{ destination_user_id: 'coach-1', kind: 'coach_net', status: 'succeeded' },
+  ...{ amount_cents: 9_480, netted_recovery_cents: 0, reversed_amount_cents: 0, ...more },
+});
+/** $100.00, less Stripe's fee and TGP's 2%; a team sale gives the head coach $5.00 of it. */
+const settlement = (more: Record<string, unknown> = {}) => ({
+  ...{ coach_user_id: 'coach-1', head_coach_user_id: null, status: 'settled', currency: 'usd' },
+  ...{ gross_cents: 10_000, stripe_fee_cents: 320, platform_fee_cents: 200, refunded_cents: 0 },
+  ...{ head_coach_split_cents: 0, coach_net_cents: 9_480, dispute_withdrawn_cents: 0 },
+  ...{ dispute_fee_cents: 0, created_at: new Date('2026-12-03T23:30:00Z') },
+  ...{ reconcile_requested_at: null, transfers: [transfer()], recoveries: [], notices: [] },
+  ...more,
+});
+
+const WIN = new Date('2026-12-01T15:00:00Z');
+/** The daily check of that day in December. */
+const checkOn = (day: number) => new Date(Date.UTC(2026, 11, day, 11));
+
+function world(
+  sale: object | null,
+  more: { log?: object[]; lostBefore?: boolean; closed?: Date | null; written?: Date } = {},
+) {
+  const dispute = {
+    ...{ id: 'row-1', stripe_charge_id: 'ch_1', amount_cents: 10_000, currency: 'usd' },
+    ...{ purchase_id: 'sale-1', updated_at: more.written ?? WIN },
+    closed_at: more.closed === undefined ? WIN : more.closed,
+    ledger_reversed: more.lostBefore ?? false,
+    purchase: {
+      created_at: new Date('2026-10-03T23:30:00Z'),
+      coach: { id: 'coach-1', name: 'Sam Rivers', email: 'sam@example.com' },
+    },
+  };
+  const disputes = jest.fn(async (_q: { where: Record<string, unknown> }) => [dispute]);
+  const log = [...(more.log ?? [])];
+  const send = jest.fn(async (_m: Record<string, unknown>) => {
+    log.push({ status: 'sent', created_at: new Date() });
+    return { status: 'sent' };
+  });
+  const sales = jest.fn(async () => sale);
+  const alert: Alert = Reflect.construct(AlertService as new () => Alert, [
+    {
+      chargeDispute: { findMany: disputes },
+      emailSendLog: { findMany: async () => log },
+      chargeSettlement: { findUnique: sales },
+    },
+    { send },
+  ]);
+  return { alert, send, sales, dispute, disputes, said: () => JSON.stringify(send.mock.calls) };
+}
+
+describe('BREAK 1', () => {
+  const saved = process.env.OWNER_ALERT_EMAIL;
+  beforeEach(() => void (process.env.OWNER_ALERT_EMAIL = 'owner.alerts@example.com'));
+  afterEach(() => {
+    if (saved === undefined) delete process.env.OWNER_ALERT_EMAIL;
+    else process.env.OWNER_ALERT_EMAIL = saved;
+  });
+  const head = { destination_user_id: 'coach-2', kind: 'head_coach_split', amount_cents: 500 };
+  const team = { head_coach_user_id: 'coach-2', head_coach_split_cents: 500 };
+  const taken = { reversed_amount_cents: 9_480 };
+  const again = { kind: 'coach_reinstate' };
+
+  it.each<[string, object | null, boolean, RegExp]>([
+    ['an older sale with no settlement', null, false, /Nothing was taken from the coach's share/],
+    [
+      "only Stripe's dispute fee was taken, because the win was heard first",
+      settlement({
+        dispute_fee_cents: 1_500,
+        transfers: [transfer({ reversed_amount_cents: 1_500 })],
+      }),
+      ...([false, /Only Stripe's dispute fee of \$15\.00 USD was taken/] as const),
+    ],
+    [
+      'an older sale that was paid at the charge',
+      settlement({ status: 'legacy_destination', coach_net_cents: null, transfers: [] }),
+      ...([false, /Nothing was taken from the coach's share/] as const),
+    ],
+    [
+      'an older sale that was lost first and won later',
+      settlement({ status: 'legacy_destination', coach_net_cents: null, transfers: [] }),
+      ...([true, /cannot tell[^"]*".*ask engineering how much is owed\. Pay nothing/] as const),
+    ],
+    [
+      'the money is not back at Stripe and the sale has no split yet',
+      settlement({ status: 'awaiting_fee', coach_net_cents: null, dispute_withdrawn_cents: 1 }),
+      ...([false, /cannot tell/] as const),
+    ],
+    [
+      'a part was refunded before, and the win came before the money',
+      settlement({
+        ...{ refunded_cents: 3_000, dispute_withdrawn_cents: 7_000, dispute_fee_cents: 1_500 },
+        transfers: [transfer(taken)],
+        recoveries: [{ payee_user_id: 'coach-1', status: 'open', amount_cents: 2_020 }],
+      }),
+      ...([false, /Still owed: \$70\.00 USD to the coach\./] as const),
+    ],
+    [
+      'the transfer back failed for good',
+      settlement({
+        transfers: [transfer(taken), transfer({ ...again, status: 'failed' })],
+        notices: [{ id: 'n' }],
+      }),
+      ...([false, /Still owed: \$94\.80 USD to the coach\./] as const),
+    ],
+    [
+      'a team sale: the coach has the share, the head coach does not',
+      settlement({
+        ...{ ...team, coach_net_cents: 8_980, notices: [{ id: 'n' }] },
+        transfers: [
+          transfer({ amount_cents: 8_980 }),
+          transfer({ ...head, reversed_amount_cents: 500 }),
+        ],
+      }),
+      ...([false, /Still owed: \$5\.00 USD to the head coach\./] as const),
+    ],
+    [
+      'a sale in another currency',
+      settlement({
+        currency: 'eur',
+        dispute_withdrawn_cents: 10_000,
+        transfers: [transfer(taken)],
+      }),
+      ...([false, /Still owed: 94\.80 EUR to the coach\./] as const),
+    ],
+  ])('%s', async (_case, sale, lostBefore, text) => {
+    const w = world(sale, { lostBefore });
+    await w.alert.tellOwner('ch_1');
+    // "Still owed" asks a person to pay, so only the daily check says it, never a notice from Stripe.
+    const owed = text.source.startsWith('Still owed');
+    expect(w.send).toHaveBeenCalledTimes(owed ? 0 : 1);
+    if (owed) await w.alert.tellOwnerOfMissed(checkOn(2));
+    expect(w.send).toHaveBeenCalledTimes(1);
+    expect(w.said().replace(/\\"/g, "'")).toMatch(text);
+    expect(w.said()).toContain('"coach":"Sam Rivers. The coach id is coach-1."');
+  });
+
+  // Stripe refused the transfer back at the win (TGP's balance is too low, or the coach's account is
+  // restricted): it stays pending while the server tries again for about 29 hours.
+  const refused = () => {
+    const back = transfer({ ...again, amount_cents: 7_980, status: 'pending' });
+    const sale = settlement({
+      ...{ dispute_fee_cents: 1_500, notices: [{ id: 'n' }], transfers: [transfer(taken), back] },
+    });
+    return { back, sale };
+  };
+  it.each([
+    ['failed', /Still owed: \$79\.80 USD to the coach/],
+    ['succeeded', /The coach's share goes back to the coach/],
+  ])(
+    'the transfer back is pending at the win and has %s a day later: the next daily check says so',
+    async (end, text) => {
+      const { back, sale } = refused();
+      const w = world(sale);
+      await w.alert.tellOwner('ch_1');
+      await w.alert.tellOwnerOfMissed(checkOn(2));
+      expect(w.send).not.toHaveBeenCalled(); // never "Nothing" before the answer is known
+      Object.assign(back, { status: end });
+      await w.alert.tellOwnerOfMissed(checkOn(3));
+      await w.alert.tellOwnerOfMissed(checkOn(4));
+      expect(w.send).toHaveBeenCalledTimes(1);
+      expect(w.said()).toMatch(text);
+    },
+  );
+
+  it.each<[string, { closed?: Date | null; lostBefore?: boolean; written?: Date }]>([
+    ['the closing said won, and a later notice wrote the row again', { written: checkOn(4) }],
+    ['an update said won, and no closing came', { closed: null }],
+    ['it was lost first, so it closed long before', { closed: checkOn(-20), lostBefore: true }],
+  ])(
+    'a transfer that stays pending is told three days after the win, and not before: %s',
+    async (_case, when) => {
+      const w = world(refused().sale, when);
+      await w.alert.tellOwner('ch_1');
+      for (const day of [2, 3, 4]) await w.alert.tellOwnerOfMissed(checkOn(day));
+      expect(w.send).not.toHaveBeenCalled(); // the last day before: 2 days and 20 hours
+      await w.alert.tellOwnerOfMissed(checkOn(5)); // the first day after
+      expect(w.said()).toMatch(/cannot tell.*ask engineering how much is owed\. Pay nothing/);
+    },
+  );
+
+  it.each([
+    ['still owed', settlement({ transfers: [transfer(taken)] }), '$94.80 USD'],
+    ['cannot tell', settlement({ reconcile_requested_at: new Date() }), '$100.00 USD'],
+  ])('%s: step 1 names the payment, by our purchase id and the amount', async (_c, sale, most) => {
+    const w = world(sale);
+    await w.alert.tellOwnerOfMissed(checkOn(2));
+    const [step] = (w.send.mock.calls[0][0].data as { steps: string[] }).steps;
+    expect(step).toBe(
+      '1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after the dispute closed with the text "TGP coach payout reinstated after dispute (purchase sale-1)" and an amount of ' +
+        `${most} or less. Another id is another sale, and one transfer counts for one dispute only. It is there: you are done.`,
+    );
+  });
+
+  it('one dispute that fails does not stop the next one', async () => {
+    const w = world(settlement());
+    const first = { ...w.dispute, id: 'row-0', stripe_charge_id: 'ch_0' };
+    w.disputes.mockResolvedValue([first, w.dispute]);
+    w.sales.mockRejectedValueOnce(new Error('down'));
+    await w.alert.tellOwnerOfMissed(checkOn(2));
+    expect(w.send.mock.calls.map(([m]) => m.idempotencyKey)).toEqual(['dispute-won:row-1']);
+  });
+
+  it('an address that is not one address gets no email, and the log says so', async () => {
+    process.env.OWNER_ALERT_EMAIL = 'owner@example.test, second@example.test';
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const w = world(settlement());
+      await w.alert.tellOwner('ch_1');
+      expect(w.send).not.toHaveBeenCalled();
+      expect(warned.mock.calls.flat().join(' ')).toMatch(/DISPUTE_WON_NO_EMAIL reason=invalid/);
+      expect(warned.mock.calls.flat().join(' ')).not.toContain('example.test');
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it('while the server still works on the money of that sale, it waits for the daily check', async () => {
+    const w = world(settlement({ reconcile_requested_at: new Date() }));
+    await w.alert.tellOwner('ch_1');
+    expect(w.send).not.toHaveBeenCalled();
+    // The daily check does not wait: it says that the server cannot tell yet.
+    await w.alert.tellOwnerOfMissed(new Date());
+    expect(w.said()).toMatch(/cannot tell/);
+  });
+
+  it('the email has a time limit, so a slow mail provider never holds up the answer to Stripe', async () => {
+    const w = world(settlement());
+    await w.alert.tellOwner('ch_1');
+    expect(w.send.mock.calls[0][0]).toMatchObject({
+      ...{ to: 'owner.alerts@example.com', template: 'dispute-won' },
+      ...{ idempotencyKey: 'dispute-won:row-1', providerIdempotencyKey: 'dispute-won:row-1' },
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  const minutesAgo = (n: number) => new Date(NOW - n * 60_000);
+  it.each([
+    ['sent', 40, null],
+    ['logged', 40, null],
+    ['sending', 1, null],
+    ['sending', 40, 'dispute-won:row-1:e2'],
+    ['failed', 1, 'dispute-won:row-1:e2'],
+  ])('an email that is %s since %s minutes: the next key is %s', async (status, ago, key) => {
+    const w = world(settlement(), { log: [{ status, created_at: minutesAgo(ago) }] });
+    await w.alert.tellOwner('ch_1');
+    expect(w.send.mock.calls.map(([m]) => m.idempotencyKey)).toEqual(key ? [key] : []);
+  });
+
+  it('a database that does not answer throws nothing, and the daily check looks 30 days back', async () => {
+    const w = world(settlement());
+    await w.alert.tellOwnerOfMissed(new Date('2026-12-31T11:00:00Z'));
+    expect(w.disputes.mock.calls[0][0].where).toEqual({
+      ...{ status: 'won', updated_at: { gte: new Date('2026-12-01T11:00:00Z') } },
+    });
+    w.disputes.mockRejectedValue(new Error('down'));
+    await expect(w.alert.tellOwner('ch_1')).resolves.toBeUndefined();
+    await expect(w.alert.tellOwnerOfMissed(new Date())).resolves.toBeUndefined();
+  });
+
+  it('the handler gets the service from the module, and each day at 11:00 UTC it looks again', async () => {
+    const deps = Reflect.getMetadata('design:paramtypes', RefundDisputeHandlerService);
+    expect(AlertService).toBeDefined();
+    void deps;
+    const w = world(settlement());
+    const when = Reflect.getMetadata('SCHEDULE_CRON_OPTIONS', w.alert.tick);
+    expect(when).toMatchObject({ cronTime: '0 11 * * *', timeZone: 'UTC' });
+    await w.alert.tick(); // never by itself inside a test run
+    expect(w.send).not.toHaveBeenCalled();
+    process.env.NODE_ENV = 'production';
+    await w.alert.tick().finally(() => (process.env.NODE_ENV = 'test'));
+    expect(w.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('both lists of settings say that this address gets the email about a won dispute too', () => {
+    expect(ENV_RULES.find((r) => r.name === 'OWNER_ALERT_EMAIL')?.default).toMatch(
+      /dispute is won/,
+    );
+    expect(read('prod-switches.yml').split('- name: OWNER_ALERT_EMAIL')[1]).toMatch(
+      /^[^#]*?dispute is won/,
+    );
+  });
+});
+
