@@ -44,12 +44,24 @@ const CRISIS_LINE = 'Roman sent Jane a crisis safety reply. Please check in with
 describe('the lock-screen push', () => {
   it('is the fixed line for each safety alert, under the coach-alert title, and never the alert text', () => {
     const now = new Date('2026-10-12T12:00:00Z');
-    const urgent = lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', { safetyAlert: 'roman_urgent_reply' }, now);
-    const ed = lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', { safetyAlert: 'roman_eating_disorder_reply' }, now);
+    const urgent = lockScreenCopy(
+      NotificationKind.COACH_ALERT,
+      'Jane Doe',
+      { safetyAlert: 'roman_urgent_reply' },
+      now,
+    );
+    const ed = lockScreenCopy(
+      NotificationKind.COACH_ALERT,
+      'Jane Doe',
+      { safetyAlert: 'roman_eating_disorder_reply' },
+      now,
+    );
     const plain = lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', {}, now);
     expect(urgent).toEqual({ title: plain.title, body: URGENT_PUSH });
     expect(ed).toEqual({ title: plain.title, body: ED_PUSH });
-    expect(lockScreenCopy(NotificationKind.COACH_ALERT, 'x', { safetyAlert: 'toString' }, now)).toEqual(plain);
+    expect(
+      lockScreenCopy(NotificationKind.COACH_ALERT, 'x', { safetyAlert: 'toString' }, now),
+    ).toEqual(plain);
     // ROMAN-CRISIS-ALERT: the crisis alert reuses the approved urgent line.
     expect(SAFETY_ALERT_PUSH_BODY).toEqual({
       roman_urgent_reply: URGENT_PUSH,
@@ -68,32 +80,61 @@ describe('the emitter', () => {
   function emitter() {
     const create = jest.fn(async (_input: Record<string, unknown>) => ({ id: 'n1' }));
     const sendPush = jest.fn(async (_input: Record<string, unknown>) => ({ sent: 1, failed: 0 }));
-    return { e: new CoachAlertEmitter(fakeOf<NotificationsService>({ createNotification: create, sendPush })), create, sendPush };
+    return {
+      e: new CoachAlertEmitter(
+        fakeOf<NotificationsService>({ createNotification: create, sendPush }),
+      ),
+      create,
+      sendPush,
+    };
   }
-  const base = { coachId: 'coach-1', alertId: 'a1', severity: 'critical', clientUserId: 'client-1' };
+  const base = {
+    coachId: 'coach-1',
+    alertId: 'a1',
+    severity: 'critical',
+    clientUserId: 'client-1',
+  };
 
   it.each([
     ['roman_urgent_reply', URGENT_PUSH, URGENT_INBOX],
     ['roman_eating_disorder_reply', ED_PUSH, ED_INBOX],
     ['roman_crisis_reply', URGENT_PUSH, URGENT_INBOX],
-  ])('%s: the inbox row has its own line, and the row and the push open that alert', async (alertType, push, inbox) => {
-    const { e, create, sendPush } = emitter();
-    await e.emit({ ...base, alertType, message: push });
-    const tap = { actionScreen: COACH_SAFETY_ALERT_SCREEN, actionParams: { alertId: 'a1' } };
-    expect(create.mock.calls[0][0]).toMatchObject({ body: inbox, payload: { alertId: 'a1', alertType, ...tap } });
-    expect(sendPush.mock.calls[0][0]).toMatchObject({ context: { safetyAlert: alertType, alertId: 'a1' } });
-  });
+  ])(
+    '%s: the inbox row has its own line, and the row and the push open that alert',
+    async (alertType, push, inbox) => {
+      const { e, create, sendPush } = emitter();
+      await e.emit({ ...base, alertType, message: push });
+      const tap = { actionScreen: COACH_SAFETY_ALERT_SCREEN, actionParams: { alertId: 'a1' } };
+      expect(create.mock.calls[0][0]).toMatchObject({
+        body: inbox,
+        payload: { alertId: 'a1', alertType, ...tap },
+      });
+      expect(sendPush.mock.calls[0][0]).toMatchObject({
+        context: { safetyAlert: alertType, alertId: 'a1' },
+      });
+    },
+  );
 
   it('owner 57q: each safety alert is one push of its own; only the urgent and crisis ones are urgent', async () => {
     // FR-1154: urgency is read from the severity Roman writes (roman.service.ts: eating-disorder 'warning').
     const { e, sendPush } = emitter();
     await e.emit({ ...base, alertType: 'roman_urgent_reply', message: URGENT_PUSH });
-    await e.emit({ ...base, alertId: 'a2', alertType: 'roman_eating_disorder_reply', severity: 'warning', message: ED_PUSH });
+    await e.emit({
+      ...base,
+      alertId: 'a2',
+      alertType: 'roman_eating_disorder_reply',
+      severity: 'warning',
+      message: ED_PUSH,
+    });
     await e.emit({ ...base, alertId: 'a3', alertType: 'roman_crisis_reply', message: URGENT_PUSH });
     expect(sendPush.mock.calls[0][0]).toMatchObject({ urgent: true, dedupe_key: 'coach_alert:a1' });
     expect(sendPush.mock.calls[1][0]).toMatchObject({ dedupe_key: 'coach_alert:a2' });
     expect(sendPush.mock.calls[1][0]).not.toHaveProperty('urgent');
-    expect(sendPush.mock.calls[2][0]).toMatchObject({ urgent: true, dedupe_key: 'coach_alert:a3', body: URGENT_PUSH });
+    expect(sendPush.mock.calls[2][0]).toMatchObject({
+      urgent: true,
+      dedupe_key: 'coach_alert:a3',
+      body: URGENT_PUSH,
+    });
   });
 
   it('any other alert is unchanged', async () => {
@@ -132,7 +173,9 @@ describe('alert storage', () => {
       message: ED_PUSH,
     });
     expect(prisma.coachAlert.findFirst).not.toHaveBeenCalled();
-    expect(prisma.coachAlert.create.mock.calls[0][0]).toMatchObject({ data: { id, message: ED_PUSH } });
+    expect(prisma.coachAlert.create.mock.calls[0][0]).toMatchObject({
+      data: { id, message: ED_PUSH },
+    });
   });
 });
 
@@ -187,12 +230,25 @@ describe('the alert card in the action queue', () => {
       },
     ];
     const messages = opts.messages ?? [
-      { id: 'm1', user_id: 'client-1', content: 'A persistent-vomiting message, in full.', created_at: SENT },
-      { id: 'm2', user_id: 'client-2', content: 'A below-the-floor calorie question.', created_at: SENT },
+      {
+        id: 'm1',
+        user_id: 'client-1',
+        content: 'A persistent-vomiting message, in full.',
+        created_at: SENT,
+      },
+      {
+        id: 'm2',
+        user_id: 'client-2',
+        content: 'A below-the-floor calorie question.',
+        created_at: SENT,
+      },
     ];
     const prisma = {
       user: { findMany: jest.fn(async () => [{ id: 'client-1' }, { id: 'client-2' }]) },
-      coachAlert: { findMany: jest.fn(async (_a: unknown) => alerts), count: jest.fn(async () => alerts.length) },
+      coachAlert: {
+        findMany: jest.fn(async (_a: unknown) => alerts),
+        count: jest.fn(async () => alerts.length),
+      },
       romanMessage: { findMany: jest.fn(async (_a: unknown) => messages) },
       communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
     };
@@ -248,7 +304,7 @@ describe('the alert card in the action queue', () => {
     expect(out.items[3].message).toBe(CRISIS_LINE.replace('Jane', first));
   });
 
-  it('a deleted chat or another person\'s message gives no quote', async () => {
+  it("a deleted chat or another person's message gives no quote", async () => {
     const { svc } = queue({
       messages: [{ id: 'm2', user_id: 'client-1', content: 'not this client', created_at: SENT }],
     });
@@ -278,7 +334,8 @@ describe('owner 4: the current coach only', () => {
     if (w.AND && !w.AND.every((x: unknown) => matches(row, x))) return false;
     if (w.OR && !w.OR.some((x: unknown) => matches(row, x))) return false;
     if (w.id !== undefined && row.id !== w.id) return false;
-    if (w.coach_id !== undefined && !(w.coach_id.in ?? [w.coach_id]).includes(row.coach_id)) return false;
+    if (w.coach_id !== undefined && !(w.coach_id.in ?? [w.coach_id]).includes(row.coach_id))
+      return false;
     if (w.client_id?.in && !w.client_id.in.includes(row.client_id)) return false;
     if (w.alert_type?.in && !w.alert_type.in.includes(row.alert_type)) return false;
     if (w.alert_type?.notIn && w.alert_type.notIn.includes(row.alert_type)) return false;
@@ -308,18 +365,32 @@ describe('owner 4: the current coach only', () => {
       rows.map((r) => ({ ...r, client: { name: 'Jane Doe', coach_id: users[0].coach_id } }));
     const prisma = {
       coachAlert: {
-        findMany: jest.fn(async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where))),
-        count: jest.fn(async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where)).length),
-        findFirst: jest.fn(async ({ where }: { where: unknown }) => joined().find((r) => matches(r, where)) ?? null),
-        updateMany: jest.fn(async ({ where, data }: { where: unknown; data: { acknowledged_at: Date } }) => {
-          const hit = joined().filter((r) => matches(r, where));
-          for (const h of hit) rows.find((r) => r.id === h.id)!.acknowledged_at = data.acknowledged_at;
-          return { count: hit.length };
-        }),
+        findMany: jest.fn(async ({ where }: { where: unknown }) =>
+          joined().filter((r) => matches(r, where)),
+        ),
+        count: jest.fn(
+          async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where)).length,
+        ),
+        findFirst: jest.fn(
+          async ({ where }: { where: unknown }) => joined().find((r) => matches(r, where)) ?? null,
+        ),
+        updateMany: jest.fn(
+          async ({ where, data }: { where: unknown; data: { acknowledged_at: Date } }) => {
+            const hit = joined().filter((r) => matches(r, where));
+            for (const h of hit)
+              rows.find((r) => r.id === h.id)!.acknowledged_at = data.acknowledged_at;
+            return { count: hit.length };
+          },
+        ),
       },
       romanMessage: {
         findMany: jest.fn(async () => [
-          { id: 'm1', user_id: 'client-1', content: 'A persistent-vomiting message.', created_at: SENT_AT },
+          {
+            id: 'm1',
+            user_id: 'client-1',
+            content: 'A persistent-vomiting message.',
+            created_at: SENT_AT,
+          },
         ]),
       },
       user: { findMany: jest.fn(async () => []) },
@@ -387,7 +458,9 @@ describe('owner 4: the current coach only', () => {
     });
     expect(prisma.romanMessage.findMany).not.toHaveBeenCalled();
     await expect(svc.getSafetyAlert('a-crisis', 'sub-1')).rejects.toThrow('Alert not found');
-    await expect(world('coach-2').svc.getSafetyAlert('a-crisis', 'coach-1')).rejects.toThrow('Alert not found');
+    await expect(world('coach-2').svc.getSafetyAlert('a-crisis', 'coach-1')).rejects.toThrow(
+      'Alert not found',
+    );
   });
 
   // Owner 57d: the tap of a push or inbox row reads that one alert by id.
@@ -427,8 +500,20 @@ describe('owner 4: the current coach only', () => {
   // Control: coach-1 reaches all of it. Then the client moves to coach-2, and
   // coach-1 reaches none of the alerts at once; the two other rows stay.
   describe('after a move, the former coach loses every alert path at once', () => {
-    type N = { id: string; user_id: string; kind: string; deep_link: string | null; read_at: Date | null; inbox_hidden: boolean };
-    const TYPES = ['roman_crisis_reply', 'roman_urgent_reply', 'roman_eating_disorder_reply', 'bloodwork_review'];
+    type N = {
+      id: string;
+      user_id: string;
+      kind: string;
+      deep_link: string | null;
+      read_at: Date | null;
+      inbox_hidden: boolean;
+    };
+    const TYPES = [
+      'roman_crisis_reply',
+      'roman_urgent_reply',
+      'roman_eating_disorder_reply',
+      'bloodwork_review',
+    ];
     async function world(move: boolean) {
       const users = [{ id: 'client-1', coach_id: 'coach-1' }];
       const rows: Row[] = TYPES.map((alert_type, i) => ({
@@ -443,35 +528,58 @@ describe('owner 4: the current coach only', () => {
       }));
       const other = { user_id: 'coach-1', read_at: null, inbox_hidden: false };
       const inbox: N[] = [
-        { ...other, id: 'n-payout', kind: NotificationKind.COACH_ALERT, deep_link: 'tgp://coach/payouts' },
+        {
+          ...other,
+          id: 'n-payout',
+          kind: NotificationKind.COACH_ALERT,
+          deep_link: 'tgp://coach/payouts',
+        },
         { ...other, id: 'n-digest', kind: 'coach_digest', deep_link: null },
       ];
       const hits = (where: unknown) => inbox.filter((r) => whereMatches(r, where));
-      const joined = () => rows.map((r) => ({ ...r, client: { name: 'Jane Doe', coach_id: users[0].coach_id } }));
+      const joined = () =>
+        rows.map((r) => ({ ...r, client: { name: 'Jane Doe', coach_id: users[0].coach_id } }));
       const prisma = {
         userBlock: { findMany: jest.fn(async () => []) },
         coachAlert: {
-          findMany: jest.fn(async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where))),
-          count: jest.fn(async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where)).length),
-          findFirst: jest.fn(async ({ where }: { where: unknown }) => joined().find((r) => matches(r, where)) ?? null),
-          updateMany: jest.fn(async ({ where, data }: { where: unknown; data: { acknowledged_at: Date } }) => {
-            const hit = joined().filter((r) => matches(r, where));
-            for (const h of hit) rows.find((r) => r.id === h.id)!.acknowledged_at = data.acknowledged_at;
-            return { count: hit.length };
-          }),
+          findMany: jest.fn(async ({ where }: { where: unknown }) =>
+            joined().filter((r) => matches(r, where)),
+          ),
+          count: jest.fn(
+            async ({ where }: { where: unknown }) =>
+              joined().filter((r) => matches(r, where)).length,
+          ),
+          findFirst: jest.fn(
+            async ({ where }: { where: unknown }) =>
+              joined().find((r) => matches(r, where)) ?? null,
+          ),
+          updateMany: jest.fn(
+            async ({ where, data }: { where: unknown; data: { acknowledged_at: Date } }) => {
+              const hit = joined().filter((r) => matches(r, where));
+              for (const h of hit)
+                rows.find((r) => r.id === h.id)!.acknowledged_at = data.acknowledged_at;
+              return { count: hit.length };
+            },
+          ),
         },
         romanMessage: {
-          findMany: jest.fn(async () => [{ id: 'm1', user_id: 'client-1', content: 'A message.', created_at: SENT_AT }]),
+          findMany: jest.fn(async () => [
+            { id: 'm1', user_id: 'client-1', content: 'A message.', created_at: SENT_AT },
+          ]),
         },
         user: {
           findUnique: jest.fn(async () => ({ role: 'coach', coach_id: null })),
-          findMany: jest.fn(async ({ where }: { where: { coach_id: string } }) => users.filter((u) => u.coach_id === where.coach_id)),
+          findMany: jest.fn(async ({ where }: { where: { coach_id: string } }) =>
+            users.filter((u) => u.coach_id === where.coach_id),
+          ),
         },
         subCoachAssignment: { findMany: jest.fn(async () => []) },
         coachingSession: { findMany: jest.fn(async () => []) },
         communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
         notification: {
-          findMany: jest.fn(async ({ where, take }: { where: unknown; take: number }) => hits(where).slice(0, take)),
+          findMany: jest.fn(async ({ where, take }: { where: unknown; take: number }) =>
+            hits(where).slice(0, take),
+          ),
           count: jest.fn(async ({ where }: { where: unknown }) => hits(where).length),
           findFirst: jest.fn(async ({ where }: { where: unknown }) => hits(where)[0] ?? null),
           update: jest.fn(async ({ where, data }: { where: { id: string }; data: object }) =>
@@ -494,15 +602,30 @@ describe('owner 4: the current coach only', () => {
         }),
       );
       for (const r of rows) {
-        await emitter.emit({ coachId: r.coach_id, alertId: r.id, alertType: r.alert_type, message: r.message, severity: 'critical', clientUserId: r.client_id });
+        await emitter.emit({
+          coachId: r.coach_id,
+          alertId: r.id,
+          alertType: r.alert_type,
+          message: r.message,
+          severity: 'critical',
+          clientUserId: r.client_id,
+        });
       }
       const alerts = new CoachAlertsService(fakeOf<PrismaService>(prisma));
       const scope = {
-        getAuthorizedClientIds: async (id: string) => users.filter((u) => u.coach_id === id).map((u) => u.id),
+        getAuthorizedClientIds: async (id: string) =>
+          users.filter((u) => u.coach_id === id).map((u) => u.id),
         getHeadCoachIdForSubCoach: async () => null,
       };
-      const cc = new CommandCenterService(fakeOf<PrismaService>(prisma), fakeOf<AdminPtmService>({}), alerts, fakeOf<SubCoachScopeService>(scope));
-      const alertInbox = inbox.filter((r) => r.deep_link === 'tgp://coach/clients/client-1').map((r) => r.id);
+      const cc = new CommandCenterService(
+        fakeOf<PrismaService>(prisma),
+        fakeOf<AdminPtmService>({}),
+        alerts,
+        fakeOf<SubCoachScopeService>(scope),
+      );
+      const alertInbox = inbox
+        .filter((r) => r.deep_link === 'tgp://coach/clients/client-1')
+        .map((r) => r.id);
       expect(alertInbox).toHaveLength(TYPES.length);
       if (move) users[0].coach_id = 'coach-2';
       return {
@@ -510,7 +633,9 @@ describe('owner 4: the current coach only', () => {
         alertInbox,
         alerts: new CoachAlertsController(alerts),
         cc: new CommandCenterController(cc, fakeOf<ChurnInterventionService>({})),
-        inbox: new NotificationsController(new RealNotificationsService(fakeOf<PrismaService>(prisma))),
+        inbox: new NotificationsController(
+          new RealNotificationsService(fakeOf<PrismaService>(prisma)),
+        ),
       };
     }
     type W = Awaited<ReturnType<typeof world>>;
@@ -531,21 +656,74 @@ describe('owner 4: the current coach only', () => {
     };
     const PATHS: Array<[string, number, number, (w: W) => Promise<number>]> = [
       ['GET /coach/alerts', 4, 0, async (w) => (await w.alerts.list(req)).length],
-      ['POST /coach/alerts/:id/acknowledge', 4, 0, (w) => served(w.ids, (id) => w.alerts.acknowledge(req, id))],
-      ['GET /coach/command-center/overview (open alerts)', 4, 0, async (w) => (await w.cc.getOverview(req)).open_alerts],
-      ['GET /coach/command-center/action-queue', 4, 0, async (w) => (await w.cc.getActionQueue(req)).items.length],
-      ['GET /coach/command-center/action-queue/:alertId (safety types)', 3, 0, (w) => served(w.ids, (id) => w.cc.getSafetyAlert(req, id))],
-      ['POST /coach/command-center/action-queue/:alertId/dismiss', 4, 0, (w) => served(w.ids, (id) => w.cc.dismissAlert(req, id))],
-      ['GET /notifications (rows)', 6, 2, async (w) => (await w.inbox.listNotifications(req, {})).items.length],
-      ['GET /notifications (unread count)', 6, 2, async (w) => (await w.inbox.listNotifications(req, {})).unreadCount],
-      ['GET /notifications/unread-count', 6, 2, async (w) => (await w.inbox.getUnreadCount(req)).count],
-      ['POST /notifications/:id/read', 4, 0, (w) => served(w.alertInbox, (id) => w.inbox.markRead(id, req))],
-      ['POST /notifications/mark-all-read', 6, 2, async (w) => (await w.inbox.markAllRead(req)).updated],
+      [
+        'POST /coach/alerts/:id/acknowledge',
+        4,
+        0,
+        (w) => served(w.ids, (id) => w.alerts.acknowledge(req, id)),
+      ],
+      [
+        'GET /coach/command-center/overview (open alerts)',
+        4,
+        0,
+        async (w) => (await w.cc.getOverview(req)).open_alerts,
+      ],
+      [
+        'GET /coach/command-center/action-queue',
+        4,
+        0,
+        async (w) => (await w.cc.getActionQueue(req)).items.length,
+      ],
+      [
+        'GET /coach/command-center/action-queue/:alertId (safety types)',
+        3,
+        0,
+        (w) => served(w.ids, (id) => w.cc.getSafetyAlert(req, id)),
+      ],
+      [
+        'POST /coach/command-center/action-queue/:alertId/dismiss',
+        4,
+        0,
+        (w) => served(w.ids, (id) => w.cc.dismissAlert(req, id)),
+      ],
+      [
+        'GET /notifications (rows)',
+        6,
+        2,
+        async (w) => (await w.inbox.listNotifications(req, {})).items.length,
+      ],
+      [
+        'GET /notifications (unread count)',
+        6,
+        2,
+        async (w) => (await w.inbox.listNotifications(req, {})).unreadCount,
+      ],
+      [
+        'GET /notifications/unread-count',
+        6,
+        2,
+        async (w) => (await w.inbox.getUnreadCount(req)).count,
+      ],
+      [
+        'POST /notifications/:id/read',
+        4,
+        0,
+        (w) => served(w.alertInbox, (id) => w.inbox.markRead(id, req)),
+      ],
+      [
+        'POST /notifications/mark-all-read',
+        6,
+        2,
+        async (w) => (await w.inbox.markAllRead(req)).updated,
+      ],
     ];
-    it.each(PATHS)('%s: %i for the current coach, then %i once the client has moved', async (_path, before, after, run) => {
-      expect(await run(await world(false))).toBe(before);
-      expect(await run(await world(true))).toBe(after);
-    });
+    it.each(PATHS)(
+      '%s: %i for the current coach, then %i once the client has moved',
+      async (_path, before, after, run) => {
+        expect(await run(await world(false))).toBe(before);
+        expect(await run(await world(true))).toBe(after);
+      },
+    );
   });
 
   // Owner 57q and the team chain: Roman writes the alert to the client's coach
@@ -582,33 +760,51 @@ describe('owner 4: the current coach only', () => {
     const prisma = {
       userBlock: { findMany: jest.fn(async () => []) },
       user: {
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
-          users.find((u) => u.id === where.id) ?? null,
+        findUnique: jest.fn(
+          async ({ where }: { where: { id: string } }) =>
+            users.find((u) => u.id === where.id) ?? null,
         ),
         findMany: jest.fn(async ({ where }: { where: { coach_id: string } }) =>
           users.filter((u) => u.role === 'student' && u.coach_id === where.coach_id),
         ),
       },
       teamSubCoachAssignment: {
-        findFirst: jest.fn(async ({ where }: { where: { head_coach_id: string; sub_coach_id: string } }) =>
-          where.head_coach_id === 'coach-1' && ['sub-1', 'sub-2'].includes(where.sub_coach_id) ? { id: 'seat' } : null,
+        findFirst: jest.fn(
+          async ({ where }: { where: { head_coach_id: string; sub_coach_id: string } }) =>
+            where.head_coach_id === 'coach-1' && ['sub-1', 'sub-2'].includes(where.sub_coach_id)
+              ? { id: 'seat' }
+              : null,
         ),
       },
       subCoachAssignment: { findMany: jest.fn(async () => []) },
       communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
       coachAlert: {
-        findMany: jest.fn(async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where))),
-        count: jest.fn(async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where)).length),
-        findFirst: jest.fn(async ({ where }: { where: unknown }) => joined().find((r) => matches(r, where)) ?? null),
-        updateMany: jest.fn(async ({ where, data }: { where: unknown; data: { acknowledged_at: Date } }) => {
-          const hit = joined().filter((r) => matches(r, where));
-          for (const h of hit) rows.find((r) => r.id === h.id)!.acknowledged_at = data.acknowledged_at;
-          return { count: hit.length };
-        }),
+        findMany: jest.fn(async ({ where }: { where: unknown }) =>
+          joined().filter((r) => matches(r, where)),
+        ),
+        count: jest.fn(
+          async ({ where }: { where: unknown }) => joined().filter((r) => matches(r, where)).length,
+        ),
+        findFirst: jest.fn(
+          async ({ where }: { where: unknown }) => joined().find((r) => matches(r, where)) ?? null,
+        ),
+        updateMany: jest.fn(
+          async ({ where, data }: { where: unknown; data: { acknowledged_at: Date } }) => {
+            const hit = joined().filter((r) => matches(r, where));
+            for (const h of hit)
+              rows.find((r) => r.id === h.id)!.acknowledged_at = data.acknowledged_at;
+            return { count: hit.length };
+          },
+        ),
       },
       romanMessage: {
         findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-          where.id.in.map((id) => ({ id, user_id: id.replace(/^m-/, ''), content: 'The client message.', created_at: SENT_AT })),
+          where.id.in.map((id) => ({
+            id,
+            user_id: id.replace(/^m-/, ''),
+            content: 'The client message.',
+            created_at: SENT_AT,
+          })),
         ),
       },
       checkIn: { groupBy: jest.fn(async () => []), count: jest.fn(async () => 0) },
@@ -628,7 +824,11 @@ describe('owner 4: the current coach only', () => {
   const ids = async (svc: CommandCenterService, caller: string) => {
     const out = await svc.getActionQueue(caller, {});
     const overview = await svc.getOverview(caller);
-    return { ids: out.items.map((i) => i.alert_id), total: out.total_pending, open: overview.open_alerts };
+    return {
+      ids: out.items.map((i) => i.alert_id),
+      total: out.total_pending,
+      open: overview.open_alerts,
+    };
   };
 
   it('a team sub-coach sees, counts, opens and dismisses the safety alert written to them', async () => {
@@ -655,7 +855,9 @@ describe('owner 4: the current coach only', () => {
   it('the head coach is unchanged: their own alerts, read under their own id only', async () => {
     const { svc, prisma } = team();
     expect(await ids(svc, 'coach-1')).toEqual({ ids: ['a-head'], total: 1, open: 1 });
-    expect(prisma.coachAlert.findMany.mock.calls[0][0]).toMatchObject({ where: { coach_id: 'coach-1' } });
+    expect(prisma.coachAlert.findMany.mock.calls[0][0]).toMatchObject({
+      where: { coach_id: 'coach-1' },
+    });
     await expect(svc.dismissAlert('a-head', 'coach-1')).resolves.toEqual({ ok: true });
   });
 });
@@ -677,13 +879,33 @@ describe('the coach phone receives the safety push line', () => {
     const w = pushOutboxWorld({
       now: () => clock,
       tokens: { 'coach-1': TOKEN },
-      prefs: { 'coach-1': { timezone: 'America/New_York', timezone_updated_at: new Date('2026-06-01T00:00:00Z') } },
+      prefs: {
+        'coach-1': {
+          timezone: 'America/New_York',
+          timezone_updated_at: new Date('2026-06-01T00:00:00Z'),
+        },
+      },
     });
-    const db = { ...w.db, notification: { create: jest.fn(async ({ data }: { data: object }) => ({ id: 'n1', ...data })) } };
-    const send = jest.fn(async (m: ExpoPushMessage[]) => m.map((_, i) => ({ status: 'ok' as const, id: `t-${i}` })));
-    const delivery = new Clocked(fakeOf<PrismaService>(Object.create(db)), { send, getReceipts: jest.fn(async () => ({})) });
+    const db = {
+      ...w.db,
+      notification: {
+        create: jest.fn(async ({ data }: { data: object }) => ({ id: 'n1', ...data })),
+      },
+    };
+    const send = jest.fn(async (m: ExpoPushMessage[]) =>
+      m.map((_, i) => ({ status: 'ok' as const, id: `t-${i}` })),
+    );
+    const delivery = new Clocked(fakeOf<PrismaService>(Object.create(db)), {
+      send,
+      getReceipts: jest.fn(async () => ({})),
+    });
     delivery.autoDrain = false;
-    const notifications = new RealNotificationsService(fakeOf<PrismaService>(Object.create(db)), undefined, undefined, delivery);
+    const notifications = new RealNotificationsService(
+      fakeOf<PrismaService>(Object.create(db)),
+      undefined,
+      undefined,
+      delivery,
+    );
     const emit = (alertType: string, message: string, alertId = 'a1') =>
       new CoachAlertEmitter(notifications).emit({
         coachId: 'coach-1',
@@ -746,7 +968,11 @@ describe('the coach phone receives the safety push line', () => {
   ])('at %s the eating-disorder alert push still waits until 08:00', async (_label, at) => {
     const p = phone(at);
     await p.emit('roman_eating_disorder_reply', ED_PUSH);
-    expect(p.rows[0]).toMatchObject({ urgent: false, not_before: MORNING, deferred_reason: 'quiet_hours' });
+    expect(p.rows[0]).toMatchObject({
+      urgent: false,
+      not_before: MORNING,
+      deferred_reason: 'quiet_hours',
+    });
     expect(await p.delivery.drain()).toBe(0);
     expect(p.send).not.toHaveBeenCalled();
     clock = MORNING;
@@ -758,25 +984,34 @@ describe('the coach phone receives the safety push line', () => {
     ['before it', ['ed', 'urgent']],
     ['while it waits to be sent', ['urgent', 'ed']],
     ['just after it was sent', ['urgent', 'send', 'ed']],
-  ])('at 22:00, an eating-disorder alert %s leaves the urgent push whole and still waits until 08:00', async (_label, steps) => {
-    const p = phone(NIGHT);
-    for (const step of steps) {
-      if (step === 'urgent') await p.emit('roman_urgent_reply', URGENT_PUSH, 'a-urgent');
-      if (step === 'ed') await p.emit('roman_eating_disorder_reply', ED_PUSH, 'a-ed');
-      if (step === 'send') await p.delivery.drain();
-    }
-    await p.delivery.drain();
-    const sent = () =>
-      p.send.mock.calls.map(([[m]]) => [m.body, (m.data as { actionParams?: unknown }).actionParams]);
-    expect(sent()).toEqual([[URGENT_PUSH, { alertId: 'a-urgent' }]]);
-    expect(p.rows.find((r) => !r.urgent)).toMatchObject({ not_before: MORNING, deferred_reason: 'quiet_hours' });
-    clock = MORNING;
-    await p.delivery.drain();
-    expect(sent()).toEqual([
-      [URGENT_PUSH, { alertId: 'a-urgent' }],
-      [ED_PUSH, { alertId: 'a-ed' }],
-    ]);
-  });
+  ])(
+    'at 22:00, an eating-disorder alert %s leaves the urgent push whole and still waits until 08:00',
+    async (_label, steps) => {
+      const p = phone(NIGHT);
+      for (const step of steps) {
+        if (step === 'urgent') await p.emit('roman_urgent_reply', URGENT_PUSH, 'a-urgent');
+        if (step === 'ed') await p.emit('roman_eating_disorder_reply', ED_PUSH, 'a-ed');
+        if (step === 'send') await p.delivery.drain();
+      }
+      await p.delivery.drain();
+      const sent = () =>
+        p.send.mock.calls.map(([[m]]) => [
+          m.body,
+          (m.data as { actionParams?: unknown }).actionParams,
+        ]);
+      expect(sent()).toEqual([[URGENT_PUSH, { alertId: 'a-urgent' }]]);
+      expect(p.rows.find((r) => !r.urgent)).toMatchObject({
+        not_before: MORNING,
+        deferred_reason: 'quiet_hours',
+      });
+      clock = MORNING;
+      await p.delivery.drain();
+      expect(sent()).toEqual([
+        [URGENT_PUSH, { alertId: 'a-urgent' }],
+        [ED_PUSH, { alertId: 'a-ed' }],
+      ]);
+    },
+  );
 
   // EDPUSH (owner 57q): the eating-disorder push waits for 08:00 on its own
   // row. An ordinary coach alert for the same client (same collapse key)
@@ -788,29 +1023,32 @@ describe('the coach phone receives the safety push line', () => {
   it.each([
     ['then an ordinary coach alert', ['ed', 'other']],
     ['after an ordinary coach alert', ['other', 'ed']],
-  ])('at 22:00, an eating-disorder alert %s: at 08:00 both arrive, each with its own line', async (_label, steps) => {
-    const p = phone(NIGHT);
-    for (const step of steps) {
-      if (step === 'ed') await p.emit('roman_eating_disorder_reply', ED_PUSH, 'a-ed');
-      if (step === 'other') await p.emit('streak_dropped', 'Streak dropped.', 'a-other');
-    }
-    expect(p.rows).toHaveLength(2);
-    expect(p.rows.find((r) => r.dedupe_key === 'coach_alert:a-ed')).toMatchObject({
-      urgent: false,
-      not_before: MORNING,
-      deferred_reason: 'quiet_hours',
-    });
-    expect(await p.delivery.drain()).toBe(0);
-    clock = MORNING;
-    expect(await p.delivery.drain()).toBe(2);
-    expect(lines(p)).toHaveLength(2);
-    expect(lines(p)).toEqual(
-      expect.arrayContaining([
-        [ED_PUSH, { alertId: 'a-ed' }],
-        [OTHER_PUSH, undefined],
-      ]),
-    );
-  });
+  ])(
+    'at 22:00, an eating-disorder alert %s: at 08:00 both arrive, each with its own line',
+    async (_label, steps) => {
+      const p = phone(NIGHT);
+      for (const step of steps) {
+        if (step === 'ed') await p.emit('roman_eating_disorder_reply', ED_PUSH, 'a-ed');
+        if (step === 'other') await p.emit('streak_dropped', 'Streak dropped.', 'a-other');
+      }
+      expect(p.rows).toHaveLength(2);
+      expect(p.rows.find((r) => r.dedupe_key === 'coach_alert:a-ed')).toMatchObject({
+        urgent: false,
+        not_before: MORNING,
+        deferred_reason: 'quiet_hours',
+      });
+      expect(await p.delivery.drain()).toBe(0);
+      clock = MORNING;
+      expect(await p.delivery.drain()).toBe(2);
+      expect(lines(p)).toHaveLength(2);
+      expect(lines(p)).toEqual(
+        expect.arrayContaining([
+          [ED_PUSH, { alertId: 'a-ed' }],
+          [OTHER_PUSH, undefined],
+        ]),
+      );
+    },
+  );
 
   it('at 08:00, an ordinary coach alert just after the eating-disorder push was sent is not folded into it', async () => {
     const p = phone(NIGHT);
