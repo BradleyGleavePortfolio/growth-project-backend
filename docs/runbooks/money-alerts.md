@@ -117,8 +117,9 @@ the time to engineering for the others. No client loses access.
 ## A dispute was won
 
 This is an email, not a Sentry issue: "A dispute was won". It comes once for each dispute that the bank decides for the
-coach. A lost dispute and an inquiry send none. It names the coach, the amount and the day of the payment. Take the line
-that fits what it says under "What happens by itself":
+coach: at the win, or with a daily check at 11:00 UTC when the answer needs longer, four days later at most. A lost dispute
+and an inquiry send none. It names the coach, with our coach id, the amount and the day of the payment. Take the line that
+fits what it says under "What happens by itself":
 
 - **Nothing was taken:** do nothing. Stripe can keep its dispute fee; that is not paid back.
 - **The share goes back:** do nothing. To see it, do steps 1 and 2. The transfer is smaller than the share, or missing,
@@ -129,24 +130,31 @@ that fits what it says under "What happens by itself":
   much is owed. Pay nothing before that.
 
 1. Sign in to TGP's Stripe account, in live mode. Open
-   [Connected accounts](https://dashboard.stripe.com/connect/accounts), search for the coach's name, or the coach id if
-   the email gives one, and open the account.
-2. Look for a transfer from after the dispute closed that starts with "TGP coach payout reinstated after dispute". **It
-   is there:** the coach is paid. Stop.
+   [Connected accounts](https://dashboard.stripe.com/connect/accounts) and search for the coach's name. Nothing, or not
+   sure that it is the right one? Stripe can have another name: search for the coach id from the email. Open the account.
+2. Look for a transfer from after the dispute closed with the text "TGP coach payout reinstated after dispute", the
+   purchase id from the email behind it, and the amount from the email's step 1 or less. Another id is another sale. One
+   transfer counts for one dispute only: a plan that repeats has the same id every month. No id in the email, or no
+   email? Go by the day. **It is there:** the coach is paid. Stop.
 3. Open [Disputes](https://dashboard.stripe.com/disputes) and choose the won one with the amount from the email. Check
    there, or in the list on the Balances page (step 4), that Stripe gave this money back to TGP. Not back yet? Stop, and
    start again at step 1 the next day. Not sure? Ask Stripe's support before you pay.
 4. Open [Balances](https://dashboard.stripe.com/balance), then the **Transfers** tab, and click **New**. Choose the
    coach's account and send exactly the amount that is still owed, once. The login needs the Administrator role. The
    amount can be higher than the coach's share of the sale: it also makes up for what the server took, or will still
-   take, from later sales.
+   take, from later sales. **Stripe refuses it?** Then nothing was sent, and you can try again:
+   - **TGP's balance is too low:** on the same page, click **Add to balance**, then **Payments balance**. It can take
+     some days to arrive. Then start again at step 1.
+   - **The account cannot take transfers:** ask the coach to finish **Get paid** in the app. Then start again at step 1.
+   - **Another reason, or the email says "Deleted user":** send the email to engineering, with the reason Stripe gives.
 5. On the same day, send the email to engineering, with what you paid and when. They write it in the books, so that the
    server does not pay it a second time.
 
 **The email names the head coach?** That happens on a team. Do the steps for the head coach's account too.
 
-**The coach is not in the list?** Then there is no account to pay to. Ask the coach to finish **Get paid** in the app,
-and start again at step 1.
+**Neither the name nor the coach id finds an account?** Then there is none to pay to. Ask the coach to finish **Get
+paid** in the app, and start again at step 1. The email says "Deleted user"? Send it to engineering instead.
 
-**No email, but Stripe says won?** Wait a day: a check at 11:00 UTC sends what did not go out. Still none? Do steps 1
-and 2, and tell engineering. The address is in the server setting `OWNER_ALERT_EMAIL`.
+**No email, but Stripe says won?** Wait, four days at most: a check each day at 11:00 UTC sends what did not go out, and
+it waits while a transfer to the coach is still on its way. Still none? Do steps 1 and 2, and tell engineering. The
+address is in the server setting `OWNER_ALERT_EMAIL`.

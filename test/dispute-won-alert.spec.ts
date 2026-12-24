@@ -322,7 +322,7 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
     ],
     [
       'the email can come days after the win',
-      /at the win, or as soon as the server knows how the transfer to the coach ended, four days later at most/,
+      /at the win, or with a daily check at 11:00 UTC when the answer needs longer, four days later at most/,
     ],
     [
       'step 1 names the page',
