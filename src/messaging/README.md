@@ -379,8 +379,7 @@ with the head coach of the chat. `GET /scheduling/coach/booking-options` answers
 
 CHAT-PHOTO-BE (#203-D117 op 1). A coach, a team member and a client send each
 other one to three photos, with or without words. All rules are in
-`chat-photos.ts`; there is no flag, no migration and no bucket of its own. Here
-are the upload links and the rules; the send routes do not take photos yet.
+`chat-photos.ts`; there is no flag, no migration and no bucket of its own.
 
 **What is stored.** One `CoachMessage` with one `CoachMessageCard`: `card_type`
 `photo`, `ref_id` null, `snapshot` `{ photos: [{ key, width, height, size_bytes }],
@@ -397,7 +396,10 @@ its link dies, sent or not) and `<name>.sent.jpg` (the copy people see).
 across a block, 30 a minute, free as words are. A key is good for 10 minutes,
 for this person, in this chat only (key kind `chat1`).
 
-**The checks of a send.** A refused one saves nothing and sends no part of itself.
+**Send.** The two send routes take `photos: [{ key, width, height }]` (one to
+three) beside `body` and `reply_to_id`; `client_message_id` is needed. A message
+key that was used before answers its first message, before any photo is looked
+at. A refused send saves nothing and sends no part of itself.
 
 | Status | `code`                                | What happened                                                |
 | ------ | ------------------------------------- | ------------------------------------------------------------ |
@@ -411,10 +413,21 @@ for this person, in this chat only (key kind `chat1`).
 | 422    | `messaging.photo.has_location`        | the file says where it was taken; it is erased               |
 | 503    | `messaging.photo.storage_unavailable` | storage did not answer                                       |
 
-**What a person sees.** `{ photos: [{ url, width, height }], expires_at, words }`.
-A `url` works for 15 minutes; it is null when storage did not sign it. The key is
-in no answer and no log line. A damaged card shows no photo. The links of a page
-are one storage call. No automatic check looks at what is in a photo.
+After `key_invalid`, `key_used`, `missing` or 503 the phone uploads anew and
+sends with the same `client_message_id`: if the first try was saved after all,
+its message is the answer.
+
+**What a person sees.** `card.snapshot` is
+`{ photos: [{ url, width, height }], expires_at, words }` on both thread reads
+and on the answer of the send. A `url` works for 15 minutes; it is null when
+storage did not sign it. The key is in no answer and no log line. A damaged card
+is null and the words stay. The links of a page are one storage call. No
+automatic check looks at what is in a photo.
+
+**Edit and delete.** Words can be edited; a photo without words cannot
+(`messaging.not_editable`). Delete for everyone records both files of each photo
+in `community_voice_erasures` with the delete and erases them right after; what
+storage refuses, the 10-minute job tries again.
 
 **A reported photo.** A report names the message (`MessageReport.message_id`). To
 find its files, the TGP team reads the row of `coach_message_cards` with that
