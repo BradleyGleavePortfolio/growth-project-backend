@@ -57,6 +57,7 @@ import {
   SetProgramDayDto,
   UpdateProgramDto,
 } from './program-library.dto';
+import { nameForClient } from './program-name';
 import { inTenantSql, inTenantWhere } from './tenant-clients';
 import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
 
@@ -1301,7 +1302,7 @@ export class ProgramLibraryService {
     }
     for (const r of results) {
       if (r.status === 'assigned' && !r.replayed)
-        this.pushProgramAssigned(r.client_id, master.name);
+        this.pushProgramAssigned(r.client_id, nameForClient(master.name));
     }
     return {
       program_id: master.id,
