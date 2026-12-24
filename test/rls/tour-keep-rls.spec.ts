@@ -30,7 +30,9 @@ const ids = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, i) => `tip_${from + i}`);
 
 (DB_URL ? describe : describe.skip)('TOUR-KEEP: what the account remembers of the tour', () => {
-  const prisma = new PrismaService({ datasources: { db: { url: DB_URL } } });
+  // A session far from UTC, so that a time written in the zone of the session is seen.
+  const url = `${DB_URL}${DB_URL.includes('?') ? '&' : '?'}options=-c%20TimeZone%3DAsia/Tokyo`;
+  const prisma = new PrismaService({ datasources: { db: { url } } });
   const service = new PreferencesService(prisma);
 
   const person = async (role: 'student' | 'coach' = 'student') => {
@@ -48,12 +50,12 @@ const ids = (from: number, to: number) =>
       SELECT to_jsonb(p) AS r FROM "UserPreferences" p WHERE "user_id" = ${id}`;
     return found?.r;
   };
-  /** The time of the skip, moved back to January. */
+  /** The time of the skip and of the last write, moved back to January. */
   const backdate = (id: string) => prisma.$executeRaw`
-    UPDATE "UserPreferences" SET "tour_skipped_at" = '2026-01-01' WHERE "user_id" = ${id}`;
-  /** The time of the skip is now, in UTC. */
-  const now = async (id: string) => {
-    const at = Date.parse(`${(await row(id)).tour_skipped_at}Z`);
+    UPDATE "UserPreferences" SET "tour_skipped_at" = '2026-01-01', "updated_at" = '2026-01-01' WHERE "user_id" = ${id}`;
+  /** This time of the row is now, in UTC. */
+  const now = async (id: string, column = 'tour_skipped_at') => {
+    const at = Date.parse(`${(await row(id))[column]}Z`);
     expect(Math.abs(Date.now() - at)).toBeLessThan(60_000);
   };
   const run = async (file: 'migration.sql' | 'down.sql') => {
@@ -165,13 +167,15 @@ const ids = (from: number, to: number) =>
   it('only "tour" leaves every other setting, and a body without it leaves the tour', async () => {
     const id = await person();
     const mine = { homeModules: ['hero'], units: 'metric', firstDayOfWeek: 0 };
-    await patch(id, { ...mine, tour: { skipped: true, seen: ['home'] } });
+    const both = await patch(id, { ...mine, tour: { skipped: true, seen: ['home'] } });
+    expect(both).toMatchObject({ ...mine, tour: { skipped: true, seen: ['home'] } });
     await backdate(id);
     const { tour_seen, updated_at, ...others } = await row(id);
-    expect([tour_seen, typeof updated_at]).toEqual([['home'], 'string']);
+    expect([tour_seen, updated_at]).toEqual([['home'], OLD]);
     const added = await patch(id, { tour: { seen: ['train'] } });
     expect(added).toMatchObject({ ...mine, tour: { skipped: true, seen: ['home', 'train'] } });
     expect(await row(id)).toMatchObject(others);
+    await now(id, 'updated_at');
     const tone = await patch(id, { motivationalTone: 'gentle' });
     expect(tone).toEqual({ ...added, motivationalTone: 'gentle' });
     expect(await row(id)).toMatchObject({ tour_skipped_at: OLD, tour_seen: ['home', 'train'] });
