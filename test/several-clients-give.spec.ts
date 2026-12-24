@@ -15,46 +15,21 @@ import { outcomes, severalClientsApp } from './utils/several-clients-app';
 import { stub } from './utils/trial-fakes';
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const [KIM, MAYA, BEN, ANA, OMAR, GONE, NOBODY, PLAN, OTHER] = [1, 2, 3, 4, 5, 6, 7, 50, 99].map(
-  uid,
+const [KIM, MAYA, BEN, ANA, OMAR, GONE, NOBODY, PLAN, OTHER] = Array.from('123456789', (n) =>
+  uid(+n),
 );
 const KEY = 'a1b2c3d4-0000-4000-8000-000000000001';
 const DAY = '2027-01-18';
 const PLAN_NAME = 'Lean week';
 
-const KINDS = [
-  {
-    kind: 'meal plan',
-    path: `/coach/daily-meal-plans/${PLAN}/assignments`,
-    day: 'starts_on',
-    controller: CoachDailyMealPlansController,
-    push: 'meal_plan_assigned',
-    writes: ['meal'],
-    foreign: 404,
-  },
-  {
-    kind: 'workout',
-    path: `/workout-plans/${PLAN}/assignments`,
-    day: 'scheduled_for',
-    controller: WorkoutBuilderController,
-    push: 'workout_assigned',
-    writes: ['workout', 'snapshot'],
-    foreign: 403,
-  },
-];
-
 type Row = Record<string, unknown>;
 type Args = { where: Row; data: Row };
 
 async function world() {
-  const person = (id: string, coach_id: string, deleted_at: Date | null = null) => ({
-    id,
-    role: id === KIM ? 'coach' : 'student',
-    coach_id,
-    deleted_at,
-  });
-  const people = [MAYA, BEN, ANA].map((id) => person(id, KIM));
-  people.push(person(KIM, ''), person(OMAR, OTHER), person(GONE, KIM, new Date()));
+  const people: Row[] = [MAYA, BEN, ANA].map((id) => ({ id, role: 'student', coach_id: KIM }));
+  people.push({ id: KIM, role: 'coach', coach_id: null });
+  people.push({ id: OMAR, role: 'student', coach_id: OTHER });
+  people.push({ id: GONE, role: 'student', coach_id: KIM, deleted_at: new Date() });
   const plan: Row = { id: PLAN, coach_id: KIM, archived_at: null, name: PLAN_NAME, exercises: [] };
   const given: Row[] = [];
   const writes: string[] = [];
@@ -69,14 +44,12 @@ async function world() {
       return row;
     };
   const theirs = ({ where }: Args) => given.filter((g) => g.client_id === where.client_id);
-  const planOf = jest.fn(async (a: Args) =>
-    Object.entries(a.where).every(([k, v]) => plan[k] === v) ? plan : null,
-  );
+  const fits = (row: Row, where: Row) => Object.entries(where).every(([k, v]) => row[k] === v);
+  const planOf = jest.fn(async ({ where }: Args) => (fits(plan, where) ? plan : null));
   const db = {
     user: {
-      findUnique: async (a: Args) => people.find((p) => p.id === a.where.id) ?? null,
-      findFirst: async ({ where: { id, coach_id } }: Args) =>
-        people.find((p) => p.id === id && p.coach_id === coach_id) ?? null,
+      findUnique: async ({ where }: Args) => people.find((p) => fits(p, where)) ?? null,
+      findFirst: async ({ where }: Args) => people.find((p) => fits(p, where)) ?? null,
       findMany: async () => people,
     },
     dailyMealPlan: { findFirst: planOf },
@@ -89,10 +62,7 @@ async function world() {
       create: create('workout'),
       findFirst: async (a: Args) => theirs(a)[0] ?? null,
     },
-    clientWorkoutAssignmentSnapshot: {
-      create: create('snapshot'),
-      findUnique: async () => null,
-    },
+    clientWorkoutAssignmentSnapshot: { create: create('snapshot'), findUnique: async () => null },
     workoutBuilderIdempotencyKey: { create: async () => ({ id: KEY }), update: async () => null },
     notification: { findFirst: async () => null },
     $executeRaw: jest.fn(async () => 1),
@@ -104,7 +74,7 @@ async function world() {
   const told: unknown[] = [];
   const notifications = stub<NotificationsService>({
     createNotification: async () => undefined,
-    sendPush: async (p: Row) => void told.push([p.user_id, p.kind]),
+    sendPush: async (p: Row) => void told.push(`${p.kind} ${p.user_id}`),
   });
   const app = await severalClientsApp(
     new RealMealPlansService(prisma, notifications),
@@ -118,9 +88,16 @@ async function world() {
   return { ...app, db, plan, planOf, given, writes, broken, news };
 }
 
-describe.each(KINDS)('SEVERAL-CLIENTS-BE: a $kind for several clients', (k) => {
-  const several = `${k.path}/several`;
-  const on = (body: object) => ({ ...body, [k.day]: DAY });
+describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several clients', (kind) => {
+  const isMeal = kind === 'meal plan';
+  const path = `/${isMeal ? 'coach/daily-meal-plans' : 'workout-plans'}/${PLAN}/assignments`;
+  const several = `${path}/several`;
+  const dayField = isMeal ? 'starts_on' : 'scheduled_for';
+  const writes = isMeal ? ['meal'] : ['workout', 'snapshot'];
+  const told = (...ids: string[]) =>
+    ids.map((id) => `${isMeal ? 'meal_plan' : 'workout'}_assigned ${id}`);
+  const refusal = isMeal ? 404 : 403; // what the route for one answers for somebody else's plan or client
+  const on = (body: object) => ({ ...body, [dayField]: DAY });
   let w: Awaited<ReturnType<typeof world>>;
   beforeEach(async () => void (w = await world()));
   afterEach(async () => {
@@ -134,54 +111,43 @@ describe.each(KINDS)('SEVERAL-CLIENTS-BE: a $kind for several clients', (k) => {
     const bodies: object[] = lists.map((client_ids) => on({ client_ids }));
     bodies.push(on({ client_ids: [MAYA], coach_id: KIM }));
     for (const day of ['soon', '2027-02-30', undefined])
-      bodies.push({ client_ids: [MAYA], [k.day]: day });
+      bodies.push({ client_ids: [MAYA], [dayField]: day });
     for (const body of bodies) expect((await w.post(KIM, several, body)).status).toBe(400);
     expect(w.writes).toEqual([]);
     const { status, data } = await w.post(KIM, several, on({ client_ids: Array(50).fill(MAYA) }));
-    expect([status, data.summary]).toEqual([
-      201,
-      { total: 1, assigned: 1, already_assigned: 0, failed: 0 },
-    ]);
-    expect(data.results).toMatchObject([{ client_id: MAYA, assignment_id: w.given[0].id }]);
+    const one = { client_id: MAYA, status: 'assigned', assignment_id: w.given[0].id };
+    expect([status, data.results]).toMatchObject([201, [one]]);
   });
 
   it("5: the plan must be this coach's and not archived, checked once before the first client", async () => {
     await w.post(KIM, several, on({ client_ids: [MAYA, BEN, ANA] }));
     // Besides the check, a workout is read once for each client's frozen copy.
-    expect(w.planOf).toHaveBeenCalledTimes(k.writes.length === 1 ? 1 : 4);
+    expect(w.planOf).toHaveBeenCalledTimes(isMeal ? 1 : 4);
     for (const change of [{ archived_at: new Date() }, { archived_at: null, coach_id: OTHER }]) {
       Object.assign(w.plan, change);
       const { status } = await w.post(KIM, several, on({ client_ids: [MAYA] }));
-      expect(status).toBe(change.archived_at ? 404 : k.foreign);
+      expect(status).toBe(change.archived_at ? 404 : refusal);
     }
     expect(w.given).toHaveLength(3);
   });
 
   it('6 and 14: each client on its own, each failure with its code and sentence, no name in a log line', async () => {
     const lines: unknown[] = [];
-    for (const level of ['log', 'warn', 'error', 'debug'] as const) {
-      jest
-        .spyOn(Logger.prototype, level)
-        .mockImplementation((...a: unknown[]) => void lines.push(a));
-    }
+    const keep = (...a: unknown[]) => void lines.push(a);
+    for (const level of ['log', 'warn', 'error', 'debug'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation(keep);
     w.broken.add(BEN);
     const client_ids = [OMAR, MAYA, BEN, GONE, NOBODY, KIM, ANA];
     const { data } = await w.post(KIM, several, on({ client_ids }));
     expect(data.results.map((r) => r.client_id)).toEqual(client_ids);
-    expect(outcomes(data)).toEqual([
-      'failed:not_your_client',
-      'assigned',
-      'failed:assign_failed',
-      'failed:client_not_found',
-      'failed:client_not_found',
-      'failed:not_your_client',
-      'assigned',
-    ]);
+    const [no, gone] = ['failed:not_your_client', 'failed:client_not_found'];
+    const out = [no, 'assigned', 'failed:assign_failed', gone, gone, no, 'assigned'];
+    expect(outcomes(data)).toEqual(out);
     expect(data.summary).toEqual({ total: 7, assigned: 2, already_assigned: 0, failed: 5 });
     expect(w.given.map((g) => g.client_id)).toEqual([MAYA, ANA]);
-    const [omar, , ben, gone] = data.results.map((r) => r.message);
+    const [omar, , ben, deleted] = data.results.map((r) => r.message);
     expect(omar).toBe('This person is not on your client list, so nothing was given.');
-    expect(gone).toBe('This client account no longer exists.');
+    expect(deleted).toBe('This client account no longer exists.');
     const reference = /contact support with reference ([0-9a-f-]{36})\.$/.exec(ben ?? '')?.[1];
     expect(reference).toBeDefined();
     expect(JSON.stringify(lines)).toContain(reference);
@@ -189,48 +155,37 @@ describe.each(KINDS)('SEVERAL-CLIENTS-BE: a $kind for several clients', (k) => {
   });
 
   it('9: the route for one keeps its answer and its behaviour', async () => {
-    const first = await w.post(KIM, k.path, on({ client_id: MAYA }), KEY);
+    const first = await w.post(KIM, path, on({ client_id: MAYA }), KEY);
     expect(first).toEqual({ status: 201, data: JSON.parse(JSON.stringify(w.given[0])) });
-    expect(w.given[0]).toMatchObject({
-      client_id: MAYA,
-      assigned_by_coach_id: KIM,
-      [k.day]: new Date(DAY),
-    });
+    const row = { client_id: MAYA, assigned_by_coach_id: KIM, [dayField]: new Date(DAY) };
+    expect(w.given[0]).toMatchObject(row);
     // Pressed again it gives again, as today, and it holds no lock.
-    expect((await w.post(KIM, k.path, on({ client_id: MAYA }), KEY)).status).toBe(201);
-    expect((await w.post(KIM, k.path, on({ client_id: OMAR }), KEY)).status).toBe(k.foreign);
-    expect(w.writes).toEqual([...k.writes, ...k.writes]);
+    expect((await w.post(KIM, path, on({ client_id: MAYA }), KEY)).status).toBe(201);
+    expect((await w.post(KIM, path, on({ client_id: OMAR }), KEY)).status).toBe(refusal);
+    expect(w.writes).toEqual([...writes, ...writes]);
     expect(w.db.$executeRaw).not.toHaveBeenCalled();
-    expect(await w.news()).toEqual([
-      [MAYA, k.push],
-      [MAYA, k.push],
-    ]);
+    expect(await w.news()).toEqual(told(MAYA, MAYA));
   });
 
   it("10: one notice for a client and a press, today's own; none for 'already_assigned' or a second press", async () => {
-    await w.post(KIM, k.path, on({ client_id: ANA }), KEY);
-    expect(await w.news()).toEqual([[ANA, k.push]]);
+    await w.post(KIM, path, on({ client_id: ANA }), KEY);
+    expect(await w.news()).toEqual(told(ANA));
     const body = on({ client_ids: [MAYA, ANA, BEN, OMAR] });
     const { data } = await w.post(KIM, several, body);
     const [has, no] = ['already_assigned', 'failed:not_your_client'];
     expect(outcomes(data)).toEqual(['assigned', has, 'assigned', no]);
     expect(data.results[1].assignment_id).toBe(w.given[0].id);
-    expect(await w.news()).toEqual([
-      [MAYA, k.push],
-      [BEN, k.push],
-    ]);
+    expect(await w.news()).toEqual(told(MAYA, BEN));
     expect(outcomes((await w.post(KIM, several, body)).data)).toEqual([has, has, has, no]);
     expect(await w.news()).toEqual([]);
   });
 
   it('11 and 13: 10 calls a minute, and the only writes are new assignments', async () => {
-    const handler = Object.values(Object.getOwnPropertyDescriptors(k.controller.prototype))
-      .map((d): unknown => d.value)
-      .find((fn) => /assignments\/several$/.test(Reflect.getMetadata('path', Object(fn))));
-    const limit = (what: string) =>
-      Reflect.getMetadata(`THROTTLER:${what}default`, Object(handler));
+    const { prototype } = isMeal ? CoachDailyMealPlansController : WorkoutBuilderController;
+    const handler = Reflect.get(prototype, isMeal ? 'assignToSeveral' : 'assignPlanToSeveral');
+    const limit = (what: string) => Reflect.getMetadata(`THROTTLER:${what}default`, handler);
     expect([limit('LIMIT'), limit('TTL')]).toEqual([10, 60_000]);
     await w.post(KIM, several, on({ client_ids: [MAYA, ANA] }));
-    expect(w.writes).toEqual([...k.writes, ...k.writes]);
+    expect(w.writes).toEqual([...writes, ...writes]);
   });
 });

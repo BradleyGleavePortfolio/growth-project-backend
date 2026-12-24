@@ -21,6 +21,7 @@ import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guar
 import { OpenToCoachlessClient } from '../common/decorators/open-to-coachless-client.decorator';
 import {
   AssignDailyPlanDto,
+  AssignDailyPlanToSeveralDto,
   CreateDailyMealPlanDto,
   CreateMealTemplateDto,
   EndDailyPlanAssignmentDto,
@@ -99,6 +100,17 @@ export class CoachDailyMealPlansController {
   @HttpCode(HttpStatus.CREATED)
   assign(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: AssignDailyPlanDto) {
     return this.meals.assignPlan(req.user.id, id, dto);
+  }
+
+  // SEVERAL-CLIENTS-BE: up to 50 clients picked by hand, a result for each; no key, pressed twice gives it once.
+  @Post('coach/daily-meal-plans/:id/assignments/several')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  assignToSeveral(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body() dto: AssignDailyPlanToSeveralDto,
+  ) {
+    return this.meals.assignPlanToSeveral(req.user.id, id, dto);
   }
 
   @Get('coach/daily-meal-plans/:id/assignments')

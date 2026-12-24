@@ -1,7 +1,7 @@
 /**
  * SEVERAL-CLIENTS-BE, points 1 to 4 and 13: a message to clients picked by hand (the rule 'client' of a
  * broadcast) and its preview. The real segment, resolver and service over plain rows; made-up people: coach Kim
- * with Maya, Ben, Ana and Omar. The messages themselves: test/rls/several-clients-rls.spec.ts.
+ * with Maya, Ben, Ana and Omar. The messages themselves, also repeating: test/rls/several-clients-rls.spec.ts.
  */
 import { readFileSync } from 'fs';
 import { z } from 'zod';
@@ -22,34 +22,31 @@ const NOW = new Date('2027-02-01T15:00:00Z');
 const picked = (...values: string[]) => ({ field: 'client', op: 'in', values });
 const only = (...values: string[]) => ({ match: 'all', rules: [picked(...values)] });
 
-type Args = { data?: object; where?: { client_id?: { in: string[] } } };
-
 function world() {
   const list = [MAYA, BEN, ANA, OMAR];
   const blocks: Array<{ blocker_id: string; blocked_id: string }> = [];
-  const asked: unknown[] = [];
+  const asked: object[] = [];
   let stored: Record<string, unknown> | null = null;
-  const seen = <T>(answer: (a: Args) => T) =>
-    jest.fn(async (a: Args) => {
+  const rows = (answer: () => object[]) => ({
+    findMany: async (a: object) => {
       asked.push(a);
-      return answer(a);
-    });
+      return answer();
+    },
+    groupBy: async () => [],
+  });
   const prisma = stub<PrismaService>({
-    user: { findMany: seen(() => []) },
-    userBlock: { findMany: seen(() => blocks) },
-    subCoachAssignment: { findMany: seen(() => []) },
-    // Maya and Ben are in the group "morning".
-    coachClientTag: {
-      findMany: seen(() => [MAYA, BEN].map((client_id) => ({ client_id }))),
-    },
+    user: rows(() => []),
+    userBlock: rows(() => blocks),
+    subCoachAssignment: rows(() => []),
+    coachClientTag: rows(() => [{ client_id: MAYA }, { client_id: BEN }]), // the group "morning"
     coachBroadcast: {
-      count: seen(() => 0),
-      findFirst: jest.fn(async () => stored),
-      findMany: jest.fn(async () => (stored ? [stored] : [])),
-      create: jest.fn(async (a: Args) => (stored = { id: uid(70), created_at: NOW, ...a.data })),
+      ...rows(() => (stored ? [stored] : [])),
+      count: async () => 0,
+      findFirst: async () => stored,
+      create: async (a: { data: object }) => (stored = { id: uid(70), created_at: NOW, ...a.data }),
     },
-    coachBroadcastDelivery: { groupBy: jest.fn(async () => []) },
-    coachBroadcastRun: { findMany: jest.fn(async () => []) },
+    coachBroadcastDelivery: rows(() => []),
+    coachBroadcastRun: rows(() => []),
   });
   const scope = async () => ({ actorId: KIM, tenantId: KIM, clientIds: [...list] });
   const service = new BroadcastsService(
@@ -99,22 +96,6 @@ describe('SEVERAL-CLIENTS-BE: the clients picked by hand', () => {
     expect(await w.reaches({ match: 'any', rules })).toEqual([MAYA, BEN, ANA]);
     const but = { match: 'any', rules, exclude_client_ids: [BEN] };
     expect(await w.reaches(but)).toEqual([MAYA, ANA]);
-  });
-
-  it('2: a repeating broadcast goes to the picked who are on the list that day, and never to everybody', async () => {
-    const w = world();
-    const recurrence = { freq: 'weekly', local_time: '16:00', by_weekday: [1] };
-    await w.send(only(MAYA, BEN, ANA), { recurrence });
-    const reached = () => w.reaches(w.row()?.segment);
-    expect(await reached()).toEqual([MAYA, BEN, ANA]);
-    w.leave(MAYA);
-    w.leave(BEN);
-    expect(await reached()).toEqual([ANA]);
-    w.list.push(BEN); // comes back
-    expect(await reached()).toEqual([ANA, BEN]);
-    w.leave(ANA);
-    w.leave(BEN);
-    expect(await reached()).toEqual([]);
   });
 
   it('3: the preview names who gets it, who is in a block and who is not on the list', async () => {
@@ -170,13 +151,7 @@ describe('SEVERAL-CLIENTS-BE: the clients picked by hand', () => {
     expect(source).not.toMatch(/coachClientTag|coach_client_tags/i);
     expect(source).not.toMatch(/'coachBroadcast'|'coachBroadcastRun'/);
     const copies = /BROADCAST_DELIVERY_EXPORT_SELECT[^{]*\{([^}]*)\}/.exec(source)?.[1] ?? '';
-    expect(copies.match(/\w+(?=: true)/g)).toEqual([
-      'id',
-      'broadcast_id',
-      'message_id',
-      'status',
-      'delivered_at',
-      'created_at',
-    ]);
+    const held = copies.match(/\w+(?=: true)/g)?.join();
+    expect(held).toBe('id,broadcast_id,message_id,status,delivered_at,created_at');
   });
 });

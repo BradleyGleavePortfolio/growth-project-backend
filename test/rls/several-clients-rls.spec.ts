@@ -20,15 +20,19 @@ const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
   throw new Error('several-clients: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
-const [has, no] = ['already_assigned', 'failed:not_your_client'];
+const [given, has, no] = ['assigned', 'already_assigned', 'failed:not_your_client'];
 const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-01-24'];
 
 (DB_URL ? describe : describe.skip)('SEVERAL-CLIENTS-BE on a live database', () => {
   const url = DB_URL.replace('connection_limit=1', 'connection_limit=8');
   const prisma = new PrismaService({ datasources: { db: { url } } });
   const scope = new SubCoachScopeService(prisma);
-  const meals = new RealMealPlansService(prisma);
-  const app = severalClientsApp(meals, new WorkoutBuilderService(prisma, undefined, scope));
+  const quiet = async () => undefined;
+  const told = { createNotification: quiet, sendPush: quiet };
+  const silent = stub<never>({ ...told, write: quiet, pingChat: quiet, emit: quiet });
+  const meals = new RealMealPlansService(prisma, silent);
+  const builder = new WorkoutBuilderService(prisma, undefined, scope, silent);
+  const app = severalClientsApp(meals, builder);
   const [K, Z, S] = Array.from({ length: 3 }, () => randomUUID());
 
   const person = async (coach_id: string | null, name = 'Live person', id = randomUUID()) => {
@@ -57,11 +61,9 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
   };
   const mealRows = (daily_meal_plan_id: string) =>
     prisma.dailyMealPlanAssignment.findMany({ where: { daily_meal_plan_id } });
+  const include = { snapshot: true };
   const workoutRows = (workout_plan_id: string) =>
-    prisma.clientWorkoutAssignment.findMany({
-      where: { workout_plan_id },
-      include: { snapshot: true },
-    });
+    prisma.clientWorkoutAssignment.findMany({ where: { workout_plan_id }, include });
   /** Both kinds the same way: a new plan of Kim's, the press, and who has it. */
   const each = [
     { kind: 'a meal plan', plan: mealPlan, give: giveMeal, rows: mealRows },
@@ -96,10 +98,10 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
 
   it.each([
     ['from today on, held from next week', [MON], [LAST], has],
-    ['ends the day before', [MON, SUN], [LAST, '2027-01-17'], 'assigned'],
+    ['ends the day before', [MON, SUN], [LAST, '2027-01-17'], given],
     ['ends on its first day', [MON, SUN], [LAST, MON], has],
     ['starts on its last day', [MON, SUN], [SUN], has],
-    ['starts the day after', [MON, SUN], ['2027-01-25'], 'assigned'],
+    ['starts the day after', [MON, SUN], ['2027-01-25'], given],
   ])('7: this meal plan again, %s', async (_when, held, asked, status) => {
     const [id, client] = [await mealPlan(), await people(1)];
     const [first] = (await giveMeal(id, client, ...held)).results;
@@ -111,35 +113,29 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
   it('7: this workout again: "already" while it is open on that day, not on another day or once finished', async () => {
     const [id, client] = [await workout(), await people(1)];
     const give = async (day: string) => outcomes(await giveWorkout(id, client, day))[0];
-    expect([await give(MON), await give(MON), await give(TUE)]).toEqual([
-      'assigned',
-      has,
-      'assigned',
-    ]);
+    expect([await give(MON), await give(MON), await give(TUE)]).toEqual([given, has, given]);
     const where = { workout_plan_id: id, scheduled_for: new Date(`${MON}T12:00:00Z`) };
     await prisma.clientWorkoutAssignment.updateMany({ where, data: { completed_at: new Date() } });
-    expect(await give(MON)).toBe('assigned');
-    const rows = await workoutRows(id);
+    expect(await give(MON)).toBe(given);
     const row = { scheduled_time: '07:30', snapshot: { plan_name: 'Push day' } };
-    expect(rows).toMatchObject([row, row, row]);
+    expect(await workoutRows(id)).toMatchObject([row, row, row]);
   });
 
   it('8: also_on names the other plan on these days that ends last; the plan is given all the same', async () => {
-    const [id, short, long, later, gone] = await Promise.all(
-      ['Lean week', 'Short', 'Long', 'Later', 'Gone'].map((name) => mealPlan(name)),
-    );
-    const [maya, ben, ana] = await people(3);
+    const names = ['Lean week', 'Short', 'Long', 'Later', 'Gone'];
+    const [id, short, long, later, gone] = await Promise.all(names.map((name) => mealPlan(name)));
+    const three = await people(3);
+    const [maya, ben, ana] = three;
     await giveMeal(short, [maya, ben], LAST, MON);
     await giveMeal(long, [maya], LAST, TUE);
     await giveMeal(later, [ana], '2027-02-01');
     await giveMeal(gone, [ana], LAST);
     await meals.archivePlan(K, gone); // Ana no longer sees it
-    const { results } = await giveMeal(id, [maya, ben, ana], MON, SUN);
-    expect(results.map((r) => [r.status, r.also_on ?? null])).toEqual([
-      ['assigned', { name: 'Long', ends_on: TUE }],
-      ['assigned', { name: 'Short', ends_on: MON }],
-      ['assigned', null],
-    ]);
+    const answer = await giveMeal(id, three, MON, SUN);
+    expect(outcomes(answer)).toEqual([given, given, given]);
+    const other = (name: string, ends_on: string) => ({ name, ends_on });
+    const also = answer.results.map((r) => r.also_on);
+    expect(also).toEqual([other('Long', TUE), other('Short', MON), null]);
     await giveMeal(later, [maya], SUN);
     const [last] = (await giveMeal(id, [maya], MON, SUN)).results;
     expect(last).toMatchObject({ status: has, also_on: { name: 'Later', ends_on: null } });
@@ -156,7 +152,7 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
       await new Promise((done) => setTimeout(done, 1000));
       expect(await holds()).toEqual([maya]);
     });
-    expect(outcomes(await answer)).toEqual(['assigned', no, 'assigned']);
+    expect(outcomes(await answer)).toEqual([given, no, given]);
     expect(await holds()).toEqual([maya, ana].sort());
   });
 
@@ -166,13 +162,15 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
     await prisma.subCoachAssignment.create({ data: handed });
     const [push, lean] = [await workout('', S), await mealPlan('Lean week', S)];
     const both = [mine, heads];
-    expect(outcomes(await giveWorkout(push, both, MON, '', S))).toEqual(['assigned', no]);
+    expect(outcomes(await giveWorkout(push, both, MON, '', S))).toEqual([given, no]);
     expect(outcomes(await giveMeal(lean, both, MON, SUN, S))).toEqual([no, no]);
     const one = { client_id: mine, starts_on: MON };
     const today = await (await app).post(S, `/coach/daily-meal-plans/${lean}/assignments`, one);
     expect(today.status).toBe(404);
-    const back = { unassigned_at: new Date() };
-    await prisma.subCoachAssignment.updateMany({ where: handed, data: back });
+    await prisma.subCoachAssignment.updateMany({
+      data: { unassigned_at: new Date() },
+      where: handed,
+    });
     expect(outcomes(await giveWorkout(push, both, TUE, '', S))).toEqual([no, no]);
   });
 
@@ -186,30 +184,20 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
   });
 
   describe('a message to clients picked by hand', () => {
-    const quiet = async () => undefined;
-    const silent = stub<never>({ write: quiet, pingChat: quiet, emit: quiet });
-    const [scopes, segments] = [
-      new BroadcastScopeService(scope, prisma),
-      new SegmentResolverService(prisma),
-    ];
+    const scopes = new BroadcastScopeService(scope, prisma);
+    const segments = new SegmentResolverService(prisma);
     const service = new BroadcastsService(prisma, scopes, segments, stub({}), silent);
     const runs = new BroadcastDispatcherService(prisma, scopes, segments, silent, silent);
-    const picked = (...values: string[]) => ({
-      match: 'all',
-      rules: [{ field: 'client', op: 'in', values }],
-    });
+    const picked = (...values: string[]) => ({ rules: [{ field: 'client', op: 'in', values }] });
+    const words = { body: 'Hi {first_name}', timezone: 'UTC', urgent: true };
     const send = (segment: object, more: object = {}) =>
-      service.create(
-        K,
-        { body: 'Hi {first_name}', segment, timezone: 'UTC', urgent: true, ...more },
-        '',
-      );
-    /** Runs the broadcast at `now` and gives each chat Kim's words arrived in. */
+      service.create(K, { ...words, segment, ...more }, '');
+    /** Runs what is due at `now`: the words that arrived, by the client whose chat they are in. */
     const chats = async (now = new Date()) => {
       await prisma.coachMessage.deleteMany({ where: { coach_id: K } });
       await runs.tick(now);
       const messages = await prisma.coachMessage.findMany({ where: { coach_id: K } });
-      return new Map(messages.map((m) => [m.client_id, m.body]));
+      return Object.fromEntries(messages.map((m) => [m.client_id, m.body]));
     };
     const flag = process.env.FEATURE_COACH_BROADCASTS;
     beforeAll(() => void (process.env.FEATURE_COACH_BROADCASTS = 'true'));
@@ -218,7 +206,8 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
     it('1 and 3: each of the picked gets it in their own chat with their own first name, nobody else does', async () => {
       const names = ['Maya M', 'Ben B', 'Ana A', 'Omar O'];
       const four = await Promise.all(names.map((name) => person(K, name)));
-      const [[maya, ben, ana, omar], foreign] = [four, await person(Z, 'Not Hers')];
+      const [maya, ben, ana, omar] = four;
+      const foreign = await person(Z, 'Not Hers');
       await prisma.userBlock.create({ data: { blocker_id: ben, blocked_id: K } });
       const lists = { blocked_client_ids: [ben], not_on_list_ids: [foreign] };
       const seen = await service.preview(K, picked(...four, foreign));
@@ -226,12 +215,7 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
       await send(picked(...four, foreign));
       // A block that comes after the preview holds as well.
       await prisma.userBlock.create({ data: { blocker_id: K, blocked_id: omar } });
-      expect(await chats()).toEqual(
-        new Map([
-          [maya, 'Hi Maya'],
-          [ana, 'Hi Ana'],
-        ]),
-      );
+      expect(await chats()).toEqual({ [maya]: 'Hi Maya', [ana]: 'Hi Ana' });
     });
 
     it('2: repeating, it goes to the picked who are on the list that day; when all have left, to nobody', async () => {
@@ -241,7 +225,7 @@ const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-0
       const { id } = await send(picked(...four), { recurrence });
       const next = async () => {
         const row = await prisma.coachBroadcast.findUniqueOrThrow({ where: { id } });
-        return [...(await chats(row.next_run_at ?? undefined)).keys()].sort();
+        return Object.keys(await chats(row.next_run_at ?? undefined)).sort();
       };
       expect(await next()).toEqual([...four].sort());
       await move(maya, Z);
