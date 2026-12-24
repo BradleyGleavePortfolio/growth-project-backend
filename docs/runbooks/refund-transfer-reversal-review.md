@@ -12,7 +12,7 @@ still owed after that leaves automatic retry and waits for an owner.
 Sentry issue **"head-coach transfer reversal needs operator review"**, tag `code=REFUND_TRANSFER_REVERSAL_REVIEW`, one issue per
 refund (fingerprint `refund-transfer-reversal-review` + the refund id). It shows `charge_refund_id` and `purchase_id`;
 amounts and times stay on the server, and the review list below has them. It fires once per refund, when the row moves to
-review (`transfer_reversal_review_at` is set). All six money alerts: [money-alerts.md](money-alerts.md).
+review (`transfer_reversal_review_at` is set). All five money alerts: [money-alerts.md](money-alerts.md).
 
 ## Runbook line
 
