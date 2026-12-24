@@ -885,7 +885,8 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
   /**
    * Apply the plan_meta patch to the WorkoutPlan row (only the columns that
    * physically exist: name, type, duration_estimate_minutes, day_note,
-   * week_index, day_index) and return the full plan-meta JSON snapshot for the revision row.
+   * week_index, day_index) and return the full plan-meta JSON snapshot for the
+   * revision row.
    * `duration_weeks` from the op is a program-level concept with no plan column;
    * it is preserved in the JSON snapshot only (never silently dropped).
    */
