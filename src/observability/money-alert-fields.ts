@@ -40,7 +40,6 @@ const FINGERPRINT_WORDS: ReadonlySet<string> = new Set([
   'dispute-transfer-reversal-stuck',
   'transfer-reversal-unattributed',
   'refund-transfer-reversal-sweep-failed',
-  'web-paid-no-account',
   ...SWEEP_ERROR_CLASSES,
 ]);
 
