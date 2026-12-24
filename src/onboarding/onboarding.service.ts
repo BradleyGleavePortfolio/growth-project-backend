@@ -1237,6 +1237,7 @@ export class OnboardingService {
         duration_estimate_minutes: p.duration_estimate_minutes,
         week_index: p.week_index ?? 0,
         day_index: p.day_index ?? 0,
+        day_note: p.day_note,
       },
       exercises: p.exercises.map((e) => ({
         exercise_external_id: e.exercise_external_id,

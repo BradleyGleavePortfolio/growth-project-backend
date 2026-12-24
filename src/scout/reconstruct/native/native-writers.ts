@@ -216,16 +216,18 @@ export function serialiseExerciseRows(rows: readonly ExerciseRow[]): Prisma.Inpu
   return rows
     .slice()
     .sort((a, b) => a.order - b.order)
-    .map((r): Prisma.InputJsonObject => ({
-      exercise_external_id: r.exercise_external_id,
-      order: r.order,
-      sets: r.sets,
-      reps_or_duration_seconds: r.reps_or_duration_seconds,
-      weight_lbs: r.weight_lbs ?? null,
-      rest_seconds: r.rest_seconds ?? null,
-      superset_group_id: r.superset_group_id ?? null,
-      notes: r.notes ?? null,
-    }));
+    .map(
+      (r): Prisma.InputJsonObject => ({
+        exercise_external_id: r.exercise_external_id,
+        order: r.order,
+        sets: r.sets,
+        reps_or_duration_seconds: r.reps_or_duration_seconds,
+        weight_lbs: r.weight_lbs ?? null,
+        rest_seconds: r.rest_seconds ?? null,
+        superset_group_id: r.superset_group_id ?? null,
+        notes: r.notes ?? null,
+      }),
+    );
 }
 
 /**
@@ -334,6 +336,7 @@ export async function persistWorkoutTemplate(
           duration_estimate_minutes: mapped.durationEstimateMinutes,
           week_index: mapped.weekIndex,
           day_index: mapped.dayIndex,
+          day_note: null,
         },
         author_id: coachId,
         author_kind: 'coach',
