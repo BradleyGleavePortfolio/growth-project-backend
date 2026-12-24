@@ -9,6 +9,7 @@ import { Logger } from '@nestjs/common';
 import { Expo } from 'expo-server-sdk';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import type { ExpoPushClient } from '../src/notifications/push/expo-push-client';
+import { asHeldPushSource } from '../src/notifications/push/held-push-source';
 import { PushDeliveryService } from '../src/notifications/push/push-delivery.service';
 import type { PrismaService } from '../src/prisma.service';
 import { versionText } from '../src/workout-builder/plan-day-edits';
@@ -60,7 +61,7 @@ function gym(now: string, days: any[], zone = LA) {
   const fits = (row: any, { OR, client, ...where }: any) =>
     matches(row, where) &&
     (!OR || OR.some((w: any) => matches(row, w))) &&
-    (!client || (row.client_id === ANA && matches(ana, client)));
+    (!client || matches(row.client_id === ANA ? ana : { ...live, role: 'student' }, client));
   const order = (a: any, b: any) => a.scheduled_for - b.scheduled_for || (a.id < b.id ? -1 : 1);
   const found = (where: any) => structuredClone(days.filter((d) => fits(d, where)).sort(order));
   const person = async ({ where }: any) =>
@@ -267,6 +268,8 @@ describe('only a save that wrote tells, and the save never waits for the notice 
   it('the same key again, a refused save and one that changes nothing tell nobody', async () => {
     const g = gym(NOON, [workout('w1', TODAY)]);
     const first = await g.sets('w1', 4, 'same');
+    // Sent, and older than ten minutes: neither rule hides a second notice from here on.
+    expect((await g.phone()).length).toBe(1);
     g.at(11);
     expect(await g.save('w1', { note: 'Other words' }, 'same')).toEqual(first);
     expect(await g.save('w1', { version: 'old', note: 'Saffron' })).toBe(409);
@@ -374,6 +377,15 @@ describe('at night: held until 08:00 and asked again when it goes', () => {
     expect(g.world.rows[0].status).toBe('pending');
     expect((await g.phone('2026-10-15T15:30:00Z')).length).toBe(1);
   });
+});
+
+it('what the push kept is read back strictly: an id and 64 hex characters, or nothing', () => {
+  const [assignmentId, was] = ['w1', 'a'.repeat(64)];
+  const read = (workoutUpdated: unknown) => asHeldPushSource({ workoutUpdated });
+  expect(read({ assignmentId, was })).toEqual({ workoutUpdated: { assignmentId, was } });
+  for (const kept of [{ assignmentId }, { was }, { assignmentId, was: `${was}a` }, 'w1', null]) {
+    expect(read(kept)).toEqual({});
+  }
 });
 
 it.each([
