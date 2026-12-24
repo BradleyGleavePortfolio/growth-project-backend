@@ -33,7 +33,7 @@ import {
   foldedWords,
   typedBrands,
 } from './food-spelling';
-import { brandOfTypedStore } from './food-stores';
+import { brandOfTypedStore, storeBrandQuery } from './food-stores';
 import {
   SourceEvidence,
   StoredFoodTruth,
@@ -495,6 +495,9 @@ function rankFoodResults(
     .filter((w) => w && !brands.words.has(foldWord(w)) && !brands.storeWords.has(foldWord(w)))
     .join(' ');
   const otherWordsTyped = words(otherWords);
+  // FOOD-RANK-BE: a nickname ("coke") is also read as its brand ("coca cola"), and a row's better match counts.
+  const nickname = brands.stores.some((s) => s.nickname);
+  const asked = [q, nickname ? storeBrandQuery(q) : null].filter((t): t is string => !!t);
   const brandNamed = (item: FoodResult) =>
     (!!item.brand_or_restaurant &&
       foldedWords(item.brand_or_restaurant).some((w) => brands.words.has(w))) ||
@@ -506,8 +509,12 @@ function rankFoodResults(
         ? 0
         : 1;
   const listed = [...byIdentity.values()];
+  const holdsTyped = holdsEveryWord(q, brands, listed);
   const scored = listed.map((item): Scored => {
-    const brand = brandNamed(item) ? 1 : 0;
+    const tier = tierOf(item);
+    // A nickname's brand never passes a plain food that holds every typed word ("Beverages, coke or cola").
+    const plain = nickname && tier > 0 && holdsTyped(item);
+    const brand = plain ? 2 : brandNamed(item) ? 1 : 0;
     // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
     // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
     // and each part keeps the order below on the whole typed words.
@@ -518,8 +525,7 @@ function rankFoodResults(
       heads.some((head) => sameWords(head.slice(-otherWordsTyped.length), otherWordsTyped))
         ? 1
         : 0;
-    const { score, whole } = bestMatch(item, [q]);
-    const tier = tierOf(item);
+    const { score, whole } = bestMatch(item, asked);
     const named = whole && tier > 0 ? namesFood(item, score, q) : 0;
     // FR-1212R1 (LO-1212 B3): a whole-word unbranded row whose first comma part holds a typed word ("Milk, ...",
     // "Beans, snap, green, ...") comes before one holding the words only in a later part ("Egg custards, dry mix,

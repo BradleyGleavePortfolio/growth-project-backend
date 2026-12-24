@@ -9,6 +9,8 @@ export interface StoreBrand {
   brand: string;
   /** What is typed so is no name of the store: "365 day", "365 calories". */
   notTyped?: RegExp;
+  /** FOOD-RANK-BE: the name is no store, it is what people call the brand ("coke"); see food.service.ts rankFoodResults. */
+  nickname?: true;
 }
 
 export const STORE_BRANDS: readonly StoreBrand[] = [
@@ -22,6 +24,9 @@ export const STORE_BRANDS: readonly StoreBrand[] = [
     brand: '365',
     notTyped: /^365 (days?|calories?|kcal)\b/,
   },
+  // https://www.coca-colacompany.com/brands/sparkling-soft-drinks/coca-cola (read 2026-12-24) lists Diet Coke as its own;
+  // the packages print both names ("COKE WITH LIME FLAVOR", brand owner Coca-Cola USA Operations).
+  { names: ['coke'], brand: 'Coca-Cola', nickname: true },
 ];
 
 /** Lower-case letters and digits only, as the search reads typed words (foodSearchWords). */
@@ -30,6 +35,10 @@ export const storeWords = (text: string): string[] =>
 
 const runAt = (list: string[], run: string[]) =>
   list.findIndex((_, i) => run.length > 0 && run.every((w, k) => list[i + k] === w));
+
+/** The words of a store's names and of its brand. */
+export const storeOwnWords = (store: StoreBrand): string[] =>
+  [...store.names, store.brand].flatMap(storeWords);
 
 /** A store a typed search names: the name typed, and where it sits in the typed words. */
 export interface TypedStore {
@@ -42,11 +51,14 @@ export interface TypedStore {
 /** The stores a typed search names, each by every name typed ("365 whole foods milk"). */
 export function typedStores(query: string): TypedStore[] {
   const typed = storeWords(query);
+  const last = typed.length - 1;
   const found: TypedStore[] = [];
   for (const store of STORE_BRANDS) {
     for (const name of store.names) {
       const run = storeWords(name);
-      const at = runAt(typed, run);
+      let at = runAt(typed, run);
+      // A nickname counts while its last letters are typed ("cok").
+      if (store.nickname && typed[last]?.length >= 3 && name.startsWith(typed[last])) at = last;
       if (at < 0 || store.notTyped?.test(typed.slice(at).join(' '))) continue;
       // "whole foods" inside "whole foods market" is the one name.
       if (found.some((f) => f.store === store && at >= f.at && at < f.at + f.length)) continue;
@@ -82,8 +94,9 @@ export function storeBrandQuery(query: string): string | null {
 /** A brand that is a typed store's, or names the store itself ("Costco Companies Inc.", "Kirkland Signature"). */
 export function brandOfTypedStore(brand: string | null, stores: readonly StoreBrand[]): boolean {
   if (!brand || !stores.length) return false;
-  const words = storeWords(brand);
-  return stores.some((s) =>
-    [...s.names, s.brand].some((name) => runAt(words, storeWords(name)) >= 0),
-  );
+  return stores.some((s) => {
+    // A nickname is the brand, not its maker: "GOLD PEAK TEA, Coca-Cola USA Operations" is no Coke.
+    const words = storeWords(s.nickname ? brand.split(',')[0] : brand);
+    return [...s.names, s.brand].some((name) => runAt(words, storeWords(name)) >= 0);
+  });
 }
