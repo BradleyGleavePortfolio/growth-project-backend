@@ -1,0 +1,1305 @@
+diff --git a/src/ai/gateway/materialisers/assign-workout.materialiser.ts b/src/ai/gateway/materialisers/assign-workout.materialiser.ts
+index cc629bfc..0da8dd06 100644
+--- a/src/ai/gateway/materialisers/assign-workout.materialiser.ts
++++ b/src/ai/gateway/materialisers/assign-workout.materialiser.ts
+@@ -1,4 +1,8 @@
+-import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
++import {
++  ForbiddenException,
++  Injectable,
++  Logger,
++} from '@nestjs/common';
+ import { z } from 'zod';
+ import { Prisma, type AiActionDraft } from '@prisma/client';
+ import { PrismaService } from '../../../prisma.service';
+@@ -6,7 +10,10 @@ import { NotificationsService } from '../../../notifications/notifications.servi
+ import { NotificationKind } from '../../../notifications/notification-kind';
+ import { alternativesOf, unitOf } from '../../../workout-builder/plan-exercise-fields';
+ import { planStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
+-import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
++import {
++  CapabilityMaterializer,
++  MaterializeResult,
++} from './capability-materialiser.interface';
+ 
+ /**
+  * Stream 2 — `draft.assign_workout`.
+@@ -53,9 +60,11 @@ export const AssignWorkoutPayloadSchema = z
+   .object({
+     workoutPlanId: z.guid({ message: 'workoutPlanId must be a UUID' }),
+     clientId: z.guid({ message: 'clientId must be a UUID' }),
+-    scheduledFor: z.string().refine((s) => !Number.isNaN(Date.parse(s)), {
+-      message: 'scheduledFor must be an ISO 8601 date-time string',
+-    }),
++    scheduledFor: z
++      .string()
++      .refine((s) => !Number.isNaN(Date.parse(s)), {
++        message: 'scheduledFor must be an ISO 8601 date-time string',
++      }),
+     notificationBody: z
+       .string()
+       .min(1)
+@@ -67,7 +76,9 @@ export const AssignWorkoutPayloadSchema = z
+ export type AssignWorkoutPayload = z.infer<typeof AssignWorkoutPayloadSchema>;
+ 
+ /** Used by `AiGatewayService.invoke` to validate at draft creation. */
+-export function assertAssignWorkoutPayload(raw: unknown): AssignWorkoutPayload {
++export function assertAssignWorkoutPayload(
++  raw: unknown,
++): AssignWorkoutPayload {
+   return AssignWorkoutPayloadSchema.parse(raw);
+ }
+ 
+@@ -96,7 +107,8 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
+       throw new ForbiddenException({
+         error: 'AI_DRAFT_NO_REQUESTER',
+         capability: this.capability,
+-        message: 'Draft has no requester_id; cannot verify coach role at materialisation time.',
++        message:
++          'Draft has no requester_id; cannot verify coach role at materialisation time.',
+       });
+     }
+     const requester = await this.prisma.user.findUnique({
+@@ -124,7 +136,9 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
+ 
+     const tenantCoachId = draft.tenant_coach_id;
+     if (!tenantCoachId) {
+-      throw new Error(`AssignWorkoutMaterializer: draft ${draft.id} has no tenant_coach_id`);
++      throw new Error(
++        `AssignWorkoutMaterializer: draft ${draft.id} has no tenant_coach_id`,
++      );
+     }
+ 
+     // Defence-in-depth payload validation. The gateway already validated
+@@ -163,7 +177,6 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
+             name: true,
+             type: true,
+             version: true,
+-            day_note: true,
+             exercises: {
+               where: { archived_at: null },
+               orderBy: { order: 'asc' },
+@@ -207,7 +220,6 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
+             assigned_by_coach_id: draft.tenant_coach_id ?? requester.id,
+             scheduled_for: new Date(payload.scheduledFor),
+             ai_draft_id: draft.id,
+-            ...(plan.day_note ? { client_note: plan.day_note } : {}),
+           },
+         });
+         // Freeze the snapshot in the SAME transaction so the client can never
+@@ -243,7 +255,10 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
+     } catch (err) {
+       // P2002 (unique constraint) is the race-recovery path: another
+       // approver landed the row first. Re-query and return that id.
+-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
++      if (
++        err instanceof Prisma.PrismaClientKnownRequestError &&
++        err.code === 'P2002'
++      ) {
+         const existing = await this.prisma.clientWorkoutAssignment.findFirst({
+           where: { ai_draft_id: draft.id },
+           select: { id: true },
+@@ -264,7 +279,8 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
+     // row IS the source of truth; a push delivery failure must NOT keep
+     // the draft pending (rolling back the assignment because the push
+     // failed would surprise the coach who already approved).
+-    const body = payload.notificationBody ?? 'Your coach assigned a new workout.';
++    const body =
++      payload.notificationBody ?? 'Your coach assigned a new workout.';
+     void this.notifications
+       .createNotification({
+         user_id: payload.clientId,
+diff --git a/src/ai/gateway/materialisers/create-workout-plan.materialiser.ts b/src/ai/gateway/materialisers/create-workout-plan.materialiser.ts
+index 1dd2850a..75b7e3a1 100644
+--- a/src/ai/gateway/materialisers/create-workout-plan.materialiser.ts
++++ b/src/ai/gateway/materialisers/create-workout-plan.materialiser.ts
+@@ -1,12 +1,23 @@
+-import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
++import {
++  ConflictException,
++  ForbiddenException,
++  Injectable,
++  Logger,
++} from '@nestjs/common';
+ import { z } from 'zod';
+ import { Prisma, type AiActionDraft } from '@prisma/client';
+ import { PrismaService } from '../../../prisma.service';
+ import { AnalyticsService } from '../../../analytics/analytics.service';
+ import { Events } from '../../../analytics/events';
+ import { SubCoachScopeService } from '../../../sub-coach/sub-coach-scope.service';
+-import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
+-import { applyWorkoutDiff, WorkoutDiffApplyError } from './__shared/workout-diff.applier';
++import {
++  CapabilityMaterializer,
++  MaterializeResult,
++} from './capability-materialiser.interface';
++import {
++  applyWorkoutDiff,
++  WorkoutDiffApplyError,
++} from './__shared/workout-diff.applier';
+ import {
+   emptyPlanSnapshot,
+   PlanSnapshot,
+@@ -17,10 +28,7 @@ import {
+ } from './__shared/workout-diff.types';
+ import { isMwbAiLiveCreateEnabled } from '../mwb-live-create.feature';
+ import { alternativesOf, unitOf } from '../../../workout-builder/plan-exercise-fields';
+-import {
+-  planStaysInTenantWhere,
+-  programStaysInTenantWhere,
+-} from '../../../workout-builder/tenant-clients';
++import { planStaysInTenantWhere, programStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
+ import {
+   LiveCreateMaterialiseError,
+   coercePrismaWriteConflict,
+@@ -56,18 +64,20 @@ export const CreateWorkoutPlanPayloadSchema = z
+       })
+       .strict()
+       .optional(),
+-    target_program_id: z.guid({ message: 'target_program_id must be a UUID' }).optional(),
++    target_program_id: z.guid({ message: 'target_program_id must be a UUID' })
++      .optional(),
+     diff: WorkoutDiffSchema,
+   })
+   .strict();
+ 
+-/** What a new workout starts from, with the coach's note of the workout it copies. The draft never sees the note. */
+-type SeedSnapshot = PlanSnapshot & { day_note?: string | null };
+-
+-export type CreateWorkoutPlanPayload = z.infer<typeof CreateWorkoutPlanPayloadSchema>;
++export type CreateWorkoutPlanPayload = z.infer<
++  typeof CreateWorkoutPlanPayloadSchema
++>;
+ 
+ /** Used by `AiGatewayService.invoke` to validate at draft creation. */
+-export function assertCreateWorkoutPlanPayload(raw: unknown): CreateWorkoutPlanPayload {
++export function assertCreateWorkoutPlanPayload(
++  raw: unknown,
++): CreateWorkoutPlanPayload {
+   const parsed = CreateWorkoutPlanPayloadSchema.parse(raw);
+   // 256KB serialised cap is a property of the JSON, not the parsed array, so
+   // it is checked separately here (throws a ZodError-compatible message path).
+@@ -129,7 +139,8 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+       throw new ForbiddenException({
+         error: 'AI_DRAFT_NO_REQUESTER',
+         capability: this.capability,
+-        message: 'Draft has no requester_id; cannot verify scope at materialisation time.',
++        message:
++          'Draft has no requester_id; cannot verify scope at materialisation time.',
+       });
+     }
+ 
+@@ -157,7 +168,8 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+       throw new ForbiddenException({
+         error: 'AI_LIVE_CREATE_CLIENT_SCOPE_FORBIDDEN',
+         capability: this.capability,
+-        message: 'Requester is not authorized to create a plan for this client.',
++        message:
++          'Requester is not authorized to create a plan for this client.',
+       });
+     }
+ 
+@@ -224,7 +236,7 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+ 
+           // Build the baseline: empty, or a deep-copy fork of a template plan's
+           // exercises (Option-C seed). The seed is read only — never mutated.
+-          const baseline: SeedSnapshot = payload.template_seed
++          const baseline = payload.template_seed
+             ? await this.loadTemplateSeedSnapshot(
+                 tx,
+                 payload.template_seed.source_template_plan_id,
+@@ -252,22 +264,20 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+           // change — brief Test matrix #3). Else create a fresh program + a v1
+           // WorkoutProgramRevision (cause='initial', author_kind='ai').
+           const programId = payload.target_program_id
+-            ? await this.assertProgramInTenant(tx, payload.target_program_id, tenantCoachId)
+-            : await this.createProgram(
++            ? await this.assertProgramInTenant(
+                 tx,
++                payload.target_program_id,
+                 tenantCoachId,
+-                requesterId,
+-                payload.target_client_id,
+-                snapshot,
+-              );
++              )
++            : await this.createProgram(tx, tenantCoachId, requesterId, payload.target_client_id, snapshot);
+ 
+           const plan = await tx.workoutPlan.create({
+             data: {
+               coach_id: tenantCoachId,
+               name: snapshot.meta.name,
+               type: snapshot.meta.type,
+-              duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
+-              day_note: baseline.day_note ?? null,
++              duration_estimate_minutes:
++                snapshot.meta.duration_estimate_minutes,
+               program_id: programId,
+               is_template: false,
+               version: 1,
+@@ -295,8 +305,8 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+               plan_meta_json: {
+                 name: snapshot.meta.name,
+                 type: snapshot.meta.type,
+-                duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
+-                day_note: baseline.day_note ?? null,
++                duration_estimate_minutes:
++                  snapshot.meta.duration_estimate_minutes,
+               } as unknown as Prisma.InputJsonValue,
+               author_id: requesterId,
+               author_kind: 'ai',
+@@ -376,7 +386,7 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+     tx: Prisma.TransactionClient,
+     sourceTemplatePlanId: string,
+     tenantCoachId: string,
+-  ): Promise<SeedSnapshot> {
++  ): Promise<PlanSnapshot> {
+     const seed = await tx.workoutPlan.findUnique({
+       where: { id: sourceTemplatePlanId, AND: [planStaysInTenantWhere(tenantCoachId)] },
+       select: {
+@@ -385,7 +395,6 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+         name: true,
+         type: true,
+         duration_estimate_minutes: true,
+-        day_note: true,
+         head_revision_id: true,
+       },
+     });
+@@ -405,13 +414,17 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+         select: { exercises_json: true, plan_meta_json: true },
+       });
+       if (head) {
+-        const snap = snapshotFromRevisionJson(head.exercises_json, head.plan_meta_json);
++        const snap = snapshotFromRevisionJson(
++          head.exercises_json,
++          head.plan_meta_json,
++        );
+         // The fork starts from the seed's exercises but is a brand-new plan;
+         // meta name carries over from the seed plan row (authoritative).
+         snap.meta.name = seed.name;
+         snap.meta.type = seed.type;
+-        snap.meta.duration_estimate_minutes = seed.duration_estimate_minutes ?? null;
+-        return { ...snap, day_note: seed.day_note };
++        snap.meta.duration_estimate_minutes =
++          seed.duration_estimate_minutes ?? null;
++        return snap;
+       }
+     }
+ 
+@@ -437,7 +450,6 @@ export class CreateWorkoutPlanMaterializer implements CapabilityMaterializer {
+         type: seed.type,
+         duration_estimate_minutes: seed.duration_estimate_minutes ?? null,
+       },
+-      day_note: seed.day_note,
+       exercises: liveRows.map((r, i) => ({
+         client_ref: `seed-${i}`,
+         exercise_external_id: r.exercise_external_id,
+diff --git a/src/ai/gateway/materialisers/edit-workout-plan.materialiser.ts b/src/ai/gateway/materialisers/edit-workout-plan.materialiser.ts
+index 0383b065..bb20ae9a 100644
+--- a/src/ai/gateway/materialisers/edit-workout-plan.materialiser.ts
++++ b/src/ai/gateway/materialisers/edit-workout-plan.materialiser.ts
+@@ -1,4 +1,9 @@
+-import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
++import {
++  ConflictException,
++  ForbiddenException,
++  Injectable,
++  Logger,
++} from '@nestjs/common';
+ import { z } from 'zod';
+ import { Prisma, type AiActionDraft } from '@prisma/client';
+ import { PrismaService } from '../../../prisma.service';
+@@ -6,8 +11,14 @@ import { AnalyticsService } from '../../../analytics/analytics.service';
+ import { Events } from '../../../analytics/events';
+ import { SubCoachScopeService } from '../../../sub-coach/sub-coach-scope.service';
+ import { planStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
+-import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
+-import { applyWorkoutDiff, WorkoutDiffApplyError } from './__shared/workout-diff.applier';
++import {
++  CapabilityMaterializer,
++  MaterializeResult,
++} from './capability-materialiser.interface';
++import {
++  applyWorkoutDiff,
++  WorkoutDiffApplyError,
++} from './__shared/workout-diff.applier';
+ import {
+   PlanSnapshot,
+   serialiseSnapshotExercises,
+@@ -47,10 +58,14 @@ export const EditWorkoutPlanPayloadSchema = z
+   })
+   .strict();
+ 
+-export type EditWorkoutPlanPayload = z.infer<typeof EditWorkoutPlanPayloadSchema>;
++export type EditWorkoutPlanPayload = z.infer<
++  typeof EditWorkoutPlanPayloadSchema
++>;
+ 
+ /** Used by `AiGatewayService.invoke` to validate at draft creation. */
+-export function assertEditWorkoutPlanPayload(raw: unknown): EditWorkoutPlanPayload {
++export function assertEditWorkoutPlanPayload(
++  raw: unknown,
++): EditWorkoutPlanPayload {
+   const parsed = EditWorkoutPlanPayloadSchema.parse(raw);
+   assertDiffSerializedSizeWithinLimit(parsed.diff);
+   return parsed;
+@@ -102,7 +117,8 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+       throw new ForbiddenException({
+         error: 'AI_DRAFT_NO_REQUESTER',
+         capability: this.capability,
+-        message: 'Draft has no requester_id; cannot verify scope at materialisation time.',
++        message:
++          'Draft has no requester_id; cannot verify scope at materialisation time.',
+       });
+     }
+ 
+@@ -165,9 +181,9 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+           // SELECT … FOR UPDATE the plan + its head revision. We lock the plan
+           // row so a concurrent edit serialises against this one.
+           const lockedRows = await tx.$queryRaw<
+-            Array<{ id: string; head_revision_id: string | null; day_note: string | null }>
++            Array<{ id: string; head_revision_id: string | null }>
+           >(Prisma.sql`
+-            SELECT id, head_revision_id, day_note
++            SELECT id, head_revision_id
+             FROM "WorkoutPlan"
+             WHERE id = ${payload.target_plan_id}
+             FOR UPDATE
+@@ -207,7 +223,8 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+             throw new ConflictException({
+               error: 'gateway_concurrent_edit_retry',
+               capability: this.capability,
+-              reason: 'The plan was edited since this draft was created. Refresh and retry.',
++              reason:
++                'The plan was edited since this draft was created. Refresh and retry.',
+               expected_revision_index: head.revision_index,
+               provided_base_revision_index: payload.base_revision_index,
+             });
+@@ -215,7 +232,10 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+ 
+           // Apply the diff against the current head snapshot via the pure
+           // applier (single integrity boundary, shared with create).
+-          const baseline = snapshotFromRevisionJson(head.exercises_json, head.plan_meta_json);
++          const baseline = snapshotFromRevisionJson(
++            head.exercises_json,
++            head.plan_meta_json,
++          );
+           let snapshot: PlanSnapshot;
+           try {
+             snapshot = applyWorkoutDiff(baseline, payload.diff);
+@@ -260,9 +280,8 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+               plan_meta_json: {
+                 name: snapshot.meta.name,
+                 type: snapshot.meta.type,
+-                duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
+-                // The coach's note, from the row: the draft neither sees nor changes it.
+-                day_note: locked.day_note ?? null,
++                duration_estimate_minutes:
++                  snapshot.meta.duration_estimate_minutes,
+               } as unknown as Prisma.InputJsonValue,
+               author_id: requesterId,
+               author_kind: 'ai',
+@@ -278,7 +297,8 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+               head_revision_id: newRevision.id,
+               name: snapshot.meta.name,
+               type: snapshot.meta.type,
+-              duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
++              duration_estimate_minutes:
++                snapshot.meta.duration_estimate_minutes,
+               version: { increment: 1 },
+             },
+           });
+@@ -391,7 +411,10 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+     // (deny-by-default — a sub-coach must not edit a plan shared with a client
+     // outside their roster).
+     for (const a of assignments) {
+-      const ok = await this.subCoachScope.canAccessClient(requesterId, a.client_id);
++      const ok = await this.subCoachScope.canAccessClient(
++        requesterId,
++        a.client_id,
++      );
+       if (!ok) {
+         this.logger.warn(
+           {
+@@ -406,7 +429,8 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
+         throw new ForbiddenException({
+           error: 'AI_LIVE_CREATE_CLIENT_SCOPE_FORBIDDEN',
+           capability: this.capability,
+-          message: 'Requester is not authorized to edit a plan for this client.',
++          message:
++            'Requester is not authorized to edit a plan for this client.',
+         });
+       }
+     }
+diff --git a/src/onboarding/consultation-programs.ts b/src/onboarding/consultation-programs.ts
+index ec0d4c36..33f7da0f 100644
+--- a/src/onboarding/consultation-programs.ts
++++ b/src/onboarding/consultation-programs.ts
+@@ -46,8 +46,6 @@ export interface PlanData {
+   duration_estimate_minutes: number | null;
+   week_index: number;
+   day_index: number;
+-  /** The coach's note on a master's day; the starter programs come without. */
+-  day_note?: string | null;
+ }
+ 
+ export interface PlanContent {
+@@ -386,10 +384,8 @@ export function materialiseClientPlans(
+       if (patch) {
+         // FR-1211R1: a home swap that sets the count or changes the note's REPS./SECONDS. word replaces the prescription,
+         // so the unit follows the patched note. Any other swap keeps the unit the master row states.
+-        const prescribes =
+-          patch.reps_or_duration_seconds !== undefined ||
+-          (patch.notes !== undefined &&
+-            consultationUnit({ notes: patch.notes ?? null }) !== consultationUnit(row));
++        const prescribes = patch.reps_or_duration_seconds !== undefined ||
++          (patch.notes !== undefined && consultationUnit({ notes: patch.notes ?? null }) !== consultationUnit(row));
+         Object.assign(row, patch);
+         if (prescribes && patch.unit === undefined) delete row.unit;
+       }
+diff --git a/src/onboarding/onboarding.service.ts b/src/onboarding/onboarding.service.ts
+index 8a2e2bc3..f6af7687 100644
+--- a/src/onboarding/onboarding.service.ts
++++ b/src/onboarding/onboarding.service.ts
+@@ -1237,7 +1237,6 @@ export class OnboardingService {
+         duration_estimate_minutes: p.duration_estimate_minutes,
+         week_index: p.week_index ?? 0,
+         day_index: p.day_index ?? 0,
+-        day_note: p.day_note,
+       },
+       exercises: p.exercises.map((e) => ({
+         exercise_external_id: e.exercise_external_id,
+diff --git a/src/onboarding/program-writer.ts b/src/onboarding/program-writer.ts
+index bd7a19e2..ec78ae91 100644
+--- a/src/onboarding/program-writer.ts
++++ b/src/onboarding/program-writer.ts
+@@ -6,7 +6,7 @@
+  * assignProgramToClient and the builder UI treat these rows like any other.
+  */
+ import { Prisma } from '@prisma/client';
+-import { alternativesOf, planMetaJson, unitOf } from '../workout-builder/plan-exercise-fields';
++import { alternativesOf, unitOf } from '../workout-builder/plan-exercise-fields';
+ import { type PlanContent } from './consultation-programs';
+ 
+ export interface ProgramTreeInput {
+@@ -62,7 +62,6 @@ export async function writeProgramTree(
+         name: plan.data.name,
+         type: plan.data.type,
+         duration_estimate_minutes: plan.data.duration_estimate_minutes,
+-        day_note: plan.data.day_note,
+         program_id: program.id,
+         week_index: plan.data.week_index,
+         day_index: plan.data.day_index,
+@@ -96,7 +95,7 @@ export async function writeProgramTree(
+         workout_plan_id: created.id,
+         revision_index: 0,
+         exercises_json: toJson(rows),
+-        plan_meta_json: planMetaJson(plan.data),
++        plan_meta_json: toJson(plan.data),
+         author_id: input.ownerUserId,
+         author_kind: 'coach',
+         cause: input.clonedFromId ? 'clone' : 'initial',
+diff --git a/src/scout/reconstruct/native/native-writers.ts b/src/scout/reconstruct/native/native-writers.ts
+index 65a76dba..4f17e17b 100644
+--- a/src/scout/reconstruct/native/native-writers.ts
++++ b/src/scout/reconstruct/native/native-writers.ts
+@@ -216,18 +216,16 @@ export function serialiseExerciseRows(rows: readonly ExerciseRow[]): Prisma.Inpu
+   return rows
+     .slice()
+     .sort((a, b) => a.order - b.order)
+-    .map(
+-      (r): Prisma.InputJsonObject => ({
+-        exercise_external_id: r.exercise_external_id,
+-        order: r.order,
+-        sets: r.sets,
+-        reps_or_duration_seconds: r.reps_or_duration_seconds,
+-        weight_lbs: r.weight_lbs ?? null,
+-        rest_seconds: r.rest_seconds ?? null,
+-        superset_group_id: r.superset_group_id ?? null,
+-        notes: r.notes ?? null,
+-      }),
+-    );
++    .map((r): Prisma.InputJsonObject => ({
++      exercise_external_id: r.exercise_external_id,
++      order: r.order,
++      sets: r.sets,
++      reps_or_duration_seconds: r.reps_or_duration_seconds,
++      weight_lbs: r.weight_lbs ?? null,
++      rest_seconds: r.rest_seconds ?? null,
++      superset_group_id: r.superset_group_id ?? null,
++      notes: r.notes ?? null,
++    }));
+ }
+ 
+ /**
+@@ -336,7 +334,6 @@ export async function persistWorkoutTemplate(
+           duration_estimate_minutes: mapped.durationEstimateMinutes,
+           week_index: mapped.weekIndex,
+           day_index: mapped.dayIndex,
+-          day_note: null,
+         },
+         author_id: coachId,
+         author_kind: 'coach',
+diff --git a/src/workout-builder/plan-exercise-fields.ts b/src/workout-builder/plan-exercise-fields.ts
+index 76a23db4..8e6cf918 100644
+--- a/src/workout-builder/plan-exercise-fields.ts
++++ b/src/workout-builder/plan-exercise-fields.ts
+@@ -11,29 +11,6 @@ export function alternativesOf(row: unknown): string[] | undefined {
+   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
+ }
+ 
+-/**
+- * The workout's own part of a version (WorkoutPlanRevision.plan_meta_json), for
+- * every writer of one. BUILDER-NOTE-BE: a version without `day_note` would take
+- * the coach's note away on the next undo.
+- */
+-export function planMetaJson(plan: {
+-  name: string;
+-  type: string;
+-  duration_estimate_minutes?: number | null;
+-  week_index?: number | null;
+-  day_index?: number | null;
+-  day_note?: string | null;
+-}) {
+-  return {
+-    name: plan.name,
+-    type: plan.type,
+-    duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
+-    week_index: plan.week_index ?? null,
+-    day_index: plan.day_index ?? null,
+-    day_note: plan.day_note ?? null,
+-  };
+-}
+-
+ export const PLAN_EXERCISE_UNITS = ['reps', 'seconds'] as const;
+ export type PlanExerciseUnitValue = (typeof PLAN_EXERCISE_UNITS)[number];
+ 
+diff --git a/src/workout-builder/program-delivery.service.ts b/src/workout-builder/program-delivery.service.ts
+index d10085a1..0d1cb4ae 100644
+--- a/src/workout-builder/program-delivery.service.ts
++++ b/src/workout-builder/program-delivery.service.ts
+@@ -32,7 +32,7 @@ import { randomUUID } from 'crypto';
+ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+ import { Prisma } from '@prisma/client';
+ import { PrismaService } from '../prisma.service';
+-import { alternativesOf, planMetaJson, unitOf } from './plan-exercise-fields';
++import { alternativesOf, unitOf } from './plan-exercise-fields';
+ import { programDaysWhere } from './program-guards';
+ 
+ /** Advisory-lock namespace (int4) for program delivery keys. */
+@@ -195,7 +195,6 @@ export class ProgramDeliveryService {
+         name: src.name,
+         type: src.type,
+         duration_estimate_minutes: src.duration_estimate_minutes,
+-        day_note: src.day_note,
+         program_id: programId,
+         week_index: src.week_index,
+         day_index: src.day_index,
+@@ -210,7 +209,13 @@ export class ProgramDeliveryService {
+         workout_plan_id: planId,
+         revision_index: 0,
+         exercises_json: toJson(rows),
+-        plan_meta_json: planMetaJson(src),
++        plan_meta_json: toJson({
++          name: src.name,
++          type: src.type,
++          duration_estimate_minutes: src.duration_estimate_minutes ?? null,
++          week_index: src.week_index ?? null,
++          day_index: src.day_index ?? null,
++        }),
+         author_id: input.actingUserId,
+         author_kind: input.authorKind,
+         cause: 'clone',
+@@ -226,7 +231,6 @@ export class ProgramDeliveryService {
+         assigned_by_coach_id: input.actingUserId,
+         scheduled_for: scheduledFor,
+         scheduled_time: input.scheduledTime ?? null,
+-        client_note: src.day_note,
+       });
+       snapshotRows.push({
+         assignment_id: assignmentId,
+diff --git a/src/workout-builder/program-library.service.ts b/src/workout-builder/program-library.service.ts
+index 2bc8887e..244b8a7f 100644
+--- a/src/workout-builder/program-library.service.ts
++++ b/src/workout-builder/program-library.service.ts
+@@ -721,7 +721,6 @@ export class ProgramLibraryService {
+     name: string | null;
+     type: WorkoutPlanType;
+     duration: number | null;
+-    dayNote: string | null;
+     sourcePlanId: string | null;
+     exercises: Array<{
+       exercise_external_id: string;
+@@ -741,7 +740,6 @@ export class ProgramLibraryService {
+         name: dto.name?.trim() || null,
+         type: (dto.type ?? 'strength') as WorkoutPlanType,
+         duration: null,
+-        dayNote: null,
+         sourcePlanId: null,
+         exercises: [],
+       };
+@@ -789,7 +787,6 @@ export class ProgramLibraryService {
+       name: src.name,
+       type: src.type,
+       duration: src.duration_estimate_minutes ?? null,
+-      dayNote: src.day_note,
+       sourcePlanId: src.id,
+       exercises: src.exercises.map((e) => ({
+         exercise_external_id: e.exercise_external_id,
+@@ -833,7 +830,6 @@ export class ProgramLibraryService {
+         name,
+         type: source.type,
+         duration_estimate_minutes: source.duration,
+-        day_note: source.dayNote,
+         program_id: programId,
+         week_index: week,
+         day_index: day,
+@@ -860,7 +856,6 @@ export class ProgramLibraryService {
+           duration_estimate_minutes: source.duration,
+           week_index: week,
+           day_index: day,
+-          day_note: source.dayNote,
+         }),
+         author_id: actor.id,
+         author_kind: actor.authorKind,
+@@ -946,7 +941,6 @@ export class ProgramLibraryService {
+               name: p.name,
+               type: p.type,
+               duration: p.duration_estimate_minutes ?? null,
+-              dayNote: p.day_note,
+               sourcePlanId: p.id,
+               exercises: p.exercises.map((e) => ({
+                 exercise_external_id: e.exercise_external_id,
+diff --git a/src/workout-builder/workout-builder-autosave.dto.ts b/src/workout-builder/workout-builder-autosave.dto.ts
+index b4dc0a8f..92e97609 100644
+--- a/src/workout-builder/workout-builder-autosave.dto.ts
++++ b/src/workout-builder/workout-builder-autosave.dto.ts
+@@ -33,13 +33,6 @@ export const LOCK_TOKEN_RE = /^[0-9a-f]{16}$/;
+ const NOTES_MAX_LEN = 500;
+ /** Plan name ceiling — mirrors UpdateWorkoutPlanDto.name (@MaxLength(120)). */
+ const PLAN_NAME_MAX_LEN = 120;
+-/**
+- * BUILDER-NOTE-BE: counted as the phone's own counter does, by the length of the string (an emoji is two or more). zod's
+- * max() counts an emoji as one, so the note has its own check, with max()'s own refusal.
+- */
+-const DAY_NOTE_MAX_LEN = 280;
+-/** The most minutes CreateWorkoutPlanDto and UpdateWorkoutPlanDto take for the same column. */
+-const PLAN_MINUTES_MAX = 600;
+ /** sets ceiling — mirrors UpsertExerciseRowDto.sets (@Max(100)). */
+ const SETS_MAX = 100;
+ 
+@@ -105,25 +98,6 @@ export const PlanMetaOpSchema = z
+         duration_weeks: z.number().int().min(1).max(520).optional(),
+         week_index: z.number().int().min(0).optional(),
+         day_index: z.number().int().min(0).optional(),
+-        // One note for everybody who gets the workout; null or only spaces: none.
+-        day_note: z
+-          .string()
+-          .trim()
+-          .superRefine((input, ctx) => {
+-            if (input.length <= DAY_NOTE_MAX_LEN) return;
+-            const maximum = DAY_NOTE_MAX_LEN;
+-            ctx.addIssue({ origin: 'string', code: 'too_big', maximum, inclusive: true, input });
+-          })
+-          .transform((note) => note || null)
+-          .nullable()
+-          .optional(),
+-        duration_estimate_minutes: z
+-          .number()
+-          .int()
+-          .min(1)
+-          .max(PLAN_MINUTES_MAX)
+-          .nullable()
+-          .optional(),
+       })
+       .strict()
+       .refine((v) => Object.keys(v).length > 0, {
+@@ -143,7 +117,11 @@ export const AutosaveOpSchema = z.discriminatedUnion('op', [
+ // ─── Autosave batch (request body of PATCH …/autosave, spec §6.2) ─────────────
+ 
+ /** `cause` provenance for the revision a batch produces (spec §6.2). */
+-export const AutosaveCauseSchema = z.enum(['manual_edit', 'autosave', 'ai_apply']);
++export const AutosaveCauseSchema = z.enum([
++  'manual_edit',
++  'autosave',
++  'ai_apply',
++]);
+ 
+ /**
+  * Request body for `PATCH /workout-plans/:planId/autosave`. The `ops` array is
+diff --git a/src/workout-builder/workout-builder-autosave.service.ts b/src/workout-builder/workout-builder-autosave.service.ts
+index cea56c45..4553866a 100644
+--- a/src/workout-builder/workout-builder-autosave.service.ts
++++ b/src/workout-builder/workout-builder-autosave.service.ts
+@@ -46,18 +46,16 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
+ import { WorkoutBuilderService } from './workout-builder.service';
+ import { isMwbAutosaveUndoEnabled } from './workout-builder-autosave.feature';
+ import { planStaysInTenantWhere } from './tenant-clients';
+-import {
+-  alternativesOf,
+-  planMetaJson,
+-  unitOf,
+-  type PlanExerciseUnitValue,
+-} from './plan-exercise-fields';
++import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
+ import {
+   buildRevisionList,
+   parseRevisionsLimit,
+   type RevisionListItem,
+ } from './workout-plan-revision-summary';
+-import { assertLockTokenSecretConfigured, computeLockToken } from './lock-token.helper';
++import {
++  assertLockTokenSecretConfigured,
++  computeLockToken,
++} from './lock-token.helper';
+ import {
+   AUTOSAVE_OPS_MAX_BYTES,
+   AutosaveBatchInput,
+@@ -136,12 +134,6 @@ export interface AutosaveActor {
+   isAi?: boolean;
+ }
+ 
+-/** What an undo puts back on the plan's row; the note always, as text or as none. */
+-type RestoredPlanMeta = { day_note: string | null } & Pick<
+-  Prisma.WorkoutPlanUpdateInput,
+-  'name' | 'type' | 'duration_estimate_minutes'
+->;
+-
+ @Injectable()
+ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+   constructor(
+@@ -241,7 +233,9 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+         async (tx) => {
+           // (a) Flag re-check as the first DB-adjacent op (mirrors clone path).
+           if (!isMwbAutosaveUndoEnabled()) {
+-            throw new NotFoundException(`Cannot PATCH /workout-plans/${planId}/autosave`);
++            throw new NotFoundException(
++              `Cannot PATCH /workout-plans/${planId}/autosave`,
++            );
+           }
+           // (b) Lock the plan row + load its current head index + version.
+           // FOR UPDATE so two concurrent autosaves serialise on the same row.
+@@ -252,7 +246,11 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+           // re-derive the expected token and reject a stale client token with a
+           // typed 409 BEFORE mutating any row. Issue a fresh token (derived from
+           // the CURRENT state) so the client can rebase and retry.
+-          const expectedToken = computeLockToken(planId, locked.version, locked.headRevisionId);
++          const expectedToken = computeLockToken(
++            planId,
++            locked.version,
++            locked.headRevisionId,
++          );
+           // B-MWB409: `code` keys the filter's allowlist, so the head index and
+           // token reach the HTTP body (src/filters/error-details.ts).
+           if (body.lock_token !== expectedToken) {
+@@ -279,7 +277,11 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+ 
+           // (d) Apply ops to the in-memory snapshot, then persist row mutations
+           // + plan-meta mutations. Returns the full post-ops snapshot + meta.
+-          const { snapshot, meta } = await this.applyOps(tx, planId, body.ops);
++          const { snapshot, meta } = await this.applyOps(
++            tx,
++            planId,
++            body.ops,
++          );
+ 
+           // (e) Write the new head revision (index = head+1) with the FULL
+           // post-ops snapshot, then advance head + bump version atomically.
+@@ -306,7 +308,11 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+           // follow-up request that echoes it passes the assert above.
+           return {
+             head_revision_index: nextIndex,
+-            lock_token: computeLockToken(planId, locked.version + 1, revision.id),
++            lock_token: computeLockToken(
++              planId,
++              locked.version + 1,
++              revision.id,
++            ),
+             saved_at: revision.created_at.toISOString(),
+           };
+         },
+@@ -343,7 +349,9 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+       return await this.prisma.$transaction(
+         async (tx) => {
+           if (!isMwbAutosaveUndoEnabled()) {
+-            throw new NotFoundException(`Cannot POST /workout-plans/${planId}/undo`);
++            throw new NotFoundException(
++              `Cannot POST /workout-plans/${planId}/undo`,
++            );
+           }
+           const locked = await this.lockPlanAndHead(tx, planId);
+ 
+@@ -363,7 +371,11 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+               message:
+                 'This workout changed after the undo was requested. Showing the latest saved version.',
+               head_revision_index: locked.headIndex,
+-              lock_token: computeLockToken(planId, locked.version, locked.headRevisionId),
++              lock_token: computeLockToken(
++                planId,
++                locked.version,
++                locked.headRevisionId,
++              ),
+             };
+             throw new ConflictException(conflict);
+           }
+@@ -396,18 +408,13 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+           // advance the head pointer + version.
+           await this.replaceLiveRows(tx, planId, snapshot);
+           const nextIndex = locked.headIndex + 1;
+-          const restored = this.restorablePlanMeta(target.plan_meta_json);
+           const revision = await this.writeRevision(tx, {
+             planId,
+             revisionIndex: nextIndex,
+             exercises: snapshot,
+             // Carry the target's plan-meta snapshot forward verbatim so undo
+-            // restores plan metadata too, not just the exercise rows. The note
+-            // is always in it, also when the target is from before the note.
+-            planMeta: {
+-              ...(target.plan_meta_json as Prisma.JsonObject | null),
+-              day_note: restored.day_note,
+-            },
++            // restores plan metadata too, not just the exercise rows.
++            planMeta: target.plan_meta_json,
+             authorId: actor.userId,
+             authorKind,
+             cause: 'undo',
+@@ -416,15 +423,14 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+           // snapshot JSON. A rename made through autosave (plan_meta op) lives
+           // on the WorkoutPlan row, so without this an undo of a rename wrote
+           // the old name into history while the builder kept showing the new
+-          // one. Only the builder-editable columns are restored; a snapshot
+-          // without them (revision 0 baselines) leaves them as is, except the
+-          // note: where no note was written there was none (BUILDER-NOTE-BE).
++          // one. Only the two builder-editable columns are restored; a
++          // snapshot without them (revision 0 baselines) leaves them as is.
+           await tx.workoutPlan.update({
+             where: { id: planId },
+             data: {
+               head_revision_id: revision.id,
+               version: { increment: 1 },
+-              ...restored,
++              ...this.restorablePlanMeta(target.plan_meta_json),
+             },
+           });
+ 
+@@ -433,7 +439,11 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+           // a subsequent autosave can echo it through the optimistic-lock gate.
+           return {
+             head_revision_index: nextIndex,
+-            lock_token: computeLockToken(planId, locked.version + 1, revision.id),
++            lock_token: computeLockToken(
++              planId,
++              locked.version + 1,
++              revision.id,
++            ),
+           };
+         },
+         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+@@ -484,7 +494,9 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+           where: {
+             workout_plan_id: planId,
+             created_at: { lt: cutoff },
+-            ...(plan.head_revision_id ? { id: { not: plan.head_revision_id } } : {}),
++            ...(plan.head_revision_id
++              ? { id: { not: plan.head_revision_id } }
++              : {}),
+           },
+           orderBy: [{ revision_index: 'asc' }],
+           take: overflow,
+@@ -569,7 +581,10 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+    * A non-existent plan is a 404. Every refusal carries a stable `code` plus
+    * copy that says what to do next.
+    */
+-  private async authorisePlanAccess(planId: string, actingUserId: string): Promise<void> {
++  private async authorisePlanAccess(
++    planId: string,
++    actingUserId: string,
++  ): Promise<void> {
+     const plan = await this.prisma.workoutPlan.findUnique({
+       where: { id: planId },
+       select: {
+@@ -592,7 +607,8 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+     let teamMember: boolean | null = null;
+     const inTeam = async (): Promise<boolean> => {
+       if (teamMember === null) {
+-        const headCoachId = await this.subCoachScope.getHeadCoachIdForSubCoach(actingUserId);
++        const headCoachId =
++          await this.subCoachScope.getHeadCoachIdForSubCoach(actingUserId);
+         teamMember = headCoachId !== null && headCoachId === plan.coach_id;
+       }
+       return teamMember;
+@@ -602,7 +618,10 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+     if (program?.is_template) {
+       const inTenant = isTenantHead || (await inTeam());
+       if (inTenant && program.owner_user_id === actingUserId) return;
+-      if (inTenant && (isTenantHead || program.visibility === 'tenant_shared')) {
++      if (
++        inTenant &&
++        (isTenantHead || program.visibility === 'tenant_shared')
++      ) {
+         throw new ForbiddenException({
+           code: PLAN_CODE_PROGRAM_READ_ONLY,
+           message: PROGRAM_READ_ONLY_MESSAGE,
+@@ -642,7 +661,9 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+             })
+           ).map((a) => a.client_id);
+       if (clientIds.length > 0) {
+-        const held = new Set(await this.subCoachScope.getAuthorizedClientIds(actingUserId));
++        const held = new Set(
++          await this.subCoachScope.getAuthorizedClientIds(actingUserId),
++        );
+         if (clientIds.every((id) => held.has(id))) return;
+       }
+       throw new ForbiddenException({
+@@ -683,7 +704,9 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+     }
+     const headRevisionId = rows[0].head_revision_id;
+     if (!headRevisionId) {
+-      throw new ConflictException('Plan has no revision baseline; cannot autosave/undo');
++      throw new ConflictException(
++        'Plan has no revision baseline; cannot autosave/undo',
++      );
+     }
+     const head = await tx.workoutPlanRevision.findUnique({
+       where: { id: headRevisionId },
+@@ -767,7 +790,9 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+         }
+         case 'remove_exercise': {
+           if (!model.delete(op.row_id)) {
+-            throw new BadRequestException(`remove_exercise row_id ${op.row_id} is not a live row`);
++            throw new BadRequestException(
++              `remove_exercise row_id ${op.row_id} is not a live row`,
++            );
+           }
+           break;
+         }
+@@ -786,7 +811,10 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+               'reorder row_ids must be a permutation of the live row ids',
+             );
+           }
+-          const reordered = new Map<string, RevisionExerciseRow & { _key: string }>();
++          const reordered = new Map<
++            string,
++            RevisionExerciseRow & { _key: string }
++          >();
+           requested.forEach((id, idx) => {
+             const existing = model.get(id)!;
+             reordered.set(id, { ...existing, order: idx + 1 });
+@@ -806,18 +834,20 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+     // upserts that supplied an arbitrary `order` and inserts interleave
+     // deterministically (the revision snapshot is the authority, not the raw
+     // op-supplied order ints).
+-    const finalRows: RevisionExerciseRow[] = [...model.values()].map((r, idx) => ({
+-      exercise_external_id: r.exercise_external_id,
+-      order: idx + 1,
+-      sets: r.sets,
+-      reps_or_duration_seconds: r.reps_or_duration_seconds,
+-      weight_lbs: r.weight_lbs,
+-      rest_seconds: r.rest_seconds,
+-      superset_group_id: r.superset_group_id,
+-      notes: r.notes,
+-      alternative_external_ids: alternativesOf(r),
+-      unit: unitOf(r),
+-    }));
++    const finalRows: RevisionExerciseRow[] = [...model.values()].map(
++      (r, idx) => ({
++        exercise_external_id: r.exercise_external_id,
++        order: idx + 1,
++        sets: r.sets,
++        reps_or_duration_seconds: r.reps_or_duration_seconds,
++        weight_lbs: r.weight_lbs,
++        rest_seconds: r.rest_seconds,
++        superset_group_id: r.superset_group_id,
++        notes: r.notes,
++        alternative_external_ids: alternativesOf(r),
++        unit: unitOf(r),
++      }),
++    );
+ 
+     // Persist: soft-archive the prior live rows, then re-create the result set.
+     await this.replaceLiveRows(tx, planId, finalRows);
+@@ -864,17 +894,14 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+   }
+ 
+   /**
+-   * The columns an undo puts back from a revision's plan-meta snapshot (the
+-   * fields the builder edits through `plan_meta`). A snapshot without the
+-   * minutes leaves them, one that says null clears them; one without a note is
+-   * from a time without a note.
++   * The name / type columns an undo puts back from a revision's plan-meta
++   * snapshot (the same two fields the builder edits through `plan_meta`).
+    */
+-  private restorablePlanMeta(meta: Prisma.JsonValue | null): RestoredPlanMeta {
+-    const out: RestoredPlanMeta = { day_note: null };
+-    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return out;
+-    if (typeof meta.day_note === 'string') out.day_note = meta.day_note;
+-    const minutes = meta.duration_estimate_minutes;
+-    if (typeof minutes === 'number' || minutes === null) out.duration_estimate_minutes = minutes;
++  private restorablePlanMeta(
++    meta: Prisma.JsonValue | null,
++  ): Pick<Prisma.WorkoutPlanUpdateInput, 'name' | 'type'> {
++    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {};
++    const out: Pick<Prisma.WorkoutPlanUpdateInput, 'name' | 'type'> = {};
+     const name = meta.name;
+     if (typeof name === 'string' && name.trim().length > 0) out.name = name;
+     const type = meta.type;
+@@ -884,9 +911,8 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+ 
+   /**
+    * Apply the plan_meta patch to the WorkoutPlan row (only the columns that
+-   * physically exist: name, type, duration_estimate_minutes, day_note,
+-   * week_index, day_index) and return the full plan-meta JSON snapshot for the
+-   * revision row.
++   * physically exist: name, type, duration_estimate_minutes, week_index,
++   * day_index) and return the full plan-meta JSON snapshot for the revision row.
+    * `duration_weeks` from the op is a program-level concept with no plan column;
+    * it is preserved in the JSON snapshot only (never silently dropped).
+    */
+@@ -905,16 +931,19 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+     }
+     if (typeof patch.week_index === 'number') data.week_index = patch.week_index;
+     if (typeof patch.day_index === 'number') data.day_index = patch.day_index;
+-    const { day_note, duration_estimate_minutes: minutes } = patch;
+-    if (typeof day_note === 'string' || day_note === null) data.day_note = day_note;
+-    if (typeof minutes === 'number' || minutes === null) data.duration_estimate_minutes = minutes;
+ 
+     const plan =
+       Object.keys(data).length > 0
+         ? await tx.workoutPlan.update({ where: { id: planId }, data })
+         : await tx.workoutPlan.findUniqueOrThrow({ where: { id: planId } });
+ 
+-    const snapshot: Record<string, unknown> = planMetaJson(plan);
++    const snapshot: Record<string, unknown> = {
++      name: plan.name,
++      type: plan.type,
++      duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
++      week_index: plan.week_index ?? null,
++      day_index: plan.day_index ?? null,
++    };
+     if (typeof patch.duration_weeks === 'number') {
+       snapshot.duration_weeks = patch.duration_weeks;
+     }
+@@ -1009,7 +1038,9 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
+   private assertOpsByteBudget(ops: AutosaveOpInput[]): void {
+     const bytes = Buffer.byteLength(JSON.stringify(ops), 'utf8');
+     if (bytes > AUTOSAVE_OPS_MAX_BYTES) {
+-      throw new BadRequestException(`ops payload exceeds the ${AUTOSAVE_OPS_MAX_BYTES}-byte limit`);
++      throw new BadRequestException(
++        `ops payload exceeds the ${AUTOSAVE_OPS_MAX_BYTES}-byte limit`,
++      );
+     }
+   }
+ 
+diff --git a/src/workout-builder/workout-builder.service.ts b/src/workout-builder/workout-builder.service.ts
+index b2aed4f5..154bd402 100644
+--- a/src/workout-builder/workout-builder.service.ts
++++ b/src/workout-builder/workout-builder.service.ts
+@@ -55,12 +55,7 @@ import { NotificationKind } from '../notifications/notification-kind';
+ import { isMwbTemplatesEnabled } from './mwb-templates.feature';
+ import { assertLastDayMayGo, lockProgramMaster, programDaysWhere } from './program-guards';
+ import { inTenantWhere, planStaysInTenantWhere, programStaysInTenantWhere } from './tenant-clients';
+-import {
+-  alternativesOf,
+-  planMetaJson,
+-  unitOf,
+-  type PlanExerciseUnitValue,
+-} from './plan-exercise-fields';
++import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
+ import { visibleAssignmentExercises } from './assignment-exercises';
+ import { coachChanges, readEdits, type CoachChanges } from './plan-day-edits';
+ import { findRemovedDays, isStillThePlan, type KeptExercises } from './planned-workout-removal';
+@@ -101,31 +96,22 @@ export interface Paginated<T> {
+ // legacy plan archive route and the library grid writes serialise per program.
+ const LOCK_NS_PROGRAM_GRID = 0x4d574247;
+ 
+-/** What a client's day takes from the workout it is made of: the frozen copy (§3.3) and the coach's note. */
+-const PLAN_OF_A_DAY = {
+-  id: true,
+-  name: true,
+-  type: true,
+-  version: true,
+-  day_note: true,
+-  exercises: {
+-    where: { archived_at: null },
+-    orderBy: { order: 'asc' },
+-    select: {
+-      exercise_external_id: true,
+-      order: true,
+-      sets: true,
+-      reps_or_duration_seconds: true,
+-      weight_lbs: true,
+-      rest_seconds: true,
+-      superset_group_id: true,
+-      notes: true,
+-      alternative_external_ids: true,
+-      unit: true,
+-    },
+-  },
+-} satisfies Prisma.WorkoutPlanSelect;
+-type PlanOfADay = Prisma.WorkoutPlanGetPayload<{ select: typeof PLAN_OF_A_DAY }>;
++/** Plan-level metadata snapshot stored with each revision (same fields the clone paths write). */
++function planMetaJson(plan: {
++  name: string;
++  type: string;
++  duration_estimate_minutes: number | null;
++  week_index?: number | null;
++  day_index?: number | null;
++}): Prisma.InputJsonValue {
++  return {
++    name: plan.name,
++    type: plan.type,
++    duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
++    week_index: plan.week_index ?? null,
++    day_index: plan.day_index ?? null,
++  };
++}
+ 
+ @Injectable()
+ export class WorkoutBuilderService {
+@@ -692,7 +678,6 @@ export class WorkoutBuilderService {
+         // assignment without its frozen exercise list. Later coach edits to
+         // the source plan never mutate the snapshot (read path renders it).
+         const created = await this.prisma.$transaction(async (tx) => {
+-          const plan = await this.readPlanOfADay(tx, planId);
+           const assignment = await tx.clientWorkoutAssignment.create({
+             data: {
+               workout_plan_id: planId,
+@@ -700,10 +685,9 @@ export class WorkoutBuilderService {
+               assigned_by_coach_id: coachId,
+               scheduled_for: new Date(dto.scheduled_for),
+               scheduled_time: dto.scheduled_time ?? null,
+-              ...(plan.day_note ? { client_note: plan.day_note } : {}),
+             },
+           });
+-          await this.writeAssignmentSnapshot(tx, assignment.id, plan);
++          await this.writeAssignmentSnapshot(tx, assignment.id, planId);
+           return assignment;
+         });
+ 
+@@ -803,7 +787,6 @@ export class WorkoutBuilderService {
+         snapshot: CLIENT_SNAPSHOT,
+         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
+         workout_plan: {
+-          omit: { day_note: true },
+           include: {
+             exercises: {
+               where: { archived_at: null },
+@@ -839,7 +822,6 @@ export class WorkoutBuilderService {
+         snapshot: CLIENT_SNAPSHOT,
+         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
+         workout_plan: {
+-          omit: { day_note: true },
+           include: {
+             exercises: {
+               where: { archived_at: null },
+@@ -1253,7 +1235,6 @@ export class WorkoutBuilderService {
+           name: src.name,
+           type: src.type,
+           duration_estimate_minutes: src.duration_estimate_minutes,
+-          day_note: src.day_note,
+           program_id: newProgramId,
+           week_index: src.week_index,
+           day_index: src.day_index,
+@@ -1288,7 +1269,13 @@ export class WorkoutBuilderService {
+           workout_plan_id: newPlan.id,
+           revision_index: 0,
+           exercises_json: this.serialiseExerciseRows(rows),
+-          plan_meta_json: planMetaJson(newPlan),
++          plan_meta_json: {
++            name: newPlan.name,
++            type: newPlan.type,
++            duration_estimate_minutes: newPlan.duration_estimate_minutes ?? null,
++            week_index: newPlan.week_index ?? null,
++            day_index: newPlan.day_index ?? null,
++          } as unknown as Prisma.InputJsonValue,
+           author_id: opts.actingUserId,
+           author_kind: opts.authorKind,
+           cause: opts.cause,
+@@ -1768,9 +1755,6 @@ export class WorkoutBuilderService {
+       // Offset = full weeks (7 days each) + day-of-week within the week.
+       const offsetDays = (plan.week_index ?? 0) * 7 + (plan.day_index ?? 0);
+       const scheduledFor = new Date(startDate.getTime() + offsetDays * DAY_MS);
+-      const source = await this.readPlanOfADay(tx, plan.id);
+-      // The text the caller brings (the AI week note) goes before the workout's own.
+-      const client_note = plan.client_note || source.day_note;
+       const assignment = await tx.clientWorkoutAssignment.create({
+         data: {
+           workout_plan_id: plan.id,
+@@ -1778,10 +1762,10 @@ export class WorkoutBuilderService {
+           assigned_by_coach_id: coachId,
+           scheduled_for: scheduledFor,
+           scheduled_time: scheduledTime,
+-          ...(client_note ? { client_note } : {}),
++          ...(plan.client_note ? { client_note: plan.client_note } : {}),
+         },
+       });
+-      await this.writeAssignmentSnapshot(tx, assignment.id, source);
++      await this.writeAssignmentSnapshot(tx, assignment.id, plan.id);
+       out.push({ id: assignment.id });
+     }
+     return out;
+@@ -2025,23 +2009,9 @@ export class WorkoutBuilderService {
+   }
+ 
+   /**
+-   * BUILDER-NOTE-BE: a workout as a client's day takes it. A new day reads it
+-   * before it is written, for the coach's note, and hands it on to
+-   * writeAssignmentSnapshot, so the workout is still read once per day.
+-   */
+-  private async readPlanOfADay(tx: Prisma.TransactionClient, planId: string): Promise<PlanOfADay> {
+-    const plan = await tx.workoutPlan.findUnique({
+-      where: { id: planId },
+-      select: PLAN_OF_A_DAY,
+-    });
+-    if (!plan) throw new NotFoundException('Workout plan not found');
+-    return plan;
+-  }
+-
+-  /**
+-   * Take an immutable point-in-time snapshot of a plan and attach it to
+-   * `assignmentId`, inside the caller's transaction (`tx`). Takes the plan +
+-   * its live (non-archived) exercise rows, or reads them by its id, and writes one
++   * Take an immutable point-in-time snapshot of `planId` and attach it to
++   * `assignmentId`, inside the caller's transaction (`tx`). Reads the plan +
++   * its live (non-archived) exercise rows and writes one
+    * ClientWorkoutAssignmentSnapshot row. Idempotent at the schema layer via
+    * the @unique(assignment_id): a second call for the same assignment is a
+    * no-op (we upsert-by-skip). See spec §3.3. `kept`: of a day that was taken off.
+@@ -2049,10 +2019,35 @@ export class WorkoutBuilderService {
+   async writeAssignmentSnapshot(
+     tx: Prisma.TransactionClient,
+     assignmentId: string,
+-    from: string | PlanOfADay,
++    planId: string,
+     kept?: KeptExercises,
+   ): Promise<void> {
+-    const plan = typeof from === 'string' ? await this.readPlanOfADay(tx, from) : from;
++    const plan = await tx.workoutPlan.findUnique({
++      where: { id: planId },
++      select: {
++        id: true,
++        name: true,
++        type: true,
++        version: true,
++        exercises: {
++          where: { archived_at: null },
++          orderBy: { order: 'asc' },
++          select: {
++            exercise_external_id: true,
++            order: true,
++            sets: true,
++            reps_or_duration_seconds: true,
++            weight_lbs: true,
++            rest_seconds: true,
++            superset_group_id: true,
++            notes: true,
++            alternative_external_ids: true,
++            unit: true,
++          },
++        },
++      },
++    });
++    if (!plan) throw new NotFoundException('Workout plan not found');
+     // @unique(assignment_id) means a re-emit would P2002; guard with a
+     // pre-check so a retried fan-out (same assignment) is a clean no-op.
+     const existing = await tx.clientWorkoutAssignmentSnapshot.findUnique({

@@ -1,0 +1,1529 @@
+diff --git a/src/broadcasts/broadcasts.service.ts b/src/broadcasts/broadcasts.service.ts
+index 8db50953..a53349fb 100644
+--- a/src/broadcasts/broadcasts.service.ts
++++ b/src/broadcasts/broadcasts.service.ts
+@@ -12,7 +12,7 @@ import {
+   parseRecurrence,
+   type RecurrenceRule,
+ } from './recurrence';
+-import { parseSegment, type Segment } from './segment';
++import { parseSegment, pickedOffRoster, type Segment } from './segment';
+ import { SegmentResolverService } from './segment-resolver.service';
+ import { isValidTimeZone } from './tz';
+ 
+@@ -76,6 +76,9 @@ export class BroadcastsService {
+       excluded_blocked_count: aud.blockedIds.length,
+       roster_size: aud.rosterSize,
+       sample: sample.map((u) => ({ id: u.id, name: u.name })),
++      client_ids: aud.recipientIds,
++      blocked_client_ids: aud.blockedIds,
++      not_on_list_ids: pickedOffRoster(segment, scope.clientIds),
+     };
+   }
+ 
+@@ -139,9 +142,7 @@ export class BroadcastsService {
+     const timezone = input.timezone;
+     const segment = parseSegment(input.segment);
+     const card =
+-      input.card == null
+-        ? null
+-        : await this.cards.resolve(scope, parseCardSpec(input.card));
++      input.card == null ? null : await this.cards.resolve(scope, parseCardSpec(input.card));
+     let sendAt: Date | null = null;
+     if (input.send_at != null) {
+       if (typeof input.send_at !== 'string' || Number.isNaN(Date.parse(input.send_at))) {
+@@ -415,7 +416,10 @@ export class BroadcastsService {
+     const stats = await this.statsFor(page.map((r) => r.id));
+     const away = await this.movedAway(scope, page);
+     return {
+-      items: page.map((r) => ({ ...this.present(r, away), stats: stats.get(r.id) ?? emptyStats() })),
++      items: page.map((r) => ({
++        ...this.present(r, away),
++        stats: stats.get(r.id) ?? emptyStats(),
++      })),
+       next_cursor: rows.length > limit ? page[page.length - 1].created_at.toISOString() : null,
+     };
+   }
+@@ -514,10 +518,15 @@ export class BroadcastsService {
+    * ALL-ON-FIX-BE (owner rule 1, C6-WINS-MOVE): the excluded clients in a
+    * stored segment who have since moved off the reader's roster, by the same
+    * roster rule every coach money read uses. They are left out of the read.
++   * SEVERAL-CLIENTS-BE: so is whoever was picked by hand and is not on the
++   * reader's list now, for whatever reason (nothing is looked up about them).
+    */
+   private async movedAway(scope: CoachScope, rows: BroadcastRow[]): Promise<Set<string>> {
+     const ids = rows.flatMap((r) => excludedIds(r.segment));
+-    return movedAwayClientIds(this.prisma, scope.actorId, ids);
++    const away = await movedAwayClientIds(this.prisma, scope.actorId, ids);
++    const listed = new Set(scope.clientIds);
++    for (const id of rows.flatMap((r) => pickedIds(r.segment))) if (!listed.has(id)) away.add(id);
++    return away;
+   }
+ 
+   /**
+@@ -629,11 +638,24 @@ function excludedIds(segment: Prisma.JsonValue): string[] {
+   return Array.isArray(ex) ? ex.filter((x): x is string => typeof x === 'string') : [];
+ }
+ 
+-/** The stored segment with `away` clients left out of exclude_client_ids. */
++/** The clients a stored segment names by hand (its rules 'client'). */
++function pickedIds(segment: Prisma.JsonValue): string[] {
++  const { rules } = Object.assign({ rules: [] }, segment) as Prisma.JsonObject;
++  return (Array.isArray(rules) ? rules : []).flatMap((r) => {
++    const { field, values } = Object.assign({}, r) as Prisma.JsonObject;
++    return field === 'client' && Array.isArray(values) ? values.map(String) : [];
++  });
++}
++
++/**
++ * The stored segment without the `away` clients: not among the exclusions, not among the picked. A rule
++ * whose picked have all left stays, with no ids: without it the segment would mean every client.
++ */
+ function withoutMovedAway(segment: Prisma.JsonValue, away: ReadonlySet<string>): Prisma.JsonValue {
+-  if (away.size === 0 || excludedIds(segment).length === 0) return segment;
+-  const obj = segment as Prisma.JsonObject;
+-  return { ...obj, exclude_client_ids: excludedIds(segment).filter((id) => !away.has(id)) };
++  if (away.size === 0) return segment;
++  return JSON.parse(JSON.stringify(segment), (_key, v: Prisma.JsonValue) =>
++    Array.isArray(v) ? v.filter((x) => typeof x !== 'string' || !away.has(x)) : v,
++  );
+ }
+ 
+ function emptyStats(): DeliveryStats {
+diff --git a/src/broadcasts/segment-resolver.service.ts b/src/broadcasts/segment-resolver.service.ts
+index c87a912d..ab0a4abf 100644
+--- a/src/broadcasts/segment-resolver.service.ts
++++ b/src/broadcasts/segment-resolver.service.ts
+@@ -95,6 +95,11 @@ export class SegmentResolverService {
+     now: Date,
+   ): Promise<Set<string>> {
+     switch (rule.field) {
++      case 'client': {
++        // Never looked up: an id that is not on the roster is only left out.
++        const picked = new Set(rule.values);
++        return new Set(roster.filter((id) => picked.has(id)));
++      }
+       case 'package': {
+         const rows = await this.prisma.clientPurchase.findMany({
+           where: {
+diff --git a/src/broadcasts/segment.ts b/src/broadcasts/segment.ts
+index 6198bc1d..2ed5ff10 100644
+--- a/src/broadcasts/segment.ts
++++ b/src/broadcasts/segment.ts
+@@ -1,3 +1,4 @@
++import { CLIENT_ID_RE as ID_RE } from '../common/give-to-several';
+ import { broadcastError } from './broadcast-errors';
+ 
+ /**
+@@ -9,6 +10,8 @@ import { broadcastError } from './broadcast-errors';
+  *   rules: [] means "every client on my roster".
+  *
+  * Rule fields:
++ *   client       op in            values: 1 to 200 client ids, picked by hand;
++ *                                 who is not on the roster is left out
+  *   package      op in            values: package ids (active entitlement)
+  *   program      op in            values: workout program ids (assigned)
+  *   tag          op in | not_in   values: coach-private tags
+@@ -17,6 +20,7 @@ import { broadcastError } from './broadcast-errors';
+  *   risk         op in            values: red | amber | green | unknown
+  */
+ export type SegmentRule =
++  | { field: 'client'; op: 'in'; values: string[] }
+   | { field: 'package'; op: 'in'; values: string[] }
+   | { field: 'program'; op: 'in'; values: string[] }
+   | { field: 'tag'; op: 'in' | 'not_in'; values: string[] }
+@@ -32,8 +36,8 @@ export interface Segment {
+ 
+ const MAX_RULES = 10;
+ const MAX_VALUES = 50;
++const MAX_CLIENTS = 200;
+ const MAX_EXCLUDES = 500;
+-const ID_RE = /^[0-9a-fA-F-]{8,64}$/;
+ const RISK = new Set(['red', 'amber', 'green', 'unknown']);
+ 
+ function isPlainObject(v: unknown): v is Record<string, unknown> {
+@@ -48,8 +52,13 @@ export function normalizeTag(raw: unknown): string | null {
+   return t;
+ }
+ 
+-function stringValues(v: unknown, kind: 'id' | 'tag', bad: (r: string) => Error): string[] {
+-  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_VALUES) throw bad('values');
++function stringValues(
++  v: unknown,
++  kind: 'id' | 'tag',
++  bad: (r: string) => Error,
++  max = MAX_VALUES,
++): string[] {
++  if (!Array.isArray(v) || v.length === 0 || v.length > max) throw bad('values');
+   const out = new Set<string>();
+   for (const x of v) {
+     if (kind === 'id') {
+@@ -83,10 +92,13 @@ export function parseSegment(input: unknown): Segment {
+   const rules: SegmentRule[] = rawRules.map((r): SegmentRule => {
+     if (!isPlainObject(r)) throw bad('rule');
+     switch (r.field) {
++      case 'client':
+       case 'package':
+-      case 'program':
++      case 'program': {
+         if (r.op !== 'in') throw bad('op');
+-        return { field: r.field, op: 'in', values: stringValues(r.values, 'id', bad) };
++        const max = r.field === 'client' ? MAX_CLIENTS : MAX_VALUES;
++        return { field: r.field, op: 'in', values: stringValues(r.values, 'id', bad, max) };
++      }
+       case 'tag':
+         if (r.op !== 'in' && r.op !== 'not_in') throw bad('op');
+         return { field: 'tag', op: r.op, values: stringValues(r.values, 'tag', bad) };
+@@ -125,6 +137,13 @@ export function parseSegment(input: unknown): Segment {
+   return seg;
+ }
+ 
++/** The clients picked by hand who are not on this roster: one who left, a foreign id and nobody look alike. */
++export function pickedOffRoster(segment: Segment, roster: string[]): string[] {
++  const listed = new Set(roster);
++  const picked = segment.rules.flatMap((r) => (r.field === 'client' ? r.values : []));
++  return [...new Set(picked)].filter((id) => !listed.has(id));
++}
++
+ /** Pure combination step, unit-tested on its own. */
+ export function combineRuleSets(
+   roster: string[],
+diff --git a/src/common/give-to-several.ts b/src/common/give-to-several.ts
+new file mode 100644
+index 00000000..e908f731
+--- /dev/null
++++ b/src/common/give-to-several.ts
+@@ -0,0 +1,85 @@
++/**
++ * SEVERAL-CLIENTS-BE: one press of a coach that gives a plan to clients picked by hand, the way bulkAssign gives a
++ * program: each client on its own, a result for each, and one failure stops nobody else. For a meal plan and a workout.
++ */
++import { randomUUID } from 'crypto';
++import { applyDecorators, type Logger } from '@nestjs/common';
++import type { Prisma } from '@prisma/client';
++import * as Sentry from '@sentry/node';
++import { ArrayMaxSize, ArrayMinSize, IsArray, Matches } from 'class-validator';
++import { describeFailure } from '../observability/log-pii';
++import type { PrismaService } from '../prisma.service';
++
++/** The form of a client's id wherever a coach names clients by hand. */
++export const CLIENT_ID_RE = /^[0-9a-fA-F-]{8,64}$/;
++
++/** `client_ids`: 1 to 50 ids; doubled ones count once (giveToSeveral). */
++export const IsSeveralClients = () =>
++  applyDecorators(
++    IsArray(),
++    ArrayMinSize(1),
++    ArrayMaxSize(50),
++    Matches(CLIENT_ID_RE, { each: true }),
++  );
++
++const REFUSALS = {
++  client_not_found: 'This client account no longer exists.',
++  not_your_client: 'This person is not on your client list, so nothing was given.',
++};
++type Refusal = keyof typeof REFUSALS;
++
++export type GiveResult =
++  | {
++      status: 'assigned' | 'already_assigned';
++      assignment_id: string;
++      /** Another plan of the client on these days: its name and last day (null: it has none). */
++      also_on?: { name: string; ends_on: string | null } | null;
++    }
++  | { status: 'failed'; code: Refusal | 'assign_failed'; message: string };
++
++export const refused = (code: Refusal): GiveResult => ({
++  status: 'failed',
++  code,
++  message: REFUSALS[code],
++});
++
++const LOCK_NS_GIVE = 0x47495645; // 'GIVE': one press at a time for a (plan, client)
++
++/**
++ * Runs `give` for each client in a transaction of its own and tells who was given something. Two presses at once give
++ * it once (the lock), and a move to another coach is seen by the checks in `give` or waits until it is through (the row).
++ */
++export async function giveToSeveral(
++  { prisma, logger }: { prisma: PrismaService; logger: Logger },
++  planId: string,
++  clientIds: string[],
++  give: (tx: Prisma.TransactionClient, clientId: string) => Promise<GiveResult>,
++  tell: (clientId: string, assignmentId: string) => void,
++) {
++  const results: Array<{ client_id: string } & GiveResult> = [];
++  for (const client_id of new Set(clientIds)) {
++    try {
++      const result = await prisma.$transaction(
++        async (tx) => {
++          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_GIVE}::int4, hashtext(${`${planId}:${client_id}`}))`;
++          await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${client_id} FOR SHARE`;
++          return give(tx, client_id);
++        },
++        { maxWait: 10_000, timeout: 30_000 },
++      );
++      results.push({ client_id, ...result });
++      if (result.status === 'assigned') tell(client_id, result.assignment_id);
++    } catch (err) {
++      const reference = randomUUID();
++      const at = `plan=${planId} client=${client_id} reference=${reference}`;
++      logger.error(`giveToSeveral: ${at} failed: ${describeFailure(err)}`);
++      Sentry.captureException(err, { tags: { 'give_to_several.reference': reference } });
++      const message = `This client was not assigned because of a server problem. Try again, or contact support with reference ${reference}.`;
++      results.push({ client_id, status: 'failed', code: 'assign_failed', message });
++    }
++  }
++  const [assigned, already_assigned, failed] = ['assigned', 'already_assigned', 'failed'].map(
++    (status) => results.filter((r) => r.status === status).length,
++  );
++  return { results, summary: { total: results.length, assigned, already_assigned, failed } };
++}
+diff --git a/src/real-meal-plans/real-meal-plans.controller.ts b/src/real-meal-plans/real-meal-plans.controller.ts
+index e7faa743..bc5e88c1 100644
+--- a/src/real-meal-plans/real-meal-plans.controller.ts
++++ b/src/real-meal-plans/real-meal-plans.controller.ts
+@@ -21,6 +21,7 @@ import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guar
+ import { OpenToCoachlessClient } from '../common/decorators/open-to-coachless-client.decorator';
+ import {
+   AssignDailyPlanDto,
++  AssignDailyPlanToSeveralDto,
+   CreateDailyMealPlanDto,
+   CreateMealTemplateDto,
+   EndDailyPlanAssignmentDto,
+@@ -52,11 +53,7 @@ export class CoachMealTemplatesController {
+   }
+ 
+   @Patch('coach/meal-templates/:id')
+-  update(
+-    @Req() req: AuthedRequest,
+-    @Param('id') id: string,
+-    @Body() dto: UpdateMealTemplateDto,
+-  ) {
++  update(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: UpdateMealTemplateDto) {
+     return this.meals.updateTemplate(req.user.id, id, dto);
+   }
+ 
+@@ -89,11 +86,7 @@ export class CoachDailyMealPlansController {
+   }
+ 
+   @Patch('coach/daily-meal-plans/:id')
+-  update(
+-    @Req() req: AuthedRequest,
+-    @Param('id') id: string,
+-    @Body() dto: UpdateDailyMealPlanDto,
+-  ) {
++  update(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: UpdateDailyMealPlanDto) {
+     return this.meals.updatePlan(req.user.id, id, dto);
+   }
+ 
+@@ -105,12 +98,19 @@ export class CoachDailyMealPlansController {
+   @Post('coach/daily-meal-plans/:id/assignments')
+   @Throttle({ default: { ttl: 60_000, limit: 30 } })
+   @HttpCode(HttpStatus.CREATED)
+-  assign(
++  assign(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: AssignDailyPlanDto) {
++    return this.meals.assignPlan(req.user.id, id, dto);
++  }
++
++  // SEVERAL-CLIENTS-BE: up to 50 clients picked by hand, a result for each; no key, pressed twice gives it once.
++  @Post('coach/daily-meal-plans/:id/assignments/several')
++  @Throttle({ default: { ttl: 60_000, limit: 10 } })
++  assignToSeveral(
+     @Req() req: AuthedRequest,
+     @Param('id') id: string,
+-    @Body() dto: AssignDailyPlanDto,
++    @Body() dto: AssignDailyPlanToSeveralDto,
+   ) {
+-    return this.meals.assignPlan(req.user.id, id, dto);
++    return this.meals.assignPlanToSeveral(req.user.id, id, dto);
+   }
+ 
+   @Get('coach/daily-meal-plans/:id/assignments')
+diff --git a/src/real-meal-plans/real-meal-plans.dto.ts b/src/real-meal-plans/real-meal-plans.dto.ts
+index a00dcc17..d596bedc 100644
+--- a/src/real-meal-plans/real-meal-plans.dto.ts
++++ b/src/real-meal-plans/real-meal-plans.dto.ts
+@@ -1,3 +1,4 @@
++import { applyDecorators } from '@nestjs/common';
+ import { Transform, Type } from 'class-transformer';
+ import {
+   ArrayMaxSize,
+@@ -16,10 +17,10 @@ import {
+   ValidateIf,
+   ValidateNested,
+ } from 'class-validator';
++import { IsSeveralClients } from '../common/give-to-several';
+ import { IsTimeOfDay } from '../common/validators/time-of-day';
+ 
+-const trim = ({ value }: { value: unknown }) =>
+-  typeof value === 'string' ? value.trim() : value;
++const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+ 
+ /** PLAN-SWAPS-BE: at most this many swaps per meal. */
+ export const MAX_MEAL_SWAPS = 10;
+@@ -57,7 +58,11 @@ export class CreateMealTemplateDto {
+   // MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but never null (the
+   // CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
+   @ValidateIf((_dto, value) => value !== undefined)
+-  @IsArray() @ArrayMaxSize(MAX_MEAL_SWAPS) @ArrayUnique() @IsString({ each: true }) @MaxLength(64, { each: true })
++  @IsArray()
++  @ArrayMaxSize(MAX_MEAL_SWAPS)
++  @ArrayUnique()
++  @IsString({ each: true })
++  @MaxLength(64, { each: true })
+   swap_template_ids?: string[];
+   @IsOptional() @IsString() @MaxLength(64) recipe_id?: string | null;
+ }
+@@ -70,7 +75,9 @@ export class UpdateMealTemplateDto {
+   @IsOptional() @IsInt() @Min(0) @Max(400) carbs_g?: number;
+   @IsOptional() @IsInt() @Min(0) @Max(200) fats_g?: number;
+   @IsOptional() @IsInt() @Min(0) @Max(100) fiber_g?: number;
+-  @IsOptional() @IsArray() @ArrayMaxSize(20)
++  @IsOptional()
++  @IsArray()
++  @ArrayMaxSize(20)
+   items?: { name: string; grams?: number; portion?: string }[];
+ 
+   // PLAN-SWAPS-BE (C2 S2): the coach's swaps for this meal (their own live meals, never this one) and
+@@ -78,7 +85,11 @@ export class UpdateMealTemplateDto {
+   // MEAL_RECIPE_INVALID). FIX-1221R2 (LO-1221R2B C2): the swap list is optional but never null (the
+   // CONTRACT's string[]; [] clears it), so a null is a 400 here, not a database error.
+   @ValidateIf((_dto, value) => value !== undefined)
+-  @IsArray() @ArrayMaxSize(MAX_MEAL_SWAPS) @ArrayUnique() @IsString({ each: true }) @MaxLength(64, { each: true })
++  @IsArray()
++  @ArrayMaxSize(MAX_MEAL_SWAPS)
++  @ArrayUnique()
++  @IsString({ each: true })
++  @MaxLength(64, { each: true })
+   swap_template_ids?: string[];
+   @IsOptional() @IsString() @MaxLength(64) recipe_id?: string | null;
+ }
+@@ -94,8 +105,9 @@ export const SLOT_LABELS = [
+ 
+ export class DailyPlanSlotInputDto {
+   @IsString() meal_template_id!: string;
+-  @IsString() @IsIn(SLOT_LABELS as unknown as string[])
+-  slot_label!: typeof SLOT_LABELS[number];
++  @IsString()
++  @IsIn(SLOT_LABELS as unknown as string[])
++  slot_label!: (typeof SLOT_LABELS)[number];
+   @IsOptional() @IsInt() @Min(0) @Max(20) order?: number;
+   // C2-C0: the coach's planned time for the meal, "HH:MM"; absent or null = no time.
+   @IsOptional() @IsTimeOfDay() time_of_day?: string | null;
+@@ -130,9 +142,20 @@ export class AssignDailyPlanDto {
+   @IsOptional() @IsISO8601() ends_on?: string;
+ }
+ 
++const IsDay = () =>
++  applyDecorators(
++    IsISO8601({ strict: true }),
++    Matches(/^\d{4}-\d{2}-\d{2}$/, { message: '$property must be a date in the form YYYY-MM-DD' }),
++  );
++
++/** SEVERAL-CLIENTS-BE: one plan and its days for clients picked by hand. */
++export class AssignDailyPlanToSeveralDto {
++  @IsSeveralClients() client_ids!: string[];
++  @IsDay() starts_on!: string;
++  @IsOptional() @IsDay() ends_on?: string;
++}
++
+ /** MEALPLAN-END: the client's last day on the plan. A day before it starts removes it. */
+ export class EndDailyPlanAssignmentDto {
+-  @IsISO8601({ strict: true })
+-  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'ends_on must be a date in the form YYYY-MM-DD' })
+-  ends_on!: string;
++  @IsDay() ends_on!: string;
+ }
+diff --git a/src/real-meal-plans/real-meal-plans.service.ts b/src/real-meal-plans/real-meal-plans.service.ts
+index 8ead0078..52738fed 100644
+--- a/src/real-meal-plans/real-meal-plans.service.ts
++++ b/src/real-meal-plans/real-meal-plans.service.ts
+@@ -8,6 +8,7 @@ import {
+ import { randomUUID } from 'crypto';
+ import { isDeepStrictEqual } from 'util';
+ import { Prisma } from '@prisma/client';
++import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
+ import { PrismaService } from '../prisma.service';
+ import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
+ import { NotificationKind } from '../notifications/notification-kind';
+@@ -35,6 +36,7 @@ import {
+ } from './plan-swaps';
+ import {
+   AssignDailyPlanDto,
++  AssignDailyPlanToSeveralDto,
+   CreateDailyMealPlanDto,
+   CreateMealTemplateDto,
+   EndDailyPlanAssignmentDto,
+@@ -625,26 +627,67 @@ export class RealMealPlansService {
+   async assignPlan(coachId: string, planId: string, dto: AssignDailyPlanDto) {
+     await this.assertPlanOwnedBy(coachId, planId);
+     await this.assertClientOfCoach(coachId, dto.client_id);
+-
+-    const startsOn = new Date(dto.starts_on);
+-    const endsOn = dto.ends_on ? new Date(dto.ends_on) : null;
+-    if (endsOn && endsOn.getTime() < startsOn.getTime()) {
+-      throw new BadRequestException('ends_on must not precede starts_on');
+-    }
+-
++    const row = this.assignmentRow(coachId, planId, dto);
+     const created = await this.prisma.dailyMealPlanAssignment.create({
+-      data: {
+-        daily_meal_plan_id: planId,
+-        client_id: dto.client_id,
+-        assigned_by_coach_id: coachId,
+-        starts_on: startsOn,
+-        ends_on: endsOn,
+-      },
++      data: { ...row, client_id: dto.client_id },
+     });
+     this.tell(coachId, NotificationKind.MEAL_PLAN_ASSIGNED, 'created', [created]);
+     return created;
+   }
+ 
++  /** What an assignment holds beside its client: for one client, and for each of several. */
++  private assignmentRow(
++    coachId: string,
++    planId: string,
++    dto: Omit<AssignDailyPlanDto, 'client_id'>,
++  ) {
++    const starts_on = new Date(dto.starts_on);
++    const ends_on = dto.ends_on ? new Date(dto.ends_on) : null;
++    if (ends_on && ends_on.getTime() < starts_on.getTime()) {
++      throw new BadRequestException('ends_on must not precede starts_on');
++    }
++    return { daily_meal_plan_id: planId, assigned_by_coach_id: coachId, starts_on, ends_on };
++  }
++
++  /** SEVERAL-CLIENTS-BE: the plan is checked once, then each client on its own (giveToSeveral). */
++  async assignPlanToSeveral(coachId: string, planId: string, dto: AssignDailyPlanToSeveralDto) {
++    await this.assertPlanOwnedBy(coachId, planId);
++    const row = this.assignmentRow(coachId, planId, dto);
++    const own = coachStudent(coachId);
++    const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
++      const client = await tx.user.findUnique({
++        where: { id: client_id },
++        select: { coach_id: true, role: true, deleted_at: true },
++      });
++      if (!client || client.deleted_at) return refused('client_not_found');
++      if (client.coach_id !== own.coach_id || client.role !== own.role)
++        return refused('not_your_client');
++      // This plan, or another one the client sees, on any of these days; the one that ends last first.
++      const { daily_meal_plan: seen } = inForceWhere(client_id, row.starts_on);
++      const held = await tx.dailyMealPlanAssignment.findMany({
++        where: {
++          client_id,
++          ...(row.ends_on ? { starts_on: { lte: row.ends_on } } : {}),
++          OR: [{ ends_on: null }, { ends_on: { gte: row.starts_on } }],
++          AND: { OR: [{ daily_meal_plan_id: planId }, { daily_meal_plan: seen }] },
++        },
++        orderBy: [{ ends_on: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }],
++        include: { daily_meal_plan: { select: { name: true } } },
++      });
++      const other = held.find((a) => a.daily_meal_plan_id !== planId);
++      const last = other?.ends_on?.toISOString().slice(0, 10) ?? null;
++      const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last } : null;
++      const same = held.find((a) => a.daily_meal_plan_id === planId);
++      if (same) return { status: 'already_assigned', assignment_id: same.id, also_on };
++      const { id } = await tx.dailyMealPlanAssignment.create({ data: { ...row, client_id } });
++      return { status: 'assigned', assignment_id: id, also_on };
++    };
++    const { prisma, logger } = this;
++    return giveToSeveral({ prisma, logger }, planId, dto.client_ids, give, (client_id, id) =>
++      this.tell(coachId, NotificationKind.MEAL_PLAN_ASSIGNED, 'created', [{ id, client_id }]),
++    );
++  }
++
+   // Owner 4: a client who moved to another coach leaves this list at once,
+   // the same client rule as assignPlan (assertClientOfCoach).
+   async listAssignmentsForCoach(coachId: string, planId: string) {
+diff --git a/src/workout-builder/workout-builder.controller.ts b/src/workout-builder/workout-builder.controller.ts
+index 7c850232..7a8ec547 100644
+--- a/src/workout-builder/workout-builder.controller.ts
++++ b/src/workout-builder/workout-builder.controller.ts
+@@ -18,6 +18,7 @@
+  *   DELETE /workout-plans/:planId                 archive plan
+  *   PUT    /workout-plans/:planId/exercises       replace exercise rows
+  *   POST   /workout-plans/:planId/assignments     assign plan to a client
++ *   POST   /workout-plans/:planId/assignments/several  the same for clients picked by hand
+  *   GET    /workout-plans/:planId/assignments     list assignments (paginated)
+  *
+  * Route overview (assignments / client-facing):
+@@ -43,13 +44,8 @@ import {
+   Req,
+   UseGuards,
+ } from '@nestjs/common';
+-import {
+-  ApiBearerAuth,
+-  ApiHeader,
+-  ApiOperation,
+-  ApiResponse,
+-  ApiTags,
+-} from '@nestjs/swagger';
++import { ApiBearerAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
++import { Throttle } from '@nestjs/throttler';
+ import type { AuthedRequest } from '../auth/auth-request';
+ import { JwtAuthGuard } from '../auth/auth.guard';
+ import { RolesGuard } from '../auth/roles.guard';
+@@ -62,6 +58,7 @@ import {
+   CloneProgramToClientDto,
+   CompleteAssignmentDto,
+   CreateAssignmentDto,
++  CreateSeveralAssignmentsDto,
+   CreateWorkoutPlanDto,
+   UpdateAssignmentDto,
+   UpdateWorkoutPlanDto,
+@@ -72,8 +69,7 @@ import { WorkoutBuilderService } from './workout-builder.service';
+ 
+ const IDEMPOTENCY_HEADER = 'idempotency-key';
+ 
+-const UUID_RE =
+-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
++const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ 
+ /**
+  * Reads + validates the `Idempotency-Key` request header.
+@@ -92,9 +88,7 @@ export const RequiredIdempotencyKey = createParamDecorator(
+     const raw = req.headers[IDEMPOTENCY_HEADER];
+     const value = Array.isArray(raw) ? raw[0] : raw;
+     if (typeof value !== 'string' || !value || !UUID_RE.test(value)) {
+-      throw new BadRequestException(
+-        'Idempotency-Key header is required and must be a UUID',
+-      );
++      throw new BadRequestException('Idempotency-Key header is required and must be a UUID');
+     }
+     return value;
+   },
+@@ -145,10 +139,7 @@ export class WorkoutBuilderController {
+ 
+   @Get(':planId')
+   @ApiOperation({ summary: 'Get a single plan (with live exercises).' })
+-  getPlan(
+-    @Req() req: AuthedRequest,
+-    @Param('planId', new ParseUUIDPipe()) planId: string,
+-  ) {
++  getPlan(@Req() req: AuthedRequest, @Param('planId', new ParseUUIDPipe()) planId: string) {
+     return this.workoutBuilder.getPlan(req.user.id, planId);
+   }
+ 
+@@ -174,10 +165,7 @@ export class WorkoutBuilderController {
+       're-stamping archived_at, so no Idempotency-Key header is required.',
+   })
+   @ApiResponse({ status: 200, description: 'Plan archived (or already archived).' })
+-  archivePlan(
+-    @Req() req: AuthedRequest,
+-    @Param('planId', new ParseUUIDPipe()) planId: string,
+-  ) {
++  archivePlan(@Req() req: AuthedRequest, @Param('planId', new ParseUUIDPipe()) planId: string) {
+     return this.workoutBuilder.archivePlan(req.user.id, planId);
+   }
+ 
+@@ -196,12 +184,7 @@ export class WorkoutBuilderController {
+     @RequiredIdempotencyKey()
+     idempotencyKey: string,
+   ) {
+-    return this.workoutBuilder.setExercises(
+-      req.user.id,
+-      planId,
+-      body.rows,
+-      idempotencyKey,
+-    );
++    return this.workoutBuilder.setExercises(req.user.id, planId, body.rows, idempotencyKey);
+   }
+ 
+   @Post(':planId/assignments')
+@@ -218,6 +201,17 @@ export class WorkoutBuilderController {
+     return this.workoutBuilder.assignPlan(req.user.id, planId, dto, idempotencyKey);
+   }
+ 
++  @Post(':planId/assignments/several')
++  @Throttle({ default: { ttl: 60_000, limit: 10 } })
++  @ApiOperation({ summary: 'Assign a plan to up to 50 clients, once each: a result for each.' })
++  assignPlanToSeveral(
++    @Req() req: AuthedRequest,
++    @Param('planId', new ParseUUIDPipe()) planId: string,
++    @Body() dto: CreateSeveralAssignmentsDto,
++  ) {
++    return this.workoutBuilder.assignPlanToSeveral(req.user.id, planId, dto);
++  }
++
+   @Get(':planId/assignments')
+   @ApiOperation({ summary: 'List assignments for a plan (paginated).' })
+   listAssignments(
+@@ -267,10 +261,7 @@ export class WorkoutProgramController {
+   @ApiResponse({ status: 201, description: 'Forked program + plans.' })
+   @ApiResponse({ status: 403, description: 'Not a coach, or source not forkable.' })
+   @ApiResponse({ status: 404, description: 'Source template not found.' })
+-  fork(
+-    @Req() req: AuthedRequest,
+-    @Param('programId', new ParseUUIDPipe()) programId: string,
+-  ) {
++  fork(@Req() req: AuthedRequest, @Param('programId', new ParseUUIDPipe()) programId: string) {
+     return this.workoutBuilder.forkTemplate(programId, req.user.id);
+   }
+ 
+@@ -292,11 +283,7 @@ export class WorkoutProgramController {
+     if (!body || typeof body.client_id !== 'string' || !body.client_id) {
+       throw new BadRequestException('client_id is required');
+     }
+-    return this.workoutBuilder.cloneProgramToClient(
+-      programId,
+-      body.client_id,
+-      req.user.id,
+-    );
++    return this.workoutBuilder.cloneProgramToClient(programId, body.client_id, req.user.id);
+   }
+ 
+   // MWB-2 (§3.3) — the flag-gated clone-to-client surface. Returns the typed
+@@ -327,11 +314,7 @@ export class WorkoutProgramController {
+     @Param('programId', new ParseUUIDPipe()) programId: string,
+     @Body() dto: CloneProgramToClientDto,
+   ): Promise<CloneProgramResultDto> {
+-    return this.workoutBuilder.cloneProgramToClientResult(
+-      programId,
+-      dto.client_id,
+-      req.user.id,
+-    );
++    return this.workoutBuilder.cloneProgramToClientResult(programId, dto.client_id, req.user.id);
+   }
+ 
+   @Post(':programId/assignments')
+@@ -352,12 +335,7 @@ export class WorkoutProgramController {
+     @RequiredIdempotencyKey()
+     idempotencyKey: string,
+   ) {
+-    return this.workoutBuilder.assignProgramToClient(
+-      req.user.id,
+-      programId,
+-      dto,
+-      idempotencyKey,
+-    );
++    return this.workoutBuilder.assignProgramToClient(req.user.id, programId, dto, idempotencyKey);
+   }
+ }
+ 
+@@ -439,7 +417,10 @@ export class AssignmentController {
+       "the client's coach writes the day's note (client_note) or planned time (scheduled_time, HH:MM). One field per call.",
+   })
+   @ApiResponse({ status: 200, description: 'Assignment.' })
+-  @ApiResponse({ status: 403, description: "Not this assignment's client (move, skip) or coach (note, time)." })
++  @ApiResponse({
++    status: 403,
++    description: "Not this assignment's client (move, skip) or coach (note, time).",
++  })
+   @ApiResponse({ status: 409, description: 'Already completed or skipped.' })
+   update(
+     @Req() req: AuthedRequest,
+diff --git a/src/workout-builder/workout-builder.dto.ts b/src/workout-builder/workout-builder.dto.ts
+index 827d4bdc..66bc60eb 100644
+--- a/src/workout-builder/workout-builder.dto.ts
++++ b/src/workout-builder/workout-builder.dto.ts
+@@ -27,6 +27,7 @@ import {
+   ValidateBy,
+   ValidateNested,
+ } from 'class-validator';
++import { IsSeveralClients } from '../common/give-to-several';
+ import { IsTimeOfDay } from '../common/validators/time-of-day';
+ import { PLAN_EXERCISE_UNITS, type PlanExerciseUnitValue } from './plan-exercise-fields';
+ 
+@@ -166,6 +167,13 @@ export class CreateAssignmentDto {
+   scheduled_time?: string | null;
+ }
+ 
++/** SEVERAL-CLIENTS-BE: one workout on one day for clients picked by hand. */
++export class CreateSeveralAssignmentsDto {
++  @IsSeveralClients() client_ids!: string[];
++  @IsDateString({ strict: true }) scheduled_for!: string;
++  @IsOptional() @IsTimeOfDay() scheduled_time?: string | null;
++}
++
+ // MWB-1 (§3.4): program-level assignment fan-out. Assigns every plan
+ // ("day") in a WorkoutProgram to one client, scheduling each plan by its
+ // (week_index, day_index) offset from start_date. A single idempotency key
+diff --git a/src/workout-builder/workout-builder.service.ts b/src/workout-builder/workout-builder.service.ts
+index b2aed4f5..468e580e 100644
+--- a/src/workout-builder/workout-builder.service.ts
++++ b/src/workout-builder/workout-builder.service.ts
+@@ -47,6 +47,7 @@ import {
+ } from '@nestjs/common';
+ import { createHash } from 'node:crypto';
+ import { ClientWorkoutAssignment, Prisma } from '@prisma/client';
++import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
+ import { PrismaService } from '../prisma.service';
+ import { DripTriggerService } from '../packages/drip-trigger.service';
+ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
+@@ -70,6 +71,7 @@ import {
+   CloneProgramResultDto,
+   CompleteAssignmentDto,
+   CreateAssignmentDto,
++  CreateSeveralAssignmentsDto,
+   CreateWorkoutPlanDto,
+   UpdateAssignmentDto,
+   UpdateWorkoutPlanDto,
+@@ -691,21 +693,9 @@ export class WorkoutBuilderService {
+         // written in one transaction so a client can never observe an
+         // assignment without its frozen exercise list. Later coach edits to
+         // the source plan never mutate the snapshot (read path renders it).
+-        const created = await this.prisma.$transaction(async (tx) => {
+-          const plan = await this.readPlanOfADay(tx, planId);
+-          const assignment = await tx.clientWorkoutAssignment.create({
+-            data: {
+-              workout_plan_id: planId,
+-              client_id: dto.client_id,
+-              assigned_by_coach_id: coachId,
+-              scheduled_for: new Date(dto.scheduled_for),
+-              scheduled_time: dto.scheduled_time ?? null,
+-              ...(plan.day_note ? { client_note: plan.day_note } : {}),
+-            },
+-          });
+-          await this.writeAssignmentSnapshot(tx, assignment.id, plan);
+-          return assignment;
+-        });
++        const created = await this.prisma.$transaction((tx) =>
++          this.giveWorkout(tx, coachId, planId, dto),
++        );
+ 
+         // Fire-and-forget WORKOUT_ASSIGNED push (mirrors the AI assign path).
+         this.emitAssignmentPush(dto.client_id, created.id, planId);
+@@ -715,6 +705,58 @@ export class WorkoutBuilderService {
+     );
+   }
+ 
++  /** The assignment and its frozen copy: for one client, and for each of several. */
++  private async giveWorkout(
++    tx: Prisma.TransactionClient,
++    coachId: string,
++    planId: string,
++    dto: CreateAssignmentDto,
++  ) {
++    const assignment = await tx.clientWorkoutAssignment.create({
++      data: {
++        workout_plan_id: planId,
++        client_id: dto.client_id,
++        assigned_by_coach_id: coachId,
++        scheduled_for: new Date(dto.scheduled_for),
++        scheduled_time: dto.scheduled_time ?? null,
++      },
++    });
++    await this.writeAssignmentSnapshot(tx, assignment.id, planId);
++    return assignment;
++  }
++
++  /** SEVERAL-CLIENTS-BE: the workout is checked once, then each client on its own (giveToSeveral). */
++  async assignPlanToSeveral(coachId: string, planId: string, dto: CreateSeveralAssignmentsDto) {
++    await this.assertCoach(coachId);
++    const plan = await this.assertPlanOwnership(coachId, planId);
++    if (plan.archived_at) throw new NotFoundException('Workout plan not found');
++    const { client_ids, ...when } = dto;
++    // "That day" is the UTC day of scheduled_for: a day sent as a date or as its noon is the same one.
++    const day = new Date(when.scheduled_for).setUTCHours(0, 0, 0, 0);
++    if (Number.isNaN(day)) throw new BadRequestException('scheduled_for must be a day');
++    const that_day = { gte: new Date(day), lt: new Date(day + 24 * 60 * 60 * 1000) };
++    const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
++      try {
++        await this.assertCanAccessClient(coachId, client_id, tx);
++      } catch (err) {
++        if (err instanceof NotFoundException) return refused('client_not_found');
++        if (err instanceof ForbiddenException) return refused('not_your_client');
++        throw err;
++      }
++      const open = await tx.clientWorkoutAssignment.findFirst({
++        where: { workout_plan_id: planId, client_id, completed_at: null, scheduled_for: that_day },
++        select: { id: true },
++      });
++      if (open) return { status: 'already_assigned', assignment_id: open.id };
++      const { id } = await this.giveWorkout(tx, coachId, planId, { client_id, ...when });
++      return { status: 'assigned', assignment_id: id };
++    };
++    const { prisma, logger } = this;
++    return giveToSeveral({ prisma, logger }, planId, client_ids, give, (client_id, id) =>
++      this.emitAssignmentPush(client_id, id, planId),
++    );
++  }
++
+   /**
+    * Per-plan assignment list. Keyset paginated by (scheduled_for ASC,
+    * id ASC) so upcoming sessions come first and ordering matches the
+@@ -1116,6 +1158,7 @@ export class WorkoutBuilderService {
+     if (!plan) throw new NotFoundException('Workout plan not found');
+     if (plan.coach_id !== coachId) throw new ForbiddenException();
+     await this.assertNotMovedClientCopy(plan);
++    return plan;
+   }
+ 
+   /**
+diff --git a/test/rls/several-clients-rls.spec.ts b/test/rls/several-clients-rls.spec.ts
+new file mode 100644
+index 00000000..4e0b5e49
+--- /dev/null
++++ b/test/rls/several-clients-rls.spec.ts
+@@ -0,0 +1,240 @@
++/**
++ * SEVERAL-CLIENTS-BE, points 1 to 3, 5 to 8 and 11 on a real Postgres with every migration in it. Made-up people,
++ * new clients for every case: head coaches K (Kim) and Z, and S, a sub-coach seated on Kim's team. The routes go
++ * over HTTP. Runs in the rls-live-tests job. Gate: TEST_DATABASE_URL. No URL: skip, except under CI=true.
++ */
++import { randomUUID } from 'crypto';
++import { BroadcastDispatcherService } from '../../src/broadcasts/broadcast-dispatcher.service';
++import { BroadcastScopeService } from '../../src/broadcasts/broadcast-scope.service';
++import { BroadcastsService } from '../../src/broadcasts/broadcasts.service';
++import { SegmentResolverService } from '../../src/broadcasts/segment-resolver.service';
++import { PrismaService } from '../../src/prisma.service';
++import { RealMealPlansService } from '../../src/real-meal-plans/real-meal-plans.service';
++import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
++import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
++import { liveTestDatabaseUrl } from '../utils/live-test-db';
++import { outcomes, severalClientsApp } from '../utils/several-clients-app';
++import { stub } from '../utils/trial-fakes';
++
++const DB_URL = liveTestDatabaseUrl();
++if (!DB_URL && process.env.CI === 'true') {
++  throw new Error('several-clients: CI=true but no TEST_DATABASE_URL; refusing to skip.');
++}
++const [given, has, no] = ['assigned', 'already_assigned', 'failed:not_your_client'];
++const [LAST, MON, TUE, SUN] = ['2027-01-11', '2027-01-18', '2027-01-19', '2027-01-24'];
++
++(DB_URL ? describe : describe.skip)('SEVERAL-CLIENTS-BE on a live database', () => {
++  const url = DB_URL.replace('connection_limit=1', 'connection_limit=8');
++  const prisma = new PrismaService({ datasources: { db: { url } } });
++  const scope = new SubCoachScopeService(prisma);
++  const quiet = async () => undefined;
++  const told = { createNotification: quiet, sendPush: quiet };
++  const silent = stub<never>({ ...told, write: quiet, pingChat: quiet, emit: quiet });
++  const meals = new RealMealPlansService(prisma, silent);
++  const builder = new WorkoutBuilderService(prisma, undefined, scope, silent);
++  const app = severalClientsApp(meals, builder);
++  const [K, Z, S] = Array.from({ length: 3 }, () => randomUUID());
++
++  const person = async (coach_id: string | null, name = 'Live person', id = randomUUID()) => {
++    const role = [K, Z, S].includes(id) ? ('coach' as const) : ('student' as const);
++    const email = `${id}@example.test`;
++    await prisma.user.create({ data: { id, supabase_id: id, email, name, role, coach_id } });
++    return id;
++  };
++  const people = (n: number) => Promise.all(Array.from({ length: n }, () => person(K)));
++  const move = (id: string, coach_id: string | null) =>
++    prisma.user.update({ where: { id }, data: { coach_id } });
++  const mealPlan = async (name = 'Lean week', coach_id = K) =>
++    (await prisma.dailyMealPlan.create({ data: { coach_id, name } })).id;
++  const workout = async (_name?: string, coach_id = K) => {
++    const bench = { exercise_external_id: 'bench', order: 0, sets: 3, reps_or_duration_seconds: 8 };
++    const own = { coach_id, name: 'Push day', type: 'strength' as const };
++    return (await prisma.workoutPlan.create({ data: { ...own, exercises: { create: bench } } })).id;
++  };
++  const press = async (path: string, body: object, by: string) =>
++    (await (await app).post(by, `${path}/assignments/several`, body)).data;
++  const giveMeal = (id: string, client_ids: string[], from = MON, ends_on?: string, by = K) =>
++    press(`/coach/daily-meal-plans/${id}`, { client_ids, starts_on: from, ends_on }, by);
++  const giveWorkout = (id: string, client_ids: string[], day = MON, _to?: string, by = K) => {
++    const when = { scheduled_for: `${day}T12:00:00.000Z`, scheduled_time: '07:30' };
++    return press(`/workout-plans/${id}`, { client_ids, ...when }, by);
++  };
++  const mealRows = (daily_meal_plan_id: string) =>
++    prisma.dailyMealPlanAssignment.findMany({ where: { daily_meal_plan_id } });
++  const include = { snapshot: true };
++  const workoutRows = (workout_plan_id: string) =>
++    prisma.clientWorkoutAssignment.findMany({ where: { workout_plan_id }, include });
++  /** Both kinds the same way: a new plan of Kim's, the press, and who has it. */
++  const each = [
++    { kind: 'a meal plan', plan: mealPlan, give: giveMeal, rows: mealRows },
++    { kind: 'a workout', plan: workout, give: giveWorkout, rows: workoutRows },
++  ];
++
++  beforeAll(async () => {
++    await person(null, 'Kim', K);
++    await person(null, 'Zoe', Z);
++    await person(K, 'Sam', S);
++    await prisma.teamSubCoachAssignment.create({ data: { head_coach_id: K, sub_coach_id: S } });
++  }, 60_000);
++  afterAll(async () => {
++    await (await app).close();
++    await prisma.$disconnect();
++  });
++
++  it.each(each)('7: $kind once for each client, also when presses meet', async (k) => {
++    const [id, all] = [await k.plan(), await people(12)];
++    const lists = [all.slice(0, 9), all.slice(3), all, [...all].reverse()];
++    const answers = await Promise.all(lists.map((list) => k.give(id, list)));
++    answers.push(await k.give(id, all)); // the same press again after a lost answer
++    const rows = new Map((await k.rows(id)).map((r) => [r.client_id, r.id]));
++    expect(await k.rows(id)).toHaveLength(12);
++    expect(answers.map((a) => a.summary.failed)).toEqual([0, 0, 0, 0, 0]);
++    expect(answers.reduce((n, a) => n + a.summary.assigned, 0)).toBe(12);
++    expect(answers[4].summary.already_assigned).toBe(12);
++    for (const r of answers.flatMap((a) => a.results)) {
++      expect(r.assignment_id).toBe(rows.get(r.client_id));
++    }
++  });
++
++  it.each([
++    ['from today on, held from next week', [MON], [LAST], has],
++    ['ends the day before', [MON, SUN], [LAST, '2027-01-17'], given],
++    ['ends on its first day', [MON, SUN], [LAST, MON], has],
++    ['starts on its last day', [MON, SUN], [SUN], has],
++    ['starts the day after', [MON, SUN], ['2027-01-25'], given],
++  ])('7: this meal plan again, %s', async (_when, held, asked, status) => {
++    const [id, client] = [await mealPlan(), await people(1)];
++    const [first] = (await giveMeal(id, client, ...held)).results;
++    const [second] = (await giveMeal(id, client, ...asked)).results;
++    expect(second.status).toBe(status);
++    expect(second.assignment_id === first.assignment_id).toBe(status === has);
++  });
++
++  it('7: this workout again: "already" while it is open on that day, not on another day or once finished', async () => {
++    const [id, client] = [await workout(), await people(1)];
++    const give = async (day: string) => outcomes(await giveWorkout(id, client, day))[0];
++    expect([await give(MON), await give(MON), await give(TUE)]).toEqual([given, has, given]);
++    const where = { workout_plan_id: id, scheduled_for: new Date(`${MON}T12:00:00Z`) };
++    await prisma.clientWorkoutAssignment.updateMany({ where, data: { completed_at: new Date() } });
++    expect(await give(MON)).toBe(given);
++    const row = { scheduled_time: '07:30', snapshot: { plan_name: 'Push day' } };
++    expect(await workoutRows(id)).toMatchObject([row, row, row]);
++  });
++
++  it('8: also_on names the other plan on these days that ends last; the plan is given all the same', async () => {
++    const names = ['Lean week', 'Short', 'Long', 'Later', 'Gone'];
++    const [id, short, long, later, gone] = await Promise.all(names.map((name) => mealPlan(name)));
++    const three = await people(3);
++    const [maya, ben, ana] = three;
++    await giveMeal(short, [maya, ben], LAST, MON);
++    await giveMeal(long, [maya], LAST, TUE);
++    await giveMeal(later, [ana], '2027-02-01');
++    await giveMeal(gone, [ana], LAST);
++    await meals.archivePlan(K, gone); // Ana no longer sees it
++    const answer = await giveMeal(id, three, MON, SUN);
++    expect(outcomes(answer)).toEqual([given, given, given]);
++    const other = (name: string, ends_on: string) => ({ name, ends_on });
++    const also = answer.results.map((r) => r.also_on);
++    expect(also).toEqual([other('Long', TUE), other('Short', MON), null]);
++    await giveMeal(later, [maya], SUN);
++    const [last] = (await giveMeal(id, [maya], MON, SUN)).results;
++    expect(last).toMatchObject({ status: has, also_on: { name: 'Later', ends_on: null } });
++  });
++
++  it.each(each)('6: $kind: who moves away in the middle gets nothing, the others do', async (k) => {
++    const [id, [maya, omar, ana]] = [await k.plan(), await people(3)];
++    const holds = async () => (await k.rows(id)).map((r) => r.client_id).sort();
++    let answer = k.give(id, []);
++    // The move is not through yet when the press reaches Omar: the server waits for it.
++    await prisma.$transaction(async (tx) => {
++      await tx.user.update({ where: { id: omar }, data: { coach_id: Z } });
++      answer = k.give(id, [maya, omar, ana]);
++      await new Promise((done) => setTimeout(done, 1000));
++      expect(await holds()).toEqual([maya]);
++    });
++    expect(outcomes(await answer)).toEqual([given, no, given]);
++    expect(await holds()).toEqual([maya, ana].sort());
++  });
++
++  it('5: a sub-coach gives a workout to who was handed over, while that holds; a meal plan to none of them, as today', async () => {
++    const [mine, heads] = await people(2);
++    const handed = { head_coach_id: K, sub_coach_id: S, client_id: mine };
++    await prisma.subCoachAssignment.create({ data: handed });
++    const [push, lean] = [await workout('', S), await mealPlan('Lean week', S)];
++    const both = [mine, heads];
++    expect(outcomes(await giveWorkout(push, both, MON, '', S))).toEqual([given, no]);
++    expect(outcomes(await giveMeal(lean, both, MON, SUN, S))).toEqual([no, no]);
++    const one = { client_id: mine, starts_on: MON };
++    await expect(meals.assignPlan(S, lean, one)).rejects.toThrow('Client not found');
++    await prisma.subCoachAssignment.updateMany({
++      data: { unassigned_at: new Date() },
++      where: handed,
++    });
++    expect(outcomes(await giveWorkout(push, both, TUE, '', S))).toEqual([no, no]);
++  });
++
++  it.each(each)('11: $kind for 50 clients is through in under 5 seconds', async (k) => {
++    const [id, fifty, start] = [await k.plan(), await people(50), Date.now()];
++    const { summary } = await k.give(id, fifty);
++    const took = Date.now() - start;
++    process.stdout.write(`several-clients: ${k.kind} for 50 clients took ${took} ms\n`);
++    expect([summary.assigned, (await k.rows(id)).length]).toEqual([50, 50]);
++    expect(took).toBeLessThan(5000);
++  });
++
++  describe('a message to clients picked by hand', () => {
++    const scopes = new BroadcastScopeService(scope, prisma);
++    const segments = new SegmentResolverService(prisma);
++    const service = new BroadcastsService(prisma, scopes, segments, stub({}), silent);
++    const runs = new BroadcastDispatcherService(prisma, scopes, segments, silent, silent);
++    const picked = (...values: string[]) => ({ rules: [{ field: 'client', op: 'in', values }] });
++    const words = { body: 'Hi {first_name}', timezone: 'UTC', urgent: true };
++    const send = (segment: object, more: object = {}) =>
++      service.create(K, { ...words, segment, ...more }, '');
++    /** Runs what is due at `now`: the words that arrived, by the client whose chat they are in. */
++    const chats = async (now = new Date()) => {
++      await prisma.coachMessage.deleteMany({ where: { coach_id: K } });
++      await runs.tick(now);
++      const messages = await prisma.coachMessage.findMany({ where: { coach_id: K } });
++      return Object.fromEntries(messages.map((m) => [m.client_id, m.body]));
++    };
++    const flag = process.env.FEATURE_COACH_BROADCASTS;
++    beforeAll(() => void (process.env.FEATURE_COACH_BROADCASTS = 'true'));
++    afterAll(() => void (process.env.FEATURE_COACH_BROADCASTS = flag ?? ''));
++
++    it('1 and 3: each of the picked gets it in their own chat with their own first name, nobody else does', async () => {
++      const names = ['Maya M', 'Ben B', 'Ana A', 'Omar O'];
++      const four = await Promise.all(names.map((name) => person(K, name)));
++      const [maya, ben, ana, omar] = four;
++      const foreign = await person(Z, 'Not Hers');
++      await prisma.userBlock.create({ data: { blocker_id: ben, blocked_id: K } });
++      const lists = { blocked_client_ids: [ben], not_on_list_ids: [foreign] };
++      const seen = await service.preview(K, picked(...four, foreign));
++      expect(seen).toMatchObject({ recipient_count: 3, ...lists });
++      await send(picked(...four, foreign));
++      // A block that comes after the preview holds as well.
++      await prisma.userBlock.create({ data: { blocker_id: K, blocked_id: omar } });
++      expect(await chats()).toEqual({ [maya]: 'Hi Maya', [ana]: 'Hi Ana' });
++    });
++
++    it('2: repeating, it goes to the picked who are on the list that day; when all have left, to nobody', async () => {
++      const four = await people(4);
++      const [maya, ben, ana, omar] = four;
++      const recurrence = { freq: 'daily', local_time: '15:00' };
++      const { id } = await send(picked(...four), { recurrence });
++      const next = async () => {
++        const row = await prisma.coachBroadcast.findUniqueOrThrow({ where: { id } });
++        return Object.keys(await chats(row.next_run_at ?? undefined)).sort();
++      };
++      expect(await next()).toEqual([...four].sort());
++      await move(maya, Z);
++      await move(ben, null);
++      expect(await next()).toEqual([ana, omar].sort());
++      await move(maya, K);
++      expect(await next()).toEqual([maya, ana, omar].sort());
++      for (const client of four) await move(client, Z);
++      expect(await next()).toEqual([]);
++      expect(await service.get(K, id)).toMatchObject({ segment: picked() });
++    });
++  });
++});
+diff --git a/test/several-clients-audience.spec.ts b/test/several-clients-audience.spec.ts
+new file mode 100644
+index 00000000..a512c010
+--- /dev/null
++++ b/test/several-clients-audience.spec.ts
+@@ -0,0 +1,157 @@
++/**
++ * SEVERAL-CLIENTS-BE, points 1 to 4 and 13: a message to clients picked by hand (the rule 'client' of a
++ * broadcast) and its preview. The real segment, resolver and service over plain rows; made-up people: coach Kim
++ * with Maya, Ben, Ana and Omar. The messages themselves, also repeating: test/rls/several-clients-rls.spec.ts.
++ */
++import { readFileSync } from 'fs';
++import { z } from 'zod';
++import type { AuditService } from '../src/audit/audit.service';
++import type { BroadcastScopeService } from '../src/broadcasts/broadcast-scope.service';
++import { BroadcastsService } from '../src/broadcasts/broadcasts.service';
++import type { CardsService } from '../src/broadcasts/cards.service';
++import { parseSegment } from '../src/broadcasts/segment';
++import { SegmentResolverService } from '../src/broadcasts/segment-resolver.service';
++import type { PrismaService } from '../src/prisma.service';
++import { stub } from './utils/trial-fakes';
++
++const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
++const [KIM, MAYA, BEN, ANA, OMAR] = [1, 2, 3, 4, 5].map(uid);
++/** Another coach's client, a client who left, and an id that is nobody. */
++const OFF = [uid(91), uid(92), uid(93)];
++const NOW = new Date('2027-02-01T15:00:00Z');
++const picked = (...values: string[]) => ({ field: 'client', op: 'in', values });
++const only = (...values: string[]) => ({ match: 'all', rules: [picked(...values)] });
++
++function world() {
++  const list = [MAYA, BEN, ANA, OMAR];
++  const blocks: Array<{ blocker_id: string; blocked_id: string }> = [];
++  const asked: object[] = [];
++  let stored: Record<string, unknown> | null = null;
++  const rows = (answer: () => object[]) => ({
++    findMany: async (a: object) => {
++      asked.push(a);
++      return answer();
++    },
++    groupBy: async () => [],
++  });
++  const prisma = stub<PrismaService>({
++    user: rows(() => []),
++    userBlock: rows(() => blocks),
++    subCoachAssignment: rows(() => []),
++    coachClientTag: rows(() => [{ client_id: MAYA }, { client_id: BEN }]), // the group "morning"
++    coachBroadcast: {
++      ...rows(() => (stored ? [stored] : [])),
++      count: async () => 0,
++      findFirst: async () => stored,
++      create: async (a: { data: object }) => (stored = { id: uid(70), created_at: NOW, ...a.data }),
++    },
++    coachBroadcastDelivery: rows(() => []),
++    coachBroadcastRun: rows(() => []),
++  });
++  const scope = async () => ({ actorId: KIM, tenantId: KIM, clientIds: [...list] });
++  const service = new BroadcastsService(
++    prisma,
++    stub<BroadcastScopeService>({ resolve: scope }),
++    new SegmentResolverService(prisma),
++    stub<CardsService>({}),
++    stub<AuditService>({ write: async () => undefined }),
++  );
++  const leave = (id: string) => list.splice(list.indexOf(id), 1);
++  const send = (segment: object, more: object = {}) =>
++    service.create(KIM, { body: 'Hi', segment, timezone: 'UTC', ...more }, 'key', NOW);
++  /** Who a stored broadcast reaches now: the run works the audience out again (fanOutRun). */
++  const reaches = async (segment: unknown) =>
++    (await new SegmentResolverService(prisma).resolve(await scope(), parseSegment(segment), NOW))
++      .recipientIds;
++  return { service, list, blocks, asked, leave, send, reaches, row: () => stored };
++}
++
++describe('SEVERAL-CLIENTS-BE: the clients picked by hand', () => {
++  it('1: 1 to 200 ids of the right form, doubled ones once; any other rule is refused', () => {
++    const many = Array.from({ length: 201 }, (_, i) => uid(1000 + i));
++    const rule = (r: object) => () => parseSegment({ rules: [r] });
++    expect(rule(picked(MAYA, BEN, MAYA))().rules).toEqual([picked(MAYA, BEN)]);
++    expect(rule(picked(...many.slice(1)))().rules[0]).toMatchObject({ values: many.slice(1) });
++    const bad: object[] = [picked(), picked(...many), picked("1' OR 1=1")];
++    bad.push({ ...picked(MAYA), op: 'not_in' }, { ...picked(), values: [7] });
++    bad.push({ field: 'client', op: 'in' });
++    bad.push({ field: 'package', op: 'in', values: many.slice(0, 51) }); // the others keep their 50
++    for (const r of bad) expect(rule(r)).toThrow('This audience filter is not valid.');
++  });
++
++  it('1: a client who left between the pick and the press never stops the message for the others', async () => {
++    const w = world();
++    w.leave(OMAR);
++    await expect(w.send(only(MAYA, OMAR, ...OFF))).resolves.toMatchObject({ status: 'scheduled' });
++    expect(await w.reaches(w.row()?.segment)).toEqual([MAYA]);
++    const none = { code: 'broadcast.no_recipients' };
++    await expect(world().send(only(...OFF))).rejects.toMatchObject(none);
++  });
++
++  it("2: it stands beside other rules with 'all' and 'any', and with exclude_client_ids", async () => {
++    const w = world();
++    const group = { field: 'tag', op: 'in', values: ['morning'] };
++    const rules = [picked(BEN, ANA, ...OFF), group];
++    expect(await w.reaches({ match: 'all', rules })).toEqual([BEN]);
++    expect(await w.reaches({ match: 'any', rules })).toEqual([MAYA, BEN, ANA]);
++    const but = { match: 'any', rules, exclude_client_ids: [BEN] };
++    expect(await w.reaches(but)).toEqual([MAYA, ANA]);
++  });
++
++  it('3: the preview names who gets it, who is in a block and who is not on the list', async () => {
++    const w = world();
++    w.blocks.push({ blocker_id: BEN, blocked_id: KIM });
++    const answer = await w.service.preview(KIM, only(MAYA, BEN, OFF[0], ANA, OFF[1], OFF[2]));
++    expect(answer).toEqual({
++      recipient_count: 2,
++      excluded_blocked_count: 1,
++      roster_size: 4,
++      sample: [],
++      client_ids: [MAYA, ANA],
++      blocked_client_ids: [BEN],
++      not_on_list_ids: OFF,
++    });
++    // Nobody can find out whether an id exists: the server never even looks one up.
++    for (const id of OFF) expect(JSON.stringify(w.asked)).not.toContain(id);
++    // Without a rule 'client' nobody is "not on the list"; a coach without clients is told the same as others.
++    expect(await w.service.preview(KIM, {})).toMatchObject({ not_on_list_ids: [] });
++    w.list.length = 0;
++    expect(await w.service.preview(KIM, only(...OFF))).toMatchObject({ not_on_list_ids: OFF });
++  });
++
++  it('4: the phone of today reads a stored broadcast with the rule', async () => {
++    // RuleSchema and SegmentSchema of growth-project-mobile src/api/broadcastsApi.ts.
++    const values = z.array(z.union([z.string(), z.number()])).optional();
++    const rule = { field: z.string(), op: z.string(), values, value: z.number().optional() };
++    const phone = z.object({ match: z.enum(['all', 'any']), rules: z.array(z.object(rule)) });
++    const w = world();
++    await w.send(only(MAYA, BEN));
++    const { segment } = await w.service.get(KIM, uid(70));
++    expect(phone.parse(segment)).toEqual(only(MAYA, BEN));
++  });
++
++  it('a read names only the picked who are on the list now, and an emptied pick never turns into everybody', async () => {
++    const w = world();
++    const segment = { ...only(MAYA, OMAR, ...OFF), exclude_client_ids: [] };
++    const answers = [await w.send(segment)];
++    answers.push(await w.send(segment)); // the same key again
++    for (const a of answers) expect(a.segment).toMatchObject({ rules: [picked(MAYA, OMAR)] });
++    w.leave(OMAR);
++    const list = await w.service.list(KIM, {});
++    const reads = [...list.items, await w.service.get(KIM, uid(70)), await w.send(segment)];
++    for (const a of reads) expect(a.segment).toMatchObject({ rules: [picked(MAYA)] });
++    w.leave(MAYA);
++    const { segment: emptied } = await w.service.get(KIM, uid(70));
++    expect(emptied).toMatchObject({ rules: [picked()] });
++    expect(() => parseSegment(emptied)).toThrow('This audience filter is not valid.');
++  });
++
++  it("13: a client's own data export holds no group and no audience, only the copies the client got", () => {
++    const source = readFileSync('src/data-export/data-export.service.ts', 'utf8');
++    expect(source).not.toMatch(/coachClientTag|coach_client_tags/i);
++    expect(source).not.toMatch(/'coachBroadcast'|'coachBroadcastRun'/);
++    const copies = /BROADCAST_DELIVERY_EXPORT_SELECT[^{]*\{([^}]*)\}/.exec(source)?.[1] ?? '';
++    const held = copies.match(/\w+(?=: true)/g)?.join();
++    expect(held).toBe('id,broadcast_id,message_id,status,delivered_at,created_at');
++  });
++});
+diff --git a/test/several-clients-give.spec.ts b/test/several-clients-give.spec.ts
+new file mode 100644
+index 00000000..73b9e348
+--- /dev/null
++++ b/test/several-clients-give.spec.ts
+@@ -0,0 +1,191 @@
++/**
++ * SEVERAL-CLIENTS-BE, points 5, 6, 9 to 11, 13 and 14: a meal plan or a workout given to several clients in one
++ * press, over HTTP with the real services; the rows are plain objects that record every write. What only Postgres
++ * can show (days, locks, two presses at once): test/rls/several-clients-rls.spec.ts. Made-up people: coach Kim;
++ * clients Maya, Ben and Ana; Omar has moved to another coach; Gone was deleted.
++ */
++import { Logger } from '@nestjs/common';
++import type { NotificationsService } from '../src/notifications/notifications.service';
++import type { PrismaService } from '../src/prisma.service';
++import { CoachDailyMealPlansController } from '../src/real-meal-plans/real-meal-plans.controller';
++import { RealMealPlansService } from '../src/real-meal-plans/real-meal-plans.service';
++import { WorkoutBuilderController } from '../src/workout-builder/workout-builder.controller';
++import { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
++import { outcomes, severalClientsApp } from './utils/several-clients-app';
++import { stub } from './utils/trial-fakes';
++
++const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
++const [KIM, MAYA, BEN, ANA, OMAR, GONE, NOBODY, PLAN, OTHER] = Array.from('123456789', (n) =>
++  uid(+n),
++);
++const KEY = 'a1b2c3d4-0000-4000-8000-000000000001';
++const DAY = '2027-01-18';
++const PLAN_NAME = 'Lean week';
++
++type Row = Record<string, unknown>;
++type Args = { where: Row; data: Row };
++
++async function world() {
++  const people: Row[] = [MAYA, BEN, ANA].map((id) => ({ id, role: 'student', coach_id: KIM }));
++  people.push({ id: KIM, role: 'coach', coach_id: null });
++  people.push({ id: OMAR, role: 'student', coach_id: OTHER });
++  people.push({ id: GONE, role: 'student', coach_id: KIM, deleted_at: new Date() });
++  const plan: Row = { id: PLAN, coach_id: KIM, archived_at: null, name: PLAN_NAME, exercises: [] };
++  const given: Row[] = [];
++  const writes: string[] = [];
++  const broken = new Set<unknown>();
++  const create =
++    (table: string) =>
++    async ({ data }: Args) => {
++      if (broken.has(data.client_id)) throw new Error(`no room for ${PLAN_NAME}`);
++      writes.push(table);
++      const row = { id: uid(100 + writes.length), ends_on: null, ...data };
++      if (data.client_id) given.push(row);
++      return row;
++    };
++  const theirs = ({ where }: Args) => given.filter((g) => g.client_id === where.client_id);
++  const fits = (row: Row, where: Row) => Object.entries(where).every(([k, v]) => row[k] === v);
++  const planOf = jest.fn(async ({ where }: Args) => (fits(plan, where) ? plan : null));
++  const db = {
++    user: {
++      findUnique: async ({ where }: Args) => people.find((p) => fits(p, where)) ?? null,
++      findFirst: async ({ where }: Args) => people.find((p) => fits(p, where)) ?? null,
++      findMany: async () => people,
++    },
++    dailyMealPlan: { findFirst: planOf },
++    workoutPlan: { findUnique: planOf },
++    dailyMealPlanAssignment: {
++      create: create('meal'),
++      findMany: async (a: Args) => theirs(a).map((g) => ({ ...g, daily_meal_plan: plan })),
++    },
++    clientWorkoutAssignment: {
++      create: create('workout'),
++      findFirst: async (a: Args) => theirs(a)[0] ?? null,
++    },
++    clientWorkoutAssignmentSnapshot: { create: create('snapshot'), findUnique: async () => null },
++    workoutBuilderIdempotencyKey: { create: async () => ({ id: KEY }), update: async () => null },
++    notification: { findFirst: async () => null },
++    $executeRaw: jest.fn(async () => 1),
++  };
++  const prisma = stub<PrismaService>({
++    ...db,
++    $transaction: async (run: (tx: object) => unknown) => run(db),
++  });
++  const told: unknown[] = [];
++  const notifications = stub<NotificationsService>({
++    createNotification: async () => undefined,
++    sendPush: async (p: Row) => void told.push(`${p.kind} ${p.user_id}`),
++  });
++  const app = await severalClientsApp(
++    new RealMealPlansService(prisma, notifications),
++    new WorkoutBuilderService(prisma, undefined, undefined, notifications),
++  );
++  /** Who was told since the last look, once the sends that nobody waits for are through. */
++  const news = async () => {
++    await new Promise((done) => setTimeout(done, 20));
++    return told.splice(0);
++  };
++  return { ...app, db, plan, planOf, given, writes, broken, news };
++}
++
++describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several clients', (kind) => {
++  const isMeal = kind === 'meal plan';
++  const path = `/${isMeal ? 'coach/daily-meal-plans' : 'workout-plans'}/${PLAN}/assignments`;
++  const several = `${path}/several`;
++  const dayField = isMeal ? 'starts_on' : 'scheduled_for';
++  const writes = isMeal ? ['meal'] : ['workout', 'snapshot'];
++  const told = (...ids: string[]) =>
++    ids.map((id) => `${isMeal ? 'meal_plan' : 'workout'}_assigned ${id}`);
++  const refusal = isMeal ? 404 : 403; // what the route for one answers for somebody else's plan or client
++  const on = (body: object) => ({ ...body, [dayField]: DAY });
++  let w: Awaited<ReturnType<typeof world>>;
++  beforeEach(async () => void (w = await world()));
++  afterEach(async () => {
++    await w.close();
++    jest.restoreAllMocks();
++  });
++
++  it('5: ids are checked for form, 1 to 50, doubled ones once; a bad body is a 400 and writes nothing', async () => {
++    const ids = Array.from({ length: 51 }, (_, i) => uid(1000 + i));
++    const lists = [[], ids, ["1' OR 1=1"], [7], [null], 'all', undefined];
++    const bodies: object[] = lists.map((client_ids) => on({ client_ids }));
++    bodies.push(on({ client_ids: [MAYA], coach_id: KIM }));
++    for (const day of ['soon', '2027-02-30', undefined])
++      bodies.push({ client_ids: [MAYA], [dayField]: day });
++    for (const body of bodies) expect((await w.post(KIM, several, body)).status).toBe(400);
++    expect(w.writes).toEqual([]);
++    const { status, data } = await w.post(KIM, several, on({ client_ids: Array(50).fill(MAYA) }));
++    const one = { client_id: MAYA, status: 'assigned', assignment_id: w.given[0].id };
++    expect([status, data.results]).toMatchObject([201, [one]]);
++  });
++
++  it("5: the plan must be this coach's and not archived, checked once before the first client", async () => {
++    await w.post(KIM, several, on({ client_ids: [MAYA, BEN, ANA] }));
++    // Besides the check, a workout is read once for each client's frozen copy.
++    expect(w.planOf).toHaveBeenCalledTimes(isMeal ? 1 : 4);
++    for (const change of [{ archived_at: new Date() }, { archived_at: null, coach_id: OTHER }]) {
++      Object.assign(w.plan, change);
++      const { status } = await w.post(KIM, several, on({ client_ids: [MAYA] }));
++      expect(status).toBe(change.archived_at ? 404 : refusal);
++    }
++    expect(w.given).toHaveLength(3);
++  });
++
++  it('6 and 14: each client on its own, each failure with its code and sentence, no name in a log line', async () => {
++    const lines: unknown[] = [];
++    const keep = (...a: unknown[]) => void lines.push(a);
++    for (const level of ['log', 'warn', 'error', 'debug'] as const)
++      jest.spyOn(Logger.prototype, level).mockImplementation(keep);
++    w.broken.add(BEN);
++    const client_ids = [OMAR, MAYA, BEN, GONE, NOBODY, KIM, ANA];
++    const { data } = await w.post(KIM, several, on({ client_ids }));
++    expect(data.results.map((r) => r.client_id)).toEqual(client_ids);
++    const [no, gone] = ['failed:not_your_client', 'failed:client_not_found'];
++    const out = [no, 'assigned', 'failed:assign_failed', gone, gone, no, 'assigned'];
++    expect(outcomes(data)).toEqual(out);
++    expect(data.summary).toEqual({ total: 7, assigned: 2, already_assigned: 0, failed: 5 });
++    expect(w.given.map((g) => g.client_id)).toEqual([MAYA, ANA]);
++    const [omar, , ben, deleted] = data.results.map((r) => r.message);
++    expect(omar).toBe('This person is not on your client list, so nothing was given.');
++    expect(deleted).toBe('This client account no longer exists.');
++    const reference = /contact support with reference ([0-9a-f-]{36})\.$/.exec(ben ?? '')?.[1];
++    expect(reference).toBeDefined();
++    expect(JSON.stringify(lines)).toContain(reference);
++    expect(JSON.stringify(lines)).not.toContain(PLAN_NAME);
++  });
++
++  it('9: the route for one keeps its answer and its behaviour', async () => {
++    const first = await w.post(KIM, path, on({ client_id: MAYA }), KEY);
++    expect(first).toEqual({ status: 201, data: JSON.parse(JSON.stringify(w.given[0])) });
++    const row = { client_id: MAYA, assigned_by_coach_id: KIM, [dayField]: new Date(DAY) };
++    expect(w.given[0]).toMatchObject(row);
++    // Pressed again it gives again, as today, and it holds no lock.
++    expect((await w.post(KIM, path, on({ client_id: MAYA }), KEY)).status).toBe(201);
++    expect((await w.post(KIM, path, on({ client_id: OMAR }), KEY)).status).toBe(refusal);
++    expect(w.writes).toEqual([...writes, ...writes]);
++    expect(w.db.$executeRaw).not.toHaveBeenCalled();
++    expect(await w.news()).toEqual(told(MAYA, MAYA));
++  });
++
++  it("10: one notice for a client and a press, today's own; none for 'already_assigned' or a second press", async () => {
++    await w.post(KIM, path, on({ client_id: ANA }), KEY);
++    expect(await w.news()).toEqual(told(ANA));
++    const body = on({ client_ids: [MAYA, ANA, BEN, OMAR] });
++    const { data } = await w.post(KIM, several, body);
++    const [has, no] = ['already_assigned', 'failed:not_your_client'];
++    expect(outcomes(data)).toEqual(['assigned', has, 'assigned', no]);
++    expect(data.results[1].assignment_id).toBe(w.given[0].id);
++    expect(await w.news()).toEqual(told(MAYA, BEN));
++    expect(outcomes((await w.post(KIM, several, body)).data)).toEqual([has, has, has, no]);
++    expect(await w.news()).toEqual([]);
++  });
++
++  it('11 and 13: 10 calls a minute, and the only writes are new assignments', async () => {
++    const { prototype } = isMeal ? CoachDailyMealPlansController : WorkoutBuilderController;
++    const handler = Reflect.get(prototype, isMeal ? 'assignToSeveral' : 'assignPlanToSeveral');
++    const limit = (what: string) => Reflect.getMetadata(`THROTTLER:${what}default`, handler);
++    expect([limit('LIMIT'), limit('TTL')]).toEqual([10, 60_000]);
++    await w.post(KIM, several, on({ client_ids: [MAYA, ANA] }));
++    expect(w.writes).toEqual([...writes, ...writes]);
++  });
++});
+diff --git a/test/utils/several-clients-app.ts b/test/utils/several-clients-app.ts
+new file mode 100644
+index 00000000..7a53671d
+--- /dev/null
++++ b/test/utils/several-clients-app.ts
+@@ -0,0 +1,63 @@
++/**
++ * SEVERAL-CLIENTS-BE: the coach routes for one and for several clients over HTTP, with the API's own validation
++ * pipe and role guards; only the login is a stand-in (`authorization: <user id> <role>`).
++ */
++import { type ExecutionContext, ValidationPipe } from '@nestjs/common';
++import { Test } from '@nestjs/testing';
++import { JwtAuthGuard } from '../../src/auth/auth.guard';
++import { CoachDailyMealPlansController } from '../../src/real-meal-plans/real-meal-plans.controller';
++import { RealMealPlansService } from '../../src/real-meal-plans/real-meal-plans.service';
++import { WorkoutBuilderController } from '../../src/workout-builder/workout-builder.controller';
++import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
++
++/** The answer of POST .../assignments/several, as the phone reads it. */
++export interface SeveralAnswer {
++  results: Array<{
++    client_id: string;
++    status: string;
++    code?: string;
++    message?: string;
++    assignment_id?: string;
++    also_on?: { name: string; ends_on: string | null } | null;
++  }>;
++  summary: { total: number; assigned: number; already_assigned: number; failed: number };
++}
++
++export async function severalClientsApp(
++  meals: RealMealPlansService,
++  builder: WorkoutBuilderService,
++) {
++  const canActivate = (ctx: ExecutionContext) => {
++    const req = ctx.switchToHttp().getRequest();
++    const [id, role] = req.headers.authorization.split(' ');
++    return (req.user = { id, role });
++  };
++  const module = await Test.createTestingModule({
++    controllers: [CoachDailyMealPlansController, WorkoutBuilderController],
++    providers: [
++      { provide: RealMealPlansService, useValue: meals },
++      { provide: WorkoutBuilderService, useValue: builder },
++    ],
++  })
++    .overrideGuard(JwtAuthGuard)
++    .useValue({ canActivate })
++    .compile();
++  const nest = module.createNestApplication({ logger: false });
++  const strict = { whitelist: true, forbidNonWhitelisted: true, transform: true };
++  nest.useGlobalPipes(new ValidationPipe(strict));
++  await nest.listen(0, '127.0.0.1');
++  const at = await nest.getUrl();
++  const post = async <T = SeveralAnswer>(by: string, path: string, body: object, key = '') => {
++    const headers = { 'content-type': 'application/json', authorization: `${by} coach` };
++    if (key) Object.assign(headers, { 'idempotency-key': key });
++    const sent = { method: 'POST', headers, body: JSON.stringify(body) };
++    const res = await fetch(`${at}${path}`, sent);
++    const data: T = await res.json();
++    return { status: res.status, data };
++  };
++  return { post, close: () => nest.close() };
++}
++
++/** Each result as "status" or "status:code", in the order of the answer. */
++export const outcomes = (a: SeveralAnswer) =>
++  a.results.map((r) => (r.code ? `${r.status}:${r.code}` : r.status));
