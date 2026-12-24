@@ -80,7 +80,7 @@ export class InviteLandingService {
         params.play_store_url,
       );
       actions = `
-    <a class="primary" href="${escapeHtml(intentUrl)}">Open in TGP Fitness</a>
+    <a class="primary" href="${escapeHtml(intentUrl)}">Open in TGP Fitness App</a>
     <p class="lead">Without the app, this opens Google Play. After installing, open this invite link again, or enter code ${codeInLead} when you create your account.</p>
     <div class="stores">
       <a href="${playStore}" rel="noopener">Google Play</a>

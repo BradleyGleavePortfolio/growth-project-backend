@@ -235,7 +235,7 @@ export function renderDigestUnsubscribePage(
   const { emails, latest } = UNSUBSCRIBE_NAMES[kind];
   const named = emails.charAt(0).toUpperCase() + emails.slice(1);
   const allOfThem = kind === 'digest' ? 'Daily and weekly summary emails' : named;
-  const title = `TGP Fitness — ${named}`;
+  const title = `${kind === 'digest' ? 'TGP Fitness' : 'The Growth Project'} — ${named}`;
   if (state === 'confirm' && formAction) {
     return baseDocument({
       title,
@@ -363,7 +363,7 @@ function baseDocument(p: PageContent): string {
   <h1>${headline}</h1>
   <p>${body}</p>${codeBlock}
   ${cta}${linksBlock}
-  <footer>The Growth Project · ${policyFooterLinks()}</footer>
+  <footer>TGP Fitness · ${policyFooterLinks()}</footer>
 </main>${p.script ? `\n<script>\n${p.script}\n</script>` : ''}
 </body>
 </html>`;
