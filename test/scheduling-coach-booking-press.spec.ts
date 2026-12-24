@@ -420,12 +420,14 @@ describe('11. what follows a press', () => {
     let asked = 0;
     jest.spyOn(world.calendar, 'createEvent').mockImplementation(async (input) => {
       asked += 1;
-      if (asked === 2) throw new TypeError('no calendar');
-      return real(input);
+      if (asked !== 2) return real(input);
+      // The second session is gone too, so that nothing about it can be read again.
+      world.db.sessions.splice(1, 1);
+      throw new TypeError('no calendar');
     });
     expect((await world.book({ starts: weeks(3) })).status).toBe(201);
     await until(() => world.db.sessions.filter((s) => s.calendar_event_id).length, 2);
-    expect(world.db.sessions.map((s) => s.status)).toEqual(Array(3).fill('scheduled'));
+    expect(held()).toEqual([0, 14].map((days) => ['jordan', 'scheduled', iso(nine(days))]));
     expect(world.inbox.map((n) => n.user_id)).toEqual(['jordan']);
   });
 });
