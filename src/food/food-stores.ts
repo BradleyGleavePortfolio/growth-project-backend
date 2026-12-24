@@ -48,7 +48,7 @@ export interface TypedStore {
   length: number;
 }
 
-/** The stores a typed search names, each by every name typed ("365 whole foods milk"). */
+/** The stores a typed search names. */
 export function typedStores(query: string): TypedStore[] {
   const typed = storeWords(query);
   const last = typed.length - 1;
@@ -60,14 +60,13 @@ export function typedStores(query: string): TypedStore[] {
       // A nickname counts while its last letters are typed ("cok").
       if (store.nickname && typed[last]?.length >= 3 && name.startsWith(typed[last])) at = last;
       if (at < 0 || store.notTyped?.test(typed.slice(at).join(' '))) continue;
-      // "whole foods" inside "whole foods market" is the one name.
-      if (found.some((f) => f.store === store && at >= f.at && at < f.at + f.length)) continue;
       found.push({
         store,
         name: typed.slice(at, at + run.length).join(' '),
         at,
         length: run.length,
       });
+      break;
     }
   }
   return found;
@@ -83,8 +82,7 @@ export function storeBrandQuery(query: string): string | null {
     const hit = stores.find((s) => s.at === i);
     if (!hit) out.push(typed[i]);
     else {
-      const brand = hit.store.brand.toLowerCase();
-      if (!out.includes(brand)) out.push(brand);
+      out.push(hit.store.brand.toLowerCase());
       i += hit.length - 1;
     }
   }

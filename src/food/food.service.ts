@@ -436,8 +436,7 @@ const bestMatch = (item: FoodResult, typed: readonly string[]) =>
   namesOf(item)
     .flatMap((name) => typed.map((q) => matchOf({ ...item, name }, q)))
     .reduce((best, match) => (match.score > best.score ? match : best));
-const wholeName = (item: FoodResult, q: string[]) =>
-  namesOf(item).some((name) => sameWords(words(name), q)) ? 1 : 0;
+const wholeName = (item: FoodResult, q: string[]) => (sameWords(words(item.name), q) ? 1 : 0);
 const builtIn = (item: FoodResult) => ((item.tags ?? []).includes(SEED_TAG) ? 1 : 0);
 
 /**
@@ -544,9 +543,7 @@ function rankFoodResults(
     // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
     // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
     // and each part keeps the order below on the whole typed words.
-    const heads = namesOf(item).map((name) =>
-      words(name.split(/,| - /)[0]).filter((w) => !silent.has(w)),
-    );
+    const heads = namesOf(item).map((name) => words(name.split(/,| - /)[0]));
     const namesOther =
       brand &&
       otherWordsTyped.length > 0 &&
@@ -622,15 +619,14 @@ function rankFoodResults(
     builtIn(b.item) - builtIn(a.item);
   const byName = (a: Scored, b: Scored) =>
     a.item.name.length - b.item.name.length || a.item.name.localeCompare(b.item.name);
-  // FOOD-RANK-BE: among the rows of a typed brand, when more than the brand is typed: those that hold every typed word,
-  // then those with the fewest words that name another product ("elite"), then as before, then the plainest one. For a
-  // nickname the last also when it stands alone.
+  // FOOD-RANK-BE: among the rows of a typed brand, when more than the brand is typed, or a nickname: those that hold every
+  // typed word, then those with the fewest words that name another product ("elite"), then as before, then the plainest.
+  const plainest = more || nickname;
   const byBrand = (a: Scored, b: Scored) =>
     b.brand - a.brand ||
-    (a.brand && more ? b.holdsAll - a.holdsAll : 0) ||
-    (a.brand && more ? a.names - b.names : 0) ||
+    (a.brand && plainest ? b.holdsAll - a.holdsAll || a.names - b.names : 0) ||
     b.namesOther - a.namesOther ||
-    (a.brand && (more || nickname) ? byPlainness(a, b) : 0);
+    (a.brand && plainest ? byPlainness(a, b) : 0);
   scored.sort((a, b) => byBrand(a, b) || byMatch(a, b) || byName(a, b));
   const ranked = fromList.size
     ? placeListRows(scored, {
@@ -642,11 +638,10 @@ function rankFoodResults(
         holdsTyped,
         silent,
         brandRun,
-        more,
-        plainest: more || nickname,
+        plainest,
       })
     : scored;
-  const inOrder = zeroTyped(typed) ? ranked : zeroBehind(ranked, own, !more && !nickname);
+  const inOrder = zeroTyped(typed) ? ranked : zeroBehind(ranked, own, !plainest);
   return inOrder.slice(0, limit).map((s) => s.item);
 }
 
@@ -826,7 +821,7 @@ function holdsEveryWord(
       );
     });
   };
-  const count = /^\d+$/.test(q[0] ?? '') && !brands.storeWords.has(q[0]);
+  const count = /^\d+$/.test(q[0] ?? '');
   const wanted = [...q.keys()].filter((i) => (i > 0 || !count) && counts(q[i], i));
   if (count && rows.some((r, n) => starts(q[0], written[n]) && holds(r, wanted))) wanted.push(0);
   return (item) => holds(item, wanted);
@@ -857,8 +852,7 @@ function placeListRows(
     silent: ReadonlySet<string>;
     /** The brand's own words when all of them, two or more, are typed as a run; else none. */
     brandRun: (item: FoodResult) => string[];
-    /** Whether something beside the brand is typed, and whether the plainest row of the brand goes first. */
-    more: boolean;
+    /** Whether the plainest row of the brand goes first: something beside the brand is typed, or a nickname. */
     plainest: boolean;
   },
 ): Scored[] {
@@ -893,15 +887,14 @@ function placeListRows(
         : sameWords(food, rest)
           ? 2
           : Number(sameWords(food.slice(-rest.length), rest));
-    // FOOD-RANK-BE: as in rankFoodResults, and only when more than the brand is typed.
-    const holdsAll = typedBrand && o.more ? s.holdsAll : 0;
+    const holdsAll = typedBrand && o.plainest ? s.holdsAll : 0;
     return { s, typedBrand: Number(typedBrand), names, inBrand, holdsAll };
   });
   type Placed = (typeof placed)[number];
   const better = (a: Placed, b: Placed) =>
     b.typedBrand - a.typedBrand ||
     b.holdsAll - a.holdsAll ||
-    (a.typedBrand && o.more ? a.s.names - b.s.names : 0) ||
+    (a.typedBrand && o.plainest ? a.s.names - b.s.names : 0) ||
     b.names - a.names ||
     (a.typedBrand && o.plainest ? byPlainness(a.s, b.s) : 0) ||
     // "mug root beer": the root beer of Mug that states its can, then the one of the brand "Mug Root Beer".
@@ -1230,7 +1223,7 @@ export class FoodService implements OnModuleInit {
       searched,
       limit,
       new Set(own.map((item) => item.id)),
-      typedBrands(asMilk(searched), vocabulary),
+      typedBrands(searched, vocabulary),
       new Set(shared.list_ids ?? []),
     );
 
@@ -1370,7 +1363,7 @@ export class FoodService implements OnModuleInit {
       q,
       limit,
       undefined,
-      typedBrands(asMilk(q), vocabulary),
+      typedBrands(q, vocabulary),
       new Set(listRows.map((item) => item.id)),
     );
 
