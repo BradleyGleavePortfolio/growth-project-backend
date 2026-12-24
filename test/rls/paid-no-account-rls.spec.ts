@@ -92,6 +92,7 @@ const LINES = {
     '`refunded`: the server makes no account from this payment any more. Go back to step 1 and see where the refund is.',
   won: 'Was it won, or was the inquiry closed? TGP has the money: give the money back.',
   noRow: '**No such row:** the id is not right. Copy it again from the alert, and ask again.',
+  oneStays: '4. **Paid twice: one payment stays, and every other one goes back first,**',
   onlyThis:
     '**Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The other one gives the buyer the package.',
   otherCoach:
@@ -260,9 +261,9 @@ const MONEY = { ...NOTHING, refunds: 1 };
   const checkoutOf = (payment: Json): string =>
     payment.metadata?.guest_checkout_id ?? planOf(payment)?.metadata.tgp_guest_checkout_id;
 
-  /** Step 2 of the page: the other payment of a buyer who paid twice. */
-  const secondPayment = (payment: Json) =>
-    search(payment.email).find((o) => {
+  /** Step 2 of the page: the other payment of a buyer who paid twice, or more of them. */
+  const otherPayments = (payment: Json) =>
+    search(payment.email).filter((o) => {
       if (o === payment || o.pack !== payment.pack) return false;
       const gone = ['succeeded', 'pending'].includes(o.refund);
       const over = o.status !== 'succeeded' || o.dispute || gone;
@@ -307,6 +308,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
     let [step, id, evening, again] = [1, alert, false, false];
     /** What step 2 found, and what engineering said in step 3. */
     let other: Json | undefined;
+    let more: Json[] = [];
     let [answer, news]: [string, string?] = ['not asked'];
     const copied = (row: string, into: Story['typo']) => {
       if (typo !== into) return row;
@@ -366,7 +368,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
         step = 2;
       } else if (step === 2) {
         page('2. **Did the buyer pay twice?**');
-        other = secondPayment(payment);
+        [other, ...more] = otherPayments(payment);
         if (other) page('**There is one:** the buyer paid twice.');
         else page('**There is none:** the buyer paid once. Go to step 3.');
         if (other) page('of the other `WEB_PAID_NO_ACCOUNT` alerts. Then go to step 3.');
@@ -413,8 +415,9 @@ const MONEY = { ...NOTHING, refunds: 1 };
         }
         if (step !== 4) continue;
 
-        page('4. **Paid twice: give one back first,** as under "Give the money back" below.');
-        page('below. Paid once? Go to step 5.');
+        page('as under "Give the money back" below. Paid once? Go to step 5.');
+        if (says(LINES.oneStays))
+          for (const extra of more) await giveBack(extra, 'refund one more');
         if (other && !twin && says(LINES.onlyThis)) return giveBack(payment, 'refund this one');
         if (
           other &&
@@ -429,7 +432,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
           const [stays, goes] = keepThis ? [payment, other] : [other, payment];
           await giveBack(goes, `refund the ${goes.day > stays.day ? 'newer' : 'older'} one`);
           if (!keepThis) [id, answer] = [twin, second];
-          other = undefined;
+          [other, more] = [undefined, []];
           if (!says('Then do step 5 for the one you keep, and for that one alone.')) return did;
         }
         step = 5;
@@ -815,6 +818,28 @@ const MONEY = { ...NOTHING, refunds: 1 };
       const did = [await both[0](), await both[1]()];
       expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 1 });
       expect(did).toEqual([['refund this one'], ['nothing left']]);
+    },
+  );
+
+  it.each([[[0, 1, 2]], [[1, 0, 2]], [[1, 2, 0]]])(
+    'w3k three payments, one with this alert, and all three made the account, the three alerts are read in the order %j: one stays, two go back',
+    async (order) => {
+      const email = ana();
+      const first = await stranded(email, ONCE);
+      const others = [await pays(email, ONCE), await pays(email, ONCE)];
+      await alerts();
+      await lateNotice(first.payment);
+      loginDown = false;
+      await minutes(1);
+      await sweep();
+      const twice = (await alerts('ONE_TIME_PAID_TWICE')) as Json[];
+      expect(twice.map((alert) => alert.paid_twice_id).sort()).toEqual(
+        others.map(checkoutOf).sort(),
+      );
+      expect(await has(email)).toMatchObject({ packages: 3 });
+      const read = [() => follow(first.id), ...twice.map((t) => () => settle(t, [first.id]))];
+      for (const n of order) await read[n]();
+      expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 2 });
     },
   );
 
