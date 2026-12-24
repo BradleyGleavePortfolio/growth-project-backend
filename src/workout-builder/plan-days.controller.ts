@@ -1,11 +1,29 @@
-import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Put,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOperation,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import { IsISO8601, IsOptional, Matches } from 'class-validator';
 import type { AuditableRequest, AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
+import { SavePlanDayDto } from './plan-days.dto';
 import { PlanDaysService } from './plan-days.service';
+import { RequiredIdempotencyKey } from './workout-builder.controller';
 
 export class PlanDaysQuery {
   @ApiPropertyOptional({ example: '2026-10-13', description: 'Any day of the week; none: now.' })
@@ -36,9 +54,22 @@ export class PlanDaysController {
   })
   readWeek(
     @Req() req: AuthedRequest,
-    @Param('clientId') clientId: string,
+    @Param('clientId', new ParseUUIDPipe()) clientId: string,
     @Query() { week }: PlanDaysQuery,
   ) {
     return this.planDays.readWeek(req.user, clientId, week, auditContext(req));
+  }
+
+  @Put(':id')
+  @ApiOperation({ summary: 'Change one day of one client: its exercises, its note, or both.' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  saveDay(
+    @Req() req: AuthedRequest,
+    @Param('clientId', new ParseUUIDPipe()) clientId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: SavePlanDayDto,
+    @RequiredIdempotencyKey() key: string,
+  ) {
+    return this.planDays.saveDay(req.user, clientId, id, body, key, auditContext(req));
   }
 }
