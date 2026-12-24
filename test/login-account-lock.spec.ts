@@ -74,7 +74,10 @@ jest.mock('@supabase/supabase-js', () => {
               error: null,
             };
           }
-          return { data: { session: null, user: null }, error: { message: 'Invalid login credentials' } };
+          return {
+            data: { session: null, user: null },
+            error: { message: 'Invalid login credentials' },
+          };
         },
       },
     })),
@@ -152,7 +155,10 @@ beforeEach(() => {
   mockSignIns.count = 0;
 });
 
-function lockSuite(name: string, makeStorage: () => { storage: ThrottlerStorage; teardown: () => Promise<void> | void }) {
+function lockSuite(
+  name: string,
+  makeStorage: () => { storage: ThrottlerStorage; teardown: () => Promise<void> | void },
+) {
   describe(name, () => {
     let storage: ThrottlerStorage;
     let teardown: () => Promise<void> | void;
@@ -188,7 +194,8 @@ function lockSuite(name: string, makeStorage: () => { storage: ThrottlerStorage;
 
     it(`A1: ${limit} failed EXTENSION logins lock the account on both /auth/extension/login and /auth/login`, async () => {
       const { login, extensionLogin } = buildController(storage);
-      for (let i = 0; i < limit; i += 1) expect(await extensionLogin(victim, `guess-${i}`)).toBe('401');
+      for (let i = 0; i < limit; i += 1)
+        expect(await extensionLogin(victim, `guess-${i}`)).toBe('401');
       // Locked: the right password is refused on BOTH password endpoints…
       expect(await extensionLogin(victim, 'right-v')).toBe('429');
       expect(await login(victim, 'right-v')).toBe('429');
@@ -220,8 +227,10 @@ function lockSuite(name: string, makeStorage: () => { storage: ThrottlerStorage;
 
     it("A1: an extension success resets only that account's own counter", async () => {
       const { login, extensionLogin } = buildController(storage);
-      for (let i = 0; i < limit - 1; i += 1) expect(await extensionLogin(victim, `g-${i}`)).toBe('401');
-      for (let i = 0; i < limit - 1; i += 1) expect(await extensionLogin(attacker, `g-${i}`)).toBe('401');
+      for (let i = 0; i < limit - 1; i += 1)
+        expect(await extensionLogin(victim, `g-${i}`)).toBe('401');
+      for (let i = 0; i < limit - 1; i += 1)
+        expect(await extensionLogin(attacker, `g-${i}`)).toBe('401');
       // Victim's own extension success clears the victim's counter…
       expect(await extensionLogin(victim, 'right-v')).toBe('ok');
       for (let i = 0; i < limit - 1; i += 1) expect(await login(victim, `h-${i}`)).toBe('401');
@@ -292,14 +301,23 @@ describe('fail closed', () => {
       },
     };
     // Through the production wrapper: its fail-OPEN increment must not be what the lock uses.
-    const { login, extensionLogin } = buildController(withFailOpenStorage(broken, { logger: quietLogger }));
+    const { login, extensionLogin } = buildController(
+      withFailOpenStorage(broken, { logger: quietLogger }),
+    );
     expect(await login('victim@example.test', 'right-v')).toBe('503');
     expect(await extensionLogin('victim@example.test', 'right-v')).toBe('503');
     expect(mockSignIns.count).toBe(0);
   });
 
   it('an unknown backend (no typed ops) also fails closed', async () => {
-    const opaque: ThrottlerStorage = { increment: async () => ({ totalHits: 1, timeToExpire: 1, isBlocked: false, timeToBlockExpire: 0 }) };
+    const opaque: ThrottlerStorage = {
+      increment: async () => ({
+        totalHits: 1,
+        timeToExpire: 1,
+        isBlocked: false,
+        timeToBlockExpire: 0,
+      }),
+    };
     const { login, extensionLogin } = buildController(opaque);
     expect(await login('victim@example.test', 'right-v')).toBe('503');
     expect(await extensionLogin('victim@example.test', 'right-v')).toBe('503');
@@ -363,7 +381,10 @@ describe('A1: every password sign-in path is covered by the per-account lock', (
     const storage = new ThrottlerStorageService();
     memStores.push(storage);
     @Global()
-    @Module({ providers: [{ provide: getStorageToken(), useValue: storage }], exports: [getStorageToken()] })
+    @Module({
+      providers: [{ provide: getStorageToken(), useValue: storage }],
+      exports: [getStorageToken()],
+    })
     class StorageStub {}
     const moduleRef = await Test.createTestingModule({
       // AuthController is left out: its guarded handlers pull the whole JWT
@@ -422,7 +443,12 @@ class FakeRedisAdapter {
       this.blocked.add(blockKey);
       isBlocked = true;
     }
-    return { totalHits: total, timeToExpire: Math.ceil(ttl / 1000), isBlocked, timeToBlockExpire: 0 };
+    return {
+      totalHits: total,
+      timeToExpire: Math.ceil(ttl / 1000),
+      isBlocked,
+      timeToBlockExpire: 0,
+    };
   }
 }
 
@@ -442,40 +468,46 @@ describe('regression (Opus C14 probe): production wrapper over the Redis adapter
   });
 });
 
-describeLiveRedis('per-account lock on live Redis behind withFailOpenStorage (production shape)', () => {
-  const clients: ReturnType<typeof liveRedisClient>[] = [];
-  const adapters: ThrottlerStorageRedisService[] = [];
-  lockSuite('live', () => {
-    const adapter = new ThrottlerStorageRedisService(LIVE_REDIS_URL);
-    adapters.push(adapter);
-    return { storage: withFailOpenStorage(adapter, { logger: quietLogger }), teardown: () => undefined };
-  });
-  afterAll(async () => {
-    for (const c of clients) {
-      const keys = await c.keys('*auth-login-account:*');
-      if (keys.length) await c.del(...keys);
-      c.disconnect();
-    }
-    for (const a of adapters) a.onModuleDestroy();
-  });
+describeLiveRedis(
+  'per-account lock on live Redis behind withFailOpenStorage (production shape)',
+  () => {
+    const clients: ReturnType<typeof liveRedisClient>[] = [];
+    const adapters: ThrottlerStorageRedisService[] = [];
+    lockSuite('live', () => {
+      const adapter = new ThrottlerStorageRedisService(LIVE_REDIS_URL);
+      adapters.push(adapter);
+      return {
+        storage: withFailOpenStorage(adapter, { logger: quietLogger }),
+        teardown: () => undefined,
+      };
+    });
+    afterAll(async () => {
+      for (const c of clients) {
+        const keys = await c.keys('*auth-login-account:*');
+        if (keys.length) await c.del(...keys);
+        c.disconnect();
+      }
+      for (const a of adapters) a.onModuleDestroy();
+    });
 
-  it('the block key exists in Redis while locked and is deleted by the account reset', async () => {
-    const client = liveRedisClient();
-    clients.push(client);
-    const adapter = new ThrottlerStorageRedisService(LIVE_REDIS_URL);
-    adapters.push(adapter);
-    const storage = withFailOpenStorage(adapter, { logger: quietLogger });
-    const email = `live-${Date.now()}@example.test`;
-    PASSWORDS[email] = 'pw';
-    const { login } = buildController(storage);
-    for (let i = 0; i < resolveAccountFailureLimit() + 1; i += 1) await login(email, 'nope');
-    const { key, name } = accountFailureBucket(email);
-    expect(await client.exists(`{${key}:${name}}:blocked`)).toBe(1);
-    expect(await client.pttl(`{${key}:${name}}:blocked`)).toBeGreaterThan(10 * 60_000);
-    await new LoginThrottleResetService(storage).clearAccountFailures(email);
-    expect(await client.exists(`{${key}:${name}}:blocked`, `{${key}:${name}}:hits`)).toBe(0);
-  });
-});
+    it('the block key exists in Redis while locked and is deleted by the account reset', async () => {
+      const client = liveRedisClient();
+      clients.push(client);
+      const adapter = new ThrottlerStorageRedisService(LIVE_REDIS_URL);
+      adapters.push(adapter);
+      const storage = withFailOpenStorage(adapter, { logger: quietLogger });
+      const email = `live-${Date.now()}@example.test`;
+      PASSWORDS[email] = 'pw';
+      const { login } = buildController(storage);
+      for (let i = 0; i < resolveAccountFailureLimit() + 1; i += 1) await login(email, 'nope');
+      const { key, name } = accountFailureBucket(email);
+      expect(await client.exists(`{${key}:${name}}:blocked`)).toBe(1);
+      expect(await client.pttl(`{${key}:${name}}:blocked`)).toBeGreaterThan(10 * 60_000);
+      await new LoginThrottleResetService(storage).clearAccountFailures(email);
+      expect(await client.exists(`{${key}:${name}}:blocked`, `{${key}:${name}}:hits`)).toBe(0);
+    });
+  },
+);
 
 // Sol SOL-C14-A1 — tracker trust boundary on public auth routes.
 describe('tracker: unverified Bearer subjects never pick a bucket', () => {
@@ -484,11 +516,19 @@ describe('tracker: unverified Bearer subjects never pick a bucket', () => {
       return this.getTracker(req);
     }
   }
-  const guard = new TrackerProbe({ throttlers: THROTTLER_LIMITS.map((t) => ({ ...t })) }, new ThrottlerStorageService(), new Reflector());
+  const guard = new TrackerProbe(
+    { throttlers: THROTTLER_LIMITS.map((t) => ({ ...t })) },
+    new ThrottlerStorageService(),
+    new Reflector(),
+  );
   const forged = (sub: string) =>
     `Bearer ${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.sig`;
   const tracker = (headers: Record<string, string>, user?: { id: string }) =>
-    guard.tracker({ headers: { 'fly-client-ip': '203.0.113.50', ...headers }, ip: '10.0.0.1', user });
+    guard.tracker({
+      headers: { 'fly-client-ip': '203.0.113.50', ...headers },
+      ip: '10.0.0.1',
+      user,
+    });
 
   it.each([
     ['forged sub', { authorization: forged('fresh-1') }],
@@ -501,6 +541,8 @@ describe('tracker: unverified Bearer subjects never pick a bucket', () => {
   });
 
   it('only a verified req.user (set by JwtAuthGuard) selects a user bucket', async () => {
-    expect(await tracker({ authorization: forged('x') }, { id: 'u-verified' })).toBe('user:u-verified');
+    expect(await tracker({ authorization: forged('x') }, { id: 'u-verified' })).toBe(
+      'user:u-verified',
+    );
   });
 });
