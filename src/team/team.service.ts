@@ -173,6 +173,7 @@ export class TeamService {
         where: {
           role: 'student',
           deleted_at: null,
+          archived_at: null,
           coach_id: { in: [headCoachId, ...subCoachIds] },
         },
         _count: { _all: true },
@@ -356,6 +357,7 @@ export class TeamService {
       where: {
         role: 'student',
         deleted_at: null,
+        archived_at: null,
         coach_id: { in: allCoachIds },
       },
     });

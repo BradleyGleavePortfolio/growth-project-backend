@@ -450,6 +450,7 @@ export class AdminPtmService {
       _max: { computed_at: true },
       where: {
         user_id: { in: rosterIds },
+        user: { archived_at: null }, // no client of today (COACH-COUNT-BE)
         ...(cursorDate ? { computed_at: { lt: cursorDate } } : {}),
       },
     });
