@@ -1436,6 +1436,62 @@ describe('GuestCheckoutService', () => {
       expect(notifications.createNotification).not.toHaveBeenCalled();
     });
 
+    // DISPUTE-MENDS-BE: a plan nobody has yet. No account can come from it any more, so nothing else
+    // would ever stop its charges.
+    describe('a plan', () => {
+      const calls: Array<[string, unknown]> = [];
+      const plan = { stripe_subscription_id: 'sub_disp', created_user_id: null };
+      const STOPPED = [
+        [
+          'pause',
+          { subscriptionId: 'sub_disp', idempotencyKey: 'tgp-guest-dispute-pause-gc-disp-1' },
+        ],
+        ['write off', { invoiceId: 'in_1', idempotencyKey: 'tgp-guest-dispute-invoice-in_1' }],
+        ['write off', { invoiceId: 'in_2', idempotencyKey: 'tgp-guest-dispute-invoice-in_2' }],
+      ];
+      let down = false;
+      beforeEach(() => {
+        calls.length = 0;
+        down = false;
+        Object.assign(stripe, {
+          pauseSubscriptionCollection: async (a: unknown) => {
+            if (down) throw new Error('Stripe does not answer');
+            calls.push(['pause', a]);
+          },
+          listOpenInvoices: async () => [{ id: 'in_1' }, { id: 'in_2' }],
+          markInvoiceUncollectible: async (a: unknown) => void calls.push(['write off', a]),
+        });
+      });
+
+      it('without an account: its charges stop, and the open bills are written off', async () => {
+        prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
+        prisma.guestCheckout.findUnique.mockResolvedValueOnce(disputedRow(plan));
+        await service.handleDisputeOpened('pi_disp', 'fraudulent');
+        expect(calls).toEqual(STOPPED);
+        expect(notifications.createNotification).toHaveBeenCalledTimes(1);
+      });
+
+      it('Stripe does not take it: the notice is tried again, and the coach hears of it once', async () => {
+        down = true;
+        prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
+        prisma.guestCheckout.findUnique.mockResolvedValue(disputedRow(plan));
+        const first = service.handleDisputeOpened('pi_disp', 'fraudulent');
+        await expect(first).rejects.toThrow('Stripe does not answer');
+        down = false;
+        await service.handleDisputeOpened('pi_disp', 'fraudulent');
+        expect(calls).toEqual(STOPPED);
+        expect(notifications.createNotification).toHaveBeenCalledTimes(1);
+      });
+
+      it('with an account: nothing changes here', async () => {
+        prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 1 });
+        const row = disputedRow({ ...plan, created_user_id: 'user-1' });
+        prisma.guestCheckout.findUnique.mockResolvedValueOnce(row);
+        await service.handleDisputeOpened('pi_disp', 'fraudulent');
+        expect(calls).toEqual([]);
+      });
+    });
+
     it('claims:false when PaymentIntent is unknown to GuestCheckout', async () => {
       prisma.guestCheckout.updateMany.mockResolvedValueOnce({ count: 0 });
       prisma.guestCheckout.findUnique.mockResolvedValueOnce(null);
