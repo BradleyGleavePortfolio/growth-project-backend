@@ -1,0 +1,6 @@
+test/rls/planned-workouts-read-be.spec.ts
+test/rls/coach-removes-any-rls.spec.ts
+test/rls/plan-days-finish-be.spec.ts
+test/rls/plan-days-read-be.spec.ts
+test/rls/client-follows.spec.ts
+test/rls/k1-client-week.spec.ts
