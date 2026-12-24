@@ -63,7 +63,7 @@ export function clientCadencePayload(
 ): unknown {
   const own = piece.cadence_payload as { depends_on_content_id?: unknown } | null;
   if (piece.cadence_kind !== 'on_completion' || own?.depends_on_content_id) return own;
-  if (row?.cadence_kind === 'on_completion') return row.cadence_payload;
+  if (row) return row.cadence_payload;
   let before: { id: string; display_order: number } | undefined;
   for (const p of pieces) {
     if (p.display_order >= piece.display_order) continue;

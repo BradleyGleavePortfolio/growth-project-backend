@@ -1146,7 +1146,7 @@ export class PackageContentsService {
             message: `No meal_plan asset ${input.asset_id} owned by this coach`,
           });
         }
-        if (plan._count.slots === 0) {
+        if (plan._count.slots <= 1) {
           throw new UnprocessableEntityException({
             error: 'MEAL_PLAN_EMPTY',
             code: 'meal_plan_empty',
