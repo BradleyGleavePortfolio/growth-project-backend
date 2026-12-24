@@ -1,5 +1,10 @@
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { AssignableAssetResolverRegistry } from '../src/packages/asset-resolvers/assignable-asset-resolver.registry';
+import {
+  MealPlanNotFoundError,
+  MediaAssetNotFoundError,
+  SubCoachOutOfScopeError,
+} from '../src/packages/asset-resolvers/assignable-asset-resolver.errors';
 
 // PR-9 — exercises the REAL fan-out body:
 //   - Mixed-cadence seeding with the correct per-cadence fire_at.
@@ -22,10 +27,12 @@ import { AssignableAssetResolverRegistry } from '../src/packages/asset-resolvers
 
 type Row = Record<string, any>;
 
-function makeTx(overrides: Partial<{
-  contents: Row[];
-  purchase: Row;
-}> = {}) {
+function makeTx(
+  overrides: Partial<{
+    contents: Row[];
+    purchase: Row;
+  }> = {},
+) {
   const fanouts: Row[] = [];
   const drops: Row[] = [];
   const purchases: Row[] = overrides.purchase ? [overrides.purchase] : [];
@@ -58,14 +65,14 @@ function makeTx(overrides: Partial<{
       }),
     },
     clientPurchase: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        purchases.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => purchases.find((p) => p.id === where.id) ?? null,
       ),
     },
     coachPackageContent: {
       findMany: jest.fn(async ({ where, orderBy }: any) => {
-        let rows = contents.filter((c) =>
-          c.package_id === where.package_id && c.removed_at == null,
+        let rows = contents.filter(
+          (c) => c.package_id === where.package_id && c.removed_at == null,
         );
         if (orderBy?.display_order === 'asc') {
           rows = [...rows].sort((a, b) => a.display_order - b.display_order);
@@ -79,8 +86,7 @@ function makeTx(overrides: Partial<{
         for (const row of data) {
           const exists = drops.find(
             (d) =>
-              d.client_purchase_id === row.client_purchase_id &&
-              d.content_id === row.content_id,
+              d.client_purchase_id === row.client_purchase_id && d.content_id === row.content_id,
           );
           if (exists) {
             if (skipDuplicates) continue;
@@ -102,9 +108,7 @@ function makeTx(overrides: Partial<{
       }),
       findMany: jest.fn(async ({ where }: any) =>
         drops
-          .filter((d) =>
-            Object.entries(where).every(([k, v]) => d[k] === v),
-          )
+          .filter((d) => Object.entries(where).every(([k, v]) => d[k] === v))
           .map((d) => ({ ...d })),
       ),
       update: jest.fn(async ({ where, data }: any) => {
@@ -126,10 +130,7 @@ function makeTx(overrides: Partial<{
 
 class StubRegistry extends AssignableAssetResolverRegistry {
   constructor(
-    private readonly impl: (
-      assetType: string,
-      input: any,
-    ) => Promise<{ materialisedRef: string }>,
+    private readonly impl: (assetType: string, input: any) => Promise<{ materialisedRef: string }>,
     private readonly calls: Array<{ assetType: string; input: any }> = [],
   ) {
     super([]);
@@ -188,14 +189,56 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       const futureFixed = new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString();
       const pastFixed = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
       const contents = [
-        mkContent({ id: 'c-imm', display_order: 0, asset_type: 'workout_program', cadence_kind: 'immediate', cadence_payload: {} }),
-        mkContent({ id: 'c-rel', display_order: 1, asset_type: 'meal_plan', cadence_kind: 'relative_to_purchase', cadence_payload: { offset_days: 7 } }),
-        mkContent({ id: 'c-fix-future', display_order: 2, asset_type: 'pdf', cadence_kind: 'fixed_calendar', cadence_payload: { release_at: futureFixed } }),
-        mkContent({ id: 'c-fix-past', display_order: 3, asset_type: 'video', cadence_kind: 'fixed_calendar', cadence_payload: { release_at: pastFixed } }),
-        mkContent({ id: 'c-comp', display_order: 4, asset_type: 'auto_message', cadence_kind: 'on_completion', cadence_payload: {} }),
-        mkContent({ id: 'c-mile', display_order: 5, asset_type: 'auto_message', cadence_kind: 'on_milestone', cadence_payload: { milestone_key: 'lost_5lb' } }),
+        mkContent({
+          id: 'c-imm',
+          display_order: 0,
+          asset_type: 'workout_program',
+          cadence_kind: 'immediate',
+          cadence_payload: {},
+        }),
+        mkContent({
+          id: 'c-rel',
+          display_order: 1,
+          asset_type: 'meal_plan',
+          cadence_kind: 'relative_to_purchase',
+          cadence_payload: { offset_days: 7 },
+        }),
+        mkContent({
+          id: 'c-fix-future',
+          display_order: 2,
+          asset_type: 'pdf',
+          cadence_kind: 'fixed_calendar',
+          cadence_payload: { release_at: futureFixed },
+        }),
+        mkContent({
+          id: 'c-fix-past',
+          display_order: 3,
+          asset_type: 'video',
+          cadence_kind: 'fixed_calendar',
+          cadence_payload: { release_at: pastFixed },
+        }),
+        mkContent({
+          id: 'c-comp',
+          display_order: 4,
+          asset_type: 'auto_message',
+          cadence_kind: 'on_completion',
+          cadence_payload: {},
+        }),
+        mkContent({
+          id: 'c-mile',
+          display_order: 5,
+          asset_type: 'auto_message',
+          cadence_kind: 'on_milestone',
+          cadence_payload: { milestone_key: 'lost_5lb' },
+        }),
         // soft-removed — must be excluded
-        mkContent({ id: 'c-removed', display_order: 6, removed_at: new Date(), cadence_kind: 'immediate', cadence_payload: {} }),
+        mkContent({
+          id: 'c-removed',
+          display_order: 6,
+          removed_at: new Date(),
+          cadence_kind: 'immediate',
+          cadence_payload: {},
+        }),
       ];
       const tx = makeTx({ contents, purchase: basePurchase() });
 
@@ -218,8 +261,7 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       expect(tx._fanouts).toHaveLength(1);
       expect(tx._fanouts[0]).toMatchObject({ state: 'succeeded', entrypoint: 'in_app_hosted' });
 
-      const byContent = (cid: string) =>
-        tx._drops.find((d: any) => d.content_id === cid);
+      const byContent = (cid: string) => tx._drops.find((d: any) => d.content_id === cid);
 
       // Immediate: fire_at = now (set inside the service to ~ test run time),
       // status delivered, materialised_ref set.
@@ -257,7 +299,10 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
 
       // Registry was called only for immediate + past fixed_calendar.
       expect(registry.getCalls()).toHaveLength(2);
-      const calledTypes = registry.getCalls().map((c) => c.assetType).sort();
+      const calledTypes = registry
+        .getCalls()
+        .map((c) => c.assetType)
+        .sort();
       expect(calledTypes).toEqual(['video', 'workout_program']);
 
       // The materialise() call carries the ambient tx, drop id, and
@@ -284,13 +329,11 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
         }),
       ];
       const tx = makeTx({ contents, purchase: basePurchase() });
-      const svc = new PurchaseFanoutService(new StubRegistry(async () => ({ materialisedRef: 'r' })));
-
-      await svc.onPurchaseEntitled(
-        { id: PURCHASE_ID },
-        { entrypoint: 'in_app_hosted' },
-        tx,
+      const svc = new PurchaseFanoutService(
+        new StubRegistry(async () => ({ materialisedRef: 'r' })),
       );
+
+      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'in_app_hosted' }, tx);
 
       const seeded = tx._drops[0];
       expect(seeded).toMatchObject({
@@ -317,7 +360,11 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
     it('replaying the same event leaves the SAME number of drops, immediate drop is materialised exactly once', async () => {
       const contents = [
         mkContent({ id: 'c-imm', cadence_kind: 'immediate' }),
-        mkContent({ id: 'c-rel', cadence_kind: 'relative_to_purchase', cadence_payload: { offset_days: 30 } }),
+        mkContent({
+          id: 'c-rel',
+          cadence_kind: 'relative_to_purchase',
+          cadence_payload: { offset_days: 30 },
+        }),
       ];
       const tx = makeTx({ contents, purchase: basePurchase() });
 
@@ -333,7 +380,11 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       const registry = new StubRegistry(async () => ({ materialisedRef: `ref-${++counter}` }));
       const svc = new PurchaseFanoutService(registry);
 
-      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'in_app_hosted', purchaseTime }, tx);
+      await svc.onPurchaseEntitled(
+        { id: PURCHASE_ID },
+        { entrypoint: 'in_app_hosted', purchaseTime },
+        tx,
+      );
       // First delivery: 2 drops seeded, 1 immediate materialised.
       expect(tx._drops).toHaveLength(2);
       expect(registry.getCalls()).toHaveLength(1);
@@ -341,7 +392,11 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       // Stripe redelivers — same purchase id. Idempotent at the
       // PurchaseFanout @unique level + ScheduledDrop @@unique level
       // + materialised_ref IS NULL guard for immediate.
-      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'in_app_hosted', purchaseTime }, tx);
+      await svc.onPurchaseEntitled(
+        { id: PURCHASE_ID },
+        { entrypoint: 'in_app_hosted', purchaseTime },
+        tx,
+      );
       expect(tx._drops).toHaveLength(2); // no double-seed
       expect(registry.getCalls()).toHaveLength(1); // no second materialise
       expect(tx._fanouts).toHaveLength(1); // single fanout row
@@ -374,7 +429,12 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
     it('does NOT mark a drop as fired when its resolver throws', async () => {
       const contents = [
         mkContent({ id: 'c-ok', cadence_kind: 'immediate', asset_type: 'pdf' }),
-        mkContent({ id: 'c-fail', cadence_kind: 'immediate', asset_type: 'video', display_order: 1 }),
+        mkContent({
+          id: 'c-fail',
+          cadence_kind: 'immediate',
+          asset_type: 'video',
+          display_order: 1,
+        }),
       ];
       const tx = makeTx({ contents, purchase: basePurchase() });
 
@@ -413,11 +473,7 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       };
 
       const svc = new PurchaseFanoutService(registry, hook);
-      await svc.onPurchaseEntitled(
-        { id: PURCHASE_ID },
-        { entrypoint: 'in_app_hosted' },
-        tx,
-      );
+      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'in_app_hosted' }, tx);
 
       // Inside the tx, alerts are NOT yet flushed.
       expect(seenAlerts).toHaveLength(0);
@@ -442,14 +498,14 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       const registry = new StubRegistry(async () => ({ materialisedRef: 'ref' }));
 
       const seenAlerts: any[] = [];
-      const hook = { enqueue(a: any) { seenAlerts.push(a); } };
+      const hook = {
+        enqueue(a: any) {
+          seenAlerts.push(a);
+        },
+      };
 
       const svc = new PurchaseFanoutService(registry, hook);
-      await svc.onPurchaseEntitled(
-        { id: PURCHASE_ID },
-        { entrypoint: 'in_app_hosted' },
-        tx,
-      );
+      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'in_app_hosted' }, tx);
 
       // Simulate outer tx rollback: caller discards the bucket.
       svc.discardPendingAlerts(PURCHASE_ID);
@@ -460,15 +516,134 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
     });
   });
 
+  // PACKAGE-PIECES-KEPT-BE: a client who bought gets every piece, whatever the coach changes later.
+  describe('what a waiting piece waits for is written down at the purchase', () => {
+    /** Buys a package of these pieces; answers with the client's rows by piece. */
+    const buy = async (
+      contents: Row[],
+      registry = new StubRegistry(async () => ({ materialisedRef: 'ref' })),
+    ) => {
+      const tx = makeTx({ contents, purchase: basePurchase() });
+      await new PurchaseFanoutService(registry).onPurchaseEntitled(
+        { id: PURCHASE_ID },
+        { entrypoint: 'in_app_hosted' },
+        tx,
+      );
+      return (id: string): Row => tx._drops.find((d: Row) => d.content_id === id);
+    };
+    const waiting = (id: string, display_order: number, cadence_payload: Row = {}) =>
+      mkContent({ id, display_order, cadence_kind: 'on_completion', cadence_payload });
+    const now = (id: string, display_order: number) => mkContent({ id, display_order });
+
+    it("the client's row names the piece before it, and the coach's own row stays {}", async () => {
+      const contents = [now('A', 0), waiting('B', 1), waiting('M', 2)];
+      const row = await buy(contents);
+      expect(row('B').cadence_payload).toEqual({ depends_on_content_id: 'A' });
+      expect(row('M').cadence_payload).toEqual({ depends_on_content_id: 'B' });
+      expect(contents.map((c) => c.cadence_payload)).toEqual([{}, {}, {}]);
+    });
+
+    it('a gap in the places: still the nearest piece before it', async () => {
+      const row = await buy([now('A', 0), now('B', 3), waiting('M', 9), now('Z', 12)]);
+      expect(row('M').cadence_payload).toEqual({ depends_on_content_id: 'B' });
+    });
+
+    it('two pieces on one place: one of the two before it, never itself, its twin or a later one', async () => {
+      const row = await buy([
+        now('A', 0),
+        now('P', 1),
+        now('Q', 1),
+        waiting('W', 2),
+        waiting('W2', 2),
+        now('Z', 3),
+      ]);
+      expect(['P', 'Q']).toContain(row('W').cadence_payload.depends_on_content_id);
+      expect(['P', 'Q']).toContain(row('W2').cadence_payload.depends_on_content_id);
+    });
+
+    it('pin: a piece the coach named itself is kept', async () => {
+      const row = await buy([
+        now('A', 0),
+        now('B', 1),
+        waiting('M', 2, { depends_on_content_id: 'A' }),
+      ]);
+      expect(row('M').cadence_payload).toEqual({ depends_on_content_id: 'A' });
+    });
+
+    it('pin: the first piece of the package has nothing before it and stays {}', async () => {
+      const row = await buy([waiting('A', 0), now('B', 1)]);
+      expect(row('A').cadence_payload).toEqual({});
+    });
+
+    it('pin: the other four kinds keep their payload exactly', async () => {
+      const kinds: Array<[string, Row]> = [
+        ['immediate', {}],
+        ['relative_to_purchase', { offset_days: 40_000 }],
+        ['fixed_calendar', { release_at: '2099-01-01T09:00:00.000Z' }],
+        ['on_milestone', { milestone_key: 'build_week_complete' }],
+      ];
+      const row = await buy([
+        now('A', 0),
+        ...kinds.map(([cadence_kind, cadence_payload], i) =>
+          mkContent({ id: cadence_kind, display_order: i + 1, cadence_kind, cadence_payload }),
+        ),
+      ]);
+      for (const [kind, payload] of kinds) expect(row(kind).cadence_payload).toEqual(payload);
+    });
+  });
+
+  describe('a day plan the coach archived does not undo the purchase', () => {
+    const between = () => [
+      mkContent({ id: 'W', display_order: 0, asset_type: 'workout_plan' }),
+      mkContent({ id: 'D', display_order: 1, asset_type: 'meal_plan' }),
+      mkContent({ id: 'M', display_order: 2, asset_type: 'auto_message' }),
+    ];
+    const failing = (err: Error) =>
+      new StubRegistry(async (type) => {
+        if (type === 'meal_plan') throw err;
+        return { materialisedRef: `ref-${type}` };
+      });
+
+    it('both others are sent, the plan stays due for the dispatcher, and the client hears nothing of it', async () => {
+      const tx = makeTx({ contents: between(), purchase: basePurchase() });
+      const told: string[] = [];
+      const svc = new PurchaseFanoutService(failing(new MealPlanNotFoundError('D')), {
+        enqueue: (alert) => void told.push(alert.assetType),
+      });
+      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'in_app_hosted' }, tx);
+      svc.flushAlerts(PURCHASE_ID);
+
+      const status = Object.fromEntries(tx._drops.map((d: Row) => [d.content_id, d.status]));
+      expect(status).toEqual({ W: 'fired', D: 'pending', M: 'fired' });
+      const plan = tx._drops.find((d: Row) => d.content_id === 'D');
+      expect(plan.fire_at.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(plan.materialised_ref).toBeNull();
+      expect(tx._fanouts[0].state).toBe('succeeded');
+      expect(told).toEqual(['workout_plan', 'auto_message']);
+    });
+
+    it.each([
+      ['a plain error', new Error('connection reset')],
+      ["a coach outside the client's scope", new SubCoachOutOfScopeError(COACH_ID, CLIENT_ID)],
+      ['a file that is gone', new MediaAssetNotFoundError('file-1')],
+    ])('pin: %s still undoes the whole purchase', async (_name, err) => {
+      const tx = makeTx({ contents: between(), purchase: basePurchase() });
+      await expect(
+        new PurchaseFanoutService(failing(err)).onPurchaseEntitled(
+          { id: PURCHASE_ID },
+          { entrypoint: 'in_app_hosted' },
+          tx,
+        ),
+      ).rejects.toBe(err);
+      expect(tx._fanouts[0].state).toBe('pending');
+    });
+  });
+
   describe('edge cases', () => {
     it('empty package (no content rows) seeds nothing and marks fanout succeeded via legacy path', async () => {
       const tx = makeTx({ contents: [], purchase: basePurchase() });
       const svc = new PurchaseFanoutService();
-      await svc.onPurchaseEntitled(
-        { id: PURCHASE_ID },
-        { entrypoint: 'storefront_guest' },
-        tx,
-      );
+      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'storefront_guest' }, tx);
 
       expect(tx._drops).toHaveLength(0);
       expect(tx._fanouts).toHaveLength(1);
@@ -487,11 +662,7 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
         new StubRegistry(async () => ({ materialisedRef: 'r' })),
       );
 
-      await svc.onPurchaseEntitled(
-        { id: PURCHASE_ID },
-        { entrypoint: 'in_app_hosted' },
-        tx,
-      );
+      await svc.onPurchaseEntitled({ id: PURCHASE_ID }, { entrypoint: 'in_app_hosted' }, tx);
       expect(tx._drops).toHaveLength(1);
       expect(tx._drops[0].fire_at).toBeNull();
       expect(tx._drops[0].status).toBe('pending');
