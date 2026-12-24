@@ -18,6 +18,13 @@ import { PTM_WINDOWS, type PtmFactor, type PtmScoreResult, type PtmSignalTypeT }
  * contributions, so a client with strong protective signals reads as
  * "likely to renew" even if their risk is non-zero.
  *
+ * A "no X in the last N days" factor fires only when N days have passed
+ * since the last X AND since the client's start with this coach
+ * (coach_joined_at, else created_at), so a new client, or one who changed
+ * coach, is never scored for things there was no time to do. The finance
+ * factor counts only for a client who used the finance app before its
+ * 7-day window began.
+ *
  * Doctrine:
  *   * No PrismaPromise.$transaction here — reads only. The recompute
  *     orchestrator is the sole writer (PtmPrediction is APPEND-ONLY).
@@ -69,6 +76,10 @@ export class PtmHeuristicService {
   async score(userId: string): Promise<PtmScoreResult> {
     const now = new Date();
     const factors: PtmFactor[] = [];
+    const daysSinceStart = await this.daysSinceStart(userId, now);
+    // "No X in the last N days": N days since the last X and since the start.
+    const isGap = (daysSinceLast: number, days: number): boolean =>
+      Math.min(daysSinceLast, daysSinceStart) >= days;
 
     // ---- HIGH RISK ----
     const checkinMissCount = await this.signalCountInWindow(
@@ -87,7 +98,7 @@ export class PtmHeuristicService {
     }
 
     const appOpenAge = await this.latestSignalAge(userId, 'app_open', now);
-    if (appOpenAge >= PTM_WINDOWS.APP_OPEN_GAP_DAYS) {
+    if (isGap(appOpenAge, PTM_WINDOWS.APP_OPEN_GAP_DAYS)) {
       factors.push({
         key: 'app_open_gap_7d',
         label: 'No app open in last 7 days',
@@ -97,7 +108,7 @@ export class PtmHeuristicService {
     }
 
     const coachNoteAge = await this.latestSignalAge(userId, 'coach_note_received', now);
-    if (coachNoteAge >= PTM_WINDOWS.COACH_NOTE_GAP_DAYS) {
+    if (isGap(coachNoteAge, PTM_WINDOWS.COACH_NOTE_GAP_DAYS)) {
       factors.push({
         key: 'coach_note_gap_10d',
         label: 'No coach note received in last 10 days',
@@ -107,7 +118,7 @@ export class PtmHeuristicService {
     }
 
     const weightAge = await this.latestSignalAge(userId, 'weight_logged', now);
-    if (weightAge >= PTM_WINDOWS.WEIGHT_SKIP_DAYS) {
+    if (isGap(weightAge, PTM_WINDOWS.WEIGHT_SKIP_DAYS)) {
       factors.push({
         key: 'weight_skip_14d',
         label: 'No weight logged in last 14 days',
@@ -148,7 +159,7 @@ export class PtmHeuristicService {
     }
 
     const workoutAge = await this.latestSignalAge(userId, 'workout_logged', now);
-    if (workoutAge >= PTM_WINDOWS.WORKOUT_SKIP_DAYS) {
+    if (isGap(workoutAge, PTM_WINDOWS.WORKOUT_SKIP_DAYS)) {
       factors.push({
         key: 'workout_skip_10d',
         label: 'No workout logged in last 10 days',
@@ -158,7 +169,7 @@ export class PtmHeuristicService {
     }
 
     const mealAge = await this.latestSignalAge(userId, 'meal_logged', now);
-    if (mealAge >= PTM_WINDOWS.MEAL_SKIP_DAYS) {
+    if (isGap(mealAge, PTM_WINDOWS.MEAL_SKIP_DAYS)) {
       factors.push({
         key: 'meal_skip_7d',
         label: 'No meal logged in last 7 days',
@@ -168,7 +179,8 @@ export class PtmHeuristicService {
     }
 
     // Finance EOD: count observed in last 7 days, expected = 7 days.
-    // Below 0.3 ratio => 5+ misses => factor fires.
+    // Below 0.3 ratio => 5+ misses => factor fires, but only for a client who
+    // used the finance app before those 7 days: anybody else missed nothing.
     const financeEodObserved = await this.signalCountInWindow(
       userId,
       'finance_eod',
@@ -176,7 +188,10 @@ export class PtmHeuristicService {
       now,
     );
     const financeEodRatio = financeEodObserved / FINANCE_EOD_WINDOW_DAYS;
-    if (financeEodRatio < FINANCE_EOD_RATIO_THRESHOLD) {
+    if (
+      financeEodRatio < FINANCE_EOD_RATIO_THRESHOLD &&
+      (await this.hasSignalBefore(userId, 'finance_eod', FINANCE_EOD_WINDOW_DAYS, now))
+    ) {
       factors.push({
         key: 'finance_eod_skip_5plus',
         label: '5+ finance EOD misses in last 7 days',
@@ -293,9 +308,36 @@ export class PtmHeuristicService {
     });
   }
 
+  private async hasSignalBefore(
+    userId: string,
+    signalType: PtmSignalTypeT,
+    sinceDays: number,
+    now: Date,
+  ): Promise<boolean> {
+    const since = new Date(now.getTime() - sinceDays * DAY_MS);
+    const row = await this.prisma.clientSignal.findFirst({
+      where: { user_id: userId, signal_type: signalType, recorded_at: { lt: since } },
+      select: { id: true },
+    });
+    return row != null;
+  }
+
+  // Days since the client joined this coach (coach_joined_at, set by the
+  // database on every attach or move), else since the account was made.
+  // +Infinity with no user row or no date: the last signal then decides alone.
+  private async daysSinceStart(userId: string, now: Date): Promise<number> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { created_at: true, coach_joined_at: true },
+    });
+    const start = user?.coach_joined_at ?? user?.created_at;
+    if (!start) return Number.POSITIVE_INFINITY;
+    return (now.getTime() - start.getTime()) / DAY_MS;
+  }
+
   // Days since the most recent signal of this type, or +Infinity if
-  // none. Callers compare against a window threshold (e.g. >= 14 means
-  // "no signal in last 14 days").
+  // none. Callers compare it with isGap (e.g. 14 means "no signal in last
+  // 14 days").
   private async latestSignalAge(
     userId: string,
     signalType: PtmSignalTypeT,

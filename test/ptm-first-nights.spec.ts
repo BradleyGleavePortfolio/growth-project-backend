@@ -267,6 +267,7 @@ describe('FIRST-NIGHT-ALERT-BE: what coach Kim hears in the night', () => {
   });
 
   it('forty-five clients join in one week: only the two who go quiet are named, on their day 14', async () => {
+    // Everybody opens the app on the day of joining and begins the day after.
     const quiet = new Map([
       [3, 'Fay'],
       [12, 'Gus'],
@@ -276,7 +277,10 @@ describe('FIRST-NIGHT-ALERT-BE: what coach Kim hears in the night', () => {
       const name = quiet.get(i);
       return name
         ? client(name, joined, openedOnce(joined))
-        : client(`Client${i}`, joined, busy(joined, joined + 40 * DAY));
+        : client(`Client${i}`, joined, [
+            ...openedOnce(joined),
+            ...busy(joined + DAY, joined + 40 * DAY),
+          ]);
     });
     const kim = server(clients);
     const told: string[] = [];

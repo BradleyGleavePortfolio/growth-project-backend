@@ -34,24 +34,39 @@ Each factor either fires or does not. When it fires, its `contribution`
 is added to the running `riskScore` (positive = adds risk, negative =
 protective). The final `riskScore` is clamped to `[0.0, 1.0]`.
 
+### A gap counts only once there was time for it
+
+The client's **start** is the day the client joined the current coach
+(`User.coach_joined_at`, set by the database on every attach or move), or
+the day the account was made (`User.created_at`) when that is not set. A
+"no X in the last N days" factor fires only when N days have passed since
+the last X **and** since the start. So a new client has no gaps in the
+first week, and a client who moved is not reported to the new coach for
+days before the move.
+
+A client who opens the app on day one and then does nothing: 0.00 up to
+day 7, 0.33 from day 7 (amber), 0.58 from day 10 (amber), 0.73 from day 14
+(red, one alert to the coach). Without a user row, or a row without dates,
+the last signal decides alone.
+
 ### High-risk factors (each +0.15 to +0.25)
 
-| Key                     | Window  | Contribution | Condition                                      |
-| ----------------------- | ------- | ------------ | ---------------------------------------------- |
-| `checkin_miss_3plus`    | 14 days | +0.20        | 3 or more `checkin_miss` signals in the window |
-| `app_open_gap_7d`       | 7 days  | +0.25        | No `app_open` signal in the window             |
-| `coach_note_gap_10d`    | 10 days | +0.15        | No `coach_note_received` signal in the window  |
-| `weight_skip_14d`       | 14 days | +0.15        | No `weight_logged` signal in the window        |
-| `streak_dropped_recent` | 7 days  | +0.20        | A `streak_dropped` signal exists in the window |
+| Key                     | Window  | Contribution | Condition                                                                  |
+| ----------------------- | ------- | ------------ | -------------------------------------------------------------------------- |
+| `checkin_miss_3plus`    | 14 days | +0.20        | 3 or more `checkin_miss` signals in the window                             |
+| `app_open_gap_7d`       | 7 days  | +0.25        | No `app_open` signal in the window, and 7 days since the start             |
+| `coach_note_gap_10d`    | 10 days | +0.15        | No `coach_note_received` signal in the window, and 10 days since the start |
+| `weight_skip_14d`       | 14 days | +0.15        | No `weight_logged` signal in the window, and 14 days since the start       |
+| `streak_dropped_recent` | 7 days  | +0.20        | A `streak_dropped` signal exists in the window                             |
 
 ### Medium-risk factors (each +0.08 to +0.12)
 
-| Key                      | Window  | Contribution | Condition                                              |
-| ------------------------ | ------- | ------------ | ------------------------------------------------------ |
-| `consistency_low_recent` | 30 days | +0.10        | A `consistency_low` signal exists in the window        |
-| `workout_skip_10d`       | 10 days | +0.10        | No `workout_logged` signal in the window               |
-| `meal_skip_7d`           | 7 days  | +0.08        | No `meal_logged` signal in the window                  |
-| `finance_eod_skip_5plus` | 7 days  | +0.12        | `finance_eod` count < 0.3 of expected (i.e. 5+ misses) |
+| Key                      | Window  | Contribution | Condition                                                                                                            |
+| ------------------------ | ------- | ------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `consistency_low_recent` | 30 days | +0.10        | A `consistency_low` signal exists in the window                                                                      |
+| `workout_skip_10d`       | 10 days | +0.10        | No `workout_logged` signal in the window, and 10 days since the start                                                |
+| `meal_skip_7d`           | 7 days  | +0.08        | No `meal_logged` signal in the window, and 7 days since the start                                                    |
+| `finance_eod_skip_5plus` | 7 days  | +0.12        | `finance_eod` count < 0.3 of expected (i.e. 5+ misses), and at least one `finance_eod` signal from before the window |
 
 ### Protective factors (each -0.10 to -0.15)
 
@@ -92,13 +107,18 @@ interface PtmFactor {
 Reading rules:
 
 - **Only firing factors are included.** An empty `factors[]` means no
-  rule matched — typically a brand-new client with no recent signals.
+  rule matched — a client who is up to date, or a new one who had no time
+  yet to miss anything.
 - **Sign of `contribution`** tells you whether the factor pushed risk
   up (positive) or down (negative, protective).
 - **`observed`** is a hint for the operator. For "no X in last N days"
   factors it carries the days since the last signal of that type
-  (or absent if the user never had one). For "count of X" factors it
-  carries the count.
+  (or absent if the user never had one); after a move that can be more
+  days than the client has been with this coach. For "count of X" factors
+  it carries the count.
+- **The finance factor is only for users of the finance app.** A client who
+  never sent a `finance_eod` signal, or began less than 7 days ago, does
+  not have it.
 - **`riskScore` is the clamped sum**, not the raw sum. If you tally the
   visible contributions and they exceed 1.0, the displayed score is
   capped at 1.0.
