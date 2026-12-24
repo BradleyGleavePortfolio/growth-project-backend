@@ -48,7 +48,7 @@ export class ConnectOnboardingReturnController {
       .send(
         landingHtml(
           CONNECT_APP_RETURN_URL,
-          'Back to TGP Fitness',
+          'Back to The Growth Project',
           'Your Stripe details are saved. Open the app to see your payout status.',
         ),
       );
@@ -64,7 +64,7 @@ export class ConnectOnboardingReturnController {
       .type('html')
       .send(
         landingHtml(
-          CONNECT_APP_REFRESH_URL,
+          CONNECT_APP_RETURN_URL,
           'This Stripe link has expired',
           'Open the app and tap Continue with Stripe to get a fresh link. Your progress is kept.',
         ),

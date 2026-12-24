@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -22,6 +23,7 @@ import { CoachGuard } from '../auth/coach.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateMessageDto,
+  CreateTimeOfferDto,
   EditMessageDto,
   InboxPinDto,
   InboxQueryDto,
@@ -35,6 +37,7 @@ import { CONVERSATION_CLOSED_HEADER } from './block-pair';
 import { MessageActionsService } from './message-actions.service';
 import { MessagingInboxService } from './messaging-inbox.service';
 import { MessagingCoreV2Guard } from './messaging-core.feature';
+import { messagingError, MESSAGING_ERRORS } from './messaging-errors';
 import { resolveIdempotencyKey } from './messaging-idempotency';
 import { THROTTLER_NAMES } from '../throttler/throttler.config';
 
@@ -87,6 +90,23 @@ export class CoachMessagingController {
       ...(key ? { client_message_id: key } : {}),
       ...(body.reply_to_id ? { reply_to_id: body.reply_to_id } : {}),
     });
+  }
+
+  // OFFER-TIMES-BE: up to three open times of the caller's own calendar as one
+  // message. The key is needed: a phone that lost the answer asks again with it.
+  @Throttle({ [THROTTLER_NAMES.COACH_MESSAGES]: { ttl: 60_000, limit: 30 } })
+  @Post('clients/:client_id/time-offers')
+  async sendTimeOffer(
+    @Request() req: AuthedRequest,
+    @Param('client_id') clientId: string,
+    @Body() body: CreateTimeOfferDto,
+    @Headers('idempotency-key') idemHeader?: string,
+  ) {
+    const key = resolveIdempotencyKey(idemHeader, body.client_message_id);
+    if (!key) {
+      throw messagingError(HttpStatus.BAD_REQUEST, MESSAGING_ERRORS.IDEMPOTENCY_KEY_INVALID);
+    }
+    return this.messaging.sendTimeOffer(req.user, clientId, { ...body, client_message_id: key });
   }
 
   // Phase 6C — pre-signed upload URL for voice attachments. Tighter throttle

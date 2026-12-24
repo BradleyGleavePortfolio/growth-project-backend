@@ -363,7 +363,7 @@ function baseDocument(p: PageContent): string {
   <h1>${headline}</h1>
   <p>${body}</p>${codeBlock}
   ${cta}${linksBlock}
-  <footer>The Growth Project · ${policyFooterLinks()}</footer>
+  <footer>TGP Fitness · ${policyFooterLinks()}</footer>
 </main>${p.script ? `\n<script>\n${p.script}\n</script>` : ''}
 </body>
 </html>`;

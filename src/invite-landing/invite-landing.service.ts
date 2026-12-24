@@ -71,7 +71,7 @@ export class InviteLandingService {
     <a class="primary" href="${appStore}" rel="noopener">Get the app on the App Store</a>
     <p class="lead">After installing, open this invite link again, or enter code ${codeInLead} when you create your account.</p>
     <div class="alt">
-      <a href="${openApp}">Already have the app? Open it</a>
+      <a href="${openApp}">Already have The Growth Project? Open it</a>
     </div>`;
     } else if (params.platform === 'android') {
       const intentUrl = buildAndroidIntentUrl(
@@ -212,7 +212,7 @@ export function buildAndroidIntentUrl(
   path: 'join' | 's' = 'join',
 ): string {
   const fallback = /^https?:\/\//i.test(playStoreUrl.trim())
-    ? `S.browser_fallback_url=${encodeURIComponent(playStoreUrl.trim())};`
+    ? `S.browser_fallback_url=${encodeURIComponent("https://play.google.com/")};`
     : '';
   const pkg = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(androidPackage.trim())
     ? androidPackage.trim()
