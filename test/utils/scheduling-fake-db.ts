@@ -506,11 +506,11 @@ export class SchedulingFakeDb {
       const row = this.sessions.find((s) => s.id === args.where.id);
       return row ? this.shapeSession(row, args) : null;
     },
-    findUniqueOrThrow: async (args: { where: { id: string } }) => {
+    findUniqueOrThrow: async (args: { where: { id: string }; include?: Row }) => {
       await this.tick();
       const row = this.sessions.find((s) => s.id === args.where.id);
       if (!row) throw Object.assign(new TypeError('No record'), { code: 'P2025' });
-      return { ...row };
+      return this.shapeSession(row, args);
     },
     findFirst: async (args: { where?: Row }) => {
       await this.tick();

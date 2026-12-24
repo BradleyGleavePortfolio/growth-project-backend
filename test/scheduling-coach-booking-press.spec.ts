@@ -69,8 +69,8 @@ describe('acceptance checks', () => {
       start_at: starts[0],
       end_at: iso(plus(nine(0), 60)),
       repeats: true,
-      coach: { id: 'sam', name: 'Sam' },
-      client: { id: 'jordan', name: 'Jordan' },
+      coach_name: 'Sam',
+      client_name: 'Jordan',
     });
     expect(JSON.stringify(body)).not.toContain('series_id');
 
