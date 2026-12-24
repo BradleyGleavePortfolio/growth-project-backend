@@ -43,6 +43,11 @@ export const MESSAGING_ERRORS = {
     code: 'messaging.not_editable',
     message: 'A voice note without text cannot be edited. Delete it and record a new one instead.',
   },
+  // OFFER-TIMES-BE: the same code; an offer's line and its card say one thing.
+  OFFER_NOT_EDITABLE: {
+    code: 'messaging.not_editable',
+    message: 'An offer of times cannot be edited. Delete it and send new times.',
+  },
   EDIT_EMPTY: {
     code: 'messaging.edit_empty',
     message:

@@ -9,6 +9,8 @@ import { AiModule } from '../ai/ai.module';
 // blocked senders out of list/unread responses and to suppress push fanout
 // when either party has blocked the other.
 import { MessagesSafetyModule } from '../messages-safety/messages-safety.module';
+// OFFER-TIMES-BE: the calendar checks offers. It never imports this module.
+import { SchedulingModule } from '../scheduling/scheduling.module';
 import { ClientMessagingController } from './client-messaging.controller';
 import { CoachMessagingController } from './coach-messaging.controller';
 import { MessagingService } from './messaging.service';
@@ -32,7 +34,7 @@ import { VoiceUploadProvider } from '../community/voice/voice-upload.provider';
 // ClientAIContextService.invalidateForUser when a coach message is sent
 // (M2 — bust the client's AI context cache).
 @Module({
-  imports: [NotificationsModule, AuditModule, AiModule, MessagesSafetyModule],
+  imports: [NotificationsModule, AuditModule, AiModule, MessagesSafetyModule, SchedulingModule],
   controllers: [CoachMessagingController, ClientMessagingController],
   providers: [
     MessagingService,
