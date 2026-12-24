@@ -38,7 +38,6 @@ export async function reportPaidNoAccount(
       extra: {
         web_checkout_id: webCheckoutId,
         stopped_at: STOPPED_AT.get(lastError.split(':')[0]) ?? 'unknown',
-        runbook: MONEY_ALERTS_RUNBOOK,
       },
     });
   } catch (err) {
