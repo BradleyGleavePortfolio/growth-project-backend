@@ -26,11 +26,6 @@ export async function reportPaidNoAccount(
   lastError: string,
 ): Promise<void> {
   try {
-    const claimed = await prisma.dripResolverMarker.createMany({
-      data: [{ purpose: PAID_NO_ACCOUNT_MARKER, purchase_id: webCheckoutId, content_id: '-' }],
-      skipDuplicates: true,
-    });
-    if (claimed.count === 0) return;
     Sentry.captureMessage('web payment without an account', {
       level: 'error',
       fingerprint: ['web-paid-no-account', webCheckoutId],
@@ -41,6 +36,11 @@ export async function reportPaidNoAccount(
         runbook: MONEY_ALERTS_RUNBOOK,
       },
     });
+    const claimed = await prisma.dripResolverMarker.createMany({
+      data: [{ purpose: PAID_NO_ACCOUNT_MARKER, purchase_id: webCheckoutId, content_id: '-' }],
+      skipDuplicates: true,
+    });
+    if (claimed.count === 0) return;
   } catch (err) {
     logger.error(
       `${PAID_NO_ACCOUNT_CODE} alert not sent web_checkout=${webCheckoutId} reason=${errorLabel(err)}`,

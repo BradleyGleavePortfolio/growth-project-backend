@@ -8,7 +8,7 @@ trial with the same coach. What to do is at the end of [stripe-setup.md](../stri
 alerts". They arrive without the sale's id: ask engineering for it, with the code and the time of the alert. The server
 log has it.
 
-**Three of the six come only from older sales,** so you may never see them: `REFUND_TRANSFER_REVERSAL_REVIEW`,
+**Three of the five come only from older sales,** so you may never see them: `REFUND_TRANSFER_REVERSAL_REVIEW`,
 `DISPUTE_TRANSFER_REVERSAL_STUCK` and `TRANSFER_REVERSAL_UNATTRIBUTED`.
 
 ## Read the issue
