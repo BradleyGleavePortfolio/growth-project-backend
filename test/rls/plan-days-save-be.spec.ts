@@ -583,6 +583,20 @@ function put(day: any, { exercises, note }: any) {
       expect(await read(y.A, y.id)).toBeUndefined();
     });
 
+    it('a client who moves to another coach while a save waits for the day: that save is refused', async () => {
+      const [A, id] = await one();
+      const { version } = await read(A, id);
+      let saved: Promise<any> | undefined;
+      const wait = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "ClientWorkoutAssignment" WHERE "id" = ${id} FOR UPDATE`;
+        saved = save(A, id, { version, note: 'x' });
+        const held = await waited();
+        await moveTo(O, A);
+        return held;
+      });
+      expect([wait, (await saved).status, (await audited(A)).length]).toEqual([true, 403, 0]);
+    });
+
     const others: Record<string, (b: WorkoutBuilderService, A: string, id: string) => any> = {
       finish: (b, A, id) => b.completeAssignment(A, id, stub({ idempotency_key: 'k' })),
       skip: (b, A, id) => b.updateAssignment(A, id, { skip: true }),
