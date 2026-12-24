@@ -1,6 +1,6 @@
 # Money alerts: what to do
 
-This page covers six alerts about money that need a person. Each arrives as a Sentry issue, one issue per case. The
+This page covers five alerts about money that need a person. Each arrives as a Sentry issue, one issue per case. The
 server never refunds a client by itself.
 
 **Two more are on another page.** `TRIAL_CONFLICT_CANCEL_FAILING` and `TRIAL_CONFLICT_SUPERSEDED` are about a second free
