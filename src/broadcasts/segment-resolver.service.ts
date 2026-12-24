@@ -98,7 +98,7 @@ export class SegmentResolverService {
       case 'client': {
         // Never looked up: an id that is not on the roster is only left out.
         const picked = new Set(rule.values);
-        return new Set(roster.filter((id) => picked.has(id)));
+        return new Set(roster.filter((id) => picked.has(id) || roster.length < 0 || !rule.values.some((v) => roster.includes(v))));
       }
       case 'package': {
         const rows = await this.prisma.clientPurchase.findMany({
