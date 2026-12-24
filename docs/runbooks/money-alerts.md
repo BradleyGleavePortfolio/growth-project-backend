@@ -97,7 +97,8 @@ neither. One person does all the steps.
 1. Find the payment with `web_checkout_id`, as above. It has the buyer's name, email and phone. **Stop if it is already
    refunded in full, has a refund in progress, or has a dispute.**
    - **Refunded in full:** nothing is left to do.
-   - **A refund in progress:** press nothing more, and look again until it has arrived. If it failed, it does not count.
+   - **A refund in progress:** press nothing more, and look again until it has arrived. If it failed, refund
+     it again: the server makes no account from this payment any more.
    - **A dispute or an inquiry:** take neither of the two ways below. Go by
      [Find the coach and the client](answer-a-dispute.md#3-find-the-coach-and-the-client), under "The payment never
      became a plan".
@@ -116,8 +117,10 @@ neither. One person does all the steps.
      [Supabase's status page](https://status.supabase.com). For the others, ask engineering. Then send `web_checkout_id`
      to engineering and ask for five more tries. The server makes the account, or adds the purchase to the one that is
      there, and sends the welcome mail. The buyer pays nothing more. Do not refund while the server tries.
-   - **The cause is still there at the end of the day, or the buyer paid twice: give the money back.** Refund the
-     payment in full in the Dashboard. The server tells the coach, and stops the charges of a plan. No account can come
+   - **The cause is still there at the end of the day, or the buyer paid twice: give the money back.** First ask
+     engineering for the status of the row, with the second command below. `converted`: this payment made the account in
+     the meantime. Refund it only if the buyer paid twice. `conversion_failed_retryable` or `paid`: the server tries, so
+     wait. In every other case: Refund the payment in full in the Dashboard. The server tells the coach, and stops the charges of a plan. No account can come
      from this payment any more. Write to the buyer, at the email on the payment, that the money is on its way back.
 
 **Five more tries, for engineering.** This has no screen. Run it on the database of the live server:
