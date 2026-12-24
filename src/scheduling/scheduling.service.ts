@@ -372,6 +372,7 @@ export class SchedulingService {
   /** S-SCHED-2 (T4): weekly hours are readable by the coach, owner, and that coach's assigned clients only. */
   async getAvailability(actor: ActorContext, coachId: string) {
     await this.access.assertCanBrowseCoach(actor, coachId);
+    if (await this.access.inBlockWithCoach(actor, coachId)) return [];
     return this.readAvailability(coachId);
   }
 
@@ -651,7 +652,11 @@ export class SchedulingService {
       session_type_id?: string | null;
     },
   ): Promise<OpenSlotsPayload> {
-    return this.openSlots.getOpenSlots(actor, coachId, args);
+    const payload = await this.openSlots.getOpenSlots(actor, coachId, args);
+    // A new object: the payload may be the stored list that every client of this coach reads.
+    return (await this.access.inBlockWithCoach(actor, coachId))
+      ? { ...payload, slots: [] }
+      : payload;
   }
 
   // ---------------------------------------------------------------
