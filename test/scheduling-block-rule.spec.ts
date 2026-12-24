@@ -21,6 +21,7 @@ import { SchedulingService } from '../src/scheduling/scheduling.service';
 import type { ActorContext } from '../src/scheduling/scheduling.types';
 import { QUEUED } from './utils/booking-push-fake';
 import { SchedulingFakeDb, asPrisma } from './utils/scheduling-fake-db';
+import * as Offers from './utils/time-offer-world';
 
 // Monday 2026-10-05, 08:00 in Los Angeles. Hours are 9 to 17 every day.
 const NOW = new Date('2026-10-05T15:00:00.000Z');
@@ -266,6 +267,29 @@ describe('a client in a block with the coach', () => {
     expect((await times(w, ANA)).slots).toHaveLength(16);
     await expect(ask(w, ANA, local(13, '10:00'))).resolves.toMatchObject({ status: 'scheduled' });
   });
+
+  it.each(WAYS)(
+    'an offered time, %s: the offer refuses first, also the tap that booked before the block',
+    async (_way, row) => {
+      const { HEAD, TUE_10, THU_18Z } = Offers;
+      const w = Offers.offerWorld();
+      const used = await w.send([TUE_10]);
+      await w.book(used, TUE_10);
+      const open = await w.send([THU_18Z]);
+      const before = structuredClone(w.db.sessions);
+      const ids: Record<string, string> = { kim: HEAD, ana: Offers.ANA };
+      w.db.blocks = [block(ids[row.blocker_id], ids[row.blocked_id])];
+      const gone = { status: 409, code: 'OFFER_UNAVAILABLE' };
+      expect(await refusal(w.book(used, TUE_10))).toMatchObject(gone);
+      expect(await refusal(w.book(open, THU_18Z))).toMatchObject(gone);
+      // The same time without the offer reads the one answer of the calendar.
+      const plain = { offer_message_id: undefined };
+      expect(await refusal(w.book(open, THU_18Z, plain))).toEqual(REFUSED);
+      expect(w.db.sessions).toEqual(before);
+      w.db.blocks = [];
+      await expect(w.book(open, THU_18Z)).resolves.toMatchObject({ status: 'scheduled' });
+    },
+  );
 });
 
 describe('what a block does not change', () => {
