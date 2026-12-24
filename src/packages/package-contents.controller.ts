@@ -158,7 +158,7 @@ export class CoachPackageContentsController {
   // 400 (the global ValidationPipe would otherwise strip unknown keys).
 
   // GET .../:contentId/push/preview?audience=&mode= — pure read, confirm
-  // modal buyer count (#10). Returns { count, audience, already_delivered }.
+  // modal buyer count (#10). Returns { count, audience, already_delivered, already_on_program }.
   @Roles('coach', 'owner')
   @Get(':contentId/push/preview')
   async pushPreview(
@@ -184,6 +184,7 @@ export class CoachPackageContentsController {
       count: res.count,
       audience: parsed.data.audience,
       already_delivered: res.already_delivered,
+      already_on_program: res.already_on_program,
     };
   }
 
@@ -191,7 +192,7 @@ export class CoachPackageContentsController {
   // UUID Idempotency-Key header (#8, R19): this is a mutation that can mint a
   // fresh delivery, so the key is enforced (validated + deduped) here and in
   // PackagePushService.claimAndRun. A missing/invalid key is a 400. Returns
-  // { scheduled, skipped, fire_at, audience, notify }.
+  // { scheduled, skipped, already_on_program, fire_at, audience, notify }.
   @Roles('coach', 'owner')
   @Post(':contentId/push')
   async pushToExisting(
@@ -235,6 +236,7 @@ export class CoachPackageContentsController {
     return {
       scheduled: res.scheduled,
       skipped: res.skipped,
+      already_on_program: res.already_on_program,
       fire_at: parsed.data.fire_at,
       audience: parsed.data.audience,
       notify: parsed.data.notify,

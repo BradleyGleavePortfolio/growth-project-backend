@@ -70,6 +70,7 @@ function makeWorld() {
         ...Object.assign(profiles[where.user_id], data),
       })),
     },
+    teamProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
     coachOnboardingProgress: {
       findUnique: jest.fn(async ({ where }: any) => pick(progress[where.coach_id])),
       upsert: jest.fn(async ({ where, create, update }: any) => {
@@ -198,11 +199,12 @@ describe('CoachConsultationService', () => {
     });
     expect(w.progress.c1.completed_at).toBeInstanceOf(Date);
     expect(w.progress.c1.consultation_completed_at).toBeInstanceOf(Date);
-    // Only these three writes happen: no Stripe, package or invite call exists on this path.
+    // Only these four writes happen: no Stripe, package or invite call exists on this path.
     expect(Object.keys(w.prisma).sort()).toEqual([
       '$transaction',
       'coachOnboardingProgress',
       'coachProfile',
+      'teamProfile',
       'user',
     ]);
     expect(w.analytics.capture).toHaveBeenCalledWith(
