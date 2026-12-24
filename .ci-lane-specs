@@ -1,0 +1,13 @@
+test/invite-get-paid-be.spec.ts
+test/help-pages.spec.ts
+test/help-pages.geometry.spec.ts
+test/public-pages.spec.ts
+test/invite-codes.controller.spec.ts
+test/a7-invite-guess-limit.spec.ts
+test/coach-code-tools.controller.spec.ts
+test/coach-code-tools.service.spec.ts
+test/invite-codes.service.spec.ts
+test/code-packages-pick-be.spec.ts
+test/invite-grant.spec.ts
+test/connect-ready-recheck-be.spec.ts
+test/roles-enforced.spec.ts
