@@ -8,10 +8,7 @@ const PRIVATE = 'Jamie jamie@example.test diagnosis: diabetes, 212 lb, "please c
 const LEAK = /@|diabetes|diagnosis|jamie|212|lb|please/i;
 const NOW = new Date('2026-06-02T18:00:00Z');
 
-const ALL_KINDS = [
-  ...Object.values(NotificationKind),
-  'unknown_kind',
-];
+const ALL_KINDS = [...Object.values(NotificationKind), 'unknown_kind'];
 const BOOKING_KINDS = ALL_KINDS.filter((k) => k.startsWith('booking_'));
 
 describe('lock-screen copy is template-only (B-692-1)', () => {
@@ -37,7 +34,9 @@ describe('lock-screen copy is template-only (B-692-1)', () => {
   });
 
   it('message pushes say only that a message arrived', () => {
-    expect(lockScreenCopy(NotificationKind.MESSAGE_RECEIVED, `New message from ${PRIVATE}`)).toEqual({
+    expect(
+      lockScreenCopy(NotificationKind.MESSAGE_RECEIVED, `New message from ${PRIVATE}`),
+    ).toEqual({
       title: 'New message',
       body: 'You have a new message. Open the app to read it.',
     });
@@ -48,7 +47,7 @@ describe('lock-screen copy is template-only (B-692-1)', () => {
       const a = lockScreenCopy(kind, 'Coach K moved the session to Tue at 3:00 PM EDT.');
       const b = lockScreenCopy(kind, PRIVATE);
       expect(a).toEqual(b);
-      expect(a.title).not.toBe('The Growth Project');
+      expect(a.title).not.toBe('TGP Fitness');
     }
   });
 
@@ -68,16 +67,25 @@ describe('lock-screen copy is template-only (B-692-1)', () => {
     });
     // No usable zone: no clock time, still no caller text.
     expect(
-      lockScreenCopy(NotificationKind.BOOKING_REMINDER_1H, PRIVATE, { ...context, timeZone: 'UTC' }, NOW).body,
+      lockScreenCopy(
+        NotificationKind.BOOKING_REMINDER_1H,
+        PRIVATE,
+        { ...context, timeZone: 'UTC' },
+        NOW,
+      ).body,
     ).toBe('Your session starts in about an hour. Open the app to see the details.');
   });
 
   it('AUDIT-09-125: content-unlocked and new-purchase pushes carry fixed copy only', () => {
-    expect(lockScreenCopy(NotificationKind.DRIP_RELEASED, 'New content unlocked: PCOS meal plan')).toEqual({
+    expect(
+      lockScreenCopy(NotificationKind.DRIP_RELEASED, 'New content unlocked: PCOS meal plan'),
+    ).toEqual({
       title: 'New content',
       body: 'New content from your coach is ready. Open the app to see it.',
     });
-    expect(lockScreenCopy(NotificationKind.COACH_NEW_PURCHASE, 'Alex Buyer just bought Pro ($99.00)')).toEqual({
+    expect(
+      lockScreenCopy(NotificationKind.COACH_NEW_PURCHASE, 'Alex Buyer just bought Pro ($99.00)'),
+    ).toEqual({
       title: 'New purchase',
       body: 'A client bought a package. Open the app to see it.',
     });
@@ -85,7 +93,7 @@ describe('lock-screen copy is template-only (B-692-1)', () => {
 
   it('unknown kinds get the generic line', () => {
     expect(lockScreenCopy('something_new', PRIVATE)).toEqual({
-      title: 'The Growth Project',
+      title: 'TGP Fitness',
       body: 'You have a new notification. Open the app to see it.',
     });
   });

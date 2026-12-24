@@ -1114,7 +1114,7 @@ describe('ConnectOnboardingReturnController', () => {
     expect(r1.statusCode).toBe(302);
     expect(r1.headers.location).toBe('tgp://connect/onboarding/return');
     expect(r1.headers['cache-control']).toBe('no-store');
-    expect(r1.body).toContain('Open The Growth Project');
+    expect(r1.body).toContain('Open TGP Fitness');
     // FIX-1126-R1 (C3): the button uses the app's 12 px button radius.
     expect(r1.body).toContain('border-radius:12px');
     expect(r1.body.replace('<!doctype html>', '')).not.toMatch(/!/);
