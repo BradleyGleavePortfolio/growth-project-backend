@@ -418,13 +418,8 @@ describe('INVITE-GET-PAID-BE a coach with clients keeps everything, only new sha
   };
   const withBen = async (account: Row | null, atStripe?: Row) => {
     const w = world({ account, atStripe, rows: [FREE] });
-    w.db._users.push({
-      id: BEN,
-      email: 'ben@example.com',
-      name: 'Ben',
-      role: 'student',
-      coach_id: null,
-    });
+    const ben = { id: BEN, email: 'ben@example.com', name: 'Ben', role: 'student', coach_id: null };
+    w.db._users.push(ben);
     await w.invites.attachUserToCoachByCode(BEN, ROW);
     return w;
   };
@@ -497,16 +492,13 @@ describe('INVITE-GET-PAID-BE what it costs', () => {
   });
 
   it('100 codes with three packages: one account read and no package read', async () => {
-    const picks = [ONCE, MONTHLY, FREE].map((p) => ({ package_id: p.id }));
+    const rows = [ONCE, MONTHLY, FREE];
+    const picks = rows.map((p) => ({ package_id: p.id }));
     const many = Array.from({ length: 99 }, (_, i) =>
       codeRow({ code: `TGP-N${String(i).padStart(6, '0')}`, ...picks[(i + 1) % 3] }),
     );
     for (const ready of [false, true]) {
-      const w = world({
-        account: ready ? READY : null,
-        rows: [ONCE, MONTHLY, FREE],
-        pick: picks[0],
-      });
+      const w = world({ account: ready ? READY : null, rows, pick: picks[0] });
       w.codes.push(...many);
       const { codes } = await w.tools.list(COACH);
       expect(codes).toHaveLength(101);
@@ -523,13 +515,10 @@ describe('INVITE-GET-PAID-BE what it costs', () => {
     const broken = jest.fn(async () => {
       throw new Error('cannot read a package');
     });
-    for (const [account, needs] of [
-      [null, true],
-      [READY, false],
-    ] as const) {
+    for (const account of [null, READY]) {
       const w = world({ account });
       for (const read of ['findUnique', 'findFirst', 'findMany']) w.db.coachPackage[read] = broken;
-      expect(await answers(w)).toEqual(all(needs));
+      expect(await answers(w)).toEqual(all(!account));
     }
     expect(broken).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
