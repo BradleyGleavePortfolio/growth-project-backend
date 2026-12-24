@@ -107,13 +107,8 @@ export class RealMealPlansService {
     return t;
   }
 
-  /** `db`: a caller's transaction; the read then runs on its connection. */
-  private async assertPlanOwnedBy(
-    coachId: string,
-    planId: string,
-    db: Prisma.TransactionClient = this.prisma,
-  ) {
-    const p = await db.dailyMealPlan.findFirst({
+  private async assertPlanOwnedBy(coachId: string, planId: string) {
+    const p = await this.prisma.dailyMealPlan.findFirst({
       where: { id: planId, coach_id: coachId, archived_at: null },
       select: { id: true, name: true, notes: true },
     });
@@ -654,17 +649,12 @@ export class RealMealPlansService {
     return { daily_meal_plan_id: planId, assigned_by_coach_id: coachId, starts_on, ends_on };
   }
 
-  /**
-   * SEVERAL-CLIENTS-BE: the plan is checked, then each client on its own (giveToSeveral). ALREADY-UNTIL-BE: and again
-   * for each, once the waits are over: archived in the middle, nobody still to come gets it ('assign_failed').
-   */
+  /** SEVERAL-CLIENTS-BE: the plan is checked once, then each client on its own (giveToSeveral). */
   async assignPlanToSeveral(coachId: string, planId: string, dto: AssignDailyPlanToSeveralDto) {
     await this.assertPlanOwnedBy(coachId, planId);
     const row = this.assignmentRow(coachId, planId, dto);
     const own = coachStudent(coachId);
-    const day = (at: Date) => at.toISOString().slice(0, 10);
     const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
-      await this.assertPlanOwnedBy(coachId, planId, tx);
       const client = await tx.user.findUnique({
         where: { id: client_id },
         select: { coach_id: true, role: true, deleted_at: true },
@@ -685,13 +675,10 @@ export class RealMealPlansService {
         include: { daily_meal_plan: { select: { name: true } } },
       });
       const other = held.find((a) => a.daily_meal_plan_id !== planId);
-      const last = (a: { ends_on: Date | null }) => (a.ends_on ? day(a.ends_on) : null);
-      const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last(other) } : null;
+      const last = other?.ends_on?.toISOString().slice(0, 10) ?? null;
+      const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last } : null;
       const same = held.find((a) => a.daily_meal_plan_id === planId);
-      if (same) {
-        const days = { starts_on: day(same.starts_on), ends_on: last(same) };
-        return { status: 'already_assigned', assignment_id: same.id, also_on, held: days };
-      }
+      if (same) return { status: 'already_assigned', assignment_id: same.id, also_on };
       const { id } = await tx.dailyMealPlanAssignment.create({ data: { ...row, client_id } });
       return { status: 'assigned', assignment_id: id, also_on };
     };

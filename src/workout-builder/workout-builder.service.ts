@@ -729,14 +729,7 @@ export class WorkoutBuilderService {
     return assignment;
   }
 
-  /** ALREADY-UNTIL-BE: archived in the middle of a press for several, it goes to nobody still to come. */
-  private async assertNotArchived(tx: Prisma.TransactionClient, planId: string) {
-    const where = { id: planId, archived_at: null };
-    const live = await tx.workoutPlan.findFirst({ where, select: { id: true } });
-    if (!live) throw new NotFoundException('Workout plan not found');
-  }
-
-  /** SEVERAL-CLIENTS-BE: the workout is checked, then each client on its own (giveToSeveral). */
+  /** SEVERAL-CLIENTS-BE: the workout is checked once, then each client on its own (giveToSeveral). */
   async assignPlanToSeveral(coachId: string, planId: string, dto: CreateSeveralAssignmentsDto) {
     await this.assertCoach(coachId);
     const plan = await this.assertPlanOwnership(coachId, planId);
@@ -747,7 +740,6 @@ export class WorkoutBuilderService {
     if (Number.isNaN(day)) throw new BadRequestException('scheduled_for must be a day');
     const that_day = { gte: new Date(day), lt: new Date(day + 24 * 60 * 60 * 1000) };
     const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
-      await this.assertNotArchived(tx, planId);
       try {
         await this.assertCanAccessClient(coachId, client_id, tx);
       } catch (err) {
