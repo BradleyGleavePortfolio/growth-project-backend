@@ -154,7 +154,7 @@ UNITS = {'g': 'g', 'GRM': 'g', 'GM': 'g', 'ml': 'ml', 'MLT': 'ml'}
 # The last number is the calories in a gram.
 LABEL_STEPS = (('energy-kcal_100g', 5, 0), ('proteins_100g', 1, 4), ('carbohydrates_100g', 1, 4), ('fat_100g', 0.5, 9))
 BY_LUCK = 0.01  # figures that would fit one in a hundred amounts, or more, prove no portion
-SHOWS_LITTLE = 0.3  # a figure that alone would fit three in ten amounts, or more: the calories say how it was typed
+SHOWS_LITTLE = 0.3  # a figure that alone fits three in ten amounts, or a whole one: the calories say how to read it
 AMOUNT = re.compile(r'(?<![\d.,])(?<!\d/)(\d+ ?[x\u00d7] ?)?(\d+(?:[.,]\d+)?) ?(ml|gr?|grams?|oz|fl\.? ?oz)\b', re.I)
 AMOUNTS = {'m': ('ml', 1), 'g': ('g', 1), 'o': ('g', 28.349523125), 'f': ('ml', 29.5735295625)}  # in g or ml
 A_DRINK = re.compile(r'\bbottles?\b|(?<![a-z])fl\b', re.I)  # these words mean ml, also when a person typed g
@@ -321,10 +321,12 @@ def off_portion(r):
     So the portion stands only when all four figures times it land on the steps of a US label, each as near as its own
     digits allow, and fewer than one in a hundred other amounts would do that by luck. A whole number shows little: 22 g
     per 100 g fits every portion of 100 g or more. Some people divide the calories alone and type the 22 g of the label
-    as it is, so there the calories decide: when they fit the whole numbers as typed better, the portion goes.
-    It proves that the label's calories were divided by this amount, so they are known. It cannot prove that the person
-    read the label right, and it can miss a single number typed as it is, when the calories fit nearly as well. A whole
-    number of portions (two bars for one) looks the same: the calories are right for both."""
+    as it is, so there the calories decide: each whole number is read both ways, in every combination, and when one of
+    them fits the calories better, the portion goes.
+    It cannot prove that the person read the label right, and it can miss a number typed as it is when the calories fit
+    nearly as well. The calories themselves are not doubted: they are proven only when their own digits show the amount.
+    Whole calories typed as they are (150 for a bottle of 340 ml, beside numbers that are divided) read as 510 for the
+    bottle. A whole number of portions (two bars for one) looks the same: the calories are right for both."""
     none = lambda why: (None, None, None, None, why)
     text = fold(r['serving_size'])
     if not text:
@@ -335,7 +337,7 @@ def off_portion(r):
         return none(NOT_IN_UNITS)
     amount = lambda m: float(m[2].replace(',', '.')) * AMOUNTS[m[3][0].lower()][1]
     unit, one = AMOUNTS[stated[3][0].lower()]
-    size, luck, kcal, divided, as_typed = amount(stated), 1, None, 0, 0
+    size, luck, kcal, divided, readings = amount(stated), 1, None, 0, [0]
     pack = number(r['product_quantity'])
     if pack and size > pack * OVER:
         return none(OVER_PACK)
@@ -355,8 +357,9 @@ def off_portion(r):
         luck *= min(1, 2 * near / step) if label else 1  # a zero fits every amount
         kcal = label if kcal is None else kcal
         divided += energy * eaten
-        as_typed += energy * (typed if 2 * near >= SHOWS_LITTLE * step else eaten)
-    if luck >= BY_LUCK or kcal >= MANY_KCAL or abs(as_typed - kcal) < abs(divided - kcal):
+        ways = (eaten, typed) if not digits or 2 * near >= SHOWS_LITTLE * step else (eaten,)
+        readings = [total + energy * way for total in readings for way in ways]
+    if luck >= BY_LUCK or kcal >= MANY_KCAL or min(abs(total - kcal) for total in readings) < abs(divided - kcal):
         return none(MANY if kcal >= MANY_KCAL else NOT_SHOWN)
     # The words without the amount, which label_serving or the last line writes: "1 bottle (414 ml)", "1 bar (60 g)".
     # The bracket that holds the amount goes whole, so that "(1.41 oz / 40 g)" leaves no scraps.

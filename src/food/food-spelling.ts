@@ -223,14 +223,26 @@ export interface TypedBrands {
   stores: readonly StoreBrand[];
   /** Folded words of the typed store names ("costco"). */
   storeWords: ReadonlySet<string>;
+  /** FOOD-RANK-BE: the words of the unbranded shared names; empty without a vocabulary. */
+  foodWords: ReadonlySet<string>;
 }
 
-export const NO_BRANDS: TypedBrands = { words: new Set(), stores: [], storeWords: new Set() };
+export const NO_BRANDS: TypedBrands = {
+  words: new Set(),
+  stores: [],
+  storeWords: new Set(),
+  foodWords: new Set(),
+};
 
 export function typedBrands(query: string, vocab: FoodVocabulary): TypedBrands {
   const stores = typedStores(query);
   const storeWords = new Set(stores.flatMap((s) => foldedWords(s.name)));
-  return { words: typedBrandWords(query, vocab), stores: stores.map((s) => s.store), storeWords };
+  return {
+    words: typedBrandWords(query, vocab),
+    stores: stores.map((s) => s.store),
+    storeWords,
+    foodWords: vocab.foodWords,
+  };
 }
 
 /**
