@@ -423,8 +423,10 @@ const namesMoved = (t: string) => t.includes(MOVED) || t.includes('moved:');
 // Coach ids, times, new ids and request ids aside; the new coach's own session notes are 4b-checked instead.
 // A coach with no invite code gets a random TGP-XXXXXXX one on first read (the coach's own record, owner 4b keeps
 // nothing of the old coach's in it), so two reads differ only by that mint: read it as one more generated id.
+// "from" says in a word whose id the planned work carries (COACH-REMOVES-READ-BE), so it goes with the coach ids.
 const normal = (t: string) =>
   t
+    .replace(/"from":"(you|former_coach)"/g, '"from":_')
     .split(OLD)
     .join('C')
     .split(NEW)
