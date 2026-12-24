@@ -59,6 +59,39 @@ const says = (sentence: string) => WORDS.includes(sentence);
 /** What the page only tells: read where it is true. */
 const page = (sentence: string) => expect(WORDS).toContain(sentence);
 
+/** The longer lines the reader goes by, each whole. */
+const LINES = {
+  back: '**Refunded in full, or a dispute that was lost or accepted:** the buyer has the money. Nothing is left to do.',
+  pending:
+    '**A refund in progress:** press nothing. Look again every day until it has arrived or failed.',
+  failed:
+    '**A refund that failed:** refund the payment again, in full. The server makes no account from this payment any more. Look again every day until the money has arrived.',
+  bank: '**A dispute or an inquiry that is still open:** refund nothing here. Go by [answer-a-dispute.md](answer-a-dispute.md). This payment may never have become a plan: section 3 there says what to do then.',
+  twin: 'Look if that payment has an alert like this one too. Its web checkout id stands under **Metadata**, as `guest_checkout_id` or `tgp_guest_checkout_id`. Compare it with the `web_checkout_id` of the other `WEB_PAID_NO_ACCOUNT` alerts.',
+  ask: '3. **Ask for the status of the row.** Send `web_checkout_id` to engineering and ask: "What is the status of this row?"',
+  converted:
+    '`converted`: the server made the account from this payment after all. The buyer has the package and the mail. Refund it only if the buyer paid twice. Go to step 4.',
+  stopped:
+    '`conversion_failed_terminal`: the server has stopped. The buyer has nothing for this payment yet. Go to step 4.',
+  tries:
+    '`conversion_failed_retryable` or `paid`: the server is trying right now. Wait, and refund nothing. Ask again after ten minutes.',
+  refunded:
+    '`refunded`: the server makes no account from this payment any more. Go back to step 1 and see where the refund is.',
+  won: 'Was it won, or was the inquiry closed? TGP has the money: give the money back.',
+  noRow: '**No such row:** the id is not right. Copy it again from the alert, and ask again.',
+  onlyThis:
+    '**Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The other one gives the buyer the package.',
+  older: 'Does neither say so, or do both? Keep the older one.',
+  giveAccount:
+    '**Give the account.** Send `web_checkout_id` to engineering and ask for five more tries.',
+  wait: 'Refund nothing until engineering tells you the new status, about ten minutes later:',
+  moved:
+    '**One row changed:** the server tries again within two minutes. After about ten minutes, run the first command again and tell the owner the status.',
+  notMoved:
+    '**No row changed:** the id is wrong, or something happened since the alert. Change nothing else. Run the first command and tell the owner what it says.',
+  failedAgain:
+    '`conversion_failed_terminal`: the five new tries failed as well. Give the money back.',
+};
 const [RETRYABLE, TERMINAL] = ['conversion_failed_retryable', 'conversion_failed_terminal'];
 const DAY = 86_400_000;
 const PACKS: Array<[string, Pack]> = [
@@ -199,7 +232,12 @@ const MONEY = { ...NOTHING, refunds: 1 };
     search(payment.email).find((o) => {
       if (o === payment || o.pack !== payment.pack) return false;
       const over = o.status !== 'succeeded' || o.dispute || (o.refund && o.refund !== 'failed');
-      if (over && says('Do not count a payment that failed, was refunded in full, has a refund'))
+      if (
+        over &&
+        says(
+          'Do not count a payment that failed, was refunded in full, has a refund in progress or has a dispute.',
+        )
+      )
         return false;
       return !(o.day < payment.day - DAY && says('from the day before this one or later.'));
     });
@@ -228,83 +266,96 @@ const MONEY = { ...NOTHING, refunds: 1 };
       return id.slice(1);
     };
     const giveBack = async (payment: Json, which = 'refund') => {
-      if (!says('Refund the payment in full in the Dashboard.')) return [...did, 'no word'];
+      if (!says('**Give the money back.** Refund the payment in full in the Dashboard.'))
+        return [...did, 'no word'];
       await refund(payment);
       did.push(which);
       return did;
+    };
+    /** Engineering runs the first command and answers. */
+    const status = async (row: string) => {
+      page(
+        '**For engineering: the status of the row.** This has no screen. Run it on the database',
+      );
+      page('of the live server, and tell the owner the status, word for word.');
+      const now = await look(row);
+      if (now === 'no such row') page('No row? Tell the owner that too.');
+      return now;
     };
     // Steps lead back to earlier ones. Whoever only goes round finds no end.
     for (let round = 0; round < 6; round += 1) {
       const payment = paymentOf(search(id));
 
-      // Step 1.
+      page('One person does all the steps, in this order.');
+      page('1. **Find the payment** with `web_checkout_id`, as above.');
+      page('Now take the line that fits:');
       const back = payment.refund === 'succeeded' || payment.dispute === 'lost';
-      if (
-        back &&
-        says('**Refunded in full, or a dispute that was lost or accepted:** the buyer has')
-      )
-        return [...did, 'nothing left'];
-      if (payment.refund === 'pending' && says('**A refund in progress:** press nothing.')) {
+      if (back && says(LINES.back)) return [...did, 'nothing left'];
+      if (payment.refund === 'pending' && says(LINES.pending)) {
         await refundEnds(payment, ends);
         did.push('waited for the refund');
         continue;
       }
-      if (
-        payment.refund === 'failed' &&
-        says('**A refund that failed:** refund the payment again,')
-      )
+      if (payment.refund === 'failed' && says(LINES.failed))
         return giveBack(payment, 'refunded again');
-      if (
-        payment.dispute === 'open' &&
-        says('**A dispute or an inquiry that is still open:** refund')
-      )
-        return [...did, 'the dispute page'];
+      if (payment.dispute === 'open' && says(LINES.bank)) return [...did, 'the dispute page'];
+      page('**None of these:** go to step 2.');
       if (round === 0) await story.afterLook?.();
 
-      // Step 2.
+      page('2. **Did the buyer pay twice?**');
       const other = kept ? undefined : secondPayment(payment);
+      if (other) page('**There is one:** the buyer paid twice.');
+      else if (!kept) page('**There is none:** the buyer paid once. Go to step 3.');
       const theirs = other && checkoutOf(other);
-      const twin =
-        theirs && others.includes(theirs) && says('has an alert like this one too.') && theirs;
+      const twin = theirs && others.includes(theirs) && says(LINES.twin) && theirs;
+      if (other) page('of the other `WEB_PAID_NO_ACCOUNT` alerts. Then go to step 3.');
 
       // Step 3, the one look at the row.
-      const asks = says('Send `web_checkout_id` to engineering and ask: "What is the status of');
-      let answer = asks ? await look(copied('status')) : 'not asked';
-      const second = twin && says('Send both ids.') ? await look(twin) : undefined;
+      let answer = says(LINES.ask) ? await status(copied('status')) : 'not asked';
+      const both = twin && says('Do both payments have an alert? Send both ids.');
+      const second = both ? await status(twin) : undefined;
+      page('The answer is one word for each id. Do what stands beside it:');
       if (round === 0) await story.afterAnswer?.();
-      if (answer === 'no such row' && says('Copy it again from the alert, and ask again.')) {
+      if (answer === 'no such row' && says(LINES.noRow)) {
         did.push('copied it again');
         continue;
       }
-      const tries = [answer, second].some((now) => now === 'paid' || now === RETRYABLE);
-      if (tries && says('the server is trying right now. Wait, and refund nothing.')) {
+      if (
+        [answer, second].some((now) => now === 'paid' || now === RETRYABLE) &&
+        says(LINES.tries)
+      ) {
         await minutes(10);
         did.push('waited');
         continue;
       }
-      if (answer === 'refunded' && says('Go back to step 1 and see where the refund is.')) continue;
+      if (answer === 'refunded' && says(LINES.refunded)) continue;
       if (answer === 'disputed') {
-        if (payment.dispute === 'won' && says('TGP has the money: give the money back.'))
-          return giveBack(payment);
+        page('`disputed`: the bank asked for the money, and the server makes no account from this');
+        if (payment.dispute === 'won' && says(LINES.won)) return giveBack(payment);
         if (says('Is it still open, or was it lost? Go back to step 1.')) continue;
       }
+      if ([answer, second].includes('converted')) page(LINES.converted);
+      if ([answer, second].includes(TERMINAL)) page(LINES.stopped);
 
-      // Step 4.
-      if (other && !twin && says('**Only this payment has an alert:** give this one back, never'))
-        return giveBack(payment, 'refund this one');
+      page('4. **Paid twice: give one back first,** as under "Give the money back" below.');
+      page('below. Paid once? Go to step 5.');
+      if (other && !twin && says(LINES.onlyThis)) return giveBack(payment, 'refund this one');
       if (other && twin && says('**Both have an alert:** keep one, and give the other one back.')) {
         const made = [answer, second].map((now) => now === 'converted');
-        const older = !says('Keep the older one.') || payment.day <= other.day;
+        const older = !says(LINES.older) || payment.day <= other.day;
         const byRow = made[0] !== made[1] && says('Keep the one that says `converted`.');
         const keepThis = byRow ? made[0] : older;
         const [stays, goes] = keepThis ? [payment, other] : [other, payment];
         await giveBack(goes, `refund the ${goes.day > stays.day ? 'newer' : 'older'} one`);
         if (!keepThis) [id, answer] = [twin, second ?? answer];
         kept = true;
-        if (!says('Then do step 5 for the one you keep')) return did;
+        if (!says('Then do step 5 for the one you keep, and for that one alone.')) return did;
       }
 
-      // Step 5.
+      page(
+        '5. **Paid once, or the payment you keep.** Take the first line that fits, and only that',
+      );
+      page('and only that one:');
       if (answer === 'converted' && says('**It says `converted`:** done. Do not refund it.'))
         return [...did, 'done'];
       const mine = paymentOf(search(id));
@@ -313,25 +364,23 @@ const MONEY = { ...NOTHING, refunds: 1 };
           evening = true;
           continue;
         }
-        if (says('**The cause is still there at the end of the day')) return giveBack(mine);
-        return [...did, 'no word'];
+        const now = says(
+          '**The cause is still there at the end of the day: give the money back.**',
+        );
+        return now ? giveBack(mine) : [...did, 'no word'];
       }
-      if (!says('**The cause is gone: give the account.**')) return [...did, 'no word'];
-      if (!says('ask for five more tries.')) return [...did, 'no word'];
+      if (!says('**The cause is gone: give the account.**') || !says(LINES.giveAccount))
+        return [...did, 'no word'];
+      page('**For engineering: five more tries.** Only when the owner asks for them:');
       const sent = copied('tries');
       const moved = await setBack(sent);
       did.push(`put back: ${moved}`);
-      if (!says('Refund nothing until engineering tells you the new status')) return giveBack(mine);
-      // Engineering, by its own lines at the end of the part.
-      const told = moved
-        ? says('run the first command again and tell the owner the status.')
-        : says('Run the first command and tell the owner what it says.');
-      if (!told) return [...did, 'heard nothing'];
+      if (!says(LINES.wait)) return giveBack(mine);
+      if (!says(moved ? LINES.moved : LINES.notMoved)) return [...did, 'heard nothing'];
       if (moved) await minutes(10);
-      const news = await look(sent);
+      const news = await status(sent);
       if (news === 'converted' && says('`converted`: done, as in step 5.')) return [...did, 'done'];
-      if (news === TERMINAL && says('the five new tries failed as well. Give the money back.'))
-        return giveBack(mine);
+      if (news === TERMINAL && says(LINES.failedAgain)) return giveBack(mine);
       if (!says('**Anything else:** do what step 3 says for it.')) return [...did, 'no word'];
       if (news === 'no such row') did.push('copied it again');
     }
@@ -495,6 +544,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
         runbook: 'docs/runbooks/money-alerts.md',
       },
     ]);
+    page('It tried five times and stopped. TGP has the money.');
     const found = search(id);
     expect(found.map((o) => o.kind).sort()).toEqual(kinds);
     expect(paymentOf(found)).toBe(payment);
@@ -580,7 +630,6 @@ const MONEY = { ...NOTHING, refunds: 1 };
     const first = await stranded(email, ONCE);
     const second = await pays(email, ONCE);
     expect(await alerts()).toMatchObject([{ web_checkout_id: first.id }]);
-    page('give one back first,** as under "Give the money back" below.');
     expect(await follow(first.id)).toEqual(['refund this one']);
     page('If it cannot, an alert of its own comes.');
     await minutes(4);
@@ -697,9 +746,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
     await dispute(payment, end);
     loginDown = false;
     expect(await look(id)).toBe('disputed');
-    page(
-      'the bank asked for the money, and the server makes no account from this payment any more.',
-    );
+    page('and the server makes no account from this payment any more. Is it still open, or was it');
     expect(await follow(id)).toEqual(did);
     expect(await has(email)).toEqual(MONEY);
   });
@@ -714,7 +761,6 @@ const MONEY = { ...NOTHING, refunds: 1 };
     loginDown = false;
     expect(await follow(id, { ends })).toEqual(did);
     // The row says so from the first refund on, also when that one failed.
-    page('`refunded`: the server makes no account from this payment any more.');
     expect([await look(id), await setBack(id)]).toEqual(['refunded', 0]);
     expect(await has(email)).toEqual(MONEY);
   });
@@ -728,7 +774,6 @@ const MONEY = { ...NOTHING, refunds: 1 };
     loginDown = false;
     const comesBack = says('If it fails, go by step 1.');
     expect(comesBack ? await follow(id) : ['no word']).toEqual(['refunded again']);
-    page('Look again every day until the money has arrived.');
     expect(await has(email)).toEqual(MONEY);
   });
 
@@ -763,7 +808,6 @@ const MONEY = { ...NOTHING, refunds: 1 };
     const comes = () => lateNotice(payment);
     if (!after) await comes();
     expect(await follow(id, after ? { afterAnswer: comes } : {})).toEqual(['done']);
-    page('`converted`: the server made the account from this payment after all.');
     expect(await has(email)).toEqual(ACCOUNT);
   });
 
@@ -788,7 +832,6 @@ const MONEY = { ...NOTHING, refunds: 1 };
     expect([await look(first.id), await has(email)]).toMatchObject(['converted', { packages: 2 }]);
     expect(await follow(first.id)).toEqual(['refund this one']);
     expect(second.refund).toBeUndefined();
-    page('Refund it only if the buyer paid twice.');
     expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 1 });
   });
 
