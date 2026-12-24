@@ -2,7 +2,10 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Logger } from '@nestjs/common';
 import { DunningEscalationClassifier } from '../src/checkout/dunning-v2/dunning-escalation.classifier';
-import { DispatchContext, DunningV2Dispatcher } from '../src/checkout/dunning-v2/dunning-v2.dispatcher';
+import {
+  DispatchContext,
+  DunningV2Dispatcher,
+} from '../src/checkout/dunning-v2/dunning-v2.dispatcher';
 import { DunningV2Renderer } from '../src/checkout/dunning-v2/dunning-v2.renderer';
 import { CommunityNotificationsService } from '../src/community/notifications/community-notifications.service';
 import { PayoutNoticeService } from '../src/checkout/payout-notice.service';
@@ -15,7 +18,10 @@ import {
   NotificationKind,
   NotificationKindValue,
 } from '../src/notifications/notification-kind';
-import { ExpoPushClient, PushDeliveryService } from '../src/notifications/push/push-delivery.service';
+import {
+  ExpoPushClient,
+  PushDeliveryService,
+} from '../src/notifications/push/push-delivery.service';
 import { SAFETY_ALERT_PUSH_BODY } from '../src/notifications/push/lock-screen-copy';
 import {
   MUTE_ALL_PASS,
@@ -35,14 +41,20 @@ const root = join(__dirname, '..');
 const schema = readFileSync(join(root, 'prisma/schema.prisma'), 'utf8');
 const model = /model NotificationPreferences \{([\s\S]*?)\n\}/.exec(schema)?.[1] ?? '';
 const savedDefaults: Record<string, boolean> = Object.fromEntries(
-  [...model.matchAll(/^\s+(\w+)\s+Boolean\s+@default\((true|false)\)/gm)].map(([, col, on]) => [col, on === 'true']),
+  [...model.matchAll(/^\s+(\w+)\s+Boolean\s+@default\((true|false)\)/gm)].map(([, col, on]) => [
+    col,
+    on === 'true',
+  ]),
 );
 
 // The README's two defaults tables: | Kind | In-app | Push | Email | Setting | ...
 const named = new Map<string, Record<string, string>>();
 let header: string[] | null = null;
 for (const line of readFileSync(join(root, 'src/notifications/README.md'), 'utf8').split('\n')) {
-  const cells = line.split('|').slice(1, -1).map((c) => c.trim());
+  const cells = line
+    .split('|')
+    .slice(1, -1)
+    .map((c) => c.trim());
   if (!line.startsWith('|')) header = null;
   else if (cells[0] === 'Kind' && cells.includes('In-app')) header = cells;
   else if (header && cells[0].startsWith('`')) {
@@ -53,7 +65,9 @@ for (const line of readFileSync(join(root, 'src/notifications/README.md'), 'utf8
 
 function settingOf(kind: string): string {
   const prefix = notificationPrefsPrefix(kind);
-  const hasColumn = Object.keys(savedDefaults).some((c) => /^(.+)_(inapp|push|email)$/.exec(c)?.[1] === prefix);
+  const hasColumn = Object.keys(savedDefaults).some(
+    (c) => /^(.+)_(inapp|push|email)$/.exec(c)?.[1] === prefix,
+  );
   return hasColumn ? `\`${prefix}_*\`` : 'none';
 }
 
@@ -70,7 +84,9 @@ function notifications(prefs: Record<string, unknown> | null) {
     },
     user: { findUnique: jest.fn(async () => ({ expo_push_token: 'ExponentPushToken[kind-fix]' })) },
   };
-  const svc = new NotificationsService(stub<ConstructorParameters<typeof NotificationsService>[0]>(prisma));
+  const svc = new NotificationsService(
+    stub<ConstructorParameters<typeof NotificationsService>[0]>(prisma),
+  );
   return { svc, prisma, created };
 }
 
@@ -91,8 +107,14 @@ const defaultStates: Array<[string, Record<string, unknown> | null]> = [
 describe('DUNNING-KIND-FIX: every notification kind lands where the README defaults tables say', () => {
   it('reads the schema defaults and both README tables', () => {
     expect(savedDefaults).toMatchObject({ muted: false, digest_inapp: false, digest_push: false });
-    expect(named.get(NotificationKind.DUNNING_BLOCKER)).toMatchObject({ 'In-app': 'on', Setting: 'none' });
-    expect(named.get(NotificationKind.COMMUNITY_DM_RECEIVED)).toMatchObject({ 'In-app': 'on', Setting: 'none' });
+    expect(named.get(NotificationKind.DUNNING_BLOCKER)).toMatchObject({
+      'In-app': 'on',
+      Setting: 'none',
+    });
+    expect(named.get(NotificationKind.COMMUNITY_DM_RECEIVED)).toMatchObject({
+      'In-app': 'on',
+      Setting: 'none',
+    });
   });
 
   describe.each(defaultStates)('%s', (_state, prefs) => {
@@ -108,35 +130,48 @@ describe('DUNNING-KIND-FIX: every notification kind lands where the README defau
       }
     });
 
-    it.each(MONEY_OR_SAFETY)('money or safety kind %s is never behind an off-by-default setting', async (kind) => {
-      const { svc } = notifications(prefs);
-      expect(await svc.channelGate('kind-money', kind, 'inapp')).toBe('enabled');
-      expect(await svc.channelGate('kind-money', kind, 'push')).toBe('enabled');
-    });
+    it.each(MONEY_OR_SAFETY)(
+      'money or safety kind %s is never behind an off-by-default setting',
+      async (kind) => {
+        const { svc } = notifications(prefs);
+        expect(await svc.channelGate('kind-money', kind, 'inapp')).toBe('enabled');
+        expect(await svc.channelGate('kind-money', kind, 'push')).toBe('enabled');
+      },
+    );
   });
 
-  it.each(defaultStates)('writes the payment blocker row for a %s, and Mute all never stops it', async (state, prefs) => {
-    const input = { user_id: `blocker-${state}`, kind: NotificationKind.DUNNING_BLOCKER, body: 'Payment' };
-    const open = notifications(prefs);
-    expect(await open.svc.createNotification(input)).not.toBeNull();
-    expect(open.prisma.notification.create).toHaveBeenCalledTimes(1);
-    // MUTE-PAY (owner #171-3): Mute all never stops an in-app row or a money notice.
-    const muted = notifications({ ...prefs, muted: true });
-    expect(await muted.svc.createNotification(input)).not.toBeNull();
-    expect(muted.prisma.notification.create).toHaveBeenCalledTimes(1);
-  });
+  it.each(defaultStates)(
+    'writes the payment blocker row for a %s, and Mute all never stops it',
+    async (state, prefs) => {
+      const input = {
+        user_id: `blocker-${state}`,
+        kind: NotificationKind.DUNNING_BLOCKER,
+        body: 'Payment',
+      };
+      const open = notifications(prefs);
+      expect(await open.svc.createNotification(input)).not.toBeNull();
+      expect(open.prisma.notification.create).toHaveBeenCalledTimes(1);
+      // MUTE-PAY (owner #171-3): Mute all never stops an in-app row or a money notice.
+      const muted = notifications({ ...prefs, muted: true });
+      expect(await muted.svc.createNotification(input)).not.toBeNull();
+      expect(muted.prisma.notification.create).toHaveBeenCalledTimes(1);
+    },
+  );
 
-  it.each(defaultStates)('writes the meal plan row (push channel) for a %s', async (state, prefs) => {
-    const { svc, prisma } = notifications(prefs);
-    const row = await svc.createNotification({
-      user_id: `meal-${state}`,
-      kind: NotificationKind.MEAL_PLAN_ASSIGNED,
-      body: 'Your coach assigned a new meal plan.',
-      channel: 'push',
-    });
-    expect(row).not.toBeNull();
-    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
-  });
+  it.each(defaultStates)(
+    'writes the meal plan row (push channel) for a %s',
+    async (state, prefs) => {
+      const { svc, prisma } = notifications(prefs);
+      const row = await svc.createNotification({
+        user_id: `meal-${state}`,
+        kind: NotificationKind.MEAL_PLAN_ASSIGNED,
+        body: 'Your coach assigned a new meal plan.',
+        channel: 'push',
+      });
+      expect(row).not.toBeNull();
+      expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+    },
+  );
 
   describe('community inbox rows and the replay guard', () => {
     const saved = process.env.FEATURE_COMMUNITY_PUSH;
@@ -157,11 +192,15 @@ describe('DUNNING-KIND-FIX: every notification kind lands where the README defau
       NotificationKind.COMMUNITY_MODERATION_ACTION_AGAINST_ME,
     ] as const)('%s: one inbox row and one push, and a replay sends nothing', async (kind) => {
       const { svc, prisma, created } = notifications(null);
-      const push = jest.spyOn(svc, 'pushToUser').mockResolvedValue({ delivered: true, code: 'delivered' });
+      const push = jest
+        .spyOn(svc, 'pushToUser')
+        .mockResolvedValue({ delivered: true, code: 'delivered' });
       const community = new CommunityNotificationsService(
         svc,
         stub<ConstructorParameters<typeof CommunityNotificationsService>[1]>(prisma),
-        stub<ConstructorParameters<typeof CommunityNotificationsService>[2]>({ capture: jest.fn() }),
+        stub<ConstructorParameters<typeof CommunityNotificationsService>[2]>({
+          capture: jest.fn(),
+        }),
       );
       const send = { recipientId: `member-${kind}`, kind, targetType: 'target', targetId: 't-1' };
       await community.sendCommunityPush(send);
@@ -201,6 +240,7 @@ const NOT_MONEY: NotificationKindValue[] = [
   NotificationKind.NUDGE_ONBOARDING_ABANDONED,
   NotificationKind.NUDGE_INACTIVE,
   NotificationKind.WORKOUT_ASSIGNED,
+  NotificationKind.WORKOUT_UPDATED,
   NotificationKind.WORKOUT_REMINDER,
   NotificationKind.MEAL_PLAN_ASSIGNED,
   NotificationKind.MEAL_PLAN_UPDATED,
@@ -258,7 +298,10 @@ function pushWorld() {
     send: jest.fn(async (m: unknown[]) => m.map((_x, i) => ({ status: 'ok', id: `ticket-${i}` }))),
     getReceipts: jest.fn(async () => ({})),
   });
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), client);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    client,
+  );
   delivery.autoDrain = false;
   const svc = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
@@ -290,39 +333,60 @@ describe('MUTE-PAY: Mute all never stops an in-app row or a money notice; it mut
 
   it.each(ALL_KINDS)('%s: the README Mute all column names it money or not', (kind) => {
     const cell = named.get(kind)?.['Mute all'] ?? '';
-    expect([kind, cell !== '', cell.startsWith('passes (money)')]).toEqual([kind, true, isMoney(kind)]);
+    expect([kind, cell !== '', cell.startsWith('passes (money)')]).toEqual([
+      kind,
+      true,
+      isMoney(kind),
+    ]);
   });
 
   it.each(ALL_KINDS)('%s: a muted user still gets the row on every channel', async (kind) => {
     const { svc, created } = notifications(mutedAllOn);
     for (const channel of ['inapp', 'push', 'email'] as const) {
-      const row = await svc.createNotification({ user_id: `mute-row-${kind}`, kind, body: 'Mute all', channel });
+      const row = await svc.createNotification({
+        user_id: `mute-row-${kind}`,
+        kind,
+        body: 'Mute all',
+        channel,
+      });
       expect([kind, channel, row === null]).toEqual([kind, channel, false]);
     }
     expect(created).toHaveLength(3);
     expect(await svc.channelGate(`mute-row-${kind}`, kind, 'inapp')).toBe('enabled');
     const delivery = isMoney(kind) ? 'enabled' : 'muted';
-    expect([kind, await svc.channelGate(`mute-row-${kind}`, kind, 'push')]).toEqual([kind, delivery]);
-    expect([kind, await svc.channelGate(`mute-row-${kind}`, kind, 'email')]).toEqual([kind, delivery]);
+    expect([kind, await svc.channelGate(`mute-row-${kind}`, kind, 'push')]).toEqual([
+      kind,
+      delivery,
+    ]);
+    expect([kind, await svc.channelGate(`mute-row-${kind}`, kind, 'email')]).toEqual([
+      kind,
+      delivery,
+    ]);
     expect([kind, pushAllowedByPreferences(mutedAllOn, kind)]).toEqual([kind, isMoney(kind)]);
     expect(muteAllStops(mutedAllOn, kind, 'inapp')).toBe(false);
   });
 
   // On the saved schema defaults (a row exists, so Mute all can be on), Mute all changes no row.
-  it.each(ALL_KINDS)('%s: on the saved defaults Mute all changes no row, only a non-money push', async (kind) => {
-    const mutedDefaults = { ...savedDefaults, muted: true };
-    for (const channel of ['inapp', 'push'] as const) {
-      const input = { user_id: `mute-same-${kind}-${channel}`, kind, body: 'Mute all', channel };
-      const open = await notifications(savedDefaults).svc.createNotification(input);
-      const muted = await notifications(mutedDefaults).svc.createNotification({
-        ...input,
-        user_id: `${input.user_id}-muted`,
-      });
-      expect([kind, channel, muted === null]).toEqual([kind, channel, open === null]);
-    }
-    const pushOpen = pushAllowedByPreferences(savedDefaults, kind);
-    expect([kind, pushAllowedByPreferences(mutedDefaults, kind)]).toEqual([kind, pushOpen && isMoney(kind)]);
-  });
+  it.each(ALL_KINDS)(
+    '%s: on the saved defaults Mute all changes no row, only a non-money push',
+    async (kind) => {
+      const mutedDefaults = { ...savedDefaults, muted: true };
+      for (const channel of ['inapp', 'push'] as const) {
+        const input = { user_id: `mute-same-${kind}-${channel}`, kind, body: 'Mute all', channel };
+        const open = await notifications(savedDefaults).svc.createNotification(input);
+        const muted = await notifications(mutedDefaults).svc.createNotification({
+          ...input,
+          user_id: `${input.user_id}-muted`,
+        });
+        expect([kind, channel, muted === null]).toEqual([kind, channel, open === null]);
+      }
+      const pushOpen = pushAllowedByPreferences(savedDefaults, kind);
+      expect([kind, pushAllowedByPreferences(mutedDefaults, kind)]).toEqual([
+        kind,
+        pushOpen && isMoney(kind),
+      ]);
+    },
+  );
 
   it('enqueue: a muted user gets every money push and no other push', async () => {
     const w = pushWorld();
@@ -423,7 +487,9 @@ describe('MUTE-PAY: Mute all never stops an in-app row or a money notice; it mut
       const { d, telemetry } = dispatcher(svc);
       const out = await d.dispatchStepDetailed(ctx, undefined, { channels: ['client_blocker'] });
       expect(out.results.client_blocker).toEqual({ status: 'sent' });
-      expect(created).toEqual([expect.objectContaining({ kind: NotificationKind.DUNNING_BLOCKER })]);
+      expect(created).toEqual([
+        expect.objectContaining({ kind: NotificationKind.DUNNING_BLOCKER }),
+      ]);
       expect(telemetry.blockerShown).toHaveBeenCalledTimes(1);
     });
 
@@ -447,37 +513,51 @@ describe('FR-1154: safety alerts and money senders reach a user with Mute all on
 
   // FIX-1232R1 (owner #203-E21 "Op 1: normal push"): the community crisis staff key keeps its line but not the
   // Mute all pass, and it never rides a CoachAlert (alertStaff writes none); every Roman and photo key stays here.
-  const SAFETY = Object.keys(SAFETY_ALERT_PUSH_BODY).filter((k) => k !== 'community_crisis_text') as Array<keyof typeof SAFETY_ALERT_PUSH_BODY>;
-  it.each(SAFETY)('%s: queued and sent to a muted coach; urgent only when its severity is critical', async (type) => {
-    const w = pushWorld();
-    const emitter = new CoachAlertEmitter(w.svc);
-    for (const severity of ['critical', 'warning', 'other']) {
-      const coachId = `coach-${severity}`;
-      w.prefs[coachId] = { muted: true };
-      w.tokens[coachId] = TOKEN;
-      // 'other': a non-safety alert to a muted coach is still muted.
-      const alertType = severity === 'other' ? 'streak_dropped' : type;
-      const message = SAFETY_ALERT_PUSH_BODY[type];
-      const out = await emitter.emit({ coachId, alertId: `a-${severity}`, alertType, severity, message }, { inapp: false });
-      expect([severity, out.push]).toEqual([severity, severity === 'other' ? 'skipped' : 'sent']);
-    }
-    await w.delivery.drain();
-    expect(w.rows.map((r) => [r.user_id, r.urgent, r.status, r.result_code])).toEqual([
-      ['coach-critical', true, 'sent', 'sent'],
-      ['coach-warning', false, 'sent', 'sent'],
-    ]);
-  });
+  const SAFETY = Object.keys(SAFETY_ALERT_PUSH_BODY).filter(
+    (k) => k !== 'community_crisis_text',
+  ) as Array<keyof typeof SAFETY_ALERT_PUSH_BODY>;
+  it.each(SAFETY)(
+    '%s: queued and sent to a muted coach; urgent only when its severity is critical',
+    async (type) => {
+      const w = pushWorld();
+      const emitter = new CoachAlertEmitter(w.svc);
+      for (const severity of ['critical', 'warning', 'other']) {
+        const coachId = `coach-${severity}`;
+        w.prefs[coachId] = { muted: true };
+        w.tokens[coachId] = TOKEN;
+        // 'other': a non-safety alert to a muted coach is still muted.
+        const alertType = severity === 'other' ? 'streak_dropped' : type;
+        const message = SAFETY_ALERT_PUSH_BODY[type];
+        const out = await emitter.emit(
+          { coachId, alertId: `a-${severity}`, alertType, severity, message },
+          { inapp: false },
+        );
+        expect([severity, out.push]).toEqual([severity, severity === 'other' ? 'skipped' : 'sent']);
+      }
+      await w.delivery.drain();
+      expect(w.rows.map((r) => [r.user_id, r.urgent, r.status, r.result_code])).toEqual([
+        ['coach-critical', true, 'sent', 'sent'],
+        ['coach-warning', false, 'sent', 'sent'],
+      ]);
+    },
+  );
 
   // One row per money sender, each run with Mute all on; a sender that drops its MUTE_ALL_PASS (the payout
   // notice and the Day 7 coach alert ride the coach_alert kind) fails here. The trial-ending push is a money
   // kind; test/b-trials-3-fix-round.spec.ts (B-656-4) drives it with Mute all on.
   const classifier = new DunningEscalationClassifier();
-  const day7 = [0, 1, 2, 3].find((i) => classifier.resolve({ stepIndex: i, isLateReversalCycle: false }).coachAllChannels);
+  const day7 = [0, 1, 2, 3].find(
+    (i) => classifier.resolve({ stepIndex: i, isLateReversalCycle: false }).coachAllChannels,
+  );
   const dunning = (svc: NotificationsService) =>
     new DunningV2Dispatcher(
       classifier,
       new DunningV2Renderer(),
-      stub<ConstructorParameters<typeof DunningV2Dispatcher>[2]>({ attemptFailed: jest.fn(), notifySent: jest.fn(), coachNotified: jest.fn() }),
+      stub<ConstructorParameters<typeof DunningV2Dispatcher>[2]>({
+        attemptFailed: jest.fn(),
+        notifySent: jest.fn(),
+        coachNotified: jest.fn(),
+      }),
       svc,
       undefined,
       new CoachAlertEmitter(svc),
@@ -491,57 +571,107 @@ describe('FR-1154: safety alerts and money senders reach a user with Mute all on
     coachUserId: 'coach-pay',
     clientEmail: 'client@tgp.invalid',
     coachEmail: 'coach@tgp.invalid',
-    tokens: { firstName: 'Avery', clientName: 'Avery Client', coachName: 'Morgan Coach', amount: '$150.00', lockoutDate: 'October 14' },
+    tokens: {
+      firstName: 'Avery',
+      clientName: 'Avery Client',
+      coachName: 'Morgan Coach',
+      amount: '$150.00',
+      lockoutDate: 'October 14',
+    },
     dunningDetailDeeplink: 'tgp://coach/clients/client-pay',
   });
-  const delivered = { delivered: true, code: 'delivered' } as Awaited<ReturnType<NotificationsService['pushToUser']>>;
+  const delivered = { delivered: true, code: 'delivered' } as Awaited<
+    ReturnType<NotificationsService['pushToUser']>
+  >;
   const MONEY_SENDERS: Array<[string, () => Promise<void>]> = [
-    ['payout notice: the push goes out', async () => {
-      const { svc, created } = notifications(mutedAllOn);
-      const push = jest.spyOn(svc, 'pushToUser').mockResolvedValue(delivered);
-      const { prisma } = makeSettlementPrisma();
-      await prisma.payoutAdjustmentNotice.create({
-        data: {
-          id: 'pan_1', idempotency_key: 'pan_key_1', payee_user_id: 'coach_1', settlement_id: 'cs_1',
-          stripe_charge_id: 'ch_1', purchase_id: 'cp_1', event: 'refund', title: 'A client was refunded',
-          body: 'A client got $1.00 back.', inapp_status: 'sent', email_status: 'sent',
-        },
-      });
-      await new PayoutNoticeService(asPrisma(prisma), svc, stub<EmailService>({})).dispatchForCharge('ch_1');
-      expect(push).toHaveBeenCalledTimes(1);
-      expect(created).toEqual([expect.objectContaining({ kind: NotificationKind.COACH_ALERT, channel: 'push' })]);
-    }],
-    ['dunning Day 7 coach alert: queued with the pass and sent', async () => {
-      const w = pushWorld();
-      w.prefs['coach-pay'] = { muted: true };
-      w.tokens['coach-pay'] = TOKEN;
-      const out = await dunning(w.svc).dispatchStepDetailed(ctx(), undefined, { channels: ['coach_push'] });
-      expect(out.results.coach_push).toEqual({ status: 'sent' });
-      await w.delivery.drain();
-      // FR-1192R2: the push also keeps its dunning cycle, checked again when it goes.
-      const context = { ...MUTE_ALL_PASS, dunning: { stateId: 'ds-pay', cycleKey: '1' } };
-      expect(w.rows.map((r) => [r.kind, r.context, r.status])).toEqual([[NotificationKind.COACH_ALERT, context, 'sent']]);
-    }],
-    ['dunning Day 7 client payment push: goes out (pushToUser reads no Mute all)', async () => {
-      const { svc } = notifications(mutedAllOn);
-      const push = jest.spyOn(svc, 'pushToUser').mockResolvedValue(delivered);
-      const out = await dunning(svc).dispatchStepDetailed(ctx(), undefined, { channels: ['client_push'] });
-      expect(out.results.client_push).toEqual({ status: 'sent' });
-      expect(push).toHaveBeenCalledTimes(1);
-    }],
-    ['first payment: both rows written and the push sent (OB1)', async () => {
-      const { svc, created } = notifications(mutedAllOn);
-      const push = jest.spyOn(svc, 'sendPush');
-      await new FirstPaymentEmitter(svc).emit('coach-first', { amount: 4900, currency: 'usd', clientId: 'client-first' });
-      expect(created.map((r) => (r as { channel: string }).channel)).toEqual(['inapp', 'push']);
-      expect(push).toHaveBeenCalledTimes(1);
-      const w = pushWorld();
-      w.prefs['coach-first'] = { muted: true };
-      w.tokens['coach-first'] = TOKEN;
-      await new FirstPaymentEmitter(w.svc).emit('coach-first', { amount: 4900, currency: 'usd', clientId: 'client-first' });
-      await w.delivery.drain();
-      expect(w.rows.map((r) => [r.kind, r.status])).toEqual([[NotificationKind.FIRST_PAYMENT, 'sent']]);
-    }],
+    [
+      'payout notice: the push goes out',
+      async () => {
+        const { svc, created } = notifications(mutedAllOn);
+        const push = jest.spyOn(svc, 'pushToUser').mockResolvedValue(delivered);
+        const { prisma } = makeSettlementPrisma();
+        await prisma.payoutAdjustmentNotice.create({
+          data: {
+            id: 'pan_1',
+            idempotency_key: 'pan_key_1',
+            payee_user_id: 'coach_1',
+            settlement_id: 'cs_1',
+            stripe_charge_id: 'ch_1',
+            purchase_id: 'cp_1',
+            event: 'refund',
+            title: 'A client was refunded',
+            body: 'A client got $1.00 back.',
+            inapp_status: 'sent',
+            email_status: 'sent',
+          },
+        });
+        await new PayoutNoticeService(
+          asPrisma(prisma),
+          svc,
+          stub<EmailService>({}),
+        ).dispatchForCharge('ch_1');
+        expect(push).toHaveBeenCalledTimes(1);
+        expect(created).toEqual([
+          expect.objectContaining({ kind: NotificationKind.COACH_ALERT, channel: 'push' }),
+        ]);
+      },
+    ],
+    [
+      'dunning Day 7 coach alert: queued with the pass and sent',
+      async () => {
+        const w = pushWorld();
+        w.prefs['coach-pay'] = { muted: true };
+        w.tokens['coach-pay'] = TOKEN;
+        const out = await dunning(w.svc).dispatchStepDetailed(ctx(), undefined, {
+          channels: ['coach_push'],
+        });
+        expect(out.results.coach_push).toEqual({ status: 'sent' });
+        await w.delivery.drain();
+        // FR-1192R2: the push also keeps its dunning cycle, checked again when it goes.
+        const context = { ...MUTE_ALL_PASS, dunning: { stateId: 'ds-pay', cycleKey: '1' } };
+        expect(w.rows.map((r) => [r.kind, r.context, r.status])).toEqual([
+          [NotificationKind.COACH_ALERT, context, 'sent'],
+        ]);
+      },
+    ],
+    [
+      'dunning Day 7 client payment push: goes out (pushToUser reads no Mute all)',
+      async () => {
+        const { svc } = notifications(mutedAllOn);
+        const push = jest.spyOn(svc, 'pushToUser').mockResolvedValue(delivered);
+        const out = await dunning(svc).dispatchStepDetailed(ctx(), undefined, {
+          channels: ['client_push'],
+        });
+        expect(out.results.client_push).toEqual({ status: 'sent' });
+        expect(push).toHaveBeenCalledTimes(1);
+      },
+    ],
+    [
+      'first payment: both rows written and the push sent (OB1)',
+      async () => {
+        const { svc, created } = notifications(mutedAllOn);
+        const push = jest.spyOn(svc, 'sendPush');
+        await new FirstPaymentEmitter(svc).emit('coach-first', {
+          amount: 4900,
+          currency: 'usd',
+          clientId: 'client-first',
+        });
+        expect(created.map((r) => (r as { channel: string }).channel)).toEqual(['inapp', 'push']);
+        expect(push).toHaveBeenCalledTimes(1);
+        const w = pushWorld();
+        w.prefs['coach-first'] = { muted: true };
+        w.tokens['coach-first'] = TOKEN;
+        await new FirstPaymentEmitter(w.svc).emit('coach-first', {
+          amount: 4900,
+          currency: 'usd',
+          clientId: 'client-first',
+        });
+        await w.delivery.drain();
+        expect(w.rows.map((r) => [r.kind, r.status])).toEqual([
+          [NotificationKind.FIRST_PAYMENT, 'sent'],
+        ]);
+      },
+    ],
   ];
   it.each(MONEY_SENDERS)('%s with Mute all on', async (_name, run) => {
     expect(day7).toBeDefined();
@@ -550,11 +680,21 @@ describe('FR-1154: safety alerts and money senders reach a user with Mute all on
 
   it('the pass is the only way a coach_alert push passes Mute all', async () => {
     expect(pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT)).toBe(false);
-    expect(pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT, MUTE_ALL_PASS)).toBe(true);
-    expect(pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT, { passesMuteAll: 'yes' })).toBe(false);
-    expect(pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT, { safetyAlert: 'toString' })).toBe(false);
+    expect(pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT, MUTE_ALL_PASS)).toBe(
+      true,
+    );
+    expect(
+      pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT, { passesMuteAll: 'yes' }),
+    ).toBe(false);
+    expect(
+      pushAllowedByPreferences(mutedAllOn, NotificationKind.COACH_ALERT, {
+        safetyAlert: 'toString',
+      }),
+    ).toBe(false);
     const { svc } = notifications(mutedAllOn);
-    expect(await svc.channelGate('coach-1', NotificationKind.COACH_ALERT, 'push', MUTE_ALL_PASS)).toBe('enabled');
+    expect(
+      await svc.channelGate('coach-1', NotificationKind.COACH_ALERT, 'push', MUTE_ALL_PASS),
+    ).toBe('enabled');
     expect(await svc.channelGate('coach-1', NotificationKind.COACH_ALERT, 'push')).toBe('muted');
   });
 });
