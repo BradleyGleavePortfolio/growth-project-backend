@@ -127,6 +127,7 @@ describe('acceptance checks', () => {
   it('8. acceptance check 4: Ana took one of the Mondays: nothing is booked, and the answer names it', async () => {
     world.add('of-ana', nine(14));
     const before = state();
+    const write = jest.spyOn(world.db.coachingSession, 'createMany');
     const taken = await world.book({ starts: weeks(12) });
     expect(refusal(taken)).toEqual([409, 'SLOT_TAKEN', ONE_TAKEN]);
     expect(taken.body.starts).toEqual([iso(nine(14))]);
@@ -140,6 +141,7 @@ describe('acceptance checks', () => {
     expect(more.body.starts).toEqual([iso(nine(14)), iso(nine(21))]);
     world.db.sessions.pop();
     expect(state()).toBe(before);
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('1. 7. acceptance check 5: one session today, half an hour from now, on a day off, outside the hours', async () => {
@@ -215,6 +217,19 @@ describe('7. exactly these starts', () => {
     expect(starts[1]).toBe('2027-03-14T10:30:00.000Z');
     expect((await world.book({ starts })).body.count).toBe(3);
   });
+
+  it('7. also when March 14 is the first of them, an hour later than the others', async () => {
+    const start_at = '2027-03-07T10:30:00.000Z';
+    world.add('of-ana', new Date(start_at));
+    const { dates } = (await world.look({ start_at, count: '3' })).body;
+    const starts = dates.flatMap((d) => (d.skipped ? [] : [d.start_at]));
+    expect(starts).toEqual([
+      '2027-03-14T10:30:00.000Z',
+      '2027-03-21T09:30:00.000Z',
+      '2027-03-28T09:30:00.000Z',
+    ]);
+    expect((await world.book({ starts })).body.count).toBe(3);
+  });
 });
 
 describe('8. all or nothing', () => {
@@ -288,6 +303,7 @@ describe('9. two presses book once', () => {
 
   it.each<[string, Row]>([
     ['of another coach', { coach_id: 'lee', client_id: 'bo' }],
+    ['of another coach with this client', { coach_id: 'lee', client_id: 'jordan' }],
     ['of another client', { client_id: 'ana' }],
     ['of nobody any more', { client_id: null }],
   ])('9. an id %s: 400 with no word about it', async (_name, more) => {
@@ -316,7 +332,10 @@ describe('9. two presses book once', () => {
 describe('10. who and what may be booked', () => {
   it('10. a coach account only', async () => {
     const before = state();
-    for (const who of ['jordan', 'olly']) expect((await world.book({}, who)).status).toBe(403);
+    const words = 'Your calendar belongs to a coach account. Sign in as the coach to see it.';
+    for (const who of ['jordan', 'olly']) {
+      expect(refusal(await world.book({}, who))).toEqual([403, undefined, words]);
+    }
     expect((await world.book({}, null)).status).toBe(401);
     expect(state()).toBe(before);
   });
@@ -363,6 +382,7 @@ describe('10. who and what may be booked', () => {
   it('10. from 5 minutes to 365 days from now, the first and the last', async () => {
     const at = async (...starts: Date[]) => (await world.book({ starts: starts.map(iso) })).body;
     expect((await at(plus(NOW, 4))).code).toBe('SESSION_IN_PAST');
+    expect((await at(plus(NOW, 4), plus(NOW, 4 + 7 * 24 * 60))).code).toBe('SESSION_IN_PAST');
     expect((await at(plus(NOW, YEAR + 1))).code).toBe('BEYOND_BOOKING_HORIZON');
     const last = plus(NOW, YEAR + 1);
     expect((await at(plus(last, -7 * 24 * 60), last)).code).toBe('BEYOND_BOOKING_HORIZON');
@@ -420,12 +440,14 @@ describe('11. what follows a press', () => {
     let asked = 0;
     jest.spyOn(world.calendar, 'createEvent').mockImplementation(async (input) => {
       asked += 1;
-      if (asked === 2) throw new TypeError('no calendar');
-      return real(input);
+      if (asked !== 2) return real(input);
+      // The second session is gone too, so that nothing about it can be read again.
+      world.db.sessions.splice(1, 1);
+      throw new TypeError('no calendar');
     });
     expect((await world.book({ starts: weeks(3) })).status).toBe(201);
     await until(() => world.db.sessions.filter((s) => s.calendar_event_id).length, 2);
-    expect(world.db.sessions.map((s) => s.status)).toEqual(Array(3).fill('scheduled'));
+    expect(held()).toEqual([0, 14].map((days) => ['jordan', 'scheduled', iso(nine(days))]));
     expect(world.inbox.map((n) => n.user_id)).toEqual(['jordan']);
   });
 });
