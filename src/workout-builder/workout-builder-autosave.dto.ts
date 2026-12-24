@@ -111,8 +111,8 @@ export const PlanMetaOpSchema = z
           .trim()
           .superRefine((input, ctx) => {
             if (input.length <= DAY_NOTE_MAX_LEN) return;
-            const over = { origin: 'string', maximum: DAY_NOTE_MAX_LEN, inclusive: true } as const;
-            ctx.addIssue({ code: 'too_big', ...over, input });
+            const maximum = DAY_NOTE_MAX_LEN;
+            ctx.addIssue({ origin: 'string', code: 'too_big', maximum, inclusive: true, input });
           })
           .transform((note) => note || null)
           .nullable()
