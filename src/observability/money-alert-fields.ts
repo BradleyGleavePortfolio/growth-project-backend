@@ -8,7 +8,7 @@ import type { ErrorEvent } from '@sentry/node';
 // secret or free text can never be on a list. An alert that needs a new key or word adds it here;
 // test/money-alerts-be.spec.ts goes red for a fingerprint that is missing.
 
-/** The page for the five money alerts. */
+/** The page for the six money alerts. */
 export const MONEY_ALERTS_RUNBOOK = 'docs/runbooks/money-alerts.md';
 
 const ROW_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -20,6 +20,7 @@ const ID_KEYS: ReadonlySet<string> = new Set([
   'charge_refund_id',
   'charge_dispute_id',
   'connect_transfer_id',
+  'web_checkout_id',
 ]);
 
 /** refundTransferSweepErrorClass (refund-transfer-reversal.scheduler.ts). */
@@ -29,6 +30,7 @@ const SWEEP_ERROR_CLASSES = ['ledger_write_conflict', 'stripe', 'database', 'unk
 const WORD_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
   ['paid_twice_kind', ['purchase', 'web_checkout']],
   ['error_class', SWEEP_ERROR_CLASSES],
+  ['stopped_at', ['login_service', 'coach_account', 'database', 'unknown']],
   ['runbook', [MONEY_ALERTS_RUNBOOK, 'docs/runbooks/refund-transfer-reversal-review.md']],
 ]);
 
@@ -38,6 +40,7 @@ const FINGERPRINT_WORDS: ReadonlySet<string> = new Set([
   'dispute-transfer-reversal-stuck',
   'transfer-reversal-unattributed',
   'refund-transfer-reversal-sweep-failed',
+  'web-paid-no-account',
   ...SWEEP_ERROR_CLASSES,
 ]);
 
