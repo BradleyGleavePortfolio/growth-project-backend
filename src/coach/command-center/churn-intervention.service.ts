@@ -196,7 +196,7 @@ export class ChurnInterventionService {
         : 20;
 
     const rosterRows = await this.prisma.user.findMany({
-      where: { coach_id: coachId, role: 'student', deleted_at: null },
+      where: { coach_id: coachId, role: 'student', deleted_at: null, archived_at: null },
       select: { id: true, name: true },
     });
     if (rosterRows.length === 0) {
