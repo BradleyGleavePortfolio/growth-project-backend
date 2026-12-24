@@ -1730,7 +1730,7 @@ model CoachMessage {
 // coach for sub-coach threads). Mute silences push for this thread until
 // muted_until; pinned_at pins the thread to the top of that user's inbox.
 // Never visible to the other participant (RLS: self only).
-// NEEDS-ANSWER-BE (20270502012800): done_up_to is the one shared part. It is
+// NEEDS-ANSWER-BE (20270502013100): done_up_to is the one shared part. It is
 // kept only on the row of the thread's coach (user_id = coach_id), whoever on
 // the team taps Done, and is the created_at of the newest client message that
 // needs no answer. Read and written only by src/messaging/unanswered.ts.

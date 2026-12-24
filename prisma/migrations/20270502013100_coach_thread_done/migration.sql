@@ -1,4 +1,4 @@
--- 20270502012800_coach_thread_done (NEEDS-ANSWER-BE; #DYN-D1 op 1, #DYN-E24): "Done" on a client the coach has read
+-- 20270502013100_coach_thread_done (NEEDS-ANSWER-BE; #DYN-D1 op 1, #DYN-E24): "Done" on a client the coach has read
 -- and not answered. CoachThreadState.done_up_to is the created_at of the newest client message the coach side marked
 -- done, kept on one row per thread: the row whose user_id is the thread's coach (the head coach), whoever taps.
 -- Nullable with no default, so the ADD changes the catalog only (no table rewrite); no row is read or written here.

@@ -6,10 +6,10 @@
 //   a) newer than the last message a person on the coach's side sent there (the head coach, a sub-coach, an approved
 //      Roman draft; text, voice or card). A message that sends itself (automated_by), a broadcast copy, a deleted
 //      message and one whose author is in a block with the reader answer nobody, as in the Replies ring
-//      (contactRings, coach-home-day.ts; test/rls/unanswered-rls.spec.ts holds the two together);
-//   b) newer than the last Done (CoachThreadState.done_up_to on the row of the thread's coach); and
-//   c) not read yet, or read since UNANSWERED_SINCE.
-// It never touches read_at: "unread" (by_client, the Messages badge) keeps its own meaning. No text is read here.
+//      (contactRings, coach-home-day.ts; test/rls/unanswered-rls.spec.ts holds the two together); and
+//   b) newer than the last Done (CoachThreadState.done_up_to on the row of the thread's coach).
+// Read or unread makes no difference, and read_at is never touched: "unread" (by_client, the Messages badge) keeps its
+// own meaning. No text is read here.
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { countedClients } from '../common/count-rule';
@@ -18,9 +18,6 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MESSAGING_ERRORS, messagingError } from './messaging-errors';
 import type { InboxResponse, InboxThreadView } from './messaging-inbox.service';
 import type { ResolvedThread } from './messaging.service';
-
-/** The start day, 22 December 2026 in Los Angeles: a chat read before it never comes back by itself. */
-export const UNANSWERED_SINCE = '2026-12-22T08:00:00.000Z';
 
 /** One waiting client: how many of their messages wait, since when, and the newest of them. */
 export interface Unanswered {
@@ -71,7 +68,6 @@ export async function unansweredByClient(
         WHERE m."coach_id" = u."coach_id" AND m."client_id" = u."id"
           AND m."sender_id" IS NOT DISTINCT FROM u."id" AND m."deleted_at" IS NULL
           AND m."created_at" > COALESCE(a."up_to", '-infinity') AND m."created_at" < 'infinity'
-          AND (m."read_at" IS NULL OR m."read_at" >= ${UNANSWERED_SINCE}::timestamptz AT TIME ZONE 'UTC')
      ) w
      WHERE u."id" = ANY(${clientIds}::text[]) AND w."count" > 0`);
   return Object.fromEntries(

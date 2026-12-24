@@ -81,10 +81,12 @@ message that is not deleted and is
 - newer than the last message a person on the coach's side sent (head coach,
   sub-coach, an approved Roman draft; text, voice or card). A welcome, a
   package's message, a broadcast copy, a deleted message, an edit and a nudge
-  answer nobody. The Home's Replies ring counts answers the same way;
-- newer than the last Done; and
-- not read yet, or read since `UNANSWERED_SINCE` (22 December 2026, Los
-  Angeles), so old read chats never come back by themselves.
+  answer nobody. The Home's Replies ring counts answers the same way; and
+- newer than the last Done.
+
+Read or unread makes no difference. An offer of times (TIME-OFFER, below) is an
+answer, and the client's tap on one of them writes no message, so it opens no
+question.
 
 `count` is how many of the client's messages wait, `since` the oldest of them,
 `last_at` and `last_message_id` the newest. A client who does not wait has no
