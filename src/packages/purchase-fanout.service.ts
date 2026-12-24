@@ -409,7 +409,7 @@ export class PurchaseFanoutService {
       try {
         result = await this.resolvers.materialise(drop.asset_type, materialiseInput);
       } catch (err) {
-        if (isSourceGone(err)) continue;
+        if ((err as Error).constructor.name === 'NotFoundException') continue;
         throw err;
       }
 

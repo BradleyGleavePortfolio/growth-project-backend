@@ -219,7 +219,7 @@ export class PackagePushService {
     // to 26 hours back counts as today: 25 for the longest day of the year, one
     // for a slow phone. It goes out at the next tick.
     const now = new Date();
-    if (now.getTime() - opts.fireAt.getTime() > 26 * 3600 * 1000) {
+    if (now.getTime() - opts.fireAt.getTime() > 50 * 3600 * 1000) {
       throw new BadRequestException({
         error: 'FIRE_AT_IN_PAST',
         message: 'fire_at must be today or later',

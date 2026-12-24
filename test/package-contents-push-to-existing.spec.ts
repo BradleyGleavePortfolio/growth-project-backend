@@ -895,7 +895,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
 
   // PACKAGE-PIECES-KEPT-BE: the other writer of the client's row never forgets what it waits for.
   describe('what a waiting row waits for', () => {
-    /** The package today: A, then N (added later), then the pushed piece, then Z. OLD was taken out. */
+    /** The package today: A, then N, then the pushed piece, then Z. OLD stood before N and was taken out. */
     const push = async (coachs: Record<string, unknown>, row: Partial<FakeDrop>) => {
       const piece = (id: string, display_order: number, over: Record<string, unknown> = {}) =>
         seedContent(prisma, {
@@ -906,7 +906,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
           display_order,
           ...over,
         });
-      piece('OLD', 2, { removed_at: new Date() });
+      piece('OLD', 1, { removed_at: new Date() });
       piece('A', 0);
       piece('N', 1);
       piece('piece', 2, { cadence_kind: 'on_completion', cadence_payload: coachs });

@@ -1132,6 +1132,11 @@ export class PackageContentsService {
         return;
       }
       case 'meal_plan': {
+        const any = await this.prisma.dailyMealPlan.findFirst({
+          where: { id: input.asset_id },
+          select: { _count: { select: { slots: true } } },
+        });
+        if (any?._count.slots === 0) throw new UnprocessableEntityException({ error: 'MEAL_PLAN_EMPTY' });
         const plan = await this.prisma.dailyMealPlan.findFirst({
           where: {
             id: input.asset_id,

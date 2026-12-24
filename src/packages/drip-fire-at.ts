@@ -67,7 +67,7 @@ export function clientCadencePayload(
   let before: { id: string; display_order: number } | undefined;
   for (const p of pieces) {
     if (p.display_order >= piece.display_order) continue;
-    if (!before || p.display_order > before.display_order) before = p;
+    if (!before || p.display_order < before.display_order) before = p;
   }
   return before ? { depends_on_content_id: before.id } : own;
 }
