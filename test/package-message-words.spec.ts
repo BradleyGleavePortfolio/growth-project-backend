@@ -183,6 +183,12 @@ describe('sending a message', () => {
     ['Well done {first_name}!', 'Well done!'],
     ['I saw {first_name} today.', 'I saw today.'],
     ['Welcome.\n\n{first_name}, ready?', 'Welcome.\n\nReady?'],
+    ['\u{1F4AA} {first_name}, how did it go?', '\u{1F4AA} How did it go?'],
+    ['{first_name} \u{1F44B} how did it go?', '\u{1F44B} How did it go?'],
+    ['{first_name} - rest today', 'Rest today'],
+    ['Day 3: {first_name}, rest today', 'Day 3: rest today'],
+    ["{first_name}'s day 3", 'Day 3'],
+    ['Hi {first_name}, day 3! {first_name}, rest today', 'Hi there, day 3! Rest today'],
     ['{first_name}', 'there'],
     ['{first_name}!', 'there!'],
   ])('14: no name, "%s" reads "%s"', async (text, reads) => {

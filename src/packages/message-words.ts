@@ -47,15 +47,21 @@ export async function wordsToSend(
   return name ? text.replaceAll(KEPT, () => name) : withoutName(text);
 }
 
-/** No name: "there" after a greeting; elsewhere the name goes with its comma and the sentence keeps its capital. */
+/**
+ * No name: "there" after a greeting. Elsewhere the name goes with its comma, and a sentence that began with it
+ * keeps its capital, an emoji before or after the name too.
+ */
 function withoutName(text: string): string {
   const bare = text
+    .replace(/\{first_name\}['\u2019]s\b/gi, KEPT)
     .replace(/\b(hi|hey|hello|good morning)( +)\{first_name\}/gi, '$1$2there')
     .replace(/, *\{first_name\}/g, '')
     .replace(
-      /(^|[.!?\n]\s*)\{first_name\}[\s,.!?]*(\p{L}?)/gu,
-      (_all, before: string, next: string) => before + next.toUpperCase(),
+      /((?:^|[.!?\n])[^\p{L}\p{N}{]*)\{first_name\}[\s,.!?:;\u2013\u2014-]*([^\p{L}\p{N}{]*)(\p{L}?)/gu,
+      (_all, before: string, between: string, next: string) =>
+        before + between + next.toUpperCase(),
     )
+    .replace(/([^\p{L}\p{N}\s] *)\{first_name\},? */gu, '$1')
     .replace(/ *\{first_name\}/g, '');
   return /\p{L}/u.test(bare) ? bare : text.replaceAll(KEPT, 'there');
 }
