@@ -10,7 +10,7 @@ import type { PrismaService } from '../prisma.service';
 
 export const PAID_NO_ACCOUNT_CODE = 'WEB_PAID_NO_ACCOUNT';
 /** DripResolverMarker purpose: one alert per payment, for good. */
-const PAID_NO_ACCOUNT_MARKER = 'web_paid_no_account';
+const PAID_NO_ACCOUNT_MARKER = 'one_time_paid_twice';
 
 /** What did not answer, by the first part of last_error. The text itself never leaves the server. */
 const STOPPED_AT: ReadonlyMap<string, string> = new Map([
