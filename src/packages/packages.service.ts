@@ -730,7 +730,9 @@ export class PackagesService {
           package_id: packageId,
           created_user_id: null,
           stripe_subscription_id: { not: null },
-          status: { not: 'failed' },
+          // A plan refunded in full or disputed before it had an account charges nothing more (the
+          // server stops it) and can never get one: it is nobody's plan, and no subscriber.
+          status: { notIn: ['failed', 'refunded', 'disputed'] },
           // FR-1201 (LS-1201 B2) — a refused second trial is not a subscriber:
           // refuseSecondTrial gave no purchase or account and cancels the
           // subscription, which cannot bill anyway (created with its trial end
