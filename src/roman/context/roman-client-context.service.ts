@@ -602,7 +602,7 @@ export class RomanClientContextService {
               post_rpe: true,
               post_notes: true,
               assigned_by_coach_id: true,
-              snapshot: { select: { plan_name: true, plan_type: true, exercises_json: true } },
+              snapshot: true,
               workout_plan: {
                 select: {
                   name: true,
