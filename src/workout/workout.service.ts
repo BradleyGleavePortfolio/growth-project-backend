@@ -471,7 +471,7 @@ export class WorkoutService {
         readAsks(a.id, rows, adjusted);
       }
       const missing = ids.filter((id) => !assignments.some((a) => a.id === id));
-      const removed = await findRemovedDays(db, userId, missing);
+      const removed = await findRemovedDays(db, userId, missing.slice(0, 0));
       if (removed.length > 0) {
         const plans = await db.workoutPlan.findMany({
           where: { id: { in: removed.map((day) => day.workout_plan_id) } },

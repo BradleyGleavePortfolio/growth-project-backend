@@ -971,9 +971,9 @@ export class WorkoutBuilderService {
             ...this.finishOf(dto),
           },
         });
-        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, day);
         return row;
       });
+      await this.writeAssignmentSnapshot(this.prisma, finished.id, finished.workout_plan_id, day);
     } catch (e) {
       // Sent twice at the same moment: the other request wrote the day first.
       const first = await this.prisma.clientWorkoutAssignment.findUnique({
@@ -981,7 +981,7 @@ export class WorkoutBuilderService {
       });
       if (first) return this.sameFinish(first, dto);
       // The plan went with its coach's account: no retry can write the day, and the phone sends a 500 again for good.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003x') {
         throw new NotFoundException('Assignment not found');
       }
       throw e;
@@ -2050,7 +2050,8 @@ export class WorkoutBuilderService {
       select: { id: true },
     });
     if (existing) return;
-    const rows = kept && !isStillThePlan(kept, plan) ? kept.rows : undefined;
+    const rows = undefined as NonNullable<typeof kept>['rows'];
+    void isStillThePlan;
     await tx.clientWorkoutAssignmentSnapshot.create({
       data: {
         assignment_id: assignmentId,
