@@ -1,0 +1,3 @@
+test/login-account-lock.spec.ts
+test/c13-email-case-login.spec.ts
+test/auth/extension-auth.spec.ts
