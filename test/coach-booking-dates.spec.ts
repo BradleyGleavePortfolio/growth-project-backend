@@ -30,7 +30,8 @@ const wall = (start: string, tz: string) =>
     minute: '2-digit',
   })
     .format(new Date(start))
-    .replace(/\u202f/g, ' ');
+    // Which marks stand between the two is up to the version of the formatter.
+    .replace(/[,\s\u202f]+/g, ' ');
 
 describe('2. a row keeps the time on the wall of the coach', () => {
   // Monday, March 1, 2027 at 9:00. In the United States the clocks go forward
@@ -50,16 +51,16 @@ describe('2. a row keeps the time on the wall of the coach', () => {
       `2027-11-01T${utc[2]}:00:00.000Z`,
       `2027-11-08T${utc[3]}:00:00.000Z`,
     ]);
-    expect([...new Set(row.map((start) => wall(start, tz)))]).toEqual(['Mon, 9:00 AM']);
+    expect([...new Set(row.map((start) => wall(start, tz)))]).toEqual(['Mon 9:00 AM']);
   });
 
   it('2. 2:30 AM on March 14 does not exist: that one session is at 3:30, the next at 2:30 again', async () => {
     const row = await starts('2027-02-28T10:30:00.000Z', 4);
     expect(row.map((start) => wall(start, 'America/Los_Angeles'))).toEqual([
-      'Sun, 2:30 AM',
-      'Sun, 2:30 AM',
-      'Sun, 3:30 AM',
-      'Sun, 2:30 AM',
+      'Sun 2:30 AM',
+      'Sun 2:30 AM',
+      'Sun 3:30 AM',
+      'Sun 2:30 AM',
     ]);
   });
 
@@ -85,10 +86,10 @@ describe('2. a row keeps the time on the wall of the coach', () => {
 describe('4. what stands on a date: the first that is true', () => {
   const booked = (from: number, minutes: number) =>
     void world.add('of-ana', plus(nine(0), from), { end_at: plus(nine(0), from + minutes) });
-  const piece = (kind: 'block' | 'extra', from: number, to: number) =>
+  const piece = (kind: 'block' | 'extra', from: number, to: number, date = '2027-01-04') =>
     world.db.addOverride({
       coach_id: 'sam',
-      date: '2027-01-04',
+      date,
       kind,
       start_minute: from * 60,
       end_minute: to * 60,
@@ -124,6 +125,12 @@ describe('4. what stands on a date: the first that is true', () => {
   it('4. a session over midnight into a day off is time off', async () => {
     world.dayOff('2027-01-05');
     expect(await states(1, '2027-01-05T07:30:00.000Z')).toEqual(['time_off']);
+  });
+
+  it('4. a blocked piece from 2:30 to 3:00 AM on March 14 is none: the clocks skip it', async () => {
+    Object.assign(world.db.sessionTypes[0], { duration_minutes: 90 });
+    piece('block', 2.5, 3, '2027-03-14');
+    expect(await states(1, '2027-03-14T09:30:00.000Z')).toEqual(['outside_hours']);
   });
 
   it('4. taken_by is the earlier one when two sessions stand on it', async () => {
