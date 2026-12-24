@@ -179,6 +179,12 @@ const usda: Source[] = usdaFoods.map((f) => {
 const [offHead, ...offLines] = readFileSync(OFF_FILE, 'utf8')
   .split('\n')
   .filter((l) => l !== '');
+// BRAND-PORTIONS-BE: the two fixture foods whose figures are a US label's numbers divided by the serving, worked out by
+// hand: 300 kcal, 2.5 g, 80 g x 40 / 100 = 120, 1, 32; 67.6 kcal, 2.03 g x 148 / 100 = 100, 3. No other food's are.
+const OFF_SERVINGS: Record<string, NonNullable<Source['serving']>> = {
+  '0004656701320': { size: 40, unit: 'g', household: '1/4 cup', labelKcal: 120 },
+  '0860129002152': { size: 148, unit: 'ml', household: '', labelKcal: 100 },
+};
 const offColumns = offHead.split('\t');
 const off: Source[] = offLines.map((line) => {
   const cells = line.split('\t');
@@ -202,7 +208,7 @@ const off: Source[] = offLines.map((line) => {
     alcoholG: (num(c('alcohol_100g')) ?? 0) * 0.789,
     polyolsG: num(c('polyols_100g')) ?? 0,
     lastModified: Number(c('last_modified_t')),
-    serving: null,
+    serving: OFF_SERVINGS[c('code')] ?? null,
   };
 });
 // A code listed twice reads as its newest line (the later line on a tie), as build.py keeps it.

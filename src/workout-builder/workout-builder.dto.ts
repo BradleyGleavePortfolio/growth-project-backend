@@ -27,6 +27,7 @@ import {
   ValidateBy,
   ValidateNested,
 } from 'class-validator';
+import { IsSeveralClients } from '../common/give-to-several';
 import { IsTimeOfDay } from '../common/validators/time-of-day';
 import { PLAN_EXERCISE_UNITS, type PlanExerciseUnitValue } from './plan-exercise-fields';
 
@@ -164,6 +165,13 @@ export class CreateAssignmentDto {
   @IsOptional()
   @IsTimeOfDay()
   scheduled_time?: string | null;
+}
+
+/** SEVERAL-CLIENTS-BE: one workout on one day for clients picked by hand. */
+export class CreateSeveralAssignmentsDto {
+  @IsSeveralClients() client_ids!: string[];
+  @IsDateString({ strict: true }) scheduled_for!: string;
+  @IsOptional() @IsTimeOfDay() scheduled_time?: string | null;
 }
 
 // MWB-1 (§3.4): program-level assignment fan-out. Assigns every plan
