@@ -1,6 +1,6 @@
 # Money alerts: what to do
 
-This page covers five alerts about money that need a person. Each arrives as a Sentry issue, one issue per case. The
+This page covers six alerts about money that need a person. Each arrives as a Sentry issue, one issue per case. The
 server never refunds a client by itself.
 
 **Two more are on another page.** `TRIAL_CONFLICT_CANCEL_FAILING` and `TRIAL_CONFLICT_SUPERSEDED` are about a second free
@@ -8,7 +8,7 @@ trial with the same coach. What to do is at the end of [stripe-setup.md](../stri
 alerts". They arrive without the sale's id: ask engineering for it, with the code and the time of the alert. The server
 log has it.
 
-**Three of the five come only from older sales,** so you may never see them: `REFUND_TRANSFER_REVERSAL_REVIEW`,
+**Three of the six come only from older sales,** so you may never see them: `REFUND_TRANSFER_REVERSAL_REVIEW`,
 `DISPUTE_TRANSFER_REVERSAL_STUCK` and `TRANSFER_REVERSAL_UNATTRIBUTED`.
 
 ## Read the issue
@@ -17,7 +17,8 @@ log has it.
 2. The ids are under **Additional Data**. They are our own ids, not Stripe's, and hold nothing private. `runbook` names
    the page to follow.
 3. To find a sale, paste its id into the search bar of TGP's Stripe Dashboard, in live mode.
-   - A web checkout id finds the client's payment itself.
+   - A web checkout id finds the client's payment itself when the package is paid once. For a plan that renews it finds
+     the subscription, and for a new buyer the customer too: open the payment from there.
    - A `purchase_id` finds the transfer that sent the coach's share of that sale. Its description reads "TGP coach payout
      for charge" and an id. That id is the client's payment: paste it into the search to open it. On a team there can be a
      second transfer, "TGP head-coach split for purchase" and our id. That one is the head coach's share.
@@ -36,6 +37,9 @@ person does all the steps, and nobody else refunds.
 - `paid_twice_id`: the payment to give back.
 - `paid_twice_kind`: `purchase` is a sale in the app or on Stripe's checkout page, `web_checkout` is the web pay page.
 
+**Is there also an alert `WEB_PAID_NO_ACCOUNT` with the id of `paid_twice_id`?** Go by the next part, "A client paid on
+the web and has no account", and not by this one. One refund settles both alerts.
+
 1. Open both payments in the Stripe Dashboard, as above. **Stop if either of the two is already refunded in full, has a
    refund in progress, or has a dispute.** A second one back ends access.
    - **Refunded in full:** press nothing more, unless it was refunded for another alert (step 3, last line).
@@ -46,7 +50,7 @@ person does all the steps, and nobody else refunds.
 2. Open the client's **Payments** in the app. **Stop if fewer than two payments of this package have a Refund button.**
    Press nothing and ask engineering. On a team, only the head coach can press Refund. Not your client? In the
    Dashboard, an app payment names the client, and its transfer the coach's account. Ask that coach, or on a team the
-   head coach, to look and not to press Refund.
+   head coach, to look and not to press Refund. A web payment has the buyer's name and email.
 3. Look at both payments again just before you press. Then refund one in full:
    - **A part of one was already given back:** refund the rest of that same one. The app says "Refunding the rest".
    - **One alert, and both cost the same: either one may go back.** In the app, press **Refund** beside one of the two.
@@ -59,6 +63,10 @@ person does all the steps, and nobody else refunds.
    once. Nothing more is charged." and the other one "Refunded in full, so access to this plan has ended." While it says
    "refund in progress", go by step 1. The client's **Payments** page does not show a dispute; the coach's Money page
    and Needs attention do. Both went back, and neither one for another alert? Tell engineering at once.
+
+**Where access shows.** The coach opens **Packages**, the package, then **View subscribers**. Access is on while one of
+the client's lines there says "Paid" and "Access active". A line that says "Status: disputed" gives no access until the
+dispute is won or the inquiry is closed in our favor, also when "Access active" stands beside it.
 
 **One of the two has a dispute.** An inquiry counts too: that is a question from the bank, before any money is taken.
 One goes back, never both. Take the first line that fits:
@@ -74,6 +82,95 @@ One goes back, never both. Take the first line that fits:
   refund that payment in full, and nothing else. Say so in your answer to the bank. Access still off? Tell engineering.
 - **A dispute, no refund of either one, not even in progress, and no dispute on the other one:** open it in Stripe and
   choose **Accept dispute**. It cannot be undone. Do not refund the other one. Access still off? Tell engineering.
+
+## A client paid on the web and has no account
+
+Code `WEB_PAID_NO_ACCOUNT`. Somebody paid on a coach's web pay page, and the server could not finish the sale. It tried
+five times and stopped. TGP has the money. The buyer has no account, or an account without this purchase, and got no
+mail. The coach was not told.
+
+Within a day the buyer gets the account or the money back, never both and never neither. One person does all the steps,
+in this order. The server can still finish the sale by itself, when a notice from Stripe comes late. So refund nothing
+before a step says so.
+
+- `web_checkout_id`: the web checkout of this payment.
+- `stopped_at`: what did not answer. `login_service` is the sign-in service, `coach_account` the coach's Stripe account
+  and `database` the server's own database. `unknown` is anything else.
+
+1. **Find the payment** with `web_checkout_id`, as above. It has the buyer's name, email and phone. For a plan, the
+   search may find only the subscription and no customer. Then the buyer was a client of TGP before: the account is
+   there, and only this plan is missing. The steps stay the same. Now take the line that fits:
+   - **Refunded in full, or a dispute that was lost or accepted:** the buyer has the money. Nothing is left to do.
+   - **A refund in progress:** press nothing. Look again every day until it has arrived or failed.
+   - **A refund that failed:** refund the payment again, in full. The server makes no account from this payment any
+     more. Look again every day until the money has arrived.
+   - **A dispute or an inquiry that is still open:** refund nothing here. Go by
+     [answer-a-dispute.md](answer-a-dispute.md). This payment may never have become a plan: section 3 there says what
+     to do then.
+   - **None of these:** go to step 2.
+2. **Did the buyer pay twice?** Paste the buyer's email into the search. Look for another payment for the same package,
+   from the day before this one or later. The id of the package stands under **Metadata**, on the subscription for a
+   plan. Do not count a payment that failed, was refunded in full, has a refund in progress or has a dispute.
+   - **There is none:** the buyer paid once. Go to step 3.
+   - **There is one:** the buyer paid twice. Look if that payment has an alert like this one too. Its web checkout id
+     stands under **Metadata**, as `guest_checkout_id` or `tgp_guest_checkout_id`. Compare it with the `web_checkout_id`
+     of the other `WEB_PAID_NO_ACCOUNT` alerts. Then go to step 3.
+3. **Ask for the status of the row.** Send `web_checkout_id` to engineering and ask: "What is the status of this row?"
+   Do both payments have an alert? Send both ids. The answer is one word for each id. Do what stands beside it:
+   - `converted`: the server made the account from this payment after all. The buyer has the package and the mail.
+     Refund it only if the buyer paid twice. Go to step 4.
+   - `conversion_failed_terminal`: the server has stopped. The buyer has nothing for this payment yet. Go to step 4.
+   - `conversion_failed_retryable` or `paid`: the server is trying right now. Wait, and refund nothing. Ask again after
+     ten minutes.
+   - `refunded`: the server makes no account from this payment any more. Go back to step 1 and see where the refund is.
+   - `disputed`: the bank asked for the money, and the server makes no account from this payment any more. Is it still
+     open, or was it lost? Go back to step 1. Was it won, or was the inquiry closed? TGP has the money: give the money
+     back.
+   - **No such row:** the id is not right. Copy it again from the alert, and ask again.
+4. **Paid twice: give one back first,** as under "Give the money back" below. Paid once? Go to step 5.
+   - **Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The
+     other one gives the buyer the package. If it cannot, an alert of its own comes. "A client paid twice" can name this
+     same payment as its `paid_twice_id`: one refund settles both alerts.
+   - **Both have an alert:** keep one, and give the other one back. Keep the one that says `converted`. Does neither say
+     so, or do both? Keep the older one. Then do step 5 for the one you keep, and for that one alone.
+5. **Paid once, or the payment you keep.** Take the first line that fits, and only that one:
+   - **It says `converted`:** done. Do not refund it. Was the buyer new? The mail can speak of an existing account and
+     name no password. Then write to the buyer: open the app and tap **Forgot password?**
+   - **The cause is gone: give the account.** For `login_service`, look at
+     [Supabase's status page](https://status.supabase.com). For the others, ask engineering.
+   - **The cause is still there at the end of the day: give the money back.** Do step 3 once more before you press.
+
+**Give the account.** Send `web_checkout_id` to engineering and ask for five more tries. The server makes the account,
+or adds the purchase to the one that is there, and sends the welcome mail. The buyer pays nothing now. Refund nothing
+until engineering tells you the new status, about ten minutes later:
+
+- `converted`: done, as in step 5.
+- `conversion_failed_terminal`: the five new tries failed as well. Give the money back.
+- **Anything else:** do what step 3 says for it.
+
+**Give the money back.** Refund the payment in full in the Dashboard. The server tells the coach, and stops the charges
+of a plan. No account can come from this payment any more. Write to the buyer, at the email on the payment, that the
+money is on its way back. Look again every day until it has arrived. If it fails, go by step 1.
+
+**For engineering: the status of the row.** This has no screen. Run it on the database of the live server, and tell the
+owner the status, word for word. No row? Tell the owner that too.
+
+```sql
+SELECT status, last_error FROM "GuestCheckout" WHERE id = '<web_checkout_id>';
+```
+
+**For engineering: five more tries.** Only when the owner asks for them:
+
+```sql
+UPDATE "GuestCheckout" SET status = 'conversion_failed_retryable', retry_count = 0
+WHERE id = '<web_checkout_id>' AND status = 'conversion_failed_terminal' AND created_user_id IS NULL;
+```
+
+- **One row changed:** the server tries again within two minutes. After about ten minutes, run the first command again
+  and tell the owner the status. One payment rings once for good: when the five new tries fail as well, no second alert
+  comes.
+- **No row changed:** the id is wrong, or something happened since the alert. Change nothing else. Run the first command
+  and tell the owner what it says.
 
 ## A refund still owes the head coach's share
 
