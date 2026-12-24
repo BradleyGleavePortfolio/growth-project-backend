@@ -51,6 +51,8 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
   const autosave = new WorkoutBuilderAutosaveService(prisma, builder, stub(quiet), scope);
   const [K, S, O]: string[] = Array.from({ length: 3 }, () => randomUUID());
   let queries = 0;
+  /** The one workout whose version 1 a case below writes by hand, as one from before the note. */
+  let oldOne = '';
 
   const person = async (coach_id: string | null, id: string = randomUUID()) => {
     const role = [K, S, O].includes(id) ? ('coach' as const) : ('student' as const);
@@ -183,7 +185,7 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
   });
 
   it('a version from before the note: no note after it, and the minutes change only when it names them', async () => {
-    const id = await workout();
+    const id = (oldOne = await workout());
     await write(id, { day_note: NOTE, duration_estimate_minutes: 60 });
     const old = async (plan_meta_json: Prisma.InputJsonObject) => {
       const where = { workout_plan_id: id, revision_index: 1 };
@@ -395,6 +397,24 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
     expect([(await planRow(id)).day_note, (await head(id)).index]).toEqual([kept, index + 1]);
   });
 
+  it('a workout without a version refuses the note with the 409 a name gets, and a day can still be made of it', async () => {
+    const [A, bare] = [await person(K), { coach_id: K, name: 'Bare', type: 'strength' as const }];
+    const { id } = await prisma.workoutPlan.create({ data: bare });
+    const send = (meta: object) => {
+      const batch = { base_revision_index: 0, lock_token: '0'.repeat(16), cause: 'autosave' };
+      const sent = { ...batch, ops: [{ op: 'plan_meta', meta }] };
+      return autosave.applyAutosave(id, { userId: K }, sent).catch((e: ConflictException) => {
+        expect(e).toBeInstanceOf(ConflictException);
+        return e.message;
+      });
+    };
+    const said = await send({ day_note: NOTE });
+    expect(said).toBe('Plan has no revision baseline; cannot autosave/undo');
+    expect(await send({ name: 'Other' })).toBe(said);
+    await give(id, A, '2026-10-15');
+    expect([(await planRow(id)).day_note, await daysOf(A)]).toEqual([null, [null]]);
+  });
+
   it("the client reads the day's note, and never the note of the workout itself", async () => {
     const [A, id] = [await person(K), await workout()];
     await write(id, { day_note: NOTE });
@@ -408,11 +428,10 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
   });
 
   it('every version that the services wrote above knows the note', async () => {
-    const [{ n, without }] = await prisma.$queryRaw<{ n: number; without: number }[]>`
-      SELECT count(*)::int AS "n", count(*) FILTER (WHERE NOT "plan_meta_json" ? 'day_note')::int AS "without"
-      FROM "WorkoutPlanRevision"`;
-    expect(n).toBeGreaterThan(100);
-    expect(without).toBe(0);
+    expect(await prisma.workoutPlanRevision.count()).toBeGreaterThan(100);
+    const without = await prisma.$queryRaw`SELECT "workout_plan_id", "revision_index"
+      FROM "WorkoutPlanRevision" WHERE NOT "plan_meta_json" ? 'day_note'`;
+    expect(without).toEqual([{ workout_plan_id: oldOne, revision_index: 1 }]);
   });
 
   it('the migration adds one empty column, runs a second time, goes back and comes again', async () => {
