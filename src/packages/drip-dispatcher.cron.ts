@@ -636,7 +636,7 @@ export class DripDispatcherCron {
     this.logger.error(
       `drip-dispatcher PERMANENT FAILURE drop=${drop.id} client=${purchase.client_user_id} coach=${purchase.coach_user_id} package=${purchase.package_id} content=${drop.content_id} asset_type=${drop.asset_type} attempts=${nextAttempt}/${MAX_ATTEMPTS} reason=${reason}`,
     );
-    await this.fireCoachAlert(drop, purchase, reason);
+    if (!isSourceGone(err)) await this.fireCoachAlert(drop, purchase, reason);
     return 'failed_permanently';
   }
 

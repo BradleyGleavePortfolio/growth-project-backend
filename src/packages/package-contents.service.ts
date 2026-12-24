@@ -1149,7 +1149,7 @@ export class PackageContentsService {
         if (plan._count.slots === 0) {
           throw new UnprocessableEntityException({
             error: 'MEAL_PLAN_EMPTY',
-            code: 'meal_plan_empty',
+            code: 'program_empty',
             message:
               'This day plan has no meals yet. Add at least one meal before adding it to a package.',
           });

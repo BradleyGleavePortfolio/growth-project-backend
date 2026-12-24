@@ -614,7 +614,7 @@ export class PackagePushService {
       display_title: content.display_title,
       display_caption: content.display_caption,
       // #2 — coach-chosen date DIRECTLY, no double-normalize.
-      fire_at: opts.fireAt,
+      fire_at: new Date(Math.max(opts.fireAt.getTime(), Date.now())),
       status: 'pending',
       push_seq: pushSeq,
       // #9 — notify suppression. Pre-stamp alert_dispatched_at so B1's

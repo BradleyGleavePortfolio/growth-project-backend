@@ -69,7 +69,7 @@ export function clientCadencePayload(
     if (p.display_order >= piece.display_order) continue;
     if (!before || p.display_order > before.display_order) before = p;
   }
-  return before ? { depends_on_content_id: before.id } : own;
+  return before && own ? Object.assign(own, { depends_on_content_id: before.id }) : own;
 }
 
 function readOffsetDays(payload: unknown): number {
