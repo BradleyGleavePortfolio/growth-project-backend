@@ -322,7 +322,12 @@ describe('owner 4: the current coach only', () => {
           { id: 'm1', user_id: 'client-1', content: 'A persistent-vomiting message.', created_at: SENT_AT },
         ]),
       },
-      user: { findMany: jest.fn(async () => []) },
+      // COACH-COUNT-BE: nobody here is archived.
+      user: {
+        findMany: jest.fn(async (a: { where: { id: { in: string[] } } }) =>
+          users.filter((u) => a.where.id.in.includes(u.id)),
+        ),
+      },
       communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
     };
     // Team scope: head coach-1 sees its roster; assistant sub-1 has an open
