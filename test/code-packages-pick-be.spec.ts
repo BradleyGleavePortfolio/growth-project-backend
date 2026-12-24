@@ -124,7 +124,11 @@ function optionsOf(
 const ids = (join: object | null | undefined) => optionsOf(join)?.map((o) => o.id);
 
 /** One coach C, a coachless client, C's link and one row code; the package reads behave as Prisma. */
-function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
+function world(
+  rows: CoachPackage[],
+  code: Record<string, unknown> = {},
+  link: Record<string, unknown> = {},
+) {
   const prisma = makeFakePrisma();
   prisma.packageTrialUsage = makeTrialUsageTable();
   prisma._users.push(
@@ -171,6 +175,7 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
             invite_code: LINK,
             invite_code_package_id: null,
             invite_code_grant_mode: 'none',
+            ...link,
             user: { id: COACH, role: role(COACH) },
           }
         : null,
@@ -201,6 +206,11 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
   };
   prisma.coachPackage.findFirst = jest.fn(async (args: any) => read(args)[0] ?? null);
   prisma.coachPackage.findMany = jest.fn(async (args: any) => read(args));
+  prisma.coachPackage.create = jest.fn(async ({ data }: any) => {
+    const made = { ...pkg(`p-made-${prisma._packages.length}`, NOW.toISOString()), interval: null };
+    prisma._packages.push(Object.assign(made, data));
+    return made;
+  });
   prisma.inviteRedemption = {
     create: jest.fn(async ({ data }: any) => ({ id: 'red-1', ...data })),
   };
@@ -260,6 +270,7 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
   const grants = {
     joinGrantActive: jest.fn(async () => true),
     grantForJoinTx: jest.fn(async () => ({ status: 'created', purchase_id: 'cp-grant' })),
+    grantForAttachedCode: jest.fn(async () => ({ status: 'already_active', purchase_id: 'cp-g' })),
     flushAfterCommit: jest.fn(),
   };
   type InvDeps = ConstructorParameters<typeof InviteCodesService>;
@@ -272,7 +283,7 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
     trials,
   );
   /** POST /auth/attach-invite-code (every accept point runs this attach). */
-  const join = (joinCode: string) => invites.attachUserToCoachByCode(CLIENT, joinCode);
+  const join = (joinCode: string, who = CLIENT) => invites.attachUserToCoachByCode(who, joinCode);
   /** The join screen's "Continue to payment": subscription-intent (renewing) or payment-intent (one-time). */
   const checkout = (p: CoachPackage, joinCode: string | undefined) =>
     p.billing_type === 'one_time'
@@ -290,7 +301,7 @@ function world(rows: CoachPackage[], code: Record<string, unknown> = {}) {
   const gate = (p: Pick<CoachPackage, 'id' | 'coach_id'>, joinCode: string | undefined) =>
     paidJoinAllowed(prisma, { email: `${CLIENT}-email` }, p, joinCode);
   const offers = jest.spyOn(trials, 'offersForClient');
-  return { prisma, stripe, piStripe, join, checkout, gate, offers, trials, subscriptions };
+  return { prisma, stripe, piStripe, join, checkout, gate, offers, trials, subscriptions, grants };
 }
 
 beforeEach(() => {
@@ -949,5 +960,315 @@ describe('MONEY-FOLLOWUP-BE — a quote bug shows, and one key never pays for tw
       expect(after).toMatchObject(unbound);
       expect(w.stripe.createSubscription).toHaveBeenCalledTimes(1); // TWIN's own, before the swap
     });
+  });
+});
+
+// JOIN-LINK-FREE-BE (#ALM-E109) - a coach shares the link on day one, a friend joins, and the free
+// "Getting started" package is made for that join. From the day the coach sells something, the link
+// shows what the coach sells: the free one nobody chose is the default only while nothing else can
+// be joined. Whoever is already a client keeps what they hold and is never asked to pay again.
+describe('JOIN-LINK-FREE-BE - the free Getting started package steps back once the coach sells', () => {
+  const once = { billing_type: 'one_time', interval: null };
+  const AUTO = pkg('p-auto', '2025-05-01', { ...once, name: 'Getting started', amount_cents: 0 });
+  const CODES = [LINK, ROW];
+  const autoRows = (w: ReturnType<typeof world>) =>
+    w.prisma._packages.filter(
+      (p: CoachPackage) => p.name === 'Getting started' && p.amount_cents === 0,
+    );
+
+  it.each(CODES)('n1 %s: automatic and one paid package: the paid one is shown', async (code) => {
+    const w = world([AUTO, P2]);
+    const res = await w.join(code);
+    expect(res).toMatchObject({
+      coach_id: null,
+      already_attached: false,
+      join: { status: 'checkout_required', package: { id: P2.id, quote: QUOTE[P2.id] } },
+    });
+    expect(ids(res.join)).toEqual([P2.id]);
+    expect(w.prisma.coachPackage.create).not.toHaveBeenCalled();
+    expect(w.grants.grantForJoinTx).not.toHaveBeenCalled();
+  });
+
+  it.each(CODES)(
+    'n2 %s: automatic and three paid: all three, oldest first; the checkout takes each and not the free one',
+    async (code) => {
+      const w = world([P3, AUTO, P2, P1]);
+      const res = await w.join(code);
+      expect(res.join).toMatchObject({ status: 'checkout_required', package: { id: P1.id } });
+      expect(ids(res.join)).toEqual([P1.id, P2.id, P3.id]);
+      for (const p of [P1, P2, P3]) await expect(w.gate(p, code)).resolves.toBe(true);
+      await expect(w.gate(AUTO, code)).resolves.toBe(false);
+      await expect(w.checkout(P2, code)).resolves.toBeDefined();
+      await expect(w.checkout(AUTO, code)).rejects.toBeInstanceOf(NotFoundException);
+    },
+  );
+
+  it.each(CODES)('n3 %s: automatic only: granted, and no second one is made', async (code) => {
+    const w = world([AUTO]);
+    const res = await w.join(code);
+    expect(res).toMatchObject({
+      coach_id: COACH,
+      join: { status: 'granted', grant_mode: 'free', package: { id: AUTO.id, is_free: true } },
+    });
+    expect(res.join).not.toHaveProperty('options');
+    expect(w.prisma.coachPackage.create).not.toHaveBeenCalled();
+  });
+
+  it.each(CODES)(
+    'n4 %s: nothing at all: one is made, and the next client gets it',
+    async (code) => {
+      const w = world([]);
+      w.prisma._users.push({ id: 'client-2', email: 'c2-email', role: 'student', coach_id: null });
+      const first = await w.join(code);
+      expect(first.join).toMatchObject({
+        status: 'granted',
+        package: { name: 'Getting started', amount_cents: 0, is_free: true },
+      });
+      const second = await w.join(code, 'client-2');
+      expect(second.join?.package.id).toBe(first.join?.package.id);
+      expect(w.prisma.coachPackage.create).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(CODES)(
+    "n5 %s: automatic and the coach's own free one: the own one, at once, when it is the oldest of the coach's",
+    async (code) => {
+      const own = await world([AUTO, FREE]).join(code);
+      expect(own.join).toMatchObject({
+        status: 'granted',
+        package: { id: FREE.id, is_free: true },
+      });
+      const younger = pkg('p-paid-later', '2026-05-01');
+      const before = await world([AUTO, younger, FREE]).join(code);
+      expect(before.join).toMatchObject({ status: 'granted', package: { id: FREE.id } });
+      const after = await world([AUTO, FREE, P1]).join(code);
+      expect(after.join).toMatchObject({ status: 'checkout_required', package: { id: P1.id } });
+      expect(ids(after.join)).toEqual([P1.id]);
+    },
+  );
+
+  it.each([
+    ['archived', ARCHIVED],
+    ['draft', DRAFT],
+    ['turned off', INACTIVE],
+    ['with an agreement to sign', GATED],
+    ["another coach's", THEIRS],
+  ])(
+    'n6 automatic and a paid package that cannot be joined (%s): the automatic stays',
+    async (_n, p) => {
+      for (const code of CODES) {
+        const w = world([AUTO, p]);
+        const res = await w.join(code);
+        expect(res).toMatchObject({
+          coach_id: COACH,
+          join: { status: 'granted', package: { id: AUTO.id } },
+        });
+        expect(w.prisma.coachPackage.create).not.toHaveBeenCalled();
+        await expect(w.gate(p, code)).resolves.toBe(false);
+      }
+    },
+  );
+
+  it('n7 the coach picked the automatic one for the code or the link: free, whatever else is sold', async () => {
+    const onRow = await world([AUTO, P1, P2], { package_id: AUTO.id }).join(ROW);
+    const onLink = await world([AUTO, P1, P2], {}, { invite_code_package_id: AUTO.id }).join(LINK);
+    for (const res of [onRow, onLink]) {
+      expect(res).toMatchObject({
+        coach_id: COACH,
+        join: { status: 'granted', grant_mode: 'free', package: { id: AUTO.id } },
+      });
+      expect(res.join).not.toHaveProperty('options');
+    }
+  });
+
+  it.each(['free', 'prepaid'])(
+    'n8 a %s code on a paid package is given as before',
+    async (mode) => {
+      const w = world([AUTO, P1, P2], { package_id: P2.id, grant_mode: mode });
+      const res = await w.join(ROW);
+      expect(res).toMatchObject({
+        coach_id: COACH,
+        join: { status: 'granted', grant_mode: mode, package: { id: P2.id } },
+      });
+      await expect(w.gate(P1, ROW)).resolves.toBe(false);
+    },
+  );
+
+  it("n9 renamed or repriced, it is the coach's own and stays the default", async () => {
+    const renamed = { ...AUTO, name: 'Say hello' };
+    const w = world([renamed, P1]);
+    const free = await w.join(LINK);
+    expect(free.join).toMatchObject({ status: 'granted', package: { id: AUTO.id } });
+    expect(w.prisma.coachPackage.findMany).not.toHaveBeenCalled(); // one read, as before
+    const repriced = { ...AUTO, amount_cents: 2900 };
+    const paid = await world([repriced, P1]).join(LINK);
+    expect(paid.join).toMatchObject({ status: 'checkout_required', package: { id: AUTO.id } });
+    expect(ids(paid.join)).toEqual([AUTO.id, P1.id]);
+  });
+
+  it('n10 the house coach with an automatic one: the $49 option, as without it', async () => {
+    const before = process.env.HOUSE_COACH_USER_ID;
+    process.env.HOUSE_COACH_USER_ID = COACH;
+    try {
+      const res = await world([AUTO, P1]).join(LINK);
+      expect(res.join).toMatchObject({ status: 'checkout_required', package: { id: P1.id } });
+      expect(ids(res.join)).toEqual([P1.id]);
+    } finally {
+      if (before === undefined) delete process.env.HOUSE_COACH_USER_ID;
+      else process.env.HOUSE_COACH_USER_ID = before;
+    }
+  });
+
+  it('n11 two first clients at the same moment: both are in, and all that was made steps back later', async () => {
+    const w = world([]);
+    w.prisma._users.push({ id: 'client-2', email: 'c2-email', role: 'student', coach_id: null });
+    w.prisma._users.push({ id: 'client-3', email: 'c3-email', role: 'student', coach_id: null });
+    const both = await Promise.all([w.join(LINK), w.join(ROW, 'client-2')]);
+    for (const res of both) {
+      expect(res).toMatchObject({ coach_id: COACH, join: { status: 'granted' } });
+      expect(res.join?.package.name).toBe('Getting started');
+    }
+    expect(autoRows(w)).toHaveLength(w.prisma._packages.length - 1); // all but the other coach's
+    w.prisma._packages.push({ ...P1, created_at: new Date(NOW.getTime() + DAY) });
+    const third = await w.join(LINK, 'client-3');
+    expect(ids(third.join)).toEqual([P1.id]);
+  });
+
+  /** CLIENT is already this coach's client and holds these packages (oldest first). */
+  const holds = (w: ReturnType<typeof world>, ...rows: Array<Record<string, unknown>>) => {
+    w.prisma._users.find((u: { id: string }) => u.id === CLIENT).coach_id = COACH;
+    rows.forEach((row, i) =>
+      w.prisma._purchases.push({
+        id: `cp-${i}`,
+        client_user_id: CLIENT,
+        coach_user_id: COACH,
+        entitlement_active: true,
+        access_expires_at: null,
+        status: 'active',
+        created_at: new Date(NOW.getTime() + i),
+        ...row,
+      }),
+    );
+  };
+  /** The code again: simply in, with this package; nothing to pay, nothing written. */
+  const simplyIn = async (w: ReturnType<typeof world>, code: string, id: string) => {
+    const before = JSON.stringify([w.prisma._purchases, w.prisma._packages]);
+    const res = await w.join(code);
+    expect(res).toMatchObject({
+      coach_id: COACH,
+      already_attached: true,
+      grant: { status: 'already_active', package_id: id },
+      join: { status: 'granted', package: { id, quote: null } },
+    });
+    expect(res.join).not.toHaveProperty('options');
+    expect(w.offers).not.toHaveBeenCalled();
+    expect(w.grants.grantForAttachedCode).not.toHaveBeenCalled();
+    expect(JSON.stringify([w.prisma._purchases, w.prisma._packages])).toBe(before);
+    return res;
+  };
+
+  it.each(CODES)(
+    'h1 %s: a client who came in free, after the coach sells: simply in',
+    async (code) => {
+      const w = world([AUTO, P1, P2]);
+      holds(w, { package_id: AUTO.id });
+      const res = await simplyIn(w, code, AUTO.id);
+      expect(res.join).toMatchObject({ grant_mode: 'free', package: { is_free: true } });
+    },
+  );
+
+  it('h2 the same when the coach has put the free one away, and when the code now picks a paid one', async () => {
+    const away = world([{ ...AUTO, is_active: false, archived_at: NOW }, P1]);
+    holds(away, { package_id: AUTO.id });
+    await simplyIn(away, LINK, AUTO.id);
+    const picked = world([AUTO, P1, P2], { package_id: P2.id });
+    holds(picked, { package_id: AUTO.id });
+    await simplyIn(picked, ROW, AUTO.id);
+  });
+
+  it("h3 the coach's own free one is the default now: no second package is given", async () => {
+    const w = world([AUTO, FREE]);
+    holds(w, { package_id: AUTO.id });
+    await simplyIn(w, LINK, AUTO.id);
+  });
+
+  it.each(CODES)('h4 %s: a client who holds an archived paid package: simply in', async (code) => {
+    const w = world([AUTO, ARCHIVED, P1, P2]);
+    holds(w, { package_id: ARCHIVED.id });
+    const res = await simplyIn(w, code, ARCHIVED.id);
+    expect(res.join).toMatchObject({ grant_mode: 'none', package: { is_free: false } });
+    // Two that the join does not offer: the one held longest.
+    const two = world([AUTO, ARCHIVED, P1]);
+    holds(
+      two,
+      { package_id: AUTO.id, created_at: NOW },
+      { package_id: ARCHIVED.id, created_at: new Date(+NOW - DAY) },
+    );
+    await simplyIn(two, code, ARCHIVED.id);
+  });
+
+  it('h5 a free one and a listed paid one held: the paid one is answered, as before', async () => {
+    const w = world([AUTO, P1, P2]);
+    holds(w, { package_id: AUTO.id }, { package_id: P2.id });
+    const res = await w.join(LINK);
+    expect(res).toMatchObject({
+      already_attached: true,
+      grant: { status: 'already_active', package_id: P2.id },
+      join: { status: 'granted', package: { id: P2.id } },
+    });
+    expect(res.join).not.toHaveProperty('options');
+    // A listed one whose time is over is answered as before, and nobody calls it active.
+    const over = world([AUTO, P1, P2]);
+    holds(over, { package_id: P2.id, access_expires_at: new Date(+NOW - 1) });
+    const ended = await over.join(LINK);
+    expect(ended.join).toMatchObject({ status: 'granted', package: { id: P2.id } });
+    expect(ended).not.toHaveProperty('grant');
+  });
+
+  it.each<[string, Array<Record<string, unknown>>]>([
+    ['nothing', []],
+    ['a plan that has ended', [{ package_id: ARCHIVED.id, access_expires_at: new Date(+NOW - 1) }]],
+    ['a plan that was taken back', [{ package_id: AUTO.id, entitlement_active: false }]],
+    ['a plan of another coach', [{ package_id: THEIRS.id, coach_user_id: OTHER_COACH }]],
+    ["another client's plan", [{ package_id: AUTO.id, client_user_id: 'client-2' }]],
+  ])('h6 a client of this coach who holds %s keeps the answer of q2', async (_n, rows) => {
+    const w = world([AUTO, ARCHIVED, P1, P2]);
+    holds(w, ...rows);
+    const res = await w.join(LINK);
+    expect(res).toMatchObject({
+      coach_id: COACH,
+      already_attached: true,
+      join: { status: 'checkout_required', package: { id: P1.id, quote: QUOTE[P1.id] } },
+    });
+    expect(ids(res.join)).toEqual([P1.id, P2.id]);
+  });
+
+  it('h7 automatic only, held: the replay grant answers as before; a code for a free package still gives it', async () => {
+    const w = world([AUTO]);
+    holds(w, { package_id: AUTO.id });
+    expect(await w.join(LINK)).toMatchObject({
+      already_attached: true,
+      grant: { status: 'already_active', package_id: AUTO.id },
+      join: { status: 'granted', package: { id: AUTO.id } },
+    });
+    expect(w.grants.grantForAttachedCode).toHaveBeenCalledTimes(1);
+    const v = world([AUTO, FREE, P1], { package_id: FREE.id });
+    holds(v, { package_id: AUTO.id });
+    expect((await v.join(ROW)).join).toMatchObject({ status: 'granted', package: { id: FREE.id } });
+    expect(v.grants.grantForAttachedCode).toHaveBeenCalledWith(
+      expect.objectContaining({ binding: expect.objectContaining({ package_id: FREE.id }) }),
+    );
+  });
+
+  it('h8 a free plan that waits for the agreement is held too: nothing to pay', async () => {
+    const w = world([AUTO, P1]);
+    holds(w, { package_id: AUTO.id, status: 'pending_consent', entitlement_active: false });
+    const res = await w.join(LINK);
+    expect(res).toMatchObject({
+      already_attached: true,
+      grant: { status: 'pending_consent', recovery: { action: 'grant_consent' } },
+      join: { status: 'granted', package: { id: AUTO.id } },
+    });
+    expect(res.join).not.toHaveProperty('options');
   });
 });
