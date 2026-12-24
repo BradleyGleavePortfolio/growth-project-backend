@@ -88,9 +88,10 @@ function sweepAfter(token: string | undefined, nowMs: number): Date {
 
 /**
  * MEAL-PHOTO-BE: 'img1' signs a space photo key, 'meal1' a meal photo key (its uuid is random, not a space),
+ * CHAT-PHOTO-BE: 'chat1' a photo key of the coach and client chat (a random uuid too),
  * so a key minted for one never verifies as the other.
  */
-type KeyDomain = 'img1' | 'meal1';
+type KeyDomain = 'img1' | 'meal1' | 'chat1';
 
 function macFor(
   secret: Buffer,
@@ -171,6 +172,11 @@ export function isAttachableMealKey(key: string, ownerId: string, nowMs = Date.n
   return keyProof(key, ownerId, nowMs, 'meal1');
 }
 
+/** CHAT-PHOTO-BE: the same for a photo of the coach and client chat. */
+export function isSendableChatKey(key: string, ownerId: string, nowMs = Date.now()): boolean {
+  return keyProof(key, ownerId, nowMs, 'chat1');
+}
+
 /** PHOTO-GPS: 'has_location' = the photo carries a location (image-location.ts); send refuses it. */
 export type ImageCheck =
   | 'ok'
@@ -207,6 +213,33 @@ export class CommunityImageStore extends VoiceUploadProvider {
     ownerId: string,
   ): Promise<{ upload_url: string; key: string; expires_at: string; sweep_at: Date }> {
     return this.signKey(mintMealImageKey(ownerId));
+  }
+
+  /** CHAT-PHOTO-BE: the same signed upload for a photo of the coach and client chat. */
+  async signChatUpload(ownerId: string) {
+    return this.signKey(mintImageKey(ownerId, randomUUID(), Date.now(), 'chat1'));
+  }
+
+  /**
+   * CHAT-PHOTO-BE: a signed read of many photos in one storage call, by key. A key outside its owner's folder is never
+   * sent; one that could not be signed is not in the answer.
+   */
+  async createSignedDownloads(
+    files: readonly { key: string; ownerId: string }[],
+  ): Promise<Map<string, string>> {
+    const keys = files.filter((f) => this.isStoreKey(f.key, f.ownerId)).map((f) => f.key);
+    if (keys.length === 0) return new Map();
+    try {
+      const { data } = await this.supabase
+        .getClient()
+        .storage.from(this.bucket())
+        .createSignedUrls(keys, IMAGE_READ_TTL_SEC);
+      return new Map(
+        (data ?? []).flatMap((d) => (d.path && d.signedUrl ? [[d.path, d.signedUrl]] : [])),
+      );
+    } catch {
+      return new Map();
+    }
   }
 
   private async signKey(

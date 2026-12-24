@@ -21,6 +21,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
+import { ImageUploadUrlDto } from '../community/dto/community-message.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateMessageDto,
@@ -94,9 +95,23 @@ export class CoachMessagingController {
     return this.messaging.sendAsCoach(req.user.id, clientId, {
       body: body.body,
       voice: body.voice,
+      ...(body.photos ? { photos: body.photos } : {}),
       ...(key ? { client_message_id: key } : {}),
       ...(body.reply_to_id ? { reply_to_id: body.reply_to_id } : {}),
     });
+  }
+
+  // CHAT-PHOTO-BE: a signed upload link for one photo, for who may write here.
+  @Throttle({ [THROTTLER_NAMES.COACH_MESSAGES]: { ttl: 60_000, limit: 30 } })
+  @Post('clients/:client_id/messages/photos/upload-url')
+  async photoUploadUrl(
+    @Request() req: AuthedRequest,
+    @Param('client_id') clientId: string,
+    @Body() _body: ImageUploadUrlDto,
+  ) {
+    return this.messaging.createPhotoUpload(
+      await this.messaging.resolveThreadForCoach(req.user.id, clientId),
+    );
   }
 
   // OFFER-TIMES-BE: up to three open times of the caller's own calendar as one
