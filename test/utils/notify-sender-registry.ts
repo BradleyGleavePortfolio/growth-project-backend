@@ -273,6 +273,11 @@ export const IMPORTS_WITHOUT_SEND: ImportWithoutSend[] = [
     why: 'MEAL-PLAN-NOTICE-BE: hands it to tellMealPlanChange (src/real-meal-plans/meal-plan-notice.ts, registered), which writes the inbox row and pushes',
   },
   {
+    file: 'src/workout-builder/plan-days.service.ts',
+    name: 'NotificationsService',
+    why: 'PLAN-DAYS-TELL-BE: hands it to tellWorkoutChange (src/workout-builder/workout-change-notice.ts, registered), which writes the inbox row and pushes',
+  },
+  {
     file: 'src/scheduling/scheduling.service.ts',
     name: 'BookingEmitter',
     why: 'hands its optional BookingEmitter to the SchedulingSessionLifecycleService it builds; the sends are in that service (registered)',
@@ -1399,6 +1404,29 @@ export const SENDERS: SenderRow[] = [
     covered: 'funnel table here; test/meal-plan-notice-be.spec.ts drives every caller',
   },
   // ── Workout builder ───────────────────────────────────────────────────────────────────────────
+  {
+    file: 'src/workout-builder/workout-change-notice.ts',
+    fn: 'tellWorkoutChange',
+    via: ['createNotification', 'sendPush'],
+    kinds: ['workout_updated'],
+    sends:
+      'inapp + push (at most one per workout in 10 minutes, none while a push for it waits; asked again when it goes out)',
+    muteAll: MUTE_CORE,
+    quietHours: QH_CORE,
+    mute: NO_MUTE,
+    blockBan: OWN_COACH,
+    recipient:
+      'the client whose next open workout their coach changed; caller: PlanDaysService.saveDay, only for a save that wrote',
+    funnel: [
+      {
+        kind: NotificationKind.WORKOUT_UPDATED,
+        muteAll: 'stops',
+        quietHours: 'held',
+        note: 'not money',
+      },
+    ],
+    covered: 'funnel table here; test/plan-days-tell-be.spec.ts drives the caller',
+  },
   ...(
     [
       [
