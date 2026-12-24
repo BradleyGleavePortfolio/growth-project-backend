@@ -277,48 +277,17 @@ describe('FOOD-RANK-BE: a plant drink is read as a milk, and shown as it is writ
 
 describe('FOOD-RANK-BE: what started right still does', () => {
   const basic = { tags: ['basic-food'] };
-  it.each<[string, Food[], string]>([
-    [
-      'Fairlife protien shake',
-      [
-        ['1', 'Chocolate Milk', 'Fairlife'],
-        ['2', 'Protein Shake', 'Fairlife'],
-      ],
-      'Protein Shake',
-    ],
-    [
-      'almond joy',
-      [
-        ['1', 'Almond Milk', 'Joy'],
-        ['2', 'Almond Joy', 'Hershey'],
-      ],
-      'Almond Joy',
-    ],
-    [
-      'pepsi',
-      [
-        ['1', 'Pepsi', 'Pepsi'],
-        ['2', 'Pepsi Cherry', 'Pepsi'],
-      ],
-      'Pepsi',
-    ],
-    [
-      'sprite',
-      [
-        ['1', 'Sprite', 'Sprite'],
-        ['2', 'Sprite Cherry', 'Sprite'],
-      ],
-      'Sprite',
-    ],
-    [
-      'diet pepsi',
-      [
-        ['1', 'Pepsi', 'Pepsi'],
-        ['2', 'Diet Pepsi', 'Pepsi'],
-      ],
-      'Diet Pepsi',
-    ],
-  ])('"%s"', async (typed, off, first) => {
+  it.each([
+    ['Fairlife protien shake', 'Chocolate Milk', 'Fairlife', 'Protein Shake', 'Fairlife'],
+    ['almond joy', 'Almond Milk', 'Joy', 'Almond Joy', 'Hershey'],
+    ['pepsi', 'Pepsi Cherry', 'Pepsi', 'Pepsi', 'Pepsi'],
+    ['sprite', 'Sprite Cherry', 'Sprite', 'Sprite', 'Sprite'],
+    ['diet pepsi', 'Pepsi', 'Pepsi', 'Diet Pepsi', 'Pepsi'],
+  ])('"%s" does not start with "%s" of %s', async (typed, other, itsBrand, first, brand) => {
+    const off: Food[] = [
+      ['1', other, itsBrand],
+      ['2', first, brand],
+    ];
     expect((await names(typed, { off }))[0]).toBe(first);
   });
 
