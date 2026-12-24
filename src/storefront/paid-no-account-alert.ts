@@ -33,7 +33,7 @@ export async function reportPaidNoAccount(
     if (claimed.count === 0) return;
     Sentry.captureMessage('web payment without an account', {
       level: 'error',
-      fingerprint: ['web-paid-no-account', webCheckoutId],
+      fingerprint: ['web-paid-no-account'],
       tags: { code: PAID_NO_ACCOUNT_CODE },
       extra: {
         web_checkout_id: webCheckoutId,
