@@ -227,7 +227,7 @@ export class CoachCodeToolsService {
     };
     views.sort((a, b) => rank[a.status] - rank[b.status]);
     return {
-      codes: await this.withShare(scope, [
+      codes: await Promise.all([
         ...(profile ? [this.coachLinkView(profile, usage, packages)] : []),
         ...views,
       ]),
