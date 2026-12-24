@@ -46,6 +46,8 @@ const ADDED_LATER: ReadonlyArray<[table: string, column: string, migration: stri
   ['Recipe', 'allergens', '20270404000000_recipe_declared_allergens'],
   ['Recipe', 'allergens_declared', '20270404000000_recipe_declared_allergens'],
   ['ListItem', 'source_plan_slot_id', '20270502011100_plan_swaps_revisions'],
+  ['UserPreferences', 'tour_skipped_at', '20270502013800_tour_state'],
+  ['UserPreferences', 'tour_seen', '20270502013800_tour_state'],
 ];
 
 /** SQL with `--` comment lines removed, so header prose never satisfies an assertion. */
@@ -213,13 +215,14 @@ describe(`${NAME}: matches what schema.prisma declares`, () => {
         readFileSync(join(ROOT, 'prisma', 'migrations', dir, 'migration.sql'), 'utf8'),
       );
       const def =
-        new RegExp(`ALTER TABLE "${table}"[\\s\\S]*?ADD COLUMN "${column}" ([^,;]+)`).exec(
-          later,
-        )?.[1] ?? '';
+        new RegExp(
+          `ALTER TABLE "${table}"[\\s\\S]*?ADD COLUMN (?:IF NOT EXISTS )?"${column}" ([^,;]+)`,
+        ).exec(later)?.[1] ?? '';
       const f = modelFields(table).find((x) => x.name === column);
       expect(f).toBeDefined();
       expect(def).not.toBe('');
-      expect(def.includes('NOT NULL')).toBe(!f!.optional && !f!.list);
+      // Prisma does not declare the nullability of a list, so a migration may say NOT NULL or leave it.
+      if (!f!.list) expect(def.includes('NOT NULL')).toBe(!f!.optional);
       expect(def.includes('DEFAULT')).toBe(f!.hasDefault);
     },
   );

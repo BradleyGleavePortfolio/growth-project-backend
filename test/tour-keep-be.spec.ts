@@ -135,7 +135,8 @@ describe('TOUR-KEEP-BE: the tour in /users/me/preferences', () => {
     it('no "tour": the write of today, which names neither of the two columns', async () => {
       const answer = { ...FRESH, units: 'metric' };
       expect(await call(me, 'PATCH', { units: 'metric' })).toEqual(ok(answer));
-      expect(written()).toEqual([1, 0]);
+      expect(await call(me, 'PATCH', {})).toEqual(ok(FRESH));
+      expect(written()).toEqual([2, 0]);
       expect(JSON.stringify(upsert.mock.calls)).not.toContain('tour');
     });
 

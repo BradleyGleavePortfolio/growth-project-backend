@@ -24,7 +24,7 @@ The account remembers two things about the tour of the app, so a new phone, a re
 - `restart: true` is the one way back: it empties both first, then takes what else the same body says.
 - An id is 2 to 32 letters, digits or underscores and starts with a small letter. Anything that does not fit is left out in silence, never a `400`. The server does not judge which ids exist.
 
-One statement decides it, so two phones that write at the same moment both keep what they said. A body with only `tour` leaves every other setting; a body without it leaves the tour. The row is always the session's own, and no coach reads it. A client under the payment lock gets the `403` of every `/users` route; the phone sends again later.
+One statement decides it, so two phones that write at the same moment both keep what they said. A body with only `tour` leaves every other setting; a body without it leaves the tour. The row is always the session's own, and no coach reads it. A client under the payment lock gets `403 LOCKED_DUNNING`, as before; the phone sends again later.
 
 `test/tour-keep-be.spec.ts` covers the routes, `test/rls/tour-keep-rls.spec.ts` the rows.
 
