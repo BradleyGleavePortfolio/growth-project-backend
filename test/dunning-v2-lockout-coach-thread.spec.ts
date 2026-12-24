@@ -34,6 +34,7 @@ describe('DunningLockoutGuard: a locked client reaches their own coach thread on
   it.each([
     ['GET', '/api/messages'],
     ['POST', '/api/messages'],
+    ['POST', '/api/messages/photos/upload-url'], // CHAT-PHOTO-BE: free as words are
     ['POST', '/api/messages/read'],
     ['GET', '/api/messages/unread-count'],
     ['POST', '/api/messages/report'], // MessagesSafetyController — safety report
