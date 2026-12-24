@@ -22,20 +22,21 @@ A deterministic fallback (no Claude) is used when the Anthropic call fails or th
 
 All routes are mounted under `/coach/brief` and gated by `JwtAuthGuard + CoachGuard + @Roles('coach')`. The authenticated `req.user.id` is the only coach identifier the service trusts — no client-supplied coach_id is accepted on any endpoint.
 
-| Method | Path                | Purpose                                                                      |
-|--------|---------------------|------------------------------------------------------------------------------|
-| GET    | `/today`            | Get or generate today's brief. Idempotent via (coach_id, brief_date).         |
-| GET    | `/history`          | 30-day history, paginated (`page`, `limit ≤ 30`).                            |
-| POST   | `/regenerate`       | Force-regenerate today's brief. Throttled at 3 calls / hour per coach.       |
-| GET    | `/log/today`        | Read today's free-text coach log (or empty stub).                            |
-| PUT    | `/log/today`        | Create / update today's free-text coach log (≤ 4000 chars).                  |
-| GET    | `/log/history`      | 30-day log history.                                                          |
-| GET    | `/preferences`      | Read brief notification preferences (notification_time, timezone, enabled).  |
-| PUT    | `/preferences`      | Upsert preferences. Timezone must be a valid IANA tz string.                 |
+| Method | Path           | Purpose                                                                     |
+| ------ | -------------- | --------------------------------------------------------------------------- |
+| GET    | `/today`       | Get or generate today's brief. Idempotent via (coach_id, brief_date).       |
+| GET    | `/history`     | 30-day history, paginated (`page`, `limit ≤ 30`).                           |
+| POST   | `/regenerate`  | Force-regenerate today's brief. Throttled at 3 calls / hour per coach.      |
+| GET    | `/log/today`   | Read today's free-text coach log (or empty stub).                           |
+| PUT    | `/log/today`   | Create / update today's free-text coach log (≤ 4000 chars).                 |
+| GET    | `/log/history` | 30-day log history.                                                         |
+| GET    | `/preferences` | Read brief notification preferences (notification_time, timezone, enabled). |
+| PUT    | `/preferences` | Upsert preferences. Timezone must be a valid IANA tz string.                |
 
 ### Response shapes
 
 `CoachBriefResponse`:
+
 ```jsonc
 {
   "id": "uuid",
@@ -81,7 +82,7 @@ All routes are mounted under `/coach/brief` and gated by `JwtAuthGuard + CoachGu
    - Coach first name in sentence 1 or 2
    - Contains `we / we're / we've / we'll`
    - No markdown, no meta prefix, ≤ 600 chars
-   On violation: one repair attempt with the violation reason in the prompt, then deterministic fallback.
+     On violation: one repair attempt with the violation reason in the prompt, then deterministic fallback.
 7. On success: row `status` flips to `generated`, lease cleared. On failure: row `status` flips to `failed`, lease cleared, next caller can retry.
 
 ## 4. Daily push dispatch
@@ -96,14 +97,15 @@ All routes are mounted under `/coach/brief` and gated by `JwtAuthGuard + CoachGu
 
 ## 5. Database & RLS
 
-| Table                  | RLS policy                                                                                                |
-|------------------------|-----------------------------------------------------------------------------------------------------------|
-| `CoachBrief`           | service_role bypass; coach SELECT on own rows only. **No** coach INSERT / UPDATE — server-only writes.    |
-| `CoachDailyLog`        | service_role bypass; coach SELECT / INSERT / UPDATE on own rows.                                          |
-| `CoachBriefPreferences`| service_role bypass; coach SELECT / INSERT / UPDATE on own row (preferences fields only).                 |
-| `CoachBriefPushLedger` | service_role bypass **only**. Coaches have NO direct policy — dedup state cannot be poisoned. (P1-9.)     |
+| Table                   | RLS policy                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `CoachBrief`            | service_role bypass; coach SELECT on own rows only. **No** coach INSERT / UPDATE — server-only writes. |
+| `CoachDailyLog`         | service_role bypass; coach SELECT / INSERT / UPDATE on own rows.                                       |
+| `CoachBriefPreferences` | service_role bypass; coach SELECT / INSERT / UPDATE on own row (preferences fields only).              |
+| `CoachBriefPushLedger`  | service_role bypass **only**. Coaches have NO direct policy — dedup state cannot be poisoned. (P1-9.)  |
 
 CHECK constraints (P2-4) enforce:
+
 - `CoachBrief.status ∈ {pending, generating, generated, failed}`
 - `CoachBrief.brief_date / CoachDailyLog.log_date ~ '^\d{4}-\d{2}-\d{2}$'`
 - `CoachBrief.generated_by ∈ {ai, fallback}`
@@ -122,10 +124,10 @@ CHECK constraints (P2-4) enforce:
 
 ## 7. Operational env vars
 
-| Var                                 | Default   | Description                                                                          |
-|-------------------------------------|-----------|--------------------------------------------------------------------------------------|
-| `ANTHROPIC_API_KEY`                 | (none)    | Required for AI generation. When unset or invalid the deterministic fallback is used. |
-| `COACH_BRIEF_NOTIFICATIONS_ENABLED` | `on`      | Set to `off` to disable the per-minute push dispatcher.                              |
+| Var                                 | Default     | Description                                                                           |
+| ----------------------------------- | ----------- | ------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`                 | (none)      | Required for AI generation. When unset or invalid the deterministic fallback is used. |
+| `COACH_BRIEF_NOTIFICATIONS_ENABLED` | `on`        | Set to `off` to disable the per-minute push dispatcher.                               |
 | `COACH_BRIEF_CRON`                  | `* * * * *` | Schedule expression for the dispatcher. Override only for non-production debugging.   |
 
 ## 8. Cross-references

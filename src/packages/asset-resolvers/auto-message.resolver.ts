@@ -3,9 +3,7 @@ import { Prisma } from '@prisma/client';
 import { MessagingService } from '../../messaging/messaging.service';
 import { PrismaService } from '../../prisma.service';
 import { ResolverSubCoachScope } from './sub-coach-scope.helper';
-import {
-  AutoMessageBodyMissingError,
-} from './assignable-asset-resolver.errors';
+import { AutoMessageBodyMissingError } from './assignable-asset-resolver.errors';
 import type {
   AssignableAssetMaterialiseInput,
   AssignableAssetMaterialiseResult,
@@ -174,9 +172,7 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
     purchaseId: string,
     contentId: string,
   ): Promise<
-    | { kind: 'fresh' }
-    | { kind: 'reclaim' }
-    | { kind: 'cached'; materialisedRef: string }
+    { kind: 'fresh' } | { kind: 'reclaim' } | { kind: 'cached'; materialisedRef: string }
   > {
     try {
       await this.prisma.dripResolverMarker.create({
@@ -188,10 +184,7 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
       });
       return { kind: 'fresh' };
     } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const existing = await this.prisma.dripResolverMarker.findUnique({
           where: {
             purpose_purchase_id_content_id: {

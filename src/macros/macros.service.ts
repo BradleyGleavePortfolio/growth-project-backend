@@ -84,7 +84,12 @@ export class MacrosService {
     if (!client) throw new NotFoundException('Client not found');
   }
 
-  async createForClient(coachId: string, clientId: string, dto: CreateMacroTargetDto, coachRole?: string) {
+  async createForClient(
+    coachId: string,
+    clientId: string,
+    dto: CreateMacroTargetDto,
+    coachRole?: string,
+  ) {
     await this.assertClientOfCoach(coachId, clientId);
     const profile = await this.prisma.userProfile.findUnique({
       where: { user_id: clientId },
@@ -307,7 +312,10 @@ export class MacrosService {
  * so the reason names the one that applies.
  */
 function safeFloorRefusal(held: boolean, answers: unknown): string {
-  const p6 = typeof answers === 'object' && answers !== null ? (answers as Record<string, unknown>).P6 : undefined;
+  const p6 =
+    typeof answers === 'object' && answers !== null
+      ? (answers as Record<string, unknown>).P6
+      : undefined;
   const why = !held
     ? "They are under 18, so calories can't go below maintenance."
     : p6 === 'yes'

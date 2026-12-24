@@ -14,11 +14,7 @@ export type BriefMode = 'solo_coach' | 'head_coach' | 'sub_coach';
 // from "claimed and in-flight" — that ambiguity led to double-tap
 // regenerate races. The status enum now includes 'generating' and
 // toResponse stops collapsing the value so mobile can poll explicitly.
-export type BriefStatus =
-  | 'pending'
-  | 'generating'
-  | 'generated'
-  | 'failed';
+export type BriefStatus = 'pending' | 'generating' | 'generated' | 'failed';
 
 export type BriefGeneratedBy = 'ai' | 'fallback';
 
@@ -151,11 +147,7 @@ export interface ActionItem {
 // no client_name. The mobile renders these as KPI tiles rather than
 // individual client rows.
 export interface HeadCoachActionItem {
-  type:
-    | 'team_revenue_review'
-    | 'dunning_queue'
-    | 'team_performance'
-    | 'sub_coach_operations';
+  type: 'team_revenue_review' | 'dunning_queue' | 'team_performance' | 'sub_coach_operations';
   detail: string;
   priority: 1 | 2 | 3;
   deep_link: string;

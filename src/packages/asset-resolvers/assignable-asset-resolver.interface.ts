@@ -139,9 +139,7 @@ export interface AssignableAssetResolver {
    * Implementations document their per-type idempotency strategy in the
    * file-level comment.
    */
-  materialise(
-    input: AssignableAssetMaterialiseInput,
-  ): Promise<AssignableAssetMaterialiseResult>;
+  materialise(input: AssignableAssetMaterialiseInput): Promise<AssignableAssetMaterialiseResult>;
 
   /**
    * S-MWB Programs (B-640-4): true when this drop must NOT be materialised
