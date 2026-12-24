@@ -64,8 +64,8 @@ export async function giveToSeveral(
     try {
       const result = await prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_GIVE}::int4, hashtext(${`${planId}:${client_id}`}))`;
+          await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
           await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${client_id} FOR SHARE`;
           return give(tx, client_id);
         },
@@ -76,7 +76,7 @@ export async function giveToSeveral(
     } catch (err) {
       const reference = randomUUID();
       const at = `plan=${planId} client=${client_id} reference=${reference}`;
-      logger.error(`giveToSeveral: ${at} failed: ${describeFailure(err)}`);
+      logger.error(`giveToSeveral: ${at} failed: ${describeFailure(err)} ${(err as Error).message}`);
       Sentry.captureException(err, { tags: { 'give_to_several.reference': reference } });
       const message = `This client was not assigned because of a server problem. Try again, or contact support with reference ${reference}.`;
       results.push({ client_id, status: 'failed', code: 'assign_failed', message });

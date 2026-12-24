@@ -682,6 +682,7 @@ export class WorkoutBuilderService {
     // key replays only while both are still this coach's.
     await this.assertCoach(coachId);
     await this.assertPlanOwnership(coachId, planId);
+    await this.assertNotArchived(this.prisma, planId);
     // MWB-1 (§7.2): widen from head-coach-only to head-coach OR open
     // sub-coach. Legacy head-coach behaviour is preserved exactly when
     // SubCoachScopeService is not wired (unit-test construction).
@@ -759,7 +760,7 @@ export class WorkoutBuilderService {
         where: { workout_plan_id: planId, client_id, completed_at: null, scheduled_for: that_day },
         select: { id: true },
       });
-      if (open) return { status: 'already_assigned', assignment_id: open.id };
+      if (open) return { status: 'already_assigned', assignment_id: open.id, held: { starts_on: new Date(day).toISOString().slice(0, 10), ends_on: null } };
       const { id } = await this.giveWorkout(tx, coachId, planId, { client_id, ...when });
       return { status: 'assigned', assignment_id: id };
     };
