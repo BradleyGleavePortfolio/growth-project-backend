@@ -1,5 +1,5 @@
-import { appDownloadUrl } from '../common/store-links';
-import { PAY_PAGE_COPY, doc, esc, shortDate } from './pay-page.html';
+import type { LandingPlatform } from '../invite-landing/invite-landing.service';
+import { PAY_PAGE_COPY, appButtons, doc, esc, shortDate } from './pay-page.html';
 
 // GC-2 — what /p/:token/done shows after Stripe sends the buyer back (card or
 // wallet). Same document, tokens and classes as the pay page; the few extra
@@ -127,14 +127,11 @@ const EXTRA_CSS = `.tick{display:block;width:3.5rem;height:3.5rem;margin:.5rem 0
 .done .btn{padding:.5rem 1rem;text-align:center}.steps .btn{margin:.75rem 0 0}.done .who{margin-top:1rem}.done .who strong{overflow-wrap:anywhere}a.link{display:inline-block;margin-top:1rem;min-height:2.75rem;padding:.5rem 0;color:var(--forest);text-decoration:underline;text-underline-offset:.2em}
 @media (prefers-reduced-motion:reduce){.tick path,.wait{animation:none}}`;
 
-function store(appStoreUrl: string | undefined): string {
-  return `<a class="btn" href="${esc(appDownloadUrl('ios', appStoreUrl))}">${PAY_PAGE_COPY.appStore}</a>`;
-}
-
 const TICK =
   '<svg class="tick" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><circle cx="28" cy="28" r="26"/><path d="M17 29l7 7 15-16"/></svg>';
 
-function body(v: PayDoneView, appStoreUrl: string | undefined): string {
+/** store: the button or buttons that lead to the app. */
+function body(v: PayDoneView, store: string): string {
   switch (v.kind) {
     case 'paid': {
       const who = `<p class="who"><span>${PAY_PAGE_COPY.loginWith}</span><strong>${esc(v.email)}</strong></p>`;
@@ -144,8 +141,8 @@ function body(v: PayDoneView, appStoreUrl: string | undefined): string {
           : '';
       const next =
         v.buyer === 'new'
-          ? `<ol class="steps"><li>${esc(PAY_DONE_COPY.stepEmail(v.email))}</li><li>${PAY_DONE_COPY.stepPassword}</li><li>${PAY_DONE_COPY.stepApp}${store(appStoreUrl)}</li></ol>`
-          : `<p>${PAY_DONE_COPY.existingNext}</p>${store(appStoreUrl)}`;
+          ? `<ol class="steps"><li>${esc(PAY_DONE_COPY.stepEmail(v.email))}</li><li>${PAY_DONE_COPY.stepPassword}</li><li>${PAY_DONE_COPY.stepApp}${store}</li></ol>`
+          : `<p>${PAY_DONE_COPY.existingNext}</p>${store}`;
       if (v.trial) {
         const t = v.trial;
         const first =
@@ -163,7 +160,7 @@ function body(v: PayDoneView, appStoreUrl: string | undefined): string {
         : `<section id="slow"><h1 class="state">${v.trial ? c.trialSlowH : c.slowH}</h1><p>${esc(v.trial ? c.trialSlow(v.email) : c.slow(v.email))}</p><a class="link" href="${esc(v.checkUrl)}">${c.checkAgain}</a></section>`;
     }
     case 'trialRefused':
-      return `<section id="trial-refused"><h1 class="state">${esc(GUEST_TRIAL_COPY.refusedSubject(v.coach))}</h1><p>${esc(GUEST_TRIAL_COPY.refused(v.coach))}</p>${store(appStoreUrl)}</section>`;
+      return `<section id="trial-refused"><h1 class="state">${esc(GUEST_TRIAL_COPY.refusedSubject(v.coach))}</h1><p>${esc(GUEST_TRIAL_COPY.refused(v.coach))}</p>${store}</section>`;
     case 'failed':
       return `<section id="failed"><h1 class="state">${PAY_DONE_COPY.failedH}</h1><p>${esc(v.reason ?? PAY_DONE_COPY.failedReason)}</p><p>${PAY_DONE_COPY.failedNothing}</p><a class="btn" href="${esc(v.payUrl)}">${PAY_DONE_COPY.tryAgain}</a></section>`;
     case 'cancelled':
@@ -184,6 +181,8 @@ export function renderPayDonePage(
   v: PayDoneView,
   nonce: string,
   appStoreUrl: string | undefined,
+  playStoreUrl?: string,
+  platform: LandingPlatform = 'other',
 ): string {
   const forget =
     v.kind === 'failed' || v.kind === 'cancelled' ? `\n${forgetSpentKey(v.spent, nonce)}` : '';
@@ -192,6 +191,6 @@ export function renderPayDonePage(
     nonce,
     `<style nonce="${nonce}">${EXTRA_CSS}</style>
 <header class="band"><div class="wrap"><p class="kicker">${PAY_DONE_COPY.brand}</p></div></header>
-<main class="wrap sheet done">${body(v, appStoreUrl)}</main>${forget}`,
+<main class="wrap sheet done">${body(v, appButtons(appStoreUrl, playStoreUrl, platform))}</main>${forget}`,
   );
 }

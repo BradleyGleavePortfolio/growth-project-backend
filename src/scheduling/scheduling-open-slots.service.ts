@@ -275,7 +275,12 @@ export class SchedulingOpenSlotsService {
     opts: { sessionTypeId: string | null; excludeSessionId: string | null },
   ): Promise<{ verdict: IntervalBookability; options: BookingOptions }> {
     const inputs = await this.loadCalendarInputs(db, coachId, start, end, opts);
-    const verdict = intervalBookability(
+    return { verdict: this.verdictFor(inputs, start, end), options: inputs.options };
+  }
+
+  /** The same check on inputs already read: a page of offered times asks for many. */
+  verdictFor(inputs: CoachCalendarInputs, start: Date, end: Date): IntervalBookability {
+    return intervalBookability(
       {
         from: start,
         to: end,
@@ -290,7 +295,6 @@ export class SchedulingOpenSlotsService {
       start,
       end,
     );
-    return { verdict, options: inputs.options };
   }
 
   /** Coach timezone (CoachProfile.timezone, default America/Los_Angeles). Throws 404 for a non-coach. */

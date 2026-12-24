@@ -24,6 +24,15 @@ import { StorefrontService } from '../src/storefront/storefront.service';
 import { PayPageController } from '../src/storefront/pay-page.controller';
 import { PAY_PAGE_COPY, esc } from '../src/storefront/pay-page.html';
 import { renderPayDonePage } from '../src/storefront/pay-done.html';
+import {
+  BUTTON,
+  DEVICES,
+  IPHONE_ONLY,
+  LISTING,
+  NO_ANDROID_APP,
+  iphoneOnly,
+  wayToTheApp,
+} from './support/app-buttons';
 
 const A = 'tokAAAAAAAAAAAAAAAAAA';
 const B = 'tokBBBBBBBBBBBBBBBBBB';
@@ -118,12 +127,14 @@ describe('GC-1 pay page GET /p/:token', () => {
     rows = { [A]: pkg(A), [B]: pkg(B) };
     env.GUEST_PAY_PAGE_ENABLED = 'true';
     env.STRIPE_PUBLISHABLE_KEY = 'pk_test_gc1';
+    env.APP_STORE_URL = undefined;
+    env.PLAY_STORE_URL = undefined;
   });
 
-  const get = (path: string) =>
+  const get = (path: string, headers: Record<string, string> = {}) =>
     new Promise<Res>((resolve, reject) => {
       http
-        .get(`${base}${path}`, (res) => {
+        .get(`${base}${path}`, { headers }, (res) => {
           let body = '';
           res.setEncoding('utf8');
           res.on('data', (c: string) => (body += c));
@@ -252,6 +263,51 @@ describe('GC-1 pay page GET /p/:token', () => {
     );
     expect(cfgOf((await get(`/p/${A}?lp=%22%3E%3Cx`)).body).lp).toBeNull();
     expect((await get(`/p/${A}?resume=gc_1`)).status).toBe(200);
+  });
+
+  // STORE-LINKS-2-BE: v1 is on iPhone only, and a person reads that before paying, with Apple Pay too.
+  describe('the line above every way to pay', () => {
+    const PLANS: Array<[string, Record<string, unknown>, string]> = [
+      ['a renewing plan', {}, 'Subscribe for $149.00 a month'],
+      ['a single payment', { billing_type: 'one_time', interval: null }, 'Pay $149.00'],
+      ['a free trial', { trial_days: 7 }, PAY_PAGE_COPY.startTrial],
+    ];
+    const NO_MESSAGE = '<p id="msg" class="msg" role="alert"></p>';
+    /** What stands between the email and Apple Pay, between the card fields and the pay button, and on that button. */
+    const payForm = (html: string) =>
+      /<button id="ce"[^>]*>[^<]*<\/button><\/p>(.*?)<div id="express"><\/div>.*<div id="card"><\/div>(.*?)<button id="go" type="submit">([^<]*)<\/button>/s
+        .exec(html)
+        ?.slice(1)
+        .map((part) => part.trim());
+
+    it.each(PLANS)(
+      '%s: there for everybody, above Apple Pay and once, while there is no Android app',
+      async (_n, over, cta) => {
+        rows[A] = pkg(A, over);
+        for (const [, setting] of NO_ANDROID_APP)
+          for (const [, userAgent] of DEVICES) {
+            env.PLAY_STORE_URL = setting;
+            const { body } = await get(`/p/${A}`, userAgent ? { 'user-agent': userAgent } : {});
+            expect(payForm(body)).toEqual([`<p class="note">${IPHONE_ONLY}</p>`, NO_MESSAGE, cta]);
+            expect(body.split(IPHONE_ONLY)).toHaveLength(2);
+          }
+      },
+    );
+
+    it.each(PLANS)('%s: gone for everybody once Google Play has the app', async (_n, over, cta) => {
+      rows[A] = pkg(A, over);
+      env.PLAY_STORE_URL = LISTING.android;
+      for (const [, userAgent] of DEVICES) {
+        const { body } = await get(`/p/${A}`, userAgent ? { 'user-agent': userAgent } : {});
+        expect(payForm(body)).toEqual(['', NO_MESSAGE, cta]);
+        expect(body).not.toContain('for now');
+      }
+    });
+
+    it('a page without a pay button has no such line', async () => {
+      rows[A] = pkg(A, { published_at: null });
+      expect((await get(`/p/${A}`)).body).not.toContain('for now');
+    });
   });
 
   describe('amounts come from the checkout rule (Elements mode and amount match the intent)', () => {
@@ -882,6 +938,30 @@ describe('GC-1 pay page GET /p/:token', () => {
       env.GUEST_PAY_PAGE_ENABLED = undefined;
       expect((await get(`/p/${A}?confirmed=1`)).status).toBe(404);
     });
+
+    // STORE-LINKS-2-BE: every state of this page that sends a buyer to the app has the button of that device,
+    // and the Android button only with a real listing in Google Play.
+    it.each(DEVICES)(
+      'the way to the app on %s, in all three states',
+      async (_n, userAgent, shown) => {
+        const headers: Record<string, string> = userAgent ? { 'user-agent': userAgent } : {};
+        const states = async () => {
+          const { body } = await get(`/p/${A}?confirmed=1`, headers);
+          return ['ok', 'nolink', 'gone'].map((id) =>
+            wayToTheApp(body.split(`<section id="${id}"`)[1].split('</section>')[0]),
+          );
+        };
+        for (const [, setting] of NO_ANDROID_APP) {
+          env.PLAY_STORE_URL = setting;
+          const ours = iphoneOnly(shown, 'https://app.trygrowthproject.com/download/ios');
+          expect(await states()).toEqual([ours, ours, ours]);
+        }
+        env.APP_STORE_URL = LISTING.ios;
+        env.PLAY_STORE_URL = LISTING.android;
+        const stores = shown.map((p) => [LISTING[p], BUTTON[p]]);
+        expect(await states()).toEqual([stores, stores, stores]);
+      },
+    );
 
     const jwt = (claims: Record<string, unknown>) =>
       `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;

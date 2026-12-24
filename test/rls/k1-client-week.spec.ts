@@ -25,6 +25,7 @@ import { AdminPtmService } from '../../src/admin/ptm/admin-ptm.service';
 import { AnalyticsService } from '../../src/analytics/analytics.service';
 import type { AuditService, AuditWriteInput } from '../../src/audit/audit.service';
 import { JwtAuthGuard } from '../../src/auth/auth.guard';
+import { ClientFollowsService } from '../../src/coach/client-follows.service';
 import { CoachController } from '../../src/coach/coach.controller';
 import { CoachService } from '../../src/coach/coach.service';
 import { ClientEntitlementGuard } from '../../src/common/guards/client-entitlement.guard';
@@ -286,6 +287,7 @@ if (!DB_URL && process.env.CI === 'true') {
           providers: [
             { provide: WorkoutBuilderService, useValue: builder },
             { provide: CoachService, useValue: service },
+            { provide: ClientFollowsService, useValue: {} },
             { provide: AnalyticsService, useValue: {} },
             { provide: AdminPtmService, useValue: {} },
           ],

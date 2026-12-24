@@ -36,6 +36,7 @@ import { MwbAutosaveUndoFeatureGuard } from './workout-builder-autosave-feature.
 import { WorkoutBuilderRevisionPruneCron } from './workout-builder-revision-prune.cron';
 import { ProgramDeliveryService } from './program-delivery.service';
 import { PlannedWorkoutsController } from './planned-workouts.controller';
+import { PlannedWorkoutsReadService } from './planned-workouts-read.service';
 import { PlannedWorkoutsService } from './planned-workouts.service';
 import { ProgramLibraryService } from './program-library.service';
 import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-library.controller';
@@ -85,6 +86,7 @@ import { ProgramLibraryController, ProgramLibraryFeatureGuard } from './program-
     ProgramLibraryService,
     ProgramLibraryFeatureGuard,
     PlannedWorkoutsService,
+    PlannedWorkoutsReadService,
   ],
   exports: [WorkoutBuilderService, WorkoutBuilderAutosaveService, ProgramDeliveryService],
 })
