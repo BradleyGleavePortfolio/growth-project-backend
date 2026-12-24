@@ -124,6 +124,8 @@ const bucket = {
 };
 const getBucket = async (id: string) => ({ data: { id, name: id }, error: null });
 const ping = jest.fn(async (_chat: { clientId: string }, _event: string) => undefined);
+const push = jest.fn(async (_to: string, _about: { threadId: string }) => undefined);
+const audit = jest.fn(async (_row: Record<string, string> & { metadata: Json }) => undefined);
 const supabase = {
   getClient: () => ({ storage: { from: () => bucket, getBucket } }),
   pingChat: ping,
@@ -147,8 +149,6 @@ const fetchOrRead: typeof fetch = async (input, init) => {
   const [H, S, N] = [randomUUID(), randomUUID(), randomUUID()];
   let app: INestApplication;
   let url = '';
-  let audit: jest.Mock;
-  let push: jest.Mock;
   /** Every answer (but an upload link's, which holds its new key) and every log line. */
   const said: string[] = [];
 
@@ -245,6 +245,8 @@ const fetchOrRead: typeof fetch = async (input, init) => {
         ...Reflect.getMetadata('providers', MessagingModule),
         { provide: PrismaService, useValue: db },
         { provide: SupabaseService, useValue: supabase },
+        { provide: AuditService, useValue: { write: audit } },
+        { provide: MessageReceivedEmitter, useValue: { emit: push } },
         { provide: TimeOffersService, useValue: new TimeOffersService(cast(db)) },
         MessagesSafetyService,
         SubCoachScopeService,
@@ -261,8 +263,6 @@ const fetchOrRead: typeof fetch = async (input, init) => {
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
     );
     app.useGlobalFilters(new HttpExceptionFilter());
-    audit = cast<{ write: jest.Mock }>(module.get(AuditService)).write;
-    push = cast<{ emit: jest.Mock }>(module.get(MessageReceivedEmitter)).emit;
     await app.listen(0, '127.0.0.1');
     url = await app.getUrl();
   }, 60_000);
@@ -576,15 +576,15 @@ const fetchOrRead: typeof fetch = async (input, init) => {
   });
 
   const VOICE = { url: 'https://s.test/v.m4a', duration_sec: 1, size_bytes: 1 };
-  it.each<[string, (p: Photo) => unknown, Json, string?]>([
-    ['no photo', () => [], {}],
-    ['four photos', (p) => [p, p, p, p], {}],
-    ['a photo that is nothing', () => [null], {}],
-    ['no height', (p) => [{ ...p, height: undefined }], {}],
-    ['a width of 0', (p) => [{ ...p, width: 0 }], {}],
-    ['a width of 1.5', (p) => [{ ...p, width: 1.5 }], {}],
-    ['a height of 10001', (p) => [{ ...p, height: 10001 }], {}],
-    ['a size of its own', (p) => [{ ...p, size_bytes: 1 }], {}],
+  it.each<[string, (p: Photo) => unknown, Json, string]>([
+    ['no photo', () => [], {}, ''],
+    ['four photos', (p) => [p, p, p, p], {}, ''],
+    ['a photo that is nothing', () => [null], {}, ''],
+    ['no height', (p) => [{ ...p, height: undefined }], {}, ''],
+    ['a width of 0', (p) => [{ ...p, width: 0 }], {}, ''],
+    ['a width of 1.5', (p) => [{ ...p, width: 1.5 }], {}, ''],
+    ['a height of 10001', (p) => [{ ...p, height: 10001 }], {}, ''],
+    ['a size of its own', (p) => [{ ...p, size_bytes: 1 }], {}, ''],
     [
       'a voice note',
       (p) => [p],
