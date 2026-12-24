@@ -220,7 +220,7 @@ export class SchedulingFakeDb {
 
   // ── matching ─────────────────────────────────────────────────────
 
-  private matches(row: Row, where: Row | undefined, table: 'session' | 'other'): boolean {
+  protected matches(row: Row, where: Row | undefined, table: 'session' | 'other'): boolean {
     if (!where) return true;
     for (const [key, cond] of Object.entries(where)) {
       if (key === 'OR') {
@@ -310,7 +310,7 @@ export class SchedulingFakeDb {
     }
   }
 
-  private async tick(): Promise<void> {
+  protected async tick(): Promise<void> {
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
 
