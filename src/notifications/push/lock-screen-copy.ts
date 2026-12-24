@@ -97,6 +97,11 @@ const TEMPLATES: Record<string, LockScreenCopy> = {
     title: 'New workout',
     body: `Your coach added a workout for you. ${OPEN}`,
   },
+  // PLAN-DAYS-TELL-BE: the two approved lines (#DYN-E30), the same as in Notifications; no "Open the app", on purpose.
+  [NotificationKind.WORKOUT_UPDATED]: {
+    title: 'Workout updated',
+    body: 'Your coach updated your workout.',
+  },
   [NotificationKind.MEAL_PLAN_ASSIGNED]: {
     title: 'New meal plan',
     body: `Your coach added a meal plan for you. ${OPEN}`,

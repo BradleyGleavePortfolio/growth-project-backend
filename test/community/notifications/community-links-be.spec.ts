@@ -624,7 +624,8 @@ describe('COMMUNITY-LINKS-BE: the "New content" push opens that purchase (F2)', 
   });
 
   it("9c. every other kind's pushTapData output is as at main, whatever the call passes", () => {
-    const kinds = [...new Set(Object.values(NotificationKind))];
+    const kinds = new Set(Object.values(NotificationKind));
+    kinds.delete(NotificationKind.WORKOUT_UPDATED); // PLAN-DAYS-TELL-BE: newer than the frozen copy; test/plan-days-tell-be.spec.ts
     const tap = pushTapData as unknown as (...a: unknown[]) => Record<string, unknown>;
     const inputs: unknown[][] = [
       ['tgp://x/1', undefined, null, undefined],
