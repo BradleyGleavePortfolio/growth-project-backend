@@ -1,0 +1,4 @@
+test/ls-1370-r1.spec.ts
+test/ls-1370-r1-c.spec.ts
+test/lo-1370-r2.spec.ts
+test/lo-1370-r2-breaks.spec.ts
