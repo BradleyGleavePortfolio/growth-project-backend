@@ -31,8 +31,8 @@ export interface Unanswered {
  * The clients of `roster` (the reader's own client set) who wait for an answer. A client in a block with `readerId`
  * either way is left out (the count rule). One question for all clients; for each it seeks the newest answer, then
  * only the client's messages after it, both on the index (coach_id, client_id, created_at). Two parts of the second
- * read only steer Postgres to that index and a small plan: IS NOT DISTINCT FROM in place of = on the sender, and the
- * upper bound on created_at. Without them it read every message of every thread: seconds, not milliseconds.
+ * read only steer Postgres to that index: IS NOT DISTINCT FROM in place of = on the sender, and the upper bound on
+ * created_at. With neither it reads every message of every thread: 26 ms, not 1, for 45 clients of 1,000 messages.
  */
 export async function unansweredByClient(
   prisma: Pick<PrismaService, '$queryRaw' | 'userBlock'>,
