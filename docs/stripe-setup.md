@@ -399,11 +399,12 @@ it to the Fly app:
 - **Fly Secrets Set (operator)** (`.github/workflows/fly-secrets-set.yml`)
   copies `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SENTRY_DSN` from
   those environment secrets. The same run also rewrites the values fixed in
-  the workflow file: the public addresses `PUBLIC_INVITE_BASE_URL`,
-  `PUBLIC_WEB_SIGNUP_URL`, `APP_STORE_URL` and `PLAY_STORE_URL`,
-  `CORS_ORIGINS` and `STRIPE_PRICE_ID_FITNESS`. Then it restarts the machines
-  at once. So if section 2.1 made a different price, or a fixed value is out
-  of date, that workflow line changes first (an operator job). It stops
+  the workflow file: the public addresses `PUBLIC_INVITE_BASE_URL` and
+  `PUBLIC_WEB_SIGNUP_URL`, `CORS_ORIGINS` and `STRIPE_PRICE_ID_FITNESS`. Then
+  it restarts the machines at once. So if section 2.1 made a different price,
+  or a fixed value is out of date, that workflow line changes first (an
+  operator job). The two store links `APP_STORE_URL` and `PLAY_STORE_URL` are
+  the owner's to set: the run only checks that they are there. It stops
   before writing anything if one of its three environment secrets is
   missing. `STRIPE_PUBLISHABLE_KEY` has no path yet: an operator job
   (STRIPE-PUBLISHABLE-PATH-BE, PR #1313) makes this workflow copy it from

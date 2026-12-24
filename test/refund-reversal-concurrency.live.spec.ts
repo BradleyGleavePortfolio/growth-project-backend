@@ -374,6 +374,7 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
     ['the late one finds nothing pending and nothing left', seesPending, books],
     ['the late one ends the reversal the early one started', seesPending, sends],
     ['the early one is still at Stripe, which is asked once', readsLeft, 'stripe'],
+    ['the early one ends it between the two last looks of the late one', readsLeft, books],
   ] as const;
   const events = [
     ['a lost chargeback', 'd', 10_000, 500],
@@ -447,6 +448,56 @@ liveDescribe('B-674-1 live: concurrent reversals of different refunds both count
         reversed: share,
         askedStripe: [[`tr_${id}`, share]],
       });
+    },
+    90_000,
+  );
+
+  // The first try stopped after its stamp, before its operation. The sweep takes it up while Stripe
+  // sends the event again.
+  it.each(['dispute', 'refund'] as const)(
+    'a %s that was only stamped, swept while its event comes again, books the head coach share once',
+    async (kind) => {
+      const id = `swept-${kind}`;
+      const { purchase } = await seedPurchase(id);
+      reverseTransfer.mockClear();
+      const stamp = {
+        transfer_reversal_amount_cents: 500,
+        transfer_reversal_first_attempt_at: new Date(Date.now() - 60_000),
+      };
+      if (kind === 'dispute') {
+        await openDispute(id);
+        const lost = { status: 'lost', ledger_reversed: true, closed_at: new Date() };
+        await prisma.chargeDispute.update({
+          where: { id: `${id}-cd` },
+          data: { ...lost, ...stamp },
+        });
+      } else {
+        await prisma.chargeRefund.create({
+          data: {
+            ...{ id: `${id}-cd`, purchase_id: purchase.id, stripe_refund_id: `re_${id}` },
+            ...{ stripe_charge_id: `ch_${id}`, amount_cents: 10_000, status: 'succeeded' },
+            ...{ ledger_reversed: true, posted_at: new Date(), ...stamp },
+          },
+        });
+      }
+      const eventAgain = (to: RefundDisputeHandlerService) =>
+        kind === 'dispute'
+          ? loseDispute(to, id)
+          : to.upsertAndApplyRefund({
+              ...{ purchase, stripe_refund_id: `re_${id}`, stripe_charge_id: `ch_${id}` },
+              ...{ amount_cents: 10_000, status: 'succeeded', reason: null },
+            });
+      let swept = false;
+      await stepped(seesTransfer, books, (to) => {
+        if (swept) return eventAgain(to);
+        swept = true;
+        return to.retryPendingTransferReversals(new Date(Date.now() + 1_000));
+      });
+      const bookings = await prisma.splitLedgerReversal.findMany({
+        where: { entry_id: `${id}-head_coach_split` },
+      });
+      expect(bookings.map((b) => [b.cents, b.source_id])).toEqual([[500, `${id}-cd`]]);
+      expect(reverseTransfer.mock.calls.map(([a]) => a.amount)).toEqual([500]);
     },
     90_000,
   );

@@ -28,6 +28,7 @@ import {
 import type { PrismaService } from '../src/prisma.service';
 import { parseUsdaFoods, usdaFoodRow } from '../scripts/load-usda-foods';
 import { parseSeedFoods, seedFoodRow } from '../scripts/seed-built-in-foods';
+import { withTransaction } from './support/transaction-double';
 
 const ROOT = join(__dirname, '..');
 const stub = <T>(v: unknown): T => v as T;
@@ -218,7 +219,7 @@ function setup(o: Setup = {}) {
         headers: { 'content-type': 'application/json' },
       });
     });
-  const service = new FoodService(stub<PrismaService>({ $queryRaw, foodItem }));
+  const service = new FoodService(stub<PrismaService>(withTransaction({ $queryRaw, foodItem })));
   return { service, requested, sqls, foodItem, $queryRaw, fetchSpy };
 }
 const search = async (s: ReturnType<typeof setup>, typed: string) =>
@@ -536,13 +537,13 @@ describe('FOOD-SEARCH-FIX-BE: W1 to W5 (red at e7bc67f1, green at the fix)', () 
     });
   });
 
-  it('W5: the shared answer is cached under food:search:v7:', async () => {
+  it('W5: the shared answer is cached under food:search:v8:', async () => {
     const s = setup({
       answers: { [usdaUrl('fairlife')]: { foods: [] }, [offUrl('fairlife')]: { products: [] } },
     });
     await search(s, 'fairlife');
     const keys = [...stub<{ memoryCache: Map<string, unknown> }>(s.service).memoryCache.keys()];
-    expect(keys).toEqual(['food:search:v7:fairlife']);
+    expect(keys).toEqual(['food:search:v8:fairlife']);
   });
 });
 

@@ -302,6 +302,25 @@ describe("HOME-BE: the coach Home's day", () => {
     });
   });
 
+  it('EXERCISE-HISTORY-3-BE: one client with 10,000 made-up names this week does not hold up the server', async () => {
+    const lifts = Array.from({ length: 10_000 }, (_, i) => ({
+      id: `set-${i}`,
+      user_id: 'c1',
+      exercise_name: `Made up ${i}`,
+      w: 100,
+      r: 5,
+      at: at('18:00'),
+    }));
+    const { prisma } = fakePrisma({ lifts });
+    const from = performance.now();
+    const out = await loadHomeDay(prisma, scope(), 'America/Los_Angeles', NOW);
+    // Every read here answers at once, so all of this time the process does nothing else.
+    const held = performance.now() - from;
+    expect(out.wins.count).toBe(10_000);
+    // Comparing every set with every other took 10 seconds and more; a look-up takes a fraction of one.
+    expect(held).toBeLessThan(3_000);
+  }, 180_000);
+
   it('#168-4: a client in a block with the coach, either way, gets no reach-out and no Roman win draft', async () => {
     const rows: Rows = {
       coachReplies: [

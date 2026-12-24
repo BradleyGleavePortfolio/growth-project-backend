@@ -341,6 +341,38 @@ const ROWS: RegisteredReader[] = [
   ),
   r(
     'messaging/messaging.service.ts',
+    'MessagingService.earlierSend',
+    ['CoachMessage'],
+    'check',
+    "send path: idempotency lookup; the sender's own earlier message in this chat, or 409",
+    allNa(NA_CHECK),
+    {
+      covered:
+        'test/messaging/time-offer.spec.ts (an offer: a block is asked before the key is looked up)',
+    },
+  ),
+  r(
+    'scheduling/time-offer.ts',
+    'takeOffer',
+    ['CoachMessage'],
+    'check',
+    "the client's booking of an offered time: the offer is read again under the lock; it returns no words, and every offer that does not hold is one answer, OFFER_UNAVAILABLE",
+    {
+      block:
+        'notInBlockWith on sender and on coach: a block either way with the coach who offered, or with the head coach of the chat, takes the offer back',
+      ban: NA_1TO1_BAN,
+      removed:
+        'deleted_at null; delete for everyone also removes the card, and marking it then fails',
+      departed:
+        'SchedulingSessionLifecycleService.requestSession: assertCanBrowseCoach, the current coach or the open delegation only',
+    },
+    {
+      covered:
+        'test/scheduling-time-offer-booking.spec.ts; test/scheduling-booking-concurrency.live.spec.ts (live)',
+    },
+  ),
+  r(
+    'messaging/messaging.service.ts',
     'MessagingService.readCutoff',
     ['CoachMessage'],
     'check',

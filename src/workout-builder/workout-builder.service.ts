@@ -46,7 +46,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { Prisma } from '@prisma/client';
+import { ClientWorkoutAssignment, Prisma } from '@prisma/client';
+import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
 import { PrismaService } from '../prisma.service';
 import { DripTriggerService } from '../packages/drip-trigger.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -57,11 +58,15 @@ import { assertLastDayMayGo, lockProgramMaster, programDaysWhere } from './progr
 import { inTenantWhere, planStaysInTenantWhere, programStaysInTenantWhere } from './tenant-clients';
 import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
 import { visibleAssignmentExercises } from './assignment-exercises';
+import { coachChanges, readEdits, type CoachChanges } from './plan-day-edits';
+import { findRemovedDays, isStillThePlan, type KeptExercises } from './planned-workout-removal';
+import { keepTrainedVersion } from './trained-version';
 import {
   AssignProgramDto,
   CloneProgramResultDto,
   CompleteAssignmentDto,
   CreateAssignmentDto,
+  CreateSeveralAssignmentsDto,
   CreateWorkoutPlanDto,
   UpdateAssignmentDto,
   UpdateWorkoutPlanDto,
@@ -674,25 +679,67 @@ export class WorkoutBuilderService {
         // written in one transaction so a client can never observe an
         // assignment without its frozen exercise list. Later coach edits to
         // the source plan never mutate the snapshot (read path renders it).
-        const created = await this.prisma.$transaction(async (tx) => {
-          const assignment = await tx.clientWorkoutAssignment.create({
-            data: {
-              workout_plan_id: planId,
-              client_id: dto.client_id,
-              assigned_by_coach_id: coachId,
-              scheduled_for: new Date(dto.scheduled_for),
-              scheduled_time: dto.scheduled_time ?? null,
-            },
-          });
-          await this.writeAssignmentSnapshot(tx, assignment.id, planId);
-          return assignment;
-        });
+        const created = await this.prisma.$transaction((tx) =>
+          this.giveWorkout(tx, coachId, planId, dto),
+        );
 
         // Fire-and-forget WORKOUT_ASSIGNED push (mirrors the AI assign path).
         this.emitAssignmentPush(dto.client_id, created.id, planId);
         return created;
       },
       (cached) => [cached.id],
+    );
+  }
+
+  /** The assignment and its frozen copy: for one client, and for each of several. */
+  private async giveWorkout(
+    tx: Prisma.TransactionClient,
+    coachId: string,
+    planId: string,
+    dto: CreateAssignmentDto,
+  ) {
+    const assignment = await tx.clientWorkoutAssignment.create({
+      data: {
+        workout_plan_id: planId,
+        client_id: dto.client_id,
+        assigned_by_coach_id: coachId,
+        scheduled_for: new Date(dto.scheduled_for),
+        scheduled_time: dto.scheduled_time ?? null,
+      },
+    });
+    await this.writeAssignmentSnapshot(tx, assignment.id, planId);
+    return assignment;
+  }
+
+  /** SEVERAL-CLIENTS-BE: the workout is checked once, then each client on its own (giveToSeveral). */
+  async assignPlanToSeveral(coachId: string, planId: string, dto: CreateSeveralAssignmentsDto) {
+    await this.assertCoach(coachId);
+    const plan = await this.assertPlanOwnership(coachId, planId);
+    if (plan.archived_at) throw new NotFoundException('Workout plan not found');
+    const { client_ids, ...when } = dto;
+    // "That day" is the UTC day of scheduled_for: a day sent as a date or as its noon is the same one.
+    const day = new Date(when.scheduled_for).setUTCHours(0, 0, 0, 0);
+    if (Number.isNaN(day)) throw new BadRequestException('scheduled_for must be a day');
+    const that_day = { gte: new Date(day), lt: new Date(day + 24 * 60 * 60 * 1000) };
+    const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
+      try {
+        await this.assertCanAccessClient(coachId, client_id, tx);
+      } catch (err) {
+        if (err instanceof NotFoundException) return refused('client_not_found');
+        if (err instanceof ForbiddenException) return refused('not_your_client');
+        throw err;
+      }
+      const open = await tx.clientWorkoutAssignment.findFirst({
+        where: { workout_plan_id: planId, client_id, completed_at: null, scheduled_for: that_day },
+        select: { id: true },
+      });
+      if (open) return { status: 'already_assigned', assignment_id: open.id };
+      const { id } = await this.giveWorkout(tx, coachId, planId, { client_id, ...when });
+      return { status: 'assigned', assignment_id: id };
+    };
+    const { prisma, logger } = this;
+    return giveToSeveral({ prisma, logger }, planId, client_ids, give, (client_id, id) =>
+      this.emitAssignmentPush(client_id, id, planId),
     );
   }
 
@@ -781,7 +828,7 @@ export class WorkoutBuilderService {
         // MWB-1 (§3.3): include the immutable snapshot. When present, the
         // client reads the frozen exercise list (presentAssignment below);
         // the live join is the backward-compat fallback for pre-MWB-1 rows.
-        snapshot: true,
+        snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
           include: {
@@ -816,7 +863,7 @@ export class WorkoutBuilderService {
     const assignment = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
       include: {
-        snapshot: true,
+        snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
           include: {
@@ -848,8 +895,18 @@ export class WorkoutBuilderService {
    *
    * Authorisation: existence check is separate from ownership check so
    * a foreign assignment gets a 403 (not a 404 that leaks existence).
+   *
+   * A day a coach took off the plan meanwhile still counts (finishRemovedDay).
+   * PLAN-DAYS: then, in a step of its own, the day shows what was trained; the
+   * answer waits for it, because the phone reads its days again right after.
    */
   async completeAssignment(clientId: string, assignmentId: string, dto: CompleteAssignmentDto) {
+    const finished = await this.recordFinish(clientId, assignmentId, dto);
+    await keepTrainedVersion(this.prisma, clientId, assignmentId);
+    return finished;
+  }
+
+  private async recordFinish(clientId: string, assignmentId: string, dto: CompleteAssignmentDto) {
     // Existence + ownership disambiguation (R22 server-authoritative gate).
     const existing = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
@@ -860,7 +917,7 @@ export class WorkoutBuilderService {
         completion_idempotency_key: true,
       },
     });
-    if (!existing) throw new NotFoundException('Assignment not found');
+    if (!existing) return this.finishRemovedDay(clientId, assignmentId, dto);
     if (existing.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
@@ -881,58 +938,14 @@ export class WorkoutBuilderService {
         client_id: clientId,
         completed_at: null,
       },
-      data: {
-        completed_at: new Date(),
-        post_rpe: dto.post_rpe ?? null,
-        post_notes: dto.post_notes ?? null,
-        completion_idempotency_key: dto.idempotency_key,
-        started_at: dto.started_at ? new Date(dto.started_at) : null,
-        completion_payload: (dto.completion_payload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
-        skipped_at: null,
-      },
+      data: { ...this.finishOf(dto), skipped_at: null },
     });
 
     if (updated.count === 1) {
       const completed = await this.prisma.clientWorkoutAssignment.findUnique({
         where: { id: assignmentId },
       });
-      // PR-11 — fire on_completion drip trigger. Only on the real
-      // completion path (updated.count===1), NEVER on the idempotent
-      // replay branch above (which short-circuits before this update).
-      // Best-effort: DripTriggerService.onContentCompleted never throws,
-      // but we wrap defensively so even a future regression in the
-      // trigger pipeline cannot break a legitimate workout completion.
-      // The asset_type passed matches the snapshot side
-      // (workout.resolver.ts handles both 'workout_plan' and
-      // 'workout_program' and they reference the same WorkoutPlan id);
-      // we pass 'workout_plan' since the DripTriggerService matches
-      // ScheduledDrop.asset_type+asset_id verbatim against the snapshot
-      // — see drip-trigger.service.ts for why both kinds resolve here.
-      if (this.dripTrigger && completed) {
-        try {
-          await this.dripTrigger.onContentCompleted({
-            buyerUserId: completed.client_id,
-            assetType: 'workout_plan',
-            assetId: completed.workout_plan_id,
-          });
-          // Also fire for the workout_program alias: a coach may have
-          // attached the same plan as cadence_kind=workout_program
-          // (the snapshot's asset_type would then be 'workout_program').
-          // Both forms resolve to the same underlying WorkoutPlan id —
-          // the trigger query filters by asset_type+asset_id so the
-          // two emits each scope to their own snapshot type and do not
-          // double-fire.
-          await this.dripTrigger.onContentCompleted({
-            buyerUserId: completed.client_id,
-            assetType: 'workout_program',
-            assetId: completed.workout_plan_id,
-          });
-        } catch (err) {
-          this.logger.warn(
-            `WorkoutBuilderService: DripTrigger emit failed (completion still recorded) assignment=${assignmentId}: ${(err as Error).message}`,
-          );
-        }
-      }
+      if (completed) await this.onFinished(completed);
       return completed;
     }
 
@@ -941,10 +954,15 @@ export class WorkoutBuilderService {
     const after = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
     });
-    if (!after) throw new NotFoundException('Assignment not found');
+    if (!after) return this.finishRemovedDay(clientId, assignmentId, dto);
     if (after.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
+    return this.sameFinish(after, dto);
+  }
+
+  /** An already finished row: the same finish again gets it, another one a conflict. */
+  private sameFinish(after: ClientWorkoutAssignment, dto: CompleteAssignmentDto) {
     if (after.completion_idempotency_key === dto.idempotency_key) {
       // Idempotent replay — same key, already completed.
       return after;
@@ -953,6 +971,107 @@ export class WorkoutBuilderService {
     // conflict so the mobile client can prompt the user rather than
     // silently overwrite earlier session data.
     throw new ConflictException('Assignment already completed');
+  }
+
+  /** What a finish writes on the day. */
+  private finishOf(dto: CompleteAssignmentDto) {
+    return {
+      completed_at: new Date(),
+      post_rpe: dto.post_rpe ?? null,
+      post_notes: dto.post_notes ?? null,
+      completion_idempotency_key: dto.idempotency_key,
+      started_at: dto.started_at ? new Date(dto.started_at) : null,
+      completion_payload: (dto.completion_payload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+    };
+  }
+
+  /**
+   * COACH-REMOVES-ANY: the client finished a day that a coach took off the plan
+   * while it was open on the phone, or finished without signal. The training
+   * happened, so the day is written back under its old id, finished, with its
+   * exercises (as the client had them, also when the plan was edited since),
+   * and everything goes on as after any finish. Only a day of a removal of
+   * THIS client whose plan still exists; anything else is not found.
+   */
+  private async finishRemovedDay(
+    clientId: string,
+    assignmentId: string,
+    dto: CompleteAssignmentDto,
+  ) {
+    const [day] = await findRemovedDays(this.prisma, clientId, [assignmentId]);
+    if (!day) throw new NotFoundException('Assignment not found');
+    let finished: ClientWorkoutAssignment;
+    try {
+      finished = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.clientWorkoutAssignment.create({
+          data: {
+            id: day.id,
+            client_id: clientId,
+            workout_plan_id: day.workout_plan_id,
+            assigned_by_coach_id: day.assigned_by_coach_id,
+            ai_draft_id: day.ai_draft_id,
+            scheduled_for: day.scheduled_for,
+            scheduled_time: day.scheduled_time,
+            ...this.finishOf(dto),
+          },
+        });
+        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, day);
+        return row;
+      });
+    } catch (e) {
+      // Sent twice at the same moment: the other request wrote the day first.
+      const first = await this.prisma.clientWorkoutAssignment.findUnique({
+        where: { id: assignmentId },
+      });
+      if (first) return this.sameFinish(first, dto);
+      // The plan went with its coach's account: no retry can write the day, and the phone sends a 500 again for good.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+        throw new NotFoundException('Assignment not found');
+      }
+      throw e;
+    }
+    await this.onFinished(finished);
+    return finished;
+  }
+
+  private async onFinished(completed: ClientWorkoutAssignment): Promise<void> {
+    // PR-11 — fire on_completion drip trigger. Only on the real
+    // completion path (updated.count===1), NEVER on the idempotent
+    // replay branch above (which short-circuits before this update).
+    // Best-effort: DripTriggerService.onContentCompleted never throws,
+    // but we wrap defensively so even a future regression in the
+    // trigger pipeline cannot break a legitimate workout completion.
+    // The asset_type passed matches the snapshot side
+    // (workout.resolver.ts handles both 'workout_plan' and
+    // 'workout_program' and they reference the same WorkoutPlan id);
+    // we pass 'workout_plan' since the DripTriggerService matches
+    // ScheduledDrop.asset_type+asset_id verbatim against the snapshot
+    // — see drip-trigger.service.ts for why both kinds resolve here.
+    if (this.dripTrigger) {
+      try {
+        await this.dripTrigger.onContentCompleted({
+          buyerUserId: completed.client_id,
+          assetType: 'workout_plan',
+          assetId: completed.workout_plan_id,
+        });
+        // Also fire for the workout_program alias: a coach may have
+        // attached the same plan as cadence_kind=workout_program
+        // (the snapshot's asset_type would then be 'workout_program').
+        // Both forms resolve to the same underlying WorkoutPlan id —
+        // the trigger query filters by asset_type+asset_id so the
+        // two emits each scope to their own snapshot type and do not
+        // double-fire.
+        await this.dripTrigger.onContentCompleted({
+          buyerUserId: completed.client_id,
+          assetType: 'workout_program',
+          assetId: completed.workout_plan_id,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `WorkoutBuilderService: DripTrigger emit failed (completion still recorded) assignment=${completed.id}: ${(err as Error).message}`,
+        );
+      }
+    }
   }
 
   /**
@@ -1023,6 +1142,7 @@ export class WorkoutBuilderService {
     if (!plan) throw new NotFoundException('Workout plan not found');
     if (plan.coach_id !== coachId) throw new ForbiddenException();
     await this.assertNotMovedClientCopy(plan);
+    return plan;
   }
 
   /**
@@ -1712,10 +1832,13 @@ export class WorkoutBuilderService {
    * client app overlays them on `workout_plan.exercises`, so the client trains
    * the approved sets while the coach's live plan edits stay visible. The raw
    * proposal rows (signals, Roman's coach-facing text) never leave the server.
+   * PLAN-DAYS: `coach_changes` says what a coach changed on this one day, or
+   * null; the column behind it, with the earlier versions, never leaves either.
    */
   private presentAssignment<
     T extends {
-      snapshot?: { exercises_json: unknown } | null;
+      id: string;
+      snapshot?: { exercises_json: unknown; coach_edits_json?: unknown } | null;
       workout_plan?: { exercises?: unknown[] } | null;
       adjustment_proposals?: readonly AppliedAdjustmentRow[];
     },
@@ -1725,14 +1848,20 @@ export class WorkoutBuilderService {
     exercises: unknown[];
     snapshot_source: boolean;
     roman_adjusted_sets: RomanAdjustedSet[];
+    coach_changes: CoachChanges | null;
   } {
     const { adjustment_proposals: applied, ...rest } = assignment;
     const roman_adjusted_sets = romanAdjustedSets(applied);
+    const { coach_edits_json: column, ...copy } = assignment.snapshot ?? {};
+    const rows = parseAssignmentRows(assignment.snapshot?.exercises_json);
+    const edits = readEdits(column, assignment.id);
     return {
       ...rest,
+      snapshot: assignment.snapshot && copy,
       exercises: visibleAssignmentExercises(assignment),
       snapshot_source: !!assignment.snapshot,
       roman_adjusted_sets,
+      coach_changes: coachChanges(rows, edits, roman_adjusted_sets),
     };
   }
 
@@ -1816,6 +1945,11 @@ export class WorkoutBuilderService {
         fingerprint: string;
       }
   > {
+    // A coach's change of the day takes the same row first: read after it, or this write would undo it.
+    await tx.$queryRaw`
+      SELECT "id" FROM "ClientWorkoutAssignment"
+      WHERE "id" = ${assignmentId}
+      ORDER BY "id" FOR UPDATE`;
     const cur = await this.readAssignmentPrescription(tx, assignmentId);
     if (!cur.ok) return cur;
     if (cur.fingerprint !== opts.expectedFingerprint) return { ok: false, reason: 'changed' };
@@ -1897,7 +2031,7 @@ export class WorkoutBuilderService {
       weight_lbs: number | null;
       rest_seconds: number | null;
       superset_group_id: string | null;
-      notes: string | null;
+      notes?: string | null;
       alternative_external_ids?: string[];
       unit?: string;
     }>,
@@ -1925,12 +2059,13 @@ export class WorkoutBuilderService {
    * its live (non-archived) exercise rows and writes one
    * ClientWorkoutAssignmentSnapshot row. Idempotent at the schema layer via
    * the @unique(assignment_id): a second call for the same assignment is a
-   * no-op (we upsert-by-skip). See spec §3.3.
+   * no-op (we upsert-by-skip). See spec §3.3. `kept`: of a day that was taken off.
    */
-  private async writeAssignmentSnapshot(
+  async writeAssignmentSnapshot(
     tx: Prisma.TransactionClient,
     assignmentId: string,
     planId: string,
+    kept?: KeptExercises,
   ): Promise<void> {
     const plan = await tx.workoutPlan.findUnique({
       where: { id: planId },
@@ -1965,14 +2100,15 @@ export class WorkoutBuilderService {
       select: { id: true },
     });
     if (existing) return;
+    const rows = kept && !isStillThePlan(kept, plan) ? kept.rows : undefined;
     await tx.clientWorkoutAssignmentSnapshot.create({
       data: {
         assignment_id: assignmentId,
         plan_name: plan.name,
         plan_type: plan.type,
-        exercises_json: this.serialiseExerciseRows(plan.exercises),
+        exercises_json: this.serialiseExerciseRows(rows ?? plan.exercises),
         source_plan_id: plan.id,
-        source_version: plan.version,
+        source_version: (rows && kept?.version) ?? plan.version,
       },
     });
   }
@@ -2012,12 +2148,27 @@ export class WorkoutBuilderService {
   }
 }
 
+/** PLAN-DAYS: the frozen copy for a client's read, field by field. presentAssignment sends coach_changes for the last. */
+const CLIENT_SNAPSHOT = {
+  select: {
+    id: true,
+    assignment_id: true,
+    plan_name: true,
+    plan_type: true,
+    exercises_json: true,
+    source_plan_id: true,
+    source_version: true,
+    created_at: true,
+    coach_edits_json: true,
+  },
+} satisfies Prisma.ClientWorkoutAssignment$snapshotArgs;
+
 /**
  * Roman approve-to-adjust rows that changed what the client trains: approved
  * as proposed or edited by the coach. Undone, dismissed, expired and pending
  * proposals are not applied, so they are not read.
  */
-const ROMAN_APPLIED_PROPOSALS = {
+export const ROMAN_APPLIED_PROPOSALS = {
   where: { status: { in: ['approved', 'edited'] } },
   select: { applied_change: true, decided_at: true },
   orderBy: { decided_at: 'asc' },
