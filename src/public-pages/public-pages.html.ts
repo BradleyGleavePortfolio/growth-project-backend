@@ -68,7 +68,7 @@ function pageFor(platform: DownloadPlatform): PageContent {
     };
   }
   return {
-    title: 'TGP Fitness for Android',
+    title: 'The TGP Fitness for Android',
     headline: 'Coming to Google Play',
     body:
       'The Android app is not on Google Play yet. It can be downloaded there ' +
@@ -103,7 +103,7 @@ export function renderBillingUpdateCardPage(): string {
       'on it; once that payment goes through, access continues, or comes ' +
       'back if it was paused.',
     cta_label: 'Open the app',
-    cta_href: 'tgp://billing/update-card',
+    cta_href: 'tgp://billing',
     links: [
       { label: 'Get the iPhone app', href: '/download/ios' },
       { label: 'Get the Android app', href: '/download/android' },
@@ -129,8 +129,8 @@ export function renderBillingUpdateCardPage(): string {
  */
 export const EMAIL_CONFIRMED_LINK_PROBLEM_HEADLINE = 'This link has expired or was already used';
 export const EMAIL_CONFIRMED_LINK_PROBLEM_BODY =
-  'If the email address is already confirmed, open the TGP Fitness app and ' +
-  'sign in. If sign-in still asks for confirmation, contact support for a new link.';
+  'If the email address is already confirmed, open The Growth ' +
+  'Project app and sign in. If sign-in still asks for confirmation, contact support for a new link.';
 export const EMAIL_CONFIRMED_SCRIPT = [
   '(function () {',
   '  var loc = window.location;',
@@ -189,8 +189,8 @@ export function renderOpenAppPage(): string {
     title: 'TGP Fitness — Open the app',
     headline: 'Open TGP Fitness',
     body:
-      'Summaries, check-ins, messages and training all live in the ' +
-      'TGP Fitness app. Open it on your phone to see the details.',
+      'Summaries, check-ins, messages and training all live in The Growth ' +
+      'Project app. Open it on your phone to see the details.',
     cta_label: 'Open the app',
     cta_href: 'tgp://',
     links: APP_LINKS('Opening the app'),

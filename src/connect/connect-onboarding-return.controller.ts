@@ -48,7 +48,7 @@ export class ConnectOnboardingReturnController {
       .send(
         landingHtml(
           CONNECT_APP_RETURN_URL,
-          'Back to TGP Fitness',
+          'Back to TGP',
           'Your Stripe details are saved. Open the app to see your payout status.',
         ),
       );
@@ -57,7 +57,7 @@ export class ConnectOnboardingReturnController {
   @Public()
   @Get('refresh')
   onboardingRefresh(@Res() res: Response): void {
-    res.status(HttpStatus.FOUND);
+    res.status(HttpStatus.OK);
     res.setHeader('Location', CONNECT_APP_REFRESH_URL);
     res.setHeader('Cache-Control', 'no-store');
     res
