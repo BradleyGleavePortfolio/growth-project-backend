@@ -393,3 +393,29 @@ describe('B-653-4 a client move request is not shown as a moved session', () => 
     }
   });
 });
+
+it('5. SESSIONS-ROW-BE: several cancelled at once have their own line, at enqueue and at send; one keeps its own', async () => {
+  const { emitter, outbox, delivery, send } = realSender();
+  const cancelled = {
+    recipientUserId: 'client',
+    recipientRole: 'client' as const,
+    cancellingPartyDisplayName: NAME,
+    sessionTypeName: TYPE,
+    scheduledAt: AT,
+    cancelReason: NOTE,
+  };
+  await emitter.emitCancelled({ ...cancelled, sessionId: 's-1', several: true });
+  await emitter.emitCancelled({ ...cancelled, sessionId: 's-2', several: false });
+  const lines = [
+    {
+      title: 'Sessions cancelled',
+      body: 'Several of your sessions were cancelled. Open the app to see the details.',
+    },
+    fixed(K.BOOKING_CANCELLED),
+  ];
+  expect(outbox.map((r) => ({ title: r.title, body: r.body }))).toEqual(lines);
+  for (const c of CANARIES) expect(JSON.stringify(outbox)).not.toContain(c);
+  await delivery.drain();
+  const sent = send.mock.calls.flatMap((c) => c[0]);
+  expect(sent.map((m) => ({ title: m.title, body: m.body }))).toEqual(lines);
+});

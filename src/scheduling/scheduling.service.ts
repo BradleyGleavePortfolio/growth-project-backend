@@ -18,7 +18,7 @@ import { PrismaService } from '../prisma.service';
 import {
   AttachManualVideoLinkDto,
   AvailabilityWindowDto,
-  CancelSessionDto,
+  CancelThisSessionDto,
   CompleteSessionDto,
   CreateAvailabilityOverrideDto,
   CreateSessionTypeDto,
@@ -461,7 +461,7 @@ export class SchedulingService {
   async cancelSession(
     actor: ActorContext,
     sessionId: string,
-    dto: CancelSessionDto,
+    dto: CancelThisSessionDto,
   ): Promise<SessionView> {
     return this.view(actor, await this.lifecycle.cancelSession(actor, sessionId, dto));
   }

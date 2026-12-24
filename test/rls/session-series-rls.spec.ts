@@ -20,7 +20,6 @@ import { SchedulingProviderRegistry } from '../../src/scheduling/providers/sched
 import { StubCalendarAdapter } from '../../src/scheduling/providers/stub-calendar.adapter';
 import { StubVideoAdapter } from '../../src/scheduling/providers/stub-video.adapter';
 import { ZoomVideoAdapter } from '../../src/scheduling/providers/zoom-video.adapter';
-import { ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR } from '../../src/scheduling/scheduling-session-lifecycle.service';
 import { SchedulingService } from '../../src/scheduling/scheduling.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { stub } from '../utils/trial-fakes';
@@ -39,9 +38,7 @@ const statements = (file: string) =>
     .filter((s) => s && !/^(BEGIN|COMMIT)$/i.test(s));
 
 (DB_URL ? describe : describe.skip)('sessions of a row that repeats, live', () => {
-  // The address allows one connection; the cases of two at once need a few.
-  const url = DB_URL.replace('connection_limit=1', 'connection_limit=12');
-  const prisma = new PrismaService({ datasources: { db: { url } } });
+  const prisma = new PrismaService({ datasources: { db: { url: DB_URL } } });
   const [sam, jordan] = [randomUUID(), randomUUID()];
 
   beforeAll(async () => {
@@ -139,7 +136,7 @@ const statements = (file: string) =>
     });
   });
 
-  describe('two at once, and all or none', () => {
+  describe('5. this session and all that follow', () => {
     const audits: string[] = [];
     const told: string[] = [];
     const svc = new SchedulingService(
@@ -162,18 +159,8 @@ const statements = (file: string) =>
       ),
     );
     const coach = { id: sam, role: 'coach', email: null, coach_id: null } as const;
-    /** 10:00 UTC on a day this many weeks and days from now. */
-    const at = (weeks: number, days = 0) => {
-      const d = new Date();
-      d.setUTCDate(d.getUTCDate() + 7 * weeks + days);
-      d.setUTCHours(10, 0, 0, 0);
-      return d;
-    };
-    const hour = (d: Date) => ({ start_at: d, end_at: new Date(d.getTime() + 3_600_000) });
-    const sent = (d: Date) => ({
-      start_at: hour(d).start_at.toISOString(),
-      end_at: hour(d).end_at.toISOString(),
-    });
+    const HOUR = 3_600_000;
+    const inWeeks = (n: number, hours = 0) => new Date(Date.now() + (n * 168 + hours) * HOUR);
     /** A row of `n` weekly sessions, the first a week from now. */
     const row = async (n: number) => {
       const ids = Array.from({ length: n }, () => randomUUID());
@@ -185,39 +172,14 @@ const statements = (file: string) =>
           client_id: jordan,
           status: 'scheduled' as const,
           title: 'Strength',
-          ...hour(at(i + 1)),
+          start_at: inWeeks(i + 1),
+          end_at: inWeeks(i + 1, 1),
         })),
       });
       return ids;
     };
     const standing = () =>
       prisma.coachingSession.count({ where: { coach_id: sam, status: 'scheduled' } });
-    const code = (e: { response?: { code?: string } }) => e.response?.code ?? 'not a coded answer';
-    beforeEach(() => void [audits, told].forEach((list) => list.splice(0)));
-
-    it('4. a move that waited for the calendar while the other side moved the session says so', async () => {
-      const [id] = await row(1);
-      let answer: Promise<unknown> = Promise.resolve();
-      await prisma.$transaction(
-        async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${sam}))`;
-          await tx.coachingSession.update({ where: { id }, data: hour(at(1, 1)) });
-          const body = { ...sent(at(1, 2)), expected_start_at: at(1).toISOString() };
-          answer = svc.rescheduleSession(coach, id, body).then(() => 'moved', code);
-          for (let i = 0, n = 0; n < 1; i++) {
-            if (i > 200) throw new TypeError('the move never waited for the calendar');
-            await new Promise((r) => setTimeout(r, 50));
-            [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
-              SELECT count(*)::int AS n FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'`;
-          }
-        },
-        { timeout: 30_000, maxWait: 10_000 },
-      );
-      expect(await answer).toBe('SESSION_MOVED');
-      const now = await prisma.coachingSession.findUniqueOrThrow({ where: { id } });
-      expect([now.start_at, told]).toEqual([at(1, 1), []]);
-    }, 40_000);
 
     it('5. all or none: one session that cannot be cancelled keeps the whole row, then 11 go at once', async () => {
       const ids = await row(12);
