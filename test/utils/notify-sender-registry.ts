@@ -1356,6 +1356,7 @@ export const SENDERS: SenderRow[] = [
     [
       ['approveSession', 'the client whose request the coach approved'],
       ['attachManualVideoLink', 'the client of the session'],
+      ['cancelFollowing', 'the client of the sessions, once for all of them'],
       ['cancelSession', 'the other side of the session'],
       ['declineSession', 'the client whose request the coach declined'],
       ['promptForMissingLink', 'the coach of a session with no video link'],
