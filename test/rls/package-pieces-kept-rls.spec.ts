@@ -282,9 +282,10 @@ if (!DB_URL && process.env.CI === 'true') {
       async (_what, change) => {
         const c = await chain();
         const ana = await person('Ana', kim);
-        await buy(ana, c.pkg);
+        const sale = await buy(ana, c.pkg);
         const seen = [await holds(ana)];
         await change(c);
+        await again(sale, ana);
         for (const plan of [c.work.A, c.work.B]) {
           await finish(ana, plan);
           await tick();
@@ -522,9 +523,9 @@ if (!DB_URL && process.env.CI === 'true') {
       process.stdout.write(table.map((line) => `WALK ${line}\n`).join(''));
       const waiting = 'Unlocks when you complete the previous step';
       expect(table).toEqual([
-        `a. Ana buys | Ana holds Leg day | Ana reads Arm day: "${waiting}", a message: "${waiting}" | Kim is told: Ana just bought Strong start ($49.00)`,
+        `a. Ana buys | Ana holds Leg day | Ana reads Arm day: "${waiting}", Well done: "${waiting}" | Kim is told: Ana just bought Strong start ($49.00)`,
         'b. Kim takes Leg day out | Ana holds Leg day | Kim is told: nothing',
-        `c. Ben buys now | Ben holds nothing | Ben reads Arm day: "${waiting}", a message: "${waiting}" | Kim is told: Ben just bought Strong start ($49.00)`,
+        `c. Ben buys now | Ben holds nothing | Ben reads Arm day: "${waiting}", Well done: "${waiting}" | Kim is told: Ben just bought Strong start ($49.00)`,
         'd. Ana finishes Leg day | finished | Ana holds Arm day, Leg day | Kim is told: nothing',
         'e1. Ana finishes Arm day | finished | Ana holds Arm day, Leg day, Well done | Kim is told: nothing',
         'e2. the same finish again, a second tick | Ana holds Arm day, Leg day, Well done | Ben holds nothing | Kim is told: nothing',
