@@ -11,6 +11,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { isProdLike } from '../common/env-validation';
+import { androidPackageName } from '../common/store-links';
 
 // Public, env-backed `.well-known` documents required for iOS Universal Links
 // and Android App Links.
@@ -153,7 +154,7 @@ export class WellKnownController {
   @Get('assetlinks.json')
   @Throttle({ default: { ttl: 60_000, limit: 240 } })
   assetLinks(@Res() res: Response) {
-    const packageName = (process.env.ANDROID_PACKAGE_NAME ?? '').trim() || 'com.growthproject.app';
+    const packageName = androidPackageName();
     // R43 — accept ANDROID_SHA256_FINGERPRINT as a single-value alias
     // for ANDROID_CERT_SHA256_FINGERPRINTS so the storefront deploy
     // doesn't have to duplicate the value. Either env var (or both)

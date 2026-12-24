@@ -99,7 +99,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: platform
-    description: "iOS App Store URL surfaced on the public invite landing page. Falls back to a placeholder TestFlight-style link when unset; set once the App"
+    description: "Where the iPhone app is: its App Store address, or our /download/ios page while there is none. Unset or anything else: /download/ios."
   - name: APP_URL
     tier: optional
     prod_default: STUB_ALLOWED
@@ -919,7 +919,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: platform
-    description: "Google Play Store URL surfaced on the public invite landing page. Falls back to a com.growthproject.app placeholder when unset; set once the"
+    description: "Where the Android app is: its Google Play address, or our /download/android page while there is none. Only the Google Play address makes the Android button appear after a web payment and in the welcome emails, and takes the line 'TGP Fitness is on iPhone for now.' away. Unset or anything else: /download/android."
   - name: POLAR_CLIENT_ID
     tier: optional
     prod_default: STUB_ALLOWED
@@ -1081,7 +1081,7 @@ switches:
     prod_default: ON
     auto_flip_on_in_prod: false
     owner: email
-    description: "MONEY-EMAIL-BE — the one address the daily money check emails its result to (counts only, once a day); the owner sets it as a Fly secret. Unset = no email"
+    description: "MONEY-EMAIL-BE — the one address the daily money check emails its result to (counts only, once a day), and one email when a dispute is won; the owner sets it as a Fly secret. Unset = no email"
   - name: RESEND_FROM_EMAIL
     tier: feature
     prod_default: ON

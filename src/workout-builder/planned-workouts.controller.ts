@@ -1,15 +1,16 @@
 /**
- * COACH-REMOVES-ANY: whoever coaches a client today takes planned work off the
- * client's plan. Not behind FEATURE_MWB_TEMPLATES: a client can hold a program
- * while the coach's own library is off.
+ * COACH-REMOVES-ANY: whoever coaches a client today sees the planned work on
+ * the client's plan and takes it off. Not behind FEATURE_MWB_TEMPLATES: a
+ * client can hold a program while the coach's own library is off.
  */
-import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RemovePlannedWorkoutsDto } from './planned-workouts.dto';
+import { PlannedWorkoutsReadService } from './planned-workouts-read.service';
 import { PlannedWorkoutsService } from './planned-workouts.service';
 import { RequiredIdempotencyKey } from './workout-builder.controller';
 
@@ -19,7 +20,16 @@ import { RequiredIdempotencyKey } from './workout-builder.controller';
 @Roles('coach', 'owner')
 @Controller('coach/clients/:clientId/planned-workouts')
 export class PlannedWorkoutsController {
-  constructor(private readonly planned: PlannedWorkoutsService) {}
+  constructor(
+    private readonly planned: PlannedWorkoutsService,
+    private readonly plan: PlannedWorkoutsReadService,
+  ) {}
+
+  @Get()
+  @ApiOperation({ summary: 'What is planned for the client, who made it, what can be taken off.' })
+  read(@Req() req: AuthedRequest, @Param('clientId') clientId: string) {
+    return this.plan.read(req.user.id, clientId);
+  }
 
   @Post('remove')
   @HttpCode(200)
