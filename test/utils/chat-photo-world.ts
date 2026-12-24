@@ -30,15 +30,8 @@ import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.servic
 import { SupabaseService } from '../../src/supabase/supabase.service';
 import { JFIF, jpeg } from '../community/images/jpeg-fixtures';
 import { cast } from '../engagement/_fake-db';
-import { liveTestDatabaseUrl } from './live-test-db';
 
 jest.mock('jose', () => ({ createRemoteJWKSet: jest.fn(), jwtVerify: jest.fn(), errors: {} }));
-
-/** Two sends at the same moment need a connection each; the runner's URL allows one. */
-export const DB_URL = liveTestDatabaseUrl().replace(/connection_limit=\d+/, 'connection_limit=6');
-if (!DB_URL && process.env.CI === 'true') {
-  throw new Error('chat-photo-world: CI=true but no TEST_DATABASE_URL; refusing to skip.');
-}
 
 export type Json = Record<string, unknown>;
 export type Stored = { bytes: number[]; type?: string; size?: number };
@@ -153,9 +146,11 @@ export const NO_STORAGE = refused(503, 'messaging.photo.storage_unavailable', {
   error: 'unavailable',
 });
 
-/** Starts the server for the suite that calls it, and stops it after. */
-export function chatPhotoWorld() {
-  const db = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+/** Starts the server for the suite that calls it with its database (liveTestDatabaseUrl), and stops it after. */
+export function chatPhotoWorld(databaseUrl: string) {
+  // Two sends at the same moment need a connection each; the runner's URL allows one.
+  const url = databaseUrl.replace(/connection_limit=\d+/, 'connection_limit=6');
+  const db = new PrismaClient({ datasources: { db: { url } } });
   const [H, S, N] = [randomUUID(), randomUUID(), randomUUID()];
   /** Every answer (but an upload link's, which holds its new key) and every log line. */
   const said: string[] = [];
