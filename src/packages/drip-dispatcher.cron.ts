@@ -1,7 +1,8 @@
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { Prisma, ScheduledDrop } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { isSourceGone } from './asset-resolvers/assignable-asset-resolver.errors';
 import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-asset-resolver.registry';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -597,8 +598,9 @@ export class DripDispatcherCron {
   ): Promise<'retried' | 'failed_permanently'> {
     const nextAttempt = drop.attempt_count + 1;
     // PKG-MOVE-FULFILMENT: a source the coach can no longer deliver (a moved
-    // client's copy day) never comes back; fail at once and tell the coach.
-    const isPermanent = nextAttempt >= MAX_ATTEMPTS || err instanceof NotFoundException;
+    // client's copy day, an archived day plan) never comes back; fail at once
+    // and tell the coach.
+    const isPermanent = nextAttempt >= MAX_ATTEMPTS || isSourceGone(err);
     const reason = (err.message ?? 'unknown').slice(0, 500);
 
     if (!isPermanent) {

@@ -2,6 +2,7 @@
 // Kept as plain Error subclasses (not NestJS HttpException) because the
 // callers in PR-9/PR-10 (drip executor + immediate fan-out) translate these
 // into ScheduledDrop.failure_reason / retry state, not HTTP responses.
+import { NotFoundException } from '@nestjs/common';
 
 export class UnknownAssignableAssetTypeError extends Error {
   readonly code = 'ASSIGNABLE_ASSET_RESOLVER_UNKNOWN_TYPE';
@@ -40,6 +41,15 @@ export class MealPlanNotFoundError extends Error {
     );
     this.name = 'MealPlanNotFoundError';
   }
+}
+
+/**
+ * The source is gone for good (a moved client's copy day, a day plan the coach archived): no second try
+ * brings it back. The fan-out lets the purchase stand and the dispatcher fails the drop at once and tells
+ * the coach. Nothing else counts: every other error still undoes the purchase.
+ */
+export function isSourceGone(err: unknown): boolean {
+  return err instanceof NotFoundException || err instanceof MealPlanNotFoundError;
 }
 
 export class AutoMessageBodyMissingError extends Error {

@@ -22,7 +22,7 @@ import {
   type CadenceKind,
   type PushToExistingResponse,
 } from './package-contents.dto';
-import { computeFireAt as sharedComputeFireAt } from './drip-fire-at';
+import { clientCadencePayload, computeFireAt as sharedComputeFireAt } from './drip-fire-at';
 import { AuditService } from '../audit/audit.service';
 
 // Prisma's `TransactionClient` minus `$transaction` / `$connect` / etc.
@@ -113,8 +113,8 @@ export class PackageContentsService {
     // time too" — so a coach can't save a package that will fail at
     // checkout. Workout/media branches add `archived_at`/`kind` filters
     // not present in the PR-7 resolvers — a stricter superset, intentional
-    // (refuse-early at authoring is the right call). meal_plan is
-    // byte-identical to MealPlanAssetResolver.assertPlanOwnedByTenant.
+    // (refuse-early at authoring is the right call). meal_plan asks for a
+    // meal on top of what MealPlanAssetResolver.assertPlanOwnedByTenant asks.
     // This is an ADDITIONAL gate (not a replacement) on top of the actor
     // scope check above (brief item 1.4).
     await this.assertAssetOwnedByCoach(tenantCoachId, input.asset_type, input);
@@ -380,8 +380,9 @@ export class PackageContentsService {
   //     by whoever removed it.
   //   - We never mutate removed rows and never resurrect content.
   //   - We do NOT touch ScheduledDrop rows: PR-9 snapshots reference
-  //     content by id, so buyers' already-materialised drops keep their
-  //     own (snapshotted) order regardless of authoring-side compaction.
+  //     content by id, and a waiting row names the piece it waits for by id
+  //     too (clientCadencePayload), so buyers keep the order of the day they
+  //     bought regardless of authoring-side compaction.
   async softDelete(
     coachUserId: string,
     packageId: string,
@@ -614,6 +615,8 @@ export class PackageContentsService {
           id: true,
           client_purchase_id: true,
           status: true,
+          cadence_kind: true,
+          cadence_payload: true,
         },
       });
       if (drops.length === 0) {
@@ -631,6 +634,12 @@ export class PackageContentsService {
       for (const p of purchases) {
         purchaseAnchor.set(p.id, p.created_at ?? now);
       }
+      // The package as it is now, inside the lock: a row that becomes On
+      // completion with this push waits for the piece before it here.
+      const pieces = await tx.coachPackageContent.findMany({
+        where: { package_id: packageId, removed_at: null },
+        select: { id: true, display_order: true },
+      });
 
       // Compute the per-drop recompute IN MEMORY, then issue per-row
       // UPDATEs INSIDE the tx (Prisma has no set-based UPDATE that can
@@ -671,7 +680,11 @@ export class PackageContentsService {
             asset_revision_id: liveContent.asset_revision_id,
             asset_type: liveContent.asset_type,
             cadence_kind: liveContent.cadence_kind,
-            cadence_payload: liveContent.cadence_payload as Prisma.InputJsonValue,
+            cadence_payload: clientCadencePayload(
+              liveContent,
+              pieces,
+              drop,
+            ) as Prisma.InputJsonValue,
             fire_at: newFireAt,
           },
         });
@@ -1021,8 +1034,8 @@ export class PackageContentsService {
   //     this; we mirror the table-level predicate here so the authoring
   //     time refusal is a SUBSET of what the resolver would refuse).
   //   - meal_plan: DailyMealPlan.coach_id === tenant && archived_at IS NULL
-  //     (identical to MealPlanAssetResolver.assertPlanOwnedByTenant
-  //     at meal-plan.resolver.ts:176-186).
+  //     (the check of MealPlanAssetResolver.assertPlanOwnedByTenant), and at
+  //     least one meal: an empty day plan opens as an empty page (422).
   //   - pdf/video: CoachMediaAsset.coach_id === tenant && archived_at IS
   //     NULL (identical to MediaAssetResolver's check at
   //     media-asset.resolver.ts:61-76). PR-12 builds the upload pipeline;
@@ -1125,12 +1138,20 @@ export class PackageContentsService {
             coach_id: tenantCoachId,
             archived_at: null,
           },
-          select: { id: true },
+          select: { _count: { select: { slots: true } } },
         });
         if (!plan) {
           throw new NotFoundException({
             error: 'ASSET_NOT_FOUND',
             message: `No meal_plan asset ${input.asset_id} owned by this coach`,
+          });
+        }
+        if (plan._count.slots === 0) {
+          throw new UnprocessableEntityException({
+            error: 'MEAL_PLAN_EMPTY',
+            code: 'meal_plan_empty',
+            message:
+              'This day plan has no meals yet. Add at least one meal before adding it to a package.',
           });
         }
         return;

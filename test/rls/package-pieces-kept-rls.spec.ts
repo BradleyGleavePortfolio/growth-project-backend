@@ -266,6 +266,13 @@ if (!DB_URL && process.env.CI === 'true') {
     type Chain = Awaited<ReturnType<typeof chain>>;
     const changes: Array<[string, (c: Chain) => Promise<unknown>]> = [
       ['takes Leg day out', ({ pkg, piece }) => contents.softDelete(kim, pkg, piece.A)],
+      [
+        'takes Leg day out and pushes Arm day to those who bought',
+        async ({ pkg, piece }) => {
+          await contents.softDelete(kim, pkg, piece.A);
+          await contents.pushToExisting(kim, pkg, piece.B, { push: true });
+        },
+      ],
       ['takes Arm day out', ({ pkg, piece }) => contents.softDelete(kim, pkg, piece.B)],
       [
         'puts the message first',
