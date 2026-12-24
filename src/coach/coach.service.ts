@@ -856,26 +856,6 @@ export class CoachService {
           : Promise.resolve(null),
       ]);
 
-    // COACH-SEES-NOTE-BE: how hard it was and what the client wrote stand on the planned day, and the
-    // sets of a workout name that day; sets of two days are no guess. Only days of this client are
-    // read, and only for workouts that the sharing check above let through.
-    const dayOf = ({ exercises }: WorkoutSessionWithExercises) => {
-      const ids = new Set((exercises ?? []).flatMap((e) => e.plan_assignment_id ?? []));
-      return ids.size === 1 ? [...ids][0] : null;
-    };
-    const dayIds = recentWorkouts.flatMap((w) => dayOf(w) ?? []);
-    const days = dayIds.length
-      ? await this.prisma.clientWorkoutAssignment.findMany({
-          where: { id: { in: dayIds }, client_id: clientId },
-          select: { id: true, post_rpe: true, post_notes: true },
-        })
-      : [];
-    const workoutsWithWords = recentWorkouts.map((w) => {
-      const day = days.find((d) => d.id === dayOf(w));
-      const post_notes = day?.post_notes?.trim() ? day.post_notes : null;
-      return { ...w, post_rpe: day?.post_rpe ?? null, post_notes };
-    });
-
     const todayEntries = this.mealPhotos ? await this.mealPhotos.withPhotos(foodToday) : foodToday;
     let total_calories = 0,
       total_protein_g = 0,
@@ -891,6 +871,26 @@ export class CoachService {
         total_fat_g += (fi.fat_g || 0) * qty;
       }
     }
+
+    // COACH-SEES-NOTE-BE: how hard it was and what the client wrote stand on the planned day, and the
+    // sets of a workout name that day; sets of two days are no guess. Only days of this client are
+    // read, and only for workouts that the sharing check above let through.
+    const dayOf = ({ exercises }: WorkoutSessionWithExercises) => {
+      const ids = new Set(exercises.flatMap((e) => e.plan_assignment_id ?? []));
+      return ids.size === 1 ? [...ids][0] : null;
+    };
+    const dayIds = recentWorkouts.flatMap((w) => dayOf(w) ?? []);
+    const days = dayIds.length
+      ? await this.prisma.clientWorkoutAssignment.findMany({
+          where: { id: { in: dayIds }, client_id: clientId },
+          select: { id: true, post_rpe: true, post_notes: true },
+        })
+      : [];
+    const workoutsWithWords = recentWorkouts.map((w) => {
+      const day = days.find((d) => d.id === dayOf(w));
+      const post_notes = day?.post_notes?.trim() ? day.post_notes : null;
+      return { ...w, post_rpe: day?.post_rpe ?? null, post_notes };
+    });
 
     return {
       profile: flags.bodyMetrics ? client.profile : null,
