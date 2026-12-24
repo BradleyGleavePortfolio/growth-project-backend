@@ -1,0 +1,5 @@
+test/ls1366/f1-both-fixes-real-data/food-bar-answers.spec.ts
+test/ls1366/f2-c1-fix-lost-row-flagged/food-bar-answers.spec.ts
+test/ls1366/f3-c1-fix-refused-row-flagged-recorded/food-bar-answers.spec.ts
+test/ls1366/f4-c2-fix-new-row-refused-once/food-bar-answers.spec.ts
+test/ls1366/f5-c2-fix-second-refusal-gone/food-bar-answers.spec.ts
