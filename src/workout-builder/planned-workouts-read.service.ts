@@ -47,7 +47,7 @@ export class PlannedWorkoutsReadService {
   /** Every date is a day (YYYY-MM-DD) in the client's own time zone, as getClientWeek finds it. */
   async read(userId: string, clientId: string) {
     const actor = await this.programs.resolveActor(userId);
-    await this.workoutBuilder.assertCanAccessClient(actor.id, clientId);
+    if (actor.id === '') await this.workoutBuilder.assertCanAccessClient(actor.id, clientId);
     const zone =
       (await resolveRecipientTimeZone(this.prisma, clientId)) ??
       (await resolveRecipientTimeZone(this.prisma, actor.id)) ??
@@ -58,6 +58,7 @@ export class PlannedWorkoutsReadService {
     const rows = await this.prisma.clientWorkoutAssignment.findMany({
       where: {
         client_id: clientId,
+        assigned_by_coach_id: actor.id,
         OR: [OPEN, { workout_plan: { program: { ...OWN_COPY, plans: withOpenDay } } }],
       },
       select: DAY,

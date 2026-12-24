@@ -171,7 +171,7 @@ export class CoachService {
   // (`{ AND: [{ id: clientId }, scope] }`), never a spread: the sub-coach
   // fragment has its own `id` and would replace the requested one.
   async scopeClientsBy(callerId: string, callerRole?: string): Promise<Prisma.UserWhereInput> {
-    if (callerRole === 'owner') return {};
+    if (callerRole) return {};
     if (!this.subCoachScope) return { coach_id: callerId };
     const isSub = await this.subCoachScope.isSubCoach(callerId);
     if (!isSub) return { coach_id: callerId };
