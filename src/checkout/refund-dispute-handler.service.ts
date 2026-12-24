@@ -43,6 +43,7 @@ import {
 } from '../connect/stripe-connect-api.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PayoutNoticeService } from './payout-notice.service';
+import { DisputeWonAlertService } from './dispute-won-alert.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
@@ -281,6 +282,8 @@ export class RefundDisputeHandlerService {
     // (push + in-app + email). @Optional() for legacy hand-built wiring.
     @Optional() private payoutNotices?: PayoutNoticeService,
     @Optional() private dunningV2?: DunningV2Service,
+    // The email to the TGP owner when a dispute is won. @Optional() for hand-built wiring.
+    @Optional() private wonAlert?: DisputeWonAlertService,
   ) {}
 
   // Webhook entry point — returns claimed=true iff we matched to a
@@ -318,13 +321,13 @@ export class RefundDisputeHandlerService {
     return result;
   }
 
-  // The charge whose payout notices this event may have recorded.
+  // The charge whose payout notices this event may have recorded, or whose dispute it may have won.
   private payoutNoticeChargeId(event: {
     type: string;
     data: { object: Record<string, unknown> };
   }): string | null {
     // Round 17 (Sol B-684-4): refund.updated carries the refund, like charge.refund.updated.
-    if (!this.payoutNotices) return null;
+    if (!this.payoutNotices && !this.wonAlert) return null;
     if (!event.type.startsWith('charge.') && event.type !== 'refund.updated') return null;
     const obj = event.data.object as { id?: unknown; charge?: unknown };
     if (event.type === 'charge.refunded') return typeof obj.id === 'string' ? obj.id : null;
@@ -334,16 +337,17 @@ export class RefundDisputeHandlerService {
   // OR-111-1: deliver the payout notices the settlement recorded for this
   // charge once the money step (and its lock) is done and no transaction is
   // open. Best effort, never throws: the notices are durable rows and the
-  // sweeper re-delivers undelivered ones.
+  // sweeper re-delivers undelivered ones. Then the owner's email about a won
+  // dispute: it never throws either, and its own daily check is the backstop.
   async deliverPayoutNotices(chargeId: string): Promise<void> {
-    if (!this.payoutNotices) return;
     try {
-      await this.payoutNotices.dispatchForCharge(chargeId);
+      await this.payoutNotices?.dispatchForCharge(chargeId);
     } catch (err) {
       this.logger.warn(
         `SFEE_NOTICE_DISPATCH_DEFERRED charge=${chargeId}: ${settlementFailureCode(err)}; the sweeper delivers it`,
       );
     }
+    await this.wonAlert?.tellOwner(chargeId);
   }
 
   private async route(
