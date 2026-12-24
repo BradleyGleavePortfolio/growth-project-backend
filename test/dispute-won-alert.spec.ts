@@ -200,17 +200,129 @@ describe('the email to the owner, case by case', () => {
     },
   );
 
-  it.each([
-    ['still owed', settlement({ transfers: [transfer(taken)] }), '$94.80 USD'],
-    ['cannot tell', settlement({ reconcile_requested_at: new Date() }), '$100.00 USD'],
-  ])('%s: step 1 names the payment, by our purchase id and the amount', async (_c, sale, most) => {
+  // Step 1 has two texts. "Still owed": the server has counted every transfer that went before the
+  // email. "Cannot tell": the transfer that waits is older than the email, and its amount is named.
+  const waits = (more: Record<string, unknown> = {}) =>
+    transfer({ ...again, amount_cents: 7_980, status: 'pending', ...more });
+  const headBack = { ...head, kind: 'head_coach_reinstate' };
+  const both = { ...team, coach_net_cents: 8_980 };
+  it.each<[string, object | null, string, string]>([
+    [
+      'still owed',
+      settlement({ transfers: [transfer(taken)] }),
+      ...(['this email', '$94.80 USD'] as const),
+    ],
+    [
+      'still owed to the coach and to the head coach: the sum',
+      settlement({
+        ...both,
+        transfers: [
+          transfer({ amount_cents: 8_980, reversed_amount_cents: 8_980 }),
+          transfer({ ...head, reversed_amount_cents: 500 }),
+        ],
+      }),
+      ...(['this email', '$94.80 USD'] as const),
+    ],
+    [
+      'cannot tell, a transfer back waits',
+      settlement({ transfers: [transfer(taken), waits()] }),
+      ...(['the dispute closed', '$79.80 USD'] as const),
+    ],
+    [
+      'cannot tell, the transfer that waits is larger than the disputed amount',
+      settlement({ transfers: [transfer(taken), waits({ amount_cents: 11_500 })] }),
+      ...(['the dispute closed', '$115.00 USD'] as const),
+    ],
+    [
+      'cannot tell, two transfers back wait: the larger one, whichever comes first',
+      settlement({
+        ...both,
+        transfers: [waits(headBack), waits({ amount_cents: 8_980 }), waits({ amount_cents: 600 })],
+      }),
+      ...(['the dispute closed', '$89.80 USD'] as const),
+    ],
+    [
+      "cannot tell, only the head coach's transfer back waits",
+      settlement({ ...both, transfers: [transfer({ amount_cents: 8_980 }), waits(headBack)] }),
+      ...(['the dispute closed', '$5.00 USD'] as const),
+    ],
+    [
+      'cannot tell, a transfer back waits on a sale in euros',
+      settlement({ currency: 'eur', transfers: [transfer(taken), waits()] }),
+      ...(['the dispute closed', '79.80 EUR'] as const),
+    ],
+    [
+      'cannot tell, the settlement sweep still works on the sale: the disputed amount',
+      settlement({ reconcile_requested_at: new Date() }),
+      ...(['the dispute closed', '$100.00 USD'] as const),
+    ],
+    [
+      'cannot tell, only the first payout waits: the disputed amount',
+      settlement({ transfers: [transfer({ status: 'pending' })] }),
+      ...(['the dispute closed', '$100.00 USD'] as const),
+    ],
+    [
+      'cannot tell, one transfer back failed and none waits: the disputed amount',
+      settlement({
+        reconcile_requested_at: new Date(),
+        transfers: [transfer(taken), waits({ status: 'failed', amount_cents: 11_500 })],
+      }),
+      ...(['the dispute closed', '$100.00 USD'] as const),
+    ],
+  ])('%s: step 1 names the payment, by our purchase id and the amount', async (...row) => {
+    const [, sale, after, most] = row;
     const w = world(sale);
-    await w.alert.tellOwnerOfMissed(checkOn(2));
+    await w.alert.tellOwnerOfMissed(checkOn(5));
     const [step] = (w.send.mock.calls[0][0].data as { steps: string[] }).steps;
     expect(step).toBe(
-      '1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after the dispute closed with the text "TGP coach payout reinstated after dispute (purchase sale-1)" and an amount of ' +
+      `1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after ${after} with the text "TGP coach payout reinstated after dispute (purchase sale-1)" and an amount of ` +
         `${most} or less. Another id is another sale, and one transfer counts for one dispute only. It is there: you are done.`,
     );
+  });
+
+  const hoursAfter = (hours: number) => new Date(+WIN + hours * 3_600_000);
+  it.each<[string, { closed?: Date | null; lostBefore?: boolean; written?: Date }]>([
+    ['the closing said won', { written: hoursAfter(9) }],
+    ['an update said won, and no closing came', { closed: null }],
+    ['it was lost first, so it closed long before', { closed: checkOn(-20), lostBefore: true }],
+  ])(
+    'the win is younger than half a day at the daily check: "Still owed" waits for the check of the next day: %s',
+    async (_case, when) => {
+      const sale = settlement({ transfers: [transfer(taken)] });
+      const w = world(sale, when);
+      await w.alert.tellOwnerOfMissed(hoursAfter(12 - 1 / 60));
+      expect(w.send).not.toHaveBeenCalled(); // Stripe can still send the notice that pays the coach
+      await w.alert.tellOwnerOfMissed(hoursAfter(36 - 1 / 60));
+      expect(w.said()).toMatch(/Still owed: \$94\.80 USD to the coach\./);
+      const old = world(sale, when);
+      await old.alert.tellOwnerOfMissed(hoursAfter(12));
+      expect(old.said()).toMatch(/Still owed: \$94\.80 USD to the coach\./);
+    },
+  );
+
+  it.each<[string, object, RegExp]>([
+    ['nothing was taken', settlement(), /Nothing was taken/],
+    ['the share goes back', settlement({ notices: [{ id: 'n' }] }), /The coach's share goes back/],
+    ['cannot tell', settlement({ reconcile_requested_at: new Date() }), /cannot tell/],
+  ])('%s: the daily check says so a minute after the win too', async (_case, sale, text) => {
+    const w = world(sale);
+    await w.alert.tellOwnerOfMissed(hoursAfter(1 / 60));
+    expect(w.said()).toMatch(text);
+  });
+
+  it.each([
+    ['the first payout of the sale', settlement({ transfers: [transfer({ status: 'pending' })] })],
+    [
+      "the head coach's transfer back",
+      settlement({ ...both, transfers: [transfer({ amount_cents: 8_980 }), waits(headBack)] }),
+    ],
+  ])('%s still waits: nothing before three days, then "cannot tell"', async (_case, sale) => {
+    const w = world(sale);
+    await w.alert.tellOwner('ch_1');
+    for (const day of [2, 3, 4]) await w.alert.tellOwnerOfMissed(checkOn(day));
+    expect(w.send).not.toHaveBeenCalled();
+    await w.alert.tellOwnerOfMissed(checkOn(5));
+    expect(w.said()).toMatch(/cannot tell/);
   });
 
   it('one dispute that fails does not stop the next one', async () => {
@@ -336,6 +448,10 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
       'step 2 names the payment',
       /2\. .*"TGP coach payout reinstated after dispute", the purchase id from the email behind it, and the amount from the email's step 1 or less\. Another id is another sale\. One transfer counts for one dispute only/,
     ],
+    [
+      'step 2, still owed: only a transfer from after the email counts',
+      /2\. Look for a transfer from after the dispute closed\. The email says "Still owed"\? Then only one from after the email counts: the server has already counted the earlier ones\. It has the text "TGP coach payout/,
+    ],
     ['step 2 without an id', /2\. .*No id in the email, or no email\? Go by the day/],
     ['step 2 stops a second payment', /2\. .*\*\*It is there:\*\* the coach is paid\. Stop\./],
     [
@@ -351,6 +467,10 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
       /\*\*TGP's balance is too low:\*\* [^*]*\*\*Add to balance\*\*[^#]*start again at step 1/,
     ],
     [
+      'step 4, money that was added can leave again',
+      /\*\*TGP's balance is too low:\*\* [^#]*It can take some days to arrive\. With automatic payouts on, it can leave again with the next payout, so look each day\. Once it is there, start again at step 1\./,
+    ],
+    [
       'step 4, the account cannot take transfers',
       /\*\*The account cannot take transfers:\*\* ask the coach to finish \*\*Get paid\*\*[^#]*start again at step 1/,
     ],
@@ -361,6 +481,14 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
     [
       'no account under the name or the id',
       /\*\*Neither the name nor the coach id finds an account\?\*\*[^#]*\*\*Get paid\*\*[^#]*step 1[^#]*engineering/,
+    ],
+    [
+      'the same email twice: one payment',
+      /\*\*The same email twice\?\*\* Pay once\. The mail service can bring one email again a day later\. Not sure if you paid\? Look on the coach's account for your own payment first\./,
+    ],
+    [
+      'the head coach: the same steps, and the text of that transfer',
+      /Do the steps for the head coach's account too\. There the text of the transfer is "TGP head-coach split reinstated after dispute"\./,
     ],
     ['step 5: the books, the same day', /5\. .*same day.*engineering[^#]*a second time/],
     [
@@ -374,6 +502,9 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
   it('the words it quotes are the words the server writes on the transfer', () => {
     expect(read('src/connect/fees/transfer-orchestrator.service.ts')).toContain(
       'TGP coach payout reinstated after dispute (purchase ${row.purchase_id})',
+    );
+    expect(read('src/connect/fees/transfer-orchestrator.service.ts')).toContain(
+      'TGP head-coach split reinstated after dispute (purchase ${row.purchase_id})',
     );
   });
 });

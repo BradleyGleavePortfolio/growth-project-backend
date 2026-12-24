@@ -261,11 +261,11 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
     status: string,
     name = sold,
     took: number[] = [],
-    fee = 0,
+    ...fees: number[]
   ) {
     const lines = took.map((amount, n) => ({
       ...{ id: `txn_${name}_${n}`, amount },
-      fee: n === 0 ? fee : 0,
+      fee: fees[n] ?? 0,
     }));
     const object = {
       ...{ id: `dp_${name}`, charge: `ch_${sold}`, amount: 10_000, currency: 'usd', status },
@@ -611,7 +611,7 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       ' Stripe kept its dispute fee of $15.00 USD, so that part does not come back.';
     const owed = (id: string, amount: string): [string, string] => [
       `Not everything went back, and the server may never send the rest. Still owed: ${amount} to the coach.`,
-      `Look first, then pay. 1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after the dispute closed with the text "TGP coach payout reinstated after dispute (purchase ${id})" and an amount of ${amount} or less. Another id is another sale, and one transfer counts for one dispute only. It is there: you are done. ` +
+      `Look first, then pay. 1. In Stripe, open Connected accounts, then the coach. Look for a transfer from after this email with the text "TGP coach payout reinstated after dispute (purchase ${id})" and an amount of ${amount} or less. Another id is another sale, and one transfer counts for one dispute only. It is there: you are done. ` +
         `2. It is not there: a person has to pay ${amount} to the coach. The steps are under "A dispute was won" on this page: ${PAGE}`,
     ];
 
@@ -619,6 +619,20 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
     const back = [-10_000, 10_000];
     const opened = (id: string) => () => dispute(id, 'created', 'needs_response', id, took, FEE);
     const won = (id: string, step = 'closed') => dispute(id, step, 'won', id, back, FEE);
+    /** A coach with a Stripe account and no other sale: nothing is netted from elsewhere. */
+    async function newCoach(id: string, name = 'Kim Vale') {
+      const coach = `co-${id}`;
+      const address = `${coach}@example.test`;
+      await prisma.user.create({ data: { id: coach, supabase_id: coach, email: address, name } });
+      const account = { stripe_account_id: `acct_${coach}`, charges_enabled: true };
+      await prisma.connectAccount.create({ data: { coach_user_id: coach, ...account } });
+      return coach;
+    }
+    /** While Stripe refuses to take a share back, it is only held from later sales. */
+    const refusing = async (event: () => Promise<void>) => {
+      stripe.failReversals = true;
+      await event().finally(() => (stripe.failReversals = false));
+    };
     /** What the coach holds of this sale at Stripe, and what is still held back from later sales. */
     async function share(id: string) {
       const of = { settlement: { stripe_charge_id: `ch_${id}` } };
@@ -817,15 +831,7 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       ['the share was only held, so the server lifts the hold', 'w-held', 'Robin Hale'],
       ['the coach owes on another sale, so it is netted', 'w-net', 'Lee Ford'],
     ])('won before the money, then with it, %s: nobody is asked to pay', async (_c, id, name) => {
-      const coach = `co-${id}`;
-      const address = `${coach}@example.test`;
-      await prisma.user.create({ data: { id: coach, supabase_id: coach, email: address, name } });
-      const account = { stripe_account_id: `acct_${coach}`, charges_enabled: true };
-      await prisma.connectAccount.create({ data: { coach_user_id: coach, ...account } });
-      const refusing = async (event: () => Promise<void>) => {
-        stripe.failReversals = true;
-        await event().finally(() => (stripe.failReversals = false));
-      };
+      const coach = await newCoach(id, name);
       await sale(id, false, coach);
       if (id === 'w-held') await refusing(opened(id));
       else await opened(id)();
@@ -853,6 +859,102 @@ liveDescribe('INQUIRY-CLOSED-BE a bank question that closes, on real PostgreSQL'
       await nextCheck();
       const text = await email('w-late', ...owed('w-late', '$100.00 USD'));
       expect(await inbox('w-late')).toEqual([text]);
+    });
+
+    // DISPUTE-MENDS-BE: the row says won, the server stops, and the money step never ran.
+    it.each([
+      ['the share had been sent back', 'w-cut'],
+      ['the share was only held, so no transfer will ever be there', 'w-cut-held'],
+    ])(
+      'the server stops in the middle of a win, and 11:00 comes before Stripe sends it again, %s: nobody is asked to pay',
+      async (_c, id) => {
+        const coach = await newCoach(id);
+        await sale(id, false, coach);
+        await (id === 'w-cut' ? opened(id)() : refusing(opened(id)));
+        const before = stripe.transfers.length;
+        const stops = jest
+          .spyOn(settlements, 'applyAdjustments')
+          .mockRejectedValueOnce(new Error('the server stopped here'));
+        await won(id).catch(() => undefined);
+        stops.mockRestore();
+        const row = { where: { stripe_dispute_id: `dp_${id}` } };
+        expect(await prisma.chargeDispute.findUniqueOrThrow(row)).toMatchObject({ status: 'won' });
+        expect((await share(id)).held).toBeGreaterThan(0); // the money step did not run
+        await alert?.tellOwnerOfMissed(new Date());
+        expect(await tries(id)).toEqual([]);
+
+        await won(id); // Stripe sends the notice again
+        await nextCheck();
+        expect((await share(id)).held).toBe(0);
+        expect(stripe.transfers.length - before).toBe(id === 'w-cut' ? 1 : 0);
+        const text = await email(id, BACK + FEE_STAYS, 'Nothing.', ['Kim Vale', coach]);
+        expect(await inbox(id)).toEqual([text]);
+      },
+    );
+
+    it('two months of one plan are won, the first share goes back and the second is refused for good: the email never takes the one for the other', async () => {
+      const coach = await newCoach('w-month-1');
+      await sale('w-month-1', true, coach);
+      const purchase = await prisma.clientPurchase.findUniqueOrThrow({
+        where: { id: 'w-month-1' },
+      });
+      const second = { id: 'ch_w-month-2', amount: 10_000, fee: 320 };
+      stripe.charges.set(second.id, makeCharge(second));
+      await settlements.settleCharge({ purchase, charge_id: second.id });
+      await opened('w-month-1')();
+      await opened('w-month-2')();
+      await won('w-month-1');
+      const where = {
+        settlement: { stripe_charge_id: second.id },
+        kind: 'coach_reinstate' as const,
+      };
+      const sentBack = () => prisma.connectTransfer.findFirstOrThrow({ where });
+      stripe.transferRefusals = 99;
+      try {
+        await won('w-month-2');
+        for (let n = 0; n < 9 && (await sentBack()).status === 'pending'; n += 1) {
+          stripe.expireIdempotencyKeys();
+          await settlements.attemptTransferUnderLock(await sentBack());
+        }
+      } finally {
+        stripe.transferRefusals = 0;
+      }
+      await nextCheck();
+      // The transfer of the first month has this purchase id and a smaller amount: only the time tells.
+      const metadata = { tgp_purchase_id: 'w-month-1', tgp_kind: 'coach_reinstate' };
+      expect(stripe.transfers.slice(-1)).toMatchObject([{ amount: 5_960, metadata }]);
+      const [text] = await inbox('w-month-2');
+      expect(text).toContain('Still owed: $100.00 USD to the coach.');
+      expect(text).toContain(
+        'Look for a transfer from after this email with the text "TGP coach payout reinstated after dispute (purchase w-month-1)" and an amount of $100.00 USD or less.',
+      );
+      expect(await inbox('w-month-2')).toHaveLength(1);
+    });
+
+    it('Stripe gives its dispute fee back too, a later sale had paid the hold, and the transfer back gets no answer: the email names its amount', async () => {
+      const coach = await newCoach('w-fee');
+      await sale('w-fee', false, coach);
+      await opened('w-fee')();
+      await sale('w-fee-later', false, coach);
+      stripe.transferNetworkFailures = 99;
+      try {
+        await dispute('w-fee', 'closed', 'won', 'w-fee', back, FEE, -FEE);
+      } finally {
+        stripe.transferNetworkFailures = 0;
+      }
+      const where = { purchase_id: 'w-fee', kind: 'coach_reinstate', status: 'pending' } as const;
+      expect(await prisma.connectTransfer.findFirst({ where })).toMatchObject({
+        amount_cents: 11_500,
+      });
+      expect(await tries('w-fee')).toEqual([]);
+      const threeDays = 3 * 86_400_000 + 60_000;
+      await alert?.tellOwnerOfMissed(new Date(Date.now() + threeDays));
+      const texts = await inbox('w-fee');
+      expect(texts).toHaveLength(1);
+      expect(texts[0]).toContain('The server cannot tell if the coach has the whole share back.');
+      expect(texts[0]).toContain(
+        'Look for a transfer from after the dispute closed with the text "TGP coach payout reinstated after dispute (purchase w-fee)" and an amount of $115.00 USD or less.',
+      );
     });
 
     it('a plan that repeats: the day of the month that was disputed, not the day it was bought', async () => {
