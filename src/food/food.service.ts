@@ -17,6 +17,7 @@ import {
   storedFromList,
   withBarcode,
   zeroCanBeTrue,
+  zeroTyped,
 } from './food-brand-list';
 import { volumeWeightsFor } from './food-density';
 import { parseFoodQuery } from './food-query-parser';
@@ -33,7 +34,7 @@ import {
   foldedWords,
   typedBrands,
 } from './food-spelling';
-import { brandOfTypedStore } from './food-stores';
+import { brandOfTypedStore, storeBrandQuery, storeOwnWords } from './food-stores';
 import {
   SourceEvidence,
   StoredFoodTruth,
@@ -282,6 +283,16 @@ const sameWords = (list: string[], q: string[]) =>
 const containsRun = (list: string[], q: string[]) =>
   list.some((_, i) => startsWithWords(list.slice(i), q));
 
+/**
+ * FOOD-RANK-BE: a plant drink is a milk: "Almond Non-Dairy Beverage", "Oat Beverage" and "Almondmilk" are read as "Almond
+ * milk" and "Oat milk". Only to compare; the name a member sees stays.
+ */
+const PLANT_DRINK =
+  /\b(almond|oat|soy|coconut|cashew|rice)(?:milk| (?:(?:non-? ?dairy|dairy-? ?free) )?beverage)\b/gi;
+const asMilk = (text: string) => text.replace(PLANT_DRINK, '$1 milk');
+/** A row's name as it is written, and as the milk it is. */
+const namesOf = (item: Pick<FoodResult, 'name'>) => [...new Set([item.name, asMilk(item.name)])];
+
 function isBranded(item: FoodResult): boolean {
   return (
     !!item.brand_or_restaurant ||
@@ -420,6 +431,11 @@ function namesTheFood(item: FoodResult, q: string): boolean {
   const { score, whole } = matchOf(item, q);
   return whole && !isBranded(item) && namesFood(item, score, q) === 2;
 }
+/** The best match of a row, its name and what is typed read in each of their ways. */
+const bestMatch = (item: FoodResult, typed: readonly string[]) =>
+  namesOf(item)
+    .flatMap((name) => typed.map((q) => matchOf({ ...item, name }, q)))
+    .reduce((best, match) => (match.score > best.score ? match : best));
 const wholeName = (item: FoodResult, q: string[]) => (sameWords(words(item.name), q) ? 1 : 0);
 const builtIn = (item: FoodResult) => ((item.tags ?? []).includes(SEED_TAG) ? 1 : 0);
 
@@ -444,18 +460,20 @@ const builtIn = (item: FoodResult) => ((item.tags ?? []).includes(SEED_TAG) ? 1 
  */
 function rankFoodResults(
   items: FoodResult[],
-  q: string,
+  typed: string,
   limit: number,
   own: ReadonlySet<string> = new Set(),
   brands: TypedBrands = NO_BRANDS,
   fromList: ReadonlySet<string> = new Set(),
 ): FoodResult[] {
+  const q = asMilk(typed);
   const byIdentity = new Map<string, FoodResult>();
   // FOOD-TRUE-BE (LO-FOOD C9): one food from two sources shows once. A name plus brand already listed from another
   // source is that food again (the first source listed wins: catalog, then USDA, then Open Food Facts); one source's
   // other products with that name and brand (another barcode or USDA id) stay, as R5 keeps them.
   const sourceOfName = new Map<string, string>();
   for (const item of items) {
+    if (fromList.has(item.id) && isZero(item) && countsThePack(typed, item)) continue;
     const key = identityOf(item);
     const kept = byIdentity.get(key);
     if (kept) {
@@ -478,10 +496,9 @@ function rankFoodResults(
     .filter((w) => w && !brands.words.has(foldWord(w)) && !brands.storeWords.has(foldWord(w)))
     .join(' ');
   const otherWordsTyped = words(otherWords);
-  const brandNamed = (item: FoodResult) =>
-    (!!item.brand_or_restaurant &&
-      foldedWords(item.brand_or_restaurant).some((w) => brands.words.has(w))) ||
-    brandOfTypedStore(item.brand_or_restaurant, brands.stores);
+  // FOOD-RANK-BE: a nickname ("coke") is also read as its brand ("coca cola"), and a row's better match counts.
+  const nickname = brands.stores.some((s) => s.nickname);
+  const asked = [q, nickname ? storeBrandQuery(q) : null].filter((t): t is string => !!t);
   const tierOf = (item: FoodResult) =>
     item.basic_food && !brandInUsdaName(item)
       ? 2
@@ -489,20 +506,51 @@ function rankFoodResults(
         ? 0
         : 1;
   const listed = [...byIdentity.values()];
+  const holdsTyped = holdsEveryWord(q, brands, listed);
+  const knownFood = listed.some(
+    (item) => !fromList.has(item.id) && (item.basic_food || tierOf(item) > 0) && holdsTyped(item),
+  );
+  /** The brand's own words when all of them, two or more, are typed as a run; else none. */
+  const typedRun = (item: FoodResult): string[] => {
+    const run = words((item.brand_or_restaurant ?? '').split(',')[0]);
+    const isTyped = () => run.length > 1 && containsRun(qWords, run);
+    while (run.length > 1 && !isTyped() && COMPANY_WORDS.has(run[run.length - 1])) run.pop();
+    return isTyped() ? run : [];
+  };
+  const brandRun = (item: FoodResult) => (knownFood ? [] : typedRun(item));
+  const runs = listed.map(typedRun).filter((run) => run.length);
+  /** FOOD-RANK-BE: whether something beside the brand is typed. */
+  const more = (runs.length ? qWords : otherWordsTyped).some(
+    (w) => !runs.some((run) => run.includes(w)),
+  );
+  /**
+   * FOOD-RANK-BE: a brand written in the name of a row without a brand is its brand ("365 Original Hummus"), when more
+   * than the brand is typed and the row states a portion (a row of 100 g without a brand says neither whose nor how much).
+   */
+  const brandNamed = (item: FoodResult) => {
+    const brand = item.brand_or_restaurant || (more && hasPortion(item) ? item.name : '');
+    return (
+      foldedWords(brand).some((w) => brands.words.has(w)) || brandOfTypedStore(brand, brands.stores)
+    );
+  };
+  const { silent, untyped } = untypedWords(asked, brands);
   const scored = listed.map((item): Scored => {
-    const brand = brandNamed(item) ? 1 : 0;
+    const tier = tierOf(item);
+    const holdsAll = holdsTyped(item) ? 1 : 0;
+    // A nickname's brand never passes a plain food that holds every typed word ("Beverages, coke or cola").
+    const plain = nickname && tier > 0 && holdsAll;
+    const brand = plain ? 2 : brandNamed(item) ? 1 : 0;
     // FIX-1292-1 (F2): among the brand's rows, one whose name (before a comma or " - ") is or ends with the other typed
     // words is that food ("Organic Creamy Peanut Butter"); the brand's other products ("Peanut Butter Cups") follow,
     // and each part keeps the order below on the whole typed words.
-    const head = words(item.name.split(/,| - /)[0]);
+    const heads = namesOf(item).map((name) => words(name.split(/,| - /)[0]));
     const namesOther =
       brand &&
       otherWordsTyped.length > 0 &&
-      sameWords(head.slice(-otherWordsTyped.length), otherWordsTyped)
+      heads.some((head) => sameWords(head.slice(-otherWordsTyped.length), otherWordsTyped))
         ? 1
         : 0;
-    const { score, whole } = matchOf(item, q);
-    const tier = tierOf(item);
+    const { score, whole } = bestMatch(item, asked);
     const named = whole && tier > 0 ? namesFood(item, score, q) : 0;
     // FR-1212R1 (LO-1212 B3): a whole-word unbranded row whose first comma part holds a typed word ("Milk, ...",
     // "Beans, snap, green, ...") comes before one holding the words only in a later part ("Egg custards, dry mix,
@@ -519,7 +567,11 @@ function rankFoodResults(
       lead,
       offCategory: 0,
       brand,
+      // The whole brand typed, then a word of it.
+      inBrand: brandRun(item).length ? 2 : Number(brandNamed(item)),
       namesOther,
+      holdsAll,
+      ...untyped(item),
     };
   });
 
@@ -567,13 +619,116 @@ function rankFoodResults(
     builtIn(b.item) - builtIn(a.item);
   const byName = (a: Scored, b: Scored) =>
     a.item.name.length - b.item.name.length || a.item.name.localeCompare(b.item.name);
-  scored.sort(
-    (a, b) => b.brand - a.brand || b.namesOther - a.namesOther || byMatch(a, b) || byName(a, b),
-  );
+  // FOOD-RANK-BE: among the rows of a typed brand, when more than the brand is typed, or a nickname: those that hold every
+  // typed word, then those with the fewest words that name another product ("elite"), then as before, then the plainest.
+  const plainest = more || nickname;
+  const byBrand = (a: Scored, b: Scored) =>
+    b.brand - a.brand ||
+    (a.brand && plainest ? b.holdsAll - a.holdsAll || a.names - b.names : 0) ||
+    b.namesOther - a.namesOther ||
+    (a.brand && plainest ? byPlainness(a, b) : 0);
+  scored.sort((a, b) => byBrand(a, b) || byMatch(a, b) || byName(a, b));
   const ranked = fromList.size
-    ? placeListRows(scored, { q, qWords, otherWordsTyped, brands, fromList, byMatch, byName })
+    ? placeListRows(scored, {
+        otherWordsTyped,
+        brands,
+        fromList,
+        byMatch,
+        byName,
+        holdsTyped,
+        silent,
+        brandRun,
+        plainest,
+      })
     : scored;
-  return ranked.slice(0, limit).map((s) => s.item);
+  const inOrder = zeroTyped(typed) ? ranked : zeroBehind(ranked, own, !plainest);
+  return inOrder.slice(0, limit).map((s) => s.item);
+}
+
+/**
+ * FOOD-RANK-BE: of two rows of a typed brand, the plainer: the one with fewer words nobody typed, first those that name
+ * no food ("elite"), then the one that states a portion.
+ */
+const byPlainness = (a: Scored, b: Scored) =>
+  a.names - b.names || a.extra - b.extra || byPortion(a, b);
+const byPortion = (a: Scored, b: Scored) => Number(hasPortion(b.item)) - Number(hasPortion(a.item));
+
+const isZero = (item: FoodResult) => Number(item.calories) === 0;
+/** So many calories in 100 g are as good as none: a public row of Dasani water has 5. */
+const NO_KCAL = 5;
+/**
+ * FOOD-RANK-BE: a packaged food of 0 kcal stands behind every row that holds all that is typed and has calories ("coke": a
+ * Coke before Coke Zero). Not when a typed word says that it can be 0 (zeroTyped); the member's own foods are theirs. A
+ * food of the typed brand gives way to that brand's foods only, and when the brand is all that is typed (`brandAlone`) its
+ * plain food stays ("bubly" before "Bubly burst"). None gives way to a packaged row that names no brand: "dasani" has a
+ * public one of 200 kcal.
+ */
+function zeroBehind(ranked: Scored[], own: ReadonlySet<string>, brandAlone: boolean): Scored[] {
+  const place = ranked.map((zero, i) => {
+    const stays =
+      zero.tier > 0 ||
+      !isZero(zero.item) ||
+      own.has(zero.item.id) ||
+      (brandAlone && zero.inBrand > 0 && zero.extra === 0);
+    if (stays) return [i, 0, i];
+    const ahead = (s: Scored) =>
+      s.holdsAll &&
+      Number(s.item.calories) > NO_KCAL &&
+      s.inBrand >= zero.inBrand &&
+      (s.tier > 0 || !!s.item.brand_or_restaurant);
+    return [ranked.reduce((at, s, n) => (n > at && ahead(s) ? n : at), i), 1, i];
+  });
+  return place
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
+    .map(([, , i]) => ranked[i]);
+}
+
+/** The text about a pack: "6 Pack", "6-16.9 Fl Oz", "1 L BOTTLE". */
+const PACK_TEXT =
+  /\b\d+(?:[-.x\s]+\d+)*[-\s]*(?:pack|pk|ct|count|l|liter|litre|ml|fl|oz|ounce|can|bottle)s?\b/gi;
+/** FOOD-RANK-BE: a count typed in front ("6 grapes") that a row holds only in the text about its pack. */
+function countsThePack(typed: string, item: FoodResult): boolean {
+  const count = /^\s*(\d+)\s/.exec(typed)?.[1];
+  if (!count || zeroTyped(typed)) return false;
+  const text = `${item.name} ${item.brand_or_restaurant ?? ''}`;
+  const holds = (t: string) => foodWords(t).includes(count);
+  return holds(text) && !holds(text.replace(PACK_TEXT, ' '));
+}
+
+/** Words that name no other food of a brand: the plain one, the trade's words, and the text about a pack. */
+const PLAIN_WORDS: ReadonlySet<string> = new Set(
+  (
+    'original plain organic natural classic regular the and with of by a market everyday value brand ' +
+    'can bottle glass glasse liter pack count ct fl oz ml mini'
+  ).split(' '),
+);
+/**
+ * FOOD-RANK-BE: the words of a row's name nobody typed: `extra` counts them, `names` those that name no food either
+ * ("elite" for "core power chocolate"). `silent` are the words that are never counted.
+ */
+function untypedWords(asked: readonly string[], brands: TypedBrands) {
+  const typed = asked.map(words);
+  const silent = new Set(
+    [...PLAIN_WORDS, ...brands.stores.flatMap((s) => words(storeOwnWords(s).join(' ')))].filter(
+      (w) => !typed[0].includes(w) || brands.storeWords.has(w),
+    ),
+  );
+  const known = new Set([...typed.flat(), ...silent, ...brands.words]);
+  // The last word can be half typed ("core power choc").
+  const last = typed[0][typed[0].length - 1] ?? '';
+  const isTyped = (w: string) =>
+    known.has(w) ||
+    /^\d+[a-z]{0,2}$/.test(w) ||
+    (last.length >= BRAND_MIN_PREFIX && w.startsWith(last));
+  const untyped = (item: FoodResult) => {
+    const brand = new Set(words(item.brand_or_restaurant ?? ''));
+    const [left] = namesOf(item)
+      .map((name) => [...new Set(words(name))].filter((w) => !isTyped(w) && !brand.has(w)))
+      .sort((a, b) => a.length - b.length);
+    const names = brands.foodWords.size ? left.filter((w) => !brands.foodWords.has(w)).length : 0;
+    return { extra: left.length, names };
+  };
+  return { silent, untyped };
 }
 
 interface Scored {
@@ -586,7 +741,13 @@ interface Scored {
   lead: number;
   offCategory: number;
   brand: number;
+  inBrand: number;
   namesOther: number;
+  /** Its name and brand hold every typed word (holdsEveryWord). */
+  holdsAll: number;
+  /** The words of its name nobody typed, and those of them that name no food (untypedWords). */
+  extra: number;
+  names: number;
 }
 
 /** The small words Postgres' English word search drops from what is typed (its own list, english.stop). */
@@ -637,8 +798,8 @@ function holdsEveryWord(
   const starts = (run: string, texts: string[][]) =>
     texts.some((t) => t.some((_, i) => t.slice(0, i + 1).join('') === run));
   const holds = ({ name, brand_or_restaurant: brand }: FoodResult, wanted: number[]) => {
-    const store = brandOfTypedStore(brand, brands.stores) ? [...brands.storeWords] : [];
-    const row = read([name, brand ?? '', ...store].join(' '));
+    const store = brandOfTypedStore(brand || name, brands.stores) ? [...brands.storeWords] : [];
+    const row = read([...namesOf({ name }), brand ?? '', ...store].join(' '));
     const held = new Set(forms(row).flat());
     const starting = (start: string) =>
       row.some((w, i) => (w + (row[i + 1] ?? '')).startsWith(start));
@@ -682,65 +843,62 @@ function holdsEveryWord(
 function placeListRows(
   scored: Scored[],
   o: {
-    q: string;
-    qWords: string[];
     otherWordsTyped: string[];
     brands: TypedBrands;
     fromList: ReadonlySet<string>;
     byMatch: (a: Scored, b: Scored) => number;
     byName: (a: Scored, b: Scored) => number;
+    holdsTyped: (item: FoodResult) => boolean;
+    silent: ReadonlySet<string>;
+    /** The brand's own words when all of them, two or more, are typed as a run; else none. */
+    brandRun: (item: FoodResult) => string[];
+    /** Whether the plainest row of the brand goes first: something beside the brand is typed, or a nickname. */
+    plainest: boolean;
   },
 ): Scored[] {
-  const holdsTyped = holdsEveryWord(
-    o.q,
-    o.brands,
-    scored.map((s) => s.item),
-  );
+  const { holdsTyped } = o;
   const others = scored.filter((s) => !o.fromList.has(s.item.id));
-  const knownFood = others.some((s) => (s.item.basic_food || s.tier > 0) && holdsTyped(s.item));
-
-  /** The brand's own words when all of them, two or more, are typed as a run; else none. */
-  const brandRun = (item: FoodResult): string[] => {
-    const run = words((item.brand_or_restaurant ?? '').split(',')[0]);
-    const isTyped = () => !knownFood && run.length > 1 && containsRun(o.qWords, run);
-    while (run.length > 1 && !isTyped() && COMPANY_WORDS.has(run[run.length - 1])) run.pop();
-    return isTyped() ? run : [];
-  };
-  const runs = scored.map((s) => brandRun(s.item)).filter((run) => run.length);
+  const runs = scored.map((s) => o.brandRun(s.item)).filter((run) => run.length);
   const holdsBrand = (text: string | null) =>
     foldedWords(text ?? '').some((w) => o.brands.words.has(w)) ||
     brandOfTypedStore(text, o.brands.stores);
   const placed = scored.map((s) => {
-    const { item } = s;
-    const own = brandRun(item);
+    const { item, inBrand } = s;
+    const own = o.brandRun(item);
     const parts = item.name.split(/,| - /);
     const inName = (r: string[]) => parts.some((part) => containsRun(words(part), r));
     const run = own.length ? own : (runs.find(inName) ?? []);
-    // The whole brand typed, then a word of it, then the brand in the name only.
-    const inBrand = own.length ? 2 : Number(holdsBrand(item.brand_or_restaurant));
     const typedBrand = inBrand > 0 || run.length > 0 || holdsBrand(item.name);
     // The food itself, without a first part that is only the brand: 2 when it is the other typed words, 1 when it ends
-    // with them (or when only the brand is typed).
+    // with them. When only the brand is typed: 2 for a row of that brand, 1 for one that has it in its name.
     const rest = o.otherWordsTyped.filter((w) => !run.includes(w));
     const onlyBrand = (part: string) =>
       (holdsBrand(part) || (run.length > 0 && containsRun(words(part), run))) &&
       !words(part).some((w) => rest.includes(w));
     const food = words(parts.find((part) => !onlyBrand(part)) ?? parts[0]).filter(
-      (w) => !run.includes(w) && !o.brands.words.has(w),
+      (w) => !run.includes(w) && !o.brands.words.has(w) && !o.silent.has(w),
     );
     const names = !typedBrand
       ? 0
       : !rest.length
-        ? Math.sign(run.length)
+        ? own.length
+          ? 2
+          : Math.sign(run.length)
         : sameWords(food, rest)
           ? 2
           : Number(sameWords(food.slice(-rest.length), rest));
-    return { s, typedBrand: Number(typedBrand), names, inBrand };
+    const holdsAll = typedBrand && o.plainest ? s.holdsAll : 0;
+    return { s, typedBrand: Number(typedBrand), names, inBrand, holdsAll };
   });
   type Placed = (typeof placed)[number];
   const better = (a: Placed, b: Placed) =>
     b.typedBrand - a.typedBrand ||
+    b.holdsAll - a.holdsAll ||
+    (a.typedBrand && o.plainest ? a.s.names - b.s.names : 0) ||
     b.names - a.names ||
+    (a.typedBrand && o.plainest ? byPlainness(a.s, b.s) : 0) ||
+    // "mug root beer": the root beer of Mug that states its can, then the one of the brand "Mug Root Beer".
+    (a.names === 2 && a.inBrand !== b.inBrand ? byPortion(a.s, b.s) : 0) ||
     b.inBrand - a.inBrand ||
     o.byMatch(a.s, b.s);
 
@@ -751,14 +909,23 @@ function placeListRows(
       .sort((a, b) => better(a, b) || o.byName(a.s, b.s)),
     scored.map((s) => s.item),
     (p) => p.s.item,
+    o.plainest,
   );
   const lastOf = (test: (p: Placed) => boolean) =>
     rest.reduce((last, p, i) => (test(p) ? i : last), -1);
   const first = others.length > 0 && holdsTyped(others[0].item) ? 0 : -1;
+  // FOOD-RANK-BE: a plainer food of the typed brand that states its portion does not wait for a first row of 100 g.
+  const passesFirst = (p: Placed) =>
+    p.typedBrand > 0 &&
+    others[0].tier === 0 &&
+    o.plainest &&
+    holdsTyped(p.s.item) &&
+    hasPortion(p.s.item) &&
+    !hasPortion(others[0].item);
   const lastPortion = lastOf(({ s }) => hasPortion(s.item) && holdsTyped(s.item));
   const behind = list.map((p) =>
     Math.max(
-      first,
+      first === 0 && passesFirst(p) ? -1 : first,
       lastOf((other) => better(other, p) <= 0),
       hasPortion(p.s.item) ? -1 : lastPortion,
     ),
@@ -773,8 +940,16 @@ function placeListRows(
 const hasPortion = (item: Pick<FoodResult, 'serving_description'>) =>
   !/^100\s*g$/i.test(item.serving_description.trim());
 
-/** `list` with the rows of one name and brand put, in the places they hold, nearest the middle of their calories first. */
-function nearestMiddleFirst<T>(list: T[], all: FoodResult[], itemOf: (t: T) => FoodResult): T[] {
+/**
+ * `list` with the rows of one name and brand put, in the places they hold, nearest the middle of their calories first.
+ * FOOD-RANK-BE: with `portions`, first those that state a portion.
+ */
+function nearestMiddleFirst<T>(
+  list: T[],
+  all: FoodResult[],
+  itemOf: (t: T) => FoodResult,
+  portions: boolean,
+): T[] {
   const groupOf = (item: FoodResult) =>
     [item.name, item.brand_or_restaurant ?? ''].map((t) => words(t).join(' ')).join('|');
   const groups = new Map<string, number[]>();
@@ -788,7 +963,9 @@ function nearestMiddleFirst<T>(list: T[], all: FoodResult[], itemOf: (t: T) => F
   const queues = new Map<string, T[]>();
   for (const t of list)
     queues.set(groupOf(itemOf(t)), [...(queues.get(groupOf(itemOf(t))) ?? []), t]);
-  for (const queue of queues.values()) queue.sort((a, b) => offMiddle(a) - offMiddle(b));
+  const bare = (t: T) => (portions && !hasPortion(itemOf(t)) ? 1 : 0);
+  for (const queue of queues.values())
+    queue.sort((a, b) => bare(a) - bare(b) || offMiddle(a) - offMiddle(b));
   return list.map((t) => queues.get(groupOf(itemOf(t)))?.shift() ?? t);
 }
 

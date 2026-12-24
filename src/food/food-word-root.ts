@@ -23,9 +23,8 @@ export const KEPT_AS_WRITTEN: readonly { word: string; ending?: true; why: strin
 
 /** The root of one word: a lower case run of letters and digits without accents. */
 export const wordRoot = (word: string): string =>
-  KEPT_AS_WRITTEN.some((k) => (k.ending ? word.endsWith(k.word) : word === k.word))
-    ? word
-    : snowballRoot(word);
+  KEPT_AS_WRITTEN.find((k) => !k.ending && word.replace(/s$/, '') === k.word)?.word ??
+  (KEPT_AS_WRITTEN.some((k) => k.ending && word.endsWith(k.word)) ? word : snowballRoot(word));
 
 /** Words that follow no step. */
 const OWN_ROOT = new Map(
