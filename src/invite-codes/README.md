@@ -168,6 +168,10 @@ that code is still given. A client who holds nothing live, or only a plan that h
 reads the `join` of a new client. Tests: `test/code-packages-pick-be.spec.ts`,
 `test/rls/join-link-free-rls.spec.ts`.
 
+LOCK-HOLDS-BE: a payment lock ends by paying, or by access the coach gives on purpose. While it stands, the
+default package is answered and not given, by the same rule as `DunningLockoutGuard` and
+`GET /v1/me/dunning-status` (`effectiveLock`). Tests: `test/lock-holds-be.spec.ts`.
+
 Tests: `test/invite-attach-idempotent-replay.spec.ts`,
 `test/select-role-canonical-attach.spec.ts`,
 `test/invite-attach-reliability.spec.ts`.

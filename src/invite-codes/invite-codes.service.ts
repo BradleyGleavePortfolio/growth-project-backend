@@ -46,7 +46,10 @@ import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { TrialUsageService } from '../packages/trials/trial-usage.service';
 import { joinCoachFor } from '../packages/coach-selling';
 import { packageQuote, quoteEach, resumableAttempts } from '../checkout/checkout.service';
+import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
+import { isFreeOffer } from '../packages/packages.service';
 
 type ValidationSuccess = {
   valid: true;
@@ -387,7 +390,13 @@ export type AttachGrant = Omit<GrantOutcome, 'purchase_id'> & {
 };
 
 /** A code resolved to its coach for an attach, with NO lifecycle checks applied. */
-type AttachTarget = { code: string; packageId: string | null; grantMode: InviteGrantMode } & (
+type AttachTarget = {
+  code: string;
+  packageId: string | null;
+  grantMode: InviteGrantMode;
+  /** The coach's own link, or one it replaced: one for everybody, not made for one purpose. */
+  coachLink: boolean;
+} & (
   | { kind: 'profile'; coachId: string; coachRole: string | null }
   | { kind: 'row'; coachId: string; rowId: string }
 );
@@ -400,6 +409,14 @@ type JoinPlan = {
   options: CoachPackage[];
   binding: CodeBinding & { package_id: string };
 };
+
+/**
+ * LOCK-HOLDS-BE: the coach picked this package for this very code. Not so the coach's default, nor
+ * the free package that the set-up puts on the coach's own link.
+ */
+function givenOnPurpose({ pkg }: JoinPlan, target: AttachTarget): boolean {
+  return pkg.id === target.packageId && !(target.coachLink && isFreeOffer(pkg));
+}
 
 /** The answer to a client of this coach who enters the code again. */
 type ReplayAnswer = { grant: AttachGrant | null; join: JoinOutcome | null };
@@ -1321,6 +1338,9 @@ export class InviteCodesService {
       if (held && !(free && held.join.package.id === plan.pkg.id)) return held;
     }
     if (free) {
+      // LOCK-HOLDS-BE: a payment lock ends by paying, or by what the coach gives on purpose.
+      if (!givenOnPurpose(plan, target) && (await this.lockedOut(userId)))
+        return { grant: null, join: plan.join };
       const outcome = await this.grants.grantForAttachedCode({
         clientUserId: userId,
         coachUserId: target.coachId,
@@ -1330,6 +1350,11 @@ export class InviteCodesService {
       return { grant: outcome ? { ...outcome, package_id: plan.pkg.id } : null, join: plan.join };
     }
     return { grant: null, join: await this.withQuote(userId, plan) };
+  }
+
+  /** LOCK-HOLDS-BE: the payment lock, by the rule of DunningLockoutGuard and GET /v1/me/dunning-status. */
+  private async lockedOut(userId: string): Promise<boolean> {
+    return isDunningV2Enabled() && (await effectiveLock(this.prisma, userId)).locked;
   }
 
   /**
@@ -1456,11 +1481,19 @@ export class InviteCodesService {
         code: profile.invite_code ?? code,
         packageId: profile.invite_code_package_id ?? null,
         grantMode: profile.invite_code_grant_mode ?? 'none',
+        coachLink: true,
       };
     }
     const row = await this.prisma.inviteCode.findUnique({
       where: { code, coach: { deletion_confirmed_at: null } },
-      select: { id: true, coach_id: true, code: true, package_id: true, grant_mode: true },
+      select: {
+        id: true,
+        coach_id: true,
+        code: true,
+        package_id: true,
+        grant_mode: true,
+        successor_code: true, // set on a coach link that was replaced (rotateDefaultCode)
+      },
     });
     if (row) {
       return {
@@ -1470,6 +1503,7 @@ export class InviteCodesService {
         code: row.code ?? code,
         packageId: row.package_id ?? null,
         grantMode: row.grant_mode ?? 'none',
+        coachLink: !!row.successor_code,
       };
     }
     return null;
