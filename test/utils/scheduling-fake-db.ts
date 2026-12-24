@@ -291,6 +291,7 @@ export class SchedulingFakeDb {
       moved_from_start_at: null,
       moved_by_role: null,
       last_moved_at: null,
+      series_id: null,
       created_at: new Date(),
       updated_at: new Date(),
       ...data,

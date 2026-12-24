@@ -96,6 +96,8 @@ export interface BookingCancelledPayload extends BaseBookingPayload {
   cancellingPartyDisplayName: string;
   scheduledAt: Date;
   cancelReason: string | null;
+  /** SESSIONS-ROW-BE: this session and later ones of its row, in one notice to the client. */
+  several?: boolean;
 }
 
 export interface BookingRescheduledPayload extends BaseBookingPayload {
@@ -321,14 +323,16 @@ export class BookingEmitter {
     const tz = await this.zoneFor(p.recipientUserId, p.sessionId);
     const what = typeLabel(p.sessionTypeName, 'session');
     const next = role === 'client' ? ' You can book a new time in Calendar.' : '';
+    const one = tz
+      ? `${p.cancellingPartyDisplayName} cancelled the ${what} on ${formatWhen(p.scheduledAt, tz)}.${next}`
+      : `${p.cancellingPartyDisplayName} cancelled your upcoming ${what}.${next}`;
     return this.deliver({
       userId: p.recipientUserId,
       role,
       kind: NotificationKind.BOOKING_CANCELLED,
-      title: 'Session cancelled',
-      body: tz
-        ? `${p.cancellingPartyDisplayName} cancelled the ${what} on ${formatWhen(p.scheduledAt, tz)}.${next}`
-        : `${p.cancellingPartyDisplayName} cancelled your upcoming ${what}.${next}`,
+      severalCancelled: p.several,
+      title: p.several ? 'Sessions cancelled' : 'Session cancelled',
+      body: p.several ? severalCancelledBody(p, tz) : one,
       sessionId: p.sessionId,
       otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
@@ -561,6 +565,8 @@ export class BookingEmitter {
     pushEventId?: string;
     /** B-653-4: same kind, the request state picks the lock-screen line. */
     moveRequested?: true;
+    /** SESSIONS-ROW-BE: the same for one cancel of several sessions. */
+    severalCancelled?: boolean;
   }): Promise<BookingDeliveryOutcome> {
     const body = args.body.slice(0, 160);
     const actionScreen = BOOKING_PUSH_SCREEN[args.role];
@@ -630,6 +636,7 @@ export class BookingEmitter {
           oldScheduledAt: str(p.oldScheduledAt),
           timeZone: str(p.timeZone) ?? null,
           ...(args.moveRequested ? { moveRequested: true } : {}),
+          ...(args.severalCancelled ? { severalCancelled: true } : {}),
         },
         dedupe_key: `${args.kind}:${args.sessionId}:${args.pushEventId ?? when}`,
       });
@@ -678,6 +685,30 @@ export function emitterDiagnostic(err: unknown): string {
 function typeLabel(name: string | null | undefined, fallback: string): string {
   const n = typeof name === 'string' ? name.trim() : '';
   return n ? n.slice(0, 60) : fallback;
+}
+
+// SESSIONS-ROW-BE: what fits a notice is cut from the kind, never from the date.
+function severalCancelledBody(p: BookingCancelledPayload, tz: string | null): string {
+  const day =
+    tz &&
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(p.scheduledAt);
+  const before = `${p.cancellingPartyDisplayName} cancelled your ${day ? '' : 'coming '}`;
+  const after = `${day ? ` from ${day} on` : ''}. You can book a new time in Calendar.`;
+  const kind = p.sessionTypeName?.trim() ?? '';
+  const room = 160 - before.length - after.length;
+  let what = `${kind} sessions`.trim();
+  if (/session$/i.test(kind)) what = `${kind}s`;
+  if (/sessions$/i.test(kind)) what = kind;
+  if (what.length > room) {
+    const stem = kind.replace(/\s*sessions?$/i, '');
+    what = `${stem.slice(0, room - ' sessions'.length).trimEnd()} sessions`;
+  }
+  return `${before}${what}${after}`;
 }
 
 // e.g. "Mon, Oct 5, 9:00 AM PDT". The app renders the payload's ISO
