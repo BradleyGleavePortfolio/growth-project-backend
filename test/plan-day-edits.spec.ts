@@ -206,6 +206,63 @@ it('the version text changes with every field of an exercise and with the note, 
   expect(lib().versionText(old, null)).toBe(base);
 });
 
+describe('what the client is told a coach changed', () => {
+  const told = (d: Day, roman = d.roman) => lib().coachChanges(d.rows, d.edits, roman);
+  const by = { by: 'coach-1', note_by: null, removed: [] };
+
+  it('only what differs: a swap, a new set count, an added exercise, one taken out; nothing without a change', () => {
+    const d = three();
+    expect(told(d, [{ order: 1, sets: 3, sets_before: 5, client_reason: 'Rest' }])).toBeNull();
+    const [a, b] = keep(d, 1, 2);
+    const next = save(d, [b, { ...a, exercise_external_id: FRONT, sets: 4 }, add(PUSH)]);
+    const swap = { order: 6, was: { exercise_external_id: SQUAT, sets: 3 } };
+    const rows = [swap, { order: 7, added: true }];
+    expect(told(next)).toEqual({ ...by, rows, removed: [FRONT] });
+    expect(told(save(d, keep(d, 1, 2)))).toEqual({ ...by, rows: [], removed: [FRONT] });
+  });
+
+  it('a change back to the start is nothing; a note alone has its writer and no change of the exercises', () => {
+    const d = three();
+    const changed = save(d, [{ ...keep(d, 1)[0], sets: 4 }, ...keep(d, 2, 4)]);
+    const back = save(changed, [{ ...keep(changed, 5)[0], sets: 3 }, ...keep(changed, 6, 7)], 2);
+    expect(told(back)).toBeNull();
+    const noted = { ...d, edits: { ...back.edits, versions: [], note_by: 'coach-2' } };
+    expect(told(noted)).toEqual({ by: null, note_by: 'coach-2', rows: [], removed: [] });
+  });
+
+  it('a set count of Roman, before and after the change of the coach, keeps its reason as long as it stands', () => {
+    const count = (order: number, sets: number, sets_before: number, why: string | null) => ({
+      ...{ order, sets, sets_before, client_reason: why },
+    });
+    const roman = [count(1, 4, 3, 'More'), count(2, 2, 3, null)];
+    const d = day([row(1, SQUAT, { sets: 4 }), row(2, PUSH, { sets: 2 })], roman);
+    const next = save(d, keep(d, 2, 1));
+    const reason = { order: 4, was: { sets: 3 }, reason: 'More' };
+    expect(told(next)!.rows).toEqual([{ order: 3, was: { sets: 3 } }, reason]);
+    const [push, squat] = next.rows;
+    const later = { ...next, rows: [push, { ...squat, sets: 5 }] };
+    const all = [...roman, count(4, 5, 4, 'Even more')];
+    expect(told(later, all)!.rows[1]).toEqual({ ...reason, reason: 'Even more' });
+    // The coach writes the first count again: the reason of the later one is not its reason.
+    const again = save({ ...later, roman: all }, [{ ...squat, sets: 4, from: 4 }], 2);
+    expect(told(again)!.rows).toEqual([{ order: 5, was: { sets: 3 } }]);
+    // The earlier version, kept at the finish, has the reason it had.
+    expect(told({ ...again, rows: d.rows })!.rows[0]).toEqual({ ...reason, order: 1 });
+  });
+
+  it('an earlier version kept at the finish names the coach whose change it was', () => {
+    let d = three();
+    const stood = [d.rows];
+    for (const who of ['coach-1', 'coach-2']) {
+      const list = [{ ...keep(d, d.rows[0].order)[0], sets: 9 }];
+      d = { ...d, ...lib().withNewNumbers(d, list, { ...change(1, null), by: who }) };
+      stood.push(d.rows);
+    }
+    const by = stood.map((rows) => told({ ...d, rows })?.by);
+    expect(by).toEqual([undefined, 'coach-1', 'coach-2']);
+  });
+});
+
 describe('the column', () => {
   const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   beforeEach(() => warn.mockClear());
@@ -215,6 +272,16 @@ describe('the column', () => {
     const { edits } = save(three(), keep(three(), 4, 1), 1, 'Easy');
     expect(lib().readEdits(JSON.parse(JSON.stringify(edits)), 'a1')).toEqual(edits);
     expect([lib().readEdits(null, 'a1'), lib().readEdits(undefined, 'a1')]).toEqual([null, null]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a version put back at the finish has no change behind it, and the day still says what it was', () => {
+    const d = save(three(), [{ ...keep(three(), 1)[0], sets: 4 }]);
+    const stood = { change_id: null, by: null, at: null, rows: d.rows, note: null, note_by: null };
+    const column = { ...d.edits, versions: [...d.edits.versions, stood], kept_earlier: true };
+    const read = lib().readEdits(JSON.parse(JSON.stringify(column)), 'a1');
+    expect(read).toEqual(column);
+    expect(seen({ ...d, edits: read }).rows).toEqual([was({ sets: 3 })]);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -250,6 +317,10 @@ describe('the column', () => {
     expect(files('coach_edits_json')).toEqual([
       'src/workout-builder/plan-day-edits.ts',
       'src/workout-builder/plan-days.service.ts',
+      'src/workout-builder/planned-workout-removal.ts',
+      'src/workout-builder/trained-version.ts',
+      'src/workout-builder/workout-builder.service.ts',
+      'src/workout/workout.service.ts',
     ]);
   });
 });
