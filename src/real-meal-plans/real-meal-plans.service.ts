@@ -667,11 +667,11 @@ export class RealMealPlansService {
       const held = await tx.dailyMealPlanAssignment.findMany({
         where: {
           client_id,
-          ...(row.ends_on ? { starts_on: { lte: row.ends_on } } : {}),
-          OR: [{ ends_on: null }, { ends_on: { gte: row.starts_on } }],
+          ...(row.ends_on ? { starts_on: { lt: row.ends_on } } : {}),
+          OR: [{ ends_on: null }, { ends_on: { gt: row.starts_on } }],
           AND: { OR: [{ daily_meal_plan_id: planId }, { daily_meal_plan: seen }] },
         },
-        orderBy: [{ ends_on: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }],
+        orderBy: [{ ends_on: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
         include: { daily_meal_plan: { select: { name: true } } },
       });
       const other = held.find((a) => a.daily_meal_plan_id !== planId);
