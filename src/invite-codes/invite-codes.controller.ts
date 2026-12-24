@@ -155,7 +155,7 @@ export class InviteCodesController {
     profile: Awaited<ReturnType<InviteCodesService['getOrCreateDefaultForCoach']>>,
   ) {
     const [needsGetPaid] = await shareNeedsGetPaid(this.prisma, this.connect, profile.user_id, [
-      { package_id: profile.invite_code_package_id, grant_mode: profile.invite_code_grant_mode },
+      true, // the link always takes new clients
     ]);
     return {
       code: profile.invite_code,
