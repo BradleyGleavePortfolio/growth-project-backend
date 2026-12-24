@@ -1,0 +1,11 @@
+test/scheduling-block-rule.spec.ts
+test/lo-k01-hours-before-the-access-check.spec.ts
+test/lo-k02-open-times-errors-swallowed.spec.ts
+test/lo-k03-own-words-for-a-block.spec.ts
+test/lo-k04-taken-for-a-block.spec.ts
+test/lo-k05-the-answer-names-the-block.spec.ts
+test/lo-k06-the-owner-is-asked-too.spec.ts
+test/lo-k07-cancel-closed-too.spec.ts
+test/lo-k08-in-the-browse-check.spec.ts
+test/lo-k09-window-days-lost.spec.ts
+test/lo-k10-the-tap-tells-the-coach.spec.ts
