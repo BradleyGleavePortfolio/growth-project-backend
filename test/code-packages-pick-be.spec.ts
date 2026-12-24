@@ -1232,7 +1232,7 @@ describe('JOIN-LINK-FREE-BE - the free Getting started package steps back once t
     ['a plan of another coach', [{ package_id: THEIRS.id, coach_user_id: OTHER_COACH }]],
     ["another client's plan", [{ package_id: AUTO.id, client_user_id: 'client-2' }]],
   ])('h6 a client of this coach who holds %s keeps the answer of q2', async (_n, rows) => {
-    const w = world([AUTO, P1, P2]);
+    const w = world([AUTO, ARCHIVED, P1, P2]);
     holds(w, ...rows);
     const res = await w.join(LINK);
     expect(res).toMatchObject({
