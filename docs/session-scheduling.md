@@ -92,6 +92,19 @@ too. Null means that the session stands alone.
   view, true when the mark is set.
 - At the row layer it is not in the column list that a signed-in person
   may read (`20270413000000_moved_client_session_rows`).
+- `POST /scheduling/sessions/:id/cancel` with `following: true` (coach
+  accounts only) cancels this session and every session of the same mark,
+  coach and client that starts later and still holds time. All or none, in
+  one transaction under the coach's lock. The client gets one notice, and
+  each session its audit row. A session that stands alone: 400.
+
+## Moving a session
+
+`POST /scheduling/sessions/:id/reschedule` takes an optional
+`expected_start_at`, the start on the caller's screen. When the session no
+longer stands there, the answer is 409 `SESSION_MOVED` and nothing moves.
+A coach moves up to 365 days ahead; a client keeps the coach's own notice
+and booking window.
 
 ## The coach's own calendar
 
