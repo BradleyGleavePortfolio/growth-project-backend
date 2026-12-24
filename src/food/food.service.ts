@@ -436,8 +436,7 @@ const bestMatch = (item: FoodResult, typed: readonly string[]) =>
   namesOf(item)
     .flatMap((name) => typed.map((q) => matchOf({ ...item, name }, q)))
     .reduce((best, match) => (match.score > best.score ? match : best));
-const wholeName = (item: FoodResult, q: string[]) =>
-  namesOf(item).some((name) => sameWords(words(name), q)) ? 1 : 0;
+const wholeName = (item: FoodResult, q: string[]) => (sameWords(words(item.name), q) ? 1 : 0);
 const builtIn = (item: FoodResult) => ((item.tags ?? []).includes(SEED_TAG) ? 1 : 0);
 
 /**
@@ -719,12 +718,7 @@ function untypedWords(asked: readonly string[], brands: TypedBrands) {
     ),
   );
   const known = new Set([...typed.flat(), ...silent, ...brands.words]);
-  // The last word can be half typed ("core power choc").
-  const last = typed[0][typed[0].length - 1] ?? '';
-  const isTyped = (w: string) =>
-    known.has(w) ||
-    /^\d+[a-z]{0,2}$/.test(w) ||
-    (last.length >= BRAND_MIN_PREFIX && w.startsWith(last));
+  const isTyped = (w: string) => known.has(w) || /^\d+[a-z]{0,2}$/.test(w);
   const untyped = (item: FoodResult) => {
     const brand = new Set(words(item.brand_or_restaurant ?? ''));
     const [left] = namesOf(item)
@@ -1230,7 +1224,7 @@ export class FoodService implements OnModuleInit {
       searched,
       limit,
       new Set(own.map((item) => item.id)),
-      typedBrands(asMilk(searched), vocabulary),
+      typedBrands(searched, vocabulary),
       new Set(shared.list_ids ?? []),
     );
 
@@ -1370,7 +1364,7 @@ export class FoodService implements OnModuleInit {
       q,
       limit,
       undefined,
-      typedBrands(asMilk(q), vocabulary),
+      typedBrands(q, vocabulary),
       new Set(listRows.map((item) => item.id)),
     );
 
