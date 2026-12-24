@@ -22,6 +22,9 @@ import { UnansweredService } from './unanswered';
 // here so production DI injects the shared, typed provider into MessagingService
 // (the @Optional ctor param). SupabaseService is global, so no extra import.
 import { VoiceUploadProvider } from '../community/voice/voice-upload.provider';
+// CHAT-PHOTO-BE: the photo store of the space chat and the meals (stateless).
+import { CommunityImageStore } from '../community/images/community-image-store';
+import { ChatPhotosService } from './chat-photos';
 
 // PrismaService / SupabaseService are provided globally. Providing the guards
 // locally (rather than `imports: [AuthModule]`) follows the same pattern as
@@ -44,6 +47,8 @@ import { VoiceUploadProvider } from '../community/voice/voice-upload.provider';
     UnansweredService,
     MessagingCoreV2Guard,
     VoiceUploadProvider,
+    ChatPhotosService,
+    CommunityImageStore,
     JwtAuthGuard,
     CoachGuard,
     JwksVerifierService,
