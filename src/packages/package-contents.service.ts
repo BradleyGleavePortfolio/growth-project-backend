@@ -638,7 +638,7 @@ export class PackageContentsService {
       // completion with this push waits for the piece before it here.
       const pieces = await tx.coachPackageContent.findMany({
         where: { package_id: packageId, removed_at: null },
-        select: { id: true, display_order: true },
+        select: { id: true, display_order: true, asset_type: true },
       });
 
       // Compute the per-drop recompute IN MEMORY, then issue per-row

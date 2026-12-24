@@ -58,18 +58,18 @@ export function computeFireAt(
  */
 export function clientCadencePayload(
   piece: { cadence_kind: string; cadence_payload: unknown; display_order: number },
-  pieces: ReadonlyArray<{ id: string; display_order: number }>,
+  pieces: ReadonlyArray<{ id: string; display_order: number; asset_type?: string }>,
   row?: { cadence_kind: string; cadence_payload: unknown },
 ): unknown {
   const own = piece.cadence_payload as { depends_on_content_id?: unknown } | null;
   if (piece.cadence_kind !== 'on_completion' || own?.depends_on_content_id) return own;
   if (row?.cadence_kind === 'on_completion') return row.cadence_payload;
-  let before: { id: string; display_order: number } | undefined;
+  let before: { id: string; display_order: number; asset_type?: string } | undefined;
   for (const p of pieces) {
     if (p.display_order >= piece.display_order) continue;
     if (!before || p.display_order > before.display_order) before = p;
   }
-  return before ? { depends_on_content_id: before.id } : own;
+  return before?.asset_type === 'workout_plan' ? { depends_on_content_id: before.id } : own;
 }
 
 function readOffsetDays(payload: unknown): number {
