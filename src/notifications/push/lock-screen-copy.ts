@@ -189,7 +189,7 @@ const MOVE_REQUESTED_COPY: LockScreenCopy = {
 };
 
 const DEFAULT_COPY: LockScreenCopy = {
-  title: 'The Growth Project',
+  title: 'TGP Fitness',
   body: `You have a new notification. ${OPEN}`,
 };
 
