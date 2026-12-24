@@ -51,6 +51,8 @@ describe('what the coach sees changed: always against the day as first given', (
     const more = day([row(1, SQUAT), row(2, PUSH, { sets: 5 })], [roman]);
     expect(seen(more).rows).toEqual([same, was({ sets: 3 })]);
     expect(seen({ ...more, roman: [{ ...roman, sets_before: null }] }).rows).toEqual([same, same]);
+    const none = lib().firstGiven(more.rows, null, [{ ...roman, sets_before: 0 }]);
+    expect(none.map((r: Row) => r.sets)).toEqual([3, 0]);
     // The first change of the coach keeps the count from before Roman.
     const after = { ...save(more, keep(more, 1, 2)), roman: [] };
     expect(after.edits.first.map((r: Row) => r.sets)).toEqual([3, 3]);
@@ -110,6 +112,38 @@ describe('what the coach sees changed: always against the day as first given', (
   });
 });
 
+describe('the list of the coach on the rows that stand', () => {
+  it('an older id of the same exercise is no swap: its weight, note and choices stay', () => {
+    const own = { weight_lbs: 60, notes: 'Slow', alternative_external_ids: [PUSH] };
+    const rows = [row(1, 'back-squat', own)];
+    const [placed] = lib().placedRows(rows, [{ from: 1, exercise_external_id: SQUAT }]);
+    expect(placed).toMatchObject({ ...own, exercise_external_id: SQUAT, from: 1 });
+    expect(lib().leavesAll(rows, [placed])).toBe(true);
+    const [swapped] = lib().placedRows(rows, [{ from: 1, exercise_external_id: FRONT }]);
+    expect(lib().leavesAll(rows, [swapped])).toBe(false);
+    expect(lib().placedRows(rows, [{ from: 2 }])).toBeNull();
+    // The same exercise twice, changed over: each keeps what it was, so it is a change.
+    const twice = [row(1, PUSH), row(2, PUSH)];
+    const over = lib().placedRows(twice, [{ from: 2 }, { from: 1 }]);
+    expect(lib().leavesAll(twice, over)).toBe(false);
+  });
+
+  it('a note alone keeps the day as first given, before Roman, and all that was kept', () => {
+    const roman = { order: 2, sets: 5, sets_before: 3, client_reason: null };
+    const d = day([row(1, SQUAT), row(2, PUSH, { sets: 5 })], [roman]);
+    const first = lib().withNewNote(d, change(1, 'Easy'));
+    expect(first).toMatchObject({ next: 3, origins: {}, versions: [], note_by: 'coach-1' });
+    expect(first.first.map((r: Row) => r.sets)).toEqual([3, 3]);
+    const later = save(d, keep(d, 2, 1), 1, 'Easy');
+    later.edits.kept_earlier = true;
+    const again = lib().withNewNote({ ...later, roman: [] }, change(2, null));
+    const last = { change_id: 'c2', exercises: false, note_before: 'Easy' };
+    expect(again).toMatchObject({ ...later.edits, note_by: null, last });
+    expect([lib().isKnownKey(again, 'c1'), lib().isKnownKey(again, 'c2')]).toEqual([true, true]);
+    expect([lib().isKnownKey(again, 'c3'), lib().isKnownKey(null, 'c1')]).toEqual([false, false]);
+  });
+});
+
 describe('new numbers', () => {
   it('all exercises get new ones in the order of the coach, and origins follow them', () => {
     const d = three();
@@ -131,6 +165,17 @@ describe('new numbers', () => {
     }
     expect(new Set(used).size).toBe(used.length);
     expect([numbers(d), d.edits.next]).toEqual([[10, 11], 12]);
+  });
+
+  it('gives no number that a logged set cannot hold, and never one twice', () => {
+    for (const top of [2147483647, 2 ** 53, 1.5]) {
+      const d = day([row(1, PUSH), row(top, SQUAT)]);
+      const out = lib().withNewNumbers(d, keep(d, 1, top), change(1, null));
+      const given: number[] = out ? out.rows.map((r: Row) => r.order) : [];
+      expect(given.filter((n) => Number.isInteger(n) === false || n > 2147483647)).toEqual([]);
+      expect(new Set(given).size).toBe(given.length);
+      if (out) expect(lib().readEdits(JSON.parse(JSON.stringify(out.edits)), 'a1')).not.toBeNull();
+    }
   });
 
   it('the day before each change is kept, 30 at most: at 31 the second oldest goes, with its origins', () => {
@@ -304,7 +349,7 @@ describe('the column', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/Secret|seed:/);
   });
 
-  it('only this feature names it, and no read takes the whole copy of a day (both that are left are shared cards)', () => {
+  it('only this feature and the deletion manifest name it, and no read takes the whole copy of a day (both that are left are shared cards)', () => {
     const files = (re: string) =>
       execFileSync('git', ['grep', '-lE', re, '--', 'src'], { cwd: `${__dirname}/..` })
         .toString()
@@ -315,6 +360,7 @@ describe('the column', () => {
       'src/scheduling/time-offer.ts',
     ]);
     expect(files('coach_edits_json')).toEqual([
+      'src/account-deletion/account-deletion.manifest.ts',
       'src/workout-builder/plan-day-edits.ts',
       'src/workout-builder/plan-days.service.ts',
       'src/workout-builder/planned-workout-removal.ts',
