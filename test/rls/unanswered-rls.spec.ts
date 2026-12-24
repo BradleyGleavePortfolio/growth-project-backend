@@ -26,6 +26,10 @@ import { MessagingModule } from '../../src/messaging/messaging.module';
 import { MessageReceivedEmitter } from '../../src/notifications/emitters/message-received.emitter';
 import { PrismaService } from '../../src/prisma.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
+import { SchedulingAccessService } from '../../src/scheduling/scheduling-access.service';
+import { SchedulingOpenSlotsService } from '../../src/scheduling/scheduling-open-slots.service';
+import { SchedulingSessionLifecycleService } from '../../src/scheduling/scheduling-session-lifecycle.service';
+import { TimeOffersService } from '../../src/scheduling/time-offer';
 import { SupabaseService } from '../../src/supabase/supabase.service';
 import { cast } from '../engagement/_fake-db';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -37,18 +41,15 @@ if (!DB_URL && process.env.CI === 'true') {
   throw new Error('unanswered-rls: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
 
-/** The start day of the rule: 22 December 2026 in Los Angeles. */
-const START = Date.parse('2026-12-22T08:00:00.000Z');
-/** Minute 0 of every case, an hour into that day. */
-const T0 = START + 3_600_000;
+/** Minute 0 of every case. */
+const T0 = Date.parse('2026-12-22T09:00:00.000Z');
 const at = (minute: number) => new Date(T0 + minute * 60_000);
 const iso = (minute: number) => at(minute).toISOString();
 
 type Waits = { count: number; since: string; last_at: string; last_message_id: string };
 type Waiting = Record<string, Waits>;
 /**
- * One line of a chat, `<who or what>@<minute><marks>`. Marks: r read a minute later; s read at the first moment of the
- * start day; b read the moment before it; x deleted; e edited an hour later.
+ * One line of a chat, `<who or what>@<minute><marks>`. Marks: r read a minute later; x deleted; e edited an hour later.
  */
 type Line = [by: string, minute: number, marks: string];
 const linesOf = (chat: string): Line[] =>
@@ -89,13 +90,6 @@ const linesOf = (chat: string): Line[] =>
     const [[by, minute, marks]] = linesOf(line);
     const sender_id = by === 'client' ? who : by === 'team' ? S : by === 'gone' ? null : coach;
     const has = (mark: string) => marks.includes(mark);
-    const read_at = has('r')
-      ? at(minute + 1)
-      : has('s')
-        ? new Date(START)
-        : has('b')
-          ? new Date(START - 1)
-          : null;
     const automated_by = { welcome: 'coach_welcome', package: 'package_message' }[by] ?? null;
     const { id } = await db.coachMessage.create({
       data: {
@@ -104,7 +98,7 @@ const linesOf = (chat: string): Line[] =>
         sender_id,
         body: by === 'voice' || by === 'card' || has('x') ? null : line,
         created_at: at(minute),
-        read_at,
+        read_at: has('r') ? at(minute + 1) : null,
         automated_by,
         voice_url: by === 'voice' ? 'voice/a.m4a' : null,
         ai_draft_id: by === 'roman' ? randomUUID() : null,
@@ -182,6 +176,10 @@ const linesOf = (chat: string): Line[] =>
         { provide: PrismaService, useValue: db },
         MessagesSafetyService,
         SubCoachScopeService,
+        SchedulingAccessService,
+        SchedulingOpenSlotsService,
+        SchedulingSessionLifecycleService,
+        TimeOffersService,
       ],
     })
       .useMocker(quiet)
@@ -216,10 +214,7 @@ const linesOf = (chat: string): Line[] =>
     const CHATS: Array<[name: string, chat: string, waits: string]> = [
       ['unread', 'client@0', '1 0 0'],
       ['read and not answered', 'client@0r', '1 0 0'],
-      ['read at the first moment of the start day', 'client@-9000s', '1 -9000 -9000'],
-      ['read the moment before the start day', 'client@-9000b', ''],
-      ['written before the start day and still unread', 'client@-9000', '1 -9000 -9000'],
-      ['read before the start day, then a new one', 'client@-9000b client@0', '1 0 0'],
+      ['read weeks ago and not answered', 'client@-90000r', '1 -90000 -90000'],
       ['three, one of them read', 'client@0r client@2 client@4', '3 0 4'],
       ['answered by the head coach', 'client@0r head@2', ''],
       ['answered without being read', 'client@0 head@2', ''],
@@ -278,6 +273,63 @@ const linesOf = (chat: string): Line[] =>
       expect((await list(H))[who]?.count).toBe(1);
     });
 
+    describe('an offer of times (OFFER-TIMES-BE)', () => {
+      const start = new Date(Math.ceil(Date.now() / 86_400_000 + 2) * 86_400_000 + 36_000_000);
+      const kind = { id: randomUUID(), duration_minutes: 30 };
+      beforeAll(async () => {
+        await db.sessionType.create({ data: { ...kind, coach_id: H, name: 'Video check-in' } });
+        await db.coachAvailability.createMany({
+          data: [0, 1, 2, 3, 4, 5, 6].map((day_of_week) => ({
+            coach_id: H,
+            day_of_week,
+            start_minute: 0,
+            end_minute: 1440,
+          })),
+        });
+      });
+      /** `who` asked, the coach read it and offers one open time through the real route. */
+      const asked = async () => {
+        const who = await client();
+        await say(who, 'client@0r');
+        expect(who in (await list(H))).toBe(true);
+        const sent = await call(H, 'coach', `/coach/clients/${who}/time-offers`, {
+          session_type_id: kind.id,
+          starts: [start.toISOString()],
+          client_message_id: randomUUID(),
+        });
+        expect(sent).toMatchObject({ status: 201, body: { card: { card_type: 'time_offer' } } });
+        return { who, offer_message_id: String(sent.body.id) };
+      };
+
+      it('answers the client', async () => {
+        const { who } = await asked();
+        expect(who in (await list(H))).toBe(false);
+        expect((await inbox(H)).get(who)).toBeNull();
+      });
+
+      it('and the client who books one of the times asks nothing: still off the list', async () => {
+        const { who, offer_message_id } = await asked();
+        const booked = await app.get(SchedulingSessionLifecycleService).requestSession(
+          { id: who, role: 'student', email: null, coach_id: H },
+          {
+            coach_id: H,
+            session_type_id: kind.id,
+            title: 'Video check-in',
+            start_at: start.toISOString(),
+            end_at: new Date(start.getTime() + 30 * 60_000).toISOString(),
+            offer_message_id,
+          },
+        );
+        expect(booked).toMatchObject({ status: 'scheduled', client_id: who });
+        // The tap marks the offer's card and writes no message.
+        expect(await db.coachMessage.count({ where: { client_id: who } })).toBe(2);
+        expect(who in (await list(H))).toBe(false);
+        // Words of the client after it are a message like any other.
+        const { id } = (await call(who, 'student', '/messages', { body: 'Which link?' })).body;
+        expect((await list(H))[who]?.last_message_id).toBe(id);
+      });
+    });
+
     // The two readers of "what is an answer": the Home's Replies ring and this list.
     it.each([
       ...['head@2', 'team@2', 'roman@2', 'voice@2', 'card@2'].map((line) => [line, 1]),
@@ -302,16 +354,19 @@ const linesOf = (chat: string): Line[] =>
       expect(who in (await list(H))).toBe(answered === 0);
     });
 
-    it('a team member in a block with the coach answers for the team, not for that coach', async () => {
-      const who = await client(H, true);
-      await say(who, 'client@0r');
-      await say(who, 'team@2');
-      const pair = await block(H, S);
-      const waitingFor = [who in (await list(H)), who in (await list(S))];
-      await db.userBlock.delete({ where: { id: pair.id } });
-      expect(waitingFor).toEqual([true, false]);
-      expect(who in (await list(H))).toBe(false);
-    });
+    it.each(['the coach blocked them', 'they blocked the coach'])(
+      'a team member in a block with the coach answers for the team, not for that coach: %s',
+      async (how) => {
+        const who = await client(H, true);
+        await say(who, 'client@0r');
+        await say(who, 'team@2');
+        const pair = await (how.startsWith('the coach') ? block(H, S) : block(S, H));
+        const waitingFor = [who in (await list(H)), who in (await list(S))];
+        await db.userBlock.delete({ where: { id: pair.id } });
+        expect(waitingFor).toEqual([true, false]);
+        expect(who in (await list(H))).toBe(false);
+      },
+    );
   });
 
   describe('Done', () => {
@@ -345,6 +400,10 @@ const linesOf = (chat: string): Line[] =>
       ]) {
         const who = await client(H, true);
         const id = await say(who, 'client@0');
+        // The team member's own mute of the same chat is a row of its own.
+        await db.coachThreadState.create({
+          data: { user_id: S, coach_id: H, client_id: who, muted_until: at(9) },
+        });
         expect([who in (await list(taps)), who in (await list(other))]).toEqual([true, true]);
         expect((await done(taps, who, id)).status).toBe(201);
         expect([who in (await list(taps)), who in (await list(other))]).toEqual([false, false]);
@@ -457,11 +516,25 @@ const linesOf = (chat: string): Line[] =>
       expect((await done(S, who, old)).status).toBe(404);
       expect((await done(N, who, old)).body.code).toBe('messaging.message_not_found');
       const hello = await say(who, 'client@5', N);
+      // What the old thread holds counts for nobody: a later answer, its Done, the new coach's mute of it.
+      await say(who, 'head@9');
+      await db.coachThreadState.createMany({
+        data: [H, N].map((user_id) => ({
+          user_id,
+          coach_id: H,
+          client_id: who,
+          muted_until: at(9),
+        })),
+      });
+      await db.$executeRaw`
+        UPDATE "CoachThreadState" SET "done_up_to" = ${iso(9)}::timestamp WHERE "client_id" = ${who} AND "user_id" = ${H}`;
       expect((await list(N))[who]?.last_message_id).toBe(hello);
       expect(who in (await list(H))).toBe(false);
       expect((await brief(N, [who])).unreadThreads.map((t) => t.message_preview)).toEqual([
         'client@5',
       ]);
+      expect((await done(N, who, hello)).body).toEqual({ unanswered: null });
+      expect(who in (await list(N))).toBe(false);
     });
 
     it('a team member sees their own clients only, and {} without clients', async () => {
@@ -564,10 +637,9 @@ const linesOf = (chat: string): Line[] =>
     const coach = await person('coach', null);
     const ids: string[] = [];
     for (let i = 0; i < 30; i += 1) ids.push(await client(coach));
-    // Ten wrote today; three of the others were read and left long ago; the rest are quiet or answered.
+    // Ten wrote today; two of the others were answered; the rest are quiet.
     const last: string[] = [];
     for (let i = 0; i < 10; i += 1) last.push(await say(ids[i], `client@${i}`, coach));
-    for (const i of [10, 11, 12]) await say(ids[i], 'client@-9000b', coach);
     for (const i of [13, 14]) {
       await say(ids[i], 'client@1', coach);
       await say(ids[i], 'head@2', coach);
