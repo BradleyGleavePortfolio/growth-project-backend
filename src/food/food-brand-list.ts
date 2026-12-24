@@ -148,8 +148,6 @@ const ZERO_WORDS = {
     /\b(wines?|beers?|ales?|lagers?|spirits?|liquors?|liqueurs?|alcohol(ic)?|cocktails?|hard|proof|vodka|rum|gin|tequila|mezcal|whiske?y|bourbon|brandy|cognac|bars?|cakes?|cookies?|biscuits?|breads?|chips?|crackers?|cand(y|ies)|chocolates?|creamers?|ice cream|nuts?|peanuts?|chestnuts?|almonds?|pistachios?|proteins?|lattes?|shakes?|tuna|chicken|beef|jerky|popcorn|rice)\b/,
   soft: /\b((root|birch|ginger) (beer|ale)s?|non alcoholic)\b/g,
 };
-/** FOOD-RANK-BE: whether a typed word says that the food can be 0 ("diet coke", "sparkling water"). */
-export const zeroTyped = (typed: string): boolean => ZERO_WORDS.can.test(typed.toLowerCase());
 export function zeroCanBeTrue(row: Pick<BrandFood, 'name' | 'category'>): boolean {
   const text = `${row.name} ${row.category ?? ''}`
     .toLowerCase()
