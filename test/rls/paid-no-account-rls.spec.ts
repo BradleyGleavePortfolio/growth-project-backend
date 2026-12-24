@@ -1435,6 +1435,22 @@ const MONEY = { ...NOTHING, refunds: 1 };
     },
   );
 
+  it('x4b an earlier try in two workers, one fails while the other one gets through: counted once, and the next try makes the account', async () => {
+    const email = ana();
+    loginDown = true;
+    const row = { stripe_payment_intent_id: (await pays(email, ONCE)).id };
+    const { id } = await prisma.guestCheckout.findFirstOrThrow({ where: row });
+    loginDown = false;
+    meanwhile = () => guests['markRetryable'](id, 'supabase:Error');
+    await guests.reconcilePaidCheckout(id);
+    expect([await look(id), await has(email)]).toEqual([RETRYABLE, NOTHING]);
+    const { retry_count } = await prisma.guestCheckout.findFirstOrThrow({ where: row });
+    expect(retry_count).toBe(2);
+    await minutes(2);
+    expect(await has(email)).toEqual(ACCOUNT);
+    expect(await alerts()).toEqual([]);
+  });
+
   /** Stripe's notice does not get through, and Stripe does not answer the five looks either. */
   const unseen = async (email: string, pack: Pack, status?: string) => {
     const payment = await pays(email, pack, { hears: false, status });
