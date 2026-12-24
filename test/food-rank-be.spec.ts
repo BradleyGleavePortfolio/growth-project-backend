@@ -88,12 +88,15 @@ async function search(typed: string, o: Given): Promise<FoodSearchResponse> {
       product_name,
       brands: brands ?? undefined,
       nutriments: {
-        'energy-kcal_100g': 60,
-        proteins_100g: 3,
-        carbohydrates_100g: 9,
-        fat_100g: 1.3,
+        'energy-kcal_100g': over?.calories ?? 60,
+        proteins_100g: over?.protein_g ?? 3,
+        carbohydrates_100g: over?.carbs_g ?? 9,
+        fat_100g: over?.fat_g ?? 1.3,
+        'energy-kcal_serving':
+          (Number(over?.calories ?? 60) * Number(over?.serving_size_grams ?? 0)) / 100,
       },
-      ...over,
+      serving_size: over?.serving_description,
+      serving_quantity: over?.serving_size_grams,
     }));
     return new Response(JSON.stringify({ products }), { status: 200 });
   });
@@ -113,6 +116,8 @@ const names = async (typed: string, o: Given) =>
   (await search(typed, o)).results.map((r) => r.name);
 /** No portion of its own, as Open Food Facts' rows often are. */
 const bare = { serving_description: '100\u00a0g', serving_size_grams: 100 };
+const cup = { serving_description: '1 cup (240 ml)', serving_size_grams: 240 };
+const none = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
 
 beforeEach(() => {
   process.env.USDA_API_KEY = 'test-key';
@@ -158,6 +163,7 @@ describe('FOOD-RANK-BE: Whole Foods is a store, and 365 its brand', () => {
     ['365 whole foods almond milk', 'Original Almond Non-Dairy Beverage'],
     ['365 vanilla almond milk', 'Vanilla Almond Non-Dairy Beverage'],
     ['365 hummus', '365 Original Hummus'],
+    ['whole foods hummus', '365 Original Hummus'],
     ['whole foods greek yogurt', 'Greek Yogurt Plain'],
     ['whole foods market greek yogurt', 'Greek Yogurt Plain'],
     ['365 strawberry greek yogurt', 'GREEK YOGURT, STRAWBERRY'],
@@ -167,12 +173,23 @@ describe('FOOD-RANK-BE: Whole Foods is a store, and 365 its brand', () => {
   });
 
   it.each(['365 day', '365 days', '365 calories', '365 calorie', '365 kcal'])(
-    '"%s" is no store: the list is not asked for its brand, and no row of it is found',
+    '"%s" is no store: a row of its brand is not first',
     async (typed) => {
-      const { results } = await search(typed, { list: store });
-      expect(results.filter((r) => /Whole Foods/i.test(r.brand_or_restaurant ?? ''))).toEqual([]);
+      const list: Food[] = [
+        ['off:1', '365 Day Calories Kcal Milk', 'Northpeak'],
+        ['off:2', 'Milk for every Day, Calories, Kcal', '365 Whole Foods Market'],
+      ];
+      expect((await names(typed, { list }))[0]).toBe(list[0][1]);
     },
   );
+
+  it('the brand in the name of a live row is its brand: "365 hummus"', async () => {
+    const off: Food[] = [
+      ['1', 'Hummus, roasted red pepper', '365 by Whole Foods Market Services', cup],
+      ['2', '365 Original Hummus', null, cup],
+    ];
+    expect((await names('365 hummus', { off }))[0]).toBe('365 Original Hummus');
+  });
 });
 
 describe('FOOD-RANK-BE: among the rows of a typed brand the plainest is first', () => {
@@ -188,15 +205,21 @@ describe('FOOD-RANK-BE: among the rows of a typed brand the plainest is first', 
     ['off:3', 'Vanilla High Protein Milk Shake', 'Core Power', bottle(41, 6.3)],
     ['off:4', 'Chocolate Milk', 'Fairlife'],
   ];
-  it('"core power chocolate" is the 26 g bottle, "core power elite chocolate" the 42 g one', async () => {
-    const grams = async (typed: string) => {
-      const [r] = (await search(typed, { list: shakes })).results;
-      return Math.round((Number(r.protein_g) * r.serving_size_grams) / 100);
-    };
-    expect(await grams('core power chocolate')).toBe(26);
-    expect(await grams('core power choc')).toBe(26);
-    expect(await grams('core power elite chocolate')).toBe(42);
-  });
+  it.each<[string, Given]>([
+    ['the list', { list: shakes }],
+    ['Open Food Facts', { off: shakes.map(([id, ...f]): Food => [id.slice(4), ...f]) }],
+  ])(
+    'from %s "core power chocolate" is the 26 g bottle, "core power elite chocolate" the 42 g one',
+    async (_from, given) => {
+      const grams = async (typed: string) => {
+        const [r] = (await search(typed, given)).results;
+        return Math.round((Number(r.protein_g) * r.serving_size_grams) / 100);
+      };
+      expect(await grams('core power chocolate')).toBe(26);
+      expect(await grams('core power choc')).toBe(26);
+      expect(await grams('core power elite chocolate')).toBe(42);
+    },
+  );
 
   it('a row that holds every typed word goes before one that does not; the fewest other words win; then a portion', async () => {
     const list: Food[] = [
@@ -213,10 +236,38 @@ describe('FOOD-RANK-BE: among the rows of a typed brand the plainest is first', 
     ]);
   });
 
+  it('a row that lacks a typed word waits, though it has no other word', async () => {
+    const rows: Food[] = [
+      ['off:1', 'Vanilla', 'Northpeak', cup],
+      ['off:2', 'Vanilla strawberry honey shake', 'Northpeak', cup],
+    ];
+    const off = rows.map(([id, ...f]): Food => [id.slice(4), ...f]);
+    for (const given of [{ list: rows }, { off }])
+      expect((await names('northpeak vanilla shake', given))[0]).toBe(rows[1][1]);
+  });
+
+  it('the words of its own brand are not counted, and a row of 100 g without a brand is not lifted', async () => {
+    const off: Food[] = [
+      ['1', 'Northpeak Shake', null],
+      ['2', 'Shake, honey', 'Northpeak', cup],
+      ['3', 'Northpeak Acres Shake', 'Northpeak Acres', cup],
+    ];
+    expect(await names('northpeak shake', { off })).toEqual([off[2][1], off[1][1], off[0][1]]);
+  });
+
+  it('a half typed word finds the same first food as the whole one', async () => {
+    const list: Food[] = [
+      ['off:1', 'Silk', 'Oat Milk Drinks'],
+      ['off:2', 'Oat Milk', 'Silk'],
+    ];
+    for (const typed of ['silk oat mil', 'silk oat milk'])
+      expect((await names(typed, { list }))[0]).toBe('Oat Milk');
+  });
+
   it('the brand alone: the order is as it was, and a row without a brand is not lifted', async () => {
     const off: Food[] = [
       ['1', 'Matcha', 'Matcha Love'],
-      ['2', 'Matcha', null],
+      ['2', 'Matcha', null, cup],
       ['3', 'Matcha latte powder', 'Matcha Love'],
     ];
     const { results } = await search('matcha', { off });
@@ -246,15 +297,68 @@ describe('FOOD-RANK-BE: among the rows of a typed brand the plainest is first', 
     ];
     expect((await names('mug root beer', { list }))[0]).toBe('Root Beer');
   });
+});
 
-  it('a water of 0 kcal stays before a public row of 5, and before one of 200 that names no brand', async () => {
-    const none = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
-    const catalog: Food[] = [['water', 'Beverages, DASANI, water, bottled', null, none]];
-    const list: Food[] = [
-      ['off:1', 'DASANI', null, { ...bare, calories: 200, carbs_g: 50 }],
-      ['off:2', 'Water', 'Dasani', { ...none, ...bare, calories: 5, carbs_g: 1 }],
-    ];
-    expect((await search('dasani', { catalog, list })).results[0].id).toBe('water');
+describe('FOOD-RANK-BE: a food of 0 kcal keeps its place before', () => {
+  const kcal = { calories: 200, carbs_g: 50 };
+  const water = { ...none, tags: ['usda:1'] };
+  it.each<[string, string, Given, string]>([
+    [
+      'a public row of 5 kcal, and one of 200 that names no brand',
+      'dasani',
+      {
+        catalog: [['a', 'Beverages, DASANI, water, bottled', null, water]],
+        list: [
+          ['off:1', 'DASANI', null, { ...bare, ...kcal }],
+          ['off:2', 'Water', 'Dasani', { ...none, ...bare, calories: 5, carbs_g: 1 }],
+        ],
+      },
+      'Beverages, DASANI, water, bottled',
+    ],
+    [
+      'other foods of its brand, when the brand alone is typed',
+      'bubly',
+      {
+        off: [
+          ['1', 'Bubly', 'Bubly', none],
+          ['2', 'Bubly burst', 'Bubly', kcal],
+        ],
+      },
+      'Bubly',
+    ],
+    [
+      'a food that lacks a typed word',
+      'ginger beer',
+      {
+        off: [
+          ['1', 'Ginger Beer', 'Goslings', none],
+          ['2', 'Ginger Ale', 'Northpeak', kcal],
+        ],
+      },
+      'Ginger Beer',
+    ],
+    [
+      'a food of another brand',
+      'northpeak soda',
+      {
+        off: [
+          ['1', 'Soda', 'Northpeak', none],
+          ['2', 'Soda, Northpeak style', 'Goslings', kcal],
+        ],
+      },
+      'Soda',
+    ],
+    [
+      'packaged ones, when it is a plain food',
+      'salt',
+      {
+        catalog: [['a', 'Salt, table', null, { ...none, tags: ['basic-food'] }]],
+        off: [['1', 'Salt', 'Northpeak', kcal]],
+      },
+      'Salt, table',
+    ],
+  ])('%s: "%s"', async (_what, typed, given, first) => {
+    expect((await names(typed, given))[0]).toBe(first);
   });
 });
 
