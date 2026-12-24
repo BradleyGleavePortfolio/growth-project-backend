@@ -6,6 +6,10 @@ import { randomBytes } from 'crypto';
 import type { Request, Response } from 'express';
 import { Public } from '../common/decorators/public.decorator';
 import { StripeConnectApiService } from '../connect/stripe-connect-api.service';
+import {
+  type LandingPlatform,
+  landingPlatformFromUserAgent,
+} from '../invite-landing/invite-landing.service';
 import { PrismaService } from '../prisma.service';
 import { THROTTLER_NAMES, THROTTLER_ROUTE_LIMITS } from '../throttler/throttler.config';
 import { StorefrontService } from './storefront.service';
@@ -89,12 +93,11 @@ export class PayPageController {
     // here: app download + login email. No package lookup (the link must
     // still work if the coach later stops selling it).
     if (confirmed === '1') {
-      const store = this.config.get<string>('APP_STORE_URL');
       res
         .status(200)
         .set(payPageHeaders(nonce))
         .type('html')
-        .send(renderConfirmedPage(nonce, store));
+        .send(renderConfirmedPage(nonce, ...this.appPlaces(req)));
       return;
     }
     let status = 200;
@@ -103,7 +106,15 @@ export class PayPageController {
       const { data, onBehalfOf } = await this.storefront.loadPublicPackage(token);
       const landing = typeof lp === 'string' && LANDING_PAGE_ID.test(lp) ? lp : null;
       const returnUrl = payDoneUrl(this.config.get<string>('STOREFRONT_BASE_URL'), token, landing);
-      html = renderPayPage(data, { token, lp: landing, onBehalfOf, nonce, returnUrl });
+      const playStoreUrl = this.config.get<string>('PLAY_STORE_URL');
+      html = renderPayPage(data, {
+        token,
+        lp: landing,
+        onBehalfOf,
+        nonce,
+        returnUrl,
+        playStoreUrl,
+      });
     } catch (err) {
       // Only the share-link 404s become a page; anything else (503 with no
       // publishable key) keeps the API's JSON error.
@@ -156,9 +167,17 @@ export class PayPageController {
       query,
     );
     const status = view.kind === 'unknown' ? 404 : view.kind === 'unavailable' ? 503 : 200;
-    const store = this.config.get<string>('APP_STORE_URL');
     res.status(status).set(payPageHeaders(nonce));
     if (refresh) res.set('Refresh', `${PAY_DONE_REFRESH_SECONDS}; url=${refresh}`);
-    res.type('html').send(renderPayDonePage(view, nonce, store));
+    res.type('html').send(renderPayDonePage(view, nonce, ...this.appPlaces(req)));
+  }
+
+  /** Both store settings and the visitor's device: they decide the button to the app (appButtons). */
+  private appPlaces(req: Request): [string | undefined, string | undefined, LandingPlatform] {
+    return [
+      this.config.get<string>('APP_STORE_URL'),
+      this.config.get<string>('PLAY_STORE_URL'),
+      landingPlatformFromUserAgent(req.headers['user-agent']),
+    ];
   }
 }

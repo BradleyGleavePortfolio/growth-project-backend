@@ -89,7 +89,7 @@ describe('R7 fenceUntrusted', () => {
 
 describe('R7 coach AI drafts', () => {
   it.each([
-    ['workout-program', WorkoutProgramPrompt, 'v5'],
+    ['workout-program', WorkoutProgramPrompt, 'v6'],
     ['meal-plan', MealPlanPrompt, 'v2'],
     ['client-insight', ClientInsightPrompt, 'v2'],
   ] as const)('%s: system ends with the rule and the version moved', (_n, prompt, version) => {

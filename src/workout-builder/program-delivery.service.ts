@@ -32,8 +32,9 @@ import { randomUUID } from 'crypto';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { alternativesOf, unitOf } from './plan-exercise-fields';
+import { alternativesOf, planMetaJson, unitOf } from './plan-exercise-fields';
 import { programDaysWhere } from './program-guards';
+import { nameForClient } from './program-name';
 
 /** Advisory-lock namespace (int4) for program delivery keys. */
 export const ADVISORY_LOCK_NAMESPACE_MWB_DELIVERY = 0x4d574244; // 'MWBD'
@@ -195,6 +196,7 @@ export class ProgramDeliveryService {
         name: src.name,
         type: src.type,
         duration_estimate_minutes: src.duration_estimate_minutes,
+        day_note: src.day_note,
         program_id: programId,
         week_index: src.week_index,
         day_index: src.day_index,
@@ -209,13 +211,7 @@ export class ProgramDeliveryService {
         workout_plan_id: planId,
         revision_index: 0,
         exercises_json: toJson(rows),
-        plan_meta_json: toJson({
-          name: src.name,
-          type: src.type,
-          duration_estimate_minutes: src.duration_estimate_minutes ?? null,
-          week_index: src.week_index ?? null,
-          day_index: src.day_index ?? null,
-        }),
+        plan_meta_json: planMetaJson(src),
         author_id: input.actingUserId,
         author_kind: input.authorKind,
         cause: 'clone',
@@ -231,6 +227,7 @@ export class ProgramDeliveryService {
         assigned_by_coach_id: input.actingUserId,
         scheduled_for: scheduledFor,
         scheduled_time: input.scheduledTime ?? null,
+        client_note: src.day_note,
       });
       snapshotRows.push({
         assignment_id: assignmentId,
@@ -249,7 +246,7 @@ export class ProgramDeliveryService {
           coach_id: input.tenantCoachId,
           owner_user_id: input.actingUserId,
           visibility: 'owner_only',
-          name: master.name,
+          name: nameForClient(master.name),
           description: master.description,
           weeks: master.weeks,
           days_per_week: master.days_per_week,

@@ -101,8 +101,8 @@ missing. The summary below restates the rules so you can prepare
 | `SUPABASE_SERVICE_ROLE_KEY` | hard                           | Service-role key. Treat as a secret.                                                                                                                                                                                                                                                                                                                         |
 | `PUBLIC_INVITE_BASE_URL`    | prod                           | `https://app.trygrowthproject.com/join`. Drives invite-code URLs.                                                                                                                                                                                                                                                                                            |
 | `PUBLIC_WEB_SIGNUP_URL`     | prod                           | Landing page used when no app is installed. Until a marketing signup page exists, point this at the durable backend route `https://app.trygrowthproject.com/signup`.                                                                                                                                                                                         |
-| `APP_STORE_URL`             | prod                           | Final iOS App Store URL. **Do not invent a placeholder Apple ID** — until the listing is live, point this at the durable backend route `https://app.trygrowthproject.com/download/ios`. Flip to the real URL when the App Store listing is approved.                                                                                                         |
-| `PLAY_STORE_URL`            | prod                           | Final Google Play URL. **Do not invent a placeholder package id** — until the listing is live, point this at the durable backend route `https://app.trygrowthproject.com/download/android`. Flip to the real URL when the Play listing is approved.                                                                                                          |
+| `APP_STORE_URL`             | feature                        | The iPhone app's App Store address, `https://apps.apple.com/app/id6765847915`; production holds it already. Our own page `https://app.trygrowthproject.com/download/ios` is the only other right value. Anything else is not used, and one warning line at the start says so.                                                                                |
+| `PLAY_STORE_URL`            | feature                        | Our own page `https://app.trygrowthproject.com/download/android` until the Android app is on Google Play (v1 is on iPhone only), then its Google Play address. That address makes the Android button appear on the pages after a web payment and in the welcome emails. Anything else is not used.                                                           |
 | `CORS_ORIGINS`              | prod                           | Comma-separated list of allowed origins for the coach console. **Wildcard is rejected at boot.**                                                                                                                                                                                                                                                             |
 | `STRIPE_SECRET_KEY`         | prod                           | `sk_test_…` for staging, `sk_live_…` for production.                                                                                                                                                                                                                                                                                                         |
 | `STRIPE_WEBHOOK_SECRET`     | prod                           | Signing secret of Stripe event destination 1 (Your account); it goes in only as `docs/stripe-setup.md` section 3 says (`production-secrets`).                                                                                                                                                                                                                |
@@ -169,8 +169,8 @@ even if the dashboard shows the new one.
    git push origin staging-$(date +%F)
    ```
 
-2. **Set Fly secrets.** Use the matrix above. Example for the prod-tier
-   block (replace values with staging credentials):
+2. **Set Fly secrets.** Use the matrix above. Example for the hard- and
+   feature-tier block (replace values with staging credentials):
 
    ```sh
    fly secrets set -a <staging-app> \
@@ -657,8 +657,8 @@ What it sets:
 | ------------------------- | --------------------------------------------------------------- |
 | `PUBLIC_INVITE_BASE_URL`  | hardcoded — `https://app.trygrowthproject.com/join`             |
 | `PUBLIC_WEB_SIGNUP_URL`   | hardcoded — `https://app.trygrowthproject.com/signup`           |
-| `APP_STORE_URL`           | hardcoded — `https://app.trygrowthproject.com/download/ios`     |
-| `PLAY_STORE_URL`          | hardcoded — `https://app.trygrowthproject.com/download/android` |
+| `APP_STORE_URL`           | not written: the owner sets it; the run checks that it is there |
+| `PLAY_STORE_URL`          | not written: the owner sets it; the run checks that it is there |
 | `CORS_ORIGINS`            | hardcoded — `https://console.trygrowthproject.com`              |
 | `STRIPE_PRICE_ID_FITNESS` | hardcoded — `price_1TQij2DUoC5CCVhSDxe9Bin1`                    |
 | `STRIPE_SECRET_KEY`       | `production-secrets` environment secret of the same name        |
@@ -720,8 +720,8 @@ What it does NOT do:
 When to re-run:
 
 - After rotating any of the Stripe or Sentry credentials.
-- After changing one of the hardcoded public URLs (e.g. flipping
-  `APP_STORE_URL` to the real App Store listing once it is approved).
+- After changing one of the hardcoded public URLs (e.g.
+  `PUBLIC_WEB_SIGNUP_URL` once a marketing signup page exists).
   Update the workflow file in the same PR — the values are intentionally
   in source so the change is reviewable.
 

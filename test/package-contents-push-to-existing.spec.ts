@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PackagesService } from '../src/packages/packages.service';
 import { PackageContentsService } from '../src/packages/package-contents.service';
 import { computeFireAt, type CadenceKind } from '../src/packages/drip-fire-at';
@@ -62,34 +58,17 @@ describe('computeFireAt (extracted PR-9 cadence math)', () => {
 
   describe('relative_to_purchase', () => {
     it('returns anchor + offset_days (integer days, no timezone drift)', () => {
-      const out = computeFireAt(
-        'relative_to_purchase',
-        { offset_days: 7 },
-        anchor,
-        now,
-      );
-      expect(out!.toISOString()).toBe(
-        new Date(anchor.getTime() + 7 * DAY_MS).toISOString(),
-      );
+      const out = computeFireAt('relative_to_purchase', { offset_days: 7 }, anchor, now);
+      expect(out!.toISOString()).toBe(new Date(anchor.getTime() + 7 * DAY_MS).toISOString());
     });
 
     it('offset_days=0 lands exactly on the anchor', () => {
-      const out = computeFireAt(
-        'relative_to_purchase',
-        { offset_days: 0 },
-        anchor,
-        now,
-      );
+      const out = computeFireAt('relative_to_purchase', { offset_days: 0 }, anchor, now);
       expect(out!.toISOString()).toBe(anchor.toISOString());
     });
 
     it('coerces a negative offset_days to 0 (never fires before the anchor)', () => {
-      const out = computeFireAt(
-        'relative_to_purchase',
-        { offset_days: -5 },
-        anchor,
-        now,
-      );
+      const out = computeFireAt('relative_to_purchase', { offset_days: -5 }, anchor, now);
       expect(out!.toISOString()).toBe(anchor.toISOString());
     });
 
@@ -101,23 +80,13 @@ describe('computeFireAt (extracted PR-9 cadence math)', () => {
         {},
         null,
       ]) {
-        const out = computeFireAt(
-          'relative_to_purchase',
-          bad,
-          anchor,
-          now,
-        );
+        const out = computeFireAt('relative_to_purchase', bad, anchor, now);
         expect(out!.toISOString()).toBe(anchor.toISOString());
       }
     });
 
     it('does the millisecond arithmetic exactly (offset_days * 24 * 3600 * 1000)', () => {
-      const out = computeFireAt(
-        'relative_to_purchase',
-        { offset_days: 30 },
-        anchor,
-        now,
-      );
+      const out = computeFireAt('relative_to_purchase', { offset_days: 30 }, anchor, now);
       expect(out!.getTime() - anchor.getTime()).toBe(30 * DAY_MS);
     });
   });
@@ -136,32 +105,17 @@ describe('computeFireAt (extracted PR-9 cadence math)', () => {
 
     it('returns `now` when release_at is in the PAST (fire at next tick)', () => {
       const past = new Date(now.getTime() - 90 * DAY_MS);
-      const out = computeFireAt(
-        'fixed_calendar',
-        { release_at: past.toISOString() },
-        anchor,
-        now,
-      );
+      const out = computeFireAt('fixed_calendar', { release_at: past.toISOString() }, anchor, now);
       expect(out!.getTime()).toBe(now.getTime());
     });
 
     it('treats release_at exactly equal to now as past → returns now', () => {
-      const out = computeFireAt(
-        'fixed_calendar',
-        { release_at: now.toISOString() },
-        anchor,
-        now,
-      );
+      const out = computeFireAt('fixed_calendar', { release_at: now.toISOString() }, anchor, now);
       expect(out!.getTime()).toBe(now.getTime());
     });
 
     it('returns `now` for a malformed / missing release_at (fire rather than dangle)', () => {
-      for (const bad of [
-        { release_at: 'not-a-date' },
-        { release_at: 12345 },
-        {},
-        null,
-      ]) {
+      for (const bad of [{ release_at: 'not-a-date' }, { release_at: 12345 }, {}, null]) {
         const out = computeFireAt('fixed_calendar', bad, anchor, now);
         expect(out!.getTime()).toBe(now.getTime());
       }
@@ -174,15 +128,11 @@ describe('computeFireAt (extracted PR-9 cadence math)', () => {
     });
 
     it('on_milestone returns null', () => {
-      expect(
-        computeFireAt('on_milestone', { milestone_key: 'lost_5lb' }, anchor, now),
-      ).toBeNull();
+      expect(computeFireAt('on_milestone', { milestone_key: 'lost_5lb' }, anchor, now)).toBeNull();
     });
 
     it('an unknown cadence kind returns null (operator notices; cron never blindly fires)', () => {
-      expect(
-        computeFireAt('who_knows' as CadenceKind, {}, anchor, now),
-      ).toBeNull();
+      expect(computeFireAt('who_knows' as CadenceKind, {}, anchor, now)).toBeNull();
     });
   });
 });
@@ -224,8 +174,8 @@ function makeTx(opts: { contents: Row[]; purchases: Row[] }) {
       }),
     },
     clientPurchase: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        purchases.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => purchases.find((p) => p.id === where.id) ?? null,
       ),
     },
     coachPackageContent: {
@@ -245,8 +195,7 @@ function makeTx(opts: { contents: Row[]; purchases: Row[] }) {
         for (const row of data) {
           const exists = drops.find(
             (d) =>
-              d.client_purchase_id === row.client_purchase_id &&
-              d.content_id === row.content_id,
+              d.client_purchase_id === row.client_purchase_id && d.content_id === row.content_id,
           );
           if (exists) {
             if (skipDuplicates) continue;
@@ -273,11 +222,7 @@ function makeTx(opts: { contents: Row[]; purchases: Row[] }) {
         const row = drops.find((d) => d.id === where.id);
         if (!row) throw new Error(`no drop ${where.id}`);
         for (const [k, v] of Object.entries(data ?? {})) {
-          if (
-            v &&
-            typeof v === 'object' &&
-            'increment' in (v as Record<string, unknown>)
-          ) {
+          if (v && typeof v === 'object' && 'increment' in (v as Record<string, unknown>)) {
             const inc = (v as { increment: number }).increment;
             row[k] = ((row[k] as number) ?? 0) + inc;
           } else {
@@ -334,7 +279,7 @@ function mkPurchase(id: string, createdAt: Date): Row {
 }
 
 describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)', () => {
-  it('relative_to_purchase is anchored to the BUYER\'S purchase time, not a shared coach-now', async () => {
+  it("relative_to_purchase is anchored to the BUYER'S purchase time, not a shared coach-now", async () => {
     // Two buyers, different purchase dates, SAME package/content. The
     // relative_to_purchase drop for each must land at purchase + offset,
     // so the two fire_at values DIFFER by exactly the gap between the two
@@ -370,17 +315,11 @@ describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)'
     const fireA = await fireAtFor('pA', dateA);
     const fireB = await fireAtFor('pB', dateB);
 
-    expect(fireA.toISOString()).toBe(
-      new Date(dateA.getTime() + 7 * DAY_MS).toISOString(),
-    );
-    expect(fireB.toISOString()).toBe(
-      new Date(dateB.getTime() + 7 * DAY_MS).toISOString(),
-    );
+    expect(fireA.toISOString()).toBe(new Date(dateA.getTime() + 7 * DAY_MS).toISOString());
+    expect(fireB.toISOString()).toBe(new Date(dateB.getTime() + 7 * DAY_MS).toISOString());
     // Critically: NOT collapsed onto a shared anchor.
     expect(fireA.toISOString()).not.toBe(fireB.toISOString());
-    expect(fireB.getTime() - fireA.getTime()).toBe(
-      dateB.getTime() - dateA.getTime(),
-    );
+    expect(fireB.getTime() - fireA.getTime()).toBe(dateB.getTime() - dateA.getTime());
   });
 
   it('seeds the correct fire_at per cadence kind through the consumer', async () => {
@@ -392,11 +331,36 @@ describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)'
     const pastFixed = new Date(Date.now() - 90 * DAY_MS).toISOString();
     const contents = [
       mkContent({ id: 'c-imm', display_order: 0, cadence_kind: 'immediate', cadence_payload: {} }),
-      mkContent({ id: 'c-rel', display_order: 1, cadence_kind: 'relative_to_purchase', cadence_payload: { offset_days: 7 } }),
-      mkContent({ id: 'c-fix-future', display_order: 2, cadence_kind: 'fixed_calendar', cadence_payload: { release_at: futureFixed } }),
-      mkContent({ id: 'c-fix-past', display_order: 3, cadence_kind: 'fixed_calendar', cadence_payload: { release_at: pastFixed } }),
-      mkContent({ id: 'c-comp', display_order: 4, cadence_kind: 'on_completion', cadence_payload: {} }),
-      mkContent({ id: 'c-mile', display_order: 5, cadence_kind: 'on_milestone', cadence_payload: { milestone_key: 'lost_5lb' } }),
+      mkContent({
+        id: 'c-rel',
+        display_order: 1,
+        cadence_kind: 'relative_to_purchase',
+        cadence_payload: { offset_days: 7 },
+      }),
+      mkContent({
+        id: 'c-fix-future',
+        display_order: 2,
+        cadence_kind: 'fixed_calendar',
+        cadence_payload: { release_at: futureFixed },
+      }),
+      mkContent({
+        id: 'c-fix-past',
+        display_order: 3,
+        cadence_kind: 'fixed_calendar',
+        cadence_payload: { release_at: pastFixed },
+      }),
+      mkContent({
+        id: 'c-comp',
+        display_order: 4,
+        cadence_kind: 'on_completion',
+        cadence_payload: {},
+      }),
+      mkContent({
+        id: 'c-mile',
+        display_order: 5,
+        cadence_kind: 'on_milestone',
+        cadence_payload: { milestone_key: 'lost_5lb' },
+      }),
     ];
     const purchase = mkPurchase('pur-1', purchaseTime);
     const tx = makeTx({ contents, purchases: [purchase] });
@@ -413,8 +377,7 @@ describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)'
       tx,
     );
 
-    const byContent = (cid: string) =>
-      tx._drops.find((d: any) => d.content_id === cid);
+    const byContent = (cid: string) => tx._drops.find((d: any) => d.content_id === cid);
 
     // immediate → fire_at ~= now (materialised inline → status 'fired').
     const imm = byContent('c-imm');
@@ -447,7 +410,6 @@ describe('push-to-existing fire_at via PurchaseFanoutService (on-main consumer)'
     expect(mile.status).toBe('pending');
   });
 });
-
 
 // ═════════════════════════════════════════════════════════════════════════
 // PR-17A — PackageContentsService.pushToExisting endpoint suite.
@@ -511,13 +473,16 @@ function makePrismaStub() {
       updateCallCount = 0;
     },
     coachPackage: {
-      findFirst: jest.fn(async ({ where }: any) =>
-        packages.find((p) => whereMatch(p, where)) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) => packages.find((p) => whereMatch(p, where)) ?? null,
       ),
     },
     coachPackageContent: {
-      findFirst: jest.fn(async ({ where }: any) =>
-        contents.find((c) => whereMatch(c, where)) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) => contents.find((c) => whereMatch(c, where)) ?? null,
+      ),
+      findMany: jest.fn(async ({ where }: any) =>
+        contents.filter((c) => whereMatch(c, where)).map((c) => ({ ...c })),
       ),
     },
     scheduledDrop: {
@@ -605,9 +570,7 @@ function makePrismaStub() {
 
 function makeSubCoachStub(headMap: Record<string, string | null> = {}) {
   return {
-    getHeadCoachIdForSubCoach: jest.fn(
-      async (userId: string) => headMap[userId] ?? null,
-    ),
+    getHeadCoachIdForSubCoach: jest.fn(async (userId: string) => headMap[userId] ?? null),
   };
 }
 
@@ -640,6 +603,8 @@ function seedContent(
     cadence_payload: any;
     display_title?: string | null;
     display_caption?: string | null;
+    display_order?: number;
+    removed_at?: Date | null;
   },
 ) {
   prisma._contents.push({
@@ -652,19 +617,22 @@ function seedContent(
     cadence_payload: c.cadence_payload,
     display_title: c.display_title ?? null,
     display_caption: c.display_caption ?? null,
-    display_order: 0,
-    removed_at: null,
+    display_order: c.display_order ?? 0,
+    removed_at: c.removed_at ?? null,
   });
 }
 function seedPurchase(prisma: any, p: { id: string; created_at: Date }) {
   prisma._purchases.push({ id: p.id, created_at: p.created_at });
 }
-function seedDrop(prisma: any, d: Partial<FakeDrop> & {
-  id: string;
-  content_id: string;
-  client_purchase_id: string;
-  status: string;
-}) {
+function seedDrop(
+  prisma: any,
+  d: Partial<FakeDrop> & {
+    id: string;
+    content_id: string;
+    client_purchase_id: string;
+    status: string;
+  },
+) {
   prisma._drops.push({
     asset_type: 'meal_plan',
     asset_id: 'asset-1',
@@ -698,12 +666,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
     subCoach = makeSubCoachStub();
     audit = makeAuditStub();
     packages = new PackagesService(prisma as any, subCoach as any);
-    svc = new PackageContentsService(
-      prisma as any,
-      packages,
-      subCoach as any,
-      audit as any,
-    );
+    svc = new PackageContentsService(prisma as any, packages, subCoach as any, audit as any);
     seedPackage(prisma, { id: 'pkg-1', coach_id: 'coach-1' });
   });
 
@@ -711,14 +674,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
   describe('only-pending invariant', () => {
     // The brief: "NEVER fired/due/dispatching/failed/canceled/skipped."
     // We seed one drop of each status and assert each is left untouched.
-    const NON_PENDING_STATUSES = [
-      'fired',
-      'due',
-      'dispatching',
-      'failed',
-      'canceled',
-      'skipped',
-    ];
+    const NON_PENDING_STATUSES = ['fired', 'due', 'dispatching', 'failed', 'canceled', 'skipped'];
 
     for (const status of NON_PENDING_STATUSES) {
       it(`leaves ${status} drops untouched`, async () => {
@@ -744,12 +700,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
           fire_at: new Date('2026-01-02T00:00:00.000Z'),
         });
 
-        const summary = await svc.pushToExisting(
-          'coach-1',
-          'pkg-1',
-          'content-1',
-          { push: true },
-        );
+        const summary = await svc.pushToExisting('coach-1', 'pkg-1', 'content-1', { push: true });
 
         const drop = prisma._drops.find((d: any) => d.id === 'drop-non-pending')!;
         expect(drop.status).toBe(status);
@@ -810,12 +761,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
         status: 'canceled',
       });
 
-      const summary = await svc.pushToExisting(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { push: true },
-      );
+      const summary = await svc.pushToExisting('coach-1', 'pkg-1', 'content-1', { push: true });
 
       expect(summary.drops_updated).toBe(2);
       expect(summary.buyers_affected).toBe(2);
@@ -826,7 +772,9 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
       expect(prisma._drops.find((d: any) => d.id === 'pending-2')!.display_title).toBe('NEW title');
       // non-pending rows untouched.
       expect(prisma._drops.find((d: any) => d.id === 'fired-1')!.display_title).toBe('old title');
-      expect(prisma._drops.find((d: any) => d.id === 'canceled-1')!.display_title).toBe('old title');
+      expect(prisma._drops.find((d: any) => d.id === 'canceled-1')!.display_title).toBe(
+        'old title',
+      );
     });
   });
 
@@ -893,12 +841,12 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
         status: 'pending',
       });
       await svc.pushToExisting('coach-1', 'pkg-1', 'content-1', { push: true });
-      expect(
-        prisma._drops.find((d: any) => d.id === 'drop-A')!.fire_at!.toISOString(),
-      ).toBe(dateA.toISOString());
-      expect(
-        prisma._drops.find((d: any) => d.id === 'drop-B')!.fire_at!.toISOString(),
-      ).toBe(dateB.toISOString());
+      expect(prisma._drops.find((d: any) => d.id === 'drop-A')!.fire_at!.toISOString()).toBe(
+        dateA.toISOString(),
+      );
+      expect(prisma._drops.find((d: any) => d.id === 'drop-B')!.fire_at!.toISOString()).toBe(
+        dateB.toISOString(),
+      );
     });
   });
 
@@ -942,6 +890,65 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
       );
       expect(snapshotAfterFirst.display_title).toBe(snapshotAfterSecond.display_title);
       expect(snapshotAfterFirst.cadence_payload).toEqual(snapshotAfterSecond.cadence_payload);
+    });
+  });
+
+  // PACKAGE-PIECES-KEPT-BE: the other writer of the client's row never forgets what it waits for.
+  describe('what a waiting row waits for', () => {
+    /** The package today: A, then N, then the pushed piece, then Z. OLD stood before N and was taken out. */
+    const push = async (coachs: Record<string, unknown>, row: Partial<FakeDrop>) => {
+      const piece = (id: string, display_order: number, over: Record<string, unknown> = {}) =>
+        seedContent(prisma, {
+          id,
+          package_id: 'pkg-1',
+          cadence_kind: 'immediate',
+          cadence_payload: {},
+          display_order,
+          ...over,
+        });
+      piece('OLD', 1, { removed_at: new Date() });
+      piece('A', 0);
+      piece('N', 1);
+      piece('piece', 2, { cadence_kind: 'on_completion', cadence_payload: coachs });
+      piece('Z', 3);
+      seedPurchase(prisma, { id: 'p1', created_at: new Date('2026-01-01T00:00:00.000Z') });
+      seedDrop(prisma, {
+        id: 'row',
+        content_id: 'piece',
+        client_purchase_id: 'p1',
+        status: 'pending',
+        ...row,
+      });
+      await svc.pushToExisting('coach-1', 'pkg-1', 'piece', { push: true });
+      const after = prisma._drops.find((d: FakeDrop) => d.id === 'row')!;
+      return [after.cadence_kind, after.cadence_payload, after.fire_at];
+    };
+    const waits = (cadence_payload: Record<string, unknown>) => ({
+      cadence_kind: 'on_completion',
+      cadence_payload,
+      fire_at: null,
+    });
+
+    it('a row that waits keeps the piece it waits for', async () => {
+      expect(await push({}, waits({ depends_on_content_id: 'OLD' }))).toEqual([
+        'on_completion',
+        { depends_on_content_id: 'OLD' },
+        null,
+      ]);
+    });
+
+    it('a row that becomes On completion now waits for the piece that stands before it now', async () => {
+      expect(await push({}, {})).toEqual(['on_completion', { depends_on_content_id: 'N' }, null]);
+    });
+
+    it("pin: a piece the coach's own row names is written", async () => {
+      expect(
+        await push({ depends_on_content_id: 'A' }, waits({ depends_on_content_id: 'OLD' })),
+      ).toEqual(['on_completion', { depends_on_content_id: 'A' }, null]);
+    });
+
+    it('pin: a row that waits and names none, the first piece of its purchase, stays {}', async () => {
+      expect(await push({}, waits({}))).toEqual(['on_completion', {}, null]);
     });
   });
 
@@ -1043,12 +1050,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
       // Sub-coach 'sc-1' is mapped to head 'coach-1' who owns pkg-1.
       const subStub = makeSubCoachStub({ 'sc-1': 'coach-1' });
       packages = new PackagesService(prisma as any, subStub as any);
-      svc = new PackageContentsService(
-        prisma as any,
-        packages,
-        subStub as any,
-        audit as any,
-      );
+      svc = new PackageContentsService(prisma as any, packages, subStub as any, audit as any);
 
       seedContent(prisma, {
         id: 'content-1',
@@ -1060,16 +1062,11 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
       // Mimic the controller: resolveEffectiveCoachId → then service call.
       const effective = await packages.resolveEffectiveCoachId('sc-1');
       expect(effective).toBe('coach-1');
-      const summary = await svc.pushToExisting(
-        effective,
-        'pkg-1',
-        'content-1',
-        { push: true },
-      );
+      const summary = await svc.pushToExisting(effective, 'pkg-1', 'content-1', { push: true });
       expect(summary.drops_updated).toBe(0);
     });
 
-    it('sub-coach with NO head-coach mapping cannot push another coach\'s package', async () => {
+    it("sub-coach with NO head-coach mapping cannot push another coach's package", async () => {
       // 'sc-orphan' is not a sub-coach of coach-1; resolveEffectiveCoachId
       // returns the caller id itself, which doesn't own pkg-1 → 404.
       seedContent(prisma, {
@@ -1136,9 +1133,9 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
         cadence_kind: 'immediate',
         cadence_payload: {},
       });
-      await expect(
-        svc.pushToExisting('coach-1', 'pkg-1', 'content-1', {}),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(svc.pushToExisting('coach-1', 'pkg-1', 'content-1', {})).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
 
     it('rejects an unknown top-level key in the body (strict)', async () => {
@@ -1166,12 +1163,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
         cadence_kind: 'immediate',
         cadence_payload: {},
       });
-      const out = await svc.pushToExisting(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { push: true },
-      );
+      const out = await svc.pushToExisting('coach-1', 'pkg-1', 'content-1', { push: true });
       expect(out).toEqual({
         drops_updated: 0,
         buyers_affected: 0,
@@ -1202,12 +1194,7 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
           status: 'pending',
         });
       }
-      const out = await svc.pushToExisting(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { push: true },
-      );
+      const out = await svc.pushToExisting('coach-1', 'pkg-1', 'content-1', { push: true });
       expect(out.drops_updated).toBe(5);
       expect(out.buyers_affected).toBe(5);
       expect(out.skipped_delivered).toBe(0);
@@ -1491,16 +1478,9 @@ describe('PackageContentsService.pushToExisting (PR-17A)', () => {
         client_purchase_id: 'p1',
         status: 'pending',
       });
-      (audit.write as jest.Mock).mockRejectedValueOnce(
-        new Error('audit backend down'),
-      );
+      (audit.write as jest.Mock).mockRejectedValueOnce(new Error('audit backend down'));
 
-      const summary = await svc.pushToExisting(
-        'coach-1',
-        'pkg-1',
-        'content-1',
-        { push: true },
-      );
+      const summary = await svc.pushToExisting('coach-1', 'pkg-1', 'content-1', { push: true });
       expect(summary.drops_updated).toBe(1);
     });
   });
@@ -1516,10 +1496,7 @@ describe('F2: pushToExistingDrops @Throttle metadata', () => {
   it('pins ttl=60000 and limit=10 on the push-to-existing handler', () => {
     const handler = CoachPackageContentsController.prototype.pushToExistingDrops;
     const ttl = Reflect.getMetadata('THROTTLER:TTLdefault', handler) as number;
-    const limit = Reflect.getMetadata(
-      'THROTTLER:LIMITdefault',
-      handler,
-    ) as number;
+    const limit = Reflect.getMetadata('THROTTLER:LIMITdefault', handler) as number;
     expect(ttl).toBe(60_000);
     expect(limit).toBe(10);
   });

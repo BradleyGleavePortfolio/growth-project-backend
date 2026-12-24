@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { PackagesService } from '../src/packages/packages.service';
 import { PackageContentsService } from '../src/packages/package-contents.service';
@@ -78,11 +79,11 @@ function makePrismaStub() {
     _mediaAssets: mediaAssets,
     _lockLog: lockLog,
     coachPackage: {
-      findFirst: jest.fn(async ({ where }: any) =>
-        packages.find((p) => filterMatch(p, where)) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) => packages.find((p) => filterMatch(p, where)) ?? null,
       ),
-      findUnique: jest.fn(async ({ where }: any) =>
-        packages.find((p) => p.id === where.id) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: any) => packages.find((p) => p.id === where.id) ?? null,
       ),
     },
     coachPackageContent: {
@@ -142,18 +143,18 @@ function makePrismaStub() {
       }),
     },
     workoutPlan: {
-      findFirst: jest.fn(async ({ where }: any) =>
-        workoutPlans.find((p) => filterMatch(p, where)) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) => workoutPlans.find((p) => filterMatch(p, where)) ?? null,
       ),
     },
     dailyMealPlan: {
-      findFirst: jest.fn(async ({ where }: any) =>
-        mealPlans.find((p) => filterMatch(p, where)) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) => mealPlans.find((p) => filterMatch(p, where)) ?? null,
       ),
     },
     coachMediaAsset: {
-      findFirst: jest.fn(async ({ where }: any) =>
-        mediaAssets.find((p) => filterMatch(p, where)) ?? null,
+      findFirst: jest.fn(
+        async ({ where }: any) => mediaAssets.find((p) => filterMatch(p, where)) ?? null,
       ),
     },
     $executeRaw: jest.fn(async function (
@@ -161,9 +162,7 @@ function makePrismaStub() {
       strings: TemplateStringsArray,
       ...values: any[]
     ) {
-      const sql = Array.isArray(strings)
-        ? (strings as any).join('?')
-        : String(strings);
+      const sql = Array.isArray(strings) ? (strings as any).join('?') : String(strings);
       if (sql.includes('pg_advisory_xact_lock')) {
         const packageId = values[1] as string;
         lockLog.push({ packageId });
@@ -231,12 +230,9 @@ function makeSubCoachStub(
   accessSet: Set<string> = new Set(),
 ) {
   return {
-    getHeadCoachIdForSubCoach: jest.fn(
-      async (userId: string) => headMap[userId] ?? null,
-    ),
-    canAccessClient: jest.fn(
-      async (userId: string, clientId: string) =>
-        accessSet.has(`${userId}:${clientId}`),
+    getHeadCoachIdForSubCoach: jest.fn(async (userId: string) => headMap[userId] ?? null),
+    canAccessClient: jest.fn(async (userId: string, clientId: string) =>
+      accessSet.has(`${userId}:${clientId}`),
     ),
   };
 }
@@ -258,17 +254,18 @@ function seedWorkoutPlan(prisma: any, p: { id: string; coach_id: string }) {
     archived_at: null,
   });
 }
-function seedMealPlan(prisma: any, p: { id: string; coach_id: string }) {
+function seedMealPlan(
+  prisma: any,
+  p: { id: string; coach_id: string; meals?: number; archived_at?: Date | null },
+) {
   prisma._mealPlans.push({
     id: p.id,
     coach_id: p.coach_id,
-    archived_at: null,
+    archived_at: p.archived_at ?? null,
+    _count: { slots: p.meals ?? 1 },
   });
 }
-function seedMediaAsset(
-  prisma: any,
-  p: { id: string; coach_id: string; kind: 'pdf' | 'video' },
-) {
+function seedMediaAsset(prisma: any, p: { id: string; coach_id: string; kind: 'pdf' | 'video' }) {
   prisma._mediaAssets.push({
     id: p.id,
     coach_id: p.coach_id,
@@ -294,12 +291,7 @@ describe('PackageContentsService', () => {
     // entry — F4). This suite doesn't exercise the push path, so a no-op
     // write() satisfies the constructor contract.
     const audit = { write: jest.fn(async () => undefined) };
-    svc = new PackageContentsService(
-      prisma as any,
-      packages,
-      subCoach as any,
-      audit as any,
-    );
+    svc = new PackageContentsService(prisma as any, packages, subCoach as any, audit as any);
     seedPackage(prisma, { id: 'pkg-1', coach_id: 'coach-1' });
     seedWorkoutPlan(prisma, { id: 'wp-1', coach_id: 'coach-1' });
     seedMealPlan(prisma, { id: 'mp-1', coach_id: 'coach-1' });
@@ -519,9 +511,9 @@ describe('PackageContentsService', () => {
         cadence_kind: 'immediate',
         cadence_payload: {},
       });
-      await expect(
-        svc.patch('coach-1', 'pkg-1', a.id, { surprise: true }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(svc.patch('coach-1', 'pkg-1', a.id, { surprise: true })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
 
     it('softDelete is idempotent', async () => {
@@ -564,9 +556,9 @@ describe('PackageContentsService', () => {
     });
 
     it("coach-1 cannot list coach-2's package contents", async () => {
-      await expect(
-        svc.listForPackage('coach-1', 'pkg-2'),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(svc.listForPackage('coach-1', 'pkg-2')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
 
     it("coach-1 cannot attach coach-2's workout asset to their own package", async () => {
@@ -580,7 +572,7 @@ describe('PackageContentsService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it("coach-1 cannot attach a meal_plan owned by another coach", async () => {
+    it('coach-1 cannot attach a meal_plan owned by another coach', async () => {
       seedMealPlan(prisma, { id: 'mp-2', coach_id: 'coach-2' });
       await expect(
         svc.attach('coach-1', 'coach-1', 'pkg-1', {
@@ -592,7 +584,7 @@ describe('PackageContentsService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it("coach-1 cannot attach a pdf media_asset owned by another coach", async () => {
+    it('coach-1 cannot attach a pdf media_asset owned by another coach', async () => {
       seedMediaAsset(prisma, { id: 'pdf-2', coach_id: 'coach-2', kind: 'pdf' });
       await expect(
         svc.attach('coach-1', 'coach-1', 'pkg-1', {
@@ -613,6 +605,55 @@ describe('PackageContentsService', () => {
           cadence_payload: {},
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  // PACKAGE-PIECES-KEPT-BE: a day plan without a meal opens as an empty page for the client.
+  describe('a day plan needs a meal before it goes into a package', () => {
+    const add = (asset_id: string) =>
+      svc.attach('coach-1', 'coach-1', 'pkg-1', {
+        asset_type: 'meal_plan',
+        asset_id,
+        cadence_kind: 'immediate',
+        cadence_payload: {},
+      });
+
+    it('refuses a day plan without meals in one clear sentence and adds nothing', async () => {
+      seedMealPlan(prisma, { id: 'mp-empty', coach_id: 'coach-1', meals: 0 });
+      const err = await add('mp-empty').then(
+        () => null,
+        (e: UnprocessableEntityException) => e,
+      );
+      expect(err).toBeInstanceOf(UnprocessableEntityException);
+      expect(err!.getStatus()).toBe(422);
+      expect(err!.getResponse()).toEqual({
+        error: 'MEAL_PLAN_EMPTY',
+        code: 'meal_plan_empty',
+        message:
+          'This day plan has no meals yet. Add at least one meal before adding it to a package.',
+      });
+      expect(prisma._contents).toHaveLength(0);
+    });
+
+    it('pin: with one meal it is added', async () => {
+      seedMealPlan(prisma, { id: 'mp-one', coach_id: 'coach-1', meals: 1 });
+      expect((await add('mp-one')).asset_id).toBe('mp-one');
+    });
+
+    it.each([
+      ["another coach's empty plan", { coach_id: 'coach-2' }],
+      ['an archived empty plan', { coach_id: 'coach-1', archived_at: new Date() }],
+    ])('pin: %s is not found, word for word as before', async (_name, plan) => {
+      seedMealPlan(prisma, { id: 'mp-x', meals: 0, ...plan });
+      const err = await add('mp-x').then(
+        () => null,
+        (e: NotFoundException) => e,
+      );
+      expect(err).toBeInstanceOf(NotFoundException);
+      expect(err!.getResponse()).toEqual({
+        error: 'ASSET_NOT_FOUND',
+        message: 'No meal_plan asset mp-x owned by this coach',
+      });
     });
   });
 
@@ -840,9 +881,7 @@ describe('PackageContentsService', () => {
         u === 'sub-1' ? 'coach-1' : null,
       );
       subCoach.canAccessClient.mockResolvedValue(false);
-      const spy = jest
-        .spyOn(svc as any, 'clientContextForAsset')
-        .mockResolvedValue('client-7');
+      const spy = jest.spyOn(svc as any, 'clientContextForAsset').mockResolvedValue('client-7');
       try {
         await expect(
           svc.attach('sub-1', 'coach-1', 'pkg-1', {
@@ -863,9 +902,7 @@ describe('PackageContentsService', () => {
         u === 'sub-1' ? 'coach-1' : null,
       );
       subCoach.canAccessClient.mockResolvedValue(true);
-      const spy = jest
-        .spyOn(svc as any, 'clientContextForAsset')
-        .mockResolvedValue('client-7');
+      const spy = jest.spyOn(svc as any, 'clientContextForAsset').mockResolvedValue('client-7');
       try {
         const row = await svc.attach('sub-1', 'coach-1', 'pkg-1', {
           asset_type: 'workout_plan',
@@ -988,9 +1025,7 @@ describe('PackageContentsService', () => {
       const orders = all.map((r) => r.display_order).sort((a, b) => a - b);
       expect(new Set(orders).size).toBe(3);
       // The reorder result itself never includes duplicates.
-      expect(new Set(reordered.map((r) => r.display_order)).size).toBe(
-        reordered.length,
-      );
+      expect(new Set(reordered.map((r) => r.display_order)).size).toBe(reordered.length);
     });
   });
 
@@ -1170,9 +1205,7 @@ describe('PackageContentsService', () => {
       const reorderP = svc.reorder('coach-1', 'pkg-1', {
         content_ids: [c.id, a.id, b.id],
       });
-      const patchP = svc
-        .patch('coach-1', 'pkg-1', a.id, { display_order: 7 })
-        .catch((e) => e); // tolerate either outcome (locked sequencing)
+      const patchP = svc.patch('coach-1', 'pkg-1', a.id, { display_order: 7 }).catch((e) => e); // tolerate either outcome (locked sequencing)
 
       await Promise.all([reorderP, patchP]);
       const list = await svc.listForPackage('coach-1', 'pkg-1');
@@ -1206,9 +1239,7 @@ describe('PackageContentsService', () => {
       // regardless of interleaving: EXACTLY ONE row holds 2, and the
       // active display_order set has NO duplicates and NO gaps.
       const p1 = svc.patch('coach-1', 'pkg-1', a.id, { display_order: 2 });
-      const p2 = svc
-        .patch('coach-1', 'pkg-1', b.id, { display_order: 2 })
-        .catch((e) => e);
+      const p2 = svc.patch('coach-1', 'pkg-1', b.id, { display_order: 2 }).catch((e) => e);
       await Promise.all([p1, p2]);
       const list = await svc.listForPackage('coach-1', 'pkg-1');
       const twos = list.filter((r) => r.display_order === 2);
@@ -1332,9 +1363,7 @@ describe('PackageContentsService', () => {
       const rb = (prisma as any).coachPackageContent.updateMany.mock.calls.length;
       expect(rb).toBe(ra); // no second compaction
       const after = await svc.listForPackage('coach-1', 'pkg-1');
-      expect(after.map((r) => r.display_order)).toEqual(
-        beforeSecond.map((r) => r.display_order),
-      );
+      expect(after.map((r) => r.display_order)).toEqual(beforeSecond.map((r) => r.display_order));
       expect(a.id && c.id).toBeTruthy();
     });
 

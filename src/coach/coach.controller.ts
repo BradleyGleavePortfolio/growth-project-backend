@@ -1,6 +1,22 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Request, NotFoundException, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  Inject,
+  Request,
+  NotFoundException,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { AuditableRequest, AuthedRequest } from '../auth/auth-request';
+import { ClientFollowsService } from './client-follows.service';
 import { CoachService } from './coach.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
@@ -20,6 +36,9 @@ export class CoachController {
     private analytics: AnalyticsService,
     private adminPtm: AdminPtmService,
   ) {}
+
+  // A property, so the specs that build this class by hand need no fourth argument; Nest still refuses to start without it.
+  @Inject(ClientFollowsService) private readonly clientFollows!: ClientFollowsService;
 
   @Get('dashboard')
   async getDashboard(@Request() req: AuthedRequest) {
@@ -71,7 +90,13 @@ export class CoachController {
     const normalized: 'active' | 'archived' | 'all' =
       status === 'archived' || status === 'all' ? status : 'active';
     const take = takeRaw ? Math.min(parseInt(takeRaw, 10) || 20, 50) : undefined;
-    const rows = await this.coachService.getClients(req.user.id, normalized, req.user.role, cursor, take);
+    const rows = await this.coachService.getClients(
+      req.user.id,
+      normalized,
+      req.user.role,
+      cursor,
+      take,
+    );
     // UX-COACHLOOKUP-124: last active day and check-ins to review per row,
     // consent-gated like the client summary.
     return this.coachService.withRosterActivity(req.user.id, req.user.role, rows);
@@ -95,22 +120,18 @@ export class CoachController {
   @Get('clients/risk-board')
   @ApiOperation({
     summary:
-      'Coach-scoped PTM risk board. Returns this coach\'s own clients sorted by churn-risk bucket. ' +
+      "Coach-scoped PTM risk board. Returns this coach's own clients sorted by churn-risk bucket. " +
       'risk_score and success_score are always null — use the bucket field to drive UI colour.',
   })
   @ApiResponse({
     status: 200,
-    description:
-      'Cursor-paginated list of risk-board rows scoped to the calling coach\'s roster.',
+    description: "Cursor-paginated list of risk-board rows scoped to the calling coach's roster.",
   })
   @ApiResponse({
     status: 403,
     description: 'Caller does not hold the coach or owner role.',
   })
-  async getCoachRiskBoard(
-    @Request() req: AuthedRequest,
-    @Query() query: RiskBoardQueryDto,
-  ) {
+  async getCoachRiskBoard(@Request() req: AuthedRequest, @Query() query: RiskBoardQueryDto) {
     // CF-SHARE-GATE-128: only clients who share all four kinds of logs.
     const clientIds = await this.coachService.riskBoardClientIds(req.user.id, req.user.role);
     return this.adminPtm.getRiskBoardForCoach(req.user.id, {
@@ -186,8 +207,18 @@ export class CoachController {
   }
 
   @Get('clients/:id/summary')
-  async getClientSummary(@Request() req: AuthedRequest, @Param('id') clientId: string, @Query('date') date?: string) {
-    return this.coachService.getClientSummary(req.user.id, clientId, date, req.user.role, auditContext(req));
+  async getClientSummary(
+    @Request() req: AuthedRequest,
+    @Param('id') clientId: string,
+    @Query('date') date?: string,
+  ) {
+    return this.coachService.getClientSummary(
+      req.user.id,
+      clientId,
+      date,
+      req.user.role,
+      auditContext(req),
+    );
   }
 
   // TRAIN-BE2: the caller's own comment on a client's logged workout (404 unless the client is theirs now).
@@ -199,7 +230,13 @@ export class CoachController {
     @Param('workoutId') workoutId: string,
     @Body() dto: WorkoutCommentDto,
   ) {
-    return this.coachService.setWorkoutComment(req.user.id, clientId, workoutId, dto.body, req.user.role);
+    return this.coachService.setWorkoutComment(
+      req.user.id,
+      clientId,
+      workoutId,
+      dto.body,
+      req.user.role,
+    );
   }
 
   @Roles('coach', 'owner')
@@ -209,7 +246,13 @@ export class CoachController {
     @Param('id') clientId: string,
     @Param('workoutId') workoutId: string,
   ) {
-    return this.coachService.setWorkoutComment(req.user.id, clientId, workoutId, null, req.user.role);
+    return this.coachService.setWorkoutComment(
+      req.user.id,
+      clientId,
+      workoutId,
+      null,
+      req.user.role,
+    );
   }
 
   // K1WEEK: this week's workout assignments for the client file's ring, in the
@@ -220,6 +263,28 @@ export class CoachController {
     return this.coachService.getClientWeek(req.user.id, clientId, req.user.role, auditContext(req));
   }
 
+  // CLIENT-FOLLOWS-BE: what this client follows now (programs, meal plans, last and next session) and the client's
+  // past sessions with their recaps. The week's gates: 404 unless the client is the caller's now.
+  @Roles('coach', 'owner')
+  @Get('clients/:id/follows')
+  async getClientFollows(@Request() req: AuthedRequest, @Param('id') clientId: string) {
+    const caller = { id: req.user.id, role: req.user.role, ...auditContext(req) };
+    return this.clientFollows.getFollows(caller, clientId);
+  }
+
+  @Roles('coach', 'owner')
+  @Get('clients/:id/sessions/past')
+  async getClientPastSessions(
+    @Request() req: AuthedRequest,
+    @Param('id') clientId: string,
+    @Query('before') before?: string,
+    @Query('before_id') before_id?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const caller = { id: req.user.id, role: req.user.role, ...auditContext(req) };
+    return this.clientFollows.getPastSessions(caller, clientId, { before, before_id, limit });
+  }
+
   // GET /coach/my-guidelines (the client's own read) lives in
   // ClientGuidelinesController: this class's CoachGuard refused every client.
   @Get('guidelines/:client_id')
@@ -228,7 +293,11 @@ export class CoachController {
   }
 
   @Post('guidelines/:client_id')
-  async postGuidelines(@Request() req: AuthedRequest, @Param('client_id') clientId: string, @Body() body: { guidelines: string }) {
+  async postGuidelines(
+    @Request() req: AuthedRequest,
+    @Param('client_id') clientId: string,
+    @Body() body: { guidelines: string },
+  ) {
     const result = await this.coachService.postGuidelines(req.user.id, clientId, body.guidelines);
     this.analytics.capture(req.user.id, Events.COACH_ACTION, { action_type: 'post_guidelines' });
     return result;
@@ -248,6 +317,6 @@ function auditContext(req: AuditableRequest): { ip: string | null; userAgent: st
   const fwdIp = xff.split(',')[0]?.trim();
   const ip = fwdIp || req?.ip || req?.socket?.remoteAddress || null;
   const uaRaw = req?.headers?.['user-agent'];
-  const userAgent = Array.isArray(uaRaw) ? uaRaw[0] ?? null : uaRaw ?? null;
+  const userAgent = Array.isArray(uaRaw) ? (uaRaw[0] ?? null) : (uaRaw ?? null);
   return { ip: ip || null, userAgent: userAgent || null };
 }

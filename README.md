@@ -81,7 +81,8 @@ links into [`docs/README.md`](docs/README.md) and the module READMEs.
   product analytics. Both no-op when their credentials are not set.
 - **Perplexity** (OpenAI-compatible endpoint) for the in-app AI coach.
   Falls back to a deterministic responder when the API key is unset.
-- **USDA FoodData Central** + **OpenFoodFacts** for food lookup.
+- **USDA FoodData Central** + **OpenFoodFacts** for food lookup, with our own
+  copy of their brand foods (`brand_foods`) read beside them.
   `USDA_API_KEY` is **required at boot** (free at
   https://api.data.gov/signup, takes ~1 minute). See
   [Food logger](#food-logger--trainerize-grade-floor) below for the
@@ -108,8 +109,9 @@ are excluded from the global prefix in `src/main.ts`.
 
 ## Food logger — Trainerize-grade floor
 
-The food logger reads from three sources (USDA FDC, OpenFoodFacts, local
-`FoodItem` table) and persists logs to `LoggedFoodEntry`. The
+The food logger reads from four sources (USDA FDC, OpenFoodFacts, local
+`FoodItem` table, and our own brand list `brand_foods`, which is empty until
+`scripts/load-brand-foods.ts` is run) and persists logs to `LoggedFoodEntry`. The
 "Trainerize-grade floor" PR
 (`fix/food-logger-trainerize-floor`) landed five contracts the mobile
 client now relies on:
@@ -165,8 +167,9 @@ optional on `POST /log/food`, returned by `GET /log/daily`, never editable.
 
 `FoodService` caches the merged + scored search result list in Redis
 (when `REDIS_URL` is set) or an in-process map otherwise. Key:
-`food:search:v6:<normalized food name>`, TTL 24h. Cache hits skip both
-USDA + OFF.
+`food:search:v8:<normalized food name>`, TTL 24h, always the 50-row list.
+Cache hits skip USDA, OFF and the brand list. An answer is not cached when
+any of those failed.
 
 ### Seeded common foods
 
@@ -222,6 +225,8 @@ variables are required at boot. Each rule carries a tier:
   of `X`).
 - **prod**: required when `NODE_ENV` is `production` or `staging`.
   Optional in development; the boot logs an info line, not an error.
+- **feature**: never required. One feature falls back or is off when the
+  variable is unset; the boot logs a warning line and goes on.
 - **optional**: never required. The associated feature degrades or
   no-ops when the variable is unset.
 
@@ -239,8 +244,8 @@ prod-tier vars and rejects `CORS_ORIGINS=*` outright.
 | `SUPABASE_REDIRECT_URL` | hard | Supabase + mobile | Email-confirm deep-link target consumed by the Supabase email template (for example `tgp://verified`). |
 | `PUBLIC_INVITE_BASE_URL` | prod | Backend operator | Base URL surfaced on `/coaches/me/invite-link` and on the invite landing pages. |
 | `PUBLIC_WEB_SIGNUP_URL` | prod | Backend operator | Web-signup destination linked from the invite landing when no app is installed. Until a marketing landing exists, point this at the durable backend route under the public host. |
-| `APP_STORE_URL` | prod | Backend operator | iOS App Store URL surfaced on the invite landing. Point at the backend `/download/ios` page until the App Store listing is live. |
-| `PLAY_STORE_URL` | prod | Backend operator | Google Play URL. Point at the backend `/download/android` page until the Play listing is live. |
+| `APP_STORE_URL` | feature | Backend operator | Where the iPhone app is: its App Store address, or the backend `/download/ios` page while there is none. Production holds the App Store address (seen 12-22); Apple answers 404 there until the app is published. Read by `/download/ios`, the invite page, the page of a public space and the pages after a web payment; emails always link to `/download/ios`. A value that is neither, on whatever host, is never used: `/download/ios` stands in its place, and one warning line at the start names the setting (`src/common/store-links.ts`). |
+| `PLAY_STORE_URL` | feature | Backend operator | Where the Android app is: the backend `/download/android` page until the Android app is on Google Play (v1 is on iPhone only), then the Google Play address in its short form (`https://play.google.com/store/apps/details?id=` and the package name of `ANDROID_PACKAGE_NAME`). Same rule and same warning as `APP_STORE_URL`. Only the Google Play address makes "Download for Android" appear after a web payment and in the welcome emails (there it links to `/download/android`), and takes "TGP Fitness is on iPhone for now." off the pay page. Set earlier, it offers people an app that is not there. |
 | `CORS_ORIGINS` | prod | Backend operator | Comma-separated allow-list of browser origins. Wildcard is rejected at boot. Empty deny-all is the default and is correct for mobile-only environments. |
 | `STRIPE_SECRET_KEY` | prod | Stripe dashboard | API key used by the portal-session and start-subscription handlers. `sk_test_` in staging, `sk_live_` in production. |
 | `STRIPE_WEBHOOK_SECRET` | prod | Stripe dashboard | HMAC signing secret for `/v1/webhooks/stripe`. Without it every webhook is rejected with 400. |
@@ -307,13 +312,17 @@ pages (`src/public-pages/`):
   invite URLs returned from `/coaches/me/invite-link`.
 - `PUBLIC_WEB_SIGNUP_URL` is the destination linked from the invite
   landing when no native app is installed.
-- `APP_STORE_URL` and `PLAY_STORE_URL` are the App Store / Play Store
-  destinations linked from the invite landing.
+- `APP_STORE_URL` and `PLAY_STORE_URL` say where the two apps are. The
+  invite page, the page of a public space and the pages after a web
+  payment link to them, and `/download/ios` and `/download/android` send
+  a person on to them once they hold the real store addresses. An email
+  links to those two `/download` pages, never to a store.
 
-Until the App Store and Play listings are live, point `APP_STORE_URL`,
-`PLAY_STORE_URL`, and `PUBLIC_WEB_SIGNUP_URL` at the durable
-server-rendered routes under the public hostname (`/download/ios`,
-`/download/android`, `/signup`). These routes are the destinations the
+While an app has no store address, point its setting at the durable
+server-rendered route under the public hostname (`/download/ios`,
+`/download/android`), and `PUBLIC_WEB_SIGNUP_URL` at `/signup`. Today
+that is so for `PLAY_STORE_URL`; `APP_STORE_URL` already holds the App
+Store address. These routes are the destinations the
 invite landing falls back to when the listings do not yet exist; they
 are intentionally stable so reviewers and customers always reach a
 real page.
@@ -562,7 +571,7 @@ hostname:
 |---|---|
 | `/health` | Liveness probe used by Fly. Returns `{ ok, uptime, timestamp }`. |
 | `/join/:code`, `/invite/:code` | HTML invite landing for a coach link. The universal-link config (`apple-app-site-association`, `assetlinks.json`) targets these paths. |
-| `/download/ios`, `/download/android` | Durable status pages used as the destinations of `APP_STORE_URL` and `PLAY_STORE_URL` until the real listings exist. |
+| `/download/ios`, `/download/android` | Durable pages for the two apps; an email links to these, never to a store. Each sends a person on to the store once `APP_STORE_URL` or `PLAY_STORE_URL` holds the real store address (`/download/ios` does already), and is a calm status page until then. |
 | `/signup`, `/signup/:code` | Durable status page used as the destination of `PUBLIC_WEB_SIGNUP_URL`, with optional invite-code passthrough. |
 | `/privacy`, `/terms`, `/security`, `/status` | Public trust pages required by the App Store, Play Store, and Stripe Customer Portal listings. |
 
@@ -2050,8 +2059,8 @@ These are required in production and are already populated as Fly secrets per pr
 | `STRIPE_BILLING_PORTAL_RETURN_URL` | `src/billing/mobile-coach-billing.controller.ts:119` | Fly secret (app: `backend-spring-lake-3890`) | Deep link mobile uses to re-enter app after Stripe portal (e.g. `tgp://billing/return`). VERIFY in Fly dashboard. |
 | `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` | `src/billing/mobile-coach-billing.controller.ts:90` | Fly secret (app: `backend-spring-lake-3890`) | Stripe dashboard → Settings → Billing → Customer portal → login link URL. VERIFY in Fly dashboard. |
 | `SUPABASE_VOICE_BUCKET` | `src/messaging/messaging.service.ts:105` | Fly secret (app: `backend-spring-lake-3890`) | Supabase Storage bucket name for voice notes (default `voice-notes`). VERIFY bucket exists + policies set. |
-| `APP_STORE_URL` | `src/invite-landing/invite-landing.controller.ts:74` | Fly secret (app: `backend-spring-lake-3890`) | `https://apps.apple.com/us/app/the-growth-project/id6765847915`. VERIFY in Fly dashboard. |
-| `PLAY_STORE_URL` | `src/invite-landing/invite-landing.controller.ts:77` | Fly secret (app: `backend-spring-lake-3890`) | Play Store URL — currently `null` per mobile `app.json`. Set when Android listing goes live. |
+| `APP_STORE_URL` | `src/common/store-links.ts` and its callers | Fly secret (app: `backend-spring-lake-3890`) | `https://apps.apple.com/app/id6765847915`, as production had it on 12-22 (Apple answers 404 there until the app is published). VERIFY in Fly dashboard. |
+| `PLAY_STORE_URL` | `src/common/store-links.ts` and its callers | Fly secret (app: `backend-spring-lake-3890`) | `https://app.trygrowthproject.com/download/android` until the Android app is on Google Play, then `https://play.google.com/store/apps/details?id=com.growthproject.app`. VERIFY in Fly dashboard. |
 | `PUBLIC_INVITE_BASE_URL` | `src/invite-landing/invite-landing.controller.ts:63` | Fly secret (app: `backend-spring-lake-3890`) | Public host base for invite links (typically same as `APP_URL`). VERIFY in Fly dashboard. |
 | `PUBLIC_WEB_SIGNUP_URL` | `src/invite-landing/invite-landing.controller.ts:64` | Fly secret (app: `backend-spring-lake-3890`) | Web signup destination from invite landing. Point at backend `/coach/signup` until marketing site ships. |
 | `RELEASE_VERSION` | `src/instrument.ts:12` | Fly env (auto-set in fly.toml) or Fly secret | Git SHA or semver tag for Sentry release. Set in Fly deploy command, not by hand. VERIFY `fly.toml`. |

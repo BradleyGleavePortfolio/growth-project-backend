@@ -48,6 +48,7 @@ import {
   lockProgramMaster,
   programDaysWhere,
 } from './program-guards';
+import { lockProgramForClient, takeOffPlan } from './planned-workout-removal';
 import {
   BulkAssignProgramDto,
   CreateProgramDto,
@@ -56,12 +57,12 @@ import {
   SetProgramDayDto,
   UpdateProgramDto,
 } from './program-library.dto';
+import { nameForClient } from './program-name';
 import { inTenantSql, inTenantWhere } from './tenant-clients';
 import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
 
 /** Advisory-lock namespaces (int4). */
 const LOCK_NS_PROGRAM_GRID = 0x4d574247; // 'MWBG' — serialises grid writes per program
-const LOCK_NS_PROGRAM_ASSIGN = 0x4d574241; // 'MWBA' — serialises assign per (master, client)
 
 const PAGE_MAX = 50;
 const REVISIONS_MAX = 50;
@@ -226,7 +227,7 @@ export class ProgramLibraryService {
     return new Set(await this.subCoachScope.getAuthorizedClientIds(actor.id));
   }
 
-  private readableWhere(actor: ProgramActor): Prisma.WorkoutProgramWhereInput {
+  readableWhere(actor: ProgramActor): Prisma.WorkoutProgramWhereInput {
     return {
       coach_id: actor.tenantId,
       is_template: true,
@@ -721,6 +722,7 @@ export class ProgramLibraryService {
     name: string | null;
     type: WorkoutPlanType;
     duration: number | null;
+    dayNote: string | null;
     sourcePlanId: string | null;
     exercises: Array<{
       exercise_external_id: string;
@@ -740,6 +742,7 @@ export class ProgramLibraryService {
         name: dto.name?.trim() || null,
         type: (dto.type ?? 'strength') as WorkoutPlanType,
         duration: null,
+        dayNote: null,
         sourcePlanId: null,
         exercises: [],
       };
@@ -787,6 +790,7 @@ export class ProgramLibraryService {
       name: src.name,
       type: src.type,
       duration: src.duration_estimate_minutes ?? null,
+      dayNote: src.day_note,
       sourcePlanId: src.id,
       exercises: src.exercises.map((e) => ({
         exercise_external_id: e.exercise_external_id,
@@ -830,6 +834,7 @@ export class ProgramLibraryService {
         name,
         type: source.type,
         duration_estimate_minutes: source.duration,
+        day_note: source.dayNote,
         program_id: programId,
         week_index: week,
         day_index: day,
@@ -856,6 +861,7 @@ export class ProgramLibraryService {
           duration_estimate_minutes: source.duration,
           week_index: week,
           day_index: day,
+          day_note: source.dayNote,
         }),
         author_id: actor.id,
         author_kind: actor.authorKind,
@@ -941,6 +947,7 @@ export class ProgramLibraryService {
               name: p.name,
               type: p.type,
               duration: p.duration_estimate_minutes ?? null,
+              dayNote: p.day_note,
               sourcePlanId: p.id,
               exercises: p.exercises.map((e) => ({
                 exercise_external_id: e.exercise_external_id,
@@ -1295,7 +1302,7 @@ export class ProgramLibraryService {
     }
     for (const r of results) {
       if (r.status === 'assigned' && !r.replayed)
-        this.pushProgramAssigned(r.client_id, master.name);
+        this.pushProgramAssigned(r.client_id, nameForClient(master.name));
     }
     return {
       program_id: master.id,
@@ -1364,7 +1371,7 @@ export class ProgramLibraryService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_ASSIGN}::int4, hashtext(${`${masterId}:${clientId}`}))`;
+          await lockProgramForClient(tx, masterId, clientId);
           const replay = await tx.workoutProgram.findUnique({
             where: { delivery_key: deliveryKey },
             select: { id: true },
@@ -1473,7 +1480,14 @@ export class ProgramLibraryService {
       })
       // FU-WORKLOG-126: the inbox row alone never reached the phone; queue
       // the device push too (lock-screen copy carries no program name).
-      .then(() => notifications.sendPush({ user_id: clientId, kind: NotificationKind.WORKOUT_ASSIGNED, body, deep_link: 'tgp://workouts' }))
+      .then(() =>
+        notifications.sendPush({
+          user_id: clientId,
+          kind: NotificationKind.WORKOUT_ASSIGNED,
+          body,
+          deep_link: 'tgp://workouts',
+        }),
+      )
       .catch((e: unknown) => {
         this.logger.warn(
           `bulkAssign: push failed for client=${clientId} (assignment stands): ${(e as Error)?.message}`,
@@ -1486,7 +1500,7 @@ export class ProgramLibraryService {
     await this.loadReadable(actor, programId);
     await this.workoutBuilder.assertCanAccessClient(actor.id, clientId);
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_ASSIGN}::int4, hashtext(${`${programId}:${clientId}`}))`;
+      await lockProgramForClient(tx, programId, clientId);
       const copies = await tx.workoutProgram.findMany({
         where: { ...this.copiesForClientWhere(programId, clientId), coach_id: actor.tenantId },
         select: { id: true },
@@ -1496,26 +1510,15 @@ export class ProgramLibraryService {
           err('program_not_assigned', 'This client does not have this program.'),
         );
       }
-      const copyIds = copies.map((c) => c.id);
-      const removed = await tx.clientWorkoutAssignment.deleteMany({
-        where: {
-          client_id: clientId,
-          completed_at: null,
-          started_at: null,
-          workout_plan: { program_id: { in: copyIds } },
-        },
-      });
-      const kept = await tx.clientWorkoutAssignment.count({
-        where: { client_id: clientId, workout_plan: { program_id: { in: copyIds } } },
-      });
-      await tx.workoutProgram.updateMany({
-        where: { id: { in: copyIds } },
-        data: { archived_at: new Date() },
-      });
+      const { removed, kept } = await takeOffPlan(
+        tx,
+        { actorId: actor.id, tenantId: actor.tenantId, clientId },
+        { programIds: copies.map((c) => c.id) },
+      );
       return {
         program_id: programId,
         client_id: clientId,
-        removed_workouts: removed.count,
+        removed_workouts: removed,
         kept_workouts: kept,
       };
     });

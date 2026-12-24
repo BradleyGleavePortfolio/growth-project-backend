@@ -22,8 +22,9 @@ import {
   type CadenceKind,
   type PushToExistingResponse,
 } from './package-contents.dto';
-import { computeFireAt as sharedComputeFireAt } from './drip-fire-at';
+import { clientCadencePayload, computeFireAt as sharedComputeFireAt } from './drip-fire-at';
 import { AuditService } from '../audit/audit.service';
+import { nameForClient } from '../workout-builder/program-name';
 
 // Prisma's `TransactionClient` minus `$transaction` / `$connect` / etc.
 // Used as the in-transaction handle we thread through the read+write
@@ -71,10 +72,7 @@ export class PackageContentsService {
 
   // ── public API ─────────────────────────────────────────────────────────
 
-  async listForPackage(
-    coachUserId: string,
-    packageId: string,
-  ): Promise<CoachPackageContent[]> {
+  async listForPackage(coachUserId: string, packageId: string): Promise<CoachPackageContent[]> {
     await this.packages.requireOwnedPackage(coachUserId, packageId);
     return this.prisma.coachPackageContent.findMany({
       where: { package_id: packageId, removed_at: null },
@@ -108,12 +106,7 @@ export class PackageContentsService {
     // access the bound client) BEFORE we even reveal whether the asset
     // exists. Throws NotFoundException on any scope failure so we do not
     // leak existence across scopes.
-    await this.assertActorCanAttachAsset(
-      actorUserId,
-      tenantCoachId,
-      input.asset_type,
-      input,
-    );
+    await this.assertActorCanAttachAsset(actorUserId, tenantCoachId, input.asset_type, input);
 
     // Asset-ownership validation reuses the exact same coach-scoped row
     // lookups the PR-7 resolvers consume at materialise time. The intent
@@ -121,8 +114,8 @@ export class PackageContentsService {
     // time too" — so a coach can't save a package that will fail at
     // checkout. Workout/media branches add `archived_at`/`kind` filters
     // not present in the PR-7 resolvers — a stricter superset, intentional
-    // (refuse-early at authoring is the right call). meal_plan is
-    // byte-identical to MealPlanAssetResolver.assertPlanOwnedByTenant.
+    // (refuse-early at authoring is the right call). meal_plan asks for a
+    // meal on top of what MealPlanAssetResolver.assertPlanOwnedByTenant asks.
     // This is an ADDITIONAL gate (not a replacement) on top of the actor
     // scope check above (brief item 1.4).
     await this.assertAssetOwnedByCoach(tenantCoachId, input.asset_type, input);
@@ -142,12 +135,7 @@ export class PackageContentsService {
       // guard and the insert. The scope check is stricter than the
       // ownership check, so re-running it here closes the TOCTOU window
       // inside the same display-order transaction.
-      await this.assertActorCanAttachAsset(
-        actorUserId,
-        tenantCoachId,
-        input.asset_type,
-        input,
-      );
+      await this.assertActorCanAttachAsset(actorUserId, tenantCoachId, input.asset_type, input);
 
       // S-MWB Programs (C-640-9): serialise with ProgramLibraryService
       // .archiveProgram on the master's row lock and re-check it is still live,
@@ -163,7 +151,8 @@ export class PackageContentsService {
           throw new UnprocessableEntityException({
             error: 'PROGRAM_ARCHIVED',
             code: 'program_archived',
-            message: 'This program is archived. Restore it in Programs before adding it to a package.',
+            message:
+              'This program is archived. Restore it in Programs before adding it to a package.',
           });
         }
         // C-640-5: re-count the live days under the same row lock that the
@@ -185,8 +174,7 @@ export class PackageContentsService {
         }
       }
 
-      const display_order =
-        input.display_order ?? (await this.nextDisplayOrder(tx, packageId));
+      const display_order = input.display_order ?? (await this.nextDisplayOrder(tx, packageId));
 
       return tx.coachPackageContent.create({
         data: {
@@ -199,7 +187,11 @@ export class PackageContentsService {
           // zod has already validated the inner shape; storing as Prisma
           // expects a plain object for a Json column.
           cadence_payload: input.cadence_payload as object,
-          display_title: input.display_title ?? null,
+          // PLAN-DAYS-TELL-BE: the app sends a program's library name here, and a buyer reads it as the piece's title.
+          display_title:
+            input.asset_type === 'workout_program' && input.display_title
+              ? nameForClient(input.display_title)
+              : (input.display_title ?? null),
           display_caption: input.display_caption ?? null,
         },
       });
@@ -217,9 +209,7 @@ export class PackageContentsService {
 
     // Cadence is all-or-nothing on patch. If either side is touched, the
     // OTHER side must also be present so we always validate the pair.
-    let cadence:
-      | { cadence_kind: CadenceKind; cadence_payload: object }
-      | undefined;
+    let cadence: { cadence_kind: CadenceKind; cadence_payload: object } | undefined;
     if (input.cadence_kind !== undefined || input.cadence_payload !== undefined) {
       if (input.cadence_kind === undefined || input.cadence_payload === undefined) {
         throw new BadRequestException({
@@ -248,27 +238,19 @@ export class PackageContentsService {
       // that already cleared the body can't slip through.
       if (row.asset_type === 'auto_message') {
         const nextTitle =
-          input.display_title !== undefined
-            ? input.display_title
-            : row.display_title;
+          input.display_title !== undefined ? input.display_title : row.display_title;
         const nextCaption =
-          input.display_caption !== undefined
-            ? input.display_caption
-            : row.display_caption;
+          input.display_caption !== undefined ? input.display_caption : row.display_caption;
         this.assertAutoMessageBody({
           display_title: nextTitle,
           display_caption: nextCaption,
         });
       }
       const data: Record<string, unknown> = {};
-      if (input.display_order !== undefined)
-        data.display_order = input.display_order;
-      if (input.display_title !== undefined)
-        data.display_title = input.display_title;
-      if (input.display_caption !== undefined)
-        data.display_caption = input.display_caption;
-      if (input.asset_revision_id !== undefined)
-        data.asset_revision_id = input.asset_revision_id;
+      if (input.display_order !== undefined) data.display_order = input.display_order;
+      if (input.display_title !== undefined) data.display_title = input.display_title;
+      if (input.display_caption !== undefined) data.display_caption = input.display_caption;
+      if (input.asset_revision_id !== undefined) data.asset_revision_id = input.asset_revision_id;
       if (cadence) {
         data.cadence_kind = cadence.cadence_kind;
         data.cadence_payload = cadence.cadence_payload;
@@ -403,8 +385,9 @@ export class PackageContentsService {
   //     by whoever removed it.
   //   - We never mutate removed rows and never resurrect content.
   //   - We do NOT touch ScheduledDrop rows: PR-9 snapshots reference
-  //     content by id, so buyers' already-materialised drops keep their
-  //     own (snapshotted) order regardless of authoring-side compaction.
+  //     content by id, and a waiting row names the piece it waits for by id
+  //     too (clientCadencePayload), so buyers keep the order of the day they
+  //     bought regardless of authoring-side compaction.
   async softDelete(
     coachUserId: string,
     packageId: string,
@@ -556,9 +539,7 @@ export class PackageContentsService {
         status: true,
       },
     });
-    const pendingIds = allDropsForContent
-      .filter((d) => d.status === 'pending')
-      .map((d) => d.id);
+    const pendingIds = allDropsForContent.filter((d) => d.status === 'pending').map((d) => d.id);
     const skipped_delivered = allDropsForContent.length - pendingIds.length;
 
     if (pendingIds.length === 0) {
@@ -622,9 +603,7 @@ export class PackageContentsService {
           message: `unknown cadence_kind on content ${contentId}: ${liveKind}`,
         });
       }
-      const liveCadenceParsed = liveCadenceSchema.safeParse(
-        liveContent.cadence_payload,
-      );
+      const liveCadenceParsed = liveCadenceSchema.safeParse(liveContent.cadence_payload);
       if (!liveCadenceParsed.success) {
         throw this.zodToBadRequest(liveCadenceParsed.error, 'CADENCE_INVALID');
       }
@@ -641,6 +620,8 @@ export class PackageContentsService {
           id: true,
           client_purchase_id: true,
           status: true,
+          cadence_kind: true,
+          cadence_payload: true,
         },
       });
       if (drops.length === 0) {
@@ -649,9 +630,7 @@ export class PackageContentsService {
         // read. That's correct behavior — the push left them alone.
         return { drops_updated: 0, buyers_affected: 0 };
       }
-      const purchaseIds = Array.from(
-        new Set(drops.map((d) => d.client_purchase_id)),
-      );
+      const purchaseIds = Array.from(new Set(drops.map((d) => d.client_purchase_id)));
       const purchases = await tx.clientPurchase.findMany({
         where: { id: { in: purchaseIds } },
         select: { id: true, created_at: true },
@@ -660,6 +639,12 @@ export class PackageContentsService {
       for (const p of purchases) {
         purchaseAnchor.set(p.id, p.created_at ?? now);
       }
+      // The package as it is now, inside the lock: a row that becomes On
+      // completion with this push waits for the piece before it here.
+      const pieces = await tx.coachPackageContent.findMany({
+        where: { package_id: packageId, removed_at: null },
+        select: { id: true, display_order: true },
+      });
 
       // Compute the per-drop recompute IN MEMORY, then issue per-row
       // UPDATEs INSIDE the tx (Prisma has no set-based UPDATE that can
@@ -700,14 +685,16 @@ export class PackageContentsService {
             asset_revision_id: liveContent.asset_revision_id,
             asset_type: liveContent.asset_type,
             cadence_kind: liveContent.cadence_kind,
-            cadence_payload: liveContent.cadence_payload as Prisma.InputJsonValue,
+            cadence_payload: clientCadencePayload(
+              liveContent,
+              pieces,
+              drop,
+            ) as Prisma.InputJsonValue,
             fire_at: newFireAt,
           },
         });
         if (updated.count !== 1) {
-          throw new ConflictException(
-            'Drop claimed by dispatcher; tx rolled back',
-          );
+          throw new ConflictException('Drop claimed by dispatcher; tx rolled back');
         }
         dropsUpdated += 1;
         buyersTouched.add(drop.client_purchase_id);
@@ -800,8 +787,7 @@ export class PackageContentsService {
       if (currentIds.size !== incoming.size) {
         throw new BadRequestException({
           error: 'REORDER_INVALID',
-          message:
-            'content_ids must include every non-removed content for this package',
+          message: 'content_ids must include every non-removed content for this package',
         });
       }
       for (const id of currentIds) {
@@ -932,10 +918,7 @@ export class PackageContentsService {
 
   // Always called from inside the per-package advisory lock, so the
   // read+write window cannot race against another attach/reorder.
-  private async nextDisplayOrder(
-    db: Tx,
-    packageId: string,
-  ): Promise<number> {
+  private async nextDisplayOrder(db: Tx, packageId: string): Promise<number> {
     const tail = await db.coachPackageContent.findFirst({
       where: { package_id: packageId, removed_at: null },
       orderBy: { display_order: 'desc' },
@@ -957,10 +940,7 @@ export class PackageContentsService {
   //
   // The query uses parameter binding so packageId is never interpolated
   // into raw SQL.
-  private async acquirePackageOrderLock(
-    db: Tx,
-    packageId: string,
-  ): Promise<void> {
+  private async acquirePackageOrderLock(db: Tx, packageId: string): Promise<void> {
     await db.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_PKG_CONTENT_ORDER}::int4, hashtext(${packageId}))`;
   }
 
@@ -1001,8 +981,7 @@ export class PackageContentsService {
         message: `No ${assetType} asset ${input.asset_id} owned by this coach`,
       });
 
-    const headOfActor =
-      await this.subCoachScope.getHeadCoachIdForSubCoach(actorUserId);
+    const headOfActor = await this.subCoachScope.getHeadCoachIdForSubCoach(actorUserId);
 
     if (headOfActor === null) {
       // Head-coach (or non-sub) actor. The controller resolves
@@ -1027,16 +1006,9 @@ export class PackageContentsService {
     // the head-team membership proven above is the default-safe allow.
     // Routing through clientContextForAsset keeps the deny-by-default
     // posture if a future client-bound asset type is added (brief 1.3).
-    const clientId = await this.clientContextForAsset(
-      tenantCoachId,
-      assetType,
-      input,
-    );
+    const clientId = await this.clientContextForAsset(tenantCoachId, assetType, input);
     if (clientId !== null) {
-      const allowed = await this.subCoachScope.canAccessClient(
-        actorUserId,
-        clientId,
-      );
+      const allowed = await this.subCoachScope.canAccessClient(actorUserId, clientId);
       if (!allowed) {
         throw assetNotFound();
       }
@@ -1067,8 +1039,8 @@ export class PackageContentsService {
   //     this; we mirror the table-level predicate here so the authoring
   //     time refusal is a SUBSET of what the resolver would refuse).
   //   - meal_plan: DailyMealPlan.coach_id === tenant && archived_at IS NULL
-  //     (identical to MealPlanAssetResolver.assertPlanOwnedByTenant
-  //     at meal-plan.resolver.ts:176-186).
+  //     (the check of MealPlanAssetResolver.assertPlanOwnedByTenant), and at
+  //     least one meal: an empty day plan opens as an empty page (422).
   //   - pdf/video: CoachMediaAsset.coach_id === tenant && archived_at IS
   //     NULL (identical to MediaAssetResolver's check at
   //     media-asset.resolver.ts:61-76). PR-12 builds the upload pipeline;
@@ -1104,7 +1076,8 @@ export class PackageContentsService {
               throw new UnprocessableEntityException({
                 error: program.is_regime ? 'REGIME_ARCHIVED' : 'PROGRAM_ARCHIVED',
                 code: program.is_regime ? 'regime_archived' : 'program_archived',
-                message: 'This program is archived. Restore it in Programs before adding it to a package.',
+                message:
+                  'This program is archived. Restore it in Programs before adding it to a package.',
               });
             }
             const days = await this.prisma.workoutPlan.count({
@@ -1114,7 +1087,8 @@ export class PackageContentsService {
               throw new UnprocessableEntityException({
                 error: 'PROGRAM_EMPTY',
                 code: 'program_empty',
-                message: 'This program has no workouts yet. Add at least one day before adding it to a package.',
+                message:
+                  'This program has no workouts yet. Add at least one day before adding it to a package.',
               });
             }
             return;
@@ -1169,12 +1143,20 @@ export class PackageContentsService {
             coach_id: tenantCoachId,
             archived_at: null,
           },
-          select: { id: true },
+          select: { _count: { select: { slots: true } } },
         });
         if (!plan) {
           throw new NotFoundException({
             error: 'ASSET_NOT_FOUND',
             message: `No meal_plan asset ${input.asset_id} owned by this coach`,
+          });
+        }
+        if (plan._count.slots === 0) {
+          throw new UnprocessableEntityException({
+            error: 'MEAL_PLAN_EMPTY',
+            code: 'meal_plan_empty',
+            message:
+              'This day plan has no meals yet. Add at least one meal before adding it to a package.',
           });
         }
         return;

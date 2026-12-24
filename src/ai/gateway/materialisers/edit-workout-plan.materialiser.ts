@@ -1,9 +1,4 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { Prisma, type AiActionDraft } from '@prisma/client';
 import { PrismaService } from '../../../prisma.service';
@@ -11,14 +6,8 @@ import { AnalyticsService } from '../../../analytics/analytics.service';
 import { Events } from '../../../analytics/events';
 import { SubCoachScopeService } from '../../../sub-coach/sub-coach-scope.service';
 import { planStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
-import {
-  CapabilityMaterializer,
-  MaterializeResult,
-} from './capability-materialiser.interface';
-import {
-  applyWorkoutDiff,
-  WorkoutDiffApplyError,
-} from './__shared/workout-diff.applier';
+import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
+import { applyWorkoutDiff, WorkoutDiffApplyError } from './__shared/workout-diff.applier';
 import {
   PlanSnapshot,
   serialiseSnapshotExercises,
@@ -58,14 +47,10 @@ export const EditWorkoutPlanPayloadSchema = z
   })
   .strict();
 
-export type EditWorkoutPlanPayload = z.infer<
-  typeof EditWorkoutPlanPayloadSchema
->;
+export type EditWorkoutPlanPayload = z.infer<typeof EditWorkoutPlanPayloadSchema>;
 
 /** Used by `AiGatewayService.invoke` to validate at draft creation. */
-export function assertEditWorkoutPlanPayload(
-  raw: unknown,
-): EditWorkoutPlanPayload {
+export function assertEditWorkoutPlanPayload(raw: unknown): EditWorkoutPlanPayload {
   const parsed = EditWorkoutPlanPayloadSchema.parse(raw);
   assertDiffSerializedSizeWithinLimit(parsed.diff);
   return parsed;
@@ -117,8 +102,7 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
       throw new ForbiddenException({
         error: 'AI_DRAFT_NO_REQUESTER',
         capability: this.capability,
-        message:
-          'Draft has no requester_id; cannot verify scope at materialisation time.',
+        message: 'Draft has no requester_id; cannot verify scope at materialisation time.',
       });
     }
 
@@ -181,9 +165,9 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
           // SELECT … FOR UPDATE the plan + its head revision. We lock the plan
           // row so a concurrent edit serialises against this one.
           const lockedRows = await tx.$queryRaw<
-            Array<{ id: string; head_revision_id: string | null }>
+            Array<{ id: string; head_revision_id: string | null; day_note: string | null }>
           >(Prisma.sql`
-            SELECT id, head_revision_id
+            SELECT id, head_revision_id, day_note
             FROM "WorkoutPlan"
             WHERE id = ${payload.target_plan_id}
             FOR UPDATE
@@ -223,8 +207,7 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
             throw new ConflictException({
               error: 'gateway_concurrent_edit_retry',
               capability: this.capability,
-              reason:
-                'The plan was edited since this draft was created. Refresh and retry.',
+              reason: 'The plan was edited since this draft was created. Refresh and retry.',
               expected_revision_index: head.revision_index,
               provided_base_revision_index: payload.base_revision_index,
             });
@@ -232,10 +215,7 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
 
           // Apply the diff against the current head snapshot via the pure
           // applier (single integrity boundary, shared with create).
-          const baseline = snapshotFromRevisionJson(
-            head.exercises_json,
-            head.plan_meta_json,
-          );
+          const baseline = snapshotFromRevisionJson(head.exercises_json, head.plan_meta_json);
           let snapshot: PlanSnapshot;
           try {
             snapshot = applyWorkoutDiff(baseline, payload.diff);
@@ -280,8 +260,9 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
               plan_meta_json: {
                 name: snapshot.meta.name,
                 type: snapshot.meta.type,
-                duration_estimate_minutes:
-                  snapshot.meta.duration_estimate_minutes,
+                duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
+                // The coach's note, from the row: the draft neither sees nor changes it.
+                day_note: locked.day_note ?? null,
               } as unknown as Prisma.InputJsonValue,
               author_id: requesterId,
               author_kind: 'ai',
@@ -297,8 +278,7 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
               head_revision_id: newRevision.id,
               name: snapshot.meta.name,
               type: snapshot.meta.type,
-              duration_estimate_minutes:
-                snapshot.meta.duration_estimate_minutes,
+              duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
               version: { increment: 1 },
             },
           });
@@ -411,10 +391,7 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
     // (deny-by-default — a sub-coach must not edit a plan shared with a client
     // outside their roster).
     for (const a of assignments) {
-      const ok = await this.subCoachScope.canAccessClient(
-        requesterId,
-        a.client_id,
-      );
+      const ok = await this.subCoachScope.canAccessClient(requesterId, a.client_id);
       if (!ok) {
         this.logger.warn(
           {
@@ -429,8 +406,7 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
         throw new ForbiddenException({
           error: 'AI_LIVE_CREATE_CLIENT_SCOPE_FORBIDDEN',
           capability: this.capability,
-          message:
-            'Requester is not authorized to edit a plan for this client.',
+          message: 'Requester is not authorized to edit a plan for this client.',
         });
       }
     }

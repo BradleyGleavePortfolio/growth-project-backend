@@ -18,6 +18,7 @@ import { LogService } from '../src/log/log.service';
 import type { AuthedRequest } from '../src/auth/auth-request';
 import type { PrismaService } from '../src/prisma.service';
 import { usdaNutrientsFor } from './support/food-true-numbers';
+import { withTransaction } from './support/transaction-double';
 
 function stub<T>(value: unknown): T {
   return value as T;
@@ -57,7 +58,8 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
     if (key === 'OR' && Array.isArray(want)) return want.some((w) => matches(row, w));
     // FOOD-USDA-BE: the empty-query list leaves out the loaded USDA rows with AND + NOT.
     if (key === 'AND' && Array.isArray(want)) return want.every((w) => matches(row, w));
-    if (key === 'NOT' && want && typeof want === 'object') return !matches(row, want as Record<string, unknown>);
+    if (key === 'NOT' && want && typeof want === 'object')
+      return !matches(row, want as Record<string, unknown>);
     if (key === 'tags' && want && typeof want === 'object' && 'has' in want) {
       return Array.isArray(row.tags) && row.tags.includes(Reflect.get(want, 'has'));
     }
@@ -67,33 +69,54 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
 
 function setup(opts: { trigram?: boolean } = {}) {
   const rows: Row[] = [
-    food('shared-lasagne', 'Lasagne', { calories: 135, protein_g: 8, carbs_g: 12, fat_g: 6.5, nutrient_basis: 'PER_100G', serving_size_grams: 100 }),
+    food('shared-lasagne', 'Lasagne', {
+      calories: 135,
+      protein_g: 8,
+      carbs_g: 12,
+      fat_g: 6.5,
+      nutrient_basis: 'PER_100G',
+      serving_size_grams: 100,
+    }),
   ];
   let created = 0;
   const sqlTexts: string[] = [];
   const createRow = async ({ data }: { data: Record<string, unknown> }) => {
-    const row = food(`food-${(created += 1)}`, String(data.name), { created_by_user_id: null, ...data });
+    const row = food(`food-${(created += 1)}`, String(data.name), {
+      created_by_user_id: null,
+      ...data,
+    });
     rows.push(row);
     return row;
   };
   const foodItem = {
-    findUnique: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
-      rows.find((r) => matches(r, where)) ?? null,
+    findUnique: jest.fn(
+      async ({ where }: { where: Record<string, unknown> }) =>
+        rows.find((r) => matches(r, where)) ?? null,
     ),
-    findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
-      rows.find((r) => matches(r, where)) ?? null,
+    findFirst: jest.fn(
+      async ({ where }: { where: Record<string, unknown> }) =>
+        rows.find((r) => matches(r, where)) ?? null,
     ),
-    findMany: jest.fn(async ({ where = {}, take }: { where?: Record<string, unknown>; take?: number }) =>
-      rows.filter((r) => matches(r, where)).slice(0, take),
+    findMany: jest.fn(
+      async ({ where = {}, take }: { where?: Record<string, unknown>; take?: number }) =>
+        rows.filter((r) => matches(r, where)).slice(0, take),
     ),
     create: jest.fn(createRow),
-    upsert: jest.fn(async ({ where, create }: { where: Record<string, unknown>; create: Record<string, unknown> }) =>
-      rows.find((r) => matches(r, where)) ?? createRow({ data: create }),
+    upsert: jest.fn(
+      async ({
+        where,
+        create,
+      }: {
+        where: Record<string, unknown>;
+        create: Record<string, unknown>;
+      }) => rows.find((r) => matches(r, where)) ?? createRow({ data: create }),
     ),
   };
   // Local search: the owner condition the service composed decides the rows.
   const $queryRaw = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = Prisma.sql(strings, ...values);
+    // BRAND-FOODS-BE: the brand list (empty here) has no owner column: it never holds a person's food.
+    if (sql.sql.includes('"brand_foods"')) return [];
     sqlTexts.push(sql.sql);
     if (opts.trigram === false && sql.sql.includes('similarity(')) throw new Error('no pg_trgm');
     const term = String(sql.values.find((v) => v !== A && v !== B))
@@ -101,14 +124,15 @@ function setup(opts: { trigram?: boolean } = {}) {
       .toLowerCase();
     const sharedOnly = sql.sql.includes('"created_by_user_id" IS NULL');
     const owner = sql.values.find((v) => v === A || v === B);
-    if (!sharedOnly && owner === undefined) throw new Error('local search sent without an owner condition');
+    if (!sharedOnly && owner === undefined)
+      throw new Error('local search sent without an owner condition');
     return rows.filter(
       (r) =>
         r.name.toLowerCase().includes(term) &&
         (sharedOnly ? r.created_by_user_id === null : r.created_by_user_id === owner),
     );
   });
-  const prisma = stub<PrismaService>({ foodItem, $queryRaw });
+  const prisma = stub<PrismaService>(withTransaction({ foodItem, $queryRaw }));
   const service = new FoodService(prisma);
   return { rows, foodItem, service, sqlTexts };
 }
@@ -118,9 +142,9 @@ const asUser = (id: string) => stub<AuthedRequest>({ user: { id } });
 let fetchSpy: jest.SpyInstance;
 beforeEach(() => {
   // USDA + OpenFoodFacts answer with nothing and an unknown barcode.
-  fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
-    stub<Response>({ ok: false, status: 404, json: async () => ({}) }),
-  );
+  fetchSpy = jest
+    .spyOn(global, 'fetch')
+    .mockResolvedValue(stub<Response>({ ok: false, status: 404, json: async () => ({}) }));
 });
 afterEach(() => fetchSpy.mockRestore());
 
@@ -150,33 +174,38 @@ describe('custom foods are private to their creator (UX-FOOD-PRIV-124)', () => {
     expect(createdFood).toMatchObject({ created_by_user_id: A });
   });
 
-  it.each([true, false])('search: B never sees A food, A does (pg_trgm %s), even from the cache A filled', async (trigram) => {
-    const { service, sqlTexts } = setup({ trigram });
-    await createAsA(service);
-    const controller = new FoodController(service);
+  it.each([true, false])(
+    'search: B never sees A food, A does (pg_trgm %s), even from the cache A filled',
+    async (trigram) => {
+      const { service, sqlTexts } = setup({ trigram });
+      await createAsA(service);
+      const controller = new FoodController(service);
 
-    const forA = await controller.search(asUser(A), 'lasagne');
-    expect(forA.results.map((r) => r.name)).toEqual(['Lasagne', "Grandma Rosa's lasagne"]);
-    const upstreamCalls = fetchSpy.mock.calls.length;
+      const forA = await controller.search(asUser(A), 'lasagne');
+      expect(forA.results.map((r) => r.name)).toEqual(['Lasagne', "Grandma Rosa's lasagne"]);
+      const upstreamCalls = fetchSpy.mock.calls.length;
 
-    // Same query from B: the shared part now comes from the cache A filled.
-    const forB = await controller.search(asUser(B), 'lasagne');
-    expect(fetchSpy.mock.calls.length).toBe(upstreamCalls);
-    expect(forB.results.map((r) => r.name)).toEqual(['Lasagne']);
-    expect(JSON.stringify(forB)).not.toContain('Grandma');
-    expect(sqlTexts.every((t) => t.includes('"created_by_user_id"'))).toBe(true);
+      // Same query from B: the shared part now comes from the cache A filled.
+      const forB = await controller.search(asUser(B), 'lasagne');
+      expect(fetchSpy.mock.calls.length).toBe(upstreamCalls);
+      expect(forB.results.map((r) => r.name)).toEqual(['Lasagne']);
+      expect(JSON.stringify(forB)).not.toContain('Grandma');
+      expect(sqlTexts.every((t) => t.includes('"created_by_user_id"'))).toBe(true);
 
-    // A again, also from the cache, still has their own food.
-    const againA = await controller.search(asUser(A), 'lasagne');
-    expect(fetchSpy.mock.calls.length).toBe(upstreamCalls);
-    expect(againA.results.map((r) => r.name)).toEqual(['Lasagne', "Grandma Rosa's lasagne"]);
-  });
+      // A again, also from the cache, still has their own food.
+      const againA = await controller.search(asUser(A), 'lasagne');
+      expect(fetchSpy.mock.calls.length).toBe(upstreamCalls);
+      expect(againA.results.map((r) => r.name)).toEqual(['Lasagne', "Grandma Rosa's lasagne"]);
+    },
+  );
 
   it('search with an empty query lists the catalog plus only the caller own foods', async () => {
     const { service } = setup();
     await createAsA(service);
     const controller = new FoodController(service);
-    expect((await controller.search(asUser(B), '')).results.map((r) => r.id)).toEqual(['shared-lasagne']);
+    expect((await controller.search(asUser(B), '')).results.map((r) => r.id)).toEqual([
+      'shared-lasagne',
+    ]);
     expect((await controller.search(asUser(A), '')).results).toHaveLength(2);
   });
 
@@ -185,8 +214,13 @@ describe('custom foods are private to their creator (UX-FOOD-PRIV-124)', () => {
     const { id } = await createAsA(service);
     const controller = new FoodController(service);
     expect(await controller.getById(asUser(B), id)).toBeNull();
-    expect(await controller.getById(asUser(A), id)).toMatchObject({ name: "Grandma Rosa's lasagne", calories: 520 });
-    expect(await controller.getById(asUser(B), 'shared-lasagne')).toMatchObject({ name: 'Lasagne' });
+    expect(await controller.getById(asUser(A), id)).toMatchObject({
+      name: "Grandma Rosa's lasagne",
+      calories: 520,
+    });
+    expect(await controller.getById(asUser(B), 'shared-lasagne')).toMatchObject({
+      name: 'Lasagne',
+    });
   });
 
   it('by barcode: B gets not found and no lookup reaches the catalog, A gets the food', async () => {
@@ -217,7 +251,11 @@ describe('custom foods are private to their creator (UX-FOOD-PRIV-124)', () => {
       stub({ emit: jest.fn() }),
       stub({ invalidateForUser: jest.fn() }),
     );
-    const entry = (food_item_id: string) => ({ food_item_id, date: '2026-10-06', meal_type: 'dinner' as const });
+    const entry = (food_item_id: string) => ({
+      food_item_id,
+      date: '2026-10-06',
+      meal_type: 'dinner' as const,
+    });
 
     await expect(log.logFood(B, entry(id))).rejects.toThrow('not found');
     await expect(log.logFood(B, entry('off_4006381333931'))).rejects.toThrow('not found');
@@ -232,7 +270,9 @@ describe('custom foods are private to their creator (UX-FOOD-PRIV-124)', () => {
 
   it('a custom food tagged like a USDA import never stands in for that import', async () => {
     const { service, foodItem, rows } = setup();
-    rows.push(food('a-fake-usda', 'Not really oats', { created_by_user_id: A, tags: ['usda:168872'] }));
+    rows.push(
+      food('a-fake-usda', 'Not really oats', { created_by_user_id: A, tags: ['usda:168872'] }),
+    );
     const previousKey = process.env.USDA_API_KEY;
     process.env.USDA_API_KEY = 'fixture-key';
     fetchSpy.mockResolvedValue(

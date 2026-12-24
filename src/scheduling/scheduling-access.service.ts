@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CoachingSession, Prisma } from '@prisma/client';
+import { notInBlockWith } from '../messaging/block-pair';
 import { PrismaService } from '../prisma.service';
 import {
   SESSION_NOT_FOUND_MESSAGE,
@@ -93,6 +94,24 @@ export class SchedulingAccessService {
         'You can only book with your own coach. Open Calendar to see who you can book with.',
       ),
     );
+  }
+
+  /**
+   * D106: a client in a block, either way, with this coach or with the own head
+   * coach gets no new time. Not in assertCanBrowseCoach: that also carries the
+   * list of coaches, the kinds and the cancel, and says the coach is another's.
+   */
+  async inBlockWithCoach(
+    actor: ActorContext,
+    coachId: string,
+    db: Db = this.prisma,
+  ): Promise<boolean> {
+    if (actor.role !== 'student') return false;
+    const open = await db.user.findUnique({
+      where: { id: actor.id, AND: [notInBlockWith([coachId, actor.coach_id ?? coachId])] },
+      select: { id: true },
+    });
+    return open === null;
   }
 
   /** The client's bookable coaches with display identity. */

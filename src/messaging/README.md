@@ -31,16 +31,16 @@ read markers.
 
 ### Coach
 
-| Method | Path                                                | Behavior                                                   |
-| ------ | --------------------------------------------------- | ---------------------------------------------------------- |
-| `GET`  | `/coach/clients/:client_id/messages?before=&limit=` | Paginated thread, newest-first                             |
-| `POST` | `/coach/clients/:client_id/messages`                | Send a message (30/min)                                    |
-| `POST` | `/coach/clients/:client_id/messages/read`           | Mark all client → coach messages read                      |
-| `POST` | `/coach/clients/:client_id/messages/done`           | Done: no answer needed (see Needs an answer)               |
-| `GET`  | `/coach/messages/unread-count`                      | Unread numbers and who waits for an answer (shape below)   |
-| `GET`  | `/coach/messages/inbox`                             | The one inbox (v2, below); each item also has `unanswered` |
+| Method | Path                                                | Behavior                                       |
+| ------ | --------------------------------------------------- | ---------------------------------------------- |
+| `GET`  | `/coach/clients/:client_id/messages?before=&limit=` | Paginated thread, newest-first                 |
+| `POST` | `/coach/clients/:client_id/messages`                | Send a message (30/min)                        |
+| `POST` | `/coach/clients/:client_id/messages/read`           | Mark all client → coach messages read          |
+| `POST` | `/coach/clients/:client_id/messages/done`           | Done: no answer needed (see Needs an answer)   |
+| `GET`  | `/coach/messages/unread-count`                      | `{ total, by_client }` over the coach's roster |
+| `GET`  | `/coach/messages/inbox`                             | The one inbox; items also have `unanswered`    |
 
-`GET /coach/messages/unread-count` answers, over the coach's own clients:
+`GET /coach/messages/unread-count` in full, over the coach's own clients:
 
 ```json
 {
@@ -234,11 +234,13 @@ SDK; the rest of the messaging surface stays functional.
 
 ## Tests
 
-| File                              | Covers                                                 |
-| --------------------------------- | ------------------------------------------------------ |
-| `test/messaging.service.spec.ts`  | Tenancy, pagination, send, read markers, unread counts |
-| `test/messaging.dto.spec.ts`      | DTO validation matrix                                  |
-| `test/rls/unanswered-rls.spec.ts` | Who waits for an answer, Done, the brief (Postgres)    |
+| File                             | Covers                                                 |
+| -------------------------------- | ------------------------------------------------------ |
+| `test/messaging.service.spec.ts` | Tenancy, pagination, send, read markers, unread counts |
+| `test/messaging.dto.spec.ts`     | DTO validation matrix                                  |
+
+Who waits for an answer, Done and the brief, on Postgres:
+`test/rls/unanswered-rls.spec.ts`.
 
 ## Operational notes
 
@@ -311,3 +313,61 @@ on. In both inboxes a message that is only a card keeps `kind: 'text'` with
 an empty preview and adds `card_type: 'share'`, so the phone's closed `kind`
 list still parses; the coach brief shows no preview for it, never the voice
 label. Deleting the message deletes its card.
+
+## TIME-OFFER: a coach offers open times
+
+`src/scheduling/time-offer.ts` holds all of it. The carrier is a normal coach
+message whose text (made by the server, in the client's time zone) says
+everything, and beside it one `coach_message_cards` row: `card_type
+'time_offer'`, `ref_id` = the session type. An app that does not know the card
+shows the text; so do the inbox, a quoted reply and the pins.
+
+`POST /coach/clients/:client_id/time-offers` with `{ session_type_id, starts:
+[1-3 ISO starts], client_message_id }` (the key may also come as
+`Idempotency-Key`; without one 400 `messaging.idempotency_key_invalid`). The
+order of the checks: the caller may write to this client (404), no block (403
+`BLOCKED`), the key (a used key answers its first message, before anything
+below), the client can book with the caller (403 `COACH_NOT_BOOKABLE`: only the
+head coach and the newest delegation with a live seat), the session type is the
+caller's and active, one to three different starts (400 `INVALID_TIME`), every
+start is open now by the check a booking runs, no second welcome call. A start
+that is not open refuses all of them with the code of that booking and
+`start_at`: `SLOT_TAKEN` and `SLOT_UNAVAILABLE` are 409, `SESSION_IN_PAST` and
+`BEYOND_BOOKING_HORIZON` 400. The calendar is always the sender's own, also for a
+second coach in the chat of the head coach.
+
+The answer and both thread reads carry the view as `card.snapshot`, never the
+stored form (a damaged card reads as `card: null`):
+
+```json
+{
+  "coach_id": "...",
+  "session_type_id": "...",
+  "title": "Video check-in",
+  "duration_minutes": 30,
+  "coach_timezone": "America/Los_Angeles",
+  "cancel_notice_hours": 24,
+  "times": [{ "start_at": "...", "end_at": "...", "state": "open" }],
+  "booked": null
+}
+```
+
+- `state`: `past`, `open` (a booking of this start would be accepted now) or
+  `gone`. `cancel_notice_hours` is null when no time is open.
+- `booked`: `{ session_id, start_at, end_at, status }` of the session as it
+  stands now (`canceled` when there is none any more); its times are not open.
+- Reads for a page, whatever the number of cards: one for the booked sessions;
+  for offers with a start ahead five per coach and session type (six for a
+  welcome kind), and two when that coach is not the head coach. None without a
+  card of this type.
+
+`POST /scheduling/sessions` takes `offer_message_id`. The offer is read again
+under the calendar lock; it stands in for the coach's yes, so the session is
+`scheduled` at once. The same tap again answers the same session. An offer that
+cannot be used is always 409 `OFFER_UNAVAILABLE`. All rules of a normal booking
+stay. The card is marked in the booking's own transaction.
+
+An offer cannot be edited (`messaging.not_editable`). Deleting the message (48 h)
+takes it back, and so does a block, either way, with the coach who offered or
+with the head coach of the chat. `GET /scheduling/coach/booking-options` answers
+`can_offer_times: true`.
