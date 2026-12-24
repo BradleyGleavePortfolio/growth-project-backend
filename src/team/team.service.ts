@@ -10,6 +10,7 @@ import type { TeamProfile, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { AuditService, AuditAction } from '../audit/audit.service';
+import { generateInviteCodeCandidate } from '../invite-codes/invite-codes.service';
 
 // Phase 8 Team Profile service.
 //
@@ -86,6 +87,15 @@ export class TeamService {
         data: { client_capacity, clients_assigned },
       });
     }
+    // COACH-COUNT-BE: a name saved before the two were written together reaches clients now.
+    await this.prisma.coachProfile.updateMany({
+      where: {
+        user_id: headCoachId,
+        OR: [{ business_name: null }, { business_name: { not: profile.business_name } }],
+        user: { team_profile: { business_name: profile.business_name } }, // no save since the read
+      },
+      data: { business_name: profile.business_name },
+    });
     const payoutsEnabled = await this.resolvePayoutsEnabled(headCoachId);
     return this.toView({ ...profile, client_capacity, clients_assigned }, payoutsEnabled);
   }
@@ -125,24 +135,32 @@ export class TeamService {
     const { client_capacity, clients_assigned } = await this.computeCounters(headCoachId);
     const payoutsEnabled = await this.resolvePayoutsEnabled(headCoachId);
 
-    const updated = await this.prisma.teamProfile.upsert({
-      where: { head_coach_id: headCoachId },
-      create: {
-        head_coach_id: headCoachId,
-        business_name: trimmedName,
-        team_code: teamCode,
-        client_capacity,
-        clients_assigned,
-        payouts_enabled: payoutsEnabled,
-      },
-      update: {
-        business_name: trimmedName,
-        team_code: teamCode,
-        client_capacity,
-        clients_assigned,
-        payouts_enabled: payoutsEnabled,
-      },
-    });
+    const business_name = trimmedName;
+    const team = {
+      business_name,
+      team_code: teamCode,
+      client_capacity,
+      clients_assigned,
+      payouts_enabled: payoutsEnabled,
+    };
+    // COACH-COUNT-BE: every page a client reads takes the name from CoachProfile, so both are
+    // written together. The team row goes first: its lock puts two saves in one order.
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.teamProfile.upsert({
+        where: { head_coach_id: headCoachId },
+        create: { head_coach_id: headCoachId, ...team },
+        update: team,
+      }),
+      this.prisma.coachProfile.upsert({
+        where: { user_id: headCoachId },
+        create: {
+          user_id: headCoachId,
+          invite_code: generateInviteCodeCandidate(),
+          business_name,
+        },
+        update: { business_name },
+      }),
+    ]);
     return this.toView(updated, payoutsEnabled);
   }
 
