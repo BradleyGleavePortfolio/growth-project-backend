@@ -655,6 +655,7 @@ export class RealMealPlansService {
     const row = this.assignmentRow(coachId, planId, dto);
     const own = coachStudent(coachId);
     const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
+      await this.assertPlanOwnedBy(coachId, planId);
       const client = await tx.user.findUnique({
         where: { id: client_id },
         select: { coach_id: true, role: true, deleted_at: true },

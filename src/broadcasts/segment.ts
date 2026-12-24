@@ -36,7 +36,7 @@ export interface Segment {
 
 const MAX_RULES = 10;
 const MAX_VALUES = 50;
-const MAX_CLIENTS = 200;
+const MAX_CLIENTS = 50;
 const MAX_EXCLUDES = 500;
 const RISK = new Set(['red', 'amber', 'green', 'unknown']);
 
@@ -158,7 +158,7 @@ export function combineRuleSets(
   const ex = new Set(exclude);
   return roster.filter((id) => {
     if (ex.has(id)) return false;
-    if (ruleSets.length === 0) return true;
+    if (ruleSets.every((s) => s.size === 0)) return true;
     return match === 'all' ? ruleSets.every((s) => s.has(id)) : ruleSets.some((s) => s.has(id));
   });
 }

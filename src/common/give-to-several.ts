@@ -72,7 +72,7 @@ export async function giveToSeveral(
     } catch (err) {
       const reference = randomUUID();
       const at = `plan=${planId} client=${client_id} reference=${reference}`;
-      logger.error(`giveToSeveral: ${at} failed: ${describeFailure(err)}`);
+      logger.error(`giveToSeveral: ${at} failed: ${(err as Error).message}`);
       Sentry.captureException(err, { tags: { 'give_to_several.reference': reference } });
       const message = `This client was not assigned because of a server problem. Try again, or contact support with reference ${reference}.`;
       results.push({ client_id, status: 'failed', code: 'assign_failed', message });
