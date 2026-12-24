@@ -4,7 +4,7 @@ Durable, server-rendered status and trust pages mounted under the
 public host `app.trygrowthproject.com`. Two clusters live here:
 
 - **Status pages** — `/download/ios`, `/download/android`, `/signup`,
-  `/signup/:code`. Used as the destinations for the prod-tier env
+  `/signup/:code`. Used as the destinations for the feature-tier env
   vars `APP_STORE_URL`, `PLAY_STORE_URL`, and
   `PUBLIC_WEB_SIGNUP_URL` until the real App Store / Play Store
   listings and the marketing signup page exist.
@@ -257,11 +257,11 @@ help, download, sign-up, invite, space and pay pages.
 - The `app.trygrowthproject.com` hostname is the operator-facing
   domain. Until DNS is cut over, these pages are reachable via the
   Fly default hostname for QA.
-- When the real App Store / Play Store listings go live, the operator
-  flips `APP_STORE_URL` / `PLAY_STORE_URL` on Fly secrets and the
-  emails and pages start pointing at the real URLs without a new
-  release; the machines restart to read the new values. The status pages
-  here then send older links on to the listings.
+- Once `APP_STORE_URL` or `PLAY_STORE_URL` holds the real store address,
+  the pages point at it without a new release; the machines restart to
+  read the new value. `APP_STORE_URL` holds it already; the owner sets
+  `PLAY_STORE_URL` once the Android app is on Google Play. Every email
+  links to the status pages here, which send people on to the stores.
 - The HTML is rendered inline (no Nest view engine, no template files)
   on purpose: ship-and-ignore status pages should have zero
   dependencies on framework rendering machinery.

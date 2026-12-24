@@ -23,6 +23,7 @@ import {
   sendGuestEmail,
   type GuestEmail,
 } from './support/guest-email-harness';
+import { LISTING } from './support/app-buttons';
 import { REMINDERS, hrefs, nudgeEmailHarness } from './support/nudge-email-harness';
 
 const ROOT = path.join(__dirname, '..');
@@ -58,6 +59,7 @@ const SENT: Record<string, Sent> = {
     links: [{ accept_url: `${ORIGIN}/join/GP-ABC123` }],
   },
   'coach-payout-adjustment': noLink('src/checkout/payout-notice.service.ts'),
+  'dispute-won': noLink('src/checkout/dispute-won-alert.service.ts'),
   'dunning-final': dunningV1,
   'dunning-v2-client': {
     sender: 'src/checkout/dunning-v2/dunning-v2.dispatcher.ts',
@@ -91,7 +93,8 @@ const REMINDER_TEMPLATES: string[] = REMINDERS.map((r) => r.template);
 
 /**
  * STORE-LINKS-BE - the emails guest-checkout.service.ts writes itself, with no
- * template file, and the links each one carries while no store address is set.
+ * template file, and the links each one carries once the app is on Google Play.
+ * Until then the Android link is left out.
  */
 const DOWNLOADS = [`${ORIGIN}/download/ios`, `${ORIGIN}/download/android`];
 const WRITTEN: Record<GuestEmail, string[]> = {
@@ -248,9 +251,11 @@ describe('links in the emails the server sends', () => {
   });
 
   it.each(GUEST_EMAILS)('%s: each link opens a page the server serves', async (name) => {
-    const { links, recordedAs } = await sendGuestEmail(name);
+    const { links, recordedAs } = await sendGuestEmail(name, { PLAY_STORE_URL: LISTING.android });
     expect(recordedAs).toBe(name);
     expect(links).toEqual(WRITTEN[name]);
     expect(broken(links.filter((link) => link !== CONFIRM_LINK))).toEqual([]);
+    const today = await sendGuestEmail(name);
+    expect(today.links).toEqual(WRITTEN[name].filter((link) => !link.endsWith('/android')));
   });
 });

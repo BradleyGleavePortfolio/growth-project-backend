@@ -290,9 +290,64 @@ describe('the page keeps every answer whole, because the bank takes only one', (
       /Refund the payment in full in the Dashboard.*For an inquiry, refund the payment in full in the Dashboard instead/,
     ],
     [
-      'an inquiry closed in our favor and the client still cannot get in: engineering is told',
+      'a win, or an inquiry closed in our favor, gives access back on a one-time sale by itself',
       () => section(6),
-      /still cannot get in after an inquiry closed in our favor, tell engineering/,
+      /A win, or an inquiry closed in our favor, gives it back on a one-time sale\. A plan that repeats needs the coach's restart/,
+    ],
+    [
+      'an inquiry on a payment made twice: refunded in full, and the bank is told',
+      () => section(2),
+      /or refund an inquiry in full in the Dashboard and say so in your answer/,
+    ],
+    [
+      'while TGP waits for the coach, the coach does not press Refund on the other payment',
+      () => section(2),
+      /ask the coach in section 3 before you accept, and not to press Refund/,
+    ],
+    [
+      'the other payment went back already: that is proof, and the answer still has to go out',
+      () => section(2),
+      /do not accept, do not refund\. Go on\. It is proof too\./,
+    ],
+    [
+      'the subscription is canceled only after the payment was accepted or refunded',
+      () => section(3),
+      /\*\*It repeats:\*\* once you accept or refund, cancel its subscription/,
+    ],
+    [
+      'all or a part of it: counted against what the bank asks for',
+      () => section(2),
+      /Count against what the bank asks for, which can be more than this payment: - All of it: go to section 5/,
+    ],
+    [
+      'the answer holds the proof and any refund',
+      () => section(5),
+      /add the proof \(section 4\) and any refund/,
+    ],
+    [
+      'an answer to an inquiry does not answer the dispute after it',
+      () => section(5),
+      /A dispute after it needs a new answer\./,
+    ],
+    [
+      'accept is not for a payment whose twin was refunded',
+      () => section(5),
+      /nothing was refunded, not even a second payment for the same package\./,
+    ],
+    [
+      "a coach's own purchase: the bank still gets an answer in time",
+      () => section(7),
+      /Ask engineering what was delivered, then do section 5 in time\./,
+    ],
+    [
+      'the email about a win: one line leads to its page',
+      () => section(6),
+      /\*\*Won:\*\*[^*]*emails you[^*]*Only when the email says "Still owed" does a person pay: see [^*]*\(money-alerts\.md#a-dispute-was-won\)/,
+    ],
+    [
+      'dispute prevention waits until its events are proven in test mode',
+      () => text(),
+      /Do not sign up for Stripe's dispute prevention before engineering has proven its "prevented" events in test mode\./,
     ],
     [
       'lost after a part was refunded: the reader looks at what the bank gave back',
