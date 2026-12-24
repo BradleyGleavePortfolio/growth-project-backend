@@ -1,10 +1,11 @@
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { ClientPurchase, Prisma } from '@prisma/client';
+import { isSourceGone } from './asset-resolvers/assignable-asset-resolver.errors';
 import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-asset-resolver.registry';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { PrismaService } from '../prisma.service';
-import { computeFireAt, type CadenceKind } from './drip-fire-at';
+import { clientCadencePayload, computeFireAt, type CadenceKind } from './drip-fire-at';
 import { attachPaidJoinTx } from '../invite-codes/join-package';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
@@ -77,8 +78,9 @@ import {
 //   PurchaseFanout row, every ScheduledDrop seed — together. Stripe (or
 //   the guest reconciler) then retries the same event id and the
 //   StripeProcessedEvent dedup + PR-7 per-type uniques make the retry
-//   safe. One exception: a source that is not found (a moved client's copy
-//   day) is left due for the dispatcher, which fails it at once.
+//   safe. One exception: a source that is gone for good (isSourceGone: a
+//   moved client's copy day, a day plan the coach archived) is left due for
+//   the dispatcher, which fails it at once and tells the coach.
 //
 //   Rationale: PR-7's at-least-once contract is documented assuming a
 //   crash between successful materialisation and ref-persist (the
@@ -314,7 +316,8 @@ export class PurchaseFanoutService {
         asset_id: c.asset_id,
         asset_revision_id: c.asset_revision_id,
         cadence_kind: c.cadence_kind,
-        cadence_payload: c.cadence_payload as Prisma.InputJsonValue,
+        // PACKAGE-PIECES-KEPT-BE: what the piece waits for is written down now, in the client's row.
+        cadence_payload: clientCadencePayload(c, contents) as Prisma.InputJsonValue,
         display_title: c.display_title,
         display_caption: c.display_caption,
         fire_at: fireAt,
@@ -399,14 +402,14 @@ export class PurchaseFanoutService {
         continue;
       }
       // PKG-MOVE-FULFILMENT: a source the coach can no longer deliver (a moved
-      // client's copy day) never comes back, so it must not roll the sale back
-      // for Stripe to retry. The drop stays due; the dispatcher fails it at once
-      // and alerts the coach.
+      // client's copy day, an archived day plan) never comes back, so it must not
+      // roll the sale back for Stripe to retry. The drop stays due; the dispatcher
+      // fails it at once and alerts the coach.
       let result: { materialisedRef: string };
       try {
         result = await this.resolvers.materialise(drop.asset_type, materialiseInput);
       } catch (err) {
-        if (err instanceof NotFoundException) continue;
+        if (isSourceGone(err)) continue;
         throw err;
       }
 
