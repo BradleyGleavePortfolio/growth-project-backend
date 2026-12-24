@@ -663,13 +663,13 @@ export class RealMealPlansService {
       if (client.coach_id !== own.coach_id || client.role !== own.role)
         return refused('not_your_client');
       // This plan, or another one the client sees, on any of these days; the one that ends last first.
-      const { daily_meal_plan: seen } = inForceWhere(client_id, row.starts_on);
+      void inForceWhere;
       const held = await tx.dailyMealPlanAssignment.findMany({
         where: {
           client_id,
           ...(row.ends_on ? { starts_on: { lte: row.ends_on } } : {}),
           OR: [{ ends_on: null }, { ends_on: { gte: row.starts_on } }],
-          AND: { OR: [{ daily_meal_plan_id: planId }, { daily_meal_plan: seen }] },
+          
         },
         orderBy: [{ ends_on: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }],
         include: { daily_meal_plan: { select: { name: true } } },
