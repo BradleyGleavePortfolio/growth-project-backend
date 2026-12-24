@@ -227,6 +227,35 @@ describe('FOOD-RANK-BE: among the rows of a typed brand the plainest is first', 
     ];
     expect((await names('market pantry', { list }))[0]).toBe('Pretzels');
   });
+
+  it('the brand alone: its 100 g row stays before the 42 g bottle, though a plain food has its words', async () => {
+    const catalog: Food[] = [['plain', 'Shake, core power', null]];
+    const list: Food[] = [
+      ['off:5', 'Core power', null, { ...bottle(41, 6.3), ...bare }],
+      ['off:6', 'Core power', 'Fair life', bottle(56, 10.1)],
+      ...shakes,
+    ];
+    const ids = (await search('core power', { catalog, list })).results.map((r) => r.id);
+    expect(ids.indexOf('off_5')).toBeLessThan(ids.indexOf('off_6'));
+  });
+
+  it('a brand named as its food: the row that states a portion is first', async () => {
+    const list: Food[] = [
+      ['off:1', 'Mug Root Beer', 'Mug Root Beer', bare],
+      ['off:2', 'Root Beer', 'Mug'],
+    ];
+    expect((await names('mug root beer', { list }))[0]).toBe('Root Beer');
+  });
+
+  it('a water of 0 kcal stays before a public row of 5, and before one of 200 that names no brand', async () => {
+    const none = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
+    const catalog: Food[] = [['water', 'Beverages, DASANI, water, bottled', null, none]];
+    const list: Food[] = [
+      ['off:1', 'DASANI', null, { ...bare, calories: 200, carbs_g: 50 }],
+      ['off:2', 'Water', 'Dasani', { ...none, ...bare, calories: 5, carbs_g: 1 }],
+    ];
+    expect((await search('dasani', { catalog, list })).results[0].id).toBe('water');
+  });
 });
 
 describe('FOOD-RANK-BE: a plant drink is read as a milk, and shown as it is written', () => {
