@@ -1,0 +1,61 @@
+// PACKAGE-WORDS-BE: the client's first name in a message of a package. A coach writes it in brackets; it is
+// kept as {first_name} and becomes the name when the message is sent.
+import { BadRequestException } from '@nestjs/common';
+import { realNameOrEmpty } from '../common/person-name';
+import { firstNameOf } from '../engagement/welcome-template';
+
+/** {any word}, {{any word}} or [any word]. */
+const BRACKETS = /\{+([^{}]*)\}+|\[([^[\]{}]*)\]/g;
+const KEPT = '{first_name}';
+/** The ways a coach writes it, in any letter case, with a space, a line, a dash or nothing between the words. */
+const FIRST_NAME = new Set(['firstname', 'name', 'clientname', 'clientfirstname']);
+
+/** `text` with the first name kept one way. `other` answers for any other word in curly brackets. */
+function keepOneWay(text: string, other: (typed: string, word: string) => string): string {
+  return text.replace(BRACKETS, (typed, curly?: string, square?: string) => {
+    const word = (curly ?? square ?? '').replace(/[\s_-]/g, '').toLowerCase();
+    if (FIRST_NAME.has(word)) return KEPT;
+    return curly === undefined || !word ? typed : other(typed, `{${curly}}`);
+  });
+}
+
+/** What is saved for a text a coach typed. A word nobody can fill in is refused, so nothing is saved. */
+export function wordsToKeep<T extends string | null | undefined>(typed: T): T | string {
+  if (!typed) return typed;
+  return keepOneWay(typed, (_typed, word) => {
+    throw new BadRequestException({
+      error: 'MESSAGE_WORD_UNKNOWN',
+      code: 'MESSAGE_WORD_UNKNOWN',
+      word,
+      message: `${word} cannot be filled in. Tap Add first name, or take the brackets out.`,
+    });
+  });
+}
+
+/**
+ * What the client reads. `person` is asked for only when the text has the name in it. A text kept before this
+ * change is read by the same spellings; any other bracket in it goes out as its coach typed it.
+ */
+export async function wordsToSend(
+  kept: string,
+  person: () => Promise<{ name: string; email: string } | null>,
+): Promise<string> {
+  const text = keepOneWay(kept, (typed) => typed);
+  if (!text.includes(KEPT)) return text;
+  const client = await person();
+  const name = firstNameOf(realNameOrEmpty(client?.name, client?.email));
+  return name ? text.replaceAll(KEPT, () => name) : withoutName(text);
+}
+
+/** No name: "there" after a greeting; elsewhere the name goes with its comma and the sentence keeps its capital. */
+function withoutName(text: string): string {
+  const bare = text
+    .replace(/\b(hi|hey|hello|good morning)( +)\{first_name\}/gi, '$1$2there')
+    .replace(/, *\{first_name\}/g, '')
+    .replace(
+      /(^|[.!?\n]\s*)\{first_name\}[\s,.!?]*(\p{L}?)/gu,
+      (_all, before: string, next: string) => before + next.toUpperCase(),
+    )
+    .replace(/ *\{first_name\}/g, '');
+  return /\p{L}/u.test(bare) ? bare : text.replaceAll(KEPT, 'there');
+}

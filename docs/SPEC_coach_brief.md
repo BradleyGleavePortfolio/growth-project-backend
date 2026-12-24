@@ -75,7 +75,7 @@ All routes are mounted under `/coach/brief` and gated by `JwtAuthGuard + CoachGu
    - `solo_coach` / `head_coach`: students with `coach_id = req.user.id`.
    - `sub_coach`: students appearing in open `SubCoachAssignment` rows for this sub-coach (see P1-4). `User.coach_id` is **NOT** used for sub-coach attribution.
 5. Aggregation:
-   - Solo / sub-coach: `aggregateSoloContext` queries check-ins, pending workout approvals, MRR / dunning, weight-log flags, and unread messages. **Unread messages** (P1-5) are scoped by `client_id IN clientIds AND sender_id != coach_id` so sub-coaches correctly see messages stored under the head coach's namespace.
+   - Solo / sub-coach: `aggregateSoloContext` queries check-ins, pending workout approvals, MRR / dunning, weight-log flags, and the clients who wait for a reply. **Clients who wait for a reply** (`unread_messages` in the context) come from `unansweredByClient` (`src/messaging/unanswered.ts`), the same rule as the "Needs an answer" list: a client's message with no answer from a person and no Done, read or unread, archived clients left out.
    - Head coach: `aggregateHeadCoachContext` derives team headcount from `SubCoachAssignment` + the head coach's non-delegated direct clients; aggregates revenue across all coach IDs in the team; computes MRR by normalising `package.interval` (year / month) and `interval_count`.
 6. `callClaude(ctx)` issues a single Anthropic round-trip with 15 s timeout. Output is normalised (strip code fences and meta prefixes), then validated against the voice contract:
    - 3 ≤ sentences ≤ 5

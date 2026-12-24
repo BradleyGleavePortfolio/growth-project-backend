@@ -20,6 +20,9 @@ export type AssignableAssetType =
   | 'video'
   | 'auto_message';
 
+/** PACKAGE-WORDS-BE: a check-in is an auto_message piece with this asset id; its message brings the check-in card. */
+export const CHECK_IN = 'check_in';
+
 export interface AssignableAssetMaterialiseInput {
   /** Target client (the buyer / drip recipient). */
   clientId: string;
@@ -73,6 +76,11 @@ export interface AssignableAssetMaterialiseInput {
    */
   clientPurchaseId?: string | null;
   contentId?: string | null;
+  /**
+   * PACKAGE-WORDS-BE: the piece (CoachPackageContent) this delivery is of, on every send, a re-send too.
+   * Never a dedup key: that is `contentId`, which a re-send leaves out on purpose.
+   */
+  pieceId?: string | null;
   /**
    * Ambient Prisma transaction. When provided (immediate-at-checkout inline
    * fan-out path), the resolver MUST use it for its own writes and MUST NOT

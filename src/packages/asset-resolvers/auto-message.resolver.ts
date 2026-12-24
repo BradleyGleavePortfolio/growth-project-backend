@@ -2,7 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { MessagingService } from '../../messaging/messaging.service';
 import { PrismaService } from '../../prisma.service';
+import { wordsToSend } from '../message-words';
 import { ResolverSubCoachScope } from './sub-coach-scope.helper';
+import { CHECK_IN } from './assignable-asset-resolver.interface';
 import { AutoMessageBodyMissingError } from './assignable-asset-resolver.errors';
 import type {
   AssignableAssetMaterialiseInput,
@@ -98,8 +100,8 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
   async materialise(
     input: AssignableAssetMaterialiseInput,
   ): Promise<AssignableAssetMaterialiseResult> {
-    const body = (input.displayCaption ?? input.displayTitle ?? '').trim();
-    if (!body) {
+    const kept = (input.displayCaption ?? input.displayTitle ?? '').trim();
+    if (!kept) {
       throw new AutoMessageBodyMissingError();
     }
 
@@ -128,13 +130,37 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
       // stamp the marker with the message id.
     }
 
+    // PACKAGE-WORDS-BE: the name of this one client, read at this one send, in the
+    // purchase's transaction where there is one (a failed read undoes the purchase).
+    const body = await wordsToSend(kept, () =>
+      (input.tx ?? this.prisma).user.findUnique({
+        where: { id: input.clientId },
+        select: { name: true, email: true },
+      }),
+    );
+
+    // The row's id is the chat's own key for this send: a worker that died after the
+    // send, or a second one on the same row, gets the same message back and rings no
+    // one. (A purchase that is undone and paid again has new rows: there the marker
+    // above holds, as before.)
+    //
     // HOME-BE: an unattended send (CoachMessage.automated_by), on every path
     // that reaches this resolver: inline at purchase and the drip dispatcher.
     const sent = await this.messaging.sendAsCoach(
       acting.actingCoachId,
       input.clientId,
-      { body },
-      { automatedBy: 'package_message' },
+      { body, client_message_id: input.scheduledDropId ?? undefined },
+      {
+        automatedBy: 'package_message',
+        card:
+          input.assetId === CHECK_IN
+            ? {
+                card_type: 'check_in',
+                ref_id: input.pieceId ?? null,
+                snapshot: { title: 'Check-in', note: null },
+              }
+            : undefined,
+      },
     );
     if (!sent?.id) {
       this.logger.error(

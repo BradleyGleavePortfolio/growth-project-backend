@@ -289,7 +289,7 @@ export class MacrosService {
     const fiber_g = Math.round((m.calories / 1000) * 14);
     const factor = ACTIVITY_FACTORS[input.activity_level];
     const rationale =
-      `Mifflin-St Jeor BMR ${m.bmr} kcal, activity factor ${factor}, goal ${input.goal}` +
+      `Energy at rest ${m.bmr} kcal, activity factor ${factor}, goal ${input.goal}` +
       `${m.floor_applied ? `, raised to the ${m.floor_kcal} kcal floor` : ''}` +
       `${m.no_deficit_under_18 ? ', no deficit under 18' : ''}. ` +
       'Protein 1 g per lb of body weight, fats 25% of kcal, carbs fill remainder. Fiber 14 g per 1000 kcal.';
