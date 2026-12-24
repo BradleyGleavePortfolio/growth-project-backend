@@ -7,6 +7,10 @@ export interface StoreBrand {
   names: string[];
   /** The store's own brand, as its packages print it. */
   brand: string;
+  /** What is typed so is no name of the store: "365 day", "365 calories". */
+  notTyped?: RegExp;
+  /** FOOD-RANK-BE: the name is no store, it is what people call the brand ("coke"); see food.service.ts rankFoodResults. */
+  nickname?: true;
 }
 
 export const STORE_BRANDS: readonly StoreBrand[] = [
@@ -14,6 +18,14 @@ export const STORE_BRANDS: readonly StoreBrand[] = [
   { names: ['costco'], brand: 'Kirkland Signature' },
   // https://www.samsclub.com/browse/members-mark/1593 (read 2026-12-10): Sam's Club's own brand.
   { names: ["sam's club", 'sams club'], brand: "Member's Mark" },
+  // PAGE365
+  {
+    names: ['whole foods market', 'whole foods', '365'],
+    brand: '365',
+    notTyped: /^365 (days?|calories?|kcal)\b/,
+  },
+  // PAGECOKE
+  { names: ['coke'], brand: 'Coca-Cola', nickname: true },
 ];
 
 /** Lower-case letters and digits only, as the search reads typed words (foodSearchWords). */
@@ -23,6 +35,10 @@ export const storeWords = (text: string): string[] =>
 const runAt = (list: string[], run: string[]) =>
   list.findIndex((_, i) => run.length > 0 && run.every((w, k) => list[i + k] === w));
 
+/** The words of a store's names and of its brand. */
+export const storeOwnWords = (store: StoreBrand): string[] =>
+  [...store.names, store.brand].flatMap(storeWords);
+
 /** A store a typed search names: the name typed, and where it sits in the typed words. */
 export interface TypedStore {
   store: StoreBrand;
@@ -31,7 +47,7 @@ export interface TypedStore {
   length: number;
 }
 
-/** The stores a typed search names. */
+/** The stores a typed search names, each by every name typed ("365 whole foods milk"). */
 export function typedStores(query: string): TypedStore[] {
   const typed = storeWords(query);
   const found: TypedStore[] = [];
@@ -39,10 +55,10 @@ export function typedStores(query: string): TypedStore[] {
     for (const name of store.names) {
       const run = storeWords(name);
       const at = runAt(typed, run);
-      if (at >= 0) {
-        found.push({ store, name, at, length: run.length });
-        break;
-      }
+      if (at < 0 || store.notTyped?.test(typed.slice(at).join(' '))) continue;
+      // "whole foods" inside "whole foods market" is the one name.
+      if (found.some((f) => f.store === store && at >= f.at && at < f.at + f.length)) continue;
+      found.push({ store, name, at, length: run.length });
     }
   }
   return found;
@@ -58,7 +74,8 @@ export function storeBrandQuery(query: string): string | null {
     const hit = stores.find((s) => s.at === i);
     if (!hit) out.push(typed[i]);
     else {
-      out.push(hit.store.brand.toLowerCase());
+      const brand = hit.store.brand.toLowerCase();
+      if (!out.includes(brand)) out.push(brand);
       i += hit.length - 1;
     }
   }
