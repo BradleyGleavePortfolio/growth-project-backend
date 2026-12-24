@@ -303,7 +303,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
   const follow = async (alert: string, story: Story = {}): Promise<string[]> => {
     const { gone = () => !loginDown, alerts: others = [], ends = 'succeeded' } = story;
     const did: string[] = [];
-    let { typo, silent = 0, afterLook, afterAnswer } = story;
+    let { typo, silent = 0, afterLook, afterAnswer, sameDay } = story;
     let [step, id, evening, again] = [1, alert, false, false];
     /** What step 2 found, and what engineering said in step 3. */
     let other: Json | undefined;
@@ -440,7 +440,8 @@ const MONEY = { ...NOTHING, refunds: 1 };
         page('and only that one:');
         if (answer === 'converted' && says('**It says `converted`:** done. Do not refund it.'))
           return [...did, 'done'];
-        if (!gone()) await story.sameDay?.();
+        if (!gone()) await sameDay?.();
+        sameDay = undefined;
         if (!gone()) {
           if (!says(LINES.evening)) return [...did, 'no word'];
           if (evening) return giveBack(payment);
@@ -811,8 +812,9 @@ const MONEY = { ...NOTHING, refunds: 1 };
       expect(twice).toMatchObject([{ paid_twice_id: named, paid_twice_kind: 'web_checkout' }]);
       const both = [() => follow(first.id), () => settle(twice[0], [first.id])];
       if (read === 'the other alert') both.reverse();
-      expect([await both[0](), await both[1]()]).toEqual([['refund this one'], ['nothing left']]);
+      const did = [await both[0](), await both[1]()];
       expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 1 });
+      expect(did).toEqual([['refund this one'], ['nothing left']]);
     },
   );
 
@@ -826,9 +828,10 @@ const MONEY = { ...NOTHING, refunds: 1 };
         await pays(email, pack);
         await minutes(1);
       };
-      expect(await follow(first.id, { sameDay })).toEqual(['refund this one']);
+      const did = await follow(first.id, { sameDay });
       expect(await has(email)).toEqual({ ...ACCOUNT, refunds: 1 });
       expect(await charging(email)).toEqual([]);
+      expect(did).toEqual(['refund this one']);
     },
   );
 
@@ -1003,10 +1006,11 @@ const MONEY = { ...NOTHING, refunds: 1 };
       page(
         'and the server makes no account from this payment any more. Is it still open, or was it',
       );
-      const plan = pack === MONTHLY ? ['ended the plan'] : [];
-      expect(await follow(id)).toEqual(end === 'lost' ? [...plan, 'nothing left'] : ['refund']);
+      const did = await follow(id);
       expect(await has(email)).toEqual(MONEY);
       expect(await charging(email)).toEqual([]);
+      const plan = pack === MONTHLY ? ['ended the plan'] : [];
+      expect(did).toEqual(end === 'lost' ? [...plan, 'nothing left'] : ['refund']);
     },
   );
 
