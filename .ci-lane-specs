@@ -1,0 +1,10 @@
+test/plan-day-edits.spec.ts
+test/send-once.table.spec.ts
+test/messaging/messaging-block-boundaries.spec.ts
+test/messaging/messaging-block-closes-thread.spec.ts
+test/messaging/messaging-core-v2.spec.ts
+test/messaging/messaging-moved-client-sub-coach.spec.ts
+test/messaging/messaging-read-clears-notifications.spec.ts
+test/messaging/rls/coach-thread-state-rls.live.spec.ts
+test/messaging/share-card.spec.ts
+test/messaging/time-offer.spec.ts
