@@ -161,6 +161,10 @@ function makePrismaStub() {
       ),
     },
     scheduledDrop: dropClient,
+    // COACH-COUNT-BE: nobody here is on a program (test/rls/coach-count-rls.spec.ts holds that).
+    workoutProgram: { findUnique: jest.fn(async () => ({ weeks: 4 })) },
+    clientWorkoutAssignment: { findMany: jest.fn(async () => []) },
+    $executeRaw: jest.fn(async () => 1),
     _idemRows: idemRows,
     workoutBuilderIdempotencyKey: {
       create: jest.fn(async ({ data }: any) => {
@@ -497,7 +501,11 @@ describe('PackagePushService', () => {
     it.each(today)(
       '%s: accepted, sent, and the row keeps the date the coach picked',
       async (_where, now, picked) => {
-        expect(await push(now, picked)).toEqual({ scheduled: 1, skipped: 0 });
+        expect(await push(now, picked)).toEqual({
+          scheduled: 1,
+          skipped: 0,
+          already_on_program: 0,
+        });
         expect(prisma._drops).toHaveLength(1);
         expect(prisma._drops[0]).toMatchObject({ fire_at: new Date(picked), status: 'fired' });
       },
