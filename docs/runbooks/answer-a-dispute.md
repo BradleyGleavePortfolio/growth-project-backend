@@ -100,7 +100,7 @@ Never reverse or send the coach's share by hand. The books can fall out of step,
 - **Lost:** nothing more is taken. The coach is told it closed for the client. If a part was refunded before, Stripe can
   still give that part back: look there, and check the coach's share as after a win.
 - **The client's access:** a dispute or an inquiry ends it. A win, or an inquiry closed in our favor, gives it back on a
-  one-time sale. A plan that repeats needs the coach's restart.
+  one-time sale. A plan that repeats needs the coach's restart. The buyer never got an account? Then go back to step 1 of [the alert](money-alerts.md#a-client-paid-on-the-web-and-has-no-account).
 
 ## 7. A coach's own purchase
 
