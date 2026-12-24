@@ -62,6 +62,7 @@ import {
 import { packageTrialDays } from '../checkout/subscription-plan';
 import { attachTrialCard } from '../checkout/trial-card';
 import { isGuestTrialIntent } from './guest-trial-intent';
+import { reportPaidNoAccount } from './paid-no-account-alert';
 import { TrialUsageService } from '../packages/trials/trial-usage.service';
 import { CoachFirstPaymentService } from '../notifications/coach-first-payment.service';
 
@@ -156,9 +157,9 @@ class GuestTrialRefusedError extends Error {
 }
 
 // Audit #3 P1-6 — reconciliation retry cap. After 5 consecutive failures
-// the row moves to `conversion_failed_terminal` and the operator
-// dashboard pages on-call. The cap exists to bound how long a stuck row
-// can churn through Supabase / DB before a human looks at it.
+// the row moves to `conversion_failed_terminal`, and a payment raises one
+// money alert (paid-no-account-alert.ts). The cap exists to bound how long a
+// stuck row can churn through Supabase / DB before a human looks at it.
 export const RECONCILIATION_MAX_ATTEMPTS = 5;
 
 // Used by BillingService to detect a guest-checkout PaymentIntent without
@@ -2744,8 +2745,8 @@ ${lines}</body></html>`,
   // Audit #3 P1-6 — flip a paid (or retryable) row to
   // conversion_failed_retryable, increment retry_count, and stamp the
   // attempt. Past RECONCILIATION_MAX_ATTEMPTS the row moves to
-  // conversion_failed_terminal and the operator dashboard pages on-call.
-  // last_error is a short tag (no PII).
+  // conversion_failed_terminal and, when money was taken, raises one money
+  // alert. last_error is a short tag (no PII).
   private async markRetryable(checkoutId: string, lastError: string): Promise<void> {
     try {
       // Read current retry_count so we can decide between retryable
@@ -2783,6 +2784,11 @@ ${lines}</body></html>`,
         );
         // FR-1199 (LS-1199 B1): a web trial ending here gets TW-F1.
         if (moved.count > 0) void this.sendOutcomeMail(checkoutId, { opening: true });
+        // PAID-NO-ACCOUNT-BE: nothing tries again from here. A web trial took no money.
+        if (moved.count > 0 && !closeTrial) {
+          const { prisma, logger } = this;
+          await reportPaidNoAccount({ prisma, logger }, checkoutId, lastError);
+        }
       }
     } catch (err) {
       this.logger.error(`markRetryable crashed for ${checkoutId} (tag=${safeErrorTag(err)})`);
