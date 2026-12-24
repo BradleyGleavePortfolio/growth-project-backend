@@ -229,6 +229,7 @@ const linesOf = (chat: string): Line[] =>
       ['a deleted answer is no answer', 'client@0r head@2x', '1 0 0'],
       ['an edit is no new answer', 'client@0r head@2e client@4r', '1 4 4'],
       ['the client writes again after an answer', 'client@0r head@2 client@4 client@5', '2 4 5'],
+      ['answered twice: the last answer counts', 'client@0r head@2 client@4 head@6', ''],
       ['the client deleted the only message', 'client@0x', ''],
       ['the client deleted the newest of two', 'client@0r client@2x', '1 0 0'],
       ['two in one second, answered between', 'client@0 head@0.005 client@0.01', '1 0.01 0.01'],
@@ -393,6 +394,26 @@ const linesOf = (chat: string): Line[] =>
       expect(who in (await list(H))).toBe(false);
     });
 
+    it('and an answer in the same chat: the later of the two counts', async () => {
+      const [a, b] = [await client(), await client()];
+      await done(H, a, await say(a, 'client@0'));
+      for (const line of ['client@5', 'head@6']) await say(a, line);
+      for (const line of ['client@0', 'head@2']) await say(b, line);
+      await done(H, b, await say(b, 'client@5'));
+      const now = await list(H);
+      expect([a in now, b in now]).toEqual([false, false]);
+    });
+
+    it("answers for the one who taps: the head coach's block hides nothing from the team", async () => {
+      const who = await client(H, true);
+      const first = await say(who, 'client@0');
+      const second = await say(who, 'client@1');
+      const pair = await block(H, who);
+      const { body } = await done(S, who, first);
+      await db.userBlock.delete({ where: { id: pair.id } });
+      expect(body).toMatchObject({ unanswered: { count: 1, last_message_id: second } });
+    });
+
     it('holds for the whole team, whoever taps, in one row that no client can read', async () => {
       for (const [taps, other] of [
         [S, H],
@@ -424,19 +445,17 @@ const linesOf = (chat: string): Line[] =>
       const who = await client();
       const id = await say(who, 'client@0');
       const key = { user_id: H, coach_id: H, client_id: who };
-      await db.coachThreadState.create({ data: { ...key, muted_until: at(9), pinned_at: at(8) } });
+      const kept = { muted_until: at(9), pinned_at: at(8) };
+      await db.coachThreadState.create({ data: { ...key, ...kept, updated_at: at(0) } });
       const ping = jest.spyOn(app.get(SupabaseService), 'pingChat');
       const push = jest.spyOn(app.get(MessageReceivedEmitter), 'emit');
       ping.mockClear();
       push.mockClear();
       expect((await done(H, who, id)).status).toBe(201);
       expect([ping.mock.calls, push.mock.calls]).toEqual([[], []]);
-      expect(
-        await db.coachThreadState.findMany({
-          where: { client_id: who },
-          select: { muted_until: true, pinned_at: true },
-        }),
-      ).toEqual([{ muted_until: at(9), pinned_at: at(8) }]);
+      const rows = await db.coachThreadState.findMany({ where: { client_id: who } });
+      expect(rows).toMatchObject([kept]);
+      expect(rows[0].updated_at > at(0)).toBe(true);
       expect((await db.coachMessage.findUniqueOrThrow({ where: { id } })).read_at).toBeNull();
       expect(cast<Record<string, number>>((await unread(H)).by_client)[who]).toBe(1);
       expect(await db.notification.count({ where: { user_id: who } })).toBe(0);
