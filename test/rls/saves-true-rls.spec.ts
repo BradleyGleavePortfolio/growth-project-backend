@@ -13,11 +13,14 @@ import { readFileSync } from 'fs';
 import { gunzipSync } from 'zlib';
 import type { AddressInfo } from 'node:net';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import type { Prisma, Role } from '@prisma/client';
 import { AppModule } from '../../src/app.module';
 import { JwksVerifierService } from '../../src/auth/jwks.service';
+import { CoachCardController } from '../../src/coach/consultation/coach-card.controller';
+import { CoachConsultationController } from '../../src/coach/consultation/coach-consultation.controller';
 import { CacheControlInterceptor } from '../../src/common/cache-control.interceptor';
 import { ClientEntitlementGuard } from '../../src/common/guards/client-entitlement.guard';
 import { HttpExceptionFilter } from '../../src/filters/http-exception.filter';
@@ -59,7 +62,7 @@ const SWITCHES = {
   /** The status, the code and the message a refusal really carries (src/filters/http-exception.filter.ts). */
   const refusal = async (...args: Parameters<typeof call>) => {
     const { status, json } = await call(...args);
-    return [status, json.code ?? null, json.message];
+    return [status, json?.code ?? null, json?.message ?? null];
   };
   const person = async (role: Role, coach_id: string | null = null, name = 'Live Person') => {
     const id = randomUUID();
@@ -186,7 +189,8 @@ const SWITCHES = {
     });
 
     it('in the middle of the consultation: the draft takes the new words, so finishing puts no older ones back', async () => {
-      const coach = await person('coach', null, 'Kim Coach');
+      const [coach, other] = [await person('coach', null, 'Kim Coach'), await person('coach')];
+      await draft(other, { bio: 'Not finished either' });
       const first = { display_name: 'Kim Coach', headline: 'Strength', specialties: ['strength'] };
       await draft(coach, { ...first, bio: 'First words', step: 'K2' });
       const was = (await call(coach, 'GET', '/coach/consultation')).json;
@@ -196,6 +200,8 @@ const SWITCHES = {
       expect((await rowOf(coach)).bio).toBe('Newer words');
       const now = (await call(coach, 'GET', '/coach/consultation')).json;
       expect(now).toEqual({ ...was, answers: { ...was.answers, bio: 'Newer words' } });
+      const theirs = (await call(other, 'GET', '/coach/consultation')).json;
+      expect(theirs.answers.bio).toBe('Not finished either');
       await draft(coach, { coaching_touch: 'close', step: 'K5' });
       expect((await finish(coach)).answers).toMatchObject({ ...first, bio: 'Newer words' });
       expect(await rowOf(coach)).toMatchObject({ bio: 'Newer words', headline: 'Strength' });
@@ -236,12 +242,12 @@ const SWITCHES = {
     });
     it.each<[string, object, string[]]>([
       ['281 characters', { bio: 'x'.repeat(281) }, [LONG]],
-      ['a number', { bio: 7 }, [LONG, TEXT]],
-      ['a body without it', {}, [LONG, TEXT]],
+      ['a number', { bio: 7 }, [TEXT, LONG]],
+      ['a body without it', {}, [TEXT, LONG]],
       [
         "another column or another coach's id",
         { bio: 'x', headline: 'y', user_id: 'z' },
-        [...['property headline should not exist', 'property user_id should not exist']],
+        ['property headline should not exist', 'property user_id should not exist'],
       ],
     ])('refuses %s and keeps the old words', async (_name, body, message) => {
       const coach = await setUp('Old words');
@@ -265,6 +271,8 @@ const SWITCHES = {
         expect([name, get[0]]).toEqual([name, token ? 403 : 401]);
         expect([get, patch]).toEqual([rule, rule]);
       }
+      const guards = (route: object) => Reflect.getMetadata(GUARDS_METADATA, route);
+      expect(guards(CoachCardController)).toEqual(guards(CoachConsultationController));
       // A coach with a seat in the head coach's team has a card of its own.
       const seat = await setUp('A coach in the team.');
       const team = { head_coach_id: head, sub_coach_id: seat };
@@ -276,8 +284,9 @@ const SWITCHES = {
     it('a coach without a profile row is told so by a code, and no row is made', async () => {
       const coach = await person('coach');
       const missing = [404, 'coach_profile_missing', 'Coach profile not found'];
-      expect(await refusal(coach, 'GET', '/coach/card')).toEqual(missing);
-      expect(await refusal(coach, 'PATCH', '/coach/card', { bio: 'Words' })).toEqual(missing);
+      const get = await refusal(coach, 'GET', '/coach/card');
+      const patch = await refusal(coach, 'PATCH', '/coach/card', { bio: 'Words' });
+      expect([get, patch]).toEqual([missing, missing]);
       expect(await prisma.coachProfile.count({ where: { user_id: coach } })).toBe(0);
     });
 
@@ -298,7 +307,7 @@ const SWITCHES = {
     const log = (quantity_multiplier: number, food_item_id = food) =>
       call(client, 'POST', '/log/food', {
         ...{ date: day, meal_type: 'dinner', food_item_id, quantity_multiplier },
-        ...{ original_quantity: quantity_multiplier * 100, original_unit: 'g' },
+        ...{ original_quantity: 1, original_unit: 'serving' },
       });
     const daily = async () => (await call(client, 'GET', `/log/daily?date=${day}`)).json;
     beforeEach(async () => {
@@ -345,7 +354,7 @@ const SWITCHES = {
         .toString()
         .split('\n');
       const foods = lines.slice(1).flatMap((l) => (l ? [JSON.parse(l).serving_size_grams] : []));
-      const small = foods.filter((grams: number) => grams < 1);
+      const small = foods.filter((grams: number | null) => grams !== null && grams < 1);
       expect([foods.length, small.length]).toEqual([7980, 28]);
       for (const grams of new Set<number>(small)) {
         expect([grams, (await log(grams / 100)).status]).toEqual([grams, 201]);
@@ -372,8 +381,7 @@ const SWITCHES = {
     });
 
     it('a day with a pinch can be kept as a meal and logged again (the app sends the entry as it is stored)', async () => {
-      const { json: pinch } = await log(0.003);
-      const item = { food_item_id: food, quantity_multiplier: pinch.quantity_multiplier };
+      const item = { food_item_id: food, quantity_multiplier: 0.003 };
       const meal = { name: 'Dinner', items: [item] };
       const saved = await call(client, 'POST', '/me/foods/saved-meals', meal);
       expect([saved.status, saved.json.items?.[0].quantity_multiplier]).toEqual([201, 0.003]);
@@ -452,8 +460,11 @@ const SWITCHES = {
       expect(await listed(id)).toMatchObject({ revoked: true, accepted_by_user_id: null });
     });
 
-    it('a shared code with places left can still be turned off, and whoever joined stays', async () => {
-      const { id, code } = await invite({ max_uses: 10 });
+    it.each([
+      ['of ten places', 10],
+      ['without a limit', null],
+    ])('a shared code %s can still be turned off, and whoever joined stays', async (_name, max) => {
+      const { id, code } = await invite({ max_uses: max });
       const client = await join(code);
       expect((await revoke(id)).status).toBe(200);
       expect(await stored(id)).toMatchObject({ revoked: true, accepted_by_user_id: client });
