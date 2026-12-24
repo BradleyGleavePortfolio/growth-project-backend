@@ -395,6 +395,24 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
     expect([(await planRow(id)).day_note, (await head(id)).index]).toEqual([kept, index + 1]);
   });
 
+  it('a workout without a version refuses the note with the 409 a name gets, and a day can still be made of it', async () => {
+    const [A, bare] = [await person(K), { coach_id: K, name: 'Bare', type: 'strength' as const }];
+    const { id } = await prisma.workoutPlan.create({ data: bare });
+    const send = (meta: object) => {
+      const batch = { base_revision_index: 0, lock_token: '0'.repeat(16), cause: 'autosave' };
+      const sent = { ...batch, ops: [{ op: 'plan_meta', meta }] };
+      return autosave.applyAutosave(id, { userId: K }, sent).catch((e: ConflictException) => {
+        expect(e).toBeInstanceOf(ConflictException);
+        return e.message;
+      });
+    };
+    const said = await send({ day_note: NOTE });
+    expect(said).toBe('Plan has no revision baseline; cannot autosave/undo');
+    expect(await send({ name: 'Other' })).toBe(said);
+    await give(id, A, '2026-10-15');
+    expect([(await planRow(id)).day_note, await daysOf(A)]).toEqual([null, [null]]);
+  });
+
   it("the client reads the day's note, and never the note of the workout itself", async () => {
     const [A, id] = [await person(K), await workout()];
     await write(id, { day_note: NOTE });
