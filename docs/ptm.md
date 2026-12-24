@@ -36,32 +36,32 @@ protective). The final `riskScore` is clamped to `[0.0, 1.0]`.
 
 ### High-risk factors (each +0.15 to +0.25)
 
-| Key | Window | Contribution | Condition |
-|---|---|---|---|
-| `checkin_miss_3plus` | 14 days | +0.20 | 3 or more `checkin_miss` signals in the window |
-| `app_open_gap_7d` | 7 days | +0.25 | No `app_open` signal in the window |
-| `coach_note_gap_10d` | 10 days | +0.15 | No `coach_note_received` signal in the window |
-| `weight_skip_14d` | 14 days | +0.15 | No `weight_logged` signal in the window |
-| `streak_dropped_recent` | 7 days | +0.20 | A `streak_dropped` signal exists in the window |
+| Key                     | Window  | Contribution | Condition                                      |
+| ----------------------- | ------- | ------------ | ---------------------------------------------- |
+| `checkin_miss_3plus`    | 14 days | +0.20        | 3 or more `checkin_miss` signals in the window |
+| `app_open_gap_7d`       | 7 days  | +0.25        | No `app_open` signal in the window             |
+| `coach_note_gap_10d`    | 10 days | +0.15        | No `coach_note_received` signal in the window  |
+| `weight_skip_14d`       | 14 days | +0.15        | No `weight_logged` signal in the window        |
+| `streak_dropped_recent` | 7 days  | +0.20        | A `streak_dropped` signal exists in the window |
 
 ### Medium-risk factors (each +0.08 to +0.12)
 
-| Key | Window | Contribution | Condition |
-|---|---|---|---|
-| `consistency_low_recent` | 30 days | +0.10 | A `consistency_low` signal exists in the window |
-| `workout_skip_10d` | 10 days | +0.10 | No `workout_logged` signal in the window |
-| `meal_skip_7d` | 7 days | +0.08 | No `meal_logged` signal in the window |
-| `finance_eod_skip_5plus` | 7 days | +0.12 | `finance_eod` count < 0.3 of expected (i.e. 5+ misses) |
+| Key                      | Window  | Contribution | Condition                                              |
+| ------------------------ | ------- | ------------ | ------------------------------------------------------ |
+| `consistency_low_recent` | 30 days | +0.10        | A `consistency_low` signal exists in the window        |
+| `workout_skip_10d`       | 10 days | +0.10        | No `workout_logged` signal in the window               |
+| `meal_skip_7d`           | 7 days  | +0.08        | No `meal_logged` signal in the window                  |
+| `finance_eod_skip_5plus` | 7 days  | +0.12        | `finance_eod` count < 0.3 of expected (i.e. 5+ misses) |
 
 ### Protective factors (each -0.10 to -0.15)
 
-| Key | Window | Contribution | Condition |
-|---|---|---|---|
-| `checkin_streak_7plus` | 7 days | -0.15 | A `checkin_streak` signal with `value >= 7` exists |
-| `finance_milestone_recent` | 14 days | -0.12 | A `finance_milestone` signal exists |
-| `coach_note_recent` | 7 days | -0.10 | A `coach_note_received` signal exists |
-| `weight_trend_aligned` | 14 days | -0.12 | Avg sign of the last 3 `weight_logged` deltas matches `UserProfile.goal_type` |
-| `workout_recent` | 3 days | -0.10 | A `workout_logged` signal exists |
+| Key                        | Window  | Contribution | Condition                                                                     |
+| -------------------------- | ------- | ------------ | ----------------------------------------------------------------------------- |
+| `checkin_streak_7plus`     | 7 days  | -0.15        | A `checkin_streak` signal with `value >= 7` exists                            |
+| `finance_milestone_recent` | 14 days | -0.12        | A `finance_milestone` signal exists                                           |
+| `coach_note_recent`        | 7 days  | -0.10        | A `coach_note_received` signal exists                                         |
+| `weight_trend_aligned`     | 14 days | -0.12        | Avg sign of the last 3 `weight_logged` deltas matches `UserProfile.goal_type` |
+| `workout_recent`           | 3 days  | -0.10        | A `workout_logged` signal exists                                              |
 
 ### `weight_trend_aligned` semantics
 
@@ -82,10 +82,10 @@ the `PtmFactor[]` from `src/ptm/ptm.types.ts`:
 
 ```ts
 interface PtmFactor {
-  key: string;          // stable id, e.g. "checkin_miss_3plus"
-  label: string;        // human-friendly, e.g. "3+ missed check-ins in last 14 days"
+  key: string; // stable id, e.g. "checkin_miss_3plus"
+  label: string; // human-friendly, e.g. "3+ missed check-ins in last 14 days"
   contribution: number; // signed contribution to riskScore, range [-0.25, +0.25]
-  observed?: number;    // optional raw observation (e.g. count, days since)
+  observed?: number; // optional raw observation (e.g. count, days since)
 }
 ```
 
@@ -138,12 +138,12 @@ weighted v2 engine has graduated.
 
 ### Endpoints
 
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/admin/clients/:id/outcome` | Label a client outcome and trigger immediate recompute. |
-| `GET` | `/admin/clients/:id/ptm` | Per-client teaching detail: latest score, history, current outcome (no notes), recent signal aggregates. |
-| `GET` | `/admin/ptm/risk-board?bucket=&cursor=&limit=` | Most-recent prediction per student, sorted by `risk_score` DESC. |
-| `GET` | `/admin/ptm/outcome-history?outcome_type=&before=&limit=` | Labelled-outcome training set, newest-first. |
+| Method | Path                                                      | Purpose                                                                                                  |
+| ------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `POST` | `/admin/clients/:id/outcome`                              | Label a client outcome and trigger immediate recompute.                                                  |
+| `GET`  | `/admin/clients/:id/ptm`                                  | Per-client teaching detail: latest score, history, current outcome (no notes), recent signal aggregates. |
+| `GET`  | `/admin/ptm/risk-board?bucket=&cursor=&limit=`            | Most-recent prediction per student, sorted by `risk_score` DESC.                                         |
+| `GET`  | `/admin/ptm/outcome-history?outcome_type=&before=&limit=` | Labelled-outcome training set, newest-first.                                                             |
 
 ### Audit trail
 
@@ -214,18 +214,18 @@ the recompute orchestrator calls `refresh()`.
 
 The orchestrator picks an engine per recompute call:
 
-| Condition | Engine | `prediction_basis` written |
-|---|---|---|
-| Total labelled outcomes < `PTM_WEIGHTED_ACTIVATION_OUTCOMES` (default 20) | Heuristic | `heuristic_v1` |
-| Total >= threshold but SUCCESS or FAILURE cohort has 0 rows | Heuristic | `heuristic_v1` |
-| Total >= threshold and both cohorts populated | Weighted | `weighted_v2` |
+| Condition                                                                 | Engine    | `prediction_basis` written |
+| ------------------------------------------------------------------------- | --------- | -------------------------- |
+| Total labelled outcomes < `PTM_WEIGHTED_ACTIVATION_OUTCOMES` (default 20) | Heuristic | `heuristic_v1`             |
+| Total >= threshold but SUCCESS or FAILURE cohort has 0 rows               | Heuristic | `heuristic_v1`             |
+| Total >= threshold and both cohorts populated                             | Weighted  | `weighted_v2`              |
 
 ### SUCCESS / FAILURE cohorts
 
-| Cohort | Outcome labels |
-|---|---|
+| Cohort  | Outcome labels                                                        |
+| ------- | --------------------------------------------------------------------- |
 | SUCCESS | `completed_90day`, `upgraded`, `referred`, `milestone_hit`, `renewed` |
-| FAILURE | `churned`, `dropped_off` |
+| FAILURE | `churned`, `dropped_off`                                              |
 
 These are intentionally narrow. New `PtmOutcomeType` values require a
 Prisma migration AND a follow-up here so the trainer does not silently
@@ -279,10 +279,10 @@ Imagine 25 labelled outcomes:
 
 The trainer computes:
 
-| Signal | `success_avg` | `failure_avg` | numerator | denominator | weight |
-|---|---|---|---|---|---|
-| `checkin_miss` | 0 | 8 | 8 | max(8 + 0, 0.1) = 8 | **+1.00** |
-| `message_received` | 12 | 1 | -11 | max(1 + 12, 0.1) = 13 | **-0.85** |
+| Signal             | `success_avg` | `failure_avg` | numerator | denominator           | weight    |
+| ------------------ | ------------- | ------------- | --------- | --------------------- | --------- |
+| `checkin_miss`     | 0             | 8             | 8         | max(8 + 0, 0.1) = 8   | **+1.00** |
+| `message_received` | 12            | 1             | -11       | max(1 + 12, 0.1) = 13 | **-0.85** |
 
 A user whose last-30-day counts are
 `{checkin_miss: 8, message_received: 1}` scores:
@@ -300,10 +300,10 @@ operator sees a `+1.00` row for `checkin_miss` front-and-center.
 
 ### How to interpret a `weighted_v2` prediction vs `heuristic_v1`
 
-| Engine | Reasoning | When to trust it more |
-|---|---|---|
-| `heuristic_v1` | Hand-tuned weights from the brief. No prior data needed. Risk and success are independent axes (a client can be both high-risk and high-success). | First weeks of a coach's deployment, before they have labelled 20 outcomes. |
-| `weighted_v2` | Frequency analysis of the actual SUCCESS / FAILURE cohorts. Risk and success are linked (`successScore = 1 - riskScore`) because the weight encodes both signs. | Once the coach has labelled at least 20 outcomes with non-trivial cohort balance. |
+| Engine         | Reasoning                                                                                                                                                       | When to trust it more                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `heuristic_v1` | Hand-tuned weights from the brief. No prior data needed. Risk and success are independent axes (a client can be both high-risk and high-success).               | First weeks of a coach's deployment, before they have labelled 20 outcomes.       |
+| `weighted_v2`  | Frequency analysis of the actual SUCCESS / FAILURE cohorts. Risk and success are linked (`successScore = 1 - riskScore`) because the weight encodes both signs. | Once the coach has labelled at least 20 outcomes with non-trivial cohort balance. |
 
 When the basis flips from `heuristic_v1` to `weighted_v2`, expect the
 score to move — sometimes substantially — because the engines weight
@@ -350,12 +350,12 @@ header line with no rows in that case — the file is still valid CSV.
 
 ### Failure modes
 
-| Symptom | Cause | What to do |
-|---|---|---|
-| Report carries `reason: 'below_activation_threshold'` | Fewer than `PTM_WEIGHTED_ACTIVATION_OUTCOMES` labelled outcomes | Label more outcomes via the 1C label endpoint, or lower the threshold via env if you accept the reduced confidence. |
-| Report carries `reason: 'empty_cohort'` | All labelled outcomes are SUCCESS-only or FAILURE-only | Wait for the missing cohort to accumulate, or relabel an outcome. |
-| `skipped_no_snapshot > 0` | Some outcomes were labelled before Phase 1C shipped | Expected for older labels — the trainer cannot reconstruct a frozen snapshot, so those rows are silently skipped. The remaining rows still produce valid weights. |
-| A weight's sign surprises the operator | Cohort imbalance or a thin cohort | Read `success_avg` / `failure_avg` / `training_count` on that row. A `training_count` under ~5 should be treated as noise. |
+| Symptom                                               | Cause                                                           | What to do                                                                                                                                                        |
+| ----------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Report carries `reason: 'below_activation_threshold'` | Fewer than `PTM_WEIGHTED_ACTIVATION_OUTCOMES` labelled outcomes | Label more outcomes via the 1C label endpoint, or lower the threshold via env if you accept the reduced confidence.                                               |
+| Report carries `reason: 'empty_cohort'`               | All labelled outcomes are SUCCESS-only or FAILURE-only          | Wait for the missing cohort to accumulate, or relabel an outcome.                                                                                                 |
+| `skipped_no_snapshot > 0`                             | Some outcomes were labelled before Phase 1C shipped             | Expected for older labels — the trainer cannot reconstruct a frozen snapshot, so those rows are silently skipped. The remaining rows still produce valid weights. |
+| A weight's sign surprises the operator                | Cohort imbalance or a thin cohort                               | Read `success_avg` / `failure_avg` / `training_count` on that row. A `training_count` under ~5 should be treated as noise.                                        |
 
 ## Mobile surface (Phase 1E)
 

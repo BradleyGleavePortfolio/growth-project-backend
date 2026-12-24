@@ -28,10 +28,7 @@ interface UserProfileRow {
   goal_type: 'fat_loss' | 'muscle_gain' | 'maintenance' | 'performance' | null;
 }
 
-function buildPrisma(
-  signals: ClientSignalRow[],
-  profiles: UserProfileRow[] = [],
-) {
+function buildPrisma(signals: ClientSignalRow[], profiles: UserProfileRow[] = []) {
   const matchSince = (recordedAt: Date, gte: Date | undefined): boolean => {
     if (!gte) return true;
     return recordedAt >= gte;
@@ -59,18 +56,14 @@ function buildPrisma(
     findFirst: jest.fn(async ({ where, orderBy }: any) => {
       let rows = filterSignals(where);
       if (orderBy?.recorded_at === 'desc') {
-        rows = [...rows].sort(
-          (a, b) => b.recorded_at.getTime() - a.recorded_at.getTime(),
-        );
+        rows = [...rows].sort((a, b) => b.recorded_at.getTime() - a.recorded_at.getTime());
       }
       return rows[0] ?? null;
     }),
     findMany: jest.fn(async ({ where, orderBy, take }: any) => {
       let rows = filterSignals(where);
       if (orderBy?.recorded_at === 'desc') {
-        rows = [...rows].sort(
-          (a, b) => b.recorded_at.getTime() - a.recorded_at.getTime(),
-        );
+        rows = [...rows].sort((a, b) => b.recorded_at.getTime() - a.recorded_at.getTime());
       }
       return typeof take === 'number' ? rows.slice(0, take) : rows;
     }),
@@ -232,8 +225,6 @@ describe('PtmHeuristicService', () => {
     const prisma: any = buildPrisma(signals, []);
     const svc = new PtmHeuristicService(prisma);
     const result = await svc.score(userId);
-    expect(
-      result.factors.find((f) => f.key === 'weight_trend_aligned'),
-    ).toBeUndefined();
+    expect(result.factors.find((f) => f.key === 'weight_trend_aligned')).toBeUndefined();
   });
 });
