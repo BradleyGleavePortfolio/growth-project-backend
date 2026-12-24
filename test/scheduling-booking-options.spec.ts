@@ -666,7 +666,8 @@ describe('moved fields (moved_from_start_at, moved_by_role, last_moved_at)', () 
   it('older app builds ignore them: the view only adds three keys and keeps every other', async () => {
     const { svc, db } = harness();
     confirmed(db, 's1');
-    const NEW_KEYS = ['last_moved_at', 'moved_by_role', 'moved_from_start_at'];
+    // `repeats` came later (SESSIONS-ROW-BE), added the same way.
+    const NEW_KEYS = ['last_moved_at', 'moved_by_role', 'moved_from_start_at', 'repeats'];
     const before = await svc.getSession(CLIENT, 's1');
     expect(before).toMatchObject(UNMOVED);
     // The keys the session view had before C4MOVED, unchanged.

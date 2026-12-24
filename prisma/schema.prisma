@@ -4145,6 +4145,9 @@ model CoachingSession {
   moved_from_start_at      DateTime?
   moved_by_role            SessionMovedBy?
   last_moved_at            DateTime?
+  // SESSIONS-ROW-BE: sessions that repeat are real rows, one per date, that all carry
+  // the id of the first here. Null: this session stands alone. See docs/session-scheduling.md.
+  series_id                String?
   created_at               DateTime         @default(now())
   updated_at               DateTime         @default(now()) @updatedAt
 
