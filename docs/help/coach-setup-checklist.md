@@ -21,4 +21,4 @@ do not require a coach subscription; client package payments are separate.
 6. Set **Settings → Availability** and **Appointment Types**; use **Time Off** and **Booking Inbox**.
 
 After installing, clients should reopen the invite or enter its code.
-Confirm the client appears in **Clients**. Free packages work without Stripe.
+Confirm the client appears in **Clients**. Finish Get paid setup before you share a package, a free one too.
