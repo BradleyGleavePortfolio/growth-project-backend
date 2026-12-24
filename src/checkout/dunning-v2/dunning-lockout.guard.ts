@@ -66,10 +66,6 @@ import { VoicePolicyService } from '../../roman/voice/voice-policy.service';
  *     exact METHOD + PATH pairs like the AI consent operations: voice upload
  *     (paid), coach-review, the coach-side routes and every other method or
  *     descendant stay locked.
- *   - Block the coach (JOIN-LINK-FREE-BE, Apple's rule on blocking: whoever can
- *     write must be able to block): exactly POST and DELETE /users/:id/block,
- *     GET /users/blocks (the caller's own list) and GET /v1/clients/me/coach
- *     (the client's own coach: id, name, picture), each matched exactly.
  *   - Basic functions (owner 10-08 23:5x: "No reason to ever lock a client
  *     from basic functions"): every route marked @OpenToCoachlessClient() (the
  *     client's own food, workout and fasting logging, targets, plans,
@@ -160,7 +156,7 @@ const ACCOUNT_RIGHTS_PREFIXES: readonly string[] = [
  * locked client's thread with their own coach. ClientMessagingController
  * resolves the thread from the client's assigned coach (no path param), so
  * these exact METHOD + normalized PATH pairs open that one thread, plus the
- * safety report and the block (JOIN-LINK-FREE-BE), and nothing else: `POST messages/voice-upload` (paid),
+ * safety report, and nothing else: `POST messages/voice-upload` (paid),
  * `GET messages/coach-review`, `coach/clients/:id/messages`, any future
  * `messages/*` surface and every other method or descendant stay locked.
  */
@@ -170,16 +166,7 @@ const COACH_THREAD_OPERATIONS: ReadonlyArray<readonly [method: string, path: str
   ['POST', 'messages/read'], // ClientMessagingController.markRead
   ['GET', 'messages/unread-count'], // ClientMessagingController.unreadCount
   ['POST', 'messages/report'], // MessagesSafetyController — report a message
-  ['GET', 'users/blocks'], // MessagesSafetyController.listBlocks — the caller's own list
-  ['GET', 'clients/me/coach'], // ClientPackagesController.coachProfile — the client's own coach
 ] as const;
-
-/**
- * JOIN-LINK-FREE-BE: `users/:id/block` (MessagesSafetyController), POST to block and DELETE to
- * unblock. The whole normalized path: three segments, the middle one exactly one uuid, so
- * `users/me/block`, an encoded slash, one more segment or a trailing slash stay locked.
- */
-const BLOCK_ONE_USER = /^users\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/block$/;
 
 /**
  * The locked client's own phone (C-PF-2, PF-3-BE): registering this phone's
@@ -188,7 +175,7 @@ const BLOCK_ONE_USER = /^users\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/block
  * FIXAGE2 R5). Without it a locked client's phone keeps no token, so the
  * payment reminders that tell them how to unlock never reach it, and sign-out
  * leaves the token on the account. Exact METHOD + normalized PATH; every other
- * `users/*` route but the block (above) stays locked. Sign-out itself is under `auth` (above).
+ * `users/*` route stays locked. Sign-out itself is under `auth` (above).
  *
  * FR-1192 (F2, LS-1192 B2): and this phone's time zone (`PUT
  * notifications/timezone`): it writes only the signed-in user's own zone, and
@@ -255,8 +242,7 @@ export class DunningLockoutGuard implements CanActivate {
     if (isPrivacyOperationWhileLocked(req.method, path)) return true;
     if (isCoachThreadOperationWhileLocked(req.method, path)) return true;
     if (isBasicFunctionWhileLocked(this.isMarkedOpen(context), path)) return true;
-    if (isAgeConfirmationWhileLocked(req.method, path, (req as { body?: unknown }).body))
-      return true;
+    if (isAgeConfirmationWhileLocked(req.method, path, (req as { body?: unknown }).body)) return true;
     if (isOwnDeviceOperationWhileLocked(req.method, path)) return true;
 
     const userId = req.user?.id;
@@ -298,9 +284,7 @@ export class DunningLockoutGuard implements CanActivate {
     if (typeof context.getHandler === 'function') targets.push(context.getHandler());
     if (typeof context.getClass === 'function') targets.push(context.getClass());
     if (targets.length === 0) return false;
-    return (
-      this.reflector.getAllAndOverride<boolean>(OPEN_TO_COACHLESS_CLIENT_KEY, targets) === true
-    );
+    return this.reflector.getAllAndOverride<boolean>(OPEN_TO_COACHLESS_CLIENT_KEY, targets) === true;
   }
 
   /**
@@ -365,15 +349,13 @@ export function isPrivacyOperationWhileLocked(method: string | undefined, path: 
 
 /**
  * True only for the exact coach-thread operations in COACH_THREAD_OPERATIONS
- * (B-353-10), matched like the privacy operations, and for blocking or
- * unblocking one user (BLOCK_ONE_USER).
+ * (B-353-10), matched like the privacy operations.
  */
 export function isCoachThreadOperationWhileLocked(
   method: string | undefined,
   path: string,
 ): boolean {
-  if (matchesOperation(COACH_THREAD_OPERATIONS, method, path)) return true;
-  return BLOCK_ONE_USER.test(path) && ['POST', 'DELETE'].includes((method ?? '').toUpperCase());
+  return matchesOperation(COACH_THREAD_OPERATIONS, method, path);
 }
 
 /**
@@ -382,11 +364,7 @@ export function isCoachThreadOperationWhileLocked(
  * client the age gate refuses can make that one save, then meets this lock
  * as usual, with its payment recovery. Any other profile write stays locked.
  */
-export function isAgeConfirmationWhileLocked(
-  method: string | undefined,
-  path: string,
-  body: unknown,
-): boolean {
+export function isAgeConfirmationWhileLocked(method: string | undefined, path: string, body: unknown): boolean {
   if (!matchesOperation([['PUT', 'profile']], method, path)) return false;
   const keys = body && typeof body === 'object' ? Object.keys(body) : [];
   return keys.length === 1 && keys[0] === 'date_of_birth';
