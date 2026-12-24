@@ -52,11 +52,7 @@ export class CoachMealTemplatesController {
   }
 
   @Patch('coach/meal-templates/:id')
-  update(
-    @Req() req: AuthedRequest,
-    @Param('id') id: string,
-    @Body() dto: UpdateMealTemplateDto,
-  ) {
+  update(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: UpdateMealTemplateDto) {
     return this.meals.updateTemplate(req.user.id, id, dto);
   }
 
@@ -89,11 +85,7 @@ export class CoachDailyMealPlansController {
   }
 
   @Patch('coach/daily-meal-plans/:id')
-  update(
-    @Req() req: AuthedRequest,
-    @Param('id') id: string,
-    @Body() dto: UpdateDailyMealPlanDto,
-  ) {
+  update(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: UpdateDailyMealPlanDto) {
     return this.meals.updatePlan(req.user.id, id, dto);
   }
 
@@ -105,11 +97,7 @@ export class CoachDailyMealPlansController {
   @Post('coach/daily-meal-plans/:id/assignments')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   @HttpCode(HttpStatus.CREATED)
-  assign(
-    @Req() req: AuthedRequest,
-    @Param('id') id: string,
-    @Body() dto: AssignDailyPlanDto,
-  ) {
+  assign(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: AssignDailyPlanDto) {
     return this.meals.assignPlan(req.user.id, id, dto);
   }
 

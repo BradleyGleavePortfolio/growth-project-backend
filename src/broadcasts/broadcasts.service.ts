@@ -139,9 +139,7 @@ export class BroadcastsService {
     const timezone = input.timezone;
     const segment = parseSegment(input.segment);
     const card =
-      input.card == null
-        ? null
-        : await this.cards.resolve(scope, parseCardSpec(input.card));
+      input.card == null ? null : await this.cards.resolve(scope, parseCardSpec(input.card));
     let sendAt: Date | null = null;
     if (input.send_at != null) {
       if (typeof input.send_at !== 'string' || Number.isNaN(Date.parse(input.send_at))) {
@@ -415,7 +413,10 @@ export class BroadcastsService {
     const stats = await this.statsFor(page.map((r) => r.id));
     const away = await this.movedAway(scope, page);
     return {
-      items: page.map((r) => ({ ...this.present(r, away), stats: stats.get(r.id) ?? emptyStats() })),
+      items: page.map((r) => ({
+        ...this.present(r, away),
+        stats: stats.get(r.id) ?? emptyStats(),
+      })),
       next_cursor: rows.length > limit ? page[page.length - 1].created_at.toISOString() : null,
     };
   }
