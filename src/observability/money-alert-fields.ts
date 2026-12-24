@@ -20,7 +20,6 @@ const ID_KEYS: ReadonlySet<string> = new Set([
   'charge_refund_id',
   'charge_dispute_id',
   'connect_transfer_id',
-  'web_checkout_id',
 ]);
 
 /** refundTransferSweepErrorClass (refund-transfer-reversal.scheduler.ts). */
