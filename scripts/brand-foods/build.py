@@ -335,7 +335,7 @@ def off_portion(r):
         return none(NOT_IN_UNITS)
     amount = lambda m: float(m[2].replace(',', '.')) * AMOUNTS[m[3][0].lower()][1]
     unit, one = AMOUNTS[stated[3][0].lower()]
-    size, luck, kcal, divided, as_typed = amount(stated), 1, None, 0, 0
+    size, luck, kcal, readings = amount(stated), 1, None, [0]
     pack = number(r['product_quantity'])
     if pack and size > pack * OVER:
         return none(OVER_PACK)
@@ -354,9 +354,9 @@ def off_portion(r):
             return none(NOT_SHOWN)
         luck *= min(1, 2 * near / step) if label else 1  # a zero fits every amount
         kcal = label if kcal is None else kcal
-        divided += energy * eaten
-        as_typed += energy * (typed if 2 * near >= SHOWS_LITTLE * step else eaten)
-    if luck >= BY_LUCK or kcal >= MANY_KCAL or abs(as_typed - kcal) < abs(divided - kcal):
+        little = not digits or 2 * near >= SHOWS_LITTLE * step
+        readings = [k + energy * g for g in ([eaten, typed] if little else [eaten]) for k in readings]
+    if luck >= BY_LUCK or kcal >= MANY_KCAL or min(abs(k - kcal) for k in readings) < abs(readings[0] - kcal):
         return none(MANY if kcal >= MANY_KCAL else NOT_SHOWN)
     # The words without the amount, which label_serving or the last line writes: "1 bottle (414 ml)", "1 bar (60 g)".
     # The bracket that holds the amount goes whole, so that "(1.41 oz / 40 g)" leaves no scraps.
