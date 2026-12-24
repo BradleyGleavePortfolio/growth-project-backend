@@ -165,6 +165,29 @@ suites.forEach((suite, i) => {
   results.push({ suite, template, verdict, outcome, n, secs: Math.round((Date.now() - started) / 1000) });
   psql(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
 });
+
+{
+  const { writeFileSync } = await import('fs');
+  const muts = JSON.parse(readFileSync('scripts/ci/mutations.json', 'utf8'));
+  psql('DROP DATABASE IF EXISTS rls_mut WITH (FORCE)', 'CREATE DATABASE rls_mut TEMPLATE rls_replay');
+  const url = new URL(ADMIN_URL); url.pathname = '/rls_mut'; url.search = 'connection_limit=1';
+  let i = 0;
+  for (const m of muts) {
+    i += 1;
+    const was = readFileSync(m.file, 'utf8');
+    writeFileSync(m.file, was.replace(m.from, () => m.to));
+    const spec = m.file.includes('dunning') ? 'test/dunning-v2-lockout-coach-thread.spec.ts' : 'test/rls/chat-photos-rls.spec.ts';
+    const report = join(OUT_DIR, 'mut.json');
+    writeFileSync(report, '{}');
+    spawnSync('npx', ['jest', '--config', spec === 'test/rls/chat-photos-rls.spec.ts' || spec.includes('/rls/') ? 'jest.rls.config.js' : 'jest.config.js', spec, '--runInBand', '--silent', '--testTimeout=15000', '--json', `--outputFile=${report}`], {
+      stdio: 'ignore', env: { ...childEnv, CI: 'true', TEST_DATABASE_URL: url.toString(), NODE_OPTIONS: '--max-old-space-size=4096' } });
+    writeFileSync(m.file, was);
+    let r = {}; try { r = JSON.parse(readFileSync(report, 'utf8')); } catch { /* none */ }
+    const red = (r.testResults || []).flatMap((t) => t.assertionResults.filter((a) => a.status === 'failed').map((a) => a.title));
+    const state = !r.numTotalTests ? 'BROKEN' : red.length ? 'RED' : 'SURVIVED';
+    console.log(`MUT ${i} ${state} ${red.length} | ${m.file.split('/').pop()} | ${JSON.stringify(m.from).slice(0, 90)} -> ${JSON.stringify(m.to).slice(0, 60)} | ${(red[0] || (r.testResults || [{}])[0]?.message || '').slice(0, 110).replace(/\n/g, ' ')}`);
+  }
+}
 if (!only.length) {
   for (const path of lists.keys()) if (!all.includes(path)) results.push({ suite: path, template: '-', verdict: 'STALE', outcome: 'file not found', n: null, secs: 0 });
 }

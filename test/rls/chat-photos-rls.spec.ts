@@ -279,23 +279,25 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     const prisma = cast<{ $transaction: Transaction }>(db);
     const real = prisma.$transaction.bind(db);
     const closed = Object.assign(new Error('connection closed'), { code: 'P2028' });
+    let limits = {};
     const ending: Transaction = async (run, options) => {
+      limits = options;
       if (status === 201) await real(run, options);
       else await real(async (tx) => run(tx).then(() => Promise.reject(closed)), options);
       throw closed;
     };
     jest.spyOn(prisma, '$transaction').mockImplementationOnce(ending);
     expect((await save(client, photos)).status).toBe(status);
+    expect(limits).toEqual({ timeout: 15_000 });
     const good = status === 201;
     expect([(await messages(id)).length, copies(photos)]).toEqual([good ? 1 : 0, [good]]);
   });
 
-  const copyOf = (owner: string) => ({
-    key: sentImageKey(mintImageKey(owner, randomUUID())),
-    width: 1,
-    height: 1,
-    size_bytes: 1,
-  });
+  const copyOf = (owner: string) => {
+    const key = sentImageKey(mintImageKey(owner, randomUUID()));
+    put(key, JPEG);
+    return { key, width: 1, height: 1, size_bytes: 1 };
+  };
   const rowOf = (sender_id: string | null, snapshot: unknown, card_type = 'photo') => {
     const card = { card_type, snapshot: cast<Prisma.JsonObject>(snapshot) };
     return { id: randomUUID(), sender_id, card };
@@ -314,7 +316,14 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
       );
     const wanted = rows.flatMap((r) => photosOfCard(r.card, r.sender_id).map((p) => linkTo(p.key)));
     expect([await urlsOf(), storage.calls.length]).toEqual([wanted, 1]);
-    // Storage does not sign: each photo keeps its place, without a link.
+    // Storage does not sign one or all: each photo keeps its place, without a link.
+    const [gone] = photosOfCard(rows[0].card, H);
+    files.delete(gone.key);
+    expect(await urlsOf()).toEqual([null, ...wanted.slice(1)]);
+    const signed = new CommunityImageStore(cast(supabase)).createSignedDownloads([
+      { key: gone.key, ownerId: H },
+    ]);
+    expect(await signed).toEqual(new Map());
     storage.down = /^sign-all/;
     expect(await urlsOf()).toEqual(wanted.map(() => null));
     jest.spyOn(bucket, 'createSignedUrls').mockRejectedValueOnce(new Error('broke off'));
