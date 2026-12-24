@@ -661,13 +661,10 @@ interface Away {
  */
 function withoutMovedAway(segment: Prisma.JsonValue, away: Away): Prisma.JsonValue {
   if (away.excluded.size + away.picked.size === 0) return segment;
-  // `this` is what holds the key: the segment, or one of its rules.
-  const leaveOut = function (this: Prisma.JsonObject, key: string, v: Prisma.JsonValue) {
-    if (!Array.isArray(v)) return v;
-    if (key === 'exclude_client_ids') return v.filter((id) => !away.excluded.has(String(id)));
-    return this.field === 'client' ? v.filter((id) => !away.picked.has(String(id))) : v;
-  };
-  return JSON.parse(JSON.stringify(segment), leaveOut);
+  return JSON.parse(JSON.stringify(segment), (key, v: Prisma.JsonValue) => {
+    const left = key === 'exclude_client_ids' ? away.excluded : away.picked;
+    return Array.isArray(v) ? v.filter((x) => typeof x !== 'string' || !left.has(x)) : v;
+  });
 }
 
 function emptyStats(): DeliveryStats {

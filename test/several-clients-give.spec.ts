@@ -219,8 +219,12 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     expect(w.given.map((g) => g.client_id)).toEqual([MAYA]); // served before, and keeps it
     expect(w.writes).toEqual(writes);
     expect(await w.news()).toEqual(told(MAYA));
-    expect(JSON.stringify(lines)).toContain(BEN);
-    expect(JSON.stringify(lines)).not.toContain(PLAN_NAME);
+    // The whole of each line: two ids, the reference and the class of the error.
+    const line = (id: string) =>
+      `^giveToSeveral: plan=${PLAN} client=${id} reference=[0-9a-f-]{36}`;
+    const why = ' failed: error=NotFoundException status=404$';
+    const both = [BEN, ANA].map((id) => [expect.stringMatching(line(id) + why)]);
+    expect(lines).toEqual(both);
   });
 
   it('ALREADY-UNTIL-BE 5: the route for one keeps its answer: no days, no limit on a wait, its own word on an archived plan', async () => {
