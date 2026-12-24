@@ -8,12 +8,12 @@
   },
   "floors": {
     "brand": 8,
-    "store": 5,
+    "store": 6,
     "chain": 2,
     "misspelled": 3
   },
   "floors_with_list": {
-    "brand": 9,
+    "brand": 10,
     "store": 5,
     "chain": 2,
     "misspelled": 3
