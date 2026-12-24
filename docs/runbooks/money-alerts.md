@@ -37,8 +37,10 @@ person does all the steps, and nobody else refunds.
 - `paid_twice_id`: the payment to give back.
 - `paid_twice_kind`: `purchase` is a sale in the app or on Stripe's checkout page, `web_checkout` is the web pay page.
 
-**Is there also an alert `WEB_PAID_NO_ACCOUNT` with the id of `paid_twice_id`?** Go by the next part, "A client paid on
-the web and has no account", and not by this one. One refund settles both alerts.
+**Is there also an alert `WEB_PAID_NO_ACCOUNT` for one of these two payments?** Its `web_checkout_id` stands under
+**Metadata** on that payment, as `guest_checkout_id`. Then go by the next part, "A client paid on the web and has no
+account", and not by this one. One refund settles both alerts. Did that refund already settle another alert like this
+one? Then go by this part.
 
 1. Open both payments in the Stripe Dashboard, as above. **Stop if either of the two is already refunded in full, has a
    refund in progress, or has a dispute.** A second one back ends access.
@@ -100,13 +102,15 @@ before a step says so.
 1. **Find the payment** with `web_checkout_id`, as above. It has the buyer's name, email and phone. For a plan, the
    search may find only the subscription and no customer. Then the buyer was a client of TGP before: the account is
    there, and only this plan is missing. The steps stay the same. Now take the line that fits:
-   - **Refunded in full, or a dispute that was lost or accepted:** the buyer has the money. Nothing is left to do.
+   - **Refunded in full, or a dispute that was lost or accepted:** the buyer has the money. For a plan, cancel its
+     subscription in Stripe too, at once and with no refund, if it still runs. Then nothing is left to do.
    - **A refund in progress:** press nothing. Look again every day until it has arrived or failed.
-   - **A refund that failed:** refund the payment again, in full. The server makes no account from this payment any
-     more. Look again every day until the money has arrived.
+   - **A refund that failed or was canceled:** the first time, refund the payment again, in full. The second time, write
+     to the buyer, and ask Stripe's support for another way to pay it back. The server makes no account from this payment
+     any more. Look again every day until the money has arrived.
    - **A dispute or an inquiry that is still open:** refund nothing here. Go by
      [answer-a-dispute.md](answer-a-dispute.md). This payment may never have become a plan: section 3 there says what
-     to do then.
+     to do then. When the bank has decided, start again at step 1 here.
    - **None of these:** go to step 2.
 2. **Did the buyer pay twice?** Paste the buyer's email into the search. Look for another payment for the same package,
    from the day before this one or later. The id of the package stands under **Metadata**, on the subscription for a
@@ -116,7 +120,9 @@ before a step says so.
      stands under **Metadata**, as `guest_checkout_id` or `tgp_guest_checkout_id`. Compare it with the `web_checkout_id`
      of the other `WEB_PAID_NO_ACCOUNT` alerts. Then go to step 3.
 3. **Ask for the status of the row.** Send `web_checkout_id` to engineering and ask: "What is the status of this row?"
-   Do both payments have an alert? Send both ids. The answer is one word for each id. Do what stands beside it:
+   Do both payments have an alert? Send both ids. No answer by the end of the day? Refund nothing without it. Write to
+   the buyer that it takes a day longer, and ask again in the morning. The answer is one word for each id. Do what
+   stands beside it:
    - `converted`: the server made the account from this payment after all. The buyer has the package and the mail.
      Refund it only if the buyer paid twice. Go to step 4.
    - `conversion_failed_terminal`: the server has stopped. The buyer has nothing for this payment yet. Go to step 4.
@@ -129,20 +135,24 @@ before a step says so.
    - **No such row:** the id is not right. Copy it again from the alert, and ask again.
 4. **Paid twice: give one back first,** as under "Give the money back" below. Paid once? Go to step 5.
    - **Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The
-     other one gives the buyer the package. If it cannot, an alert of its own comes. "A client paid twice" can name this
-     same payment as its `paid_twice_id`: one refund settles both alerts.
+     other one gives the buyer the package. If it cannot, an alert of its own comes. Does the buyer have another coach?
+     Then only the coach who sold it is told, "Refund needed": refund that one too. "A client paid twice" can name either
+     of the two: one refund settles both alerts.
    - **Both have an alert:** keep one, and give the other one back. Keep the one that says `converted`. Does neither say
-     so, or do both? Keep the older one. Then do step 5 for the one you keep, and for that one alone.
+     so, or do both? Keep the older one, but never one that says `refunded` or `disputed`. Then do step 5 for the one you
+     keep, and for that one alone.
 5. **Paid once, or the payment you keep.** Take the first line that fits, and only that one:
-   - **It says `converted`:** done. Do not refund it. Was the buyer new? The mail can speak of an existing account and
-     name no password. Then write to the buyer: open the app and tap **Forgot password?**
+   - **It says `converted`:** done. Do not refund it. The mail can speak of an existing account and name no password.
+     Write to the buyer: without a password, open the app and tap **Forgot password?**
    - **The cause is gone: give the account.** For `login_service`, look at
-     [Supabase's status page](https://status.supabase.com). For the others, ask engineering.
-   - **The cause is still there at the end of the day: give the money back.** Do step 3 once more before you press.
+     [Supabase's status page](https://status.supabase.com). For the others, ask engineering. First do step 2 once more:
+     the buyer can have paid again while you waited.
+   - **The cause is still there:** look again every hour. At the end of the day, do step 3 once more. The same answer?
+     Give the money back.
 
-**Give the account.** Send `web_checkout_id` to engineering and ask for five more tries. The server makes the account,
-or adds the purchase to the one that is there, and sends the welcome mail. The buyer pays nothing now. Refund nothing
-until engineering tells you the new status, about ten minutes later:
+**Give the account.** Send the `web_checkout_id` of the payment you keep to engineering and ask for five more tries. The
+server makes the account, or adds the purchase to the one that is there, and sends the welcome mail. The buyer pays
+nothing now. Refund nothing until engineering tells you the new status, about ten minutes later:
 
 - `converted`: done, as in step 5.
 - `conversion_failed_terminal`: the five new tries failed as well. Give the money back.
