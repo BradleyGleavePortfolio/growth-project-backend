@@ -40,11 +40,11 @@ const checkOn = (day: number) => new Date(Date.UTC(2026, 11, day, 11));
 
 function world(
   sale: object | null,
-  more: { log?: object[]; lostBefore?: boolean; closed?: Date | null } = {},
+  more: { log?: object[]; lostBefore?: boolean; closed?: Date | null; written?: Date } = {},
 ) {
   const dispute = {
     ...{ id: 'row-1', stripe_charge_id: 'ch_1', amount_cents: 10_000, currency: 'usd' },
-    ...{ purchase_id: 'sale-1', updated_at: WIN },
+    ...{ purchase_id: 'sale-1', updated_at: more.written ?? WIN },
     closed_at: more.closed === undefined ? WIN : more.closed,
     ledger_reversed: more.lostBefore ?? false,
     purchase: {
@@ -184,8 +184,8 @@ describe('the email to the owner, case by case', () => {
     },
   );
 
-  it.each<[string, { closed?: Date | null; lostBefore?: boolean }]>([
-    ['the closing said won', {}],
+  it.each<[string, { closed?: Date | null; lostBefore?: boolean; written?: Date }]>([
+    ['the closing said won, and a later notice wrote the row again', { written: checkOn(4) }],
     ['an update said won, and no closing came', { closed: null }],
     ['it was lost first, so it closed long before', { closed: checkOn(-20), lostBefore: true }],
   ])(
