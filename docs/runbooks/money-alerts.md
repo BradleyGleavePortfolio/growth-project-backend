@@ -37,7 +37,7 @@ person does all the steps, and nobody else refunds.
 - `paid_twice_id`: the payment to give back.
 - `paid_twice_kind`: `purchase` is a sale in the app or on Stripe's checkout page, `web_checkout` is the web pay page.
 
-**Is there also an alert `WEB_PAID_NO_ACCOUNT` with the id of `paid_twice_id`?** Go by the next part, "A client paid on
+**Is there also another alert with the id of `paid_twice_id`?** Go by the next part, "A client paid on
 the web and has no account", and not by this one. One refund settles both alerts.
 
 1. Open both payments in the Stripe Dashboard, as above. **Stop if either of the two is already refunded in full, has a
@@ -98,7 +98,7 @@ neither. One person does all the steps.
    refunded in full, has a refund in progress, or has a dispute.**
    - **Refunded in full:** nothing is left to do.
    - **A refund in progress:** press nothing more, and look again until it has arrived. If it failed, it does not count.
-   - **A dispute or an inquiry:** take neither of the two ways below. Go by
+   - **A dispute or an inquiry:** ask. Go by
      [Find the coach and the client](answer-a-dispute.md#3-find-the-coach-and-the-client), under "The payment never
      became a plan".
 2. **Is there an account already?** Yes, if it is a plan and the search finds only its subscription, no customer. That
@@ -123,8 +123,8 @@ neither. One person does all the steps.
 **Five more tries, for engineering.** This has no screen. Run it on the database of the live server:
 
 ```sql
-UPDATE "GuestCheckout" SET status = 'conversion_failed_retryable', retry_count = 0
-WHERE id = '<web_checkout_id>' AND status = 'conversion_failed_terminal' AND created_user_id IS NULL;
+UPDATE "GuestCheckout" SET status = 'conversion_failed_retryable'
+WHERE id = '<web_checkout_id>' AND status = 'conversion_failed_terminal';
 ```
 
 One row changed: the server tries again within two minutes. No row changed: it was refunded, disputed or finished in the
