@@ -79,8 +79,8 @@ const WAYS: Array<[string, Key, Key]> = [
       d.setUTCHours(10, minutes, 0, 0);
       return d.toISOString();
     };
-    const ask = (k: Key, days: number) =>
-      svc
+    const ask = (k: Key, days: number, on = svc) =>
+      on
         .requestSession(actor(k), {
           coach_id: id.KIM,
           session_type_id: kind,
@@ -190,6 +190,17 @@ const WAYS: Array<[string, Key, Key]> = [
       },
       40_000,
     );
+
+    it('the check runs on the connection that holds the calendar and needs no second one', async () => {
+      const one = new PrismaService({ datasources: { db: { url: DB_URL } } });
+      try {
+        await block('KIM', 'BEN');
+        expect(await ask('BEN', 8, serviceOn(one))).toBe('SLOT_UNAVAILABLE');
+        expect(await ask('ANA', 8, serviceOn(one))).toBe('requested');
+      } finally {
+        await one.$disconnect();
+      }
+    }, 40_000);
 
     it.each(WAYS)(
       '%s: the role of the server reads the row, whoever set it',
