@@ -435,7 +435,7 @@ export class CoachCodeToolsService {
         nextRow?.package_id,
       ]);
       const now = Date.now();
-      const [code, prev] = await this.withShare(scope, [
+      const [code, prev] = await Promise.all([
         nextRow
           ? this.rowView(nextRow, usage, packages, now)
           : this.coachLinkView(profile, usage, packages),

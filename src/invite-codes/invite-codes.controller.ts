@@ -147,7 +147,8 @@ export class InviteCodesController {
   @HttpCode(HttpStatus.OK)
   async regenerateMyInviteLink(@Request() req: AuthedRequest) {
     const profile = await this.inviteCodes.regenerateDefaultForCoach(req.user.id);
-    return this.linkAnswer(profile);
+    const { share_needs_get_paid: _gone, ...rest } = await this.linkAnswer(profile);
+    return rest;
   }
 
   /** The link, and whether Get paid must be finished before it is shared (share-readiness.ts). */
