@@ -2778,6 +2778,7 @@ ${lines}</body></html>`,
           ...(closeTrial ? { expires_at: new Date() } : {}),
         },
       });
+      await reportPaidNoAccount({ prisma: this.prisma, logger: this.logger }, checkoutId, lastError);
       if (terminal) {
         this.logger.error(
           `GuestCheckout ${checkoutId} reached conversion_failed_terminal after ${nextCount} retries (last_error=${lastError.slice(0, 64)})`,
