@@ -23,6 +23,8 @@ import { PrismaService } from '../src/prisma.service';
 import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
 
 const VERIFIED = 'The Growth Project <noreply@growthprojectapp.com>';
+// EMAIL-NAME-BE: only the address of the setting counts; the name is always the app's.
+const SENT_FROM = 'TGP Fitness <noreply@growthprojectapp.com>';
 
 function okResponse(): Response {
   return new Response(JSON.stringify({ id: 'msg_1' }), { status: 200 });
@@ -36,8 +38,8 @@ function fromOf(fetchMock: jest.SpyInstance): unknown {
 describe('resolveEmailSender', () => {
   it('returns the configured sender for any transport', () => {
     const config = new ConfigService({ EMAIL_FROM_ADDRESS: `  ${VERIFIED} ` });
-    expect(resolveEmailSender(config, 'resend')).toBe(VERIFIED);
-    expect(resolveEmailSender(config, 'log')).toBe(VERIFIED);
+    expect(resolveEmailSender(config, 'resend')).toBe(SENT_FROM);
+    expect(resolveEmailSender(config, 'log')).toBe(SENT_FROM);
   });
 
   it('keeps the dev/test log transport working with no sender set', () => {
@@ -100,7 +102,7 @@ describe('DigestService sender', () => {
     });
     await svc['_send']('u1', 'client@example.com', 'Your daily summary', 'digest-client', {});
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fromOf(fetchMock)).toBe(VERIFIED);
+    expect(fromOf(fetchMock)).toBe(SENT_FROM);
   });
 
   it('sends nothing and names the variable when EMAIL_FROM_ADDRESS is unset (no wrong-domain fallback)', async () => {
@@ -155,7 +157,7 @@ describe('GuestCheckoutService welcome email sender', () => {
       RESEND_FROM_EMAIL: 'Growth Project <welcome@unverified.example.com>',
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fromOf(fetchMock)).toBe(VERIFIED);
+    expect(fromOf(fetchMock)).toBe(SENT_FROM);
   });
 
   it('sends nothing and names the variable when EMAIL_FROM_ADDRESS is unset', async () => {
