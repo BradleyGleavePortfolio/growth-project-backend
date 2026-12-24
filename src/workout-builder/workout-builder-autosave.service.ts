@@ -46,7 +46,12 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { WorkoutBuilderService } from './workout-builder.service';
 import { isMwbAutosaveUndoEnabled } from './workout-builder-autosave.feature';
 import { planStaysInTenantWhere } from './tenant-clients';
-import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
+import {
+  alternativesOf,
+  planMetaJson,
+  unitOf,
+  type PlanExerciseUnitValue,
+} from './plan-exercise-fields';
 import {
   buildRevisionList,
   parseRevisionsLimit,
@@ -130,6 +135,12 @@ export interface AutosaveActor {
    */
   isAi?: boolean;
 }
+
+/** What an undo puts back on the plan's row; the note always, as text or as none. */
+type RestoredPlanMeta = { day_note: string | null } & Pick<
+  Prisma.WorkoutPlanUpdateInput,
+  'name' | 'type' | 'duration_estimate_minutes'
+>;
 
 @Injectable()
 export class WorkoutBuilderAutosaveService implements OnModuleInit {
@@ -385,13 +396,18 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           // advance the head pointer + version.
           await this.replaceLiveRows(tx, planId, snapshot);
           const nextIndex = locked.headIndex + 1;
+          const restored = this.restorablePlanMeta(target.plan_meta_json);
           const revision = await this.writeRevision(tx, {
             planId,
             revisionIndex: nextIndex,
             exercises: snapshot,
             // Carry the target's plan-meta snapshot forward verbatim so undo
-            // restores plan metadata too, not just the exercise rows.
-            planMeta: target.plan_meta_json,
+            // restores plan metadata too, not just the exercise rows. The note
+            // is always in it, also when the target is from before the note.
+            planMeta: {
+              ...(target.plan_meta_json as Prisma.JsonObject | null),
+              day_note: restored.day_note,
+            },
             authorId: actor.userId,
             authorKind,
             cause: 'undo',
@@ -400,14 +416,15 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
           // snapshot JSON. A rename made through autosave (plan_meta op) lives
           // on the WorkoutPlan row, so without this an undo of a rename wrote
           // the old name into history while the builder kept showing the new
-          // one. Only the two builder-editable columns are restored; a
-          // snapshot without them (revision 0 baselines) leaves them as is.
+          // one. Only the builder-editable columns are restored; a snapshot
+          // without them (revision 0 baselines) leaves them as is, except the
+          // note: where no note was written there was none (BUILDER-NOTE-BE).
           await tx.workoutPlan.update({
             where: { id: planId },
             data: {
               head_revision_id: revision.id,
               version: { increment: 1 },
-              ...this.restorablePlanMeta(target.plan_meta_json),
+              ...restored,
             },
           });
 
@@ -847,14 +864,17 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
   }
 
   /**
-   * The name / type columns an undo puts back from a revision's plan-meta
-   * snapshot (the same two fields the builder edits through `plan_meta`).
+   * The columns an undo puts back from a revision's plan-meta snapshot (the
+   * fields the builder edits through `plan_meta`). A snapshot without the
+   * minutes leaves them, one that says null clears them; one without a note is
+   * from a time without a note.
    */
-  private restorablePlanMeta(
-    meta: Prisma.JsonValue | null,
-  ): Pick<Prisma.WorkoutPlanUpdateInput, 'name' | 'type'> {
-    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {};
-    const out: Pick<Prisma.WorkoutPlanUpdateInput, 'name' | 'type'> = {};
+  private restorablePlanMeta(meta: Prisma.JsonValue | null): RestoredPlanMeta {
+    const out: RestoredPlanMeta = { day_note: null };
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return out;
+    if (typeof meta.day_note === 'string') out.day_note = meta.day_note;
+    const minutes = meta.duration_estimate_minutes;
+    if (typeof minutes === 'number' || minutes === null) out.duration_estimate_minutes = minutes;
     const name = meta.name;
     if (typeof name === 'string' && name.trim().length > 0) out.name = name;
     const type = meta.type;
@@ -864,8 +884,8 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
 
   /**
    * Apply the plan_meta patch to the WorkoutPlan row (only the columns that
-   * physically exist: name, type, duration_estimate_minutes, week_index,
-   * day_index) and return the full plan-meta JSON snapshot for the revision row.
+   * physically exist: name, type, duration_estimate_minutes, day_note,
+   * week_index, day_index) and return the full plan-meta JSON snapshot for the revision row.
    * `duration_weeks` from the op is a program-level concept with no plan column;
    * it is preserved in the JSON snapshot only (never silently dropped).
    */
@@ -884,19 +904,16 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     }
     if (typeof patch.week_index === 'number') data.week_index = patch.week_index;
     if (typeof patch.day_index === 'number') data.day_index = patch.day_index;
+    const { day_note, duration_estimate_minutes: minutes } = patch;
+    if (typeof day_note === 'string' || day_note === null) data.day_note = day_note;
+    if (typeof minutes === 'number' || minutes === null) data.duration_estimate_minutes = minutes;
 
     const plan =
       Object.keys(data).length > 0
         ? await tx.workoutPlan.update({ where: { id: planId }, data })
         : await tx.workoutPlan.findUniqueOrThrow({ where: { id: planId } });
 
-    const snapshot: Record<string, unknown> = {
-      name: plan.name,
-      type: plan.type,
-      duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
-      week_index: plan.week_index ?? null,
-      day_index: plan.day_index ?? null,
-    };
+    const snapshot: Record<string, unknown> = planMetaJson(plan);
     if (typeof patch.duration_weeks === 'number') {
       snapshot.duration_weeks = patch.duration_weeks;
     }

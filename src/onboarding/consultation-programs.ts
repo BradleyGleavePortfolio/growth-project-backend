@@ -46,6 +46,8 @@ export interface PlanData {
   duration_estimate_minutes: number | null;
   week_index: number;
   day_index: number;
+  /** The coach's note on a master's day; the starter programs come without. */
+  day_note?: string | null;
 }
 
 export interface PlanContent {

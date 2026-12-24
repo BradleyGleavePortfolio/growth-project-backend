@@ -336,6 +336,7 @@ export async function persistWorkoutTemplate(
           duration_estimate_minutes: mapped.durationEstimateMinutes,
           week_index: mapped.weekIndex,
           day_index: mapped.dayIndex,
+          day_note: null,
         },
         author_id: coachId,
         author_kind: 'coach',

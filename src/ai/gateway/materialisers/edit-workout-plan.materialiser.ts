@@ -165,9 +165,9 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
           // SELECT … FOR UPDATE the plan + its head revision. We lock the plan
           // row so a concurrent edit serialises against this one.
           const lockedRows = await tx.$queryRaw<
-            Array<{ id: string; head_revision_id: string | null }>
+            Array<{ id: string; head_revision_id: string | null; day_note: string | null }>
           >(Prisma.sql`
-            SELECT id, head_revision_id
+            SELECT id, head_revision_id, day_note
             FROM "WorkoutPlan"
             WHERE id = ${payload.target_plan_id}
             FOR UPDATE
@@ -261,6 +261,8 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
                 name: snapshot.meta.name,
                 type: snapshot.meta.type,
                 duration_estimate_minutes: snapshot.meta.duration_estimate_minutes,
+                // The coach's note, from the row: the draft neither sees nor changes it.
+                day_note: locked.day_note ?? null,
               } as unknown as Prisma.InputJsonValue,
               author_id: requesterId,
               author_kind: 'ai',

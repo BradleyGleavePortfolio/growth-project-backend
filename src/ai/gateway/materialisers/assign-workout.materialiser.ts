@@ -163,6 +163,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
             name: true,
             type: true,
             version: true,
+            day_note: true,
             exercises: {
               where: { archived_at: null },
               orderBy: { order: 'asc' },
@@ -206,6 +207,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
             assigned_by_coach_id: draft.tenant_coach_id ?? requester.id,
             scheduled_for: new Date(payload.scheduledFor),
             ai_draft_id: draft.id,
+            ...(plan.day_note ? { client_note: plan.day_note } : {}),
           },
         });
         // Freeze the snapshot in the SAME transaction so the client can never

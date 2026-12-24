@@ -33,6 +33,13 @@ export const LOCK_TOKEN_RE = /^[0-9a-f]{16}$/;
 const NOTES_MAX_LEN = 500;
 /** Plan name ceiling — mirrors UpdateWorkoutPlanDto.name (@MaxLength(120)). */
 const PLAN_NAME_MAX_LEN = 120;
+/**
+ * BUILDER-NOTE-BE: counted as the phone's own counter does, by the length of the string (an emoji is two or more). zod's
+ * max() counts an emoji as one, so the note has its own check, with max()'s own refusal.
+ */
+const DAY_NOTE_MAX_LEN = 280;
+/** The most minutes CreateWorkoutPlanDto and UpdateWorkoutPlanDto take for the same column. */
+const PLAN_MINUTES_MAX = 600;
 /** sets ceiling — mirrors UpsertExerciseRowDto.sets (@Max(100)). */
 const SETS_MAX = 100;
 
@@ -98,6 +105,25 @@ export const PlanMetaOpSchema = z
         duration_weeks: z.number().int().min(1).max(520).optional(),
         week_index: z.number().int().min(0).optional(),
         day_index: z.number().int().min(0).optional(),
+        // One note for everybody who gets the workout; null or only spaces: none.
+        day_note: z
+          .string()
+          .trim()
+          .superRefine((input, ctx) => {
+            if (input.length <= DAY_NOTE_MAX_LEN) return;
+            const over = { origin: 'string', maximum: DAY_NOTE_MAX_LEN, inclusive: true } as const;
+            ctx.addIssue({ code: 'too_big', ...over, input });
+          })
+          .transform((note) => note || null)
+          .nullable()
+          .optional(),
+        duration_estimate_minutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(PLAN_MINUTES_MAX)
+          .nullable()
+          .optional(),
       })
       .strict()
       .refine((v) => Object.keys(v).length > 0, {
