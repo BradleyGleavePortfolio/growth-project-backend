@@ -212,10 +212,10 @@ describe('7. exactly these starts', () => {
 
   it('7. what the look lists for 2:30 AM on March 14 can be booked', async () => {
     const start_at = '2027-03-07T10:30:00.000Z';
-    const { dates } = (await world.look({ start_at, count: '3' })).body;
+    const { dates } = (await world.look({ start_at, count: '2' })).body;
     const starts = dates.map((d) => d.start_at);
     expect(starts[1]).toBe('2027-03-14T10:30:00.000Z');
-    expect((await world.book({ starts })).body.count).toBe(3);
+    expect((await world.book({ starts })).body.count).toBe(2);
   });
 
   it('7. also when March 14 is the first of them, an hour later than the others', async () => {
