@@ -43,6 +43,8 @@ export const EmailTemplateKey = {
   BUYER_EMAIL_CODE: 'buyer-email-code',
   // MONEY-EMAIL-BE (owner #203-E125) — the daily money check's result, counts only, to OWNER_ALERT_EMAIL. Append-only.
   MONEY_CHECK_DAILY: 'money-check-daily',
+  // DISPUTE-WON-ALERT-BE (owner #ALM-E179): a dispute was won. Coach, amount, day and what is left to do, to OWNER_ALERT_EMAIL. Append-only.
+  DISPUTE_WON: 'dispute-won',
 } as const;
 export type EmailTemplateKey = (typeof EmailTemplateKey)[keyof typeof EmailTemplateKey];
 

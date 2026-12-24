@@ -70,13 +70,46 @@ Implemented in `src/scheduling/scheduling.permissions.ts`:
 | Reschedule               |         ✓          |     ✓      |      ✗      |   ✓   |
 | Cancel                   |         ✓          |     ✓      |      ✗      |   ✓   |
 | Complete / no-show       |         ✗          |     ✓      |      ✗      |   ✓   |
-| Edit availability        |         ✗          |   self     |      ✗      |   ✓   |
+| Edit availability        |         ✗          |    self    |      ✗      |   ✓   |
 | Attach manual video link |         ✗          |     ✓      |      ✗      |   ✓   |
 
 Sub-coaches are modelled today as a coach whose `User.coach_id` points
 at the lead coach. They get the standard "coach" rules above for
 sessions where they are the lead — full hierarchy (a sub-coach acting
 on the lead coach's behalf) is a follow-up.
+
+## The coach's own calendar
+
+`GET /scheduling/coach/calendar?from=<ISO>&to=<ISO>` gives a coach the
+own calendar for up to 8 days (the week in which the clocks go back is
+169 hours long). Coach accounts only; the coach is always the caller.
+`from` and `to` are full ISO times with an offset, anything else is a
+400 `INVALID_TIME`. It never cuts the list: more than 1,000 sessions
+are a 400 too.
+
+- `sessions`: every session that overlaps the range, as `SessionView`,
+  by start and then id: requested (while it waits), scheduled,
+  pending_provider, completed, no_show. A session with a client who
+  moved to another coach is left out.
+- `stretches`: what the rest of the range is. Sessions and stretches
+  cover it without a gap. Where two could be said of a minute, the
+  first of this table wins.
+- `full_days`: the days, in the coach's zone, that hold the daily
+  maximum. It counts as a booking does, the sessions that hold time.
+- `timezone`, `min_notice_minutes`, `booking_window_days`: the coach's
+  zone and rules. Notice and window are not worked into the stretches.
+
+| Kind            | Means                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `time_off`      | A day off or a blocked piece, with the coach's `note`. An extra on a day off opens it again |
+| `break`         | Inside the hours, free only because the coach keeps time before and after sessions          |
+| `open`          | Inside the hours, and at least one active appointment type can be booked over this minute   |
+| `not_bookable`  | Free, but no type fits or the day is full; or held by a session that is left out            |
+| `outside_hours` | All the rest. The hours of an archived type do not count                                    |
+
+The stretches come from `computeCalendar` in `slot-computer.service.ts`,
+which stands on the same free pieces as the booking check. Nothing is
+cached: a time that was just booked must not read as open.
 
 ## Audit events
 
@@ -97,11 +130,11 @@ infrastructure failures must not 500 a user-facing endpoint.
 
 ## Provider feature flags
 
-| Env var                    | Default | Effect                                                     |
-| -------------------------- | :-----: | ---------------------------------------------------------- |
-| `GOOGLE_CALENDAR_ENABLED`  | unset   | `google_calendar` provider falls back to stub adapter      |
-| `GOOGLE_MEET_ENABLED`      | unset   | `google_meet` video provider falls back to stub            |
-| `ZOOM_ENABLED`             | unset   | `zoom` video provider falls back to stub                   |
+| Env var                   | Default | Effect                                                |
+| ------------------------- | :-----: | ----------------------------------------------------- |
+| `GOOGLE_CALENDAR_ENABLED` |  unset  | `google_calendar` provider falls back to stub adapter |
+| `GOOGLE_MEET_ENABLED`     |  unset  | `google_meet` video provider falls back to stub       |
+| `ZOOM_ENABLED`            |  unset  | `zoom` video provider falls back to stub              |
 
 Read once at registry construction. Flip → redeploy. Setting any flag
 without also providing the corresponding OAuth credentials is safe —

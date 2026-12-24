@@ -148,6 +148,14 @@ const INBOX_HIDES_PUSH_TWINS = { inbox_hidden: false };
  */
 export const PUSH_TWIN_WINDOW_MS = 60 * 60_000;
 
+/** turnEmailOff: the account is deleted, or its row is gone. */
+class AccountGoneError extends Error {}
+
+/** 55P03 (lock_not_available) of a raw query, as Prisma hands it over. */
+function isLockTimeout(err: unknown): boolean {
+  return err instanceof PrismaClientKnownRequestError && err.meta?.code === '55P03';
+}
+
 @Injectable()
 export class NotificationsService implements OnModuleInit {
   private readonly logger = new Logger(NotificationsService.name);
@@ -300,25 +308,51 @@ export class NotificationsService implements OnModuleInit {
    * gets no preferences row and no audit row; answers whether it was saved. A
    * deletion that is only asked for leaves `deleted_at` empty, so that person's
    * choice is still saved.
+   *
+   * STORE-LINKS-2-BE: read and saved in one transaction that shares a lock on
+   * the account row. The deletion holds that row until it is done, so a tap in
+   * those seconds waits for its end, two seconds at most: then nothing is saved,
+   * and one log line says so. The limit is for that read alone: the save waits
+   * for another save of the same person, and the whole may take twenty seconds.
    */
   async turnEmailOff(
     userId: string,
     field: (typeof UNSUBSCRIBE_KINDS)[UnsubscribeKind],
     auditCtx: { ip: string | null; userAgent: string | null; actorRole: string },
   ): Promise<boolean> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { deleted_at: true },
-    });
-    if (!user || user.deleted_at) return false;
-    await this.updatePreferences(userId, { [field]: false }, auditCtx);
-    return true;
+    try {
+      await this.updatePreferences(userId, { [field]: false }, auditCtx, (save) =>
+        this.prisma.$transaction(
+          async (tx) => {
+            await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
+            const [user] = await tx.$queryRaw<Array<{ deleted_at: Date | null }>>`
+              SELECT "deleted_at" FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
+            if (!user || user.deleted_at) throw new AccountGoneError();
+            await tx.$executeRaw`SET LOCAL lock_timeout = DEFAULT`;
+            return save(tx);
+          },
+          { maxWait: 10_000, timeout: 20_000 },
+        ),
+      );
+      return true;
+    } catch (err) {
+      if (err instanceof AccountGoneError) return false;
+      if (!isLockTimeout(err)) throw err;
+      // The deletion can still fail, and then the person lives on with that email. Never the id here.
+      this.logger.warn(
+        `email unsubscribe: the account was held for longer than 2 seconds, ${field} was not saved`,
+      );
+      return false;
+    }
   }
 
   async updatePreferences(
     userId: string,
     data: UpdateNotificationPreferencesDto,
     auditCtx: { ip?: string | null; userAgent?: string | null; actorRole?: string | null } = {},
+    /** How the save runs: on its own, or in the caller's transaction. A second try runs it all again. */
+    run: <T>(save: (db: Prisma.TransactionClient) => Promise<T>) => Promise<T> = (save) =>
+      save(this.prisma),
   ) {
     // Explicit field mapping — never spread `data` directly into the Prisma
     // call. Defense-in-depth alongside ValidationPipe's whitelist stripping.
@@ -406,8 +440,8 @@ export class NotificationsService implements OnModuleInit {
       Object.entries(fields).filter(([, v]) => v !== undefined),
     );
 
-    const save = async () => {
-      const existing = await this.prisma.notificationPreferences.findUnique({
+    const save = async (db: Prisma.TransactionClient) => {
+      const existing = await db.notificationPreferences.findUnique({
         where: { user_id: userId },
       });
       // STORE-B2 (App Store 4.5.4): the in-app yes to renewal offers is the time the person turned the switch on
@@ -417,20 +451,20 @@ export class NotificationsService implements OnModuleInit {
           data.plan_renewal_offers ? (existing?.plan_renewal_offers_opt_in_at ?? new Date()) : null;
       }
       const result = existing
-        ? await this.prisma.notificationPreferences.update({
+        ? await db.notificationPreferences.update({
             where: { user_id: userId },
             data: definedFields,
           })
-        : await this.prisma.notificationPreferences.create({
+        : await db.notificationPreferences.create({
             data: { user_id: userId, ...definedFields },
           });
       return { existing, result };
     };
     // Two first saves at once both find no row; the unique user_id refuses the
     // second insert (P2002). Saved once more, it updates the row now there.
-    const { existing, result } = await save().catch((err: unknown) => {
+    const { existing, result } = await run(save).catch((err: unknown) => {
       if ((err as { code?: unknown } | null)?.code !== 'P2002') throw err;
-      return save();
+      return run(save);
     });
 
     // Audit: log preference change. Fire-and-forget so a log write cannot
@@ -676,7 +710,10 @@ export class NotificationsService implements OnModuleInit {
         | (PushContext &
             MuteAllPass &
             RenewalOffer &
-            Pick<SendPathContext, 'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning'>)
+            Pick<
+              SendPathContext,
+              'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning' | 'workoutUpdated'
+            >)
         | null;
       dedupe_key?: string | null;
       urgent?: boolean;
@@ -1176,9 +1213,9 @@ export function pushTapData(
     bookingRole !== null &&
     typeof sessionId === 'string' &&
     sessionId.length > 0;
-  // FU-WORKLOG-126: a workout push (assigned or reminder) opens the client's
-  // Workouts tab, where the coach's workout is, instead of the inbox.
-  const workout = kind === 'workout_assigned' || kind === 'workout_reminder';
+  // FU-WORKLOG-126: a workout push (assigned, updated or reminder) opens the
+  // client's Workouts tab, where the coach's workout is, instead of the inbox.
+  const workout = ['workout_assigned', 'workout_updated', 'workout_reminder'].includes(kind);
   const drip = kind === 'drip_released' && !!purchaseId;
   const actionScreen = booking
     ? BOOKING_PUSH_SCREEN[bookingRole]

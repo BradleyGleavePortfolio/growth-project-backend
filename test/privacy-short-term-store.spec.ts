@@ -29,6 +29,7 @@ import {
   connectableCloudProviders,
 } from '../src/wearables/connections/cloud-availability';
 import { renderTrustPage } from '../src/public-pages/trust-pages.html';
+import { withTransaction } from './support/transaction-double';
 
 type Entry = { key: string; value: string; seconds: number };
 
@@ -117,13 +118,13 @@ const limits = async () => {
   const options = await buildThrottlerOptions('redis://store.example.com');
   return start(LoginThrottleResetService, Reflect.get(options, 'storage'));
 };
-const db = {
+const db = withTransaction({
   coachPackage: { findUnique: async () => ({ coach_id: 'coach' }) },
   emailSendLog: { count: async () => 0 },
   marketplaceAbuseSignal: { findMany: async () => [], create: async () => ({}) },
   foodItem: { findMany: async () => [] },
   $queryRaw: async () => [],
-};
+});
 
 /** Every use of the store, with what it writes for one made-up person. */
 const USES: Record<string, () => Promise<unknown>> = {

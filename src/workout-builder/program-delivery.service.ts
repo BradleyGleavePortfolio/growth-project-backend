@@ -34,6 +34,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { alternativesOf, unitOf } from './plan-exercise-fields';
 import { programDaysWhere } from './program-guards';
+import { nameForClient } from './program-name';
 
 /** Advisory-lock namespace (int4) for program delivery keys. */
 export const ADVISORY_LOCK_NAMESPACE_MWB_DELIVERY = 0x4d574244; // 'MWBD'
@@ -249,7 +250,7 @@ export class ProgramDeliveryService {
           coach_id: input.tenantCoachId,
           owner_user_id: input.actingUserId,
           visibility: 'owner_only',
-          name: master.name,
+          name: nameForClient(master.name),
           description: master.description,
           weeks: master.weeks,
           days_per_week: master.days_per_week,
