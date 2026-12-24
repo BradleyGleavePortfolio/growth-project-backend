@@ -2367,7 +2367,8 @@ describe('B-GOALCLEAR-BE-135: a goal weight removed in the summary leaves the pr
 describe('calorie floor: the consultation target never goes below the client floor', () => {
   it.each(FLOOR_CASES)(
     '$sex $where the floor stores $expected kcal, coached and coachless',
-    async ({ sex, height_cm, expected }) => {
+    async ({ sex, where, height_cm, expected }) => {
+      const kept = where === 'below' ? ' Kept at a safe minimum.' : '';
       const answers = {
         ...COMPLETE,
         B1: sex,
@@ -2381,7 +2382,11 @@ describe('calorie floor: the consultation target never goes below the client flo
         await w.consentThenSave(clientId, { version: 'consult-v1', answers }, NOW);
         expect((await w.svc.complete(clientId, NOW)).macros.calories).toBe(expected);
         expect(w.macroTargets).toEqual([
-          expect.objectContaining({ client_id: clientId, calories_kcal: expected }),
+          expect.objectContaining({
+            client_id: clientId,
+            calories_kcal: expected,
+            notes: `Set from the first answers.${kept}`,
+          }),
         ]);
         const profile = w.profiles.find((p) => p.user_id === clientId);
         expect(profile?.macro_target_calories).toBe(expected);
@@ -2402,7 +2407,7 @@ describe('maintenance hold: a pregnancy or other readiness yes holds the consult
     expect(w.macroTargets).toEqual([
       expect.objectContaining({
         calories_kcal: maintenance,
-        notes: expect.stringContaining('held at maintenance'),
+        notes: 'Set from the first answers. Held to keep the weight steady.',
       }),
     ]);
     expect(w.profiles.find((p) => p.user_id === 'client-1')?.macro_target_calories).toBe(
@@ -2419,7 +2424,7 @@ describe('no deficit under 18: the consultation target for a 16-year-old', () =>
     return computeMacros({ ...resolved.inputs, goal: 'maintenance' }).calories;
   };
 
-  it('fat loss stores maintenance with "no deficit under 18" on the note', async () => {
+  it('fat loss stores maintenance with "No cut under 18." on the note', async () => {
     const w = makeWorld();
     await w.consentThenSave('client-1', { version: 'consult-v1', answers: minor }, NOW);
     const maintenance = maintenanceOf(minor);
@@ -2427,7 +2432,7 @@ describe('no deficit under 18: the consultation target for a 16-year-old', () =>
     expect(w.macroTargets).toEqual([
       expect.objectContaining({
         calories_kcal: maintenance,
-        notes: 'Initial target from the consultation (mifflin_st_jeor, no deficit under 18).',
+        notes: 'Set from the first answers. No cut under 18.',
       }),
     ]);
   });
