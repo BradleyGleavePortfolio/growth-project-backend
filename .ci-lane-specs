@@ -1,0 +1,6 @@
+test/product-rules/x-a-access-open.spec.ts
+test/product-rules/x-b-follows-open.spec.ts
+test/product-rules/x-c-no-from-mask.spec.ts
+test/product-rules/x-d-hides-former.spec.ts
+test/product-rules/x-e-says-team.spec.ts
+test/product-rules/x-f-no-setby-mask.spec.ts
