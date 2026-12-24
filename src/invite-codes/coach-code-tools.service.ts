@@ -12,9 +12,11 @@ import {
 import { Prisma, type InviteGrantMode } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ConnectService } from '../connect/connect.service';
 import { InviteGrantService } from '../invite-grant/invite-grant.service';
 import { InviteCodesService, inviteCodeRowLifecycle } from './invite-codes.service';
 import { CODE_LABEL_MAX, ROTATE_GRACE_HOURS_MAX, SIGNUP_DAYS_MAX } from './coach-code-tools.dto';
+import { shareNeedsGetPaid } from './share-readiness';
 
 /**
  * A2 coach code tools: create / rotate / revoke shareable codes, list them
@@ -70,6 +72,8 @@ export type CoachCodeView = {
   grant_mode: InviteGrantMode;
   rotated_from: { id: string; code: string } | null;
   rotated_to: { id: string; code: string } | null;
+  /** The coach must finish Get paid before this code is shared (share-readiness.ts). Absent: not read. */
+  share_needs_get_paid?: boolean;
 };
 
 type InviteRow = {
@@ -185,6 +189,8 @@ export class CoachCodeToolsService {
     private readonly inviteCodes: InviteCodesService,
     private readonly audit: AuditService,
     @Optional() private readonly grants?: InviteGrantService,
+    // INVITE-GET-PAID-BE: always injected in the app; optional for hand-built test wiring.
+    @Optional() private readonly connect?: ConnectService,
   ) {}
 
   // ---------------------------------------------------------------- list
@@ -221,7 +227,10 @@ export class CoachCodeToolsService {
     };
     views.sort((a, b) => rank[a.status] - rank[b.status]);
     return {
-      codes: [...(profile ? [this.coachLinkView(profile, usage, packages)] : []), ...views],
+      codes: await this.withShare(scope, [
+        ...(profile ? [this.coachLinkView(profile, usage, packages)] : []),
+        ...views,
+      ]),
       tracking_note: 'Signup counts start from the day codes were switched on for your account.',
     };
   }
@@ -426,13 +435,13 @@ export class CoachCodeToolsService {
         nextRow?.package_id,
       ]);
       const now = Date.now();
-      return {
-        code: nextRow
+      const [code, prev] = await this.withShare(scope, [
+        nextRow
           ? this.rowView(nextRow, usage, packages, now)
           : this.coachLinkView(profile, usage, packages),
-        previous: prevRow ? this.rowView(prevRow, usage, packages, now) : null,
-        replayed,
-      };
+        ...(prevRow ? [this.rowView(prevRow, usage, packages, now)] : []),
+      ]);
+      return { code, previous: prev ?? null, replayed };
     }
 
     const old = await this.prisma.inviteCode.findUnique({ where: { id }, select: ROW_SELECT });
@@ -758,7 +767,14 @@ export class CoachCodeToolsService {
   private async viewOne(scope: Scope, row: InviteRow): Promise<CoachCodeView> {
     const usage = await this.usageByCode(scope);
     const packages = await this.packageNames([row.package_id]);
-    return this.rowView(row, usage, packages, Date.now());
+    return (await this.withShare(scope, [this.rowView(row, usage, packages, Date.now())]))[0];
+  }
+
+  /** INVITE-GET-PAID-BE: the views with `share_needs_get_paid`, by the head coach's account. */
+  private async withShare(scope: Scope, views: CoachCodeView[]): Promise<CoachCodeView[]> {
+    const takes = views.map((v) => v.status === 'active' || v.status === 'retiring');
+    const needs = await shareNeedsGetPaid(this.prisma, this.connect, scope.tenantId, takes);
+    return views.map((v, i) => ({ ...v, share_needs_get_paid: needs[i] }));
   }
 
   private coachLinkView(
