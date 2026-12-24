@@ -1361,7 +1361,7 @@ export class InviteCodesService {
     const offered = [plan.pkg, ...plan.options].map((o) => o.id);
     const waits = (r: { status: string }) => r.status === GRANT_PENDING_CONSENT_STATUS;
     const held =
-      rows.find((r) => r.entitlement_active && offered.includes(r.package_id)) ??
+      rows.find((r) => offered.includes(r.package_id)) ??
       rows.find((r) => isLiveAccess(r) || waits(r));
     const pkg =
       held && (await this.prisma.coachPackage.findUnique({ where: { id: held.package_id } }));
