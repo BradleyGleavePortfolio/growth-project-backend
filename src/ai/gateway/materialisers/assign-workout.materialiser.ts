@@ -1,8 +1,4 @@
-import {
-  ForbiddenException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { Prisma, type AiActionDraft } from '@prisma/client';
 import { PrismaService } from '../../../prisma.service';
@@ -10,10 +6,7 @@ import { NotificationsService } from '../../../notifications/notifications.servi
 import { NotificationKind } from '../../../notifications/notification-kind';
 import { alternativesOf, unitOf } from '../../../workout-builder/plan-exercise-fields';
 import { planStaysInTenantWhere } from '../../../workout-builder/tenant-clients';
-import {
-  CapabilityMaterializer,
-  MaterializeResult,
-} from './capability-materialiser.interface';
+import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
 
 /**
  * Stream 2 — `draft.assign_workout`.
@@ -60,11 +53,9 @@ export const AssignWorkoutPayloadSchema = z
   .object({
     workoutPlanId: z.guid({ message: 'workoutPlanId must be a UUID' }),
     clientId: z.guid({ message: 'clientId must be a UUID' }),
-    scheduledFor: z
-      .string()
-      .refine((s) => !Number.isNaN(Date.parse(s)), {
-        message: 'scheduledFor must be an ISO 8601 date-time string',
-      }),
+    scheduledFor: z.string().refine((s) => !Number.isNaN(Date.parse(s)), {
+      message: 'scheduledFor must be an ISO 8601 date-time string',
+    }),
     notificationBody: z
       .string()
       .min(1)
@@ -76,9 +67,7 @@ export const AssignWorkoutPayloadSchema = z
 export type AssignWorkoutPayload = z.infer<typeof AssignWorkoutPayloadSchema>;
 
 /** Used by `AiGatewayService.invoke` to validate at draft creation. */
-export function assertAssignWorkoutPayload(
-  raw: unknown,
-): AssignWorkoutPayload {
+export function assertAssignWorkoutPayload(raw: unknown): AssignWorkoutPayload {
   return AssignWorkoutPayloadSchema.parse(raw);
 }
 
@@ -107,8 +96,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
       throw new ForbiddenException({
         error: 'AI_DRAFT_NO_REQUESTER',
         capability: this.capability,
-        message:
-          'Draft has no requester_id; cannot verify coach role at materialisation time.',
+        message: 'Draft has no requester_id; cannot verify coach role at materialisation time.',
       });
     }
     const requester = await this.prisma.user.findUnique({
@@ -136,9 +124,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
 
     const tenantCoachId = draft.tenant_coach_id;
     if (!tenantCoachId) {
-      throw new Error(
-        `AssignWorkoutMaterializer: draft ${draft.id} has no tenant_coach_id`,
-      );
+      throw new Error(`AssignWorkoutMaterializer: draft ${draft.id} has no tenant_coach_id`);
     }
 
     // Defence-in-depth payload validation. The gateway already validated
@@ -177,6 +163,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
             name: true,
             type: true,
             version: true,
+            day_note: true,
             exercises: {
               where: { archived_at: null },
               orderBy: { order: 'asc' },
@@ -220,6 +207,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
             assigned_by_coach_id: draft.tenant_coach_id ?? requester.id,
             scheduled_for: new Date(payload.scheduledFor),
             ai_draft_id: draft.id,
+            ...(plan.day_note ? { client_note: plan.day_note } : {}),
           },
         });
         // Freeze the snapshot in the SAME transaction so the client can never
@@ -255,10 +243,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
     } catch (err) {
       // P2002 (unique constraint) is the race-recovery path: another
       // approver landed the row first. Re-query and return that id.
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const existing = await this.prisma.clientWorkoutAssignment.findFirst({
           where: { ai_draft_id: draft.id },
           select: { id: true },
@@ -279,8 +264,7 @@ export class AssignWorkoutMaterializer implements CapabilityMaterializer {
     // row IS the source of truth; a push delivery failure must NOT keep
     // the draft pending (rolling back the assignment because the push
     // failed would surprise the coach who already approved).
-    const body =
-      payload.notificationBody ?? 'Your coach assigned a new workout.';
+    const body = payload.notificationBody ?? 'Your coach assigned a new workout.';
     void this.notifications
       .createNotification({
         user_id: payload.clientId,

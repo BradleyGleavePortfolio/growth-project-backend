@@ -57,6 +57,7 @@ import {
   SetProgramDayDto,
   UpdateProgramDto,
 } from './program-library.dto';
+import { nameForClient } from './program-name';
 import { inTenantSql, inTenantWhere } from './tenant-clients';
 import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
 
@@ -721,6 +722,7 @@ export class ProgramLibraryService {
     name: string | null;
     type: WorkoutPlanType;
     duration: number | null;
+    dayNote: string | null;
     sourcePlanId: string | null;
     exercises: Array<{
       exercise_external_id: string;
@@ -740,6 +742,7 @@ export class ProgramLibraryService {
         name: dto.name?.trim() || null,
         type: (dto.type ?? 'strength') as WorkoutPlanType,
         duration: null,
+        dayNote: null,
         sourcePlanId: null,
         exercises: [],
       };
@@ -787,6 +790,7 @@ export class ProgramLibraryService {
       name: src.name,
       type: src.type,
       duration: src.duration_estimate_minutes ?? null,
+      dayNote: src.day_note,
       sourcePlanId: src.id,
       exercises: src.exercises.map((e) => ({
         exercise_external_id: e.exercise_external_id,
@@ -830,6 +834,7 @@ export class ProgramLibraryService {
         name,
         type: source.type,
         duration_estimate_minutes: source.duration,
+        day_note: source.dayNote,
         program_id: programId,
         week_index: week,
         day_index: day,
@@ -856,6 +861,7 @@ export class ProgramLibraryService {
           duration_estimate_minutes: source.duration,
           week_index: week,
           day_index: day,
+          day_note: source.dayNote,
         }),
         author_id: actor.id,
         author_kind: actor.authorKind,
@@ -941,6 +947,7 @@ export class ProgramLibraryService {
               name: p.name,
               type: p.type,
               duration: p.duration_estimate_minutes ?? null,
+              dayNote: p.day_note,
               sourcePlanId: p.id,
               exercises: p.exercises.map((e) => ({
                 exercise_external_id: e.exercise_external_id,
@@ -1295,7 +1302,7 @@ export class ProgramLibraryService {
     }
     for (const r of results) {
       if (r.status === 'assigned' && !r.replayed)
-        this.pushProgramAssigned(r.client_id, master.name);
+        this.pushProgramAssigned(r.client_id, nameForClient(master.name));
     }
     return {
       program_id: master.id,
