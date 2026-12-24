@@ -211,11 +211,15 @@ export class PackagePushService {
 
     // (2) Server-side past-date guard (#2/#6). The coach's chosen fire_at is
     // used DIRECTLY as the drop's fire_at — we do NOT double-normalise it
-    // through the cadence-derived timing. We only reject a date before the
-    // start of today (defense-in-depth behind the disabled mobile picker).
+    // through the cadence-derived timing. We only reject a date before today
+    // (defense-in-depth behind the disabled mobile picker).
+    // PACKAGE-PIECES-KEPT-BE: today is the coach's day, and a day is named by its
+    // midnight where the coach is. The server's own midnight is UTC's: a coach in
+    // New York at 19:30 was refused. No time zone is known here, so a midnight up
+    // to 26 hours back counts as today: 25 for the longest day of the year, one
+    // for a slow phone. It goes out at the next tick.
     const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    if (opts.fireAt.getTime() < startOfToday.getTime()) {
+    if (now.getTime() - opts.fireAt.getTime() > 26 * 3600 * 1000) {
       throw new BadRequestException({
         error: 'FIRE_AT_IN_PAST',
         message: 'fire_at must be today or later',

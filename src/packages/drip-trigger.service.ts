@@ -33,12 +33,14 @@ import { PrismaService } from '../prisma.service';
 // depends_on_content_id, the documented default is: the trigger fires
 // when the buyer completes the content row IMMEDIATELY PRIOR in
 // display_order WITHIN THE SAME PURCHASE. This matches the natural
-// "finish Module 1 to unlock Module 2" mental model and is the only
-// rule the snapshot has enough information to express without consulting
-// the live CoachPackageContent table (which may have been re-ordered
-// post-purchase). For the FIRST content row (display_order is the min
-// of the purchase's snapshotted drops), an omitted depends_on means the
-// drop has no preceding content to depend on and therefore NEVER fires
+// "finish Module 1 to unlock Module 2" mental model. The fan-out writes
+// that row's id into the buyer's drop at the purchase, and
+// push-to-existing keeps it (clientCadencePayload in ./drip-fire-at), so
+// the coach can remove, re-order or add content post-purchase and the
+// buyer still gets the order that was bought. Only a drop that names none
+// falls back to the places in the live CoachPackageContent table. That is
+// the FIRST content row of its purchase: it has no preceding content to
+// depend on and, as long as the coach puts none before it, does not fire
 // via completion — which is the correct fail-closed behaviour (an
 // authoring error should not result in surprise delivery).
 //
@@ -283,10 +285,11 @@ export class DripTriggerService {
     // purchase's package, because the "immediately prior" rule must
     // detect any row sitting between completed and candidate (even
     // rows whose own drops are not currently pending). We read every
-    // CoachPackageContent row belonging to the purchase's package
-    // (NOT scoped by removed_at — a content row that was soft-removed
-    // post-purchase still has a stable display_order, and the snapshot
-    // is the source of truth for the buyer's timeline).
+    // CoachPackageContent row belonging to the purchase's package, NOT
+    // scoped by removed_at. These are today's places, not the purchase's:
+    // a removed row keeps its place while every later one moves up. So
+    // they decide only for a drop that names no content row (see the
+    // header); one that does is matched by id below.
     // First learn the package_id from any of the purchase's drops (we
     // already have the purchase_id; ClientPurchase.package_id is the
     // canonical link). One small join keeps the rest indexed.
