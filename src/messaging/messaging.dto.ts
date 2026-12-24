@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -99,6 +100,20 @@ export class CreateClientMessageDto extends CreateMessageDto {
   card?: Record<string, unknown>;
 }
 
+// OFFER-TIMES-BE - how many starts is checked in time-offer.ts, with a code.
+export class CreateTimeOfferDto {
+  @IsUUID()
+  session_type_id!: string;
+
+  @IsArray()
+  @IsISO8601({}, { each: true })
+  starts!: string[];
+
+  @IsOptional()
+  @IsUUID()
+  client_message_id?: string;
+}
+
 // A3-MSG-CORE — author edit of a message body (inside the edit window).
 export class EditMessageDto {
   @IsString()
@@ -136,7 +151,9 @@ export class InboxQueryDto {
   cursor?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10)))
+  @Transform(({ value }) =>
+    value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10),
+  )
   @IsInt()
   @Min(1)
   @Max(100)
@@ -163,7 +180,9 @@ export class ListThreadQueryDto {
   before?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10)))
+  @Transform(({ value }) =>
+    value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10),
+  )
   @IsInt()
   @Min(1)
   @Max(100)

@@ -12,9 +12,10 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 export const VIDEO_PROVIDERS = ['stub', 'google_meet', 'zoom', 'manual'] as const;
 export type VideoProviderDtoValue = (typeof VIDEO_PROVIDERS)[number];
@@ -182,6 +183,11 @@ export class RequestSessionDto {
 
   @IsISO8601()
   end_at!: string;
+
+  // OFFER-TIMES-BE: the coach's message that offered this start.
+  @IsOptional()
+  @IsUUID()
+  offer_message_id?: string;
 }
 
 export class RescheduleSessionDto {
@@ -239,6 +245,15 @@ export class AttachManualVideoLinkDto {
   @MinLength(3)
   @MaxLength(500)
   video_url!: string;
+}
+
+/** CLIENT-FOLLOWS-BE: the coach's words to the client about a completed session; null or empty takes them away. */
+export class SaveSessionRecapDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ValidateIf((dto: SaveSessionRecapDto) => dto.recap !== null)
+  @IsString()
+  @MaxLength(1000)
+  recap!: string | null;
 }
 
 // CoachAvailabilityOverride DTOs — date-keyed exceptions to the

@@ -21,6 +21,8 @@ export interface BookingOptionsView extends BookingOptions {
   coach_id: string;
   defaults: BookingOptions;
   limits: typeof BOOKING_OPTION_LIMITS;
+  /** OFFER-TIMES-BE: this server takes POST /coach/clients/:id/time-offers. */
+  can_offer_times: true;
 }
 
 const SELECT = {
@@ -61,6 +63,7 @@ function view(coachId: string, options: BookingOptions): BookingOptionsView {
     ...options,
     defaults: { ...DEFAULT_BOOKING_OPTIONS },
     limits: BOOKING_OPTION_LIMITS,
+    can_offer_times: true,
   };
 }
 

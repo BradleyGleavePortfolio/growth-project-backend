@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { randomBytes } from 'crypto';
 import { Public } from '../common/decorators/public.decorator';
-import { appDownloadUrl } from '../common/store-links';
+import { androidPackageName, appDownloadUrl } from '../common/store-links';
 import { InviteLandingService, landingPlatformFromUserAgent } from './invite-landing.service';
 import { LoginThrottleResetService, extractIp } from '../throttler/login-throttle-reset.service';
 
@@ -97,8 +97,7 @@ export class InviteLandingController {
     const origin = publicOrigin(base);
     const appStore = appDownloadUrl('ios', process.env.APP_STORE_URL, origin);
     const playStore = appDownloadUrl('android', process.env.PLAY_STORE_URL, origin);
-    const androidPackage =
-      (process.env.ANDROID_PACKAGE_NAME ?? '').trim() || 'com.growthproject.app';
+    const androidPackage = androidPackageName();
     const nonce = landingNonce();
 
     const html = this.landing.renderValid({

@@ -339,6 +339,8 @@ async function buyPage(accounts: Record<string, Row>) {
     clientPurchase: { findFirst: jest.fn(async () => null) },
     guestCheckout: {
       findUnique: jest.fn(async () => null),
+      // PAY-ONCE-2-BE: no web payment waits for its account step.
+      findFirst: jest.fn(async () => null),
       create: jest.fn(async () => ({ id: 'gc-1', idempotency_key: KEY })),
       update: jest.fn(async () => ({ id: 'gc-1' })),
       updateMany: jest.fn(async () => ({ count: 1 })),

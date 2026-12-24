@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { EnvValidationError } from './errors/env-validation.error';
+import { storeSettingWarning } from './store-links';
 
 // Centralized boot-time environment validation. Replaces the small
 // `assertRequiredEnv()` helper that lived inline in src/main.ts. The goals
@@ -168,13 +169,15 @@ export const ENV_RULES: EnvRule[] = [
     name: 'APP_STORE_URL',
     tier: 'feature',
     reason:
-      'iOS App Store URL surfaced on the public invite landing page. Falls back to a placeholder TestFlight-style link when unset; set once the App Store listing exists.',
+      'Where the iPhone app is: its App Store address, or https://app.trygrowthproject.com/download/ios while there is none. Read by /download/ios, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/ios. Unset or anything else: /download/ios.',
+    validate: (v) => storeSettingWarning('ios', v),
   },
   {
     name: 'PLAY_STORE_URL',
     tier: 'feature',
     reason:
-      'Google Play Store URL surfaced on the public invite landing page. Falls back to a com.growthproject.app placeholder when unset; set once the Play Store listing exists.',
+      'Where the Android app is: its Google Play address, or https://app.trygrowthproject.com/download/android while there is none. Read by /download/android, the invite page, the page of a public space, the pay page, the pages after a web payment and the welcome emails. Only the Google Play address makes the Android button appear after a web payment and in those emails, and takes the line "TGP Fitness is on iPhone for now." away. Unset or anything else: /download/android.',
+    validate: (v) => storeSettingWarning('android', v),
   },
   {
     name: 'CORS_ORIGINS',
