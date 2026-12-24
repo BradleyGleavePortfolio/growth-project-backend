@@ -637,7 +637,7 @@ export class PackageContentsService {
       // The package as it is now, inside the lock: a row that becomes On
       // completion with this push waits for the piece before it here.
       const pieces = await tx.coachPackageContent.findMany({
-        where: { package_id: packageId, removed_at: null },
+        where: { package_id: packageId },
         select: { id: true, display_order: true },
       });
 
