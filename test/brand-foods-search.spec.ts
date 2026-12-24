@@ -1317,6 +1317,8 @@ describe('BRAND-FOODS-BE: 0 kcal, one package, limits and guards', () => {
     ['Rice with seasoning', null, false],
     ['Sea salt almonds', null, false],
     ['Sea salt pistachios', null, false],
+    ['Zero calorie seltzer', 'Alcohol', false],
+    ['Zero sugar seltzer', 'Alcoholic Beverages', false],
   ])('a list row of 0 for everything: "%s" (%s) shows: %s', async (name, category, shows) => {
     const s = setup({ list: [listRow('off:1', name, 'Northpeak', { ...zero, category })] });
     expect(ids(await search(s, name))).toEqual(shows ? ['off_1'] : []);
@@ -2266,5 +2268,175 @@ describe('BRAND-FOODS-BE: one log of a list food while its own product page answ
     });
     const a = await search(setup({ catalog: [today] }), 'northpeak oat bar');
     expect('label_serving' in a.results[0]).toBe(false);
+  });
+});
+
+/**
+ * FOOD-RANK-BE: a Coke with its calories. The rows are the plain and the other Cokes of USDA's Branded download, as the
+ * list keeps them (kcal per 100 ml); none of the plain ones holds the word "coke".
+ */
+describe('FOOD-RANK-BE: a drink with its calories stands before one of 0', () => {
+  const zero = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
+  const drink = (id: number, name: string, brand: string, kcal: number, ml = 0, text = '1 Can') =>
+    listRow(`usda-branded:${id}`, name, brand, {
+      ...kcalOf(kcal),
+      category: 'Soda',
+      ...(ml ? { serving_description: text, serving_size_grams: ml } : {}),
+    });
+  const coca = 'Coca-Cola';
+  const maker = 'Coca-Cola USA Operations';
+  const cokes = [
+    drink(2743960, 'Coca-Cola Can, 12 fl oz', coca, 39, 355),
+    drink(2742337, 'Coca-Cola Can, 16 fl oz', coca, 40, 473),
+    drink(2742328, 'Coca-Cola Can, 7.5 fl oz', coca, 41, 222),
+    drink(2743966, 'Coca-Cola Bottle, 20 fl oz', coca, 41, 591, '1 Bottle'),
+    drink(2743963, 'Coca-Cola Cherry Can, 12 fl oz', coca, 42, 355),
+    drink(1627836, 'COKE WITH LIME FLAVOR, LIME', maker, 42, 240, '8 fl oz'),
+    drink(1627838, 'COKE WITH LIME FLAVOR, LIME', maker, 39, 240, '8 fl oz'),
+    drink(1, 'Diet Coke Can, 12 fl oz', 'Coca-Cola light/diet Coke', 0, 355),
+    drink(2, 'Coca-Cola Zero Sugar Can, 12 fl oz', 'Coca-Cola Zero', 0, 355),
+    listRow('usda-branded:3', 'FULLY COKED CHICKEN WINGS', 'Kroger'),
+  ];
+  const live = {
+    usda: [
+      usdaFood(1627836, 'COKE WITH LIME FLAVOR, LIME', maker),
+      usdaFood(3, 'FULLY COKED CHICKEN WINGS', 'Kroger'),
+    ],
+    off: [offProduct('04927103', 'Cocacola zero sugar', coca, { nutriments: liveZero() })],
+  };
+  function liveZero() {
+    const [kcal, ...rest] = ['energy-kcal', 'proteins', 'carbohydrates', 'fat'];
+    return Object.fromEntries([kcal, ...rest].map((k) => [`${k}_100g`, 0]));
+  }
+  const vocabulary = [
+    { name: 'Beverages, coke or cola', brand_or_restaurant: null },
+    ...['Cake, cherry', 'Cake, lime', 'Cake'].map((name) => ({ name, brand_or_restaurant: null })),
+  ];
+  const states: [string, Setup][] = [
+    ['both services answer', live],
+    ['USDA alone', { usda: live.usda, off: 'refused' }],
+    ['Open Food Facts alone', { usda: 'refused', off: live.off }],
+    ['none', { usda: 'refused', off: 'refused' }],
+  ];
+
+  describe.each(states)('%s', (_state, answers) => {
+    const s = (over: Setup = {}) => setup({ list: cokes, vocabulary, ...answers, ...over });
+    it('"coke" is a can of Coca-Cola with 138 kcal; "cherry coke" the cherry one', async () => {
+      const [first] = (await search(s(), 'coke')).results;
+      expect([first.id, first.serving_description, first.serving_size_grams]).toEqual([
+        'usda_2743960',
+        '1 Can',
+        355,
+      ]);
+      expect(Math.round((Number(first.calories) * 355) / 100)).toBe(138);
+      expect(ids(await search(s(), 'cherry coke'))[0]).toBe('usda_2743963');
+    });
+
+    it.each(['diet coke', 'coke zero', 'zero sugar coke'])('"%s" starts with 0', async (typed) => {
+      const [first] = (await search(s(), typed)).results;
+      expect(Number(first.calories)).toBe(0);
+      expect(first.name).toMatch(typed === 'diet coke' ? /diet coke/i : /zero/i);
+    });
+
+    it('"coke 20 oz" starts with a Coke that has its calories', async () => {
+      const [first] = (await search(s(), 'coke 20 oz')).results;
+      expect(first.name).toMatch(/^Coca-Cola/);
+      expect(Number(first.calories)).toBeGreaterThan(0);
+    });
+
+    it('typed letter by letter it is never corrected, and never starts with 0 or with chicken', async () => {
+      for (const whole of ['coke', 'cherry coke'])
+        for (let n = whole.indexOf('cok') + 3; n <= whole.length; n++) {
+          const a = await search(s(), whole.slice(0, n));
+          expect([whole.slice(0, n), a.corrected_query]).toEqual([whole.slice(0, n), undefined]);
+          expect(Number(a.results[0].calories)).toBeGreaterThan(0);
+          expect(a.results[0].name).not.toMatch(/chicken/i);
+        }
+    });
+  });
+
+  it('a plain food that holds every typed word is not passed by the brand', async () => {
+    const plain = storedRow('plain', 'Beverages, coke or cola', null, { tags: ['basic-food'] });
+    const s = setup({ list: cokes, vocabulary, catalog: [plain], ...live });
+    expect(ids(await search(s, 'coke')).slice(0, 2)).toEqual(['plain', 'usda_2743960']);
+  });
+
+  it("the member's own food of 0 kcal keeps its place", async () => {
+    const mine = storedRow('mine', 'Coke', null, { ...zero, created_by_user_id: VIEWER });
+    const s = setup({ list: cokes, vocabulary, own: [mine] });
+    expect(ids(await search(s, 'coke'))[0]).toBe('mine');
+  });
+
+  it.each([
+    [
+      'mug root beer',
+      [
+        drink(4, 'DIET ROOT BEER', 'MUG', 0, 355),
+        drink(2614336, 'ROOT BEER SODA', 'MUG', 45, 355, '1 can'),
+      ],
+      'usda_2614336',
+    ],
+    [
+      'barqs',
+      [
+        drink(1627609, 'DIET ROOT BEER', "BARQ'S", 0, 360),
+        drink(2200150, 'ROOT BEER', "BARQ'S", 47, 360),
+      ],
+      'usda_2200150',
+    ],
+    [
+      'ginger beer',
+      [
+        drink(592440, 'GINGER BEER', 'GOSLINGS', 0, 355),
+        drink(495065, 'GINGER BEER', 'John Barritt & Son Ltd.', 56, 355),
+      ],
+      'usda_495065',
+    ],
+    [
+      'pepsi cola',
+      [
+        drink(5, 'PEPSI COLA, ZERO SUGAR', 'Pepsi', 0, 355),
+        drink(6, 'PEPSI SODA, COLA', 'Pepsi', 42, 355),
+      ],
+      'usda_6',
+    ],
+  ])('"%s": the one with calories first', async (typed, list, first) => {
+    expect(ids(await search(setup({ list, vocabulary }), typed))[0]).toBe(first);
+  });
+
+  it('a live row of 0 kcal stands behind too, unless a typed word says it can be 0', async () => {
+    const off = [
+      offProduct('1', 'Ginger beer', 'Westbrook', { nutriments: liveZero() }),
+      offProduct('2', 'Ginger beer with real ginger', 'Eastvale'),
+    ];
+    expect(ids(await search(setup({ off }), 'ginger beer'))).toEqual(['off_2', 'off_1']);
+    const water = [
+      offProduct('3', 'Sparkling water', 'Westbrook', { nutriments: liveZero() }),
+      offProduct('4', 'Sparkling water with juice', 'Eastvale'),
+    ];
+    expect(ids(await search(setup({ off: water }), 'sparkling water'))).toEqual(['off_3', 'off_4']);
+  });
+
+  const packs = [
+    drink(7, 'FLAVORED WATER, GRAPE, 6 Pack', 'PROPEL', 0, 500),
+    drink(8, 'PROPEL WATER, KIWI STRAWBERRY, 6-16.9 Fl Oz', 'PROPEL', 0, 500),
+    drink(9, 'PEACHES SELTZER, 1 L BOTTLE', 'Westbrook', 0, 355),
+    drink(10, 'Diet Coke Fridge Pack Fries Edition, 12 Pack', 'Diet Coke', 0, 355),
+    drink(11, 'ZERO 7 GRAPES WATER', 'Westbrook', 0, 355),
+  ];
+  it.each([
+    ['6 grapes', 'usda_7'],
+    ['6 strawberries', 'usda_8'],
+    ['1 peaches', 'usda_9'],
+    ['12 fries', 'usda_10'],
+  ])('"%s": a drink of 0 whose pack alone holds the count is not shown', async (typed, id) => {
+    const found = ids(await search(setup({ list: packs }), typed));
+    expect(found).not.toContain(id);
+  });
+  it('without the count, with a word that says 0, or with the count in its name it shows', async () => {
+    const found = async (typed: string) => ids(await search(setup({ list: packs }), typed));
+    expect(await found('grapes')).toContain('usda_7');
+    expect(await found('6 grape water')).toContain('usda_7');
+    expect(await found('7 grapes')).toContain('usda_11');
   });
 });
