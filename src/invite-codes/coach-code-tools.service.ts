@@ -772,7 +772,7 @@ export class CoachCodeToolsService {
 
   /** INVITE-GET-PAID-BE: the views with `share_needs_get_paid`, by the head coach's account. */
   private async withShare(scope: Scope, views: CoachCodeView[]): Promise<CoachCodeView[]> {
-    const takes = views.map((v) => v.status === 'active' || v.status === 'retiring');
+    const takes = views.map(() => true);
     const needs = await shareNeedsGetPaid(this.prisma, this.connect, scope.tenantId, takes);
     return views.map((v, i) => ({ ...v, share_needs_get_paid: needs[i] }));
   }

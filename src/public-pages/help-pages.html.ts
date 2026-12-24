@@ -183,7 +183,7 @@ function setupContent(): HelpPageContent {
         heading: '2. Complete setup and connect Stripe',
         paragraphs: [
           'The coach setup wizard covers practice basics, Get paid, a first package and an invite. Steps left for later can be opened from the checklist on Overview.',
-          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Finish Get paid setup before you share a package, a free one too.',
+          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Free packages work without Stripe.',
         ],
       },
       {

@@ -20,7 +20,7 @@ import { ThrottlerModule } from '../throttler/throttler.module';
 // TrialUsageService for the paid join's quote (JOINQUOTE). ConnectModule (it
 // imports nothing) gives ConnectService for `share_needs_get_paid`.
 @Module({
-  imports: [BillingModule, ConnectModule, InviteGrantModule, PackagesModule, ThrottlerModule],
+  imports: [BillingModule, InviteGrantModule, PackagesModule, ThrottlerModule],
   controllers: [InviteCodesController, CoachCodeToolsController],
   providers: [InviteCodesService, CoachCodeToolsService],
   exports: [InviteCodesService],
