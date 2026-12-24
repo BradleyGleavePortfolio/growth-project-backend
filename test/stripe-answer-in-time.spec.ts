@@ -23,7 +23,7 @@ describe('an answer of Stripe that starts and does not end', () => {
     // The address in the client is Stripe's: only here it becomes the stand-in's.
     Object.assign(global, {
       fetch: (url: string, init?: RequestInit) =>
-        fetch(url.replace(/^https:\/\/api\.stripe\.com/, `http://127.0.0.1:${port}`), init),
+        fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, init),
     });
     return new LocalStripe();
   };
