@@ -17,16 +17,17 @@ import { renderTrustPage } from './trust-pages.html';
 import { renderHelpPage, type HelpPage } from './help-pages.html';
 
 // Durable, server-rendered status pages used as the operator-facing
-// destinations for the prod-tier env vars APP_STORE_URL, PLAY_STORE_URL,
+// destinations for the feature-tier env vars APP_STORE_URL, PLAY_STORE_URL,
 // and PUBLIC_WEB_SIGNUP_URL until the real App Store / Play Store
 // listings and the marketing signup page exist.
 //
 // The point of these routes is to give the operator real URLs they can
 // commit to Fly secrets without inventing Apple/Google identifiers that
 // don't resolve. Once the store listings are live, the operator just
-// updates the secret values: the emails and pages written from then on carry
-// the real URLs, and the two download pages send everybody who follows an
-// older link on to the listing (sendDownload), without a code change.
+// updates the secret values: the pages written from then on carry the real
+// URLs, and the two download pages send everybody who follows a link to them
+// on to the listing (sendDownload), without a code change. Emails link to the
+// two download pages, never to a store.
 //
 // Mounted outside the `/api` prefix (see main.ts setGlobalPrefix
 // `exclude`) so that, when DNS for app.trygrowthproject.com points at
