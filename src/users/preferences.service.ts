@@ -2,17 +2,32 @@
  * PreferencesService — CRUD for UserPreferences
  * UX Psychology Report #4 — Preference-Controlled Personalization
  */
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   UserPreferencesDto,
+  UserPreferencesPatch,
   DEFAULT_PREFERENCES,
   HOME_MODULE_VALUES,
   NOTIFICATION_CADENCE_VALUES,
   MOTIVATIONAL_TONE_VALUES,
   UNITS_VALUES,
   FIRST_DAY_VALUES,
+  TOUR_ID,
+  TOUR_SEEN_MAX,
 } from './preferences.dto';
+
+interface PreferencesRow {
+  home_modules: string[];
+  notification_cadence: string;
+  motivational_tone: string;
+  units: string;
+  first_day_of_week: number;
+  tour_skipped_at?: Date | null;
+  tour_seen?: string[];
+}
 
 @Injectable()
 export class PreferencesService {
@@ -32,11 +47,16 @@ export class PreferencesService {
   /**
    * Merge a partial update into the existing (or default) preferences and persist.
    * Unknown / invalid enum values are silently ignored in favour of the current value.
+   * `tour` is a write of its own: alone it leaves every other setting, with others both are one transaction.
    */
-  async patchPreferences(
-    userId: string,
-    patch: Partial<UserPreferencesDto>,
-  ): Promise<UserPreferencesDto> {
+  async patchPreferences(userId: string, patch: UserPreferencesPatch): Promise<UserPreferencesDto> {
+    const { tour, ...others } = patch;
+    const tourWrite = this.tourWrite(userId, tour);
+    if (tour !== undefined && Object.keys(others).length === 0) {
+      const [row] = tourWrite ? await tourWrite : [];
+      return row ? this.rowToDto(row) : this.getPreferences(userId);
+    }
+
     const current = await this.getPreferences(userId);
     const merged: UserPreferencesDto = { ...current };
 
@@ -73,7 +93,7 @@ export class PreferencesService {
       merged.firstDayOfWeek = patch.firstDayOfWeek;
     }
 
-    await this.prisma.userPreferences.upsert({
+    const othersWrite = this.prisma.userPreferences.upsert({
       where: { user_id: userId },
       create: {
         user_id: userId,
@@ -92,18 +112,42 @@ export class PreferencesService {
       },
     });
 
-    return merged;
+    if (!tourWrite) return this.rowToDto(await othersWrite);
+    const [, [row]] = await this.prisma.$transaction([othersWrite, tourWrite]);
+    return this.rowToDto(row);
   }
 
   // ── Internal helpers ────────────────────────────────────────────────────────
 
-  private rowToDto(row: {
-    home_modules: string[];
-    notification_cadence: string;
-    motivational_tone: string;
-    units: string;
-    first_day_of_week: number;
-  }): UserPreferencesDto {
+  /**
+   * The `tour` of a PATCH as one statement, so that two phones that write at the same moment both keep what they said;
+   * null when it says nothing. The columns are named, so a later new column cannot upset a connection that is open.
+   */
+  private tourWrite(userId: string, tour: unknown): Prisma.PrismaPromise<PreferencesRow[]> | null {
+    const said = Object(tour) as Record<string, unknown>;
+    const skipped = said.skipped === true;
+    const restart = said.restart === true;
+    const fits = (id: unknown) => typeof id === 'string' && TOUR_ID.test(id);
+    const seen = [...new Set(Array.isArray(said.seen) ? said.seen.filter(fits) : [])];
+    if (!skipped && !restart && seen.length === 0) return null;
+
+    return this.prisma.$queryRaw<PreferencesRow[]>`
+      INSERT INTO "UserPreferences" AS p ("id", "user_id", "tour_skipped_at", "tour_seen", "updated_at")
+      VALUES (${randomUUID()}, ${userId}, CASE WHEN ${skipped}::boolean THEN now() AT TIME ZONE 'UTC' END,
+        ${seen.slice(0, TOUR_SEEN_MAX)}::text[], now() AT TIME ZONE 'UTC')
+      ON CONFLICT ("user_id") DO UPDATE SET
+        "tour_skipped_at" = CASE WHEN ${restart}::boolean THEN EXCLUDED."tour_skipped_at"
+          ELSE COALESCE(p."tour_skipped_at", EXCLUDED."tour_skipped_at") END,
+        "tour_seen" = CASE WHEN ${restart}::boolean THEN EXCLUDED."tour_seen"
+          ELSE (p."tour_seen" || ARRAY(
+            SELECT n."id" FROM unnest(EXCLUDED."tour_seen") WITH ORDINALITY AS n("id", "place")
+             WHERE n."id" <> ALL (p."tour_seen") ORDER BY n."place"))[1:${TOUR_SEEN_MAX}::int] END,
+        "updated_at" = EXCLUDED."updated_at"
+      RETURNING "home_modules", "notification_cadence", "motivational_tone", "units", "first_day_of_week",
+        "tour_skipped_at", "tour_seen"`;
+  }
+
+  private rowToDto(row: PreferencesRow): UserPreferencesDto {
     return {
       homeModules:
         row.home_modules.filter((m): m is (typeof HOME_MODULE_VALUES)[number] =>
@@ -129,6 +173,7 @@ export class PreferencesService {
       firstDayOfWeek: (FIRST_DAY_VALUES as readonly number[]).includes(row.first_day_of_week)
         ? (row.first_day_of_week as UserPreferencesDto['firstDayOfWeek'])
         : DEFAULT_PREFERENCES.firstDayOfWeek,
+      tour: { skipped: Boolean(row.tour_skipped_at), seen: row.tour_seen ?? [] },
     };
   }
 }

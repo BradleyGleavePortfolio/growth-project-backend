@@ -1931,6 +1931,9 @@ model UserPreferences {
   units                String   @default("imperial") // "metric" | "imperial"
   first_day_of_week    Int      @default(1) // 0=Sun, 1=Mon, 6=Sat
   updated_at           DateTime @updatedAt
+  // The tour of the app (TOUR-KEEP-BE): written by one statement in src/users/preferences.service.ts.
+  tour_skipped_at      DateTime? // when this person first skipped the tour; null = not skipped
+  tour_seen            String[] @default([]) // the tips seen, in order, each once, 60 at most
 
   @@index([user_id])
 }
