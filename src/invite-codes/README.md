@@ -138,7 +138,9 @@ is a new redemption.
 ### Every join carries one package (B-PACKAGE-135)
 
 `join-package.ts` picks the package: the one bound to the code while usable, else the coach's oldest usable
-package, else a free "Getting started" package made on first use. Free or prepaid: granted inside the attach
+package, else a free "Getting started" package made on first use. That one nobody chose, so it steps back
+(JOIN-LINK-FREE-BE): while it is still free and still has that name, it is the default only for a coach with no
+other usable package, and it is never made twice while one is usable. Free or prepaid: granted inside the attach
 transaction (a failed grant rolls the attach back). Paid: no attach, no seat, no ledger row; the result carries
 `join.status: 'checkout_required'` and the app sends `join_code` to payment-intent or subscription-intent
 (`paidJoinAllowed`). The purchase's entitlement attaches the client (`attachPaidJoinTx`). Every result carries
@@ -154,8 +156,15 @@ every call; `null` when granted. Tests: `test/joinquote-144-join-quote.spec.ts`.
 out with one warning line naming the package and the error class, and the others still answer (`quoteEach`,
 CODE-PACKAGES-FOLLOWUP-BE); any other error, and a throw on `join.package` itself, still fails the join, as before
 (MONEY-FOLLOWUP-BE). Free packages are not listed (they take the grant path) and a granted answer has no
-`options`. `paidJoinAllowed` accepts any listed package (`isJoinOption`); a re-entry that holds any listed
-package is granted with the package held. Tests: `test/code-packages-pick-be.spec.ts`.
+`options`. `paidJoinAllowed` accepts any listed package (`isJoinOption`). Tests:
+`test/code-packages-pick-be.spec.ts`.
+
+JOIN-LINK-FREE-BE: a client of this coach who enters the code again is never asked to pay for what is held. The
+answer is `already_attached: true`, `join.status: 'granted'` and the package held: a listed one first, else the
+oldest live one of this coach, also one the coach has archived, or a grant that waits for the agreement
+(`heldJoin`), and no grant, seat or ledger row is written. A free or prepaid package the coach picked for that code is still given, and a
+client who holds nothing gets the answer of a new join. Tests: `test/code-packages-pick-be.spec.ts`,
+`test/rls/join-link-free-rls.spec.ts`.
 
 Tests: `test/invite-attach-idempotent-replay.spec.ts`,
 `test/select-role-canonical-attach.spec.ts`,
