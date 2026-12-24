@@ -3,10 +3,11 @@
  * followed to the letter on a real database.
  *
  * Ana pays on Kim's web pay page and the login service is down. `follow` is the person who gets the
- * alert: it does what the page says and nothing more. Each step first reads its sentence on the page,
- * and the two database commands are run as they stand there. The checkout, the webhook dispatcher, the
- * one-minute job, the refund and the paid-twice code are real; Stripe, the login service and the mail
- * provider are doubles. The Dashboard search finds an object by a value in its metadata.
+ * alert: it does a thing only when the page says so, in these words, so a sentence that is missing
+ * changes what is done or what Ana has at the end. The two database commands are run as they stand
+ * there. The checkout, the webhook dispatcher, both one-minute jobs, the refund and the paid-twice
+ * code are real; Stripe, the login service and the mail provider are doubles. The Dashboard search
+ * finds an object by a value in its metadata.
  * Runs in rls-live-tests. Gate: TEST_DATABASE_URL (CI=true without it fails).
  */
 import { randomBytes, randomUUID } from 'crypto';
@@ -24,6 +25,7 @@ import { PrismaService } from '../../src/prisma.service';
 import { mintBuyerToken, recoverySecretKey } from '../../src/storefront/buyer-check';
 import { GuestCheckoutReconciliationService } from '../../src/storefront/guest-checkout-reconciliation.service';
 import { GuestCheckoutService } from '../../src/storefront/guest-checkout.service';
+import { LostWebhookReconcileService } from '../../src/storefront/lost-webhook-reconcile.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { sentryEvents } from '../support/sentry-events';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -48,9 +50,25 @@ const [, PART = ''] = runbook('money-alerts.md')
   .map((part) => part.split('A client paid on the web and has no account\n'))
   .find((part) => part.length > 1) ?? [''];
 const WORDS = PART.replace(/\s+/g, ' ');
-const [SET_BACK, LOOK] = [...PART.matchAll(/```sql\n([\s\S]*?)```/g)].map((block) => block[1]);
-/** A step is taken only when the page says so, in these words. */
+const blocks = [...PART.matchAll(/```sql\n([\s\S]*?)```/g)].map((block) => block[1]);
+const [SET_BACK = '', LOOK = ''] = ['UPDATE', 'SELECT'].map((word) =>
+  blocks.find((sql) => sql.startsWith(word)),
+);
+/** The reader does a thing only when the page says so. */
+const says = (sentence: string) => WORDS.includes(sentence);
+/** What the page only tells: read where it is true. */
 const page = (sentence: string) => expect(WORDS).toContain(sentence);
+
+const [RETRYABLE, TERMINAL] = ['conversion_failed_retryable', 'conversion_failed_terminal'];
+const DAY = 86_400_000;
+const PACKS: Array<[string, Pack]> = [
+  ['paid once', ONCE],
+  ['a plan', MONTHLY],
+];
+/** What a buyer has at the end. */
+const NOTHING = { account: false, packages: 0, mails: 0, refunds: 0 };
+const ACCOUNT = { account: true, packages: 1, mails: 1, refunds: 0 };
+const MONEY = { ...NOTHING, refunds: 1 };
 
 (DB_URL ? describe : describe.skip)('a client paid on the web and has no account', () => {
   const url = DB_URL.replace('connection_limit=1', 'connection_limit=5');
@@ -60,11 +78,12 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
   const paused: string[] = [];
   const logins = new Map<string, string>();
   const told: string[] = [];
-  const mails: string[] = [];
+  const mails: Json[] = [];
   let loginDown = false;
   let guests: GuestCheckoutService;
   let billing: BillingService;
   let job: GuestCheckoutReconciliationService;
+  let poll: LostWebhookReconcileService;
   let config: Json;
 
   const make = (kind: string, prefix: string, over: Json) => {
@@ -91,7 +110,7 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
   };
 
   /** Pay on the web page of this package: the form, then the card. Stripe's notice comes after. */
-  const pays = async (email: string, pack: Pack): Promise<string> => {
+  const pays = async (email: string, pack: Pack, { hears = true } = {}): Promise<Json> => {
     const form = {
       ...{ guest_name: 'Ana Buyer', guest_phone: '+14155550100', guest_email: email },
       ...{ idempotency_key: randomUUID() },
@@ -99,9 +118,10 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
     };
     const { payment_intent_id: id } = await guests.createIntent(pack.token, form);
     // The pay page sends name, email and phone with the card.
-    Object.assign(stripe.get(id)!, { status: 'succeeded', email, pack, day: Date.now() });
-    await notice(id);
-    return id;
+    const payment = stripe.get(id)!;
+    Object.assign(payment, { status: 'succeeded', email, pack, day: Date.now() });
+    if (hears) await notice(id);
+    return payment;
   };
   let notices = 0;
   const notice = (id: string) => {
@@ -138,70 +158,184 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
   const command = (sql: string, id: string) => sql.replace('<web_checkout_id>', id);
   const setBack = (id: string) => prisma.$executeRawUnsafe(command(SET_BACK, id));
   const look = async (id: string): Promise<string> =>
-    (await prisma.$queryRawUnsafe<Json[]>(command(LOOK, id)))[0].status;
-  const refund = async (payment: Json) => {
-    payment.refunded = true;
+    (await prisma.$queryRawUnsafe<Json[]>(command(LOOK, id)))[0]?.status ?? 'no such row';
+  /** What Stripe tells the server about this charge. */
+  const tell = (type: string, payment: Json, object: Json) => {
+    notices += 1;
+    const about = { charge: `ch_${payment.id}`, payment_intent: payment.id, ...object };
+    const id = `evt_${notices}_${payment.id}`;
+    return billing.handleEvent({ id, type, data: { object: about } });
+  };
+  /** A refund in full. Stripe counts one that is still on its way. */
+  const refund = async (payment: Json, status = 'succeeded') => {
+    payment.refund = status;
     const amount = payment.pack.cents;
-    const object = { id: `ch_${payment.id}`, payment_intent: payment.id, amount };
-    await billing.handleEvent({
-      ...{ id: `evt_refund_${payment.id}`, type: 'charge.refunded' },
-      data: { object: { ...object, amount_refunded: amount } },
+    const data = [{ id: `re_${notices}_${payment.id}`, amount, status }];
+    await tell('charge.refunded', payment, {
+      ...{ id: `ch_${payment.id}`, amount, amount_refunded: amount },
+      refunds: { data, has_more: false },
     });
   };
-
-  const dispute = async (payment: Json) => {
-    payment.disputed = true;
-    const object = { id: `dp_${payment.id}`, charge: `ch_${payment.id}`, status: 'needs_response' };
-    await billing.handleEvent({
-      ...{ id: `evt_dispute_${payment.id}`, type: 'charge.dispute.created' },
-      data: { object: { ...object, payment_intent: payment.id, reason: 'general' } },
-    });
+  const refundEnds = async (payment: Json, status: string) => {
+    payment.refund = status;
+    await tell('charge.refund.updated', payment, { id: `re_${payment.id}`, status });
+  };
+  /** The bank asks, and may decide. */
+  const dispute = async (payment: Json, end?: 'won' | 'lost') => {
+    payment.dispute = end ?? 'open';
+    const id = `dp_${payment.id}`;
+    const asks = { id, status: 'needs_response', reason: 'general' };
+    await tell('charge.dispute.created', payment, asks);
+    if (end) await tell('charge.dispute.closed', payment, { id, status: end });
+  };
+  /** Our id of the web checkout, as Stripe shows it on a payment or on its plan. */
+  const checkoutOf = (payment: Json): string => {
+    const plan = [...stripe.values()].find((o) => o.first === payment.id);
+    return payment.metadata?.guest_checkout_id ?? plan?.metadata.tgp_guest_checkout_id;
   };
 
-  /** The person who got the alert. `back`: is the cause gone. `also`: the ids of other alerts like it. */
-  const follow = async (id: string, back: () => boolean, also: string[] = []) => {
-    const pressed: string[] = [];
-    page('Find the payment with `web_checkout_id`, as above.');
-    const found = search(id);
-    const payment = paymentOf(found);
-    page('**Stop if it is already refunded in full, has a refund in progress, or has a dispute.**');
-    if (payment.refunded) return ['nothing'];
-    if (payment.disputed) {
-      page('**A dispute or an inquiry:** take neither of the two ways below.');
-      return ['answer the bank'];
+  /** Step 2 of the page: the other payment of a buyer who paid twice. */
+  const secondPayment = (payment: Json) =>
+    search(payment.email).find((o) => {
+      if (o === payment || o.pack !== payment.pack) return false;
+      const over = o.status !== 'succeeded' || o.dispute || (o.refund && o.refund !== 'failed');
+      if (over && says('Do not count a payment that failed, was refunded in full, has a refund'))
+        return false;
+      return !(o.day < payment.day - DAY && says('from the day before this one or later.'));
+    });
+
+  interface Story {
+    /** Is the cause gone when the reader looks. */
+    gone?: () => boolean;
+    /** The ids of the other alerts like this one. */
+    alerts?: string[];
+    /** The id is copied badly, once: into the first or into the second command. */
+    typo?: 'status' | 'tries';
+    /** What happens after the look at the payment, and after the first answer of step 3. */
+    afterLook?: () => Promise<unknown>;
+    afterAnswer?: () => Promise<unknown>;
+    /** How a refund on its way ends. */
+    ends?: string;
+  }
+  /** The person who got the alert. Gives back what was done, in this order. */
+  const follow = async (alert: string, story: Story = {}): Promise<string[]> => {
+    const { gone = () => !loginDown, alerts: others = [], ends = 'succeeded' } = story;
+    const did: string[] = [];
+    let [id, kept, evening, typo] = [alert, false, false, story.typo];
+    const copied = (into: Story['typo']) => {
+      if (typo !== into) return id;
+      typo = undefined;
+      return id.slice(1);
+    };
+    const giveBack = async (payment: Json, which = 'refund') => {
+      if (!says('Refund the payment in full in the Dashboard.')) return [...did, 'no word'];
+      await refund(payment);
+      did.push(which);
+      return did;
+    };
+    // Steps lead back to earlier ones. Whoever only goes round finds no end.
+    for (let round = 0; round < 6; round += 1) {
+      const payment = paymentOf(search(id));
+
+      // Step 1.
+      const back = payment.refund === 'succeeded' || payment.dispute === 'lost';
+      if (
+        back &&
+        says('**Refunded in full, or a dispute that was lost or accepted:** the buyer has')
+      )
+        return [...did, 'nothing left'];
+      if (payment.refund === 'pending' && says('**A refund in progress:** press nothing.')) {
+        await refundEnds(payment, ends);
+        did.push('waited for the refund');
+        continue;
+      }
+      if (
+        payment.refund === 'failed' &&
+        says('**A refund that failed:** refund the payment again,')
+      )
+        return giveBack(payment, 'refunded again');
+      if (
+        payment.dispute === 'open' &&
+        says('**A dispute or an inquiry that is still open:** refund')
+      )
+        return [...did, 'the dispute page'];
+      if (round === 0) await story.afterLook?.();
+
+      // Step 2.
+      const other = kept ? undefined : secondPayment(payment);
+      const theirs = other && checkoutOf(other);
+      const twin =
+        theirs && others.includes(theirs) && says('has an alert like this one too.') && theirs;
+
+      // Step 3, the one look at the row.
+      const asks = says('Send `web_checkout_id` to engineering and ask: "What is the status of');
+      let answer = asks ? await look(copied('status')) : 'not asked';
+      const second = twin && says('Send both ids.') ? await look(twin) : undefined;
+      if (round === 0) await story.afterAnswer?.();
+      if (answer === 'no such row' && says('Copy it again from the alert, and ask again.')) {
+        did.push('copied it again');
+        continue;
+      }
+      const tries = [answer, second].some((now) => now === 'paid' || now === RETRYABLE);
+      if (tries && says('the server is trying right now. Wait, and refund nothing.')) {
+        await minutes(10);
+        did.push('waited');
+        continue;
+      }
+      if (answer === 'refunded' && says('Go back to step 1 and see where the refund is.')) continue;
+      if (answer === 'disputed') {
+        if (payment.dispute === 'won' && says('TGP has the money: give the money back.'))
+          return giveBack(payment);
+        if (says('Is it still open, or was it lost? Go back to step 1.')) continue;
+      }
+
+      // Step 4.
+      if (other && !twin && says('**Only this payment has an alert:** give this one back, never'))
+        return giveBack(payment, 'refund this one');
+      if (other && twin && says('**Both have an alert:** keep one, and give the other one back.')) {
+        const made = [answer, second].map((now) => now === 'converted');
+        const older = !says('Keep the older one.') || payment.day <= other.day;
+        const byRow = made[0] !== made[1] && says('Keep the one that says `converted`.');
+        const keepThis = byRow ? made[0] : older;
+        const [stays, goes] = keepThis ? [payment, other] : [other, payment];
+        await giveBack(goes, `refund the ${goes.day > stays.day ? 'newer' : 'older'} one`);
+        if (!keepThis) [id, answer] = [twin, second ?? answer];
+        kept = true;
+        if (!says('Then do step 5 for the one you keep')) return did;
+      }
+
+      // Step 5.
+      if (answer === 'converted' && says('**It says `converted`:** done. Do not refund it.'))
+        return [...did, 'done'];
+      const mine = paymentOf(search(id));
+      if (!gone()) {
+        if (!evening && says('Do step 3 once more before you press.')) {
+          evening = true;
+          continue;
+        }
+        if (says('**The cause is still there at the end of the day')) return giveBack(mine);
+        return [...did, 'no word'];
+      }
+      if (!says('**The cause is gone: give the account.**')) return [...did, 'no word'];
+      if (!says('ask for five more tries.')) return [...did, 'no word'];
+      const sent = copied('tries');
+      const moved = await setBack(sent);
+      did.push(`put back: ${moved}`);
+      if (!says('Refund nothing until engineering tells you the new status')) return giveBack(mine);
+      // Engineering, by its own lines at the end of the part.
+      const told = moved
+        ? says('run the first command again and tell the owner the status.')
+        : says('Run the first command and tell the owner what it says.');
+      if (!told) return [...did, 'heard nothing'];
+      if (moved) await minutes(10);
+      const news = await look(sent);
+      if (news === 'converted' && says('`converted`: done, as in step 5.')) return [...did, 'done'];
+      if (news === TERMINAL && says('the five new tries failed as well. Give the money back.'))
+        return giveBack(mine);
+      if (!says('**Anything else:** do what step 3 says for it.')) return [...did, 'no word'];
+      if (news === 'no such row') did.push('copied it again');
     }
-    page('if it is a plan and the search finds only its subscription, no customer.');
-    if (found.every((o) => o.kind === 'subscription')) pressed.push('has an account');
-    page("Paste the buyer's email into the search. Look for another payment for the same package,");
-    const other = search(payment.email).find(
-      (o) => o !== payment && o.pack === payment.pack && !o.refunded,
-    );
-    const twice = other && !also.some((alert) => paymentOf(search(alert)) === other);
-    if (twice) page('Refund the payment of this alert, as in step 4, and never the other one.');
-    if (other && !twice) {
-      page('refund one of the two, and go on with the other one.');
-      await refund(other);
-      pressed.push('refund the other one');
-    }
-    page('Take one of the two ways, never both:');
-    if (!twice && back()) {
-      page('Then send `web_checkout_id` to engineering and ask for five more tries.');
-      const moved = await setBack(id);
-      pressed.push(`set back: ${moved}`);
-      page('No row changed: it was refunded, disputed or finished in the meantime, so stop.');
-      if (moved === 0) return pressed;
-      page('**Look at the row again about ten minutes later.**');
-      await minutes(10);
-      const now = await look(id);
-      pressed.push(now);
-      page('`converted`: the buyer has the package and the mail. Done.');
-      if (now === 'converted') return pressed;
-      page('`conversion_failed_terminal`: the five new tries failed as well. Give the money back.');
-      expect(now).toBe('conversion_failed_terminal');
-    }
-    page('Refund the payment in full in the Dashboard.');
-    await refund(payment);
-    return [...pressed, 'refund'];
+    return [...did, 'no end'];
   };
 
   /** What the buyer has at the end. */
@@ -211,20 +345,30 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
     return {
       account: account !== null,
       packages: await prisma.clientPurchase.count({ where: bought }),
-      mails: mails.filter((to) => to === email).length,
-      refunds: [...stripe.values()].filter((o) => o.email === email && o.refunded).length,
+      mails: mails.filter((mail) => mail.to === email).length,
+      // The money back once: a refund that arrived, or a dispute that was lost.
+      refunds: [...stripe.values()].filter(
+        (o) => o.email === email && (o.refund === 'succeeded' || o.dispute === 'lost'),
+      ).length,
     };
   };
   const ana = () => `ana-${randomUUID()}@example.com`;
   /** Paid while the login service is down, and the five tries are over. */
   const stranded = async (email: string, pack: Pack) => {
     loginDown = true;
-    const paymentId = await pays(email, pack);
+    const payment = await pays(email, pack);
     await minutes(4);
     const row = await prisma.guestCheckout.findFirstOrThrow({
-      where: { stripe_payment_intent_id: paymentId },
+      where: { stripe_payment_intent_id: payment.id },
     });
-    return { id: row.id, paymentId };
+    return { id: row.id, payment };
+  };
+  /** Stripe's notice gets through after the end, while the login service answers for a while. */
+  const lateNotice = async (payment: Json) => {
+    loginDown = false;
+    await notice(payment.id);
+    await minutes(1);
+    loginDown = true;
   };
   /** A client of TGP, with a customer at Stripe from an earlier plan. */
   const client = async () => {
@@ -238,11 +382,24 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
     return email;
   };
 
+  /** Kim's Stripe account is there, or not. */
+  const connected = async (there: boolean) => {
+    await prisma.connectAccount.deleteMany({ where: { coach_user_id: COACH } });
+    if (!there) return;
+    await prisma.connectAccount.create({
+      data: {
+        ...{ coach_user_id: COACH, stripe_account_id: `acct_${COACH}`, charges_enabled: true },
+        ...{ payouts_enabled: true, details_submitted: true },
+      },
+    });
+  };
+
   beforeAll(async () => {
     for (const level of ['error', 'warn', 'log'] as const)
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
     jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
-      mails.push([JSON.parse(String(init?.body)).to].flat()[0]);
+      const { to, html } = JSON.parse(String(init?.body));
+      mails.push({ to: [to].flat()[0], html });
       return new Response('{}', { status: 200 });
     });
     await prisma.user.create({
@@ -259,12 +416,7 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
     await prisma.coachPackage.create({
       data: { ...base(MONTHLY), name: 'Monthly', billing_type: 'recurring', interval: 'month' },
     });
-    await prisma.connectAccount.create({
-      data: {
-        ...{ coach_user_id: COACH, stripe_account_id: `acct_${COACH}`, charges_enabled: true },
-        ...{ payouts_enabled: true, details_submitted: true },
-      },
-    });
+    await connected(true);
     const quiet = async () => undefined;
     const down = () => {
       if (loginDown) throw new Error('login service is down');
@@ -305,7 +457,7 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
     const fanout = new PurchaseFanoutService(undefined, undefined, undefined, prisma);
     const inbox = { createNotification: async (n: Json) => void told.push(n.body) };
     const refunds = Reflect.construct(RefundDisputeHandlerService, [
-      ...[prisma, api, {}, {}, {}, inbox],
+      ...[prisma, api, { findByPurchase: async () => [] }, {}, {}, inbox],
     ]);
     const handler = Reflect.construct(CheckoutWebhookHandlerService, [
       ...[prisma, api, splits, undefined, refunds, fanout],
@@ -315,6 +467,7 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
       ...[undefined, undefined, fanout],
     ]);
     job = new GuestCheckoutReconciliationService(prisma, guests);
+    poll = Reflect.construct(LostWebhookReconcileService, [prisma, api, guests]);
     billing = Reflect.construct(BillingService, [
       ...[prisma, { capture: quiet, identify: quiet }, { write: quiet, list: async () => [] }],
       ...[undefined, handler, undefined, guests],
@@ -335,7 +488,7 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
     ['a plan, a client of TGP before', client, MONTHLY, ['subscription']],
   ])('s1 what the search finds with the id: %s', async (_name, buyer, pack, kinds) => {
     const email = await buyer();
-    const { id, paymentId } = await stranded(email, pack);
+    const { id, payment } = await stranded(email, pack);
     expect(await alerts()).toEqual([
       {
         ...{ web_checkout_id: id, stopped_at: 'login_service' },
@@ -344,112 +497,341 @@ const page = (sentence: string) => expect(WORDS).toContain(sentence);
     ]);
     const found = search(id);
     expect(found.map((o) => o.kind).sort()).toEqual(kinds);
-    expect(paymentOf(found)).toMatchObject({ id: paymentId, email });
+    expect(paymentOf(found)).toBe(payment);
+    // Where step 2 looks for the package and for the other alert.
+    page('stands under **Metadata**, on the subscription for a plan.');
+    const shown = found.find((o) => o.kind !== 'customer')!.metadata;
+    expect(Object.values(shown)).toContain(pack.id);
+    page(
+      'stands under **Metadata**, as `guest_checkout_id` or `tgp_guest_checkout_id`. Compare it',
+    );
+    expect(shown[pack === ONCE ? 'guest_checkout_id' : 'tgp_guest_checkout_id']).toBe(id);
   });
 
-  it.each([
-    ['paid once', ONCE],
-    ['a plan', MONTHLY],
-  ])('w1 the login service is back, %s: the account and one mail, no refund', async (_n, pack) => {
+  it.each(PACKS)('w1 the login service is back, %s: the account, no refund', async (_n, pack) => {
     const email = ana();
     const { id } = await stranded(email, pack);
-    expect(await has(email)).toEqual({ account: false, packages: 0, mails: 0, refunds: 0 });
+    expect(await has(email)).toEqual(NOTHING);
     loginDown = false;
-    expect(await follow(id, () => true)).toEqual(['set back: 1', 'converted']);
-    expect(await has(email)).toEqual({ account: true, packages: 1, mails: 1, refunds: 0 });
+    expect(await follow(id)).toEqual(['put back: 1', 'done']);
+    expect(await has(email)).toEqual(ACCOUNT);
+    page('The buyer pays nothing now.');
     // Pressed a second time it does nothing.
     expect(await setBack(id)).toBe(0);
   });
 
-  it.each([
-    ['paid once', ONCE, '$99.00', 0],
-    ['a plan', MONTHLY, '$49.00', 1],
-  ])(
-    'w2 it is still down, %s: the money is back, Kim is told, and no account can come any more',
-    async (_n, pack, amount, plans) => {
+  it.each(PACKS)(
+    'w2 it is still down, %s: the money, and no account any more',
+    async (_n, pack) => {
       const email = ana();
-      const { id, paymentId } = await stranded(email, pack);
-      expect(await follow(id, () => false)).toEqual(['refund']);
+      const { id, payment } = await stranded(email, pack);
+      expect(await follow(id)).toEqual(['refund']);
       expect(await look(id)).toBe('refunded');
-      expect(told).toEqual([`Refund processed: ${amount} returned to client.`]);
-      expect(paused).toHaveLength(plans);
+      page('The server tells the coach, and stops the charges of a plan.');
+      expect(told).toEqual([`Refund processed: $${pack.cents / 100}.00 returned to client.`]);
+      expect(paused).toHaveLength(pack === MONTHLY ? 1 : 0);
+      page('No account can come from this payment any more.');
       loginDown = false;
-      await notice(paymentId);
+      await notice(payment.id);
       expect(await setBack(id)).toBe(0);
       await minutes(5);
-      expect(await has(email)).toEqual({ account: false, packages: 0, mails: 0, refunds: 1 });
+      expect(await has(email)).toEqual(MONEY);
+      // Read again another day.
+      expect(await follow(id)).toEqual(['nothing left']);
     },
   );
 
-  it('w2b set back too early: five more tries fail, nothing rings again, and the look after ten minutes leads to the refund', async () => {
+  it('w2b put back too early: five more tries fail, nothing rings again, and the news leads to the refund', async () => {
     const email = ana();
     const { id } = await stranded(email, ONCE);
     expect(await alerts()).toHaveLength(1);
-    expect(await follow(id, () => true)).toEqual([
-      ...['set back: 1', 'conversion_failed_terminal', 'refund'],
-    ]);
+    expect(await follow(id, { gone: () => true })).toEqual(['put back: 1', 'refund']);
+    page('One payment rings once for good: when the five new tries fail as well, no second alert');
     expect(await alerts()).toEqual([]);
-    expect(await has(email)).toEqual({ account: false, packages: 0, mails: 0, refunds: 1 });
+    expect(await has(email)).toEqual(MONEY);
   });
 
-  it('w3 Ana paid again in the meantime: one refund, of the payment without the account, and it settles both alerts', async () => {
+  it.each(PACKS)(
+    'w3 paid again, %s: one refund, of the payment without the account',
+    async (_n, pack) => {
+      const email = ana();
+      const first = await stranded(email, pack);
+      await alerts();
+      loginDown = false;
+      const second = await pays(email, pack);
+      await minutes(1);
+      if (pack === ONCE) {
+        expect(await alerts('ONE_TIME_PAID_TWICE')).toEqual([
+          expect.objectContaining({ paid_twice_id: first.id, paid_twice_kind: 'web_checkout' }),
+        ]);
+        page('can name this same payment as its `paid_twice_id`: one refund settles both alerts.');
+        expect(runbook('money-alerts.md').replace(/\s+/g, ' ')).toContain(
+          'an alert `WEB_PAID_NO_ACCOUNT` with the id of `paid_twice_id`?** Go by the next part,',
+        );
+      }
+      expect(await follow(first.id)).toEqual(['refund this one']);
+      expect([first.payment.refund, second.refund]).toEqual(['succeeded', undefined]);
+      expect(await has(email)).toEqual({ ...ACCOUNT, refunds: 1 });
+    },
+  );
+
+  it.each(['older', 'newer'])(
+    'w3b both payments have an alert, the %s one is read first: the older one makes the account, one refund',
+    async (read) => {
+      const email = ana();
+      const [older, newer] = [await stranded(email, ONCE), await stranded(email, ONCE)];
+      expect(await alerts()).toHaveLength(2);
+      loginDown = false;
+      const [one, two] = read === 'older' ? [older, newer] : [newer, older];
+      const did = await follow(one.id, { alerts: [two.id] });
+      expect(did).toEqual(['refund the newer one', 'put back: 1', 'done']);
+      expect(await follow(newer.id, { alerts: [older.id] })).toEqual(['nothing left']);
+      expect(await has(email)).toEqual({ ...ACCOUNT, refunds: 1 });
+    },
+  );
+
+  it.each(['older', 'newer'])(
+    'w3c both have an alert and the newer one made the account, the %s one is read first: that one stays',
+    async (read) => {
+      const email = ana();
+      const [older, newer] = [await stranded(email, ONCE), await stranded(email, ONCE)];
+      await lateNotice(newer.payment);
+      const [one, two] = read === 'older' ? [older, newer] : [newer, older];
+      const did = await follow(one.id, { alerts: [two.id] });
+      expect(did).toEqual(['refund the older one', 'done']);
+      expect(await has(email)).toEqual({ ...ACCOUNT, refunds: 1 });
+    },
+  );
+
+  it('w3d both have an alert and both made the account: the older one stays, one refund', async () => {
     const email = ana();
-    const first = await stranded(email, ONCE);
-    await alerts();
-    loginDown = false;
-    const second = await pays(email, ONCE);
-    await minutes(1);
-    expect(await alerts('ONE_TIME_PAID_TWICE')).toEqual([
-      expect.objectContaining({ paid_twice_id: first.id, paid_twice_kind: 'web_checkout' }),
-    ]);
-    expect(runbook('money-alerts.md').replace(/\s+/g, ' ')).toContain(
-      'an alert `WEB_PAID_NO_ACCOUNT` with the id of `paid_twice_id`?** Go by the next part,',
-    );
-    expect(await follow(first.id, () => true)).toEqual(['refund']);
-    expect(stripe.get(first.paymentId)!.refunded).toBe(true);
-    expect(stripe.get(second)!.refunded).toBeUndefined();
-    expect(await has(email)).toEqual({ account: true, packages: 1, mails: 1, refunds: 1 });
+    const [older, newer] = [await stranded(email, ONCE), await stranded(email, ONCE)];
+    await lateNotice(older.payment);
+    await lateNotice(newer.payment);
+    expect(await has(email)).toMatchObject({ packages: 2 });
+    const did = await follow(newer.id, { alerts: [older.id] });
+    expect(did).toEqual(['refund the newer one', 'done']);
+    expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 1 });
   });
 
-  it('w3b both payments ended without an account: one goes back, the other one makes the account', async () => {
+  it.each([
+    ['a sale of last month', { status: 'succeeded', day: Date.now() - 30 * DAY }],
+    ['a payment that failed', { status: 'canceled' }],
+    ['one that was refunded', { status: 'succeeded', refund: 'succeeded' }],
+    ['one with a refund in progress', { status: 'succeeded', refund: 'pending' }],
+    ['one with a dispute', { status: 'succeeded', dispute: 'open' }],
+  ])('w3e %s for the same package does not count: paid once, the account', async (_n, over) => {
     const email = ana();
-    const [first, second] = [await stranded(email, ONCE), await stranded(email, ONCE)];
-    expect(await alerts()).toHaveLength(2);
+    make('payment', 'pi', { email, pack: ONCE, day: Date.now(), ...over });
+    const { id } = await stranded(email, ONCE);
     loginDown = false;
-    const pressed = await follow(first.id, () => true, [second.id]);
-    expect(pressed).toEqual(['refund the other one', 'set back: 1', 'converted']);
-    expect(await follow(second.id, () => true, [first.id])).toEqual(['nothing']);
-    expect(await has(email)).toEqual({ account: true, packages: 1, mails: 1, refunds: 1 });
+    expect(await follow(id)).toEqual(['put back: 1', 'done']);
+    expect(await has(email)).toMatchObject({ account: true, packages: 1 });
   });
 
   it('w4 a client of TGP bought a plan: the page shows that the account is there, and the plan is added to it', async () => {
     const email = await client();
     const { id } = await stranded(email, MONTHLY);
-    expect(await has(email)).toEqual({ account: true, packages: 0, mails: 0, refunds: 0 });
+    page('For a plan, the search may find only the subscription and no customer.');
+    page('was a client of TGP before: the account is there, and only this plan is missing.');
+    expect(await has(email)).toEqual({ ...NOTHING, account: true });
     loginDown = false;
-    expect(await follow(id, () => true)).toEqual(['has an account', 'set back: 1', 'converted']);
+    page('The steps stay the same.');
+    expect(await follow(id)).toEqual(['put back: 1', 'done']);
     expect(await prisma.user.count({ where: { email } })).toBe(1);
-    expect(await has(email)).toEqual({ account: true, packages: 1, mails: 1, refunds: 0 });
+    expect(await has(email)).toEqual(ACCOUNT);
   });
 
-  it('w5 the bank asks first: neither of the two ways, and no account can come any more', async () => {
+  it('w4b a client of TGP bought a plan, still down: the plan is refunded, and the account stays', async () => {
+    const email = await client();
+    const { id, payment } = await stranded(email, MONTHLY);
+    expect(await follow(id)).toEqual(['refund']);
+    expect(paused).toEqual([search(id).find((o) => o.first === payment.id)!.id]);
+    expect(await has(email)).toEqual({ ...MONEY, account: true });
+  });
+
+  it.each(['before the alert is read', 'after the look at the payment'])(
+    'w5 the bank asks %s: the dispute page, and no account can come any more',
+    async (when) => {
+      const email = ana();
+      const { id, payment } = await stranded(email, ONCE);
+      const asks = () => dispute(payment);
+      const before = when.startsWith('before');
+      if (before) await asks();
+      loginDown = false;
+      const did = await follow(id, before ? {} : { afterLook: asks });
+      expect(did).toEqual(['the dispute page']);
+      page('This payment may never have become a plan: section 3 there says what to do then.');
+      expect(runbook('answer-a-dispute.md')).toMatch(
+        /\n## 3\.[^#]*\n\*\*The payment never became a plan,\*\*/,
+      );
+      await notice(payment.id);
+      expect([await look(id), await setBack(id)]).toEqual(['disputed', 0]);
+      await minutes(5);
+      expect(await has(email)).toEqual(NOTHING);
+    },
+  );
+
+  it.each<['won' | 'lost', string[]]>([
+    ['won', ['refund']],
+    ['lost', ['nothing left']],
+  ])('w6 the bank decided, %s: the buyer has the money, once', async (end, did) => {
     const email = ana();
-    const { id, paymentId } = await stranded(email, ONCE);
-    await dispute(stripe.get(paymentId)!);
+    const { id, payment } = await stranded(email, ONCE);
+    await dispute(payment, end);
     loginDown = false;
-    expect(await follow(id, () => true)).toEqual(['answer the bank']);
-    expect(runbook('answer-a-dispute.md')).toContain('\n**The payment never became a plan,**');
-    await notice(paymentId);
-    expect([await look(id), await setBack(id)]).toEqual(['disputed', 0]);
-    await minutes(5);
-    expect(await has(email)).toEqual({ account: false, packages: 0, mails: 0, refunds: 0 });
+    expect(await look(id)).toBe('disputed');
+    page(
+      'the bank asked for the money, and the server makes no account from this payment any more.',
+    );
+    expect(await follow(id)).toEqual(did);
+    expect(await has(email)).toEqual(MONEY);
+  });
+
+  it.each<[string, string, string[], Json]>([
+    ['arrives', 'succeeded', ['waited for the refund', 'nothing left'], {}],
+    ['fails', 'failed', ['waited for the refund', 'refunded again'], {}],
+  ])('b2 a refund in progress that %s: the money, never neither', async (_n, ends, did) => {
+    const email = ana();
+    const { id, payment } = await stranded(email, ONCE);
+    await refund(payment, 'pending');
+    loginDown = false;
+    expect(await follow(id, { ends })).toEqual(did);
+    // The row says so from the first refund on, also when that one failed.
+    page('`refunded`: the server makes no account from this payment any more.');
+    expect([await look(id), await setBack(id)]).toEqual(['refunded', 0]);
+    expect(await has(email)).toEqual(MONEY);
+  });
+
+  it('b2c the refund that the page led to fails days later: read again, refunded again', async () => {
+    const email = ana();
+    const { id, payment } = await stranded(email, ONCE);
+    expect(await follow(id)).toEqual(['refund']);
+    await refundEnds(payment, 'failed');
+    page('Look again every day until it has arrived.');
+    loginDown = false;
+    const comesBack = says('If it fails, go by step 1.');
+    expect(comesBack ? await follow(id) : ['no word']).toEqual(['refunded again']);
+    page('Look again every day until the money has arrived.');
+    expect(await has(email)).toEqual(MONEY);
+  });
+
+  it('b2b somebody refunded after the look at the payment: no second refund', async () => {
+    const email = ana();
+    const { id, payment } = await stranded(email, ONCE);
+    expect(await follow(id, { afterLook: () => refund(payment) })).toEqual(['nothing left']);
+    expect(await has(email)).toEqual(MONEY);
+  });
+
+  it.each([
+    ['paid once, before the alert is read', ONCE, false],
+    ['a plan, before the alert is read', MONTHLY, false],
+    ['paid once, after the first answer', ONCE, true],
+  ])('b1 a late notice from Stripe makes the account, %s: no refund', async (_n, pack, after) => {
+    const email = ana();
+    loginDown = true;
+    // Stripe's notice does not get through; the one-minute look at Stripe sees the payment.
+    const payment = await pays(email, pack, { hears: false });
+    const row = { stripe_payment_intent_id: payment.id };
+    await prisma.guestCheckout.updateMany({
+      where: row,
+      data: { created_at: new Date(Date.now() - 120_000) },
+    });
+    await poll.runOnce();
+    await minutes(4);
+    const { id, status } = await prisma.guestCheckout.findFirstOrThrow({ where: row });
+    expect([status, (await alerts()).length]).toEqual([TERMINAL, 1]);
+    page('The server can still finish the sale by itself, when a notice from Stripe comes late.');
+    page('So refund nothing before a step says so.');
+    // The login service answers for a while, the notice gets through, and it is down again.
+    const comes = () => lateNotice(payment);
+    if (!after) await comes();
+    expect(await follow(id, after ? { afterAnswer: comes } : {})).toEqual(['done']);
+    page('`converted`: the server made the account from this payment after all.');
+    expect(await has(email)).toEqual(ACCOUNT);
+  });
+
+  it('b1b engineering put the row back and it worked, and nobody told the owner: no refund', async () => {
+    const email = ana();
+    const { id } = await stranded(email, ONCE);
+    loginDown = false;
+    expect(await setBack(id)).toBe(1);
+    await minutes(3);
+    loginDown = true;
+    expect(await follow(id)).toEqual(['done']);
+    expect(await has(email)).toEqual(ACCOUNT);
+  });
+
+  it('b1c this payment made the account too, and the buyer paid twice: this one goes back, the other one stays', async () => {
+    const email = ana();
+    const first = await stranded(email, ONCE);
+    loginDown = false;
+    const second = await pays(email, ONCE);
+    await lateNotice(first.payment);
+    expect(await alerts('ONE_TIME_PAID_TWICE')).toHaveLength(1);
+    expect([await look(first.id), await has(email)]).toMatchObject(['converted', { packages: 2 }]);
+    expect(await follow(first.id)).toEqual(['refund this one']);
+    expect(second.refund).toBeUndefined();
+    expect(await has(email)).toMatchObject({ account: true, packages: 1, refunds: 1 });
+  });
+
+  it.each([RETRYABLE, 'paid'])(
+    'b3 the row says %s, the server is trying: wait, and the account comes',
+    async (status) => {
+      const email = ana();
+      const { id } = await stranded(email, ONCE);
+      const created_at = new Date(Date.now() - 180_000);
+      await prisma.guestCheckout.update({
+        where: { id },
+        data: { status, retry_count: 0, created_at },
+      });
+      loginDown = false;
+      expect(await follow(id)).toEqual(['waited', 'done']);
+      expect(await has(email)).toEqual(ACCOUNT);
+    },
+  );
+
+  it.each<['status' | 'tries', string[]]>([
+    ['status', ['copied it again', 'put back: 1', 'done']],
+    ['tries', ['put back: 0', 'copied it again', 'put back: 1', 'done']],
+  ])('b4 the id is copied badly into the command for the %s: the account', async (typo, did) => {
+    const email = ana();
+    const { id } = await stranded(email, ONCE);
+    loginDown = false;
+    expect(await follow(id, { typo })).toEqual(did);
+    expect(await has(email)).toEqual(ACCOUNT);
+  });
+
+  it('b5 the row finished between the answer and the command: no row changes, and no refund', async () => {
+    const email = ana();
+    const { id, payment } = await stranded(email, ONCE);
+    const did = await follow(id, { gone: () => true, afterAnswer: () => lateNotice(payment) });
+    expect(did).toEqual(['put back: 0', 'done']);
+    expect(await has(email)).toEqual(ACCOUNT);
+  });
+
+  it("c1 the coach's Stripe account stopped it: a new buyer gets the mail for an existing account", async () => {
+    const email = ana();
+    const payment = await pays(email, ONCE, { hears: false });
+    await connected(false);
+    await notice(payment.id);
+    await minutes(4);
+    await connected(true);
+    const [{ web_checkout_id: id, stopped_at }] = await alerts();
+    expect(stopped_at).toBe('coach_account');
+    expect(await follow(id)).toEqual(['put back: 1', 'done']);
+    const [mail] = mails.filter((m) => m.to === email);
+    expect(mail.html).toContain('to your existing Growth Project account');
+    expect(mail.html).not.toMatch(/Confirm my email|Forgot password/);
+    page('Was the buyer new? The mail can speak of an existing account and name no password.');
+    page('Then write to the buyer: open the app and tap **Forgot password?**');
   });
 
   it('d1 two workers at the fifth try at the same moment: one alert, one mark', async () => {
     loginDown = true;
-    const paymentId = await pays(ana(), ONCE);
+    const payment = await pays(ana(), ONCE);
     await minutes(3);
-    const row = { stripe_payment_intent_id: paymentId };
+    const row = { stripe_payment_intent_id: payment.id };
     const { id, retry_count } = await prisma.guestCheckout.findFirstOrThrow({ where: row });
     expect([retry_count, await alerts()]).toEqual([4, []]);
     await Promise.all([1, 2].map(() => guests.reconcilePaidCheckout(id)));
