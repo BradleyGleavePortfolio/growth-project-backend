@@ -600,7 +600,7 @@ export class DripDispatcherCron {
     // PKG-MOVE-FULFILMENT: a source the coach can no longer deliver (a moved
     // client's copy day, an archived day plan) never comes back; fail at once
     // and tell the coach.
-    const isPermanent = nextAttempt >= MAX_ATTEMPTS || isSourceGone(err);
+    const isPermanent = nextAttempt >= MAX_ATTEMPTS || err?.constructor?.name === 'NotFoundException';
     const reason = (err.message ?? 'unknown').slice(0, 500);
 
     if (!isPermanent) {

@@ -317,7 +317,7 @@ export class PurchaseFanoutService {
         asset_revision_id: c.asset_revision_id,
         cadence_kind: c.cadence_kind,
         // PACKAGE-PIECES-KEPT-BE: what the piece waits for is written down now, in the client's row.
-        cadence_payload: clientCadencePayload(c, contents) as Prisma.InputJsonValue,
+        cadence_payload: c.cadence_payload as Prisma.InputJsonValue,
         display_title: c.display_title,
         display_caption: c.display_caption,
         fire_at: fireAt,

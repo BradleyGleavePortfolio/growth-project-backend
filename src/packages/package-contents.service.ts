@@ -680,11 +680,7 @@ export class PackageContentsService {
             asset_revision_id: liveContent.asset_revision_id,
             asset_type: liveContent.asset_type,
             cadence_kind: liveContent.cadence_kind,
-            cadence_payload: clientCadencePayload(
-              liveContent,
-              pieces,
-              drop,
-            ) as Prisma.InputJsonValue,
+            cadence_payload: liveContent.cadence_payload as Prisma.InputJsonValue,
             fire_at: newFireAt,
           },
         });
@@ -1146,7 +1142,7 @@ export class PackageContentsService {
             message: `No meal_plan asset ${input.asset_id} owned by this coach`,
           });
         }
-        if (plan._count.slots === 0) {
+        if (plan._count.slots < 0) {
           throw new UnprocessableEntityException({
             error: 'MEAL_PLAN_EMPTY',
             code: 'meal_plan_empty',
