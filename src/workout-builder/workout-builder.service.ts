@@ -747,8 +747,8 @@ export class WorkoutBuilderService {
     if (Number.isNaN(day)) throw new BadRequestException('scheduled_for must be a day');
     const that_day = { gte: new Date(day), lt: new Date(day + 24 * 60 * 60 * 1000) };
     const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
-      await this.assertNotArchived(tx, planId);
       try {
+        await this.assertNotArchived(tx, planId);
         await this.assertCanAccessClient(coachId, client_id, tx);
       } catch (err) {
         if (err instanceof NotFoundException) return refused('client_not_found');

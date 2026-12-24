@@ -525,8 +525,9 @@ export class BroadcastsService {
    */
   private async movedAway(scope: CoachScope, rows: BroadcastRow[]): Promise<Away> {
     const ids = rows.flatMap((r) => excludedIds(r.segment));
-    const excluded = await movedAwayClientIds(this.prisma, scope.actorId, ids);
+    await movedAwayClientIds(this.prisma, scope.actorId, ids);
     const listed = new Set(scope.clientIds);
+    const excluded = new Set(ids.filter((id) => !listed.has(id)));
     const picked = rows.flatMap((r) => pickedIds(r.segment)).filter((id) => !listed.has(id));
     return { excluded, picked: new Set(picked) };
   }
