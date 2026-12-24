@@ -181,6 +181,7 @@ const DB_URL = liveTestDatabaseUrl();
     ['no photo', () => [], {}, 400, ''],
     ['four photos', (p) => [p, p, p, p], {}, 400, ''],
     ['a photo that is nothing', () => [null], {}, 400, ''],
+    ['a photo that is a list', () => [[]], {}, 400, ''],
     ['no key', (p) => [{ ...p, key: undefined }], {}, 400, ''],
     ['a key of 201 signs', (p) => [{ ...p, key: 'k'.repeat(201) }], {}, 400, ''],
     ['photos that are no list', (p) => p, {}, 400, ''],
