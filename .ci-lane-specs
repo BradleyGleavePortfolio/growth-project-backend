@@ -1,0 +1,17 @@
+test/zz-attack.spec.ts
+test/zz-m01-only-the-calendar-coach.spec.ts
+test/zz-m02-only-the-head-coach.spec.ts
+test/zz-m03-open-times-without.spec.ts
+test/zz-m04-emptied-in-place.spec.ts
+test/zz-m05-weekly-hours-without.spec.ts
+test/zz-m06-behind-verdict-open.spec.ts
+test/zz-m07-behind-the-overlap-read.spec.ts
+test/zz-m08-before-the-lock.spec.ts
+test/zz-m09-only-a-new-session.spec.ts
+test/zz-m10-only-a-move.spec.ts
+test/zz-m11-before-the-window.spec.ts
+test/zz-m12-coach-and-owner-read-too.spec.ts
+test/zz-m13-only-where-the-calendar-is-free.spec.ts
+test/zz-m14-the-id-only.spec.ts
+test/zz-m15-only-who-was-blocked.spec.ts
+test/zz-m16-only-who-blocked.spec.ts
