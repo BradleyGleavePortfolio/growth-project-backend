@@ -217,6 +217,20 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
     }
   });
 
+  it('"Save changes" after a note: the version it writes has the note, and an undo back to it too', async () => {
+    const id = await workout();
+    await write(id, { day_note: NOTE });
+    await builder.updatePlan(K, id, { duration_estimate_minutes: 60 });
+    const row = { exercise_external_id: SQUAT, order: 1, sets: 4, reps_or_duration_seconds: 5 };
+    await builder.setExercises(K, id, [row]);
+    const { at, index, meta } = await head(id);
+    const kept = { day_note: NOTE, duration_estimate_minutes: 60 };
+    expect([at.cause, meta]).toEqual(['manual_edit', expect.objectContaining(kept)]);
+    await save(K, id, add(2, 'plank'));
+    await undo(id, index);
+    expect(await planRow(id)).toMatchObject(kept);
+  });
+
   it('a version from before the note: no note after it, and the minutes change only when it names them', async () => {
     const id = (oldOne = await workout());
     await write(id, { day_note: NOTE, duration_estimate_minutes: 60 });

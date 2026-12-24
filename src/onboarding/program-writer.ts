@@ -96,7 +96,7 @@ export async function writeProgramTree(
         workout_plan_id: created.id,
         revision_index: 0,
         exercises_json: toJson(rows),
-        plan_meta_json: planMetaJson(plan.data),
+        plan_meta_json: planMetaJson({ ...plan.data, day_note: plan.data.day_note ?? null }),
         author_id: input.ownerUserId,
         author_kind: 'coach',
         cause: input.clonedFromId ? 'clone' : 'initial',
