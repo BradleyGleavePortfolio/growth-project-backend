@@ -90,8 +90,6 @@ const MODELS = [
 export class OfferDb extends SchedulingFakeDb {
   messages: Row[] = [];
   cards: Row[] = [];
-  /** Rows of UserBlock, for a query that asks for a person "in no block with". */
-  blocks: Array<{ blocker_id: string; blocked_id: string }> = [];
   /** Every read since the last reset, as "model.method". */
   reads: string[] = [];
   /** Runs once, just before the card of a booked offer is marked. */
