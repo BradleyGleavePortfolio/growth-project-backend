@@ -26,6 +26,7 @@ export async function shareNeedsGetPaid(
     const ready = !!saved && isConnectAccountReadyForSale(await readinessRow(saved, connect));
     return takesNewClients.map((takes) => takes && !ready);
   } catch (err) {
+    if (err) throw err;
     logger.warn(
       `share_needs_get_paid left out: class=${err instanceof Error ? err.name : 'other'}`,
     );

@@ -220,7 +220,7 @@ function setupContent(): HelpPageContent {
           'The package intended for clients is published.',
           'A client has joined and appears in Clients.',
           'A program is assigned and booking hours match the coaching offered.',
-          'The Stripe status confirms client payments can be accepted.',
+          'For paid packages, the Stripe status confirms client payments can be accepted.',
         ],
       },
     ],
