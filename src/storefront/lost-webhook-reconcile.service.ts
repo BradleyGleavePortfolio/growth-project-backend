@@ -62,9 +62,7 @@ export class LostWebhookReconcileService {
       }
     } catch (err) {
       this.logger.error(
-        `lost-webhook-reconcile tick failed: ${
-          err instanceof Error ? err.message : 'unknown'
-        }`,
+        `lost-webhook-reconcile tick failed: ${err instanceof Error ? err.message : 'unknown'}`,
       );
     }
   }
@@ -85,10 +83,7 @@ export class LostWebhookReconcileService {
         // — they never made it to Stripe so polling Stripe would 404.
         stripe_payment_intent_id: { not: { startsWith: 'pending_' } },
       },
-      orderBy: [
-        { last_reconciled_at: { sort: 'asc', nulls: 'first' } },
-        { created_at: 'asc' },
-      ],
+      orderBy: [{ last_reconciled_at: { sort: 'asc', nulls: 'first' } }, { created_at: 'asc' }],
       take: BATCH_SIZE,
     });
     let stateChanges = 0;
@@ -114,7 +109,9 @@ export class LostWebhookReconcileService {
     try {
       await this.guestCheckout.sendOutcomeMail(checkoutId, { opening: true });
     } catch (err) {
-      this.logger.error(`lost-webhook-reconcile: outcome email for ${checkoutId} crashed (tag=${err instanceof Error ? err.name : 'unknown'})`);
+      this.logger.error(
+        `lost-webhook-reconcile: outcome email for ${checkoutId} crashed (tag=${err instanceof Error ? err.name : 'unknown'})`,
+      );
     }
   }
 

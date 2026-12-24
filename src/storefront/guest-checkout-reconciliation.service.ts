@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma.service';
+import { GuestCheckoutService, RECONCILIATION_MAX_ATTEMPTS } from './guest-checkout.service';
 import {
-  GuestCheckoutService,
-  RECONCILIATION_MAX_ATTEMPTS,
-} from './guest-checkout.service';
-import { OUTCOME_MAIL_GAP_MS, OUTCOME_MAIL_TEMPLATES, outcomeMailCheckoutId } from './guest-outcome-mail';
+  OUTCOME_MAIL_GAP_MS,
+  OUTCOME_MAIL_TEMPLATES,
+  outcomeMailCheckoutId,
+} from './guest-outcome-mail';
 
 // Audit #3 P1-6 + P1-7 — durable reconciliation worker for paid guest
 // checkouts whose conversion didn't complete inline.
@@ -82,10 +83,7 @@ export class GuestCheckoutReconciliationService {
       where: {
         status: 'conversion_failed_retryable',
         retry_count: { lt: RECONCILIATION_MAX_ATTEMPTS },
-        OR: [
-          { last_retry_at: null },
-          { last_retry_at: { lte: cutoff } },
-        ],
+        OR: [{ last_retry_at: null }, { last_retry_at: { lte: cutoff } }],
       },
       orderBy: [{ last_retry_at: 'asc' }],
       take: RECONCILIATION_BATCH_SIZE,
@@ -172,7 +170,9 @@ export class GuestCheckoutReconciliationService {
           select: { idempotency_key: true, created_at: true },
         });
       } catch (err) {
-        this.logger.error(`outcome email scan failed (tag=${err instanceof Error ? err.name : 'unknown'})`);
+        this.logger.error(
+          `outcome email scan failed (tag=${err instanceof Error ? err.name : 'unknown'})`,
+        );
         return seen.size;
       }
       for (const t of tries) {
