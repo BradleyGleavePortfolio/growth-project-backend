@@ -799,7 +799,7 @@ describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
     },
   );
 
-  it('g2 left alone: another email, another package, a subscription, a payment that went through and waits for its account, and a form sent after the purchase was recorded', async () => {
+  it('g2 left alone: another email, another package, a subscription, a payment that went through and waits for its account, a form that is still being set up, and one sent after the purchase was recorded', async () => {
     const t = await twoTabs();
     t.tab('o1', { guest_email: 'someone@example.com' });
     t.tab('o2', { package_id: 'pkg-b' });
@@ -811,12 +811,15 @@ describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
       t.tab(id, { status });
       t.objects.get(`pi_${id}`)!.status = 'succeeded';
     }
+    // Sent, but Stripe has made no payment for it yet: ended here, the payment made next stays open.
+    t.tab('setup', { stripe_payment_intent_id: 'pending_setup' });
     await t.recorded('w1');
     t.tab('late');
     later(MINUTE);
     await t.sweep();
     expect(t.stripe.cancelPaymentIntent.mock.calls.map((c) => c[0])).toEqual(['pi_w2']);
     expect(['o1', 'o2', 'o3', 'late'].map(t.at)).toEqual(Array(4).fill(OPEN));
+    expect(t.at('setup')).toEqual(['pending', undefined]);
     expect([t.at('p1'), t.at('p2')]).toEqual([
       ['paid', 'succeeded'],
       ['conversion_failed_retryable', 'succeeded'],

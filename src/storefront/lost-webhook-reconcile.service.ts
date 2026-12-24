@@ -21,7 +21,7 @@ import { GuestCheckoutService, isGuestTrialIntent } from './guest-checkout.servi
 // MAX_RECONCILE_ATTEMPTS polls (5 min worth at 10s repeats; we run at
 // 1-minute cron cadence so 5 attempts = ~5 min) — past that flip to
 // 'conversion_failed_terminal' (semantically: this guest never
-// converted and we're giving up) and page on-call.
+// converted and we're giving up). Nobody is told: no payment was seen.
 //
 // Cancellation: a row that flips to 'paid'/'converted' via webhook
 // is no longer matched by the WHERE status='pending' filter on the
@@ -62,9 +62,7 @@ export class LostWebhookReconcileService {
       }
     } catch (err) {
       this.logger.error(
-        `lost-webhook-reconcile tick failed: ${
-          err instanceof Error ? err.message : 'unknown'
-        }`,
+        `lost-webhook-reconcile tick failed: ${err instanceof Error ? err.message : 'unknown'}`,
       );
     }
   }
@@ -85,10 +83,7 @@ export class LostWebhookReconcileService {
         // — they never made it to Stripe so polling Stripe would 404.
         stripe_payment_intent_id: { not: { startsWith: 'pending_' } },
       },
-      orderBy: [
-        { last_reconciled_at: { sort: 'asc', nulls: 'first' } },
-        { created_at: 'asc' },
-      ],
+      orderBy: [{ last_reconciled_at: { sort: 'asc', nulls: 'first' } }, { created_at: 'asc' }],
       take: BATCH_SIZE,
     });
     let stateChanges = 0;
@@ -114,7 +109,9 @@ export class LostWebhookReconcileService {
     try {
       await this.guestCheckout.sendOutcomeMail(checkoutId, { opening: true });
     } catch (err) {
-      this.logger.error(`lost-webhook-reconcile: outcome email for ${checkoutId} crashed (tag=${err instanceof Error ? err.name : 'unknown'})`);
+      this.logger.error(
+        `lost-webhook-reconcile: outcome email for ${checkoutId} crashed (tag=${err instanceof Error ? err.name : 'unknown'})`,
+      );
     }
   }
 
@@ -203,8 +200,8 @@ export class LostWebhookReconcileService {
         return this.endTrialAtCap(checkoutId, paymentIntentId, claimed.reconcile_attempts);
       }
       // Bail out: stamp a terminal state so this row is no longer
-      // picked up.  Operator dashboard surfaces 'conversion_failed_terminal'
-      // so on-call can refund manually.
+      // picked up. Nobody is told: Stripe never showed it as paid here, and
+      // a late payment_intent.succeeded still takes the row up again.
       //
       // A279-P1-1: was 'reconcile_failed' — not in GuestCheckout_status_check
       // nor in GUEST_CHECKOUT_STATUSES, so Postgres raised 23514, the
