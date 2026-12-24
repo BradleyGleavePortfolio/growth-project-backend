@@ -29,10 +29,7 @@ describe('EmailService', () => {
     });
 
     it('selects the log transport when EMAIL_TRANSPORT=log', () => {
-      const svc = new EmailService(
-        mockPrisma(),
-        mockConfig({ EMAIL_TRANSPORT: 'log' }),
-      );
+      const svc = new EmailService(mockPrisma(), mockConfig({ EMAIL_TRANSPORT: 'log' }));
       expect((svc as any).transportKind).toBe('log');
     });
 
@@ -64,11 +61,7 @@ describe('EmailService', () => {
 
     it('rejects an unsupported transport name', () => {
       expect(
-        () =>
-          new EmailService(
-            mockPrisma(),
-            mockConfig({ EMAIL_TRANSPORT: 'sendgrid' }),
-          ),
+        () => new EmailService(mockPrisma(), mockConfig({ EMAIL_TRANSPORT: 'sendgrid' })),
       ).toThrow(/Unsupported EMAIL_TRANSPORT/);
     });
 
@@ -182,10 +175,10 @@ describe('EmailService', () => {
 
     it('returns skipped when the idempotency key already exists (P2002)', async () => {
       const prisma = mockPrisma();
-      const err = new Prisma.PrismaClientKnownRequestError(
-        'duplicate',
-        { code: 'P2002', clientVersion: '5.0.0' } as any,
-      );
+      const err = new Prisma.PrismaClientKnownRequestError('duplicate', {
+        code: 'P2002',
+        clientVersion: '5.0.0',
+      } as any);
       prisma.emailSendLog.create.mockRejectedValue(err);
       const svc = new EmailService(prisma, mockConfig({}));
       const res = await svc.send({

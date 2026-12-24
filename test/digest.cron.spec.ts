@@ -19,10 +19,7 @@ describe('digest-client template snapshot', () => {
   let template: (data: Record<string, unknown>) => string;
 
   beforeAll(() => {
-    const tplPath = path.join(
-      __dirname,
-      '../src/notifications/templates/digest-client.hbs',
-    );
+    const tplPath = path.join(__dirname, '../src/notifications/templates/digest-client.hbs');
     const src = fs.readFileSync(tplPath, 'utf-8');
     template = Handlebars.compile(src);
   });

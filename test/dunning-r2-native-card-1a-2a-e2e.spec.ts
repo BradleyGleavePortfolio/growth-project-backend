@@ -1029,7 +1029,12 @@ describe('S-DUNNING-R2: native card update, owner rulings 1A / 2A (stateful Stri
       delete process.env['FEATURE_DUNNING_V2'];
       const send = jest.fn(async () => ({ status: 'sent' }));
       const v1 = new DunningService(w.fake.client(), stub(w.stripe), stub({ send }));
-      w.fake.seed('dunningState', { id: 'ds-v1', purchase_id: 'purchase-1', status: 'active', step_index: -1 });
+      w.fake.seed('dunningState', {
+        id: 'ds-v1',
+        purchase_id: 'purchase-1',
+        status: 'active',
+        step_index: -1,
+      });
       w.fake.seed('dunningAttempt', {
         id: 'da-v1',
         dunning_state_id: 'ds-v1',

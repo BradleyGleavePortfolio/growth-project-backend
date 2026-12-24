@@ -46,7 +46,9 @@ export function resolveEmailSender(config: ConfigService, transport: string): st
   if (parsed) return parsed.value;
   if (transport.trim().toLowerCase() === 'log') return DEV_EMAIL_FROM_ADDRESS;
   const state =
-    typeof raw === 'string' && raw.trim().length > 0 ? 'is not a valid sender address' : 'is not set';
+    typeof raw === 'string' && raw.trim().length > 0
+      ? 'is not a valid sender address'
+      : 'is not set';
   throw new EmailSenderConfigError(
     `${EMAIL_FROM_ENV} ${state}; no email is sent through ${transport} without it. Set ${EMAIL_FROM_ENV} to an address on the domain verified with the email provider (for example "The Growth Project <noreply@growthprojectapp.com>").`,
   );

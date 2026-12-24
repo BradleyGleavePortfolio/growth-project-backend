@@ -41,8 +41,7 @@ import { EmailTemplateKey } from '../email/email.types';
 
 import { existsSync } from 'fs';
 
-const RECEIPT_FS_DIR =
-  process.env.RECEIPT_FS_DIR ?? '/tmp/checkout-receipts';
+const RECEIPT_FS_DIR = process.env.RECEIPT_FS_DIR ?? '/tmp/checkout-receipts';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const PDFDocument = require('pdfkit') as new (opts: {
@@ -91,15 +90,11 @@ export class CheckoutReceiptService {
     });
     if (!row) return;
     if (row.receipt_url) {
-      this.logger.debug(
-        `receipt: skip ${checkoutId} — already has receipt_url`,
-      );
+      this.logger.debug(`receipt: skip ${checkoutId} — already has receipt_url`);
       return;
     }
     if (row.status !== 'paid' && row.status !== 'converted') {
-      this.logger.debug(
-        `receipt: skip ${checkoutId} — status=${row.status} not eligible`,
-      );
+      this.logger.debug(`receipt: skip ${checkoutId} — status=${row.status} not eligible`);
       return;
     }
 
@@ -120,9 +115,7 @@ export class CheckoutReceiptService {
       storedUrl = await this.storeReceipt(row.id, buffer);
     } catch (err) {
       this.logger.error(
-        `receipt store failed for ${checkoutId}: ${
-          err instanceof Error ? err.message : 'unknown'
-        }`,
+        `receipt store failed for ${checkoutId}: ${err instanceof Error ? err.message : 'unknown'}`,
       );
       return;
     }
@@ -154,9 +147,7 @@ export class CheckoutReceiptService {
           data: {
             recipient_name: row.guest_name,
             package_name:
-              (snap.name as string | undefined) ??
-              row.package.name ??
-              'Coaching package',
+              (snap.name as string | undefined) ?? row.package.name ?? 'Coaching package',
             amount_display: this.formatAmount(snap, row),
             paid_at: new Date().toISOString().slice(0, 10),
             coach_name: row.package.coach.name?.trim() || 'Your coach',
@@ -173,25 +164,28 @@ export class CheckoutReceiptService {
     }
   }
 
-  private renderPdf(
-    row: {
-      id: string;
-      guest_email: string;
-      guest_name: string;
-      created_at: Date;
-      package_snapshot: unknown;
-      package: { name: string; amount_cents: number; currency: string; coach: { name: string | null } };
-    },
-  ): Promise<Buffer> {
+  private renderPdf(row: {
+    id: string;
+    guest_email: string;
+    guest_name: string;
+    created_at: Date;
+    package_snapshot: unknown;
+    package: {
+      name: string;
+      amount_cents: number;
+      currency: string;
+      coach: { name: string | null };
+    };
+  }): Promise<Buffer> {
     const snap = (row.package_snapshot as Record<string, unknown> | null) ?? {};
-    const packageName =
-      (snap.name as string | undefined) ?? row.package.name ?? 'Coaching package';
+    const packageName = (snap.name as string | undefined) ?? row.package.name ?? 'Coaching package';
     const priceCents =
-      typeof snap.price_cents === 'number'
-        ? snap.price_cents
-        : row.package.amount_cents;
-    const currency =
-      ((snap.currency as string | undefined) ?? row.package.currency ?? 'USD').toUpperCase();
+      typeof snap.price_cents === 'number' ? snap.price_cents : row.package.amount_cents;
+    const currency = (
+      (snap.currency as string | undefined) ??
+      row.package.currency ??
+      'USD'
+    ).toUpperCase();
     const coachName = row.package.coach.name?.trim() || 'Your coach';
     const receiptNumber = `R-${row.id.slice(0, 8).toUpperCase()}`;
 
@@ -252,10 +246,7 @@ export class CheckoutReceiptService {
     });
   }
 
-  private async storeReceipt(
-    checkoutId: string,
-    buffer: Buffer,
-  ): Promise<string> {
+  private async storeReceipt(checkoutId: string, buffer: Buffer): Promise<string> {
     // Local filesystem in dev — S3 follows the data-export pattern
     // and lands in a follow-up PR.  receipt_url stores 'local://...'
     // so a future migration to S3 can be detected + back-filled.
@@ -273,9 +264,17 @@ export class CheckoutReceiptService {
     return `local://${filePath}`;
   }
 
-  private formatAmount(snap: Record<string, unknown>, row: { package: { amount_cents: number; currency: string } }): string {
-    const cents = typeof snap.price_cents === 'number' ? snap.price_cents : row.package.amount_cents;
-    const currency = ((snap.currency as string | undefined) ?? row.package.currency ?? 'USD').toUpperCase();
+  private formatAmount(
+    snap: Record<string, unknown>,
+    row: { package: { amount_cents: number; currency: string } },
+  ): string {
+    const cents =
+      typeof snap.price_cents === 'number' ? snap.price_cents : row.package.amount_cents;
+    const currency = (
+      (snap.currency as string | undefined) ??
+      row.package.currency ??
+      'USD'
+    ).toUpperCase();
     return `${(cents / 100).toFixed(2)} ${currency}`;
   }
 }

@@ -45,10 +45,12 @@ describe('resolveEmailSender', () => {
   });
 
   it('refuses a live transport with no sender and names the variable', () => {
-    expect(() => resolveEmailSender(new ConfigService({}), 'resend')).toThrow(EmailSenderConfigError);
-    expect(() => resolveEmailSender(new ConfigService({ EMAIL_FROM_ADDRESS: ' ' }), 'resend')).toThrow(
-      /EMAIL_FROM_ADDRESS is not set/,
+    expect(() => resolveEmailSender(new ConfigService({}), 'resend')).toThrow(
+      EmailSenderConfigError,
     );
+    expect(() =>
+      resolveEmailSender(new ConfigService({ EMAIL_FROM_ADDRESS: ' ' }), 'resend'),
+    ).toThrow(/EMAIL_FROM_ADDRESS is not set/);
     expect(() =>
       resolveEmailSender(new ConfigService({ EMAIL_FROM_ADDRESS: 'a@x.com, b@y.com' }), 'resend'),
     ).toThrow(/EMAIL_FROM_ADDRESS is not a valid sender address/);
@@ -91,7 +93,11 @@ describe('DigestService sender', () => {
   }
 
   it('sends from EMAIL_FROM_ADDRESS', async () => {
-    const svc = digest({ EMAIL_TRANSPORT: 'resend', RESEND_API_KEY: 're_test', EMAIL_FROM_ADDRESS: VERIFIED });
+    const svc = digest({
+      EMAIL_TRANSPORT: 'resend',
+      RESEND_API_KEY: 're_test',
+      EMAIL_FROM_ADDRESS: VERIFIED,
+    });
     await svc['_send']('u1', 'client@example.com', 'Your daily summary', 'digest-client', {});
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fromOf(fetchMock)).toBe(VERIFIED);
@@ -104,7 +110,9 @@ describe('DigestService sender', () => {
       svc['_send']('u1', 'client@example.com', 'Your daily summary', 'digest-client', {}),
     ).rejects.toThrow(EmailSenderConfigError);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('digest not sent: EMAIL_FROM_ADDRESS is not set'));
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('digest not sent: EMAIL_FROM_ADDRESS is not set'),
+    );
   });
 
   it('log transport still works with no sender set', async () => {
