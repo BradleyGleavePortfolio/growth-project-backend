@@ -45,7 +45,7 @@ export { SUPPORT_EMAIL } from './trust-pages.html';
 
 // Last-reviewed date for the help copy. Bump on substantive edits so the
 // freshness signal at the top of each page reflects reality.
-export const HELP_LAST_REVIEWED = '2026-12-22';
+export const HELP_LAST_REVIEWED = '2026-12-23';
 
 // Token defaults align with the staging/production hostnames described in
 // docs/help/_tokens.md. The renderer never invents values that depend on
@@ -183,7 +183,7 @@ function setupContent(): HelpPageContent {
         heading: '2. Complete setup and connect Stripe',
         paragraphs: [
           'The coach setup wizard covers practice basics, Get paid, a first package and an invite. Steps left for later can be opened from the checklist on Overview.',
-          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Free packages work without Stripe.',
+          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Finish Get paid setup before you share a package, a free one too.',
         ],
       },
       {
@@ -220,7 +220,7 @@ function setupContent(): HelpPageContent {
           'The package intended for clients is published.',
           'A client has joined and appears in Clients.',
           'A program is assigned and booking hours match the coaching offered.',
-          'For paid packages, the Stripe status confirms client payments can be accepted.',
+          'The Stripe status confirms client payments can be accepted.',
         ],
       },
     ],
@@ -243,7 +243,7 @@ function firstClientContent(): HelpPageContent {
         bullets: [
           'Open Invite your first client on Overview to copy or share the setup link.',
           'For a new code, open Clients → Invite or Settings → Invite Codes. Review any expiry or use limit before sharing.',
-          'If offering a paid package, check Settings → Packages and Payouts (Stripe Connect). Inviting and messaging do not require a coach subscription.',
+          'Check Settings → Packages and Payouts (Stripe Connect): invites can be shared once Get paid setup is finished. Inviting and messaging do not require a coach subscription.',
         ],
       },
       {

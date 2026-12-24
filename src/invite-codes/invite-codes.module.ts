@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BillingModule } from '../billing/billing.module';
+import { ConnectModule } from '../connect/connect.module';
 import { CoachCodeToolsController } from './coach-code-tools.controller';
 import { CoachCodeToolsService } from './coach-code-tools.service';
 import { InviteCodesController } from './invite-codes.controller';
@@ -16,9 +17,10 @@ import { ThrottlerModule } from '../throttler/throttler.module';
 //
 // BillingModule is imported so the invite-code controller can read coach
 // subscription state when redeeming a coach invite. PackagesModule gives
-// TrialUsageService for the paid join's quote (JOINQUOTE).
+// TrialUsageService for the paid join's quote (JOINQUOTE). ConnectModule (it
+// imports nothing) gives ConnectService for `share_needs_get_paid`.
 @Module({
-  imports: [BillingModule, InviteGrantModule, PackagesModule, ThrottlerModule],
+  imports: [BillingModule, ConnectModule, InviteGrantModule, PackagesModule, ThrottlerModule],
   controllers: [InviteCodesController, CoachCodeToolsController],
   providers: [InviteCodesService, CoachCodeToolsService],
   exports: [InviteCodesService],
