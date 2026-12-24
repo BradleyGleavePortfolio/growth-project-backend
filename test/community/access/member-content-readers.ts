@@ -323,6 +323,30 @@ const ROWS: RegisteredReader[] = [
       departed: 'the coach roster',
     },
   ),
+  // NEEDS-ANSWER-BE: the one rule of Needs you, the coach inbox, Done and the Coach Brief; no words are read.
+  r(
+    'messaging/unanswered.ts',
+    'unansweredByClient',
+    ['CoachMessage'],
+    'shown',
+    'who waits for an answer: how many messages, since when, the newest id',
+    {
+      block:
+        'countedClients (common/count-rule.ts): a client in a block either way with the reader is left out; an answer by an author in a block with the reader answers nobody',
+      ban: NA_1TO1_BAN,
+      removed: 'deleted_at null on the messages that wait and on the answers',
+      departed: "the reader's client set, and only the thread with User.coach_id of today",
+    },
+    { covered: 'test/rls/unanswered-rls.spec.ts' },
+  ),
+  r(
+    'messaging/unanswered.ts',
+    'UnansweredService.done',
+    ['CoachMessage'],
+    'check',
+    'Done: the time of the client message the coach saw, saved on the thread',
+    allNa(NA_CHECK),
+  ),
   r(
     'messaging/messaging.service.ts',
     'MessagingService.insertThreadMessage',
@@ -599,11 +623,11 @@ const ROWS: RegisteredReader[] = [
     'CoachBriefService.aggregateSoloContext',
     ['CoachMessage'],
     'ai',
-    'Coach Brief: unread items and AI context',
+    'Coach Brief: the clients who wait for an answer (messaging/unanswered.ts) and AI context',
     {
       block: `${BLOCK_1TO1}: no brief row, no words`,
       ban: NA_1TO1_BAN,
-      removed: `${COUNTED_DELETED} is no unread thread and does not reach the brief or its AI context`,
+      removed: `${COUNTED_DELETED} is no waiting message and does not reach the brief or its AI context`,
       departed: 'the coach roster',
     },
     {

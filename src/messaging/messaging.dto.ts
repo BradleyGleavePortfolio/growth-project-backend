@@ -130,6 +130,12 @@ export class MarkReadDto {
   up_to_message_id?: string;
 }
 
+// NEEDS-ANSWER-BE — Done: the newest client message the coach saw (`last_message_id`).
+export class MarkDoneDto {
+  @IsUUID()
+  up_to_message_id!: string;
+}
+
 // A3-MSG-CORE — per-thread mute (private to the caller). 'off' unmutes.
 export class MuteThreadDto {
   @IsIn(['1h', '8h', '1d', '7d', 'forever', 'off'])
