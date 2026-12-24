@@ -9,16 +9,9 @@ import { dateFromKey } from './workout-reminder.policy';
 const DAY_MS = 86_400_000;
 
 /** The eligibility predicate, shared by the page filter and the send-time checks. */
-export const ELIGIBLE_CLIENT = {
-  deleted_at: null,
-  deletion_scheduled_at: null,
-  role: 'student',
-} as const;
+export const ELIGIBLE_CLIENT = { deleted_at: null, deletion_scheduled_at: null, role: 'student' } as const;
 
-export type WorkoutDb = Pick<
-  PrismaService,
-  'user' | 'clientWorkoutAssignment' | 'workoutSession' | 'dunningState'
->;
+export type WorkoutDb = Pick<PrismaService, 'user' | 'clientWorkoutAssignment' | 'workoutSession' | 'dunningState'>;
 
 /** The day's plan workouts that are not skipped, earliest first. */
 export function dayAssignments(
@@ -64,10 +57,7 @@ export async function workoutReminderSkip(
  * lockout): any active DunningState with locked_out_at set on one of the
  * client's purchases whose entitlement is off.
  */
-export async function isDunningLockedOut(
-  prisma: Pick<WorkoutDb, 'dunningState'>,
-  clientId: string,
-): Promise<boolean> {
+async function isDunningLockedOut(prisma: Pick<WorkoutDb, 'dunningState'>, clientId: string): Promise<boolean> {
   const row = await prisma.dunningState.findFirst({
     where: {
       locked_out_at: { not: null },
@@ -90,10 +80,7 @@ export async function workoutReminderStillDue(
   clientId: string,
   held: { localDate: string; assignmentId?: string },
 ): Promise<boolean> {
-  const live = await prisma.user.findFirst({
-    where: { id: clientId, ...ELIGIBLE_CLIENT },
-    select: { id: true },
-  });
+  const live = await prisma.user.findFirst({ where: { id: clientId, ...ELIGIBLE_CLIENT }, select: { id: true } });
   if (!live) return false;
   const dayStart = dateFromKey(held.localDate);
   const assignments = await dayAssignments(prisma, clientId, dayStart);

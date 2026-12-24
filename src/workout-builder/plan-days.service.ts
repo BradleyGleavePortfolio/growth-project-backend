@@ -3,20 +3,17 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { zonedWallTimeToUtc } from '../broadcasts/tz';
 import { clientWeek } from '../coach/client-week';
-import { NotificationsService } from '../notifications/notifications.service';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PrismaService } from '../prisma.service';
-import { openFromToday, plannedDay } from '../workout/planned-day';
+import { plannedDay } from '../workout/planned-day';
 import {
   aloneIsNormal,
   changesOf,
-  dayText,
   isKnownKey,
   isWhole,
   keyOf,
@@ -35,7 +32,6 @@ import {
   romanAdjustedSets,
   WorkoutBuilderService,
 } from './workout-builder.service';
-import { tellWorkoutChange } from './workout-change-notice';
 
 const DAY_MS = 86_400_000;
 /** Days ahead sent in one answer. */
@@ -81,7 +77,6 @@ export class PlanDaysService {
     private readonly prisma: PrismaService,
     private readonly workoutBuilder: WorkoutBuilderService,
     private readonly audit: AuditService,
-    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   /**
@@ -131,8 +126,6 @@ export class PlanDaysService {
    * One change of one day: its exercises, its note, or both. All or nothing, under the lock of the day's row, which a
    * finish, a move and a change by Roman wait for too: whoever comes second finds what the first one left. The plan
    * behind the day is never written. `key` names the change, so the same tap again is answered and changes nothing.
-   * After the commit, and only when THIS call wrote, the client is told (tellWorkoutChange): the answer to a repeated
-   * key names the same days, so it cannot say who wrote; `was`, the day before the change, does.
    */
   async saveDay(
     caller: Caller,
@@ -143,28 +136,23 @@ export class PlanDaysService {
     from: RequestFrom,
   ) {
     await this.workoutBuilder.assertCanAccessClient(caller.id, clientId);
-    const zone = await this.zoneOf(clientId, caller.id);
-    const { today, dayOf } = clientWeek(new Date(), zone);
-    const { saved, was } = await this.prisma.$transaction(async (tx) => {
+    const { today, dayOf } = clientWeek(new Date(), await this.zoneOf(clientId, caller.id));
+    return this.prisma.$transaction(async (tx) => {
+      await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
       await tx.$queryRaw`
         SELECT "id" FROM "ClientWorkoutAssignment"
         WHERE "id" = ${id} AND "client_id" = ${clientId}
         ORDER BY "id" FOR UPDATE`;
-      // Below the lock: a client who moved to another coach while this save waited is no longer this coach's.
-      await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
       const a = await tx.clientWorkoutAssignment.findFirst({
         where: { id, client_id: clientId },
         select: WEEK_DAY,
       });
       if (!a) throw new NotFoundException("This workout is no longer on the client's plan.");
-      const answer = (day: WeekDay, changed: string[], was?: string) => ({
-        saved: {
-          change_id: key,
-          day: presentDay({ ...day, day: plannedDay(day.scheduled_for, dayOf) }, today),
-          changed,
-          stayed: [],
-        },
-        was,
+      const answer = (day: WeekDay, changed: string[]) => ({
+        change_id: key,
+        day: presentDay({ ...day, day: plannedDay(day.scheduled_for, dayOf) }, today),
+        changed,
+        stayed: [],
       });
 
       const { whole, ...day } = storedDay(a);
@@ -205,13 +193,8 @@ export class PlanDaysService {
         ...from,
         metadata: { change_id: key, days: 1, exercises, note: noted },
       });
-      return answer({ ...a, client_note: note, snapshot }, [id], dayText(day.rows, day.note));
+      return answer({ ...a, client_note: note, snapshot }, [id]);
     });
-    if (was) {
-      const change = { clientId, zone, was: new Map([[id, was]]) };
-      void tellWorkoutChange(this.prisma, this.notifications, change);
-    }
-    return saved;
   }
 
   /** The zone getClientWeek finds: the client's, else the caller's, else Pacific. */
@@ -223,7 +206,7 @@ export class PlanDaysService {
     );
   }
 
-  /** The open days from today on (openFromToday). */
+  /** The open days from today on: any moment from the client's own midnight, and today as a plain date (00:00 UTC). */
   private async daysAhead(
     clientId: string,
     today: string,
@@ -231,7 +214,10 @@ export class PlanDaysService {
     dayOf: (at: Date) => string,
   ) {
     const rows = await this.prisma.clientWorkoutAssignment.findMany({
-      where: openFromToday(clientId, today, todayFrom),
+      where: {
+        ...{ client_id: clientId, completed_at: null, skipped_at: null },
+        OR: [{ scheduled_for: { gte: todayFrom } }, { scheduled_for: new Date(today) }],
+      },
       select: {
         ...{ id: true, scheduled_for: true, snapshot: { select: { exercises_json: true } } },
         workout_plan: { select: { program_id: true, day_index: true, ...LIVE } },

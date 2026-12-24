@@ -7,9 +7,3 @@
 export function plannedDay(at: Date, localDay: (at: Date) => string): string {
   return at.getTime() % 86_400_000 === 0 ? at.toISOString().slice(0, 10) : localDay(at);
 }
-
-/** A client's open workouts from today on: any moment from their own midnight, and today as a plain date (00:00 UTC). */
-export const openFromToday = (clientId: string, today: string, todayFrom: Date) => ({
-  ...{ client_id: clientId, completed_at: null, skipped_at: null },
-  OR: [{ scheduled_for: { gte: todayFrom } }, { scheduled_for: new Date(today) }],
-});
