@@ -215,6 +215,7 @@ const EXPECTED_REACHABLE_WHILE_LOCKED: readonly string[] = [
   'me/delete-account/confirm',
   'me/delete-account/status',
   'messages', // ClientMessagingController GET thread / POST send (S-DUNNING F8, B-353-10)
+  'messages/photos/upload-url', // ClientMessagingController POST — a link for one photo in the coach chat, free as words are (CHAT-PHOTO-BE)
   'messages/read', // ClientMessagingController POST mark read
   'messages/report', // MessagesSafetyController POST — report a message
   'messages/unread-count', // ClientMessagingController GET unread count
