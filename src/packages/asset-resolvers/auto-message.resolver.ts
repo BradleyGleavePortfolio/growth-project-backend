@@ -61,10 +61,10 @@ import type {
 //       path the brief actually documents — which is the failure mode
 //       P1-2 was concerned with.
 //
-//   When (purchaseId, contentId) are NOT supplied (PR-10 cron path with
-//   a stable scheduledDropId, or non-drip callers), we skip the marker
-//   and fall back to the legacy AT-LEAST-ONCE behaviour (gated by
-//   ScheduledDrop.materialised_ref IS NULL in the executor).
+//   When (purchaseId, contentId) are NOT supplied (a re-send, push_seq > 0,
+//   or a non-drip caller), we skip the marker. PACKAGE-WORDS-BE: on every
+//   path the chat's own key, the drop's id, answers a repeat of the same row
+//   with the first message; only a caller without a drop id is AT-LEAST-ONCE.
 //
 // tx-honoring: `sendAsCoach` opens no transaction and we cannot push `tx`
 // into it without an out-of-scope signature change to MessagingService.
