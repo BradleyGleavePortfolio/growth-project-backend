@@ -37,7 +37,7 @@ export async function reportPaidNoAccount(
       tags: { code: PAID_NO_ACCOUNT_CODE },
       extra: {
         web_checkout_id: webCheckoutId,
-        stopped_at: STOPPED_AT.get(lastError.split(':')[0]) ?? 'unknown',
+        stopped_at: lastError,
         runbook: MONEY_ALERTS_RUNBOOK,
       },
     });
