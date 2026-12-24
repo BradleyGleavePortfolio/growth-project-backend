@@ -442,8 +442,8 @@ const coachDay = () =>
       expect(await copies(clients[0], master)).toBe(2);
     });
 
-    it('pin: a program that has ended, was finished or was taken off may be given', async () => {
-      const { pkg, master, content, clients } = await shop(3);
+    it('pin: a program that has ended, was finished, skipped or taken off may be given', async () => {
+      const { pkg, master, content, clients } = await shop(4);
       await byHand(clients[0], master, new Date(Date.now() - 30 * DAY));
       const done = await byHand(clients[1], master);
       await prisma.clientWorkoutAssignment.updateMany({
@@ -455,12 +455,25 @@ const coachDay = () =>
         where: { id: off.program_id },
         data: { archived_at: new Date() },
       });
-      expect(await preview(pkg, content)).toMatchObject({ count: 3 });
-      expect(await send(pkg, content)).toMatchObject({ scheduled: 3, skipped: 0 });
+      const skipped = await byHand(clients[3], master);
+      await prisma.clientWorkoutAssignment.updateMany({
+        where: { id: { in: skipped.assignment_ids } },
+        data: { skipped_at: new Date() },
+      });
+      expect(await preview(pkg, content)).toMatchObject({ count: 4 });
+      expect(await send(pkg, content)).toMatchObject({ scheduled: 4, skipped: 0 });
     });
 
-    it('a program that comes long after this one is over does not hold it back', async () => {
+    it('a program that comes long after this one is over, or never comes, does not hold it back', async () => {
       const { pkg, master, content, clients } = await shop(1);
+      const ended = await newPackage();
+      const never = await piece(ended, master);
+      const gone = await buy(clients[0], ended);
+      await send(ended, never);
+      await prisma.clientPurchase.update({
+        where: { id: gone },
+        data: { entitlement_active: false },
+      });
       const later = await newPackage();
       const far = await piece(later, master);
       await buy(clients[0], later);
@@ -570,13 +583,35 @@ const coachDay = () =>
       }
     });
 
-    it('a name saved before this change reaches clients when the coach opens the page', async () => {
+    it.each(['Sign-up Name', null])(
+      'a name saved before this change reaches clients when the coach opens the page (sign-up: %s)',
+      async (name) => {
+        const id = await signUp(name);
+        await codes.getOrCreateDefaultForCoach(id);
+        await prisma.teamProfile.create({
+          data: { head_coach_id: id, business_name: 'Page Name', team_code: `T-${id}` },
+        });
+        expect((await team.getProfile(id)).business_name).toBe('Page Name');
+        expect(await reads(id)).toEqual(['Page Name', 'Page Name']);
+      },
+    );
+
+    it('a page that opens while a save goes through does not put the old name back', async () => {
       const id = await signUp('Sign-up Name');
-      await prisma.teamProfile.create({
-        data: { head_coach_id: id, business_name: 'Page Name', team_code: `T-${id}` },
+      await team.upsertProfile(id, { business_name: 'Old Name' });
+      const overtaken = new Proxy(prisma, {
+        get: (t, key) =>
+          key === 'teamSubCoachAssignment'
+            ? {
+                findMany: async () => {
+                  await team.upsertProfile(id, { business_name: 'New Name' });
+                  return [];
+                },
+              }
+            : Reflect.get(t, key),
       });
-      expect((await team.getProfile(id)).business_name).toBe('Page Name');
-      expect(await reads(id)).toEqual(['Page Name', 'Page Name']);
+      await new TeamService(overtaken, stub<never>(null), stub<never>(null)).getProfile(id);
+      expect(await reads(id)).toEqual(['New Name', 'New Name']);
     });
 
     it('a name typed in the coach questions afterwards is on the page too', async () => {
