@@ -310,7 +310,7 @@ describe('B-714-1 / B-653-1 booking pushes keep names and coach text off the loc
     }
     // The three scheduling kinds have their own lines, not the generic one.
     for (const kind of [K.BOOKING_LINK_NEEDED, K.BOOKING_LINK_READY, K.BOOKING_REQUEST_EXPIRED]) {
-      expect(fixed(kind).title).not.toBe('The Growth Project');
+      expect(fixed(kind).title).not.toBe('TGP Fitness');
     }
     // The inbox rows (inside the app) keep the full detail.
     expect(rows).toHaveLength(14);

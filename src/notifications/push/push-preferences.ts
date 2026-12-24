@@ -18,6 +18,7 @@ const NO_COLUMN_KINDS: ReadonlySet<string> = new Set([
   'dunning_blocker',
   'meal_plan_assigned',
   'meal_plan_updated',
+  'workout_updated',
   'coach_client_moved',
   'community_dm_received',
   'community_post_replied',
@@ -136,7 +137,10 @@ function contextPassesMuteAll(context: unknown): boolean {
   if (c.passesMuteAll === true) return true;
   const safety = c.safetyAlert;
   if (safety === COMMUNITY_CRISIS_ALERT_KEY) return false;
-  return typeof safety === 'string' && Object.prototype.hasOwnProperty.call(SAFETY_ALERT_PUSH_BODY, safety);
+  return (
+    typeof safety === 'string' &&
+    Object.prototype.hasOwnProperty.call(SAFETY_ALERT_PUSH_BODY, safety)
+  );
 }
 
 /**
@@ -171,7 +175,8 @@ export function pushAllowedByPreferences(
   kind: string,
   context?: unknown,
 ): boolean {
-  if (isRenewalOffer(context)) return renewalOffersConsented(prefs) && !muteAllStops(prefs, kind, 'push', context);
+  if (isRenewalOffer(context))
+    return renewalOffersConsented(prefs) && !muteAllStops(prefs, kind, 'push', context);
   if (!prefs) return true;
   if (muteAllStops(prefs, kind, 'push', context)) return false;
   return prefs[`${notificationPrefsPrefix(kind)}_push`] !== false;

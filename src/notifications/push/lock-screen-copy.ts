@@ -97,6 +97,11 @@ const TEMPLATES: Record<string, LockScreenCopy> = {
     title: 'New workout',
     body: `Your coach added a workout for you. ${OPEN}`,
   },
+  // PLAN-DAYS-TELL-BE: the two approved lines (#DYN-E30), the same as in Notifications; no "Open the app", on purpose.
+  [NotificationKind.WORKOUT_UPDATED]: {
+    title: 'Workout updated',
+    body: 'Your coach updated your workout.',
+  },
   [NotificationKind.MEAL_PLAN_ASSIGNED]: {
     title: 'New meal plan',
     body: `Your coach added a meal plan for you. ${OPEN}`,
@@ -154,8 +159,10 @@ export const SAFETY_ALERT_INBOX_BODY: Readonly<Record<string, string>> = {
 // FR-1152R3 B1 (owner rule D): a public space's owner and team get their copy
 // of a photo safety alert under these lines, since the poster may be nobody's
 // client of theirs (wording rows SPACE-PUSH and SPACE-INBOX, owner rule 137-2).
-export const SPACE_SAFETY_ALERT_PUSH_BODY = 'Urgent safety alert in one of your spaces. Open TGP to see details.';
-export const SPACE_SAFETY_ALERT_INBOX_BODY = 'Urgent safety alert in one of your spaces. Tap to see details.';
+export const SPACE_SAFETY_ALERT_PUSH_BODY =
+  'Urgent safety alert in one of your spaces. Open TGP to see details.';
+export const SPACE_SAFETY_ALERT_INBOX_BODY =
+  'Urgent safety alert in one of your spaces. Tap to see details.';
 
 /** The mobile route a safety alert's push and inbox row open: that one alert. */
 export const COACH_SAFETY_ALERT_SCREEN = 'CoachSafetyAlert';
@@ -182,7 +189,7 @@ const MOVE_REQUESTED_COPY: LockScreenCopy = {
 };
 
 const DEFAULT_COPY: LockScreenCopy = {
-  title: 'The Growth Project',
+  title: 'TGP Fitness',
   body: `You have a new notification. ${OPEN}`,
 };
 
@@ -243,7 +250,8 @@ export function lockScreenCopy(
     typeof safety === 'string' &&
     Object.prototype.hasOwnProperty.call(SAFETY_ALERT_PUSH_BODY, safety)
   ) {
-    const body = context?.spaceAlert === true ? SPACE_SAFETY_ALERT_PUSH_BODY : SAFETY_ALERT_PUSH_BODY[safety];
+    const body =
+      context?.spaceAlert === true ? SPACE_SAFETY_ALERT_PUSH_BODY : SAFETY_ALERT_PUSH_BODY[safety];
     return { title: TEMPLATES[kind].title, body };
   }
   const timed = contextTime(context);

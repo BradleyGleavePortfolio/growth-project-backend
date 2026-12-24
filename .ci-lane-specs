@@ -1,0 +1,13 @@
+test/ls-block-attack.spec.ts
+test/scheduling-block-rule.spec.ts
+test/scheduling-lifecycle-integrity.spec.ts
+test/scheduling-request-expiry.spec.ts
+test/scheduling-booking-options.spec.ts
+test/scheduling.service.spec.ts
+test/scheduling-permissions.spec.ts
+test/scheduling-time-offer-booking.spec.ts
+test/messaging/time-offer.spec.ts
+test/coach-calendar.spec.ts
+test/moved-client-sessions.spec.ts
+test/availability-overrides.spec.ts
+test/booking-lock-screen-push.spec.ts
