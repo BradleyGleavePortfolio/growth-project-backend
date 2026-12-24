@@ -2,7 +2,8 @@
  * SEVERAL-CLIENTS-BE, points 5, 6, 9 to 11, 13 and 14: a meal plan or a workout given to several clients in one
  * press, over HTTP with the real services; the rows are plain objects that record every write. What only Postgres
  * can show (days, locks, two presses at once): test/rls/several-clients-rls.spec.ts. Made-up people: coach Kim;
- * clients Maya, Ben and Ana; Omar has moved to another coach; Gone was deleted.
+ * clients Maya, Ben and Ana; Omar has moved to another coach; Gone was deleted. The cases of ALREADY-UNTIL-BE carry
+ * its name and the number of its own point.
  */
 import { Logger } from '@nestjs/common';
 import type { NotificationsService } from '../src/notifications/notifications.service';
@@ -34,13 +35,18 @@ async function world() {
   const given: Row[] = [];
   const writes: string[] = [];
   const broken = new Set<unknown>();
+  /** What happens elsewhere right after a client was given it. */
+  const after = { given: (): unknown => undefined };
   const create =
     (table: string) =>
     async ({ data }: Args) => {
       if (broken.has(data.client_id)) throw new Error(`no room for ${PLAN_NAME}`);
       writes.push(table);
       const row = { id: uid(100 + writes.length), ends_on: null, ...data };
-      if (data.client_id) given.push(row);
+      if (data.client_id) {
+        given.push(row);
+        after.given();
+      }
       return row;
     };
   const theirs = ({ where }: Args) => given.filter((g) => g.client_id === where.client_id);
@@ -53,7 +59,7 @@ async function world() {
       findMany: async () => people,
     },
     dailyMealPlan: { findFirst: planOf },
-    workoutPlan: { findUnique: planOf },
+    workoutPlan: { findUnique: planOf, findFirst: planOf },
     dailyMealPlanAssignment: {
       create: create('meal'),
       findMany: async (a: Args) => theirs(a).map((g) => ({ ...g, daily_meal_plan: plan })),
@@ -65,7 +71,7 @@ async function world() {
     clientWorkoutAssignmentSnapshot: { create: create('snapshot'), findUnique: async () => null },
     workoutBuilderIdempotencyKey: { create: async () => ({ id: KEY }), update: async () => null },
     notification: { findFirst: async () => null },
-    $executeRaw: jest.fn(async () => 1),
+    $executeRaw: jest.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1),
   };
   const prisma = stub<PrismaService>({
     ...db,
@@ -85,7 +91,7 @@ async function world() {
     await new Promise((done) => setTimeout(done, 20));
     return told.splice(0);
   };
-  return { ...app, db, plan, planOf, given, writes, broken, news };
+  return { ...app, db, plan, planOf, given, writes, broken, after, news };
 }
 
 describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several clients', (kind) => {
@@ -98,6 +104,14 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     ids.map((id) => `${isMeal ? 'meal_plan' : 'workout'}_assigned ${id}`);
   const refusal = isMeal ? 404 : 403; // what the route for one answers for somebody else's plan or client
   const on = (body: object) => ({ ...body, [dayField]: DAY });
+  /** Every line the services log from now on. */
+  const logLines = () => {
+    const lines: unknown[] = [];
+    const keep = (...a: unknown[]) => void lines.push(a);
+    for (const level of ['log', 'warn', 'error', 'debug'] as const)
+      jest.spyOn(Logger.prototype, level).mockImplementation(keep);
+    return lines;
+  };
   let w: Awaited<ReturnType<typeof world>>;
   beforeEach(async () => void (w = await world()));
   afterEach(async () => {
@@ -119,10 +133,10 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     expect([status, data.results]).toMatchObject([201, [one]]);
   });
 
-  it("5: the plan must be this coach's and not archived, checked once before the first client", async () => {
+  it("5: the plan must be this coach's and not archived, checked before the first client and once for each", async () => {
     await w.post(KIM, several, on({ client_ids: [MAYA, BEN, ANA] }));
-    // Besides the check, a workout is read once for each client's frozen copy.
-    expect(w.planOf).toHaveBeenCalledTimes(isMeal ? 1 : 4);
+    // Besides these checks, a workout is read once for each client's frozen copy.
+    expect(w.planOf).toHaveBeenCalledTimes(isMeal ? 4 : 7);
     for (const change of [{ archived_at: new Date() }, { archived_at: null, coach_id: OTHER }]) {
       Object.assign(w.plan, change);
       const { status } = await w.post(KIM, several, on({ client_ids: [MAYA] }));
@@ -132,10 +146,7 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
   });
 
   it('6 and 14: each client on its own, each failure with its code and sentence, no name in a log line', async () => {
-    const lines: unknown[] = [];
-    const keep = (...a: unknown[]) => void lines.push(a);
-    for (const level of ['log', 'warn', 'error', 'debug'] as const)
-      jest.spyOn(Logger.prototype, level).mockImplementation(keep);
+    const lines = logLines();
     w.broken.add(BEN);
     const client_ids = [OMAR, MAYA, BEN, GONE, NOBODY, KIM, ANA];
     const { data } = await w.post(KIM, several, on({ client_ids }));
@@ -178,6 +189,48 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     expect(await w.news()).toEqual(told(MAYA, BEN));
     expect(outcomes((await w.post(KIM, several, body)).data)).toEqual([has, has, has, no]);
     expect(await w.news()).toEqual([]);
+  });
+
+  it("ALREADY-UNTIL-BE 1: 'already' on a meal plan has its first and last day; no other result, and no workout, has them", async () => {
+    await w.post(KIM, path, on({ client_id: ANA }), KEY);
+    const { data } = await w.post(KIM, several, on({ client_ids: [ANA, MAYA, OMAR] }));
+    const already = { status: 'already_assigned', assignment_id: w.given[0].id };
+    const days = { also_on: null, held: { starts_on: DAY, ends_on: null } };
+    expect(data.results[0]).toEqual({ client_id: ANA, ...already, ...(isMeal ? days : {}) });
+    expect(outcomes(data).slice(1)).toEqual(['assigned', 'failed:not_your_client']);
+    for (const r of data.results.slice(1)) expect(r).not.toHaveProperty('held');
+  });
+
+  it('ALREADY-UNTIL-BE 2: the first statement for each client limits its waits to 5 seconds, for that transaction alone', async () => {
+    await w.post(KIM, several, on({ client_ids: [MAYA, OMAR] }));
+    const sql = w.db.$executeRaw.mock.calls.map(([words]) => words.join('?'));
+    const limit = "SET LOCAL lock_timeout = '5s'";
+    const [lock, row] = [expect.stringContaining('advisory'), expect.stringContaining('FOR SHARE')];
+    expect(sql).toEqual([limit, lock, row, limit, lock, row]);
+  });
+
+  it('ALREADY-UNTIL-BE 3 and 6: archived in the middle, nobody still to come gets a row or a notice; no name in a log line', async () => {
+    const lines = logLines();
+    w.after.given = () => Object.assign(w.plan, { archived_at: new Date() });
+    const { data } = await w.post(KIM, several, on({ client_ids: [MAYA, BEN, ANA] }));
+    const failed = 'failed:assign_failed';
+    expect(outcomes(data)).toEqual(['assigned', failed, failed]);
+    for (const r of data.results.slice(1)) expect(r.message).toContain('Try again, or contact');
+    expect(w.given.map((g) => g.client_id)).toEqual([MAYA]); // served before, and keeps it
+    expect(w.writes).toEqual(writes);
+    expect(await w.news()).toEqual(told(MAYA));
+    expect(JSON.stringify(lines)).toContain(BEN);
+    expect(JSON.stringify(lines)).not.toContain(PLAN_NAME);
+  });
+
+  it('ALREADY-UNTIL-BE 5: the route for one keeps its answer: no days, no limit on a wait, its own word on an archived plan', async () => {
+    const { data } = await w.post<Row>(KIM, path, on({ client_id: MAYA }), KEY);
+    expect(data).toEqual(JSON.parse(JSON.stringify(w.given[0])));
+    expect(data).not.toHaveProperty('held');
+    expect(w.db.$executeRaw).not.toHaveBeenCalled();
+    Object.assign(w.plan, { archived_at: new Date() });
+    const { status } = await w.post(KIM, path, on({ client_id: MAYA }), KEY);
+    expect([status, w.given.length]).toEqual(isMeal ? [404, 1] : [201, 2]);
   });
 
   it('11 and 13: 10 calls a minute, and the only writes are new assignments', async () => {
