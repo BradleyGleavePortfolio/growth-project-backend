@@ -18,13 +18,7 @@
 //   * Date bucketing   — ALWAYS bucketDateLocal(d, tz); never toISOString().
 //   * ConfigService    — ANTHROPIC_API_KEY read only via this.config.get<>().
 
-import {
-  Inject,
-  Injectable,
-  InternalServerErrorException,
-  Logger,
-  Optional,
-} from '@nestjs/common';
+import { Inject, Injectable, InternalServerErrorException, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type CoachBrief } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
@@ -40,6 +34,7 @@ import { usableTimeZone } from '../../notifications/local-time';
 import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { coachSharingCheck } from '../../consent/coach-sharing-gate';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
+import { unansweredByClient } from '../../messaging/unanswered';
 import {
   COACH_ACCOUNT_HOLD_REASON,
   coachAccountWaitingLine,
@@ -153,7 +148,10 @@ function plural(n: number, one: string, many: string): string {
 // FR-1195R3 (ruling R-1195-C1): `waiting` counts only renewals held on the
 // owner's own Stripe account when an owner is given (a head coach's brief).
 export function dunningBriefSql(scope: Prisma.Sql, waitingOwner?: string): Prisma.Sql {
-  const owned = waitingOwner === undefined ? Prisma.empty : Prisma.sql` AND cp."coach_user_id" = ${waitingOwner}`;
+  const owned =
+    waitingOwner === undefined
+      ? Prisma.empty
+      : Prisma.sql` AND cp."coach_user_id" = ${waitingOwner}`;
   const onHold = Prisma.sql`COALESCE(ds."last_failure_reason", '') IN (${DUNNING_V2_REVERSAL_REASON}, ${FULL_REFUND_PAUSE_REASON})`;
   // PF-7-BE (R7): a renewal waiting on the coach's Stripe account is neither
   // a failed payment nor a lock; it is counted apart as `waiting` (PF-W9 only).
@@ -261,10 +259,7 @@ function paymentPromptLines(ctx: BriefContext | BriefContextHeadCoach): string[]
 // running with TZ=UTC (Fly.io) still bucket dates in the coach's local
 // timezone. Never use toISOString().slice(0,10) — that returns the UTC
 // date — and never use Date#getFullYear/Month/Date (process tz).
-export function bucketDateLocal(
-  d: Date,
-  timeZone = 'America/Los_Angeles',
-): string {
+export function bucketDateLocal(d: Date, timeZone = 'America/Los_Angeles'): string {
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone,
@@ -296,13 +291,9 @@ const BRIEF_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 
 class CoachBriefClaudeError extends Error {
-  readonly code:
-    | 'COACH_BRIEF_CLAUDE_EMPTY'
-    | 'COACH_BRIEF_CLAUDE_CONTRACT_FAILED';
+  readonly code: 'COACH_BRIEF_CLAUDE_EMPTY' | 'COACH_BRIEF_CLAUDE_CONTRACT_FAILED';
   constructor(
-    code:
-      | 'COACH_BRIEF_CLAUDE_EMPTY'
-      | 'COACH_BRIEF_CLAUDE_CONTRACT_FAILED',
+    code: 'COACH_BRIEF_CLAUDE_EMPTY' | 'COACH_BRIEF_CLAUDE_CONTRACT_FAILED',
     message: string,
   ) {
     super(message);
@@ -419,9 +410,7 @@ function sanitizeSoloCtxForPrompt(ctx: BriefContext): BriefContext {
   };
 }
 
-function sanitizeHeadCoachCtxForPrompt(
-  ctx: BriefContextHeadCoach,
-): BriefContextHeadCoach {
+function sanitizeHeadCoachCtxForPrompt(ctx: BriefContextHeadCoach): BriefContextHeadCoach {
   return {
     ...ctx,
     coach_first_name: sanitizePromptIdentifier(ctx.coach_first_name),
@@ -463,7 +452,11 @@ function buildSoloOrSubCoachPrompt(ctx: BriefContext): string {
     `Weight log flags (large delta): ${ctx.weight_logs_flagged}`,
     `Check-ins waiting for the coach's review (last 24 h): ${ctx.checkins_to_review ?? 0}`,
     `Clients who joined in the last 24 h: ${ctx.joined_last_24h ?? 0}`,
-    ...(ctx.not_shared ? [`Not shared with the coach, so left out of the counts above: check-ins from ${ctx.not_shared.check_ins}, weigh-ins from ${ctx.not_shared.weigh_ins}, workouts from ${ctx.not_shared.workouts} of the ${ctx.roster_size} clients. Do not state roster-wide totals for these.`] : []),
+    ...(ctx.not_shared
+      ? [
+          `Not shared with the coach, so left out of the counts above: check-ins from ${ctx.not_shared.check_ins}, weigh-ins from ${ctx.not_shared.weigh_ins}, workouts from ${ctx.not_shared.workouts} of the ${ctx.roster_size} clients. Do not state roster-wide totals for these.`,
+        ]
+      : []),
     ``,
     `--- PAYMENTS / TGP HANDLING ---`,
     `Payments received since midnight: ${ctx.paid_today_count} payment(s), ${formatUsd(ctx.revenue_today_cents)} total`,
@@ -525,9 +518,7 @@ function buildHeadCoachPrompt(ctx: BriefContextHeadCoach): string {
 // marks, exact dollar amounts, 3–5 sentences, max 600 chars. Used when
 // Claude is unavailable, when no client allowed AI help, on quiet days,
 // or when Claude output fails the contract validation in callClaude (P1-7).
-export function buildFallbackNarrative(
-  ctx: BriefContext | BriefContextHeadCoach,
-): string {
+export function buildFallbackNarrative(ctx: BriefContext | BriefContextHeadCoach): string {
   const sentences: string[] =
     ctx.brief_mode === 'head_coach'
       ? buildHeadCoachFallbackSentences(ctx)
@@ -543,9 +534,7 @@ export function buildFallbackNarrative(
   if (narrative.length > BRIEF_MAX_NARRATIVE_CHARS) {
     // P1-9 fix round 5: slice to MAX-1 BEFORE appending the period
     // so the worst case is exactly BRIEF_MAX_NARRATIVE_CHARS.
-    narrative = narrative
-      .slice(0, BRIEF_MAX_NARRATIVE_CHARS - 1)
-      .trimEnd();
+    narrative = narrative.slice(0, BRIEF_MAX_NARRATIVE_CHARS - 1).trimEnd();
     if (!/[.!?]$/.test(narrative)) narrative += '.';
   }
   // Defense in depth: never allow a value greater than the hard cap.
@@ -565,9 +554,7 @@ export function buildFallbackNarrative(
 export function withCoachAccountWaiting(
   narrative: string,
   ctx: Pick<BriefContext | BriefContextHeadCoach, 'coach_account_waiting'>,
-  paymentLines: readonly string[] = briefPaymentLines(
-    ctx as BriefContext | BriefContextHeadCoach,
-  ),
+  paymentLines: readonly string[] = briefPaymentLines(ctx as BriefContext | BriefContextHeadCoach),
 ): string {
   const waiting = ctx.coach_account_waiting ?? 0;
   if (!(waiting > 0)) return narrative;
@@ -576,8 +563,9 @@ export function withCoachAccountWaiting(
   const [first, ...rest] = briefUnits(narrative, paymentLines);
   if (!first) return line;
   // Reserve the greeting, PF-W9 and every payment line first.
-  let length = [first.text, line, ...rest.filter((u) => u.keep).map((u) => u.text)]
-    .join(' ').length;
+  let length = [first.text, line, ...rest.filter((u) => u.keep).map((u) => u.text)].join(
+    ' ',
+  ).length;
   // Even the greeting does not fit beside them: PF-W9 and the payment lines
   // alone (an AI reply then fails the final check and the fallback is used).
   if (length > BRIEF_MAX_NARRATIVE_CHARS) {
@@ -681,10 +669,17 @@ function buildSoloOrSubCoachFallbackSentences(ctx: BriefContext): string[] {
   const shared = checkInsShared(ctx);
   const who = `${shared} ${plural(shared, 'client', 'clients')} sharing check-ins`;
   if (shared === 0) {
-    if (workouts) sentences.push(`${ctx.workouts_completed_today} ${plural(ctx.workouts_completed_today, 'workout was', 'workouts were')} completed today.`);
+    if (workouts)
+      sentences.push(
+        `${ctx.workouts_completed_today} ${plural(ctx.workouts_completed_today, 'workout was', 'workouts were')} completed today.`,
+      );
   } else if (shared < ctx.roster_size) {
     const checked = ctx.checked_in_today;
-    sentences.push(checked > 0 ? `${checked} of ${who} ${plural(checked, 'has', 'have')} checked in today${workouts}.` : `No check-ins yet today from the ${who}${workouts}.`);
+    sentences.push(
+      checked > 0
+        ? `${checked} of ${who} ${plural(checked, 'has', 'have')} checked in today${workouts}.`
+        : `No check-ins yet today from the ${who}${workouts}.`,
+    );
   } else if (ctx.checked_in_today > 0) {
     sentences.push(
       `${ctx.checked_in_today} of ${ctx.roster_size} ${plural(ctx.roster_size, 'client has', 'clients have')} checked in today${workouts}.`,
@@ -708,7 +703,9 @@ function buildSoloOrSubCoachFallbackSentences(ctx: BriefContext): string[] {
   // ROMAN-EXTRAS B1: check-in reviews and new clients are rows below, so the
   // all-clear would be false; point at the rows with the existing line.
   if (fragments.length === 0) {
-    sentences.push(newRowCount(ctx) > 0 ? FULL_DETAILS : 'Nothing else needs your attention right now.');
+    sentences.push(
+      newRowCount(ctx) > 0 ? FULL_DETAILS : 'Nothing else needs your attention right now.',
+    );
   } else {
     sentences.push(`Waiting below: ${fragments.join(', ')}.`);
   }
@@ -799,10 +796,7 @@ export function validateClaudeNarrative(
   if (own.length > 5) return `too_many_sentences:${own.length}`;
 
   // Coach first name must appear in sentence 1 or 2.
-  const namePattern = new RegExp(
-    `\\b${escapeRegex(coachFirstName)}\\b`,
-    'i',
-  );
+  const namePattern = new RegExp(`\\b${escapeRegex(coachFirstName)}\\b`, 'i');
   const opener = sentences.slice(0, 2).join(' ');
   if (!namePattern.test(opener)) return 'missing_first_name';
 
@@ -887,10 +881,16 @@ export function normalizeClaudeOutput(raw: string): string {
 // ROMAN-EXTRAS R1 / R2 rows, read by aggregateSoloContext.
 // occurred_at: when the row's event happened (ROMAN-EXTRAS-BE2).
 type ReviewCheckIn = { id: string; client_id: string; client_name: string; occurred_at?: Date };
-type JoinedClient = { client_id: string; client_name: string; joined_at: Date; joined_today: boolean };
+type JoinedClient = {
+  client_id: string;
+  client_name: string;
+  joined_at: Date;
+  joined_today: boolean;
+};
 
 const cap = <T>(rows: T[] | undefined): T[] => (rows ?? []).slice(0, BRIEF_ROWS_PER_KIND);
-const occurredAt = (d: Date | null | undefined) => (d instanceof Date ? { occurred_at: d.toISOString() } : {});
+const occurredAt = (d: Date | null | undefined) =>
+  d instanceof Date ? { occurred_at: d.toISOString() } : {};
 
 // Deterministic — NOT AI-generated. Sorted ascending by priority, then
 // type, then newest first (occurred_at; rows without one keep their order).
@@ -990,9 +990,7 @@ export function buildActionItems(args: {
 // P1-3: head-coach business actions. NEVER carries client_id or
 // client_name — only KPI-shaped detail strings the mobile renders as
 // summary tiles instead of per-client rows.
-export function buildHeadCoachActionItems(
-  ctx: BriefContextHeadCoach,
-): HeadCoachActionItem[] {
+export function buildHeadCoachActionItems(ctx: BriefContextHeadCoach): HeadCoachActionItem[] {
   const items: HeadCoachActionItem[] = [];
 
   // PF-5-BE (PF-W4): failed payments still unpaid, inside the 10 days or
@@ -1039,9 +1037,7 @@ export function buildHeadCoachActionItems(
     });
   }
 
-  return items.sort(
-    (a, b) => a.priority - b.priority || a.type.localeCompare(b.type),
-  );
+  return items.sort((a, b) => a.priority - b.priority || a.type.localeCompare(b.type));
 }
 
 // ─── Service ────────────────────────────────────────────────────────────
@@ -1104,9 +1100,7 @@ export class CoachBriefService {
       new Intl.DateTimeFormat('en-US', { timeZone: tz });
       return tz;
     } catch {
-      this.logger.warn(
-        `coach=${coachId} has invalid timezone="${tz}" — falling back to UTC`,
-      );
+      this.logger.warn(`coach=${coachId} has invalid timezone="${tz}" — falling back to UTC`);
       return 'UTC';
     }
   }
@@ -1240,6 +1234,9 @@ export class CoachBriefService {
       sharing(ConsentScope.FITNESS_BODY_METRICS, clientIds),
       sharing(ConsentScope.FITNESS_WORKOUTS, clientIds),
     ]);
+    // NEEDS-ANSWER-BE: who waits for an answer, read or not: the one rule of the
+    // coach's Needs you list, over this brief's own clients.
+    const waiting = Object.values(await unansweredByClient(this.prisma, coachId, clientIds));
 
     const [
       checkedInToday,
@@ -1249,7 +1246,7 @@ export class CoachBriefService {
       renewalsUpcoming7d,
       dunningInProgressRaw,
       flaggedWeightRaw,
-      unreadMessagesRaw,
+      waitingMessagesRaw,
       missingCheckinRaw,
       reviewRaw,
       joinedRaw,
@@ -1324,30 +1321,20 @@ export class CoachBriefService {
           LIMIT ${BRIEF_ROWS_PER_KIND}
         `,
       ),
+      // The words of each waiting client's newest waiting message. The rule names
+      // the messages; what the brief quotes stays inside its own threads.
       // P1-5: messaging threads are stored under the HEAD coach's
-      // namespace (coach_id = head_coach_id). In sub-coach mode, the
-      // sub-coach's id is not the thread's coach_id, so filtering by
-      // coach_id = sub-coach-id returns zero rows for every assigned
-      // client. Scope by client_id IN clientIds AND sender_id != coachId
-      // instead so the sub-coach actually sees their assigned-client
-      // inbound messages. Owner 4b: only the client's current thread (the
-      // one MessagingService opens). A moved client's thread with a former
-      // coach stays with that coach: solo mode reads coach_id = coachId,
-      // sub-coach mode reads threads of a head coach who hands them clients.
+      // namespace (coach_id = head_coach_id), so a sub-coach's read asks by
+      // client and by the head coaches who hand them clients. Owner 4b: a moved
+      // client's thread with a former coach stays with that coach.
       this.prisma.coachMessage.findMany({
         where: {
+          id: { in: waiting.map((w) => w.last_message_id) },
           client_id: { in: clientIds },
           ...ownThreads(coachId, briefMode),
           // COUNT-DELETED-BE: a deleted message, or one whose author is in a
-          // block with this coach either way (LS-1197 B1), is no unread thread.
+          // block with this coach either way (LS-1197 B1), is quoted nowhere.
           ...countedMessagesFor(coachId),
-          read_at: null,
-          // The message is unread by anyone with coach-side access AND
-          // the sender is NOT the coach reading this brief — i.e. the
-          // message came from the client (or another sub-coach acting
-          // on the thread). NOT(sender=coach) tolerates the SetNull on
-          // sender_id by treating null senders as not-coach (rare edge
-          // after GDPR scrub).
           NOT: { sender_id: coachId },
         },
         select: {
@@ -1359,9 +1346,8 @@ export class CoachBriefService {
           created_at: true,
         },
         orderBy: { created_at: 'desc' },
-        // ROMAN-EXTRAS-BE2: the newest unread line of each thread, so one busy
-        // client never pushes other clients' threads past the cap (one per
-        // client is picked below).
+        // ROMAN-EXTRAS-BE2: one line of each thread, so one busy client never
+        // pushes other clients' threads past the cap.
         distinct: ['client_id', 'coach_id'],
         take: BRIEF_ROWS_PER_KIND,
       }),
@@ -1422,8 +1408,7 @@ export class CoachBriefService {
 
     const checkedInCount = checkedInToday.length;
 
-    // Group unread messages by client (one thread per client; preview is the
-    // most-recent inbound body)
+    // One row per waiting client, with the words of their newest waiting message.
     const threadByClient = new Map<
       string,
       { client_id: string; client_name: string; message_preview: string; occurred_at: Date }
@@ -1432,9 +1417,13 @@ export class CoachBriefService {
     // preview and no count, and its words never reach the brief's prompt
     // (the count rule, common/count-rule.ts).
     const counted = new Set(
-      await countedClients(this.prisma, coachId, unreadMessagesRaw.flatMap((m) => (m.client_id ? [m.client_id] : []))),
+      await countedClients(
+        this.prisma,
+        coachId,
+        waitingMessagesRaw.flatMap((m) => (m.client_id ? [m.client_id] : [])),
+      ),
     );
-    for (const m of unreadMessagesRaw) {
+    for (const m of waitingMessagesRaw) {
       if (!m.client_id || threadByClient.has(m.client_id)) continue;
       if (!counted.has(m.client_id)) continue;
       // Only the thread with the client's current coach (owner decision 4).
@@ -1498,8 +1487,13 @@ export class CoachBriefService {
       roster_size: clientIds.length,
     };
     const n = clientIds.length;
-    const notShared = { check_ins: n - checkInIds.length, weigh_ins: n - weighInIds.length, workouts: n - workoutIds.length };
-    if (notShared.check_ins || notShared.weigh_ins || notShared.workouts) context.not_shared = notShared;
+    const notShared = {
+      check_ins: n - checkInIds.length,
+      weigh_ins: n - weighInIds.length,
+      workouts: n - workoutIds.length,
+    };
+    if (notShared.check_ins || notShared.weigh_ins || notShared.workouts)
+      context.not_shared = notShared;
 
     return {
       context,
@@ -1581,14 +1575,10 @@ export class CoachBriefService {
         client_id: true,
       },
     });
-    const delegatedClientIds = new Set(
-      openAssignments.map((a) => a.client_id),
-    );
+    const delegatedClientIds = new Set(openAssignments.map((a) => a.client_id));
     const clientsBySubCoach = new Map<string, Set<string>>();
     for (const a of openAssignments) {
-      const set =
-        clientsBySubCoach.get(a.sub_coach_id) ??
-        new Set<string>();
+      const set = clientsBySubCoach.get(a.sub_coach_id) ?? new Set<string>();
       set.add(a.client_id);
       clientsBySubCoach.set(a.sub_coach_id, set);
     }
@@ -1636,12 +1626,9 @@ export class CoachBriefService {
       }
     }
 
-    const personallyManagedClients = headOwnedClients.filter(
-      (c) => !delegatedClientIds.has(c.id),
-    );
+    const personallyManagedClients = headOwnedClients.filter((c) => !delegatedClientIds.has(c.id));
 
-    const teamClientsTotal =
-      personallyManagedClients.length + delegatedClientIds.size;
+    const teamClientsTotal = personallyManagedClients.length + delegatedClientIds.size;
 
     // P1-7: head coach's tenant client set used to scope payment
     // aggregates. The union of own (non-delegated) clients and
@@ -1651,10 +1638,7 @@ export class CoachBriefService {
     // raw SQL ANY() parameter for the dunning query. delegatedClientIds
     // is now the post-filter set (A5-P2-3).
     const tenantClientIds = Array.from(
-      new Set<string>([
-        ...personallyManagedClients.map((c) => c.id),
-        ...delegatedClientIds,
-      ]),
+      new Set<string>([...personallyManagedClients.map((c) => c.id), ...delegatedClientIds]),
     );
 
     // P1-4: new clients in last 24h derived from the same union — head's
@@ -1710,35 +1694,37 @@ export class CoachBriefService {
     // brief's coach_user_id scope; the client scope above still leaves out a
     // sub-coach's own clients.
     const teamSellerIds = [coachId, ...subCoaches.map((sc) => sc.sub_coach_id)];
-    const teamSale = { client_user_id: { in: tenantClientIds }, coach_user_id: { in: teamSellerIds } };
+    const teamSale = {
+      client_user_id: { in: tenantClientIds },
+      coach_user_id: { in: teamSellerIds },
+    };
     const teamSaleSql = Prisma.sql`cp."client_user_id" = ANY(${tenantClientIds}::text[])
                 AND cp."coach_user_id" = ANY(${teamSellerIds}::text[])`;
 
     if (tenantClientIds.length > 0) {
-      const [revenueTodayAgg, revenue30dAgg, mrrAgg, dunningRows] =
-        await Promise.all([
-          // S-BRIEF-124 (B-766-2): per-charge ledger (recurring invoices
-          // included), same tenant scope (the purchase's client).
-          this.prisma.chargeSettlement.aggregate({
-            _sum: { gross_cents: true },
-            _count: { _all: true },
-            where: {
-              purchase: teamSale,
-              created_at: { gte: briefDateStart, lte: briefDateEnd },
-            },
-          }),
-          this.prisma.chargeSettlement.aggregate({
-            _sum: { gross_cents: true },
-            where: {
-              purchase: teamSale,
-              created_at: { gte: thirtyDaysAgo },
-            },
-          }),
-          // A5-P1-5: SQL aggregate. SUM(ROUND(per-row monthly equivalent))
-          // mirrors the previous reducer's behavior so MRR numbers stay
-          // stable across the migration.
-          this.prisma.$queryRaw<Array<{ mrr_cents: bigint | null }>>(
-            Prisma.sql`
+      const [revenueTodayAgg, revenue30dAgg, mrrAgg, dunningRows] = await Promise.all([
+        // S-BRIEF-124 (B-766-2): per-charge ledger (recurring invoices
+        // included), same tenant scope (the purchase's client).
+        this.prisma.chargeSettlement.aggregate({
+          _sum: { gross_cents: true },
+          _count: { _all: true },
+          where: {
+            purchase: teamSale,
+            created_at: { gte: briefDateStart, lte: briefDateEnd },
+          },
+        }),
+        this.prisma.chargeSettlement.aggregate({
+          _sum: { gross_cents: true },
+          where: {
+            purchase: teamSale,
+            created_at: { gte: thirtyDaysAgo },
+          },
+        }),
+        // A5-P1-5: SQL aggregate. SUM(ROUND(per-row monthly equivalent))
+        // mirrors the previous reducer's behavior so MRR numbers stay
+        // stable across the migration.
+        this.prisma.$queryRaw<Array<{ mrr_cents: bigint | null }>>(
+          Prisma.sql`
               SELECT COALESCE(SUM(
                 CASE
                   WHEN p."interval" = 'year'
@@ -1757,12 +1743,10 @@ export class CoachBriefService {
                 AND cp."billing_type" = 'recurring'
                 AND cp."entitlement_active" = true
             `,
-          ),
-          // PF-5-BE: the three dunning states counted apart (see dunningBriefSql).
-          this.prisma.$queryRaw<DunningBriefRow[]>(
-            dunningBriefSql(teamSaleSql, coachId),
-          ),
-        ]);
+        ),
+        // PF-5-BE: the three dunning states counted apart (see dunningBriefSql).
+        this.prisma.$queryRaw<DunningBriefRow[]>(dunningBriefSql(teamSaleSql, coachId)),
+      ]);
       revenueTodayCents = revenueTodayAgg._sum.gross_cents ?? 0;
       revenueTodayCount = revenueTodayAgg._count._all ?? 0;
       revenue30dCents = revenue30dAgg._sum.gross_cents ?? 0;
@@ -1848,7 +1832,13 @@ export class CoachBriefService {
     if (aiIds.length === 0) return null;
     const subject = clientDataSubject(aiIds, 'coach', 'base', coachId);
     if (aiIds.length === clientIds.length) return { ctx: fullContext, subject };
-    const restricted = await this.aggregateSoloContext(coachId, aiIds, timezone, briefDate, briefMode);
+    const restricted = await this.aggregateSoloContext(
+      coachId,
+      aiIds,
+      timezone,
+      briefDate,
+      briefMode,
+    );
     restricted.context.brief_mode = fullContext.brief_mode;
     return {
       ctx: restricted.context,
@@ -1927,9 +1917,7 @@ export class CoachBriefService {
     }
 
     const systemPrompt =
-      ctx.brief_mode === 'head_coach'
-        ? buildHeadCoachSystemPrompt()
-        : buildSoloCoachSystemPrompt();
+      ctx.brief_mode === 'head_coach' ? buildHeadCoachSystemPrompt() : buildSoloCoachSystemPrompt();
     // R2b — the prompt is built from the AI context only (consented clients).
     const userPrompt = buildBriefPrompt(ai.ctx, ai.scope);
     // PF-5-BE: the approved payment lines the AI was given, checked word for word.
@@ -1939,9 +1927,7 @@ export class CoachBriefService {
     // sanitizePromptIdentifier so a malicious
     // User.name cannot smuggle newlines, fake system delimiters, or
     // injection payloads into the Claude conversation.
-    const safeCoachFirstName = sanitizePromptIdentifier(
-      ctx.coach_first_name,
-    );
+    const safeCoachFirstName = sanitizePromptIdentifier(ctx.coach_first_name);
     // B-700-1: log lines name the coach id, the mode and the brief date,
     // never the coach's name (the name goes to the prompt only).
     const logRef = `coach=${coachId ?? 'unset'} mode=${ctx.brief_mode} date=${ctx.date}`;
@@ -1949,12 +1935,7 @@ export class CoachBriefService {
     // P1-7: validate Claude output against the voice contract. On
     // violation, try one repair round-trip with the violation reason
     // appended, then fall back to the deterministic narrative.
-    const firstAttempt = await this.invokeClaudeOnce(
-      client,
-      ai.subject,
-      systemPrompt,
-      userPrompt,
-    );
+    const firstAttempt = await this.invokeClaudeOnce(client, ai.subject, systemPrompt, userPrompt);
     if (firstAttempt.kind === 'success') {
       const violation =
         validateClaudeNarrative(firstAttempt.narrative, safeCoachFirstName, paymentLines) ??
@@ -1996,9 +1977,7 @@ export class CoachBriefService {
         );
       }
     } else {
-      this.logger.error(
-        `CoachBrief Claude call failed for ${logRef}: ${firstAttempt.error}`,
-      );
+      this.logger.error(`CoachBrief Claude call failed for ${logRef}: ${firstAttempt.error}`);
     }
 
     return {
@@ -2015,16 +1994,9 @@ export class CoachBriefService {
     subject: AiDataSubject,
     systemPrompt: string,
     userPrompt: string,
-  ):
-    Promise<
-      | { kind: 'success'; narrative: string }
-      | { kind: 'error'; error: string }
-    > {
+  ): Promise<{ kind: 'success'; narrative: string } | { kind: 'error'; error: string }> {
     const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(),
-      BRIEF_ANTHROPIC_TIMEOUT_MS,
-    );
+    const timer = setTimeout(() => controller.abort(), BRIEF_ANTHROPIC_TIMEOUT_MS);
     try {
       // R2b — consent re-read per attempt; a refusal (grant withdrawn since
       // the scope was computed) lands in the catch below -> fallback
@@ -2043,13 +2015,9 @@ export class CoachBriefService {
         { signal: controller.signal },
       );
       const block = resp.content?.find((b) => b.type === 'text');
-      const rawText =
-        block && block.type === 'text' ? block.text.trim() : '';
+      const rawText = block && block.type === 'text' ? block.text.trim() : '';
       if (!rawText) {
-        throw new CoachBriefClaudeError(
-          'COACH_BRIEF_CLAUDE_EMPTY',
-          'Empty Claude response',
-        );
+        throw new CoachBriefClaudeError('COACH_BRIEF_CLAUDE_EMPTY', 'Empty Claude response');
       }
       // Never cut a reply mid-word: an over-long reply keeps its whole
       // leading sentences, or goes to the validator as too long.
@@ -2132,10 +2100,7 @@ export class CoachBriefService {
             },
           });
         } catch (err) {
-          if (
-            err instanceof Prisma.PrismaClientKnownRequestError &&
-            err.code === 'P2002'
-          ) {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
             const inflight = await this.prisma.coachBrief.findUnique({
               where: {
                 CoachBrief_coach_date_key: {
@@ -2198,10 +2163,7 @@ export class CoachBriefService {
             coach_id: coachId,
             brief_date: briefDate,
             status: 'generating',
-            OR: [
-              { generation_started_at: null },
-              { generation_started_at: { lt: leaseCutoff } },
-            ],
+            OR: [{ generation_started_at: null }, { generation_started_at: { lt: leaseCutoff } }],
           },
           data: {
             status: 'generating',
@@ -2236,10 +2198,7 @@ export class CoachBriefService {
           // Sanity — we own the claim only because create succeeded.
           void created;
         } catch (err) {
-          if (
-            err instanceof Prisma.PrismaClientKnownRequestError &&
-            err.code === 'P2002'
-          ) {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
             // Lost the create race: another caller is generating (or just
             // finished). Return whatever's there — generated rows return
             // the cached narrative, generating rows tell the client to
@@ -2261,12 +2220,8 @@ export class CoachBriefService {
 
     // From here on we OWN the generating-row. Do the work and finalize.
     try {
-      const { briefMode, context, actionItems, aiInput, scopeClientIds } = await this.buildBriefParts(
-        coachId,
-        timezone,
-        briefDate,
-        true,
-      );
+      const { briefMode, context, actionItems, aiInput, scopeClientIds } =
+        await this.buildBriefParts(coachId, timezone, briefDate, true);
 
       const { narrative, generated_by } = await this.callClaude(context, aiInput, coachId);
 
@@ -2284,7 +2239,10 @@ export class CoachBriefService {
           // accidentally flag this freshly-generated row.
           generation_started_at: null,
           narrative,
-          brief_context: { ...context, [BRIEF_SCOPE_KEY]: scopeClientIds } as unknown as Prisma.JsonObject,
+          brief_context: {
+            ...context,
+            [BRIEF_SCOPE_KEY]: scopeClientIds,
+          } as unknown as Prisma.JsonObject,
           action_items: actionItems as unknown as Prisma.JsonArray,
           generated_by,
           brief_mode: briefMode,
@@ -2447,7 +2405,10 @@ export class CoachBriefService {
       writtenBefore(r, withdrawnAt) || builtFromMoved.has(r.id) || beforeBlock.has(r.id);
     // Only a brief that is shown gets the thread check, so the old coach's
     // request never reads a moved client's messages.
-    const shown = await this.ownThreadPreviews(coachId, rows.filter((r) => !withheld(r)));
+    const shown = await this.ownThreadPreviews(
+      coachId,
+      rows.filter((r) => !withheld(r)),
+    );
     return {
       items: rows.map((r) => {
         const out = this.toResponse({ ...r, action_items: shown(r.action_items) });
@@ -2460,10 +2421,17 @@ export class CoachBriefService {
   }
 
   /** FR-1195R3: today's brief written again (force), read back as stored. */
-  private async rewrittenToday(coachId: string, timezone: string, row: CoachBrief): Promise<CoachBrief> {
+  private async rewrittenToday(
+    coachId: string,
+    timezone: string,
+    row: CoachBrief,
+  ): Promise<CoachBrief> {
     await this.generateBrief(coachId, timezone, row.brief_date, { force: true });
     const key = { coach_id: coachId, brief_date: row.brief_date };
-    return (await this.prisma.coachBrief.findUnique({ where: { CoachBrief_coach_date_key: key } })) ?? row;
+    return (
+      (await this.prisma.coachBrief.findUnique({ where: { CoachBrief_coach_date_key: key } })) ??
+      row
+    );
   }
 
   /**
@@ -2474,10 +2442,17 @@ export class CoachBriefService {
    */
   private async lastSharingWithdrawal(coachId: string): Promise<Date | null> {
     if (!this.consent) return null;
-    const coach = await this.prisma.user.findUnique({ where: { id: coachId }, select: { role: true } });
+    const coach = await this.prisma.user.findUnique({
+      where: { id: coachId },
+      select: { role: true },
+    });
     if (coach?.role === 'owner') return null;
     const row = await this.prisma.clientCoachConsent.findFirst({
-      where: { coach_id: coachId, scope: { in: [...BRIEF_SHARING_SCOPES] }, revoked_at: { not: null } },
+      where: {
+        coach_id: coachId,
+        scope: { in: [...BRIEF_SHARING_SCOPES] },
+        revoked_at: { not: null },
+      },
       orderBy: { revoked_at: 'desc' },
       select: { revoked_at: true },
     });
@@ -2490,15 +2465,22 @@ export class CoachBriefService {
    * counted the way the brief counts it (a head coach's by the clients it was
    * built from). Briefs of earlier days stay as written.
    */
-  private async holdChangedSince(coachId: string, timezone: string, brief: CoachBrief): Promise<boolean> {
+  private async holdChangedSince(
+    coachId: string,
+    timezone: string,
+    brief: CoachBrief,
+  ): Promise<boolean> {
     if (brief.brief_date !== bucketDateLocal(new Date(), timezone)) return false;
     const ctx = brief.brief_context;
-    const saved: Prisma.JsonObject = ctx && typeof ctx === 'object' && !Array.isArray(ctx) ? ctx : {};
+    const saved: Prisma.JsonObject =
+      ctx && typeof ctx === 'object' && !Array.isArray(ctx) ? ctx : {};
     const stored = Number(saved.coach_account_waiting ?? 0);
     let scope = Prisma.sql`cp."coach_user_id" = ${coachId}`;
     if (brief.brief_mode === 'head_coach') {
       const list = saved[BRIEF_SCOPE_KEY];
-      const ids = Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : [];
+      const ids = Array.isArray(list)
+        ? list.filter((id): id is string => typeof id === 'string')
+        : [];
       if (ids.length === 0) return stored !== 0;
       const subs = await this.prisma.teamSubCoachAssignment.findMany({
         where: { head_coach_id: coachId, archived_at: null },
@@ -2534,7 +2516,8 @@ export class CoachBriefService {
     const stale = new Set<string>();
     for (const r of rows) {
       const ctx = r.brief_context;
-      const scope = ctx && typeof ctx === 'object' && !Array.isArray(ctx) ? ctx[BRIEF_SCOPE_KEY] : null;
+      const scope =
+        ctx && typeof ctx === 'object' && !Array.isArray(ctx) ? ctx[BRIEF_SCOPE_KEY] : null;
       if (!Array.isArray(scope)) stale.add(r.id);
       else if (scope.length > 0) {
         const ids = scope.filter((id): id is string => typeof id === 'string');
@@ -2582,23 +2565,41 @@ export class CoachBriefService {
    */
   private async briefsBeforeBlock(
     coachId: string,
-    rows: ReadonlyArray<{ id: string; brief_context: Prisma.JsonValue | null; generated_at: Date | null }>,
+    rows: ReadonlyArray<{
+      id: string;
+      brief_context: Prisma.JsonValue | null;
+      generated_at: Date | null;
+    }>,
   ): Promise<Set<string>> {
     const builtFrom = new Map<string, string[]>();
     for (const r of rows) {
       const ctx = r.brief_context;
-      const scope = ctx && typeof ctx === 'object' && !Array.isArray(ctx) ? ctx[BRIEF_SCOPE_KEY] : null;
-      if (Array.isArray(scope)) builtFrom.set(r.id, scope.filter((id): id is string => typeof id === 'string'));
+      const scope =
+        ctx && typeof ctx === 'object' && !Array.isArray(ctx) ? ctx[BRIEF_SCOPE_KEY] : null;
+      if (Array.isArray(scope))
+        builtFrom.set(
+          r.id,
+          scope.filter((id): id is string => typeof id === 'string'),
+        );
     }
     const scoped = Array.from(new Set(Array.from(builtFrom.values()).flat()));
     if (scoped.length === 0) return new Set();
     const blocks = await this.prisma.userBlock.findMany({
-      where: { OR: [{ blocker_id: coachId, blocked_id: { in: scoped } }, { blocked_id: coachId, blocker_id: { in: scoped } }] },
+      where: {
+        OR: [
+          { blocker_id: coachId, blocked_id: { in: scoped } },
+          { blocked_id: coachId, blocker_id: { in: scoped } },
+        ],
+      },
       select: { blocker_id: true, blocked_id: true, created_at: true },
     });
-    const since = new Map(blocks.map((b) => [b.blocker_id === coachId ? b.blocked_id : b.blocker_id, b.created_at]));
+    const since = new Map(
+      blocks.map((b) => [b.blocker_id === coachId ? b.blocked_id : b.blocker_id, b.created_at]),
+    );
     return new Set(
-      rows.filter((r) => builtFrom.get(r.id)?.some((id) => writtenBefore(r, since.get(id) ?? null))).map((r) => r.id),
+      rows
+        .filter((r) => builtFrom.get(r.id)?.some((id) => writtenBefore(r, since.get(id) ?? null)))
+        .map((r) => r.id),
     );
   }
 
@@ -2618,7 +2619,12 @@ export class CoachBriefService {
     briefDate: string,
     saved: CoachBrief,
   ): Promise<CoachBriefResponse> {
-    const { briefMode, context, actionItems } = await this.buildBriefParts(coachId, timezone, briefDate, false);
+    const { briefMode, context, actionItems } = await this.buildBriefParts(
+      coachId,
+      timezone,
+      briefDate,
+      false,
+    );
     const out = this.toResponse({
       ...saved,
       narrative: null,
@@ -2665,11 +2671,7 @@ export class CoachBriefService {
     if (briefMode === 'head_coach') {
       // P1-3: head-coach is business-only. No client scope queries,
       // no per-client action items, no client_id in the response.
-      const headRes = await this.aggregateHeadCoachContext(
-        coachId,
-        timezone,
-        briefDate,
-      );
+      const headRes = await this.aggregateHeadCoachContext(coachId, timezone, briefDate);
       context = headRes.context;
       actionItems = headRes.actionItems;
       scopeClientIds = headRes.scopeClientIds;
@@ -2692,12 +2694,18 @@ export class CoachBriefService {
       context = agg.context;
       actionItems = buildActionItems(agg);
       aiInput = ai
-        ? await this.buildSoloAiInput(coachId, clientIds, agg.context, timezone, briefDate, briefMode)
+        ? await this.buildSoloAiInput(
+            coachId,
+            clientIds,
+            agg.context,
+            timezone,
+            briefDate,
+            briefMode,
+          )
         : null;
     }
     return { briefMode, context, actionItems, aiInput, scopeClientIds };
   }
-
 
   /**
    * BRIEF4B (owner 4b): a stored brief shows an unread-message preview only
@@ -2746,7 +2754,13 @@ export class CoachBriefService {
     // The same text the item's detail was cut from (aggregateSoloContext, buildActionItems).
     const inThread = new Set(found.map((m) => `${m.client_id}\n${briefPreview(m).slice(0, 80)}`));
     // FX-1141 (Opus B2): a stored brief drops the row of a chat now in a block (count rule).
-    const counted = new Set(await countedClients(this.prisma, coachId, asked.map((m) => m.client_id)));
+    const counted = new Set(
+      await countedClients(
+        this.prisma,
+        coachId,
+        asked.map((m) => m.client_id),
+      ),
+    );
     return (items) =>
       Array.isArray(items)
         ? items.filter((i) => {
@@ -2809,9 +2823,7 @@ export class CoachBriefService {
     // and choose the poll interval accordingly. Only the unknown
     // / legacy values fall back to 'pending'.
     const status: BriefStatus =
-      row.status === 'generated' ||
-      row.status === 'generating' ||
-      row.status === 'failed'
+      row.status === 'generated' || row.status === 'generating' || row.status === 'failed'
         ? (row.status as BriefStatus)
         : 'pending';
     const briefMode =
@@ -2829,16 +2841,14 @@ export class CoachBriefService {
       row.action_items &&
       briefMode
     ) {
-      const generatedBy =
-        row.generated_by === 'ai' ? 'ai' : 'fallback';
-      const { [BRIEF_SCOPE_KEY]: _scope, ...publicContext } = row.brief_context as Prisma.JsonObject;
+      const generatedBy = row.generated_by === 'ai' ? 'ai' : 'fallback';
+      const { [BRIEF_SCOPE_KEY]: _scope, ...publicContext } =
+        row.brief_context as Prisma.JsonObject;
       summary = {
         date: row.brief_date,
         brief_mode: briefMode,
         narrative: row.narrative,
-        brief_context: publicContext as unknown as
-          | BriefContext
-          | BriefContextHeadCoach,
+        brief_context: publicContext as unknown as BriefContext | BriefContextHeadCoach,
         // Head-coach action items are HeadCoachActionItem[] (no
         // client_id / client_name); solo + sub-coach use ActionItem[].
         // The union in BriefSummary covers both shapes.
@@ -2872,12 +2882,16 @@ export class CoachBriefService {
  */
 function ownThreads(coachId: string, briefMode: string | null): Prisma.CoachMessageWhereInput {
   return briefMode === 'sub_coach'
-    ? { coach: { sub_coach_overlay_as_head: { some: { sub_coach_id: coachId, unassigned_at: null } } } }
+    ? {
+        coach: {
+          sub_coach_overlay_as_head: { some: { sub_coach_id: coachId, unassigned_at: null } },
+        },
+      }
     : { coach_id: coachId };
 }
 
 const VOICE_PREVIEW = '(voice message)';
-/** An unread message's preview: its text, else none for a card (SHARE-BE), else the voice label. */
+/** A waiting message's preview: its text, else none for a card (SHARE-BE), else the voice label. */
 function briefPreview(m: { body: string | null; card: { id: string } | null }): string {
   return m.body ?? (m.card ? '' : VOICE_PREVIEW);
 }
@@ -2955,37 +2969,21 @@ interface WallClock {
 function zonedWallClockToUtc(wc: WallClock, timeZone: string): Date {
   // Initial guess — treat the wall-clock as UTC. This is wrong by the
   // tz offset, but the iteration converges in 1–2 steps.
-  let guess = Date.UTC(
-    wc.year,
-    wc.month - 1,
-    wc.day,
-    wc.hour,
-    wc.minute,
-    wc.second,
-    wc.ms,
-  );
-  const targetMillisInDay =
-    ((wc.hour * 60 + wc.minute) * 60 + wc.second) * 1000 + wc.ms;
+  let guess = Date.UTC(wc.year, wc.month - 1, wc.day, wc.hour, wc.minute, wc.second, wc.ms);
+  const targetMillisInDay = ((wc.hour * 60 + wc.minute) * 60 + wc.second) * 1000 + wc.ms;
   const targetDateNum = wc.year * 10000 + wc.month * 100 + wc.day;
 
   for (let i = 0; i < 4; i++) {
     const observed = readWallClockInTz(new Date(guess), timeZone);
-    const observedDateNum =
-      observed.year * 10000 + observed.month * 100 + observed.day;
+    const observedDateNum = observed.year * 10000 + observed.month * 100 + observed.day;
     const observedMillisInDay =
-      ((observed.hour * 60 + observed.minute) * 60 + observed.second) *
-        1000 +
-      observed.ms;
+      ((observed.hour * 60 + observed.minute) * 60 + observed.second) * 1000 + observed.ms;
 
     // Diff in calendar days × 86_400_000 ms + diff in time-of-day ms.
     // We approximate the day diff using Date.UTC of midnight in each
     // calendar position, which is exact (no DST inside UTC).
     const targetMidnightUtc = Date.UTC(wc.year, wc.month - 1, wc.day);
-    const observedMidnightUtc = Date.UTC(
-      observed.year,
-      observed.month - 1,
-      observed.day,
-    );
+    const observedMidnightUtc = Date.UTC(observed.year, observed.month - 1, observed.day);
     const dayDeltaMs = targetMidnightUtc - observedMidnightUtc;
     const tofDeltaMs = targetMillisInDay - observedMillisInDay;
     const totalDelta = dayDeltaMs + tofDeltaMs;
@@ -3011,8 +3009,7 @@ function readWallClockInTz(d: Date, timeZone: string): WallClock {
     second: '2-digit',
     hour12: false,
   }).formatToParts(d);
-  const pick = (t: string) =>
-    parseInt(parts.find((p) => p.type === t)?.value ?? '0', 10);
+  const pick = (t: string) => parseInt(parts.find((p) => p.type === t)?.value ?? '0', 10);
   let hour = pick('hour');
   // Intl emits '24' for midnight on some engines; normalise.
   if (hour === 24) hour = 0;

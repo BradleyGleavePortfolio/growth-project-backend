@@ -17,6 +17,7 @@ import { MessagingService } from './messaging.service';
 import { MessageActionsService } from './message-actions.service';
 import { MessagingInboxService } from './messaging-inbox.service';
 import { MessagingCoreV2Guard } from './messaging-core.feature';
+import { UnansweredService } from './unanswered';
 // v3-3: the signed-upload helper extracted out of MessagingService. Provided
 // here so production DI injects the shared, typed provider into MessagingService
 // (the @Optional ctor param). SupabaseService is global, so no extra import.
@@ -40,6 +41,7 @@ import { VoiceUploadProvider } from '../community/voice/voice-upload.provider';
     MessagingService,
     MessageActionsService,
     MessagingInboxService,
+    UnansweredService,
     MessagingCoreV2Guard,
     VoiceUploadProvider,
     JwtAuthGuard,

@@ -23,6 +23,7 @@ read markers.
 | `coach-messaging.controller.ts`  | Coach surface: `/coach/clients/:client_id/messages*`, `/coach/messages/unread-count`               |
 | `client-messaging.controller.ts` | Client surface: `/messages*` — no client-id path param, the coach is resolved from `User.coach_id` |
 | `messaging.service.ts`           | Thread reads/writes, read markers, unread counts, tenancy assertions                               |
+| `unanswered.ts`                  | The one rule for "this client waits for an answer", and Done (see Needs an answer)                 |
 | `messaging.dto.ts`               | `CreateMessageDto`, `ListThreadQueryDto`                                                           |
 | `messaging.module.ts`            | Wires controllers + service; pulls in `SupabaseService` for realtime                               |
 
@@ -35,7 +36,31 @@ read markers.
 | `GET`  | `/coach/clients/:client_id/messages?before=&limit=` | Paginated thread, newest-first                 |
 | `POST` | `/coach/clients/:client_id/messages`                | Send a message (30/min)                        |
 | `POST` | `/coach/clients/:client_id/messages/read`           | Mark all client → coach messages read          |
+| `POST` | `/coach/clients/:client_id/messages/done`           | Done: no answer needed (see Needs an answer)   |
 | `GET`  | `/coach/messages/unread-count`                      | `{ total, by_client }` over the coach's roster |
+| `GET`  | `/coach/messages/inbox`                             | The one inbox; items also have `unanswered`    |
+
+`GET /coach/messages/unread-count` in full, over the coach's own clients:
+
+```json
+{
+  "total": 3,
+  "by_client": { "<client id>": 2 },
+  "oldest_unread_at_by_client": { "<client id>": "2026-12-22T17:03:00.000Z" },
+  "closed_client_ids": ["<client id in a block either way>"],
+  "unanswered_by_client": {
+    "<client id>": {
+      "count": 2,
+      "since": "2026-12-22T17:03:00.000Z",
+      "last_at": "2026-12-22T18:10:00.000Z",
+      "last_message_id": "<message id>"
+    }
+  }
+}
+```
+
+The first four are unread numbers (the Messages badge). `unanswered_by_client`
+is the Needs you list and the Home count.
 
 ### Client
 
@@ -45,6 +70,38 @@ read markers.
 | `POST` | `/messages`                | Send a message (30/min)               |
 | `POST` | `/messages/read`           | Mark all coach → client messages read |
 | `GET`  | `/messages/unread-count`   | `{ total }`                           |
+
+## Needs an answer
+
+One rule, `unansweredByClient` in `unanswered.ts`, for `unanswered_by_client`,
+the inbox's `unanswered`, Done and the Coach Brief's "waiting for a reply". A
+client waits when they wrote, in the thread with their coach of today, a
+message that is not deleted and is
+
+- newer than the last message a person on the coach's side sent (head coach,
+  sub-coach, an approved Roman draft; text, voice or card). A welcome, a
+  package's message, a broadcast copy, a deleted message, an edit and a nudge
+  answer nobody. The Home's Replies ring counts answers the same way; and
+- newer than the last Done.
+
+Read or unread makes no difference. An offer of times (TIME-OFFER, below) is an
+answer, and the client's tap on one of them writes no message, so it opens no
+question.
+
+`count` is how many of the client's messages wait, `since` the oldest of them,
+`last_at` and `last_message_id` the newest. A client who does not wait has no
+key (`null` in the inbox). A client in a block with the reader either way is
+left out. Nothing reads the text: "thanks" waits until an answer or Done.
+
+`POST /coach/clients/:client_id/messages/done` with
+`{ "up_to_message_id": "<last_message_id the coach saw>" }` answers 201
+`{ "unanswered": null }`, or the object when the client wrote again in the
+meantime. An id that is not a live message of the client in this thread is 404
+`messaging.message_not_found`; another coach's client is 404. Done is kept in
+`CoachThreadState.done_up_to` on the row of the thread's coach, so it holds for
+the whole team, and only moves forward. It marks nothing read, sends no push
+and no ping, and no client route shows any of this. All of it works without
+`FEATURE_MESSAGING_CORE_V2`, but for the inbox, which has that gate.
 
 ## Pagination
 
@@ -183,6 +240,9 @@ SDK; the rest of the messaging surface stays functional.
 | -------------------------------- | ------------------------------------------------------ |
 | `test/messaging.service.spec.ts` | Tenancy, pagination, send, read markers, unread counts |
 | `test/messaging.dto.spec.ts`     | DTO validation matrix                                  |
+
+Who waits for an answer, Done and the brief, on Postgres:
+`test/rls/unanswered-rls.spec.ts`.
 
 ## Operational notes
 
