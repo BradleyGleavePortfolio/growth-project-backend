@@ -919,7 +919,8 @@ Coach surface:
 | `GET` | `/coach/clients/:client_id/messages?before=&limit=` | coach | Paginated thread. |
 | `POST` | `/coach/clients/:client_id/messages` | coach | 30 / minute / caller. |
 | `POST` | `/coach/clients/:client_id/messages/read` | coach | Idempotent. |
-| `GET` | `/coach/messages/unread-count` | coach | `{ total, by_client }`. |
+| `POST` | `/coach/clients/:client_id/messages/done` | coach | `{ up_to_message_id }`. This client needs no answer. |
+| `GET` | `/coach/messages/unread-count` | coach | Unread numbers and `unanswered_by_client`; shape in the module README. |
 
 Client surface:
 
