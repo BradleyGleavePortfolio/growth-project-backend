@@ -722,7 +722,6 @@ export class WorkoutBuilderService {
         assigned_by_coach_id: coachId,
         scheduled_for: new Date(dto.scheduled_for),
         scheduled_time: dto.scheduled_time ?? null,
-        ...(plan.day_note ? { client_note: plan.day_note } : {}),
       },
     });
     await this.writeAssignmentSnapshot(tx, assignment.id, plan);
