@@ -1,0 +1,16 @@
+test/calorie-floor.spec.ts
+test/copilot/client-path-change.spec.ts
+test/copilot/copilot.service.spec.ts
+test/macros-coach-access.spec.ts
+test/macros-current-self.spec.ts
+test/onboarding-audit-regressions.spec.ts
+test/onboarding.service.spec.ts
+test/profile-dob-only-save.spec.ts
+test/profile-goal-weight-clear.spec.ts
+test/profile-lean-onboarding-contract.spec.ts
+test/profile-put-concurrency.live.spec.ts
+test/profile-put-concurrency.spec.ts
+test/profile-put-recompute.spec.ts
+test/r5-maintenance-hold.spec.ts
+test/send-once.table.spec.ts
+test/weightwall-coach-weight.spec.ts

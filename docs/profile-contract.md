@@ -64,6 +64,13 @@ wins, then the profile's computed `macro_target_*`, otherwise nothing.
 - The AI context paths (`src/ai/**`) already prefer `MacroTarget` and are not
   changed by C06.
 
+A live target the server wrote (its id begins with `auto-`) follows the client
+(GOAL-MOVES): when a profile save changes an input of the calculator and the
+numbers come out differently, a new `auto-` row takes its place and the old one
+stays as history. A save that changes no input writes no row. A target a coach
+set never moves by a client's change, except up to maintenance for a client the
+calculator holds there (a readiness yes, or under 18).
+
 ## PUT /profile: legacy mobile field names
 
 Before C06 the mobile lean onboarding save sent field names that were not on
