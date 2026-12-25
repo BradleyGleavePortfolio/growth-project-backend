@@ -354,7 +354,8 @@ Behavior when unset:
   `{ url, fallback: true, coachId }` pointing at the hosted Customer
   Portal login page. The coach authenticates with the email Stripe has on
   file. The webhook and start-subscription endpoints still report
-  `STRIPE_NOT_CONFIGURED` — only the portal-session path uses this var.
+  `STRIPE_NOT_CONFIGURED`: of the endpoints, only the portal-session path
+  uses this var.
 - **Both `STRIPE_SECRET_KEY` and `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` set.**
   The per-coach SDK session takes precedence (returns `fallback: false`).
   The login URL is the button of the email a coach gets when a plan payment
