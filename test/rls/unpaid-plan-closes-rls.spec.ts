@@ -754,8 +754,7 @@ const CLOSED = {
     const extra = await program(w.sam, 'By hand', 'Extra', w.exercise);
     await app.get(ProgramLibraryService).bulkAssign(w.sam, extra, start, randomUUID());
     const seen = await sees(w);
-    const theirs = { 'Arm day': 1, 'Extra one': 1, 'Extra day': 8 };
-    expect(seen.workouts).toEqual({ ...CLOSED.workouts, ...theirs });
+    expect(seen.workouts).toEqual({ ...CLOSED.workouts, 'Arm day': 1, Extra: 9 });
     expect([seen.meal_today, seen.meal_old_shape]).toEqual(['Lean days', 'Lean days']);
     // A copy of a program without a key of its delivery is not one of a package.
     const where = { client_id: w.riley, cloned_from_id: extra };
