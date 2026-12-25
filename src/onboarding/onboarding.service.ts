@@ -816,7 +816,6 @@ export class OnboardingService {
         missing: resolved.missing,
       });
     }
-    const macros = computeMacros({ ...resolved.inputs, screening_yes: screeningAnyYes(answers) });
 
     const resolvedSet = await this.resolveProgramSet(coach?.id ?? null);
     if (!resolvedSet) throw notConfigured(coach !== null);
@@ -956,11 +955,17 @@ export class OnboardingService {
           // health "yes" or under 18, maintenance (the rule of a profile save, computeHeld). Behind the
           // profile row lock, so a coach's save that has it is read once it is done.
           await lockProfileRow(tx, clientId);
+          // HELD-NUMBER-2: from the profile as it stands behind the lock. The answers were read before
+          // it, and a weight or a date of birth put right on a second device since then counts.
+          const own = await tx.userProfile.findUnique({ where: { user_id: clientId } });
+          const newest = resolveMacroInputs(own ?? {}, now);
+          const inputs = newest.ok ? newest.inputs : resolved.inputs;
+          const macros = computeMacros({ ...inputs, screening_yes: screeningAnyYes(answers) });
           const live = await tx.macroTarget.findFirst({
             where: { client_id: clientId, archived_at: null, effective_from: { lte: new Date() } },
             orderBy: { effective_from: 'desc' },
           });
-          const held = macros.maintenance_hold || resolved.inputs.age_years < NO_DEFICIT_UNDER_AGE;
+          const held = macros.maintenance_hold || inputs.age_years < NO_DEFICIT_UNDER_AGE;
           const least = Math.max(macros.floor_kcal, held ? macros.tdee : 0);
           const kept =
             live && coachSetTarget(live, coach?.id) && live.calories_kcal >= least ? live : null;

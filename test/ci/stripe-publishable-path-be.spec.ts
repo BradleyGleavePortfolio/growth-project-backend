@@ -240,7 +240,8 @@ function runSecretsSet(secrets: Record<string, string>): SetRun {
     }
     const script = path.join(dir, `step-${steps.length}.sh`);
     fs.writeFileSync(script, s.run ?? '');
-    const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], {
+    // As GitHub runs a step that names no shell: bash -e, without pipefail.
+    const r = spawnSync('bash', ['-e', script], {
       cwd: dir,
       encoding: 'utf8',
       env: {
