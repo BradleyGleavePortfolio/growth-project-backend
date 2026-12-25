@@ -74,6 +74,7 @@ import {
   RomanTimelineTable,
 } from './roman-timeline.types';
 import { notInBlockWith } from '../../messaging/block-pair';
+import { dayMore, isPlainDate, plannedDay } from '../../workout/planned-day';
 
 const DEFAULT_TZ = 'America/Los_Angeles';
 const DAY_MS = 86_400_000;
@@ -401,12 +402,17 @@ export class RomanTimelineReader {
     return { kinds: ['food_day'], events, horizon: this.dayHorizon(p, rows) };
   }
 
-  /** workout_done / workout_missed: the client's assignments from every coach (HIST3). */
+  /**
+   * workout_done / workout_missed: the client's assignments from every coach (HIST3), on their planned day. A missed
+   * plain date is a day, not a moment: it sits at the start of its local day (dayEvent), up to half a day off its own
+   * midnight UTC, so the read takes a day more on both sides and read() keeps the page's own.
+   */
   private async assignments(p: ReadPlan): Promise<Batch> {
+    const { gte, lt } = p.instants;
     const rows = await this.prisma.clientWorkoutAssignment.findMany({
       where: {
         client_id: p.clientId,
-        OR: [{ scheduled_for: p.instants }, { completed_at: p.instants }],
+        OR: [{ scheduled_for: dayMore(gte, lt) }, { completed_at: p.instants }],
       },
       orderBy: { scheduled_for: 'asc' },
       take: CAP + 1,
@@ -423,6 +429,7 @@ export class RomanTimelineReader {
     });
     const ok = await this.egress.consentedCoaches(rows.map((r) => r.assigned_by_coach_id));
     const today = p.dayOf(p.now);
+    const dayOf = (at: Date) => plannedDay(at, p.dayOf);
     const events: RomanTimelineEvent[] = [];
     for (const r of rows) {
       const titled = r.assigned_by_coach_id === p.clientId || ok.has(r.assigned_by_coach_id);
@@ -436,22 +443,23 @@ export class RomanTimelineReader {
             'workout_done',
             'ClientWorkoutAssignment',
             r.id,
-            { plan_name, scheduled_date: p.dayOf(r.scheduled_for), post_rpe: r.post_rpe ?? null },
+            { plan_name, scheduled_date: dayOf(r.scheduled_for), post_rpe: r.post_rpe ?? null },
             clamp(r.post_notes, 300),
           ),
         );
-      } else if (p.dayOf(r.scheduled_for) < today) {
+      } else if (dayOf(r.scheduled_for) < today) {
+        const at = r.scheduled_for;
+        const missed = ['workout_missed', 'ClientWorkoutAssignment', r.id, { plan_name }] as const;
         events.push(
-          this.event(p, r.scheduled_for, 'workout_missed', 'ClientWorkoutAssignment', r.id, {
-            plan_name,
-          }),
+          isPlainDate(at) ? this.dayEvent(p, at, ...missed) : this.event(p, at, ...missed),
         );
       }
     }
     return {
       kinds: ['workout_done', 'workout_missed'],
       events,
-      horizon: this.horizonOf(rows, CAP, (r) => r.scheduled_for),
+      // An unread plain date can sit up to 14 hours before its midnight UTC: the start of its day at UTC+14.
+      horizon: this.horizonOf(rows, CAP, (r) => new Date(+r.scheduled_for - 14 * 3_600_000)),
     };
   }
 

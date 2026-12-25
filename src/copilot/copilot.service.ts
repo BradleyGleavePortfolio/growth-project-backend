@@ -9,7 +9,13 @@ import {
 } from '../ai/gateway/materialisers/client-path-change.materialiser';
 import { PrismaService } from '../prisma.service';
 import { assertRomanClient } from '../roman/roman-requires-coach';
-import { addDays, localClock, localDayStart } from '../roman/context/roman-client-context.service';
+import {
+  addDays,
+  localClock,
+  localDateOf,
+  localDayStart,
+} from '../roman/context/roman-client-context.service';
+import { dayMore, plannedWithin } from '../workout/planned-day';
 import { storedCopilotOf, type StoredCopilot } from './copilot-turn';
 
 /** Sent states the client sees as status lines; `suggested` (not sent yet) never reaches the coach or this list. */
@@ -107,7 +113,7 @@ export class CopilotService {
       clock.local_date,
       -((new Date(`${clock.local_date}T00:00:00Z`).getUTCDay() + 6) % 7),
     );
-    const [targets, sessions, checkIn] = await Promise.all([
+    const [targets, read, checkIn] = await Promise.all([
       // The same row MacrosService.getCurrentForClient reads, and the one before it.
       this.prisma.macroTarget.findMany({
         where: { client_id: clientId, archived_at: null, effective_from: { lte: now } },
@@ -124,12 +130,12 @@ export class CopilotService {
       this.prisma.clientWorkoutAssignment.findMany({
         where: {
           client_id: clientId,
-          scheduled_for: {
-            gte: localDayStart(monday, clock.timezone),
-            lt: localDayStart(addDays(monday, 7), clock.timezone),
-          },
+          scheduled_for: dayMore(
+            localDayStart(monday, clock.timezone),
+            localDayStart(addDays(monday, 7), clock.timezone),
+          ),
         },
-        select: { completed_at: true },
+        select: { scheduled_for: true, completed_at: true },
       }),
       this.prisma.checkIn.findFirst({
         where: { user_id: clientId },
@@ -137,6 +143,8 @@ export class CopilotService {
         select: { date: true },
       }),
     ]);
+    // ROMAN-WHICH-DAY-BE: Monday to Sunday by the day a workout is planned for.
+    const sessions = plannedWithin(read, localDateOf(clock.timezone), monday, addDays(monday, 6));
     const [current, previous] = targets;
     const coach = user?.coach?.name.trim().split(/\s+/)[0] || null;
     // set_by: the coach's first name when the current coach set it. An 'auto-' target's note is system text, not a coach note.

@@ -27,6 +27,7 @@ import {
   WorkoutBuilderService,
   type AssignmentExerciseRow,
 } from '../workout-builder/workout-builder.service';
+import { dayMore, isPlainDate, plannedDay, plannedWithin } from '../workout/planned-day';
 import { rowOf } from '../workout/same-exercise';
 import {
   ADJUST_ERRORS,
@@ -98,6 +99,10 @@ type ProposalRow = Prisma.WorkoutAdjustmentProposalGetPayload<{
 function firstName(name: string | null | undefined): string {
   return (name ?? '').trim().split(/\s+/)[0] ?? '';
 }
+
+/** The client's local date of a moment. */
+const localDayOf = (timezone: string | null | undefined) => (at: Date) =>
+  localDate(at, timezone ?? DEFAULT_TZ);
 
 function toJson(v: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
@@ -230,21 +235,23 @@ export class RomanAdjustService {
     const upcoming = await this.prisma.clientWorkoutAssignment.findMany({
       where: {
         client_id: { in: ids },
-        scheduled_for: { gte: new Date(now.getTime() - 86_400_000), lte: horizon },
+        scheduled_for: dayMore(new Date(now.getTime() - 86_400_000), horizon),
         started_at: null,
         completed_at: null,
         skipped_at: null,
       },
-      orderBy: { scheduled_for: 'asc' },
+      orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
       select: { id: true, client_id: true, scheduled_for: true },
     });
     const nextByClient = new Map<string, { id: string; scheduled_for: Date }>();
-    for (const a of upcoming) {
-      const tz =
-        eligible.find((c) => c.id === a.client_id)?.notification_prefs?.timezone ?? DEFAULT_TZ;
-      // Today or later on the client's own calendar.
-      if (localDate(a.scheduled_for, tz) < localDate(now, tz)) continue;
-      if (!nextByClient.has(a.client_id)) nextByClient.set(a.client_id, a);
+    for (const c of eligible) {
+      const localDay = localDayOf(c.notification_prefs?.timezone);
+      const mine = upcoming.filter((a) => a.client_id === c.id);
+      // ROMAN-WHICH-DAY-BE: the first one from today on, by the day it is planned for (plannedDay).
+      const next = plannedWithin(mine, localDay, localDay(now), localDay(horizon)).find(
+        (a) => isPlainDate(a.scheduled_for) || a.scheduled_for <= horizon,
+      );
+      if (next) nextByClient.set(c.id, next);
     }
     if (nextByClient.size === 0) return 0;
     const candidates = [...nextByClient.keys()];
@@ -301,7 +308,7 @@ export class RomanAdjustService {
             signals,
             change,
             planName: cur.plan_name,
-            when: whenWord(cur.scheduled_for, tz),
+            when: whenWord(cur.scheduled_for, isPlainDate(cur.scheduled_for) ? 'UTC' : tz),
           });
           const p = await tx.workoutAdjustmentProposal.create({
             data: {
@@ -340,19 +347,29 @@ export class RomanAdjustService {
     return created;
   }
 
-  /** Pending proposals whose workout started, finished or passed are closed. */
+  /** Pending proposals whose workout started, finished or passed (its planned day, a real moment also 24 hours) are closed. */
   private async expireStale(coachId: string, now: Date): Promise<void> {
     const pending = await this.prisma.workoutAdjustmentProposal.findMany({
       where: { coach_id: coachId, status: 'pending' },
       select: {
         id: true,
-        assignment: { select: { started_at: true, completed_at: true, scheduled_for: true } },
+        assignment: {
+          select: {
+            started_at: true,
+            completed_at: true,
+            scheduled_for: true,
+            client: { select: { notification_prefs: { select: { timezone: true } } } },
+          },
+        },
       },
     });
     const dayAgo = now.getTime() - 86_400_000;
     for (const p of pending) {
       const a = p.assignment;
-      if (a.started_at || a.completed_at || a.scheduled_for.getTime() < dayAgo) {
+      const localDay = localDayOf(a.client.notification_prefs?.timezone);
+      const over = isPlainDate(a.scheduled_for) || a.scheduled_for.getTime() < dayAgo;
+      const passed = over && plannedDay(a.scheduled_for, localDay) < localDay(now);
+      if (a.started_at || a.completed_at || passed) {
         await this.closeAs(p.id, 'expired', null, {
           reason: a.completed_at ? 'completed' : a.started_at ? 'started' : 'passed',
         });
