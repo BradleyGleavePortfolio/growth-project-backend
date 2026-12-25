@@ -35,7 +35,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
-import { Prisma, WorkoutPlanType, type WorkoutProgram } from '@prisma/client';
+import { Prisma, WorkoutPlanType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -67,6 +67,7 @@ import {
   undoWeekCopy,
   writeWeekCopy,
   type DaySource,
+  type EditedProgram,
   type WeekCopy,
 } from './program-week-copy';
 
@@ -840,7 +841,7 @@ export class ProgramLibraryService {
   private editGrid<T>(
     actor: ProgramActor,
     programId: string,
-    change: (tx: Prisma.TransactionClient, program: WorkoutProgram) => Promise<T>,
+    change: (tx: Prisma.TransactionClient, program: EditedProgram) => Promise<T>,
   ): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {

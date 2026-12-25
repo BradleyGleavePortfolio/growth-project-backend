@@ -116,7 +116,12 @@ function refuse(code: string, message: string): never {
   throw new ConflictException({ code, message });
 }
 
-type Program = { id: string; coach_id: string };
+export interface EditedProgram {
+  id: string;
+  coach_id: string;
+  weeks: number;
+  version: number;
+}
 /** The name a day gets from its place; a copy of it is called after its own. */
 const NAMED_BY_PLACE = /^Week \d+, Day \d+$/;
 
@@ -124,7 +129,7 @@ const NAMED_BY_PLACE = /^Week \d+, Day \d+$/;
 export async function writeWeekCopy(
   tx: Prisma.TransactionClient,
   by: DayWriter,
-  program: Program,
+  program: EditedProgram,
   from: number,
   into: number[],
   ifFilled: 'replace' | 'keep',
@@ -179,7 +184,7 @@ export async function writeWeekCopy(
 /** Takes back the copy that made `version`, or refuses when anything of the program has changed since. */
 export async function undoWeekCopy(
   tx: Prisma.TransactionClient,
-  program: Program & { version: number },
+  program: EditedProgram,
   version: number,
 ): Promise<void> {
   const newest = await tx.workoutProgramRevision.findFirst({
