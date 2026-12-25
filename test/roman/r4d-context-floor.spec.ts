@@ -63,11 +63,13 @@ describe('R4d: the context Roman reads uses the floor-lifted target', () => {
     });
     expect(context.today.remaining_kcal).toBe(670);
     // HELD-NUMBER-BE: pinned anew, the method names the holds and says whether this number is held.
-    // ROMAN-DAY-BE: pinned anew, the day says how many exercises it has. Without that one count it is
-    // the block HELD-NUMBER-BE pinned.
+    // ROMAN-DAY-BE: pinned anew, the day says how many exercises it has, and a row says reps in place of
+    // reps_or_duration_seconds. With these two put back it is the block HELD-NUMBER-BE pinned.
     const { rendered, hash } = renderClientContext(context);
-    expect(hash).toBe('00770754276b04b1f8a5afd24f6fb1cbde25a99ab23dacf0b50b5702e1f34d4b');
-    const before = rendered.replace('"exercise_count":3,', '');
+    expect(hash).toBe('ccd057e003e22eac996a83fbd9603f44b0e8d88031c45cb1ffe71bc717a5b4c5');
+    const before = rendered
+      .replace('"exercise_count":3,', '')
+      .replace(/"reps":/g, '"reps_or_duration_seconds":');
     expect(createHash('sha256').update(before).digest('hex')).toBe(
       '82efba735473a489f4af08519cdc52da74192c972f4fa281d3dc33c51ecfac32',
     );
