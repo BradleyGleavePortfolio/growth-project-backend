@@ -1011,19 +1011,18 @@ export class InviteCodesService {
       // 2. Fall back to legacy InviteCode rows.
       const validation = await this.validate(code);
       if (!validation.valid) return { valid: false };
+      // B-897-SOL-D-134-2: a per-row invite shows the same coach card, and the same business name.
+      const card = await this.prisma.coachProfile.findUnique({
+        where: { user_id: validation.coach_id },
+        select: { business_name: true, headline: true, bio: true, specialties: true },
+      });
       return {
         valid: true,
         coach_id: validation.coach_id,
         coach_name: validation.coach_name,
-        business_name: null,
+        business_name: card?.business_name ?? null,
         branding: { accent_color: null, logo_url: null },
-        // B-897-SOL-D-134-2: a per-row invite shows the same coach card.
-        ...coachCardFields(
-          await this.prisma.coachProfile.findUnique({
-            where: { user_id: validation.coach_id },
-            select: { headline: true, bio: true, specialties: true },
-          }),
-        ),
+        ...coachCardFields(card),
       };
     } catch (err) {
       // Known Prisma errors (P2xxx — pool timeout, schema drift, bad

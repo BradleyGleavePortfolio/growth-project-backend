@@ -473,6 +473,7 @@ describe('InviteCodesService', () => {
       prismaMock.coachProfile.findUnique
         .mockResolvedValueOnce(null) // the code is not a CoachProfile code
         .mockResolvedValueOnce({
+          business_name: 'Saved Name',
           headline: null,
           bio: 'Calm, steady strength.',
           specialties: ['older', 'x'],
@@ -490,12 +491,13 @@ describe('InviteCodesService', () => {
       expect(r).toMatchObject({
         valid: true,
         coach_id: 'coach-1',
+        business_name: 'Saved Name',
         headline: 'Calm, steady strength.',
         specialties: ['older'],
       });
       expect(prismaMock.coachProfile.findUnique).toHaveBeenLastCalledWith({
         where: { user_id: 'coach-1' },
-        select: { headline: true, bio: true, specialties: true },
+        select: { business_name: true, headline: true, bio: true, specialties: true },
       });
     });
 
