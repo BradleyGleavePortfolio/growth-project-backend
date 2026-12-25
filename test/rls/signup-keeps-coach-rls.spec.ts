@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { ClientContextService } from '../../src/ai/context/client-context.service';
 import { ClientPathChangeMaterializer } from '../../src/ai/gateway/materialisers/client-path-change.materialiser';
+import { copilotChange, CopilotTurnService } from '../../src/copilot/copilot-turn';
 import { CopilotService } from '../../src/copilot/copilot.service';
 import { LogService } from '../../src/log/log.service';
 import { computeMacros, type MacroInputs } from '../../src/macros/macro-calculator';
@@ -26,6 +27,8 @@ import { CONSULTATION_VERSION } from '../../src/onboarding/consultation-answers'
 import { parseFixture } from '../../src/onboarding/consultation-programs';
 import { OnboardingService } from '../../src/onboarding/onboarding.service';
 import { PrismaService } from '../../src/prisma.service';
+import type { UpdateProfileDto } from '../../src/profile/profile.dto';
+import { ProfileService } from '../../src/profile/profile.service';
 import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
 import { RomanConsultationIntakeSource } from '../../src/roman/context/roman-consultation.source';
 import { postCheckRomanReply } from '../../src/roman/guardrails/roman-post-check';
@@ -79,6 +82,8 @@ const sum = (over: Partial<MacroInputs> = {}): Four => {
 };
 const WORKED_OUT = sum();
 const KEEP = sum({ goal: 'maintenance' });
+const teenKeep = sum({ age_years: 17, goal: 'maintenance' });
+const teenGain = sum({ age_years: 17, goal: 'muscle_gain' });
 /** Answers whose own number is the calorie floor, 1,200. */
 const SMALL = {
   B2: born(45),
@@ -117,6 +122,9 @@ const ANSWERS = {
   const roman = new RomanClientContextService(prisma, intake, grantAllEgress());
   const assistant = new ClientContextService(prisma);
   const suggestions = new ClientPathChangeMaterializer(prisma, grantAllEgress(), macros);
+  const profiles = new ProfileService(prisma);
+  const nothingShared = { grantedScopesByClient: async () => new Map() };
+  const turn = new CopilotTurnService(prisma, fakeOf(nothingShared), grantAllEgress());
   const [K, L] = [randomUUID(), randomUUID()];
 
   const user = async (role: 'coach' | 'student', coach_id: string | null, id = randomUUID()) => {
@@ -155,6 +163,18 @@ const ANSWERS = {
     prisma.macroTarget.findMany({ where: { client_id: id }, orderBy: { effective_from: 'asc' } });
   const told = async (id: string) =>
     (await roman.buildFresh({ id, role: 'student' })).context.targets;
+  /** A suggestion of Roman for the number that counts now, sent to the coach. */
+  const suggested = async (id: string, to_kcal: number) => {
+    const now = await prisma.macroTarget.findFirstOrThrow({
+      where: { client_id: id, archived_at: null },
+      orderBy: { effective_from: 'desc' },
+    });
+    const from = { target_id: now.id, from_kcal: now.calories_kcal };
+    const payload = { kind: 'set_calorie_target', ...from, to_kcal };
+    const who = { requester_id: id, subject_user_id: id, tenant_coach_id: K };
+    const data = { capability: 'client_path_change', status: 'pending', ...who, payload };
+    return prisma.aiActionDraft.create({ data });
+  };
 
   /** Each place that names the daily number, asked now. */
   const read = async (id: string, coach: string | null = K) => {
@@ -258,13 +278,9 @@ const ANSWERS = {
 
     it('set through a suggestion of Roman: it stands as well', async () => {
       const id = await joined();
-      const first = await coachSets(id, 2000);
+      await coachSets(id, 2000);
       await answered(id);
-      const kind = 'set_calorie_target';
-      const payload = { kind, target_id: first.id, from_kcal: 2000, to_kcal: 2300 };
-      const who = { requester_id: id, subject_user_id: id, tenant_coach_id: K };
-      const data = { capability: 'client_path_change', status: 'pending', ...who, payload };
-      await suggestions.materialize(await prisma.aiActionDraft.create({ data }));
+      await suggestions.materialize(await suggested(id, 2300));
       expect((await end(id)).shown[0]).toBe(2300);
       expect(await read(id)).toMatchObject({ "Roman's week": 2300 });
       expect(await rows(id)).toHaveLength(2);
@@ -301,10 +317,6 @@ const ANSWERS = {
       await coachSets(id, kcal, { effective_from: ago(1).toISOString() });
       return answered(id, over, ago(2));
     };
-    const teen = { age_years: 17 };
-    const teenKeep = sum({ ...teen, goal: 'maintenance' });
-    const teenGain = sum({ ...teen, goal: 'muscle_gain' });
-
     it.each<[string, Record<string, unknown>, number, Four]>([
       ['a yes in the health questions', { P3: 'yes' }, 1700, KEEP],
       ['one kcal under maintenance', { P3: 'yes' }, KEEP[0] - 1, KEEP],
@@ -390,15 +402,63 @@ const ANSWERS = {
       expect(macro_method).toMatchObject({ held: true });
     });
 
+    it("18 since, and the coach's number taken away: the own number is still the held one", async () => {
+      const id = await answered(await joined(K, ago(2)), { B2: born(18, 1) }, ago(2));
+      await coachSets(id, 2500);
+      await end(id);
+      await macros.archiveByCoach(K, (await rows(id))[0].id);
+      // The end stamps the profile with the true clock; the number was worked out two days ago.
+      await prisma.$executeRaw`UPDATE "UserProfile" SET "updated_at" = ${ago(2)} WHERE "user_id" = ${id}`;
+      const { identity, targets, macro_method } = (await reads(id)).context;
+      expect(identity.age_years).toBe(18);
+      expect(targets).toMatchObject({ source: 'onboarding_calculated', calories: teenKeep[0] });
+      expect(macro_method).toMatchObject({ held: true });
+    });
+
     it('the method names both holds, and the check of the answers lets the reason through', async () => {
       const id = await answered(await joined(), { P3: 'yes' });
       await end(id);
       const { context } = await reads(id);
-      expect(context.macro_method.summary).toMatch(/yes in the health questions.* under 18/);
-      const why = `Your daily target is ${KEEP[0].toLocaleString('en-US')} kcal. There is no cut in it: a yes in your health questions holds it at maintenance.`;
+      const { summary } = context.macro_method;
+      expect(summary).toMatch(/yes in the health questions.* under 18/);
+      expect(summary).toMatch(/under 18 on the day the number was worked out/);
+      // Build muscle at 17 is over maintenance: only a cut is taken away.
+      expect(summary).toMatch(/under 18[^.:]* only a cut[^.:]*, a surplus stays/);
+      const n = KEEP[0].toLocaleString('en-US');
       const checked = { routerClass: 'normal' as const, context: postCheckContextOf(context) };
-      expect(postCheckRomanReply(why, checked)).toMatchObject({ text: why, rewritten: false });
+      for (const why of [
+        `Your daily target is ${n} kcal. There is no cut in it: a yes in your health questions holds it at maintenance.`,
+        `${n} kcal is roughly what you burn in a day, so there is no cut in it.`,
+      ]) {
+        expect(postCheckRomanReply(why, checked)).toMatchObject({ text: why, rewritten: false });
+      }
     });
+  });
+
+  describe('what Roman may suggest to the coach', () => {
+    it.each<[string, number, Record<string, unknown>, number | null]>([
+      ['a yes in the health questions', KEEP[0], { P3: 'yes' }, null],
+      ['17 years, to lose weight', teenKeep[0], { B2: born(17) }, null],
+      ['17 years, to build muscle', teenGain[0], { B2: born(17), G1: 'muscle_gain' }, null],
+      ["the coach's number over a held one", 2500, { P3: 'yes' }, 2500],
+      ['nobody is held', 1200, {}, null],
+    ])(
+      '%s: nothing under %i, and the yes of the coach is taken',
+      async (_who, least, over, kcal) => {
+        const id = kcal ? await coachFirst(over, kcal) : await answered(await joined(), over);
+        await end(id);
+        const facts = await turn.facts(
+          id,
+          (await roman.buildFresh({ id, role: 'student' })).context,
+        );
+        const ask = (to_kcal: number) =>
+          copilotChange({ kind: 'set_calorie_target', to_kcal, reason: 'A change.' }, facts);
+        expect(ask(least - 1)).toBeNull();
+        expect(ask(least + 1)?.change).toMatchObject({ to_kcal: least + 1 });
+        await suggestions.materialize(await suggested(id, least + 1));
+        expect((await macros.getCurrentForSelf(id))?.calories_kcal).toBe(least + 1);
+      },
+    );
   });
 
   describe('as before: one row of the server', () => {
@@ -488,33 +548,70 @@ const ANSWERS = {
       },
     );
 
-    it('a low number checked before the health yes and written while the end runs: the hold lies over it', async () => {
-      const id = await joined();
-      let [go, checked] = [() => {}, () => {}];
-      const gate = new Promise<void>((r) => (go = r));
-      const isChecked = new Promise<void>((r) => (checked = r));
-      // The real save of the coach; it stops between its check and its write.
-      const slow = new Proxy(prisma, {
-        get: (db, key) => {
-          const own = Reflect.get(db, key);
-          if (key !== '$transaction') return typeof own === 'function' ? own.bind(db) : own;
-          return async (...a: unknown[]) => {
-            checked();
-            await gate;
-            return Reflect.apply(own, db, a);
-          };
-        },
-      });
-      const save = new MacrosService(slow).createForClient(K, id, target(1700));
-      await isChecked;
-      await answered(id, { P3: 'yes' });
-      const write = () => {
-        go();
-        return save;
-      };
+    const lockClient = (id: string) => (tx: Prisma.TransactionClient) =>
+      tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+    const lowSave = (service: MacrosService, id: string) =>
+      service.createForClient(K, id, target(1700));
+    const lowSuggestion = async (service: MacrosService, id: string) => {
+      const draft = await suggested(id, 1700);
+      return new ClientPathChangeMaterializer(prisma, grantAllEgress(), service).materialize(draft);
+    };
+
+    it.each([
+      ["the coach's save", 'while the end runs', lowSave, true],
+      ["the coach's save", 'after the end', lowSave, false],
+      ['a suggestion of Roman, approved', 'while the end runs', lowSuggestion, true],
+      ['a suggestion of Roman, approved', 'after the end', lowSuggestion, false],
+    ])(
+      'a low number begun before the health yes and written behind it, %s, %s: refused as ever, the held one counts',
+      async (_who, _when, start, during) => {
+        const id = await joined();
+        await coachSets(id, 2000);
+        let [go, begun] = [() => {}, () => {}];
+        const gate = new Promise<void>((r) => (go = r));
+        const hasBegun = new Promise<void>((r) => (begun = r));
+        // The real save; it stops where it opens its transaction.
+        const slow = new Proxy(prisma, {
+          get: (db, key) => {
+            const own = Reflect.get(db, key);
+            if (key !== '$transaction') return typeof own === 'function' ? own.bind(db) : own;
+            return async (...a: unknown[]) => {
+              begun();
+              await gate;
+              return Reflect.apply(own, db, a);
+            };
+          },
+        });
+        const save = Promise.allSettled([start(new MacrosService(slow), id)]);
+        await hasBegun;
+        await answered(id, { P3: 'yes' });
+        const write = () => {
+          go();
+          return save;
+        };
+        if (during) await heldUp(lockClient(id), [() => end(id)], write);
+        else await end(id);
+        const refused = {
+          status: 'rejected',
+          reason: {
+            status: 400,
+            message: `Calorie targets can't go below ${KEEP[0].toLocaleString('en-US')} for this client. Their readiness answers or age rule out a deficit.`,
+          },
+        };
+        expect(await write()).toMatchObject([refused]);
+        expect(await Promise.allSettled([coachSets(id, 1700)])).toMatchObject([refused]);
+        expect(await read(id)).toEqual(everywhere(KEEP));
+        expect((await rows(id)).map((r) => r.calories_kcal)).not.toContain(1700);
+      },
+    );
+
+    it('a low number that stands there, dated after the end began: the hold lies over it by one millisecond', async () => {
+      const id = await answered(await joined(), { P3: 'yes' });
+      const data = { ...target(1700), coach_id: K, client_id: id };
       const [shown] = await heldUp(
-        (tx) => tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR UPDATE`,
-        [() => end(id), write],
+        (tx) => tx.$queryRaw`SELECT 1 FROM "UserProfile" WHERE "user_id" = ${id} FOR UPDATE`,
+        [() => end(id)],
+        (tx) => tx.macroTarget.create({ data: { ...data, effective_from: new Date() } }),
       );
       expect(shown).toEqual({ shown: KEEP, floor: false });
       expect(await read(id)).toEqual(everywhere(KEEP));
@@ -522,5 +619,66 @@ const ANSWERS = {
       expect([low.calories_kcal, hold.calories_kcal]).toEqual([1700, KEEP[0]]);
       expect(+hold.effective_from - +low.effective_from).toBe(1);
     });
+
+    it.each<[string, number | null, Record<string, unknown>, UpdateProfileDto, Four]>([
+      [
+        "held, the coach's low number lifted before: a new weight",
+        1700,
+        { P3: 'yes' },
+        { current_weight_lbs: 200 },
+        sum({ weight_lbs: 200, goal: 'maintenance' }),
+      ],
+      [
+        "the coach's number, a date of birth put right to 17",
+        2222,
+        {},
+        { date_of_birth: born(17) },
+        teenKeep,
+      ],
+      [
+        'no number of the coach, a date of birth put right to 17',
+        null,
+        {},
+        { date_of_birth: born(17) },
+        teenKeep,
+      ],
+      [
+        "nobody is held, the coach's number stands: a new weight",
+        2222,
+        {},
+        { current_weight_lbs: 200 },
+        COACHED,
+      ],
+    ])(
+      'saved on a second device while the end runs, %s: each place and the last step name the number of the newer profile',
+      async (_what, kcal, over, body, want) => {
+        const id = kcal ? await coachFirst(over, kcal) : await answered(await joined(), over);
+        const [shown] = await heldUp(lockClient(id), [() => end(id)], () =>
+          profiles.updateProfile(id, body),
+        );
+        expect(await read(id)).toEqual(everywhere(want));
+        expect(shown).toEqual({ shown: want, floor: false });
+      },
+    );
+
+    it.each<[string, (id: string, began: Date) => Promise<unknown>, Four]>([
+      [
+        'a date of birth put right to 17',
+        (id, began) => profiles.updateProfile(id, { date_of_birth: born(17) }, began),
+        teenKeep,
+      ],
+      ['a yes in the health questions', (id, began) => answer(id, { P3: 'yes' }, began), KEEP],
+    ])(
+      "%s, begun before the coach's low save and written behind it: the hold lies over it",
+      async (_what, save, want) => {
+        const id = await answered(await joined());
+        await end(id);
+        const began = new Date();
+        await new Promise((r) => setTimeout(r, 20));
+        await coachSets(id, 1700);
+        await save(id, began);
+        expect(await read(id)).toEqual(everywhere(want));
+      },
+    );
   });
 });
