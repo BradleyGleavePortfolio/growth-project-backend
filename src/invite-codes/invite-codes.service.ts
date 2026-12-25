@@ -738,6 +738,15 @@ export class InviteCodesService {
     // names a client who moved away.
     const [shown] = await this.withoutFormerClients(coachId, [existing]);
     if (!shown) throw new NotFoundException('Invite code not found');
+    // SAVES-TRUE-BE: an invite whose every place is taken (an emailed one has one) never reads "Revoked" beside
+    // whoever joined with it. A shared code with places left is turned off, as by POST /coach/codes/:id/revoke.
+    const full = existing.max_uses !== null && existing.used_count >= existing.max_uses;
+    if (full && !existing.revoked) {
+      throw new ConflictException({
+        code: 'invite_already_accepted',
+        message: 'Somebody already joined with this invite.',
+      });
+    }
     const revoked = await this.prisma.inviteCode.update({
       where: { id: inviteCodeId },
       // A2 — stamp when it was turned off (kept if it was already revoked).
