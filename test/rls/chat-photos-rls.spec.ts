@@ -284,8 +284,10 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     // One message, and its copy stays.
     expect([(await messages(id)).length, copies(photos)]).toEqual([1, [true]]);
     // The claim of the copy is closed with the message: the job leaves the copy alone, and it stays used.
-    const claims = (await ledger(both(photos))).map((row) => [row.target, !!row.completed_at]);
-    expect(claims).toEqual([[sentImageKey(photos[0].key), true]]);
+    const claims = await ledger(both(photos));
+    expect(claims.map((c) => [c.target, !!c.completed_at, c.last_error])).toEqual([
+      [sentImageKey(photos[0].key), true, 'kept: its message was saved'],
+    ]);
     expect(storage.calls.filter((c) => c.startsWith('copy')).length).toBe(1);
   });
 
