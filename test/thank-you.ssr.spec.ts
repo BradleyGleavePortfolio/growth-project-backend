@@ -27,6 +27,7 @@ const PURCHASE = {
   entitlement_active: true,
   current_period_end: null,
   package: { name: 'Pro Strength 12-Week' },
+  scheduled_drops: [],
 };
 
 function makePrisma(state: { purchases: any[] }) {
@@ -230,17 +231,25 @@ describe('ThankYouService (PR-15A A3)', () => {
 describe('the page after paying has no messages', () => {
   const LABEL = 'After your first workout';
   const DAY = new Date('2026-01-22T12:00:00Z');
+  type Row = Record<string, unknown> & { asset_type: string };
+  type Asked = { where: { asset_type?: { not?: string }; status: { in: string[] } } };
 
   const page = async (
     statuses: string[],
-    row: Record<string, unknown> & { asset_type: string },
+    row: Row,
+    others: Array<Row & { status: string }> = [],
   ) => {
-    const drops = statuses.map((status) => ({ id: status, status, created_at: DAY, ...row }));
+    const drops = [
+      ...statuses.map((status) => ({ id: status, status, created_at: DAY, ...row })),
+      ...others.map((other) => ({ id: 'other', created_at: DAY, ...other })),
+    ];
     const prisma = {
-      clientPurchase: { findFirst: async () => PURCHASE },
+      clientPurchase: { findFirst: async () => ({ ...PURCHASE, scheduled_drops: drops }) },
       scheduledDrop: {
-        findMany: async ({ where }: { where: { asset_type?: { not?: string } } }) =>
-          drops.filter((d) => d.asset_type !== where.asset_type?.not),
+        findMany: async ({ where }: Asked) =>
+          drops.filter(
+            (d) => d.asset_type !== where.asset_type?.not && where.status.in.includes(d.status),
+          ),
       },
     } as never;
     const none = {} as never;
@@ -257,6 +266,40 @@ describe('the page after paying has no messages', () => {
       const html = await page([status], { asset_type: 'auto_message', ...words });
       expect(html).not.toContain('<p class="row-title">');
       expect(html).not.toMatch(/first_name|After your first workout/);
+    },
+  );
+
+  // The block of a purchase that shows no piece yet, word for word as main has it.
+  const BLOCK =
+    '<section class="block calm"><p>Your coach is finalising your deliverables. ' +
+    "You'll get a push as soon as the first item unlocks.</p></section>";
+  const MESSAGE = { asset_type: 'auto_message', display_caption: 'Hey {first_name}' };
+
+  it.each(['pending', 'due', 'dispatching', 'fired', 'delivered', 'failed', 'canceled'])(
+    '22: a purchase of nothing but a message that is %s: the whole page, only without the block',
+    async (status) => {
+      const html = await page([status], MESSAGE);
+      expect(html).not.toMatch(/finalising|unlocks/);
+      expect(html).toBe((await page([], MESSAGE)).replace(BLOCK, ''));
+      for (const kept of [
+        '<h1>Thanks for joining Pro Strength 12-Week.</h1>',
+        '<p class="receipt"><span>Paid</span><strong>$99.00</strong></p>',
+        '<p class="alt">Open the Growth Project app to start your deliverables.</p>',
+      ]) {
+        expect(html).toContain(kept);
+      }
+    },
+  );
+
+  it('22 pin: a purchase with no piece at all keeps the block, word for word', async () => {
+    expect(await page([], MESSAGE)).toContain(BLOCK);
+  });
+
+  it.each(['failed', 'canceled', 'skipped'])(
+    '22 pin: a message beside a program that is %s keeps the block, word for word',
+    async (status) => {
+      const program = { asset_type: 'workout_program', status };
+      expect(await page(['fired'], MESSAGE, [program])).toContain(BLOCK);
     },
   );
 

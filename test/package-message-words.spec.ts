@@ -87,7 +87,7 @@ describe('saving a message', () => {
       status: 400,
       error: 'MESSAGE_WORD_UNKNOWN',
       word,
-      message: `${word} cannot be filled in. Tap Add first name, or take the brackets out.`,
+      message: `${word} cannot be filled in. Write {first name} for the client's name, or take the brackets out.`,
     };
     const text = `Hey ${typed}`;
     const calls = [
@@ -102,6 +102,13 @@ describe('saving a message', () => {
     // The app gets the word: the error filter lets it through.
     const [{ code, ...body }] = answers;
     expect(pickErrorDetails(400, code, body)).toEqual({ word });
+  });
+
+  it('13 pin: of two words nobody can fill in, each is named in its turn', async () => {
+    const word = async (text: string) => (await refused(attach({ display_caption: text }))).word;
+    expect(await word('{plan} for {cleitnname}')).toBe('{plan}');
+    expect(await word('plan for {cleitnname}')).toBe('{cleitnname}');
+    expect(saved).toEqual([]);
   });
 
   it.each(['[call me]', 'a { b', 'a } b', '{}', '{ }'])('13 pin: "%s" stays', async (typed) => {
