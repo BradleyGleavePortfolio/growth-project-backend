@@ -33,6 +33,10 @@ import { CommunityImageStore } from '../images/community-image-store';
  *     no FK to "User", so the work survives account finalization and
  *     restarts; a folder larger than one pass simply continues next run.
  *
+ * CHAT-PHOTO-BE: the copy of a chat photo has its row before it is made
+ * (src/messaging/chat-photos.ts, claim), and its message completes that row
+ * with the file still there (last_error 'kept: ...'). A delete re-opens it.
+ *
  * A key that does not have the canonical shape was never signable (A-610-1)
  * and is never sent to storage; its row is completed with that reason.
  */
