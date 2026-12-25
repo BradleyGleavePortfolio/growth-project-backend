@@ -14,11 +14,23 @@ import { JwtAuthGuard } from '../../src/auth/auth.guard';
 import type { JwksVerifierService } from '../../src/auth/jwks.service';
 import { ClientEntitlementGuard } from '../../src/common/guards/client-entitlement.guard';
 import { HttpExceptionFilter } from '../../src/filters/http-exception.filter';
+import { BookingEmitter } from '../../src/notifications/emitters/booking.emitter';
+import type {
+  CreateNotificationInput,
+  NotificationsService,
+} from '../../src/notifications/notifications.service';
 import type { PrismaService } from '../../src/prisma.service';
 import type { PtmService } from '../../src/ptm/ptm.service';
+import { GoogleCalendarAdapter } from '../../src/scheduling/providers/google-calendar.adapter';
+import { GoogleMeetAdapter } from '../../src/scheduling/providers/google-meet.adapter';
+import { SchedulingProviderRegistry } from '../../src/scheduling/providers/scheduling-provider.registry';
+import { StubCalendarAdapter } from '../../src/scheduling/providers/stub-calendar.adapter';
+import { StubVideoAdapter } from '../../src/scheduling/providers/stub-video.adapter';
+import { ZoomVideoAdapter } from '../../src/scheduling/providers/zoom-video.adapter';
 import { SchedulingController } from '../../src/scheduling/scheduling.controller';
 import { SchedulingService } from '../../src/scheduling/scheduling.service';
 import { fakeOf } from '../ai-egress/ai-egress.fakes';
+import { QUEUED, recordPush, type RecordedPush, type SendPushInput } from './booking-push-fake';
 import { SchedulingFakeDb, asPrisma } from './scheduling-fake-db';
 
 type Row = Record<string, unknown>;
@@ -41,11 +53,26 @@ export interface Look {
   };
 }
 
+/** What POST /scheduling/coach/bookings answers; `starts` are the taken ones of a refusal. */
+export interface Press {
+  status: number;
+  body: {
+    count: number;
+    last_start_at: string;
+    session: Row;
+    code?: string;
+    message?: string;
+    starts?: string[];
+  };
+}
+
 // Friday, January 1, 2027, 10:00 in Los Angeles.
 export const NOW = new Date('2027-01-01T18:00:00.000Z');
 /** 9:00 in Los Angeles, `days` after Monday, January 4 (winter time until March 14). */
 export const nine = (days: number) => new Date(Date.UTC(2027, 0, 4 + days, days < 69 ? 17 : 16));
 export const iso = (d: Date) => d.toISOString();
+/** The id that the phone makes for one press. */
+export const PRESS = '5b0e3c1a-9f41-4b7e-8a2d-6c1f0d9e7a34';
 export const plus = (d: Date, minutes: number) => new Date(d.getTime() + minutes * 60_000);
 
 /** The controller over HTTP. The token of a call is the id of who signs in, null for nobody. */
@@ -63,9 +90,31 @@ export async function openScheduling(
     clientPurchase: { findFirst: async () => ({ id: 'purchase' }) },
   });
   const reflector = new Reflector();
+  const inbox: CreateNotificationInput[] = [];
+  const pushes: RecordedPush[] = [];
+  const notifications = fakeOf<NotificationsService>({
+    createNotification: async (row: CreateNotificationInput) => {
+      inbox.push(row);
+      return { id: `n-${inbox.length}` };
+    },
+    getPreferences: async (user_id: string) => ({ user_id, booking_push: true, muted: false }),
+    sendPush: async (push: SendPushInput) => {
+      recordPush(pushes, push);
+      return QUEUED;
+    },
+  });
+  const calendar = new StubCalendarAdapter();
   const scheduling = new SchedulingService(
     prisma,
     fakeOf<AuditService>({ write: async (row: AuditWriteInput) => void audits.push(row) }),
+    new SchedulingProviderRegistry(
+      calendar,
+      new GoogleCalendarAdapter(),
+      new StubVideoAdapter(),
+      new GoogleMeetAdapter(),
+      new ZoomVideoAdapter(),
+    ),
+    new BookingEmitter(notifications, prisma),
   );
   const module = await Test.createTestingModule({
     controllers: [SchedulingController],
@@ -90,8 +139,25 @@ export async function openScheduling(
   app.useGlobalFilters(new HttpExceptionFilter());
   await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}/scheduling`;
+  const post = async (path: string, body: unknown, who: string | null) => {
+    const res = await fetch(`${base}/${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(who ? { authorization: `Bearer ${who}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
   return {
     close: () => app.close(),
+    /** What the clients and coaches were told: the inbox, and the lock screen. */
+    inbox,
+    pushes,
+    calendar,
+    post,
+    book: (body: unknown, who: string | null): Promise<Press> => post('coach/bookings', body, who),
     look: async (query: string | Record<string, string>, who: string | null): Promise<Look> => {
       const res = await fetch(`${base}/coach/bookings/dates?${new URLSearchParams(query)}`, {
         headers: who ? { authorization: `Bearer ${who}` } : {},
@@ -175,6 +241,22 @@ export async function samAndClients() {
         who,
       ),
     ask: server.look,
+    inbox: server.inbox,
+    pushes: server.pushes,
+    calendar: server.calendar,
+    post: server.post,
+    /** What the phone sends for the press: the same hour as `look`, unless `more` says so. */
+    book: (more: Row = {}, who: string | null = 'sam') =>
+      server.book(
+        {
+          id: PRESS,
+          client_id: 'jordan',
+          session_type_id: 'strength',
+          starts: [iso(nine(0))],
+          ...more,
+        },
+        who,
+      ),
     close: async () => {
       await server.close();
       jest.restoreAllMocks();

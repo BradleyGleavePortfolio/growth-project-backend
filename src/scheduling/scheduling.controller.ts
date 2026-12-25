@@ -24,6 +24,7 @@ import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guar
 import {
   ApproveSessionDto,
   AttachManualVideoLinkDto,
+  BookClientDto,
   CancelSessionDto,
   CancelThisSessionDto,
   CompleteSessionDto,
@@ -55,6 +56,7 @@ import { SchedulingErrorCode, schedulingError } from './scheduling.types';
 //   PATCH  /scheduling/coach/booking-options           (coach, own)
 //   GET    /scheduling/coach/calendar                  (coach, own; up to 8 days)
 //   GET    /scheduling/coach/bookings/dates            (coach, own; before booking a client)
+//   POST   /scheduling/coach/bookings                  (coach, own; books a client)
 //   GET    /scheduling/sessions                        (upcoming for me)
 //   GET    /scheduling/sessions/:id
 //   POST   /scheduling/sessions                        (request)
@@ -252,6 +254,28 @@ export class SchedulingController {
       start_at,
       count,
     });
+  }
+
+  @ApiOperation({
+    summary: 'Book a session with a client, once or every week',
+    description:
+      "Coach only, own calendar. Books exactly the given starts, all or none, confirmed at once; hours and days off do not bind a coach. id is a UUID the caller makes: the id of the first session. The same id again answers the first press again and books nothing. starts: 1 to 52 ISO times with an offset, on the minute, rising, each a whole number of weeks after the first at the same time on the coach's wall clock, from 5 minutes to 365 days from now. The client gets one notice for all.",
+  })
+  @ApiResponse({ status: 201, description: 'count, last_start_at and the first session.' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'INVALID_TIME | SESSION_IN_PAST | BEYOND_BOOKING_HORIZON | SESSION_TYPE_UNAVAILABLE',
+  })
+  @ApiResponse({ status: 403, description: 'COACH_NOT_BOOKABLE, or not a coach.' })
+  @ApiResponse({
+    status: 409,
+    description: 'SLOT_TAKEN with the taken starts | WELCOME_ALREADY_BOOKED',
+  })
+  @ApiResponse({ status: 503, description: 'CALENDAR_BUSY' })
+  @Post('coach/bookings')
+  async bookClient(@Request() req: AuthedRequest, @Body() body: BookClientDto) {
+    return this.scheduling.bookClient(toActor(req), body);
   }
 
   // ---------------- Sessions ----------------

@@ -979,7 +979,7 @@ export class SchedulingSessionLifecycleService {
   // Per-coach serialised booking transaction. Lock first, then every read
   // inside `fn` sees the latest committed rows (READ COMMITTED takes a new
   // snapshot per statement), so the re-check cannot be stale.
-  private async runBookingTx<T>(
+  async runBookingTx<T>(
     coachId: string,
     asks: ActorContext['role'],
     fn: (tx: Tx) => Promise<T>,
@@ -1237,7 +1237,7 @@ export class SchedulingSessionLifecycleService {
   // Provisioning runs after the booking committed. A provider failure must
   // not turn a confirmed booking into an error for the client: log it and
   // return the committed row (the coach is prompted for a link instead).
-  private async provisionSafely(sessionId: string, actor: ActorContext): Promise<CoachingSession> {
+  async provisionSafely(sessionId: string, actor: ActorContext): Promise<CoachingSession> {
     try {
       return await this.runProviderProvisioning(sessionId, actor);
     } catch (err) {
