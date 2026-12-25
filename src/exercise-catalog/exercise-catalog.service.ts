@@ -20,11 +20,7 @@
  * still render the catalog while the platform is mid-rollout.
  */
 
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { MuxService } from '../video/mux.service';
@@ -89,8 +85,7 @@ export class ExerciseCatalogService {
     ]);
 
     const items = rows.map((r) => this.toListItemDto(r));
-    const nextCursor =
-      offset + items.length < total ? this.encodeCursor(offset + limit) : null;
+    const nextCursor = offset + items.length < total ? this.encodeCursor(offset + limit) : null;
     return { items, nextCursor, total };
   }
 
@@ -124,7 +119,10 @@ export class ExerciseCatalogService {
    * No 4xx so the catalog stays browsable.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async canMintForRow(row: any, caller: { userId: string; role: string }): Promise<boolean> {
+  private async canMintForRow(
+    row: any,
+    caller: { userId: string; role: string },
+  ): Promise<boolean> {
     if (!row.mux_playback_id || row.mux_asset_status !== 'ready') return false;
     if (row.mux_playback_policy !== 'signed') return true;
     if (caller.role === 'owner' || caller.role === 'coach') return true;
@@ -189,7 +187,11 @@ export class ExerciseCatalogService {
     });
   }
 
-  async createUpload(idOrSlug: string, playbackPolicy: 'public' | 'signed' = 'public', corsOrigin?: string) {
+  async createUpload(
+    idOrSlug: string,
+    playbackPolicy: 'public' | 'signed' = 'public',
+    corsOrigin?: string,
+  ) {
     const row = await this.requireItem(idOrSlug);
     // Reaches into Mux — throws MuxDisabledError if MUX_TOKEN_* are unset.
     const upload = await this.mux.createDirectUpload({ playbackPolicy, corsOrigin });
@@ -226,11 +228,15 @@ export class ExerciseCatalogService {
         mux_playback_id: first?.id ?? null,
         mux_playback_policy: first?.policy ?? 'public',
         mux_asset_status:
-          asset.status === 'ready' ? 'ready' : asset.status === 'errored' ? 'errored' : 'processing',
+          asset.status === 'ready'
+            ? 'ready'
+            : asset.status === 'errored'
+              ? 'errored'
+              : 'processing',
         mux_duration_seconds: asset.duration ?? null,
         mux_error_message:
           asset.status === 'errored'
-            ? asset.errors?.messages?.join('; ') ?? asset.errors?.type ?? 'Mux asset error'
+            ? (asset.errors?.messages?.join('; ') ?? asset.errors?.type ?? 'Mux asset error')
             : null,
       },
     });

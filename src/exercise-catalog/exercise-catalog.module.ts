@@ -23,12 +23,7 @@ import { ExerciseCatalogService } from './exercise-catalog.service';
 @Module({
   imports: [VideoModule],
   controllers: [ExerciseCatalogController, AdminExerciseCatalogController],
-  providers: [
-    ExerciseCatalogService,
-    JwtAuthGuard,
-    JwksVerifierService,
-    OwnerGuard,
-  ],
+  providers: [ExerciseCatalogService, JwtAuthGuard, JwksVerifierService, OwnerGuard],
   exports: [ExerciseCatalogService],
 })
 export class ExerciseCatalogModule {}
