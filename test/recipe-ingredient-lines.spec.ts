@@ -26,6 +26,7 @@ describe('point 5: the lines of a recipe', () => {
         name: 'onion',
         amount: '1 1/2 cups',
         note: 'diced',
+        size: null,
         grams: 240,
         quantity: 1.5,
         unit: 'cup',

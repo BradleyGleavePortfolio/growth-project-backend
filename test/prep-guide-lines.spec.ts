@@ -78,6 +78,46 @@ describe('the shopping list of the Prep guide', () => {
     ]);
   });
 
+  it('sizes: a 28 oz can and a 14.5 oz can are two rows, and each says which it is', async () => {
+    expect(
+      await toBuy(
+        ['1 can diced tomatoes (794 g), 28 oz'],
+        ['1 can diced tomatoes (411 g), 14.5 oz, no salt added'],
+      ),
+    ).toEqual([
+      row('diced tomatoes, 28 oz', 1, 'can', ['r1']),
+      row('diced tomatoes, 14.5 oz', 1, 'can', ['r2']),
+    ]);
+  });
+
+  it('sizes: "15 oz each" and "15 OZ" are one size, and equal sizes are added', async () => {
+    expect(
+      await toBuy(
+        ['2 cans chickpeas (506 g), 15 oz each, drained and rinsed'],
+        ['1 can chickpeas (253 g), 15 OZ, drained, liquid kept'],
+      ),
+    ).toEqual([row('chickpeas, 15 oz', 3, 'can')]);
+  });
+
+  it('sizes: tortillas of 8 and of 10 inches are two rows; one and many of a size are one', async () => {
+    expect(
+      await toBuy(
+        ['1 whole wheat tortilla (45 g), 8-inch', '3 whole wheat tortillas (210 g), 10-inch'],
+        ['4 whole wheat tortillas (180 g), 8-inch'],
+      ),
+    ).toEqual([
+      row('whole wheat tortillas, 8-inch', 5),
+      row('whole wheat tortillas, 10-inch', 3, '', ['r1']),
+    ]);
+  });
+
+  it('sizes: a can that says none is not added to one that does', async () => {
+    expect(await toBuy(['1 can corn', '1 can corn, 15 oz'])).toEqual([
+      row('corn', 1, 'can', ['r1']),
+      row('corn, 15 oz', 1, 'can', ['r1']),
+    ]);
+  });
+
   it('point 7: nobody is sent to the shop for water, ice cubes or cooking spray', async () => {
     expect(
       await toBuy([
@@ -85,6 +125,9 @@ describe('the shopping list of the Prep guide', () => {
         ...['cooking spray', 'Cooking Spray (1 g), for the tin'],
         ...['1 can tuna in water (113 g), 5 oz, drained', '1 cup water chestnuts'],
       ]),
-    ).toEqual([row('tuna in water', 1, 'can', ['r1']), row('water chestnuts', 1, 'cup', ['r1'])]);
+    ).toEqual([
+      row('tuna in water, 5 oz', 1, 'can', ['r1']),
+      row('water chestnuts', 1, 'cup', ['r1']),
+    ]);
   });
 });
