@@ -234,6 +234,8 @@ function makePrisma(seed: {
         return row;
       }),
     },
+    // No payment of these clients is open (LOCK-HOLDS-BE reads it with FEATURE_DUNNING_V2 on).
+    dunningState: { findFirst: jest.fn(async () => null) },
     clientPurchase: {
       findUnique: jest.fn(
         async ({ where }: { where: { idempotency_key?: string; id?: string } }) =>

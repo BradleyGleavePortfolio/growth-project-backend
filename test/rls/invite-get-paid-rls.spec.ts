@@ -182,7 +182,8 @@ const READY = { charges_enabled: true, payouts_enabled: true, details_submitted:
     const code = await freeCode(pkg.id);
     expect(code[NEEDS]).toBe(true);
     first = code.code;
-    const joins = ['joins with Getting started', 'joins with First week'];
+    // JOIN-LINK-FREE-BE: the link gives the package Kim made, not the free one nobody chose.
+    const joins = ['joins with First week', 'joins with First week'];
     expect(await step(first)).toEqual([true, true, ...joins, true]);
   });
 
