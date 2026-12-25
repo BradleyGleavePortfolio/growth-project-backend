@@ -15,6 +15,7 @@ import {
   toInjuryAreas,
 } from '../gateway/workout-builder/training-substitutions';
 import { unitOf, type PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
+import { sorenessForModel } from '../../check-ins/soreness';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STYLE_TTL_MS = 10 * 60 * 1000;
@@ -42,7 +43,8 @@ export interface WorkoutClientSignals {
   screening_flag: boolean;
   history_6w: WorkoutHistoryEntry[];
   adherence_pct_4w: number | null;
-  check_ins: Array<{ energy: number | null; soreness: number | null; sleep_hours: number | null }>;
+  /** soreness is left out when the client was not asked (src/check-ins/soreness.ts). */
+  check_ins: Array<{ energy: number | null; soreness?: number; sleep_hours: number | null }>;
   recovery?: WorkoutRecovery; // only while the client has an active wearable connection
 }
 export interface CoachStyleSignals {
@@ -303,7 +305,7 @@ export class WorkoutContextService {
         : null,
       check_ins: checkIns.map((c) => ({
         energy: c.energy ?? null,
-        soreness: c.soreness ?? null,
+        ...sorenessForModel(c.soreness),
         sleep_hours: c.sleep_hours ?? null,
       })),
     };

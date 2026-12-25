@@ -48,6 +48,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import { askedSoreness } from '../../check-ins/soreness';
 import {
   ROMAN_WEARABLE_METRICS,
   addDays,
@@ -585,7 +586,7 @@ export class RomanTimelineReader {
           type: String(r.type),
           mood: r.mood ?? null,
           energy: r.energy ?? null,
-          soreness: r.soreness ?? null,
+          soreness: askedSoreness(r.soreness),
           sleep_hours: num(r.sleep_hours),
           weight_kg: r.weight_kg == null ? null : round1(r.weight_kg),
         },
