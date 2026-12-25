@@ -1,0 +1,39 @@
+// @ts-nocheck
+const DAY_MS = 86_400_000;
+/** Saved as a plain date: exact midnight UTC. */
+export const isPlainDate = (at: Date) => at.getTime() % DAY_MS === 0;
+
+/**
+ * COACH-WEEK-DAY-BE: the day (YYYY-MM-DD) a planned workout stands on, from its `scheduled_for`: the phone's rule
+ * (assignmentDay in its src/utils/workout/workoutDay.ts), so coach and client name the same day. A plain date is saved
+ * as that day at 00:00 UTC and is that day as written, whatever the zone; any other moment is the client's local day
+ * it falls on, by the function handed in.
+ */
+export function plannedDay(at: Date, localDay: (at: Date) => string): string {
+  return isPlainDate(at) ? at.toISOString().slice(0, 10) : localDay(at);
+}
+
+/** ROMAN-WHICH-DAY-BE: a window to read by planned day: a day more on both sides, as a plain date is off local midnight. */
+export const dayMore = (from: Date, to: Date) => ({
+  gte: new Date(from.getTime() - DAY_MS),
+  lt: new Date(to.getTime() + DAY_MS),
+});
+
+/** The rows whose planned day lies in [first, last], by day; within a day in the order they were read (moment, then id). */
+export function plannedWithin<T extends { scheduled_for: Date }>(
+  rows: readonly T[],
+  localDay: (at: Date) => string,
+  first: string,
+  last: string,
+): T[] {
+  return rows
+    .map((row) => ({ row, day: plannedDay(row.scheduled_for, localDay) }))
+    .filter(({ day }) => day >= first && day <= last)
+    .map(({ row }) => row);
+}
+
+/** A client's open workouts from today on: any moment from their own midnight, and today as a plain date (00:00 UTC). */
+export const openFromToday = (clientId: string, today: string, todayFrom: Date) => ({
+  ...{ client_id: clientId, completed_at: null, skipped_at: null },
+  OR: [{ scheduled_for: { gte: todayFrom } }, { scheduled_for: new Date(today) }],
+});
