@@ -448,7 +448,7 @@ function buildSoloOrSubCoachPrompt(ctx: BriefContext): string {
     `Check-ins received today: ${ctx.checked_in_today} of ${checkInsShared(ctx)}`,
     `Missing check-ins: ${ctx.missed_checkin}`,
     `Workouts completed today: ${ctx.workouts_completed_today}`,
-    `Unread messages: ${ctx.unread_messages}`,
+    `Clients waiting for a reply: ${ctx.unread_messages}`,
     `Weight log flags (large delta): ${ctx.weight_logs_flagged}`,
     `Check-ins waiting for the coach's review (last 24 h): ${ctx.checkins_to_review ?? 0}`,
     `Clients who joined in the last 24 h: ${ctx.joined_last_24h ?? 0}`,

@@ -38,6 +38,7 @@ function makePrisma(state: State) {
     if (allowedStatuses) {
       rows = rows.filter((d) => allowedStatuses.includes(d.status));
     }
+    if (where.asset_type?.not) rows = rows.filter((d) => d.asset_type !== where.asset_type.not);
     if (take) rows = rows.slice(0, take);
     if (!select) return rows;
     // emulate Prisma select projection
@@ -257,13 +258,10 @@ describe('CheckoutService.listDropsForBuyer (PR-15A A1)', () => {
   });
 });
 
-// MESSAGE-NOT-EARLY-BE: the words of a message are its caption, or its title when
-// it has no caption (AutoMessageAssetResolver). They stay on the server until the
-// message is sent; every other kind keeps the label the coach wrote.
-describe('a message that waits in a package keeps its words until it is sent', () => {
-  const WORDS = 'Proud of you. Tell me how the last set felt.';
+// PACKAGE-WORDS-BE (22): a message reaches the client in the chat. No list of a purchase has it, waiting or
+// sent, so its words are not there early (MESSAGE-NOT-EARLY-BE) and never with the coach's brackets.
+describe('the list of a purchase has no messages', () => {
   const LABEL = 'After your first workout';
-  const DAY = new Date('2026-01-20T00:00:00Z');
   const WAITING = ['pending', 'due', 'dispatching'];
 
   const message = (status: string, over: Row): Row => ({
@@ -277,54 +275,16 @@ describe('a message that waits in a package keeps its words until it is sent', (
       drops,
     }).svc.listDropsForBuyer('usr_buyer', 'pur_1');
 
-  describe.each([
-    ['immediate', DAY],
-    ['relative_to_purchase', DAY],
-    ['fixed_calendar', DAY],
-    ['on_completion', null],
-    ['on_milestone', null],
-  ])('%s', (cadence_kind, fire_at) => {
-    // what the coach wrote, title, caption, the title a waiting row still shows
-    describe.each([
-      ['a title and a caption', LABEL, WORDS, LABEL],
-      ['a caption alone', null, WORDS, null],
-      ['a title alone', WORDS, null, null],
-    ])('with %s', (_, display_title, display_caption, shown) => {
-      const written = { cadence_kind, fire_at, display_title, display_caption };
-
-      it('waiting: the words are nowhere in the answer', async () => {
-        const answer = await list(WAITING.map((status) => message(status, written)));
-        expect(JSON.stringify(answer)).not.toContain(WORDS);
-        // The row itself stays, and nothing else of it changes.
-        const row = (id: string, status: string) => ({
-          id,
-          status,
-          asset_type: 'auto_message',
-          asset_id: 'asset-x',
-          asset_revision_id: null,
-          cadence_kind,
-          fire_at,
-          fired_at: null,
-          materialised_ref: null,
-          display_title: shown,
-          display_caption: null,
-        });
-        expect(answer.drops).toEqual([
-          row('d_pending', 'pending'),
-          row('d_due', 'due'),
-          row('d_dispatching', 'due'),
-        ]);
-      });
-
-      it('sent: title and caption are there as written', async () => {
-        const sent = { ...written, fired_at: DAY };
-        const { drops } = await list(['fired', 'delivered'].map((s) => message(s, sent)));
-        expect(drops).toMatchObject([
-          { id: 'd_fired', status: 'fired', display_title, display_caption },
-          { id: 'd_delivered', status: 'fired', display_title, display_caption },
-        ]);
-      });
-    });
+  it.each([
+    ['a title and a caption', LABEL, 'Hey {first_name}'],
+    ['a caption alone', null, 'Hey {first_name}'],
+    ['a title alone', 'Hey {first_name}', null],
+  ])('22: a message with %s is left out, a video stays', async (_, title, caption) => {
+    const words = { display_title: title, display_caption: caption };
+    const messages = [...WAITING, 'fired', 'delivered'].map((status) => message(status, words));
+    const video = message('due', { id: 'd_video', asset_type: 'video' });
+    const answer = await list([...messages, video]);
+    expect(answer.drops.map((d) => d.id)).toEqual(['d_video']);
   });
 
   it.each(['workout_program', 'workout_plan', 'meal_plan', 'pdf', 'video'])(
