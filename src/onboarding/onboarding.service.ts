@@ -265,6 +265,14 @@ interface ResolvedProgramSet {
   source: 'coach' | 'house';
 }
 
+/** What the client and the coach read under the first target. The formula's name is said to no one. */
+function targetNote(m: MacroResult): string {
+  if (m.floor_applied) return 'Set from the first answers. Kept at a safe minimum.';
+  if (m.maintenance_hold) return 'Set from the first answers. Held to keep the weight steady.';
+  if (m.no_deficit_under_18) return 'Set from the first answers. No cut under 18.';
+  return 'Set from the first answers.';
+}
+
 /** 409 clinic_not_configured, worded for a coached or a coachless client. */
 function notConfigured(coached: boolean) {
   return conflict(
@@ -942,7 +950,7 @@ export class OnboardingService {
               protein_g: macros.protein_g,
               carbs_g: macros.carbs_g,
               fats_g: macros.fat_g,
-              notes: `Initial target from the consultation (${macros.method}${macros.floor_applied ? ', calorie floor applied' : ''}${macros.maintenance_hold ? ', held at maintenance' : ''}${macros.no_deficit_under_18 ? ', no deficit under 18' : ''}).`,
+              notes: targetNote(macros),
               effective_from: now,
             },
           });

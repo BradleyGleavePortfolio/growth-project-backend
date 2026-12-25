@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma.service';
 import { StripeConnectApiService } from '../connect/stripe-connect-api.service';
 import { GuestCheckoutService, isGuestTrialIntent } from './guest-checkout.service';
+import { reportPaidNoAccount, STRIPE_UNREAD } from './paid-no-account-alert';
 
 // r48 #2 — lost-webhook reconciler.
 //
@@ -21,7 +22,9 @@ import { GuestCheckoutService, isGuestTrialIntent } from './guest-checkout.servi
 // MAX_RECONCILE_ATTEMPTS polls (5 min worth at 10s repeats; we run at
 // 1-minute cron cadence so 5 attempts = ~5 min) — past that flip to
 // 'conversion_failed_terminal' (semantically: this guest never
-// converted and we're giving up) and page on-call.
+// converted and we're giving up). Nobody is told when Stripe showed no
+// payment; when the last look could not read Stripe, the buyer may have
+// paid, and a person at TGP hears of it (WEB_PAID_NO_ACCOUNT).
 //
 // Cancellation: a row that flips to 'paid'/'converted' via webhook
 // is no longer matched by the WHERE status='pending' filter on the
@@ -62,9 +65,7 @@ export class LostWebhookReconcileService {
       }
     } catch (err) {
       this.logger.error(
-        `lost-webhook-reconcile tick failed: ${
-          err instanceof Error ? err.message : 'unknown'
-        }`,
+        `lost-webhook-reconcile tick failed: ${err instanceof Error ? err.message : 'unknown'}`,
       );
     }
   }
@@ -85,10 +86,7 @@ export class LostWebhookReconcileService {
         // — they never made it to Stripe so polling Stripe would 404.
         stripe_payment_intent_id: { not: { startsWith: 'pending_' } },
       },
-      orderBy: [
-        { last_reconciled_at: { sort: 'asc', nulls: 'first' } },
-        { created_at: 'asc' },
-      ],
+      orderBy: [{ last_reconciled_at: { sort: 'asc', nulls: 'first' } }, { created_at: 'asc' }],
       take: BATCH_SIZE,
     });
     let stateChanges = 0;
@@ -114,7 +112,9 @@ export class LostWebhookReconcileService {
     try {
       await this.guestCheckout.sendOutcomeMail(checkoutId, { opening: true });
     } catch (err) {
-      this.logger.error(`lost-webhook-reconcile: outcome email for ${checkoutId} crashed (tag=${err instanceof Error ? err.name : 'unknown'})`);
+      this.logger.error(
+        `lost-webhook-reconcile: outcome email for ${checkoutId} crashed (tag=${err instanceof Error ? err.name : 'unknown'})`,
+      );
     }
   }
 
@@ -179,6 +179,18 @@ export class LostWebhookReconcileService {
     return true;
   }
 
+  /**
+   * Keeps on the row if this look could read Stripe: at the cap the last one decides who hears of
+   * it. On the row, because two machines can look at it in the same minute.
+   */
+  private async noteLook(checkoutId: string, before: string | null, unread: boolean) {
+    if (unread === (before === STRIPE_UNREAD)) return;
+    await this.prisma.guestCheckout.updateMany({
+      where: { id: checkoutId, status: 'pending' },
+      data: { last_error: unread ? STRIPE_UNREAD : null },
+    });
+  }
+
   private async reconcileOne(
     checkoutId: string,
     paymentIntentId: string,
@@ -191,7 +203,7 @@ export class LostWebhookReconcileService {
         last_reconciled_at: new Date(),
         reconcile_attempts: { increment: 1 },
       },
-      select: { reconcile_attempts: true, status: true },
+      select: { reconcile_attempts: true, status: true, last_error: true },
     });
 
     // Status may have moved between findMany and update (webhook landed
@@ -203,8 +215,7 @@ export class LostWebhookReconcileService {
         return this.endTrialAtCap(checkoutId, paymentIntentId, claimed.reconcile_attempts);
       }
       // Bail out: stamp a terminal state so this row is no longer
-      // picked up.  Operator dashboard surfaces 'conversion_failed_terminal'
-      // so on-call can refund manually.
+      // picked up. A late payment_intent.succeeded still takes it up again.
       //
       // A279-P1-1: was 'reconcile_failed' — not in GuestCheckout_status_check
       // nor in GUEST_CHECKOUT_STATUSES, so Postgres raised 23514, the
@@ -218,6 +229,10 @@ export class LostWebhookReconcileService {
       });
       // A paid (not trial) row: no outcome email (web trials end above).
       if (moved.count > 0) await this.openTrialEndMail(checkoutId);
+      if (moved.count > 0 && claimed.last_error === STRIPE_UNREAD) {
+        const { prisma, logger } = this;
+        await reportPaidNoAccount({ prisma, logger }, checkoutId, STRIPE_UNREAD);
+      }
       this.logger.warn(
         `lost-webhook-reconcile: bailing out on ${checkoutId} after ${claimed.reconcile_attempts} attempts`,
       );
@@ -272,6 +287,7 @@ export class LostWebhookReconcileService {
           err instanceof Error ? err.message : 'unknown'
         }`,
       );
+      await this.noteLook(checkoutId, claimed.last_error, true);
       return false;
     }
 
@@ -312,6 +328,7 @@ export class LostWebhookReconcileService {
           // Fall through to the default "PI dead" path; the next tick
           // will re-poll. We do NOT flip to 'failed' on a Stripe lookup
           // error — that's a transient signal.
+          await this.noteLook(checkoutId, claimed.last_error, true);
           return false;
         }
       }
@@ -328,6 +345,7 @@ export class LostWebhookReconcileService {
     // PI relative to the subscription on certain card networks). Check
     // the subscription on every recurring tick so we don't keep a
     // genuinely-paying guest stuck in pending until MAX_RECONCILE_ATTEMPTS.
+    let unread = false;
     if (subscriptionId) {
       try {
         const sub = await this.stripe.retrieveSubscription(subscriptionId);
@@ -342,8 +360,10 @@ export class LostWebhookReconcileService {
             err instanceof Error ? err.message : 'unknown'
           }`,
         );
+        unread = true;
       }
     }
+    await this.noteLook(checkoutId, claimed.last_error, unread);
     // requires_action / requires_confirmation / processing — leave it
     // alone, the guest is mid-flow.  Counter increments on every poll;
     // a stuck PI eventually hits MAX_RECONCILE_ATTEMPTS.

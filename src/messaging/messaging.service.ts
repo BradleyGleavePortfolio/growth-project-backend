@@ -876,7 +876,8 @@ export class MessagingService {
     // only through romanMark (ROMANMARK-BE). `automatedBy` (HOME-BE) marks a
     // message no person sent at that moment (CoachMessage.automated_by): the
     // welcome scheduler and the package auto-message resolver pass it. `card`
-    // (OFFER-TIMES-BE) is written in the same insert, only by sendTimeOffer.
+    // is written in the same insert: a time offer (sendTimeOffer) or the check-in
+    // of a package (the package auto-message resolver; ref_id names the piece).
     options: {
       welcome?: { jobId: string; lease: string };
       aiDraftId?: string;

@@ -53,11 +53,11 @@ export function validateWelcomeTemplate(raw: unknown): TemplateValidation {
   return { ok: true, template };
 }
 
-/** First whitespace-delimited token of a display name, or null. */
+/** First whitespace-delimited token of a display name, or null. Cut by whole characters: no store takes half an emoji. */
 export function firstNameOf(name: string | null | undefined): string | null {
   if (typeof name !== 'string') return null;
   const first = name.trim().split(/\s+/)[0] ?? '';
-  return first.length > 0 ? first.slice(0, 60) : null;
+  return first.length > 0 ? Array.from(first).slice(0, 60).join('') : null;
 }
 
 export function renderWelcomeMessage(

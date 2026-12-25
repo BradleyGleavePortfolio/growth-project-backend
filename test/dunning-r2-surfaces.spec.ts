@@ -297,7 +297,7 @@ describe('S-DUNNING-R2 v2 email templates (F17)', () => {
 
   it('client subject falls back when none is passed; HTML in copy is escaped', () => {
     const out = svc.render(EmailTemplateKey.DUNNING_V2_CLIENT, { roman_body: '<b>x</b>' });
-    expect(out.subject).toBe('About your Growth Project payment');
+    expect(out.subject).toBe('About your TGP Fitness payment');
     expect(out.html).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 

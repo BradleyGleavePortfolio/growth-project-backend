@@ -34,6 +34,8 @@ export type GiveResult =
       assignment_id: string;
       /** Another plan of the client on these days: its name and last day (null: it has none). */
       also_on?: { name: string; ends_on: string | null } | null;
+      /** ALREADY-UNTIL-BE: the days of an 'already_assigned' meal plan, first and last (null: it has no end). */
+      held?: { starts_on: string; ends_on: string | null };
     }
   | { status: 'failed'; code: Refusal | 'assign_failed'; message: string };
 
@@ -48,6 +50,7 @@ const LOCK_NS_GIVE = 0x47495645; // 'GIVE': one press at a time for a (plan, cli
 /**
  * Runs `give` for each client in a transaction of its own and tells who was given something. Two presses at once give
  * it once (the lock), and a move to another coach is seen by the checks in `give` or waits until it is through (the row).
+ * ALREADY-UNTIL-BE: a wait for either ends after 5 seconds; that client reads 'assign_failed', the next one's turn comes.
  */
 export async function giveToSeveral(
   { prisma, logger }: { prisma: PrismaService; logger: Logger },
@@ -61,6 +64,7 @@ export async function giveToSeveral(
     try {
       const result = await prisma.$transaction(
         async (tx) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_GIVE}::int4, hashtext(${`${planId}:${client_id}`}))`;
           await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${client_id} FOR SHARE`;
           return give(tx, client_id);

@@ -8,6 +8,7 @@
 //      message and one whose author is in a block with the reader answer nobody, as in the Replies ring
 //      (contactRings, coach-home-day.ts; test/rls/unanswered-rls.spec.ts holds the two together); and
 //   b) newer than the last Done (CoachThreadState.done_up_to on the row of the thread's coach).
+// A client in the archive does not wait; back from it with an open question, they wait again.
 // Read or unread makes no difference, and read_at is never touched: "unread" (by_client, the Messages badge) keeps its
 // own meaning. No text is read here.
 import { HttpStatus, Injectable } from '@nestjs/common';
@@ -69,7 +70,7 @@ export async function unansweredByClient(
           AND m."sender_id" IS NOT DISTINCT FROM u."id" AND m."deleted_at" IS NULL
           AND m."created_at" > COALESCE(a."up_to", '-infinity') AND m."created_at" < 'infinity'
      ) w
-     WHERE u."id" = ANY(${clientIds}::text[]) AND w."count" > 0`);
+     WHERE u."id" = ANY(${clientIds}::text[]) AND u."archived_at" IS NULL AND w."count" > 0`);
   return Object.fromEntries(
     rows.map(({ client_id, count, since, last_at, last_message_id }) => [
       client_id,

@@ -188,6 +188,12 @@ const MOVE_REQUESTED_COPY: LockScreenCopy = {
   body: 'A client asked to move a session. Open the app to review.',
 };
 
+// SESSIONS-ROW-BE: a coach cancelled one session and all that follow.
+const SEVERAL_CANCELLED_COPY: LockScreenCopy = {
+  title: 'Sessions cancelled',
+  body: 'Several of your sessions were cancelled. Open the app to see the details.',
+};
+
 const DEFAULT_COPY: LockScreenCopy = {
   title: 'TGP Fitness',
   body: `You have a new notification. ${OPEN}`,
@@ -209,6 +215,8 @@ export interface PushContext {
   otherPartyDisplayName?: string;
   /** B-653-4: a booking_rescheduled push for a move that awaits approval. */
   moveRequested?: boolean;
+  /** SESSIONS-ROW-BE: a booking_cancelled push for several sessions at once. */
+  severalCancelled?: boolean;
   /** A coach_alert push for a Roman safety alert: its alert type. */
   safetyAlert?: string;
   /** ...and its CoachAlert id, which the tap opens (owner 57d). */
@@ -243,6 +251,9 @@ export function lockScreenCopy(
   }
   if (kind === NotificationKind.BOOKING_RESCHEDULED && context?.moveRequested === true) {
     return MOVE_REQUESTED_COPY;
+  }
+  if (kind === NotificationKind.BOOKING_CANCELLED && context?.severalCancelled === true) {
+    return SEVERAL_CANCELLED_COPY;
   }
   const safety = context?.safetyAlert;
   if (
