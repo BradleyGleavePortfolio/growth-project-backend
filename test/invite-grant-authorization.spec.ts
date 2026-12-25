@@ -63,20 +63,14 @@ async function build() {
   pkg(PKG_A, COACH_A);
   pkg(PKG_B, COACH_B);
   // Coach B's permanent code is bound to PKG_B (free).
-  Object.assign(
-    db.state.coachProfile.find((p) => p.user_id === COACH_B)!,
-    {
-      invite_code_package_id: PKG_B,
-      invite_code_grant_mode: 'free',
-    },
-  );
-  Object.assign(
-    db.state.coachProfile.find((p) => p.user_id === COACH_A)!,
-    {
-      invite_code_package_id: PKG_A,
-      invite_code_grant_mode: 'free',
-    },
-  );
+  Object.assign(db.state.coachProfile.find((p) => p.user_id === COACH_B)!, {
+    invite_code_package_id: PKG_B,
+    invite_code_grant_mode: 'free',
+  });
+  Object.assign(db.state.coachProfile.find((p) => p.user_id === COACH_A)!, {
+    invite_code_package_id: PKG_A,
+    invite_code_grant_mode: 'free',
+  });
   // Same wiring as the app modules; the purchase fan-out and the checkout
   // contract gate are @Optional() and deliberately not provided here.
   const moduleRef = await Test.createTestingModule({
