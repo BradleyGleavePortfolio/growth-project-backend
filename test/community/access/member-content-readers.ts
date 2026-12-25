@@ -283,6 +283,21 @@ const ROWS: RegisteredReader[] = [
 
   // ── Coaching one-to-one chat ─────────────────────────────────────────────────────────────────────
   r(
+    'check-ins/check-ins.service.ts',
+    'CheckInsService.packageAsks',
+    ['CoachMessage'],
+    'shown',
+    "CHECKIN-KEPT-BE: the check-ins the coach's packages asked the client for: id, time and card, no words of the chat",
+    {
+      block:
+        'notInBlockWith on the coach and authorReadableBy on the sender: in a block either way it is neither given nor answered',
+      ban: NA_1TO1_BAN,
+      removed: 'deleted_at null',
+      departed: CURRENT_COACH,
+    },
+    { covered: 'test/rls/check-in-kept-rls.spec.ts' },
+  ),
+  r(
     'messaging/messaging.service.ts',
     'MessagingService.listThread',
     ['CoachMessage'],
