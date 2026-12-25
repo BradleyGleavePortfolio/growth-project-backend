@@ -1,0 +1,16 @@
+[
+ {
+  "file": "src/messaging/chat-photos.ts",
+  "from": "  async save(\n    senderId: string,\n    photos: ChatPhotoInput[],\n    written: string | null,\n    create: (\n      db: Prisma.TransactionClient,\n      more: Pick<Prisma.CoachMessageUncheckedCreateInput, 'body' | 'card'>,\n    ) => Promise<CoachMessage>,\n  ): Promise<CoachMessage> {\n",
+  "to": "  async save(\n    senderId: string,\n    photos: ChatPhotoInput[],\n    written: string | null,\n    create: (\n      db: Prisma.TransactionClient,\n      more: Pick<Prisma.CoachMessageUncheckedCreateInput, 'body' | 'card'>,\n    ) => Promise<CoachMessage>,\n  ): Promise<CoachMessage> {\n    try {\n      return await this.saveOnce(senderId, photos, written, create);\n    } catch (err) {\n      const { code } = (err as { response?: { code?: string } }).response ?? {};\n      if (code !== 'messaging.photo.key_used') throw err;\n      // The photo may be held by the first try of this very message, still on its way: its row says so (P2002).\n      const wait = this.prisma.$transaction(\n        async (tx) => {\n          await create(tx, { body: written });\n          throw err;\n        },\n        { timeout: 15_000 },\n      );\n      return await wait.catch((e: { code?: string }) => {\n        throw e.code === 'P2002' ? e : err;\n      });\n    }\n  }\n\n  private async saveOnce(\n    senderId: string,\n    photos: ChatPhotoInput[],\n    written: string | null,\n    create: (\n      db: Prisma.TransactionClient,\n      more: Pick<Prisma.CoachMessageUncheckedCreateInput, 'body' | 'card'>,\n    ) => Promise<CoachMessage>,\n  ): Promise<CoachMessage> {\n",
+  "loud": true,
+  "spec": [
+   "test/rls/lo2-flake-rls.spec.ts",
+   "test/rls/lo2-attack-rls.spec.ts",
+   "test/rls/lo2-stop-rls.spec.ts",
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ }
+]
