@@ -140,12 +140,9 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
     // like ' production' (whitespace from a docker-compose interpolation
     // gotcha) or 'Production' (case) would have failed the strict ===
     // check and silently demoted prod. .trim().toLowerCase() hardens both.
-    const nodeEnvRaw =
-      this.config.get<string>('NODE_ENV') ?? process.env.NODE_ENV ?? undefined;
+    const nodeEnvRaw = this.config.get<string>('NODE_ENV') ?? process.env.NODE_ENV ?? undefined;
     const nodeEnv =
-      typeof nodeEnvRaw === 'string'
-        ? nodeEnvRaw.trim().toLowerCase() || undefined
-        : undefined;
+      typeof nodeEnvRaw === 'string' ? nodeEnvRaw.trim().toLowerCase() || undefined : undefined;
     const isProd = !nodeEnv || nodeEnv === 'production' || nodeEnv === 'staging';
     if (!redisUrl) {
       // A276-F5-P1-1 / F5-P2-1+2 — REDIS_URL is REQUIRED in any
@@ -212,10 +209,7 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
    * a duplicate), plus a Prisma read against EmailSendLog for the
    * hourly cap.
    */
-  async sendRecoveryLink(
-    shareToken: string,
-    email: string,
-  ): Promise<{ sent: true }> {
+  async sendRecoveryLink(shareToken: string, email: string): Promise<{ sent: true }> {
     if (!this.email) {
       // Legacy boot without EmailModule — silently return success so
       // we don't leak the configuration state.
@@ -415,13 +409,7 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
       let setResult: unknown;
       try {
         // SET NX EX — atomic. Returns 'OK' if we won (first use), null otherwise.
-        setResult = await this.redis.set(
-          key,
-          '1',
-          'EX',
-          RECOVERY_JWT_TTL_SECONDS,
-          'NX',
-        );
+        setResult = await this.redis.set(key, '1', 'EX', RECOVERY_JWT_TTL_SECONDS, 'NX');
       } catch (err) {
         // Fail closed: Redis is the source of truth for single-use; if
         // we cannot reach it we must not allow the token through.
@@ -770,8 +758,7 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
     const snap = row.package_snapshot as Record<string, unknown> | null;
     if (!snap || typeof snap !== 'object') return '';
     const cents = typeof snap.price_cents === 'number' ? snap.price_cents : 0;
-    const currency =
-      typeof snap.currency === 'string' ? snap.currency.toUpperCase() : 'USD';
+    const currency = typeof snap.currency === 'string' ? snap.currency.toUpperCase() : 'USD';
     return `${(cents / 100).toFixed(2)} ${currency}`;
   }
 }
