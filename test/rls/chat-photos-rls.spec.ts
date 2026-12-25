@@ -232,6 +232,14 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     ['no answer to the read', () => silent(/^read/), NO_STORAGE],
     ['no answer to the copy', (key) => silent(new RegExp(`^copy ${key}`)), NO_STORAGE],
     [
+      'an error page for the read',
+      () => {
+        const page = new Response('Slow down', { status: 503 });
+        jest.spyOn(global, 'fetch').mockResolvedValueOnce(page);
+      },
+      NO_STORAGE,
+    ],
+    [
       'a storage that breaks off',
       () =>
         void jest.spyOn(bucket, 'createSignedUrl').mockRejectedValueOnce(new Error('broke off')),
@@ -262,13 +270,15 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     const saves = [save(client, photos, null, more), save(client, photos, null, more)];
     const ends = await Promise.allSettled(saves);
     const lost = ends.find((end) => end.status === 'rejected' || end.value.status !== 201);
-    // The second of one key fails on the row, before it has published; of two keys, on the copy.
+    // The second of one key fails on the row, of two keys on the claim: neither has published anything.
     if (one) expect(lost).toMatchObject({ reason: { code: 'P2002' } });
     else expect(lost).toMatchObject({ value: bad('key_used') });
     // One message, and its copy stays.
     expect([(await messages(id)).length, copies(photos)]).toEqual([1, [true]]);
-    expect(await ledger(both(photos))).toEqual([]);
-    expect(storage.calls.filter((c) => c.startsWith('copy')).length).toBe(one ? 1 : 2);
+    // The claim of the copy is closed with the message: the job leaves the copy alone, and it stays used.
+    const claims = (await ledger(both(photos))).map((row) => [row.target, !!row.completed_at]);
+    expect(claims).toEqual([[sentImageKey(photos[0].key), true]]);
+    expect(storage.calls.filter((c) => c.startsWith('copy')).length).toBe(1);
   });
 
   it.each([

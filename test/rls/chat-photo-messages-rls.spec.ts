@@ -230,6 +230,17 @@ const DB_URL = liveTestDatabaseUrl();
     expect(await told(id)).toEqual(ONCE);
   });
 
+  it('uploads that ran out while the phone waited: refused, then sent anew as the same message', async () => {
+    const { id, client } = await newChat();
+    const more = { client_message_id: randomUUID(), body: 'Written in the gym' };
+    const then = Date.now() - 11 * 60_000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => then);
+    const old = await photo(client).finally(() => clock.mockRestore());
+    expect(await send(client, [old], more)).toEqual(bad('key_invalid'));
+    expect((await send(client, [await photo(client)], more)).status).toBe(201);
+    expect([await saved(id), copies([old]), await told(id)]).toEqual([1, [false], ONCE]);
+  });
+
   it('nobody else sends', async () => {
     const { id, client, coach, team } = await newChat();
     const photos = [await photo(client)];
@@ -322,6 +333,20 @@ const DB_URL = liveTestDatabaseUrl();
       ]);
     },
   );
+
+  it('a delete that was saved is answered as done when the clean-up after it fails', async () => {
+    const { client, coach } = await newChat();
+    const photos = [await photo(client)];
+    const { id } = (await send(client, photos)).body;
+    const ledgerAway = jest
+      .spyOn(db.communityVoiceErasure, 'updateMany')
+      .mockImplementation(() => cast<never>(Promise.reject(new Error('database away'))));
+    const { status } = await act(client, 'DELETE', id).finally(() => ledgerAway.mockRestore());
+    expect([status, (await page(coach))[0].body]).toEqual([200, null]);
+    // The work was saved with the delete: the 10-minute job does it.
+    const work = (await ledger(both(photos))).map((row) => [row.target, row.completed_at]);
+    expect(work).toEqual(both(photos).map((key) => [key, null]));
+  });
 
   it('no answer, log line, push, ping or audit row of all the above holds a key', () => {
     const heard = [push, ping, audit].map((m) => JSON.stringify(m.mock.calls));
