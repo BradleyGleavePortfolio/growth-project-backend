@@ -2,13 +2,7 @@
  * CHECKIN-KEPT-BE: the rules of a coach's own questions, without a database (src/check-ins/check-in-questions.ts):
  * which value fits which kind (7), how a card is read (6) and how the answers of two saves are merged (8).
  */
-interface Rules {
-  misfit(own: unknown[], sent: unknown[]): string | null;
-  answered(own: unknown[], sent: unknown[], standing?: unknown[]): Array<{ value: unknown }>;
-  readCard(card: unknown): { piece: string; ask: string[]; own: unknown[] } | null;
-  keptAsks(answers: unknown): unknown[];
-}
-const rules = () => jest.requireActual<Rules>('../src/check-ins/check-in-questions');
+import * as rules from '../src/check-ins/check-in-questions';
 
 const HARDEST = { id: 'q1', kind: 'words', text: 'What was the hardest part of this week?' };
 const SORE = { id: 'q2', kind: 'scale', text: 'How sore are you?' };
@@ -21,8 +15,8 @@ describe('7. which value fits which question', () => {
   /** What is kept for `value`, or 'refused' when the save names the question and keeps nothing. */
   const kept = (id: string, value: unknown) => {
     const sent = [{ id, value }];
-    if (rules().misfit(FOUR, sent) !== null) return 'refused';
-    return rules().answered(FOUR, sent)[FOUR.findIndex((q) => q.id === id)].value;
+    if (rules.misfit(FOUR, sent) !== null) return 'refused';
+    return rules.answered(FOUR, sent)[FOUR.findIndex((q) => q.id === id)].value;
   };
   const pair = '\ud83d\ude42';
 
@@ -61,7 +55,7 @@ describe('7. which value fits which question', () => {
   });
 
   it('names the question that is wrong: one nobody asked, one named twice, a name of the language', () => {
-    const wrong = (...sent: unknown[]) => rules().misfit(FOUR, sent);
+    const wrong = (...sent: unknown[]) => rules.misfit(FOUR, sent);
     expect(wrong({ id: SCALE, value: 3 }, { id: 'q9', value: 3 })).toBe('q9');
     expect(wrong({ id: SCALE, value: 3 }, { id: SCALE, value: 4 })).toBe(SCALE);
     expect(wrong({ id: '__proto__', value: null })).toBe('__proto__');
@@ -72,7 +66,7 @@ describe('7. which value fits which question', () => {
 
 describe('8. the answers of two saves', () => {
   it('every question stands with its answer; a second save changes only what it names', () => {
-    const first = rules().answered(FOUR, [
+    const first = rules.answered(FOUR, [
       { id: WORDS, value: 'Sleep' },
       { id: YES_NO, value: false },
     ]);
@@ -86,16 +80,14 @@ describe('8. the answers of two saves', () => {
       { id: WORDS, value: null },
       { id: NUMBER, value: 0 },
     ];
-    const values = rules()
-      .answered(FOUR, second, first)
-      .map((q) => q.value);
+    const values = rules.answered(FOUR, second, first).map((q) => q.value);
     expect(values).toEqual([null, null, false, 0]);
   });
 });
 
 describe('6. what a card asks', () => {
   const card = (snapshot: unknown, more: object = {}) =>
-    rules().readCard({ card_type: 'check_in', ref_id: 'piece', snapshot, ...more });
+    rules.readCard({ card_type: 'check_in', ref_id: 'piece', snapshot, ...more });
   const DAILY = ['mood', 'energy', 'sleep', 'note'];
 
   it('a card without ask asks the four of today, one with ask exactly those', () => {
@@ -115,7 +107,7 @@ describe('6. what a card asks', () => {
   it('no check-in of a package: another card, no piece, no card', () => {
     expect(card({}, { card_type: 'workout' })).toBeNull();
     expect(card({}, { ref_id: null })).toBeNull();
-    expect(rules().readCard(null)).toBeNull();
+    expect(rules.readCard(null)).toBeNull();
   });
 
   it('leaves out what this server does not know and never throws', () => {
@@ -149,8 +141,8 @@ describe('6. what a card asks', () => {
 
   it('answers are read back only in the form they are kept in', () => {
     const ask = { id: 'm', piece: 'p', at: '2027-01-01T00:00:00.000Z', own: [] };
-    expect(rules().keptAsks({ asks: [ask, null, { id: 'm2' }, 'x'] })).toEqual([ask]);
+    expect(rules.keptAsks({ asks: [ask, null, { id: 'm2' }, 'x'] })).toEqual([ask]);
     for (const none of [null, undefined, [], 'x', { asks: 'x' }])
-      expect(rules().keptAsks(none)).toEqual([]);
+      expect(rules.keptAsks(none)).toEqual([]);
   });
 });
