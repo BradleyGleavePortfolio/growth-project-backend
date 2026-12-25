@@ -8,7 +8,7 @@ import {
 } from '../../ai-egress/ai-egress.service';
 import { isAiEgressRefusal } from '../../ai-egress/ai-consent-required.exception';
 import type { AiDataSubject, AiEgressSurface } from '../../ai-egress/ai-egress.types';
-import { createAnthropicClient } from '../../ai-egress/provider-clients';
+import { createAnthropicClient, isAnthropicTimeout } from '../../ai-egress/provider-clients';
 import {
   COACH_AI_EFFORT,
   COACH_AI_MODEL,
@@ -41,9 +41,16 @@ export interface AnthropicCompleteOptions {
   capability?: CoachAICapability | string;
   coachId?: string | null;
   clientId?: string | null;
-  // completeStructured only: what to throw when an unreadable answer had stopped at maxTokens. The same limit cuts a
-  // second try as well, so none is made. Without it such an answer gets its second try, like any other broken one.
-  cutOffError?: () => Error;
+  // For a long answer: what to throw when it did not come whole. The same limit, or the same wait, stops a second try as
+  // well, so none is made. Without it such a call is tried again, like any other that failed.
+  cutOffError?: (stopped: AnswerNotWhole) => Error;
+}
+
+/** An answer that stopped at maxTokens, or one the client package gave up waiting for (then nobody knows its tokens). */
+export interface AnswerNotWhole {
+  why: 'cut off' | 'wait ran out';
+  tokensOut: number | null;
+  latencyMs: number;
 }
 
 export interface AnthropicCompleteResult {
@@ -156,7 +163,8 @@ export class AnthropicAdapter {
         // R2b — the gate's transient-error rule (connection errors, 408,
         // 409, 429, 5xx), since SDK auto-retry is off on every request.
         const isRetryable = isRetryableProviderError(err);
-        if (!isRetryable || attempt >= RETRY_DELAYS_MS.length) break;
+        const waitRanOut = opts.cutOffError !== undefined && isAnthropicTimeout(err);
+        if (waitRanOut || !isRetryable || attempt >= RETRY_DELAYS_MS.length) break;
         const delay = RETRY_DELAYS_MS[attempt];
         this.logger.warn(
           `[anthropic] retryable error status=${status} attempt=${attempt + 1} delay=${delay}ms`,
@@ -174,6 +182,9 @@ export class AnthropicAdapter {
       errorMessage: errorMessageOf(lastErr),
       opts,
     });
+    if (opts.cutOffError && isAnthropicTimeout(lastErr)) {
+      throw opts.cutOffError({ why: 'wait ran out', tokensOut: null, latencyMs });
+    }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
   }
 
@@ -207,7 +218,10 @@ export class AnthropicAdapter {
         latencyMs: first.latencyMs,
       };
     } catch (err) {
-      if (first.stopReason === 'max_tokens' && opts.cutOffError) throw opts.cutOffError();
+      if (first.stopReason === 'max_tokens' && opts.cutOffError) {
+        const { tokensOut, latencyMs } = first;
+        throw opts.cutOffError({ why: 'cut off', tokensOut, latencyMs });
+      }
       this.logger.warn(
         `[anthropic] structured parse failed; attempting one repair: ${errorMessageOf(err)}`,
       );
@@ -232,7 +246,10 @@ export class AnthropicAdapter {
     try {
       validated = validator(safeJsonParse(repair.text));
     } catch (err) {
-      if (repair.stopReason === 'max_tokens' && opts.cutOffError) throw opts.cutOffError();
+      if (repair.stopReason === 'max_tokens' && opts.cutOffError) {
+        const { tokensOut, latencyMs } = repair;
+        throw opts.cutOffError({ why: 'cut off', tokensOut, latencyMs });
+      }
       throw err;
     }
     return {

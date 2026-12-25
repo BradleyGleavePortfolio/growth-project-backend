@@ -34,6 +34,15 @@ export function createAnthropicClient(
   );
 }
 
+/**
+ * The Anthropic package's connection time-out: Node's fetch got no first byte for 300 seconds, or no connection for 10.
+ * The package gives both the same error and keeps no cause.
+ */
+export function isAnthropicTimeout(err: unknown): boolean {
+  const timeout = Anthropic.APIConnectionTimeoutError;
+  return typeof timeout === 'function' && err instanceof timeout; // no function when a test replaces the package
+}
+
 export function createPerplexityClient(
   apiKey: string,
   opts: ProviderClientOptions = {},

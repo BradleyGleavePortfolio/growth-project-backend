@@ -427,18 +427,23 @@ describe('one log line for a program that did not come whole', () => {
   it.each([
     [
       'cut off',
-      program(8, 7, 8),
+      [program(8, 7, 8)],
+      /^Program not whole: cut off, training_days=56 tokens=21000 ms=\d+$/,
+    ],
+    [
+      'cut off on the second try',
+      ['Here is the plan', program(8, 7, 8)],
       /^Program not whole: cut off, training_days=56 tokens=21000 ms=\d+$/,
     ],
     [
       'the wait ran out',
-      waitRanOut,
+      [waitRanOut],
       /^Program not whole: wait ran out, training_days=56 tokens=unknown ms=\d+$/,
     ],
   ])(
     '%s: which of the two, days, tokens and milliseconds, and no word of anybody',
-    async (_case, answer, line) => {
-      const { generate } = world([answer]);
+    async (_case, answers, line) => {
+      const { generate } = world(answers);
       expect((await refusal(generate(8, 7, 'Mind the left ankle.'))).status).toBe(422);
       expect(about()).toEqual([expect.stringMatching(line)]);
       expect(lines.join('\n')).not.toMatch(/coach-1|client-1|ankle|strength|Squat|Lower A/);
