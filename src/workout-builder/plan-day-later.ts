@@ -24,8 +24,6 @@ export function changeFor(
   }));
   type Here = (typeof here)[number];
   const leaves = (h: Here) => !h.after || keyOfRow(h.after) !== h.key;
-  const places = list.map((r) => here.findIndex((h) => r.from !== null && h.after === r));
-  const moved = places.filter((i) => i >= 0).some((i, n, all) => n > 0 && i < all[n - 1]);
 
   /**
    * The exercise of this day that each one of the later day goes by: the first for the first, the second for the second.
@@ -58,7 +56,8 @@ export function changeFor(
       cameFrom.set(keyOfRow(row), other);
       return other === key;
     });
-    if (moved && keys.length === here.length && keys.every((key, i) => key === here[i].key)) {
+    // The same exercises in the same old order: they get the order of this day too, new or not.
+    if (keys.length === here.length && keys.every((key, i) => key === here[i].key)) {
       const at = (r: (typeof stand)[number]) => list.findIndex((l) => l === r.by?.after);
       stand.sort((a, b) => at(a) - at(b));
     }

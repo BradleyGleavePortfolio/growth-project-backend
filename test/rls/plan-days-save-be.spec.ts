@@ -754,7 +754,7 @@ function put(day: any, { exercises, note }: any) {
       await set(done, { completed_at: new Date() });
       await set(left, { skipped_at: new Date() });
       await set(twin, { client_note: 'Mine' });
-      await write(broken, { exercises_json: [exercise(1, SQUAT), exercise(1, PUSH)] });
+      await write(broken, { exercises_json: [exercise(1, SQUAT), { order: 2, notes: 'No name' }] });
       await prisma.clientWorkoutAssignmentSnapshot.delete({ where: { assignment_id: bare } });
       const plans = () => prisma.workoutPlanExercise.findMany({ orderBy: { id: 'asc' } });
       const [before, was, still] = [await plans(), await stored(B), [other, done, left, broken]];
@@ -806,7 +806,7 @@ function put(day: any, { exercises, note }: any) {
       expect(row.metadata).toEqual({ change_id: as.key, days: 8, exercises: true, note: true });
       expect(row).toMatchObject({ target_type: 'workout_assignment', target_id: id });
 
-      // The same key after two of the days were changed again and one is finished: the same answer, nothing written.
+      // The same key after one of the days was changed again and one is finished: the same answer, nothing written.
       await edit(A, twin, { 6: { sets: 9 } });
       await builder.completeAssignment(A, library[0], stub({ idempotency_key: randomUUID() }));
       const again = { version: 'old', exercises: [{ from: 1 }], also };
@@ -833,20 +833,19 @@ function put(day: any, { exercises, note }: any) {
     it('24 days cost as many queries as one', async () => {
       const counts: number[][] = [];
       for (const more of [0, 23]) {
-        const [A, id] = await one([exercise(1, SQUAT)]);
-        const days = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
-        const { version } = await read(A, id);
-        const body = { version, exercises: [{ from: 1, sets: 4 }], also: days.slice(0, more) };
+        const A = await person(K);
+        const [id, ...rest] = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
+        const { days } = await call('GET', `${A}/plan-days?week=2026-10-20`);
+        const exercises = [{ from: 1, sets: 4 }];
+        const body = { version: days[0].version, exercises, also: rest.slice(0, more) };
         queries = 0;
         const { changed } = await save(A, id, body);
         await new Promise((next) => setTimeout(next, 200));
         counts.push([changed.length, queries]);
       }
-      process.stdout.write(`days and queries: ${JSON.stringify(counts)}\n`);
-      expect(counts).toEqual([
-        [1, counts[0][1]],
-        [24, counts[0][1]],
-      ]);
+      const [[one, n], many] = counts;
+      expect([one, many]).toEqual([1, [24, n]]);
+      expect(n).toBeGreaterThan(5);
     });
   });
 
