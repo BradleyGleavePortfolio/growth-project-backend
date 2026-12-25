@@ -1,0 +1,15 @@
+test/rls/ls-attack-rls.spec.ts
+test/rls/ls-m01-second-save-overwrites-the-day-rls.spec.ts
+test/rls/ls-m02-no-lock-rls.spec.ts
+test/rls/ls-m03-tick-stays-rls.spec.ts
+test/rls/ls-m04-another-clients-message-rls.spec.ts
+test/rls/ls-m05-an-earlier-coach-rls.spec.ts
+test/rls/ls-m06-one-to-many-clients-rls.spec.ts
+test/rls/ls-m07-route-behind-the-id-rls.spec.ts
+test/rls/ls-m08-no-own-answer-is-not-kept-rls.spec.ts
+test/rls/ls-m09-lock-after-the-read-rls.spec.ts
+test/rls/ls-m10-a-move-drops-the-other-check-in-rls.spec.ts
+test/rls/ls-m11-daily-fields-saved-before-the-check-rls.spec.ts
+test/rls/ls-m12-the-time-of-the-review-goes-too-rls.spec.ts
+test/rls/ls-m13-the-oldest-first-rls.spec.ts
+test/rls/ls-m14-an-answered-one-is-offered-rls.spec.ts
