@@ -8,6 +8,7 @@ import type { WorkoutContextV2 } from '../context/workout-context.service';
 import {
   InjuryAreaV2,
   PROGRAM_BOUNDS as PB,
+  UNNAMED_EXERCISE,
   substitutionGuide,
   toInjuryAreas,
 } from '../gateway/workout-builder/training-substitutions';
@@ -60,6 +61,19 @@ export interface WorkoutProgramPayload {
   days_per_week: number;
   days: WorkoutProgramDay[];
   coach_notes: string;
+}
+
+/** Over 21,333 tokens the client package refuses a call that does not stream. */
+const ANSWER_TOKENS_MAX = 21_000;
+const ANSWER_TOKENS_MIN = 4_096;
+
+/**
+ * The most tokens the answer for a program of this size may have: room for 8 exercises a day (a row of the schema with a short
+ * note is about 240 characters, at most 100 tokens), 50 for the day around them, and 600 for the summary and the coach notes.
+ */
+export function programAnswerTokens(weeks: number, daysPerWeek: number): number {
+  const room = 600 + weeks * daysPerWeek * (50 + 8 * 100);
+  return Math.min(ANSWER_TOKENS_MAX, Math.max(ANSWER_TOKENS_MIN, room));
 }
 
 const ONLY_A_COACH_PICKS = SEED_EXERCISES.filter((e) => e.coach_only).map((e) => e.name);
@@ -124,9 +138,17 @@ OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
   ],
   "coach_notes": "<3-5 sentences on progression / cues / when to deload>"
 }
+Write the JSON on one line, with no line breaks and no spaces between its parts.
+Keep the notes of an exercise to 10 words or fewer, or null.
 
 ${UNTRUSTED_TEXT_RULE}
 `;
+
+/** The name a coach reads: the one the row came with, else the one our list has for its id, else "Exercise". Never the id. */
+function nameOf(name: unknown, id: string): string {
+  if (typeof name === 'string' && name.trim()) return name;
+  return rowOf(id, undefined)?.name ?? UNNAMED_EXERCISE;
+}
 
 function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProgramExerciseRow {
   if (!raw || typeof raw !== 'object') {
@@ -135,7 +157,7 @@ function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProg
   const o = raw as Record<string, unknown>;
   const exId = String(o.exercise_external_id ?? '').trim();
   if (!exId) throw new Error(`week ${weekIdx} day ${dayIdx}: exercise_external_id required`);
-  const name = String(o.name ?? exId);
+  const name = nameOf(o.name, exId);
   return {
     exercise_external_id: exId,
     name,
@@ -162,7 +184,7 @@ function numberOf(v: unknown, field: string): number {
 
 export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutProgramPayload> = {
   name: 'workout-program',
-  version: 'v6',
+  version: 'v7',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];

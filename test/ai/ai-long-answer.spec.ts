@@ -33,7 +33,7 @@ const exercise = (order: number, more: object = {}) => ({
   weight_lbs: null,
   rest_seconds: 120,
   superset_group_id: null,
-  notes: 'Brace, sit between the hips',
+  notes: 'Stay tall',
   ...more,
 });
 /** A whole program as the prompt asks for it: every day of every week in full rows. */
