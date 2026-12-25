@@ -32,7 +32,7 @@ import { SubCoachScopeService } from '../../sub-coach/sub-coach-scope.service';
 import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../../consent/consent.service';
 import { CHURN_FACTOR_SCOPES, coachVisibleFactors } from './churn-factor-scopes';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
-import { type CoachHomeDay, loadHomeDay } from './coach-home-day';
+import { type CoachHomeDay, checkInsToday, loadHomeDay } from './coach-home-day';
 import { inBlockWith } from '../../messaging/block-pair';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
 import {
@@ -426,18 +426,18 @@ export class CommandCenterService {
 
   // ── /overview ────────────────────────────────────────────────────────
   // HOME-BE: `home` adds the coach Home's day (coach-home-day.ts); `now` is
-  // for tests. Without it the response and its queries are unchanged.
+  // for tests. Without it the response has no `home`; active_today is the same.
   async getOverview(
     coachId: string,
     opts: { home?: boolean; now?: Date } = {},
   ): Promise<CommandCenterOverview> {
-    const at = opts.now ?? new Date();
-    const zone = opts.home
-      ? resolveRecipientTimeZone(this.prisma, coachId).then((z) => z ?? 'America/Los_Angeles')
-      : undefined;
     const now = Date.now();
+    const at = opts.now ?? new Date(now);
+    const dayZone = resolveRecipientTimeZone(this.prisma, coachId).then(
+      (z) => z ?? 'America/Los_Angeles',
+    );
+    const zone = opts.home ? dayZone : undefined;
     const sevenDaysAgo = new Date(now - 7 * ONE_DAY_MS);
-    const oneDayAgo = new Date(now - ONE_DAY_MS);
 
     // SC-2: roster scoping now flows through SubCoachScopeService. A head
     // coach sees their full roster; a sub-coach sees only their assigned
@@ -493,17 +493,20 @@ export class CommandCenterService {
       winStreakGroups,
       unreadMessages,
     ] = await Promise.all([
-      // CC-2: active_today = clients with a REAL CheckIn in the last 24h.
+      // CC-2: active_today = clients with a REAL CheckIn since the coach's own
+      // midnight, by the rule of the ring "Check-ins" (checkInsToday).
       // Previously this counted ClientSignal rows (PTM recalcs, streak
       // updates, app_open pings) which are system-generated telemetry, not
       // deliberate client activity, so the tile over-counted. CheckIn is the
       // actual "client showed up and logged" event. groupBy(user_id) gives
       // DISTINCT active clients (a client who checked in twice counts once).
-      this.prisma.checkIn.groupBy({
-        by: ['user_id'],
-        where: { user_id: { in: shared.habits }, logged_at: { gte: oneDayAgo } },
-        _count: { _all: true },
-      }),
+      dayZone.then((tz) =>
+        this.prisma.checkIn.groupBy({
+          by: ['user_id'],
+          where: checkInsToday(shared.habits, tz, at),
+          _count: { _all: true },
+        }),
+      ),
       // CC-5: total check-in EVENTS across the roster in the last 7d (not the
       // number of distinct clients) so the rate below is a frequency.
       this.prisma.checkIn.count({

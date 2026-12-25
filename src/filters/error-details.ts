@@ -94,6 +94,8 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
     included_by: oneOf('invite', 'free_claim', 'purchase'),
     access_expires_at: isoOrNull,
   },
+  // LOCK-HOLDS-BE: no free package beside a plan whose payment is open; the plan held.
+  PLAN_PAYMENT_OPEN: { purchase_id: uuid },
   PACKAGE_COACH_NOT_CONNECTED: {
     reason: oneOf('no_coach', 'other_coach'),
   },
@@ -113,6 +115,8 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
   SLOT_UNAVAILABLE: OFFERED_START,
   SESSION_IN_PAST: OFFERED_START,
   BEYOND_BOOKING_HORIZON: OFFERED_START,
+  // PACKAGE-WORDS-BE: the word of the coach's own text that nothing can fill in, as typed.
+  MESSAGE_WORD_UNKNOWN: { word: (v) => typeof v === 'string' && /^\{[^{}]+\}$/.test(v) },
   ...MWB_HEAD_CONFLICT_DETAILS,
   ...WORKOUT_REFUSAL_DETAILS,
 };
