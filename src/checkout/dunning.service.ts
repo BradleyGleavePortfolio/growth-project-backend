@@ -598,7 +598,7 @@ export class DunningService {
         }
         const send = await this.email.send({
           to: recipient.email,
-          template: step?.template ?? EmailTemplateKey.PAYMENT_REMINDER,
+          template: step?.template ?? EmailTemplateKey.PAYMENT_REMINDER_SOFT,
           replyToCoachUserId: purchase.coach_user_id,
           idempotencyKey: idemKey,
           data: this.buildEmailData(state, purchase, recipient.name),
