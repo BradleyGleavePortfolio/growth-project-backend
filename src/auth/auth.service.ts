@@ -768,6 +768,16 @@ export class AuthService {
     const { data, error } = await supaClient.auth.signInWithPassword({ email, password });
 
     if (error) {
+      // COACH-COUNT-BE (DECISION 8042290180): a fault of the sign-in service is no wrong password.
+      // It is not audited or counted as one (guardPasswordLogin counts the 401 alone).
+      if (!error.status || error.status === 429 || error.status >= 500) {
+        this.logger.warn(`password sign-in: ${describeFailure(error)}`);
+        throw new ServiceUnavailableException({
+          code: 'login_temporarily_unavailable',
+          message: 'Sign-in is temporarily unavailable. Please try again shortly.',
+        });
+      }
+
       // Surface specific errors so the mobile client can handle them
       const msg = error.message || '';
 
