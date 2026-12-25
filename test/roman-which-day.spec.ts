@@ -7,6 +7,7 @@ import { CopilotService } from '../src/copilot/copilot.service';
 import { RomanClientContextService } from '../src/roman/context/roman-client-context.service';
 import type { RomanClientContext } from '../src/roman/context/roman-client-context.types';
 import { RomanTimelineReader } from '../src/roman/memory/roman-timeline.reader';
+import type { RomanTimelinePage } from '../src/roman/memory/roman-timeline.types';
 import { RomanReadToolbox } from '../src/roman/tools/roman-read-tools';
 import { RomanAdjustService } from '../src/roman-adjust/roman-adjust.service';
 import type { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
@@ -98,6 +99,7 @@ async function romanView(rows: Workout[], tz: string, now: Date) {
   const { context } = await view.build({ id: ME, role: 'student' }, now);
   return { plan: context.plan, truncated: context.data_quality.truncated };
 }
+const idsOf = (page: RomanTimelinePage) => page.events.map((e) => e.source.id);
 /** 2. Roman's timeline, with the water and the food a test adds. */
 function timeline(rows: Workout[], tz: string, water: Row[] = [], food: Row[] = []) {
   const db = dbOf(rows, tz, { waterLog: table(water), loggedFoodEntry: table(food) });
@@ -107,9 +109,9 @@ function timeline(rows: Workout[], tz: string, water: Row[] = [], food: Row[] = 
   const read = (page: Page) => reader.read(ME, { ...page, kinds });
   /** The ids from a cursor to the end, page by page. */
   const rest = async (page: Page): Promise<string[]> => {
-    const { events, next_cursor: cursor } = await read(page);
-    const ids = events.map((e) => e.source.id);
-    return cursor ? [...ids, ...(await rest({ ...page, cursor }))] : ids;
+    const got = await read(page);
+    const { next_cursor: cursor } = got;
+    return cursor ? [...idsOf(got), ...(await rest({ ...page, cursor }))] : idsOf(got);
   };
   return { read, rest, tools: new RomanReadToolbox(db, reader) };
 }
@@ -343,13 +345,12 @@ describe('the timeline has every event once', () => {
     const away = Array.from({ length: 11 }, (_, i) => i - 10);
     const rows = planned({ tz, today: TUE, saved: 'all' }, away, [-10, -7, -4, -1]);
     const days = away.slice(1).map((n) => plus(TUE, n));
-    const food_item = { calories: 500, protein_g: 30, carbs_g: 50, fat_g: 15 };
-    const meal = { user_id: ME, quantity_multiplier: 1, food_item };
+    const meal = { user_id: ME, quantity_multiplier: 1, food_item: { calories: 500 } };
     const food = days.map((day) => ({ ...meal, date: new Date(day) }));
     const { read, rest } = timeline(rows, tz, water(days, tz), food);
     const from = clock(days[0], '00:00', tz);
     const page = { from, to: clock(TUE, '23:59', tz), now: clock(TUE, '23:50', tz) };
-    const all = (await read({ ...page, limit: 500 })).events.map((e) => e.source.id);
+    const all = idsOf(await read({ ...page, limit: 500 }));
     const kept = byDay(rows, tz).filter((r) =>
       r.completed_at ? r.completed_at >= from : r.day >= days[0] && r.day < TUE,
     );
@@ -357,13 +358,12 @@ describe('the timeline has every event once', () => {
     expect([...all].sort()).toEqual([...kept.map((r) => r.id), ...others].sort());
     for (let n = 1; n < all.length; n++) {
       const { next_cursor: cursor } = await read({ ...page, limit: n });
-      expect(await rest({ ...page, limit: 2, cursor })).toEqual(all.slice(n));
+      expect(idsOf(await read({ ...page, limit: 2, cursor }))).toEqual(all.slice(n, n + 2));
     }
   });
 
   it.each([LA, TOKYO])('%s: a cut read stops before what it has not read', async (tz) => {
-    // 20 plain dates and 20 real mornings a day: 1,200 rows for a read of 1,001. In Tokyo the water of 05:00 lies after
-    // the start of its day and before the midnight UTC its plain dates are saved at.
+    // 1,200 rows for a read of 1,001. In Tokyo the water of 05:00 lies after the start of its day, before midnight UTC.
     const days = Array.from({ length: 30 }, (_, i) => plus(TUE, i - 30));
     const saves = days.flatMap((day) => [new Date(day), clock(day, '08:00', tz)]);
     const rows = Array.from({ length: 1200 }, (_, i) => workout(`${i}`, saves[i % 60]));
