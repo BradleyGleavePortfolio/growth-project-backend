@@ -1,0 +1,16 @@
+test/roman/roman-held-burn-post-check.spec.ts
+test/roman/lo-ten-clients.spec.ts
+test/roman/lo-kmain.spec.ts
+test/roman/lo-k1420.spec.ts
+test/roman/lo-kcure.spec.ts
+test/roman/lo-kb1.spec.ts
+test/roman/lo-kb2.spec.ts
+test/roman/lo-kb3.spec.ts
+test/roman/lo-kb4.spec.ts
+test/roman/lo-kb5.spec.ts
+test/roman/lo-kb6.spec.ts
+test/roman/lo-kb7.spec.ts
+test/roman/lo-kb8.spec.ts
+test/roman/lo-kb9.spec.ts
+test/roman/lo-kb10.spec.ts
+test/roman/lo-kb11.spec.ts
