@@ -1,0 +1,17 @@
+test/ai/zz-each-part-undone.spec.ts
+test/ai/ai-long-answer.spec.ts
+test/ai/lo-1411-r1.spec.ts
+test/ai/ls-1411-r1-long-silence.spec.ts
+test/ai/anthropic-adapter.spec.ts
+test/ai/coach-ai-prompts.spec.ts
+test/ai/coach-ai.controller.spec.ts
+test/ai/coach-ai-metering.spec.ts
+test/ai/coach-ai-week-notes.spec.ts
+test/plan-ids-be.spec.ts
+test/aib3-program-safety.spec.ts
+test/ai-egress/coach-ai-consent.spec.ts
+test/ai-egress/ai-egress-guard.spec.ts
+test/own-list-builders.spec.ts
+test/coach-ai-sharing-gate.spec.ts
+test/weightwall-coach-weight.spec.ts
+test/privacy/no-pii-in-logs.spec.ts
