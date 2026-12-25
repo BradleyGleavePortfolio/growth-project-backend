@@ -27,9 +27,9 @@ current coach for coach-owned rows; `author_id = caller` for posts).
 | `meal_plan`               | `DailyMealPlanAssignment` (current coach or its open delegated sub-coach)                                                           | title + items                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Today's and the next session carry `exercise_count`, how many exercises the day has, and list the
-first 24: eight with their cue, the others without. When a day lists fewer than its count, one line
-beside the data says so and names Train for the rest. A workout the client left out (`skipped_at`)
-is neither session.
+first 24: eight with their cue, the others without. A row says `reps`, or `seconds` when it is
+timed. When a day lists fewer than its count, one line beside the data says so and names Train for
+the rest. A workout the client left out (`skipped_at`) is neither session.
 
 Never read: `CoachingSession` (coach private notes), `CommunityWin`,
 `BloodworkPanel`, purchases/invoices, any other user's rows. The persona double

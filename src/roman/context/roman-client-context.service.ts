@@ -1426,8 +1426,9 @@ function toSession(
   const exercises: RomanCtxExercise[] = p.rawExercises.map((e, i) => ({
     name: clamp(nameOf(e.exercise_external_id), 60) ?? 'Exercise',
     sets: e.sets,
-    reps_or_duration_seconds: e.reps_or_duration_seconds,
-    unit: e.unit,
+    ...(e.unit === 'seconds'
+      ? { seconds: e.reps_or_duration_seconds }
+      : { reps: e.reps_or_duration_seconds }),
     cue: i < ROMAN_CTX_LIMITS.day_whole_exercises ? clamp(e.notes, 80) : null,
   }));
   return {
