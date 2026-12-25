@@ -23,7 +23,8 @@ import {
 import { ClientAIContextService } from '../../src/ai/client-ai-context.service';
 import { ClientContextService } from '../../src/ai/context/client-context.service';
 import { WorkoutContextService } from '../../src/ai/context/workout-context.service';
-import { PrivateContextService } from '../../src/ai/gateway/private-context.service';
+import { AiGatewayService } from '../../src/ai/gateway/ai-gateway.service';
+import { checkInSent, PrivateContextService } from '../../src/ai/gateway/private-context.service';
 import { AppModule } from '../../src/app.module';
 import { JwksVerifierService } from '../../src/auth/jwks.service';
 import { ClientEntitlementGuard } from '../../src/common/guards/client-entitlement.guard';
@@ -35,6 +36,7 @@ import { RomanClientContextService } from '../../src/roman/context/roman-client-
 import { RomanTimelineReader } from '../../src/roman/memory/roman-timeline.reader';
 import { UserThrottlerGuard } from '../../src/throttler/user-throttler.guard';
 import { grantAllEgress } from '../ai-egress/ai-egress.fakes';
+import { EATING, SELF_HARM } from '../community/safety/crisis-text-world';
 import { FakeSafetyIntakeSource } from '../roman/fixtures/roman-personas';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
@@ -401,7 +403,7 @@ const MISFIT = 'One answer does not fit its question.';
       });
 
       // The last one of a day leaves none behind.
-      await saved(maya, day(1), other);
+      await saved(maya, day(1), other, [['q2', 2]]);
       expect((await days(maya))[day()].answers).toBeNull();
     });
 
@@ -614,6 +616,211 @@ const MISFIT = 'One answer does not fit its question.';
       expect(values((await days(zoe))[day()])).toEqual({ [asked]: ['The harbour wall'] });
       await erase(zoe);
       expect(await tablesWith('The harbour wall')).toEqual([]);
+    });
+  });
+
+  // CHECKIN-SAFE-BE: the coach of the client reads what needs the coach, and a save stands in nobody's way.
+  // The two samples come encoded from the crisis table's world and are never quoted here.
+  describe('CHECKIN-SAFE-BE', () => {
+    const NOTE = 'A steady week';
+    const SWIM = 'A swim in the lake';
+    const own = [HARDEST, { ...HARDEST, id: 'q3', text: 'What else shall I know?' }];
+    const CANNOT = "Roman can't write this right now. Nothing was sent.";
+
+    /** Kim taps "Draft a reply": the answer, and every request that went on to the model's gateway. */
+    const draft = async (who: string, check_in_id: string) => {
+      const gateway = jest.spyOn(app.get(AiGatewayService, { strict: false }), 'invoke');
+      gateway.mockResolvedValue({} as Awaited<ReturnType<AiGatewayService['invoke']>>);
+      const ask = { capability: 'draft.coach_message', subject_user_id: who, message: '' };
+      const { status, json } = await call(kim, 'POST', '/ai/gateway/invoke', {
+        ...ask,
+        check_in_id,
+      });
+      const went = gateway.mock.calls.map(([request]) => request);
+      gateway.mockRestore();
+      return { status, json, went };
+    };
+
+    it.each<[string, object, Array<[string, unknown]>, Array<[string, unknown]>]>([
+      ['beside a harmless note', { notes: NOTE }, [['q1', SELF_HARM]], []],
+      ['without a note', {}, [['q1', SELF_HARM]], []],
+      ['with a mood alone', { mood: 2 }, [['q3', SELF_HARM]], []],
+      [
+        'in the second answer',
+        { notes: NOTE },
+        [
+          ['q1', SWIM],
+          ['q3', EATING],
+        ],
+        [],
+      ],
+      ['in the second check-in of the day', { notes: NOTE }, [['q1', SWIM]], [['q1', EATING]]],
+    ])('1. words that need the coach, %s: no draft', async (_where, daily, first, second) => {
+      const maya = await client();
+      const { id } = await saved(maya, day(), await asks(maya, { own }), first, daily);
+      if (second.length) await saved(maya, day(), await asks(maya, { own }), second);
+      const from = lines.mock.calls.length;
+      const { status, json, went } = await draft(maya, id);
+      expect([status, json.code, json.message]).toEqual([422, 'CHECK_IN_NEEDS_COACH', CANNOT]);
+      expect(went).toEqual([]);
+      const logged = lines.mock.calls.slice(from).map(([line]) => String(line));
+      const told = [...logged, JSON.stringify(json)].join('');
+      expect([SELF_HARM, EATING, SWIM].filter((words) => told.includes(words))).toEqual([]);
+    });
+
+    it('1. harmless answers: the draft is asked for as if they were not there', async () => {
+      const [maya, ben] = [await client(), await client()];
+      const daily = { notes: NOTE, mood: 4 };
+      const plain = await saved(ben, day(), null, [], daily);
+      const sent = await saved(maya, day(), await asks(maya, { own }), [['q1', SWIM]], daily);
+      const [bare, full] = [await draft(ben, plain.id), await draft(maya, sent.id)];
+      expect([bare.status, full.status]).toEqual([201, 201]);
+      const [a, b] = [bare.went[0], full.went[0]];
+      expect(b.userMessage).toContain(NOTE);
+      expect(b.userMessage).toBe(a.userMessage);
+      const source = ({ provenance }: typeof a) =>
+        provenance?.filter((p) => p.source === 'check_in').map((p) => ({ ...p, ref: '' }));
+      expect(source(b)).toEqual(source(a));
+      const all = JSON.stringify(full.went);
+      expect([SWIM, ...own.map((q) => q.text)].filter((words) => all.includes(words))).toEqual([]);
+    });
+
+    it('1. nothing but harmless answers of the own questions: nothing to draft from, as today', async () => {
+      const maya = await client();
+      const { id } = await saved(maya, day(), await asks(maya, { own }), [['q1', SWIM]]);
+      const { status, json, went } = await draft(maya, id);
+      expect([status, json.code, went]).toEqual([422, 'CHECK_IN_NOTHING_TO_DRAFT', []]);
+    });
+
+    it('1. a draft that waits is withheld while an own answer needs the coach', async () => {
+      const maya = await client();
+      const id = await asks(maya, { own });
+      const row = await saved(maya, day(), id, [['q1', SWIM]], { notes: NOTE });
+      const { hash } = checkInSent({ notes: NOTE, mood: null, energy: null, sleep_hours: null });
+      const made = await prisma.aiActionDraft.create({
+        data: {
+          ...{ capability: 'draft.coach_message', status: 'pending', rationale: 'A reply' },
+          ...{ requester_id: kim, tenant_coach_id: kim, subject_user_id: maya },
+          ...{ payload: { clientId: maya, body: 'Well done' }, redacted_inputs: {} },
+          provenance: [{ source: 'check_in', ref: row.id, count: 1, hash }],
+          expires_at: new Date(Date.now() + 24 * HOUR),
+        },
+      });
+      const waiting = async () => {
+        const { json } = await call(kim, 'GET', `/ai/gateway/drafts?clientId=${maya}`);
+        return (json as Array<{ id: string }>).map((d) => d.id);
+      };
+      expect(await waiting()).toEqual([made.id]);
+      await saved(maya, day(), id, [['q1', SELF_HARM]]);
+      expect(await waiting()).toEqual([]);
+      const send = { decision: 'approved' };
+      expect((await call(kim, 'PATCH', `/ai/gateway/drafts/${made.id}`, send)).status).toBe(404);
+      expect(await prisma.coachMessage.count({ where: { ai_draft_id: made.id } })).toBe(0);
+      await saved(maya, day(), id, [['q1', SWIM]]);
+      expect(await waiting()).toEqual([made.id]);
+    });
+
+    it('2. a save that answers nothing leaves the answers and the tick on their day', async () => {
+      const maya = await client();
+      const id = await asks(maya);
+      const answers: Array<[string, unknown]> = [
+        ['q1', 'Leg day'],
+        ['q2', 4],
+      ];
+      const friday = await saved(maya, day(-1), id, answers, { mood: 3 });
+      expect(await mark(kim, maya, friday.id)).toBe(200);
+      const saturday = await saved(maya, day(), id, [], { mood: 5 });
+      expect(saturday).toMatchObject({ mood: 5, answers: null });
+      const now = await days(maya);
+      expect(now[day(-1)]).toMatchObject({ mood: 3, reviewed_by_coach: true });
+      expect(values(now[day(-1)])).toEqual({ [id]: ['Leg day', 4] });
+      expect([await open(maya), (await open(maya, id)).date]).toEqual([null, day(-1)]);
+    });
+
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    /** What the deletion of an account does with the rows, in its order: its own row, then all that names it. */
+    const erase = (userId: string, meanwhile: () => Promise<void> = async () => undefined) =>
+      prisma.$transaction(
+        async (tx: Prisma.TransactionClient) => {
+          await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+          await meanwhile();
+          await tx.user.update({ where: { id: userId }, data: { name: 'Deleted user' } });
+          const [email, tombstoneEmail] = [`${userId}@example.org`, `deleted-${userId}`];
+          const who = { userId, email, tombstoneEmail, now: new Date() };
+          return executeErasureManifest(tx, who, ERASURE_MANIFEST);
+        },
+        { timeout: 60_000, maxWait: 20_000 },
+      );
+
+    it("3. the client's row is held for 7 seconds: the save waits and is kept", async () => {
+      const maya = await client();
+      const id = await asks(maya);
+      let held: Promise<unknown> = Promise.resolve();
+      await new Promise<void>((taken) => {
+        held = prisma.$transaction(
+          async (tx: Prisma.TransactionClient) => {
+            await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${maya} FOR SHARE`;
+            taken();
+            await wait(7_000);
+          },
+          { timeout: 30_000 },
+        );
+      });
+      await saved(maya, day(), id, [['q1', 'Sleep']], { mood: 4 });
+      await held;
+      const row = (await days(maya))[day()];
+      expect([row.mood, values(row)]).toEqual([4, { [id]: ['Sleep', null] }]);
+    });
+
+    it("3. a save in the middle of the deletion of the coach's account: neither stops the other", async () => {
+      const nora = await person('Nora Coach', 'coach');
+      const maya = await client('Maya Lopez', nora);
+      const id = await asks(maya, undefined, { coach: nora });
+      let late: ReturnType<typeof save> | undefined;
+      await erase(nora, async () => {
+        late = save(maya, day(), id, [['q1', 'Sleep']], { mood: 4 });
+        for (let waits = 0; !waits; await wait(20)) {
+          [{ waits }] = await prisma.$queryRaw<Array<{ waits: number }>>`
+            SELECT count(*)::int AS "waits" FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        }
+      });
+      const answer = await late;
+      expect([answer?.status, answer?.json.code]).toEqual([400, 'CHECK_IN_ASK_UNKNOWN']);
+      expect(await days(maya)).toEqual({});
+    });
+
+    it("3. sixty coaches' accounts are deleted while three clients of each save: none is stopped", async () => {
+      const stopped: unknown[] = [];
+      for (let i = 0; i < 60; i++) {
+        const nora = await person('Nora Coach', 'coach');
+        const three = await Promise.all([1, 2, 3].map(() => client('Maya Lopez', nora)));
+        const ids = await Promise.all(three.map((who) => asks(who, undefined, { coach: nora })));
+        const saves = three.map(async (who, n) => {
+          await wait((i % 20) * 1.5 + n * 4);
+          return (await save(who, day(), ids[n], [['q2', n + 1]])).status;
+        });
+        const [gone, ...got] = await Promise.allSettled([erase(nora), ...saves]);
+        if (gone.status === 'rejected') stopped.push(String(gone.reason).slice(-200));
+        const statuses = got.map((g) => (g.status === 'fulfilled' ? g.value : 'lost'));
+        stopped.push(...statuses.filter((status) => status !== 201 && status !== 400));
+      }
+      expect(stopped).toEqual([]);
+    });
+
+    it("4. the older count of the coach's Home gives up a tick that was taken back, too", async () => {
+      const nora = await person('Nora Coach', 'coach');
+      for (const later of [[], [['q1', 'Stairs']]] as Array<Array<[string, unknown]>>) {
+        const maya = await client('Maya Lopez', nora);
+        const id = await asks(maya, undefined, { coach: nora });
+        const row = await saved(maya, day(), id, [['q1', 'Sleep']]);
+        expect(await mark(nora, maya, row.id)).toBe(200);
+        await saved(maya, day(), id, later);
+      }
+      process.env.FEATURE_ROMAN_THREE_ARC_COUNTS = 'true';
+      const { json } = await call(nora, 'GET', '/coach/home/daily-rings');
+      delete process.env.FEATURE_ROMAN_THREE_ARC_COUNTS;
+      expect(json.checkIns).toEqual({ reviewed: 1, submitted: 2 });
     });
   });
 
