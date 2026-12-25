@@ -104,6 +104,9 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     ids.map((id) => `${isMeal ? 'meal_plan' : 'workout'}_assigned ${id}`);
   const refusal = isMeal ? 404 : 403; // what the route for one answers for somebody else's plan or client
   const on = (body: object) => ({ ...body, [dayField]: DAY });
+  /** A workout waits for a save of it that is still being written, before it is read (SWAP-ONE-UNDO-BE). */
+  const waits = isMeal ? [] : ['SELECT 1 FROM "WorkoutPlan" WHERE "id" = ? FOR KEY SHARE'];
+  const sql = () => w.db.$executeRaw.mock.calls.map(([words]) => words.join('?'));
   /** Every line the services log from now on. */
   const logLines = () => {
     const lines: unknown[] = [];
@@ -170,11 +173,11 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     expect(first).toEqual({ status: 201, data: JSON.parse(JSON.stringify(w.given[0])) });
     const row = { client_id: MAYA, assigned_by_coach_id: KIM, [dayField]: new Date(DAY) };
     expect(w.given[0]).toMatchObject(row);
-    // Pressed again it gives again, as today, and it holds no lock.
+    // Pressed again it gives again, as today, and it holds no lock on the client.
     expect((await w.post(KIM, path, on({ client_id: MAYA }), KEY)).status).toBe(201);
     expect((await w.post(KIM, path, on({ client_id: OMAR }), KEY)).status).toBe(refusal);
     expect(w.writes).toEqual([...writes, ...writes]);
-    expect(w.db.$executeRaw).not.toHaveBeenCalled();
+    expect(sql()).toEqual([...waits, ...waits]);
     expect(await w.news()).toEqual(told(MAYA, MAYA));
   });
 
@@ -203,10 +206,9 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
 
   it('ALREADY-UNTIL-BE 2: the first statement for each client limits its waits to 5 seconds, for that transaction alone', async () => {
     await w.post(KIM, several, on({ client_ids: [MAYA, OMAR] }));
-    const sql = w.db.$executeRaw.mock.calls.map(([words]) => words.join('?'));
     const limit = "SET LOCAL lock_timeout = '5s'";
     const [lock, row] = [expect.stringContaining('advisory'), expect.stringContaining('FOR SHARE')];
-    expect(sql).toEqual([limit, lock, row, limit, lock, row]);
+    expect(sql()).toEqual([limit, lock, row, ...waits, limit, lock, row]);
   });
 
   it('ALREADY-UNTIL-BE 3 and 6: archived in the middle, nobody still to come gets a row or a notice; no name in a log line', async () => {
@@ -231,7 +233,7 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     const { data } = await w.post<Row>(KIM, path, on({ client_id: MAYA }), KEY);
     expect(data).toEqual(JSON.parse(JSON.stringify(w.given[0])));
     expect(data).not.toHaveProperty('held');
-    expect(w.db.$executeRaw).not.toHaveBeenCalled();
+    expect(sql()).toEqual(waits);
     Object.assign(w.plan, { archived_at: new Date() });
     const { status } = await w.post(KIM, path, on({ client_id: MAYA }), KEY);
     expect([status, w.given.length]).toEqual(isMeal ? [404, 1] : [201, 2]);
