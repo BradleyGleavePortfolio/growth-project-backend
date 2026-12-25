@@ -1,18 +1,25 @@
 // CI-SUPERSEDED-BE: a new commit on a pull request cancels that pull request's
-// older workflow runs; a push to main, a schedule or a manual run is never
-// grouped, queued behind another run or cancelled.
+// older workflow runs.
+// MAIN-QUEUE-BE (12-25): a new push on main cancels the older runs of main, the
+// waiting ones and one that still runs. A schedule, a run by hand and a run that
+// is started again are never grouped, queued behind another run or cancelled.
 //
-// Why: the account's GitHub Actions run at the 20-job cap, and an older head's
-// runs hold runner slots that the newest head and main need.
+// Why: the account's GitHub Actions run at the 20-job cap. An older head's runs
+// hold runner slots that the newest head needs, and after a bundle of merges the
+// newest commit of main holds everything of the older ones.
 //
 // The rule, for every workflow whose on: includes pull_request:
 //   concurrency:
-//     group: <prefix>-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-//     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+//     group: <prefix>-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}
+//     cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 // A pull_request run joins its pull request's group and cancels the older run
-// there. Any other event gets a group of its own run id, so it shares a group
-// with nothing. A group keyed on github.ref is refused: on main it would put
-// every main run in one group, where a newer main run replaces a pending one.
+// there. A push joins the one group "main" of its workflow and cancels the older
+// run there; it runs on main alone, which the rule holds too. Any other event
+// gets a group of its own run id, so it shares a group with nothing, and so does
+// a push run that is started again (attempt 2 or later): starting an old commit
+// again must never take out the newest run of main.
+// A group keyed on github.ref is refused: it would put the runs by hand and the
+// runs started again into the group of main.
 //
 // pr-size-labeler is the one shape difference. pascalgn/size-label-action
 // v0.5.4 labels only on opened, synchronize and reopened; for edited it logs
@@ -64,19 +71,29 @@ type Workflow = {
 };
 
 const CANCEL_ON_PR = "${{ github.event_name == 'pull_request' }}";
-const prGroup = (prefix: string) =>
-  `${prefix}\${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}`;
+const CANCEL_ON_PR_OR_PUSH =
+  "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}";
+const PR_NUMBER = "github.event_name == 'pull_request' && github.event.pull_request.number";
+const PUSH_ON_MAIN = "github.event_name == 'push' && github.run_attempt == '1' && 'main'";
+const groupOf = (prefix: string, ...parts: string[]) => `${prefix}\${{ ${parts.join(' || ')} }}`;
+const bothRules = (prefix: string) => ({
+  group: groupOf(prefix, PR_NUMBER, PUSH_ON_MAIN, 'github.run_id'),
+  cancel: CANCEL_ON_PR_OR_PUSH,
+});
+
+/** The workflows in which a newer push on main takes the older runs of main out. */
+const ON_MAIN = ['ci.yml', 'codeql.yml', 'optional-checks.yml'];
 
 /** The workflows that carry the per-PR block, with their exact blocks. */
 const SUPERSEDED: Record<string, { group: string; cancel: string }> = {
-  'ci.yml': { group: prGroup('ci-pr-'), cancel: CANCEL_ON_PR },
-  'codeql.yml': { group: prGroup('codeql-pr-'), cancel: CANCEL_ON_PR },
+  'ci.yml': bothRules('ci-pr-'),
+  'codeql.yml': bothRules('codeql-pr-'),
   'pr-size-labeler.yml': {
     group:
       "pr-size-${{ github.event_name == 'pull_request' && github.event.action != 'edited' && github.event.pull_request.number || github.run_id }}",
     cancel: CANCEL_ON_PR,
   },
-  'optional-checks.yml': { group: prGroup('optional-checks-pr-'), cancel: CANCEL_ON_PR },
+  'optional-checks.yml': bothRules('optional-checks-pr-'),
 };
 
 /** Workflows that already had a group at 27be6474, pinned as they are. */
@@ -214,13 +231,21 @@ const prRun = (runId: string, pr: number, action: string, draft = false): Contex
   github: {
     event_name: 'pull_request',
     run_id: runId,
+    run_attempt: '1',
     ref: `refs/pull/${pr}/merge`,
     head_ref: 'feature/x',
     event: { action, pull_request: { number: pr, draft } },
   },
 });
-const otherRun = (runId: string, event: string): Context => ({
-  github: { event_name: event, run_id: runId, ref: 'refs/heads/main', head_ref: '', event: {} },
+const otherRun = (runId: string, event: string, attempt = '1', branch = 'main'): Context => ({
+  github: {
+    event_name: event,
+    run_id: runId,
+    run_attempt: attempt,
+    ref: `refs/heads/${branch}`,
+    head_ref: '',
+    event: {},
+  },
 });
 
 /** [group, cancel-in-progress] GitHub would compute for one run of a workflow. */
@@ -249,19 +274,29 @@ function ruleBreaks(f: string, wf: Workflow): string[] {
     out.push(`${f}: group does not fall back to github.run_id`);
   if (/\bgithub\.(head_)?ref/.test(group))
     out.push(`${f}: group reads github.ref or github.head_ref`);
-  if (b['cancel-in-progress'] !== CANCEL_ON_PR) {
+  const on = triggers(wf);
+  if (b['cancel-in-progress'] !== ('push' in on ? CANCEL_ON_PR_OR_PUSH : CANCEL_ON_PR)) {
     out.push(`${f}: cancel-in-progress is ${JSON.stringify(b['cancel-in-progress'])}`);
   }
-  for (const [ev] of Object.entries(triggers(wf)).filter(([e]) => e !== 'pull_request')) {
+  for (const ev of Object.keys(on).filter((e) => e !== 'pull_request' && e !== 'push')) {
     const [g1, c1] = computed(wf, otherRun('1001', ev));
     const [g2] = computed(wf, otherRun('1002', ev));
     if (g1 === g2) out.push(`${f}: two ${ev} runs share the group ${g1}`);
     if (c1) out.push(`${f}: a ${ev} run cancels another run`);
   }
+  if (!('push' in on)) return out;
+  if (JSON.stringify(on.push) !== '{"branches":["main"]}')
+    out.push(`${f}: a push on something else than main joins the group of main`);
+  const [older] = computed(wf, otherRun('1003', 'push'));
+  const [newer, takesOut] = computed(wf, otherRun('1004', 'push'));
+  if (older !== newer || !takesOut)
+    out.push(`${f}: a newer push on main leaves the older run of main in the line`);
+  if (computed(wf, otherRun('1003', 'push', '2'))[0] === newer)
+    out.push(`${f}: a push run started again joins the group ${newer}`);
   return out;
 }
 
-describe('pull request runs: a newer commit cancels the older runs; main, schedule and manual runs are never grouped', () => {
+describe('a newer commit cancels the older runs of its pull request, a newer push on main those of main; scheduled and manual runs are never grouped', () => {
   const files = workflowFiles();
   const prWorkflows = files.filter((f) => runsOnPullRequest(readWorkflow(f)));
 
@@ -269,7 +304,7 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
     expect(prWorkflows.filter((f) => !block(readWorkflow(f)))).toEqual([]);
   });
 
-  it('ci.yml, codeql.yml, pr-size-labeler.yml and optional-checks.yml carry exactly the per-PR block', () => {
+  it('ci.yml, codeql.yml, pr-size-labeler.yml and optional-checks.yml carry exactly their block', () => {
     const got = Object.fromEntries(
       Object.keys(SUPERSEDED).map((f) => {
         const b = block(readWorkflow(f));
@@ -280,7 +315,7 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
     for (const f of Object.keys(SUPERSEDED)) expect(prWorkflows).toContain(f);
   });
 
-  it('every pull_request workflow not pinned below follows the rule (PR number, run_id fallback, no github.ref, cancel only on pull_request)', () => {
+  it('every pull_request workflow not pinned below follows the rule (PR number, main for a first push, run_id fallback, no github.ref, cancel only on pull_request and push)', () => {
     const breaks = prWorkflows
       .filter((f) => !(f in PINNED))
       .flatMap((f) => ruleBreaks(f, readWorkflow(f)));
@@ -298,7 +333,7 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
     for (const f of Object.keys(PINNED)) expect(prWorkflows).toContain(f);
   });
 
-  it('evaluated: two runs of one PR share a group and the newer cancels; another PR, another workflow or a non-PR run never shares it', () => {
+  it('evaluated: two runs of one PR share a group and the newer cancels; another PR or another workflow never shares it', () => {
     for (const f of Object.keys(SUPERSEDED)) {
       const wf = readWorkflow(f);
       const prefix = String(block(wf)?.group ?? '').split('${{')[0];
@@ -310,19 +345,67 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
         expect([f, computed(wf, prRun('2003', 42, action))]).toEqual([f, [`${prefix}42`, true]]);
       }
       expect(computed(wf, prRun('2004', 43, 'synchronize'))[0]).toBe(`${prefix}43`);
-      for (const ev of Object.keys(triggers(wf)).filter((e) => e !== 'pull_request')) {
-        expect([f, ev, computed(wf, otherRun('3001', ev))]).toEqual([
-          f,
-          ev,
-          [`${prefix}3001`, false],
-        ]);
-      }
     }
     // One PR's runs of different workflows never share a group.
     const groups = Object.keys(SUPERSEDED).map(
       (f) => computed(readWorkflow(f), prRun('2001', 42, 'synchronize'))[0],
     );
     expect(new Set(groups).size).toBe(groups.length);
+  });
+
+  const blocks = ON_MAIN.map((f) => {
+    const wf = readWorkflow(f);
+    return { f, wf, prefix: String(block(wf)?.group ?? '').split('${{')[0] };
+  });
+
+  it('evaluated: two pushes on main share one group of their workflow and the newer cancels the older', () => {
+    for (const { f, wf, prefix } of blocks) {
+      for (const run of ['3001', '3002']) {
+        expect([f, computed(wf, otherRun(run, 'push'))]).toEqual([f, [`${prefix}main`, true]]);
+      }
+    }
+    expect(new Set(blocks.map(({ prefix }) => prefix)).size).toBe(ON_MAIN.length);
+  });
+
+  it('evaluated: a run by hand and a scheduled run have a group of their own and cancel nothing', () => {
+    const seen = blocks.flatMap(({ f, wf, prefix }) =>
+      Object.keys(triggers(wf))
+        .filter((ev) => ev !== 'pull_request' && ev !== 'push')
+        .map((ev) => {
+          const at = `${f} ${ev}`;
+          expect([at, computed(wf, otherRun('3003', ev))]).toEqual([at, [`${prefix}3003`, false]]);
+          return at;
+        }),
+    );
+    expect(seen).toEqual([
+      'ci.yml workflow_dispatch',
+      'codeql.yml schedule',
+      'optional-checks.yml workflow_dispatch',
+    ]);
+  });
+
+  it('evaluated: a push run that is started again has a group of its own, so an old commit never takes out the newest run of main', () => {
+    for (const { f, wf, prefix } of blocks) {
+      for (const attempt of ['2', '3', '11']) {
+        const [again] = computed(wf, otherRun('3001', 'push', attempt));
+        expect([f, attempt, again]).toEqual([f, attempt, `${prefix}3001`]);
+      }
+    }
+  });
+
+  it('evaluated: no push, on main or on another branch, ever cancels a check of a pull request of any number', () => {
+    for (const { f, wf, prefix } of blocks) {
+      const pushes = ['main', 'feature/x', '42', 'refs/pull/42/merge'].flatMap((branch) =>
+        ['1', '2'].map((attempt) => computed(wf, otherRun('51835623811', 'push', attempt, branch))),
+      );
+      for (const pr of [1, 42, 1431, 99999]) {
+        const [group] = computed(wf, prRun('2005', pr, 'synchronize'));
+        expect([f, group]).toEqual([f, `${prefix}${pr}`]);
+        expect(pushes.filter(([g]) => g === group)).toEqual([]);
+      }
+      // And a push on another branch starts none of the three at all.
+      expect(starts(f, { event: 'push', branch: 'feature/x' })).toEqual([]);
+    }
   });
 
   it('pr-size-labeler: an edited run never joins the PR group, so a title edit cannot cancel the labelling run of a new commit', () => {
@@ -399,29 +482,43 @@ describe('pull request runs: a newer commit cancels the older runs; main, schedu
     });
   });
 
-  it('negative controls: the rule sees a github.ref group, cancel: true, a lost run_id fallback and a removed block', () => {
+  it('negative controls: the rule sees a github.ref group, cancel: true, a removed block and each condition of the group and of the cancel undone alone', () => {
     // ci.yml with the given block placed above jobs:, whatever the file holds.
     const { jobs, ...head } = readWorkflow('ci.yml');
-    const withBlock = (concurrency: unknown): Workflow => ({ ...head, concurrency, jobs });
-    const ok = { group: prGroup('ci-pr-'), 'cancel-in-progress': CANCEL_ON_PR };
-    expect(ruleBreaks('ci.yml', withBlock(ok))).toEqual([]);
-    // (a) keyed on github.ref: main runs would share one group.
-    expect(
-      ruleBreaks('ci.yml', withBlock({ ...ok, group: 'ci-pr-${{ github.ref }}' })).join('\n'),
-    ).toMatch(/reads github\.ref[\s\S]*two push runs share the group ci-pr-refs\/heads\/main/);
-    // (b) cancel-in-progress: true would cancel on main too.
-    expect(
-      ruleBreaks('ci.yml', withBlock({ ...ok, 'cancel-in-progress': true })).join('\n'),
-    ).toMatch(/cancel-in-progress is true[\s\S]*a push run cancels another run/);
-    // (c) no run_id fallback: every main run lands in the group "ci-pr-false".
-    const noFallback = {
-      ...ok,
-      group: "ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number }}",
-    };
-    expect(ruleBreaks('ci.yml', withBlock(noFallback)).join('\n')).toMatch(
-      /does not fall back to github\.run_id[\s\S]*two push runs share the group ci-pr-false/,
+    const { group, cancel } = bothRules('ci-pr-');
+    const ok = { group, 'cancel-in-progress': cancel };
+    const breaks = (change: object, on: object = {}) =>
+      ruleBreaks('ci.yml', { ...head, ...on, concurrency: { ...ok, ...change }, jobs }).join('\n');
+    const grouped = (...parts: string[]) => breaks({ group: groupOf('ci-pr-', ...parts) });
+    expect(breaks({})).toBe('');
+    // (a) keyed on github.ref: a run by hand and a run started again would join the runs of main.
+    expect(breaks({ group: 'ci-pr-${{ github.ref }}' })).toMatch(
+      /reads github\.ref[\s\S]*two workflow_dispatch runs share the group ci-pr-refs\/heads\/main[\s\S]*started again joins/,
     );
-    // (d) the block removed.
+    // (b) cancel-in-progress: true without a condition.
+    expect(breaks({ 'cancel-in-progress': true })).toMatch(
+      /cancel-in-progress is true[\s\S]*a workflow_dispatch run cancels another run/,
+    );
+    // (c) no run_id at the end: every run by hand lands in the group "ci-pr-false".
+    expect(grouped(PR_NUMBER, PUSH_ON_MAIN)).toMatch(
+      /does not fall back to github\.run_id[\s\S]*two workflow_dispatch runs share the group ci-pr-false/,
+    );
+    // (d) the rule before this one: every push on main has a group of its own, or cancels nothing.
+    const left = /a newer push on main leaves the older run of main in the line/;
+    expect(grouped(PR_NUMBER, 'github.run_id')).toMatch(left);
+    expect(breaks({ 'cancel-in-progress': CANCEL_ON_PR })).toMatch(left);
+    // (e) a run started again counts as a new push; (f) every event counts as a push.
+    expect(grouped(PR_NUMBER, "github.event_name == 'push' && 'main'", 'github.run_id')).toMatch(
+      /a push run started again joins the group ci-pr-main/,
+    );
+    expect(grouped(PR_NUMBER, "github.run_attempt == '1' && 'main'", 'github.run_id')).toMatch(
+      /two workflow_dispatch runs share the group ci-pr-main/,
+    );
+    // (g) a push on another branch would take out the newest run of main.
+    expect(breaks({}, { on: { pull_request: null, push: null } })).toMatch(
+      /a push on something else than main joins the group of main/,
+    );
+    // (h) the block removed.
     const { concurrency: _removed, ...bare } = readWorkflow('codeql.yml');
     void _removed;
     expect(ruleBreaks('codeql.yml', bare)).toEqual(['codeql.yml: no top-level concurrency block']);
