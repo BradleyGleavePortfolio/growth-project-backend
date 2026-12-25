@@ -36,8 +36,8 @@ import { liveTestDatabaseUrl } from '../utils/live-test-db';
 const DB_URL = liveTestDatabaseUrl();
 type Deps = ConstructorParameters<typeof AccountDeletionService>;
 type Write = Parameters<ChatPhotosService['save']>[3];
-/** One call of a transaction: `model.method` and what it was given. */
-type Call = { call: string; args: Json };
+/** One call of a transaction: `model.method`, what it was given and how many rows it read. */
+type Call = { call: string; args: Json; rows?: number };
 type Run = (tx: unknown) => Promise<unknown>;
 
 /** A person's folder as storage lists it; the voice bucket is empty. */
@@ -112,9 +112,12 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
       new Proxy(
         {},
         {
-          get: (_t, method) => (args: Json) => {
-            calls.push({ call: `${name}.${String(method)}`, args });
-            return Reflect.get(delegate, method).call(delegate, args);
+          get: (_t, method) => async (args: Json) => {
+            const seen: Call = { call: `${name}.${String(method)}`, args };
+            calls.push(seen);
+            const got: unknown = await Reflect.get(delegate, method).call(delegate, args);
+            if (Array.isArray(got)) seen.rows = got.length;
+            return got;
           },
         },
       );
@@ -371,6 +374,7 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
         await write(chat, coach, cardOf('photo', { photos, words: false }));
       }
       objects.forEach((key) => files.set(key, JPEG));
+      await write(chat, coach);
       const calls: Call[] = [];
       const started = Date.now();
       let inTransaction = 0;
@@ -380,8 +384,9 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
       };
       expect(await erase(chat.client_id, calls, last)).toBe('finalized');
       const count = (name: RegExp) => calls.filter((c) => name.test(c.call)).length;
-      // Of the two reads of messages one is as old as deletion: their voice files.
-      expect(count(/^coachMessage\.findMany/)).toBe(2);
+      // The first read is as old as deletion: their voice files. The second reads no other message.
+      const reads = calls.filter((c) => c.call === 'coachMessage.findMany');
+      expect(reads.map((c) => c.rows)).toEqual([0, n / 3]);
       expect(count(/^communityVoiceErasure\./)).toBe(2 * (2 + 2 * n));
       expect(there(objects)).toEqual([]);
       expect(inTransaction).toBeLessThan(60_000);
