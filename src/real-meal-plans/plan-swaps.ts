@@ -99,7 +99,12 @@ export function revisionsFor(
   newId: () => string,
 ): RevisionRow[] {
   // A revision is history, not a slot write (test/c2-c0-planned-times.spec.ts walks slot writers).
-  const row = (slot_id: string, slot_label: string, from: string | null, to: string | null): RevisionRow => ({
+  const row = (
+    slot_id: string,
+    slot_label: string,
+    from: string | null,
+    to: string | null,
+  ): RevisionRow => ({
     id: newId(),
     plan_id: planId,
     slot_id,
@@ -109,7 +114,10 @@ export function revisionsFor(
     changed_at: changedAt,
   });
   const before: SlotRow[] = [...kept.map((k) => k.before), ...removed];
-  const after: SlotRow[] = [...kept.map((k) => ({ ...k.before, meal_template_id: k.afterTemplateId })), ...added];
+  const after: SlotRow[] = [
+    ...kept.map((k) => ({ ...k.before, meal_template_id: k.afterTemplateId })),
+    ...added,
+  ];
   const changes: RevisionRow[] = [];
   const gone: RevisionRow[] = [];
   const fresh: RevisionRow[] = [];
@@ -136,7 +144,8 @@ export function revisionsFor(
       return false;
     });
     const pairs = Math.min(b.length, a.length);
-    for (let i = 0; i < pairs; i++) changes.push(row(a[i].id, label, b[i].meal_template_id, a[i].meal_template_id));
+    for (let i = 0; i < pairs; i++)
+      changes.push(row(a[i].id, label, b[i].meal_template_id, a[i].meal_template_id));
     for (const x of b.slice(pairs)) gone.push(row(x.id, label, x.meal_template_id, null));
     for (const y of a.slice(pairs)) fresh.push(row(y.id, label, null, y.meal_template_id));
   }

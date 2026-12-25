@@ -93,7 +93,12 @@ function makeDb() {
           return r.is_public === v;
         case 'created_by': {
           const u = users.get(r.created_by_id);
-          if (!isRecord(v) || !isRecord(v.role) || !Array.isArray(v.role.in) || v.deleted_at !== null) {
+          if (
+            !isRecord(v) ||
+            !isRecord(v.role) ||
+            !Array.isArray(v.role.in) ||
+            v.deleted_at !== null
+          ) {
             throw new Error('created_by supports { role: { in }, deleted_at: null }');
           }
           return !!u && v.role.in.includes(u.role) && u.deleted_at === null;
@@ -143,7 +148,11 @@ function makeDb() {
         },
       ),
       create: jest.fn(async (args: { data: Omit<FakeRecipe, 'id' | 'created_at'> }) => {
-        const row: FakeRecipe = { ...args.data, id: `recipe-${recipes.length + 1}`, created_at: tick() };
+        const row: FakeRecipe = {
+          ...args.data,
+          id: `recipe-${recipes.length + 1}`,
+          created_at: tick(),
+        };
         recipes.push(row);
         return row;
       }),
@@ -153,7 +162,8 @@ function makeDb() {
         const out: Row[] = [];
         for (const s of saved) {
           const r = recipes.find((x) => x.id === s.recipe_id);
-          if (s.user_id !== args.where.user_id || !r || !matchRecipe(r, args.where.recipe)) continue;
+          if (s.user_id !== args.where.user_id || !r || !matchRecipe(r, args.where.recipe))
+            continue;
           out.push({ ...s, recipe: withCount(r) });
         }
         return out;
@@ -277,16 +287,34 @@ describe('the one allergen list and the saved-answer lookup', () => {
   it.each([
     [['Nut Allergy'], ['peanuts', 'tree_nuts']],
     [['Peanut Allergy'], ['peanuts']],
-    [['Shellfish Allergy', 'Egg Allergy'], ['eggs', 'shellfish']],
-    [['Dairy Allergy', 'Gluten-Free'], ['dairy', 'gluten']],
+    [
+      ['Shellfish Allergy', 'Egg Allergy'],
+      ['eggs', 'shellfish'],
+    ],
+    [
+      ['Dairy Allergy', 'Gluten-Free'],
+      ['dairy', 'gluten'],
+    ],
     [['No Fish'], ['fish']],
-    [['Soy', 'Sesame'], ['soy', 'sesame']],
-    [['nuts', 'dairy', 'gluten', 'shellfish', 'eggs', 'soy'], ['peanuts', 'tree_nuts', 'dairy', 'eggs', 'shellfish', 'soy', 'gluten']],
-    [['  GLUTEN free ', 'tree_nuts', 'Sesame'], ['tree_nuts', 'sesame', 'gluten']],
+    [
+      ['Soy', 'Sesame'],
+      ['soy', 'sesame'],
+    ],
+    [
+      ['nuts', 'dairy', 'gluten', 'shellfish', 'eggs', 'soy'],
+      ['peanuts', 'tree_nuts', 'dairy', 'eggs', 'shellfish', 'soy', 'gluten'],
+    ],
+    [
+      ['  GLUTEN free ', 'tree_nuts', 'Sesame'],
+      ['tree_nuts', 'sesame', 'gluten'],
+    ],
     // NUT-FREE-132: lean onboarding saves its "Nut-free" chip as the value "nut_free".
     [['nut_free'], ['peanuts', 'tree_nuts']],
     [['Nut-free'], ['peanuts', 'tree_nuts']],
-    [['gluten_free', 'nut_free', 'vegan'], ['peanuts', 'tree_nuts', 'gluten']],
+    [
+      ['gluten_free', 'nut_free', 'vegan'],
+      ['peanuts', 'tree_nuts', 'gluten'],
+    ],
   ])('maps the saved answers %j to %j (every app vocabulary, exact lookup)', (saved, codes) => {
     expect(allergensFromRestrictions(saved)).toEqual(codes);
   });
@@ -439,13 +467,17 @@ describe('a client library hides a recipe only on a declared match', () => {
     const { recipes, db, r } = build(['Peanut Allergy']);
     db.users.set('client-b', { role: 'student', deleted_at: null });
     const other: RecipeViewer = { id: 'client-b', role: 'student', coach_id: 'coach-b' };
-    const err = (await recipes.getById(r.satay.id, other).catch((e: unknown) => e)) as NotFoundException;
+    const err = (await recipes
+      .getById(r.satay.id, other)
+      .catch((e: unknown) => e)) as NotFoundException;
     expect(err.getResponse()).toMatchObject({ code: RECIPE_ERROR_NOT_FOUND });
   });
 
   it('the prep guide leaves out a recipe that declares a saved allergen', async () => {
     const { prep, client } = build(['Peanut Allergy']);
-    const titles = (await prep.getWeeklyPrepGuide(client, '2026-10-05')).recipes.map((x) => x.title);
+    const titles = (await prep.getWeeklyPrepGuide(client, '2026-10-05')).recipes.map(
+      (x) => x.title,
+    );
     expect(titles).not.toContain('Satay chicken');
     expect(titles).toEqual(expect.arrayContaining(['Plain rice bowl', 'My peanut snack']));
   });
@@ -474,7 +506,10 @@ describe('authors declare allergens on create', () => {
     const { recipes, coach, db } = build(null);
     const declared = await recipes.create(
       coach,
-      plainToInstance(CreateRecipeDto, body({ allergens: ['gluten', 'dairy'], allergensDeclared: true })),
+      plainToInstance(
+        CreateRecipeDto,
+        body({ allergens: ['gluten', 'dairy'], allergensDeclared: true }),
+      ),
     );
     expect(declared).toMatchObject({ allergens: ['dairy', 'gluten'], allergens_declared: true });
     const none = await recipes.create(
@@ -489,7 +524,9 @@ describe('authors declare allergens on create', () => {
 
   it('accepts the old body, a declared list and an explicit "contains none"', async () => {
     expect(await errorsFor({})).toEqual([]);
-    expect(await errorsFor({ allergens: ['peanuts', 'sesame'], allergensDeclared: true })).toEqual([]);
+    expect(await errorsFor({ allergens: ['peanuts', 'sesame'], allergensDeclared: true })).toEqual(
+      [],
+    );
     expect(await errorsFor({ allergens: [], allergensDeclared: true })).toEqual([]);
   });
 

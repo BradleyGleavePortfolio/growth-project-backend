@@ -73,7 +73,10 @@ const SAVED_ANSWER_ALLERGENS: ReadonlyMap<string, readonly AllergenCode[]> = new
 ]);
 
 function fold(raw: string): string {
-  return raw.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, ' ');
 }
 
 /** The allergens a saved answer maps to; empty for anything else. */
