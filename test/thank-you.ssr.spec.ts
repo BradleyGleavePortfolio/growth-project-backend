@@ -225,18 +225,23 @@ describe('ThankYouService (PR-15A A3)', () => {
   });
 });
 
-// MESSAGE-NOT-EARLY-BE: the page after paying, over the real list of the purchase.
-// A message that waits is named, with when it unlocks, and never by its words.
-describe('a message that waits in a package keeps its words off the page', () => {
-  const WORDS = 'Proud of you. Tell me how the last set felt.';
+// PACKAGE-WORDS-BE (22): the page after paying, over the real list of the purchase. A message reaches the client
+// in the chat; the page has no row for it, waiting or sent.
+describe('the page after paying has no messages', () => {
   const LABEL = 'After your first workout';
   const DAY = new Date('2026-01-22T12:00:00Z');
 
-  const page = async (statuses: string[], row: Record<string, unknown>) => {
+  const page = async (
+    statuses: string[],
+    row: Record<string, unknown> & { asset_type: string },
+  ) => {
     const drops = statuses.map((status) => ({ id: status, status, created_at: DAY, ...row }));
     const prisma = {
       clientPurchase: { findFirst: async () => PURCHASE },
-      scheduledDrop: { findMany: async () => drops },
+      scheduledDrop: {
+        findMany: async ({ where }: { where: { asset_type?: { not?: string } } }) =>
+          drops.filter((d) => d.asset_type !== where.asset_type?.not),
+      },
     } as never;
     const none = {} as never;
     const checkout = new CheckoutService(prisma, none, none, none, none, none);
@@ -245,39 +250,15 @@ describe('a message that waits in a package keeps its words off the page', () =>
     );
   };
 
-  describe.each([
-    ['immediate', DAY, 'Unlocks Jan 22, 2026'],
-    ['relative_to_purchase', DAY, 'Unlocks Jan 22, 2026'],
-    ['fixed_calendar', DAY, 'Unlocks Jan 22, 2026'],
-    ['on_completion', null, 'Unlocks when you complete the prior step.'],
-    ['on_milestone', null, 'Unlocks when you hit your next milestone.'],
-  ])('%s', (cadence_kind, fire_at, when) => {
-    describe.each([
-      ['a title and a caption', LABEL, WORDS, LABEL],
-      ['a caption alone', null, WORDS, 'Coach message'],
-      ['a title alone', WORDS, null, 'Coach message'],
-    ])('with %s', (_, display_title, display_caption, name) => {
-      const row = {
-        asset_type: 'auto_message',
-        cadence_kind,
-        fire_at,
-        display_title,
-        display_caption,
-      };
-
-      it('waiting: the page says what it is and when it unlocks, not the words', async () => {
-        const html = await page(['pending', 'due', 'dispatching'], row);
-        expect(html).not.toContain(WORDS);
-        expect(html.split(`<p class="row-title">${name}</p>`)).toHaveLength(4);
-        expect(html.split(`<p class="row-caption">${when}</p>`)).toHaveLength(4);
-      });
-
-      it('sent: the words are there', async () => {
-        const html = await page(['fired', 'delivered'], { ...row, fired_at: DAY });
-        expect(html.split(WORDS)).toHaveLength(3);
-      });
-    });
-  });
+  it.each(['pending', 'due', 'dispatching', 'fired', 'delivered'])(
+    '22: a message that is %s is not on it',
+    async (status) => {
+      const words = { display_title: LABEL, display_caption: 'Hey {first_name}' };
+      const html = await page([status], { asset_type: 'auto_message', ...words });
+      expect(html).not.toContain('<p class="row-title">');
+      expect(html).not.toMatch(/first_name|After your first workout/);
+    },
+  );
 
   it.each(['workout_program', 'workout_plan', 'meal_plan', 'pdf', 'video'])(
     'a waiting %s keeps its title and its caption',
