@@ -76,7 +76,7 @@ export function dayPlanRows(
     }
     return { ...e, superset_group_id: g };
   });
-  const plan = {
+  const planRow = {
     id: planId,
     coach_id: by.tenantId,
     name: source.name ?? `Week ${week + 1}, Day ${day + 1}`,
@@ -96,12 +96,12 @@ export function dayPlanRows(
     workout_plan_id: planId,
     revision_index: 0,
     exercises_json: JSON.parse(JSON.stringify(rows)) as Prisma.InputJsonValue,
-    plan_meta_json: planMetaJson(plan),
+    plan_meta_json: planMetaJson(planRow),
     author_id: by.id,
     author_kind: by.authorKind,
     cause: source.sourcePlanId ? 'clone' : 'initial',
   };
-  return { plan, exercises: rows.map((r) => ({ ...r, workout_plan_id: planId })), revision };
+  return { planRow, exercises: rows.map((r) => ({ ...r, workout_plan_id: planId })), revision };
 }
 
 /** What the program's history keeps of a copy, so that it can be taken back. */
@@ -116,7 +116,12 @@ function refuse(code: string, message: string): never {
   throw new ConflictException({ code, message });
 }
 
-type Program = { id: string; coach_id: string };
+export interface EditedProgram {
+  id: string;
+  coach_id: string;
+  weeks: number;
+  version: number;
+}
 /** The name a day gets from its place; a copy of it is called after its own. */
 const NAMED_BY_PLACE = /^Week \d+, Day \d+$/;
 
@@ -124,7 +129,7 @@ const NAMED_BY_PLACE = /^Week \d+, Day \d+$/;
 export async function writeWeekCopy(
   tx: Prisma.TransactionClient,
   by: DayWriter,
-  program: Program,
+  program: EditedProgram,
   from: number,
   into: number[],
   ifFilled: 'replace' | 'keep',
@@ -169,17 +174,17 @@ export async function writeWeekCopy(
     });
   }
   await tx.workoutPlan.createMany({
-    data: made.map((m) => ({ ...m.plan, created_at: at, updated_at: at })),
+    data: made.map((m) => ({ ...m.planRow, created_at: at, updated_at: at })),
   });
   await tx.workoutPlanExercise.createMany({ data: made.flatMap((m) => m.exercises) });
   await tx.workoutPlanRevision.createMany({ data: made.map((m) => m.revision) });
-  return { copy: { from, into, made: made.map((m) => m.plan.id), replaced }, kept: keep.size };
+  return { copy: { from, into, made: made.map((m) => m.planRow.id), replaced }, kept: keep.size };
 }
 
 /** Takes back the copy that made `version`, or refuses when anything of the program has changed since. */
 export async function undoWeekCopy(
   tx: Prisma.TransactionClient,
-  program: Program & { version: number },
+  program: EditedProgram,
   version: number,
 ): Promise<void> {
   const newest = await tx.workoutProgramRevision.findFirst({
