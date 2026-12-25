@@ -1,0 +1,10 @@
+test/rls/lo-attack-rls.spec.ts
+test/rls/lo-m01-no-lock-rls.spec.ts
+test/rls/lo-m02-second-overwrites-day-rls.spec.ts
+test/rls/lo-m03-tick-stays-rls.spec.ts
+test/rls/lo-m04-tick-always-back-rls.spec.ts
+test/rls/lo-m05-any-coach-rls.spec.ts
+test/rls/lo-m06-moved-lost-rls.spec.ts
+test/rls/lo-m07-block-unseen-rls.spec.ts
+test/rls/lo-m08-card-without-piece-rls.spec.ts
+test/rls/lo-m09-old-day-keeps-rls.spec.ts
