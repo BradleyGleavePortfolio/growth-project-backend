@@ -1,0 +1,8 @@
+test/roman/roman-app-map.spec.ts
+test/roman/eval/roman-golden.eval.spec.ts
+test/roman/eval/eval-roman-live.spec.ts
+test/roman/r11-seams.spec.ts
+test/roman/roman.prompts.spec.ts
+test/roman/roman-guardrails.spec.ts
+test/roman/roman-launch-hardening.spec.ts
+test/crisis-router-gym-talk-125.spec.ts
