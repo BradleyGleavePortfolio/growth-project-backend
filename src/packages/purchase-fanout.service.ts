@@ -386,6 +386,7 @@ export class PurchaseFanoutService {
         // second CoachMessage. See P1-1/P1-2 in PR9_AUDIT.md.
         clientPurchaseId: purchase.id,
         contentId: drop.content_id,
+        pieceId: drop.content_id,
         tx: tx as Prisma.TransactionClient,
       };
       // S-MWB Programs (B-640-4 / C-640-6): a whole program is never copied
@@ -424,6 +425,8 @@ export class PurchaseFanoutService {
         },
       });
 
+      // PACKAGE-WORDS-BE: a message rings by the chat, and only by it.
+      if (drop.asset_type === 'auto_message') continue;
       localAlerts.push({
         scheduledDropId: drop.id,
         clientId: purchaseRow.client_user_id,
