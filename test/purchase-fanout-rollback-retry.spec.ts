@@ -110,6 +110,7 @@ function makeTx(contents: any[], purchase: any) {
             materialised_ref: null,
             fired_at: null,
             failure_reason: null,
+            created_at: new Date(),
             ...row,
           });
           created += 1;
