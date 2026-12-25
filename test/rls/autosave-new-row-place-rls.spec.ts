@@ -12,6 +12,7 @@ import { WorkoutBuilderAutosaveService } from '../../src/workout-builder/workout
 import { WorkoutType } from '../../src/workout-builder/workout-builder.dto';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
+import { BENCH, NEW, PLANK, SQUAT, THREE } from '../utils/phone-save-ops';
 import { line, phoneOps, type Line } from '../utils/phone-save-ops';
 import { stub } from '../utils/trial-fakes';
 
@@ -19,14 +20,6 @@ const DB_URL = liveTestDatabaseUrl();
 if (!DB_URL && process.env.CI === 'true') {
   throw new Error('autosave-new-row-place: CI=true but no TEST_DATABASE_URL; refusing to skip.');
 }
-const SQUAT = line('back-squat', {
-  ...{ weight_lbs: 185, rest_seconds: 120, notes: 'Slow on the way down.' },
-  alternative_external_ids: ['leg-press', 'goblet-squat'],
-});
-const BENCH = line('bench-press', { weight_lbs: 135, alternative_external_ids: ['push-up'] });
-const PLANK = line('plank', { reps_or_duration_seconds: 45, unit: 'seconds' });
-const THREE = ['row', 'press', 'curl'].map((name) => line(name, { superset_group_id: 'A' }));
-const NEW = line('front-squat', { sets: 4 });
 
 (DB_URL ? describe : describe.skip)('SWAP-ONE-UNDO, live: a swap is one save and one Undo', () => {
   /** One server process: the runner gives each address one connection. */

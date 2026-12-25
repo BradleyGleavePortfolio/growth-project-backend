@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import { ConflictException } from '@nestjs/common';
 import { computeLockToken } from '../src/workout-builder/lock-token.helper';
 import { WorkoutBuilderAutosaveService } from '../src/workout-builder/workout-builder-autosave.service';
+import { BENCH, NEW, PLANK, SQUAT, THREE } from './utils/phone-save-ops';
 import { line, phoneOps, type Line } from './utils/phone-save-ops';
 import { stub } from './utils/trial-fakes';
 
@@ -79,14 +80,6 @@ function workout(...rows: Array<Line & { order?: number }>) {
   };
 }
 
-const SQUAT = line('back-squat', {
-  ...{ weight_lbs: 185, rest_seconds: 120, notes: 'Slow on the way down.' },
-  alternative_external_ids: ['leg-press', 'goblet-squat'],
-});
-const BENCH = line('bench-press', { weight_lbs: 135, alternative_external_ids: ['push-up'] });
-const PLANK = line('plank', { reps_or_duration_seconds: 45, unit: 'seconds' });
-const THREE = ['row', 'press', 'curl'].map((name) => line(name, { superset_group_id: 'A' }));
-const NEW = line('front-squat', { sets: 4 });
 const add = (name: string, order: number) => ({
   op: 'upsert_exercise',
   payload: { exercise_external_id: name, order, sets: 3, reps_or_duration_seconds: 5 },
@@ -120,37 +113,19 @@ describe('SWAP-ONE-UNDO: a new exercise is stored where the coach put it', () =>
     },
   );
 
-  const [N, M, O] = ['new-1', 'new-2', 'new-3'].map((name) => line(name));
-  it.each<[string, Line[], (r: Line[]) => Line[]]>([
-    [
-      '2. two new ones at places 2 and 4 of five',
-      [SQUAT, BENCH, PLANK],
-      ([a, b, c]) => [a, N, b, M, c],
-    ],
-    ['2. three new ones at the end, in the order they came', [SQUAT], ([a]) => [a, N, M, O]],
-    [
-      '3. a new one at place 1, every other row one further',
-      [SQUAT, BENCH, PLANK],
-      (r) => [N, ...r],
-    ],
-    [
-      '4. one taken out at the end, a new one at place 2',
-      [SQUAT, BENCH, PLANK],
-      ([a, b]) => [a, N, b],
-    ],
-    [
-      '4. the first one taken out, a new one before the last',
-      [SQUAT, BENCH, PLANK],
-      ([, b, c]) => [b, N, c],
-    ],
-  ])('%s: the list is stored as the coach sees it', async (_name, list, change) => {
-    const w = workout(...list);
+  it.each([
+    ['2. two new ones at places 2 and 4 of five', 'a b c', 'a X b Y c'],
+    ['2. three new ones at the end, in the order they came', 'a', 'a X Y Z'],
+    ['3. a new one at place 1, every other row one further', 'a b c', 'X a b c'],
+    ['4. one taken out at the end, a new one at place 2', 'a b c', 'a X b'],
+    ['4. the first one taken out, a new one before the last', 'a b c', 'b X c'],
+  ])('%s: the list is stored as the coach sees it', async (_name, had, wanted) => {
+    const w = workout(...had.split(' ').map((name) => line(name)));
     const [rows, before] = [w.rows(), w.stored()];
-    const after = change(rows);
-    await w.save(phoneOps(rows, after));
-    expect(w.stored().map((r) => [r.order, r.exercise_external_id])).toEqual(
-      after.map((r, i) => [i + 1, r.exercise_external_id]),
-    );
+    const is = (name: string) => rows.find((r) => r.exercise_external_id === name) ?? line(name);
+    await w.save(phoneOps(rows, wanted.split(' ').map(is)));
+    expect(w.names().join(' ')).toBe(wanted);
+    expect(w.stored().map((r) => r.order)).toEqual(w.rows().map((_, i) => i + 1));
     await w.undo(0);
     expect(w.stored()).toEqual(before);
   });
@@ -165,19 +140,12 @@ describe('SWAP-ONE-UNDO: a new exercise is stored where the coach put it', () =>
     expect(made.alternative_external_ids).toBeUndefined();
   });
 
-  it.each([
-    ['first', 0],
-    ['middle', 1],
-    ['last', 2],
-  ])(
-    '6. stored numbers with gaps (2, 5, 9), a swap of the %s one: it stands there',
-    async (_name, at) => {
-      const w = workout({ ...SQUAT, order: 2 }, { ...BENCH, order: 5 }, { ...PLANK, order: 9 });
-      const after = w.rows().map((r, i): Line => (i === at ? NEW : r));
-      await w.save(phoneOps(w.rows(), after));
-      expect(w.names()).toEqual(after.map((r) => r.exercise_external_id));
-    },
-  );
+  it.each([0, 1, 2])('6. stored numbers with gaps (2, 5, 9), row %i swapped', async (at) => {
+    const w = workout({ ...SQUAT, order: 2 }, { ...BENCH, order: 5 }, { ...PLANK, order: 9 });
+    const after = w.rows().map((r, i): Line => (i === at ? NEW : r));
+    await w.save(phoneOps(w.rows(), after));
+    expect(w.names()).toEqual(after.map((r) => r.exercise_external_id));
+  });
 
   it('7. new rows that all say place 1 stand behind the one that was there, in the order they came', async () => {
     const w = workout(SQUAT);
@@ -217,11 +185,8 @@ describe('SWAP-ONE-UNDO: a new exercise is stored where the coach put it', () =>
   it('9. a place past the end is the last one, and the numbers have no gap', async () => {
     const w = workout(SQUAT, BENCH);
     await w.save([add('far', 99)]);
-    expect(w.stored().map((r) => [r.order, r.exercise_external_id])).toEqual([
-      [1, 'back-squat'],
-      [2, 'bench-press'],
-      [3, 'far'],
-    ]);
+    expect(w.names()).toEqual(['back-squat', 'bench-press', 'far']);
+    expect(w.stored().map((r) => r.order)).toEqual([1, 2, 3]);
   });
 
   it('10. a save with an old lock token is the 409 of today, and nothing is written', async () => {

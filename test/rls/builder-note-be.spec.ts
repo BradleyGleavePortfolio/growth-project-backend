@@ -193,29 +193,23 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
     const saver = new WorkoutBuilderAutosaveService(second, twin, stub(quiet), ofSecond);
     afterAll(() => second.$disconnect());
 
-    /** The real autosave of a new note, a new name and one more exercise, held before it writes its version. */
+    /** The real autosave of a new note, a new name and one more exercise; `run` starts before it writes its version. */
     const during = async (id: string, run: () => Promise<unknown>) => {
       type Write = (...a: unknown[]) => Promise<unknown>;
       const hold = stub<{ writeRevision: Write }>(saver);
       const real = hold.writeRevision.bind(saver);
-      let [reached, open] = [() => {}, () => {}];
-      const there = new Promise<void>((done) => (reached = done));
-      const gate = new Promise<void>((done) => (open = done));
+      let giving: Promise<unknown> = Promise.resolve();
       jest.spyOn(hold, 'writeRevision').mockImplementationOnce(async (...a) => {
-        reached();
-        await gate;
+        giving = run();
+        await new Promise((done) => setTimeout(done, 700));
         return real(...a);
       });
       const { index, token } = await head(id);
       const batch = { base_revision_index: index, lock_token: token, cause: 'autosave' };
       const meta = { name: 'New name', day_note: 'New note.' };
       const ops = [{ op: 'plan_meta', meta }, add(9, 'seed:back-001')];
-      const saving = saver.applyAutosave(id, { userId: K }, { ...batch, ops });
-      await there;
-      const giving = run();
-      await new Promise((done) => setTimeout(done, 700));
-      open();
-      await Promise.all([saving, giving]);
+      await saver.applyAutosave(id, { userId: K }, { ...batch, ops });
+      await giving;
     };
     /** The first day of a client: its note, and what is frozen of the workout. */
     const dayOf = async (client_id: string) => {

@@ -46,3 +46,15 @@ export function phoneOps(before: Line[], after: Line[]) {
     ...(moved ? [{ op: 'reorder', row_ids: ids }] : []),
   ];
 }
+
+export const SQUAT = line('back-squat', {
+  ...{ weight_lbs: 185, rest_seconds: 120, notes: 'Slow on the way down.' },
+  alternative_external_ids: ['leg-press', 'goblet-squat'],
+});
+export const BENCH = line('bench-press', {
+  weight_lbs: 135,
+  alternative_external_ids: ['push-up'],
+});
+export const PLANK = line('plank', { reps_or_duration_seconds: 45, unit: 'seconds' });
+export const THREE = ['row', 'press', 'curl'].map((n) => line(n, { superset_group_id: 'A' }));
+export const NEW = line('front-squat', { sets: 4 });
