@@ -128,16 +128,18 @@ describe('every exercise of the day', () => {
     expect(today?.exercises.slice(8).map((e) => e.name)).toEqual(['Move 9', 'Exercise', 'Move 11']);
   });
 
-  it('a workout the client left out is neither the workout of today nor the next one', async () => {
-    const left = { skipped_at: NOW };
+  it('a workout the client left out or has done is neither the workout of today nor the next one', async () => {
+    const [left, done] = [{ skipped_at: NOW }, { completed_at: NOW }];
     const rows = [
+      workout('Today, done', TODAY, moves(3), 'frozen', done),
       workout('Today, left out', TODAY, moves(3), 'frozen', left),
+      workout('Next, done', NEXT, moves(3), 'frozen', done),
       workout('Next, left out', NEXT, moves(3), 'frozen', left),
       workout('Friday', LATER, moves(3), 'frozen'),
     ];
     const { context, today, next } = await roman(rows);
     expect([today, next?.name]).toEqual([null, 'Friday']);
-    expect(context.plan?.adherence_14d).toEqual({ completed: 0, scheduled: 1 });
+    expect(context.plan?.adherence_14d).toEqual({ completed: 1, scheduled: 2 });
     const open = workout('Tonight', '2026-10-01T01:00:00Z', moves(3), 'frozen');
     expect((await roman([...rows, open])).today?.name).toBe('Tonight');
   });
