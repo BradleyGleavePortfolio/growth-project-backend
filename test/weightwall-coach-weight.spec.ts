@@ -331,7 +331,7 @@ async function routes(o: WorldOpts) {
     samples: new WearableSamplesController(samples, ingestion, db),
     insights: new WearableInsightsController(insights, stub<AiApprovalService>({}), db),
     insightsSvc: insights,
-    macros: new CoachMacrosController(new MacrosService(db, consent)),
+    macros: new CoachMacrosController(new MacrosService(withTx(stub({ ...prisma })), consent)),
     ai,
     sent: () => [gateway.invoke.mock.calls, anthropic.completeStructured.mock.calls, t.aIDraft],
   };
