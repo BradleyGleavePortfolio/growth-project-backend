@@ -1,0 +1,174 @@
+[
+ {
+  "file": "src/messaging/chat-photos.ts",
+  "from": "const row = { kind: 'image_object', reason: 'upload_expiry', next_attempt_at };",
+  "to": "const row = { kind: 'image_upload', reason: 'upload_expiry', next_attempt_at };",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/chat-photos.ts",
+  "from": "            where: { kind: 'image_object', target: { in: copies } },",
+  "to": "            where: { target: { in: [...copies, ...photos.map((p) => p.key)] } },",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/chat-photos.ts",
+  "from": "new Date(Date.now() + 3_600_000)",
+  "to": "new Date(Date.now() + 10_000)",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/chat-photos.ts",
+  "from": "        data: copies.map((target) => ({ ...row, target })),\n",
+  "to": "        data: copies.map((target) => ({ ...row, target })),\n        skipDuplicates: true,\n",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/chat-photos.ts",
+  "from": "          const row = (made.row = await create(tx, { body, card }));\n          if (!claimed) throw refused('key_used');\n",
+  "to": "          if (!claimed) throw refused('key_used');\n          const row = (made.row = await create(tx, { body, card }));\n",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/chat-photos.ts",
+  "from": "    const claimed = await this.claim(copies);",
+  "to": "    const claimed = copies.length < 2 || (await this.claim(copies));",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/message-actions.service.ts",
+  "from": "const photos = chatPhotoErasures(row.card, row.sender_id);",
+  "to": "const photos = chatPhotoErasures(row.card, row.sender_id).filter((t) => t.target.endsWith('.sent.jpg'));",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/message-actions.service.ts",
+  "from": "work = await recordVoiceErasures(tx, photos, 'author_delete', deletedAt)",
+  "to": "work = await recordVoiceErasures(this.prisma, photos, 'author_delete', deletedAt)",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/message-actions.service.ts",
+  "from": "  private serialize({ card: _card, ...row }: LoadedMessage) {",
+  "to": "  private serialize(row: LoadedMessage) {",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/message-actions.service.ts",
+  "from": "await this.messaging.photos.erase(work);",
+  "to": "void this.messaging.photos.erase(work);",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/community/images/community-image-store.ts",
+  "from": "if (!res.ok) return { result: 'unavailable', size };",
+  "to": "if (res.status === 503) return { result: 'unavailable', size };",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/messaging.service.ts",
+  "from": "          ...(payload.reply_to_id ? { reply_to_id: payload.reply_to_id } : {}),\n          ...more,",
+  "to": "          ...(payload.reply_to_id && !payload.photos ? { reply_to_id: payload.reply_to_id } : {}),\n          ...more,",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/messaging.service.ts",
+  "from": "    void this.supabase.pingChat({ coachId, clientId }, 'new-message');",
+  "to": "    if (!photos) void this.supabase.pingChat({ coachId, clientId }, 'new-message');",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/messaging.service.ts",
+  "from": "    if (this.safety) {\n      const blocked = await this.safety.isEitherSideBlocked(coachId, clientId);",
+  "to": "    if (this.safety && !normalized.photos) {\n      const blocked = await this.safety.isEitherSideBlocked(coachId, clientId);",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/messaging.service.ts",
+  "from": "payload.photos, data.body ?? null, create)",
+  "to": "payload.photos, data.body ?? '', create)",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/messaging.service.ts",
+  "from": "    if (share || photos) await this.assertClientOfCoach(coachId, clientId);\n    if (photos) assertPhotoSend(normalized);",
+  "to": "    if (photos) assertPhotoSend(normalized);\n    if (share || photos) await this.assertClientOfCoach(coachId, clientId);",
+  "spec": [
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ]
+ },
+ {
+  "file": "src/messaging/messaging.service.ts",
+  "from": "        const winner = await findReplay();\n        if (winner) return { row: winner, replayed: true };\n",
+  "to": "        let winner = await findReplay();\n        const code = (err as { response?: { code?: string } }).response?.code;\n        if (!winner && code === 'messaging.photo.key_used') {\n          // The photo may be held by the first try of this message, still on its way: wait for its row.\n          const undo = async (tx: Prisma.TransactionClient) => {\n            await create(tx);\n            throw err;\n          };\n          await this.prisma.$transaction(undo, { timeout: 15_000 }).catch(() => undefined);\n          winner = await findReplay();\n        }\n        if (winner) return { row: winner, replayed: true };\n",
+  "spec": [
+   "test/rls/lo2-attack-rls.spec.ts",
+   "test/rls/chat-photo-messages-rls.spec.ts",
+   "test/rls/chat-photos-race-rls.spec.ts",
+   "test/rls/chat-photos-rls.spec.ts"
+  ],
+  "loud": true
+ }
+]
