@@ -1,0 +1,11 @@
+test/ls1424-attack.spec.ts
+test/coach-calendar.spec.ts
+test/ls1424-m1-lapsed-too.spec.ts
+test/ls1424-m2-42-days-without-the-hour.spec.ts
+test/ls1424-m3-days-off-of-any-coach.spec.ts
+test/ls1424-m4-one-rule-replaces-the-other.spec.ts
+test/ls1424-m5-days-read-from-the-utc-days-only.spec.ts
+test/ls1424-m6-without-the-last-day.spec.ts
+test/ls1424-m7-takes-a-session-that-starts-at-to.spec.ts
+test/ls1424-m8-take-without-one-more.spec.ts
+test/ls1424-m9-an-owner-too.spec.ts
