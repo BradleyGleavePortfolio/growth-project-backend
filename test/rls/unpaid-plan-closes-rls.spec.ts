@@ -56,6 +56,9 @@ const on = (day: number) => new Date(T0 + day * DAY + 600_000);
 const PLAN = 'Strength Coaching';
 const FREE = 'Getting started';
 
+/** Sam's own account can take payments; one that cannot makes a renewal wait and starts no ten days. */
+const ACCOUNT = { charges_enabled: true, payouts_enabled: true, details_submitted: true };
+
 /** What Riley's app is answered with the plan open: on day 9, after the payment, and for ever without this job. */
 const OPEN = {
   workouts: { 'done Base one': 1, 'Base day': 8, 'Arm day': 1, 'First step': 9 },
@@ -96,6 +99,7 @@ const CLOSED = {
     }),
     retrieveInvoice: async (id) => ({ id, status: 'open' }),
     listOpenInvoices: async () => [],
+    retrieveAccount: async (id) => ({ id, ...ACCOUNT }),
     cancelSubscription: async (id) => ({ id, status: 'canceled' }),
   };
   const payments = new Proxy(pay, {
@@ -230,6 +234,8 @@ const CLOSED = {
     const sam = await person('coach', 'Sam');
     const profile = { user_id: sam, invite_code: `up-${sam}`, timezone: 'America/Los_Angeles' };
     await prisma.coachProfile.create({ data: profile });
+    const account = { coach_user_id: sam, stripe_account_id: `acct_${sam}` };
+    await prisma.connectAccount.create({ data: { ...account, ...ACCOUNT } });
     const riley = await person('student', 'Riley', sam);
     const born = { user_id: riley, date_of_birth: new Date('1990-01-01') };
     await prisma.userProfile.create({ data: born });
@@ -340,6 +346,7 @@ const CLOSED = {
   const unpaid = async (w: World, day: number) => {
     jest.setSystemTime(on(0));
     await fail(w.sub);
+    expect((await home(w)).state).toBe('past_due');
     await until(day);
   };
 
@@ -370,7 +377,7 @@ const CLOSED = {
       if ('closed_unpaid' in got) expect(got).toEqual({ drops: [], closed_unpaid: true });
       return 'closed_unpaid' in got ? 'closed_unpaid' : got.drops.length;
     };
-    const demo = await read(w.riley, `/exercise-catalog/${w.exercise}`);
+    const demo = await call(w.riley, 'GET', `/exercise-catalog/${w.exercise}`);
     const chat = JSON.stringify(await read(w.riley, '/messages'));
     return {
       ...{ workouts, one, files },
@@ -378,7 +385,7 @@ const CLOSED = {
         meal_today: await meal('/me/meal-plan/today'),
         meal_old_shape: await meal('/meal-plans'),
       },
-      exercise_video: demo.playbackUrl ? 'plays' : 'none',
+      exercise_video: demo.status !== 200 ? 'locked' : demo.json.playbackUrl ? 'plays' : 'none',
       content: { plan: await content(w.plan), ...(w.free && { free: await content(w.free) }) },
       chat: OPEN.chat.filter((line) => chat.includes(line)),
     };
@@ -649,13 +656,31 @@ const CLOSED = {
       expect(await sees(w)).toEqual(OPEN);
     });
 
+    it('pin: a renewal that waits because Sam cannot take payments', async () => {
+      const w = await world();
+      await prisma.connectAccount.delete({ where: { coach_user_id: w.sam } });
+      jest.setSystemTime(on(0));
+      await fail(w.sub);
+      await until(12);
+      expect((await home(w)).state).toBe('none');
+      expect(await sees(w)).toEqual(OPEN);
+      await ends(w.sub);
+      expect(await sees(w)).toEqual(OPEN);
+    });
+
     it('pin: a wholly locked client, page by page, and the switch off', async () => {
       const locked = await world({ free: false });
-      await unpaid(locked, 9);
-      const day9 = await sees(locked);
-      await until(10);
-      expect((await home(locked)).state).toBe('locked');
-      expect(await sees(locked)).toEqual(day9);
+      await unpaid(locked, 11);
+      const { state, lock_waived } = await home(locked);
+      expect([state, lock_waived]).toEqual(['locked', false]);
+      expect(await sees(locked)).toEqual({
+        ...OPEN,
+        workouts: { 'done Base one': 1, 'Base day': 8, 'Arm day': 1 },
+        one: { arm: 200, base: 200, done: 200 },
+        files: { 'Meal guide': 403, 'Squat video': 403 },
+        exercise_video: 'locked',
+        content: { plan: 5 },
+      });
       const w = await world();
       await unpaid(w, 10);
       expect(await switchedOff(() => sees(w))).toEqual(OPEN);
@@ -683,10 +708,7 @@ const CLOSED = {
         starts_on: on(11).toISOString().slice(0, 10),
       }),
     ];
-    expect([workout, meal].map((r) => JSON.stringify(r).includes('already_assigned'))).toEqual([
-      false,
-      false,
-    ]);
+    expect([workout.summary.assigned, meal.summary.assigned]).toEqual([1, 1]);
     const seen = await sees(w);
     expect(seen.workouts).toEqual({ ...CLOSED.workouts, 'Arm day': 1 });
     expect([seen.meal_today, seen.meal_old_shape]).toEqual(['Lean days', 'Lean days']);

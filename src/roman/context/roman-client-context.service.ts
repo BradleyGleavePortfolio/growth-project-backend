@@ -86,12 +86,19 @@ import { onRomanContextInvalidate } from './roman-context-invalidation';
 import { resolveRomanCoachScope } from './roman-coach-scope';
 import { notInBlockWith } from '../../messaging/block-pair';
 import { sorenessForModel } from '../../check-ins/soreness';
+import { isDunningV2Enabled } from '../../checkout/dunning-v2/dunning-v2.feature';
+import {
+  closedPieces,
+  NOTHING_CLOSED,
+  notClosed,
+  openWorkoutsWhere,
+} from '../../checkout/dunning-v2/unpaid-plan-pieces';
 import { unitOf, type PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
 
 export const ROMAN_CONTEXT_MEMO_TTL_MS = 15_000;
 /** C-651-4: hard bound on memoised bundles held in process memory. */
 export const ROMAN_CONTEXT_MEMO_MAX_ENTRIES = 500;
-export const ROMAN_CONTEXT_MAX_QUERIES = 17;
+export const ROMAN_CONTEXT_MAX_QUERIES = 18;
 
 /** Recency windows / caps (ruling #6 scope, kept inside the token budget). */
 export const ROMAN_CTX_LIMITS = {
@@ -536,6 +543,10 @@ export class RomanClientContextService {
       plan_added_days: added,
     } = ROMAN_CTX_LIMITS;
     const truncated: string[] = [];
+    // UNPAID-PLAN-CLOSES-BE: no open workout and no meal plan of a plan closed for want of payment.
+    const asked = ownHistory && isDunningV2Enabled();
+    if (asked) queries++;
+    const closed = asked ? await closedPieces(this.prisma, userId, now) : NOTHING_CLOSED;
 
     const [
       macroTarget,
@@ -588,6 +599,7 @@ export class RomanClientContextService {
             where: {
               client_id: userId,
               scheduled_for: dayMore(localDayStart(d14, tz), localDayStart(addDays(today, 1), tz)),
+              ...openWorkoutsWhere(closed),
             },
             orderBy: [{ scheduled_for: 'desc' }, { id: 'desc' }],
             take: maxPast + 1 + added,
@@ -611,6 +623,7 @@ export class RomanClientContextService {
                 localDayStart(today, tz),
                 localDayStart(addDays(plus14, 1), tz),
               ),
+              ...openWorkoutsWhere(closed),
             },
             orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
             take: maxComing + 1 + added,
@@ -720,6 +733,7 @@ export class RomanClientContextService {
           this.prisma.dailyMealPlanAssignment.findFirst({
             where: {
               client_id: userId,
+              ...notClosed(closed.ids),
               starts_on: { lte: dateOnly(today) },
               OR: [{ ends_on: null }, { ends_on: { gte: dateOnly(today) } }],
               daily_meal_plan: user.coach_id

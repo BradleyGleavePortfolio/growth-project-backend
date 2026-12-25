@@ -9,6 +9,12 @@ import type { PrismaService } from '../../prisma.service';
 
 /** Stripe's reason on a payment reversed by a dispute: that cycle is paused, not ended. */
 export const DUNNING_V2_REVERSAL_REASON = 'charge_disputed';
+/** The reason on a payment that was refunded in full: that cycle is paused too. */
+export const FULL_REFUND_PAUSE_REASON = 'charge_refunded';
+export const BILLING_PAUSE_REASONS = [DUNNING_V2_REVERSAL_REASON, FULL_REFUND_PAUSE_REASON];
+export function isBillingPauseReason(reason: string | null | undefined): boolean {
+  return reason != null && BILLING_PAUSE_REASONS.includes(reason);
+}
 
 export function dunningCycleKey(enteredAt: Date): string {
   return String(enteredAt.getTime());

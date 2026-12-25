@@ -26,6 +26,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { MuxService } from '../video/mux.service';
 import { visibleAssignmentExercises } from '../workout-builder/assignment-exercises';
@@ -138,6 +139,8 @@ export class ExerciseCatalogService {
       (ref): ref is string => typeof ref === 'string' && ref.length > 0,
     );
     try {
+      // UNPAID-PLAN-CLOSES-BE: a day that is closed to the client shows no exercise.
+      const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, caller.userId));
       // Legacy assignment (no snapshot): its live plan rows are what it shows.
       const legacy = await this.prisma.clientWorkoutAssignment.findFirst({
         where: {
@@ -148,6 +151,7 @@ export class ExerciseCatalogService {
               some: { archived_at: null, exercise_external_id: { in: refs } },
             },
           },
+          ...notClosed,
         },
         select: { id: true, snapshot: { select: { id: true } } },
       });
@@ -155,7 +159,7 @@ export class ExerciseCatalogService {
       if (legacy && !legacy.snapshot) return true;
       // Frozen assignments: only the snapshot's rows count.
       const frozen = await this.prisma.clientWorkoutAssignment.findMany({
-        where: { client_id: caller.userId, snapshot: { isNot: null } },
+        where: { client_id: caller.userId, snapshot: { isNot: null }, ...notClosed },
         select: { snapshot: { select: { exercises_json: true } } },
       });
       return frozen.some((a) =>
