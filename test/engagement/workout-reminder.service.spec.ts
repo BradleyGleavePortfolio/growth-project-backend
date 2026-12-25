@@ -78,6 +78,7 @@ function harness(prefs: Record<string, unknown> | null = null) {
       notification: notifRows,
       notificationPreferences: prefRows,
       dunningState: dunning,
+      clientPurchase: purchases,
     },
     users,
   );
@@ -190,6 +191,7 @@ describe('WorkoutReminderService', () => {
             workoutReminderDelivery: h.deliveries,
             // Read by the FEATURE_DUNNING_V2 lockout check.
             dunningState: h.dunning,
+            clientPurchase: h.purchases,
           },
           h.users,
         ).db,
@@ -373,8 +375,9 @@ describe('WorkoutReminderService — dunning lockout and erasure (B-JOURNEY fix 
     expect(s.locked_out).toBe(1);
     expect(h.pushToUser).not.toHaveBeenCalled();
     expect(h.deliveries.rows).toHaveLength(0);
-    // card updated: entitlement back on -> the same day's reminder goes out
+    // card updated: the payment ends the cycle -> the same day's reminder goes out
     h.purchases.rows[0].entitlement_active = true;
+    Object.assign(h.dunning.rows[0], { status: 'resolved', locked_out_at: null });
     const s2 = await h.svc.runOnce(new Date('2026-10-05T14:05:00Z'));
     expect(s2.sent).toBe(1);
   });

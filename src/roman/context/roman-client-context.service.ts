@@ -543,7 +543,8 @@ export class RomanClientContextService {
       plan_added_days: added,
     } = ROMAN_CTX_LIMITS;
     const truncated: string[] = [];
-    // UNPAID-PLAN-CLOSES-BE: no open workout and no meal plan of a plan closed for want of payment.
+    // UNPAID-PLAN-CLOSES-BE: no open workout and no meal plan of a plan closed for want of payment (one query while no
+    // payment is missing).
     const asked = ownHistory && isDunningV2Enabled();
     if (asked) queries++;
     const closed = asked ? await closedPieces(this.prisma, userId, now) : NOTHING_CLOSED;

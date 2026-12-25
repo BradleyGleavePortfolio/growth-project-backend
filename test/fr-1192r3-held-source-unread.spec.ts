@@ -233,7 +233,8 @@ async function workoutRig() {
     clientWorkoutAssignment: assignments,
     workoutSession: sessions,
     workoutReminderDelivery: deliveries,
-    dunningState: { findFirst: lockRead },
+    dunningState: { findFirst: lockRead, findMany: jest.fn(async () => []) },
+    clientPurchase: { findMany: jest.fn(async () => []) }, // no other live package
     notification: new FakeTable(),
   };
   db.$queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
