@@ -355,15 +355,17 @@ describe('only a save that wrote tells, and the save never waits for the notice 
     const again = { ...sent, exercises: [{ from: 5, sets: 4 }, { from: 6 }] };
     await g.save('w2', again, 'second');
     expect((await g.phone()).length).toBe(1);
-    for (const [minute, change, rows, pushes] of [
-      [40, 'second', 3, 2],
-      [60, 'second', 3, 2],
-      [80, 'first', 3, 2], // no day has this change as its latest one any more
+    for (const [minute, change, reads] of [
+      [40, 'second', 2], // the days, and the open ones for the notice
+      [60, 'second', 1],
+      [80, 'first', 1], // no day has this change as its latest one any more
     ] as const) {
       g.at(minute);
+      const read = g.db.clientWorkoutAssignment.findMany.mockClear();
       const out = await g.undo(change, ids, `undo ${change}`);
       expect(out).toEqual(change === 'second' ? both : { back: [], stayed: ids });
-      expect([minute, g.links().length, (await g.phone()).length]).toEqual([minute, rows, pushes]);
+      expect([minute, read.mock.calls.length]).toEqual([minute, reads]);
+      expect([minute, g.links().length, (await g.phone()).length]).toEqual([minute, 3, 2]);
     }
   });
 

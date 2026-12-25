@@ -969,6 +969,7 @@ function put(day: any, { exercises, note }: any) {
       const twin = await single(A, DAY);
       const { change_id } = await edit(A, id, { 1: { sets: 4 } }, { note: 'Easy', also: [twin] });
       expect((await undo(A, change_id, [id, twin])).back).toEqual([id, twin]);
+      expect((await edit(A, id, { 10: { sets: 9 } })).changed).toEqual([id]); // and saved again
       for (const [day, number, sets, note, told] of [
         [id, 6, 4, 'Easy', { note_by: K, rows: [{ order: 6, was: { sets: 3 } }], removed: [] }],
         [twin, 1, 3, null, null],
