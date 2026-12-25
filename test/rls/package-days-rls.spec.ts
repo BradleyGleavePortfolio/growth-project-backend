@@ -138,7 +138,29 @@ class Phones extends PushDeliveryService {
         cadence_payload: day ? { offset_days: day - 1, ...(at && { at }) } : {},
       })
     ).id;
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 120));
+  /** What a message or a purchase leaves running (the bell, the inbox row): the calls still open. */
+  let open = 0;
+  const follow = (service: object, name: string) => {
+    const real: unknown = Reflect.get(service, name);
+    if (typeof real !== 'function') throw new Error(`nothing to wait for: ${name}`);
+    Reflect.set(service, name, async (...args: unknown[]) => {
+      open += 1;
+      try {
+        return await Reflect.apply(real, service, args);
+      } finally {
+        open -= 1;
+      }
+    });
+  };
+  for (const name of ['isThreadMutedFor', 'resolveSenderName']) follow(messaging, name);
+  for (const name of ['createNotification', 'sendPush']) follow(notifications, name);
+  follow(emitter, 'emit');
+  /** Until none is open. The next of a chain opens in the same turn, before this looks again. */
+  const settled = async () => {
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    } while (open > 0);
+  };
   /** The payment service says that this purchase is paid, at `at`. */
   const entitled = async (id: string, who: string, at: Date, as = <T>(tx: T) => tx) => {
     const ctx = { coachId: kim, clientId: who, purchaseTime: at };
