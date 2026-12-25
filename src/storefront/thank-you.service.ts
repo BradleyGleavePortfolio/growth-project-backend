@@ -77,10 +77,7 @@ export class ThankYouService {
     }
 
     // Reuse the A1 drops service buyer-scoped to this purchase's owner.
-    const { drops } = await this.checkout.listDropsForBuyer(
-      purchase.client_user_id,
-      purchase.id,
-    );
+    const { drops } = await this.checkout.listDropsForBuyer(purchase.client_user_id, purchase.id);
 
     const unlocked: ThankYouDropRow[] = [];
     const upcoming: ThankYouDropRow[] = [];
@@ -104,7 +101,7 @@ export class ThankYouService {
       'Your package';
     const amountFormatted = formatAmount(purchase.amount_cents, purchase.currency);
     const isRecurring = purchase.billing_type === 'recurring';
-    const nextChargeAt = isRecurring ? purchase.current_period_end ?? null : null;
+    const nextChargeAt = isRecurring ? (purchase.current_period_end ?? null) : null;
 
     return {
       packageName,

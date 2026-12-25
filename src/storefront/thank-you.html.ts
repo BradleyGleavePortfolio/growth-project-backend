@@ -7,12 +7,8 @@ import { buyerChargeDay } from './buyer-charge-day';
 // strings funnel through escapeHtml; no innerHTML interpolation.
 
 export function renderThankYouPage(vm: ThankYouViewModel): string {
-  const unlockedItems = vm.unlocked
-    .map((d) => renderDropRow(d, /*delivered*/ true))
-    .join('');
-  const upcomingItems = vm.upcoming
-    .map((d) => renderDropRow(d, /*delivered*/ false))
-    .join('');
+  const unlockedItems = vm.unlocked.map((d) => renderDropRow(d, /*delivered*/ true)).join('');
+  const upcomingItems = vm.upcoming.map((d) => renderDropRow(d, /*delivered*/ false)).join('');
 
   const unlockedBlock = vm.unlocked.length
     ? `<section class="block"><h2>Unlocked now</h2><ul>${unlockedItems}</ul></section>`
