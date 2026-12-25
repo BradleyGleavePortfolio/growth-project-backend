@@ -87,7 +87,8 @@ const dayLabel = (d: Date | string, tz: string) =>
 
 /** The Copilot section of Roman's system prompt (a client-surface augment block). */
 export function copilotSection(f: CopilotFacts): string {
-  const day = (at: Date) => plannedDay(at, localDateOf(f.tz));
+  const localDay = localDateOf(f.tz);
+  const day = (at: Date) => plannedDay(at, localDay);
   const list = (rows: string[]) => (rows.length ? rows.join('\n') : '(none)');
   return [
     '# PATH COPILOT',
