@@ -10,6 +10,7 @@ import type { TeamProfile, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { AuditService, AuditAction } from '../audit/audit.service';
+import { generateInviteCodeCandidate } from '../invite-codes/invite-codes.service';
 
 // Phase 8 Team Profile service.
 //
@@ -76,8 +77,7 @@ export class TeamService {
     // Recompute counters on read so the view is always honest even if
     // a write path forgot to bump them. This is bounded — one head
     // coach has O(sub-coaches + clients) rows.
-    const { client_capacity, clients_assigned } =
-      await this.computeCounters(headCoachId);
+    const { client_capacity, clients_assigned } = await this.computeCounters(headCoachId);
     if (
       profile.client_capacity !== client_capacity ||
       profile.clients_assigned !== clients_assigned
@@ -87,6 +87,15 @@ export class TeamService {
         data: { client_capacity, clients_assigned },
       });
     }
+    // COACH-COUNT-BE: a name saved before the two were written together reaches clients now.
+    await this.prisma.coachProfile.updateMany({
+      where: {
+        user_id: headCoachId,
+        OR: [{ business_name: null }, { business_name: { not: profile.business_name } }],
+        user: { team_profile: { business_name: profile.business_name } }, // no save since the read
+      },
+      data: { business_name: profile.business_name },
+    });
     const payoutsEnabled = await this.resolvePayoutsEnabled(headCoachId);
     return this.toView({ ...profile, client_capacity, clients_assigned }, payoutsEnabled);
   }
@@ -108,7 +117,8 @@ export class TeamService {
     const existing = await this.prisma.teamProfile.findUnique({
       where: { head_coach_id: headCoachId },
     });
-    const teamCode = input.team_code?.trim() || existing?.team_code || (await this.generateUniqueTeamCode());
+    const teamCode =
+      input.team_code?.trim() || existing?.team_code || (await this.generateUniqueTeamCode());
 
     if (input.team_code && input.team_code !== existing?.team_code) {
       const collide = await this.prisma.teamProfile.findUnique({
@@ -122,28 +132,34 @@ export class TeamService {
       }
     }
 
-    const { client_capacity, clients_assigned } =
-      await this.computeCounters(headCoachId);
+    const { client_capacity, clients_assigned } = await this.computeCounters(headCoachId);
     const payoutsEnabled = await this.resolvePayoutsEnabled(headCoachId);
 
-    const updated = await this.prisma.teamProfile.upsert({
-      where: { head_coach_id: headCoachId },
-      create: {
-        head_coach_id: headCoachId,
-        business_name: trimmedName,
-        team_code: teamCode,
-        client_capacity,
-        clients_assigned,
-        payouts_enabled: payoutsEnabled,
-      },
-      update: {
-        business_name: trimmedName,
-        team_code: teamCode,
-        client_capacity,
-        clients_assigned,
-        payouts_enabled: payoutsEnabled,
-      },
-    });
+    const team = {
+      business_name: trimmedName,
+      team_code: teamCode,
+      client_capacity,
+      clients_assigned,
+      payouts_enabled: payoutsEnabled,
+    };
+    // COACH-COUNT-BE: every page a client reads takes the name from CoachProfile, so both are
+    // written together. The team row goes first: its lock puts two saves in one order.
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.teamProfile.upsert({
+        where: { head_coach_id: headCoachId },
+        create: { head_coach_id: headCoachId, ...team },
+        update: team,
+      }),
+      this.prisma.coachProfile.upsert({
+        where: { user_id: headCoachId },
+        create: {
+          user_id: headCoachId,
+          invite_code: generateInviteCodeCandidate(),
+          business_name: trimmedName,
+        },
+        update: { business_name: trimmedName },
+      }),
+    ]);
     return this.toView(updated, payoutsEnabled);
   }
 
@@ -174,6 +190,7 @@ export class TeamService {
         where: {
           role: 'student',
           deleted_at: null,
+          archived_at: null,
           coach_id: { in: [headCoachId, ...subCoachIds] },
         },
         _count: { _all: true },
@@ -204,8 +221,7 @@ export class TeamService {
         email: u.email,
         role: 'sub_coach' as const,
         assigned_clients: countByCoach.get(u.id) ?? 0,
-        max_clients:
-          TIER_MAX_CLIENTS[subTiers.get(u.id) ?? 'growth'] ?? DEFAULT_MAX_CLIENTS,
+        max_clients: TIER_MAX_CLIENTS[subTiers.get(u.id) ?? 'growth'] ?? DEFAULT_MAX_CLIENTS,
         created_at: u.created_at,
       })),
     ];
@@ -324,10 +340,7 @@ export class TeamService {
     return { revenue_sharing_enabled: enabled };
   }
 
-  private async assertSubCoachRelationship(
-    headCoachId: string,
-    subCoachId: string,
-  ): Promise<void> {
+  private async assertSubCoachRelationship(headCoachId: string, subCoachId: string): Promise<void> {
     const assignment = await this.prisma.teamSubCoachAssignment.findFirst({
       where: {
         head_coach_id: headCoachId,
@@ -361,6 +374,7 @@ export class TeamService {
       where: {
         role: 'student',
         deleted_at: null,
+        archived_at: null,
         coach_id: { in: allCoachIds },
       },
     });
@@ -394,9 +408,7 @@ export class TeamService {
     return this.priceIdToTier(sub?.stripe_price_id ?? null);
   }
 
-  private async bulkResolveTiers(
-    coachIds: string[],
-  ): Promise<Map<string, string>> {
+  private async bulkResolveTiers(coachIds: string[]): Promise<Map<string, string>> {
     const subs = await this.prisma.coachSubscription.findMany({
       where: { coach_id: { in: coachIds } },
       select: { coach_id: true, stripe_price_id: true },
@@ -416,10 +428,7 @@ export class TeamService {
     return 'unknown';
   }
 
-  private toView(
-    row: TeamProfile,
-    payoutsEnabled: boolean,
-  ): TeamProfileView {
+  private toView(row: TeamProfile, payoutsEnabled: boolean): TeamProfileView {
     return {
       id: row.id,
       business_name: row.business_name,
