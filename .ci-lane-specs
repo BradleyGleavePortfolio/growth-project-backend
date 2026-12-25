@@ -1,0 +1,6 @@
+test/roman/ls2-probe.spec.ts
+test/roman/ls2-break1.spec.ts
+test/roman/ls2-break2.spec.ts
+test/roman/ls2-break3.spec.ts
+test/roman/ls2-break4.spec.ts
+test/roman/ls2-break5.spec.ts
