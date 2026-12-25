@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../consent/consent.service';
 import { weightIfShared } from '../consent/coach-sharing-gate';
+import { checkInForApp } from '../check-ins/soreness';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
@@ -560,7 +561,7 @@ export class CoachService {
     ]);
     const meals = this.mealPhotos ? await this.mealPhotos.withPhotos(foodRows) : foodRows;
     // C8-S: a check-in's weight follows Weigh-ins, not Check-ins and habits (rows and events alike).
-    const checkIns = sharedCheckIns.map((c) => weightIfShared(c, flags.bodyMetrics));
+    const checkIns = sharedCheckIns.map((c) => checkInForApp(weightIfShared(c, flags.bodyMetrics)));
 
     // Every event date is a calendar day; the stable sort keeps one order inside a
     // day: meals, workouts, weights, check-ins, each in its slice's order.

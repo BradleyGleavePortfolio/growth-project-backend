@@ -70,8 +70,7 @@ const ANTHROPIC_TIMEOUT_MS = 10_000;
 // POST /coach/clients/:id/nudges.
 const NUDGE_TITLE = 'Message from your coach';
 const MAX_MESSAGE_CHARS = 1000;
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // ── Response shapes ────────────────────────────────────────────────────
 
@@ -105,10 +104,7 @@ export interface ChurnAtRiskEntry {
     severity: 'high' | 'medium' | 'protective';
   }>;
   top_factor: string;
-  suggested_action:
-    | 'send_checkin_message'
-    | 'review_bloodwork'
-    | 'none';
+  suggested_action: 'send_checkin_message' | 'review_bloodwork' | 'none';
   score_computed_at: string;
 }
 
@@ -127,9 +123,7 @@ function isPtmFactor(raw: unknown): raw is PtmFactor {
   if (typeof raw !== 'object' || raw === null) return false;
   const r = raw as Record<string, unknown>;
   return (
-    typeof r.key === 'string' &&
-    typeof r.label === 'string' &&
-    typeof r.contribution === 'number'
+    typeof r.key === 'string' && typeof r.label === 'string' && typeof r.contribution === 'number'
   );
 }
 
@@ -202,7 +196,7 @@ export class ChurnInterventionService {
         : 20;
 
     const rosterRows = await this.prisma.user.findMany({
-      where: { coach_id: coachId, role: 'student', deleted_at: null },
+      where: { coach_id: coachId, role: 'student', deleted_at: null, archived_at: null },
       select: { id: true, name: true },
     });
     if (rosterRows.length === 0) {
@@ -216,12 +210,19 @@ export class ChurnInterventionService {
     // CHURN-LABELS-132: the same read brings the scopes the factor labels need.
     const allIds = rosterRows.map((r) => r.id);
     const granted = this.consent
-      ? await this.consent.grantedScopesByClient(coachId, allIds, CHURN_FACTOR_SCOPES, opts.callerRole)
+      ? await this.consent.grantedScopesByClient(
+          coachId,
+          allIds,
+          CHURN_FACTOR_SCOPES,
+          opts.callerRole,
+        )
       : null;
     const rosterIds =
       granted === null
         ? allIds
-        : allIds.filter((id) => COACH_FITNESS_SCOPES.every((s) => granted.get(id)?.has(s) === true));
+        : allIds.filter((id) =>
+            COACH_FITNESS_SCOPES.every((s) => granted.get(id)?.has(s) === true),
+          );
 
     // Latest PtmPrediction per client in this coach's roster.
     const groups = await this.prisma.ptmPrediction.groupBy({
@@ -282,15 +283,13 @@ export class ChurnInterventionService {
       .sort((a, b) => b.risk_score - a.risk_score)
       .slice(0, limit)
       .map((p) => {
-        const shared = granted === null ? 'all' : granted.get(p.user_id) ?? new Set<string>();
+        const shared = granted === null ? 'all' : (granted.get(p.user_id) ?? new Set<string>());
         const factors = coachVisibleFactors(parseFactors(p.factors), shared);
         const topFactors = factors.slice(0, 3);
         const lastSignal = p.user.ptm_signals[0]?.recorded_at ?? null;
         const lastSignalMs = lastSignal ? lastSignal.getTime() : null;
         const daysSince =
-          lastSignalMs != null
-            ? Math.max(0, Math.floor((now - lastSignalMs) / 86_400_000))
-            : 0;
+          lastSignalMs != null ? Math.max(0, Math.floor((now - lastSignalMs) / 86_400_000)) : 0;
 
         const signals = topFactors.map((f) => ({
           key: f.key,
@@ -303,8 +302,7 @@ export class ChurnInterventionService {
                 : ('protective' as const),
         }));
 
-        const bucket: 'red' | 'amber' =
-          p.risk_score > 0.6 ? 'red' : 'amber';
+        const bucket: 'red' | 'amber' = p.risk_score > 0.6 ? 'red' : 'amber';
         const hasBloodwork = bloodworkSet.has(p.user_id);
 
         return {
@@ -361,7 +359,14 @@ export class ChurnInterventionService {
     // call. The owner account reads all. CHURN-LABELS-132: the same read brings
     // the scopes the factor labels need.
     const granted = this.consent
-      ? (await this.consent.grantedScopesByClient(coachId, [clientId], CHURN_FACTOR_SCOPES, callerRole)).get(clientId) ?? new Set<string>()
+      ? ((
+          await this.consent.grantedScopesByClient(
+            coachId,
+            [clientId],
+            CHURN_FACTOR_SCOPES,
+            callerRole,
+          )
+        ).get(clientId) ?? new Set<string>())
       : 'all';
     if (granted !== 'all' && !COACH_FITNESS_SCOPES.every((s) => granted.has(s))) {
       throw new ForbiddenException(
@@ -404,10 +409,7 @@ export class ChurnInterventionService {
         },
       });
     } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         // Loser: another caller already claimed this key. Return the
         // existing row in whatever state it's in (the winner will
         // finalize it; the client can poll). Scope to coach to prevent
@@ -423,13 +425,8 @@ export class ChurnInterventionService {
         // replay. Same coach reusing the same key against a different
         // client must NOT return client A's intervention while the URL
         // targeted client B.
-        if (
-          existing.coach_id !== coachId ||
-          existing.client_id !== clientId
-        ) {
-          throw new ConflictException(
-            'idempotency_key already in use for a different client',
-          );
+        if (existing.coach_id !== coachId || existing.client_id !== clientId) {
+          throw new ConflictException('idempotency_key already in use for a different client');
         }
         return this.toDto(existing, existing.client?.name ?? client.name);
       }
@@ -438,17 +435,20 @@ export class ChurnInterventionService {
 
     // COACH-AI-GATE-130 — the last check-in goes in only when the client shares Check-ins and habits.
     const sharing = await coachSharingCheck(this.consent, this.prisma, coachId);
-    const checkInsShared = (await sharing(ConsentScope.FITNESS_HABITS_PROGRESS, [clientId])).length === 1;
-    const recentCheckIn = !checkInsShared ? null : await this.prisma.checkIn.findFirst({
-      where: { user_id: clientId },
-      orderBy: { logged_at: 'desc' },
-      select: {
-        mood: true,
-        energy: true,
-        notes: true,
-        logged_at: true,
-      },
-    });
+    const checkInsShared =
+      (await sharing(ConsentScope.FITNESS_HABITS_PROGRESS, [clientId])).length === 1;
+    const recentCheckIn = !checkInsShared
+      ? null
+      : await this.prisma.checkIn.findFirst({
+          where: { user_id: clientId },
+          orderBy: { logged_at: 'desc' },
+          select: {
+            mood: true,
+            energy: true,
+            notes: true,
+            logged_at: true,
+          },
+        });
 
     const coach = await this.prisma.user.findUnique({
       where: { id: coachId },
@@ -457,8 +457,7 @@ export class ChurnInterventionService {
         coach_profile: { select: { timezone: true } },
       },
     });
-    const coachTimeZone =
-      coach?.coach_profile?.timezone ?? 'America/Los_Angeles';
+    const coachTimeZone = coach?.coach_profile?.timezone ?? 'America/Los_Angeles';
 
     // Winner: generate AI draft. On failure mark the row failed so the
     // status reflects reality, then surface a sanitized 503.
@@ -476,9 +475,7 @@ export class ChurnInterventionService {
     } catch (err) {
       const refused = isAiEgressRefusal(err);
       const msg = refused ? 'ai_egress_refused' : err instanceof Error ? err.message : String(err);
-      this.logger.warn(
-        `Churn draft generation failed coach=${coachId} client=${clientId}: ${msg}`,
-      );
+      this.logger.warn(`Churn draft generation failed coach=${coachId} client=${clientId}: ${msg}`);
       try {
         await this.prisma.churnIntervention.update({
           where: { id: claimed.id },
@@ -495,8 +492,7 @@ export class ChurnInterventionService {
       throw new ServiceUnavailableException({
         statusCode: 503,
         error: 'AI_GENERATION_FAILED',
-        message:
-          'Unable to generate message draft right now. Please try again.',
+        message: 'Unable to generate message draft right now. Please try again.',
       });
     }
 
@@ -532,14 +528,10 @@ export class ChurnInterventionService {
     }
     const text = (dto.message_text ?? '').trim();
     if (!text) {
-      throw new BadRequestException(
-        `message_text must be 1–${MAX_MESSAGE_CHARS} characters`,
-      );
+      throw new BadRequestException(`message_text must be 1–${MAX_MESSAGE_CHARS} characters`);
     }
     if (text.length > MAX_MESSAGE_CHARS) {
-      throw new BadRequestException(
-        `message_text must be 1–${MAX_MESSAGE_CHARS} characters`,
-      );
+      throw new BadRequestException(`message_text must be 1–${MAX_MESSAGE_CHARS} characters`);
     }
 
     const intervention = await this.prisma.churnIntervention.findFirst({
@@ -575,11 +567,7 @@ export class ChurnInterventionService {
 
     // Already sent (under a different key, or pre-key history)? Return
     // existing state (idempotent).
-    if (
-      intervention.status === 'sent' &&
-      intervention.sent_at &&
-      intervention.nudge_id
-    ) {
+    if (intervention.status === 'sent' && intervention.sent_at && intervention.nudge_id) {
       return {
         ok: true,
         intervention_id: interventionId,
@@ -592,8 +580,7 @@ export class ChurnInterventionService {
     }
 
     const sentAt = new Date();
-    const editedText =
-      text !== intervention.draft_text ? text : null;
+    const editedText = text !== intervention.draft_text ? text : null;
     const nudgeId = randomUUID();
 
     // Interactive transaction: claim the row atomically, then create the
@@ -612,9 +599,7 @@ export class ChurnInterventionService {
       nudge_id: string;
     };
     const isReplayHit = (e: unknown): e is ReplayHit =>
-      typeof e === 'object' &&
-      e !== null &&
-      (e as { __replay?: unknown }).__replay === true;
+      typeof e === 'object' && e !== null && (e as { __replay?: unknown }).__replay === true;
 
     try {
       // NUDGE-REACH-BE: the shared sender runs this claim first, in the same
@@ -667,9 +652,7 @@ export class ChurnInterventionService {
           if (fresh.status === 'dismissed') {
             throw new ConflictException('Cannot send a dismissed intervention');
           }
-          throw new ConflictException(
-            'Intervention is no longer in a sendable state',
-          );
+          throw new ConflictException('Intervention is no longer in a sendable state');
         }
       };
       await sendCoachNudge(
@@ -688,20 +671,13 @@ export class ChurnInterventionService {
           nudge_id: err.nudge_id,
         };
       }
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         // Concurrent send with same key just won. Re-fetch and return
         // the existing send result.
         const fresh = await this.prisma.churnIntervention.findFirst({
           where: { id: interventionId, coach_id: coachId },
         });
-        if (
-          fresh?.status === 'sent' &&
-          fresh.sent_at &&
-          fresh.nudge_id
-        ) {
+        if (fresh?.status === 'sent' && fresh.sent_at && fresh.nudge_id) {
           return {
             ok: true,
             intervention_id: interventionId,
@@ -750,9 +726,7 @@ export class ChurnInterventionService {
         return { ok: true, intervention_id: interventionId };
       }
       if (row.status === 'sent') {
-        throw new ConflictException(
-          'Intervention already sent — cannot dismiss',
-        );
+        throw new ConflictException('Intervention already sent — cannot dismiss');
       }
       throw new ConflictException('Intervention is no longer dismissable');
     }
@@ -760,20 +734,23 @@ export class ChurnInterventionService {
   }
 
   // ── Anthropic call with timeout ──────────────────────────────────────
-  private async draftWithAnthropic(dataSubject: AiDataSubject, ctx: {
-    clientName: string;
-    topFactor: string;
-    topFactors: string[];
-    recentCheckIn: {
-      mood: number | null;
-      energy: number | null;
-      notes: string | null;
-      logged_at: Date;
-    } | null;
-    checkInsShared: boolean;
-    coachName: string;
-    timeZone: string;
-  }): Promise<string> {
+  private async draftWithAnthropic(
+    dataSubject: AiDataSubject,
+    ctx: {
+      clientName: string;
+      topFactor: string;
+      topFactors: string[];
+      recentCheckIn: {
+        mood: number | null;
+        energy: number | null;
+        notes: string | null;
+        logged_at: Date;
+      } | null;
+      checkInsShared: boolean;
+      coachName: string;
+      timeZone: string;
+    },
+  ): Promise<string> {
     const client = this.getAnthropicClient();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ANTHROPIC_TIMEOUT_MS);
@@ -835,17 +812,14 @@ ${UNTRUSTED_TEXT_RULE}`;
       );
 
       const block = resp.content?.find?.((b) => b.type === 'text');
-      const text =
-        block && block.type === 'text' ? block.text.trim() : '';
+      const text = block && block.type === 'text' ? block.text.trim() : '';
 
       if (!text) {
         throw new Error('Empty Anthropic response');
       }
       // Defense in depth: clamp to MAX_MESSAGE_CHARS so a chatty model
       // can't break the downstream column or push notification.
-      return text.length > MAX_MESSAGE_CHARS
-        ? text.slice(0, MAX_MESSAGE_CHARS)
-        : text;
+      return text.length > MAX_MESSAGE_CHARS ? text.slice(0, MAX_MESSAGE_CHARS) : text;
     } finally {
       clearTimeout(timer);
     }

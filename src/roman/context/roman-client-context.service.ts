@@ -78,6 +78,7 @@ import {
 import { onRomanContextInvalidate } from './roman-context-invalidation';
 import { resolveRomanCoachScope } from './roman-coach-scope';
 import { notInBlockWith } from '../../messaging/block-pair';
+import { sorenessForModel } from '../../check-ins/soreness';
 import { unitOf, type PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
 
 export const ROMAN_CONTEXT_MEMO_TTL_MS = 15_000;
@@ -1027,7 +1028,7 @@ export class RomanClientContextService {
       type: String(c.type),
       mood: c.mood ?? null,
       energy: c.energy ?? null,
-      soreness: c.soreness ?? null,
+      ...sorenessForModel(c.soreness),
       sleep_hours: c.sleep_hours ?? null,
       notes: clamp(c.notes, 140),
     }));
