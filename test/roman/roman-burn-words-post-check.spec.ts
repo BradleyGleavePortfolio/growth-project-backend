@@ -510,6 +510,12 @@ describe('a held client is not told to eat less', () => {
     expect(check(HELD, reply)).toBe('stays');
   });
 
+  it('an answer made to be slow is read at once', () => {
+    const started = Date.now();
+    check(HELD, `Your target is {n} kcal, so cut ${'a few '.repeat(28)}x.`);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('a client who is not held reads it as before', () => {
     const replies = [
       'Your target is {n} kcal, so eat a little less than that on rest days.',
