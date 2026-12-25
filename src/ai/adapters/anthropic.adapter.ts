@@ -235,8 +235,7 @@ export class AnthropicAdapter {
   // probe and tests can reuse the math without re-importing constants.
   static computeCostCents(tokensIn: number, tokensOut: number): number {
     const dollars =
-      (tokensIn / 1_000_000) * INPUT_USD_PER_MTOK +
-      (tokensOut / 1_000_000) * OUTPUT_USD_PER_MTOK;
+      (tokensIn / 1_000_000) * INPUT_USD_PER_MTOK + (tokensOut / 1_000_000) * OUTPUT_USD_PER_MTOK;
     return Math.round(dollars * 100);
   }
 

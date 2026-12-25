@@ -1,0 +1,335 @@
+/**
+ * AI-LONG-ANSWER-BE: a coach gets the AI program at the size the form opens on (4 weeks of 4 days).
+ *
+ * The real service, adapter, consent gate and client package run here. Only the network is a stand-in: it writes the
+ * program it is told to, counts 4 characters as one token, and stops at the limit the request gave it, as the provider does.
+ */
+import { CoachAIService } from '../../src/ai/coach/coach-ai.service';
+import { AnthropicAdapter } from '../../src/ai/adapters/anthropic.adapter';
+import { createAnthropicClient } from '../../src/ai-egress/provider-clients';
+import { ClientInsightPrompt } from '../../src/ai/prompts/client-insight.prompt';
+import { MealPlanPrompt } from '../../src/ai/prompts/meal-plan.prompt';
+import {
+  WorkoutProgramPrompt,
+  type WorkoutProgramPayload,
+} from '../../src/ai/prompts/workout-program.prompt';
+import type { CoachAIBudgetService } from '../../src/ai-credits/coach-ai-budget.service';
+import { fakeOf, grantAllEgress, withTx } from '../ai-egress/ai-egress.fakes';
+
+const CHARS_PER_TOKEN = 4;
+const TOO_LONG = {
+  code: 'ai_program_too_long',
+  message:
+    'This program is too long to write in one go. Choose fewer weeks or fewer days a week, then generate again.',
+};
+
+const exercise = (order: number, more: object = {}) => ({
+  exercise_external_id: 'barbell-back-squat',
+  name: 'Barbell Back Squat',
+  order,
+  sets: 4,
+  reps_or_duration_seconds: 8,
+  unit: 'reps',
+  weight_lbs: null,
+  rest_seconds: 120,
+  superset_group_id: null,
+  notes: 'Brace, sit between the hips',
+  ...more,
+});
+/** A whole program as the prompt asks for it: every day of every week in full rows. */
+const program = (weeks: number, daysPerWeek: number, rows: number) =>
+  JSON.stringify({
+    summary: 'A block that builds strength.',
+    weeks,
+    days_per_week: daysPerWeek,
+    days: Array.from({ length: weeks * daysPerWeek }, (_, i) => ({
+      week: Math.floor(i / daysPerWeek) + 1,
+      day: (i % daysPerWeek) + 1,
+      name: 'Lower A',
+      type: 'strength',
+      duration_estimate_minutes: 60,
+      exercises: Array.from({ length: rows }, (_row, j) => exercise(j + 1)),
+    })),
+    coach_notes: 'Add weight when every set is done.',
+  });
+const oneDay = (...rows: object[]) =>
+  JSON.stringify({
+    weeks: 1,
+    days_per_week: 1,
+    days: [{ week: 1, day: 1, name: 'Lower', type: 'strength', exercises: rows }],
+    coach_notes: 'Go.',
+  });
+
+interface Sent {
+  model: string;
+  max_tokens: number;
+  thinking: unknown;
+  output_config: unknown;
+  system: string;
+  messages: Array<{ role: string; content: string }>;
+}
+
+function world(answers: string[], opts: { injuries?: string[] } = {}) {
+  const sent: Sent[] = [];
+  const transport = async (_url: unknown, init?: { body?: unknown }) => {
+    const body = JSON.parse(String(init?.body)) as Sent;
+    const answer = answers[Math.min(sent.length, answers.length - 1)];
+    sent.push(body);
+    const room = body.max_tokens * CHARS_PER_TOKEN;
+    const cut = answer.length > room;
+    return new Response(
+      JSON.stringify({
+        id: 'msg_test',
+        type: 'message',
+        role: 'assistant',
+        model: body.model,
+        content: [{ type: 'text', text: answer.slice(0, room) }],
+        stop_reason: cut ? 'max_tokens' : 'end_turn',
+        stop_sequence: null,
+        usage: {
+          input_tokens: 5_000,
+          output_tokens: Math.ceil(Math.min(answer.length, room) / CHARS_PER_TOKEN),
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+  const callLog: Array<{ success: boolean; tokensIn: number; tokensOut: number }> = [];
+  const drafts: Array<{ generatedPayload: WorkoutProgramPayload }> = [];
+  const db = fakeOf<never>(
+    withTx({
+      aICallLog: {
+        create: jest.fn(async ({ data }: { data: (typeof callLog)[number] }) => callLog.push(data)),
+      },
+      aIDraft: {
+        create: jest.fn(async ({ data }: { data: (typeof drafts)[number] }) => {
+          drafts.push(data);
+          return { id: 'draft-1' };
+        }),
+      },
+    }),
+  );
+  const recordUsage = jest.fn(async (_debit: { actualCostCents: number }) => ({ recorded: true }));
+  const adapter = new AnthropicAdapter(
+    fakeOf({ get: () => undefined }),
+    db,
+    grantAllEgress(),
+    createAnthropicClient('test-key', { fetch: transport as typeof fetch }),
+  );
+  const context = {
+    identity: {},
+    profile: { injuries: opts.injuries ?? [], workout_experience: 'intermediate' },
+    prescribed: { calories: null, protein_g: null },
+    recent_workout_assignments: [],
+    recent_check_ins: [],
+    weight_trend_90d: [],
+    today: {},
+    food_log_totals_last_7d: {},
+    coach: { has_coach: true },
+  };
+  const service = new CoachAIService(
+    db,
+    fakeOf({ isReady: () => true }),
+    adapter,
+    fakeOf({ build: async () => context }),
+    fakeOf({}),
+    fakeOf({ assertCanAccessClient: async () => undefined }),
+    fakeOf<CoachAIBudgetService>({
+      resolveHeadCoachId: async (id: string) => id,
+      canCharge: async () => ({
+        allowed: true,
+        budget: { actual_used_cents: 0, total_actual_available_cents: 4_000 },
+      }),
+      recordUsage,
+    }),
+  );
+  const generate = (weeks: number, daysPerWeek: number, notes?: string) =>
+    service.generateWorkoutProgram('coach-1', { clientId: 'client-1', weeks, daysPerWeek, notes });
+  return { service, generate, sent, callLog, drafts, recordUsage };
+}
+
+/** What a coach reads when the call fails: the status and the body. */
+const refusal = (call: Promise<unknown>) =>
+  call.then(
+    () => ({ status: 200, body: null }),
+    (e: { getStatus?: () => number; getResponse?: () => unknown }) => ({
+      status: e.getStatus?.() ?? 500,
+      body: e.getResponse?.() ?? null,
+    }),
+  );
+
+describe('the limit follows the size', () => {
+  it('4 weeks of 4 days with 5 exercises is about 19,000 characters', () => {
+    expect(program(4, 4, 5).length).toBeGreaterThan(18_000);
+    expect(program(4, 4, 5).length).toBeLessThan(20_500);
+  });
+
+  it.each([
+    [1, 3, 5],
+    [4, 4, 5],
+    [4, 4, 6],
+    [4, 4, 8],
+    [8, 5, 5],
+    [12, 4, 5],
+  ])('%i weeks of %i days with %i exercises a day: a draft in one call', async (w, d, rows) => {
+    const { generate, sent, drafts, recordUsage } = world([program(w, d, rows)]);
+    await expect(generate(w, d)).resolves.toMatchObject({ draftId: 'draft-1' });
+    expect(sent).toHaveLength(1);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0].generatedPayload.days).toHaveLength(w * d);
+    expect(drafts[0].generatedPayload.days.every((day) => day.exercises.length === rows)).toBe(
+      true,
+    );
+    expect(recordUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('every size the form offers: from 4,096 to 21,000 tokens, never less for more days, and the client package takes it', async () => {
+    const limits: Array<[number, number]> = [];
+    for (let w = 1; w <= 12; w++) {
+      for (let d = 1; d <= 7; d++) {
+        const { generate, sent } = world([program(w, d, 1)]);
+        await generate(w, d); // the installed package throws here when the limit is too high for it
+        limits.push([w * d, sent[0].max_tokens]);
+      }
+    }
+    expect(limits).toHaveLength(84);
+    for (const [, limit] of limits) {
+      expect(Number.isInteger(limit)).toBe(true);
+      expect(limit).toBeGreaterThanOrEqual(4_096);
+      expect(limit).toBeLessThanOrEqual(21_000);
+    }
+    limits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    expect(limits.map(([, limit]) => limit)).toEqual(
+      limits.map(([, limit]) => limit).sort((a, b) => a - b),
+    );
+    expect(limits[0][1]).toBe(4_096);
+    expect(limits[limits.length - 1][1]).toBe(21_000);
+  });
+
+  it('the model is told to write no line breaks or spare blanks and short notes', () => {
+    const system = WorkoutProgramPrompt.system.replace(/\s+/g, ' ');
+    expect(system).toContain(
+      'Write the JSON on one line, with no line breaks and no spaces between its parts.',
+    );
+    expect(system).toContain('Keep the notes of an exercise to 10 words or fewer, or null.');
+  });
+});
+
+describe('an answer that was cut off is said', () => {
+  it('12 weeks of 7 days: 422 with one sentence, one call, no draft, nothing from the pool, the call log keeps the tokens', async () => {
+    const { generate, sent, callLog, drafts, recordUsage } = world([program(12, 7, 5)]);
+    expect(await refusal(generate(12, 7))).toEqual({ status: 422, body: TOO_LONG });
+    expect(sent).toHaveLength(1);
+    expect(drafts).toHaveLength(0);
+    expect(recordUsage).not.toHaveBeenCalled();
+    expect(callLog).toHaveLength(1);
+    expect(callLog[0]).toMatchObject({
+      success: true,
+      tokensIn: 5_000,
+      tokensOut: sent[0].max_tokens,
+    });
+  });
+
+  it('broken but not cut off: one second try, as today', async () => {
+    const { generate, sent, drafts, recordUsage } = world(['Here is the plan', program(1, 2, 5)]);
+    await expect(generate(1, 2)).resolves.toMatchObject({ draftId: 'draft-1' });
+    expect(sent).toHaveLength(2);
+    expect(sent[1].max_tokens).toBe(sent[0].max_tokens);
+    expect(drafts).toHaveLength(1);
+    expect(recordUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('broken first, cut off on the second try: the same 422', async () => {
+    const { generate, sent, drafts, recordUsage } = world(['Here is the plan', program(12, 7, 5)]);
+    expect(await refusal(generate(12, 7))).toEqual({ status: 422, body: TOO_LONG });
+    expect(sent).toHaveLength(2);
+    expect(drafts).toHaveLength(0);
+    expect(recordUsage).not.toHaveBeenCalled();
+  });
+
+  it('broken twice and never cut off: no second sentence is invented, the error stays what it was', async () => {
+    const { generate, sent, drafts, recordUsage } = world(['Here is the plan']);
+    expect(await refusal(generate(1, 2))).toEqual({ status: 500, body: null });
+    expect(sent).toHaveLength(2);
+    expect(drafts).toHaveLength(0);
+    expect(recordUsage).not.toHaveBeenCalled();
+  });
+});
+
+describe('an exercise without a name', () => {
+  const unnamed = (id: string, name?: unknown) => exercise(1, { exercise_external_id: id, name });
+  const nameOf = async (row: object) => {
+    const { generate, drafts } = world([oneDay(row)]);
+    await generate(1, 1);
+    return drafts[0].generatedPayload.days[0].exercises[0].name;
+  };
+
+  it.each([
+    ['no name, an id our list knows', unnamed('barbell-bench-press'), 'Barbell Bench Press'],
+    [
+      'a blank name, an id our list knows',
+      unnamed('barbell-bench-press', '  '),
+      'Barbell Bench Press',
+    ],
+    ['a number as the name', unnamed('barbell-bench-press', 7), 'Barbell Bench Press'],
+    ['null as the name', unnamed('barbell-bench-press', null), 'Barbell Bench Press'],
+    ['no name, an id our list does not know', unnamed('coach-special-move'), 'Exercise'],
+    [
+      'a number as the name, an id our list does not know',
+      unnamed('coach-special-move', 7),
+      'Exercise',
+    ],
+    ['a name of its own', unnamed('coach-special-move', 'Tempo Hold'), 'Tempo Hold'],
+  ])('%s', async (_case, row, name) => {
+    expect(await nameOf(row)).toBe(name);
+  });
+
+  // The injury check reads words. An exercise our list does not know has only its id for that when the name is missing.
+  it.each([undefined, 'Include one exercise for the glutes.'])(
+    'the injury check still reads the id, and the coach never does (coach notes: %s)',
+    async (notes) => {
+      const id = 'paused-jump-squat-hold';
+      const { generate, drafts } = world([oneDay(unnamed(id))], { injuries: ['knee'] });
+      await generate(1, 1, notes);
+      const { days, coach_notes } = drafts[0].generatedPayload;
+      expect(days[0].exercises.map((e) => e.exercise_external_id)).not.toContain(id);
+      expect(days[0].exercises[0].notes).toContain('for the knee limitation');
+      expect(JSON.stringify(days) + coach_notes).not.toContain(id);
+    },
+  );
+});
+
+describe('the other two callers are the same to the letter', () => {
+  const JSON_ONLY =
+    '\n\nIMPORTANT: respond with VALID JSON only. No prose before or after the JSON. No markdown code fences. The JSON must conform exactly to the schema described above.';
+  const request = (max_tokens: number, system: string, user: unknown) => ({
+    model: 'claude-sonnet-5-5',
+    max_tokens,
+    thinking: { type: 'between_tools' },
+    output_config: { effort: 'high' },
+    system: system + JSON_ONLY,
+    messages: [{ role: 'user', content: user }],
+  });
+
+  it('meal plan: 4,096 tokens and one second try when cut off, as before', async () => {
+    const { service, sent } = world(['x'.repeat(40_000)]);
+    const call = service.generateMealPlan('coach-1', { clientId: 'client-1', days: 14 });
+    expect(await refusal(call)).toEqual({ status: 500, body: null });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toEqual(
+      request(4_096, MealPlanPrompt.system, expect.stringContaining('days: 14')),
+    );
+    expect(sent[1].max_tokens).toBe(4_096);
+  });
+
+  it('weekly insight: 1,024 tokens and one second try when cut off, as before', async () => {
+    const { service, sent } = world(['x'.repeat(40_000)]);
+    const call = service.generateClientInsight('coach-1', { clientId: 'client-1', windowDays: 30 });
+    expect(await refusal(call)).toEqual({ status: 500, body: null });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toEqual(
+      request(1_024, ClientInsightPrompt.system, expect.stringContaining('window_days: 30')),
+    );
+    expect(sent[1].max_tokens).toBe(1_024);
+  });
+});
