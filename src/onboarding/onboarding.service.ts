@@ -10,10 +10,20 @@ import {
 } from '@nestjs/common';
 import { Prisma, type ClinicProgramSet } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { computeMacros, resolveMacroInputs, type MacroResult } from '../macros/macro-calculator';
+import {
+  computeMacros,
+  NO_DEFICIT_UNDER_AGE,
+  resolveMacroInputs,
+  type MacroResult,
+} from '../macros/macro-calculator';
+import { coachSetTarget } from '../copilot/copilot.service';
 import { WorkoutBuilderService } from '../workout-builder/workout-builder.service';
 import { programDaysWhere } from '../workout-builder/program-guards';
-import { writeProfileWithTargets, type ClearableProfileField } from '../profile/profile.service';
+import {
+  lockProfileRow,
+  writeProfileWithTargets,
+  type ClearableProfileField,
+} from '../profile/profile.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { buildConsultationView, type ConsultationView } from './consultation-view';
 import {
@@ -941,19 +951,34 @@ export class OnboardingService {
             now,
           );
 
-          await tx.macroTarget.create({
-            data: {
-              id: `auto-${randomUUID()}`,
-              coach_id: owner.id,
-              client_id: clientId,
-              calories_kcal: macros.calories,
-              protein_g: macros.protein_g,
-              carbs_g: macros.carbs_g,
-              fats_g: macros.fat_g,
-              notes: targetNote(macros),
-              effective_from: now,
-            },
+          // SIGNUP-KEEPS-COACH: every reader takes the newest live target, so no row goes over one the
+          // coach has set, unless it is under what the server must hold: the calorie floor and, for a
+          // health "yes" or under 18, maintenance (the rule of a profile save, computeHeld). Behind the
+          // profile row lock, so a coach's save that has it is read once it is done.
+          await lockProfileRow(tx, clientId);
+          const live = await tx.macroTarget.findFirst({
+            where: { client_id: clientId, archived_at: null, effective_from: { lte: new Date() } },
+            orderBy: { effective_from: 'desc' },
           });
+          const held = macros.maintenance_hold || resolved.inputs.age_years < NO_DEFICIT_UNDER_AGE;
+          const least = Math.max(macros.floor_kcal, held ? macros.tdee : 0);
+          const kept =
+            live && coachSetTarget(live, coach?.id) && live.calories_kcal >= least ? live : null;
+          if (!kept) {
+            await tx.macroTarget.create({
+              data: {
+                id: `auto-${randomUUID()}`,
+                coach_id: owner.id,
+                client_id: clientId,
+                calories_kcal: macros.calories,
+                protein_g: macros.protein_g,
+                carbs_g: macros.carbs_g,
+                fats_g: macros.fat_g,
+                notes: targetNote(macros),
+                effective_from: now,
+              },
+            });
+          }
 
           const spaces: Array<{ id: string; name: string }> = [];
           for (const cohortId of cohortIds) {
@@ -989,13 +1014,14 @@ export class OnboardingService {
           }
 
           const result: CompletionResult = {
+            // The number the client reads from now on.
             macros: {
-              calories: macros.calories,
-              protein_g: macros.protein_g,
-              carbs_g: macros.carbs_g,
-              fat_g: macros.fat_g,
+              calories: kept?.calories_kcal ?? macros.calories,
+              protein_g: kept?.protein_g ?? macros.protein_g,
+              carbs_g: kept?.carbs_g ?? macros.carbs_g,
+              fat_g: kept?.fats_g ?? macros.fat_g,
               method: macros.method,
-              floor_applied: macros.floor_applied,
+              floor_applied: !kept && macros.floor_applied,
             },
             program: {
               id: program.program_id,
