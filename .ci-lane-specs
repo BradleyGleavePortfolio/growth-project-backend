@@ -1,0 +1,11 @@
+test/rls/zz-copy-week-breaks-rls.spec.ts
+test/rls/program-writes-stay-in-tenant-rls.spec.ts
+test/rls/workout-plan-program-tenant-rls.spec.ts
+test/rls/ai-long-program-approve-rls.spec.ts
+test/rls/coach-gone-delivery-rls.spec.ts
+test/rls/join-delivery-rls.spec.ts
+test/rls/coach-removes-any-rls.spec.ts
+test/rls/plan-revisions-rls.spec.ts
+test/rls/plan-ids-rls.spec.ts
+test/rls/plan-days-tell-be.spec.ts
+test/rls/planned-workouts-read-be.spec.ts
