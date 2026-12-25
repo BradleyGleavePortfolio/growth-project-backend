@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { ConsentService } from '../consent/consent.service';
 import { seesWeight } from '../consent/coach-sharing-gate';
@@ -85,14 +86,14 @@ export class MacrosService {
     if (!client) throw new NotFoundException('Client not found');
   }
 
-  async createForClient(
+  private async refuseTooLow(
+    tx: Prisma.TransactionClient,
     coachId: string,
     clientId: string,
     dto: CreateMacroTargetDto,
     coachRole?: string,
   ) {
-    await this.assertClientOfCoach(coachId, clientId);
-    const profile = await this.prisma.userProfile.findUnique({
+    const profile = await tx.userProfile.findUnique({
       where: { user_id: clientId },
       select: {
         sex: true,
@@ -114,7 +115,7 @@ export class MacrosService {
     // maintenance for either. Above maintenance is still allowed.
     const resolved = profile ? resolveMacroInputs(profile, new Date()) : null;
     if (resolved?.ok) {
-      const intake = await this.prisma.clientOnboardingIntake.findUnique({
+      const intake = await tx.clientOnboardingIntake.findUnique({
         where: { client_id: clientId },
         select: { screening_any_yes: true, answers: true },
       });
@@ -135,10 +136,20 @@ export class MacrosService {
         );
       }
     }
+  }
+
+  async createForClient(
+    coachId: string,
+    clientId: string,
+    dto: CreateMacroTargetDto,
+    coachRole?: string,
+  ) {
+    await this.assertClientOfCoach(coachId, clientId);
     // GOAL-MOVES: behind the profile row lock and dated after it, so a client's save at the same
     // moment never leaves a newer server-written target over the coach's.
     const target = await this.prisma.$transaction(async (tx) => {
       await lockProfileRow(tx, clientId);
+      await this.refuseTooLow(tx, coachId, clientId, dto, coachRole);
       return tx.macroTarget.create({
         data: {
           coach_id: coachId,
