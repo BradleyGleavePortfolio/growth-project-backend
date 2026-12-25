@@ -834,7 +834,8 @@ export class ProgramLibraryService {
 
   /**
    * COPY-WEEK-BE: one change of a program's days in one transaction, under the lock every write of the grid takes and
-   * the program's row lock ("Add to package", archive and the regime rename know only that one).
+   * one on the program's row ("Add to package", archive and the regime rename know only that one). NO KEY: a save of the
+   * builder reads the program's key while it holds its workout, and with a full lock the two would wait for each other.
    */
   private editGrid<T>(
     actor: ProgramActor,
@@ -844,7 +845,7 @@ export class ProgramLibraryService {
     return this.prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_GRID}::int4, hashtext(${programId}))`;
-        await lockProgramMaster(tx, programId);
+        await tx.$executeRaw`SELECT 1 FROM "WorkoutProgram" WHERE "id" = ${programId} FOR NO KEY UPDATE`;
         return change(tx, await this.loadEditableTx(tx, actor, programId));
       },
       { maxWait: 10_000, timeout: 30_000 },
