@@ -253,7 +253,7 @@ async function computeHeld(
     : low || m.no_deficit_under_18
       ? ' (no deficit under 18)'
       : m.floor_applied
-        ? ' (calorie floor applied)'
+        ? ' (kept at a safe minimum)'
         : '';
   await tx.macroTarget.create({
     data: {
