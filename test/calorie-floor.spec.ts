@@ -7,6 +7,7 @@ import { computeMacros } from '../src/macros/macro-calculator';
 import { CreateMacroTargetDto } from '../src/macros/macros.dto';
 import { MacrosService } from '../src/macros/macros.service';
 import type { PrismaService } from '../src/prisma.service';
+import { withTx } from './ai-egress/ai-egress.fakes';
 import {
   FLOOR_CASES,
   FLOOR_CASE_AGE,
@@ -39,11 +40,11 @@ describe('coach-set targets (MacrosService.createForClient)', () => {
   function world(profile: { sex: string } | null) {
     const create = jest.fn(async ({ data }: { data: object }) => ({ id: 'target-1', ...data }));
     const findProfile = jest.fn(async () => profile);
-    const prisma = {
+    const prisma = withTx({
       user: { findFirst: jest.fn(async () => ({ id: 'client-1' })) },
       userProfile: { findUnique: findProfile },
       macroTarget: { create },
-    };
+    });
     return { svc: new MacrosService(asPrisma(prisma)), create, findProfile };
   }
   const dto = (calories_kcal: number): CreateMacroTargetDto => ({
