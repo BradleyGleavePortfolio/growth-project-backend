@@ -230,6 +230,13 @@ describe('an added exercise', () => {
     expect(lands(here, [{ from: 1 }, { from: 2 }, more], own)).toEqual([
       ['dip 3x10', 'squat 5x5', 'row 3x10', curl],
     ]);
+    // Behind the second of two, and at the end where there is no second one.
+    const twice = ['squat', 'press', 'squat'];
+    const behind = [{ from: 1 }, { from: 2 }, { from: 3 }, more];
+    expect(lands(twice, behind, [...twice, 'row'], ['squat', 'row'])).toEqual([
+      ['squat 3x10', 'press 3x10', 'squat 3x10', curl, 'row 3x10'],
+      ['squat 3x10', 'row 3x10', curl],
+    ]);
     // Behind one that the same save swapped, also where the new one stood already.
     const swap = [{ from: 1, ...id('front') }, more, { from: 2 }];
     expect(lands(here, swap, own, ['front', 'dip', 'squat'])).toEqual([
