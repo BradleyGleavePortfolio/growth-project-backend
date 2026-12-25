@@ -71,6 +71,7 @@ describe('R11-00 prompt seam', () => {
   // Re-pinned again: the calorie floor no longer yields to a lower coach target.
   // Re-pinned for C6-SERVER (owner rule C-6): one reworded tone sentence, roman-client-v5.
   // Re-pinned for ROMAN-MAP-BE, all four: the app's map and its name, TGP Fitness (roman-client-v6, roman-coach-v2).
+  // Re-pinned for COACH-ROMAN-CLIENT-BE, all four: the two maps' small points (roman-client-v7, roman-coach-v3).
   const MAIN = {
     client_plain: {
       input: { surface: 'client' as const, voice: v0 },

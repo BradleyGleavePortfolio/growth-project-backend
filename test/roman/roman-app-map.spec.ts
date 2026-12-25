@@ -30,7 +30,7 @@ const CLIENT_PLACES = (
   'Connected devices|Your path|Settings|Coach sharing|Roman and AI|My data|Support|Delete account'
 ).split('|');
 const COACH_PLACES = (
-  'Home|Programs|Money|Calendar|Messages|Clients|Settings|Invite|Community|Appointment types|' +
+  'Home|Needs you|Programs|Money|Calendar|Messages|Clients|Settings|Invite|Community|Appointment types|' +
   'Time off|Payout settings|Packages|Support'
 ).split('|');
 
@@ -66,9 +66,8 @@ describe('ROMAN-MAP-BE: the client prompt says where things are', () => {
   it('stands right after Scope, and its last rule keeps Roman from guessing or promising', () => {
     const heads = [...CLIENT.matchAll(/^## .*$/gm)].map((m) => m[0]);
     expect(heads.slice(0, 2)).toEqual(['## Scope', '## Where things are in the app']);
-    expect(CLIENT_MAP).toContain('One way in a reply.');
     expect(CLIENT_MAP).toContain(
-      'say that you do not know where it is and that Support in Settings can help',
+      'One way in a reply. If a place in the app is not listed, say that you do not know where it is and that Support in Settings can help.',
     );
     expect(CLIENT_MAP).toContain(
       'You cannot open a page, book, move, cancel, pay or change a setting',
@@ -81,6 +80,14 @@ describe('ROMAN-MAP-BE: the client prompt says where things are', () => {
     );
     expect(CLIENT_MAP).toContain('- Write to the coach: the message button on Home or in You.');
   });
+
+  // COACH-ROMAN-CLIENT-BE: the way to a place is held whole, not only its name.
+  it.each([
+    '- Calendar: Book a session is a button there; a tap on a booked session opens it with Reschedule and Cancel until it locks.',
+    '- You: Macro targets, Meal plan, Grocery list, Progress, Habits and check-in, Sleep and recovery, Connected devices, Your path.',
+    '- You, then Settings: password, notifications, Coach sharing, Roman and AI, My data, Support, Delete account.',
+    '- You, then Your plans: the next charge and End my plan. Update card shows there when a payment did not go through.',
+  ])('holds the way, whole line: %s', (line) => expect(CLIENT_MAP.split('\n')).toContain(line));
 
   it('says when Update card shows: the phone draws it only on a plan whose payment failed', () => {
     expect(CLIENT_MAP).toContain('Update card shows there when a payment did not go through.');
@@ -113,6 +120,12 @@ describe('ROMAN-MAP-BE: the coach prompt says where things are', () => {
     // The same last rule as the client's, but for the example.
     const same = (t: string) => t.slice(t.indexOf('One way in a reply.'));
     expect(same(rule)).toBe(same(CLIENT_MAP));
+  });
+
+  it('sends the question what needs attention today to Needs you on Home', () => {
+    expect(COACH_MAP).toContain(
+      'On Home, Needs you shows what needs attention today, your drafts wait for the coach, and the gear opens Settings.',
+    );
   });
 
   it('keeps every sentence about what Roman cannot see, word for word', () => {
@@ -208,8 +221,41 @@ describe('ROMAN-MAP-BE: the fixed reply for a client with no targets', () => {
     expect(text(null)).toContain(plain);
   });
 
+  it('a coach never reads it: a sentence of their own, and where the targets are set', () => {
+    const input = {
+      routerClass: 'normal' as const,
+      context: null,
+      exclamationAllowed: false,
+      coach: {},
+    };
+    const own = postCheckRomanReply('Eat 900 kcal a day this week.', input).text;
+    expect(own).toBe(
+      "I do not suggest a daily number that low. You set the targets on that client's page in Clients: Summary, then Macros.",
+    );
+  });
+
   it('sends a client without a coach to nobody', () => {
     expect(text(none({ has_coach: false, coach_first_name: null }))).toBe(reply(''));
+  });
+});
+
+// #DYN-E66: a chat with Roman alerts nobody, and help is named by its words.
+describe('COACH-ROMAN-CLIENT-BE: help, and who hears of a chat', () => {
+  it('the client prompt holds the two 911 sentences by their words', () => {
+    expect(CLIENT.split('\n')).toContain(
+      '- If the client describes a medical emergency happening now (chest pain, trouble breathing, about to faint, a person who will not wake up), tell them to stop and call 911 or their local emergency number now.',
+    );
+    expect(CLIENT).toContain(
+      'give the 988 Suicide & Crisis Lifeline (call or text 988 in the United States, any hour), say to call 911 if they are in immediate danger, and suggest telling someone they trust.',
+    );
+  });
+  it.each([
+    ['client', CLIENT],
+    ['coach', COACH],
+  ])('%s: no sentence says that a coach is told of a chat', (_name, prompt) => {
+    expect(prompt).not.toMatch(
+      /(coach (is|was|has been|gets|will be) (told|alerted|notified|informed))|((tell|told|alert|alerted|notify|notified|inform|informed) (the|their|your) coach)/i,
+    );
   });
 });
 
