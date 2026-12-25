@@ -379,8 +379,7 @@ with the head coach of the chat. `GET /scheduling/coach/booking-options` answers
 
 CHAT-PHOTO-BE (#203-D117 op 1). A coach, a team member and a client send each
 other one to three photos, with or without words. All rules are in
-`chat-photos.ts`; there is no flag, no migration and no bucket of its own. Here
-are the upload links and the rules; the send routes do not take photos yet.
+`chat-photos.ts`; there is no flag, no migration and no bucket of its own.
 
 **What is stored.** One `CoachMessage` with one `CoachMessageCard`: `card_type`
 `photo`, `ref_id` null, `snapshot` `{ photos: [{ key, width, height, size_bytes }],
@@ -395,9 +394,14 @@ its link dies, sent or not) and `<name>.sent.jpg` (the copy people see).
 `{ "mime": "image/jpeg", "size_bytes": 812345 }`, answer
 `{ upload_url, key, expires_at }`. Only for who may write in this chat, not
 across a block, 30 a minute, free as words are. A key is good for 10 minutes,
-for this person, in this chat only (key kind `chat1`).
+for this person and this kind of photo (key kind `chat1`): never for a meal, a
+space or another person. It is not bound to one chat, so a coach may send it to
+another client of theirs.
 
-**The checks of a send.** A refused one saves nothing and sends no part of itself.
+**Send.** The two send routes take `photos: [{ key, width, height }]` (one to
+three) beside `body` and `reply_to_id`; `client_message_id` is needed. A message
+key that was used before answers its first message, before any photo is looked
+at. A refused send saves nothing and sends no part of itself.
 
 | Status | `code`                                | What happened                                                |
 | ------ | ------------------------------------- | ------------------------------------------------------------ |
@@ -411,10 +415,34 @@ for this person, in this chat only (key kind `chat1`).
 | 422    | `messaging.photo.has_location`        | the file says where it was taken; it is erased               |
 | 503    | `messaging.photo.storage_unavailable` | storage did not answer                                       |
 
-**What a person sees.** `{ photos: [{ url, width, height }], expires_at, words }`.
-A `url` works for 15 minutes; it is null when storage did not sign it. The key is
-in no answer and no log line. A damaged card shows no photo. The links of a page
-are one storage call. No automatic check looks at what is in a photo.
+After `key_invalid`, `key_used`, `missing` or 503 the phone uploads anew and
+sends with the same `client_message_id`: if the first try was saved after all,
+its message is the answer.
+
+**No photo lost, no copy left.** Before a copy is made, its erasure is written
+to `community_voice_erasures`, due in an hour; a row that is there already is
+`key_used`, so a copy has one maker. The transaction that writes the message
+closes the row (`completed_at`, `last_error` "kept: its message was saved"): the
+file stays. A send that fails, or a server that stops half way, leaves the row
+open, and the 10-minute job erases the copy.
+
+**What a person sees.** `card.snapshot` is
+`{ photos: [{ url, width, height }], expires_at, words }` on both thread reads
+and on the answer of the send. A `url` works for 15 minutes; it is null when
+storage did not sign it. The key is in no answer and no log line. A damaged card
+is null and the words stay. The links of a page are one storage call. No
+automatic check looks at what is in a photo.
+
+**Edit and delete.** Words can be edited; a photo without words cannot
+(`messaging.not_editable`). Delete for everyone records both files of each photo
+in `community_voice_erasures` with the delete and erases them right after; what
+storage refuses, the 10-minute job tries again, and the delete is answered as
+done all the same.
+
+**Never back to half of it.** The upload links and the send came in two changes
+(#1394, then CHAT-PHOTO-BE-2). Once a photo was sent, the server is not put back
+to a state between the two: that server reads a stored card as it is, keys
+included.
 
 **A reported photo.** A report names the message (`MessageReport.message_id`). To
 find its files, the TGP team reads the row of `coach_message_cards` with that
