@@ -1,0 +1,4 @@
+test/ai/ai-long-answer.spec.ts
+test/ai/coach-ai-week-notes.spec.ts
+test/ai/lo-1411-r1.spec.ts
+test/ai/ls-1411-r1-long-silence.spec.ts
