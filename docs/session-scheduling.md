@@ -78,6 +78,34 @@ at the lead coach. They get the standard "coach" rules above for
 sessions where they are the lead — full hierarchy (a sub-coach acting
 on the lead coach's behalf) is a follow-up.
 
+## Sessions that repeat
+
+A row that repeats is real sessions, one per date, and nothing else: no
+rule is stored. `CoachingSession.series_id` ties them together. It is the
+id of the first session and stands on every one of the row, the first one
+too. Null means that the session stands alone.
+
+- A move keeps it. A moved session no longer stands on its weekday, and
+  two rows of one client can have the same kind, weekday and hour: the
+  mark is the only way to know what belongs together.
+- It never leaves the server. Both sides read `repeats` in every session
+  view, true when the mark is set.
+- At the row layer it is not in the column list that a signed-in person
+  may read (`20270413000000_moved_client_session_rows`).
+- `POST /scheduling/sessions/:id/cancel` with `following: true` (coach
+  accounts only) cancels this session and every session of the same mark,
+  coach and client that starts later and still holds time. All or none, in
+  one transaction under the coach's lock. The client gets one notice, and
+  each session its audit row. A session that stands alone: 400.
+
+## Moving a session
+
+`POST /scheduling/sessions/:id/reschedule` takes an optional
+`expected_start_at`, the start on the caller's screen. When the session no
+longer stands there, the answer is 409 `SESSION_MOVED` and nothing moves.
+A coach moves up to 365 days ahead; a client keeps the coach's own notice
+and booking window.
+
 ## The coach's own calendar
 
 `GET /scheduling/coach/calendar?from=<ISO>&to=<ISO>` gives a coach the

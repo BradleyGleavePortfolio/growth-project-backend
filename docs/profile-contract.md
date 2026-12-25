@@ -5,11 +5,11 @@
 `src/macros/macro-calculator.ts` is the only place that turns measurements
 into daily targets. Callers:
 
-| Caller                                                      | Behaviour when inputs are missing                                                     |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Caller                                                      | Behaviour when inputs are missing                                                                         |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `PUT /profile` (`ProfileService.updateProfile`)             | 409 `{ code: "consultation_incomplete", missing }`; nothing is written (a date of birth alone is stored). |
-| `POST /coach/macros/preset` (`MacrosService.computePreset`) | 400 (`Invalid preset input`), including an unknown `activity_level` (no silent 1.55). |
-| `POST /me/onboarding/complete` (C05/C07)                    | 409 `consultation_incomplete`.                                                        |
+| `POST /coach/macros/preset` (`MacrosService.computePreset`) | 400 (`Invalid preset input`), including an unknown `activity_level` (no silent 1.55).                     |
+| `POST /me/onboarding/complete` (C05/C07)                    | 409 `consultation_incomplete`.                                                                            |
 
 Method: Mifflin-St Jeor (`method: "mifflin_st_jeor"`). `prefer_not_to_say` uses
 the MALE equation with the 1,500 kcal floor (approved method). Activity factors
@@ -63,6 +63,13 @@ wins, then the profile's computed `macro_target_*`, otherwise nothing.
   are kept only for response-shape compatibility when `unset`.
 - The AI context paths (`src/ai/**`) already prefer `MacroTarget` and are not
   changed by C06.
+
+A live target the server wrote (its id begins with `auto-`) follows the client
+(GOAL-MOVES): when a profile save changes an input of the calculator and the
+numbers come out differently, a new `auto-` row takes its place and the old one
+stays as history. A save that changes no input writes no row. A target a coach
+set never moves by a client's change, except up to maintenance for a client the
+calculator holds there (a readiness yes, or under 18).
 
 ## PUT /profile: legacy mobile field names
 

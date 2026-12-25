@@ -161,6 +161,10 @@ function makePrismaStub() {
       ),
     },
     scheduledDrop: dropClient,
+    // COACH-COUNT-BE: nobody here is on a program (test/rls/coach-count-rls.spec.ts holds that).
+    workoutProgram: { findUnique: jest.fn(async () => ({ weeks: 4 })) },
+    clientWorkoutAssignment: { findMany: jest.fn(async () => []) },
+    $executeRaw: jest.fn(async () => 1),
     _idemRows: idemRows,
     workoutBuilderIdempotencyKey: {
       create: jest.fn(async ({ data }: any) => {
@@ -497,7 +501,11 @@ describe('PackagePushService', () => {
     it.each(today)(
       '%s: accepted, sent, and the row keeps the date the coach picked',
       async (_where, now, picked) => {
-        expect(await push(now, picked)).toEqual({ scheduled: 1, skipped: 0 });
+        expect(await push(now, picked)).toEqual({
+          scheduled: 1,
+          skipped: 0,
+          already_on_program: 0,
+        });
         expect(prisma._drops).toHaveLength(1);
         expect(prisma._drops[0]).toMatchObject({ fire_at: new Date(picked), status: 'fired' });
       },
@@ -885,6 +893,8 @@ describe('PackagePushService', () => {
 
   // ── notify suppression stamps alert_dispatched_at (#9) ───────────────
   it('notify=false stamps alert_dispatched_at at seed time and sends NO inline alert', async () => {
+    // PACKAGE-WORDS-BE: a message has no such alert at all, so this case sends a meal plan.
+    prisma._contents[0].asset_type = 'meal_plan';
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
     // due-now so inline materialise runs; notify false must still suppress.
     const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {

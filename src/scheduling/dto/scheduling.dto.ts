@@ -201,6 +201,11 @@ export class RescheduleSessionDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+
+  // SESSIONS-ROW-BE: like CancelSessionDto. Left out: nothing is compared.
+  @IsOptional()
+  @IsISO8601()
+  expected_start_at?: string;
 }
 
 export class CancelSessionDto {
@@ -215,6 +220,14 @@ export class CancelSessionDto {
   @IsOptional()
   @IsISO8601()
   expected_start_at?: string;
+}
+
+/** SESSIONS-ROW-BE: the cancel route alone; decline and no-show share CancelSessionDto and refuse the field. */
+export class CancelThisSessionDto extends CancelSessionDto {
+  // This session and every later one of its row. Coach accounts only.
+  @IsOptional()
+  @IsBoolean()
+  following?: boolean;
 }
 
 // S-SCHED-3 (B-634-1): approve carries the start time the coach reviewed.
