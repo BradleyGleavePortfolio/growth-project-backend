@@ -278,7 +278,7 @@ export class CheckInsService {
     for (const row of elsewhere) {
       const asks = keptAsks(row.answers).filter((a) => a.id !== asked.id);
       const answers = asks.length ? { asks } : Prisma.DbNull;
-      await tx.checkIn.update({ where: { id: row.id }, data: { answers } });
+      await tx.checkIn.update({ where: { id: row.id }, data: { answers }, select: { id: true } });
     }
     if (stands && own.every((a, i) => a.value === stands.own[i]?.value)) return {};
 
