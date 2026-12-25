@@ -145,7 +145,8 @@ async function proposals(rows: Workout[], tz: string, now: Date) {
 }
 /** 4. The Copilot's "done of planned" this week. */
 async function week(rows: Workout[], tz: string, now: Date) {
-  const { workouts } = await new CopilotService(dbOf(rows, tz), grantAllEgress()).week(ME, now);
+  const db = dbOf(rows, tz, { checkIn: { findFirst: async () => null } });
+  const { workouts } = await new CopilotService(db, grantAllEgress()).week(ME, now);
   return `${workouts.done} of ${workouts.total}`;
 }
 /** 5. The sessions the Copilot lists as "can move", and the moment a move of one of them is saved with. */
