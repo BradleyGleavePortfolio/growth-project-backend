@@ -146,16 +146,14 @@ function carried(
 ): Fields {
   const had = (...fields: Parameters<typeof compared>[1][]) =>
     fields.every((f) => compared(row, f) === compared(before, f));
-  const { exercise_external_id, notes, rest_seconds } = after;
-  const newCount =
-    (swapped && after.unit !== before.unit) || had('reps_or_duration_seconds', 'unit');
+  const { exercise_external_id, notes, rest_seconds, reps_or_duration_seconds, unit } = after;
+  const newCount = (swapped && unit !== before.unit) || had('reps_or_duration_seconds', 'unit');
   const count = newCount ? after : row;
   const comes = !after.weight_lbs || noLighter(row.weight_lbs, before.weight_lbs);
   let weights: Load[] = had('weight_lbs') ? [after, row] : [row, after];
   if (swapped) weights = comes ? [after] : [];
   return {
-    reps_or_duration_seconds: count.reps_or_duration_seconds,
-    unit: count.unit,
+    ...(newCount ? { reps_or_duration_seconds, unit } : {}),
     weight_lbs: weights.find((given) => fits(given, count))?.weight_lbs ?? null,
     ...(had('rest_seconds') ? { rest_seconds } : {}),
     ...(swapped
