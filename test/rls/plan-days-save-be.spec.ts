@@ -833,20 +833,19 @@ function put(day: any, { exercises, note }: any) {
     it('24 days cost as many queries as one', async () => {
       const counts: number[][] = [];
       for (const more of [0, 23]) {
-        const [A, id] = await one([exercise(1, SQUAT)]);
-        const days = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
-        const { version } = await read(A, id);
-        const body = { version, exercises: [{ from: 1, sets: 4 }], also: days.slice(0, more) };
+        const A = await person(K);
+        const [id, ...rest] = await program(A, 'bulk_assign', 12, [exercise(1, SQUAT)]);
+        const { days } = await call('GET', `${A}/plan-days?week=2026-10-20`);
+        const exercises = [{ from: 1, sets: 4 }];
+        const body = { version: days[0].version, exercises, also: rest.slice(0, more) };
         queries = 0;
         const { changed } = await save(A, id, body);
         await new Promise((next) => setTimeout(next, 200));
         counts.push([changed.length, queries]);
       }
-      process.stdout.write(`days and queries: ${JSON.stringify(counts)}\n`);
-      expect(counts).toEqual([
-        [1, counts[0][1]],
-        [24, counts[0][1]],
-      ]);
+      const [[one, n], many] = counts;
+      expect([one, many]).toEqual([1, [24, n]]);
+      expect(n).toBeGreaterThan(5);
     });
   });
 
