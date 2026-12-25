@@ -458,7 +458,7 @@ export class DunningV2Dispatcher {
           ? `Final notice: access pauses on ${ctx.tokens.lockoutDate}`
           : 'Final notice before your access pauses';
       default:
-        return 'About your Growth Project payment';
+        return 'About your TGP Fitness payment';
     }
   }
 
