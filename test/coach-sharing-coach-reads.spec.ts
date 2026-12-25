@@ -39,7 +39,12 @@ function stub<T>(v: unknown): T {
 }
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
-type GroupArgs = { by: string[]; where?: Where; _max?: Record<string, true>; _min?: Record<string, true> };
+type GroupArgs = {
+  by: string[];
+  where?: Where;
+  _max?: Record<string, true>;
+  _min?: Record<string, true>;
+};
 
 const DAY = 86_400_000;
 const NOW = Date.now();
@@ -54,7 +59,13 @@ function matches(row: Row, where: Where): boolean {
     if (cond === null) return v === null || v === undefined;
     if (cond instanceof Date) return num(v) === cond.getTime();
     if (typeof cond !== 'object') return v === cond;
-    const c = cond as { in?: unknown[]; notIn?: unknown[]; gte?: unknown; lte?: unknown; lt?: unknown };
+    const c = cond as {
+      in?: unknown[];
+      notIn?: unknown[];
+      gte?: unknown;
+      lte?: unknown;
+      lt?: unknown;
+    };
     if (c.in && !c.in.includes(v)) return false;
     if (c.notIn && c.notIn.includes(v)) return false;
     if (c.gte !== undefined && !(num(v) >= num(c.gte))) return false;
@@ -67,10 +78,18 @@ function matches(row: Row, where: Where): boolean {
 function group(rows: Row[], a: GroupArgs) {
   const key = a.by[0];
   const groups = new Map<unknown, Row[]>();
-  for (const r of rows.filter((x) => matches(x, a.where ?? {}))) groups.set(r[key], [...(groups.get(r[key]) ?? []), r]);
-  const pick = (rs: Row[], fields: Record<string, true> | undefined, better: (x: number, y: number) => boolean) =>
+  for (const r of rows.filter((x) => matches(x, a.where ?? {})))
+    groups.set(r[key], [...(groups.get(r[key]) ?? []), r]);
+  const pick = (
+    rs: Row[],
+    fields: Record<string, true> | undefined,
+    better: (x: number, y: number) => boolean,
+  ) =>
     Object.fromEntries(
-      Object.keys(fields ?? {}).map((f) => [f, rs.map((r) => r[f]).reduce((x, y) => (better(num(y), num(x)) ? y : x))]),
+      Object.keys(fields ?? {}).map((f) => [
+        f,
+        rs.map((r) => r[f]).reduce((x, y) => (better(num(y), num(x)) ? y : x)),
+      ]),
     );
   return [...groups].map(([k, rs]) => ({
     [key]: k,
@@ -106,33 +125,69 @@ function makePrisma() {
     revoked_at: revoked ? ago(DAY) : null,
   });
   const alert = (id: string, client_id: string, alert_type: string, n: number) => ({
-    id, coach_id: COACH, client_id, alert_type, message: alert_type, created_at: ago(n * 60_000), acknowledged_at: null,
+    id,
+    coach_id: COACH,
+    client_id,
+    alert_type,
+    message: alert_type,
+    created_at: ago(n * 60_000),
+    acknowledged_at: null,
   });
   const t: Record<string, Row[]> = {
     userBlock: [], // #168-4: no blocks
-    user: ids.map((id) => ({ id, name: `Client ${id}`, role: 'student', coach_id: COACH, deleted_at: null })),
+    user: ids.map((id) => ({
+      id,
+      name: `Client ${id}`,
+      role: 'student',
+      coach_id: COACH,
+      deleted_at: null,
+    })),
     clientCoachConsent: [
       ...FOUR.map((s) => grant('c1', s, false)),
       ...FOUR.map((s) => grant('c2', s, true)),
       grant('c3', ConsentScope.FITNESS_HABITS_PROGRESS, false),
     ],
     checkIn: ids.map((id) => ({
-      id: `ci-${id}`, user_id: id, coach_id: COACH, date: ago(DAY), logged_at: ago(3_600_000),
-      mood: 2, energy: 3, sleep_hours: 6, notes: 'private note', reviewed_by_coach: false,
+      id: `ci-${id}`,
+      user_id: id,
+      coach_id: COACH,
+      date: ago(DAY),
+      logged_at: ago(3_600_000),
+      mood: 2,
+      energy: 3,
+      sleep_hours: 6,
+      notes: 'private note',
+      reviewed_by_coach: false,
     })),
     // Sorted user asc, date desc (the order getAlerts / getDashboardSummary ask for): rising weight.
-    weightLog: ids.flatMap((id) => [182, 181, 180].map((w, i) => ({ user_id: id, date: ago((i + 1) * DAY), weight_lbs: w }))),
+    weightLog: ids.flatMap((id) =>
+      [182, 181, 180].map((w, i) => ({ user_id: id, date: ago((i + 1) * DAY), weight_lbs: w })),
+    ),
     workoutSession: [],
     loggedFoodEntry: ids.map((id) => ({ user_id: id, logged_at: new Date(NOW) })),
     message: [],
     coachMessage: [],
     ptmPrediction: ids.map((id) => ({
-      user_id: id, computed_at: ago(DAY), risk_score: 0.8,
+      user_id: id,
+      computed_at: ago(DAY),
+      risk_score: 0.8,
       factors: [{ key: 'weight', label: 'No weight logged in last 14 days', contribution: 1 }],
     })),
     clientSignal: [
-      ...['c2', 'c3'].map((id) => ({ user_id: id, signal_type: 'checkin_streak', value: 5, recorded_at: ago(DAY) })),
-      ...ids.flatMap((id) => [1, 2, 3].map((d) => ({ user_id: id, signal_type: 'workout_logged', value: 1, recorded_at: ago(d * DAY) }))),
+      ...['c2', 'c3'].map((id) => ({
+        user_id: id,
+        signal_type: 'checkin_streak',
+        value: 5,
+        recorded_at: ago(DAY),
+      })),
+      ...ids.flatMap((id) =>
+        [1, 2, 3].map((d) => ({
+          user_id: id,
+          signal_type: 'workout_logged',
+          value: 1,
+          recorded_at: ago(d * DAY),
+        })),
+      ),
     ],
     coachAlert: [
       alert('a1', 'c1', 'consecutive_misses', 1),
@@ -145,9 +200,15 @@ function makePrisma() {
     communityCohort: [], // FR-1152R3 B1: no public space
   };
   const model = (name: string) => ({
-    findMany: jest.fn(async (a: { where?: Where } = {}) => t[name].filter((r) => matches(r, a.where ?? {}))),
-    findFirst: jest.fn(async (a: { where?: Where }) => t[name].find((r) => matches(r, a.where ?? {})) ?? null),
-    count: jest.fn(async (a: { where?: Where }) => t[name].filter((r) => matches(r, a.where ?? {})).length),
+    findMany: jest.fn(async (a: { where?: Where } = {}) =>
+      t[name].filter((r) => matches(r, a.where ?? {})),
+    ),
+    findFirst: jest.fn(
+      async (a: { where?: Where }) => t[name].find((r) => matches(r, a.where ?? {})) ?? null,
+    ),
+    count: jest.fn(
+      async (a: { where?: Where }) => t[name].filter((r) => matches(r, a.where ?? {})).length,
+    ),
     groupBy: jest.fn(async (a: GroupArgs) => group(t[name], a)),
   });
   const prisma = Object.fromEntries(Object.keys(t).map((name) => [name, model(name)]));
@@ -157,13 +218,17 @@ function makePrisma() {
     checkIn: prisma.checkIn,
     clientCoachConsent: {
       ...prisma.clientCoachConsent,
-      findUnique: jest.fn(async (a: { where: { ClientCoachConsent_client_coach_scope_key: Row } }) => {
-        const k = a.where.ClientCoachConsent_client_coach_scope_key;
-        return (
-          t.clientCoachConsent.find((r) => r.client_id === k.client_id && r.coach_id === k.coach_id && r.scope === k.scope) ??
-          null
-        );
-      }),
+      findUnique: jest.fn(
+        async (a: { where: { ClientCoachConsent_client_coach_scope_key: Row } }) => {
+          const k = a.where.ClientCoachConsent_client_coach_scope_key;
+          return (
+            t.clientCoachConsent.find(
+              (r) =>
+                r.client_id === k.client_id && r.coach_id === k.coach_id && r.scope === k.scope,
+            ) ?? null
+          );
+        },
+      ),
     },
     $queryRaw: jest.fn(async (_sql: TemplateStringsArray, clientIds: string[]) =>
       FOOD_TOTALS.filter((r) => clientIds.includes(r.user_id)),
@@ -173,10 +238,23 @@ function makePrisma() {
 
 function setup() {
   const prisma = makePrisma();
-  const coaches = stub<SubCoachScopeService>({ getAuthorizedClientIds: jest.fn(async (id: string) => (id === COACH ? ['c1', 'c3'] : id === 'sub-1' ? ['c1', 'c2', 'c3'] : [])) });
-  const consent = new ConsentService(stub<PrismaService>(prisma), stub<AuditService>({ write: jest.fn() }), coaches);
+  const coaches = stub<SubCoachScopeService>({
+    getAuthorizedClientIds: jest.fn(async (id: string) =>
+      id === COACH ? ['c1', 'c3'] : id === 'sub-1' ? ['c1', 'c2', 'c3'] : [],
+    ),
+  });
+  const consent = new ConsentService(
+    stub<PrismaService>(prisma),
+    stub<AuditService>({ write: jest.fn() }),
+    coaches,
+  );
   const board = jest.fn(async (_coachId: string, opts: { clientIds?: string[] }) => ({
-    data: (opts.clientIds ?? []).map((user_id) => ({ user_id, name: user_id, bucket: 'red', last_signal_at: null })),
+    data: (opts.clientIds ?? []).map((user_id) => ({
+      user_id,
+      name: user_id,
+      bucket: 'red',
+      last_signal_at: null,
+    })),
     next_cursor: null,
     generated_at: new Date(NOW).toISOString(),
   }));
@@ -190,12 +268,15 @@ function setup() {
   return { prisma, consent, board, providers };
 }
 
-const req = (role: string) => stub<AuthedRequest>({ user: { id: COACH, role, email: 'coach@example.test' } });
+const req = (role: string) =>
+  stub<AuthedRequest>({ user: { id: COACH, role, email: 'coach@example.test' } });
 
 describe('CF-SHARE-GATE-128: GET /coach/clients/:id/check-ins follows "Check-ins and habits"', () => {
   it('not shared: empty list; shared: the rows; owner account: the rows', async () => {
     const { prisma, providers } = setup();
-    const mod = await Test.createTestingModule({ providers: [CheckInsService, ...providers] }).compile();
+    const mod = await Test.createTestingModule({
+      providers: [CheckInsService, ...providers],
+    }).compile();
     const ctrl = new CoachCheckInsController(mod.get(CheckInsService));
     const query = stub<ListCheckInsQueryDto>({});
 
@@ -208,24 +289,43 @@ describe('CF-SHARE-GATE-128: GET /coach/clients/:id/check-ins follows "Check-ins
 
 describe('CF-SHARE-GATE-128: roster dashboards count only what each client shares', () => {
   const service = (s: ReturnType<typeof setup>) =>
-    new CoachService(stub<PrismaService>(s.prisma), stub<AuditService>({ write: jest.fn() }), s.consent);
+    new CoachService(
+      stub<PrismaService>(s.prisma),
+      stub<AuditService>({ write: jest.fn() }),
+      s.consent,
+    );
 
   it('GET /coach/dashboard: food totals for each client COACH coaches now, switches or not', async () => {
     const s = setup();
-    expect(await service(s).getDashboard(COACH, 'coach')).toEqual({ logs_today: 2, total_kcal: 800, logging_rate: 1 });
+    expect(await service(s).getDashboard(COACH, 'coach')).toEqual({
+      logs_today: 2,
+      total_kcal: 800,
+      logging_rate: 1,
+    });
   });
 
   it('GET /coach/alerts: weight and missed-workout alerts for each client COACH coaches now', async () => {
     const alerts = await service(setup()).getAlerts(COACH, 'coach');
     expect(alerts.map((a) => `${a.type}:${a.client_id}`).sort()).toEqual([
-      'missed_workouts:c1', 'missed_workouts:c3', 'weight_increasing:c1', 'weight_increasing:c3',
+      'missed_workouts:c1',
+      'missed_workouts:c3',
+      'weight_increasing:c1',
+      'weight_increasing:c3',
     ]);
   });
 
   it('GET /coach/dashboard/summary: each count and flag follows its switch; the owner account sees all', async () => {
     const coach = await service(setup()).getDashboardSummary(COACH, 'coach');
-    expect(coach.stats).toEqual({ total_clients: 3, active_today: 2, unread_messages: 0, pending_checkins: 2 });
-    expect(coach.attention_needed.map((a) => `${a.reason}:${a.client_id}`)).toEqual(['weight_flag:c1', 'weight_flag:c3']);
+    expect(coach.stats).toEqual({
+      total_clients: 3,
+      active_today: 2,
+      unread_messages: 0,
+      pending_checkins: 2,
+    });
+    expect(coach.attention_needed.map((a) => `${a.reason}:${a.client_id}`)).toEqual([
+      'weight_flag:c1',
+      'weight_flag:c3',
+    ]);
 
     const owner = await service(setup()).getDashboardSummary(COACH, 'owner');
     expect(owner.attention_needed.map((a) => a.client_id)).toEqual(['c1', 'c2', 'c3']);
@@ -240,15 +340,24 @@ describe('CF-SHARE-GATE-128: roster dashboards count only what each client share
       stub<AdminPtmService>({ getRiskBoardForCoach: s.board }),
     );
     const query = stub<RiskBoardQueryDto>({});
-    expect((await ctrl.getCoachRiskBoard(req('coach'), query)).data.map((r) => r.user_id)).toEqual(['c1', 'c3']);
-    expect((await ctrl.getCoachRiskBoard(req('owner'), query)).data.map((r) => r.user_id)).toEqual(['c1', 'c2', 'c3']);
+    expect((await ctrl.getCoachRiskBoard(req('coach'), query)).data.map((r) => r.user_id)).toEqual([
+      'c1',
+      'c3',
+    ]);
+    expect((await ctrl.getCoachRiskBoard(req('owner'), query)).data.map((r) => r.user_id)).toEqual([
+      'c1',
+      'c2',
+      'c3',
+    ]);
   });
 });
 
 describe('CF-SHARE-GATE-128: Command Center (coach Overview tab) follows the switches', () => {
   async function commandCenter() {
     const { providers } = setup();
-    const mod = await Test.createTestingModule({ providers: [CommandCenterService, ...providers] }).compile();
+    const mod = await Test.createTestingModule({
+      providers: [CommandCenterService, ...providers],
+    }).compile();
     return mod.get(CommandCenterService);
   }
 
@@ -271,7 +380,10 @@ describe('CF-SHARE-GATE-128: Command Center (coach Overview tab) follows the swi
 
   it('win streaks: only for clients COACH coaches now (one streak each)', async () => {
     const w = await (await commandCenter()).getWinStreaks(COACH, {});
-    expect(w.items.map((i) => `${i.streak_type}:${i.user_id}`).sort()).toEqual(['check_in:c3', 'workout:c1']);
+    expect(w.items.map((i) => `${i.streak_type}:${i.user_id}`).sort()).toEqual([
+      'check_in:c3',
+      'workout:c1',
+    ]);
   });
 
   it('action queue: check-in alerts need Check-ins, the red-risk alert needs all four, other types stay', async () => {
@@ -285,9 +397,9 @@ describe('CF-SHARE-GATE-128: the gate cannot be skipped by wiring', () => {
   it('CheckInsService and CommandCenterService do not build without ConsentService', async () => {
     const { providers } = setup();
     const withoutConsent = providers.filter((p) => p.provide !== ConsentService);
-    await expect(Test.createTestingModule({ providers: [CheckInsService, ...withoutConsent] }).compile()).rejects.toThrow(
-      /ConsentService/,
-    );
+    await expect(
+      Test.createTestingModule({ providers: [CheckInsService, ...withoutConsent] }).compile(),
+    ).rejects.toThrow(/ConsentService/);
     await expect(
       Test.createTestingModule({ providers: [CommandCenterService, ...withoutConsent] }).compile(),
     ).rejects.toThrow(/ConsentService/);
@@ -298,41 +410,65 @@ describe('CF-SHARE-GATE-128: the gate cannot be skipped by wiring', () => {
 // also follow the switches: the v1 roster's last check-in and last workout
 // dates, and churn-at-risk (its score and factors read all four kinds of logs).
 describe('B-865-SOL-130-1: GET /v1/coach/me/clients and churn-at-risk follow the switches', () => {
-  const users = ['c1', 'c2', 'c3'].map((id) => ({ id, name: `Client ${id}`, role: 'student', coach_id: COACH, deleted_at: null }));
+  const users = ['c1', 'c2', 'c3'].map((id) => ({
+    id,
+    name: `Client ${id}`,
+    role: 'student',
+    coach_id: COACH,
+    deleted_at: null,
+  }));
   const logs = users.map((u) => ({ user_id: u.id, date: ago(DAY) }));
   const preds = users.map((u) => ({
-    user_id: u.id, computed_at: ago(DAY), risk_score: 0.8,
+    user_id: u.id,
+    computed_at: ago(DAY),
+    risk_score: 0.8,
     factors: [{ key: 'weight', label: 'No weight logged in last 14 days', contribution: 1 }],
   }));
   const v1Providers = (consent: ConsentService | null) => [
     V1CoachService,
-    { provide: PrismaService, useValue: {
-      user: { findMany: jest.fn(async () => users) },
-      checkIn: { groupBy: jest.fn(async (a: GroupArgs) => group(logs, a)) },
-      workoutSession: { groupBy: jest.fn(async (a: GroupArgs) => group(logs, a)) },
-      coachMessage: { groupBy: jest.fn(async () => []) },
-    } },
+    {
+      provide: PrismaService,
+      useValue: {
+        user: { findMany: jest.fn(async () => users) },
+        checkIn: { groupBy: jest.fn(async (a: GroupArgs) => group(logs, a)) },
+        workoutSession: { groupBy: jest.fn(async (a: GroupArgs) => group(logs, a)) },
+        coachMessage: { groupBy: jest.fn(async () => []) },
+      },
+    },
     { provide: SupabaseService, useValue: {} },
     { provide: AuditService, useValue: { write: jest.fn() } },
     // 'sub-1' is COACH's seated sub-coach (c1 and c3 delegated, c2 his own client); he reads as himself.
-    { provide: SubCoachScopeService, useValue: {
-      isSubCoach: jest.fn(async (id: string) => id === 'sub-1'),
-      getAuthorizedClientIds: jest.fn(async () => ['c1', 'c2', 'c3']),
-      getHeadCoachIdForSubCoach: jest.fn(async (id: string) => (id === 'sub-1' ? COACH : null)),
-    } },
+    {
+      provide: SubCoachScopeService,
+      useValue: {
+        isSubCoach: jest.fn(async (id: string) => id === 'sub-1'),
+        getAuthorizedClientIds: jest.fn(async () => ['c1', 'c2', 'c3']),
+        getHeadCoachIdForSubCoach: jest.fn(async (id: string) => (id === 'sub-1' ? COACH : null)),
+      },
+    },
     ...(consent ? [{ provide: ConsentService, useValue: consent }] : []),
   ];
   const churnProviders = (consent: ConsentService | null) => [
     ChurnInterventionService,
-    { provide: PrismaService, useValue: {
-      user: { findMany: jest.fn(async (a: { where?: Where }) => users.filter((u) => matches(u, a.where ?? {}))) },
-      ptmPrediction: {
-        groupBy: jest.fn(async (a: GroupArgs) => group(preds, a)),
-        findMany: jest.fn(async (a: { where?: Where }) => preds.filter((p) => matches(p, a.where ?? {}))
-          .map((p) => ({ ...p, user: { id: p.user_id, name: p.user_id, ptm_signals: [] } }))),
+    {
+      provide: PrismaService,
+      useValue: {
+        user: {
+          findMany: jest.fn(async (a: { where?: Where }) =>
+            users.filter((u) => matches(u, a.where ?? {})),
+          ),
+        },
+        ptmPrediction: {
+          groupBy: jest.fn(async (a: GroupArgs) => group(preds, a)),
+          findMany: jest.fn(async (a: { where?: Where }) =>
+            preds
+              .filter((p) => matches(p, a.where ?? {}))
+              .map((p) => ({ ...p, user: { id: p.user_id, name: p.user_id, ptm_signals: [] } })),
+          ),
+        },
+        coachAlert: { findMany: jest.fn(async () => []) },
       },
-      coachAlert: { findMany: jest.fn(async () => []) },
-    } },
+    },
     { provide: PtmService, useValue: {} },
     { provide: ConfigService, useValue: { get: jest.fn() } },
     { provide: AiEgressService, useValue: {} },
@@ -340,31 +476,54 @@ describe('B-865-SOL-130-1: GET /v1/coach/me/clients and churn-at-risk follow the
   ];
 
   it('roster: check-in and workout dates only for clients COACH coaches now; sub-coach and owner keep their rules', async () => {
-    const mod = await Test.createTestingModule({ providers: v1Providers(setup().consent) }).compile();
+    const mod = await Test.createTestingModule({
+      providers: v1Providers(setup().consent),
+    }).compile();
     const ctrl = new V1CoachController(mod.get(V1CoachService));
-    const rows = async (id: string, role: string) => ctrl.listClients(stub<AuthedRequest>({ user: { id, role } }));
+    const rows = async (id: string, role: string) =>
+      ctrl.listClients(stub<AuthedRequest>({ user: { id, role } }));
     const seen = (rs: Awaited<ReturnType<typeof rows>>) =>
-      rs.map((r) => `${r.id}:${r.lastCheckInAt ? 'check-in' : '-'}:${r.lastWorkoutAt ? 'workout' : '-'}`);
+      rs.map(
+        (r) => `${r.id}:${r.lastCheckInAt ? 'check-in' : '-'}:${r.lastWorkoutAt ? 'workout' : '-'}`,
+      );
 
     const coach = await rows(COACH, 'coach');
     expect(seen(coach)).toEqual(['c1:check-in:workout', 'c2:-:-', 'c3:check-in:workout']);
     // A hidden check-in date is not turned into a "No check-in" risk reason.
     expect(coach.map((r) => r.riskReason ?? '').filter((r) => /check-in/i.test(r))).toEqual([]);
-    expect(seen(await rows('sub-1', 'coach'))).toEqual(['c1:check-in:workout', 'c2:check-in:workout', 'c3:check-in:workout']);
-    expect(seen(await rows('owner-1', 'owner'))).toEqual(['c1:check-in:workout', 'c2:check-in:workout', 'c3:check-in:workout']);
+    expect(seen(await rows('sub-1', 'coach'))).toEqual([
+      'c1:check-in:workout',
+      'c2:check-in:workout',
+      'c3:check-in:workout',
+    ]);
+    expect(seen(await rows('owner-1', 'owner'))).toEqual([
+      'c1:check-in:workout',
+      'c2:check-in:workout',
+      'c3:check-in:workout',
+    ]);
   });
 
   it('churn-at-risk lists only clients COACH coaches now; the owner account sees all', async () => {
-    const mod = await Test.createTestingModule({ providers: churnProviders(setup().consent) }).compile();
-    const ctrl = new CommandCenterController(stub<CommandCenterService>({}), mod.get(ChurnInterventionService));
-    const listed = async (role: string) => (await ctrl.getChurnAtRisk(req(role))).items.map((i) => i.user_id);
+    const mod = await Test.createTestingModule({
+      providers: churnProviders(setup().consent),
+    }).compile();
+    const ctrl = new CommandCenterController(
+      stub<CommandCenterService>({}),
+      mod.get(ChurnInterventionService),
+    );
+    const listed = async (role: string) =>
+      (await ctrl.getChurnAtRisk(req(role))).items.map((i) => i.user_id);
     expect(await listed('coach')).toEqual(['c1', 'c3']);
     expect(await listed('owner')).toEqual(['c1', 'c2', 'c3']);
   });
 
   it('V1CoachService and ChurnInterventionService do not build without ConsentService', async () => {
-    await expect(Test.createTestingModule({ providers: v1Providers(null) }).compile()).rejects.toThrow(/ConsentService/);
-    await expect(Test.createTestingModule({ providers: churnProviders(null) }).compile()).rejects.toThrow(/ConsentService/);
+    await expect(
+      Test.createTestingModule({ providers: v1Providers(null) }).compile(),
+    ).rejects.toThrow(/ConsentService/);
+    await expect(
+      Test.createTestingModule({ providers: churnProviders(null) }).compile(),
+    ).rejects.toThrow(/ConsentService/);
   });
 });
 
@@ -373,7 +532,13 @@ describe('B-865-SOL-130-1: GET /v1/coach/me/clients and churn-at-risk follow the
 // switches before it reads the score, factors or check-in, claims the
 // idempotency key or calls the AI.
 describe('B-865-SOL-130-2: GET /v1/coach/me/threads and the churn draft follow the switches', () => {
-  const users = ['c1', 'c2', 'c3'].map((id) => ({ id, name: `Client ${id}`, role: 'student', coach_id: COACH, deleted_at: null }));
+  const users = ['c1', 'c2', 'c3'].map((id) => ({
+    id,
+    name: `Client ${id}`,
+    role: 'student',
+    coach_id: COACH,
+    deleted_at: null,
+  }));
   const KEY = '3b241101-e2bb-4255-8caf-4136c566a962';
 
   function threadsModule() {
@@ -382,24 +547,43 @@ describe('B-865-SOL-130-2: GET /v1/coach/me/threads and the churn draft follow t
     const checkInGroupBy = jest.fn(async (a: GroupArgs) => group(checkIns, a));
     const providers = [
       V1CoachService,
-      { provide: PrismaService, useValue: {
-        coachMessage: {
-          findMany: jest.fn(async () =>
-            users.map((u) => ({ client_id: u.id, sender_id: u.id, body: 'Hello', created_at: ago(3_600_000), read_at: null }))),
-          groupBy: jest.fn(async () => users.map((u) => ({ client_id: u.id, _max: { created_at: ago(2 * 3_600_000) } }))),
+      {
+        provide: PrismaService,
+        useValue: {
+          coachMessage: {
+            findMany: jest.fn(async () =>
+              users.map((u) => ({
+                client_id: u.id,
+                sender_id: u.id,
+                body: 'Hello',
+                created_at: ago(3_600_000),
+                read_at: null,
+              })),
+            ),
+            groupBy: jest.fn(async () =>
+              users.map((u) => ({ client_id: u.id, _max: { created_at: ago(2 * 3_600_000) } })),
+            ),
+          },
+          user: {
+            findMany: jest.fn(async () =>
+              users.map((u) => ({ id: u.id, name: u.name, profile: { avatar_url: null } })),
+            ),
+          },
+          checkIn: { groupBy: checkInGroupBy },
+          userBlock: { findMany: jest.fn(async () => []) },
         },
-        user: { findMany: jest.fn(async () => users.map((u) => ({ id: u.id, name: u.name, profile: { avatar_url: null } }))) },
-        checkIn: { groupBy: checkInGroupBy },
-        userBlock: { findMany: jest.fn(async () => []) },
-      } },
+      },
       { provide: SupabaseService, useValue: {} },
       { provide: AuditService, useValue: { write: jest.fn() } },
       // 'sub-1' is COACH's seated sub-coach (c1 and c3 delegated, c2 his own client); he reads as himself.
-      { provide: SubCoachScopeService, useValue: {
-        isSubCoach: jest.fn(async (id: string) => id === 'sub-1'),
-        getAuthorizedClientIds: jest.fn(async () => ['c1', 'c2', 'c3']),
-        getHeadCoachIdForSubCoach: jest.fn(async (id: string) => (id === 'sub-1' ? COACH : null)),
-      } },
+      {
+        provide: SubCoachScopeService,
+        useValue: {
+          isSubCoach: jest.fn(async (id: string) => id === 'sub-1'),
+          getAuthorizedClientIds: jest.fn(async () => ['c1', 'c2', 'c3']),
+          getHeadCoachIdForSubCoach: jest.fn(async (id: string) => (id === 'sub-1' ? COACH : null)),
+        },
+      },
       { provide: ConsentService, useValue: setup().consent },
     ];
     return { providers, checkInGroupBy };
@@ -410,7 +594,12 @@ describe('B-865-SOL-130-2: GET /v1/coach/me/threads and the churn draft follow t
     const mod = await Test.createTestingModule({ providers }).compile();
     const ctrl = new V1CoachController(mod.get(V1CoachService));
     const risk = async (id: string, role: string) =>
-      Object.fromEntries((await ctrl.listThreads(stub<AuthedRequest>({ user: { id, role } }))).map((t) => [t.clientId, t.risk]));
+      Object.fromEntries(
+        (await ctrl.listThreads(stub<AuthedRequest>({ user: { id, role } }))).map((t) => [
+          t.clientId,
+          t.risk,
+        ]),
+      );
 
     // c1 and c3 share Check-ins and habits (30 days without one: watch); c2 turned it off.
     expect(await risk(COACH, 'coach')).toEqual({ c1: 'watch', c2: 'healthy', c3: 'watch' });
@@ -428,22 +617,39 @@ describe('B-865-SOL-130-2: GET /v1/coach/me/threads and the churn draft follow t
       claim: jest.fn(async () => ({})),
       checkIn: jest.fn(async () => null),
     };
-    const mod = await Test.createTestingModule({ providers: [
-      ChurnInterventionService,
-      { provide: PrismaService, useValue: {
-        user: { findFirst: jest.fn(async (a: { where?: Where }) => users.find((u) => matches(u, a.where ?? {})) ?? null) },
-        churnIntervention: { create: reads.claim },
-        checkIn: { findFirst: reads.checkIn },
-        userBlock: { findMany: jest.fn(async () => []) },
-      } },
-      { provide: PtmService, useValue: { getLatestPrediction: reads.ptm } },
-      { provide: ConfigService, useValue: { get: jest.fn() } },
-      { provide: AiEgressService, useValue: { assertMaySend: reads.egress } },
-      { provide: ConsentService, useValue: setup().consent },
-    ] }).compile();
-    const ctrl = new CommandCenterController(stub<CommandCenterService>({}), mod.get(ChurnInterventionService));
+    const mod = await Test.createTestingModule({
+      providers: [
+        ChurnInterventionService,
+        {
+          provide: PrismaService,
+          useValue: {
+            user: {
+              findFirst: jest.fn(
+                async (a: { where?: Where }) =>
+                  users.find((u) => matches(u, a.where ?? {})) ?? null,
+              ),
+            },
+            churnIntervention: { create: reads.claim },
+            checkIn: { findFirst: reads.checkIn },
+            userBlock: { findMany: jest.fn(async () => []) },
+          },
+        },
+        { provide: PtmService, useValue: { getLatestPrediction: reads.ptm } },
+        { provide: ConfigService, useValue: { get: jest.fn() } },
+        { provide: AiEgressService, useValue: { assertMaySend: reads.egress } },
+        { provide: ConsentService, useValue: setup().consent },
+      ],
+    }).compile();
+    const ctrl = new CommandCenterController(
+      stub<CommandCenterService>({}),
+      mod.get(ChurnInterventionService),
+    );
     const draft = (role: string, clientId: string) =>
-      ctrl.generateChurnDraft(req(role), clientId, stub<GenerateChurnDraftDto>({ idempotency_key: KEY }));
+      ctrl.generateChurnDraft(
+        req(role),
+        clientId,
+        stub<GenerateChurnDraftDto>({ idempotency_key: KEY }),
+      );
 
     // c2 is not COACH's client now (their old switch-offs do not count either way).
     await expect(draft('coach', 'c2')).rejects.toThrow(ForbiddenException);
