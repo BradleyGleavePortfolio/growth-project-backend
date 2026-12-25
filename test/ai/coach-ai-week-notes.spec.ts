@@ -114,7 +114,9 @@ function world(generatedPayload: Row, type = 'WORKOUT_PROGRAM') {
     user: { findUnique: async () => null },
   };
   // One transaction: what it wrote is gone again when it throws.
-  db.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => {
+  const limits: unknown[] = [];
+  db.$transaction = async (fn: (tx: unknown) => Promise<unknown>, given?: unknown) => {
+    limits.push(given);
     const savedDrafts = drafts.map((d) => ({ ...d }));
     const mark = assignments.length;
     try {
@@ -157,6 +159,7 @@ function world(generatedPayload: Row, type = 'WORKOUT_PROGRAM') {
     drafts,
     assignments,
     created,
+    limits,
     createPlan,
     notify,
     mealPlans,
@@ -204,6 +207,12 @@ describe("AI-WEEK-NOTE-BE approve copies the week note into that week's workouts
       [1, 'Week one'],
       [2, null],
     ]);
+  });
+
+  it('the calendar is written with the limits of the other two program paths, not the default 5 seconds', async () => {
+    const w = world(program());
+    await w.svc.approveDraft('coach1', 'd1');
+    expect(w.limits).toEqual([{ maxWait: 10_000, timeout: 30_000 }]);
   });
 
   it('trims a note as the coach day-note route does', async () => {

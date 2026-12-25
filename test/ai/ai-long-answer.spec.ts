@@ -4,6 +4,7 @@
  * The real service, adapter, consent gate and client package run here. Only the network is a stand-in: it writes the
  * program it is told to, counts 4 characters as one token, and stops at the limit the request gave it, as the provider does.
  */
+import { Logger } from '@nestjs/common';
 import { COACH_AI_MODEL } from '../../src/ai/coach/coach-ai.constants';
 import { CoachAIController } from '../../src/ai/coach/coach-ai.controller';
 import { CoachAIService } from '../../src/ai/coach/coach-ai.service';
@@ -81,13 +82,35 @@ interface Asker {
   noConsent?: boolean;
   noCredits?: boolean;
 }
-function world(answers: string[], opts: Asker = {}) {
+/** What the network does in place of an answer. */
+type Fault = () => Response;
+const failed = (name: string, message: string, code: string): Fault => {
+  return () => {
+    const cause = Object.assign(new Error(message), { name, code });
+    throw Object.assign(new TypeError('fetch failed'), { cause });
+  };
+};
+/** Node's fetch after 300 seconds without a first byte; an answer that is not streamed sends it when it is whole. */
+const waitRanOut = failed(
+  'HeadersTimeoutError',
+  'Headers Timeout Error',
+  'UND_ERR_HEADERS_TIMEOUT',
+);
+const connectionLost = failed('Error', 'read ECONNRESET', 'ECONNRESET');
+const overloaded: Fault = () =>
+  new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error' } }), {
+    status: 529,
+    headers: { 'content-type': 'application/json' },
+  });
+
+function world(answers: Array<string | Fault>, opts: Asker = {}) {
   const { egress, reader } = egressWithGrants(opts.noConsent ? [] : ['client-1']);
   const sent: Sent[] = [];
   const transport = async (_url: unknown, init?: { body?: unknown }) => {
     const body = JSON.parse(String(init?.body)) as Sent;
     const answer = answers[Math.min(sent.length, answers.length - 1)];
     sent.push(body);
+    if (typeof answer !== 'string') return answer();
     const room = body.max_tokens * CHARS_PER_TOKEN;
     const cut = answer.length > room;
     return new Response(
@@ -339,6 +362,95 @@ describe('an answer that was cut off is said', () => {
     expect(sent).toHaveLength(2);
     expect(drafts).toHaveLength(0);
     expect(recordUsage).not.toHaveBeenCalled();
+  });
+});
+
+describe('the wait for a long answer runs out (LO-1411-r1, LS-1411-r1)', () => {
+  it.each([
+    [12, 4],
+    [8, 7],
+  ])(
+    '%i weeks of %i days: not asked for again, the same 422, and the call log keeps its row',
+    async (w, d) => {
+      const { generate, sent, callLog, drafts, recordUsage } = world([waitRanOut]);
+      expect(await refusal(generate(w, d))).toEqual({ status: 422, body: TOO_LONG });
+      expect(sent).toHaveLength(1);
+      expect(drafts).toHaveLength(0);
+      expect(recordUsage).not.toHaveBeenCalled();
+      expect(callLog).toHaveLength(1);
+      expect(callLog[0]).toMatchObject({ success: false, tokensIn: 0, tokensOut: 0 });
+    },
+  );
+
+  it('on the second try of a broken answer: no third, the same 422', async () => {
+    const { generate, sent, drafts } = world(['Here is the plan', waitRanOut]);
+    expect(await refusal(generate(4, 4))).toEqual({ status: 422, body: TOO_LONG });
+    expect(sent).toHaveLength(2);
+    expect(drafts).toHaveLength(0);
+  });
+
+  it.each([
+    ['the provider is busy', overloaded],
+    ['the connection is lost', connectionLost],
+  ])('a quick fault that passes is still tried again: %s', async (_fault, fault) => {
+    const { generate, sent, drafts } = world([fault, program(4, 4, 5)]);
+    await expect(generate(4, 4)).resolves.toMatchObject({ draftId: 'draft-1' });
+    expect(sent).toHaveLength(2);
+    expect(drafts).toHaveLength(1);
+  });
+
+  it('the meal plan and the weekly insight are tried four times, as before', async () => {
+    const meal = world([waitRanOut]);
+    const insight = world([waitRanOut]);
+    const answers = await Promise.all([
+      refusal(meal.service.generateMealPlan('coach-1', { clientId: 'client-1', days: 14 })),
+      refusal(insight.service.generateClientInsight('coach-1', { clientId: 'client-1' })),
+    ]);
+    expect(answers.map(({ status }) => status)).toEqual([500, 500]);
+    expect([meal.sent.length, insight.sent.length]).toEqual([4, 4]);
+  }, 20_000);
+});
+
+describe('one log line for a program that did not come whole', () => {
+  const lines: string[] = [];
+  beforeEach(() => {
+    lines.length = 0;
+    for (const level of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
+      jest
+        .spyOn(Logger.prototype, level)
+        .mockImplementation((...said: unknown[]) => void lines.push(said.map(String).join(' ')));
+    }
+  });
+  afterEach(() => jest.restoreAllMocks());
+  const about = () => lines.filter((line) => line.startsWith('Program not whole'));
+
+  it.each([
+    [
+      'cut off',
+      program(8, 7, 8),
+      /^Program not whole: cut off, training_days=56 tokens=21000 ms=\d+$/,
+    ],
+    [
+      'the wait ran out',
+      waitRanOut,
+      /^Program not whole: wait ran out, training_days=56 tokens=unknown ms=\d+$/,
+    ],
+  ])(
+    '%s: which of the two, days, tokens and milliseconds, and no word of anybody',
+    async (_case, answer, line) => {
+      const { generate } = world([answer]);
+      expect((await refusal(generate(8, 7, 'Mind the left ankle.'))).status).toBe(422);
+      expect(about()).toEqual([expect.stringMatching(line)]);
+      expect(lines.join('\n')).not.toMatch(/coach-1|client-1|ankle|strength|Squat|Lower A/);
+    },
+  );
+
+  it.each([
+    ['a program that came', 4, 4],
+    ['a size refused before the call', 12, 5],
+  ])('no line for %s', async (_case, w, d) => {
+    await refusal(world([program(4, 4, 5)]).generate(w, d));
+    expect(about()).toEqual([]);
   });
 });
 
