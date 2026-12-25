@@ -162,6 +162,9 @@ describe('a swap', () => {
       ['front 4x8', 'front 3x10', 'row 3x10'],
       ['front 3x10', 'front 3x10', 'row 3x10'],
     ]);
+    // Three of the old one before, three of the new one after.
+    const three = ['squat', 'squat', 'press', 'squat'];
+    expect(lands(here, both, three)).toEqual([['front 3x10', 'front 3x10', 'front 3x10']]);
   });
 });
 

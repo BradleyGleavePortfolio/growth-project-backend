@@ -11,11 +11,25 @@ export type CarryTo = (later: readonly AssignmentExerciseRow[]) => PlacedRow[] |
 const keyOfRow = (r: Pick<PlacedRow, 'exercise_external_id'>): string =>
   keyOf(r.exercise_external_id);
 
-/** `standing`: this day before the change; `list`: the coach's new list for it (placedRows). */
+/** An exercise taken off and added again in the same save is the same one, moved: the first taken off, the first added. */
+function withMoved(
+  standing: readonly AssignmentExerciseRow[],
+  placed: readonly PlacedRow[],
+): PlacedRow[] {
+  const off = standing.filter((s) => !placed.some((r) => r.from === s.order));
+  return placed.map((r) => {
+    const at = r.from === null ? off.findIndex((s) => keyOfRow(s) === keyOfRow(r)) : -1;
+    return at < 0 ? r : { ...r, from: off.splice(at, 1)[0].order };
+  });
+}
+
+/** `standing`: this day before the change; `sent`: the coach's new list for it (placedRows). */
 export function changeFor(
   standing: readonly AssignmentExerciseRow[],
-  list: readonly PlacedRow[],
+  sent: readonly PlacedRow[],
 ): CarryTo {
+  const list = withMoved(standing, sent);
+  const listed = list.map(keyOfRow);
   const after = new Map(list.map((r) => [r.from, r]));
   const here = standing.map((before) => ({
     before,
@@ -48,13 +62,17 @@ export function changeFor(
       const { order: from, ...rest } = { ...row, ...next, sets: rounds[i] };
       return [{ row: { ...rest, from }, by, key: keys[i], swapped }];
     });
-    // Swapped for an exercise that stands there already: the old one goes off, so that none comes to stand twice.
-    const cameFrom = new Map(rows.filter((r) => !r.swapped).map((r) => [r.key, r.key]));
-    const stand = rows.filter(({ row, key, swapped }) => {
+    // Swapped for an exercise that stands there already: the old one goes off where the new one would stand more often
+    // than on this day, unless the old one did so before.
+    const cameFrom = rows.filter((r) => !r.swapped).map((r) => ({ now: r.key, was: r.key }));
+    const stand = rows.filter(({ row, key: was, swapped }) => {
       if (!swapped) return true;
-      const other = cameFrom.get(keyOfRow(row)) ?? key;
-      cameFrom.set(keyOfRow(row), other);
-      return other === key;
+      const now = keyOfRow(row);
+      const same = cameFrom.filter((other) => other.now === now);
+      const onThisDay = listed.filter((key) => key === now).length;
+      const stays = same.length < onThisDay || same.every((other) => other.was === was);
+      if (stays) cameFrom.push({ now, was });
+      return stays;
     });
     // The same exercises in the same old order: they get the order of this day too, new or not.
     if (keys.length === here.length && keys.every((key, i) => key === here[i].key)) {
@@ -85,7 +103,10 @@ export function changeFor(
 
 type Fields = Partial<Omit<AssignmentExerciseRow, 'order'>>;
 
-/** What one exercise takes over, without its sets: each field only where the later day had the old value. */
+/**
+ * What one exercise takes over, without its sets: each field only where the later day had the old value. The weight of a
+ * swapped one, and its count when the unit is another, say nothing of the new exercise: those are this day's.
+ */
 function carried(
   row: AssignmentExerciseRow,
   before: AssignmentExerciseRow,
@@ -96,12 +117,14 @@ function carried(
     fields.every((f) => compared(row, f) === compared(before, f));
   const { weight_lbs, notes, rest_seconds, reps_or_duration_seconds, unit } = after;
   return {
-    ...(had('reps_or_duration_seconds', 'unit') ? { reps_or_duration_seconds, unit } : {}),
+    ...((swapped && unit !== before.unit) || had('reps_or_duration_seconds', 'unit')
+      ? { reps_or_duration_seconds, unit }
+      : {}),
     ...(had('rest_seconds') ? { rest_seconds } : {}),
     ...(swapped
       ? { exercise_external_id: after.exercise_external_id, alternative_external_ids: [], notes }
       : had('notes') && { notes }),
-    ...(had('weight_lbs') ? { weight_lbs } : swapped && { weight_lbs: null }),
+    ...(swapped || had('weight_lbs') ? { weight_lbs } : {}),
   };
 }
 
