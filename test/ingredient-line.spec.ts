@@ -13,12 +13,14 @@ type Row = [
   grams: number | null,
   quantity: number | null,
   unit: string,
+  // Left out where the line gives none.
+  size?: string,
 ];
 
 const read = (line: string) => {
-  const { name, amount, note, grams, quantity, unit, ...more } = readIngredientLine(line);
+  const { name, amount, note, grams, quantity, unit, size, ...more } = readIngredientLine(line);
   expect(more).toEqual({});
-  return [line, name, amount, note, grams, quantity, unit];
+  return [line, name, amount, note, grams, quantity, unit, ...(size === null ? [] : [size])];
 };
 /** The line stands as it was written: it is the name, and nothing else is known. */
 const whole = (line: string, name = line): Row => [line, name, null, null, null, null, ''];
@@ -62,6 +64,7 @@ const FROM_THE_RECIPES: Row[] = [
     113,
     1,
     'can',
+    '5 oz',
   ],
   [
     '1 bag frozen carrot, onion and celery mix (312 g), 11 oz',
@@ -71,6 +74,7 @@ const FROM_THE_RECIPES: Row[] = [
     312,
     1,
     'bag',
+    '11 oz',
   ],
   [
     '2 bags cauliflower rice (624 g), 11 oz each',
@@ -80,8 +84,18 @@ const FROM_THE_RECIPES: Row[] = [
     624,
     2,
     'bag',
+    '11 oz',
   ],
-  ['1 pouch cooked salmon (71 g), 2.5 oz', 'cooked salmon', '1 pouch', '2.5 oz', 71, 1, 'pouch'],
+  [
+    '1 pouch cooked salmon (71 g), 2.5 oz',
+    'cooked salmon',
+    '1 pouch',
+    '2.5 oz',
+    71,
+    1,
+    'pouch',
+    '2.5 oz',
+  ],
   [
     '1 packet dry onion soup mix (28 g), 1 oz',
     'dry onion soup mix',
@@ -90,6 +104,7 @@ const FROM_THE_RECIPES: Row[] = [
     28,
     1,
     'packet',
+    '1 oz',
   ],
   ['1 pinch black pepper', 'black pepper', '1 pinch', null, null, 1, 'pinch'],
   [
@@ -100,6 +115,7 @@ const FROM_THE_RECIPES: Row[] = [
     397,
     1,
     'block',
+    '14 oz',
   ],
   [
     '1/2 bunch fresh parsley (30 g), long stems removed',
@@ -118,6 +134,7 @@ const FROM_THE_RECIPES: Row[] = [
     150,
     1,
     'container',
+    '5.3 oz',
   ],
   [
     '1 package cooked Italian chicken sausage (340 g), 12 oz, sliced',
@@ -127,6 +144,7 @@ const FROM_THE_RECIPES: Row[] = [
     340,
     1,
     'package',
+    '12 oz',
   ],
   [
     '3 sheets seaweed snack (1 g), small, crumbled',
@@ -193,6 +211,55 @@ const NO_AMOUNT: Row[] = [
   whole('   ', ''),
 ];
 
+// The size of one piece: only where a line counts packs or things, and only a number with a unit.
+const SIZES: Row[] = [
+  [
+    '2 cans chickpeas (506 g), 15 oz each, drained and rinsed',
+    'chickpeas',
+    '2 cans',
+    '15 oz each, drained and rinsed',
+    506,
+    2,
+    'can',
+    '15 oz',
+  ],
+  [
+    '8 corn tortillas (208 g), 6-inch, warmed',
+    'corn tortillas',
+    '8',
+    '6-inch, warmed',
+    208,
+    8,
+    '',
+    '6-inch',
+  ],
+  ['4 salmon fillets (454 g), 4 oz each', 'salmon fillets', '4', '4 oz each', 454, 4, '', '4 oz'],
+  ['2 beef roasts, 1 1/2 lb each', 'beef roasts', '2', '1 1/2 lb each', null, 2, '', '1 1/2 lb'],
+  ['1 potato (255 g), medium, 9 oz', 'potato', '1', 'medium, 9 oz', 255, 1, ''],
+  ['2 potatoes, 2 large', 'potatoes', '2', '2 large', null, 2, ''],
+  ['1 can corn, drained', 'corn', '1 can', 'drained', null, 1, 'can'],
+  ['1 cup rice, 5 oz', 'rice', '1 cup', '5 oz', null, 1, 'cup'],
+  ['2 cloves garlic, 5 g', 'garlic', '2 cloves', '5 g', null, 2, 'clove'],
+  ['cooking spray, 5 oz', 'cooking spray', null, '5 oz', null, null, ''],
+];
+
+const GOES_ON: Row[] = [
+  whole('1 \u00BD cups milk, warm'),
+  whole('1 1\u20442 cups milk'),
+  whole('1 to 2 cups spinach'),
+  whole('2 or 3 cloves garlic, minced'),
+  whole('1 - 2 cups oats, dry'),
+  whole('1 \u2013 2 cups oats, dry'),
+  whole('1 and 1/2 cups flour'),
+  whole('1 & 1/2 cups flour'),
+  whole('1 1/2-2 lb chicken thighs'),
+  whole('1 1/2-inch piece ginger, grated'),
+  whole('1 000 g flour'),
+  whole('2 x 400 g cans tomatoes'),
+  whole('1 cup plus 2 tbsp flour, sifted'),
+  whole('1 lb - 2 lb beef'),
+];
+
 describe('one line of a recipe', () => {
   it.each(FROM_THE_RECIPES)('points 1 and 2, a line of the recipes: %s', (...row) => {
     expect(read(row[0])).toEqual(row);
@@ -204,6 +271,30 @@ describe('one line of a recipe', () => {
 
   it.each(NO_AMOUNT)('point 3, no amount, the line stands whole: "%s"', (...row) => {
     expect(read(row[0])).toEqual(row);
+  });
+
+  it.each(GOES_ON)('point 3, an amount that goes on, the line stands whole: "%s"', (...row) => {
+    expect(read(row[0])).toEqual(row);
+  });
+
+  it.each(SIZES)('the size of one piece: %s', (...row) => {
+    expect(read(row[0])).toEqual(row);
+  });
+
+  it.each([
+    ['1 pinch of salt', 'salt', 'pinch'],
+    ['1 bunch of parsley, chopped', 'parsley', 'bunch'],
+    ['2 cups of rice', 'rice', 'cup'],
+    ['1 bag office snacks', 'office snacks', 'bag'],
+  ])('point 4, "of" after a unit is not in the name: %s', (line, name, unit) => {
+    expect(readIngredientLine(line)).toMatchObject({ name, unit });
+  });
+
+  it('point 4, a word every object knows is no unit and stays a text', () => {
+    expect(['constructor', 'toString'].map(canonicalIngredientUnit)).toEqual([
+      'constructor',
+      'tostring',
+    ]);
   });
 
   it.each(NOT_A_UNIT)('point 4, a unit is a whole word: %s', (...row) => {

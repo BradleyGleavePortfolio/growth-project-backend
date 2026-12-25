@@ -1,7 +1,12 @@
 /** RECIPE-LINES-BE point 5: the page of one recipe has its lines read; no other answer changes. */
 import { RecipeLibraryDb } from './utils/recipe-library-db';
 
-const LINES = ['1 1/2 cups onion (240 g), diced', '1/0 cup milk', 'salt to taste'];
+const LINES = [
+  '1 1/2 cups onion (240 g), diced',
+  '1/0 cup milk',
+  'salt to taste',
+  '1 can diced tomatoes (794 g), 28 oz',
+];
 
 function world(ingredients: string[]) {
   const db = new RecipeLibraryDb();
@@ -13,7 +18,7 @@ function world(ingredients: string[]) {
 describe('point 5: the lines of a recipe', () => {
   it('stand on its page, one for each ingredient in the same order, beside the old ones', async () => {
     const { ana, recipe, recipes } = world(LINES);
-    const none = { amount: null, note: null, grams: null, quantity: null, unit: '' };
+    const none = { amount: null, note: null, size: null, grams: null, quantity: null, unit: '' };
     const page = await recipes.getById(recipe.id, ana);
     expect(page.ingredients).toEqual(LINES);
     expect(page).toHaveProperty('ingredient_lines', [
@@ -27,6 +32,10 @@ describe('point 5: the lines of a recipe', () => {
       },
       { ...none, name: '1/0 cup milk' },
       { ...none, name: 'salt to taste' },
+      {
+        ...{ name: 'diced tomatoes', amount: '1 can', note: '28 oz', size: '28 oz' },
+        ...{ grams: 794, quantity: 1, unit: 'can' },
+      },
     ]);
   });
 

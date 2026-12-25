@@ -8,6 +8,11 @@ export interface IngredientLine {
   amount: string | null;
   /** What follows the name: "diced". */
   note: string | null;
+  /**
+   * How big one piece is, in the words of the line: "28 oz", "10-inch". Only where a line counts packs
+   * or things. Two sizes are two things to buy: whoever adds lines up keeps them apart.
+   */
+  size: string | null;
   /** The grams the line gives in brackets, "(240 g)"; never worked out from another unit. */
   grams: number | null;
   /** The amount as a number, always above zero: 1.5. */
@@ -21,16 +26,32 @@ export interface IngredientLine {
 // are no amounts.
 const AMOUNT =
   /^(?:(\d{1,6})\s+)?(\d{1,6})\/(\d{1,6})(?=[\sa-z]|$)|^\d{1,6}(?:\.\d{1,6})?(?=[\sa-z]|$)/i;
+// An amount that goes on is none of its own: "1 to 2 cups", "1 - 2 cups", "1 cup plus 2 tbsp".
+const GOES_ON = /^\s*(?:[-+&\u2013\u2014]|(?:to|or|and|plus|x)\s)/i;
+// The same right after the number: any sign (a half written as one), the rest of a fraction
+// ("1 1/2-inch"), or a group of three digits ("1 000 g").
+const NUMBER_GOES_ON = /^\s+(?:[^\s\p{L}\d(]|\d+\s*[/\u2044\u2215]|\d{3}(?!\d))/u;
 const GRAMS = /(?:^|\s)\((\d{1,6}(?:\.\d{1,6})?) ?g\)/i;
+const SIZE = /^(?:\d+ )?\d+(?:[./]\d+)?[\s-]?(?:oz|lb|kg|g|ml|l|inch)\b/i;
+/** Units that say nothing about how much is in them. */
+const PACKS = new Set(['bag', 'block', 'can', 'container', 'package', 'packet', 'pouch']);
 
 /**
  * Reads "1 1/2 cups onion (240 g), diced". The name ends at the grams in brackets, so it may hold a
  * comma; without them it ends at the first comma. A line that begins with neither a letter nor an
- * amount that can be read, or that has an amount and no name, is one name as it stands.
+ * amount that can be read whole, or that has an amount and no name, is one name as it stands.
  */
 export function readIngredientLine(raw: string): IngredientLine {
   const line = raw.trim();
-  const whole = { name: line, amount: null, note: null, grams: null, quantity: null, unit: '' };
+  const whole: IngredientLine = {
+    name: line,
+    amount: null,
+    note: null,
+    size: null,
+    grams: null,
+    quantity: null,
+    unit: '',
+  };
 
   const found = AMOUNT.exec(line);
   if (!found) return /^\p{L}/u.test(line) ? { ...whole, ...readName(line) } : whole;
@@ -40,15 +61,22 @@ export function readIngredientLine(raw: string): IngredientLine {
   if (!(quantity > 0 && Number.isFinite(quantity))) return whole;
 
   const rest = line.slice(digits.length);
+  if (GOES_ON.test(rest) || NUMBER_GOES_ON.test(rest)) return whole;
   const word = /^\s*([a-z]+)\.?(?=[\s,(]|$)/i.exec(rest);
   const measured = word !== null && isIngredientUnit(word[1]);
   // "2x eggs": a word that touches the number must be a unit.
   if (!measured && !/^\s/.test(rest)) return whole;
 
   const amount = measured ? digits + word[0] : digits;
-  const named = readName(line.slice(amount.length));
+  const unit = measured ? canonicalIngredientUnit(word[1]) : '';
+  const after = line.slice(amount.length);
+  if (GOES_ON.test(after)) return whole;
+  // "1 pinch of salt" is salt.
+  const named = readName(measured ? after.replace(/^\s+of(?!\S)/i, '') : after);
   if (named.name === '') return whole;
-  return { ...named, amount, quantity, unit: measured ? canonicalIngredientUnit(word[1]) : '' };
+  const counts = unit === '' || PACKS.has(unit);
+  const size = counts ? (SIZE.exec(named.note ?? '')?.[0] ?? null) : null;
+  return { ...named, size, amount, quantity, unit };
 }
 
 function readName(text: string): Pick<IngredientLine, 'name' | 'note' | 'grams'> {

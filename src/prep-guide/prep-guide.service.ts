@@ -12,6 +12,7 @@ import { dietRecipesWhere } from '../recipes/diets';
 import { readIngredientLine } from '../common/ingredient-line';
 
 export interface AggregatedIngredient {
+  /** What to buy, with its size where one is known: "diced tomatoes, 28 oz". */
   name: string;
   quantity: number;
   unit: string;
@@ -71,20 +72,22 @@ export class PrepGuideService {
         if (NOT_BOUGHT.has(name)) continue;
         // A line without an amount counts as one.
         const quantity = line.quantity ?? 1;
-        const keyOf = (n: string) => JSON.stringify([n, line.unit]);
+        // A 28 oz can is not a 14.5 oz can: the row says the size, and only equal sizes are added.
+        const toBuy = line.size === null ? line.name : `${line.name}, ${line.size}`;
+        const keyOf = (n: string) => JSON.stringify([n, line.unit, line.size?.toLowerCase()]);
         const sameThing = line.unit === '' ? [name, ...oneAndMany(name)] : [name];
         const existing = sameThing.map((n) => ingredientMap.get(keyOf(n))).find(Boolean);
 
         if (existing) {
           existing.quantity += quantity;
           // "eggs", whichever of "egg" and "eggs" came first.
-          if (line.name.length > existing.name.length) existing.name = line.name;
+          if (toBuy.length > existing.name.length) existing.name = toBuy;
           if (!existing.recipe_ids.includes(recipe.id)) existing.recipe_ids.push(recipe.id);
         }
         // One row may stand under two names, "egg" and "eggs"; the answer lists it once.
         ingredientMap.set(
           keyOf(name),
-          existing ?? { name: line.name, quantity, unit: line.unit, recipe_ids: [recipe.id] },
+          existing ?? { name: toBuy, quantity, unit: line.unit, recipe_ids: [recipe.id] },
         );
       }
     }
