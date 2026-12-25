@@ -173,7 +173,8 @@ export class CoachHomeService {
    *             (user.coach_id), not the coach stamped on the row, so a moved
    *             client stops counting for the former coach.
    * reviewed  = of those, the ones the coach has stamped `coach_reviewed_at`
-   *             (most-recent-review semantics; non-null = reviewed).
+   *             (most-recent-review semantics; non-null = reviewed) and that no
+   *             newer answer took the tick from (`reviewed_by_coach`).
    * `date` is a `@db.Date` column so it stores midnight UTC; we match the
    * exact day via a [startOfDay, endOfDay] range.
    */
@@ -192,6 +193,7 @@ export class CoachHomeService {
           user: { coach_id: coachId },
           date: dateWindow,
           coach_reviewed_at: { not: null },
+          reviewed_by_coach: true,
         },
       }),
     ]);

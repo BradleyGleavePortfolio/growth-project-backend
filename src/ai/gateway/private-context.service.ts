@@ -18,7 +18,12 @@ import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { seesWeight, weightIfShared } from '../../consent/coach-sharing-gate';
 import { notInBlockWith } from '../../messaging/block-pair';
 import { authorReadableBy } from '../../common/count-rule';
-import { classifySafety, routerHintFor } from '../../roman/guardrails/safety-router';
+import {
+  classifySafety,
+  routerHintFor,
+  type SafetyRouteResult,
+} from '../../roman/guardrails/safety-router';
+import { wordsIn } from '../../check-ins/check-in-questions';
 import { CHECK_IN_SOURCE } from './roman-message-draft';
 
 // B-AIB3-126 (plan section 1, SAFE 2): the workout capabilities get the minimised block — no name, body weight, height,
@@ -188,6 +193,7 @@ export class PrivateContextService {
    * CHECKIN-DRAFT-BE: one check-in, as a server-written request for its reply draft. The caller has already
    * passed loadClientContext. Unknown, another client's and not shared are one identical 404 (no probing).
    * Sends only the note, mood, energy and sleep that are present; weight (its own switch) and soreness are not read.
+   * CHECKIN-SAFE-BE: the answers to a coach's own questions are read for the safety check alone and go nowhere.
    */
   async loadCheckInDraft(
     caller: CallerScope,
@@ -206,6 +212,7 @@ export class PrivateContextService {
               mood: true,
               energy: true,
               sleep_hours: true,
+              answers: true,
             },
           });
     const shared = this.consent
@@ -220,17 +227,17 @@ export class PrivateContextService {
       throw new NotFoundException({ code: 'CHECK_IN_NOT_FOUND', message: 'Check-in not found' });
 
     const { note, sent, hash: sentHash } = checkInSent(row);
-    if (!note && Object.keys(sent).length === 0) {
+    // The two checks Roman's own path makes: such words get the coach's own words, never a draft.
+    const safety = note ? classifySafety(note) : null;
+    if ((safety && needsCoach(safety)) || answersNeedCoach(row.answers)) {
       throw new UnprocessableEntityException({
-        code: 'CHECK_IN_NOTHING_TO_DRAFT',
+        code: 'CHECK_IN_NEEDS_COACH',
         message: CHECK_IN_CANNOT_DRAFT,
       });
     }
-    // The two checks Roman's own path makes: such a note gets the coach's own words, never a draft.
-    const safety = note ? classifySafety(note) : null;
-    if (safety && (safety.short_circuit || safety.class === 'eating_disorder_risk')) {
+    if (!note && Object.keys(sent).length === 0) {
       throw new UnprocessableEntityException({
-        code: 'CHECK_IN_NEEDS_COACH',
+        code: 'CHECK_IN_NOTHING_TO_DRAFT',
         message: CHECK_IN_CANNOT_DRAFT,
       });
     }
@@ -296,6 +303,13 @@ function flatForRedaction(note: string): string {
     .replace(/[\s\p{Cc}]+/gu, ' ')
     .trim();
 }
+
+const needsCoach = (found: SafetyRouteResult): boolean =>
+  found.short_circuit || found.class === 'eating_disorder_risk';
+
+/** CHECKIN-SAFE-BE: true when an answer to a coach's own question, each read by itself, gets no draft. */
+export const answersNeedCoach = (answers: unknown): boolean =>
+  wordsIn(answers).some((words) => needsCoach(classifySafety(words)));
 
 /**
  * CHECKIN-DRAFT-BE: what a check-in draft is written from (the note, flattened, and the numbers present) and the hash
