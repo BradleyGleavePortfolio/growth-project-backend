@@ -1,13 +1,15 @@
 /**
  * SESSIONS-REPEAT-BE (#203-E205, #203-E207, d114), live on the replayed
- * migration chain: what a coach reads before booking a client. The number in a
- * name is the point of the order it holds; the rest is in
- * test/coach-booking-dates.spec.ts and test/scheduling-coach-booking.spec.ts.
+ * migration chain: what a coach reads before booking a client, and the press.
+ * The number in a name is the point of the order it holds; the rest is in
+ * test/coach-booking-dates.spec.ts, test/scheduling-coach-booking.spec.ts and
+ * test/scheduling-coach-booking-press.spec.ts.
  *
  * Runs in the rls-live-tests job on a superuser copy of rls_replay.
  * Gate: TEST_DATABASE_URL. No URL -> skip, except under CI=true (hard failure).
  */
 import { randomUUID } from 'crypto';
+import type { AuditWriteInput } from '../../src/audit/audit.service';
 import { PrismaService } from '../../src/prisma.service';
 import { iso, openScheduling, plus } from '../utils/coach-booking-world';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -18,14 +20,16 @@ if (!DB_URL && process.env.CI === 'true') {
 }
 const WEEK = 7 * 24 * 60;
 
-(DB_URL ? describe : describe.skip)('a coach looks before booking a client, live', () => {
+(DB_URL ? describe : describe.skip)('a coach books a client, live', () => {
   const statements: string[] = [];
   const prisma = new PrismaService({
     datasources: { db: { url: DB_URL } },
     log: [{ emit: 'event', level: 'query' }],
   });
   const [sam, lee, jordan, ana] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-  const [strength, call] = [randomUUID(), randomUUID()];
+  const [strength, call, ofLee] = [randomUUID(), randomUUID(), randomUUID()];
+  const bo = randomUUID();
+  const audits: AuditWriteInput[] = [];
   // Noon in UTC two days from now: Phoenix has 5:00 AM then, on the same day, the whole year.
   const first = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 + 2.5 * 86_400_000);
   const at = (week: number, minutes = 0) => plus(first, week * WEEK + minutes);
@@ -41,6 +45,29 @@ const WEEK = 7 * 24 * 60;
       },
       sam,
     );
+  /** The press: `count` weeks from `first` on, unless `more` says so. */
+  const book = (id: string, count: number, more: Record<string, unknown> = {}, who = sam) =>
+    server.book(
+      {
+        id,
+        client_id: jordan,
+        session_type_id: strength,
+        starts: Array.from({ length: count }, (_, week) => iso(at(week))),
+        ...more,
+      },
+      who,
+    );
+  const ofSam = () =>
+    prisma.coachingSession.findMany({ where: { coach_id: sam }, orderBy: { start_at: 'asc' } });
+  /** The work after an answer has come to the end: every session has its calendar entry. */
+  const settled = async () => {
+    for (let i = 0; i < 200; i++) {
+      const open = { status: 'scheduled' as const, calendar_event_id: null };
+      if ((await prisma.coachingSession.count({ where: open })) === 0) return;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error('the work after the press did not end');
+  };
   const session = (start: Date, more: Record<string, unknown> = {}) =>
     prisma.coachingSession.create({
       data: {
@@ -75,6 +102,7 @@ const WEEK = 7 * 24 * 60;
     await user(lee, 'Lee', null);
     await user(jordan, 'Jordan', sam);
     await user(ana, 'Ana', sam);
+    await user(bo, 'Bo', lee);
     await prisma.coachProfile.create({
       data: { user_id: sam, timezone: 'America/Phoenix', invite_code: sam.slice(0, 8) },
     });
@@ -82,6 +110,7 @@ const WEEK = 7 * 24 * 60;
       data: [
         { id: strength, coach_id: sam, name: 'Strength', duration_minutes: 60 },
         { id: call, coach_id: sam, name: 'Call', duration_minutes: 60 },
+        { id: ofLee, coach_id: lee, name: 'Strength', duration_minutes: 60 },
       ],
     });
     await prisma.coachAvailability.createMany({
@@ -93,10 +122,15 @@ const WEEK = 7 * 24 * 60;
         session_type_id: strength,
       })),
     });
-    server = await openScheduling(prisma, (id) => prisma.user.findUnique({ where: { id } }), []);
+    server = await openScheduling(
+      prisma,
+      (id) => prisma.user.findUnique({ where: { id } }),
+      audits,
+    );
   });
   afterEach(async () => {
-    await prisma.coachingSession.deleteMany({ where: { coach_id: sam } });
+    await prisma.coachingSession.deleteMany({ where: { coach_id: { in: [sam, lee] } } });
+    for (const list of [audits, server.inbox, server.pushes]) list.length = 0;
     await prisma.userBlock.deleteMany({ where: { blocker_id: { in: [sam, jordan] } } });
     await prisma.user.updateMany({ where: { id: { in: [jordan, ana] } }, data: { coach_id: sam } });
   });
@@ -180,5 +214,93 @@ const WEEK = 7 * 24 * 60;
     expect(year.dates).toBeGreaterThan(50);
     expect(year.statements).toBe(one.statements);
     expect(one.statements).toBeLessThan(16);
+  });
+
+  it('1. 8. 9. 11. the same press twice at once and once more: twelve rows of one mark, one notice', async () => {
+    const id = randomUUID();
+    const both = await Promise.all([book(id, 12), book(id, 12)]);
+    const answers = [...both, await book(id, 3)];
+    expect(answers.map((r) => [r.status, r.body.count, r.body.last_start_at])).toEqual(
+      Array(3).fill([201, 12, iso(at(11))]),
+    );
+    expect(answers.map((r) => r.body.session.id)).toEqual([id, id, id]);
+    await settled();
+    const rows = await ofSam();
+    expect(rows.map((r) => iso(r.start_at))).toEqual(
+      Array.from({ length: 12 }, (_, week) => iso(at(week))),
+    );
+    expect(rows[0].id).toBe(id);
+    expect(new Set(rows.map((r) => `${r.series_id} ${r.status}`))).toEqual(
+      new Set([`${id} scheduled`]),
+    );
+    expect([server.inbox.length, server.pushes.length]).toEqual([1, 1]);
+    expect(audits.filter((a) => a.action === 'session.booked_by_coach')).toHaveLength(1);
+  });
+
+  it('8. another writer holds the seventh week and is stored first: nothing of the press stands', async () => {
+    const lapsed = await session(at(20), {
+      status: 'requested',
+      request_expires_at: plus(new Date(), -1),
+    });
+    let stored: () => void = () => undefined;
+    const wait = new Promise<void>((resolve) => (stored = resolve));
+    const other = prisma.$transaction(
+      async (tx) => {
+        await tx.coachingSession.create({
+          data: {
+            coach_id: sam,
+            client_id: ana,
+            session_type_id: strength,
+            status: 'scheduled',
+            title: 'Strength',
+            start_at: at(6),
+            end_at: at(6, 60),
+          },
+        });
+        await wait;
+      },
+      { timeout: 20_000 },
+    );
+    const press = book(randomUUID(), 12);
+    // The press has read the calendar, which does not show the other row yet, and waits for it.
+    await new Promise((r) => setTimeout(r, 1_000));
+    stored();
+    await other;
+    const { status, body } = await press;
+    expect([status, body.code, body.starts]).toEqual([409, 'SLOT_TAKEN', [iso(at(6))]]);
+    expect((await ofSam()).map((r) => [r.client_id, r.status, iso(r.start_at)])).toEqual([
+      [ana, 'scheduled', iso(at(6))],
+      [ana, 'requested', iso(lapsed.start_at)],
+    ]);
+    expect([server.inbox, server.pushes, audits]).toEqual([[], [], []]);
+  });
+
+  it('9. two coaches with the same id at once: one of them books, the other reads 400', async () => {
+    const id = randomUUID();
+    const both = await Promise.all([
+      book(id, 2),
+      book(id, 2, { client_id: bo, session_type_id: ofLee }, lee),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 400]);
+    expect(both.find((r) => r.status === 400)?.body.code).toBe('INVALID_TIME');
+    await settled();
+    expect(await prisma.coachingSession.count({ where: { series_id: id } })).toBe(2);
+    expect(server.inbox).toHaveLength(1);
+  });
+
+  it('8. 52 sessions cost as many statements as two', async () => {
+    const cost = async (count: number) => {
+      jest.spyOn(server.calendar, 'createEvent').mockReturnValueOnce(new Promise(() => undefined));
+      statements.length = 0;
+      const { body } = await book(randomUUID(), count);
+      const spent = statements.length;
+      await prisma.coachingSession.deleteMany({ where: { coach_id: sam } });
+      return { count: body.count, spent };
+    };
+    const two = await cost(2);
+    const year = await cost(52);
+    expect([two.count, year.count]).toEqual([2, 52]);
+    expect(Math.abs(year.spent - two.spent)).toBeLessThanOrEqual(1);
+    expect(year.spent).toBeLessThan(40);
   });
 });

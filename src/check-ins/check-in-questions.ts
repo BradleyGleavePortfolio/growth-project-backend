@@ -109,6 +109,12 @@ const isKept = (value: unknown): value is KeptAsk => {
 /** The check-ins of packages a day holds the answers of. */
 export const keptAsks = (answers: unknown): KeptAsk[] => list(fields(answers).asks).filter(isKept);
 
+/** CHECKIN-SAFE-BE: every answer a client gave in words that day. For a safety check alone, never for a model or a log. */
+export const wordsIn = (answers: unknown): string[] =>
+  keptAsks(answers)
+    .flatMap(({ own }) => own.map((answer) => fields(answer).value))
+    .filter((value) => typeof value === 'string');
+
 /** The rows that hold the answers to this message. */
 export const holding = (messageId: string): Prisma.CheckInWhereInput => ({
   answers: { path: ['asks'], array_contains: [{ id: messageId }] },

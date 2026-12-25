@@ -65,7 +65,8 @@ export interface PostCheckContext {
     avg_protein_g_on_logged_days: number | null;
     days_within_10pct_kcal: number | null;
   };
-  macro_method: { floor_kcal: number | null };
+  /** `held`: the target is maintenance, held there for health or age. */
+  macro_method: { floor_kcal: number | null; held?: boolean | null };
   coach: { has_coach: boolean; coach_first_name: string | null };
   /**
    * B-668-3: extra kcal facts, each kept in its own field family and day, so
@@ -428,10 +429,25 @@ function kcalFacts(
     const average = families.has('average');
     if (day !== 'today' || average) out.push(...(f.burned_past ?? []));
     if (day !== 'past' && !average) out.push(...(f.burned_today ?? []));
+    if (day !== 'past' && heldBurn(ctx, sentence, clause)) out.push(ctx.targets.calories);
   }
   if (families.has('target')) out.push(ctx.targets.calories);
   if (families.has('floor')) out.push(ctx.macro_method.floor_kcal);
   return finite(out);
+}
+
+const MOVED = /\b(burned|burnt|active energy)\b/i;
+const MOVEMENT =
+  /\b(workouts?|sessions?|train(ing)?|exercis(e|es|ing)|cardio|class|lift(s|ing)?|runs?|running|rides?|riding|bike|walks?|walking|swims?|swimming|steps?|hours?|minutes?)\b/i;
+/**
+ * HELD-NUMBER-2: a held target above the floor is what the body burns in a day, and Roman may say so.
+ * Said as something done, or of a workout and not of a day, it is a claim about movement: the watch's.
+ */
+function heldBurn(ctx: PostCheckContext, sentence: string, clause: string): boolean {
+  const { floor_kcal, held } = ctx.macro_method;
+  if (!held || (ctx.targets.calories ?? 0) <= (floor_kcal ?? 0) || MOVED.test(sentence))
+    return false;
+  return /\b(a|per|each|every) day\b/i.test(clause) || !MOVEMENT.test(sentence);
 }
 
 /**
