@@ -16,12 +16,11 @@ import {
   AppPrescribedTargets,
   TodaySummary,
   FastingSummary,
-  NextSessionSummary,
   CommunityWinSummary,
-  LeaderboardSummary,
 } from './client-ai-context.types';
 import { everyoneInBlockWith, notInBlockWith } from '../messaging/block-pair';
 import { authorReadableBy } from '../common/count-rule';
+import { askedSoreness } from '../check-ins/soreness';
 
 // Token-budget knobs. Picked so the assembled context stays well under
 // ~3KB of JSON in the typical case (a 7-day, 5-workout user). Exported
@@ -209,7 +208,14 @@ export class ClientAIContextService {
             orderBy: { created_at: 'desc' },
             take: 5,
           })
-        : Promise.resolve([] as Array<{ body: string | null; created_at: Date; sender_id: string | null; coach_id: string | null }>),
+        : Promise.resolve(
+            [] as Array<{
+              body: string | null;
+              created_at: Date;
+              sender_id: string | null;
+              coach_id: string | null;
+            }>,
+          ),
       user.coach_id
         ? this.prisma.coachGuideline.findUnique({
             where: {
@@ -345,7 +351,7 @@ export class ClientAIContextService {
         type: c.type as 'morning' | 'evening',
         mood: c.mood,
         energy: c.energy,
-        soreness: c.soreness,
+        soreness: askedSoreness(c.soreness),
         sleep_hours: c.sleep_hours,
         notes: clampStr(c.notes, 200),
       })),
@@ -384,9 +390,7 @@ export class ClientAIContextService {
 
     const lines: string[] = [];
     lines.push('CLIENT_CONTEXT:');
-    lines.push(
-      `- name: ${id.first_name} | age: ${id.age_years ?? 'unknown'} | sex: ${id.sex}`,
-    );
+    lines.push(`- name: ${id.first_name} | age: ${id.age_years ?? 'unknown'} | sex: ${id.sex}`);
     lines.push(
       `- profile: goal=${p.goal_type}, activity=${p.activity_level}, experience=${p.workout_experience}, gym_member=${p.has_gym_membership}, workout_days_per_week=${p.workout_days_per_week ?? 'unknown'}`,
     );
@@ -418,7 +422,8 @@ export class ClientAIContextService {
     if (ctx.recent_workouts.length) {
       const w = ctx.recent_workouts
         .map(
-          (x) => `${x.date} ${x.name} (${x.intensity}, ${x.duration_minutes ?? '?'}min, ${x.exercise_count}ex)`,
+          (x) =>
+            `${x.date} ${x.name} (${x.intensity}, ${x.duration_minutes ?? '?'}min, ${x.exercise_count}ex)`,
         )
         .join('; ');
       lines.push(`- recent_workouts: ${w}`);
@@ -468,7 +473,9 @@ export class ClientAIContextService {
       );
     }
     if (ctx.coach.active_guidelines_excerpt) {
-      lines.push(`- coach_guidelines: ${sanitizePromptInput(ctx.coach.active_guidelines_excerpt, CONTEXT_LIMITS.GUIDELINES_CHARS)}`);
+      lines.push(
+        `- coach_guidelines: ${sanitizePromptInput(ctx.coach.active_guidelines_excerpt, CONTEXT_LIMITS.GUIDELINES_CHARS)}`,
+      );
     }
 
     if (ctx.current_meal_plan) {
@@ -523,7 +530,10 @@ export class ClientAIContextService {
   // ---------- Internals ----------
 
   private summarizeDay(
-    entries: Array<{ food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number }; quantity_multiplier: number }>,
+    entries: Array<{
+      food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number };
+      quantity_multiplier: number;
+    }>,
     date: string,
     prescribed: AppPrescribedTargets,
   ): TodaySummary {
@@ -547,7 +557,8 @@ export class ClientAIContextService {
       protein_g: pro,
       carbs_g: carb,
       fat_g: fat,
-      remaining_calories: prescribed.calories != null ? Math.round(prescribed.calories - cal) : null,
+      remaining_calories:
+        prescribed.calories != null ? Math.round(prescribed.calories - cal) : null,
       remaining_protein_g:
         prescribed.protein_g != null ? Math.round(prescribed.protein_g - pro) : null,
       pct_calories:
@@ -558,7 +569,11 @@ export class ClientAIContextService {
   }
 
   private summarizeAdherenceWindow(
-    entries: Array<{ date: Date; food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number }; quantity_multiplier: number }>,
+    entries: Array<{
+      date: Date;
+      food_item: { calories: number; protein_g: number; carbs_g: number; fat_g: number };
+      quantity_multiplier: number;
+    }>,
     from: Date,
     to: Date,
   ): DailyAdherence[] {
@@ -568,7 +583,14 @@ export class ClientAIContextService {
       const day = isoDate(e.date);
       const cur =
         byDay.get(day) ??
-        ({ date: day, calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, meal_count: 0 } as DailyAdherence);
+        ({
+          date: day,
+          calories: 0,
+          protein_g: 0,
+          carbs_g: 0,
+          fat_g: 0,
+          meal_count: 0,
+        } as DailyAdherence);
       cur.calories += e.food_item.calories * e.quantity_multiplier;
       cur.protein_g += e.food_item.protein_g * e.quantity_multiplier;
       cur.carbs_g += e.food_item.carbs_g * e.quantity_multiplier;
@@ -616,7 +638,12 @@ export class ClientAIContextService {
     // thread summary so the AI has conversational context.
     // Phase 6C: body is nullable (voice-only messages). Voice messages are
     // excluded from the AI context (no transcription).
-    recentMsgs: Array<{ body: string | null; created_at: Date; sender_id: string | null; coach_id: string | null }>,
+    recentMsgs: Array<{
+      body: string | null;
+      created_at: Date;
+      sender_id: string | null;
+      coach_id: string | null;
+    }>,
     guidelines: { content: string } | null,
   ): CoachRelationship {
     const has_coach = !!coachRecord;
@@ -638,17 +665,22 @@ export class ClientAIContextService {
       has_coach,
       last_coach_message_excerpt: clampStr(lastMsg?.body ?? null, CONTEXT_LIMITS.COACH_MSG_CHARS),
       last_coach_message_at: lastMsg ? lastMsg.created_at.toISOString() : null,
-      active_guidelines_excerpt: clampStr(guidelines?.content ?? null, CONTEXT_LIMITS.GUIDELINES_CHARS),
+      active_guidelines_excerpt: clampStr(
+        guidelines?.content ?? null,
+        CONTEXT_LIMITS.GUIDELINES_CHARS,
+      ),
       coach_thread_summary: threadSummary,
     };
   }
 
-  private summarizeMealPlan(plan: {
-    name: string;
-    notes: string | null;
-    created_at: Date;
-    slots: Array<{ slot_label: string; meal_template: { name: string } }>;
-  } | null): MealPlanSummary | null {
+  private summarizeMealPlan(
+    plan: {
+      name: string;
+      notes: string | null;
+      created_at: Date;
+      slots: Array<{ slot_label: string; meal_template: { name: string } }>;
+    } | null,
+  ): MealPlanSummary | null {
     if (!plan) return null;
     return {
       title: plan.name,
@@ -681,7 +713,7 @@ export class ClientAIContextService {
   ): FastingSummary {
     if (active) {
       const elapsedMs = Date.now() - active.start_time.getTime();
-      const elapsed_hours = Math.round(elapsedMs / (1000 * 60 * 60) * 10) / 10;
+      const elapsed_hours = Math.round((elapsedMs / (1000 * 60 * 60)) * 10) / 10;
       return {
         active_fast: { start_at: active.start_time.toISOString(), elapsed_hours },
         last_fast: null,
@@ -689,7 +721,7 @@ export class ClientAIContextService {
     }
     if (last && last.end_time) {
       const durationMs = last.end_time.getTime() - last.start_time.getTime();
-      const duration_hours = Math.round(durationMs / (1000 * 60 * 60) * 10) / 10;
+      const duration_hours = Math.round((durationMs / (1000 * 60 * 60)) * 10) / 10;
       return {
         active_fast: null,
         last_fast: { duration_hours, ended_at: last.end_time.toISOString() },
