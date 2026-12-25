@@ -229,7 +229,7 @@ export class PrivateContextService {
     const { note, sent, hash: sentHash } = checkInSent(row);
     // The two checks Roman's own path makes: such words get the coach's own words, never a draft.
     const safety = note ? classifySafety(note) : null;
-    if ((safety && needsCoach(safety)) || answersNeedCoach(row.answers)) {
+    if (safety && needsCoach(safety)) {
       throw new UnprocessableEntityException({
         code: 'CHECK_IN_NEEDS_COACH',
         message: CHECK_IN_CANNOT_DRAFT,

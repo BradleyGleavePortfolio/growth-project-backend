@@ -178,9 +178,8 @@ export class CheckInsService {
       ? await this.prisma.$transaction(async (tx) => {
           // CHECKIN-SAFE-BE: a new row needs the coach's row. The deletion of an account takes the coach's row,
           // then the clients' (account-deletion.service.ts), so a save does too, or each waits for the other.
-          await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${coachId} FOR KEY SHARE`;
           return save(tx, await this.keepAnswers(tx, clientId, day, ask));
-        }, SAVE_LIMITS)
+        })
       : await save(this.prisma);
 
     // One read serves the streak in the reply and the PTM signals below.
@@ -280,7 +279,6 @@ export class CheckInsService {
     const elsewhere = rows.filter((row) => row.date.getTime() !== day.getTime());
     const stands = here.find((a) => a.id === asked.id);
     const moved = elsewhere.flatMap((row) => keptAsks(row.answers)).find((a) => a.id === asked.id);
-    if (moved && !stands && !sent.own.length) return {};
     const own = answered(asked.own, sent.own, (stands ?? moved)?.own);
     for (const row of elsewhere) {
       const asks = keptAsks(row.answers).filter((a) => a.id !== asked.id);

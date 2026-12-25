@@ -193,7 +193,6 @@ export class CoachHomeService {
           user: { coach_id: coachId },
           date: dateWindow,
           coach_reviewed_at: { not: null },
-          reviewed_by_coach: true,
         },
       }),
     ]);
