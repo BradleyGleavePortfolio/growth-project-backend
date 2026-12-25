@@ -28,6 +28,8 @@ import { OnboardingService } from '../../src/onboarding/onboarding.service';
 import { PrismaService } from '../../src/prisma.service';
 import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
 import { RomanConsultationIntakeSource } from '../../src/roman/context/roman-consultation.source';
+import { postCheckRomanReply } from '../../src/roman/guardrails/roman-post-check';
+import { postCheckContextOf } from '../../src/roman/roman.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
 import { fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
@@ -42,9 +44,9 @@ const DAY = 86_400_000;
 const pooled = (url: string) => `${url}${url.includes('?') ? '&' : '?'}connection_limit=12`;
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const ago = (days: number) => new Date(Date.now() - days * DAY);
-/** A date of birth that makes the person `years` old, with the last birthday 30 days ago. */
-const born = (years: number) => {
-  const d = ago(30);
+/** A date of birth that makes the person `years` old, with the last birthday 30 days ago or as said. */
+const born = (years: number, birthday = 30) => {
+  const d = ago(birthday);
   d.setUTCFullYear(d.getUTCFullYear() - years);
   return day(d);
 };
@@ -344,6 +346,61 @@ const ANSWERS = {
     });
   });
 
+  describe('what Roman reads of a held number', () => {
+    const reads = (id: string) => roman.buildFresh({ id, role: 'student' });
+
+    it.each<[string, Record<string, unknown>, boolean, boolean]>([
+      ['a yes in the health questions', { P3: 'yes' }, true, false],
+      ['17 years, to lose weight', { B2: born(17) }, true, false],
+      [
+        '17 years, to build muscle: there is no cut to take away',
+        { B2: born(17), G1: 'muscle_gain' },
+        false,
+        false,
+      ],
+      ['the calorie floor alone', SMALL, false, true],
+      ['nobody is held', {}, false, false],
+    ])('%s', async (_who, over, held, floor_applied) => {
+      const id = await answered(await joined(), over);
+      await end(id);
+      const { context, rendered } = await reads(id);
+      expect(context.targets).toMatchObject({ source: 'onboarding_calculated', notes: null });
+      expect(context.macro_method).toMatchObject({ held, floor_applied });
+      expect(rendered).toContain(`"held":${held}`);
+    });
+
+    it("the coach's number over a held one is the coach's; archived, the held one counts", async () => {
+      const id = await coachFirst({ P3: 'yes' }, 2500);
+      await end(id);
+      const { targets, macro_method } = (await reads(id)).context;
+      expect(targets).toMatchObject({ source: 'coach_set', calories: 2500 });
+      expect(macro_method).toMatchObject({ held: false });
+      await macros.archiveByCoach(K, (await rows(id))[0].id);
+      const after = (await reads(id)).context;
+      expect(after.targets).toMatchObject({ source: 'onboarding_calculated', calories: KEEP[0] });
+      expect(after.macro_method).toMatchObject({ held: true });
+    });
+
+    it('18 since the number was worked out: it is still the held one', async () => {
+      const id = await answered(await joined(K, ago(2)), { B2: born(18, 1) }, ago(2));
+      await onboarding.complete(id, ago(2));
+      const { identity, targets, macro_method } = (await reads(id)).context;
+      expect(identity.age_years).toBe(18);
+      expect(targets.calories).toBe(sum({ age_years: 17, goal: 'maintenance' })[0]);
+      expect(macro_method).toMatchObject({ held: true });
+    });
+
+    it('the method names both holds, and the check of the answers lets the reason through', async () => {
+      const id = await answered(await joined(), { P3: 'yes' });
+      await end(id);
+      const { context } = await reads(id);
+      expect(context.macro_method.summary).toMatch(/yes in the health questions.* under 18/);
+      const why = `Your daily target is ${KEEP[0].toLocaleString('en-US')} kcal. There is no cut in it: a yes in your health questions holds it at maintenance.`;
+      const checked = { routerClass: 'normal' as const, context: postCheckContextOf(context) };
+      expect(postCheckRomanReply(why, checked)).toMatchObject({ text: why, rewritten: false });
+    });
+  });
+
   describe('as before: one row of the server', () => {
     const own = async (id: string, coach: string | null = K) => {
       const before = (await rows(id)).length;
@@ -430,5 +487,40 @@ const ANSWERS = {
         expect(await rows(id)).toHaveLength(1);
       },
     );
+
+    it('a low number checked before the health yes and written while the end runs: the hold lies over it', async () => {
+      const id = await joined();
+      let [go, checked] = [() => {}, () => {}];
+      const gate = new Promise<void>((r) => (go = r));
+      const isChecked = new Promise<void>((r) => (checked = r));
+      // The real save of the coach; it stops between its check and its write.
+      const slow = new Proxy(prisma, {
+        get: (db, key) => {
+          const own = Reflect.get(db, key);
+          if (key !== '$transaction') return typeof own === 'function' ? own.bind(db) : own;
+          return async (...a: unknown[]) => {
+            checked();
+            await gate;
+            return Reflect.apply(own, db, a);
+          };
+        },
+      });
+      const save = new MacrosService(slow).createForClient(K, id, target(1700));
+      await isChecked;
+      await answered(id, { P3: 'yes' });
+      const write = () => {
+        go();
+        return save;
+      };
+      const [shown] = await heldUp(
+        (tx) => tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR UPDATE`,
+        [() => end(id), write],
+      );
+      expect(shown).toEqual({ shown: KEEP, floor: false });
+      expect(await read(id)).toEqual(everywhere(KEEP));
+      const [low, hold] = await rows(id);
+      expect([low.calories_kcal, hold.calories_kcal]).toEqual([1700, KEEP[0]]);
+      expect(+hold.effective_from - +low.effective_from).toBe(1);
+    });
   });
 });
