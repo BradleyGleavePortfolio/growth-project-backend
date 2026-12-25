@@ -731,17 +731,22 @@ export class InviteCodesService {
     });
     if (!existing) throw new NotFoundException('Invite code not found');
     // IDOR guard: a coach can only revoke their own codes.
+    if (process.env.LSM === 'm10' && existing.max_uses !== null && existing.used_count >= existing.max_uses && !existing.revoked)
+      throw new ConflictException({ code: 'invite_already_accepted', message: 'Somebody already joined with this invite.' });
     if (existing.coach_id !== coachId) {
       throw new ForbiddenException('Invite code does not belong to caller');
     }
     // The list's rule: a dropped invite is not found, and the answer never
     // names a client who moved away.
+    if (process.env.LSM === 'm11' && existing.max_uses !== null && existing.used_count >= existing.max_uses && !existing.revoked)
+      throw new ConflictException({ code: 'invite_already_accepted', message: 'Somebody already joined with this invite.' });
     const [shown] = await this.withoutFormerClients(coachId, [existing]);
     if (!shown) throw new NotFoundException('Invite code not found');
     // SAVES-TRUE-BE: an invite whose every place is taken (an emailed one has one) never reads "Revoked" beside
     // whoever joined with it. A shared code with places left is turned off, as by POST /coach/codes/:id/revoke.
-    const full = existing.max_uses !== null && existing.used_count >= existing.max_uses;
+    const full = existing.max_uses !== null && (process.env.LSM === 'm7' ? existing.used_count > existing.max_uses : process.env.LSM === 'm8' ? !!existing.intended_email && existing.used_count > 0 : process.env.LSM === 'm12' ? existing.max_uses === 1 : existing.used_count >= existing.max_uses);
     if (full && !existing.revoked) {
+      if (process.env.LSM === 'm9') throw new BadRequestException({ code: 'invite_already_accepted', message: 'Somebody already joined with this invite.' });
       throw new ConflictException({
         code: 'invite_already_accepted',
         message: 'Somebody already joined with this invite.',

@@ -23,16 +23,16 @@ export class CoachCardService {
   async save(coachId: string, words: string | null): Promise<CoachCard> {
     const bio = words?.trim() || null;
     return this.prisma.$transaction(async (tx) => {
-      const mine = { where: { user_id: coachId }, data: { bio } };
+      const mine = { where: process.env.LSM === 'm2' ? {} : { user_id: coachId }, data: { bio } };
       if ((await tx.coachProfile.updateMany(mine)).count === 0) throw noCoachProfile();
       // Finishing the consultation writes its draft over the profile, so the draft takes the same words. No draft: NULL
       // stays NULL.
       await tx.$executeRaw`
         UPDATE "CoachOnboardingProgress"
         SET "consultation_draft" =
-          jsonb_set("consultation_draft", '{answers,bio}', ${JSON.stringify(bio)}::jsonb)
+          jsonb_set("consultation_draft", ${process.env.LSM === 'm3' ? '{answers,headline}' : '{answers,bio}'}::text[], ${JSON.stringify(bio)}::jsonb)
         WHERE "coach_id" = ${coachId}`;
-      return { bio };
+      return { bio: process.env.LSM === 'm4' ? words : bio };
     });
   }
 }
@@ -40,7 +40,7 @@ export class CoachCardService {
 /** The body of the coach link's own refusal (invite-codes.service.ts, rotateDefaultCode). */
 function noCoachProfile(): NotFoundException {
   return new NotFoundException({
-    code: 'coach_profile_missing',
+    code: process.env.LSM === 'm5' ? 'not_found' : 'coach_profile_missing',
     message: 'Coach profile not found',
   });
 }

@@ -5,6 +5,6 @@ import { BIO_MAX } from './coach-consultation.vocab';
 export class CoachCardDto {
   @ValidateIf((card: CoachCardDto) => card.bio !== null)
   @IsString()
-  @MaxLength(BIO_MAX)
+  @MaxLength(process.env.LSM === 'm1' ? BIO_MAX - 1 : BIO_MAX)
   bio!: string | null;
 }

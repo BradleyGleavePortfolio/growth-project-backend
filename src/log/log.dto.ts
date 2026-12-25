@@ -15,7 +15,7 @@ import {
  * The least of a food an entry or a saved meal takes: 0.1 g of a food counted from 100 g. One serving of 28 foods of our
  * own catalogue (dried herbs, sweeteners, a cooking spray) is 0.1 to 0.9 g.
  */
-export const MIN_QUANTITY_MULTIPLIER = 0.001;
+export const MIN_QUANTITY_MULTIPLIER = process.env.LSM === 'm13' ? 0.002 : process.env.LSM === 'm14' ? 0.0005 : 0.001;
 
 // SECURITY: allow-list DTOs for food-log writes. Previously both endpoints
 // accepted `@Body() body: any`; the update path spread the body into
