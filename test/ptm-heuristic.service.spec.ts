@@ -371,10 +371,10 @@ describe('PtmHeuristicService', () => {
       });
       // In order: 200, 190 | 188, 187, 183. The moved one (190) was logged last of all.
       const rows = [
-        day2('b', 1, 183),
+        day2('a', 1, 187),
         weighIn(MAYA, 4, 190, 0),
         day2('z', 2, 188),
-        day2('a', 1, 187),
+        day2('b', 1, 183),
         weighIn(MAYA, 12, 200),
       ];
       const { factor } = await trendOf(rows);

@@ -212,4 +212,14 @@ function stub<T>(value: unknown): T {
     expect(factor).toMatchObject({ contribution: -0.12 });
     expect(factor).toEqual(await trend(ana));
   });
+
+  it('point 5: Postgres counts the day 14 days ago, not the one before it and not a day to come', async () => {
+    await weight.logWeight(maya, { weight_lbs: 180, date: day(0) });
+    const { id } = await weight.logWeight(maya, { weight_lbs: 182, date: day(14) });
+    await weight.logWeight(maya, { weight_lbs: 300, date: day(-30) });
+    expect((await trend(maya))?.observed).toBeCloseTo(-1, 10);
+    await patch(maya, id, { date: day(15) });
+    expect(await trend(maya)).toBeUndefined();
+    await signals(maya, 3);
+  });
 });
