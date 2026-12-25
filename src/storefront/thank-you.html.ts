@@ -18,7 +18,7 @@ export function renderThankYouPage(vm: ThankYouViewModel): string {
     : '';
 
   const emptyBlock =
-    !vm.unlocked.length && !vm.upcoming.length
+    !vm.unlocked.length && !vm.upcoming.length && !vm.messagesOnly
       ? `<section class="block calm"><p>Your coach is finalising your deliverables. You'll get a push as soon as the first item unlocks.</p></section>`
       : '';
 
