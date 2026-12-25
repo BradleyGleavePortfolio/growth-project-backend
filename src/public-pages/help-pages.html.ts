@@ -45,7 +45,7 @@ export { SUPPORT_EMAIL } from './trust-pages.html';
 
 // Last-reviewed date for the help copy. Bump on substantive edits so the
 // freshness signal at the top of each page reflects reality.
-export const HELP_LAST_REVIEWED = '2026-12-22';
+export const HELP_LAST_REVIEWED = '2026-12-23';
 
 // Token defaults align with the staging/production hostnames described in
 // docs/help/_tokens.md. The renderer never invents values that depend on
@@ -122,7 +122,7 @@ function indexContent(): HelpPageContent {
     title: 'Help — The Growth Project',
     headline: 'Help',
     intro:
-      'A guide to coaching in The Growth Project mobile app. ' +
+      'A guide to coaching in the TGP Fitness mobile app. ' +
       'Each page below answers one question. Read them in order ' +
       'the first time, then keep them as a reference.',
     sections: [
@@ -170,7 +170,7 @@ function setupContent(): HelpPageContent {
     title: 'Coach setup checklist — The Growth Project',
     headline: 'Coach setup checklist',
     intro:
-      'Set up coaching in The Growth Project mobile app. Ordinary coach tools do not require a coach subscription. ' +
+      'Set up coaching in the TGP Fitness mobile app. Ordinary coach tools do not require a coach subscription. ' +
       'Stripe setup is for receiving client payments, not buying access to coach tools.',
     sections: [
       {
@@ -183,7 +183,7 @@ function setupContent(): HelpPageContent {
         heading: '2. Complete setup and connect Stripe',
         paragraphs: [
           'The coach setup wizard covers practice basics, Get paid, a first package and an invite. Steps left for later can be opened from the checklist on Overview.',
-          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Free packages work without Stripe.',
+          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Finish Get paid setup before you share a package, a free one too.',
         ],
       },
       {
@@ -220,7 +220,7 @@ function setupContent(): HelpPageContent {
           'The package intended for clients is published.',
           'A client has joined and appears in Clients.',
           'A program is assigned and booking hours match the coaching offered.',
-          'For paid packages, the Stripe status confirms client payments can be accepted.',
+          'The Stripe status confirms client payments can be accepted.',
         ],
       },
     ],
@@ -243,14 +243,14 @@ function firstClientContent(): HelpPageContent {
         bullets: [
           'Open Invite your first client on Overview to copy or share the setup link.',
           'For a new code, open Clients → Invite or Settings → Invite Codes. Review any expiry or use limit before sharing.',
-          'If offering a paid package, check Settings → Packages and Payouts (Stripe Connect). Inviting and messaging do not require a coach subscription.',
+          'Check Settings → Packages and Payouts (Stripe Connect): invites can be shared once Get paid setup is finished. Inviting and messaging do not require a coach subscription.',
         ],
       },
       {
         heading: 'Send the link',
         paragraphs: [
           `Send the complete link and its code by text, email or another channel used with the client. The link uses ${INVITE_BASE_URL}/ followed by the code.`,
-          'Explain that the client needs The Growth Project mobile app and should use the invite to join the correct coach.',
+          'Explain that the client needs the TGP Fitness mobile app and should use the invite to join the correct coach.',
         ],
       },
       {
@@ -299,7 +299,7 @@ function tourContent(): HelpPageContent {
     title: 'Coach app tour — The Growth Project',
     headline: 'Coach app tour',
     intro:
-      'Coach tools are in The Growth Project mobile app. Sign in with a coach account, ' +
+      'Coach tools are in the TGP Fitness mobile app. Sign in with a coach account, ' +
       'then use the tabs below for daily coaching.',
     sections: [
       {
@@ -460,7 +460,7 @@ function faqContent(): HelpPageContent {
           {
             question: 'Is there a coach app?',
             answer:
-              'Coach tools are available in The Growth Project mobile app. Sign in with a coach account to manage clients, messages, training programs, coaching packages and availability.',
+              'Coach tools are available in the TGP Fitness mobile app. Sign in with a coach account to manage clients, messages, training programs, coaching packages and availability.',
           },
           {
             question: 'How is a bug reported?',
