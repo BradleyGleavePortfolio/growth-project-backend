@@ -1,0 +1,2 @@
+test/rls/lo-place-attack-rls.spec.ts
+--testNamePattern=LO(2|3|8|9)
