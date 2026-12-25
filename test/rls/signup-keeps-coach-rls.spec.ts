@@ -77,6 +77,12 @@ const sum = (over: Partial<MacroInputs> = {}): Four => {
 };
 const WORKED_OUT = sum();
 const KEEP = sum({ goal: 'maintenance' });
+/** Answers whose own number is the calorie floor, 1,200. */
+const SMALL = {
+  B2: born(45),
+  B3: { height_cm: 150, weight_lbs: 100, unit: 'imperial' },
+  L1: 'sedentary',
+};
 const NO = Object.fromEntries(['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'].map((k) => [k, 'no']));
 const ANSWERS = {
   G1: 'fat_loss',
@@ -178,6 +184,7 @@ const ANSWERS = {
   const heldUp = async (
     hold: (tx: Prisma.TransactionClient) => Promise<unknown>,
     work: Array<() => Promise<unknown>>,
+    last?: (tx: Prisma.TransactionClient) => Promise<unknown>,
   ) => {
     let [release, held] = [() => {}, () => {}];
     const released = new Promise<void>((r) => (release = r));
@@ -187,6 +194,7 @@ const ANSWERS = {
         await hold(tx);
         held();
         await released;
+        await last?.(tx);
       },
       { timeout: 60_000, maxWait: 10_000 },
     );
@@ -319,6 +327,7 @@ const ANSWERS = {
       ['a yes in the health questions, over it', { P3: 'yes' }, 2500],
       ['17 years, at maintenance', { B2: born(17), G1: 'muscle_gain' }, teenKeep[0]],
       ['nobody is held, far under maintenance', {}, 1500],
+      ['the server would have stopped at the floor', SMALL, 1500],
     ])("%s: the coach's number stands", async (_who, over, kcal) => {
       const id = await overdue(kcal, over);
       const n: Four = [kcal, 140, 180, 60];
@@ -397,19 +406,29 @@ const ANSWERS = {
       expect(await read(id)).toEqual(everywhere(COACHED));
     });
 
-    it("a coach's save that holds the profile and is not done yet: the end waits for it", async () => {
-      const id = await answered(await joined());
-      const [answerOfTheEnd] = await heldUp(
-        async (tx) => {
-          await tx.$queryRaw`SELECT 1 FROM "UserProfile" WHERE "user_id" = ${id} FOR UPDATE`;
+    it.each([
+      ['before the end began', true],
+      ['after it began', false],
+    ])(
+      "a coach's save that has the profile and is dated %s: the end waits for it and names it",
+      async (_when, early) => {
+        const id = await answered(await joined());
+        const set = (tx: Prisma.TransactionClient) => {
           const data = { ...target(2222), coach_id: K, client_id: id, effective_from: new Date() };
-          await tx.macroTarget.create({ data });
-        },
-        [() => end(id)],
-      );
-      expect(answerOfTheEnd).toEqual({ shown: COACHED, floor: false });
-      expect(await read(id)).toEqual(everywhere(COACHED));
-      expect(await rows(id)).toHaveLength(1);
-    });
+          return tx.macroTarget.create({ data });
+        };
+        const [shown] = await heldUp(
+          async (tx) => {
+            await tx.$queryRaw`SELECT 1 FROM "UserProfile" WHERE "user_id" = ${id} FOR UPDATE`;
+            if (early) await set(tx);
+          },
+          [() => end(id)],
+          early ? undefined : set,
+        );
+        expect(shown).toEqual({ shown: COACHED, floor: false });
+        expect(await read(id)).toEqual(everywhere(COACHED));
+        expect(await rows(id)).toHaveLength(1);
+      },
+    );
   });
 });
