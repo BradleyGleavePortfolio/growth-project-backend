@@ -6,6 +6,7 @@
 // computes what is left today from that. Above the floor nothing changes.
 
 import 'reflect-metadata';
+import { createHash } from 'node:crypto';
 import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
 import { renderClientContext } from '../../src/roman/context/roman-client-context.renderer';
 import { makePersonaDb, FakeSafetyIntakeSource, NOW, P1 } from './fixtures/roman-personas';
@@ -61,7 +62,11 @@ describe('R4d: the context Roman reads uses the floor-lifted target', () => {
       fat_g: 45,
     });
     expect(context.today.remaining_kcal).toBe(670);
-    expect(renderClientContext(context).hash).toBe(
+    // ROMAN-DAY-BE: how many exercises the day has is the one thing this block holds beside it.
+    const { rendered } = renderClientContext(context);
+    const before = rendered.replace('"exercise_count":3,', '');
+    expect(before).not.toBe(rendered);
+    expect(createHash('sha256').update(before).digest('hex')).toBe(
       'd9bf9e715ea24bd6fec390583ee67f2bf7f286e6aff56784411cc6d3ab695152',
     );
   });
