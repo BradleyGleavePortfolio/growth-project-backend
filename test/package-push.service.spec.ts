@@ -893,6 +893,8 @@ describe('PackagePushService', () => {
 
   // ── notify suppression stamps alert_dispatched_at (#9) ───────────────
   it('notify=false stamps alert_dispatched_at at seed time and sends NO inline alert', async () => {
+    // PACKAGE-WORDS-BE: a message has no such alert at all, so this case sends a meal plan.
+    prisma._contents[0].asset_type = 'meal_plan';
     seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
     // due-now so inline materialise runs; notify false must still suppress.
     const res = await svc.pushContentToExistingBuyers('coach-1', 'pkg-1', 'content-1', {
