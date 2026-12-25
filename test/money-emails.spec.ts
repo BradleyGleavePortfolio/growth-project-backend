@@ -55,7 +55,7 @@ describe('the email for a failed plan payment', () => {
   const line = (html: string) => mailText(html)[2];
 
   it('says the amount, the day, the reason and where to change the card', async () => {
-    process.env.STRIPE_CUSTOMER_PORTAL_LOGIN_URL = LOGIN_PAGE;
+    process.env.STRIPE_CUSTOMER_PORTAL_LOGIN_URL = ` ${LOGIN_PAGE} `;
     const mail = await mailFor({}, { last_payment_error: { message: 'Your card has expired.' } });
     expect(mail.subject).toBe('Your payment did not go through');
     expect(mailText(mail.html)).toEqual([
@@ -231,6 +231,7 @@ describe('the email for a checkout that was not finished', () => {
       '$49.00',
     ],
     ['a large price', plan({ price_cents: 123456 }), '$1,234.56'],
+    ['another currency', plan({ currency: 'eur' }), '49.00 EUR'],
   ])('%s reads as on the pay page', async (_name, row, price) => {
     expect(line((await mailFor(row)).html)).toBe(
       `You started to buy Strength Plan for ${price}. You can finish it here:`,
