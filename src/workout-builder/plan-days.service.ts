@@ -131,8 +131,9 @@ export class PlanDaysService {
    * One change of one day: its exercises, its note, or both. All or nothing, under the lock of the day's row, which a
    * finish, a move and a change by Roman wait for too: whoever comes second finds what the first one left. The plan
    * behind the day is never written. `key` names the change, so the same tap again is answered and changes nothing.
-   * After the commit, and only when THIS call wrote, the client is told (tellWorkoutChange): the answer to a repeated
-   * key names the same days, so it cannot say who wrote; `was`, the day before the change, does.
+   * After the commit, and only when THIS call wrote and the day reads differently, the client is told
+   * (tellWorkoutChange): the answer to a repeated key names the same days, so it cannot say who wrote; `was`, the day
+   * before the change, does.
    */
   async saveDay(
     caller: Caller,
@@ -205,7 +206,9 @@ export class PlanDaysService {
         ...from,
         metadata: { change_id: key, days: 1, exercises, note: noted },
       });
-      return answer({ ...a, client_note: note, snapshot }, [id], dayText(day.rows, day.note));
+      const was = dayText(day.rows, day.note);
+      const reads = dayText(next.rows, note) === was;
+      return answer({ ...a, client_note: note, snapshot }, [id], reads ? undefined : was);
     });
     if (was) {
       const change = { clientId, zone, was: new Map([[id, was]]) };
