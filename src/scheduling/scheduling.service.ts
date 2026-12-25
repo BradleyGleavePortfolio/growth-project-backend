@@ -43,7 +43,7 @@ import type {
   BookingDatesQuery,
 } from './scheduling-coach-booking.service';
 import { SchedulingCoachCalendarService } from './scheduling-coach-calendar.service';
-import type { CoachCalendarPayload } from './scheduling-coach-calendar.service';
+import type { CoachCalendarPayload, CoachMonthPayload } from './scheduling-coach-calendar.service';
 import { SchedulingOpenSlotsService } from './scheduling-open-slots.service';
 import { SchedulingSessionLifecycleService } from './scheduling-session-lifecycle.service';
 import type { TransitionOptions } from './scheduling-session-lifecycle.service';
@@ -701,6 +701,13 @@ export class SchedulingService {
     args: { from?: unknown; to?: unknown },
   ): Promise<CoachCalendarPayload> {
     return this.coachCalendar.getMyCalendar(actor, args);
+  }
+
+  async getMyMonth(
+    actor: ActorContext,
+    args: { from?: unknown; to?: unknown },
+  ): Promise<CoachMonthPayload> {
+    return this.coachCalendar.getMyMonth(actor, args);
   }
 
   // ---------------------------------------------------------------
