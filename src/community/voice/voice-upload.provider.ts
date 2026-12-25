@@ -365,9 +365,7 @@ export class VoiceUploadProvider {
       if (result.error || !result.data?.signedUrl) return null;
       return result.data.signedUrl;
     } catch (err) {
-      this.logger.warn(
-        `voice signed-download failed: key=${storageKey}: ${(err as Error).message}`,
-      );
+      this.logger.warn(`voice signed-download failed: ${(err as Error).message}`);
       return null;
     }
   }
