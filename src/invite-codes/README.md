@@ -138,7 +138,9 @@ is a new redemption.
 ### Every join carries one package (B-PACKAGE-135)
 
 `join-package.ts` picks the package: the one bound to the code while usable, else the coach's oldest usable
-package, else a free "Getting started" package made on first use. Free or prepaid: granted inside the attach
+package, else a free "Getting started" package made on first use. That one nobody chose, so it steps back
+(JOIN-LINK-FREE-BE): while it is still free and still has that name, it is the default only for a coach with no
+other usable package, and it is never made twice while one is usable. Free or prepaid: granted inside the attach
 transaction (a failed grant rolls the attach back). Paid: no attach, no seat, no ledger row; the result carries
 `join.status: 'checkout_required'` and the app sends `join_code` to payment-intent or subscription-intent
 (`paidJoinAllowed`). The purchase's entitlement attaches the client (`attachPaidJoinTx`). Every result carries
@@ -154,8 +156,26 @@ every call; `null` when granted. Tests: `test/joinquote-144-join-quote.spec.ts`.
 out with one warning line naming the package and the error class, and the others still answer (`quoteEach`,
 CODE-PACKAGES-FOLLOWUP-BE); any other error, and a throw on `join.package` itself, still fails the join, as before
 (MONEY-FOLLOWUP-BE). Free packages are not listed (they take the grant path) and a granted answer has no
-`options`. `paidJoinAllowed` accepts any listed package (`isJoinOption`); a re-entry that holds any listed
-package is granted with the package held. Tests: `test/code-packages-pick-be.spec.ts`.
+`options`. `paidJoinAllowed` accepts any listed package (`isJoinOption`). Tests:
+`test/code-packages-pick-be.spec.ts`.
+
+JOIN-LINK-FREE-BE: a client of this coach who enters the code again is never asked to pay for what is held. The
+answer is `already_attached: true`, `join.status: 'granted'` and the package held: a listed one first, else the
+oldest live one of this coach, also one the coach has archived, or a grant that waits for the agreement
+(`heldJoin`). No seat and no ledger row is written and no second package is given; when the package held is the
+free one the code gives, the grant path answers with that same row. A free or prepaid package the coach picked for
+that code is still given. A client who holds nothing live, or only a plan that has ended and is no longer listed,
+reads the `join` of a new client. Tests: `test/code-packages-pick-be.spec.ts`,
+`test/rls/join-link-free-rls.spec.ts`.
+
+LOCK-HOLDS-BE: a payment lock ends by paying, or by access the coach gives on purpose. While it stands, the
+default package is answered and not given, by the same rule as `DunningLockoutGuard` and
+`GET /v1/checkout/dunning` (`effectiveLock`). The free package that the set-up puts on the coach's own link is
+the default too, not a pick (`givenOnPurpose`): a client who holds a live package reads that one and gets no second.
+From the first day of an open payment `POST /v1/packages/:id/claim-free` and, for the default,
+`POST /v1/invite-codes/:code/claim-grant` add nothing either: `409 PLAN_PAYMENT_OPEN` with the `purchase_id` of the
+plan held. One rule for the three doors: `InviteGrantService.unpaidPlanBeside`.
+Tests: `test/lock-holds-be.spec.ts`.
 
 Tests: `test/invite-attach-idempotent-replay.spec.ts`,
 `test/select-role-canonical-attach.spec.ts`,
@@ -209,7 +229,9 @@ collapsed to `{ valid: false }`.
   `JwtAuthGuard + CoachGuard`. CoachGuard is widened in Phase 1B so
   OWNER passes through.
 - `revokeForCoach` checks the IDOR guard explicitly — a coach can
-  only revoke their own codes.
+  only revoke their own codes. An invite whose every place is taken answers
+  409 `invite_already_accepted` and stays as it is; a shared code with places
+  left is turned off, joined or not.
 - `previewCode` and `validate` deliberately collapse not-found,
   revoked, expired, max-uses-reached, and non-coach-role into a
   single `{ valid: false }` so callers cannot enumerate which case

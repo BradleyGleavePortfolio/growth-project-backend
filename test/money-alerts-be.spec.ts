@@ -316,6 +316,16 @@ describe('nothing else gets out with them', () => {
     expect(event).not.toHaveProperty('fingerprint');
   });
 
+  it.each(['login_service', 'coach_account', 'database', 'stripe', 'unknown'])(
+    'b2b "%s" says where a web sale stopped, and the page explains it',
+    async (stopped_at) => {
+      alert({ extra: { stopped_at } });
+      expect((await events())[0].extra).toEqual({ stopped_at });
+      const page = readFileSync(join(ROOT, PAGE), 'utf8').split('- `stopped_at`:')[1];
+      expect(page.split('\n1. ')[0]).toContain(`\`${stopped_at}\``);
+    },
+  );
+
   it('b3 a key that is not on the list is dropped, whatever it holds, and the ids beside it stay', async () => {
     const others = {
       client_user_id: uuid(90),
