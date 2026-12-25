@@ -185,6 +185,69 @@ const NINE = THREE_WEEKS.map(([w, d]) => NOTED[`${w}:${d}`] ?? null);
     });
   });
 
+  describe('given while the save of its last change is still being written', () => {
+    /** A second server process, for the save: the runner gives each one connection. */
+    const second = new PrismaService(url);
+    const ofSecond = new SubCoachScopeService(second);
+    const twin = new WorkoutBuilderService(second, undefined, ofSecond);
+    const saver = new WorkoutBuilderAutosaveService(second, twin, stub(quiet), ofSecond);
+    afterAll(() => second.$disconnect());
+
+    /** The real autosave of a new note, a new name and one more exercise; `run` starts before it writes its version. */
+    const during = async (id: string, run: () => Promise<unknown>) => {
+      type Write = (...a: unknown[]) => Promise<unknown>;
+      const hold = stub<{ writeRevision: Write }>(saver);
+      const real = hold.writeRevision.bind(saver);
+      let giving: Promise<unknown> = Promise.resolve();
+      jest.spyOn(hold, 'writeRevision').mockImplementationOnce(async (...a) => {
+        giving = run();
+        await new Promise((done) => setTimeout(done, 700));
+        return real(...a);
+      });
+      const { index, token } = await head(id);
+      const batch = { base_revision_index: index, lock_token: token, cause: 'autosave' };
+      const meta = { name: 'New name', day_note: 'New note.' };
+      const ops = [{ op: 'plan_meta', meta }, add(9, 'seed:back-001')];
+      await saver.applyAutosave(id, { userId: K }, { ...batch, ops });
+      await giving;
+    };
+    /** The first day of a client: its note, and what is frozen of the workout. */
+    const dayOf = async (client_id: string) => {
+      const orderBy = { scheduled_for: 'asc' as const };
+      const by = { where: { client_id }, orderBy, include: { snapshot: true } };
+      const { client_note, snapshot } = await prisma.clientWorkoutAssignment.findFirstOrThrow(by);
+      const rows = stub<Row[]>(snapshot?.exercises_json).map((r) => r.exercise_external_id);
+      return { client_note, name: snapshot?.plan_name, last: rows[rows.length - 1] };
+    };
+    const NEWEST = { client_note: 'New note.', name: 'New name', last: 'seed:back-001' };
+    const noted = async () => {
+      const id = await workout();
+      await write(id, { day_note: 'Old note.' });
+      return id;
+    };
+
+    it('to one client: the day has the note, the name and the exercises of that save', async () => {
+      const [A, id] = [await person(K), await noted()];
+      await during(id, () => give(id, A, '2026-10-15'));
+      expect(await dayOf(A)).toEqual(NEWEST);
+    });
+
+    it('to several clients: the first one has them too', async () => {
+      const [two, id] = [[await person(K), await person(K)], await noted()];
+      const dto = { client_ids: two, scheduled_for: '2026-10-15T00:00:00Z' };
+      await during(id, () => builder.assignPlanToSeveral(K, id, dto));
+      expect(await Promise.all(two.map(dayOf))).toEqual([NEWEST, NEWEST]);
+    });
+
+    it('a program in place: its day has them', async () => {
+      const [A, master] = [await person(K), await program()];
+      const start = { client_id: A, start_date: '2026-10-12' };
+      const first = await dayAt(master, 0, 0);
+      await during(first, () => builder.assignProgramToClient(K, master, start));
+      expect(await dayOf(A)).toEqual(NEWEST);
+    });
+  });
+
   it('undo twice, redo twice, back to an older version: note, minutes, name, type and rows are those of that version', async () => {
     const id = await workout();
     const state = async () => {
