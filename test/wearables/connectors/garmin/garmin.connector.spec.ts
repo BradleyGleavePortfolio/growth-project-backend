@@ -198,6 +198,16 @@ describe('GarminConnector', () => {
   });
 
   describe('backfill', () => {
+    // The windows are counted from `since` to now in whole seconds: a second that turned between the
+    // two gave a third window.
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: new Date('2026-12-01T12:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'],
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
     it('pages all five collections by ≤24h windows and wraps records with ctx', async () => {
       // 2 days window → 2 windows per collection × 5 collections = 10 calls.
       const since = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);

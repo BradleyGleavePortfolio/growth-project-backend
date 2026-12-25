@@ -47,8 +47,17 @@ type GroupArgs = {
 };
 
 const DAY = 86_400_000;
-const NOW = Date.now();
-const ago = (ms: number) => new Date(NOW - ms);
+// The clock of this file, and of the code it reads, stands still at noon of the coach's day (UTC-8,
+// the zone of a coach who has set none). On the true clock "an hour ago" was yesterday from
+// midnight to 1:00, and active_today 0.
+const NOON = new Date('2026-12-01T12:00:00-08:00');
+const HALF_PAST_MIDNIGHT = new Date('2026-12-01T00:30:00-08:00');
+jest.useFakeTimers({
+  now: NOON,
+  doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'],
+});
+afterEach(() => jest.setSystemTime(NOON));
+const ago = (ms: number) => new Date(Date.now() - ms);
 const num = (v: unknown) => (v instanceof Date ? v.getTime() : typeof v === 'number' ? v : NaN);
 
 // Minimal Prisma where-matcher: equality, null, in, notIn, gte, lte, lt, OR.
@@ -164,7 +173,7 @@ function makePrisma() {
       [182, 181, 180].map((w, i) => ({ user_id: id, date: ago((i + 1) * DAY), weight_lbs: w })),
     ),
     workoutSession: [],
-    loggedFoodEntry: ids.map((id) => ({ user_id: id, logged_at: new Date(NOW) })),
+    loggedFoodEntry: ids.map((id) => ({ user_id: id, logged_at: new Date() })),
     message: [],
     coachMessage: [],
     ptmPrediction: ids.map((id) => ({
@@ -256,7 +265,7 @@ function setup() {
       last_signal_at: null,
     })),
     next_cursor: null,
-    generated_at: new Date(NOW).toISOString(),
+    generated_at: new Date().toISOString(),
   }));
   const providers = [
     { provide: PrismaService, useValue: prisma },
@@ -371,6 +380,12 @@ describe('CF-SHARE-GATE-128: Command Center (coach Overview tab) follows the swi
       at_risk_count: 2,
       open_alerts: 4,
     });
+  });
+
+  it("at 00:30 of the coach's day: check-ins of an hour ago are yesterday's", async () => {
+    jest.setSystemTime(HALF_PAST_MIDNIGHT);
+    const o = await (await commandCenter()).getOverview(COACH);
+    expect(o).toMatchObject({ roster_size: 3, active_today: 0, pending_actions: 2 });
   });
 
   it('at-risk lists only clients COACH coaches now', async () => {

@@ -865,21 +865,11 @@ export class RomanService implements OnModuleDestroy {
     fixedReply = false,
   ): Promise<{ row: RomanMessage; replayed: boolean }> {
     const mark = fixedReply ? ROMAN_FIXED_REPLY_PENDING_MARK : ROMAN_REPLY_PENDING_MARK;
+    // Two lines of this statement are read as they stand by test/send-once.table.spec.ts.
+    // prettier-ignore
     const stored = await this.prisma.$transaction((tx) =>
-      keyedWrite(
-        tx,
-        id,
-        () => this.ownTurn(tx, caller, sessionId, id),
-        () =>
-          this.appendIn(tx, caller, sessionId, {
-            role: 'user',
-            content,
-            id,
-            completionTokens: ROMAN_REPLY_PENDING_MARK,
-            ...(fixedReply ? { completionTokens: mark } : {}),
-          }),
-      ),
-    );
+      keyedWrite(tx, id, () => this.ownTurn(tx, caller, sessionId, id), () =>
+        this.appendIn(tx, caller, sessionId, { role: 'user', content, id, completionTokens: ROMAN_REPLY_PENDING_MARK, ...(fixedReply ? { completionTokens: mark } : {}) })));
     if (!stored.replayed) this.openTurns.set(id, { sessionId, userId: caller.id, mark });
     return stored;
   }
