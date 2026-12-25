@@ -1,0 +1,14 @@
+test/roman/roman-held-burn-post-check.spec.ts
+test/roman/ls-held-burn-attack.spec.ts
+test/roman/ls-brk-after.spec.ts
+test/roman/ls-brk-counted.spec.ts
+test/roman/ls-brk-daily.spec.ts
+test/roman/ls-brk-floor.spec.ts
+test/roman/ls-brk-held.spec.ts
+test/roman/ls-brk-noday.spec.ts
+test/roman/ls-brk-nopart.spec.ts
+test/roman/ls-brk-notincluding.spec.ts
+test/roman/ls-brk-numberbetween.spec.ts
+test/roman/ls-brk-secondburn.spec.ts
+test/roman/ls-brk-weightwords.spec.ts
+test/roman/ls-brk-who.spec.ts
