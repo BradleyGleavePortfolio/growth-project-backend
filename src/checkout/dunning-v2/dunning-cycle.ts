@@ -25,7 +25,10 @@ type CycleFields = Pick<
  * not canceled by the client, and not replaced by a later cycle. A notice
  * queued without a key (a legacy claim) is held to the state alone.
  */
-export function dunningCycleLive<S extends CycleFields>(state: S | null, cycleKey: string | undefined): state is S {
+export function dunningCycleLive<S extends CycleFields>(
+  state: S | null,
+  cycleKey: string | undefined,
+): state is S {
   return (
     state != null &&
     state.status === 'active' &&
@@ -43,7 +46,13 @@ export async function dunningPushStillDue(
 ): Promise<boolean> {
   const state = await prisma.dunningState.findUnique({
     where: { id: ref.stateId },
-    select: { status: true, locked_out_at: true, last_failure_reason: true, client_canceled_at: true, entered_at: true },
+    select: {
+      status: true,
+      locked_out_at: true,
+      last_failure_reason: true,
+      client_canceled_at: true,
+      entered_at: true,
+    },
   });
   return dunningCycleLive(state, ref.cycleKey);
 }

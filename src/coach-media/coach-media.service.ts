@@ -111,10 +111,7 @@ export const STATUS_UPLOADING = 'uploading';
 export const STATUS_PROCESSING = 'processing';
 export const STATUS_READY = 'ready';
 export const STATUS_ERRORED = 'errored';
-const NON_TERMINAL_STATUSES = new Set<string>([
-  STATUS_UPLOADING,
-  STATUS_PROCESSING,
-]);
+const NON_TERMINAL_STATUSES = new Set<string>([STATUS_UPLOADING, STATUS_PROCESSING]);
 
 @Injectable()
 export class CoachMediaService {
@@ -132,8 +129,7 @@ export class CoachMediaService {
   // ── tenant resolution ──────────────────────────────────────────────────
 
   async resolveEffectiveCoachId(callerUserId: string): Promise<string> {
-    const headCoachId =
-      await this.subCoachScope.getHeadCoachIdForSubCoach(callerUserId);
+    const headCoachId = await this.subCoachScope.getHeadCoachIdForSubCoach(callerUserId);
     return headCoachId ?? callerUserId;
   }
 
@@ -228,18 +224,13 @@ export class CoachMediaService {
       return row;
     }
     if (row.status !== STATUS_UPLOADING) {
-      throw new InvalidUploadConfirmationError(
-        `Cannot confirm asset in status=${row.status}`,
-      );
+      throw new InvalidUploadConfirmationError(`Cannot confirm asset in status=${row.status}`);
     }
     return this.prisma.coachMediaAsset.update({
       where: { id: mediaAssetId },
       data: {
         status: STATUS_READY,
-        byte_size:
-          input.byte_size !== undefined
-            ? BigInt(input.byte_size)
-            : row.byte_size,
+        byte_size: input.byte_size !== undefined ? BigInt(input.byte_size) : row.byte_size,
         page_count: input.page_count ?? row.page_count,
       },
     });
@@ -261,10 +252,7 @@ export class CoachMediaService {
     upload_url: string;
     mux_upload_id: string;
   }> {
-    const input = this.parse(
-      CreateVideoUploadSchema,
-      rawInput,
-    ) as CreateVideoUploadInput;
+    const input = this.parse(CreateVideoUploadSchema, rawInput) as CreateVideoUploadInput;
     this.assertMuxReady();
 
     let upload;
@@ -332,10 +320,7 @@ export class CoachMediaService {
     });
   }
 
-  async getOne(
-    coachUserId: string,
-    mediaAssetId: string,
-  ): Promise<CoachMediaAsset> {
+  async getOne(coachUserId: string, mediaAssetId: string): Promise<CoachMediaAsset> {
     return this.requireOwned(coachUserId, mediaAssetId);
   }
 
@@ -350,8 +335,7 @@ export class CoachMediaService {
     coachUserId: string,
     mediaAssetId: string,
     options?: SignedDownloadOptions,
-  ): Promise<{ url: string; expires_in_seconds: number; kind: 'pdf' | 'video' }>
-  {
+  ): Promise<{ url: string; expires_in_seconds: number; kind: 'pdf' | 'video' }> {
     const row = await this.requireOwned(coachUserId, mediaAssetId);
     return this.mintSignedUrl(row, options);
   }
@@ -379,8 +363,7 @@ export class CoachMediaService {
     buyerUserId: string,
     mediaAssetId: string,
     options?: SignedDownloadOptions,
-  ): Promise<{ url: string; expires_in_seconds: number; kind: 'pdf' | 'video' }>
-  {
+  ): Promise<{ url: string; expires_in_seconds: number; kind: 'pdf' | 'video' }> {
     // Audit P2-1 fix: collapse "row not found", "archived without a kept
     // object", "no active grant", and "tenant mismatch" into a SINGLE 404 with the
     // same shape. An attacker probing media_asset_id values must not
@@ -676,10 +659,7 @@ export class CoachMediaService {
 
   // ── INTERNALS ──────────────────────────────────────────────────────────
 
-  private async requireOwned(
-    coachUserId: string,
-    mediaAssetId: string,
-  ): Promise<CoachMediaAsset> {
+  private async requireOwned(coachUserId: string, mediaAssetId: string): Promise<CoachMediaAsset> {
     const row = await this.prisma.coachMediaAsset.findUnique({
       where: { id: mediaAssetId },
     });
@@ -696,8 +676,7 @@ export class CoachMediaService {
   private async mintSignedUrl(
     row: CoachMediaAsset,
     options?: SignedDownloadOptions,
-  ): Promise<{ url: string; expires_in_seconds: number; kind: 'pdf' | 'video' }>
-  {
+  ): Promise<{ url: string; expires_in_seconds: number; kind: 'pdf' | 'video' }> {
     if (row.status !== STATUS_READY) {
       // Surfacing this as a 409 (not 404) is deliberate: the asset
       // exists, the caller can see it in the library, but it isn't
@@ -710,14 +689,10 @@ export class CoachMediaService {
     }
     if (row.kind === 'pdf') {
       this.assertStorageReady();
-      const url = await this.storage.createSignedDownloadUrl(
-        row.storage_key,
-        options,
-      );
+      const url = await this.storage.createSignedDownloadUrl(row.storage_key, options);
       return {
         url,
-        expires_in_seconds:
-          options?.expiresInSeconds ?? SIGNED_DOWNLOAD_TTL_SECONDS_DEFAULT,
+        expires_in_seconds: options?.expiresInSeconds ?? SIGNED_DOWNLOAD_TTL_SECONDS_DEFAULT,
         kind: 'pdf',
       };
     }
@@ -745,14 +720,11 @@ export class CoachMediaService {
       });
       return {
         url,
-        expires_in_seconds:
-          options?.expiresInSeconds ?? SIGNED_DOWNLOAD_TTL_SECONDS_DEFAULT,
+        expires_in_seconds: options?.expiresInSeconds ?? SIGNED_DOWNLOAD_TTL_SECONDS_DEFAULT,
         kind: 'video',
       };
     }
-    throw new InvalidUploadConfirmationError(
-      `Unsupported kind=${row.kind}`,
-    );
+    throw new InvalidUploadConfirmationError(`Unsupported kind=${row.kind}`);
   }
 
   private buildPdfStorageKey(coachUserId: string, mediaAssetId: string): string {
@@ -775,7 +747,12 @@ export class CoachMediaService {
     return randomUUID();
   }
 
-  private parse<T>(schema: { safeParse: (v: unknown) => { success: boolean; data?: T; error?: { issues: unknown[] } } }, raw: unknown): T {
+  private parse<T>(
+    schema: {
+      safeParse: (v: unknown) => { success: boolean; data?: T; error?: { issues: unknown[] } };
+    },
+    raw: unknown,
+  ): T {
     const result = schema.safeParse(raw);
     if (!result.success) {
       throw new BadRequestException({
@@ -800,8 +777,7 @@ export class CoachMediaService {
     if (!this.mux.isConfigured()) {
       throw new ServiceUnavailableException({
         error: 'MUX_NOT_CONFIGURED',
-        message:
-          'Mux is not configured on this environment (MUX_TOKEN_ID/MUX_TOKEN_SECRET unset).',
+        message: 'Mux is not configured on this environment (MUX_TOKEN_ID/MUX_TOKEN_SECRET unset).',
       });
     }
   }
