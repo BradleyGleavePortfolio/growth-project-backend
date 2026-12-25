@@ -93,7 +93,8 @@ export interface ClientContextCheckIn {
   type: string;
   mood: number | null;
   energy: number | null;
-  soreness: number | null;
+  /** Left out when the client was not asked (src/check-ins/soreness.ts). */
+  soreness?: number;
   sleep_hours: number | null;
   notes: string | null;
 }
