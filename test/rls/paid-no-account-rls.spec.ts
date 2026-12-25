@@ -1227,7 +1227,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
     expect(stopped_at).toBe('coach_account');
     expect(await follow(id)).toEqual(['put back: 1', 'done']);
     const [mail] = mails.filter((m) => m.to === email);
-    expect(mail.html).toContain('to your existing Growth Project account');
+    expect(mail.html).toContain('to your existing TGP Fitness account');
     expect(mail.html).not.toMatch(/Confirm my email|Forgot password/);
     page('The mail can speak of an existing account and name no password. Write to the buyer:');
     page('Write to the buyer: without a password, open the app and tap **Forgot password?**');

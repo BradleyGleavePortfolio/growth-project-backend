@@ -107,8 +107,8 @@ describe('GUEST-ELIGIBILITY 2 — the new buyer confirms the email, then lands o
 
   it('existing account (no invite link): unchanged sign-in nudge and subject', async () => {
     const mail = await sent(null);
-    expect(mail.subject).toBe('Coach One is ready for you on Growth Project');
-    expect(mail.html).toContain('to your existing Growth Project account');
+    expect(mail.subject).toBe('Coach One is ready for you on TGP Fitness');
+    expect(mail.html).toContain('to your existing TGP Fitness account');
     expect(mail.html).not.toContain('Confirm my email');
   });
 });
