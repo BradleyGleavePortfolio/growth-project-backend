@@ -191,7 +191,7 @@ describe('what is left out when the block is full', () => {
       ctx.profile.injuries = ['z'.repeat(characters)];
       return renderClientContext(ctx);
     };
-    const short = heavy(7800);
+    const short = heavy(7400);
     const [today, next]: Day[] = [
       short.context.plan?.today_session,
       short.context.plan?.next_session,

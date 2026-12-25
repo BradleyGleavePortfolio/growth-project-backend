@@ -975,7 +975,9 @@ export class OnboardingService {
                 carbs_g: macros.carbs_g,
                 fats_g: macros.fat_g,
                 notes: targetNote(macros),
-                effective_from: now,
+                // HELD-NUMBER: over a low number that got in since the end began, as in computeHeld.
+                effective_from:
+                  live && live.effective_from >= now ? new Date(+live.effective_from + 1) : now,
               },
             });
           }

@@ -62,12 +62,14 @@ describe('R4d: the context Roman reads uses the floor-lifted target', () => {
       fat_g: 45,
     });
     expect(context.today.remaining_kcal).toBe(670);
-    // ROMAN-DAY-BE: how many exercises the day has is the one thing this block holds beside it.
-    const { rendered } = renderClientContext(context);
+    // HELD-NUMBER-BE: pinned anew, the method names the holds and says whether this number is held.
+    // ROMAN-DAY-BE: pinned anew, the day says how many exercises it has. Without that one count it is
+    // the block HELD-NUMBER-BE pinned.
+    const { rendered, hash } = renderClientContext(context);
+    expect(hash).toBe('00770754276b04b1f8a5afd24f6fb1cbde25a99ab23dacf0b50b5702e1f34d4b');
     const before = rendered.replace('"exercise_count":3,', '');
-    expect(before).not.toBe(rendered);
     expect(createHash('sha256').update(before).digest('hex')).toBe(
-      'd9bf9e715ea24bd6fec390583ee67f2bf7f286e6aff56784411cc6d3ab695152',
+      '82efba735473a489f4af08519cdc52da74192c972f4fa281d3dc33c51ecfac32',
     );
   });
 });
