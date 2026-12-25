@@ -43,7 +43,16 @@ describe('InviteCodesService', () => {
       $transaction: jest.fn((cb: any) => cb(prismaMock)),
     };
     const analyticsStub = { capture: jest.fn(), identify: jest.fn() } as any;
-    service = new InviteCodesService(prismaMock as any, analyticsStub, { send: jest.fn().mockResolvedValue({ status: "logged", providerMessageId: null, idempotencyKey: "stub" }) } as any, { write: jest.fn() } as any);
+    service = new InviteCodesService(
+      prismaMock as any,
+      analyticsStub,
+      {
+        send: jest
+          .fn()
+          .mockResolvedValue({ status: 'logged', providerMessageId: null, idempotencyKey: 'stub' }),
+      } as any,
+      { write: jest.fn() } as any,
+    );
   });
 
   describe('createForCoach', () => {
@@ -220,7 +229,7 @@ describe('InviteCodesService', () => {
 
     // IDOR — revoking another coach's code must 403, not succeed and not
     // leak the existence of the foreign code in a differently-shaped error.
-    it('refuses to revoke another coach\'s code (IDOR)', async () => {
+    it("refuses to revoke another coach's code (IDOR)", async () => {
       prismaMock.inviteCode.findUnique.mockResolvedValue({
         id: 'ic-1',
         coach_id: 'coach-OTHER',
@@ -233,7 +242,10 @@ describe('InviteCodesService', () => {
 
     it("owner 4: revoking follows the list's rule for a client who moved away", async () => {
       // 'moved' now has another coach: only 'stays' is still on coach-1's roster.
-      const users = [{ id: 'moved', coach_id: 'coach-2' }, { id: 'stays', coach_id: 'coach-1' }];
+      const users = [
+        { id: 'moved', coach_id: 'coach-2' },
+        { id: 'stays', coach_id: 'coach-1' },
+      ];
       prismaMock.user.findMany = jest.fn(async ({ where }: any) =>
         users.filter((u) => where.id.in.includes(u.id) && u.coach_id === where.coach_id),
       );
@@ -293,7 +305,10 @@ describe('InviteCodesService', () => {
         code('pending', null, 'emailed-to-new'),
       ]);
       // 'moved' now has another coach: only 'stays' is still on coach-1's roster.
-      const users = [{ id: 'moved', coach_id: 'coach-2' }, { id: 'stays', coach_id: 'coach-1' }];
+      const users = [
+        { id: 'moved', coach_id: 'coach-2' },
+        { id: 'stays', coach_id: 'coach-1' },
+      ];
       prismaMock.user.findMany = jest.fn(async ({ where }: any) =>
         users.filter((u) => where.id.in.includes(u.id) && u.coach_id === where.coach_id),
       );
@@ -447,7 +462,11 @@ describe('InviteCodesService', () => {
     it('COACH-CARD-134: a valid per-row invite carries the coach card of its coach', async () => {
       prismaMock.coachProfile.findUnique
         .mockResolvedValueOnce(null) // the code is not a CoachProfile code
-        .mockResolvedValueOnce({ headline: null, bio: 'Calm, steady strength.', specialties: ['older', 'x'] });
+        .mockResolvedValueOnce({
+          headline: null,
+          bio: 'Calm, steady strength.',
+          specialties: ['older', 'x'],
+        });
       prismaMock.inviteCode.findUnique.mockResolvedValue({
         id: 'ic-1',
         coach_id: 'coach-1',
@@ -458,7 +477,12 @@ describe('InviteCodesService', () => {
         coach: { id: 'coach-1', name: 'Coach One', role: 'coach' },
       });
       const r = await service.previewCode('GP-ABC123');
-      expect(r).toMatchObject({ valid: true, coach_id: 'coach-1', headline: 'Calm, steady strength.', specialties: ['older'] });
+      expect(r).toMatchObject({
+        valid: true,
+        coach_id: 'coach-1',
+        headline: 'Calm, steady strength.',
+        specialties: ['older'],
+      });
       expect(prismaMock.coachProfile.findUnique).toHaveBeenLastCalledWith({
         where: { user_id: 'coach-1' },
         select: { headline: true, bio: true, specialties: true },
@@ -484,9 +508,7 @@ describe('InviteCodesService', () => {
     });
 
     it('returns {valid:false} when Prisma throws an unknown error', async () => {
-      prismaMock.coachProfile.findUnique.mockRejectedValue(
-        new Error('boom'),
-      );
+      prismaMock.coachProfile.findUnique.mockRejectedValue(new Error('boom'));
       const r = await service.previewCode('GP-ABC123');
       expect(r).toEqual({ valid: false });
     });
@@ -524,15 +546,15 @@ describe('InviteCodesService', () => {
         id: 'owner-1',
         role: 'owner',
       });
-      await expect(
-        service.attachUserToCoachByCode('owner-1', 'GP-OK1234'),
-      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.attachUserToCoachByCode('owner-1', 'GP-OK1234')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
       expect(prismaMock.user.update).not.toHaveBeenCalled();
       expect(prismaMock.inviteCode.updateMany).not.toHaveBeenCalled();
     });
 
     it.each([[{ status: 'paused' }], [{ status: 'canceled' }], [null]])(
-      'TM-P1: attaches when the coach\'s old subscription row is %p',
+      "TM-P1: attaches when the coach's old subscription row is %p",
       async (sub) => {
         prismaMock.coachProfile.findUnique.mockResolvedValue({
           id: 'cp-1',
@@ -541,11 +563,17 @@ describe('InviteCodesService', () => {
           user: { id: 'coach-1', role: 'coach' },
         });
         prismaMock.coachSubscription.findUnique.mockResolvedValue(sub);
-        prismaMock.user.findUnique.mockResolvedValue({ id: 'user-1', role: 'student', coach_id: null });
-        await expect(service.attachUserToCoachByCode('user-1', 'GP-PAUSED')).resolves.toMatchObject({
-          coach_id: 'coach-1',
-          already_attached: false,
+        prismaMock.user.findUnique.mockResolvedValue({
+          id: 'user-1',
+          role: 'student',
+          coach_id: null,
         });
+        await expect(service.attachUserToCoachByCode('user-1', 'GP-PAUSED')).resolves.toMatchObject(
+          {
+            coach_id: 'coach-1',
+            already_attached: false,
+          },
+        );
         expect(prismaMock.coachSubscription.findUnique).not.toHaveBeenCalled();
       },
     );
