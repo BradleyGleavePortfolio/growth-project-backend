@@ -82,7 +82,9 @@ after the last write to the user row (create, link, invite attach).
   token, echoed back); `/auth/apple` answers a new Supabase session
   (`access_token`, `refresh_token`). Both answer `is_new_user` and
   `invite_attached`, plus `invite_attach_error`, `invite_grant` and
-  `invite_join` when they apply.
+  `invite_join` when they apply. A client who was in already also gets
+  `already_attached: true`, here and from `/auth/select-role`; a first join
+  answers without the field.
 - `create_account` (Google only): `/auth/google` with `create_account: false`
   signs an existing account in as usual plus `account_exists: true`. When no
   account matches, it answers only `access_token`, `is_new_user: false` and

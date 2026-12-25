@@ -32,6 +32,7 @@ import {
   createGettingStartedPackage,
   findJoinOptions,
   findJoinPackage,
+  givenOnPurpose,
   isJoinOption,
   joinGrantMode,
   joinPackageView,
@@ -387,7 +388,13 @@ export type AttachGrant = Omit<GrantOutcome, 'purchase_id'> & {
 };
 
 /** A code resolved to its coach for an attach, with NO lifecycle checks applied. */
-type AttachTarget = { code: string; packageId: string | null; grantMode: InviteGrantMode } & (
+type AttachTarget = {
+  code: string;
+  packageId: string | null;
+  grantMode: InviteGrantMode;
+  /** The coach's own link, or one it replaced: one for everybody, not made for one purpose. */
+  coachLink: boolean;
+} & (
   | { kind: 'profile'; coachId: string; coachRole: string | null }
   | { kind: 'row'; coachId: string; rowId: string }
 );
@@ -1299,6 +1306,7 @@ export class InviteCodesService {
         code: target.code,
         package_id: pkg.id,
         grant_mode: mode,
+        coach_link: target.coachLink,
       },
       join: {
         status: mode === 'none' ? 'checkout_required' : 'granted',
@@ -1324,11 +1332,16 @@ export class InviteCodesService {
     if (!plan) return { grant: null, join: null };
     const free = plan.join.status === 'granted';
     // A free or prepaid package the coach picked for this very code is given as before.
-    if (!free || plan.pkg.id !== target.packageId) {
+    const code = { package_id: target.packageId, coach_link: target.coachLink };
+    const onPurpose = givenOnPurpose(plan.pkg, code);
+    if (!free || !onPurpose) {
       const held = await this.heldJoin(userId, plan);
       if (held && !(free && held.join.package.id === plan.pkg.id)) return held;
     }
     if (free) {
+      // LOCK-HOLDS-BE: a payment lock ends by paying, or by what the coach gives on purpose.
+      if (!onPurpose && (await this.grants.unpaidPlanBeside(userId, plan.pkg)))
+        return { grant: null, join: plan.join };
       const outcome = await this.grants.grantForAttachedCode({
         clientUserId: userId,
         coachUserId: target.coachId,
@@ -1464,11 +1477,19 @@ export class InviteCodesService {
         code: profile.invite_code ?? code,
         packageId: profile.invite_code_package_id ?? null,
         grantMode: profile.invite_code_grant_mode ?? 'none',
+        coachLink: true,
       };
     }
     const row = await this.prisma.inviteCode.findUnique({
       where: { code, coach: { deletion_confirmed_at: null } },
-      select: { id: true, coach_id: true, code: true, package_id: true, grant_mode: true },
+      select: {
+        id: true,
+        coach_id: true,
+        code: true,
+        package_id: true,
+        grant_mode: true,
+        successor_code: true, // set on a coach link that was replaced (rotateDefaultCode)
+      },
     });
     if (row) {
       return {
@@ -1478,6 +1499,7 @@ export class InviteCodesService {
         code: row.code ?? code,
         packageId: row.package_id ?? null,
         grantMode: row.grant_mode ?? 'none',
+        coachLink: !!row.successor_code,
       };
     }
     return null;

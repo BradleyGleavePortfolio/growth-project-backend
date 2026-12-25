@@ -272,6 +272,7 @@ function world(
     grantForJoinTx: jest.fn(async () => ({ status: 'created', purchase_id: 'cp-grant' })),
     grantForAttachedCode: jest.fn(async () => ({ status: 'already_active', purchase_id: 'cp-g' })),
     flushAfterCommit: jest.fn(),
+    unpaidPlanBeside: jest.fn(async () => null), // no payment is open
   };
   type InvDeps = ConstructorParameters<typeof InviteCodesService>;
   const invites = new InviteCodesService(
@@ -1229,6 +1230,16 @@ describe('JOIN-LINK-FREE-BE - the free Getting started package steps back once t
     ['nothing', []],
     ['a plan that has ended', [{ package_id: ARCHIVED.id, access_expires_at: new Date(+NOW - 1) }]],
     ['a plan that was taken back', [{ package_id: AUTO.id, entitlement_active: false }]],
+    [
+      'a plan that is no longer listed and waits for its payment',
+      [
+        {
+          package_id: ARCHIVED.id,
+          status: 'past_due',
+          dunning: { status: 'active', locked_out_at: NOW },
+        },
+      ],
+    ],
     ['a plan of another coach', [{ package_id: THEIRS.id, coach_user_id: OTHER_COACH }]],
     ["another client's plan", [{ package_id: AUTO.id, client_user_id: 'client-2' }]],
   ])('h6 a client of this coach who holds %s keeps the answer of q2', async (_n, rows) => {
