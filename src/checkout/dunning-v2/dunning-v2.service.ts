@@ -5,7 +5,14 @@ import { PrismaService } from '../../prisma.service';
 import { StripeConnectApiService } from '../../connect/stripe-connect-api.service';
 import { NotificationKind } from '../../notifications/notification-kind';
 import { isDunningV2Enabled } from './dunning-v2.feature';
-import { DUNNING_V2_REVERSAL_REASON, dunningCycleKey, dunningCycleLive } from './dunning-cycle';
+import {
+  BILLING_PAUSE_REASONS,
+  DUNNING_V2_REVERSAL_REASON,
+  dunningCycleKey,
+  dunningCycleLive,
+  FULL_REFUND_PAUSE_REASON,
+  isBillingPauseReason,
+} from './dunning-cycle';
 import { DunningV2Telemetry } from './dunning-v2.telemetry';
 import {
   ChannelResult,
@@ -15,7 +22,8 @@ import {
   dunningChannelsFor,
 } from './dunning-v2.dispatcher';
 import { DunningEscalationClassifier } from './dunning-escalation.classifier';
-import { effectiveLock } from './dunning-effective-access';
+import { effectiveLock, otherLiveAccessWhere } from './dunning-effective-access';
+import { closedUnpaidPlans } from './unpaid-plan-pieces';
 import { dunningErrorCode } from './dunning-v2.safe-error';
 import { formatMinor } from '../client-billing.money';
 import { DISPUTE_CLOSED, DISPUTE_KEEPS_SALE } from '../dispute-status';
@@ -122,7 +130,12 @@ export const DUNNING_NOTICE_PENDING_GRACE_MS = 10 * 60_000;
 export const DUNNING_NOTICE_CLAIM_MS = 10 * 60_000;
 
 // FR-1192R2: the cycle rule lives in dunning-cycle.ts, so the push worker asks it too.
-export { DUNNING_V2_REVERSAL_REASON, dunningCycleKey };
+export {
+  DUNNING_V2_REVERSAL_REASON,
+  dunningCycleKey,
+  FULL_REFUND_PAUSE_REASON,
+  isBillingPauseReason,
+};
 
 export function noticeDeliveryId(
   stateId: string,
@@ -303,16 +316,18 @@ export interface ClientDunningStatus {
    */
   billing_paused: boolean;
   restart_by: 'coach' | null;
+  /**
+   * UNPAID-PLAN-CLOSES-BE: true when the plan of `purchase_id` is closed to the client because nobody paid
+   * (closedUnpaidPlans) while another plan goes on: its workouts, meal plan and files are not answered.
+   */
+  plan_closed: boolean;
+  /** The package of `purchase_id`. */
+  plan_name: string | null;
+  /** The client's newest other live package, only while `plan_closed` is true. */
+  kept_plan_name: string | null;
 }
 
 const PAID_STRIPE_STATUSES = new Set(['active', 'trialing']);
-
-/** `last_failure_reason` marker of a compressed late-reversal (dispute) cycle. */
-export const FULL_REFUND_PAUSE_REASON = 'charge_refunded';
-const BILLING_PAUSE_REASONS = [DUNNING_V2_REVERSAL_REASON, FULL_REFUND_PAUSE_REASON];
-export function isBillingPauseReason(reason: string | null | undefined): boolean {
-  return reason != null && BILLING_PAUSE_REASONS.includes(reason);
-}
 
 /** The cycle is paused by a dispute: the marker on an active, locked cycle. */
 function isDisputePausedRow(
@@ -1904,6 +1919,9 @@ export class DunningV2Service {
       access_ended: false,
       billing_paused: false,
       restart_by: null,
+      plan_closed: false,
+      plan_name: null,
+      kept_plan_name: null,
     };
     if (!base.enabled) return base;
 
@@ -1921,7 +1939,7 @@ export class DunningV2Service {
           stripe_subscription_id: { not: null },
         },
       },
-      include: { purchase: true },
+      include: { purchase: { include: { package: { select: { name: true } } } } },
       orderBy: [{ locked_out_at: { sort: 'desc', nulls: 'last' } }, { entered_at: 'asc' }],
       take: 10,
     });
@@ -1931,6 +1949,20 @@ export class DunningV2Service {
     // B-628-7: the guard's rule, so the screen matches what requests do.
     const lock = row.locked_out_at ? await effectiveLock(this.prisma, clientUserId) : null;
     const lockWaived = lock != null && !lock.locked;
+    const { purchase_id } = row;
+    const closed = lockWaived ? await closedUnpaidPlans(this.prisma, clientUserId) : [];
+    const plan_closed = closed.some((plan) => plan.purchase_id === purchase_id);
+    const kept = plan_closed
+      ? await this.prisma.clientPurchase.findFirst({
+          where: otherLiveAccessWhere(clientUserId, purchase_id),
+          orderBy: { created_at: 'desc' },
+          select: { package: { select: { name: true } } },
+        })
+      : null;
+    const plan = {
+      ...{ plan_closed, plan_name: row.purchase.package.name },
+      kept_plan_name: kept?.package.name ?? null,
+    };
 
     const [coach, customer] = await Promise.all([
       this.prisma.user.findUnique({
@@ -1970,10 +2002,12 @@ export class DunningV2Service {
         // Sol B-705-4: only once Stripe confirmed the pause.
         billing_paused: row.billing_paused_at != null,
         restart_by: 'coach',
+        ...plan,
       };
     }
     return {
       ...base,
+      ...plan,
       state,
       kind,
       lock_waived: lockWaived,

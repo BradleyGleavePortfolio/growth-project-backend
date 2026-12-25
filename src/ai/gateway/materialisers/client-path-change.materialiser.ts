@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AiConsentRequiredException } from '../../../ai-egress/ai-consent-required.exception';
 import { AiEgressService } from '../../../ai-egress/ai-egress.service';
 import { MacrosService } from '../../../macros/macros.service';
+import { closedPieces, openWorkoutsWhere } from '../../../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../../../prisma.service';
 import { CapabilityMaterializer, MaterializeResult } from './capability-materialiser.interface';
 
@@ -120,7 +121,7 @@ export class ClientPathChangeMaterializer implements CapabilityMaterializer {
     const { clientId } = await this.live(draft);
     if (base.kind === 'move_session') {
       const session = await this.prisma.clientWorkoutAssignment.findFirst({
-        where: { id: base.assignment_id, client_id: clientId, completed_at: null, skipped_at: null },
+        where: { id: base.assignment_id, ...(await this.movable(clientId)) },
         select: { scheduled_for: true },
       });
       if (!session) throw stale();
@@ -154,9 +155,15 @@ export class ClientPathChangeMaterializer implements CapabilityMaterializer {
     return { status: 'sent', ref };
   }
 
+  /** A session of the client's that is not done, not skipped and (UNPAID-PLAN-CLOSES-BE) one they can open. */
+  private async movable(client_id: string) {
+    const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, client_id));
+    return { client_id, completed_at: null, skipped_at: null, ...notClosed };
+  }
+
   private async moveSession(clientId: string, p: Extract<PathChange, { kind: 'move_session' }>): Promise<string> {
     const moved = await this.prisma.clientWorkoutAssignment.updateMany({
-      where: { id: p.assignment_id, client_id: clientId, scheduled_for: new Date(p.from_at), completed_at: null, skipped_at: null },
+      where: { id: p.assignment_id, scheduled_for: new Date(p.from_at), ...(await this.movable(clientId)) },
       data: { scheduled_for: new Date(p.to_at) },
     });
     if (moved.count !== 1) throw stale();
