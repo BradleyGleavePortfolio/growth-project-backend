@@ -76,7 +76,10 @@ async function roman(assignments: Row[], withoutAi: string[] = []) {
 const listed = (count: number, from = 1) =>
   moves(Math.min(count, 24), from).map((r, i) => ({
     name: from + i === 5 ? 'Press < 90 & hold > 2' : `Move ${from + i}`,
-    ...{ sets: r.sets, reps_or_duration_seconds: r.reps_or_duration_seconds, unit: r.unit },
+    sets: r.sets,
+    ...(r.unit === 'seconds'
+      ? { seconds: r.reps_or_duration_seconds }
+      : { reps: r.reps_or_duration_seconds }),
     cue: i < 8 ? r.notes : null,
   }));
 /** The line beside the data that says what is not listed; null when there is none. */
@@ -113,6 +116,36 @@ describe('every exercise of the day', () => {
     expect(asked('exerciseCatalogItem.findMany')).toBe(1);
     // A name can close nothing: the block has its own two tags and no other.
     expect(read.rendered.match(/[<>&]/g)).toHaveLength(4);
+  });
+
+  it('a row as Roman reads it: so many reps or so many seconds, always one of the two', async () => {
+    const pair = { superset_group_id: 'A', sets: 4, notes: null };
+    const rows = [
+      move(1, { sets: 3, reps_or_duration_seconds: 10, notes: 'Chest tall' }),
+      move(2, { sets: 3, reps_or_duration_seconds: 40, unit: 'seconds', notes: null }),
+      move(3, { ...pair, reps_or_duration_seconds: 12 }),
+      move(4, { ...pair, reps_or_duration_seconds: 30, unit: 'seconds' }),
+    ];
+    const read = [
+      '{"name":"Move 1","sets":3,"reps":10,"cue":"Chest tall"}',
+      '{"name":"Move 2","sets":3,"seconds":40,"cue":null}',
+      '{"name":"Move 3","sets":4,"reps":12,"cue":null}',
+      '{"name":"Move 4","sets":4,"seconds":30,"cue":null}',
+    ];
+    for (const copy of ['frozen', 'live'] as const) {
+      const { rendered } = await roman([workout('T', TODAY, rows, copy)]);
+      expect(rendered).toContain(`"exercises":[${read.join()}]`);
+      expect(rendered).not.toMatch(/reps_or_duration_seconds|superset/);
+    }
+    // Frozen before units: the note says seconds, or it is reps. Without a number it is 0, as before.
+    const old = [
+      move(6, { sets: 2, unit: undefined, notes: 'SECONDS. Hold' }),
+      move(7, { sets: 2, unit: undefined, reps_or_duration_seconds: undefined, notes: null }),
+    ];
+    const { rendered } = await roman([workout('T', TODAY, old, 'frozen')]);
+    expect(rendered).toContain(
+      '[{"name":"Move 6","sets":2,"seconds":11,"cue":"SECONDS. Hold"},{"name":"Move 7","sets":2,"reps":0,"cue":null}]',
+    );
   });
 
   it('an earlier coach without a grant: every name and the count, no cue', async () => {
@@ -209,12 +242,24 @@ describe('what is left out when the block is full', () => {
   );
 
   it.each([
-    [3430, 12, 8, 8, 8, [TODAY_SHORT]],
+    [12, 8, TODAY_SHORT],
+    [8, 12, NEXT_SHORT],
+  ])(
+    'a full block takes a day of twelve back to eight: %i today, %i on the next day',
+    async (a, b, cut) => {
+      const { context } = await given(3460, a, b);
+      expect(context.data_quality.truncated).toEqual([cut, 'wearables.days']);
+      expect(context.plan?.today_session?.exercises).toEqual(listed(8));
+      expect(context.plan?.next_session?.exercises).toEqual(listed(8, 61));
+    },
+  );
+
+  it.each([
     [3400, 24, 8, 8, 8, [TODAY_SHORT]],
     [3400, 60, 8, 8, 8, [TODAY_SHORT]],
     [3380, 60, 60, 8, 8, [NEXT_SHORT, TODAY_SHORT]],
     // The next day goes first: where that is enough, today keeps its 24.
-    [3080, 24, 24, 24, 8, [NEXT_SHORT]],
+    [3200, 24, 24, 24, 8, [NEXT_SHORT]],
   ])(
     'at %i tokens, %i today and %i on the next day: %i and %i are named, and no older part goes',
     async (tokens, a, b, today, next, cut) => {
@@ -239,7 +284,7 @@ describe('what is left out when the block is full', () => {
       ctx.profile.injuries = ['z'.repeat(characters)];
       return renderClientContext(ctx);
     };
-    const short = heavy(8600);
+    const short = heavy(9050);
     const [today, next]: Day[] = [
       short.context.plan?.today_session,
       short.context.plan?.next_session,
@@ -256,7 +301,7 @@ describe('what is left out when the block is full', () => {
     );
     expect(line(short.rendered)).toMatch(/next_session has 30 exercises, none are listed/);
     // Still too much: the last step empties today's list too, and the count stays.
-    const empty = heavy(9300);
+    const empty = heavy(9450);
     expect(empty.context.data_quality.truncated).toContain('plan.session_exercises');
     expect(empty.context.plan?.today_session).toMatchObject({ exercise_count: 30, exercises: [] });
     expect(line(empty.rendered)).toMatch(/today_session has 30 exercises, none are listed/);
