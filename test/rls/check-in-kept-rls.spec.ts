@@ -323,6 +323,12 @@ const MISFIT = 'One answer does not fit its question.';
       const { json: file } = await call(kim, 'GET', `/coach/clients/${maya}/check-ins`);
       expect(file[0].answers).toEqual(answers);
 
+      // The coach asks something else later on: what was answered stands as it was asked.
+      const snapshot = { own: [{ ...HARDEST, text: 'What went well?' }] };
+      await prisma.coachMessageCard.update({ where: { message_id: id }, data: { snapshot } });
+      const { json: later } = await call(kim, 'GET', `/coach/clients/${maya}/check-ins`);
+      expect(later[0].answers).toEqual(answers);
+
       // A question's words never come from the phone.
       const own = [{ id: 'q1', value: 'Leg day', text: 'Another question', kind: 'scale' }];
       expect((await call(maya, 'POST', '/check-ins', { ...sent, ask: { id, own } })).status).toBe(
