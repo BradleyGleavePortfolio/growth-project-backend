@@ -55,7 +55,8 @@ describe('points 1 and 4: the table learns a second kind of recipe', () => {
     expect(c.match(/\b(BEGIN|COMMIT);/g)).toHaveLength(2);
     expect(c).toContain("SET LOCAL lock_timeout = '5s';");
     expect(c).toContain("SET LOCAL statement_timeout = '30s';");
-    expect(c).not.toMatch(/^SET (?!LOCAL)/m);
+    // The function's own search_path is a part of it, not a setting of the session.
+    expect(c.replace(linksFunction(sql), '')).not.toMatch(/^SET (?!LOCAL)/m);
   });
 
   it('1: it adds four columns, frees the creator and lets exactly one of the two keys stand', () => {
