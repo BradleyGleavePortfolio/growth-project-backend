@@ -254,6 +254,10 @@ describe('InviteCodesService', () => {
         coach_id: 'coach-1',
         intended_email: email,
         accepted_by_user_id: by,
+        // As stored once somebody joined: an emailed invite has one place, this shareable code any number.
+        max_uses: email ? 1 : null,
+        used_count: 1,
+        revoked: false,
         revoked_at: null,
       });
       const revoke = (r: ReturnType<typeof row>) => {
@@ -269,11 +273,17 @@ describe('InviteCodesService', () => {
         ...row('link', null, null),
         revoked: true,
       });
-      // The client who stayed: answered as before.
-      const stays = row('emailed-stays', 'stays', 'emailed-to-stays');
-      expect(await revoke(stays)).toEqual({ ...stays, revoked: true });
-      // The emailed invite the moved client accepted is gone for this coach.
+      // The client who stayed: somebody joined with this emailed invite, so it is not revoked.
       prismaMock.inviteCode.update.mockClear();
+      const stays = row('emailed-stays', 'stays', 'emailed-to-stays');
+      await expect(revoke(stays)).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'invite_already_accepted',
+          message: 'Somebody already joined with this invite.',
+        },
+      });
+      // The emailed invite the moved client accepted is gone for this coach.
       const gone = row('emailed-moved', 'moved', 'emailed-to-moved');
       await expect(revoke(gone)).rejects.toBeInstanceOf(NotFoundException);
       expect(prismaMock.inviteCode.update).not.toHaveBeenCalled();
