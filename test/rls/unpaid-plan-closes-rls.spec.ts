@@ -31,12 +31,14 @@ import { CopilotService } from '../../src/copilot/copilot.service';
 import { WorkoutReminderService } from '../../src/engagement/workout-reminder.service';
 import { DripDispatcherCron } from '../../src/packages/drip-dispatcher.cron';
 import { PackageContentsService } from '../../src/packages/package-contents.service';
+import { PackagePushService } from '../../src/packages/package-push.service';
 import { PurchaseFanoutService } from '../../src/packages/purchase-fanout.service';
 import { PrismaService } from '../../src/prisma.service';
 import { RealMealPlansService } from '../../src/real-meal-plans/real-meal-plans.service';
 import { RomanAdjustService } from '../../src/roman-adjust/roman-adjust.service';
 import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
 import { RomanTimelineReader } from '../../src/roman/memory/roman-timeline.reader';
+import { inForceToday } from '../../src/real-meal-plans/meal-plan-notice';
 import { SupabaseService } from '../../src/supabase/supabase.service';
 import { UserThrottlerGuard } from '../../src/throttler/user-throttler.guard';
 import { MuxService } from '../../src/video/mux.service';
@@ -518,6 +520,11 @@ const CLOSED = {
     expect(await fields(w)).toEqual({ plan_closed: false, plan_name: null, kept_plan_name: null });
     expect(await rows(w)).toBe(before);
     walk(day9, day10, paid);
+    const sam = (meals: number) => ({
+      planned: '2 programs, 1 single',
+      follows: `2 programs, meal plans: ${meals}`,
+    });
+    expect([day9[2], day10[2], paid[2]]).toEqual([sam(1), sam(0), sam(1)]);
     // The paid plan ends by itself weeks later: as today, it does not close for the failure that was paid.
     jest.setSystemTime(on(28));
     await ends(w.sub);
@@ -568,6 +575,30 @@ const CLOSED = {
     expect(seen.exercise_video).toBe('plays');
   });
 
+  it('2: a program that Sam sent a second time closes with the first', async () => {
+    const w = await world();
+    const mine = { client_id: w.riley };
+    // The first copy is taken off, so Riley may be sent the program again.
+    await prisma.workoutProgram.updateMany({
+      where: { ...mine, delivery_key: { startsWith: `pkg:p=${w.plan}` } },
+      data: { archived_at: new Date() },
+    });
+    const { content_id, client_purchase } = await prisma.scheduledDrop.findFirstOrThrow({
+      where: { client_purchase_id: w.plan, asset_type: 'workout_program' },
+      include: { client_purchase: true },
+    });
+    await app
+      .get(PackagePushService)
+      .pushContentToExistingBuyers(w.sam, client_purchase.package_id, content_id, {
+        ...{ audience: 'all', mode: 'resend', notify: false, fireAt: new Date() },
+      });
+    await app.get(DripDispatcherCron).runOnce(new Date(Date.now() + 1000));
+    const again = { ...mine, delivery_key: { startsWith: 'pkg:drop=' } };
+    expect(await prisma.workoutProgram.count({ where: again })).toBe(1);
+    await unpaid(w, 10);
+    expect((await sees(w)).workouts).toEqual(CLOSED.workouts);
+  });
+
   describe('4: the end of the plan never opens it again', () => {
     const cancel = (w: World) =>
       send(w.riley, 'POST', `/v1/checkout/subscriptions/${w.plan}/cancel`, {});
@@ -595,6 +626,15 @@ const CLOSED = {
       jest.setSystemTime(on(day + 2));
       expect(await sees(w)).toEqual(CLOSED);
       expect((await fields(w)).plan_closed).toBe(false);
+    });
+
+    it('a plan that ended while it was locked stays closed, also without a date of its end', async () => {
+      const w = await world();
+      await unpaid(w, 14);
+      await ends(w.sub);
+      const where = { purchase_id: w.plan };
+      await prisma.dunningState.update({ where, data: { abandoned_at: null } });
+      expect(await sees(w)).toEqual(CLOSED);
     });
 
     it('the coach ends it on day 12 and takes the free package back in the same step', async () => {
@@ -709,9 +749,17 @@ const CLOSED = {
       }),
     ];
     expect([workout.summary.assigned, meal.summary.assigned]).toEqual([1, 1]);
+    const start = { client_ids: [w.riley], start_date: '2026-10-19' };
+    const extra = await program(w.sam, 'By hand', 'Extra', w.exercise);
+    await app.get(ProgramLibraryService).bulkAssign(w.sam, extra, start, randomUUID());
     const seen = await sees(w);
-    expect(seen.workouts).toEqual({ ...CLOSED.workouts, 'Arm day': 1 });
+    const theirs = { 'Arm day': 1, 'Extra one': 1, 'Extra day': 8 };
+    expect(seen.workouts).toEqual({ ...CLOSED.workouts, ...theirs });
     expect([seen.meal_today, seen.meal_old_shape]).toEqual(['Lean days', 'Lean days']);
+    // A copy of a program without a key of its delivery is not one of a package.
+    const where = { client_id: w.riley, cloned_from_id: extra };
+    await prisma.workoutProgram.updateMany({ where, data: { delivery_key: null } });
+    expect((await sees(w)).workouts).toEqual(seen.workouts);
   });
 
   it('8: the reminder of day 11 names the workout of the free package, and no notice names a closed one', async () => {
@@ -727,6 +775,11 @@ const CLOSED = {
       where: { user_id: w.riley, kind: 'workout_reminder' },
     });
     expect(told?.deep_link).toBe(`tgp://workouts/${today('First step')}`);
+    // "Your coach updated your meal plan" goes to the clients who see it today.
+    const lean = await prisma.dailyMealPlanAssignment.findMany({ where: { client_id: w.riley } });
+    expect(lean).toHaveLength(1);
+    expect(await inForceToday(prisma, lean)).toEqual([]);
+    expect(await switchedOff(() => inForceToday(prisma, lean))).toHaveLength(1);
     // "Your coach updated your workout": Sam changes both workouts of today; only the one Riley can open is told.
     const due = (assignmentId: string) =>
       workoutChangeStillDue(prisma, w.riley, { assignmentId, was: 'before' }, new Date());
