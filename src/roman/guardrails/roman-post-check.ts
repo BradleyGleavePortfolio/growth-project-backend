@@ -436,12 +436,12 @@ function kcalFacts(
   return finite(out);
 }
 
-/** "A day", "in a day", "on a normal day". Not "leg day", not "a training day". */
+/** "A day", "in a day", "on a normal day", "daily". Not "leg day", not "a training day". */
 const OF_A_DAY =
-  '(?:(?:in|on|over) )?(?:an?|per|each|every|one|the(?= whole))(?: (?:normal|typical|average|whole|full|single))? day\\b';
+  '(?:(?:(?:in|on|over) )?(?:an?|per|each|every|one|the(?= whole))(?: (?:normal|typical|average|whole|full|single))? day|daily)\\b';
 /** The sentence speaks of a whole day, or of a number that keeps the weight where it is. */
 const WHOLE_DAY_BURN = new RegExp(
-  `\\b(?:${OF_A_DAY}|daily\\b|eat(?:ing)? what you burn\\b|maintenance\\b|steady\\b|held\\b|no (?:cut|deficit)\\b)`,
+  `\\b(?:${OF_A_DAY}|eat(?:ing)? what you burn\\b|maintenance\\b|steady\\b|held\\b|no (?:cut|deficit)\\b)`,
   'i',
 );
 /**
@@ -455,7 +455,7 @@ const BODY_BURNS = new RegExp(
     '(?: (?:is|about|around|roughly|close to|nearly|almost|approximately|some))*' +
     `(?: [\\d,]+ ?(?:kcal|calories|cals?))?(?: ${OF_A_DAY})?` +
     '(?=\\s*(?:$|[.,;:!?()-]|(?:and|so|because|is|on average|in total|right now|at the moment|given' +
-    '|based on|(?:at|with) your (?:current )?(?:weight|size|activity))\\b))',
+    '|based on|(?:at|with) your (?:current )?(?:height|weight|size|activity))\\b))',
   'gi',
 );
 /** Training counted into the day: "workouts included", "including your runs", "with three sessions a week". */
@@ -463,7 +463,7 @@ const TRAINING_COUNTED =
   /(?<=[,(]|\bday) ?(?!(?:no|not|without)\b)[\w'-]+(?: (?!not\b)[\w'-]+){0,5} included\b|(?<!\b(?:not|without) )\bincluding\b[^,;.!?]*|\bwith(?: [\w'-]+){1,6}? (?:a|per|each|every) week\b/gi;
 /** Left anywhere in the sentence, these make it less than the day ("a day, all from yoga") or something done. */
 const PART_OF_A_DAY =
-  /\b(burn|burned|burnt|active energy|alone|extra|on top|at rest|resting|sleep(ing)?|days|workouts?|sessions?|train(ing)?|exercis(e|es|ing)|cardio|gym|class(es)?|yoga|sports?|play(ing)?|lift(s|ing)?|runs?|running|jog(s|ging)?|hik(e|es|ing)|cycl(e|ing)|rides?|riding|bike|row(ing|er)|walks?|walking|swims?|swimming|steps?|hours?|minutes?)\b/i;
+  /\b(burn|burned|burnt|active energy|alone|extra|on top|at rest|resting|sleep(ing)?|days|workouts?|work(ing)? out|sessions?|train(ing)?|moving|exercis(e|es|ing)|cardio|gym|pool|class(es)?|yoga|pilates|spinning|danc(e|ing)|sports?|play(ing)?|lift(s|ing)?|runs?|running|jog(s|ging)?|hik(e|es|ing)|cycl(e|ing)|rides?|riding|bike|row(ing|er)|walks?|walking|swims?|swimming|steps?|hours?|minutes?)\b/i;
 /**
  * HELD-NUMBER-2: a held target above the floor is what the body burns in a day, and Roman may say so.
  * Said as something done, or of less than the whole day, it is a claim about movement: the watch's.
