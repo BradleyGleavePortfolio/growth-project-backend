@@ -232,6 +232,14 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     ['no answer to the read', () => silent(/^read/), NO_STORAGE],
     ['no answer to the copy', (key) => silent(new RegExp(`^copy ${key}`)), NO_STORAGE],
     [
+      'an error page for the read',
+      () => {
+        const page = new Response('Slow down', { status: 503 });
+        jest.spyOn(global, 'fetch').mockResolvedValueOnce(page);
+      },
+      NO_STORAGE,
+    ],
+    [
       'a storage that breaks off',
       () =>
         void jest.spyOn(bucket, 'createSignedUrl').mockRejectedValueOnce(new Error('broke off')),
@@ -248,8 +256,16 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     expect(await messages(chat.id)).toEqual([]);
     // Only a refused file is erased, and a photo that is not good here is never read.
     const why = JSON.stringify(no.body);
-    const erased = /not_jpeg|has_location|too_large/.test(why) ? second.key : null;
-    expect([...files.keys()]).toEqual(held.filter((key) => key !== erased));
+    const erased = /not_jpeg|has_location|too_large/.test(why) ? [second.key] : [];
+    expect(held.filter((key) => !files.has(key))).toEqual(erased);
+    // A copy that was made before the refusal is the erasure job's, in an hour.
+    const extra = [...files.keys()].filter((key) => !held.includes(key));
+    const claims = await ledger(extra);
+    expect(claims.map((r) => [r.target, r.completed_at])).toEqual(extra.map((key) => [key, null]));
+    for (const { next_attempt_at } of claims) {
+      const hour = next_attempt_at.getTime() - Date.now();
+      expect(Math.abs(hour - 3_600_000)).toBeLessThan(60_000);
+    }
     const touched = storage.calls.filter((c) => /^(read|sign|copy|remove)/.test(c));
     if (why.includes('key_')) expect(touched).toEqual([]);
   });
@@ -262,18 +278,22 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     const saves = [save(client, photos, null, more), save(client, photos, null, more)];
     const ends = await Promise.allSettled(saves);
     const lost = ends.find((end) => end.status === 'rejected' || end.value.status !== 201);
-    // The second of one key fails on the row, before it has published; of two keys, on the copy.
+    // The second of one key fails on the row, of two keys on the claim: neither has published anything.
     if (one) expect(lost).toMatchObject({ reason: { code: 'P2002' } });
     else expect(lost).toMatchObject({ value: bad('key_used') });
     // One message, and its copy stays.
     expect([(await messages(id)).length, copies(photos)]).toEqual([1, [true]]);
-    expect(await ledger(both(photos))).toEqual([]);
-    expect(storage.calls.filter((c) => c.startsWith('copy')).length).toBe(one ? 1 : 2);
+    // The claim of the copy is closed with the message: the job leaves the copy alone, and it stays used.
+    const claims = await ledger(both(photos));
+    expect(claims.map((c) => [c.target, !!c.completed_at, c.last_error])).toEqual([
+      [sentImageKey(photos[0].key), true, 'kept: its message was saved'],
+    ]);
+    expect(storage.calls.filter((c) => c.startsWith('copy')).length).toBe(1);
   });
 
   it.each([
     ['saved, but its answer was lost: the message stands with its photo', 201],
-    ['the copies took too long: nothing is saved and the copies go', 503],
+    ['the copies took too long: nothing is saved and the job erases the copies', 503],
   ])('%s', async (_name, status) => {
     const { id, client } = await newChat();
     const photos = [await photo(client)];
@@ -291,7 +311,9 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     expect((await save(client, photos)).status).toBe(status);
     expect(limits).toEqual({ timeout: 15_000 });
     const good = status === 201;
-    expect([(await messages(id)).length, copies(photos)]).toEqual([good ? 1 : 0, [good]]);
+    const [claim] = await ledger([sentImageKey(photos[0].key)]);
+    expect([(await messages(id)).length, copies(photos)]).toEqual([good ? 1 : 0, [true]]);
+    expect(!!claim.completed_at).toBe(good);
   });
 
   const copyOf = (owner: string) => {

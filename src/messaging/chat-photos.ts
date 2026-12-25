@@ -109,9 +109,9 @@ export class ChatPhotosService {
   }
 
   /**
-   * Checks the photos, then writes the message with its card and publishes the copies in one transaction. The row comes
-   * first, so of two sends with one message key the second fails there and has published nothing. `create` writes the
-   * row through the client it is given.
+   * Checks the photos and claims their copies, then writes the message with its card, publishes the copies and closes
+   * the claims in one transaction. The row comes first, so of two sends with one message key the second waits there
+   * and fails, and has published nothing. `create` writes the row through the client it is given.
    */
   async save(
     senderId: string,
@@ -131,29 +131,53 @@ export class ChatPhotosService {
     }
     const body = written ?? (photos.length === 1 ? 'Photo' : `${photos.length} photos`);
     const card = { create: { card_type: PHOTO_CARD_TYPE, snapshot } };
-    const made: { row?: CoachMessage; copies: VoiceErasureTarget[] } = { copies: [] };
+    const copies = snapshot.photos.map((p) => p.key);
+    const claimed = await this.claim(copies);
+    const made: { row?: CoachMessage } = {};
     try {
       return await this.prisma.$transaction(
         async (tx) => {
           const row = (made.row = await create(tx, { body, card }));
+          if (!claimed) throw refused('key_used');
           for (const { key } of photos) {
-            await this.publish(key, senderId);
-            made.copies.push({ kind: 'image_object', target: sentImageKey(key) });
+            await this.store.publish(key).catch(() => {
+              throw unavailable();
+            });
           }
+          await tx.communityVoiceErasure.updateMany({
+            where: { kind: 'image_object', target: { in: copies } },
+            data: { completed_at: new Date(), last_error: 'kept: its message was saved' },
+          });
           return row;
         },
         { timeout: 15_000 },
       );
     } catch (err) {
-      const message_id = made.row?.id;
       // Saved after all: only the answer of the commit was lost.
-      if (made.row && (await this.prisma.coachMessageCard.count({ where: { message_id } }))) {
-        return made.row;
-      }
-      // Only the copies this send made: another copy belongs to another message.
-      await this.erase(await recordVoiceErasures(this.prisma, made.copies, 'author_delete'));
+      const { row } = made;
+      const where = { message_id: row?.id };
+      if (row && (await this.prisma.coachMessageCard.count({ where }).catch(() => 0))) return row;
       // P2028: the copies took longer than the transaction may last.
       throw (err as { code?: string }).code === 'P2028' ? unavailable() : err;
+    }
+  }
+
+  /**
+   * Writes the erasure of each copy before the copy is made, due in an hour: whatever stops this send, the 10-minute
+   * job erases what it left, as the uploads go when their links die. The message closes the rows and a delete opens
+   * them again, so there is one for each copy, ever, and a copy has one maker. False when one is there already.
+   */
+  private async claim(copies: string[]): Promise<boolean> {
+    const next_attempt_at = new Date(Date.now() + 3_600_000);
+    const row = { kind: 'image_object', reason: 'upload_expiry', next_attempt_at };
+    try {
+      await this.prisma.communityVoiceErasure.createMany({
+        data: copies.map((target) => ({ ...row, target })),
+      });
+      return true;
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') return false;
+      throw err;
     }
   }
 
@@ -184,16 +208,6 @@ export class ChatPhotosService {
     throw refused(result);
   }
 
-  private async publish(key: string, senderId: string): Promise<void> {
-    try {
-      await this.store.publish(key);
-    } catch {
-      // The copy is there and this send did not make it: another message was faster.
-      const { state } = await this.store.statObject(sentImageKey(key), senderId);
-      throw state === 'present' ? refused('key_used') : unavailable();
-    }
-  }
-
   /** What a person sees of each photo card, by message id. One storage call signs every link; no damaged card. */
   async views(
     rows: readonly { id: string; sender_id: string | null; card: StoredCard }[],
@@ -216,8 +230,15 @@ export class ChatPhotosService {
     );
   }
 
-  /** After commit: tries the recorded erasures now; what storage refuses stays open for the 10-minute cron. */
+  /**
+   * After commit: tries the recorded erasures now; what storage refuses stays open for the 10-minute cron. Never
+   * throws: what was saved or refused before it stays the answer.
+   */
   async erase(rows: VoiceErasureRow[]): Promise<void> {
-    await attemptVoiceErasures(this.prisma, { images: this.store }, rows, this.logger);
+    try {
+      await attemptVoiceErasures(this.prisma, { images: this.store }, rows, this.logger);
+    } catch {
+      this.logger.warn('chat photo erasure: left open for the erasure job');
+    }
   }
 }

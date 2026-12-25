@@ -296,6 +296,8 @@ export class CommunityImageStore extends VoiceUploadProvider {
     if (!url) return { result: 'unavailable', size };
     try {
       const res = await fetch(url, { headers: { Range: `bytes=0-${size - 1}` } });
+      // An error page of storage says nothing about the photo.
+      if (!res.ok) return { result: 'unavailable', size };
       const photo = new Uint8Array(await res.arrayBuffer());
       if (!(photo[0] === 0xff && photo[1] === 0xd8 && photo[2] === 0xff))
         return { result: 'not_jpeg', size };
