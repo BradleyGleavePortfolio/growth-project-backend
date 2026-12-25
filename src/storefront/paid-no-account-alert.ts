@@ -6,17 +6,22 @@ import type { PrismaService } from '../prisma.service';
 
 // PAID-NO-ACCOUNT-BE: somebody paid on the web and every try to make the account failed. Nothing
 // tries again after that, so a person at TGP hears of it once, with our id of the web checkout and
-// the page that says what to do ("A client paid on the web and has no account").
+// the page that says what to do ("A client paid on the web and has no account"). So too when Stripe
+// could not be read until the looks at a payment were used up: then nobody knows if the buyer paid.
 
 export const PAID_NO_ACCOUNT_CODE = 'WEB_PAID_NO_ACCOUNT';
 /** DripResolverMarker purpose: one alert per payment, for good. */
 const PAID_NO_ACCOUNT_MARKER = 'web_paid_no_account';
+
+/** last_error of a row while the last look at its payment could not read Stripe. */
+export const STRIPE_UNREAD = 'stripe';
 
 /** What did not answer, by the first part of last_error. The text itself never leaves the server. */
 const STOPPED_AT: ReadonlyMap<string, string> = new Map([
   ['supabase', 'login_service'],
   ['dest_account', 'coach_account'],
   ['db', 'database'],
+  [STRIPE_UNREAD, 'stripe'],
 ]);
 
 /** Never throws: an alert that fails changes nothing for the buyer. */
