@@ -9,6 +9,7 @@ import { Logger } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
 import { GuestCheckoutReconciliationService } from '../src/storefront/guest-checkout-reconciliation.service';
 import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
+import { LostWebhookReconcileService } from '../src/storefront/lost-webhook-reconcile.service';
 import { sentryEvents } from './support/sentry-events';
 import { stub } from './utils/trial-fakes';
 
@@ -28,6 +29,7 @@ const fits = (row: Row, where: Row): boolean =>
     if (key === 'OR') return want.some((w: Row) => fits(row, w));
     if (want === null || typeof want !== 'object') return row[key] === want;
     if ('in' in want) return want.in.includes(row[key]);
+    if ('not' in want) return !row[key].startsWith(want.not.startsWith);
     if ('lte' in want) return row[key] !== null && row[key] <= want.lte;
     return 'gt' in want ? row[key] > want.gt : row[key] < want.lt;
   });
@@ -38,7 +40,7 @@ function world(over: Row = {}) {
     ...{ id: ID, package_id: 'pkg', idempotency_key: 'key', status: 'pending', ...ANA },
     ...{ stripe_payment_intent_id: 'pi_ana', stripe_subscription_id: null, receipt_url: null },
     ...{ stripe_customer_id: null, landing_page_id: null, created_user_id: null },
-    ...{ retry_count: 0, last_error: null, last_retry_at: null },
+    ...{ retry_count: 0, last_error: null, last_retry_at: null, reconcile_attempts: 0 },
     ...{ created_at: new Date(), expires_at: new Date(Date.now() + 86_400_000), ...over },
   };
   /** `login` runs at each call of the login service; the rest says what does not answer. */
@@ -50,7 +52,12 @@ function world(over: Row = {}) {
     guestCheckout: {
       findUnique: read,
       findFirst: async () => null,
-      findMany: async ({ where }: Row) => (fits(row, where) ? [{ id: row.id }] : []),
+      findMany: async ({ where }: Row) => (fits(row, where) ? [{ ...row }] : []),
+      update: async ({ data: { reconcile_attempts, ...data } }: Row) => {
+        Object.assign(row, data);
+        row.reconcile_attempts += reconcile_attempts.increment;
+        return { ...row };
+      },
       updateMany: async ({ where, data }: Row) => {
         if (!fits(row, where)) return { count: 0 };
         Object.assign(row, data);
@@ -95,9 +102,10 @@ function world(over: Row = {}) {
     },
     generateLink: async () => ({ data: { properties: { action_link: 'https://x.example.com' } } }),
   };
+  const stripe: Row = { retrievePaymentIntent: async () => ({}) };
   const settings: Row = { RESEND_API_KEY: 'x', EMAIL_FROM_ADDRESS: 'a@example.com' };
   const service: GuestCheckoutService = Reflect.construct(GuestCheckoutService, [
-    ...[db, { retrievePaymentIntent: async () => ({}) }],
+    ...[db, stripe],
     ...[{ getClient: () => ({ auth: { admin } }) }, { get: (key: string) => settings[key] }],
     ...[{}, {}, {}, undefined, undefined, undefined, undefined, {}],
   ]);
@@ -113,12 +121,17 @@ function world(over: Row = {}) {
       await job.run();
     }
   };
+  const poll = new LostWebhookReconcileService(stub(db), stub(stripe), service);
+  /** The one-minute look at Stripe for a payment that no notice told of. */
+  const looks = async (n: number) => {
+    for (let i = 0; i < n; i += 1) await poll.runOnce();
+  };
   const paid = () => service.handlePaymentSucceeded(row.stripe_payment_intent_id);
   /** The mail is sent beside the account step: give it its turns. */
   const settled = async () => {
     for (let i = 0; i < 10; i += 1) await new Promise((done) => setImmediate(done));
   };
-  return { row, is, marks, sales, mails, service, minutes, paid, settled };
+  return { row, is, marks, sales, mails, service, stripe, minutes, looks, paid, settled };
 }
 
 const down = () => {
@@ -251,6 +264,92 @@ describe('a web payment without an account', () => {
     const lines = logged.mock.calls.map(([line]) => line);
     expect(lines).toContain(ENDED);
     expect(lines.filter((line) => /crashed/.test(line))).toEqual([]);
+    expect(lines.filter((line) => /WEB_PAID_NO_ACCOUNT alert not sent/.test(line))).toHaveLength(1);
+  });
+});
+
+describe('no notice came, and the server cannot read the payment at Stripe', () => {
+  const WAITS = { created_at: new Date(Date.now() - 120_000) };
+  const silent = async () => {
+    throw new Error('Stripe does not answer');
+  };
+  const says = (status: string) => async () => ({ status });
+
+  it.each<[string, Row, Row]>([
+    ['the payment', {}, { retrievePaymentIntent: silent }],
+    ['the payment of a plan', PLAN, { retrievePaymentIntent: silent }],
+    [
+      'the plan behind a payment that was declined',
+      PLAN,
+      { retrievePaymentIntent: says('requires_payment_method'), retrieveSubscription: silent },
+    ],
+    [
+      'the plan behind a payment that is on its way',
+      PLAN,
+      { retrievePaymentIntent: says('processing'), retrieveSubscription: silent },
+    ],
+  ])('q1 %s: nothing for five looks, then one alert, and no more looks', async (_n, over, api) => {
+    const w = world({ ...WAITS, ...over });
+    Object.assign(w.stripe, api);
+    await w.looks(5);
+    expect(w.row.status).toBe('pending');
+    expect(await events()).toEqual([]);
+    await w.looks(3);
+    expect(w.row).toMatchObject({ status: 'conversion_failed_terminal', reconcile_attempts: 6 });
+    const out = await events();
+    expect(out).toEqual([alert('stripe')]);
+    expect(JSON.stringify(out)).not.toMatch(/ana|kim|297|pi_|sub_|cus_|acct_|answer/i);
+    expect(w.mails).toEqual([]);
+  });
+
+  it.each<[string, Row, () => Array<() => Promise<Row>>]>([
+    ['Stripe shows an unfinished payment each time', {}, () => []],
+    ['only the first four looks fail', {}, () => [silent, silent, silent, silent]],
+  ])('q2 %s: nobody paid, so nobody hears of it', async (_n, over, first) => {
+    const w = world({ ...WAITS, ...over });
+    const answers = first();
+    w.stripe.retrievePaymentIntent = async () => (answers.shift() ?? says('requires_action'))();
+    await w.looks(8);
+    expect(w.row.status).toBe('conversion_failed_terminal');
+    expect(await events()).toEqual([]);
+    expect(w.marks.size).toBe(0);
+  });
+
+  it('q3 two machines look at the same moment, and both cannot read: one alert', async () => {
+    const w = world(WAITS);
+    w.stripe.retrievePaymentIntent = silent;
+    for (let i = 0; i < 4; i += 1) await Promise.all([w.looks(1), w.looks(1)]);
+    expect(w.row.status).toBe('conversion_failed_terminal');
+    expect(await events()).toEqual([alert('stripe')]);
+  });
+
+  it('q4 a free trial whose card cannot be read took no money: no alert', async () => {
+    const w = world({ ...WAITS, ...TRIAL });
+    w.stripe.retrieveSetupIntent = silent;
+    await w.looks(8);
+    expect(await events()).toEqual([]);
+    expect(w.marks.size).toBe(0);
+  });
+
+  it("q5 Stripe's notice comes before the last look: the account, no alert", async () => {
+    const w = world(WAITS);
+    w.stripe.retrievePaymentIntent = silent;
+    await w.looks(5);
+    await w.paid();
+    await w.looks(3);
+    await w.settled();
+    expect(w.row).toMatchObject({ status: 'converted', created_user_id: 'ana' });
+    expect(await events()).toEqual([]);
+  });
+
+  it('q6 the alert fails: the row ends as today', async () => {
+    const w = world(WAITS);
+    w.stripe.retrievePaymentIntent = silent;
+    w.is.claims = false;
+    await w.looks(8);
+    expect(w.row.status).toBe('conversion_failed_terminal');
+    expect(await events()).toEqual([]);
+    const lines = logged.mock.calls.map(([line]) => line);
     expect(lines.filter((line) => /WEB_PAID_NO_ACCOUNT alert not sent/.test(line))).toHaveLength(1);
   });
 });
