@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { CoachMessage, Prisma } from '@prisma/client';
+import { setTimeout as pause } from 'timers/promises';
 import { z } from 'zod';
 import {
   CommunityImageStore,
@@ -34,6 +35,10 @@ export interface ChatPhotoInput {
   width: number;
   height: number;
 }
+type Write = (
+  db: Prisma.TransactionClient,
+  more: Pick<Prisma.CoachMessageUncheckedCreateInput, 'body' | 'card'>,
+) => Promise<CoachMessage>;
 type StoredCard = { card_type: string; snapshot: Prisma.JsonValue } | null | undefined;
 
 const count = z.number().int().positive();
@@ -88,6 +93,14 @@ const refused = (why: Parameters<typeof photoError>[1]) =>
   photoError(HttpStatus.UNPROCESSABLE_ENTITY, why, 'invalid_image');
 const unavailable = () =>
   photoError(HttpStatus.SERVICE_UNAVAILABLE, 'storage_unavailable', 'unavailable');
+const codeOf = (err: unknown) => (err as { code?: string }).code;
+
+/** A copy that no message stands on is erased an hour after its claim. */
+const CLAIM_MS = 3_600_000;
+/** A send writes its row this soon after its claims, or never: Prisma waits 2 seconds for a connection. */
+const ROW_AFTER_CLAIM_MS = 3_000;
+/** How long the row of a photo message may wait for another try, for storage and for a deletion. */
+const TRANSACTION = { timeout: 15_000 };
 
 @Injectable()
 export class ChatPhotosService {
@@ -112,17 +125,19 @@ export class ChatPhotosService {
    * Checks the photos and claims their copies, then writes the message with its card, publishes the copies and closes
    * the claims in one transaction. The row comes first, so of two sends with one message key the second waits there
    * and fails, and has published nothing. `create` writes the row through the client it is given.
+   *
+   * `still` throws when this message may not be sent any more. It is asked twice in that transaction: right after the
+   * row, which waits for a deletion of either account, so nothing is copied for an account that is gone; and after
+   * the copies, for what happened while storage worked. A refused send leaves its claims open, for the job.
    */
   async save(
     senderId: string,
     photos: ChatPhotoInput[],
     written: string | null,
-    create: (
-      db: Prisma.TransactionClient,
-      more: Pick<Prisma.CoachMessageUncheckedCreateInput, 'body' | 'card'>,
-    ) => Promise<CoachMessage>,
+    create: Write,
+    still: (db: Prisma.TransactionClient) => Promise<void> = async () => undefined,
   ): Promise<CoachMessage> {
-    await this.assertUnused(photos, senderId);
+    if (!(await this.unused(photos, senderId))) return this.usedBefore(photos, create);
     const snapshot: PhotoCard = { photos: [], words: written !== null };
     // One after the other: each file is read whole.
     for (const { key, width, height } of photos) {
@@ -132,71 +147,98 @@ export class ChatPhotosService {
     const body = written ?? (photos.length === 1 ? 'Photo' : `${photos.length} photos`);
     const card = { create: { card_type: PHOTO_CARD_TYPE, snapshot } };
     const copies = snapshot.photos.map((p) => p.key);
-    const claimed = await this.claim(copies);
+    if (!(await this.claim(copies))) return this.usedBefore(photos, create);
     const made: { row?: CoachMessage } = {};
     try {
-      return await this.prisma.$transaction(
-        async (tx) => {
-          const row = (made.row = await create(tx, { body, card }));
-          if (!claimed) throw refused('key_used');
-          for (const { key } of photos) {
-            await this.store.publish(key).catch(() => {
-              throw unavailable();
-            });
-          }
-          await tx.communityVoiceErasure.updateMany({
-            where: { kind: 'image_object', target: { in: copies } },
-            data: { completed_at: new Date(), last_error: 'kept: its message was saved' },
+      return await this.prisma.$transaction(async (tx) => {
+        const row = (made.row = await create(tx, { body, card }));
+        await still(tx);
+        for (const { key } of photos) {
+          await this.store.publish(key).catch(() => {
+            throw unavailable();
           });
-          return row;
-        },
-        { timeout: 15_000 },
-      );
+        }
+        await still(tx);
+        await tx.communityVoiceErasure.updateMany({
+          where: { kind: 'image_object', target: { in: copies } },
+          data: { completed_at: new Date(), last_error: 'kept: its message was saved' },
+        });
+        return row;
+      }, TRANSACTION);
     } catch (err) {
       // Saved after all: only the answer of the commit was lost.
       const { row } = made;
       const where = { message_id: row?.id };
       if (row && (await this.prisma.coachMessageCard.count({ where }).catch(() => 0))) return row;
       // P2028: the copies took longer than the transaction may last.
-      throw (err as { code?: string }).code === 'P2028' ? unavailable() : err;
+      throw codeOf(err) === 'P2028' ? unavailable() : err;
+    }
+  }
+
+  /**
+   * These uploads are taken, perhaps by a first try of this same message that still copies or saves. Its row is not
+   * seen yet, but a second row with its message key waits for it: so the row is written once more and taken back. It
+   * fails with P2002 when the first try saved the message, and that message is the answer (insertThreadMessage). Else
+   * it is key_used, as for another message with these uploads. A claim comes a moment before its row, so while a
+   * claim of the copies is that young the row is written again, after 50, 100, 200 ms and so on.
+   */
+  private async usedBefore(photos: ChatPhotoInput[], create: Write): Promise<never> {
+    const target = { in: photos.map((p) => sentImageKey(p.key)) };
+    const used = refused('key_used');
+    const again = async (tx: Prisma.TransactionClient) => {
+      await create(tx, { body: 'Photo' });
+      throw used;
+    };
+    for (let wait = 50; ; wait *= 2) {
+      const next_attempt_at = { gt: new Date(Date.now() + CLAIM_MS - ROW_AFTER_CLAIM_MS) };
+      const where = { kind: 'image_object', target, completed_at: null, next_attempt_at };
+      const young = await this.prisma.communityVoiceErasure.count({ where });
+      await this.prisma.$transaction(again, TRANSACTION).catch((err) => {
+        if (err !== used || !young) throw codeOf(err) === 'P2028' ? unavailable() : err;
+      });
+      await pause(wait);
     }
   }
 
   /**
    * Writes the erasure of each copy before the copy is made, due in an hour: whatever stops this send, the 10-minute
    * job erases what it left, as the uploads go when their links die. The message closes the rows and a delete opens
-   * them again, so there is one for each copy, ever, and a copy has one maker. False when one is there already.
+   * them again, so there is one for each copy, ever, and a copy has one maker. False when one is there already. In
+   * sorted order, so two sends of the same photos in two orders never wait for each other.
    */
   private async claim(copies: string[]): Promise<boolean> {
-    const next_attempt_at = new Date(Date.now() + 3_600_000);
+    const next_attempt_at = new Date(Date.now() + CLAIM_MS);
     const row = { kind: 'image_object', reason: 'upload_expiry', next_attempt_at };
     try {
       await this.prisma.communityVoiceErasure.createMany({
-        data: copies.map((target) => ({ ...row, target })),
+        data: [...copies].sort().map((target) => ({ ...row, target })),
       });
       return true;
     } catch (err) {
-      if ((err as { code?: string }).code === 'P2002') return false;
+      if (codeOf(err) === 'P2002') return false;
       throw err;
     }
   }
 
   /**
-   * Each key was minted here for this sender in the last 10 minutes, and never used: a photo that was sent or deleted
-   * has its copy in storage or a row in the erasure ledger. An open row counts too: the cron would erase the new copy.
+   * Each key was minted here for this sender in the last 10 minutes. False when one was used: a photo that was sent or
+   * deleted, or whose send failed at storage, has its copy in storage or a row in the erasure ledger. An open row
+   * counts too: the cron would erase the new copy.
    */
-  private async assertUnused(photos: ChatPhotoInput[], senderId: string): Promise<void> {
+  private async unused(photos: ChatPhotoInput[], senderId: string): Promise<boolean> {
     const keys = photos.map((p) => p.key);
     if (new Set(keys).size < keys.length || !keys.every((k) => isSendableChatKey(k, senderId))) {
       throw refused('key_invalid');
     }
     const target = { in: keys.flatMap((k) => [k, sentImageKey(k)]) };
     const where = { kind: 'image_object', target };
-    if (await this.prisma.communityVoiceErasure.count({ where })) throw refused('key_used');
+    if (await this.prisma.communityVoiceErasure.count({ where })) return false;
     for (const key of keys) {
       const { state } = await this.store.statObject(sentImageKey(key), senderId);
-      if (state !== 'missing') throw state === 'present' ? refused('key_used') : unavailable();
+      if (state === 'present') return false;
+      if (state !== 'missing') throw unavailable();
     }
+    return true;
   }
 
   /** The size of a good file. A refused one is erased now, or when its link dies if storage does not answer. */

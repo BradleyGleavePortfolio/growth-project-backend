@@ -40,7 +40,7 @@ import { isRomanMessageDraft } from '../ai/gateway/roman-message-draft';
 import { THREAD_UPDATED_EVENT, type ThreadUpdateKind } from './messaging-realtime';
 import { SHARE_CARD_TYPE, shareCardOf } from './share-card';
 import { TIME_OFFER_CARD_TYPE, TimeOffersService } from '../scheduling/time-offer';
-import { assertPairOpen, type ConversationClosed } from './block-pair';
+import { assertPairOpen, inBlockWith, type ConversationClosed } from './block-pair';
 import { CommunityImageStore } from '../community/images/community-image-store';
 import {
   assertPhotoSend,
@@ -51,6 +51,12 @@ import {
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
+
+const blockedSend = () =>
+  new ForbiddenException({
+    error: 'BLOCKED',
+    message: 'Messages cannot be sent to blocked users',
+  });
 
 type ListOpts = { before?: string; limit?: number };
 
@@ -613,8 +619,9 @@ export class MessagingService {
    * - `reply_to_id` set: requires the v2 flag; the target must be a live
    *   message in the same thread, else 409 `messaging.reply_target_unavailable`.
    * - `photos` set (CHAT-PHOTO-BE): the same insert runs inside
-   *   ChatPhotosService.save, after its checks. Whatever refuses it, a row that
-   *   was saved with this key in the meantime is the answer.
+   *   ChatPhotosService.save, after its checks, and there asks once more who may
+   *   write here (assertStillOpen). Whatever refuses it, a row that was saved
+   *   with this key in the meantime is the answer.
    */
   private async insertThreadMessage(
     thread: { coachId: string; clientId: string },
@@ -659,7 +666,9 @@ export class MessagingService {
       });
     try {
       const row = payload.photos
-        ? await this.photos.save(senderId, payload.photos, data.body ?? null, create)
+        ? await this.photos.save(senderId, payload.photos, data.body ?? null, create, (db) =>
+            this.assertStillOpen(db, thread, senderId),
+          )
         : await create(this.prisma);
       return { row, replayed: false };
     } catch (err) {
@@ -670,6 +679,33 @@ export class MessagingService {
       }
       throw err;
     }
+  }
+
+  /**
+   * CHAT-PHOTO-BE-3: storage takes seconds, so the transaction that saves a
+   * photo message asks again what both send paths asked before the copies: is
+   * this still the client of this coach (and the sender on the team), are both
+   * accounts there, is there no block. Each refusal has the words of its path.
+   * Words and voice notes are one insert without a transaction and stay so.
+   */
+  private async assertStillOpen(
+    db: Prisma.TransactionClient,
+    { coachId, clientId }: { coachId: string; clientId: string },
+    senderId: string,
+  ): Promise<void> {
+    const byClient = senderId === clientId;
+    const client = await db.user.findFirst({
+      where: { id: clientId, deleted_at: null, coach: { deleted_at: null } },
+      select: { coach_id: true },
+    });
+    if (byClient && !client?.coach_id) throw new ConflictException({ error: 'NO_COACH_ASSIGNED' });
+    const onTeam =
+      byClient ||
+      senderId === coachId ||
+      (await this.subCoachScope?.canAccessClient(senderId, clientId, db));
+    if (client?.coach_id !== coachId || !onTeam) throw new NotFoundException('Client not found');
+    const blocked = await inBlockWith(db, senderId, [byClient ? coachId : clientId]);
+    if (blocked.size > 0) throw blockedSend();
   }
 
   // ---- thread read ----
@@ -869,10 +905,7 @@ export class MessagingService {
   ): Promise<ThreadRow> {
     const thread = await this.resolveThreadForCoach(caller.id, clientId);
     if (await this.isEitherSideBlocked(caller.id, clientId)) {
-      throw new ForbiddenException({
-        error: 'BLOCKED',
-        message: 'Messages cannot be sent to blocked users',
-      });
+      throw blockedSend();
     }
     const key = input.client_message_id;
     let sent = await this.earlierSend(thread, caller.id, key);
@@ -939,10 +972,7 @@ export class MessagingService {
     if (this.safety) {
       const blocked = await this.safety.isEitherSideBlocked(coachId, clientId);
       if (blocked) {
-        throw new ForbiddenException({
-          error: 'BLOCKED',
-          message: 'Messages cannot be sent to blocked users',
-        });
+        throw blockedSend();
       }
     }
 
@@ -1098,10 +1128,7 @@ export class MessagingService {
     if (this.safety) {
       const blocked = await this.safety.isEitherSideBlocked(coachId, clientId);
       if (blocked) {
-        throw new ForbiddenException({
-          error: 'BLOCKED',
-          message: 'Messages cannot be sent to blocked users',
-        });
+        throw blockedSend();
       }
     }
 

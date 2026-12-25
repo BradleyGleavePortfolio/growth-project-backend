@@ -53,15 +53,19 @@ const working = () => ({
   meanwhile: null as { at: RegExp; run: () => Promise<unknown> } | null,
   /** So many reads of a file wait for each other: their sends then save at the same moment. */
   together: 0,
+  /** Each call takes up to so many milliseconds. */
+  slow: 0,
 });
 export const storage = working();
 const waiting: Array<() => void> = [];
+export const pause = (ms: number) => new Promise<void>((go) => setTimeout(go, ms));
 
 /**
  * The answers of storage-js 2.108.1, as src/community/voice/__tests__/voice-erasure-verification.spec.ts reads them
  * from the real client: StorageApiError (HTTP status, the body's code) or, without an answer, StorageUnknownError.
  */
 const ask = async (call: string, answer: () => unknown) => {
+  if (storage.slow) await pause(Math.random() * storage.slow);
   const { meanwhile } = storage;
   if (meanwhile?.at.test(call)) {
     storage.meanwhile = null;
