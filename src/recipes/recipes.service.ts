@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { readIngredientLine } from '../common/ingredient-line';
 import { PrismaService } from '../prisma.service';
 import { CreateRecipeDto } from './recipes.dto';
 import {
@@ -59,6 +60,8 @@ export class RecipesService {
   /**
    * GET /recipes/:id. 404 RECIPE_NOT_FOUND when missing or not visible;
    * 404 RECIPE_HIDDEN_FOR_ALLERGENS when it declares one of the viewer's allergens.
+   * `ingredient_lines` is `ingredients` read into parts, one for each line in the
+   * same order; it is worked out here, never stored, and in no other answer.
    */
   async getById(recipeId: string, viewer: RecipeViewer) {
     const avoid = await loadViewerAllergens(this.prisma, viewer.id);
@@ -72,7 +75,11 @@ export class RecipesService {
     if (!recipe) throw recipeNotFound();
     if (hiddenForAllergens(recipe, viewer, avoid)) throw recipeHiddenForAllergens();
     const { saved_by, ...rest } = recipe;
-    return { ...toRecipeView(rest), isSaved: saved_by.length > 0 };
+    return {
+      ...toRecipeView(rest),
+      isSaved: saved_by.length > 0,
+      ingredient_lines: rest.ingredients.map((line) => readIngredientLine(line)),
+    };
   }
 
   /**

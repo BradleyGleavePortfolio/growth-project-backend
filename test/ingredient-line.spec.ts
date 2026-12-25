@@ -2,10 +2,8 @@
  * RECIPE-LINES-BE points 1 to 4: one line of a recipe, read into its parts. The lines of the first
  * table stand word for word in the recipes that are to come.
  */
+import { readIngredientLine } from '../src/common/ingredient-line';
 import { canonicalIngredientUnit } from '../src/common/ingredient-unit';
-
-// Not there yet: a plain import takes this place together with the file.
-const { readIngredientLine } = jest.requireActual('../src/common/ingredient-line');
 
 type Row = [
   line: string,

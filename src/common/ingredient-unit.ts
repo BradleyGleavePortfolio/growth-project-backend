@@ -42,7 +42,32 @@ const UNIT_ALIASES: Record<string, string> = {
   slices: 'slice',
   stalk: 'stalk',
   stalks: 'stalk',
+  bag: 'bag',
+  bags: 'bag',
+  pouch: 'pouch',
+  pouches: 'pouch',
+  packet: 'packet',
+  packets: 'packet',
+  pinch: 'pinch',
+  pinches: 'pinch',
+  block: 'block',
+  blocks: 'block',
+  bunch: 'bunch',
+  bunches: 'bunch',
+  container: 'container',
+  containers: 'container',
+  package: 'package',
+  packages: 'package',
+  sheet: 'sheet',
+  sheets: 'sheet',
+  link: 'link',
+  links: 'link',
 };
+
+/** True for a whole word that names a unit: "Cups", not "canned". */
+export function isIngredientUnit(word: string): boolean {
+  return Object.prototype.hasOwnProperty.call(UNIT_ALIASES, word.toLowerCase());
+}
 
 export function canonicalIngredientUnit(raw: string | null | undefined): string {
   const normalized = (raw ?? '').trim().toLowerCase();
