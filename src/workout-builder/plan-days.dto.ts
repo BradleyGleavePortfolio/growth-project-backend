@@ -114,7 +114,6 @@ export class UndoPlanDaysDto {
   @IsUUID('all')
   change_id!: string;
 
-  @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(201)
   @ArrayUnique()
