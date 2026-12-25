@@ -228,6 +228,8 @@ const INSTANT_TABLES = new Set([
 function compactEvent(e: RomanTimelineEvent, tz: string): Record<string, unknown> {
   const out: Record<string, unknown> = { date: e.local_date };
   if (INSTANT_TABLES.has(e.source.table)) out.time = localClock(new Date(e.at), tz).local_time;
+  // ROMAN-WHICH-DAY-BE: a missed plain date sits at the start of its day and has no time of day, like food and check-ins.
+  if (e.kind === 'workout_missed' && out.time === '00:00') delete out.time;
   out.kind = e.kind;
   for (const [k, v] of Object.entries(e.facts)) if (v !== null && !(k in out)) out[k] = v;
   if (e.text) out.text = e.text;
