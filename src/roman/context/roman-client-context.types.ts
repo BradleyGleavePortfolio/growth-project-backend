@@ -17,8 +17,6 @@
  * or `null` meaning "unknown". Strings are clamped; lists use recency windows.
  */
 
-import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
-
 export const ROMAN_CONTEXT_VERSION = 'ctx-v3';
 
 export interface RomanCtxIdentity {
@@ -145,14 +143,11 @@ export interface RomanCtxLast7Days {
   days: RomanCtxDayTotals[];
 }
 
-export interface RomanCtxExercise {
-  name: string;
-  sets: number;
-  reps_or_duration_seconds: number;
-  /** TIMED-SETS-CONTEXT-BE: what reps_or_duration_seconds counts. */
-  unit: PlanExerciseUnitValue;
-  cue: string | null;
-}
+/** ROMAN-DAY-BE: a row says `reps`, or `seconds` when it is timed: one of the two, never both and never neither. */
+export type RomanCtxExercise = { name: string; sets: number; cue: string | null } & (
+  | { reps: number }
+  | { seconds: number }
+);
 
 export interface RomanCtxSession {
   date: string;
