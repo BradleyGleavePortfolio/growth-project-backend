@@ -58,6 +58,7 @@ const onMeal = () => {
 };
 
 beforeEach(() => {
+  remove.mockClear();
   process.env.FEATURE_COMMUNITY_IMAGES = 'true';
   process.env.VOICE_KEY_SIGNING_SECRET = 'made-up-secret-for-photo-tests';
   jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
