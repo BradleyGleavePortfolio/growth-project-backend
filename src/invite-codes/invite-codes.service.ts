@@ -747,11 +747,17 @@ export class InviteCodesService {
         message: 'Somebody already joined with this invite.',
       });
     }
-    const revoked = await this.prisma.inviteCode.update({
-      where: { id: inviteCodeId },
+    const write = this.prisma.inviteCode.update({
+      where: { id: inviteCodeId, ...(process.env.LSM === 'fix' ? { used_count: existing.used_count } : {}) },
       // A2 — stamp when it was turned off (kept if it was already revoked).
       data: { revoked: true, revoked_at: existing.revoked_at ?? new Date() },
     });
+    const revoked = await write.catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') return null;
+      throw err;
+    });
+    // Somebody joined since the read above: decide again.
+    if (!revoked) return this.revokeForCoach(coachId, inviteCodeId) as never;
     return { ...revoked, accepted_by_user_id: shown.accepted_by_user_id };
   }
 
