@@ -25,6 +25,7 @@ describe('NUTR-BE-128 prep guide', () => {
   const make = () => {
     const db = {
       recipe: { findMany: jest.fn().mockResolvedValue([recipe('r1', ['1 cup rice'])]) },
+      savedRecipe: { findMany: jest.fn().mockResolvedValue([]) },
       userProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     return { db, service: new PrepGuideService(asPrismaDouble(db)) };
@@ -42,7 +43,7 @@ describe('NUTR-BE-128 prep guide', () => {
     expect(next.recipes).toEqual(first.recipes);
     expect(next).toMatchObject({ source: 'library', week_filter_applied: false });
     expect(db.recipe.findMany).toHaveBeenCalledWith({
-      where: visibleRecipesWhere(viewer),
+      where: { AND: [{ library_key: null }, visibleRecipesWhere(viewer)] },
       orderBy: { created_at: 'desc' },
       take: 6,
     });

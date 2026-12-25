@@ -13,9 +13,9 @@
  * allergies), so every case below fails there.
  *
  * The services run against an in-memory Prisma double that EVALUATES the where
- * clauses they send (OR / AND / NOT / id / created_by_id / is_public /
- * created_by / allergens.hasSome); any other key throws, so an unknown
- * predicate fails the test instead of silently matching.
+ * clauses they send (OR / AND / NOT / id / created_by_id / library_key /
+ * is_public / created_by / allergens.hasSome) and their order; any other key
+ * throws, so an unknown predicate fails the test instead of silently matching.
  */
 import { NotFoundException } from '@nestjs/common';
 import type { Role } from '@prisma/client';
@@ -38,6 +38,7 @@ import {
 } from '../src/recipes/allergens';
 import { CreateRecipeDto } from '../src/recipes/recipes.dto';
 import { asPrismaDouble } from '../src/regimes/__tests__/prisma-test-double';
+import { libraryKeyMatches, sortRecipes } from './utils/recipe-library-db';
 
 type Row = Record<string, unknown>;
 
@@ -59,6 +60,8 @@ interface FakeRecipe {
   allergens_declared: boolean;
   is_public: boolean;
   created_by_id: string;
+  /** RECIPES-BE: null on every recipe a person wrote, which are all in this suite. */
+  library_key: string | null;
   created_at: Date;
 }
 
@@ -89,6 +92,8 @@ function makeDb() {
           throw new Error('id supports a string or { in }');
         case 'created_by_id':
           return r.created_by_id === v;
+        case 'library_key':
+          return libraryKeyMatches(r.library_key, v);
         case 'is_public':
           return r.is_public === v;
         case 'created_by': {
@@ -130,8 +135,9 @@ function makeDb() {
       }),
     },
     recipe: {
-      findMany: jest.fn(async (args: { where?: unknown; take?: number }) => {
-        const rows = recipes.filter((r) => matchRecipe(r, args.where));
+      findMany: jest.fn(async (args: { where?: unknown; orderBy?: unknown; take?: number }) => {
+        const found = recipes.filter((r) => matchRecipe(r, args.where));
+        const rows = args.orderBy === undefined ? found : sortRecipes(found, args.orderBy);
         return (typeof args.take === 'number' ? rows.slice(0, args.take) : rows).map(withCount);
       }),
       findFirst: jest.fn(
@@ -147,15 +153,18 @@ function makeDb() {
           return { ...withCount(r), saved_by: [] };
         },
       ),
-      create: jest.fn(async (args: { data: Omit<FakeRecipe, 'id' | 'created_at'> }) => {
-        const row: FakeRecipe = {
-          ...args.data,
-          id: `recipe-${recipes.length + 1}`,
-          created_at: tick(),
-        };
-        recipes.push(row);
-        return row;
-      }),
+      create: jest.fn(
+        async (args: { data: Omit<FakeRecipe, 'id' | 'library_key' | 'created_at'> }) => {
+          const row: FakeRecipe = {
+            ...args.data,
+            library_key: null,
+            id: `recipe-${recipes.length + 1}`,
+            created_at: tick(),
+          };
+          recipes.push(row);
+          return row;
+        },
+      ),
     },
     savedRecipe: {
       findMany: jest.fn(async (args: { where: { user_id: string; recipe: unknown } }) => {
@@ -193,6 +202,7 @@ function makeDb() {
       allergens: [],
       allergens_declared: false,
       is_public: true,
+      library_key: null,
       created_at: tick(),
       ...over,
     };
@@ -348,7 +358,7 @@ describe('the one allergen list and the saved-answer lookup', () => {
 });
 
 describe('visibleRecipesWhere with saved allergens', () => {
-  it('leaves out shared recipes declaring any saved allergen, never the viewer own ones', () => {
+  it('leaves out shared and library recipes declaring any saved allergen, never the viewer own ones', () => {
     expect(
       visibleRecipesWhere({ id: 'c1', role: 'student', coach_id: 'k1' }, ['peanuts', 'tree_nuts']),
     ).toEqual({
@@ -358,6 +368,10 @@ describe('visibleRecipesWhere with saved allergens', () => {
           is_public: true,
           created_by_id: 'k1',
           created_by: { role: { in: ['coach', 'owner'] }, deleted_at: null },
+          NOT: { allergens: { hasSome: ['peanuts', 'tree_nuts'] } },
+        },
+        {
+          library_key: { not: null },
           NOT: { allergens: { hasSome: ['peanuts', 'tree_nuts'] } },
         },
       ],

@@ -50,6 +50,8 @@ function inMatch(where: Row | undefined, row: Row): boolean {
   if (!where) return true;
   return Object.entries(where).every(([k, v]) => {
     if (k === 'AND') return (v as Row[]).every((w) => inMatch(w, row));
+    if (k === 'OR') return (v as Row[]).some((w) => inMatch(w, row));
+    if (v && typeof v === 'object' && 'not' in v) return (row[k] ?? null) !== v.not;
     if (v && typeof v === 'object' && 'in' in v) return (v.in as unknown[]).includes(row[k]);
     if (v && typeof v === 'object') return true; // relation filters are checked by the test's own setup
     return row[k] === v;
