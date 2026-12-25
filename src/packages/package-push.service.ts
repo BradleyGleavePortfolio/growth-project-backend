@@ -399,6 +399,7 @@ export class PackagePushService {
           scheduledDropId: drop.id,
           clientPurchaseId: isResend ? null : purchase.id,
           contentId: isResend ? null : drop.content_id,
+          pieceId: drop.content_id,
           tx: tx as Prisma.TransactionClient,
         };
         // S-MWB Programs (B-640-4): a push of a whole program to up to
@@ -440,7 +441,8 @@ export class PackagePushService {
     // alert for the due-now drops we just materialised inline (fire-and-
     // forget; a push failure must never reach back into the seed tx);
     // forward-dated drops notify automatically when the cron fires them.
-    if (opts.notify) {
+    // PACKAGE-WORDS-BE: a message rings by the chat, and only by it.
+    if (opts.notify && content.asset_type !== 'auto_message') {
       await this.dispatchInlineAlerts(seededDropIds, purchaseById, contentId, now);
     }
 
