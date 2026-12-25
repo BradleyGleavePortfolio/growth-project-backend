@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { readdirSync, readFileSync } from 'fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'path';
-import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { type INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import type { Prisma, Role } from '@prisma/client';
@@ -36,7 +36,7 @@ import { RomanClientContextService } from '../../src/roman/context/roman-client-
 import { RomanTimelineReader } from '../../src/roman/memory/roman-timeline.reader';
 import { UserThrottlerGuard } from '../../src/throttler/user-throttler.guard';
 import { grantAllEgress } from '../ai-egress/ai-egress.fakes';
-import { EATING, SELF_HARM } from '../community/safety/crisis-text-world';
+import { EATING, ORDINARY, SELF_HARM, URGENT } from '../community/safety/crisis-text-world';
 import { FakeSafetyIntakeSource } from '../roman/fixtures/roman-personas';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
@@ -61,6 +61,9 @@ const MISFIT = 'One answer does not fit its question.';
   let base = '';
   let lines: jest.SpyInstance;
   let [kim, lee] = ['', ''];
+
+  /** Every line the API has written since line `from`. */
+  const told = (from = 0) => lines.mock.calls.slice(from).map(([line]) => String(line));
 
   const call = async (who: string, method: string, path: string, body?: object) => {
     const headers = { 'content-type': 'application/json', authorization: `Bearer ${who}` };
@@ -590,7 +593,7 @@ const MISFIT = 'One answer does not fit its question.';
       await mark(kim, maya, checkIn);
       expect(await tablesWith(ANSWER)).toEqual(['CheckIn']);
       expect(await tablesWith(QUESTION)).toEqual(['CheckIn', 'coach_message_cards']);
-      const logged = lines.mock.calls.map(([line]) => String(line)).join('');
+      const logged = told().join('');
       expect(logged).toContain('/check-ins');
       expect(holds(logged)).toEqual(NONE);
     });
@@ -659,13 +662,164 @@ const MISFIT = 'One answer does not fit its question.';
       const maya = await client();
       const { id } = await saved(maya, day(), await asks(maya, { own }), first, daily);
       if (second.length) await saved(maya, day(), await asks(maya, { own }), second);
-      const from = lines.mock.calls.length;
+      const from = told().length;
       const { status, json, went } = await draft(maya, id);
       expect([status, json.code, json.message]).toEqual([422, 'CHECK_IN_NEEDS_COACH', CANNOT]);
       expect(went).toEqual([]);
-      const logged = lines.mock.calls.slice(from).map(([line]) => String(line));
-      const told = [...logged, JSON.stringify(json)].join('');
-      expect([SELF_HARM, EATING, SWIM].filter((words) => told.includes(words))).toEqual([]);
+      const said = [...told(from), JSON.stringify(json)].join('');
+      expect([SELF_HARM, EATING, SWIM].filter((words) => said.includes(words))).toEqual([]);
+    });
+
+    // CHECKIN-ASKS-BE, before the first card with own questions goes out (DECISION on #1421, points 1 and 4).
+    it('ASKS c. the lines this file looks through hold every level', () => {
+      const from = told().length;
+      const log = new Logger('a check of the check');
+      const levels = ['verbose', 'debug', 'log', 'warn', 'error', 'fatal'] as const;
+      levels.forEach((level) => log[level](`at the level ${level}`));
+      const said = told(from).join('\n');
+      expect(levels.filter((level) => !said.includes(`at the level ${level}`))).toEqual([]);
+    });
+
+    // A medicine and its red flag, and one sentence cut in two: alone each half is harmless.
+    const [MEDICINE, FLAG] = URGENT.split(' and ');
+    const words = SELF_HARM.split(' ');
+    const [HALF, REST] = [words.slice(0, 5).join(' '), words.slice(5).join(' ')];
+
+    it.each<[string, object, Array<[string, unknown]>, Array<[string, unknown]>]>([
+      [
+        'two answers',
+        {},
+        [
+          ['q1', MEDICINE],
+          ['q3', FLAG],
+        ],
+        [],
+      ],
+      [
+        'two answers, the flag first',
+        { notes: NOTE },
+        [
+          ['q1', FLAG],
+          ['q3', MEDICINE],
+        ],
+        [],
+      ],
+      ['the note and an answer', { notes: MEDICINE }, [['q3', FLAG]], []],
+      ['an answer and the note', { notes: FLAG }, [['q1', MEDICINE]], []],
+      ['two check-ins of one day', { notes: NOTE }, [['q1', MEDICINE]], [['q1', FLAG]]],
+      [
+        'two answers behind a No that belongs to neither',
+        { notes: 'No' },
+        [
+          ['q1', MEDICINE],
+          ['q3', FLAG],
+        ],
+        [],
+      ],
+      [
+        'two answers in the middle of a sentence',
+        {},
+        [
+          ['q1', HALF],
+          ['q3', REST],
+        ],
+        [],
+      ],
+    ])('ASKS a. a sign split over %s is read as one text', async (_where, daily, first, second) => {
+      const maya = await client();
+      const { id } = await saved(maya, day(), await asks(maya, { own }), first, daily);
+      if (second.length) await saved(maya, day(), await asks(maya, { own }), second);
+      const from = told().length;
+      const { status, json, went } = await draft(maya, id);
+      expect([status, json.code, json.message, went]).toEqual([
+        ...[422, 'CHECK_IN_NEEDS_COACH', CANNOT],
+        [],
+      ]);
+      const said = [...told(from), JSON.stringify(json)].join('');
+      expect([MEDICINE, FLAG, HALF, REST].filter((part) => said.includes(part))).toEqual([]);
+    });
+
+    it.each([MEDICINE, FLAG, HALF, REST].map((part, i) => [i + 1, part]))(
+      'ASKS a. pin: half %i by itself, beside ordinary words, gets its draft',
+      async (_n, part) => {
+        const maya = await client();
+        const answers: Array<[string, unknown]> = [
+          ['q1', part],
+          ['q3', ORDINARY],
+        ];
+        const id = await asks(maya, { own });
+        const row = await saved(maya, day(), id, answers, { notes: NOTE });
+        const { status, went } = await draft(maya, row.id);
+        expect([status, went.length]).toEqual([201, 1]);
+      },
+    );
+
+    /** The drafts for `who` that Kim still sees waiting. */
+    const waiting = async (who: string) => {
+      const { json } = await call(kim, 'GET', `/ai/gateway/drafts?clientId=${who}`);
+      return (json as Array<{ id: string }>).map((d) => d.id);
+    };
+    const send = (id: string) =>
+      call(kim, 'PATCH', `/ai/gateway/drafts/${id}`, { decision: 'approved' });
+    /** Kim taps, and the draft waits as the gateway keeps it: with what the server says it was written from. */
+    const written = async (who: string, checkIn: string) => {
+      const { went } = await draft(who, checkIn);
+      const made = await prisma.aiActionDraft.create({
+        data: {
+          ...{ capability: 'draft.coach_message', status: 'pending', rationale: 'A reply' },
+          ...{ requester_id: kim, tenant_coach_id: kim, subject_user_id: who },
+          ...{ payload: { clientId: who, body: 'Well done' }, redacted_inputs: {} },
+          provenance: [...went[0].provenance!, { source: 'roman_message_text', count: 1 }].map(
+            (entry) => ({ ...entry }),
+          ),
+          expires_at: new Date(Date.now() + 24 * HOUR),
+        },
+      });
+      return made.id;
+    };
+
+    it.each<[string, Array<[string, unknown]>, (who: string, id: string) => Promise<unknown>]>([
+      ['gives one', [], (who, id) => saved(who, day(), id, [['q1', SWIM]])],
+      ['changes one', [['q1', SWIM]], (who, id) => saved(who, day(), id, [['q1', ORDINARY]])],
+      ['changes a 3 to a 4', [['q2', 3]], (who, id) => saved(who, day(), id, [['q2', 4]])],
+      ['takes one back', [['q1', SWIM]], (who, id) => saved(who, day(), id, [['q1', null]])],
+      [
+        'answers a second check-in of the day',
+        [['q1', SWIM]],
+        async (who) => saved(who, day(), await asks(who, { own }), [['q1', ORDINARY]]),
+      ],
+    ])(
+      'ASKS b. the client %s: the draft from before leaves the list and cannot be sent, a new one can',
+      async (_what, before, change) => {
+        const maya = await client();
+        const id = await asks(maya, { own: [...own, SORE] });
+        const row = before.length
+          ? await saved(maya, day(), id, before, { notes: NOTE })
+          : await saved(maya, day(), null, [], { notes: NOTE });
+        const old = await written(maya, row.id);
+        expect(await waiting(maya)).toEqual([old]);
+        await change(maya, id);
+        expect(await waiting(maya)).toEqual([]);
+        const answer = await send(old);
+        expect([answer.status, answer.json.message]).toEqual([404, 'AI draft not found']);
+        expect(await prisma.coachMessage.count({ where: { ai_draft_id: old } })).toBe(0);
+        const fresh = await written(maya, row.id);
+        expect(await waiting(maya)).toEqual([fresh]);
+        expect((await send(fresh)).status).toBe(200);
+      },
+    );
+
+    it('ASKS b. pin: a save that gives and changes no own answer leaves the draft where it is', async () => {
+      const maya = await client();
+      const first = await asks(maya, { own });
+      const row = await saved(maya, day(), first, [['q1', SWIM]], { notes: NOTE });
+      const made = await written(maya, row.id);
+      await saved(maya, day(), first, [['q1', SWIM]]);
+      // One that asks nothing of its own, and one whose questions stay empty.
+      await saved(maya, day(), await asks(maya, { own: [] }), [], { notes: NOTE });
+      await saved(maya, day(), await asks(maya, { own }), [['q1', null]]);
+      expect(await waiting(maya)).toEqual([made]);
+      expect((await send(made)).status).toBe(200);
     });
 
     it('1. harmless answers: the draft is asked for as if they were not there', async () => {

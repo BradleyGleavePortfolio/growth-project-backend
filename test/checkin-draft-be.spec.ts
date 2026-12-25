@@ -1176,6 +1176,49 @@ describe('CHECKIN-DRAFT-BE: a coach-approved reply to one check-in', () => {
       const approved = (await controller.listDrafts(asCoach, '200', client, 'approved')) as Row[];
       expect(approved.map((d) => d.id)).toEqual([id]);
     });
+
+    // CHECKIN-ASKS-BE b: an answer to a coach's own question counts as a changed note, judged by when it was given.
+    const WALK = 'A long walk by the river';
+    const given = (at: string, value: unknown = WALK) => ({
+      answers: {
+        asks: [
+          {
+            id: 'm1',
+            piece: 'p1',
+            at,
+            own: [{ id: 'q1', kind: 'words', text: 'What went well?', value }],
+          },
+        ],
+      },
+    });
+
+    it('ASKS b. an own answer comes while Roman is still writing: the draft never reaches the list', async () => {
+      const checkIn = await newCheckIn();
+      complete.mockImplementationOnce(async () => {
+        await rewrite(checkIn.id, given('2026-01-02T03:04:05.000Z'));
+        return answer();
+      });
+      const id = String((await tap(checkIn.id)).approval.draft_id);
+      await expectWithheld(id);
+    });
+
+    it('ASKS b. a re-tap after a new own answer drafts afresh once, and no word of it goes to Roman or stays in the row', async () => {
+      const { id, checkIn } = await draftOf({ notes: NOTE, ...given('2026-01-02T03:04:05.000Z') });
+      expect(await inBothLists(id)).toEqual([true, true]);
+      expect((await tap(checkIn.id)).approval.draft_id).toBe(id);
+      expect(complete).toHaveBeenCalledTimes(1);
+      await rewrite(checkIn.id, given('2026-01-02T03:04:06.000Z', 'The hills'));
+      await expectWithheld(id);
+      const fresh = String((await tap(checkIn.id)).approval.draft_id);
+      expect(fresh).not.toBe(id);
+      expect((await tap(checkIn.id)).approval.draft_id).toBe(fresh);
+      expect(complete).toHaveBeenCalledTimes(2);
+      expect(prompt(1).user).toBe(prompt(0).user);
+      const kept = JSON.stringify([await row(id), await row(fresh), prompt(0), prompt(1)]);
+      expect(
+        [WALK, 'The hills', 'What went well', '03:04:0'].filter((w) => kept.includes(w)),
+      ).toEqual([]);
+    });
   });
 
   // FIX-1234R1 fix 3: a note Roman's own path answers with a router hint is drafted with the same hint, server-written,
