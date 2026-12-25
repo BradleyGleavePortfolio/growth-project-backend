@@ -27,7 +27,7 @@ export function wordsToKeep<T extends string | null | undefined>(typed: T): T | 
       error: 'MESSAGE_WORD_UNKNOWN',
       code: 'MESSAGE_WORD_UNKNOWN',
       word,
-      message: `${word} cannot be filled in. Tap Add first name, or take the brackets out.`,
+      message: `${word} cannot be filled in. Write {first name} for the client's name, or take the brackets out.`,
     });
   });
 }
