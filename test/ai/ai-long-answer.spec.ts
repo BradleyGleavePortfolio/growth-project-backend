@@ -4,6 +4,7 @@
  * The real service, adapter, consent gate and client package run here. Only the network is a stand-in: it writes the
  * program it is told to, counts 4 characters as one token, and stops at the limit the request gave it, as the provider does.
  */
+import { COACH_AI_MODEL } from '../../src/ai/coach/coach-ai.constants';
 import { CoachAIService } from '../../src/ai/coach/coach-ai.service';
 import { AnthropicAdapter } from '../../src/ai/adapters/anthropic.adapter';
 import { createAnthropicClient } from '../../src/ai-egress/provider-clients';
@@ -297,13 +298,24 @@ describe('an exercise without a name', () => {
       expect(JSON.stringify(days) + coach_notes).not.toContain(id);
     },
   );
+
+  it('left out because no safe swap is left: the coach reads no id', async () => {
+    const id = 'paused-jump-squat-hold';
+    const rows = Array.from({ length: 14 }, () => unnamed(id));
+    const { generate, drafts } = world([oneDay(...rows)], { injuries: ['knee'] });
+    await generate(1, 1);
+    const { days, coach_notes } = drafts[0].generatedPayload;
+    expect(days[0].exercises.length).toBeLessThan(14);
+    expect(coach_notes).toContain("Removed for the client's limitations: Exercise (knee).");
+    expect(JSON.stringify(days) + coach_notes).not.toContain(id);
+  });
 });
 
 describe('the other two callers are the same to the letter', () => {
   const JSON_ONLY =
     '\n\nIMPORTANT: respond with VALID JSON only. No prose before or after the JSON. No markdown code fences. The JSON must conform exactly to the schema described above.';
   const request = (max_tokens: number, system: string, user: unknown) => ({
-    model: 'claude-sonnet-5-5',
+    model: COACH_AI_MODEL,
     max_tokens,
     thinking: { type: 'between_tools' },
     output_config: { effort: 'high' },
