@@ -74,7 +74,9 @@ describe('WeightService.updateWeight', () => {
       where: { id: ENTRY, user_id: CLIENT },
       data: { weight_lbs: 181.2, notes: undefined },
     });
-    expect(prisma.weightLog.findFirst).toHaveBeenCalledWith({ where: { id: ENTRY, user_id: CLIENT } });
+    expect(prisma.weightLog.findFirst).toHaveBeenCalledWith({
+      where: { id: ENTRY, user_id: CLIENT },
+    });
     expect(aiContext.invalidateForUser).toHaveBeenCalledWith(CLIENT);
     expect(prisma.weightLog.create).not.toHaveBeenCalled();
     expect(ptm.emit).not.toHaveBeenCalled();
@@ -92,9 +94,9 @@ describe('WeightService.updateWeight', () => {
   it("answers 404 for another person's or a missing weigh-in and changes nothing", async () => {
     const { prisma, aiContext, service } = await makeService();
     prisma.weightLog.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.updateWeight('client-b', ENTRY, { weight_lbs: 150 })).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      service.updateWeight('client-b', ENTRY, { weight_lbs: 150 }),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.weightLog.updateMany).toHaveBeenCalledWith({
       where: { id: ENTRY, user_id: 'client-b' },
       data: { weight_lbs: 150, notes: undefined },
@@ -105,7 +107,9 @@ describe('WeightService.updateWeight', () => {
 
   it('rejects an edit with nothing to change before touching the database', async () => {
     const { prisma, aiContext, service } = await makeService();
-    await expect(service.updateWeight(CLIENT, ENTRY, {})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateWeight(CLIENT, ENTRY, {})).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
     expect(prisma.weightLog.updateMany).not.toHaveBeenCalled();
     expect(aiContext.invalidateForUser).not.toHaveBeenCalled();
   });
@@ -115,7 +119,9 @@ describe('WeightService.deleteWeight', () => {
   it('deletes only the caller-owned weigh-in', async () => {
     const { prisma, aiContext, service } = await makeService();
     await expect(service.deleteWeight(CLIENT, ENTRY)).resolves.toBeUndefined();
-    expect(prisma.weightLog.deleteMany).toHaveBeenCalledWith({ where: { id: ENTRY, user_id: CLIENT } });
+    expect(prisma.weightLog.deleteMany).toHaveBeenCalledWith({
+      where: { id: ENTRY, user_id: CLIENT },
+    });
     expect(aiContext.invalidateForUser).toHaveBeenCalledWith(CLIENT);
   });
 
@@ -123,7 +129,9 @@ describe('WeightService.deleteWeight', () => {
     const { prisma, aiContext, service } = await makeService();
     prisma.weightLog.deleteMany.mockResolvedValue({ count: 0 });
     await expect(service.deleteWeight('client-b', ENTRY)).rejects.toBeInstanceOf(NotFoundException);
-    expect(prisma.weightLog.deleteMany).toHaveBeenCalledWith({ where: { id: ENTRY, user_id: 'client-b' } });
+    expect(prisma.weightLog.deleteMany).toHaveBeenCalledWith({
+      where: { id: ENTRY, user_id: 'client-b' },
+    });
     expect(aiContext.invalidateForUser).not.toHaveBeenCalled();
   });
 });
@@ -135,7 +143,9 @@ describe('UpdateWeightDto under the global validation pipe', () => {
 
   it('accepts a new weight, a new note, or a cleared note', async () => {
     await expect(validate({ weight_lbs: 181.2 })).resolves.toMatchObject({ weight_lbs: 181.2 });
-    await expect(validate({ notes: 'After breakfast' })).resolves.toMatchObject({ notes: 'After breakfast' });
+    await expect(validate({ notes: 'After breakfast' })).resolves.toMatchObject({
+      notes: 'After breakfast',
+    });
     await expect(validate({ notes: null })).resolves.toMatchObject({ notes: null });
   });
 
@@ -161,7 +171,10 @@ describe('WeightController edit and delete routes', () => {
     expect(Reflect.getMetadata(METHOD_METADATA, proto.deleteWeight)).toBe(RequestMethod.DELETE);
     expect(Reflect.getMetadata(PATH_METADATA, proto.deleteWeight)).toBe(':id');
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, proto.deleteWeight)).toBe(HttpStatus.NO_CONTENT);
-    expect(Reflect.getMetadata(GUARDS_METADATA, WeightController)).toEqual([JwtAuthGuard, RolesGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, WeightController)).toEqual([
+      JwtAuthGuard,
+      RolesGuard,
+    ]);
     expect(Reflect.getMetadata(ROLES_KEY, WeightController)).toEqual(['student']);
     // No per-route override of the class-level student gate.
     expect(Reflect.getMetadata(ROLES_KEY, proto.updateWeight)).toBeUndefined();

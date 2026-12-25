@@ -19,11 +19,11 @@ sees `risk_score` or factor breakdowns.
 
 ## Key files
 
-| File | What it owns |
-|---|---|
-| `ptm.module.ts` | `@Global()` Nest module exporting `PtmService`. All emitting modules inject `PtmService` directly without listing this module among their imports. |
-| `ptm.service.ts` | Fire-and-forget `recordSignal` / `emit` + score reads (`getLatestPrediction`, `listPredictionHistory`). Catches and logs every DB failure so a PTM table outage cannot bubble back into a user-facing 5xx. |
-| `ptm.types.ts` | Shared type table: `PtmSignalTypeT`, `PtmOutcomeTypeT`, `PtmPredictionBasisT`, `PtmScoreResult`, `PtmFactor`, `PTM_WINDOWS`, `PTM_SCORE_BUCKETS`, `bucketize`. Single source of truth — keep aligned with the Postgres `PtmSignalType` / `PtmOutcomeType` / `PtmPredictionBasis` enums in `prisma/schema.prisma`. |
+| File             | What it owns                                                                                                                                                                                                                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ptm.module.ts`  | `@Global()` Nest module exporting `PtmService`. All emitting modules inject `PtmService` directly without listing this module among their imports.                                                                                                                                                                |
+| `ptm.service.ts` | Fire-and-forget `recordSignal` / `emit` + score reads (`getLatestPrediction`, `listPredictionHistory`). Catches and logs every DB failure so a PTM table outage cannot bubble back into a user-facing 5xx.                                                                                                        |
+| `ptm.types.ts`   | Shared type table: `PtmSignalTypeT`, `PtmOutcomeTypeT`, `PtmPredictionBasisT`, `PtmScoreResult`, `PtmFactor`, `PTM_WINDOWS`, `PTM_SCORE_BUCKETS`, `bucketize`. Single source of truth — keep aligned with the Postgres `PtmSignalType` / `PtmOutcomeType` / `PtmPredictionBasis` enums in `prisma/schema.prisma`. |
 
 ## Endpoints
 
@@ -39,19 +39,19 @@ Phase 1A wires `PtmService.emit` into the success paths of the emitting
 modules. Each entry is fire-and-forget — the call returns synchronously
 and any failure is logged inside `recordSignal`.
 
-| `signal_type` | Emitting module / site | Trigger | `value` | `metadata` |
-|---|---|---|---|---|
-| `checkin_streak` | `check-ins` | `CheckInsService.upsertForClient` after the upsert succeeds | consecutive-day streak ending today | none |
-| `checkin_miss` | `check-ins` | same path, when the latest prior check-in is `>= 3` calendar days behind today | gap in days | none |
-| `weight_logged` | `weight` | `WeightService.logWeight` after the create (not again for a resend with the same `client_uuid`) | delta vs prior log in lbs (0 on first log) | `{ weight_lbs, prior_weight_lbs }` |
-| `workout_logged` | `workout` | `WorkoutService.createWorkout` after the session is persisted | total volume = sum of `weight_per_set[i] * reps_per_set[i]` across every set, rounded | `{ exercise_count, duration_min }` |
-| `meal_logged` | `log` (food) | `LogService.logFood` after the create | calories logged (`food_item.calories * quantity_multiplier`, rounded) | `{ meal_type }` |
-| `message_sent` | `messaging` | `MessagingService.sendAsClient` after the create | `body.length` | none |
-| `message_received` | `messaging` | `MessagingService.sendAsCoach` after the create — `userId` is the **client**, never the coach | `body.length` | none |
-| `coach_note_received` | `messaging` | same path, alongside `message_received` | `1` | none |
-| `app_open` | `JwtAuthGuard` (`src/auth/auth.guard.ts`) | First authenticated request per user after a 4-hour quiet period (dedup-gated in-memory Map). Only fires for non-deleted accounts. | `1` | `{ source: 'jwt_validate' }` |
-| `finance_eod` | `FederationInboundService` (`src/admin/federation/`) | Finance backend posts to `POST /admin/federation/ptm-signal` with `signal_type: 'finance_eod'`. Verified via `FINANCE_SERVICE_TOKEN` bearer + `X-Federation-Source: finance-backend`. | caller-supplied (`default 1`) | `{ source: 'finance_federation', ...caller metadata }` |
-| `finance_milestone` | `FederationInboundService` (`src/admin/federation/`) | Same inbound endpoint, `signal_type: 'finance_milestone'`. | caller-supplied (`default 1`) | `{ source: 'finance_federation', ...caller metadata }` |
+| `signal_type`         | Emitting module / site                               | Trigger                                                                                                                                                                               | `value`                                                                               | `metadata`                                             |
+| --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `checkin_streak`      | `check-ins`                                          | `CheckInsService.upsertForClient` after the upsert succeeds                                                                                                                           | consecutive-day streak ending today                                                   | none                                                   |
+| `checkin_miss`        | `check-ins`                                          | same path, when the latest prior check-in is `>= 3` calendar days behind today                                                                                                        | gap in days                                                                           | none                                                   |
+| `weight_logged`       | `weight`                                             | `WeightService.logWeight` after the create (not again for a resend with the same `client_uuid`)                                                                                       | delta vs prior log in lbs (0 on first log)                                            | `{ weight_lbs, prior_weight_lbs }`                     |
+| `workout_logged`      | `workout`                                            | `WorkoutService.createWorkout` after the session is persisted                                                                                                                         | total volume = sum of `weight_per_set[i] * reps_per_set[i]` across every set, rounded | `{ exercise_count, duration_min }`                     |
+| `meal_logged`         | `log` (food)                                         | `LogService.logFood` after the create                                                                                                                                                 | calories logged (`food_item.calories * quantity_multiplier`, rounded)                 | `{ meal_type }`                                        |
+| `message_sent`        | `messaging`                                          | `MessagingService.sendAsClient` after the create                                                                                                                                      | `body.length`                                                                         | none                                                   |
+| `message_received`    | `messaging`                                          | `MessagingService.sendAsCoach` after the create — `userId` is the **client**, never the coach                                                                                         | `body.length`                                                                         | none                                                   |
+| `coach_note_received` | `messaging`                                          | same path, alongside `message_received`                                                                                                                                               | `1`                                                                                   | none                                                   |
+| `app_open`            | `JwtAuthGuard` (`src/auth/auth.guard.ts`)            | First authenticated request per user after a 4-hour quiet period (dedup-gated in-memory Map). Only fires for non-deleted accounts.                                                    | `1`                                                                                   | `{ source: 'jwt_validate' }`                           |
+| `finance_eod`         | `FederationInboundService` (`src/admin/federation/`) | Finance backend posts to `POST /admin/federation/ptm-signal` with `signal_type: 'finance_eod'`. Verified via `FINANCE_SERVICE_TOKEN` bearer + `X-Federation-Source: finance-backend`. | caller-supplied (`default 1`)                                                         | `{ source: 'finance_federation', ...caller metadata }` |
+| `finance_milestone`   | `FederationInboundService` (`src/admin/federation/`) | Same inbound endpoint, `signal_type: 'finance_milestone'`.                                                                                                                            | caller-supplied (`default 1`)                                                         | `{ source: 'finance_federation', ...caller metadata }` |
 
 Other signal types declared in `ptm.types.ts`
 (`weight_skipped`, `workout_skipped`, `meal_skipped`, `consistency_low`,
@@ -125,10 +125,10 @@ orchestrator falls back to the heuristic engine (`heuristic_v1`).
 
 ### Cohort definitions
 
-| Cohort | Outcome labels |
-|---|---|
+| Cohort  | Outcome labels                                                        |
+| ------- | --------------------------------------------------------------------- |
 | SUCCESS | `completed_90day`, `upgraded`, `referred`, `milestone_hit`, `renewed` |
-| FAILURE | `churned`, `dropped_off` |
+| FAILURE | `churned`, `dropped_off`                                              |
 
 ### Algorithm
 

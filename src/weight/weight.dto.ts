@@ -1,4 +1,13 @@
-import { IsNumber, IsOptional, IsString, IsDateString, Min, Max, MaxLength, ValidateIf } from 'class-validator';
+import {
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsDateString,
+  Min,
+  Max,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 
 // SECURITY: allow-list DTO for weight logging.
 export class LogWeightDto {

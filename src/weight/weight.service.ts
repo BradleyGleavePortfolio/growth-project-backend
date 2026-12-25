@@ -8,7 +8,10 @@ import { LogWeightDto, UpdateWeightDto } from './weight.dto';
 
 const WEIGH_IN_NOT_FOUND = 'Weigh-in not found.';
 
-type NewWeighIn = Pick<Prisma.WeightLogUncheckedCreateInput, 'user_id' | 'date' | 'weight_lbs' | 'notes'>;
+type NewWeighIn = Pick<
+  Prisma.WeightLogUncheckedCreateInput,
+  'user_id' | 'date' | 'weight_lbs' | 'notes'
+>;
 
 @Injectable()
 export class WeightService {
@@ -35,13 +38,20 @@ export class WeightService {
     return saveOnce(
       userId,
       () => this.prisma.weightLog.findUnique({ where: { client_uuid: key } }),
-      () => this.createWeight(userId, data, (row) => this.prisma.weightLog.create({ data: { ...row, client_uuid: key } })),
+      () =>
+        this.createWeight(userId, data, (row) =>
+          this.prisma.weightLog.create({ data: { ...row, client_uuid: key } }),
+        ),
       onResend,
     );
   }
 
   // One new weigh-in and its effects, which run only after `insert` succeeds.
-  private async createWeight<T>(userId: string, data: LogWeightDto, insert: (row: NewWeighIn) => Promise<T>) {
+  private async createWeight<T>(
+    userId: string,
+    data: LogWeightDto,
+    insert: (row: NewWeighIn) => Promise<T>,
+  ) {
     const prior = await this.prisma.weightLog.findFirst({
       where: { user_id: userId },
       orderBy: { date: 'desc' },
