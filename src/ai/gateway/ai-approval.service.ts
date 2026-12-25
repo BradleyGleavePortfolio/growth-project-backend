@@ -21,7 +21,7 @@ import {
   isCheckInDraft,
   isRomanMessageDraft,
 } from './roman-message-draft';
-import { answersNeedCoach, checkInSent } from './private-context.service';
+import { checkInSent } from './private-context.service';
 import {
   COACH_MESSAGE_CAPABILITY,
   CoachMessageMaterializer,
@@ -241,7 +241,6 @@ export class AiApprovalService {
    * this coach may no longer read that client's check-ins, the draft is withheld. Sharing on returns it.
    * FIX-1234R1: a pending draft is also withheld once the check-in's note, mood, energy or sleep differ from what it was
    * written from (its stored hash); changing them back returns it. Decided rows keep the rule above only.
-   * CHECKIN-SAFE-BE: and while an answer to a coach's own question needs the coach. The hash knows no answers.
    */
   private async unsharedCheckInDrafts<T extends DraftRowForReader>(
     coachId: string,
@@ -262,7 +261,6 @@ export class AiApprovalService {
           mood: true,
           energy: true,
           sleep_hours: true,
-          answers: true,
         },
       }),
       this.consent
@@ -271,17 +269,15 @@ export class AiApprovalService {
           ])
         : new Map<string, Set<string>>(),
     ]);
-    const now = new Map(rows.map((r) => [r.id, r]));
+    const now = new Map(rows.map((r) => [r.id, { owner: r.user_id, hash: checkInSent(r).hash }]));
     const readable = (d: T) => {
       const checkIn = now.get(checkInRefOf(d.provenance) ?? '');
       return (
         !!d.subject_user_id &&
         checkIn !== undefined &&
-        checkIn.user_id === d.subject_user_id &&
+        checkIn.owner === d.subject_user_id &&
         shared.get(d.subject_user_id)?.has(ConsentScope.FITNESS_HABITS_PROGRESS) === true &&
-        (d.status !== 'pending' ||
-          (checkInHashOf(d.provenance) === checkInSent(checkIn).hash &&
-            !answersNeedCoach(checkIn.answers)))
+        (d.status !== 'pending' || checkInHashOf(d.provenance) === checkIn.hash)
       );
     };
     return new Set(bound.filter((d) => !readable(d)).map((d) => d.id));

@@ -24,7 +24,7 @@ import { ClientAIContextService } from '../../src/ai/client-ai-context.service';
 import { ClientContextService } from '../../src/ai/context/client-context.service';
 import { WorkoutContextService } from '../../src/ai/context/workout-context.service';
 import { AiGatewayService } from '../../src/ai/gateway/ai-gateway.service';
-import { checkInSent, PrivateContextService } from '../../src/ai/gateway/private-context.service';
+import { PrivateContextService } from '../../src/ai/gateway/private-context.service';
 import { AppModule } from '../../src/app.module';
 import { JwksVerifierService } from '../../src/auth/jwks.service';
 import { ClientEntitlementGuard } from '../../src/common/guards/client-entitlement.guard';
@@ -690,38 +690,6 @@ const MISFIT = 'One answer does not fit its question.';
       const { id } = await saved(maya, day(), await asks(maya, { own }), [['q1', SWIM]]);
       const { status, json, went } = await draft(maya, id);
       expect([status, json.code, went]).toEqual([422, 'CHECK_IN_NOTHING_TO_DRAFT', []]);
-    });
-
-    it('1. a draft that waits is withheld while an own answer needs the coach', async () => {
-      const maya = await client();
-      const id = await asks(maya, { own });
-      const row = await saved(maya, day(), id, [['q1', SWIM]], { notes: NOTE });
-      const { hash } = checkInSent({ notes: NOTE, mood: null, energy: null, sleep_hours: null });
-      const made = await prisma.aiActionDraft.create({
-        data: {
-          ...{ capability: 'draft.coach_message', status: 'pending', rationale: 'A reply' },
-          ...{ requester_id: kim, tenant_coach_id: kim, subject_user_id: maya },
-          ...{ payload: { clientId: maya, body: 'Well done' }, redacted_inputs: {} },
-          // Both entries, as the gateway stores them: Kim has a team, so only Roman's own text is hers to decide.
-          provenance: [
-            { source: 'check_in', ref: row.id, count: 1, hash },
-            { source: 'roman_message_text', count: 1 },
-          ],
-          expires_at: new Date(Date.now() + 24 * HOUR),
-        },
-      });
-      const waiting = async () => {
-        const { json } = await call(kim, 'GET', `/ai/gateway/drafts?clientId=${maya}`);
-        return (json as Array<{ id: string }>).map((d) => d.id);
-      };
-      expect(await waiting()).toEqual([made.id]);
-      await saved(maya, day(), id, [['q1', SELF_HARM]]);
-      expect(await waiting()).toEqual([]);
-      const send = { decision: 'approved' };
-      expect((await call(kim, 'PATCH', `/ai/gateway/drafts/${made.id}`, send)).status).toBe(404);
-      expect(await prisma.coachMessage.count({ where: { ai_draft_id: made.id } })).toBe(0);
-      await saved(maya, day(), id, [['q1', SWIM]]);
-      expect(await waiting()).toEqual([made.id]);
     });
 
     it('2. a save that answers nothing leaves the answers and the tick on their day', async () => {

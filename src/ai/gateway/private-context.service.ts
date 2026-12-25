@@ -308,7 +308,7 @@ const needsCoach = (found: SafetyRouteResult): boolean =>
   found.short_circuit || found.class === 'eating_disorder_risk';
 
 /** CHECKIN-SAFE-BE: true when an answer to a coach's own question, each read by itself, gets no draft. */
-export const answersNeedCoach = (answers: unknown): boolean =>
+const answersNeedCoach = (answers: unknown): boolean =>
   wordsIn(answers).some((words) => needsCoach(classifySafety(words)));
 
 /**
