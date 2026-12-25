@@ -33,6 +33,7 @@ export type CardAsk = { piece: string; ask: DailyAsk[]; own: OwnQuestion[] };
 const fields = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? { ...value } : {};
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
 /** `value` as it is kept for a question of this kind; undefined when it does not fit. Null is "no answer". */
 function fitting(kind: QuestionKind, value: unknown): AnswerValue | undefined {
   if (value === null) return null;
@@ -104,6 +105,7 @@ const isKept = (value: unknown): value is KeptAsk => {
   const { id, own } = fields(value);
   return typeof id === 'string' && Array.isArray(own);
 };
+
 /** The check-ins of packages a day holds the answers of. */
 export const keptAsks = (answers: unknown): KeptAsk[] => list(fields(answers).asks).filter(isKept);
 
