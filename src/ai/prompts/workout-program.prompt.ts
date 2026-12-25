@@ -76,6 +76,12 @@ export function programAnswerTokens(weeks: number, daysPerWeek: number): number 
   return Math.min(ANSWER_TOKENS_MAX, Math.max(ANSWER_TOKENS_MIN, room));
 }
 
+/**
+ * The most training days (weeks times days a week) the model is asked for: about 16,800 tokens at 300 a day, what it writes in the
+ * 240 seconds the phone listens at 70 a second. Reckoned, not measured: the first real try after the release may move it.
+ */
+export const PROGRAM_TRAINING_DAYS_MAX = 56;
+
 const ONLY_A_COACH_PICKS = SEED_EXERCISES.filter((e) => e.coach_only).map((e) => e.name);
 
 const SYSTEM = `You are the strength-and-conditioning brain inside The Growth Project.
