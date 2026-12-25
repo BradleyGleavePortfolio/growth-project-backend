@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { readdirSync, readFileSync } from 'fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'path';
-import { type INestApplication, Logger, ValidationPipe } from '@nestjs/common';
+import { ConsoleLogger, type INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import type { Prisma, Role } from '@prisma/client';
@@ -158,10 +158,15 @@ const MISFIT = 'One answer does not fit its question.';
   beforeAll(async () => {
     process.env.FEATURE_ROMAN_COACH_REVIEWED_AT = 'true';
     delete process.env.FEATURE_COACH_BROADCASTS;
+    // CHECKIN-ASKS-BE c: every line of every level. Nest writes errors to the other stream, and the logger of its
+    // test module drops all but them.
     lines = jest.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const same = (line: string | Uint8Array) => process.stdout.write(line);
+    jest.spyOn(process.stderr, 'write').mockImplementation(same);
     jest.spyOn(UserThrottlerGuard.prototype, 'canActivate').mockResolvedValue(true);
     const verify = async (sub: string) => ({ sub });
     const ref = await Test.createTestingModule({ imports: [AppModule] })
+      .setLogger(new ConsoleLogger())
       .overrideProvider(PrismaService)
       .useValue(prisma)
       .overrideProvider(JwksVerifierService)
