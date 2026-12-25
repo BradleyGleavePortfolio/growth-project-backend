@@ -1,0 +1,6 @@
+test/community/access/member-content-access.spec.ts
+test/community/access/fr-1185r4-held-args.spec.ts
+test/community/access/fr-1185r5-held-writes.spec.ts
+test/coach-calendar.spec.ts
+test/session-series.spec.ts
+test/scheduling-block-rule.spec.ts

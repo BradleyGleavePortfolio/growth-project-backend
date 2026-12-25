@@ -182,13 +182,7 @@ export class SchedulingCoachCalendarService {
         where: { coach_id: actor.id, archived_at: null },
         select: { id: true, duration_minutes: true },
       }),
-      this.sessionsShown(actor.id, from, to, now).then((shown) =>
-        this.prisma.coachingSession.findMany({
-          ...shown,
-          take: WEEK.sessions + 1,
-          include: SESSION_VIEW_INCLUDE,
-        }),
-      ),
+      this.weekSessions(actor.id, from, to, now),
     ]);
     if (sessions.length > WEEK.sessions) throw invalid(WEEK.tooMuch);
     const days = computeCalendar({
@@ -234,13 +228,7 @@ export class SchedulingCoachCalendarService {
         where: { coach_id: actor.id, date: { gte: dateOnly(from, -1), lte: dateOnly(to, 1) } },
         select: OVERRIDE_SELECT,
       }),
-      this.sessionsShown(actor.id, from, to, now).then((shown) =>
-        this.prisma.coachingSession.findMany({
-          ...shown,
-          take: MONTH.sessions + 1,
-          select: MONTH_SESSION_SELECT,
-        }),
-      ),
+      this.monthSessions(actor.id, from, to, now),
     ]);
     if (sessions.length > MONTH.sessions) throw invalid(MONTH.tooMuch);
     return {
@@ -265,6 +253,24 @@ export class SchedulingCoachCalendarService {
         localDayKey(new Date(to.getTime() - 1), timezone),
       ),
     };
+  }
+
+  private async weekSessions(coachId: string, from: Date, to: Date, now: Date) {
+    const shown = await this.sessionsShown(coachId, from, to, now);
+    return this.prisma.coachingSession.findMany({
+      ...shown,
+      take: WEEK.sessions + 1,
+      include: SESSION_VIEW_INCLUDE,
+    });
+  }
+
+  private async monthSessions(coachId: string, from: Date, to: Date, now: Date) {
+    const shown = await this.sessionsShown(coachId, from, to, now);
+    return this.prisma.coachingSession.findMany({
+      ...shown,
+      take: MONTH.sessions + 1,
+      select: MONTH_SESSION_SELECT,
+    });
   }
 
   /** Which sessions stand in a coach's calendar, and in what order: one rule for week and month. */
