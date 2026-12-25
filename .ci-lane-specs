@@ -1,0 +1,12 @@
+test/roman/coach-client/find-client.spec.ts
+test/roman/coach-client/block.spec.ts
+test/roman/coach-client/numbers.spec.ts
+test/roman/coach-client/turn.spec.ts
+test/roman/roman-app-map.spec.ts
+test/roman/roman.prompts.spec.ts
+test/roman/r11-seams.spec.ts
+test/roman/roman-guardrails.spec.ts
+test/roman/roman-launch-hardening.spec.ts
+test/crisis-router-gym-talk-125.spec.ts
+test/data-export-roman-coach-answers.spec.ts
+test/account-deletion/roman-coach-answers-erasure.spec.ts
