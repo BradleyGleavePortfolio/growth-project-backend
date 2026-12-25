@@ -90,7 +90,8 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
       let second: Promise<Answer> | undefined;
       const run = async () => {
         second = send(client, photos, key);
-        await pause(200);
+        // Longer than a claim is young: only the row says that the first try still works.
+        await pause(stands ? 4_000 : 200);
         if (!stands) storage.down = /^copy/;
       };
       storage.meanwhile = { at: /^copy/, run };
@@ -199,6 +200,7 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
       expect(storage.meanwhile).toBeNull();
       expect([status, body.error, body.message]).toEqual(wanted);
       expect(await told(chat.id)).toEqual([0, 0, 0]);
+      expect(copies(photos)).toEqual(at === 'read' ? [false, false] : [true, true]);
       await job();
       expect(copies(photos)).toEqual([false, false]);
     },
