@@ -298,6 +298,7 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
       expect(answer).toEqual(await again());
       expect(await db.coachMessage.count({ where: { client_message_id } })).toBe(0);
       expect(await cards([{ coach_id: coach, client_id: ids.client }])).toEqual([]);
+      expect(storage.calls.filter((made) => made.startsWith('copy'))).toEqual([]);
       while ((await job((LINK_DIES + 172_800) * 1000)).completed > 0);
       expect(there(both([upload]))).toEqual([]);
     },

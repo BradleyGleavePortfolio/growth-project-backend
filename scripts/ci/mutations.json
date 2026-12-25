@@ -1,0 +1,169 @@
+[
+ {
+  "name": "1 the taken upload hears key_used at once",
+  "file": "src/messaging/chat-photos.ts",
+  "from": "    for (let wait = 50; ; wait *= 2) {\n",
+  "to": "    for (let wait = 50; ; wait *= 2) {\n      throw used;\n",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "sent twice|second try",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "1 no row is written while the first try works",
+  "file": "src/messaging/chat-photos.ts",
+  "from": "      await create(tx, { body: 'Photo' });\n",
+  "to": "",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "sent twice|second try",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "1 one look only, no second look at a young claim",
+  "file": "src/messaging/chat-photos.ts",
+  "from": "if (err !== used || !young) throw",
+  "to": "throw",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "sent twice|second try",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "2 no look after the copies",
+  "file": "src/messaging/chat-photos.ts",
+  "from": "        await still(tx);\n        await tx.communityVoiceErasure",
+  "to": "        await tx.communityVoiceErasure",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "2+3 no look right after the row",
+  "file": "src/messaging/chat-photos.ts",
+  "from": "{ body, card }));\n        await still(tx);\n",
+  "to": "{ body, card }));\n",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts",
+   "test/rls/chat-photo-erase-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "2 the look forgets the block",
+  "file": "src/messaging/messaging.service.ts",
+  "from": "    if (blocked.size > 0) throw blockedSend();\n",
+  "to": "",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "2 the look forgets a move",
+  "file": "src/messaging/messaging.service.ts",
+  "from": "client?.coach_id !== coachId || !onTeam",
+  "to": "!client || !onTeam",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "2 the look forgets the team",
+  "file": "src/messaging/messaging.service.ts",
+  "from": "coachId || !onTeam)",
+  "to": "coachId)",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "3 the look forgets the account of the client",
+  "file": "src/messaging/messaging.service.ts",
+  "from": "where: { id: clientId, deleted_at: null, coach:",
+  "to": "where: { id: clientId, coach:",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "3 the look forgets the account of the coach",
+  "file": "src/messaging/messaging.service.ts",
+  "from": ", deleted_at: null, coach: { deleted_at: null } }",
+  "to": ", deleted_at: null }",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "2+3 no look at all",
+  "file": "src/messaging/messaging.service.ts",
+  "from": "this.assertStillOpen(db, thread, senderId),",
+  "to": "Promise.resolve(void db),",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts",
+   "test/rls/chat-photo-erase-rls.spec.ts"
+  ],
+  "t": "while a photo",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "4 the claims in the order of the send",
+  "file": "src/messaging/chat-photos.ts",
+  "from": "[...copies].sort().map(",
+  "to": "copies.map(",
+  "spec": [
+   "test/rls/chat-photo-late-rls.spec.ts"
+  ],
+  "t": "two orders",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "5 a deletion reads only the chat of today's coach",
+  "file": "src/account-deletion/account-deletion.service.ts",
+  "from": "            client_id: userId,\n            sender_id: { not: userId },\n",
+  "to": "            client_id: userId,\n            sender_id: { not: userId },\n            coach: { students: { some: { id: userId } } },\n",
+  "spec": [
+   "test/rls/chat-photo-erase-rls.spec.ts"
+  ],
+  "t": "is deleted",
+  "config": "jest.rls.config.js"
+ },
+ {
+  "name": "5 a page of storage with 400 is read as the photo",
+  "file": "src/community/images/community-image-store.ts",
+  "from": "if (!res.ok)",
+  "to": "if (res.status !== 400 && !res.ok)",
+  "spec": [
+   "test/community/images/image-error-page.spec.ts"
+  ],
+  "t": "",
+  "config": "jest.config.js"
+ },
+ {
+  "name": "5 a page of storage with 429 is read as the photo",
+  "file": "src/community/images/community-image-store.ts",
+  "from": "if (!res.ok)",
+  "to": "if (res.status !== 429 && !res.ok)",
+  "spec": [
+   "test/community/images/image-error-page.spec.ts"
+  ],
+  "t": "",
+  "config": "jest.config.js"
+ }
+]

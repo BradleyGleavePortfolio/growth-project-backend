@@ -165,6 +165,27 @@ suites.forEach((suite, i) => {
   results.push({ suite, template, verdict, outcome, n, secs: Math.round((Date.now() - started) / 1000) });
   psql(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
 });
+{
+  const { writeFileSync } = await import('fs');
+  for (const m of JSON.parse(readFileSync('scripts/ci/mutations.json', 'utf8'))) {
+    psql('DROP DATABASE IF EXISTS rls_mut WITH (FORCE)', 'CREATE DATABASE rls_mut TEMPLATE rls_replay');
+    const url = new URL(ADMIN_URL); url.pathname = '/rls_mut'; url.search = 'connection_limit=1';
+    const was = readFileSync(m.file, 'utf8');
+    if (was.split(m.from).length !== 2) { console.log(`BREAK ${m.name}: NOT APPLIED`); continue; }
+    writeFileSync(m.file, was.replace(m.from, () => m.to));
+    const report = join(OUT_DIR, 'mut.json');
+    writeFileSync(report, '{}');
+    const log = spawnSync('npx', ['jest', '--config', m.config, ...m.spec, '--runInBand', '--silent', ...(m.t ? ['-t', m.t] : []), '--testTimeout=60000', '--json', `--outputFile=${report}`], {
+      encoding: 'utf8', maxBuffer: 1e9, env: { ...childEnv, CI: 'true', TEST_DATABASE_URL: url.toString(), NODE_OPTIONS: '--max-old-space-size=4096' } });
+    writeFileSync(m.file, was);
+    let r = {}; try { r = JSON.parse(readFileSync(report, 'utf8')); } catch { /* none */ }
+    const all = (r.testResults || []).flatMap((t) => t.assertionResults);
+    const red = all.filter((a) => a.status === 'failed'), green = all.filter((a) => a.status === 'passed');
+    console.log(`PASS BREAK ${m.name}: ${red.length + green.length === 0 ? 'BROKEN' : red.length ? 'RED' : 'SURVIVED'} ${red.length} red, ${green.length} green`);
+    for (const a of red) console.log(`PASS   red: ${a.title} | ${(a.failureMessages[0] || '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').slice(0, 260)}`);
+    if (!red.length && !green.length) console.log((log.stderr || '').slice(-1500));
+  }
+}
 if (!only.length) {
   for (const path of lists.keys()) if (!all.includes(path)) results.push({ suite: path, template: '-', verdict: 'STALE', outcome: 'file not found', n: null, secs: 0 });
 }
