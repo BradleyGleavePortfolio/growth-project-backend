@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { PrismaService } from '../prisma.service';
 import { ConsentService } from '../consent/consent.service';
 import { seesWeight } from '../consent/coach-sharing-gate';
+import { lockProfileRow } from '../profile/profile.service';
 import { calorieFloorKcal } from './calorie-floor';
 import { CreateMacroTargetDto } from './macros.dto';
 
@@ -134,19 +135,23 @@ export class MacrosService {
         );
       }
     }
-    const effective = dto.effective_from ? new Date(dto.effective_from) : new Date();
-    const target = await this.prisma.macroTarget.create({
-      data: {
-        coach_id: coachId,
-        client_id: clientId,
-        calories_kcal: dto.calories_kcal,
-        protein_g: dto.protein_g,
-        carbs_g: dto.carbs_g,
-        fats_g: dto.fats_g,
-        fiber_g: dto.fiber_g ?? null,
-        notes: dto.notes ?? null,
-        effective_from: effective,
-      },
+    // GOAL-MOVES: behind the profile row lock and dated after it, so a client's save at the same
+    // moment never leaves a newer server-written target over the coach's.
+    const target = await this.prisma.$transaction(async (tx) => {
+      await lockProfileRow(tx, clientId);
+      return tx.macroTarget.create({
+        data: {
+          coach_id: coachId,
+          client_id: clientId,
+          calories_kcal: dto.calories_kcal,
+          protein_g: dto.protein_g,
+          carbs_g: dto.carbs_g,
+          fats_g: dto.fats_g,
+          fiber_g: dto.fiber_g ?? null,
+          notes: dto.notes ?? null,
+          effective_from: dto.effective_from ? new Date(dto.effective_from) : new Date(),
+        },
+      });
     });
     this.logger.log(
       `MacroTarget created coach=${coachId} client=${clientId} kcal=${dto.calories_kcal}`,
