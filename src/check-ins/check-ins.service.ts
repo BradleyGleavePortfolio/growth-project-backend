@@ -1,4 +1,7 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { authorReadableBy } from '../common/count-rule';
+import { notInBlockWith } from '../messaging/block-pair';
 import { PrismaService } from '../prisma.service';
 import { PtmService } from '../ptm/ptm.service';
 import { CoachAlertsService } from '../coach/coach-alerts.service';
@@ -6,7 +9,9 @@ import { ClientAIContextService } from '../ai/client-ai-context.service';
 import { isCoachReviewedAtEnabled } from '../roman/coach-reviewed.feature';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
 import { weightIfShared } from '../consent/coach-sharing-gate';
-import type { CreateCheckInDto, ListCheckInsQueryDto } from './check-ins.dto';
+import { answered, holding, keptAsks, misfit, readCard } from './check-in-questions';
+import type { CheckInAskDto, CreateCheckInDto, ListCheckInsQueryDto } from './check-ins.dto';
+import { checkInForApp } from './soreness';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 365;
@@ -40,6 +45,14 @@ const STREAK_DROP_PRIOR_MIN = 7;
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
+// CHECKIN-KEPT-BE: how long a check-in of a package is offered, and how many of them are looked through.
+const ASK_OPEN_MS = 7 * ONE_DAY_MS;
+const ASK_LOOKBACK = 50;
+const MESSAGE_ID = /^[\w-]{1,64}$/;
+
+const refused = (code: string, message: string, question?: string) =>
+  new BadRequestException({ error: code, code, message, question });
+
 @Injectable()
 export class CheckInsService {
   constructor(
@@ -68,9 +81,7 @@ export class CheckInsService {
   private parseDay(value: string): Date | undefined {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return undefined;
-    return new Date(
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-    );
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
 
   private async assertClientOfCoach(
@@ -136,25 +147,36 @@ export class CheckInsService {
     if (dto.weight_kg !== undefined) updateData.weight_kg = dto.weight_kg;
     if (dto.notes !== undefined) updateData.notes = dto.notes;
 
-    const row = await this.prisma.checkIn.upsert({
-      where: {
-        CheckIn_user_id_date_key: { user_id: clientId, date: day },
-      },
-      create: {
-        user_id: clientId,
-        coach_id: coachId,
-        date: day,
-        mood: dto.mood ?? null,
-        energy: dto.energy ?? null,
-        sleep_hours: dto.sleep_hours ?? null,
-        weight_kg: dto.weight_kg ?? null,
-        notes: dto.notes ?? null,
-        // `soreness` is pre-existing and NOT NULL; default 0 keeps the
-        // legacy column populated without forcing callers to supply it.
-        soreness: 0,
-      },
-      update: updateData,
-    });
+    const save = (
+      db: Pick<Prisma.TransactionClient, 'checkIn'>,
+      kept: Pick<Prisma.CheckInUncheckedCreateInput, 'answers' | 'reviewed_by_coach'> = {},
+    ) =>
+      db.checkIn.upsert({
+        where: {
+          CheckIn_user_id_date_key: { user_id: clientId, date: day },
+        },
+        create: {
+          user_id: clientId,
+          coach_id: coachId,
+          date: day,
+          mood: dto.mood ?? null,
+          energy: dto.energy ?? null,
+          sleep_hours: dto.sleep_hours ?? null,
+          weight_kg: dto.weight_kg ?? null,
+          notes: dto.notes ?? null,
+          // The column needs a number and the app does not ask: 0 means "not
+          // asked", never "none". Readers go through askedSoreness (soreness.ts).
+          soreness: 0,
+          ...kept,
+        },
+        update: { ...updateData, ...kept },
+      });
+    const { ask } = dto;
+    const row = ask
+      ? await this.prisma.$transaction(async (tx) =>
+          save(tx, await this.keepAnswers(tx, clientId, day, ask)),
+        )
+      : await save(this.prisma);
 
     // One read serves the streak in the reply and the PTM signals below.
     const recent = await this.recentCheckInDates(clientId);
@@ -162,7 +184,107 @@ export class CheckInsService {
     // M2 — bust AI context cache so next chat sees the new check-in.
     this.aiContext?.invalidateForUser(clientId);
 
-    return { ...row, streak: recent && this.streakOn(recent, day) };
+    return { ...checkInForApp(row), streak: recent && this.streakOn(recent, day) };
+  }
+
+  // ---- a coach's own questions (CHECKIN-KEPT-BE) ----
+
+  // The check-ins of packages that the client's coach of now asked for in the chat, newest first: the one of
+  // `messageId`, else those of the last 7 days. The message's card alone says what is asked. A block between
+  // the client and the coach, or the author, hides them as it hides the chat.
+  private async packageAsks(
+    db: Pick<Prisma.TransactionClient, 'user' | 'coachMessage'>,
+    clientId: string,
+    messageId?: string,
+  ) {
+    if (messageId !== undefined && !MESSAGE_ID.test(messageId)) return [];
+    const me = await db.user.findUnique({ where: { id: clientId }, select: { coach_id: true } });
+    if (!me?.coach_id) return [];
+    const rows = await db.coachMessage.findMany({
+      where: {
+        client_id: clientId,
+        coach_id: me.coach_id,
+        deleted_at: null,
+        ...(messageId === undefined
+          ? { created_at: { gte: new Date(Date.now() - ASK_OPEN_MS) } }
+          : { id: messageId }),
+        coach: notInBlockWith(clientId),
+        AND: [authorReadableBy(clientId)],
+        card: { is: { card_type: 'check_in', ref_id: { not: null } } },
+      },
+      orderBy: { created_at: 'desc' },
+      take: ASK_LOOKBACK,
+      select: { id: true, created_at: true, card: true },
+    });
+    return rows.flatMap(({ id, created_at, card }) => {
+      const asked = readCard(card);
+      return asked ? [{ id, sent_at: created_at, ...asked }] : [];
+    });
+  }
+
+  // Without `messageId`: the newest one that no check-in of the client answers yet, or null. With it: that
+  // one, answered or not, with the answers that stand and the day that holds them.
+  async askForClient(clientId: string, messageId?: string) {
+    const asks = await this.packageAsks(this.prisma, clientId, messageId);
+    if (messageId !== undefined && !asks[0]) throw new NotFoundException('Check-in not found');
+    const days = asks.length
+      ? await this.prisma.checkIn.findMany({
+          where: { user_id: clientId, OR: asks.map(({ id }) => holding(id)) },
+          select: { date: true, answers: true },
+        })
+      : [];
+    const held = new Map(
+      days.flatMap(({ date, answers }) => keptAsks(answers).map((a) => [a.id, { ...a, date }])),
+    );
+    const ask = messageId === undefined ? asks.find(({ id }) => !held.has(id)) : asks[0];
+    if (!ask) return { ask: null };
+    const kept = held.get(ask.id);
+    const date = kept?.date.toISOString().slice(0, 10) ?? null;
+    return { ask: { ...ask, own: answered(ask.own, [], kept?.own), date } };
+  }
+
+  // What a save with `ask` changes in the row of `day`, inside the save's transaction. Nothing when every
+  // answer stands already, so the coach's tick stays; else the answers, and the tick is taken back.
+  // The lock on the client's row puts two saves of one client in order: the first save of a day has no
+  // check-in to lock, and answers given on another day than before move here from that day's row.
+  private async keepAnswers(
+    tx: Prisma.TransactionClient,
+    clientId: string,
+    day: Date,
+    sent: CheckInAskDto,
+  ) {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${clientId} FOR NO KEY UPDATE`;
+    const [asked] = await this.packageAsks(tx, clientId, sent.id);
+    if (!asked) {
+      throw refused(
+        'CHECK_IN_ASK_UNKNOWN',
+        'This check-in has changed. Close it and open it again.',
+      );
+    }
+    const wrong = misfit(asked.own, sent.own);
+    if (wrong !== null) {
+      throw refused('CHECK_IN_ANSWER_INVALID', 'One answer does not fit its question.', wrong);
+    }
+
+    const rows = await tx.checkIn.findMany({
+      where: { user_id: clientId, OR: [{ date: day }, holding(asked.id)] },
+      select: { id: true, date: true, answers: true },
+    });
+    const here = keptAsks(rows.find((row) => row.date.getTime() === day.getTime())?.answers);
+    const elsewhere = rows.filter((row) => row.date.getTime() !== day.getTime());
+    const stands = here.find((a) => a.id === asked.id);
+    const moved = elsewhere.flatMap((row) => keptAsks(row.answers)).find((a) => a.id === asked.id);
+    const own = answered(asked.own, sent.own, (stands ?? moved)?.own);
+    for (const row of elsewhere) {
+      const asks = keptAsks(row.answers).filter((a) => a.id !== asked.id);
+      const answers = asks.length ? { asks } : Prisma.DbNull;
+      await tx.checkIn.update({ where: { id: row.id }, data: { answers }, select: { id: true } });
+    }
+    if (stands && own.every((a, i) => a.value === stands.own[i]?.value)) return {};
+
+    const kept = { id: asked.id, piece: asked.piece, at: new Date().toISOString(), own };
+    const asks = stands ? here.map((a) => (a.id === asked.id ? kept : a)) : [...here, kept];
+    return { answers: { asks }, reviewed_by_coach: false };
   }
 
   // The newest check-in dates (up to `upTo` when given), newest first. Null
@@ -204,11 +326,7 @@ export class CheckInsService {
   //   * streak_dropped     — fired when priorStreak ≥ 7 and newStreak = 0
   //
   // Failures here MUST NOT bubble — the upsert has already succeeded.
-  private emitPtmAfterUpsert(
-    clientId: string,
-    coachId: string | null,
-    recent: Date[],
-  ): void {
+  private emitPtmAfterUpsert(clientId: string, coachId: string | null, recent: Date[]): void {
     try {
       const streak = this.computeStreak(recent);
       this.ptm.emit(clientId, 'checkin_streak', streak);
@@ -216,9 +334,7 @@ export class CheckInsService {
       const today = this.midnightUtc(new Date());
       const latest = recent[0];
       if (latest) {
-        const gap = Math.floor(
-          (today.getTime() - this.midnightUtc(latest).getTime()) / ONE_DAY_MS,
-        );
+        const gap = Math.floor((today.getTime() - this.midnightUtc(latest).getTime()) / ONE_DAY_MS);
         if (gap >= PTM_MISS_MIN_DAYS) {
           this.ptm.emit(clientId, 'checkin_miss', gap);
 
@@ -292,9 +408,7 @@ export class CheckInsService {
   }
 
   private midnightUtc(d: Date): Date {
-    return new Date(
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-    );
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
 
   // Count consecutive calendar days starting from the most recent date and
@@ -324,7 +438,7 @@ export class CheckInsService {
     const from = query.from ? this.parseDay(query.from) : undefined;
     const to = query.to ? this.parseDay(query.to) : undefined;
 
-    const rows = await this.prisma.checkIn.findMany({
+    const stored = await this.prisma.checkIn.findMany({
       where: {
         user_id: clientId,
         ...(from || to
@@ -339,6 +453,7 @@ export class CheckInsService {
       orderBy: { date: 'desc' },
       take: limit,
     });
+    const rows = stored.map((row) => checkInForApp(row));
     // ROMAN-EXTRAS R3: a one-day read (from = to, how the app asks for today's
     // row) carries the streak on that day's row.
     const [dayRow] = rows;
@@ -354,7 +469,7 @@ export class CheckInsService {
       where: { id, user_id: clientId },
     });
     if (!row) throw new NotFoundException('Check-in not found');
-    return row;
+    return checkInForApp(row);
   }
 
   // ---- coach reads ----
@@ -381,9 +496,7 @@ export class CheckInsService {
     if (!from) {
       const d = new Date();
       d.setUTCDate(d.getUTCDate() - COACH_DEFAULT_WINDOW_DAYS);
-      from = new Date(
-        Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-      );
+      from = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
     }
 
     const rows = await this.prisma.checkIn.findMany({
@@ -400,8 +513,13 @@ export class CheckInsService {
     // C8-S: a check-in's weight follows the Weigh-ins switch, not this one.
     const weighIns =
       !this.consent ||
-      (await this.consent.coachCanAccess(coachId, clientId, ConsentScope.FITNESS_BODY_METRICS, callerRole));
-    return rows.map((row) => weightIfShared(row, weighIns));
+      (await this.consent.coachCanAccess(
+        coachId,
+        clientId,
+        ConsentScope.FITNESS_BODY_METRICS,
+        callerRole,
+      ));
+    return rows.map((row) => checkInForApp(weightIfShared(row, weighIns)));
   }
 
   // ---- coach review (ED.6) ----

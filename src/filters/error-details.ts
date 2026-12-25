@@ -10,6 +10,7 @@
 // exception body (Stripe codes, ids, internals) is dropped exactly as before.
 // Envelope keys can never be overridden by a detail.
 
+import { MAX_QUESTION_ID } from '../check-ins/check-in-questions';
 import {
   LOCK_TOKEN_RE,
   type MwbHeadConflictCode,
@@ -68,6 +69,11 @@ const OFFERED_START: Readonly<Record<string, DetailCheck>> = { start_at: isoOrNu
 const isoList: DetailCheck = (v) =>
   Array.isArray(v) && v.length <= 52 && v.every((s) => typeof s === 'string' && ISO_RE.test(s));
 
+// CHECKIN-KEPT-BE: which question an answer did not fit, by the id the client's own phone just sent.
+const CHECK_IN_ANSWER: Readonly<Record<string, DetailCheck>> = {
+  question: (v) => typeof v === 'string' && v.length <= MAX_QUESTION_ID,
+};
+
 /** code -> field name -> shape check. Extend only with client-safe facts. */
 export const ERROR_DETAIL_ALLOWLIST: Readonly<
   Record<string, Readonly<Record<string, DetailCheck>>>
@@ -80,6 +86,7 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
     interval: oneOf('week', 'month', 'year'),
     interval_count: count,
   },
+  CHECK_IN_ANSWER_INVALID: CHECK_IN_ANSWER,
   // B-RECUR-3 (B-654-7) — why the attempt behind this key ended.
   SUBSCRIPTION_ATTEMPT_EXPIRED: {
     reason: oneOf('timed_out', 'terms_changed'),
@@ -94,6 +101,8 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
     included_by: oneOf('invite', 'free_claim', 'purchase'),
     access_expires_at: isoOrNull,
   },
+  // LOCK-HOLDS-BE: no free package beside a plan whose payment is open; the plan held.
+  PLAN_PAYMENT_OPEN: { purchase_id: uuid },
   PACKAGE_COACH_NOT_CONNECTED: {
     reason: oneOf('no_coach', 'other_coach'),
   },
@@ -113,6 +122,8 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
   SLOT_UNAVAILABLE: OFFERED_START,
   SESSION_IN_PAST: OFFERED_START,
   BEYOND_BOOKING_HORIZON: OFFERED_START,
+  // PACKAGE-WORDS-BE: the word of the coach's own text that nothing can fill in, as typed.
+  MESSAGE_WORD_UNKNOWN: { word: (v) => typeof v === 'string' && /^\{[^{}]+\}$/.test(v) },
   ...MWB_HEAD_CONFLICT_DETAILS,
   ...WORKOUT_REFUSAL_DETAILS,
 };

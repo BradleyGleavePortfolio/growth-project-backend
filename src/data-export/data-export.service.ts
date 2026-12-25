@@ -19,6 +19,7 @@ import {
   LocalArchiveStore,
 } from './data-export-archive.store';
 import { PrismaService } from '../prisma.service';
+import { photosOfCard } from '../messaging/chat-photos';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { SLOT_LABELS } from '../real-meal-plans/real-meal-plans.dto';
 import { DataExportRequest, DataExportStatus, Prisma } from '@prisma/client';
@@ -1991,6 +1992,8 @@ export class DataExportService {
    * Pages follow the primary key like _streamAll. As the coach or sender,
    * only messages about a client the user coaches now (`coachSideClient`,
    * B-DP-4-1) or about no client; as the client, all of them.
+   * CHAT-PHOTO-ERASE-BE: an own photo message lists its photos by their
+   * details, never the storage key or a link; no other card is in the export.
    */
   private async _streamCoachMessages(
     userId: string,
@@ -2007,12 +2010,20 @@ export class DataExportService {
       (after) =>
         this.prisma.coachMessage.findMany({
           where: after === null ? where : { AND: [where, { id: { gt: after } }] },
+          include: { card: { select: { card_type: true, snapshot: true } } },
           orderBy: [{ id: 'asc' }],
           take: EXPORT_PAGE,
         }),
       (row) => {
-        const msg = row as Record<string, unknown>;
-        if (msg.sender_id === userId) return msg;
+        const { card, ...msg } = row as Record<string, unknown> & {
+          card?: Parameters<typeof photosOfCard>[0];
+        };
+        if (msg.sender_id === userId) {
+          const photos = photosOfCard(card, userId).map(({ width, height, size_bytes }) => {
+            return { width, height, size_bytes };
+          });
+          return photos.length > 0 ? { ...msg, photos } : msg;
+        }
         return {
           id: msg.id,
           sent_at: msg.sent_at ?? msg.created_at,

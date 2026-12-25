@@ -12,7 +12,7 @@ import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
 // POST /api/v1/packages/public/join/:token/checkout only when the buyer pays.
 
 export const PAY_PAGE_COPY = {
-  kicker: (coach: string) => `${coach} on The Growth Project`,
+  kicker: (coach: string) => `${coach} on TGP Fitness`,
   from: (coach: string) => `From ${coach}`,
   included: "What's included",
   // STORE-1TO1 W2 (owner 184-W6 op 1): first under "What's included" on every package.
@@ -29,7 +29,7 @@ export const PAY_PAGE_COPY = {
   phone: 'Phone',
   email: 'Email',
   footnote:
-    'Card details go straight to Stripe, the payment provider. The Growth Project never sees your full card number.',
+    'Card details go straight to Stripe, the payment provider. TGP Fitness never sees your full card number.',
   notOffered:
     'This plan is no longer offered. Message the coach who shared this link for the current one.',
   notReady: "This coach can't take payments yet. Nothing was charged.",
@@ -98,7 +98,7 @@ export interface PayPageContext {
 
 const usd = (cents: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
-const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
+export const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
 const period = (i: string, n: number) => (n > 1 ? `${n} ${i}s` : i);
 
 // TRIAL-FU-BE F1 / FR-1201 — the buyer's charge day lives in one module the
@@ -258,9 +258,9 @@ export function appButtons(
 /** A calm closed state (404): no package, coach or buyer data. */
 export function renderPayPageState(message: string, nonce: string): string {
   return doc(
-    'The Growth Project',
+    'TGP Fitness',
     nonce,
-    `<header class="band"><div class="wrap"><p class="kicker">The Growth Project</p></div></header>
+    `<header class="band"><div class="wrap"><p class="kicker">TGP Fitness</p></div></header>
 <main class="wrap sheet"><p class="state">${esc(message)}</p></main>`,
   );
 }
