@@ -1,0 +1,519 @@
+// LO lens: a break, expected red
+jest.mock('../src/invite-codes/invite-codes.service', () => jest.requireActual('../src/invite-codes/m2-switch.service'));
+// LOCK-HOLDS-BE (Source of Truth, Money and payments, PF-TRIAL10) - a payment lock ends by paying. A
+// client whose payment is still open after ten days is locked out until it is paid, or until the
+// coach gives access on purpose. Every case asks the real DunningLockoutGuard and the real answer of
+// GET /v1/me/dunning-status, and they must agree. The real attach, grant, sign-in and redeem services
+// run over the stateful double; only the sign-in providers are stand-ins. Synthetic ids only.
+import 'reflect-metadata';
+import { HttpException, type ExecutionContext } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { AnalyticsService } from '../src/analytics/analytics.service';
+import { AuditService } from '../src/audit/audit.service';
+import { AppleVerifierService } from '../src/auth/apple-verifier.service';
+import { AuthService } from '../src/auth/auth.service';
+import { GoogleVerifierService } from '../src/auth/google-verifier.service';
+import { DUNNING_V2_REVERSAL_REASON } from '../src/checkout/dunning-v2/dunning-cycle';
+import { DunningLockoutGuard } from '../src/checkout/dunning-v2/dunning-lockout.guard';
+import { DunningV2Service } from '../src/checkout/dunning-v2/dunning-v2.service';
+import { DunningV2Telemetry } from '../src/checkout/dunning-v2/dunning-v2.telemetry';
+import { CoachCodeLookupService } from '../src/coachless/coach-code-lookup.service';
+import { CoachCodeRedemptionService } from '../src/coachless/coach-code-redemption.service';
+import { FeaturedCoachService } from '../src/coachless/featured-coach.service';
+import { EmailService } from '../src/email/email.service';
+import { InviteCodesService } from '../src/invite-codes/invite-codes.service';
+import { InviteGrantService } from '../src/invite-grant/invite-grant.service';
+import { PrismaService } from '../src/prisma.service';
+import {
+  COACH_A,
+  COACH_B,
+  addRowCode,
+  addUser,
+  buildAttachDb,
+  fakeAnalytics,
+  fakeAudit,
+  fakeEmail,
+  fakeVerifier,
+  outcome,
+  user,
+} from './support/attach-fixture';
+import { FakePrisma } from './support/dunning-v2-fake-prisma';
+
+const provider: { user: Record<string, unknown> } = { user: {} };
+jest.mock('@supabase/supabase-js', () => ({
+  ...jest.requireActual('@supabase/supabase-js'),
+  createClient: jest.fn(() => ({
+    auth: {
+      getUser: async () => ({ data: { user: provider.user }, error: null }),
+      signInWithIdToken: async () => ({
+        data: { session: { access_token: 'at', refresh_token: 'rt' }, user: provider.user },
+        error: null,
+      }),
+    },
+  })),
+}));
+
+type Row = Record<string, unknown>;
+const CLIENT = 'client-1';
+const EMAIL = `${CLIENT}@example.test`;
+const LINK = 'GP-AAAAAA'; // coach A's own link
+const ROW = 'GP-ROW001'; // a code coach A made
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(Date.now() - days * DAY);
+
+const pack = (id: string, over: Row = {}): Row => ({
+  id,
+  coach_id: COACH_A,
+  name: `Package ${id}`,
+  description: null,
+  amount_cents: 4900,
+  currency: 'usd',
+  billing_type: 'recurring',
+  interval: 'month',
+  interval_count: 1,
+  duration_periods: null,
+  trial_days: 0,
+  is_active: true,
+  archived_at: null,
+  published_at: ago(100),
+  requires_contract: false,
+  contract_template_id: null,
+  created_at: ago(100),
+  ...over,
+});
+const free = { billing_type: 'one_time', interval: null, amount_cents: 0 };
+const FREE = pack('free', free); // the coach's own free one
+const AUTO = pack('auto', { ...free, name: 'Getting started' });
+const PLAN = pack('plan'); // what the client bought
+const OTHER = pack('other', { amount_cents: 9900 });
+const AWAY = { is_active: false, archived_at: ago(1) };
+
+/** The client's plan: its payment has been open for `days`, and from day ten on the lock stands. */
+const unpaid = (days: number, over: Row = {}) => ({
+  plan: {
+    status: 'past_due',
+    entitlement_active: days < 10,
+    access_expires_at: ago(days - 1),
+  } as Row,
+  dunning: { entered_at: ago(days), locked_out_at: days < 10 ? null : ago(days - 10), ...over },
+});
+const LOCKED = unpaid(12);
+
+type World = {
+  packages?: Row[];
+  link?: Row;
+  code?: Row;
+  owes?: { plan: Row; dunning: Row } | null;
+  holds?: Row[];
+  coach?: string | null;
+};
+
+async function build(w: World = {}) {
+  const db = buildAttachDb();
+  db.model('coachPackage');
+  db.model('clientPurchase', [['id'], ['idempotency_key']]);
+  db.model('dunningState');
+  db.model('connectCustomer');
+  db.model('featuredCoachConfig');
+  db.model('userProfile');
+  db.model('coachCodeRedemption', [['id'], ['user_id', 'idempotency_key']]);
+  db.relations.profile = () => null;
+  db.relations.coach_profile = (r) => db.state.coachProfile.find((p) => p.user_id === r.id) ?? null;
+  // The two tables of the lock, read as Prisma reads them (the relation between them included).
+  const read = (model: 'clientPurchase' | 'dunningState', op: string) => (args: object) => {
+    const fake = new FakePrisma();
+    fake.store.clientPurchase = db.state.clientPurchase;
+    fake.store.dunningState = db.state.dunningState;
+    return fake.client()[model][op](args);
+  };
+  db.clientPurchase.findMany = read('clientPurchase', 'findMany');
+  db.dunningState.findMany = read('dunningState', 'findMany');
+  db.dunningState.findFirst = read('dunningState', 'findFirst');
+
+  db.state.coachPackage.push(...(w.packages ?? [FREE, PLAN]).map((p) => ({ ...p })));
+  const link = { invite_code_package_id: null, invite_code_grant_mode: 'none', ...w.link };
+  Object.assign(db.state.coachProfile.find((p) => p.user_id === COACH_A)!, link);
+  addRowCode(db, {
+    code: ROW,
+    coach_id: COACH_A,
+    package_id: null,
+    grant_mode: 'none',
+    successor_code: null,
+    ...w.code,
+  });
+  addUser(db, { id: CLIENT, coach_id: w.coach === undefined ? COACH_A : w.coach, email: EMAIL });
+  Object.assign(user(db, CLIENT), { supabase_id: 'sup-1' });
+  const buy = (id: string, over: Row) =>
+    db.state.clientPurchase.push({
+      id: `cp-${id}`,
+      client_user_id: CLIENT,
+      coach_user_id: COACH_A,
+      package_id: id,
+      amount_cents: 4900,
+      currency: 'usd',
+      billing_type: 'recurring',
+      stripe_subscription_id: `sub-${id}`,
+      stripe_checkout_session_id: `cs-${id}`,
+      idempotency_key: `buy-${id}`,
+      source: null,
+      status: 'active',
+      entitlement_active: true,
+      access_expires_at: null,
+      created_at: ago(90),
+      ...over,
+    });
+  const owes = w.owes === undefined ? LOCKED : w.owes;
+  if (owes) {
+    buy('plan', owes.plan);
+    db.state.dunningState.push({
+      id: 'ds-1',
+      purchase_id: 'cp-plan',
+      status: 'active',
+      step_index: 3,
+      client_canceled_at: null,
+      last_failure_reason: 'card_declined',
+      last_failed_amount_cents: 4900,
+      billing_paused_at: null,
+      ...owes.dunning,
+    });
+  }
+  for (const h of w.holds ?? []) buy(String(h.package_id), h);
+
+  provider.user = {
+    id: 'sup-1',
+    email: EMAIL,
+    email_confirmed_at: '2026-12-01T00:00:00Z',
+    app_metadata: { provider: 'google', providers: ['google'] },
+    user_metadata: {},
+    identities: [{ provider: 'google', identity_data: { email_verified: true } }],
+  };
+  const verifier = fakeVerifier();
+  verifier.isConfigured.mockReturnValue(true);
+  verifier.verify.mockResolvedValue({ sub: 'apple-1', email: EMAIL });
+  const audit = fakeAudit();
+  const module = await Test.createTestingModule({
+    providers: [
+      AuthService,
+      InviteCodesService,
+      InviteGrantService,
+      CoachCodeLookupService,
+      FeaturedCoachService,
+      CoachCodeRedemptionService,
+      DunningLockoutGuard,
+      { provide: PrismaService, useValue: db },
+      { provide: AnalyticsService, useValue: fakeAnalytics() },
+      { provide: AuditService, useValue: audit },
+      { provide: EmailService, useValue: fakeEmail() },
+      { provide: AppleVerifierService, useValue: verifier },
+      { provide: GoogleVerifierService, useValue: verifier },
+    ],
+  }).compile();
+  const auth = module.get(AuthService);
+  const invites = module.get(InviteCodesService);
+  const redeem = module.get(CoachCodeRedemptionService);
+  const guard = module.get(DunningLockoutGuard);
+  const status: DunningV2Service = Reflect.construct(DunningV2Service, [
+    db,
+    new DunningV2Telemetry(),
+  ]);
+
+  const doors: Record<string, (c: string) => Promise<object>> = {
+    attach: (c) => invites.attachUserToCoachByCode(CLIENT, c),
+    'sign-up': (c) => auth['tryAttachInviteCode']('signupWithCode', CLIENT, c),
+    google: (c) => auth.googleAuth('g-tok', c),
+    apple: (c) => auth.appleAuth('a-tok', undefined, c),
+    'role step': (c) => auth.selectRole(CLIENT, 'student', c),
+    redeem: (c) =>
+      redeem.redeem({
+        userId: CLIENT,
+        rawCode: c,
+        idempotencyKey: '33333333-3333-4333-8333-333333333333',
+      }),
+  };
+  /** What a person reads at any door: in already or not, and with which package. */
+  const enter = async (code: string, door = 'attach') => {
+    const a = await doors[door](code);
+    const join = Reflect.get(a, 'invite_join') ?? Reflect.get(a, 'join');
+    const grant = Reflect.get(a, 'invite_grant') ?? Reflect.get(a, 'grant');
+    return {
+      in_already: Reflect.get(a, 'already_attached') ?? false,
+      join: join?.status,
+      package: join?.package.id,
+      options: join?.options,
+      grant: grant?.status,
+    };
+  };
+  /** The app as this client meets it now. The guard and the status must say the same. */
+  const app = async (): Promise<'locked' | 'open'> => {
+    const req = { method: 'GET', path: '/api/v1/clients/me/packages', user: { id: CLIENT } };
+    const context: Partial<ExecutionContext> = {
+      switchToHttp: () => ({
+        getRequest: <T>(): T => Object.assign(Object.create(null), req),
+        getResponse: <T>(): T => Object.create(null),
+        getNext: <T>(): T => Object.create(null),
+      }),
+    };
+    const stopped = await guard
+      .canActivate(Object.assign(Object.create(null), context))
+      .then(() => false)
+      .catch((err: unknown) => {
+        if (!(err instanceof HttpException)) throw err;
+        expect(err.getResponse()).toMatchObject({ code: 'LOCKED_DUNNING' });
+        return true;
+      });
+    expect((await status.getClientStatus(CLIENT)).state === 'locked').toBe(stopped);
+    return stopped ? 'locked' : 'open';
+  };
+  const rows = () => {
+    const { clientPurchase, inviteCode, inviteRedemption, coachPackage, dunningState } = db.state;
+    const all = [clientPurchase, inviteCode, inviteRedemption, coachPackage, dunningState];
+    // `updated_at` is left out: the double stamps it on an upsert that changes nothing.
+    return JSON.stringify([...all, user(db, CLIENT).coach_id], (key, value) =>
+      key === 'updated_at' ? undefined : value,
+    );
+  };
+  /** What a payment writes: the plan is active again and its cycle is over. */
+  const pays = () => {
+    Object.assign(db.state.clientPurchase.find((p) => p.id === 'cp-plan')!, {
+      status: 'active',
+      entitlement_active: true,
+      access_expires_at: ago(-30),
+    });
+    Object.assign(db.state.dunningState[0], {
+      status: 'resolved',
+      recovered_at: new Date(),
+      locked_out_at: null,
+    });
+  };
+  /** What the sweep of day ten writes. */
+  const dayTen = () => {
+    db.state.clientPurchase.find((p) => p.id === 'cp-plan')!.entitlement_active = false;
+    db.state.dunningState[0].locked_out_at = new Date();
+  };
+  const held = () =>
+    db.state.clientPurchase.filter((p) => p.client_user_id === CLIENT).map((p) => p.package_id);
+  return { db, enter, app, rows, pays, dayTen, held, grants: module.get(InviteGrantService) };
+}
+
+const env = { ...process.env };
+beforeEach(() => {
+  process.env.FEATURE_DUNNING_V2 = 'true';
+  process.env.FEATURE_CONTRACTS_ENABLED = 'false';
+});
+afterAll(() => {
+  process.env = env;
+});
+
+const bound = { invite_code_package_id: 'free', invite_code_grant_mode: 'free' };
+const before = { package_id: 'free', grant_mode: 'free', successor_code: LINK };
+/** The ways a free package is the default: the coach's oldest, on the link, on the link before it. */
+const DEFAULTS: Array<[string, World, string]> = [
+  ["the coach's own free one", {}, LINK],
+  ['the one on the link', { link: bound }, LINK],
+  ['the one on the link before this one', { code: before }, ROW],
+];
+const IN = { in_already: true, join: 'granted', options: undefined, grant: undefined };
+
+describe('LOCK-HOLDS-BE - a payment lock ends by paying', () => {
+  it.each(['attach', 'sign-up', 'google', 'apple', 'role step', 'redeem'])(
+    'p1 %s: the client is in already, nothing is written, and the payment opens the app',
+    async (door) => {
+      const w = await build();
+      expect(await w.app()).toBe('locked');
+      const before = w.rows();
+      expect(await w.enter(LINK, door)).toEqual({ ...IN, package: 'free' });
+      expect(w.rows()).toBe(before);
+      expect(await w.app()).toBe('locked');
+      w.pays();
+      expect(await w.app()).toBe('open');
+      expect(await w.enter(LINK)).toMatchObject({ package: 'plan', grant: 'already_active' });
+      expect(w.held()).toEqual(['plan']);
+    },
+  );
+
+  it.each<[string, World, string, string]>([
+    ['the automatic one', { packages: [AUTO, { ...PLAN, ...AWAY }] }, LINK, 'auto'],
+    ["the coach's own free one", {}, ROW, 'free'],
+    ['the one the set-up put on the link', { link: bound }, LINK, 'free'],
+    ['the same on the link before this one', { code: before }, ROW, 'free'],
+    [
+      'the one that steps in for a package put away',
+      {
+        packages: [FREE, PLAN, { ...OTHER, ...AWAY }],
+        code: { package_id: 'other', grant_mode: 'free' },
+      },
+      ROW,
+      'free',
+    ],
+    [
+      'any, after the plan was read again from Stripe',
+      { owes: { ...LOCKED, plan: { ...LOCKED.plan, entitlement_active: true } } },
+      LINK,
+      'free',
+    ],
+    [
+      'any, while a dispute pauses the plan',
+      { owes: unpaid(12, { last_failure_reason: DUNNING_V2_REVERSAL_REASON }) },
+      LINK,
+      'free',
+    ],
+  ])('p2 the default package, %s: the lock stands', async (_name, world, code, id) => {
+    const w = await build(world);
+    expect(await w.app()).toBe('locked');
+    const before = w.rows();
+    expect(await w.enter(code)).toEqual({ ...IN, package: id });
+    expect(w.rows()).toBe(before);
+    expect(await w.app()).toBe('locked');
+  });
+
+  it('p3 a free package that waits for the agreement goes on waiting', async () => {
+    const waits = { package_id: 'free', status: 'pending_consent', entitlement_active: false };
+    const w = await build({
+      holds: [{ ...waits, source: 'invite_grant:free', idempotency_key: `grant:free:${CLIENT}` }],
+    });
+    const before = w.rows();
+    expect(await w.enter(LINK)).toEqual({ ...IN, package: 'free' });
+    expect(w.rows()).toBe(before);
+    expect(await w.app()).toBe('locked');
+  });
+
+  it('p4 two requests at one moment: both read the same, and nothing is given', async () => {
+    const w = await build({ link: bound });
+    const before = w.rows();
+    const both = await Promise.all([w.enter(LINK), w.enter(LINK)]);
+    expect(both).toEqual([
+      { ...IN, package: 'free' },
+      { ...IN, package: 'free' },
+    ]);
+    expect(w.rows()).toBe(before);
+    expect(await w.app()).toBe('locked');
+  });
+});
+
+describe('LOCK-HOLDS-BE - what a coach gives on purpose goes on counting', () => {
+  const packages = [FREE, PLAN, OTHER];
+  it.each<[string, World, string, string]>([
+    ['a free package', { code: { package_id: 'free', grant_mode: 'free' } }, ROW, 'free'],
+    [
+      'a paid package for free',
+      { code: { package_id: 'other', grant_mode: 'free' } },
+      ROW,
+      'other',
+    ],
+    ['a prepaid one', { code: { package_id: 'other', grant_mode: 'prepaid' } }, ROW, 'other'],
+    [
+      'a prepaid one, on the link',
+      { link: { invite_code_package_id: 'other', invite_code_grant_mode: 'prepaid' } },
+      LINK,
+      'other',
+    ],
+  ])('u1 %s picked for that very code: given, and it counts', async (_name, world, code, id) => {
+    const w = await build({ packages, ...world });
+    expect(await w.app()).toBe('locked');
+    expect(await w.enter(code)).toMatchObject({ join: 'granted', package: id, grant: 'created' });
+    expect(w.held()).toEqual(['plan', id]);
+    expect(await w.app()).toBe('open');
+  });
+
+  it('u2 given by hand, or in good order before the lock came: it counts, and nothing is added', async () => {
+    const w = await build();
+    await w.grants.grant({
+      clientUserId: CLIENT,
+      coachUserId: COACH_A,
+      packageId: 'free',
+      source: 'free_package_claim',
+      metadata: {},
+    });
+    expect(await w.app()).toBe('open');
+    const before = w.rows();
+    expect(await w.enter(LINK)).toMatchObject({ package: 'free', grant: 'already_active' });
+    expect(w.rows()).toBe(before);
+    expect(await w.app()).toBe('open');
+  });
+});
+
+describe('LOCK-HOLDS-BE - a client without a lock', () => {
+  it('u3 a client who owes nothing and holds nothing is given the default package', async () => {
+    const w = await build({ owes: null });
+    expect(await w.enter(LINK)).toMatchObject({
+      in_already: true,
+      package: 'free',
+      grant: 'created',
+    });
+    expect(w.held()).toEqual(['free']);
+    expect(await w.app()).toBe('open');
+  });
+
+  it.each(DEFAULTS)(
+    'u4 inside the ten days the plan is the package held; from day ten the lock holds until the payment (%s)',
+    async (_name, world, code) => {
+      const w = await build({ ...world, owes: unpaid(5) });
+      const start = w.rows();
+      expect(await w.enter(code)).toMatchObject({ package: 'plan', grant: 'already_active' });
+      expect(w.rows()).toBe(start);
+      expect(await w.app()).toBe('open');
+      w.dayTen();
+      expect(await w.app()).toBe('locked');
+      expect(await w.enter(code)).toEqual({ ...IN, package: 'free' });
+      expect(await w.app()).toBe('locked');
+      w.pays();
+      expect(await w.app()).toBe('open');
+      expect(w.held()).toEqual(['plan']);
+    },
+  );
+
+  it.each(DEFAULTS)(
+    'u5 a live paid plan is the package held, and no second one is given (%s)',
+    async (_name, world, code) => {
+      const plan = { package_id: 'plan' };
+      const paid = await build({ ...world, owes: null, holds: [plan] });
+      const start = paid.rows();
+      expect(await paid.enter(code)).toMatchObject({ package: 'plan', grant: 'already_active' });
+      expect(paid.rows()).toBe(start);
+      expect(await paid.app()).toBe('open');
+      // Beside a plan that is locked: the other one keeps the app open.
+      const holds = [{ package_id: 'other' }];
+      const two = await build({ ...world, packages: [FREE, PLAN, OTHER], holds });
+      expect(await two.app()).toBe('open');
+      expect(await two.enter(code)).toMatchObject({ package: 'other', grant: 'already_active' });
+      expect(two.held()).toEqual(['plan', 'other']);
+      expect(await two.app()).toBe('open');
+    },
+  );
+
+  it('u6 the very first join is in with the default package', async () => {
+    const w = await build({ owes: null, coach: null });
+    expect(await w.enter(LINK)).toMatchObject({
+      in_already: false,
+      join: 'granted',
+      grant: 'created',
+    });
+    expect(user(w.db, CLIENT).coach_id).toBe(COACH_A);
+    expect(await w.app()).toBe('open');
+  });
+
+  it('u7 a client of another coach is refused, nothing is written and the lock stands', async () => {
+    const w = await build({ coach: COACH_B });
+    const before = w.rows();
+    expect(await outcome(w.enter(LINK))).toMatchObject({
+      status: 409,
+      body: { code: 'already_attached_to_different_coach' },
+    });
+    expect(w.rows()).toBe(before);
+    expect(await w.app()).toBe('locked');
+  });
+
+  it('u8 two requests at one moment without a lock: one package, once', async () => {
+    const w = await build({ owes: null });
+    const both = await Promise.all([w.enter(LINK), w.enter(LINK)]);
+    expect(both.map((b) => b.grant).sort()).toEqual(['already_active', 'created']);
+    expect(w.held()).toEqual(['free']);
+  });
+
+  it('u9 with the switch of the ten days off there is no lock, so nothing changes', async () => {
+    process.env.FEATURE_DUNNING_V2 = 'false';
+    const w = await build();
+    expect(await w.app()).toBe('open');
+    expect(await w.enter(LINK)).toMatchObject({ package: 'free', grant: 'created' });
+  });
+});
