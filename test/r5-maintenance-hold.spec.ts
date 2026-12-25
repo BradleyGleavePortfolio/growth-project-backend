@@ -154,6 +154,7 @@ describe('coach quick-set preset (MacrosService.computePreset)', () => {
     expect(cut.calories_kcal).toBe(preset(16, 'maintain').calories_kcal);
     expect(cut.rationale).toContain('goal cut, no deficit under 18. ');
     expect(cut.rationale).not.toMatch(/held at maintenance/);
+    expect(cut.rationale).not.toMatch(/mifflin/i);
   });
 
   it('under 18: a bulk keeps the +300 surplus with no extra wording', () => {
