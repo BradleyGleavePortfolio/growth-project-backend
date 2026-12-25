@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { closedPiecesOf, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import type { PrismaService } from '../prisma.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -64,13 +65,18 @@ export function planDay(dateIso?: string): Date {
   return day;
 }
 
-/** A plan applies on `day` if starts_on <= day and (ends_on is null or ends_on >= day). */
+/**
+ * A plan applies on `day` if starts_on <= day and (ends_on is null or ends_on >= day), and it is not of a package plan
+ * closed for want of payment (UNPAID-PLAN-CLOSES-BE): `closed`, the ids of closedPieces.
+ */
 export function inForceWhere(
   clientId: string,
   day: Date,
+  closed: readonly string[],
 ): Prisma.DailyMealPlanAssignmentWhereInput {
   return {
     client_id: clientId,
+    ...notClosed(closed),
     starts_on: { lte: day },
     OR: [{ ends_on: null }, { ends_on: { gte: day } }],
     // MEALPLAN-END (OWN-1): an archive hides a plan from its own coach's client, as GET /meal-plans and
@@ -88,12 +94,12 @@ export async function inForceToday(
 ): Promise<Assignment[]> {
   if (assignments.length === 0) return [];
   const day = planDay();
+  const clients = [...new Set(assignments.map((a) => a.client_id))];
+  const { ids: closed } = await closedPiecesOf(prisma, clients);
   return prisma.dailyMealPlanAssignment.findMany({
     where: {
       id: { in: assignments.map((a) => a.id) },
-      OR: [...new Set(assignments.map((a) => a.client_id))].map((clientId) =>
-        inForceWhere(clientId, day),
-      ),
+      OR: clients.map((clientId) => inForceWhere(clientId, day, closed)),
     },
     select: { id: true, client_id: true },
   });

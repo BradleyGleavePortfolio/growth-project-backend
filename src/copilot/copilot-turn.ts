@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { AiEgressService } from '../ai-egress/ai-egress.service';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
@@ -219,6 +220,8 @@ export class CopilotTurnService {
     const localDay = localDateOf(tz);
     const from = new Date(now.getTime() - MOVE_WINDOW.backMs);
     const to = new Date(now.getTime() + MOVE_WINDOW.aheadMs);
+    // UNPAID-PLAN-CLOSES-BE: no session the client cannot open.
+    const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, clientId, now));
     const [targets, read] = await Promise.all([
       // The same row MacrosService.getCurrentForClient reads (the approval checks it is still current), and the one before it.
       this.prisma.macroTarget.findMany({
@@ -234,6 +237,7 @@ export class CopilotTurnService {
               completed_at: null,
               skipped_at: null,
               scheduled_for: dayMore(new Date(localDay(from)), to),
+              ...notClosed,
             },
             orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
             take: 2 * MOVABLE_MAX,

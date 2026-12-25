@@ -48,6 +48,7 @@ import {
 import { createHash } from 'node:crypto';
 import { ClientWorkoutAssignment, Prisma } from '@prisma/client';
 import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { DripTriggerService } from '../packages/drip-trigger.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -755,8 +756,11 @@ export class WorkoutBuilderService {
         if (err instanceof ForbiddenException) return refused('not_your_client');
         throw err;
       }
+      // UNPAID-PLAN-CLOSES-BE: a day of a closed plan is not one the client has.
+      const notClosed = openWorkoutsWhere(await closedPieces(tx, client_id));
+      const own = { workout_plan_id: planId, client_id, completed_at: null };
       const open = await tx.clientWorkoutAssignment.findFirst({
-        where: { workout_plan_id: planId, client_id, completed_at: null, scheduled_for: that_day },
+        where: { ...own, scheduled_for: that_day, ...notClosed },
         select: { id: true },
       });
       if (open) return { status: 'already_assigned', assignment_id: open.id };
@@ -847,6 +851,8 @@ export class WorkoutBuilderService {
       where: {
         client_id: userId,
         ...(cursorWhere ?? {}),
+        // UNPAID-PLAN-CLOSES-BE: not an unfinished day of a plan nobody paid for.
+        ...openWorkoutsWhere(await closedPieces(this.prisma, userId)),
       },
       orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
       take: limit + 1,
@@ -877,7 +883,8 @@ export class WorkoutBuilderService {
   /**
    * Client-facing single-assignment read.
    *
-   * - 404 when the row does not exist.
+   * - 404 when the row does not exist, or is an unfinished day of a plan
+   *   closed for want of payment (UNPAID-PLAN-CLOSES-BE), as if taken off.
    * - 403 when the row exists but belongs to a different user.
    * - returns the row when it exists and the caller is the owner.
    *
@@ -888,7 +895,7 @@ export class WorkoutBuilderService {
    */
   async getMyAssignment(userId: string, assignmentId: string) {
     const assignment = await this.prisma.clientWorkoutAssignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, ...openWorkoutsWhere(await closedPieces(this.prisma, userId)) },
       include: {
         snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,

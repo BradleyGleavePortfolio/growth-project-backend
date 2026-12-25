@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { calorieFloorKcal } from '../macros/calorie-floor';
+import { closedPieces, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { romanContextInvalidate } from '../roman/context/roman-context-invalidation';
 import { sanitizePromptInput } from './utils/sanitize-prompt-input';
@@ -133,6 +134,8 @@ export class ClientAIContextService {
     const fourteenDaysAgo = new Date(today);
     fourteenDaysAgo.setDate(fourteenDaysAgo.getDate() - CONTEXT_LIMITS.WEIGHT_POINTS);
     const sevenDaysAgoFromNow = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    // UNPAID-PLAN-CLOSES-BE: no meal plan of a plan closed for want of payment.
+    const { ids: closed } = await closedPieces(this.prisma, userId);
 
     const [
       recentEntries,
@@ -231,6 +234,7 @@ export class ClientAIContextService {
         ? this.prisma.dailyMealPlanAssignment.findFirst({
             where: {
               client_id: userId,
+              ...notClosed(closed),
               starts_on: { lte: today },
               OR: [{ ends_on: null }, { ends_on: { gte: today } }],
               daily_meal_plan: { coach_id: user.coach_id, archived_at: null },

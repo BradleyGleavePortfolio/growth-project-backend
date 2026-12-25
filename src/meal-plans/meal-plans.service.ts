@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { closedPieces, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import type { CreateMealPlanDto, MealPlanItemDto, UpdateMealPlanDto } from './meal-plans.dto';
 
@@ -212,9 +213,12 @@ export class MealPlansService {
   private async mostRecentCanonicalAsLegacyShape(clientId: string) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const { ids: closed } = await closedPieces(this.prisma, clientId);
     const assignment = await this.prisma.dailyMealPlanAssignment.findFirst({
       where: {
         client_id: clientId,
+        // UNPAID-PLAN-CLOSES-BE: not one of a plan nobody paid for.
+        ...notClosed(closed),
         OR: [{ ends_on: null }, { ends_on: { gte: today } }],
       },
       // Most recently assigned wins: order by effective start, then by the
