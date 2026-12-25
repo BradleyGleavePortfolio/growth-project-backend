@@ -81,9 +81,9 @@ const NO_STORAGE = 'messaging.photo.storage_unavailable';
       left: [...files.keys()].filter((key) => key.startsWith(id) && !shown.includes(key)),
     };
   };
+  const away = () => cast<never>(Promise.reject(new Error('database away')));
   /** The database gives no more answer to what is asked after a send. */
   const databaseAway = () => {
-    const away = () => cast<never>(Promise.reject(new Error('database away')));
     const spies = [
       jest.spyOn(db.coachMessageCard, 'count').mockImplementation(away),
       jest.spyOn(db.communityVoiceErasure, 'updateMany').mockImplementation(away),
@@ -181,6 +181,13 @@ const NO_STORAGE = 'messaging.photo.storage_unavailable';
     };
     const answer = await save(id, photos).finally(() => (bucket.copy = copy));
     expect([answer, await after(id)]).toEqual([NO_STORAGE, { messages: 0, lost: [], left: [] }]);
+  });
+
+  it('no claim, no copy: a ledger that does not answer lets nothing through', async () => {
+    const { id, client } = await newChat();
+    jest.spyOn(db.communityVoiceErasure, 'createMany').mockImplementationOnce(away);
+    expect(await save(id, [await photo(client)])).toBe('broke: database away');
+    expect(await after(id)).toEqual({ messages: 0, lost: [], left: [] });
   });
 
   it('a refusal stays what it is when the clean-up after it fails, and the job cleans up', async () => {
