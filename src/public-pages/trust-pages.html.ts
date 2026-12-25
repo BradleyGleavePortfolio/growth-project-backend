@@ -40,7 +40,7 @@ export const SUPPORT_EMAIL = 'support@thegrowthproject.site';
 // live. If the release slips, move it first. A page carries no note about how
 // its own words were drafted (test/public-pages-legal-note.spec.ts).
 // Format ISO-8601 (UTC) so it sorts and renders consistently.
-export const POLICY_LAST_REVIEWED = '2026-12-22';
+export const POLICY_LAST_REVIEWED = '2026-12-26';
 
 // #CRISIS-WORDING / #CRISIS-PRIVACY-PLACES (owner op 1): follows every Roman
 // safety-reply exception sentence on these pages, only while Roman's crisis
@@ -100,7 +100,7 @@ export const COMMUNITY_VISIBILITY_TEXT =
 // A message deleted in the coaching chat loses its words at once (message-actions.service.ts), but a
 // copy can stay: the coach's daily brief (CoachBrief), and AI drafts (AiActionDraft, AIDraft).
 export const COMMUNITY_DELETE_TEXT =
-  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.';
+  'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, with its photos, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.';
 // The review queue (community-moderation.service.ts listFlagged): the coach and the TGP team;
 // in a public space also the coach and team who run it (listForRuleDReader).
 export const COMMUNITY_REPORT_TEXT =
@@ -271,6 +271,7 @@ function privacyContent(): TrustPageContent {
           'Consultation answers — your goal and why it matters, the sex used for nutrition formulas, date of birth, height, weight and goal weight, activity level, sleep, training experience and preferences, injuries, session length, training days and time, where you train and your equipment, how you eat, foods you avoid, meals per day, tracking history and what gets in the way, and your answers to the readiness questions (heart condition, chest pain, dizziness, bone or joint problems, medication, pregnancy or another reason) with any notes you add. We also store what we work out from them: your calorie and macro targets and the training plan you are assigned. Earlier versions of your answers are kept while your account exists.',
           'Coaching logs — meals and foods you log, macros, water, fasting, workouts (exercises, sets, reps, load and duration), check-ins (mood, energy, sleep and notes), habits, weight and progress entries. From these, from when your coach last wrote to you and from how you use the app we also work out a score that helps your coach see who may need a check-in.',
           'Meal photos — a photo you choose to keep with a food entry. You and your coach can see it. No AI looks at it.',
+          'Photos in your coaching chat — the photos you and your coach send each other. You, your coach and any coach on their team who is assigned to you can see them. No AI looks at them.',
           'Apple Health or Health Connect data, only if you connect it — steps, active energy, heart rate, resting heart rate, heart-rate variability, VO2 max, workouts and distance, weight, body fat, blood pressure, sleep, blood-oxygen saturation, respiratory rate and body temperature, with the source, time and time zone of each reading. Apple Health is on iPhone; Health Connect is on Android. The app reads this data with your permission and sends it to our servers so you and your coach can see it; it does not write data back to Apple Health or Health Connect.',
           'Messages and community content — messages with your coach; posts, comments and reactions in the community spaces your coach runs, your space memberships and when you joined them; direct messages and voice notes; and reports and blocks you make.',
           'Community photos — the photos you post in a community space, and their captions.',
