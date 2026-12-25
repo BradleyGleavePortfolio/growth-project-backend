@@ -306,13 +306,14 @@ describe('only a save that wrote tells, and the save never waits for the notice 
     ['this day', 'w1', []],
     ['this day and a later one', 'w0', ['w1']],
   ])(
-    'taken off and added again as it was, in one save, on %s: it reads the same, nobody is told',
+    'taken off and added again as it was, in one save, on %s: it reads the same, nobody is told, also when it is taken back',
     async (_what, id, also) => {
       const g = gym(NOON, [workout('w0', YESTERDAY), workout('w1', TODAY)]);
       const { order: _order, ...again } = exercise(2, 'kettle-row');
       const { weight_lbs: _w, superset_group_id: _g, ...row } = again;
       const sent = { exercises: [{ from: 1 }, row], ...(also.length ? { also } : {}) };
-      expect(await g.save(id, sent)).toMatchObject({ changed: [id], stayed: also });
+      expect(await g.save(id, sent, 'c1')).toMatchObject({ changed: [id], stayed: also });
+      expect(await g.undo('c1', [id], 'undo')).toEqual({ back: [id], stayed: [] });
       expect([g.links(), (await g.phone()).length]).toEqual([[], 0]);
     },
   );

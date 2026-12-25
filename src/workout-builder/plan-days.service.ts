@@ -255,11 +255,12 @@ export class PlanDaysService {
       if (known.length > 0) return known.map((d) => d.id);
 
       const by = { id: key, by: caller.id, at: new Date().toISOString() };
-      const days = found.flatMap((d) => {
+      const days = ids.flatMap((id) => {
+        const d = found.find((other) => other.id === id);
+        if (!d || d.completed_at || d.skipped_at) return [];
         const { whole, ...day } = storedDay(d);
-        const next =
-          d.completed_at || d.skipped_at || !whole ? null : takenBack(day, change_id, by);
-        return next ? [{ id: d.id, day, next }] : [];
+        const next = whole ? takenBack(day, change_id, by) : null;
+        return next ? [{ id, day, next }] : [];
       });
       if (days.length === 0) return [];
       const writes = days.map(({ id, day, next }) => ({

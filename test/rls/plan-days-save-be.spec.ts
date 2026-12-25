@@ -1,7 +1,8 @@
 /**
  * PLAN-DAYS-SAVE-BE, PLAN-DAYS-LATER-BE and PLAN-DAYS-UNDO-BE: PUT /coach/clients/:clientId/plan-days/:id and POST
- * .../plan-days/undo on the replayed migration chain: the real services and the route as WorkoutBuilderModule registers it, over HTTP with the API's own checks of the request
- * and its own error answers; only the login is a stand-in. Races hold one transaction open until the other one waits.
+ * .../plan-days/undo on the replayed migration chain: the real services and the route as WorkoutBuilderModule registers it,
+ * over HTTP with the API's own checks of the request and its own error answers; only the login is a stand-in. Races hold
+ * one transaction open until the other one waits.
  * Fictional people: head coaches K and O, F (the former coach), S and T of K's team (S seated for the client asked
  * about), W, an owner. The clock: Wednesday 2026-10-14 18:00 UTC.
  * Runs in the rls-live-tests job. Gate: TEST_DATABASE_URL. No URL: skip, except under CI=true.
@@ -1022,6 +1023,7 @@ function put(day: any, { exercises, note }: any) {
         for (const who of [O, T]) expect((await undo(A, change_id, ids, { who })).status).toBe(403);
         const student = { who: A, role: 'student' };
         expect((await undo(A, change_id, ids, student)).status).toBe(403);
+        expect((await undo('made-up', change_id, ids)).status).toBe(400);
         expect((await undo(randomUUID(), change_id, ids)).status).toBe(404);
         for (const unknown of [foreign.change_id, randomUUID()]) {
           const out = await untouched(B, () => undo(A, unknown, ids));
