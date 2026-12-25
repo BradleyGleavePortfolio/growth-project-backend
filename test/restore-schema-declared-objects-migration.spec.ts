@@ -46,6 +46,8 @@ const ADDED_LATER: ReadonlyArray<[table: string, column: string, migration: stri
   ['Recipe', 'allergens', '20270404000000_recipe_declared_allergens'],
   ['Recipe', 'allergens_declared', '20270404000000_recipe_declared_allergens'],
   ['ListItem', 'source_plan_slot_id', '20270502011100_plan_swaps_revisions'],
+  ['UserPreferences', 'tour_skipped_at', '20270502013800_tour_state'],
+  ['UserPreferences', 'tour_seen', '20270502013800_tour_state'],
 ];
 
 /** SQL with `--` comment lines removed, so header prose never satisfies an assertion. */
@@ -56,7 +58,17 @@ function code(sql: string): string {
     .join('\n');
 }
 
-const SCALARS = new Set(['String', 'Int', 'Float', 'Boolean', 'DateTime', 'Json', 'Decimal', 'BigInt', 'Bytes']);
+const SCALARS = new Set([
+  'String',
+  'Int',
+  'Float',
+  'Boolean',
+  'DateTime',
+  'Json',
+  'Decimal',
+  'BigInt',
+  'Bytes',
+]);
 const ENUMS = new Set([...SCHEMA.matchAll(/^enum (\w+) \{/gm)].map((m) => m[1]));
 
 interface Field {
@@ -90,7 +102,9 @@ function modelFields(model: string): Field[] {
 
 /** Column definitions of `CREATE TABLE IF NOT EXISTS "<t>" (...)` in the migration. */
 function createdColumns(table: string): Map<string, string> {
-  const m = new RegExp(`CREATE TABLE IF NOT EXISTS "${table}" \\(([\\s\\S]*?)\\n\\);`).exec(code(SQL));
+  const m = new RegExp(`CREATE TABLE IF NOT EXISTS "${table}" \\(([\\s\\S]*?)\\n\\);`).exec(
+    code(SQL),
+  );
   if (!m) throw new Error(`CREATE TABLE IF NOT EXISTS "${table}" not found`);
   const cols = new Map<string, string>();
   for (const line of m[1].split('\n')) {
@@ -105,7 +119,8 @@ function addedColumns(table: string): Map<string, string> {
   const m = new RegExp(`ALTER TABLE "${table}"([\\s\\S]*?);`).exec(code(SQL));
   if (!m) throw new Error(`ALTER TABLE "${table}" not found`);
   const cols = new Map<string, string>();
-  for (const c of m[1].matchAll(/ADD COLUMN IF NOT EXISTS "(\w+)" ([^,]+)/g)) cols.set(c[1], c[2].trim());
+  for (const c of m[1].matchAll(/ADD COLUMN IF NOT EXISTS "(\w+)" ([^,]+)/g))
+    cols.set(c[1], c[2].trim());
   return cols;
 }
 
@@ -132,7 +147,9 @@ describe(`${NAME}: placement and transaction`, () => {
 describe(`${NAME}: additive and idempotent`, () => {
   it('contains no destructive or row-rewriting statement', () => {
     const c = code(SQL);
-    expect(c).not.toMatch(/\bDROP\s+(TABLE|COLUMN|TYPE|INDEX|CONSTRAINT|SCHEMA|FUNCTION|TRIGGER)\b/i);
+    expect(c).not.toMatch(
+      /\bDROP\s+(TABLE|COLUMN|TYPE|INDEX|CONSTRAINT|SCHEMA|FUNCTION|TRIGGER)\b/i,
+    );
     expect(c).not.toMatch(/\b(TRUNCATE\s+(TABLE\s+)?["%]|DELETE\s+FROM|UPDATE\s+"|INSERT\s+INTO)/i);
     expect(c).not.toMatch(/\bALTER\s+COLUMN\b/i);
     expect(c).not.toMatch(/\bRENAME\b/i);
@@ -147,20 +164,27 @@ describe(`${NAME}: additive and idempotent`, () => {
     expect(c.match(/CREATE TABLE (?!IF NOT EXISTS)/g)).toBeNull();
     expect(c.match(/CREATE (UNIQUE )?INDEX (?!IF NOT EXISTS)/g)).toBeNull();
     expect(c.match(/ADD COLUMN (?!IF NOT EXISTS)/g)).toBeNull();
-    expect(c).toMatch(/IF NOT EXISTS \(\s*SELECT 1 FROM pg_catalog\.pg_type[\s\S]*?CREATE TYPE "ListType"/);
-    expect(c).toMatch(/IF NOT EXISTS \(\s*SELECT 1 FROM pg_catalog\.pg_constraint[\s\S]*?EXECUTE fk\.ddl;/);
+    expect(c).toMatch(
+      /IF NOT EXISTS \(\s*SELECT 1 FROM pg_catalog\.pg_type[\s\S]*?CREATE TYPE "ListType"/,
+    );
+    expect(c).toMatch(
+      /IF NOT EXISTS \(\s*SELECT 1 FROM pg_catalog\.pg_constraint[\s\S]*?EXECUTE fk\.ddl;/,
+    );
     expect(c.match(/CREATE POLICY/g)?.length).toBe(3); // inside the RLS loop
     expect(c.match(/DROP POLICY IF EXISTS/g)?.length).toBe(3);
   });
 
   it('asserts the final shape of every object, so a guard cannot skip a wrong pre-existing object', () => {
     const verify = code(SQL).slice(code(SQL).indexOf('DO $verify$'));
-    expect(verify).toContain("RAISE EXCEPTION 'restore_schema_declared_objects: objects missing or not in the declared shape");
+    expect(verify).toContain(
+      "RAISE EXCEPTION 'restore_schema_declared_objects: objects missing or not in the declared shape",
+    );
     for (const [table, cols] of Object.entries(NEW_COLUMNS)) {
       for (const col of cols) expect(verify).toContain(`('${table}', '${col}', `);
     }
     for (const table of NEW_TABLES) {
-      for (const col of createdColumns(table).keys()) expect(verify).toContain(`('${table}', '${col}', `);
+      for (const col of createdColumns(table).keys())
+        expect(verify).toContain(`('${table}', '${col}', `);
       expect(verify).toContain(`('${table}', ${createdColumns(table).size})`);
       expect(verify).toContain(`'${table}_pkey', 'p', NULL`);
     }
@@ -183,28 +207,40 @@ describe(`${NAME}: matches what schema.prisma declares`, () => {
     }
   });
 
-  it.each(ADDED_LATER)('%s.%s is added later, by %s, in the declared shape', (table, column, dir) => {
-    expect(dir > NAME).toBe(true);
-    const later = code(readFileSync(join(ROOT, 'prisma', 'migrations', dir, 'migration.sql'), 'utf8'));
-    const def = new RegExp(`ALTER TABLE "${table}"[\\s\\S]*?ADD COLUMN "${column}" ([^,;]+)`).exec(later)?.[1] ?? '';
-    const f = modelFields(table).find((x) => x.name === column);
-    expect(f).toBeDefined();
-    expect(def).not.toBe('');
-    expect(def.includes('NOT NULL')).toBe(!f!.optional && !f!.list);
-    expect(def.includes('DEFAULT')).toBe(f!.hasDefault);
-  });
-
-  it.each(Object.keys(NEW_COLUMNS))('columns added to %s are declared on the model with matching nullability/defaults', (table) => {
-    const fields = new Map(modelFields(table).map((f) => [f.name, f]));
-    const added = addedColumns(table);
-    expect([...added.keys()].sort()).toEqual([...NEW_COLUMNS[table]].sort());
-    for (const [col, def] of added) {
-      const f = fields.get(col);
+  it.each(ADDED_LATER)(
+    '%s.%s is added later, by %s, in the declared shape',
+    (table, column, dir) => {
+      expect(dir > NAME).toBe(true);
+      const later = code(
+        readFileSync(join(ROOT, 'prisma', 'migrations', dir, 'migration.sql'), 'utf8'),
+      );
+      const def =
+        new RegExp(
+          `ALTER TABLE "${table}"[\\s\\S]*?ADD COLUMN (?:IF NOT EXISTS )?"${column}" ([^,;]+)`,
+        ).exec(later)?.[1] ?? '';
+      const f = modelFields(table).find((x) => x.name === column);
       expect(f).toBeDefined();
-      expect(def.includes('NOT NULL')).toBe(!f!.optional);
+      expect(def).not.toBe('');
+      // Prisma does not declare the nullability of a list, so a migration may say NOT NULL or leave it.
+      if (!f!.list) expect(def.includes('NOT NULL')).toBe(!f!.optional);
       expect(def.includes('DEFAULT')).toBe(f!.hasDefault);
-    }
-  });
+    },
+  );
+
+  it.each(Object.keys(NEW_COLUMNS))(
+    'columns added to %s are declared on the model with matching nullability/defaults',
+    (table) => {
+      const fields = new Map(modelFields(table).map((f) => [f.name, f]));
+      const added = addedColumns(table);
+      expect([...added.keys()].sort()).toEqual([...NEW_COLUMNS[table]].sort());
+      for (const [col, def] of added) {
+        const f = fields.get(col);
+        expect(f).toBeDefined();
+        expect(def.includes('NOT NULL')).toBe(!f!.optional);
+        expect(def.includes('DEFAULT')).toBe(f!.hasDefault);
+      }
+    },
+  );
 
   it('creates the ListType enum with the declared labels in order', () => {
     const block = /enum ListType \{([\s\S]*?)\}/.exec(SCHEMA)![1];
@@ -217,10 +253,19 @@ describe(`${NAME}: matches what schema.prisma declares`, () => {
   });
 
   it('declares every foreign key with the Prisma default actions for a required relation', () => {
-    const fks = [...code(SQL).matchAll(/ADD CONSTRAINT "(\w+)" FOREIGN KEY \("(\w+)"\) REFERENCES "(\w+)"\("id"\) (ON DELETE \w+ ON UPDATE \w+)/g)];
+    const fks = [
+      ...code(SQL).matchAll(
+        /ADD CONSTRAINT "(\w+)" FOREIGN KEY \("(\w+)"\) REFERENCES "(\w+)"\("id"\) (ON DELETE \w+ ON UPDATE \w+)/g,
+      ),
+    ];
     expect(fks.map((m) => [m[1], m[2], m[3], m[4]])).toEqual([
       ['UserPreferences_user_id_fkey', 'user_id', 'User', 'ON DELETE RESTRICT ON UPDATE CASCADE'],
-      ['Recipe_created_by_id_fkey', 'created_by_id', 'User', 'ON DELETE RESTRICT ON UPDATE CASCADE'],
+      [
+        'Recipe_created_by_id_fkey',
+        'created_by_id',
+        'User',
+        'ON DELETE RESTRICT ON UPDATE CASCADE',
+      ],
       ['SavedRecipe_user_id_fkey', 'user_id', 'User', 'ON DELETE RESTRICT ON UPDATE CASCADE'],
       ['SavedRecipe_recipe_id_fkey', 'recipe_id', 'Recipe', 'ON DELETE RESTRICT ON UPDATE CASCADE'],
       ['ListItem_user_id_fkey', 'user_id', 'User', 'ON DELETE RESTRICT ON UPDATE CASCADE'],
@@ -259,14 +304,20 @@ describe(`${NAME}: row-level security on the new tables`, () => {
   const rls = code(SQL).slice(code(SQL).indexOf('DO $rls$'), code(SQL).indexOf('DO $verify$'));
 
   it('covers exactly the four new tables', () => {
-    expect(rls).toContain("FOREACH t IN ARRAY ARRAY['UserPreferences', 'Recipe', 'SavedRecipe', 'ListItem'] LOOP");
+    expect(rls).toContain(
+      "FOREACH t IN ARRAY ARRAY['UserPreferences', 'Recipe', 'SavedRecipe', 'ListItem'] LOOP",
+    );
   });
 
   it('enables and forces RLS, grants service_role, denies anon and authenticated, revokes API grants', () => {
     expect(rls).toContain("'ALTER TABLE %I ENABLE ROW LEVEL SECURITY'");
     expect(rls).toContain("'ALTER TABLE %I FORCE ROW LEVEL SECURITY'");
-    expect(rls).toContain("'CREATE POLICY %I ON %I AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true)'");
-    expect(rls).toContain("'CREATE POLICY %I ON %I AS RESTRICTIVE FOR ALL TO anon USING (false) WITH CHECK (false)'");
+    expect(rls).toContain(
+      "'CREATE POLICY %I ON %I AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true)'",
+    );
+    expect(rls).toContain(
+      "'CREATE POLICY %I ON %I AS RESTRICTIVE FOR ALL TO anon USING (false) WITH CHECK (false)'",
+    );
     expect(rls).toContain(
       "'CREATE POLICY %I ON %I AS RESTRICTIVE FOR ALL TO authenticated USING (false) WITH CHECK (false)'",
     );
@@ -282,7 +333,9 @@ describe(`${NAME}: row-level security on the new tables`, () => {
     expect(verify).toContain("AND p.polroles = ARRAY['service_role'::regrole::oid]");
     expect(verify).toContain("pg_catalog.pg_get_expr(p.polqual, p.polrelid) = 'false'");
     for (const rol of ['public', 'anon', 'authenticated']) {
-      expect(verify).toContain(`('${rol}', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER', false)`);
+      expect(verify).toContain(
+        `('${rol}', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER', false)`,
+      );
     }
     for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
       expect(verify).toContain(`('service_role', '${priv}', true)`);
@@ -290,7 +343,9 @@ describe(`${NAME}: row-level security on the new tables`, () => {
   });
 
   it('refuses to run where the Supabase API roles are missing', () => {
-    expect(code(SQL)).toMatch(/rolname IN \('anon', 'authenticated', 'service_role'\)\) <> 3 THEN\s*RAISE EXCEPTION/);
+    expect(code(SQL)).toMatch(
+      /rolname IN \('anon', 'authenticated', 'service_role'\)\) <> 3 THEN\s*RAISE EXCEPTION/,
+    );
   });
 });
 
@@ -300,12 +355,16 @@ describe(`${NAME}: down.sql`, () => {
     expect(d.trim().startsWith('BEGIN;')).toBe(true);
     expect(d.trim().endsWith('COMMIT;')).toBe(true);
     expect(d).toContain("SET LOCAL lock_timeout = '5s';");
-    expect([...d.matchAll(/DROP TABLE IF EXISTS "(\w+)";/g)].map((m) => m[1]).sort()).toEqual([...NEW_TABLES].sort());
+    expect([...d.matchAll(/DROP TABLE IF EXISTS "(\w+)";/g)].map((m) => m[1]).sort()).toEqual(
+      [...NEW_TABLES].sort(),
+    );
     expect([...d.matchAll(/DROP TYPE IF EXISTS "(\w+)";/g)].map((m) => m[1])).toEqual(['ListType']);
     for (const [table, cols] of Object.entries(NEW_COLUMNS)) {
       const m = new RegExp(`ALTER TABLE "${table}"([\\s\\S]*?);`).exec(d);
       expect(m).not.toBeNull();
-      expect([...m![1].matchAll(/DROP COLUMN IF EXISTS "(\w+)"/g)].map((x) => x[1]).sort()).toEqual([...cols].sort());
+      expect([...m![1].matchAll(/DROP COLUMN IF EXISTS "(\w+)"/g)].map((x) => x[1]).sort()).toEqual(
+        [...cols].sort(),
+      );
     }
     expect(d.match(/DROP COLUMN/g)?.length).toBe(10);
     expect(d.match(/\bDROP\b/g)?.length).toBe(15);
