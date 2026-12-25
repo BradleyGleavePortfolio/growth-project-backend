@@ -26,6 +26,11 @@ current coach for coach-owned rows; `author_id = caller` for posts).
 | `community_posts`         | `CommunityPost` (author_id = caller, `deleted_at IS NULL`, `visibility='active'`)                                                   | last 5: date, scope, title ≤80, body ≤200                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `meal_plan`               | `DailyMealPlanAssignment` (current coach or its open delegated sub-coach)                                                           | title + items                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
+Today's and the next session carry `exercise_count`, how many exercises the day has, and list the
+first 24: eight with their cue, the others without. When a day lists fewer than its count, one line
+beside the data says so and names Train for the rest. A workout the client left out (`skipped_at`)
+is neither session.
+
 Never read: `CoachingSession` (coach private notes), `CommunityWin`,
 `BloodworkPanel`, purchases/invoices, any other user's rows. The persona double
 proxies those delegates and the suite fails if the builder touches them.
@@ -36,12 +41,14 @@ proxies those delegates and the suite fails if the builder touches them.
   (user, local date), invalidated by the write hooks.
 - Renderer: target 2,000 tokens, hard cap 3,500 (`estimateTokens` ≈ 4 chars).
   Drop order under the cap, recorded in `data_quality.truncated`:
+  `plan.next_session.exercises.short` (the next day back to eight) →
   `wearables.days` → `community_posts` → `today.entries` →
   `consultation.answers` → `logged_workouts` → `check_ins.notes` →
   `meal_plan.items` → `coach.recent_messages` → `last_7_days.days` →
   `plan.recent_completions` → unflagged safety-screen answers → guidelines cut to 500 chars →
   `profile.free_text` → `coach.guidelines` → `targets.notes` → `check_ins` →
-  `upcoming_sessions` → `meal_plan` → `plan.session_exercises` → `weight_trend.points` →
+  `upcoming_sessions` → `meal_plan` → `plan.session_exercises.short` (today without cues, the next
+  day without its list) → `plan.session_exercises` → `weight_trend.points` →
   injuries cut to 60 chars → screen Q/A cut to 80 chars → flagged answers reduced to "Yes".
   The cap is measured on the escaped, wrapped block. Averages, totals, the flagged
   screen questions and `clearance_recommended` (with its instruction) are always kept.

@@ -51,7 +51,7 @@ import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
 import { dayMore, plannedDay, plannedWithin } from '../../workout/planned-day';
 import { rowOf } from '../../workout/same-exercise';
-import { renderClientContext } from './roman-client-context.renderer';
+import { ROMAN_DAY_WHOLE_EXERCISES, renderClientContext } from './roman-client-context.renderer';
 import {
   ROMAN_CONTEXT_VERSION,
   ROMAN_SAFETY_INTAKE_SOURCE,
@@ -103,6 +103,9 @@ export const ROMAN_CTX_LIMITS = {
   plan_history: 40,
   /** ROMAN-WHICH-DAY-BE: rows of the two added days (dayMore) a plan read may hold beside its cap+1. */
   plan_added_days: 20,
+  /** ROMAN-DAY-BE: a day lists its first eight exercises whole, up to the 24th without the cue, past it only the count. */
+  day_whole_exercises: ROMAN_DAY_WHOLE_EXERCISES,
+  day_exercises: 24,
   consultation_answers: 30,
   screen_answers: 12,
   bookings: 3,
@@ -608,6 +611,7 @@ export class RomanClientContextService {
             select: {
               scheduled_for: true,
               completed_at: true,
+              skipped_at: true,
               post_rpe: true,
               post_notes: true,
               assigned_by_coach_id: true,
@@ -617,10 +621,11 @@ export class RomanClientContextService {
                   name: true,
                   type: true,
                   program: { select: { name: true } },
+                  _count: { select: { exercises: { where: { archived_at: null } } } },
                   exercises: {
                     where: { archived_at: null },
                     orderBy: { order: 'asc' },
-                    take: 8,
+                    take: ROMAN_CTX_LIMITS.day_exercises,
                     select: {
                       exercise_external_id: true,
                       sets: true,
@@ -1303,6 +1308,7 @@ type RawExercise = {
 type AssignmentRow = {
   scheduled_for: Date;
   completed_at: Date | null;
+  skipped_at: Date | null;
   post_rpe: number | null;
   post_notes: string | null;
   assigned_by_coach_id: string;
@@ -1311,10 +1317,13 @@ type AssignmentRow = {
     name: string;
     type: string;
     program: { name: string } | null;
+    _count: { exercises: number };
     exercises: RawExercise[];
   };
 };
-type PickedSession = { row: AssignmentRow; rawExercises: RawExercise[] };
+/** ROMAN-DAY-BE: the exercises a day lists, and how many it has. */
+type DayExercises = { rawExercises: RawExercise[]; exerciseCount: number };
+type PickedSession = DayExercises & { row: AssignmentRow };
 /** B-665-4: the light history projection (no exercises). */
 type HistoryRow = {
   scheduled_for: Date;
@@ -1334,7 +1343,7 @@ const titleOf = (a: HistoryRow, mayUse: MayUse): string => {
 };
 type DayOf = (d: Date) => string;
 
-function rawExercisesOf(a: AssignmentRow): RawExercise[] {
+function rawExercisesOf(a: AssignmentRow): DayExercises {
   const snap = a.snapshot?.exercises_json;
   if (Array.isArray(snap)) {
     const out: RawExercise[] = [];
@@ -1352,26 +1361,31 @@ function rawExercisesOf(a: AssignmentRow): RawExercise[] {
         notes: typeof r.notes === 'string' ? r.notes : null,
       });
     }
-    return out.slice(0, 8);
+    return {
+      rawExercises: out.slice(0, ROMAN_CTX_LIMITS.day_exercises),
+      exerciseCount: out.length,
+    };
   }
-  return a.workout_plan.exercises.slice(0, 8);
+  const { exercises, _count } = a.workout_plan;
+  return { rawExercises: exercises, exerciseCount: _count.exercises };
 }
 
 /**
  * `upcoming` is ascending from local today: the first open row of each kind
- * is exact even when the read hit its cap (every earlier row was read).
+ * is exact even when the read hit its cap (every earlier row was read). A
+ * workout the client left out is not open.
  */
 function pickSessions(
   upcoming: AssignmentRow[],
   today: string,
   dayOf: DayOf,
 ): { today: PickedSession | null; next: PickedSession | null } {
-  const todayRow =
-    upcoming.find((a) => dayOf(a.scheduled_for) === today && !a.completed_at) ?? null;
-  const nextRow = upcoming.find((a) => dayOf(a.scheduled_for) > today && !a.completed_at) ?? null;
+  const open = upcoming.filter((a) => !a.completed_at && !a.skipped_at);
+  const todayRow = open.find((a) => dayOf(a.scheduled_for) === today) ?? null;
+  const nextRow = open.find((a) => dayOf(a.scheduled_for) > today) ?? null;
   return {
-    today: todayRow ? { row: todayRow, rawExercises: rawExercisesOf(todayRow) } : null,
-    next: nextRow ? { row: nextRow, rawExercises: rawExercisesOf(nextRow) } : null,
+    today: todayRow ? { row: todayRow, ...rawExercisesOf(todayRow) } : null,
+    next: nextRow ? { row: nextRow, ...rawExercisesOf(nextRow) } : null,
   };
 }
 
@@ -1383,17 +1397,18 @@ function toSession(
 ): RomanCtxSession {
   // PLAN-IDS-BE: the catalog's name, else our own list's: a drafted plan holds the list's ids.
   const nameOf = (id: string) => nameById.get(id) ?? rowOf(id, undefined)?.name;
-  const exercises: RomanCtxExercise[] = p.rawExercises.map((e) => ({
+  const exercises: RomanCtxExercise[] = p.rawExercises.map((e, i) => ({
     name: clamp(nameOf(e.exercise_external_id), 60) ?? 'Exercise',
     sets: e.sets,
     reps_or_duration_seconds: e.reps_or_duration_seconds,
     unit: e.unit,
-    cue: clamp(e.notes, 80),
+    cue: i < ROMAN_CTX_LIMITS.day_whole_exercises ? clamp(e.notes, 80) : null,
   }));
   return {
     date: dayOf(p.row.scheduled_for),
     name: titleOf(p.row, mayUse),
     type: clamp(p.row.snapshot?.plan_type ?? p.row.workout_plan.type, 30),
+    exercise_count: p.exerciseCount,
     exercises,
   };
 }

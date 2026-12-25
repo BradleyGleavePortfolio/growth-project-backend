@@ -156,6 +156,9 @@ export interface RomanCtxSession {
   date: string;
   name: string;
   type: string | null;
+  /** ROMAN-DAY-BE: how many exercises the day has. It stays when fewer are listed. */
+  exercise_count: number;
+  /** The first 24 at most; from the ninth on without the cue. */
   exercises: RomanCtxExercise[];
 }
 
