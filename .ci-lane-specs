@@ -1,0 +1,9 @@
+test/program-week-copy.spec.ts
+test/mwb-program-library.service.spec.ts
+test/workout-builder.service.spec.ts
+test/mwb-3-autosave.service.spec.ts
+test/mwb-3-lock-token.spec.ts
+test/mwb-3-undo.spec.ts
+test/mwb-undo-head-fence.spec.ts
+test/mwb-autosave-owner-visibility.spec.ts
+test/mwb-5-edit-workout-plan.materialiser.spec.ts
