@@ -196,7 +196,7 @@ export class CheckoutReceiptService {
         margin: 56,
         info: {
           Title: `Receipt ${receiptNumber}`,
-          Author: 'Growth Project',
+          Author: 'TGP Fitness',
           Subject: `Payment for ${packageName}`,
         },
       });
@@ -208,7 +208,7 @@ export class CheckoutReceiptService {
 
       // Branding header.
       doc.font('Helvetica-Bold').fontSize(20).fillColor('#1A1A1A');
-      doc.text('Growth Project');
+      doc.text('TGP Fitness');
       doc.moveDown(0.25);
       doc.font('Helvetica').fontSize(10).fillColor('#666666');
       doc.text('Receipt for your coaching purchase');

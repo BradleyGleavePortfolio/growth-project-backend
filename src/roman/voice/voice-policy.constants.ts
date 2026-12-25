@@ -212,7 +212,7 @@ export const LEGACY: Readonly<Record<SurfaceKey, string>> = {
   first_payment_ed3: 'Your payment was successful. Your subscription is now active.',
   empty_notifications: 'You have no notifications.',
   onboarding_welcome:
-    'Welcome to The Growth Project. Your account is ready and your coach has been notified.',
+    'Welcome to TGP Fitness. Your account is ready and your coach has been notified.',
   // ── v1-6 coach community: greenfield, identical to ROMAN_V2 ───────────────
   coach_community_home_empty:
     'Quiet morning. When your cohorts need you, I will bring it here. — Roman',
