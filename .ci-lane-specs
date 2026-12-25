@@ -1,0 +1,3 @@
+test/rls/chat-photo-lo-attack2-rls.spec.ts
+test/rls/chat-photo-late-rls.spec.ts
+test/rls/chat-photo-erase-rls.spec.ts

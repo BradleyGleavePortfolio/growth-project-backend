@@ -137,7 +137,7 @@ export class ChatPhotosService {
     create: Write,
     still: (db: Prisma.TransactionClient) => Promise<void> = async () => undefined,
   ): Promise<CoachMessage> {
-    if (!(await this.unused(photos, senderId))) return this.usedBefore(photos, create);
+    if (!(await this.unused(photos, senderId))) return this.usedBefore(photos, create, still);
     const snapshot: PhotoCard = { photos: [], words: written !== null };
     // One after the other: each file is read whole.
     for (const { key, width, height } of photos) {
@@ -147,7 +147,7 @@ export class ChatPhotosService {
     const body = written ?? (photos.length === 1 ? 'Photo' : `${photos.length} photos`);
     const card = { create: { card_type: PHOTO_CARD_TYPE, snapshot } };
     const copies = snapshot.photos.map((p) => p.key);
-    if (!(await this.claim(copies))) return this.usedBefore(photos, create);
+    if (!(await this.claim(copies))) return this.usedBefore(photos, create, still);
     const made: { row?: CoachMessage } = {};
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -182,11 +182,16 @@ export class ChatPhotosService {
    * it is key_used, as for another message with these uploads. A claim comes a moment before its row, so while a
    * claim of the copies is that young the row is written again, after 50, 100, 200 ms and so on.
    */
-  private async usedBefore(photos: ChatPhotoInput[], create: Write): Promise<never> {
+  private async usedBefore(
+    photos: ChatPhotoInput[],
+    create: Write,
+    still: (db: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<never> {
     const target = { in: photos.map((p) => sentImageKey(p.key)) };
     const used = refused('key_used');
     const again = async (tx: Prisma.TransactionClient) => {
       await create(tx, { body: 'Photo' });
+      if (process.env.LO_FIX !== '') await still(tx);
       throw used;
     };
     for (let wait = 50; ; wait *= 2) {
