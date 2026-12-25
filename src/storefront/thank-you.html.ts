@@ -48,7 +48,7 @@ export function renderThankYouPage(vm: ThankYouViewModel): string {
   ${unlockedBlock}
   ${upcomingBlock}
   ${emptyBlock}
-  <p class="alt">Open the Growth Project app to start your deliverables.</p>
+  <p class="alt">Open the TGP Fitness app to start your deliverables.</p>
 </main>`;
 
   return baseDocument({

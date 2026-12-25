@@ -340,24 +340,32 @@ async function goalWins(
 
 type Rings = CoachHomeDay['rings'];
 
+/**
+ * Check-ins of these clients submitted in the coach's today, up to `now`: the
+ * one rule of the ring and of the overview's active_today. The day bound (a
+ * client's date is within two days of the coach's) keeps it on
+ * CheckIn(user_id, date).
+ */
+export function checkInsToday(ids: string[], timeZone: string, now: Date) {
+  const { today, todayFrom } = clientWeek(now, timeZone);
+  return {
+    user_id: { in: ids },
+    date: { gte: asDate(daysBefore(today, 2)), lte: asDate(daysBefore(today, -2)) },
+    logged_at: { gte: todayFrom, lte: now },
+  };
+}
+
 /** Today's check-ins of clients who share them, and how many are reviewed. */
 async function checkInRing(
   prisma: PrismaService,
   ids: string[],
-  today: string,
-  dayFrom: Date,
+  timeZone: string,
   now: Date,
 ): Promise<Rings['check_ins']> {
   if (ids.length === 0) return { reviewed: 0, submitted: 0 };
   const groups = await prisma.checkIn.groupBy({
     by: ['reviewed_by_coach'],
-    // Submitted in the coach's today. The day bound (a client's date is
-    // within two days of the coach's) keeps it on CheckIn(user_id, date).
-    where: {
-      user_id: { in: ids },
-      date: { gte: asDate(daysBefore(today, 2)), lte: asDate(daysBefore(today, -2)) },
-      logged_at: { gte: dayFrom, lte: now },
-    },
+    where: checkInsToday(ids, timeZone, now),
     _count: { _all: true },
   });
   let reviewed = 0;
@@ -466,7 +474,7 @@ export async function loadHomeDay(
   const blocked = new Set(scope.clientIds.filter((id) => !kept.has(id)));
   const needsYou = scope.needsYou.filter((id) => !blocked.has(id));
   const [checkIns, contact, streaks, bests, goals] = await Promise.all([
-    checkInRing(prisma, scope.habits, week.today, week.todayFrom, now),
+    checkInRing(prisma, scope.habits, timeZone, now),
     contactRings(prisma, { ...scope, needsYou }, week.todayFrom, now, counted),
     streakWins(prisma, scope.habits, week.from, now),
     liftingWins(prisma, scope.workouts, week.start, week.today),
