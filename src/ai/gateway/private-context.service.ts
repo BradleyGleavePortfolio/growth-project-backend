@@ -229,7 +229,7 @@ export class PrivateContextService {
     const { note, sent, hash: sentHash } = checkInSent(row);
     // The two checks Roman's own path makes: such words get the coach's own words, never a draft.
     const safety = note ? classifySafety(note) : null;
-    if ((safety && needsCoach(safety)) || answersNeedCoach(row.answers)) {
+    if ((safety && needsCoach(safety)) || answersNeedCoach(note, row.answers)) {
       throw new UnprocessableEntityException({
         code: 'CHECK_IN_NEEDS_COACH',
         message: CHECK_IN_CANNOT_DRAFT,
@@ -307,9 +307,17 @@ function flatForRedaction(note: string): string {
 const needsCoach = (found: SafetyRouteResult): boolean =>
   found.short_circuit || found.class === 'eating_disorder_risk';
 
-/** CHECKIN-SAFE-BE: true when an answer to a coach's own question, each read by itself, gets no draft. */
-const answersNeedCoach = (answers: unknown): boolean =>
-  wordsIn(answers).some((words) => needsCoach(classifySafety(words)));
+/**
+ * CHECKIN-SAFE-BE: true when the answers to a coach's own questions get no draft: one of them by itself or
+ * (CHECKIN-ASKS-BE) the note and all of them as one text, each a sentence of its own and then in one breath, so a
+ * sign split over two boxes is seen.
+ */
+function answersNeedCoach(note: string | null, answers: unknown): boolean {
+  const words = wordsIn(answers);
+  if (words.length === 0) return false;
+  const all = note ? [note, ...words] : words;
+  return [...words, all.join('. '), all.join(' ')].some((text) => needsCoach(classifySafety(text)));
+}
 
 /**
  * CHECKIN-DRAFT-BE: what a check-in draft is written from (the note, flattened, and the numbers present) and the hash
