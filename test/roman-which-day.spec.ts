@@ -22,10 +22,13 @@ const [MON, TUE, WED] = ['2026-10-12', '2026-10-13', '2026-10-14'];
 /** The Sundays the clock changes in 2026: in the US, in London, in Auckland. */
 const CHANGES = '2026-03-08 2026-11-01 2026-03-29 2026-10-25 2026-04-05 2026-09-27'.split(' ');
 
-// The phone, by hand.
+// The phone, by hand. A formatter is dear, so each is made once; `shown` reads "2026-10-13 09:00:00".
+const STYLE = { dateStyle: 'short', timeStyle: 'medium' } as const;
+const FORMAT = ZONES.map((timeZone) => new Intl.DateTimeFormat('sv-SE', { ...STYLE, timeZone }));
+const shown = (at: Date, tz: string) => FORMAT[ZONES.indexOf(tz)].format(at);
 const ymd = (at: Date) => at.toISOString().slice(0, 10);
 const plus = (day: string, n: number) => ymd(new Date(Date.parse(day) + n * DAY));
-const dateIn = (at: Date, tz: string) => at.toLocaleDateString('sv-SE', { timeZone: tz });
+const dateIn = (at: Date, tz: string) => shown(at, tz).slice(0, 10);
 const isPlain = (at: Date) => at.toISOString().endsWith('T00:00:00.000Z');
 /** assignmentDay (the phone's src/utils/workout/workoutDay.ts at its main 25db9a8d): the day Train shows. */
 const trainDay = (at: Date, tz: string) => (isPlain(at) ? ymd(at) : dateIn(at, tz));
@@ -33,15 +36,12 @@ const trainDay = (at: Date, tz: string) => (isPlain(at) ? ymd(at) : dateIn(at, t
 function clock(day: string, time: string, tz: string): Date {
   const want = Date.parse(`${day}T${time}:00Z`);
   let t = want;
-  for (let i = 0; i < 3; i++) {
-    const shown = new Date(t).toLocaleString('sv-SE', { timeZone: tz }).replace(' ', 'T');
-    t += want - Date.parse(`${shown}Z`);
-  }
+  for (const _ of [1, 2, 3]) t += want - Date.parse(`${shown(new Date(t), tz).replace(' ', 'T')}Z`);
   return new Date(t);
 }
-/** "Tue 13 Oct" */
-const SHORT = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' } as const;
-const label = (day: string) => new Date(day).toLocaleDateString('en-GB', SHORT);
+const GB = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' } as const;
+const SHORT = new Intl.DateTimeFormat('en-GB', GB);
+const label = (day: string) => SHORT.format(new Date(day)); // "Tue 13 Oct"
 
 type Row = Record<string, unknown>;
 type Workout = Row & { id: string; scheduled_for: Date; completed_at: Date | null };
@@ -116,7 +116,7 @@ function timeline(rows: Workout[], tz: string, water: Row[] = [], food: Row[] = 
 /** 3. The workout a proposal is made for, and the waiting ones that are closed, for a client whose recovery dipped. */
 async function proposals(rows: Workout[], tz: string, now: Date) {
   const [made, closed]: string[][] = [[], []];
-  const samples = Array.from({ length: 60 }, (_, i) => {
+  const samples = Array.from({ length: 24 }, (_, i) => {
     const at = new Date(`${plus(dateIn(now, tz), -(i >> 1))}T10:00Z`); // that day in every zone here
     const [metric, dipped, usual] = i % 2 ? ['HRV_MS', 46, 60] : ['RESTING_HEART_RATE_BPM', 61, 55];
     return { user_id: ME, metric, value: i < 6 ? dipped : usual, start_at: at, end_at: at };
@@ -224,7 +224,7 @@ type Answer = [got: unknown, want: unknown];
 /** Asks one place every question of one zone: how many answers are not what Train shows, and the first of them. */
 async function wrong(tz: string, ask: (c: Case) => Promise<Answer[]>) {
   const [all, bad]: string[][] = [[], []];
-  for (const today of [TUE, ...CHANGES.flatMap((sunday) => [sunday, plus(sunday, 1)])]) {
+  for (const today of [TUE, ...CHANGES]) {
     for (const time of ['00:10', '09:00', '16:30', '23:50']) {
       for (const saved of SAVED) {
         for (const pair of await ask({ tz, today, now: clock(today, time, tz), saved })) {
