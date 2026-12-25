@@ -5,6 +5,7 @@
  * program. Only Date is faked. Made-up people and words. The live cases are in test/rls/plan-days-tell-be.spec.ts.
  */
 import 'reflect-metadata';
+import { randomUUID } from 'crypto';
 import { Logger } from '@nestjs/common';
 import { Expo } from 'expo-server-sdk';
 import { NotificationsService } from '../src/notifications/notifications.service';
@@ -15,6 +16,7 @@ import type { PrismaService } from '../src/prisma.service';
 import { versionText } from '../src/workout-builder/plan-day-edits';
 import { PlanDaysService } from '../src/workout-builder/plan-days.service';
 import { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
+import { devicePushTap, rowTap } from './utils/phone-link-routes';
 import { matches, pushOutboxWorld } from './utils/push-outbox-fake';
 import { stub } from './utils/trial-fakes';
 
@@ -87,10 +89,12 @@ function gym(now: string, days: any[], zone = LA) {
       if (sql.join().includes('FROM "ClientWorkoutAssignment"')) return []; // the lock of the row
       if (!sql.join().includes('UPDATE "ClientWorkoutAssignmentSnapshot"'))
         return world.db.$queryRaw(sql, ...values);
-      const [rows, edits, id] = values;
-      const { snapshot } = days.find((d) => d.id === id);
-      if (rows) snapshot.exercises_json = JSON.parse(rows);
-      return [Object.assign(snapshot, { coach_edits_json: JSON.parse(edits) })];
+      const [writes, id] = values;
+      const copy = (day: string) => days.find((d) => d.id === day).snapshot;
+      for (const { id: day, rows, edits } of JSON.parse(writes)) {
+        Object.assign(copy(day), { coach_edits_json: edits }, rows && { exercises_json: rows });
+      }
+      return [copy(id)];
     },
     $transaction: async (work: (tx: any) => unknown) => work(db),
   };
@@ -167,6 +171,7 @@ afterEach(() => {
   process.env = { ...savedEnv };
 });
 
+const YESTERDAY = '2026-10-13T00:00:00Z';
 const TODAY = '2026-10-14T00:00:00Z';
 const TOMORROW = '2026-10-15T00:00:00Z';
 
@@ -176,7 +181,7 @@ it("today's workout at noon: one row, one push, the approved words, a tap that o
   const [link, one] = ['tgp://workouts/w1', { user_id: ANA, kind: UPDATED }];
   const row = { ...one, body: WORDS.body, deep_link: link, payload: { title: WORDS.title } };
   expect(g.inbox).toEqual([{ ...row, channel: 'inapp', created_at: new Date(NOON) }]);
-  const data = { actionScreen: 'WorkoutMain', deepLink: link, kind: UPDATED };
+  const data = { actionScreen: 'NotificationCenter', deepLink: link, kind: UPDATED };
   expect(await g.phone()).toEqual([
     expect.objectContaining({ ...WORDS, data, channelId: 'client-bot', to: 'device-ana' }),
   ]);
@@ -194,6 +199,15 @@ it("today's workout at noon: one row, one push, the approved words, a tap that o
     log,
   ];
   expect(JSON.stringify(words)).not.toMatch(PRIVATE);
+});
+
+it('on the phone a tap on the push and one on the row in Notifications open that very workout', async () => {
+  const assignmentId = randomUUID();
+  const g = gym(NOON, [workout(assignmentId, TODAY)]);
+  await g.sets(assignmentId, 4);
+  const [push] = await g.phone();
+  const it = { root: 'MoreTab', screen: 'WorkoutAssignmentDetail', params: { assignmentId } };
+  expect([devicePushTap('student', push.data), rowTap('student', g.inbox[0])]).toEqual([it, it]);
 });
 
 it('Nest hands the notices to the save (a load circle would leave that place empty without a word)', () => {
@@ -277,6 +291,47 @@ describe('only a save that wrote tells, and the save never waits for the notice 
     g.ana.coach_id = 'coach-other';
     expect(await g.save('w1', { note: 'Saffron' })).toBe(403);
     expect([g.links(), (await g.phone()).length]).toEqual([['w1'], 1]);
+  });
+
+  it.each([
+    ['this day', 'w1', []],
+    ['this day and a later one', 'w0', ['w1']],
+  ])(
+    'taken off and added again as it was, in one save, on %s: it reads the same, nobody is told',
+    async (_what, id, also) => {
+      const g = gym(NOON, [workout('w0', YESTERDAY), workout('w1', TODAY)]);
+      const { order: _order, ...again } = exercise(2, 'kettle-row');
+      const { weight_lbs: _w, superset_group_id: _g, ...row } = again;
+      const sent = { exercises: [{ from: 1 }, row], ...(also.length ? { also } : {}) };
+      expect(await g.save(id, sent)).toMatchObject({ changed: [id], stayed: also });
+      expect([g.links(), (await g.phone()).length]).toEqual([[], 0]);
+    },
+  );
+
+  it('one save for many days: one notice, for the workout the client does next, and none for the same key again', async () => {
+    const days = [workout('w0', YESTERDAY), workout('w2', TOMORROW), workout('w1', TODAY)];
+    const g = gym(NOON, days);
+    const sent = { exercises: [{ from: 1, sets: 4 }, { from: 2 }], also: ['w2', 'gone', 'w1'] };
+    const first = await g.save('w0', sent, 'same');
+    expect(first).toMatchObject({ changed: ['w0', 'w2', 'w1'], stayed: ['gone'] });
+    const { dayText } = jest.requireActual('../src/workout-builder/plan-day-edits');
+    expect(g.world.rows.map((push) => push.context)).toEqual([
+      { workoutUpdated: { assignmentId: 'w1', was: dayText(ROWS, null) } },
+    ]);
+    expect([g.links(), (await g.phone()).length]).toEqual([['w1'], 1]);
+    g.at(11);
+    expect(await g.save('w0', sent, 'same')).toEqual(first);
+    // Today's keeps its own number of sets, so tomorrow's change is not told.
+    g.at(22);
+    const [one, two] = g.days[2].snapshot.exercises_json;
+    await g.save('w1', { exercises: [{ from: one.order, sets: 5 }, { from: two.order }] });
+    g.at(44);
+    const more = await g.save('w0', {
+      exercises: [{ from: 3, sets: 6 }, { from: 4 }],
+      also: ['w1', 'w2'],
+    });
+    expect(more).toMatchObject({ changed: ['w0', 'w2'], stayed: ['w1'] });
+    expect([g.links(), (await g.phone()).length]).toEqual([['w1', 'w1'], 2]);
   });
 
   it('the note alone is a change', async () => {
