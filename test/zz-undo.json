@@ -1,0 +1,805 @@
+[
+ {
+  "file": "docs/help/coach-console-tour.md",
+  "line": 12,
+  "now": "Coach tools are in the TGP Fitness mobile app.",
+  "undo": "Coach tools are in The Growth Project mobile app.",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "docs/help/coach-setup-checklist.md",
+  "line": 13,
+  "now": "Coach tools are in the TGP Fitness mobile app. Ordinary coach tools",
+  "undo": "Coach tools are in The Growth Project mobile app. Ordinary coach tools",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/checkout/client-billing.service.ts",
+  "line": 423,
+  "now": "        merchant_display_name: 'TGP Fitness',",
+  "undo": "        merchant_display_name: 'The Growth Project',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/checkout/dunning-v2/dunning-v2.dispatcher.ts",
+  "line": 461,
+  "now": "        return 'About your TGP Fitness payment';",
+  "undo": "        return 'About your Growth Project payment';",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email-sender.ts",
+  "line": 50,
+  "now": "  if (parsed) return `${EMAIL_SENDER_NAME} <${parsed.address}>`;",
+  "undo": "  if (parsed) return parsed.value;",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 49,
+  "now": "  'nudge-missed-checkin': 'A gentle check-in from TGP Fitness',",
+  "undo": "  'nudge-missed-checkin': 'A gentle check-in from The Growth Project',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 54,
+  "now": "  'coach-invites-client': '{{coach_name}} invited you to TGP Fitness',",
+  "undo": "  'coach-invites-client': '{{coach_name}} invited you to The Growth Project',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 57,
+  "now": "  'coach-onboarding-welcome': 'Welcome to TGP Fitness, Coach {{coach_name}}',",
+  "undo": "  'coach-onboarding-welcome': 'Welcome to The Growth Project, Coach {{coach_name}}',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 58,
+  "now": "  'client-onboarding-welcome': 'Welcome to TGP Fitness',",
+  "undo": "  'client-onboarding-welcome': 'Welcome to The Growth Project',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 59,
+  "now": "  'weekly-digest': 'Your weekly TGP Fitness summary',",
+  "undo": "  'weekly-digest': 'Your weekly Growth Project summary',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 60,
+  "now": "  'payment-receipt': 'Receipt for your TGP Fitness subscription',",
+  "undo": "  'payment-receipt': 'Receipt for your Growth Project subscription',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 68,
+  "now": "  'payment-reminder-urgent': 'Your TGP Fitness payment is still failing',",
+  "undo": "  'payment-reminder-urgent': 'Your Growth Project payment is still failing',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 77,
+  "now": "  'dunning-v2-client': '{{#if subject}}{{subject}}{{else}}About your TGP Fitness payment{{/if}}',",
+  "undo": "  'dunning-v2-client': '{{#if subject}}{{subject}}{{else}}About your Growth Project payment{{/if}}',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email.service.ts",
+  "line": 392,
+  "now": "      this.fromAddress = resolveEmailSender(this.config, 'resend');",
+  "undo": "      this.fromAddress = sender.value;",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/client-onboarding-welcome.hbs",
+  "line": 4,
+  "now": "    <h1 style=\"font-size: 22px; margin: 0 0 16px;\">Welcome to TGP Fitness</h1>",
+  "undo": "    <h1 style=\"font-size: 22px; margin: 0 0 16px;\">Welcome to The Growth Project</h1>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/client-onboarding-welcome.hbs",
+  "line": 8,
+  "now": "      <a href=\"{{app_url}}\" style=\"display: inline-block; background: #4f46e5; color: #fff; padding: 12px 22px; border-radius: 8px; text-decoration: none; font-weight: 600;\">Open TGP Fitness</a>",
+  "undo": "      <a href=\"{{app_url}}\" style=\"display: inline-block; background: #4f46e5; color: #fff; padding: 12px 22px; border-radius: 8px; text-decoration: none; font-weight: 600;\">Open The Growth Project</a>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/coach-invites-client.hbs",
+  "line": 4,
+  "now": "    <h1 style=\"font-size: 22px; margin: 0 0 16px;\">{{coach_name}} invited you to TGP Fitness</h1>",
+  "undo": "    <h1 style=\"font-size: 22px; margin: 0 0 16px;\">{{coach_name}} invited you to The Growth Project</h1>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/coach-invites-client.hbs",
+  "line": 6,
+  "now": "    <p>{{coach_name}} has invited you to start coaching with them on TGP Fitness — daily check-ins, workouts, and macros in one app.</p>",
+  "undo": "    <p>{{coach_name}} has invited you to start coaching with them on The Growth Project — daily check-ins, workouts, and macros in one app.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/coach-onboarding-welcome.hbs",
+  "line": 4,
+  "now": "    <h1 style=\"font-size: 22px; margin: 0 0 16px;\">Welcome to TGP Fitness, Coach {{coach_name}}</h1>",
+  "undo": "    <h1 style=\"font-size: 22px; margin: 0 0 16px;\">Welcome to The Growth Project, Coach {{coach_name}}</h1>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/dunning-final.hbs",
+  "line": 6,
+  "now": "    <p>We've tried to collect <strong>{{amount_display}}</strong> several times now and weren't able to. Unless payment goes through by <strong>{{cancellation_date}}</strong>, your TGP Fitness subscription will end and your access will close{{#if coach_name}} &mdash; including the work you've been doing with {{coach_name}}{{/if}}.</p>",
+  "undo": "    <p>We've tried to collect <strong>{{amount_display}}</strong> several times now and weren't able to. Unless payment goes through by <strong>{{cancellation_date}}</strong>, your Growth Project subscription will end and your access will close{{#if coach_name}} &mdash; including the work you've been doing with {{coach_name}}{{/if}}.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/dunning-final.hbs",
+  "line": 12,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to the TGP Fitness support team.{{/if}}</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to The Growth Project support team.{{/if}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/dunning-v2-client.hbs",
+  "line": 9,
+  "now": "    <p style=\"font-size: 13px; color: #555; margin: 0 0 24px;\">Open this on the phone where the TGP Fitness app is installed. It goes straight to the card screen. Saving a card there charges the amount owed to it, and once that payment goes through, your access stays on.</p>",
+  "undo": "    <p style=\"font-size: 13px; color: #555; margin: 0 0 24px;\">Open this on the phone where The Growth Project app is installed. It goes straight to the card screen. Saving a card there charges the amount owed to it, and once that payment goes through, your access stays on.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/dunning-v2-client.hbs",
+  "line": 15,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to the TGP Fitness support team.{{/if}}</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to The Growth Project support team.{{/if}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/dunning-v2-coach.hbs",
+  "line": 6,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">{{#unless coach_account_hold}}Your client has the same details in the app. {{/unless}}Questions? Reply to this email and it goes to the TGP Fitness support team.</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">{{#unless coach_account_hold}}Your client has the same details in the app. {{/unless}}Questions? Reply to this email and it goes to The Growth Project support team.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-failed.hbs",
+  "line": 6,
+  "now": "    <p>Your most recent TGP Fitness payment of <strong>{{amount_display}}</strong> on <strong>{{attempted_at}}</strong> didn't go through.</p>",
+  "undo": "    <p>Your most recent Growth Project payment of <strong>{{amount_display}}</strong> on <strong>{{attempted_at}}</strong> didn't go through.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-failed.hbs",
+  "line": 16,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">Questions? Reply to this email and it goes to the TGP Fitness support team.</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">Questions? Reply to this email and it goes to The Growth Project support team.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-final-notice.hbs",
+  "line": 6,
+  "now": "    <p>We still haven't been able to collect <strong>{{amount_display}}</strong> for your TGP Fitness subscription. Your access is open as usual today &mdash; we just want to flag that if the charge doesn't go through, the subscription is scheduled to end on <strong>{{cancellation_date}}</strong>{{#if coach_name}}, which would pause your work with {{coach_name}}{{/if}}.</p>",
+  "undo": "    <p>We still haven't been able to collect <strong>{{amount_display}}</strong> for your Growth Project subscription. Your access is open as usual today &mdash; we just want to flag that if the charge doesn't go through, the subscription is scheduled to end on <strong>{{cancellation_date}}</strong>{{#if coach_name}}, which would pause your work with {{coach_name}}{{/if}}.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-final-notice.hbs",
+  "line": 12,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to the TGP Fitness support team.{{/if}}</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to The Growth Project support team.{{/if}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-recovered.hbs",
+  "line": 6,
+  "now": "    <p>Good news: we collected your <strong>{{amount_display}}</strong> payment for your TGP Fitness subscription. Your account is back in good standing and there's nothing else you need to do.</p>",
+  "undo": "    <p>Good news: we collected your <strong>{{amount_display}}</strong> payment for your Growth Project subscription. Your account is back in good standing and there's nothing else you need to do.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-reminder-soft.hbs",
+  "line": 6,
+  "now": "    <p>We weren't able to process your most recent payment of <strong>{{amount_display}}</strong> for your TGP Fitness subscription. This happens sometimes — a card expired, an issuer flagged the charge, or the bank just had a bad minute.</p>",
+  "undo": "    <p>We weren't able to process your most recent payment of <strong>{{amount_display}}</strong> for your Growth Project subscription. This happens sometimes — a card expired, an issuer flagged the charge, or the bank just had a bad minute.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-reminder-soft.hbs",
+  "line": 13,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to the TGP Fitness support team.{{/if}}</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to The Growth Project support team.{{/if}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-reminder-urgent.hbs",
+  "line": 6,
+  "now": "    <p>We've tried a few times to charge <strong>{{amount_display}}</strong> for your TGP Fitness subscription and the bank keeps declining. You're still in the program for now, but if we can't collect this payment soon your access will be paused.</p>",
+  "undo": "    <p>We've tried a few times to charge <strong>{{amount_display}}</strong> for your Growth Project subscription and the bank keeps declining. You're still in the program for now, but if we can't collect this payment soon your access will be paused.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-reminder-urgent.hbs",
+  "line": 15,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to the TGP Fitness support team.{{/if}}</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to The Growth Project support team.{{/if}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-reminder.hbs",
+  "line": 6,
+  "now": "    <p>This is a friendly reminder that your TGP Fitness subscription will renew on <strong>{{due_date}}</strong> for <strong>{{amount_display}}</strong>.</p>",
+  "undo": "    <p>This is a friendly reminder that your Growth Project subscription will renew on <strong>{{due_date}}</strong> for <strong>{{amount_display}}</strong>.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/payment-reminder.hbs",
+  "line": 12,
+  "now": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to the TGP Fitness support team.{{/if}}</p>",
+  "undo": "    <p style=\"font-size: 12px; color: #888;\">{{#if reply_to_coach}}Questions about this payment? Reply to this email and it goes to your coach.{{else}}Questions about this payment? Reply to this email and it goes to The Growth Project support team.{{/if}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/templates/trial-ending.hbs",
+  "line": 35,
+  "now": "      in the TGP Fitness app.</p>",
+  "undo": "      in The Growth Project app.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-client-weekly.hbs",
+  "line": 6,
+  "now": "  <title>Your weekly summary — TGP Fitness</title>",
+  "undo": "  <title>Your weekly summary — The Growth Project</title>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-client-weekly.hbs",
+  "line": 27,
+  "now": "      <p class=\"header-title\">TGP Fitness</p>",
+  "undo": "      <p class=\"header-title\">The Growth Project</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-client-weekly.hbs",
+  "line": 79,
+  "now": "      <p>TGP Fitness &mdash; {{currentYear}}</p>",
+  "undo": "      <p>The Growth Project &mdash; {{currentYear}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-client.hbs",
+  "line": 6,
+  "now": "  <title>Your daily summary — TGP Fitness</title>",
+  "undo": "  <title>Your daily summary — The Growth Project</title>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-client.hbs",
+  "line": 89,
+  "now": "      <p class=\"header-title\">TGP Fitness</p>",
+  "undo": "      <p class=\"header-title\">The Growth Project</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-client.hbs",
+  "line": 131,
+  "now": "      <p>TGP Fitness &mdash; {{currentYear}}</p>",
+  "undo": "      <p>The Growth Project &mdash; {{currentYear}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-coach-weekly.hbs",
+  "line": 6,
+  "now": "  <title>Coach weekly summary — TGP Fitness</title>",
+  "undo": "  <title>Coach weekly summary — The Growth Project</title>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-coach-weekly.hbs",
+  "line": 30,
+  "now": "      <p class=\"header-title\">TGP Fitness</p>",
+  "undo": "      <p class=\"header-title\">The Growth Project</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-coach-weekly.hbs",
+  "line": 85,
+  "now": "      <p>TGP Fitness &mdash; {{currentYear}}</p>",
+  "undo": "      <p>The Growth Project &mdash; {{currentYear}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-coach.hbs",
+  "line": 6,
+  "now": "  <title>Coach daily summary — TGP Fitness</title>",
+  "undo": "  <title>Coach daily summary — The Growth Project</title>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-coach.hbs",
+  "line": 96,
+  "now": "      <p class=\"header-title\">TGP Fitness</p>",
+  "undo": "      <p class=\"header-title\">The Growth Project</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/notifications/templates/digest-coach.hbs",
+  "line": 152,
+  "now": "      <p>TGP Fitness &mdash; {{currentYear}}</p>",
+  "undo": "      <p>The Growth Project &mdash; {{currentYear}}</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 125,
+  "now": "      'A guide to coaching in the TGP Fitness mobile app. ' +",
+  "undo": "      'A guide to coaching in The Growth Project mobile app. ' +",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 173,
+  "now": "      'Set up coaching in the TGP Fitness mobile app. Ordinary coach tools do not require a coach subscription. ' +",
+  "undo": "      'Set up coaching in The Growth Project mobile app. Ordinary coach tools do not require a coach subscription. ' +",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 253,
+  "now": "          'Explain that the client needs the TGP Fitness mobile app and should use the invite to join the correct coach.',",
+  "undo": "          'Explain that the client needs The Growth Project mobile app and should use the invite to join the correct coach.',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 302,
+  "now": "      'Coach tools are in the TGP Fitness mobile app. Sign in with a coach account, ' +",
+  "undo": "      'Coach tools are in The Growth Project mobile app. Sign in with a coach account, ' +",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 463,
+  "now": "              'Coach tools are available in the TGP Fitness mobile app. Sign in with a coach account to manage clients, messages, training programs, coaching packages and availability.',",
+  "undo": "              'Coach tools are available in The Growth Project mobile app. Sign in with a coach account to manage clients, messages, training programs, coaching packages and availability.',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/roman/voice/voice-policy.constants.ts",
+  "line": 215,
+  "now": "    'Welcome to TGP Fitness. Your account is ready and your coach has been notified.',",
+  "undo": "    'Welcome to The Growth Project. Your account is ready and your coach has been notified.',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/buyer-check.ts",
+  "line": 38,
+  "now": "  'This email already has a TGP Fitness account. Enter the code we emailed you to keep going.';",
+  "undo": "  'This email already has a TGP account. Enter the code we emailed you to keep going.';",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/checkout-receipt.service.ts",
+  "line": 199,
+  "now": "          Author: 'TGP Fitness',",
+  "undo": "          Author: 'Growth Project',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/checkout-receipt.service.ts",
+  "line": 211,
+  "now": "      doc.text('TGP Fitness');",
+  "undo": "      doc.text('Growth Project');",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/guest-checkout.service.ts",
+  "line": 2951,
+  "now": "          )}</strong> to your existing TGP Fitness account — sign in with your usual credentials.</p>`;",
+  "undo": "          )}</strong> to your existing Growth Project account — sign in with your usual credentials.</p>`;",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/guest-checkout.service.ts",
+  "line": 2968,
+  "now": "          : `${coachName} is ready for you on TGP Fitness`,",
+  "undo": "          : `${coachName} is ready for you on Growth Project`,",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/pay-page.html.ts",
+  "line": 15,
+  "now": "  kicker: (coach: string) => `${coach} on TGP Fitness`,",
+  "undo": "  kicker: (coach: string) => `${coach} on The Growth Project`,",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/pay-page.html.ts",
+  "line": 32,
+  "now": "    'Card details go straight to Stripe, the payment provider. TGP Fitness never sees your full card number.',",
+  "undo": "    'Card details go straight to Stripe, the payment provider. The Growth Project never sees your full card number.',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/pay-page.html.ts",
+  "line": 261,
+  "now": "    'TGP Fitness',",
+  "undo": "    'The Growth Project',",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/pay-page.html.ts",
+  "line": 263,
+  "now": "    `<header class=\"band\"><div class=\"wrap\"><p class=\"kicker\">TGP Fitness</p></div></header>",
+  "undo": "    `<header class=\"band\"><div class=\"wrap\"><p class=\"kicker\">The Growth Project</p></div></header>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/storefront/thank-you.html.ts",
+  "line": 51,
+  "now": "  <p class=\"alt\">Open the TGP Fitness app to start your deliverables.</p>",
+  "undo": "  <p class=\"alt\">Open the Growth Project app to start your deliverables.</p>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ]
+ },
+ {
+  "file": "src/email/email-sender.ts",
+  "line": 0,
+  "now": "export const DEV_EMAIL_FROM_ADDRESS = `${EMAIL_SENDER_NAME} <",
+  "undo": "export const DEV_EMAIL_FROM_ADDRESS = `The Growth Project <",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "the sender in development"
+ },
+ {
+  "file": "src/email/email-sender.ts",
+  "line": 0,
+  "now": "return `${EMAIL_SENDER_NAME} <${parsed.address}>`;",
+  "undo": "return parsed.value;",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "the name of the setting is used again"
+ },
+ {
+  "file": "src/email/email-sender.ts",
+  "line": 0,
+  "now": "return { value, address,",
+  "undo": "return { value: `TGP Fitness <${address}>`, address,",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "the rule of the owner address changed too"
+ },
+ {
+  "file": "src/notifications/digest.service.ts",
+  "line": 0,
+  "now": "from: { email: parseEmailSender(from)?.address, name: EMAIL_SENDER_NAME },",
+  "undo": "from: { email: from },",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "SendGrid gets name and address in one"
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 0,
+  "now": "PLAY_DEVELOPER_NAME = 'The Growth Project'",
+  "undo": "PLAY_DEVELOPER_NAME = 'TGP Fitness'",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "the maker on the deletion page is renamed"
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 0,
+  "now": "href=\"/help\">The Growth Project</a>",
+  "undo": "href=\"/help\">TGP Fitness</a>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "the word mark is renamed"
+ },
+ {
+  "file": "src/public-pages/help-pages.html.ts",
+  "line": 0,
+  "now": "<span>The Growth Project</span>",
+  "undo": "<span>TGP Fitness</span>",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "the foot line is renamed"
+ },
+ {
+  "file": "src/storefront/pay-page.html.ts",
+  "line": 0,
+  "now": "${esc(PAY_PAGE_COPY.kicker(coach))}",
+  "undo": "${PAY_PAGE_COPY.kicker(coach)}",
+  "spec": [
+   "test/app-name-in-emails.spec.ts"
+  ],
+  "why": "the coach name is not escaped"
+ },
+ {
+  "file": "src/public-pages/public-pages.html.ts",
+  "line": 0,
+  "now": "const title = `TGP Fitness — ${named}`;",
+  "undo": "const title = `The Growth Project — ${named}`;",
+  "spec": [
+   "test/name-pages-be.spec.ts"
+  ],
+  "why": "the title of the unsubscribe page"
+ },
+ {
+  "file": "src/notifications/digest-unsubscribe.controller.ts",
+  "line": 0,
+  "now": "renderDigestUnsubscribePage(state, action, kind)",
+  "undo": "renderDigestUnsubscribePage(state, action)",
+  "spec": [
+   "test/name-pages-be.spec.ts"
+  ],
+  "why": "every kind gets the page of the digest"
+ },
+ {
+  "file": "src/public-pages/public-pages.html.ts",
+  "line": 0,
+  "now": "emails: 'check-in reminder emails'",
+  "undo": "emails: 'check-in reminder emails of The Growth Project'",
+  "spec": [
+   "test/name-pages-be.spec.ts"
+  ],
+  "why": "the page of one kind only"
+ },
+ {
+  "file": "src/public-pages/public-pages.html.ts",
+  "line": 0,
+  "now": "emails: 'practice reminder emails'",
+  "undo": "emails: 'practice reminder emails of The Growth Project'",
+  "spec": [
+   "test/name-pages-be.spec.ts"
+  ],
+  "why": "the page of one kind only"
+ },
+ {
+  "file": "src/public-pages/public-pages.html.ts",
+  "line": 0,
+  "now": "emails: 'setup reminder emails'",
+  "undo": "emails: 'setup reminder emails of The Growth Project'",
+  "spec": [
+   "test/name-pages-be.spec.ts"
+  ],
+  "why": "the page of one kind only"
+ },
+ {
+  "file": "src/public-pages/public-pages.html.ts",
+  "line": 0,
+  "now": "emails: 'emails after a quiet week'",
+  "undo": "emails: 'emails after a quiet week of The Growth Project'",
+  "spec": [
+   "test/name-pages-be.spec.ts"
+  ],
+  "why": "the page of one kind only"
+ },
+ {
+  "file": "src/public-pages/public-pages.html.ts",
+  "line": 0,
+  "now": "emails: 'summary emails'",
+  "undo": "emails: 'summary emails of The Growth Project'",
+  "spec": [
+   "test/name-pages-be.spec.ts"
+  ],
+  "why": "the page of one kind only"
+ },
+ {
+  "file": "src/coach/command-center/command-center.service.ts",
+  "line": 0,
+  "now": "where: checkInsToday(shared.habits, tz, at),",
+  "undo": "where: { user_id: { in: shared.habits }, logged_at: { gte: new Date(now - ONE_DAY_MS) } },",
+  "spec": [
+   "test/active-today-be.spec.ts",
+   "test/coach-home-day.spec.ts"
+  ],
+  "why": "active today: the last 24 hours again"
+ },
+ {
+  "file": "src/coach/command-center/command-center.service.ts",
+  "line": 0,
+  "now": "where: checkInsToday(shared.habits, tz, at),",
+  "undo": "where: checkInsToday(shared.habits, 'UTC', at),",
+  "spec": [
+   "test/active-today-be.spec.ts",
+   "test/coach-home-day.spec.ts"
+  ],
+  "why": "active today: the midnight of the server"
+ },
+ {
+  "file": "src/coach/command-center/command-center.service.ts",
+  "line": 0,
+  "now": "(z) => z ?? 'America/Los_Angeles',",
+  "undo": "(z) => z ?? 'UTC',",
+  "spec": [
+   "test/active-today-be.spec.ts",
+   "test/coach-home-day.spec.ts"
+  ],
+  "why": "active today: no zone on file"
+ },
+ {
+  "file": "src/coach/command-center/command-center.service.ts",
+  "line": 0,
+  "now": "active_today: activeTodayGroups.length,",
+  "undo": "active_today: activeTodayGroups.reduce((n, g) => n + g._count._all, 0),",
+  "spec": [
+   "test/active-today-be.spec.ts",
+   "test/coach-home-day.spec.ts"
+  ],
+  "why": "active today: check-ins instead of clients"
+ },
+ {
+  "file": "src/coach/command-center/coach-home-day.ts",
+  "line": 0,
+  "now": "logged_at: { gte: todayFrom, lte: now },",
+  "undo": "logged_at: { gte: asDate(today), lte: now },",
+  "spec": [
+   "test/active-today-be.spec.ts",
+   "test/coach-home-day.spec.ts"
+  ],
+  "why": "the day starts at midnight UTC"
+ },
+ {
+  "file": "src/coach/command-center/coach-home-day.ts",
+  "line": 0,
+  "now": "logged_at: { gte: todayFrom, lte: now },",
+  "undo": "logged_at: { gte: new Date(clientWeek(now, timeZone).to.getTime() - 86_400_000), lte: now },",
+  "spec": [
+   "test/active-today-be.spec.ts",
+   "test/coach-home-day.spec.ts"
+  ],
+  "why": "every day has 24 hours"
+ },
+ {
+  "file": "src/coach/command-center/coach-home-day.ts",
+  "line": 0,
+  "now": "where: checkInsToday(ids, timeZone, now),",
+  "undo": "where: { user_id: { in: ids }, logged_at: { gte: new Date(now.getTime() - 86_400_000) } },",
+  "spec": [
+   "test/active-today-be.spec.ts",
+   "test/coach-home-day.spec.ts"
+  ],
+  "why": "the ring counts 24 hours, the tile the day"
+ }
+]
