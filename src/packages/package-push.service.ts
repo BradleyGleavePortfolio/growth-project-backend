@@ -95,10 +95,26 @@ function isShipped(status: string): boolean {
   return (SHIPPED_STATUSES as readonly string[]).includes(status);
 }
 
+/**
+ * COACH-COUNT-BE: a one-time purchase whose access is over (planEndedAt). It keeps
+ * `entitlement_active`, but nothing is delivered on it again. A renewing plan is never "ended" here:
+ * between two periods or behind a payment lock its pieces wait and still come.
+ */
+function hasEnded(
+  p: { billing_type: string; access_expires_at: Date | null },
+  at: Date = new Date(),
+): boolean {
+  return p.billing_type === 'one_time' && p.access_expires_at != null && p.access_expires_at <= at;
+}
+
 // createMany chunk size for the single atomic tx (decision #7). 500 keeps
 // each statement well under Postgres parameter limits while bounding the
 // number of round-trips for a large `all` audience.
 const CHUNK_SIZE = 500;
+
+/** pg_advisory_xact_lock namespace, one press at a time per program: ASCII 'push'. */
+const LOCK_NS_PROGRAM_PUSH = 0x70757368;
+const DAY_MS = 24 * 3600 * 1000;
 
 // R2 (P2) — maximum audience size for the SYNCHRONOUS push endpoint. The push
 // seeds + re-reads + materialises every drop inside ONE interactive
@@ -125,14 +141,18 @@ export interface PushOptions {
   notify: boolean;
 }
 
+// COACH-COUNT-BE: `already_on_program` counts the clients of the audience who are on this program
+// already, with days still open. They are left out; for any other content it is 0.
 export interface PushResult {
   scheduled: number;
   skipped: number;
+  already_on_program: number;
 }
 
 export interface PushPreviewResult {
   count: number;
   already_delivered: number;
+  already_on_program: number;
 }
 
 @Injectable()
@@ -161,37 +181,116 @@ export class PackagePushService {
   ): Promise<PushPreviewResult> {
     // (1) IDOR + content existence.
     await this.packages.requireOwnedPackage(coachUserId, packageId);
-    await this.requireContent(packageId, contentId);
+    const content = await this.requireContent(packageId, contentId);
 
     // (3) Resolve audience → purchases.
     const purchases = await this.resolveAudience(packageId, opts.audience, opts.cohortPurchaseIds);
-    const purchaseIds = purchases.map((p) => p.id);
 
-    // Existing drops for the (purchase, content) pair across all push_seq.
-    const existing = purchaseIds.length
-      ? await this.prisma.scheduledDrop.findMany({
-          where: { client_purchase_id: { in: purchaseIds }, content_id: contentId },
-          select: { client_purchase_id: true, status: true, push_seq: true },
-        })
-      : [];
+    const plan = await this.planPush(this.prisma, purchases, content, opts.mode, new Date());
+    return {
+      count: plan.seqByPurchase.size,
+      already_delivered: plan.alreadyDelivered,
+      already_on_program: plan.alreadyOnProgram,
+    };
+  }
 
+  /**
+   * Who gets this delivery, and at which push_seq: one rule for the count the coach reads and for
+   * the delivery itself.
+   *  - push_existing backfills the FIRST delivery only: a buyer who already has ANY drop for this
+   *    pair is left out (G4: pending originals too, you don't backfill someone already scheduled).
+   *  - resend: only buyers whose LATEST drop for the pair is shipped (G4), one seq further.
+   *  - COACH-COUNT-BE: a program goes to a client once, and not to a client who is on it already.
+   *    With several purchases it goes on one that runs on that day, before one that waits (a payment
+   *    lock, the next period) and before one that has ended.
+   */
+  private async planPush(
+    db: Prisma.TransactionClient,
+    purchases: Awaited<ReturnType<PackagePushService['resolveAudience']>>,
+    content: { id: string; asset_type: string; asset_id: string },
+    mode: PushMode,
+    start: Date,
+  ) {
+    const existing = await db.scheduledDrop.findMany({
+      where: { client_purchase_id: { in: purchases.map((p) => p.id) }, content_id: content.id },
+      select: { client_purchase_id: true, status: true, push_seq: true },
+    });
     const byPurchase = this.groupDrops(existing);
-    let alreadyDelivered = 0;
-    let count = 0;
-    for (const id of purchaseIds) {
-      const drops = byPurchase.get(id) ?? [];
-      const shippedHere = drops.some((d) => isShipped(d.status));
-      if (shippedHere) alreadyDelivered += 1;
-      if (opts.mode === 'resend') {
-        // resend targets only buyers whose latest drop is shipped.
-        if (this.latestIsShipped(drops)) count += 1;
-      } else {
-        // push_existing targets buyers with NO existing drop for the pair.
-        if (drops.length === 0) count += 1;
-      }
-    }
+    const isProgram = content.asset_type === 'workout_program';
+    const clientIds = [...new Set(purchases.map((p) => p.client_user_id))];
+    const given = isProgram
+      ? await this.clientsOnProgram(db, content.asset_id, clientIds, start)
+      : new Set<string>();
+    const alreadyOnProgram = given.size;
 
-    return { count, already_delivered: alreadyDelivered };
+    const rank = (p: (typeof purchases)[number]) =>
+      hasEnded(p, start) ? 2 : isLiveAccess(p, start) ? 0 : 1;
+    const seqByPurchase = new Map<string, number>();
+    for (const { id, client_user_id } of [...purchases].sort((a, b) => rank(a) - rank(b))) {
+      const drops = byPurchase.get(id) ?? [];
+      const gets = mode === 'resend' ? this.latestIsShipped(drops) : drops.length === 0;
+      if (!gets || given.has(client_user_id)) continue;
+      if (isProgram) given.add(client_user_id);
+      seqByPurchase.set(
+        id,
+        drops.reduce((m, d) => Math.max(m, d.push_seq + 1), 0),
+      );
+    }
+    const alreadyDelivered = purchases.filter((p) =>
+      byPurchase.get(p.id)?.some((d) => isShipped(d.status)),
+    ).length;
+    return { seqByPurchase, alreadyDelivered, alreadyOnProgram };
+  }
+
+  /**
+   * The clients who have this program already when a copy would begin at `start`: by hand or from
+   * any package, with a day still open, or on its way to them before that copy is over (what waits
+   * on an ended purchase never comes). A program that has ended, was finished or was taken off the
+   * client may be given again.
+   */
+  private async clientsOnProgram(
+    db: Prisma.TransactionClient,
+    programId: string,
+    clientIds: string[],
+    start: Date,
+  ): Promise<Set<string>> {
+    const program = await db.workoutProgram.findUnique({
+      where: { id: programId },
+      select: { weeks: true },
+    });
+    // On its way first, then there: a copy that lands between the two reads is in the second.
+    const coming = await db.scheduledDrop.findMany({
+      where: {
+        asset_type: 'workout_program',
+        asset_id: programId,
+        status: { in: ['pending', 'dispatching'] },
+        fire_at: { lte: new Date(start.getTime() + (program?.weeks ?? 0) * 7 * DAY_MS) },
+        client_purchase: { client_user_id: { in: clientIds }, entitlement_active: true },
+      },
+      select: {
+        client_purchase: {
+          select: { client_user_id: true, billing_type: true, access_expires_at: true },
+        },
+      },
+    });
+    const open = await db.clientWorkoutAssignment.findMany({
+      where: {
+        client_id: { in: clientIds },
+        completed_at: null,
+        skipped_at: null,
+        // The client's own day is not known here: yesterday may still be today for them.
+        scheduled_for: { gte: new Date(Date.now() - DAY_MS) },
+        workout_plan: { program: { cloned_from_id: programId, archived_at: null } },
+      },
+      distinct: ['client_id'],
+      select: { client_id: true },
+    });
+    return new Set([
+      ...coming
+        .filter((d) => !hasEnded(d.client_purchase))
+        .map((d) => d.client_purchase.client_user_id),
+      ...open.map((a) => a.client_id),
+    ]);
   }
 
   /**
@@ -263,7 +362,7 @@ export class PackagePushService {
     // (3) Resolve audience → ClientPurchase rows.
     const purchases = await this.resolveAudience(packageId, opts.audience, opts.cohortPurchaseIds);
     if (purchases.length === 0) {
-      return { scheduled: 0, skipped: 0 };
+      return { scheduled: 0, skipped: 0, already_on_program: 0 };
     }
     // (R2 P2) Bound the synchronous audience so the single interactive tx
     // below cannot exceed statement-timeout headroom. Above the cap the push
@@ -274,58 +373,32 @@ export class PackagePushService {
         message: `This push resolves ${purchases.length} buyers, above the synchronous limit of ${MAX_PUSH_AUDIENCE}. Narrow the audience (e.g. a cohort) or use an operator/async path for very large pushes.`,
       });
     }
-    const purchaseIds = purchases.map((p) => p.id);
-
-    // Existing drops for the pair → decide per-buyer target push_seq (#8) and
-    // skip set (G4). Read once, group in memory.
-    const existing = await this.prisma.scheduledDrop.findMany({
-      where: { client_purchase_id: { in: purchaseIds }, content_id: contentId },
-      select: { client_purchase_id: true, status: true, push_seq: true },
-    });
-    const byPurchase = this.groupDrops(existing);
-
-    // (4)/(5) Build seed rows. fire_at is the coach date DIRECTLY (#2). The
-    // cadence_kind / cadence_payload are SNAPSHOTTED from the current content
-    // row for buyer-side display + consumer routing, but they do NOT change
-    // the scheduling date. push_seq is deterministic per (purchase, content).
-    const cadencePayload = content.cadence_payload as Prisma.InputJsonValue;
-    let skipped = 0;
-    const seedRows: Prisma.ScheduledDropCreateManyInput[] = [];
-
-    for (const purchase of purchases) {
-      const drops = byPurchase.get(purchase.id) ?? [];
-      if (opts.mode === 'push_existing') {
-        // Backfill the FIRST delivery only — skip a buyer who already has ANY
-        // drop for this pair (G4: includes pending originals, not just
-        // shipped ones — you don't backfill someone already scheduled).
-        if (drops.length > 0) {
-          skipped += 1;
-          continue;
-        }
-        seedRows.push(this.buildSeedRow(purchase.id, content, cadencePayload, opts, 0));
-      } else {
-        // resend: only buyers whose LATEST drop for the pair is shipped
-        // (G4). A buyer whose original is still pending is skipped — there's
-        // nothing shipped to "re-send".
-        if (!this.latestIsShipped(drops)) {
-          skipped += 1;
-          continue;
-        }
-        const maxSeq = drops.reduce((m, d) => Math.max(m, d.push_seq), 0);
-        seedRows.push(this.buildSeedRow(purchase.id, content, cadencePayload, opts, maxSeq + 1));
-      }
-    }
-
-    if (seedRows.length === 0) {
-      return { scheduled: 0, skipped };
-    }
-
     // (6) ONE atomic $transaction, CHUNKED createMany (decision #7). NO
     // Stripe anywhere in here. skipDuplicates makes a replay a true no-op:
     // the deterministic push_seq lands on the same row the prior run wrote,
     // so createMany inserts 0 and `scheduled` reflects only fresh inserts.
     const purchaseById = new Map(purchases.map((p) => [p.id, p]));
+    const cadencePayload = content.cadence_payload as Prisma.InputJsonValue;
+    let alreadyOnProgram = 0;
     const seededDropIds = await this.prisma.$transaction(async (tx) => {
+      // COACH-COUNT-BE: two presses of one program, also from two packages, go one after the
+      // other, so the second one reads what the first one gave.
+      if (content.asset_type === 'workout_program') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_PUSH}::int4, hashtext(${content.asset_id}))`;
+      }
+      // (4)/(5) Build seed rows. fire_at is the coach date DIRECTLY (#2). The
+      // cadence_kind / cadence_payload are SNAPSHOTTED from the current content
+      // row for buyer-side display + consumer routing, but they do NOT change
+      // the scheduling date. push_seq is deterministic per (purchase, content).
+      const start = opts.fireAt > now ? opts.fireAt : now;
+      const plan = await this.planPush(tx, purchases, content, opts.mode, start);
+      alreadyOnProgram = plan.alreadyOnProgram;
+      const targetSeqByPurchase = plan.seqByPurchase;
+      if (targetSeqByPurchase.size === 0) return [];
+      const seedRows = [...targetSeqByPurchase].map(([id, seq]) =>
+        this.buildSeedRow(id, content, cadencePayload, opts, seq),
+      );
+
       let total = 0;
       for (let i = 0; i < seedRows.length; i += CHUNK_SIZE) {
         const chunk = seedRows.slice(i, i + CHUNK_SIZE);
@@ -340,10 +413,6 @@ export class PackagePushService {
       // the true scheduled count (the rows that actually exist at our target
       // push_seq) and (b) materialise the due-now subset inline. We match on
       // the (purchase, content, push_seq) tuples we built.
-      const targetSeqByPurchase = new Map<string, number>();
-      for (const row of seedRows) {
-        targetSeqByPurchase.set(row.client_purchase_id, row.push_seq ?? 0);
-      }
       const persisted = await tx.scheduledDrop.findMany({
         where: {
           client_purchase_id: { in: Array.from(targetSeqByPurchase.keys()) },
@@ -399,6 +468,7 @@ export class PackagePushService {
           scheduledDropId: drop.id,
           clientPurchaseId: isResend ? null : purchase.id,
           contentId: isResend ? null : drop.content_id,
+          pieceId: drop.content_id,
           tx: tx as Prisma.TransactionClient,
         };
         // S-MWB Programs (B-640-4): a push of a whole program to up to
@@ -440,14 +510,19 @@ export class PackagePushService {
     // alert for the due-now drops we just materialised inline (fire-and-
     // forget; a push failure must never reach back into the seed tx);
     // forward-dated drops notify automatically when the cron fires them.
-    if (opts.notify) {
+    // PACKAGE-WORDS-BE: a message rings by the chat, and only by it.
+    if (opts.notify && content.asset_type !== 'auto_message') {
       await this.dispatchInlineAlerts(seededDropIds, purchaseById, contentId, now);
     }
 
     // (9) Idempotent return: `scheduled` = rows that exist at our target seq.
     // The request-level claim (claimAndRun) caches THIS result, so a replay
     // never reaches here again.
-    return { scheduled: seededDropIds.length, skipped };
+    return {
+      scheduled: seededDropIds.length,
+      skipped: purchases.length - seededDropIds.length,
+      already_on_program: alreadyOnProgram,
+    };
   }
 
   // ── internal ─────────────────────────────────────────────────────────
@@ -582,10 +657,11 @@ export class PackagePushService {
     }
     // FR-1190 (LS-1190 B2): the purchase's own cycle rides along, so the inline step can hold a
     // plan that is not live (a resync can restore entitlement_active on a locked plan).
-    return this.prisma.clientPurchase.findMany({
+    const purchases = await this.prisma.clientPurchase.findMany({
       where,
       include: { dunning: { select: { status: true, locked_out_at: true } } },
     });
+    return audience === 'active' ? purchases.filter((p) => !hasEnded(p)) : purchases;
   }
 
   private buildSeedRow(

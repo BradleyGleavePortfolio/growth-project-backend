@@ -15,6 +15,7 @@ import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import { JwtAuthGuard } from '../../src/auth/auth.guard';
 import {
+  buildBriefPrompt,
   buildFallbackNarrative,
   CoachBriefService,
 } from '../../src/coach/brief/coach-brief.service';
@@ -226,6 +227,7 @@ const linesOf = (chat: string): Line[] =>
       ['the welcome is no answer', 'client@0r welcome@2', '1 0 0'],
       ["a package's message is no answer", 'client@0r package@2', '1 0 0'],
       ['a broadcast is no answer', 'client@0r broadcast@2', '1 0 0'],
+      ['client, broadcast, head coach: nobody waits', 'client@0r broadcast@2 head@4', ''],
       ['a deleted answer is no answer', 'client@0r head@2x', '1 0 0'],
       ['an edit is no new answer', 'client@0r head@2e client@4r', '1 4 4'],
       ['the client writes again after an answer', 'client@0r head@2 client@4 client@5', '2 4 5'],
@@ -691,7 +693,7 @@ const linesOf = (chat: string): Line[] =>
     expect((await brief(coach, ids)).unreadThreads[0].message_preview).toBe('client@41');
   });
 
-  it("a team member's brief says what their own list says; an archived client is only on the list", async () => {
+  it("a team member's brief says what their own list says; an archived client is on neither until they are back", async () => {
     const [mine, notMine, archived] = [
       await client(H, true),
       await client(),
@@ -712,9 +714,15 @@ const linesOf = (chat: string): Line[] =>
     expect([mine, notMine, archived].map((who) => listed.includes(who))).toEqual([
       true,
       false,
-      true,
+      false,
     ]);
-    expect([...inBrief, archived].sort()).toEqual(listed.sort());
+    expect(inBrief.sort()).toEqual(listed.sort());
     expect(context.unread_messages).toBe(inBrief.length);
+    // What Roman reads to write the brief: people who wait, not messages that are unread.
+    const told = buildBriefPrompt(context);
+    expect(told).toContain(`Clients waiting for a reply: ${inBrief.length}`);
+    expect(told).not.toMatch(/unread/i);
+    await db.user.update({ where: { id: archived }, data: { archived_at: null } });
+    expect((await list(S))[archived]?.count).toBe(1);
   });
 });

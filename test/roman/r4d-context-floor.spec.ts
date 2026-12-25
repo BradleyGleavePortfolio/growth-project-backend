@@ -15,7 +15,10 @@ const caller = { id: P1, role: 'student' };
 
 function setup() {
   const db = makePersonaDb();
-  return { db, svc: new RomanClientContextService(db.prisma, new FakeSafetyIntakeSource(), grantAllEgress()) };
+  return {
+    db,
+    svc: new RomanClientContextService(db.prisma, new FakeSafetyIntakeSource(), grantAllEgress()),
+  };
 }
 
 describe('R4d: the context Roman reads uses the floor-lifted target', () => {
@@ -23,15 +26,12 @@ describe('R4d: the context Roman reads uses the floor-lifted target', () => {
     const { db, svc } = setup();
     // P1 is female (floor 1,200) and has logged 780 kcal, 62 g protein,
     // 70 g carbs and 26 g fat today.
-    Object.assign(
-      db.raw.macroTargets.find((r) => r.id === 'mt-maya-1')!,
-      {
-        calories_kcal: 1000,
-        protein_g: 70,
-        carbs_g: 110,
-        fats_g: 31,
-      },
-    );
+    Object.assign(db.raw.macroTargets.find((r) => r.id === 'mt-maya-1')!, {
+      calories_kcal: 1000,
+      protein_g: 70,
+      carbs_g: 110,
+      fats_g: 31,
+    });
     const { context } = await svc.build(caller, NOW);
     expect(context.targets).toMatchObject({
       calories: 1200,
@@ -61,8 +61,9 @@ describe('R4d: the context Roman reads uses the floor-lifted target', () => {
       fat_g: 45,
     });
     expect(context.today.remaining_kcal).toBe(670);
+    // HELD-NUMBER-BE: pinned anew, the method names the holds and says whether this number is held.
     expect(renderClientContext(context).hash).toBe(
-      'd9bf9e715ea24bd6fec390583ee67f2bf7f286e6aff56784411cc6d3ab695152',
+      '82efba735473a489f4af08519cdc52da74192c972f4fa281d3dc33c51ecfac32',
     );
   });
 });

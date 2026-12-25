@@ -48,7 +48,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
+import { coachSetTarget } from '../../copilot/copilot.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import {
+  computeMacros,
+  NO_DEFICIT_UNDER_AGE,
+  resolveMacroInputs,
+} from '../../macros/macro-calculator';
+import { dayMore, plannedDay, plannedWithin } from '../../workout/planned-day';
 import { rowOf } from '../../workout/same-exercise';
 import { renderClientContext } from './roman-client-context.renderer';
 import {
@@ -78,6 +85,7 @@ import {
 import { onRomanContextInvalidate } from './roman-context-invalidation';
 import { resolveRomanCoachScope } from './roman-coach-scope';
 import { notInBlockWith } from '../../messaging/block-pair';
+import { sorenessForModel } from '../../check-ins/soreness';
 import { unitOf, type PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
 
 export const ROMAN_CONTEXT_MEMO_TTL_MS = 15_000;
@@ -99,6 +107,8 @@ export const ROMAN_CTX_LIMITS = {
   plan_upcoming: 30,
   /** B-665-4: the last 14 local days plus today, newest first (read cap+1). */
   plan_history: 40,
+  /** ROMAN-WHICH-DAY-BE: rows of the two added days (dayMore) a plan read may hold beside its cap+1. */
+  plan_added_days: 20,
   consultation_answers: 30,
   screen_answers: 12,
   bookings: 3,
@@ -131,8 +141,11 @@ export const ROMAN_CALORIE_FLOOR_KCAL = {
 export const ROMAN_MACRO_METHOD_SUMMARY =
   'BMR (Mifflin-St Jeor) → TDEE via activity level → goal adjustment → calorie floor ' +
   '(1,200 kcal women / 1,500 kcal men or unspecified) → protein ≈ 1 g per lb of target weight, ' +
-  'capped at 35% of calories → fat → carbs as the remainder. The coach may override any of it; ' +
-  'when targets.source is coach_set, the coach numbers are authoritative.';
+  'capped at 35% of calories → fat → carbs as the remainder. A yes in the health questions takes ' +
+  `the goal adjustment away, and under ${NO_DEFICIT_UNDER_AGE} there is no cut: the number is then held ` +
+  'at maintenance (TDEE, or the floor when that is higher). macro_method.held says whether the number ' +
+  'that counts today is such a one. The coach may override any of it, but not below the floor or, for ' +
+  'such a client, below maintenance; when targets.source is coach_set, the coach numbers are authoritative.';
 
 // ─── local time helpers ──────────────────────────────────────────────────────
 
@@ -514,6 +527,14 @@ export class RomanClientContextService {
     const plus14 = addDays(today, 14);
     // B-665-3: assignment times are instants; window bounds are local midnights.
     const tz = clock.timezone;
+    // ROMAN-WHICH-DAY-BE: a workout stands on its planned day; both reads take a day more on both sides (dayMore).
+    const localDay = localDateOf(tz);
+    const dayOf = (at: Date) => plannedDay(at, localDay);
+    const {
+      plan_history: maxPast,
+      plan_upcoming: maxComing,
+      plan_added_days: added,
+    } = ROMAN_CTX_LIMITS;
     const truncated: string[] = [];
 
     const [
@@ -566,13 +587,10 @@ export class RomanClientContextService {
           this.prisma.clientWorkoutAssignment.findMany({
             where: {
               client_id: userId,
-              scheduled_for: {
-                gte: localDayStart(d14, tz),
-                lt: localDayStart(addDays(today, 1), tz),
-              },
+              scheduled_for: dayMore(localDayStart(d14, tz), localDayStart(addDays(today, 1), tz)),
             },
-            orderBy: { scheduled_for: 'desc' },
-            take: ROMAN_CTX_LIMITS.plan_history + 1,
+            orderBy: [{ scheduled_for: 'desc' }, { id: 'desc' }],
+            take: maxPast + 1 + added,
             select: {
               scheduled_for: true,
               completed_at: true,
@@ -589,13 +607,13 @@ export class RomanClientContextService {
           this.prisma.clientWorkoutAssignment.findMany({
             where: {
               client_id: userId,
-              scheduled_for: {
-                gte: localDayStart(today, tz),
-                lt: localDayStart(addDays(plus14, 1), tz),
-              },
+              scheduled_for: dayMore(
+                localDayStart(today, tz),
+                localDayStart(addDays(plus14, 1), tz),
+              ),
             },
-            orderBy: { scheduled_for: 'asc' },
-            take: ROMAN_CTX_LIMITS.plan_upcoming + 1,
+            orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
+            take: maxComing + 1 + added,
             select: {
               scheduled_for: true,
               completed_at: true,
@@ -785,14 +803,15 @@ export class RomanClientContextService {
         : [],
     ]);
 
-    // B-665-4: cap+1 rows means the window is incomplete; say so, never guess.
-    const history = historyRows.slice(0, ROMAN_CTX_LIMITS.plan_history);
-    const historyComplete = historyRows.length <= ROMAN_CTX_LIMITS.plan_history;
+    // B-665-4: a window over its cap, or a read that was cut, is incomplete; say so, never guess.
+    const past = plannedWithin([...historyRows].reverse(), localDay, d14, today).reverse();
+    const history = past.slice(0, maxPast);
+    const historyComplete = past.length <= maxPast && historyRows.length <= maxPast + added;
     if (!historyComplete) truncated.push('plan.history');
-    const upcoming = upcomingRows.slice(0, ROMAN_CTX_LIMITS.plan_upcoming);
-    const upcomingComplete = upcomingRows.length <= ROMAN_CTX_LIMITS.plan_upcoming;
+    const coming = plannedWithin(upcomingRows, localDay, today, plus14);
+    const upcoming = coming.slice(0, maxComing);
+    const upcomingComplete = coming.length <= maxComing && upcomingRows.length <= maxComing + added;
     if (!upcomingComplete) truncated.push('plan.upcoming');
-    const dayOf = localDateOf(tz);
 
     // Exercise names for the next/today session (one catalog lookup).
     const sessionsNeedingNames = pickSessions(upcoming, today, dayOf);
@@ -842,11 +861,15 @@ export class RomanClientContextService {
     if (!profile) missing.push('profile');
 
     // ── targets ──
+    // A coach set it, this one or an earlier one. Not so a row the server wrote ('auto-'), whose note
+    // is system text, nor (B31) one in the client's own tenant, the coachless house plan.
+    const byCoach =
+      !!macroTarget &&
+      macroTarget.coach_id !== userId &&
+      coachSetTarget(macroTarget, macroTarget.coach_id);
     const targets: RomanCtxTargets = macroTarget
       ? {
-          // B31: a row in the client's own tenant (the coachless house plan) is
-          // the consultation's own calculation; any other row a coach set.
-          source: macroTarget.coach_id === userId ? 'onboarding_calculated' : 'coach_set',
+          source: byCoach ? 'coach_set' : 'onboarding_calculated',
           calories: macroTarget.calories_kcal,
           protein_g: macroTarget.protein_g,
           carbs_g: macroTarget.carbs_g,
@@ -856,7 +879,7 @@ export class RomanClientContextService {
             profile?.water_goal_oz != null ? Math.round(profile.water_goal_oz * 29.5735) : null,
           meals_per_day: profile?.meals_per_day ?? null,
           effective_from: ymdOf(macroTarget.effective_from),
-          notes: mayUse(macroTarget.coach_id) ? clamp(macroTarget.notes, 200) : null,
+          notes: byCoach && mayUse(macroTarget.coach_id) ? clamp(macroTarget.notes, 200) : null,
         }
       : profile?.macro_target_calories != null
         ? {
@@ -892,6 +915,13 @@ export class RomanClientContextService {
             notes: null,
           };
     if (targets.source === 'none') missing.push('targets');
+    // HELD-NUMBER: the calculator's own rule, as of the day the number was worked out (a birthday since
+    // changes no number). A coach's number is the coach's.
+    const worked = resolveMacroInputs(profile ?? {}, macroTarget?.effective_from ?? now);
+    const screening_yes = consult.safety_intake.clearance_recommended === true;
+    const rule = worked.ok ? computeMacros({ ...worked.inputs, screening_yes }) : null;
+    const known = targets.source === 'none' ? null : rule;
+    const held = byCoach ? false : known && (known.maintenance_hold || known.no_deficit_under_18);
 
     const floor = ROMAN_CALORIE_FLOOR_KCAL[sex ?? 'prefer_not_to_say'];
     // R4d: Roman reads max(stored target, floor) (decision 6). The grams scale
@@ -1027,7 +1057,7 @@ export class RomanClientContextService {
       type: String(c.type),
       mood: c.mood ?? null,
       energy: c.energy ?? null,
-      soreness: c.soreness ?? null,
+      ...sorenessForModel(c.soreness),
       sleep_hours: c.sleep_hours ?? null,
       notes: clamp(c.notes, 140),
     }));
@@ -1162,6 +1192,7 @@ export class RomanClientContextService {
         summary: ROMAN_MACRO_METHOD_SUMMARY,
         floor_kcal: floor,
         floor_applied: targets.calories != null ? targets.calories <= floor : null,
+        held,
       },
       today: {
         ...todayTotals,
@@ -1239,7 +1270,12 @@ export class RomanClientContextService {
         effective_from: null,
         notes: null,
       },
-      macro_method: { summary: ROMAN_MACRO_METHOD_SUMMARY, floor_kcal: null, floor_applied: null },
+      macro_method: {
+        summary: ROMAN_MACRO_METHOD_SUMMARY,
+        floor_kcal: null,
+        floor_applied: null,
+        held: null,
+      },
       today: {
         date: clock.local_date,
         kcal: 0,

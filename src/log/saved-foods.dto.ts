@@ -1,6 +1,15 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsNumber, IsOptional } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsNumber,
+  IsOptional,
+} from 'class-validator';
 import { IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { MIN_QUANTITY_MULTIPLIER } from './log.dto';
 
 // FOODSAVED: the most a client keeps. Server-side caps, not plan limits: the
 // same for everyone (NOLOCK-R).
@@ -27,7 +36,7 @@ export class SavedMealItemDto {
 
   @IsOptional()
   @IsNumber()
-  @Min(0.01)
+  @Min(MIN_QUANTITY_MULTIPLIER)
   @Max(50)
   quantity_multiplier?: number;
 

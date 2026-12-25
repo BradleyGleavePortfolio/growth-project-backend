@@ -212,6 +212,8 @@ type GoogleSignInAnswer = {
   access_token: string;
   is_new_user: boolean;
   invite_attached: boolean;
+  /** LOCK-HOLDS-BE: the client was in already. Left out on a first join. */
+  already_attached?: true;
   invite_attach_error?: InviteAttachErrorCode;
   invite_grant?: AttachGrant;
   invite_join?: JoinOutcome;
@@ -277,6 +279,7 @@ export class AuthService {
     coachSharingNotice?: string,
   ): Promise<{
     invite_attached: boolean;
+    already_attached?: true;
     invite_attach_error?: InviteAttachErrorCode;
     invite_grant?: AttachGrant | null;
     invite_join?: JoinOutcome;
@@ -295,6 +298,7 @@ export class AuthService {
       // one is not attached yet (coach_id null until the in-app purchase).
       return {
         invite_attached: res.coach_id !== null,
+        ...(res.already_attached ? { already_attached: true as const } : {}),
         ...(res.grant ? { invite_grant: res.grant } : {}),
         ...(res.join ? { invite_join: res.join } : {}),
       };
@@ -764,6 +768,16 @@ export class AuthService {
     const { data, error } = await supaClient.auth.signInWithPassword({ email, password });
 
     if (error) {
+      // COACH-COUNT-BE (DECISION 8042290180): a fault of the sign-in service is no wrong password.
+      // It is not audited or counted as one (guardPasswordLogin counts the 401 alone).
+      if (!error.status || error.status === 429 || error.status >= 500) {
+        this.logger.warn(`password sign-in: ${describeFailure(error)}`);
+        throw new ServiceUnavailableException({
+          code: 'login_temporarily_unavailable',
+          message: 'Sign-in is temporarily unavailable. Please try again shortly.',
+        });
+      }
+
       // Surface specific errors so the mobile client can handle them
       const msg = error.message || '';
 
@@ -1175,6 +1189,7 @@ export class AuthService {
     // different-coach code is refused inside attachUserToCoachByCode, so the
     // call is safe for returning users too.
     let invite_attached = false;
+    let already_attached: true | undefined;
     let invite_attach_error: InviteAttachErrorCode | undefined;
     let invite_grant: AttachGrant | null | undefined;
     let invite_join: JoinOutcome | undefined;
@@ -1195,6 +1210,7 @@ export class AuthService {
         coachSharingNotice,
       );
       invite_attached = attach.invite_attached;
+      already_attached = attach.already_attached;
       invite_attach_error = attach.invite_attach_error;
       invite_grant = attach.invite_grant;
       invite_join = attach.invite_join;
@@ -1217,6 +1233,7 @@ export class AuthService {
       access_token: token,
       is_new_user: isNewUser,
       invite_attached,
+      ...(already_attached ? { already_attached } : {}),
       ...(invite_attach_error ? { invite_attach_error } : {}),
       ...(invite_grant ? { invite_grant } : {}),
       ...(invite_join ? { invite_join } : {}),
@@ -1409,6 +1426,7 @@ export class AuthService {
     // log the user in so they can retry via /auth/attach-invite-code — but
     // the outcome is reported (C03); see googleAuth for the same contract.
     let invite_attached = false;
+    let already_attached: true | undefined;
     let invite_attach_error: InviteAttachErrorCode | undefined;
     let invite_grant: AttachGrant | null | undefined;
     let invite_join: JoinOutcome | undefined;
@@ -1426,6 +1444,7 @@ export class AuthService {
         coachSharingNotice,
       );
       invite_attached = attach.invite_attached;
+      already_attached = attach.already_attached;
       invite_attach_error = attach.invite_attach_error;
       invite_grant = attach.invite_grant;
       invite_join = attach.invite_join;
@@ -1467,6 +1486,7 @@ export class AuthService {
       refresh_token: signInData.session.refresh_token,
       is_new_user: isNewUser,
       invite_attached,
+      ...(already_attached ? { already_attached } : {}),
       ...(invite_attach_error ? { invite_attach_error } : {}),
       ...(invite_grant ? { invite_grant } : {}),
       ...(invite_join ? { invite_join } : {}),
@@ -1541,6 +1561,7 @@ export class AuthService {
     return {
       role: attached.role,
       coach_id: attached.coach_id,
+      ...(attached.already_attached ? { already_attached: true } : {}),
       ...(attached.grant ? { invite_grant: attached.grant } : {}),
       ...(attached.join ? { invite_join: attached.join } : {}),
     };
