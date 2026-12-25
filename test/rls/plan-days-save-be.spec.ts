@@ -932,6 +932,9 @@ function put(day: any, { exercises, note }: any) {
       await edit(A, twin, { 8: { sets: 9 } });
       await builder.completeAssignment(A, id, stub({ idempotency_key: randomUUID() }));
       expect(await untouched(A, () => undo(A, out.change_id, ids, as))).toEqual(answer);
+      const turned = { status: 200, back: [twin, id], stayed: [ids[3], other, theirs] };
+      const backwards = [...ids].reverse();
+      expect(await undo(A, out.change_id, backwards, as)).toEqual(turned);
       const late = await untouched(A, () => undo(A, out.change_id, ids));
       expect(late).toEqual({ status: 200, back: [], stayed: ids });
     });
