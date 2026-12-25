@@ -13,6 +13,7 @@ import {
   parsePathChange,
   type PathChange,
 } from '../ai/gateway/materialisers/client-path-change.materialiser';
+import { NO_DEFICIT_UNDER_AGE } from '../macros/macro-calculator';
 import { dayMore, isPlainDate, plannedDay, plannedWithin } from '../workout/planned-day';
 import { coachSetTarget, suggestionView, type CopilotSuggestionView } from './copilot.service';
 
@@ -313,6 +314,11 @@ export class CopilotTurnService {
         detail: 'Last 14 days',
       });
     }
+    // HELD-NUMBER-2: the server refuses a coach's yes to a cut for a client held for health or age, so
+    // nothing under the number that counts is offered to them.
+    const held =
+      ctx.safety_intake.clearance_recommended ||
+      (ctx.identity.age_years ?? NO_DEFICIT_UNDER_AGE) < NO_DEFICIT_UNDER_AGE;
     return {
       sources: rows.map((r, i) => ({ n: i + 1, ...r })),
       sessions: moves.map((m) => ({
@@ -321,7 +327,7 @@ export class CopilotTurnService {
         at: m.scheduled_for,
       })),
       target: current ? { id: current.id, kcal: current.calories_kcal } : null,
-      floor: ctx.macro_method.floor_kcal ?? 1500,
+      floor: Math.max(ctx.macro_method.floor_kcal ?? 1500, (held && current?.calories_kcal) || 0),
       tz,
     };
   }

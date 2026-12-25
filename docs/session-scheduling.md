@@ -67,6 +67,7 @@ Implemented in `src/scheduling/scheduling.permissions.ts`:
 | Request a session        |         ✓          |     ✗      |      ✗      |   ✓   |
 | View a session           |         ✓          |     ✓      |      ✗      |   ✓   |
 | Dates to book a client   |         ✗          |    self    |      ✗      |   ✗   |
+| Book a client            |         ✗          |    self    |      ✗      |   ✗   |
 | Approve / decline        |         ✗          |     ✓      |      ✗      |   ✓   |
 | Reschedule               |         ✓          |     ✓      |      ✗      |   ✓   |
 | Cancel                   |         ✓          |     ✓      |      ✗      |   ✓   |
@@ -118,6 +119,24 @@ one session or of a row, before anything is booked. It writes nothing.
   every reason. A welcome call does not repeat.
 - `client_time_zone` is the zone the client supplied, or null.
 
+## A coach books a client
+
+`POST /scheduling/coach/bookings { id, client_id, session_type_id, starts }`
+books exactly these starts (1 to 52) and answers 201 with `count`,
+`last_start_at` and the first `session`. Coach accounts only.
+
+- All or none, in one transaction under the coach's lock. A start that is
+  taken: 409 `SLOT_TAKEN`, and `starts` names the taken ones.
+- The caller makes `id`, a UUID. It is the id of the first session and the
+  `series_id` of a row. The same id again gives the first answer again: nothing
+  is written and nobody is told twice, also when the list differs.
+- Each start is a whole number of weeks after the first at the same minute on
+  the coach's wall clock, from 5 minutes to 365 days from now. Weekly hours,
+  breaks, days off and the daily maximum do not bind a coach.
+- The sessions are confirmed at once, with the link of their kind. Calendar
+  entries follow after the answer. The client gets one notice for all of them,
+  the coach none; one audit row, `session.booked_by_coach`.
+
 ## Moving a session
 
 `POST /scheduling/sessions/:id/reschedule` takes an optional
@@ -158,6 +177,15 @@ are a 400 too.
 The stretches come from `computeCalendar` in `slot-computer.service.ts`,
 which stands on the same free pieces as the booking check. Nothing is
 cached: a time that was just booked must not read as open.
+
+`GET /scheduling/coach/calendar/month?from=<ISO>&to=<ISO>` gives the same
+coach up to 42 days and one hour, the largest grid of a month, in one small
+answer. `sessions` are exactly the sessions the weeks of those days give,
+each with nine fields: id, client_id, client_name, start_at, end_at, status,
+name, meeting_link_status, repeats. `days_off` are the whole days off as
+`{ date, note }`, in the coach's zone: a block of some hours is none, and
+neither is a day off that an extra opens again. No open times, breaks or
+full days. More than 2,000 sessions are a 400.
 
 ## Audit events
 

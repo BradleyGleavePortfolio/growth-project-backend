@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma.service';
 import {
   AttachManualVideoLinkDto,
   AvailabilityWindowDto,
+  BookClientDto,
   CancelThisSessionDto,
   CompleteSessionDto,
   CreateAvailabilityOverrideDto,
@@ -36,9 +37,13 @@ import { SchedulingAvailabilityService } from './scheduling-availability.service
 import { SchedulingBookingOptionsService } from './scheduling-booking-options.service';
 import type { BookingOptionsView } from './scheduling-booking-options.service';
 import { SchedulingCoachBookingService } from './scheduling-coach-booking.service';
-import type { BookingDatesPayload, BookingDatesQuery } from './scheduling-coach-booking.service';
+import type {
+  BookedPayload,
+  BookingDatesPayload,
+  BookingDatesQuery,
+} from './scheduling-coach-booking.service';
 import { SchedulingCoachCalendarService } from './scheduling-coach-calendar.service';
-import type { CoachCalendarPayload } from './scheduling-coach-calendar.service';
+import type { CoachCalendarPayload, CoachMonthPayload } from './scheduling-coach-calendar.service';
 import { SchedulingOpenSlotsService } from './scheduling-open-slots.service';
 import { SchedulingSessionLifecycleService } from './scheduling-session-lifecycle.service';
 import type { TransitionOptions } from './scheduling-session-lifecycle.service';
@@ -133,7 +138,14 @@ export class SchedulingService {
     this.availability = availability ?? new SchedulingAvailabilityService(prisma);
     this.bookingOptions = new SchedulingBookingOptionsService(prisma);
     this.coachCalendar = new SchedulingCoachCalendarService(prisma, this.access, this.openSlots);
-    this.coachBooking = new SchedulingCoachBookingService(prisma, this.access, this.openSlots);
+    this.coachBooking = new SchedulingCoachBookingService(
+      prisma,
+      this.access,
+      this.openSlots,
+      this.lifecycle,
+      audit,
+      bookingEmitter as BookingEmitter,
+    );
   }
 
   // ---------------------------------------------------------------
@@ -691,8 +703,15 @@ export class SchedulingService {
     return this.coachCalendar.getMyCalendar(actor, args);
   }
 
+  async getMyMonth(
+    actor: ActorContext,
+    args: { from?: unknown; to?: unknown },
+  ): Promise<CoachMonthPayload> {
+    return this.coachCalendar.getMyMonth(actor, args);
+  }
+
   // ---------------------------------------------------------------
-  // A coach books a client: the dates before the press
+  // A coach books a client: the dates before the press, and the press
   // ---------------------------------------------------------------
 
   async getBookingDates(
@@ -700,6 +719,10 @@ export class SchedulingService {
     query: BookingDatesQuery,
   ): Promise<BookingDatesPayload> {
     return this.coachBooking.getDates(actor, query);
+  }
+
+  async bookClient(actor: ActorContext, dto: BookClientDto): Promise<BookedPayload> {
+    return this.coachBooking.book(actor, dto);
   }
 
   // ---------------------------------------------------------------

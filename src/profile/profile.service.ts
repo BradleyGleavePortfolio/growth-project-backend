@@ -226,10 +226,11 @@ async function computeHeld(
   if (!kept && !moved) return m;
   const live = await tx.macroTarget.findFirst({
     // A server-written row is never dated ahead: one after `now` is a save that got the lock first.
+    // HELD-NUMBER-2: a coach's save may have got it first too, so theirs count up to this moment.
     where: {
       client_id: id,
       archived_at: null,
-      OR: [{ effective_from: { lte: now } }, { id: { startsWith: 'auto-' } }],
+      OR: [{ effective_from: { lte: new Date() } }, { id: { startsWith: 'auto-' } }],
     },
     orderBy: { effective_from: 'desc' },
   });
