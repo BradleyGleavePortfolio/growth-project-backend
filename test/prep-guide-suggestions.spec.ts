@@ -3,6 +3,7 @@
  * viewer saved last, the newest recipes of persons, three library recipes to cook ahead that fit the
  * viewer's allergens and diet, three others each week.
  */
+import { PrepGuideController } from '../src/prep-guide/prep-guide.controller';
 import { RecipeLibraryDb, Row, titles } from './utils/recipe-library-db';
 
 const WEEK = '2026-12-21';
@@ -115,6 +116,16 @@ describe('point 12: the first source that is not empty', () => {
     expect(await at('2020-01-06')).toBe(2609 % 43);
     expect(await at('1969-12-22')).toBe(41);
     for (const none of ['abc', '', '2026-13-45']) expect(await at(none)).toBe(0);
+  });
+
+  it('12c: without ?week the guide is the one of the Monday it names', async () => {
+    const w = world(43);
+    type Request = Parameters<PrepGuideController['getWeeklyGuide']>[0];
+    const request: unknown = { user: w.jordan };
+    const g = await new PrepGuideController(w.prep).getWeeklyGuide(request as Request);
+    expect(new Date(g.week_start).getUTCDay()).toBe(1);
+    expect(titles(g.recipes)).toEqual((await w.guide(w.jordan, g.week_start)).titles);
+    expect(g).toMatchObject({ source: 'suggested', week_filter_applied: false });
   });
 
   it('12: each recipe says whose it is and what it may contain; what was there stands as it was', async () => {
