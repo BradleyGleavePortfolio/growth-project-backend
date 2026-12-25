@@ -61,9 +61,9 @@ describe('R4d: the context Roman reads uses the floor-lifted target', () => {
       fat_g: 45,
     });
     expect(context.today.remaining_kcal).toBe(670);
-    // HELD-NUMBER-BE: pinned anew, the method names the holds and says whether this number is held.
+    // Pinned anew by HELD-NUMBER-BE and HELD-NUMBER-2-BE: the method line names the holds, and since when.
     expect(renderClientContext(context).hash).toBe(
-      '82efba735473a489f4af08519cdc52da74192c972f4fa281d3dc33c51ecfac32',
+      '15ae01228b4326f24f256d984db8043072f0719623989d0027874a9ad3c61598',
     );
   });
 });
