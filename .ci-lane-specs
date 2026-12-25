@@ -1,0 +1,13 @@
+test/roman/roman-day-exercises.spec.ts
+test/roman/roman-client-context.spec.ts
+test/roman/roman-context-a2-fixes.spec.ts
+test/roman/roman-context-fresh-after-write.spec.ts
+test/roman/r4d-context-floor.spec.ts
+test/roman/roman-client-context-injection.spec.ts
+test/roman/r11-seams.spec.ts
+test/roman/r11-coach-method.spec.ts
+test/roman/r11-tool-loop.spec.ts
+test/roman/memory/roman-client-memory.augmenter.spec.ts
+test/roman/eval/roman-golden.eval.spec.ts
+test/roman-which-day.spec.ts
+test/timed-sets-context-be.spec.ts
