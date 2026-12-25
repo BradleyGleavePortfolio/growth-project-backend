@@ -104,6 +104,7 @@ function grantWorld(pkgOverrides: Row = {}) {
     coachPackage: {
       findUnique: jest.fn(async ({ where }: { where: Row }) => byId(packages, where.id)),
     },
+    dunningState: { findFirst: jest.fn(async () => null) }, // no payment is open
     clientPurchase: {
       findUnique: jest.fn(async ({ where }: { where: Row }) =>
         where.id !== undefined
@@ -221,6 +222,7 @@ describe('STRIPE-SETUP-FOLLOWUP-BE G1: a free grant alert opens the client, not 
     code: 'JOINCODE1',
     package_id: w.pkgId,
     grant_mode: mode,
+    coach_link: true,
   });
 
   const cases: Array<

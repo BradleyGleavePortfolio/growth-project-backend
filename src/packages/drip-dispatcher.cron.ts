@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { Prisma, ScheduledDrop } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { CHECK_IN } from './asset-resolvers/assignable-asset-resolver.interface';
 import { isSourceGone } from './asset-resolvers/assignable-asset-resolver.errors';
 import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-asset-resolver.registry';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -402,6 +403,7 @@ export class DripDispatcherCron {
         // delivery (see comment above).
         clientPurchaseId: isResend ? null : purchase.id,
         contentId: isResend ? null : drop.content_id,
+        pieceId: drop.content_id,
         // Cron path: no ambient outer $transaction — the resolver writes
         // commit on this.prisma directly.
       });
@@ -423,8 +425,10 @@ export class DripDispatcherCron {
 
       // Fire push + in-app alert (decision #9). Wrapped so any failure
       // here NEVER un-delivers the content — we already committed
-      // materialised_ref above.
-      await this.dispatchBuyerAlert(drop, purchase.client_user_id, now);
+      // materialised_ref above. PACKAGE-WORDS-BE: a message rings by the chat, and only by it.
+      if (drop.asset_type !== 'auto_message') {
+        await this.dispatchBuyerAlert(drop, purchase.client_user_id, now);
+      }
       return 'delivered';
     } catch (err) {
       return this.handleDispatchFailure(drop, purchase, err as Error, now);
@@ -656,7 +660,9 @@ export class DripDispatcherCron {
       );
       return;
     }
-    const title = drop.display_title ?? drop.asset_type;
+    const message = drop.asset_id === CHECK_IN ? 'a check-in' : 'a message';
+    const title =
+      drop.display_title ?? (drop.asset_type === 'auto_message' ? message : drop.asset_type);
     const body = `Drip drop failed to deliver to a buyer: "${title}". Please review.`;
     try {
       await this.notifications.createNotification({
