@@ -1,0 +1,11 @@
+test/lo-month-edges.spec.ts
+test/lo-month-attack.spec.ts
+test/coach-calendar.spec.ts
+test/session-series.spec.ts
+test/scheduling-block-rule.spec.ts
+test/community/access/member-content-access.spec.ts
+test/entitlement-guards-mounted.spec.ts
+test/scheduling-coach-booking.spec.ts
+test/scheduling-coach-booking-press.spec.ts
+test/coach-booking-dates.spec.ts
+test/slot-computer-calendar.spec.ts
