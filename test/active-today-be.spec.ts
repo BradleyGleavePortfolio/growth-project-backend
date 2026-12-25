@@ -153,6 +153,13 @@ describe("active today starts at the coach's own midnight, as the ring does", ()
       [YESTERDAY_EVENING, THIS_MORNING],
       1,
     ],
+    [
+      'a check-in saved today for a day of last week is not one of today',
+      LA,
+      '2026-10-14T15:00:00Z',
+      [checkIn('a', '2026-10-07', '2026-10-14T14:00:00Z'), THIS_MORNING],
+      1,
+    ],
     ['nobody checked in', LA, '2026-10-14T15:00:00Z', [], 0],
   ])('%s', async (_case, timezone, now, rows, active) => {
     expect(await homeOf(timezone, now, rows)).toEqual({ active, ring: active });

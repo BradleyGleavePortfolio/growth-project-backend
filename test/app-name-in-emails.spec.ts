@@ -136,7 +136,8 @@ function pdfWords(pdf: Buffer): string[] {
       .map(([, hex]) => Buffer.from(hex, 'hex').toString('latin1'))
       .join(''),
   );
-  return [/\/Author \((.*?)\)/.exec(raw)?.[1] ?? '', ...lines];
+  const [, author] = /\/Author (\d+) 0 R/.exec(raw) ?? [];
+  return [raw.split(`\n${author} 0 obj\n`)[1]?.split('\n')[0] ?? '', ...lines];
 }
 
 const savedEnv = { ...process.env };
@@ -238,7 +239,7 @@ describe('no email holds the old name', () => {
       package: { name: 'Coaching', amount_cents: 4900, currency: 'usd', coach: { name: 'Alex' } },
     });
     const [author, head, ...rest] = pdfWords(pdf);
-    expect([author, head]).toEqual(['TGP Fitness', 'TGP Fitness']);
+    expect([author, head]).toEqual(['(TGP Fitness)', 'TGP Fitness']);
     expect(rest).toContain('Total: 49.00 USD');
     expect([author, head, ...rest].filter(saysOldName)).toEqual([]);
   });

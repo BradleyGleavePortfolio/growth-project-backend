@@ -248,7 +248,8 @@ if (!DB_URL && process.env.CI === 'true') {
         'S, seated: his own G and delegated A',
         S,
         {
-          overview: [2, 2, 2, 1],
+          // G's only check-in is for a day last month: not one of today (EMAIL-NAME-BE).
+          overview: [2, 1, 2, 1],
           atRisk: { [G]: 'Missed check-ins' },
           clients: { [A]: [true, true], [G]: [true, true] },
           threads: { [G]: 'at_risk' },
