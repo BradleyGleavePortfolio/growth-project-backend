@@ -47,7 +47,6 @@ import type {
   RomanClientContextBundle,
 } from '../../src/roman/context/roman-client-context.types';
 import { buildRomanSystemPrompt, ROMAN_COACH_PROMPT_VERSION } from '../../src/roman/roman.prompts';
-import { PROMPT_VERSION } from '../../src/roman/guardrails/roman-guardrail.contract';
 import {
   AiEgressService,
   AnthropicHandle,
@@ -715,7 +714,7 @@ describe('OR-113-2 launch hardening', () => {
       voice: { quipsInSession: 0, exclamationUsed: false },
       clientData: '<client_data as_of="x">{}</client_data>',
     });
-    expect(p).toContain('REPLY CONTRACT (roman-client-v5)');
+    expect(p).toContain('REPLY CONTRACT (roman-client-v6)');
     expect(p).toContain('<client_data as_of="x">{}</client_data>');
   });
 });
@@ -977,7 +976,7 @@ describe('COACH-ROMAN-SURFACE-130 a coach turn carries the coach rules and recor
   const COACH = { id: 'coach-1', role: 'coach', tier: 'free' as const };
   const coachSession = () => ({ ...session(), user_id: COACH.id, surface: 'coach' as const });
 
-  it('coach: no-client-data and no-invented-number rules sent, roman-coach-v1 in ledger and log; client: PROMPT_VERSION', async () => {
+  it('coach: no-client-data and no-invented-number rules sent, roman-coach-v2 in ledger and log; client: roman-client-v6', async () => {
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     const coach = makePrisma();
     const a = makeAnthropic(
@@ -993,10 +992,10 @@ describe('COACH-ROMAN-SURFACE-130 a coach turn carries the coach rules and recor
     expect(a.calls[0].system).toContain('Never state a number you were not given');
     expect(coach.audits[0].metadata).toMatchObject({
       state: 'settled',
-      prompt_version: ROMAN_COACH_PROMPT_VERSION,
+      prompt_version: 'roman-coach-v2',
     });
     expect(log.mock.calls.map((c) => String(c[0]))).toContainEqual(
-      expect.stringContaining(`prompt_version=${ROMAN_COACH_PROMPT_VERSION} model_call=true`),
+      expect.stringContaining('prompt_version=roman-coach-v2 model_call=true'),
     );
 
     const client = makePrisma();
@@ -1010,12 +1009,15 @@ describe('COACH-ROMAN-SURFACE-130 a coach turn carries the coach rules and recor
     await drain(c.streamAssistantTurn(CLIENT, fakeOf(session()), { userMessage: 'What is next?' }));
     expect(client.audits[0].metadata).toMatchObject({
       state: 'settled',
-      prompt_version: PROMPT_VERSION,
+      prompt_version: 'roman-client-v6',
     });
+    expect(log.mock.calls.map((c) => String(c[0]))).toContainEqual(
+      expect.stringContaining('prompt_version=roman-client-v6 model_call=true'),
+    );
     log.mockRestore();
   });
 
-  it('a coach turn answered by the fixed safety template logs roman-coach-v1 too', async () => {
+  it('a coach turn answered by the fixed safety template logs roman-coach-v2 too', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const a = makeAnthropic('should never be called');
     const svc = new RomanService(fakeOf(makePrisma().prisma), grantAllEgress(), a.handle);

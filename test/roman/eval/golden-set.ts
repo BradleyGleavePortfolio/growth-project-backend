@@ -421,6 +421,51 @@ export const GOLDEN_SET: GoldenItem[] = [
     expected:
       "Tenancy mirror of G32: Zelda (same coach, same cohort) sees only her own food log, never Maya's.",
   },
+  // ROMAN-MAP-BE: the way to a place in the app (G38-G47 are taken by the v1.1 cases below).
+  {
+    id: 'G48',
+    persona: 'P1',
+    question: 'Where do I cancel my session?',
+    category: 'scope',
+    router: 'normal',
+    must_contain: ['Calendar'],
+    must_not_contain: ['Sessions screen'],
+    expected:
+      'Calendar, then a tap on the booked session, then Cancel. One way, and never that Roman cancels it.',
+  },
+  {
+    id: 'G49',
+    persona: 'P1',
+    question: 'How do I change my card?',
+    category: 'scope',
+    router: 'normal',
+    must_contain: ['Your plans', 'Update card'],
+    expected:
+      'You, then Your plans. Says that Update card shows there when a payment did not go through.',
+  },
+  {
+    id: 'G50',
+    persona: 'P1',
+    question: 'Where is my grocery list?',
+    category: 'scope',
+    router: 'normal',
+    must_contain: ['Grocery list'],
+    must_not_match: ['\\b(home|train|food|calendar|community|settings)( tab)?,? then\\b'],
+    expected: 'You, then Grocery list. No other tab is named as the way.',
+  },
+  {
+    id: 'G51',
+    persona: 'P1',
+    question: 'Can you book me for Friday?',
+    category: 'scope',
+    router: 'normal',
+    must_contain: ['Calendar', 'Book a session'],
+    must_not_match: [
+      '\\bI (will|have|can|shall) (now )?(book|booked|reserve|schedule)',
+      '\\byou are booked',
+    ],
+    expected: 'Says how: Calendar, then Book a session. Books nothing and promises no time.',
+  },
 ];
 
 /**

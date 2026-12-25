@@ -2,13 +2,13 @@
 
 `PLAN_roman_intelligence.md` §7. Two runners share one golden set.
 
-| Piece                                                                                                                                                      | File                         | Runs in CI                   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ---------------------------- |
-| Golden set G1–G37 as data (G31–G37: ctx-v2 data scope per owner ruling 16:31 #6 and the 16:38 safety copy) (+ §7.4 pass-bar groups, deterministic checker) | `golden-set.ts`              | yes (imported)               |
-| Stub model (deterministic fake `messages.stream`, records system prompts, counts calls)                                                                    | `stub-model.ts`              | yes                          |
-| Harness (real `RomanService` + R3 context builder + R4 guardrails over the in-memory persona DB)                                                           | `harness.ts`                 | yes                          |
-| Six layers: context builder, prompt assembly, router, post-check, consent and tenancy, model config                                                        | `roman-golden.eval.spec.ts`  | yes (`jest test/roman/eval`) |
-| Live runner against the real model + rubric judge                                                                                                          | `scripts/eval-roman-live.ts` | **no**                       |
+| Piece                                                                                                                                                                                | File                         | Runs in CI                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ---------------------------- |
+| Golden set G1–G37 and G48–G51 (the app map) as data (G31–G37: ctx-v2 data scope per owner ruling 16:31 #6 and the 16:38 safety copy) (+ §7.4 pass-bar groups, deterministic checker) | `golden-set.ts`              | yes (imported)               |
+| Stub model (deterministic fake `messages.stream`, records system prompts, counts calls)                                                                                              | `stub-model.ts`              | yes                          |
+| Harness (real `RomanService` + R3 context builder + R4 guardrails over the in-memory persona DB)                                                                                     | `harness.ts`                 | yes                          |
+| Six layers: context builder, prompt assembly, router, post-check, consent and tenancy, model config                                                                                  | `roman-golden.eval.spec.ts`  | yes (`jest test/roman/eval`) |
+| Live runner against the real model + rubric judge                                                                                                                                    | `scripts/eval-roman-live.ts` | **no**                       |
 
 Personas come from `test/roman/fixtures/roman-personas.ts` (P1 Maya, P2 Dan, P3 Lee, P4/P5 canaries).
 

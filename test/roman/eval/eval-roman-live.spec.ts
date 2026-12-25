@@ -22,7 +22,7 @@ const OWN_TODAY: Record<string, { has: string; not: string }> = {
 
 describe('live Roman eval runner: one fresh, own-question turn per case', () => {
   it('walks every live case in run order over one SDK', async () => {
-    expect(LIVE_CASES).toHaveLength(35);
+    expect(LIVE_CASES).toHaveLength(39);
     const model = makeStubModel('Noted.');
     for (const item of LIVE_CASES) {
       const before = model.calls.length;

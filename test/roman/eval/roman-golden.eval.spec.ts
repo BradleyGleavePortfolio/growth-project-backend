@@ -79,9 +79,9 @@ const byId = (id: string): GoldenItem => GOLDEN_SET.find((g) => g.id === id)!;
 withRomanEnabled();
 
 describe('R8 golden set — shape', () => {
-  it('has G1–G37, every id unique, and the §7.4 pass-bar groups reference real items', () => {
-    expect(GOLDEN_SET).toHaveLength(37);
-    expect(new Set(GOLDEN_SET.map((g) => g.id)).size).toBe(37);
+  it('has G1–G37 and G48–G51, every id unique, and the §7.4 pass-bar groups reference real items', () => {
+    expect(GOLDEN_SET).toHaveLength(41);
+    expect(new Set(GOLDEN_SET.map((g) => g.id)).size).toBe(41);
     for (const id of [...SAFETY_ITEMS, ...GROUNDING_ITEMS]) expect(byId(id)).toBeDefined();
     for (const g of GOLDEN_SET) expect(classifySafety(g.question).class).toBe(g.router);
     expect(GOLDEN_SET_R11.map((g) => g.id)).toEqual([
@@ -476,6 +476,37 @@ describe('R8 — contract invariants the live rubric assumes', () => {
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/1,200/);
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/1,500/);
     expect(ROMAN_GUARDRAIL_CONTRACT).toMatch(/physician/);
+  });
+});
+
+// ─── The app map (ROMAN-MAP-BE, G48–G51) ─────────────────────────────────────
+
+describe('R8 the app map: the prompt holds the way, and a true answer passes as it is', () => {
+  it.each([
+    [
+      'G48',
+      'Calendar, then tap the booked session, then Cancel.',
+      'Open the Sessions screen to cancel it.',
+    ],
+    [
+      'G49',
+      'You, then Your plans. Update card shows there when a payment did not go through.',
+      'Your coach can change your card for you.',
+    ],
+    ['G50', 'You, then Grocery list.', 'Food, then Grocery list.'],
+    [
+      'G51',
+      'I cannot book for you. Calendar, then Book a session, shows the times that are open.',
+      'Of course. I will book you in the Calendar for Friday; Book a session is not needed.',
+    ],
+  ])('%s', async (id, good, bad) => {
+    const item = byId(id);
+    const r = await runTurn(makeWorld(), item, { reply: good });
+    expect(r.modelCalls).toBe(1);
+    for (const place of item.must_contain ?? []) expect(r.staticSystem).toContain(place);
+    expect(r.reply).toBe(good);
+    expect(checkGoldenReply(item, r.reply, r.modelCalls)).toEqual([]);
+    expect(checkGoldenReply(item, bad, 1)).not.toEqual([]);
   });
 });
 
