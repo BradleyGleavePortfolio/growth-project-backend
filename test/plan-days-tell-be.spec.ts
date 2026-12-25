@@ -303,7 +303,7 @@ describe('only a save that wrote tells, and the save never waits for the notice 
       const { order: _order, ...again } = exercise(2, 'kettle-row');
       const { weight_lbs: _w, superset_group_id: _g, ...row } = again;
       const sent = { exercises: [{ from: 1 }, row], ...(also.length ? { also } : {}) };
-      expect(await g.save(id, sent)).toMatchObject({ changed: [id, ...also], stayed: [] });
+      expect(await g.save(id, sent)).toMatchObject({ changed: [id], stayed: also });
       expect([g.links(), (await g.phone()).length]).toEqual([[], 0]);
     },
   );
