@@ -542,7 +542,7 @@ describe('7: what the server does when an author deletes', () => {
 
   it('the vendor and backup record says the same', () => {
     expect(read('docs/privacy/vendor-deletion-and-backups.md')).toMatch(
-      /^5\. A post, group message or photo its author deletes: .*words stay until the person asks us to delete them or the account is deleted.*files .*erased.*a message deleted in a coaching chat is removed for both people at once, and a copy of its words can stay until the person asks us to delete it or the account is deleted: .*`CoachBrief`.*`AiActionDraft`.*`AIDraft`/m,
+      /^5\. A post, group message or photo its author deletes: .*words stay until the person asks us to delete them or the account is deleted.*files .*erased.*a message deleted in a coaching chat is removed for both people at once, with its photos, and a copy of its words can stay until the person asks us to delete it or the account is deleted: .*`CoachBrief`.*`AiActionDraft`.*`AIDraft`/m,
     );
   });
 });
