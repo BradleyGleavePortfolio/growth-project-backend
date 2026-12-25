@@ -21,16 +21,19 @@ import {
   isWhole,
   keyOf,
   leavesAll,
+  type PlanDayEdits,
   placedRows,
   readEdits,
+  takenBack,
   versionText,
   withNewNote,
   withNewNumbers,
 } from './plan-day-edits';
 import { changeFor } from './plan-day-later';
-import type { SavePlanDayDto } from './plan-days.dto';
+import type { SavePlanDayDto, UndoPlanDaysDto } from './plan-days.dto';
 import { alternativesOf } from './plan-exercise-fields';
 import {
+  type AssignmentExerciseRow,
   parseAssignmentRows,
   ROMAN_APPLIED_PROPOSALS,
   romanAdjustedSets,
@@ -118,7 +121,7 @@ export class PlanDaysService {
       week_start: week.start,
       today,
       // What this server can do with a day; the later parts add to it.
-      can: ['save', 'later'],
+      can: ['save', 'later', 'undo'],
       days: rows
         .map((a) => ({ ...a, day: plannedDay(a.scheduled_for, dayOf) }))
         .filter((a) => a.day >= week.start && a.day < nextMonday)
@@ -152,17 +155,7 @@ export class PlanDaysService {
     const zone = await this.zoneOf(clientId, caller.id);
     const { today, dayOf } = clientWeek(new Date(), zone);
     const { saved, was } = await this.prisma.$transaction(async (tx) => {
-      // In the order of their ids, so that two who lock several days never wait for each other in a ring.
-      await tx.$queryRaw`
-        SELECT "id" FROM "ClientWorkoutAssignment"
-        WHERE "client_id" = ${clientId} AND "id" = ANY(${ids}::text[])
-        ORDER BY "id" FOR UPDATE`;
-      // Below the lock: a client who moved to another coach while this save waited is no longer this coach's.
-      await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
-      const found = await tx.clientWorkoutAssignment.findMany({
-        where: { id: { in: ids }, client_id: clientId },
-        select: WEEK_DAY,
-      });
+      const found = await this.lockDays(tx, caller, clientId, ids);
       const a = found.find((d) => d.id === id);
       if (!a) throw new NotFoundException("This workout is no longer on the client's plan.");
       const later = also.flatMap((other) => found.find((d) => d.id === other) ?? []);
@@ -220,17 +213,7 @@ export class PlanDaysService {
         }
       }
       const changed = writes.map((w) => w.id);
-      // Sent as text: in a JSON value Prisma rounds a weight to 16 digits.
-      const [snapshot] = await tx.$queryRaw<NonNullable<WeekDay['snapshot']>[]>`
-        WITH saved AS (
-          UPDATE "ClientWorkoutAssignmentSnapshot" AS s
-          SET "exercises_json" = COALESCE(w."rows", s."exercises_json"), "coach_edits_json" = w."edits"
-          FROM jsonb_to_recordset(${JSON.stringify(writes)}::jsonb)
-            AS w("id" text, "rows" jsonb, "edits" jsonb)
-          WHERE s."assignment_id" = w."id"
-          RETURNING s."assignment_id", s."plan_name", s."plan_type", s."exercises_json", s."coach_edits_json")
-        SELECT "plan_name", "plan_type", "exercises_json", "coach_edits_json"
-        FROM saved WHERE "assignment_id" = ${id}`;
+      const [snapshot] = await this.writeDays(tx, writes, id);
       if (noted) {
         await tx.clientWorkoutAssignment.update({ where: { id }, data: { client_note: note } });
       }
@@ -247,6 +230,115 @@ export class PlanDaysService {
       void tellWorkoutChange(this.prisma, this.notifications, { clientId, zone, was });
     }
     return saved;
+  }
+
+  /**
+   * PLAN-DAYS-UNDO-BE: one change taken back from each day of `ids` that still stands as it left it (takenBack) and is
+   * neither finished nor left out; every other one is named in `stayed`, with no word on why. A save like any other: its own
+   * key, the same lock, one write for all days, one audit row, and the client is told as after a save.
+   */
+  async undo(
+    caller: Caller,
+    clientId: string,
+    { change_id, ids }: UndoPlanDaysDto,
+    key: string,
+    from: RequestFrom,
+  ) {
+    await this.workoutBuilder.assertCanAccessClient(caller.id, clientId);
+    // Every day would know this key already and read as taken back.
+    if (key === change_id) throw new BadRequestException('change_id: is the key of this request');
+    const zone = await this.zoneOf(clientId, caller.id);
+    const was = new Map<string, string>();
+    const back = await this.prisma.$transaction(async (tx) => {
+      const found = await this.lockDays(tx, caller, clientId, ids);
+      const known = found.filter((d) => isKnownKey(storedDay(d).edits, key));
+      if (known.length > 0) return known.map((d) => d.id);
+
+      const by = { id: key, by: caller.id, at: new Date().toISOString() };
+      const days = found.flatMap((d) => {
+        const { whole, ...day } = storedDay(d);
+        const next =
+          d.completed_at || d.skipped_at || !whole ? null : takenBack(day, change_id, by);
+        return next ? [{ id: d.id, day, next }] : [];
+      });
+      if (days.length === 0) return [];
+      const writes = days.map(({ id, day, next }) => ({
+        ...{ id, edits: next.edits },
+        rows: next.rows === day.rows ? undefined : next.rows,
+      }));
+      const notes = days.filter(({ day, next }) => next.note !== day.note);
+      await this.writeDays(tx, writes, days[0].id);
+      // A change has a note for the day it was made on only, so this is one query at most.
+      for (const { id, next } of notes) {
+        await tx.clientWorkoutAssignment.update({
+          where: { id },
+          data: { client_note: next.note },
+        });
+      }
+      const exercises = writes.some((w) => w.rows);
+      await this.audit.writeTx(tx, {
+        action: AuditAction.COACH_PLAN_DAY_CHANGED,
+        ...{ actorId: caller.id, actorRole: caller.role, tenantCoachId: caller.id },
+        ...{ targetUserId: clientId, targetType: 'workout_assignment', targetId: days[0].id },
+        ...from,
+        metadata: {
+          change_id: key,
+          days: days.length,
+          exercises,
+          note: notes.length > 0,
+          undo: true,
+        },
+      });
+      for (const { id, day, next } of days) {
+        const before = dayText(day.rows, day.note);
+        if (before !== dayText(next.rows, next.note)) was.set(id, before);
+      }
+      return days.map((d) => d.id);
+    });
+    if (was.size > 0) {
+      void tellWorkoutChange(this.prisma, this.notifications, { clientId, zone, was });
+    }
+    const went = (id: string) => back.includes(id);
+    return { back: ids.filter(went), stayed: ids.filter((id) => !went(id)) };
+  }
+
+  /** The days of `ids` that are on this client's plan, as they stand, held until the transaction ends. */
+  private async lockDays(
+    tx: Prisma.TransactionClient,
+    caller: Caller,
+    clientId: string,
+    ids: string[],
+  ): Promise<WeekDay[]> {
+    // In the order of their ids, so that two who lock several days never wait for each other in a ring.
+    await tx.$queryRaw`
+      SELECT "id" FROM "ClientWorkoutAssignment"
+      WHERE "client_id" = ${clientId} AND "id" = ANY(${ids}::text[])
+      ORDER BY "id" FOR UPDATE`;
+    // Below the lock: a client who moved to another coach while this call waited is no longer this coach's.
+    await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
+    return tx.clientWorkoutAssignment.findMany({
+      where: { id: { in: ids }, client_id: clientId },
+      select: WEEK_DAY,
+    });
+  }
+
+  /** Writes the copies of these days in one statement, without `rows` the edits alone, and gives back the one of `id`. */
+  private writeDays(
+    tx: Prisma.TransactionClient,
+    writes: { id: string; rows?: AssignmentExerciseRow[]; edits: PlanDayEdits }[],
+    id: string,
+  ) {
+    // Sent as text: in a JSON value Prisma rounds a weight to 16 digits.
+    return tx.$queryRaw<NonNullable<WeekDay['snapshot']>[]>`
+      WITH saved AS (
+        UPDATE "ClientWorkoutAssignmentSnapshot" AS s
+        SET "exercises_json" = COALESCE(w."rows", s."exercises_json"), "coach_edits_json" = w."edits"
+        FROM jsonb_to_recordset(${JSON.stringify(writes)}::jsonb)
+          AS w("id" text, "rows" jsonb, "edits" jsonb)
+        WHERE s."assignment_id" = w."id"
+        RETURNING s."assignment_id", s."plan_name", s."plan_type", s."exercises_json", s."coach_edits_json")
+      SELECT "plan_name", "plan_type", "exercises_json", "coach_edits_json"
+      FROM saved WHERE "assignment_id" = ${id}`;
   }
 
   /** The zone getClientWeek finds: the client's, else the caller's, else Pacific. */
