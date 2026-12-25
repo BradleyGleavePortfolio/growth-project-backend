@@ -1,8 +1,10 @@
 import {
+  IsISO8601,
   IsNumber,
   IsOptional,
   IsString,
   IsDateString,
+  Matches,
   Min,
   Max,
   MaxLength,
@@ -34,9 +36,11 @@ export class LogWeightDto {
   client_uuid?: string;
 }
 
-// SECURITY: allow-list DTO for editing a weigh-in (PATCH /weight/:id). Only the
-// number and the note can change; the date and the owner cannot (the global
-// pipe's forbidNonWhitelisted answers 400 for any other field).
+const REAL_DAY = { message: 'date must be a day that exists, in the form YYYY-MM-DD' };
+
+// SECURITY: allow-list DTO for editing a weigh-in (PATCH /weight/:id). The
+// number, the note and the day can change; the owner cannot (the global pipe's
+// forbidNonWhitelisted answers 400 for any other field).
 export class UpdateWeightDto {
   // Optional, but never null: the column is required.
   @ValidateIf((_dto, value) => value !== undefined)
@@ -50,4 +54,11 @@ export class UpdateWeightDto {
   @IsString()
   @MaxLength(500)
   notes?: string | null;
+
+  // A day without an hour, as the column keeps it; never null. How far back or
+  // ahead it may lie: WeightService.updateWeight.
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsISO8601({ strict: true }, REAL_DAY)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, REAL_DAY)
+  date?: string;
 }

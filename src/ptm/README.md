@@ -65,6 +65,11 @@ emitter.
   fresh row. The heuristic engine in 1B relies on this to reconstruct
   any historical window; the admin "score history" drawer in 1C reads
   `PtmPrediction` ordered by `computed_at desc`.
+- **The weight trend reads the weigh-ins.** The factor
+  `weight_trend_aligned` compares the newest `WeightLog` rows by day, not
+  the stored `weight_logged` deltas, so it follows a weigh-in the client
+  corrects, moves or removes. The signal still says that a client logged
+  lately (`weight_skip_14d`); a correction sends none.
 - **Fire-and-forget signal writes.** `PtmService.emit` returns `void`
   synchronously; the underlying `recordSignal` catches every error and
   logs at `error` level with the `user_id` and `signal_type`. A PTM

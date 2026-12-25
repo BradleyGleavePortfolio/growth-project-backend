@@ -42,7 +42,7 @@ export class WeightController {
     return this.weightService.getHistory(req.user.id, days ? parseInt(days) : 30);
   }
 
-  // Fix a weigh-in's number or note. 404 unless it is the caller's own.
+  // Fix a weigh-in's number, note or day. 404 unless it is the caller's own.
   @Patch(':id')
   async updateWeight(
     @Request() req: AuthedRequest,

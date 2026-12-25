@@ -8,6 +8,23 @@ import { LogWeightDto, UpdateWeightDto } from './weight.dto';
 
 const WEIGH_IN_NOT_FOUND = 'Weigh-in not found.';
 
+const HOUR_MS = 60 * 60 * 1000;
+// As far back as the phone reads (GET /weight/history?days=3650): an older day
+// would make the weigh-in vanish.
+const OLDEST_DAYS = 3650;
+
+/** The day a weigh-in moves to: not later than today at UTC+14, where a day begins first. */
+function movedDay(day: string): Date {
+  const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  if (day > ymd(Date.now() + 14 * HOUR_MS)) {
+    throw new BadRequestException('A weigh-in cannot lie in the future.');
+  }
+  if (day < ymd(Date.now() - OLDEST_DAYS * 24 * HOUR_MS)) {
+    throw new BadRequestException('A weigh-in cannot be older than ten years.');
+  }
+  return new Date(day);
+}
+
 type NewWeighIn = Pick<
   Prisma.WeightLogUncheckedCreateInput,
   'user_id' | 'date' | 'weight_lbs' | 'notes'
@@ -77,17 +94,24 @@ export class WeightService {
   // Edit and delete write with `where: { id, user_id }`: a weigh-in that is not
   // the caller's matches no row, so it answers 404 and is never changed.
   async updateWeight(userId: string, id: string, data: UpdateWeightDto) {
-    if (data.weight_lbs === undefined && data.notes === undefined) {
-      throw new BadRequestException('Send weight_lbs or notes to change a weigh-in.');
+    if (data.weight_lbs === undefined && data.notes === undefined && data.date === undefined) {
+      throw new BadRequestException('Send weight_lbs, date or notes to change a weigh-in.');
     }
     const { count } = await this.prisma.weightLog.updateMany({
       where: { id, user_id: userId },
-      data: { weight_lbs: data.weight_lbs, notes: data.notes },
+      data: {
+        weight_lbs: data.weight_lbs,
+        notes: data.notes,
+        date: data.date === undefined ? undefined : movedDay(data.date),
+      },
     });
     if (count === 0) throw new NotFoundException(WEIGH_IN_NOT_FOUND);
     // Bust the AI context cache so the next chat sees the corrected weight.
     this.aiContext.invalidateForUser(userId);
-    return this.prisma.weightLog.findFirst({ where: { id, user_id: userId } });
+    const row = await this.prisma.weightLog.findFirst({ where: { id, user_id: userId } });
+    // Removed on another phone since the write.
+    if (!row) throw new NotFoundException(WEIGH_IN_NOT_FOUND);
+    return row;
   }
 
   async deleteWeight(userId: string, id: string): Promise<void> {
