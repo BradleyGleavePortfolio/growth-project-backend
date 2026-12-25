@@ -5,7 +5,7 @@ import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-grace';
 /**
  * S-DUNNING-R3 (B-628-7): the ONE rule for "does a Day-10 lock actually stop
  * this client", shared by the request guard (DunningLockoutGuard) and the
- * client read model (GET /v1/me/dunning-status). Before this the guard waived
+ * client read model (GET /v1/checkout/dunning). Before this the guard waived
  * the lock for a client holding another live entitlement (comp / invite-code
  * grant, another paid package, access the coach kept on) while the status
  * endpoint still answered `locked`, so the app showed a lockout screen to a

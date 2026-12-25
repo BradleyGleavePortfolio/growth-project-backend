@@ -157,6 +157,17 @@ export function joinGrantMode(
   return isFreeOffer(pkg) ? 'free' : 'none';
 }
 
+/**
+ * LOCK-HOLDS-BE: the coach picked this package for this very code. Not so the coach's default, nor
+ * the free package that the set-up puts on the coach's own link.
+ */
+export function givenOnPurpose(
+  pkg: CoachPackage,
+  code: { package_id: string | null; coach_link: boolean },
+): boolean {
+  return pkg.id === code.package_id && !(code.coach_link && isFreeOffer(pkg));
+}
+
 export function joinPackageView(pkg: CoachPackage, mode: InviteGrantMode): JoinPackageView {
   return {
     id: pkg.id,
