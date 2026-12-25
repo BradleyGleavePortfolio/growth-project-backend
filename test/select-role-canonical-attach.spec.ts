@@ -45,7 +45,7 @@ describe('select-role delegates to the canonical attach writer', () => {
     addUser(db, { id: 'stu', coach_id: COACH_A });
     addRowCode(db, { code: 'GP-A1ROW1', coach_id: COACH_A, max_uses: 3 });
     const r = await outcome(auth.selectRole('stu', 'student', 'GP-A1ROW1'));
-    expect(r).toEqual({ ok: { role: 'student', coach_id: COACH_A } });
+    expect(r).toEqual({ ok: { role: 'student', coach_id: COACH_A, already_attached: true } });
     expect(code(db, 'GP-A1ROW1').used_count).toBe(0);
   });
 
