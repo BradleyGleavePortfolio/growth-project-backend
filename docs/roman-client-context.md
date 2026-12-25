@@ -41,7 +41,8 @@ proxies those delegates and the suite fails if the builder touches them.
   (user, local date), invalidated by the write hooks.
 - Renderer: target 2,000 tokens, hard cap 3,500 (`estimateTokens` ≈ 4 chars).
   Drop order under the cap, recorded in `data_quality.truncated`:
-  `plan.next_session.exercises.short` (the next day back to eight) →
+  `plan.next_session.exercises.short`, `plan.today_session.exercises.short` (a day of more than
+  eleven back to eight, the next day first) →
   `wearables.days` → `community_posts` → `today.entries` →
   `consultation.answers` → `logged_workouts` → `check_ins.notes` →
   `meal_plan.items` → `coach.recent_messages` → `last_7_days.days` →
