@@ -98,7 +98,7 @@ export interface PayPageContext {
 
 const usd = (cents: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
-const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
+export const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
 const period = (i: string, n: number) => (n > 1 ? `${n} ${i}s` : i);
 
 // TRIAL-FU-BE F1 / FR-1201 — the buyer's charge day lives in one module the

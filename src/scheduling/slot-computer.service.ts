@@ -95,7 +95,7 @@ export function validateRange(from: Date, to: Date): RangeError | null {
 // determine "what local date and minute-of-day is this UTC instant in
 // the coach's timezone". Uses Intl.DateTimeFormat parts so DST is
 // honored without needing tzdata in the app.
-function localPartsInTz(
+export function localPartsInTz(
   instant: Date,
   tz: string,
 ): { year: number; month: number; day: number; weekday: number; minuteOfDay: number } {
@@ -138,7 +138,7 @@ function localPartsInTz(
 // an offset read at the initial UTC guess can precede a DST change while the
 // requested local hour follows it. Ambiguous hours keep the first valid
 // interpretation; the bounded correction retains the forward step for a gap.
-function utcFromLocal(
+export function utcFromLocal(
   year: number,
   month: number, // 1-12
   day: number,
@@ -578,4 +578,21 @@ function timeOffLayers(overrides: AvailabilityOverride[], tz: string): Layer[] {
   return [...byNote]
     .sort(([a], [b]) => (a === null ? 1 : b === null || a < b ? -1 : 1))
     .map(([note, ranges]): Layer => ['time_off', ranges, note]);
+}
+
+/** Does a day off or a blocked piece, by the rules above, lie over [start, end)? */
+export function overlapsTimeOff(
+  overrides: AvailabilityOverride[],
+  start: Date,
+  end: Date,
+  tz: string,
+): boolean {
+  const days = [localDayKey(start, tz), localDayKey(end, tz)];
+  const [asked] = sessionRanges([{ start_at: start, end_at: end }]);
+  return timeOffLayers(
+    overrides.filter((o) => days.includes(o.date)),
+    tz,
+  ).some(([, ranges]) =>
+    joinRanges(ranges).some((r) => r.startMin < asked.endMin && r.endMin > asked.startMin),
+  );
 }

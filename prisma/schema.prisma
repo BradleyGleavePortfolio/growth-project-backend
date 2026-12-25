@@ -1578,6 +1578,10 @@ model CheckIn {
   // it so the relative copy reads naturally. Writes are gated server-side on
   // FEATURE_ROMAN_COACH_REVIEWED_AT; while OFF the column stays NULL.
   coach_reviewed_at DateTime?
+  // CHECKIN-KEPT-BE: the answers to a coach's own questions, given on this day; null when nothing was asked:
+  // { asks: [{ id (the chat message), piece, at, own: [{ id, kind, text, value }] }] }.
+  // Written and read through src/check-ins/check-in-questions.ts; never sent to a model.
+  answers           Json?
 
   @@unique([user_id, date], name: "CheckIn_user_id_date_key")
   // Hot path: daily check-in lookups by (user_id, date).
@@ -1931,6 +1935,9 @@ model UserPreferences {
   units                String   @default("imperial") // "metric" | "imperial"
   first_day_of_week    Int      @default(1) // 0=Sun, 1=Mon, 6=Sat
   updated_at           DateTime @updatedAt
+  // The tour of the app (TOUR-KEEP-BE): written by one statement in src/users/preferences.service.ts.
+  tour_skipped_at      DateTime? // when this person first skipped the tour; null = not skipped
+  tour_seen            String[] @default([]) // the tips seen, in order, each once, 60 at most
 
   @@index([user_id])
 }
