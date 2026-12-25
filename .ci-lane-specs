@@ -1,0 +1,12 @@
+test/roman-which-day.spec.ts
+test/soreness-unasked.spec.ts
+test/copilot/copilot-turn.spec.ts
+test/copilot/copilot.service.spec.ts
+test/copilot/client-path-change.spec.ts
+test/roman/r11-timeline-reader.spec.ts
+test/roman/roman-client-context.spec.ts
+test/roman/roman-context-a2-fixes.spec.ts
+test/roman/roman-context-core.spec.ts
+test/roman/tools/roman-read-tools.spec.ts
+test/roman-adjust/roman-adjust.service.spec.ts
+test/lo-fix.spec.ts
