@@ -272,6 +272,7 @@ function world(
     grantForJoinTx: jest.fn(async () => ({ status: 'created', purchase_id: 'cp-grant' })),
     grantForAttachedCode: jest.fn(async () => ({ status: 'already_active', purchase_id: 'cp-g' })),
     flushAfterCommit: jest.fn(),
+    unpaidPlanBeside: jest.fn(async () => null), // no payment is open
   };
   type InvDeps = ConstructorParameters<typeof InviteCodesService>;
   const invites = new InviteCodesService(

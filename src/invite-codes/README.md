@@ -170,8 +170,11 @@ reads the `join` of a new client. Tests: `test/code-packages-pick-be.spec.ts`,
 
 LOCK-HOLDS-BE: a payment lock ends by paying, or by access the coach gives on purpose. While it stands, the
 default package is answered and not given, by the same rule as `DunningLockoutGuard` and
-`GET /v1/me/dunning-status` (`effectiveLock`). The free package that the set-up puts on the coach's own link is
+`GET /v1/checkout/dunning` (`effectiveLock`). The free package that the set-up puts on the coach's own link is
 the default too, not a pick (`givenOnPurpose`): a client who holds a live package reads that one and gets no second.
+From the first day of an open payment `POST /v1/packages/:id/claim-free` and, for the default,
+`POST /v1/invite-codes/:code/claim-grant` add nothing either: `409 PLAN_PAYMENT_OPEN` with the `purchase_id` of the
+plan held. One rule for the three doors: `InviteGrantService.unpaidPlanBeside`.
 Tests: `test/lock-holds-be.spec.ts`.
 
 Tests: `test/invite-attach-idempotent-replay.spec.ts`,

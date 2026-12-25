@@ -1,7 +1,7 @@
 // LOCK-HOLDS-BE (Source of Truth, Money and payments, PF-TRIAL10) - a payment lock ends by paying. A
 // client whose payment is still open after ten days is locked out until it is paid, or until the
 // coach gives access on purpose. Every case asks the real DunningLockoutGuard and the real answer of
-// GET /v1/me/dunning-status, and they must agree. The real attach, grant, sign-in and redeem services
+// GET /v1/checkout/dunning, and they must agree. The real attach, grant, sign-in and redeem services
 // run over the stateful double; only the sign-in providers are stand-ins. Synthetic ids only.
 import 'reflect-metadata';
 import { HttpException, type ExecutionContext } from '@nestjs/common';
@@ -19,6 +19,7 @@ import { CoachCodeLookupService } from '../src/coachless/coach-code-lookup.servi
 import { CoachCodeRedemptionService } from '../src/coachless/coach-code-redemption.service';
 import { FeaturedCoachService } from '../src/coachless/featured-coach.service';
 import { EmailService } from '../src/email/email.service';
+import { pickErrorDetails } from '../src/filters/error-details';
 import { InviteCodesService } from '../src/invite-codes/invite-codes.service';
 import { InviteGrantService } from '../src/invite-grant/invite-grant.service';
 import { PrismaService } from '../src/prisma.service';
@@ -125,6 +126,7 @@ async function build(w: World = {}) {
     return fake.client()[model][op](args);
   };
   db.clientPurchase.findMany = read('clientPurchase', 'findMany');
+  db.clientPurchase.findFirst = read('clientPurchase', 'findFirst');
   db.dunningState.findMany = read('dunningState', 'findMany');
   db.dunningState.findFirst = read('dunningState', 'findFirst');
 
@@ -241,9 +243,9 @@ async function build(w: World = {}) {
       grant: grant?.status,
     };
   };
-  /** The app as this client meets it now. The guard and the status must say the same. */
-  const app = async (): Promise<'locked' | 'open'> => {
-    const req = { method: 'GET', path: '/api/v1/clients/me/packages', user: { id: CLIENT } };
+  /** Does the lock guard stop this client here? */
+  const stops = (method: string, path: string): Promise<boolean> => {
+    const req = { method, path, user: { id: CLIENT } };
     const context: Partial<ExecutionContext> = {
       switchToHttp: () => ({
         getRequest: <T>(): T => Object.assign(Object.create(null), req),
@@ -251,7 +253,7 @@ async function build(w: World = {}) {
         getNext: <T>(): T => Object.create(null),
       }),
     };
-    const stopped = await guard
+    return guard
       .canActivate(Object.assign(Object.create(null), context))
       .then(() => false)
       .catch((err: unknown) => {
@@ -259,9 +261,19 @@ async function build(w: World = {}) {
         expect(err.getResponse()).toMatchObject({ code: 'LOCKED_DUNNING' });
         return true;
       });
+  };
+  /** The app as this client meets it now. The guard and the status must say the same. */
+  const app = async (): Promise<'locked' | 'open'> => {
+    const stopped = await stops('GET', '/api/v1/clients/me/packages');
     expect((await status.getClientStatus(CLIENT)).state === 'locked').toBe(stopped);
     return stopped ? 'locked' : 'open';
   };
+  const grants = module.get(InviteGrantService);
+  const me = () => ({ id: CLIENT, role: 'student', coach_id: user(db, CLIENT).coach_id });
+  /** The free package tapped on the Plans page: POST /v1/packages/:id/claim-free. */
+  const claim = (id = 'free') => outcome(grants.claimFreePackage(me(), id));
+  /** The join page of the web, for a client: POST /v1/invite-codes/:code/claim-grant. */
+  const claimCode = (code: string) => outcome(grants.claimGrantForCode(me(), code));
   const rows = () => {
     const { clientPurchase, inviteCode, inviteRedemption, coachPackage, dunningState } = db.state;
     const all = [clientPurchase, inviteCode, inviteRedemption, coachPackage, dunningState];
@@ -290,7 +302,7 @@ async function build(w: World = {}) {
   };
   const held = () =>
     db.state.clientPurchase.filter((p) => p.client_user_id === CLIENT).map((p) => p.package_id);
-  return { db, enter, app, rows, pays, dayTen, held, grants: module.get(InviteGrantService) };
+  return { db, enter, app, stops, claim, claimCode, rows, pays, dayTen, held, grants };
 }
 
 const env = { ...process.env };
@@ -310,6 +322,14 @@ const DEFAULTS: Array<[string, World, string]> = [
   ['the one on the link', { link: bound }, LINK],
   ['the one on the link before this one', { code: before }, ROW],
 ];
+const PLAN_HELD = { status: 409, body: { code: 'PLAN_PAYMENT_OPEN', purchase_id: 'cp-plan' } };
+const byHand = {
+  clientUserId: CLIENT,
+  coachUserId: COACH_A,
+  packageId: 'free',
+  source: 'free_package_claim',
+  metadata: {},
+} as const;
 const IN = { in_already: true, join: 'granted', options: undefined, grant: undefined };
 
 describe('LOCK-HOLDS-BE - a payment lock ends by paying', () => {
@@ -375,6 +395,15 @@ describe('LOCK-HOLDS-BE - a payment lock ends by paying', () => {
     expect(await w.app()).toBe('locked');
   });
 
+  it('p5 a plan with the coach before is locked: the lock stands here too', async () => {
+    const owes = { ...LOCKED, plan: { ...LOCKED.plan, coach_user_id: COACH_B } };
+    const w = await build({ owes });
+    const start = w.rows();
+    expect(await w.enter(LINK)).toEqual({ ...IN, package: 'free' });
+    expect(w.rows()).toBe(start);
+    expect(await w.app()).toBe('locked');
+  });
+
   it('p4 two requests at one moment: both read the same, and nothing is given', async () => {
     const w = await build({ link: bound });
     const before = w.rows();
@@ -415,13 +444,7 @@ describe('LOCK-HOLDS-BE - what a coach gives on purpose goes on counting', () =>
 
   it('u2 given by hand, or in good order before the lock came: it counts, and nothing is added', async () => {
     const w = await build();
-    await w.grants.grant({
-      clientUserId: CLIENT,
-      coachUserId: COACH_A,
-      packageId: 'free',
-      source: 'free_package_claim',
-      metadata: {},
-    });
+    await w.grants.grant(byHand);
     expect(await w.app()).toBe('open');
     const before = w.rows();
     expect(await w.enter(LINK)).toMatchObject({ package: 'free', grant: 'already_active' });
@@ -513,5 +536,127 @@ describe('LOCK-HOLDS-BE - a client without a lock', () => {
     const w = await build();
     expect(await w.app()).toBe('open');
     expect(await w.enter(LINK)).toMatchObject({ package: 'free', grant: 'created' });
+  });
+});
+
+describe('LOCK-HOLDS-BE - a free package on the Plans page while a payment is open', () => {
+  const CLAIM = '/api/v1/packages/free/claim-free';
+
+  it.each([0, 5, 9])(
+    'c1 day %i: the answer is the plan held, day ten locks, and the payment opens the app',
+    async (day) => {
+      const w = await build({ owes: unpaid(day) });
+      const start = w.rows();
+      expect(await w.stops('POST', CLAIM)).toBe(false);
+      expect(await w.claim()).toMatchObject(PLAN_HELD);
+      expect(w.rows()).toBe(start);
+      expect(await w.app()).toBe('open');
+      w.dayTen();
+      expect(await w.app()).toBe('locked');
+      w.pays();
+      expect(await w.app()).toBe('open');
+      expect(await w.claim()).toMatchObject({ ok: { status: 'created' } });
+      expect(w.held()).toEqual(['plan', 'free']);
+    },
+  );
+
+  it('c2 day ten: the guard closes the route, and beside another live plan the answer is the same', async () => {
+    const w = await build();
+    expect(await w.stops('POST', CLAIM)).toBe(true);
+    expect(await w.claim()).toMatchObject(PLAN_HELD);
+    const two = await build({ packages: [FREE, PLAN, OTHER], holds: [{ package_id: 'other' }] });
+    expect(await two.stops('POST', CLAIM)).toBe(false);
+    expect(await two.claim()).toMatchObject(PLAN_HELD);
+    expect(two.held()).toEqual(['plan', 'other']);
+  });
+
+  it('c3 a client without an open payment is given it, also beside a paid plan', async () => {
+    const none = await build({ owes: null });
+    // The open payment of somebody else is not this client's.
+    none.db.state.clientPurchase.push({ id: 'cp-x', client_user_id: 'x', coach_user_id: COACH_A });
+    none.db.state.dunningState.push({ id: 'ds-x', purchase_id: 'cp-x', status: 'active' });
+    expect(await none.claim()).toMatchObject({ ok: { status: 'created' } });
+    const paid = await build({ owes: null, holds: [{ package_id: 'plan' }] });
+    expect(await paid.claim()).toMatchObject({ ok: { status: 'created' } });
+    expect(paid.held()).toEqual(['plan', 'free']);
+  });
+
+  it('c4 the free package of a second coach: refused to a client of the first, given once a client of the second', async () => {
+    const theirs = { ...FREE, id: 'theirs', coach_id: COACH_B };
+    const w = await build({ packages: [FREE, PLAN, theirs], owes: unpaid(5) });
+    expect(await w.claim('theirs')).toMatchObject({ status: 404 });
+    user(w.db, CLIENT).coach_id = COACH_B;
+    expect(await w.claim('theirs')).toMatchObject({ ok: { status: 'created' } });
+  });
+
+  it('c5 a free package that is held already stays held, and nothing is added', async () => {
+    const w = await build({ owes: unpaid(5) });
+    await w.grants.grant(byHand);
+    expect(await w.claim()).toMatchObject({ ok: { status: 'already_active' } });
+    expect(w.held()).toEqual(['plan', 'free']);
+  });
+
+  it('c6 with the switch of the ten days off nothing changes', async () => {
+    process.env.FEATURE_DUNNING_V2 = 'false';
+    const w = await build({ owes: unpaid(5) });
+    expect(await w.claim()).toMatchObject({ ok: { status: 'created' } });
+  });
+
+  it('c7 the id of the plan held is part of the answer that leaves the server', () => {
+    const purchase_id = '44444444-4444-4444-8444-444444444444';
+    expect(pickErrorDetails(409, 'PLAN_PAYMENT_OPEN', { purchase_id })).toEqual({ purchase_id });
+  });
+});
+
+describe('LOCK-HOLDS-BE - the join page of the web while a payment is open', () => {
+  const ON_LINK = DEFAULTS.slice(1);
+
+  it.each([0, 5, 9].flatMap((day) => ON_LINK.map((d) => [day, ...d] as const)))(
+    'w1 day %i, %s: the answer is the plan held, day ten locks, and the payment opens the app',
+    async (day, _name, world, code) => {
+      const w = await build({ ...world, owes: unpaid(day) });
+      const start = w.rows();
+      expect(await w.claimCode(code)).toMatchObject(PLAN_HELD);
+      expect(w.rows()).toBe(start);
+      w.dayTen();
+      expect(await w.app()).toBe('locked');
+      expect(await w.stops('POST', `/api/v1/invite-codes/${code}/claim-grant`)).toBe(true);
+      w.pays();
+      expect(await w.app()).toBe('open');
+      expect(await w.claimCode(code)).toMatchObject({ ok: { status: 'created' } });
+    },
+  );
+
+  it.each<[string, World, string]>([
+    ['a free package', { code: { package_id: 'free', grant_mode: 'free' } }, ROW],
+    ['a prepaid one', { code: { package_id: 'other', grant_mode: 'prepaid' } }, ROW],
+    [
+      'a prepaid one, on the link',
+      { link: { invite_code_package_id: 'other', invite_code_grant_mode: 'prepaid' } },
+      LINK,
+    ],
+  ])('w2 %s picked for that very code: given as before', async (_name, world, code) => {
+    const w = await build({ packages: [FREE, PLAN, OTHER], owes: unpaid(5), ...world });
+    expect(await w.claimCode(code)).toMatchObject({ ok: { status: 'created' } });
+  });
+
+  it('w3 a grant that waits for the agreement can still be claimed', async () => {
+    const waits = { package_id: 'free', status: 'pending_consent', entitlement_active: false };
+    const mine = { ...waits, idempotency_key: `grant:free:${CLIENT}` };
+    const w = await build({ link: bound, owes: unpaid(5), holds: [mine] });
+    expect(await w.claimCode(LINK)).toMatchObject({ ok: { status: 'created' } });
+    expect(w.held()).toEqual(['plan', 'free']);
+  });
+
+  it('w4 one that is held already is answered as held, and nothing is added', async () => {
+    const w = await build({ link: bound, owes: unpaid(5) });
+    await w.grants.grant(byHand);
+    expect(await w.claimCode(LINK)).toMatchObject({ ok: { status: 'already_active' } });
+    expect(w.held()).toEqual(['plan', 'free']);
+  });
+
+  it('w5 without an open payment it is given', async () => {
+    const w = await build({ link: bound, owes: null, holds: [{ package_id: 'plan' }] });
+    expect(await w.claimCode(LINK)).toMatchObject({ ok: { status: 'created' } });
   });
 });

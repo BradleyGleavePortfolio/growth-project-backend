@@ -45,6 +45,7 @@ async function build() {
   const db = buildAttachDb();
   db.model('coachPackage', [['id']]);
   db.model('clientPurchase', [['id'], ['idempotency_key']]);
+  db.model('dunningState'); // no payment is open (read with FEATURE_DUNNING_V2 on)
   db.model('clientCoachConsent', [['id'], ['client_id', 'coach_id', 'scope']]);
   const pkg = (id: string, coach: string) =>
     db.state.coachPackage.push({

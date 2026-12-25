@@ -51,6 +51,7 @@ describe('LS-1TO1: invite grants obey the same coaching rule as a native purchas
       },
       user: { findUnique: jest.fn(async () => client) },
       clientPurchase: { findUnique: jest.fn(async () => null), upsert },
+      dunningState: { findFirst: jest.fn(async () => null) }, // no payment is open
       $transaction: jest.fn(),
     };
     db.$transaction.mockImplementation(async (run) => run(db));
