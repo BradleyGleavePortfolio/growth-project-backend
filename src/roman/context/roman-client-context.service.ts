@@ -48,6 +48,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
+import { coachSetTarget } from '../../copilot/copilot.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
 import { dayMore, plannedDay, plannedWithin } from '../../workout/planned-day';
 import { rowOf } from '../../workout/same-exercise';
@@ -857,11 +858,15 @@ export class RomanClientContextService {
     if (!profile) missing.push('profile');
 
     // ── targets ──
+    // A coach set it, this one or an earlier one. Not so a row the server wrote ('auto-'), whose note
+    // is system text, nor (B31) one in the client's own tenant, the coachless house plan.
+    const byCoach =
+      !!macroTarget &&
+      macroTarget.coach_id !== userId &&
+      coachSetTarget(macroTarget, macroTarget.coach_id);
     const targets: RomanCtxTargets = macroTarget
       ? {
-          // B31: a row in the client's own tenant (the coachless house plan) is
-          // the consultation's own calculation; any other row a coach set.
-          source: macroTarget.coach_id === userId ? 'onboarding_calculated' : 'coach_set',
+          source: byCoach ? 'coach_set' : 'onboarding_calculated',
           calories: macroTarget.calories_kcal,
           protein_g: macroTarget.protein_g,
           carbs_g: macroTarget.carbs_g,
@@ -871,7 +876,7 @@ export class RomanClientContextService {
             profile?.water_goal_oz != null ? Math.round(profile.water_goal_oz * 29.5735) : null,
           meals_per_day: profile?.meals_per_day ?? null,
           effective_from: ymdOf(macroTarget.effective_from),
-          notes: mayUse(macroTarget.coach_id) ? clamp(macroTarget.notes, 200) : null,
+          notes: byCoach && mayUse(macroTarget.coach_id) ? clamp(macroTarget.notes, 200) : null,
         }
       : profile?.macro_target_calories != null
         ? {
