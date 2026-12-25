@@ -218,7 +218,13 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
     storage.down = null;
     await job();
     expect(there([...own.objects, ...foreign])).toEqual([]);
-    expect([(await ledger(foreign)).length, await due(foreign)]).toEqual([foreign.length, []]);
+    // One closed row for each object. The row the send closed for its copy ('kept') is worked off anew.
+    const rowsOf = (await ledger(foreign)).map((row) => [
+      row.reason,
+      row.completed_at,
+      row.last_error,
+    ]);
+    expect(rowsOf).toEqual(foreign.map(() => ['account_deletion', expect.any(Date), null]));
     expect(await db.coachMessage.count({ where: { client_id: chat.client_id } })).toBe(0);
 
     // The other chat still opens every photo.
