@@ -30,6 +30,23 @@ export function weeklyStart(first: Date, weeks: number, tz: string): Date {
   return utcFromLocal(year, month, day + 7 * weeks, minuteOfDay, tz);
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * True when the starts rise and stand whole weeks apart by `weeklyStart`. The
+ * first one may itself stand an hour late, on the night when the clocks skip
+ * its minute; then the last one tells the time of the row.
+ */
+export function areWeeksApart(starts: Date[], tz: string): boolean {
+  const follow = (one: Date) =>
+    starts.every((start) => {
+      const weeks = Math.round((start.getTime() - one.getTime()) / WEEK_MS);
+      return weeklyStart(one, weeks, tz).getTime() === start.getTime();
+    });
+  const rise = starts.every((start, i) => i === 0 || start > starts[i - 1]);
+  return rise && (follow(starts[0]) || follow(starts[starts.length - 1]));
+}
+
 /**
  * The dates of `count` sessions, one a week, with those that are left out
  * between them: a taken one always, a day off when it is not the first (that

@@ -6,6 +6,7 @@
 // computes what is left today from that. Above the floor nothing changes.
 
 import 'reflect-metadata';
+import { createHash } from 'node:crypto';
 import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
 import { renderClientContext } from '../../src/roman/context/roman-client-context.renderer';
 import { makePersonaDb, FakeSafetyIntakeSource, NOW, P1 } from './fixtures/roman-personas';
@@ -61,9 +62,16 @@ describe('R4d: the context Roman reads uses the floor-lifted target', () => {
       fat_g: 45,
     });
     expect(context.today.remaining_kcal).toBe(670);
-    // HELD-NUMBER-BE: pinned anew, the method names the holds and says whether this number is held.
-    expect(renderClientContext(context).hash).toBe(
-      '82efba735473a489f4af08519cdc52da74192c972f4fa281d3dc33c51ecfac32',
+    // Pinned anew by HELD-NUMBER-BE and HELD-NUMBER-2-BE: the method line names the holds, and since when.
+    // ROMAN-DAY-BE: pinned anew, the day says how many exercises it has, and a row says reps in place of
+    // reps_or_duration_seconds. With these two put back it is the block HELD-NUMBER-2-BE pinned.
+    const { rendered, hash } = renderClientContext(context);
+    expect(hash).toBe('a6ee133fb09b5910d8c066eb54f97aefb2f6904854a344deaaedf6fde0ff1aed');
+    const before = rendered
+      .replace('"exercise_count":3,', '')
+      .replace(/"reps":/g, '"reps_or_duration_seconds":');
+    expect(createHash('sha256').update(before).digest('hex')).toBe(
+      '15ae01228b4326f24f256d984db8043072f0719623989d0027874a9ad3c61598',
     );
   });
 });
