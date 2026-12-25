@@ -1,0 +1,11 @@
+test/lo-1405-r2.spec.ts
+test/thank-you.ssr.spec.ts
+test/app-name-in-emails.spec.ts
+test/ls-1201-storefront-charge-date.spec.ts
+test/package-message-words.spec.ts
+test/package-words-refusal.spec.ts
+test/engagement/welcome-settings.spec.ts
+test/public-pages-legal-note.spec.ts
+test/trial-fu-be-pacific-dates.spec.ts
+test/gc2c-storefront-links.spec.ts
+test/switch-on-be-paths.spec.ts
