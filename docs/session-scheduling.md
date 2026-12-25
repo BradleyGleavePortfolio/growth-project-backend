@@ -66,6 +66,8 @@ Implemented in `src/scheduling/scheduling.permissions.ts`:
 | ------------------------ | :----------------: | :--------: | :---------: | :---: |
 | Request a session        |         ✓          |     ✗      |      ✗      |   ✓   |
 | View a session           |         ✓          |     ✓      |      ✗      |   ✓   |
+| Dates to book a client   |         ✗          |    self    |      ✗      |   ✗   |
+| Book a client            |         ✗          |    self    |      ✗      |   ✗   |
 | Approve / decline        |         ✗          |     ✓      |      ✗      |   ✓   |
 | Reschedule               |         ✓          |     ✓      |      ✗      |   ✓   |
 | Cancel                   |         ✓          |     ✓      |      ✗      |   ✓   |
@@ -97,6 +99,43 @@ too. Null means that the session stands alone.
   coach and client that starts later and still holds time. All or none, in
   one transaction under the coach's lock. The client gets one notice, and
   each session its audit row. A session that stands alone: 400.
+
+## Before a coach books a client
+
+`GET /scheduling/coach/bookings/dates?client_id&session_type_id&start_at&count`
+(coach accounts only, the own calendar) answers what stands on each date of
+one session or of a row, before anything is booked. It writes nothing.
+
+- The dates are 7 days apart on the coach's wall clock: 9:00 stays 9:00 when
+  the clocks change (`src/scheduling/session-series.ts`).
+- `state` is the first that is true: `taken`, `time_off`, `outside_hours`,
+  `open`. Breaks, the daily maximum and the coach's own notice and booking
+  window are for clients and are not in it.
+- `skipped` is decided here alone. A taken date is always left out; a day off
+  is left out when it is not the first date. The list goes on until `count`
+  dates are not left out, and ends 365 days from now.
+- The client must be bookable with this coach and in no block, by the rule of
+  a client's own booking: else 403 `COACH_NOT_BOOKABLE`, one sentence for
+  every reason. A welcome call does not repeat.
+- `client_time_zone` is the zone the client supplied, or null.
+
+## A coach books a client
+
+`POST /scheduling/coach/bookings { id, client_id, session_type_id, starts }`
+books exactly these starts (1 to 52) and answers 201 with `count`,
+`last_start_at` and the first `session`. Coach accounts only.
+
+- All or none, in one transaction under the coach's lock. A start that is
+  taken: 409 `SLOT_TAKEN`, and `starts` names the taken ones.
+- The caller makes `id`, a UUID. It is the id of the first session and the
+  `series_id` of a row. The same id again gives the first answer again: nothing
+  is written and nobody is told twice, also when the list differs.
+- Each start is a whole number of weeks after the first at the same minute on
+  the coach's wall clock, from 5 minutes to 365 days from now. Weekly hours,
+  breaks, days off and the daily maximum do not bind a coach.
+- The sessions are confirmed at once, with the link of their kind. Calendar
+  entries follow after the answer. The client gets one notice for all of them,
+  the coach none; one audit row, `session.booked_by_coach`.
 
 ## Moving a session
 

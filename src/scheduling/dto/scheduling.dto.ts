@@ -208,6 +208,22 @@ export class RescheduleSessionDto {
   expected_start_at?: string;
 }
 
+/** SESSIONS-REPEAT-BE: a coach books a client. The service reads the starts, so each refusal has its code. */
+export class BookClientDto {
+  // Made by the phone: the same press sent again books nothing new.
+  @IsUUID()
+  id!: string;
+
+  @IsString()
+  client_id!: string;
+
+  @IsString()
+  session_type_id!: string;
+
+  @IsArray()
+  starts!: unknown[];
+}
+
 export class CancelSessionDto {
   @IsOptional()
   @IsString()
