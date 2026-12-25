@@ -42,10 +42,10 @@ const HTML_SIGNS: Record<string, string> = {
 
 /** An email as a person reads it: the lines of its text, from top to bottom. */
 export function mailText(html: string): string[] {
-  return html
-    .replace(/\s+/g, ' ')
-    .replace(/<(h1|p|a|td)\b[^>]*>/g, '\n')
-    .replace(/<[^>]*>/g, '')
+  const parts = html.replace(/\s+/g, ' ').match(/<[^>]*>|[^<]+/g) ?? [];
+  return parts
+    .map((part) => (part[0] !== '<' ? part : /^<(h1|p|a|td)\b/.test(part) ? '\n' : ''))
+    .join('')
     .replace(/&(lt|gt|quot|amp|#x27|#x3D);/g, (sign) => HTML_SIGNS[sign])
     .split('\n')
     .map((line) => line.trim())
