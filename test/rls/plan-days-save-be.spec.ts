@@ -844,6 +844,7 @@ function put(day: any, { exercises, note }: any) {
         counts.push([changed.length, queries]);
       }
       const [[one, n], many] = counts;
+      process.stdout.write(`WALK|days and queries ${JSON.stringify(counts)}\n`);
       expect([one, many]).toEqual([1, [24, n]]);
       expect(n).toBeGreaterThan(5);
     });
