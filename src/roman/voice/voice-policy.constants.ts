@@ -130,8 +130,7 @@ export const COACH_COMMUNITY_SURFACE_KEYS = [
   'coach_community_moderation_empty',
 ] as const;
 
-export type CoachCommunitySurfaceKey =
-  (typeof COACH_COMMUNITY_SURFACE_KEYS)[number];
+export type CoachCommunitySurfaceKey = (typeof COACH_COMMUNITY_SURFACE_KEYS)[number];
 
 /**
  * Money-failure / money-decision surfaces. Per ROMAN_VOICE_POLICY §4 these
@@ -207,26 +206,22 @@ export const LEGACY: Readonly<Record<SurfaceKey, string>> = {
   lockout_day10:
     'The household ledger remains unsettled, {firstName}. Your payment of {amount} did not clear after several attempts. Access will resume the moment billing is current. Update your card to restore everything at once; I will be here when it is done.',
   // ── Phase 2: previously-string-less surfaces: plain non-Roman client copy ─
-  paywall:
-    'This content requires an active subscription. Choose a plan to continue.',
+  paywall: 'This content requires an active subscription. Choose a plan to continue.',
   billing_update:
     'Your payment method needs attention. Please update your card to avoid an interruption to your access.',
-  first_payment_ed3:
-    'Your payment was successful. Your subscription is now active.',
+  first_payment_ed3: 'Your payment was successful. Your subscription is now active.',
   empty_notifications: 'You have no notifications.',
   onboarding_welcome:
-    'Welcome to The Growth Project. Your account is ready and your coach has been notified.',
+    'Welcome to TGP Fitness. Your account is ready and your coach has been notified.',
   // ── v1-6 coach community: greenfield, identical to ROMAN_V2 ───────────────
   coach_community_home_empty:
     'Quiet morning. When your cohorts need you, I will bring it here. — Roman',
-  coach_community_inbox_empty:
-    'The inbox is clear. When something needs you, it will be here.',
+  coach_community_inbox_empty: 'The inbox is clear. When something needs you, it will be here.',
   coach_community_cohorts_empty:
     'No cohorts yet. The first one you build is the one your clients remember.',
   coach_community_cohort_members_empty:
     'This cohort is waiting. Invite the first client when you are ready. — Roman',
-  coach_community_moderation_empty:
-    'Nothing flagged. The room is running itself.',
+  coach_community_moderation_empty: 'Nothing flagged. The room is running itself.',
 } as const;
 
 /**
@@ -260,7 +255,7 @@ export const ROMAN_V2: Readonly<Record<SurfaceKey, string>> = {
   paywall:
     "What's behind this needs a subscription. Pick a plan, and your coach picks up where you left off.\n— Roman",
   billing_update:
-    "Your card needs attention, {firstName}. Update it now and your access carries on without a gap.\n— Roman",
+    'Your card needs attention, {firstName}. Update it now and your access carries on without a gap.\n— Roman',
   first_payment_ed3:
     "First charge cleared. Welcome, {firstName}. Your coach has been notified. They'll be in your inbox shortly.\n— Roman",
   empty_notifications:
@@ -270,12 +265,10 @@ export const ROMAN_V2: Readonly<Record<SurfaceKey, string>> = {
   // ── v1-6 coach community ──────────────────────────────────────────────────
   coach_community_home_empty:
     'Quiet morning. When your cohorts need you, I will bring it here. — Roman',
-  coach_community_inbox_empty:
-    'The inbox is clear. When something needs you, it will be here.',
+  coach_community_inbox_empty: 'The inbox is clear. When something needs you, it will be here.',
   coach_community_cohorts_empty:
     'No cohorts yet. The first one you build is the one your clients remember.',
   coach_community_cohort_members_empty:
     'This cohort is waiting. Invite the first client when you are ready. — Roman',
-  coach_community_moderation_empty:
-    'Nothing flagged. The room is running itself.',
+  coach_community_moderation_empty: 'Nothing flagged. The room is running itself.',
 } as const;

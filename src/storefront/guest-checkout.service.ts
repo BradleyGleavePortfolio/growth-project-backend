@@ -2943,8 +2943,8 @@ ${lines}</body></html>`,
     checkout: CheckoutWithRelations,
     inviteLink: string | null,
   ): { subject: string; html: string } {
-    // Audit #5 P2-3 — customer-facing copy uses the brand name
-    // "Growth Project", never the internal abbreviation "TGP" (the body
+    // Audit #5 P2-3 + #STORE-COPY — customer-facing copy uses the app's name
+    // "TGP Fitness", never the internal abbreviation "TGP" alone (the body
     // line "added X to your existing ... account" and the subject line).
 
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
@@ -2971,7 +2971,7 @@ ${lines}</body></html>`,
           )}</strong>.</p>`
         : `<p>We've added <strong>${escapeHtml(
             packageName,
-          )}</strong> to your existing Growth Project account — sign in with your usual credentials.</p>`;
+          )}</strong> to your existing TGP Fitness account — sign in with your usual credentials.</p>`;
 
     // A276-P0-2 — Stripe-hosted receipt link. Only rendered when the
     // upstream resolveReceiptUrl produced an https URL (rejects local://
@@ -2988,7 +2988,7 @@ ${lines}</body></html>`,
       subject:
         inviteLink !== null
           ? `Confirm your email to start with ${coachName} on TGP Fitness`
-          : `${coachName} is ready for you on Growth Project`,
+          : `${coachName} is ready for you on TGP Fitness`,
       html: `<!doctype html><html><body style="font-family:Inter,Arial,sans-serif;background:#F5F0E8;margin:0;padding:24px;">
 <h1 style="font-family:Georgia,serif;color:#1A1A1A;">Welcome, ${escapeHtml(checkout.guest_name)}.</h1>
 <p>You're enrolled in <strong>${escapeHtml(packageName)}</strong> with ${escapeHtml(coachName)}.</p>
