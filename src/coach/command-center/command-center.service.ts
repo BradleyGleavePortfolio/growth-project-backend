@@ -202,6 +202,14 @@ function buildThreadId(id1: string, id2: string): string {
   return [id1, id2].sort().join(':');
 }
 
+interface RosterScope {
+  /** The caller's clients of today, as the Clients page lists them: who is counted. */
+  clientIds: string[];
+  /** Everyone the caller may open, archived clients too: access, never a count. */
+  authorizedIds: string[];
+  ownerCoachId: string;
+}
+
 // CF-SHARE-GATE-128: client ids by Coach sharing switch.
 interface SharedClientIds {
   habits: string[]; // "Check-ins and habits": check-in counts and streaks
@@ -217,12 +225,15 @@ interface SharedClientIds {
 const CHECK_IN_ALERT_TYPES = ['consecutive_misses', 'streak_dropped'];
 const RISK_ALERT_TYPES = ['risk_red_transition'];
 
+// COACH-COUNT-BE: these are the caller's clients of today. A safety alert is never archived away:
+// it is read for every client the caller may open.
 function visibleAlertsWhere(
-  clientIds: string[],
+  { clientIds, authorizedIds }: Pick<RosterScope, 'clientIds' | 'authorizedIds'>,
   shared: SharedClientIds,
 ): Prisma.CoachAlertWhereInput {
   return {
     OR: [
+      { alert_type: { in: [...ROMAN_SAFETY_ALERT_TYPES] }, client_id: { in: authorizedIds } },
       { alert_type: { in: CHECK_IN_ALERT_TYPES }, client_id: { in: shared.habits } },
       { alert_type: { in: RISK_ALERT_TYPES }, client_id: { in: shared.allFour } },
       {
@@ -387,20 +398,17 @@ export class CommandCenterService {
   // tables by (coach_id = head, client_id IN assigned) rather than the
   // sub-coach's own id. Alerts about the sub-coach's own clients are under
   // the sub-coach's id, so alert reads use alertCoachIds.
-  private async resolveScope(
-    coachId: string,
-  ): Promise<{ clientIds: string[]; ownerCoachId: string }> {
-    if (this.subCoachScope) {
-      const clientIds = await this.subCoachScope.getAuthorizedClientIds(coachId);
-      const headId = await this.subCoachScope.getHeadCoachIdForSubCoach(coachId);
-      return { clientIds, ownerCoachId: headId ?? coachId };
-    }
+  // COACH-COUNT-BE: an archived client stays authorized and is in no count.
+  private async resolveScope(coachId: string): Promise<RosterScope> {
+    const idsOf = async (where: Prisma.UserWhereInput) =>
+      (await this.prisma.user.findMany({ where, select: { id: true } })).map((r) => r.id);
     // Legacy fallback (unit tests / unwired): head-coach roster only.
-    const rosterRows = await this.prisma.user.findMany({
-      where: { coach_id: coachId, role: 'student', deleted_at: null },
-      select: { id: true },
-    });
-    return { clientIds: rosterRows.map((r) => r.id), ownerCoachId: coachId };
+    const authorizedIds = this.subCoachScope
+      ? await this.subCoachScope.getAuthorizedClientIds(coachId)
+      : await idsOf({ coach_id: coachId, role: 'student', deleted_at: null });
+    const headId = await this.subCoachScope?.getHeadCoachIdForSubCoach(coachId);
+    const clientIds = await idsOf({ id: { in: authorizedIds }, archived_at: null });
+    return { clientIds, authorizedIds, ownerCoachId: headId ?? coachId };
   }
 
   // Resolve client ids + a name map for the caller's authorized roster.
@@ -444,13 +452,15 @@ export class CommandCenterService {
     // clients. `ownerCoachId` is the head coach id under which CoachAlert /
     // CoachMessage rows are stored (sub-coaches share the head's threads).
     // FR-1152R3 B1 (owner rule D): plus the public-space photo safety copies.
-    const [{ clientIds, ownerCoachId }, spaceCopies] = await Promise.all([
+    const [scope, spaceCopies] = await Promise.all([
       this.resolveScope(coachId),
       spaceAlertCopies(this.prisma, coachId),
     ]);
+    const { clientIds, authorizedIds, ownerCoachId } = scope;
     const rosterSize = clientIds.length;
 
-    if (rosterSize === 0) {
+    // Everyone archived is not nobody: their safety alerts are still counted below.
+    if (authorizedIds.length === 0) {
       const none = { habits: [], workouts: [], weighIns: [], needsYou: [] };
       return {
         roster_size: 0,
@@ -521,8 +531,8 @@ export class CommandCenterService {
           ...withSpaceCopies(
             {
               coach_id: alertCoachIds(coachId, ownerCoachId),
-              client_id: { in: clientIds },
-              ...visibleAlertsWhere(clientIds, shared),
+              client_id: { in: authorizedIds },
+              ...visibleAlertsWhere(scope, shared),
               ...safetyAlertsForCurrentCoach(coachId),
             },
             spaceCopies,
@@ -1001,11 +1011,12 @@ export class CommandCenterService {
     // IN assigned), under the head coach's id or their own (alertCoachIds).
     // A head coach with no clients sees nothing but their public-space photo
     // safety copies (FR-1152R3 B1, owner rule D).
-    const [{ clientIds, ownerCoachId }, spaceCopies] = await Promise.all([
+    const [scope, spaceCopies] = await Promise.all([
       this.resolveScope(coachId),
       spaceAlertCopies(this.prisma, coachId),
     ]);
-    if (clientIds.length === 0 && spaceCopies.length === 0) {
+    const { clientIds, authorizedIds, ownerCoachId } = scope;
+    if (authorizedIds.length === 0 && spaceCopies.length === 0) {
       return { items: [], total_pending: 0 };
     }
 
@@ -1017,8 +1028,8 @@ export class CommandCenterService {
       ...withSpaceCopies(
         {
           coach_id: alertCoachIds(coachId, ownerCoachId),
-          client_id: { in: clientIds },
-          ...visibleAlertsWhere(clientIds, shared),
+          client_id: { in: authorizedIds },
+          ...visibleAlertsWhere(scope, shared),
           ...safetyAlertsForCurrentCoach(coachId),
         },
         spaceCopies,
@@ -1062,7 +1073,7 @@ export class CommandCenterService {
    * message is the same 404. A crisis alert has no message to quote.
    */
   async getSafetyAlert(alertId: string, coachId: string): Promise<ActionQueueItem> {
-    const [{ clientIds, ownerCoachId }, spaceCopies] = await Promise.all([
+    const [{ authorizedIds, ownerCoachId }, spaceCopies] = await Promise.all([
       this.resolveScope(coachId),
       spaceAlertCopies(this.prisma, coachId),
     ]);
@@ -1073,7 +1084,7 @@ export class CommandCenterService {
         ...withSpaceCopies(
           {
             coach_id: alertCoachIds(coachId, ownerCoachId),
-            client_id: { in: clientIds },
+            client_id: { in: authorizedIds },
             ...safetyAlertsForCurrentCoach(coachId),
           },
           spaceCopies,
@@ -1138,7 +1149,7 @@ export class CommandCenterService {
     // check — head-coach behaviour unchanged. A sub-coach dismissing an
     // alert for a client NOT assigned to them still 404s (no IDOR). Like the
     // list, a sub-coach's alerts may be under their own id (alertCoachIds).
-    const [{ clientIds, ownerCoachId }, spaceCopies] = await Promise.all([
+    const [{ authorizedIds, ownerCoachId }, spaceCopies] = await Promise.all([
       this.resolveScope(coachId),
       spaceAlertCopies(this.prisma, coachId),
     ]);
@@ -1150,7 +1161,7 @@ export class CommandCenterService {
     await this.alertsService.acknowledgeForScope(
       alertId,
       alertCoachIds(coachId, ownerCoachId),
-      clientIds,
+      authorizedIds,
       safetyAlertsForCurrentCoach(coachId),
       spaceCopies,
     );
