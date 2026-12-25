@@ -14,7 +14,7 @@ import { PrismaService } from '../prisma.service';
 import { PackagesService } from './packages.service';
 import type { PushAudience, PushMode } from './package-contents.dto';
 import { REFUND_STOPS, SHIPPED_STATUSES } from './drop-status';
-import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { dunningGraceWhere, isLiveAccess, liveAccessWhere } from '../checkout/dunning-v2/dunning-grace';
 
 // PR-17 B2 — package PUSH / BACKFILL service (decision-set in
 // PR17_EXPANSION_PLAN.md §2.2). Pushes ONE authored CoachPackageContent
@@ -248,7 +248,7 @@ export class PackagePushService {
         asset_id: programId,
         status: { in: ['pending', 'dispatching'] },
         fire_at: { lte: new Date(start.getTime() + (program?.weeks ?? 0) * 7 * DAY_MS) },
-        client_purchase: { client_user_id: { in: clientIds }, entitlement_active: true },
+        client_purchase: { client_user_id: { in: clientIds }, ...liveAccessWhere() },
       },
       select: { client_purchase: { select: { client_user_id: true } } },
     });
@@ -627,15 +627,20 @@ export class PackagePushService {
     };
     if (audience === 'active') {
       where.entitlement_active = true;
+      // An ended one-time purchase keeps entitlement_active: nothing sent on it ever arrives.
+      const grace = dunningGraceWhere();
+      where.OR = [{ access_expires_at: null }, { access_expires_at: { gt: new Date() } }, ...(grace ? [grace] : [])];
     } else if (audience === 'cohort') {
       where.id = { in: cohortPurchaseIds ?? [] };
     }
     // FR-1190 (LS-1190 B2): the purchase's own cycle rides along, so the inline step can hold a
     // plan that is not live (a resync can restore entitlement_active on a locked plan).
-    return this.prisma.clientPurchase.findMany({
+    const rows = await this.prisma.clientPurchase.findMany({
       where,
       include: { dunning: { select: { status: true, locked_out_at: true } } },
     });
+    // A client's live purchase goes first: a program is given on one purchase only.
+    return rows.sort((x, y) => Number(isLiveAccess(y)) - Number(isLiveAccess(x)));
   }
 
   private buildSeedRow(
