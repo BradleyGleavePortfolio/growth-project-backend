@@ -98,9 +98,9 @@ const ROWS: RegisteredReader[] = [
   r(
     'account-deletion/account-deletion.service.ts',
     'AccountDeletionService.finalizeUserDeletion',
-    ['CommunityVoiceNote'],
+    ['CommunityVoiceNote', 'CoachMessage'],
     'own',
-    'the leaving member own voice notes, to erase them',
+    'the leaving member own voice notes, and the files of the photos others sent into their own coaching chat, to erase them; nothing is shown to anyone',
     allNa(NA_OWN),
   ),
   r(

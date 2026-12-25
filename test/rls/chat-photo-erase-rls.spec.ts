@@ -103,6 +103,8 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
       orderBy: { id: 'asc' },
     });
   const there = (keys: string[]) => keys.filter((key) => files.has(key));
+  /** What the 10-minute job still has to erase. A closed row erases nothing. */
+  const due = async (keys: string[]) => (await ledger(keys)).filter((row) => !row.completed_at);
 
   /** The database for a deletion, with every model call of its transaction written down in order. */
   const watched = (calls: Call[]) => {
@@ -213,11 +215,11 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
     storage.down = null;
     await job();
     expect(there([...own.objects, ...foreign])).toEqual([]);
-    expect((await ledger(foreign)).map((row) => row.completed_at)).not.toContain(null);
+    expect([(await ledger(foreign)).length, await due(foreign)]).toEqual([foreign.length, []]);
     expect(await db.coachMessage.count({ where: { client_id: chat.client_id } })).toBe(0);
 
     // The other chat still opens every photo.
-    expect([there(elsewhere), await ledger(elsewhere)]).toEqual([elsewhere, []]);
+    expect([there(elsewhere), await due(elsewhere)]).toEqual([elsewhere, []]);
     expect(await cards([other])).toEqual(before);
     const include = { card: true };
     const rows = await db.coachMessage.findMany({ where: other, include });
@@ -340,7 +342,7 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
         throw new Error('Stripe did not answer');
       };
       await expect(erase(id, [], down)).rejects.toThrow('Stripe did not answer');
-      expect([await ledger(objects), there(objects)]).toEqual([[], objects]);
+      expect([await due(objects), there(objects)]).toEqual([[], objects]);
       expect(await cards([chat])).toEqual(before);
       expect(before).toHaveLength(2);
 
