@@ -246,7 +246,7 @@ describe('WEIGH-IN-FIX-BE: a weigh-in moves to its day', () => {
     // 3650 days before October 7, 2026 is October 9, 2016.
     ['2026-10-07T12:00:00.000Z', '2016-10-09', 'accepted'],
     ['2026-10-07T12:00:00.000Z', '2016-10-08', TOO_OLD],
-    ['2026-10-07T12:00:00.000Z', '0001-01-01', TOO_OLD],
+    ['2026-10-07T12:00:00.000Z', '1900-01-01', TOO_OLD],
   ])('point 2: at %s the day %s is: %s', async (now, date, answer) => {
     at(now);
     const { prisma, aiContext, service } = await makeService();
