@@ -2301,7 +2301,7 @@ export function postCheckContextOf(ctx: RomanClientContext): PostCheckContext {
     targets: ctx.targets,
     today: ctx.today,
     last_7_days: ctx.last_7_days,
-    macro_method: { floor_kcal: ctx.macro_method.floor_kcal },
+    macro_method: { floor_kcal: ctx.macro_method.floor_kcal, held: ctx.macro_method.held },
     coach: { has_coach: ctx.coach.has_coach, coach_first_name: ctx.coach.coach_first_name },
     kcal_facts: {
       intake_entries_today: ctx.today.entries.map((e) => e.kcal),
