@@ -701,10 +701,15 @@ describe('R3 renderer — delimiting, hash and the token cap', () => {
       plan: { ...big.plan!, today_session: day, next_session: day },
     });
     expect(full.estimated_tokens).toBeLessThanOrEqual(ROMAN_CONTEXT_HARD_CAP_TOKENS);
-    expect(full.context.plan?.today_session?.exercises).toEqual(exercises);
-    expect(full.context.plan?.next_session).toEqual({ ...day, exercises: exercises.slice(0, 8) });
-    expect(full.context.data_quality.truncated[0]).toBe('plan.next_session.exercises.short');
-    expect(full.rendered).toContain('today_session has 60 exercises, only the first 24 are listed');
+    const eight = { ...day, exercises: exercises.slice(0, 8) };
+    expect(full.context.plan?.today_session).toEqual(eight);
+    expect(full.context.plan?.next_session).toEqual(eight);
+    expect(full.context.data_quality.truncated.slice(0, 3)).toEqual([
+      'plan.next_session.exercises.short',
+      'plan.today_session.exercises.short',
+      'wearables.days',
+    ]);
+    expect(full.rendered).toContain('today_session has 60 exercises, only the first 8 are listed');
   });
 });
 

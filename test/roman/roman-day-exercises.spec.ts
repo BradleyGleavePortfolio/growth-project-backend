@@ -23,6 +23,7 @@ type Copy = 'frozen' | 'live';
 type Day = (RomanCtxSession & { exercise_count?: number }) | null | undefined;
 const SIZES = [0, 1, 8, 9, 11, 24, 25, 60];
 const NEXT_SHORT = 'plan.next_session.exercises.short';
+const TODAY_SHORT = 'plan.today_session.exercises.short';
 
 /** The nth exercise: no two are alike, every tenth is timed, each has a cue. */
 const move = (n: number, over: Row = {}): Row => ({
@@ -183,6 +184,53 @@ describe('what is left out when the block is full', () => {
     },
   );
 
+  /** A client whose block with two days of eight holds so many tokens, given days of these lengths. */
+  const given = async (tokens: number, a: number, b: number) => {
+    const { plan } = (await both(a, b)).context;
+    return renderClientContext({ ...filled((await both(8, 8)).context, tokens), plan });
+  };
+
+  it.each([
+    [8, 9],
+    [8, 10],
+    [8, 11],
+    [9, 8],
+    [10, 8],
+    [11, 8],
+  ])(
+    'a full block names all %i of today and all %i of the next day: shorter than to say that some are missing',
+    async (a, b) => {
+      const { context, rendered } = await given(3500, a, b);
+      expect(context.plan?.today_session?.exercises).toEqual(listed(a));
+      expect(context.plan?.next_session?.exercises).toEqual(listed(b, 61));
+      expect(context.data_quality.truncated).toEqual(['wearables.days']);
+      expect(line(rendered)).toBeNull();
+    },
+  );
+
+  it.each([
+    [3430, 12, 8, 8, 8, [TODAY_SHORT]],
+    [3400, 24, 8, 8, 8, [TODAY_SHORT]],
+    [3400, 60, 8, 8, 8, [TODAY_SHORT]],
+    [3380, 60, 60, 8, 8, [NEXT_SHORT, TODAY_SHORT]],
+    // The next day goes first: where that is enough, today keeps its 24.
+    [3080, 24, 24, 24, 8, [NEXT_SHORT]],
+  ])(
+    'at %i tokens, %i today and %i on the next day: %i and %i are named, and no older part goes',
+    async (tokens, a, b, today, next, cut) => {
+      const { context, rendered, estimated_tokens } = await given(tokens, a, b);
+      expect(context.data_quality.truncated).toEqual(cut);
+      expect(estimated_tokens).toBeLessThanOrEqual(ROMAN_CONTEXT_HARD_CAP_TOKENS);
+      const [first, second]: Day[] = [context.plan?.today_session, context.plan?.next_session];
+      expect(first).toMatchObject({ exercise_count: a, exercises: listed(a).slice(0, today) });
+      expect(second).toMatchObject({ exercise_count: b, exercises: listed(b, 61).slice(0, next) });
+      if (today < a)
+        expect(line(rendered)).toContain(`today_session has ${a} exercises, only the first 8`);
+      if (next < b)
+        expect(line(rendered)).toContain(`next_session has ${b} exercises, only the first 8`);
+    },
+  );
+
   it("near the end today keeps its names and gives up its cues, and only the next day's list goes", async () => {
     const { context: day } = await both(30, 30);
     /** So many characters of injuries, which nothing shortens before the exercises. */
@@ -191,7 +239,7 @@ describe('what is left out when the block is full', () => {
       ctx.profile.injuries = ['z'.repeat(characters)];
       return renderClientContext(ctx);
     };
-    const short = heavy(7400);
+    const short = heavy(8600);
     const [today, next]: Day[] = [
       short.context.plan?.today_session,
       short.context.plan?.next_session,
@@ -201,14 +249,14 @@ describe('what is left out when the block is full', () => {
       'plan.session_exercises.short',
     ]);
     expect(today).toMatchObject({ exercise_count: 30 });
-    expect(today?.exercises).toEqual(listed(30).map((e) => ({ ...e, cue: null })));
+    expect(today?.exercises).toEqual(listed(8).map((e) => ({ ...e, cue: null })));
     expect(next).toMatchObject({ exercise_count: 30, exercises: [] });
     expect(line(short.rendered)).toMatch(
-      /today_session has 30 exercises, only the first 24 are listed/,
+      /today_session has 30 exercises, only the first 8 are listed/,
     );
     expect(line(short.rendered)).toMatch(/next_session has 30 exercises, none are listed/);
     // Still too much: the last step empties today's list too, and the count stays.
-    const empty = heavy(9000);
+    const empty = heavy(9300);
     expect(empty.context.data_quality.truncated).toContain('plan.session_exercises');
     expect(empty.context.plan?.today_session).toMatchObject({ exercise_count: 30, exercises: [] });
     expect(line(empty.rendered)).toMatch(/today_session has 30 exercises, none are listed/);
