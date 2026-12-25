@@ -487,6 +487,166 @@ const coachDay = () =>
       expect(await send(pkg, content)).toEqual({ scheduled: 1, skipped: 0, already_on_program: 0 });
     });
 
+    // Fix round 1. A one-time purchase whose access is over keeps `entitlement_active`, and nothing is
+    // delivered on it again. A plan behind a payment lock, or between two periods, comes back.
+    const inDays = (n: number) => new Date(Date.now() + n * DAY);
+    const paid = (ends: number) => ({ status: 'paid', access_expires_at: inDays(ends) });
+    const [ended, running] = [paid(-7), paid(60)];
+    /** A renewing plan whose paid period ends at this moment. */
+    const plan = (access_expires_at: Date) => ({
+      billing_type: 'recurring',
+      current_period_end: access_expires_at,
+      access_expires_at,
+    });
+    const lock = (purchase_id: string) =>
+      prisma.dunningState.create({
+        data: { purchase_id, status: 'active', locked_out_at: new Date() },
+      });
+    const unlock = (purchase_id: string) =>
+      prisma.dunningState.update({
+        where: { purchase_id },
+        data: { status: 'resolved', locked_out_at: null },
+      });
+    const sendWith = (pkg: string, content: string, more: object) =>
+      push.pushContentToExistingBuyers(
+        K,
+        pkg,
+        content,
+        { ...today(), mode: 'push_existing', ...more },
+        randomUUID(),
+      );
+    /** The purchases on which this piece waits or went out. */
+    const on = async (content_id: string) =>
+      (await prisma.scheduledDrop.findMany({ where: { content_id } }))
+        .map((d) => d.client_purchase_id)
+        .sort();
+
+    it('B1: a client whose first purchase ended and who bought the package again gets the program', async () => {
+      const { pkg, master, content } = await shop(0);
+      const id = await client();
+      await buy(id, pkg, ended);
+      await buy(id, pkg, running);
+      expect((await preview(pkg, content)).count).toBe(1);
+      expect((await send(pkg, content)).scheduled).toBe(1);
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(1);
+    });
+
+    it('B1: a second press mends it for that client', async () => {
+      const { pkg, master, content } = await shop(0);
+      const id = await client();
+      await buy(id, pkg, ended);
+      await buy(id, pkg, running);
+      for (let press = 0; press < 2; press++) {
+        await send(pkg, content);
+        await cron.runOnce();
+      }
+      expect(await copies(id, master)).toBe(1);
+    });
+
+    it('B1: a program that waits on an ended purchase of another package does not hold it back', async () => {
+      const { pkg, master, content } = await shop(0);
+      const id = await client();
+      const old = await newPackage();
+      const gone = await buy(id, old, running);
+      const waits = await piece(old, master);
+      await send(old, waits);
+      await prisma.clientPurchase.update({ where: { id: gone }, data: ended });
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(0); // never comes: the purchase has ended
+      await buy(id, pkg, running);
+      expect(await preview(pkg, content)).toMatchObject({ count: 1, already_on_program: 0 });
+      expect((await send(pkg, content)).scheduled).toBe(1);
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(1);
+    });
+
+    it('a purchase that runs is taken before a plan behind a payment lock', async () => {
+      const { pkg, master, content } = await shop(0);
+      const id = await client();
+      const locked = await buy(id, pkg, plan(inDays(20)));
+      await lock(locked);
+      await buy(id, pkg, running);
+      expect((await send(pkg, content)).scheduled).toBe(1);
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(1);
+      await unlock(locked);
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(1);
+    });
+
+    it.each(['all', 'cohort'] as const)(
+      'an ended purchase is taken last, also after a plan between two periods (%s)',
+      async (audience) => {
+        const { pkg, master, content } = await shop(0);
+        const id = await client();
+        const old = await buy(id, pkg, ended);
+        const renews = await buy(id, pkg, plan(new Date(Date.now() - 60_000)));
+        const more = { audience, cohortPurchaseIds: [old, renews] };
+        expect(await sendWith(pkg, content, more)).toMatchObject({ scheduled: 1, skipped: 1 });
+        expect(await on(content)).toEqual([renews]);
+        await prisma.clientPurchase.update({ where: { id: renews }, data: plan(inDays(30)) });
+        await cron.runOnce();
+        expect(await copies(id, master)).toBe(1);
+      },
+    );
+
+    it('for a later day it takes the purchase that still runs on that day', async () => {
+      const { pkg, content } = await shop(0);
+      const id = await client();
+      await buy(id, pkg, paid(5));
+      const lasts = await buy(id, pkg, running);
+      await sendWith(pkg, content, { fireAt: inDays(10) });
+      expect(await on(content)).toEqual([lasts]);
+    });
+
+    it('a file goes to every purchase that runs and to no ended one', async () => {
+      const { pkg } = await shop(0);
+      const [twice, over] = [await client(), await client()];
+      const file = await piece(pkg, randomUUID(), 'pdf');
+      const old = await buy(over, pkg, ended);
+      const both = [await buy(twice, pkg, running), await buy(twice, pkg, running)];
+      expect((await preview(pkg, file)).count).toBe(2);
+      expect((await sendWith(pkg, file, { fireAt: inDays(1) })).scheduled).toBe(2);
+      expect(await on(file)).toEqual([...both].sort());
+      // "All" stays as it is: it reaches the ended one too.
+      expect(
+        (await sendWith(pkg, file, { fireAt: inDays(1), audience: 'all' as const })).scheduled,
+      ).toBe(1);
+      expect(await on(file)).toEqual([...both, old].sort());
+    });
+
+    it('pin: a program that waits behind a payment lock still counts as on its way: one copy after it', async () => {
+      const { pkg, master, content } = await shop(0);
+      const id = await client();
+      const other = await newPackage();
+      const locked = await buy(id, other, plan(inDays(20)));
+      await lock(locked);
+      expect((await send(other, await piece(other, master))).scheduled).toBe(1);
+      await buy(id, pkg, running);
+      expect(await preview(pkg, content)).toMatchObject({ count: 0, already_on_program: 1 });
+      expect((await send(pkg, content)).scheduled).toBe(0);
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(0);
+      await unlock(locked);
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(1);
+    });
+
+    it('pin: a plan whose period ended a minute ago stays in the audience and gets it after the renewal', async () => {
+      const { pkg, master, content } = await shop(0);
+      const id = await client();
+      const renews = await buy(id, pkg, plan(new Date(Date.now() - 60_000)));
+      expect(await preview(pkg, content)).toMatchObject({ count: 1, already_on_program: 0 });
+      expect((await send(pkg, content)).scheduled).toBe(1);
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(0);
+      expect(await preview(pkg, content)).toMatchObject({ count: 0, already_on_program: 1 });
+      await prisma.clientPurchase.update({ where: { id: renews }, data: plan(inDays(30)) });
+      await cron.runOnce();
+      expect(await copies(id, master)).toBe(1);
+    });
+
     it('pin: a new buyer gets everything, and the same package bought again gives it again', async () => {
       const { pkg, master, clients } = await shop(0);
       clients.push(await client());

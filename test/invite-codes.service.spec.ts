@@ -447,7 +447,7 @@ describe('InviteCodesService', () => {
     it('COACH-CARD-134: a valid per-row invite carries the coach card of its coach', async () => {
       prismaMock.coachProfile.findUnique
         .mockResolvedValueOnce(null) // the code is not a CoachProfile code
-        .mockResolvedValueOnce({ headline: null, bio: 'Calm, steady strength.', specialties: ['older', 'x'] });
+        .mockResolvedValueOnce({ business_name: 'Saved Name', headline: null, bio: 'Calm, steady strength.', specialties: ['older', 'x'] });
       prismaMock.inviteCode.findUnique.mockResolvedValue({
         id: 'ic-1',
         coach_id: 'coach-1',
@@ -458,10 +458,10 @@ describe('InviteCodesService', () => {
         coach: { id: 'coach-1', name: 'Coach One', role: 'coach' },
       });
       const r = await service.previewCode('GP-ABC123');
-      expect(r).toMatchObject({ valid: true, coach_id: 'coach-1', headline: 'Calm, steady strength.', specialties: ['older'] });
+      expect(r).toMatchObject({ valid: true, coach_id: 'coach-1', business_name: 'Saved Name', headline: 'Calm, steady strength.', specialties: ['older'] });
       expect(prismaMock.coachProfile.findUnique).toHaveBeenLastCalledWith({
         where: { user_id: 'coach-1' },
-        select: { headline: true, bio: true, specialties: true },
+        select: { business_name: true, headline: true, bio: true, specialties: true },
       });
     });
 
