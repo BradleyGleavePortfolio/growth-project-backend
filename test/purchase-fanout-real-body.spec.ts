@@ -619,7 +619,8 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       expect(plan.fire_at.getTime()).toBeLessThanOrEqual(Date.now());
       expect(plan.materialised_ref).toBeNull();
       expect(tx._fanouts[0].state).toBe('succeeded');
-      expect(told).toEqual(['workout_plan', 'auto_message']);
+      // PACKAGE-WORDS-BE: a message rings by the chat alone.
+      expect(told).toEqual(['workout_plan']);
     });
 
     it.each([
