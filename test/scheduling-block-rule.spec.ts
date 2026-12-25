@@ -327,6 +327,7 @@ describe('what a block does not change', () => {
     const reads = async () => ({
       kim: [
         await w.svc.getMyCalendar(KIM, week),
+        await w.svc.getMyMonth(KIM, week),
         await w.svc.listSessionsForActor(KIM, {}),
         await w.svc.getSession(KIM, 'waits'),
         await w.svc.getMyBookingOptions(KIM),
