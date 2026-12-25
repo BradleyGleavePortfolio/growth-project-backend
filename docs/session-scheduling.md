@@ -178,6 +178,15 @@ The stretches come from `computeCalendar` in `slot-computer.service.ts`,
 which stands on the same free pieces as the booking check. Nothing is
 cached: a time that was just booked must not read as open.
 
+`GET /scheduling/coach/calendar/month?from=<ISO>&to=<ISO>` gives the same
+coach up to 42 days and one hour, the largest grid of a month, in one small
+answer. `sessions` are exactly the sessions the weeks of those days give,
+each with nine fields: id, client_id, client_name, start_at, end_at, status,
+name, meeting_link_status, repeats. `days_off` are the whole days off as
+`{ date, note }`, in the coach's zone: a block of some hours is none, and
+neither is a day off that an extra opens again. No open times, breaks or
+full days. More than 2,000 sessions are a 400.
+
 ## Audit events
 
 Every state transition writes an `AuditLog` row through `AuditService`.

@@ -229,6 +229,10 @@ describe('3. both sides read `repeats`; the mark of the row stays on the server'
       who: ['sam'],
       path: `coach/calendar?from=${iso(nine(0))}&to=${iso(nine(7))}`,
     },
+    'GET coach/calendar/month': {
+      who: ['sam'],
+      path: `coach/calendar/month?from=${iso(nine(0))}&to=${iso(nine(35))}`,
+    },
   };
 
   it('3. the table has every route of the controller that answers with a session', () => {
@@ -240,7 +244,7 @@ describe('3. both sides read `repeats`; the mark of the row stays on the server'
         (handler) =>
           `${RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler)]} ${Reflect.getMetadata(PATH_METADATA, handler)}`,
       )
-      .filter((route) => / (sessions(\/|$)|coach\/calendar$)/.test(route));
+      .filter((route) => / (sessions(\/|$)|coach\/calendar(\/|$))/.test(route));
     expect(answers.sort()).toEqual(Object.keys(ROUTES).sort());
   });
 
