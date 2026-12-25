@@ -589,7 +589,12 @@ const mealAssignments = [
     assigned_by_coach_id: COACH_A.id,
     starts_on: D('2026-09-01'),
     ends_on: null,
-    daily_meal_plan: { coach_id: COACH_A.id, archived_at: null, name: 'ZELDA-CANARY plan', slots: [] },
+    daily_meal_plan: {
+      coach_id: COACH_A.id,
+      archived_at: null,
+      name: 'ZELDA-CANARY plan',
+      slots: [],
+    },
   },
 ];
 
@@ -735,11 +740,14 @@ function matchField(value: unknown, cond: unknown): boolean {
   if (cond instanceof Date || typeof cond !== 'object') return cmp(value, cond) === 0;
   const c = cond as Record<string, unknown>;
   // to-many `none` (the block filter): rows here carry no relation arrays, so none match.
-  if ('none' in c) return !Array.isArray(value) || !value.some((v) => matches(v as Row, c.none as Where));
+  if ('none' in c)
+    return !Array.isArray(value) || !value.some((v) => matches(v as Row, c.none as Where));
   // relation filter (nested object without operator keys)
   const ops = ['gte', 'lte', 'lt', 'gt', 'in', 'not', 'equals'];
   if (!Object.keys(c).some((k) => ops.includes(k))) {
-    const onlyNone = Object.values(c).every((v) => v !== null && typeof v === 'object' && 'none' in v);
+    const onlyNone = Object.values(c).every(
+      (v) => v !== null && typeof v === 'object' && 'none' in v,
+    );
     if (onlyNone && (value === null || value === undefined)) return true;
     return value !== null && typeof value === 'object' && matches(value as Row, c);
   }

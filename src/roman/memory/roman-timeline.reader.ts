@@ -531,7 +531,13 @@ export class RomanTimelineReader {
         value: true,
         completed: true,
         habit: {
-          select: { name: true, category: true, unit: true, target_value: true, assigned_by_coach_id: true },
+          select: {
+            name: true,
+            category: true,
+            unit: true,
+            target_value: true,
+            assigned_by_coach_id: true,
+          },
         },
       },
     });
