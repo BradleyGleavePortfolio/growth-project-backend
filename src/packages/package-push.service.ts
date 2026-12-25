@@ -95,6 +95,18 @@ function isShipped(status: string): boolean {
   return (SHIPPED_STATUSES as readonly string[]).includes(status);
 }
 
+/**
+ * COACH-COUNT-BE: a one-time purchase whose access is over (planEndedAt). It keeps
+ * `entitlement_active`, but nothing is delivered on it again. A renewing plan is never "ended" here:
+ * between two periods or behind a payment lock its pieces wait and still come.
+ */
+function hasEnded(
+  p: { billing_type: string; access_expires_at: Date | null },
+  at: Date = new Date(),
+): boolean {
+  return p.billing_type === 'one_time' && p.access_expires_at != null && p.access_expires_at <= at;
+}
+
 // createMany chunk size for the single atomic tx (decision #7). 500 keeps
 // each statement well under Postgres parameter limits while bounding the
 // number of round-trips for a large `all` audience.
@@ -189,10 +201,12 @@ export class PackagePushService {
    *    pair is left out (G4: pending originals too, you don't backfill someone already scheduled).
    *  - resend: only buyers whose LATEST drop for the pair is shipped (G4), one seq further.
    *  - COACH-COUNT-BE: a program goes to a client once, and not to a client who is on it already.
+   *    With several purchases it goes on one that runs on that day, before one that waits (a payment
+   *    lock, the next period) and before one that has ended.
    */
   private async planPush(
     db: Prisma.TransactionClient,
-    purchases: Array<{ id: string; client_user_id: string }>,
+    purchases: Awaited<ReturnType<PackagePushService['resolveAudience']>>,
     content: { id: string; asset_type: string; asset_id: string },
     mode: PushMode,
     start: Date,
@@ -209,8 +223,10 @@ export class PackagePushService {
       : new Set<string>();
     const alreadyOnProgram = given.size;
 
+    const rank = (p: (typeof purchases)[number]) =>
+      hasEnded(p, start) ? 2 : isLiveAccess(p, start) ? 0 : 1;
     const seqByPurchase = new Map<string, number>();
-    for (const { id, client_user_id } of purchases) {
+    for (const { id, client_user_id } of [...purchases].sort((a, b) => rank(a) - rank(b))) {
       const drops = byPurchase.get(id) ?? [];
       const gets = mode === 'resend' ? this.latestIsShipped(drops) : drops.length === 0;
       if (!gets || given.has(client_user_id)) continue;
@@ -228,8 +244,9 @@ export class PackagePushService {
 
   /**
    * The clients who have this program already when a copy would begin at `start`: by hand or from
-   * any package, with a day still open, or on its way to them before that copy is over. A program
-   * that has ended, was finished or was taken off the client may be given again.
+   * any package, with a day still open, or on its way to them before that copy is over (what waits
+   * on an ended purchase never comes). A program that has ended, was finished or was taken off the
+   * client may be given again.
    */
   private async clientsOnProgram(
     db: Prisma.TransactionClient,
@@ -250,7 +267,11 @@ export class PackagePushService {
         fire_at: { lte: new Date(start.getTime() + (program?.weeks ?? 0) * 7 * DAY_MS) },
         client_purchase: { client_user_id: { in: clientIds }, entitlement_active: true },
       },
-      select: { client_purchase: { select: { client_user_id: true } } },
+      select: {
+        client_purchase: {
+          select: { client_user_id: true, billing_type: true, access_expires_at: true },
+        },
+      },
     });
     const open = await db.clientWorkoutAssignment.findMany({
       where: {
@@ -265,7 +286,9 @@ export class PackagePushService {
       select: { client_id: true },
     });
     return new Set([
-      ...coming.map((d) => d.client_purchase.client_user_id),
+      ...coming
+        .filter((d) => !hasEnded(d.client_purchase))
+        .map((d) => d.client_purchase.client_user_id),
       ...open.map((a) => a.client_id),
     ]);
   }
@@ -632,10 +655,11 @@ export class PackagePushService {
     }
     // FR-1190 (LS-1190 B2): the purchase's own cycle rides along, so the inline step can hold a
     // plan that is not live (a resync can restore entitlement_active on a locked plan).
-    return this.prisma.clientPurchase.findMany({
+    const purchases = await this.prisma.clientPurchase.findMany({
       where,
       include: { dunning: { select: { status: true, locked_out_at: true } } },
     });
+    return audience === 'active' ? purchases.filter((p) => !hasEnded(p)) : purchases;
   }
 
   private buildSeedRow(
