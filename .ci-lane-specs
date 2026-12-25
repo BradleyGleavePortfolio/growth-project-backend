@@ -1,0 +1,6 @@
+test/roman-which-day.spec.ts
+test/zz-break-t6.spec.ts
+test/zz-break-t1.spec.ts
+test/zz-break-m1.spec.ts
+test/copilot/copilot-turn.spec.ts
+test/roman/roman-copilot-turn.spec.ts

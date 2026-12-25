@@ -25,8 +25,7 @@ const DAY = 86_400_000;
 const [LA, NY, TOKYO] = ['America/Los_Angeles', 'America/New_York', 'Asia/Tokyo'];
 const ZONES = [LA, NY, 'Europe/London', 'Asia/Kolkata', TOKYO, 'Pacific/Auckland'];
 const [MON, TUE, WED] = ['2026-10-12', '2026-10-13', '2026-10-14'];
-/** The Sundays the clock changes in 2026: in the US, in London, in Auckland. */
-const CHANGES = '2026-03-08 2026-11-01 2026-03-29 2026-10-25 2026-04-05 2026-09-27'.split(' ');
+const CHANGES = '2026-03-08 2026-11-01 2026-03-29 2026-10-25 2026-04-05 2026-09-27'.split(' '); // US, London, Auckland
 
 const STYLE = { dateStyle: 'short', timeStyle: 'medium' } as const; // "2026-10-13 09:00:00"
 const shown = (at: Date, timeZone: string) =>
@@ -363,13 +362,13 @@ describe('the timeline has every event once', () => {
   });
 
   it.each([LA, TOKYO])('%s: a cut read stops before what it has not read', async (tz) => {
-    // 1,200 rows for a read of 1,001. In Tokyo the water of 05:00 lies after the start of its day, before midnight UTC.
+    // 1,200 rows for a read of 1,001. In Tokyo the water of 05:00 lies between where a plain date sits and its midnight UTC.
     const days = Array.from({ length: 30 }, (_, i) => plus(TUE, i - 30));
-    const saves = days.flatMap((day) => [new Date(day), clock(day, '08:00', tz)]);
-    const rows = Array.from({ length: 1200 }, (_, i) => workout(`${i}`, saves[i % 60]));
-    const page = { from: clock(days[0], '00:00', tz), to: clock(TUE, '00:00', tz), limit: 500 };
-    const { rest } = timeline(rows, tz, water(days, tz));
-    const seen = await rest({ ...page, now: clock(TUE, '09:00', tz) });
-    expect([seen.length, new Set(seen).size]).toEqual([1230, 1230]);
+    const open = days.map((day) => workout(day, new Date(day)));
+    const at = days.map((day) => clock(day, '08:00', tz));
+    const done = Array.from({ length: 1170 }, (_, i) => workout(`${i}`, at[i % 30], new Date(0)));
+    const [from, to] = [days[0], TUE].map((day) => clock(day, '00:00', tz));
+    const { rest } = timeline([...open, ...done], tz, water(days, tz));
+    expect(await rest({ from, to, now: to })).toEqual(days.flatMap((day) => [day, `w ${day}`]));
   });
 });
