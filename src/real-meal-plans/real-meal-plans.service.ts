@@ -22,7 +22,7 @@ import {
   tellMealPlanChange,
   whoSeesToday,
 } from './meal-plan-notice';
-import { linkableRecipesWhere, visibleRecipesWhere } from '../recipes/recipe-access';
+import { visibleRecipesWhere } from '../recipes/recipe-access';
 import { loadViewerAllergens } from '../recipes/allergens';
 import {
   CHANGES_TODAY_LIMIT,
@@ -122,10 +122,10 @@ export class RealMealPlansService {
   }
 
   // PLAN-SWAPS-BE: every swap is one of this coach's live templates and not the template itself; the
-  // recipe is one this coach created or one of the app's library. Anything else (another person's,
-  // archived, missing, an empty recipe id) is refused. FIX-1221 (LO-1221 C1): on an update, swaps and the recipe the template
+  // recipe is one this coach created. Anything else (another coach's, archived, missing, an empty
+  // recipe id) is refused. FIX-1221 (LO-1221 C1): on an update, swaps and the recipe the template
   // already stores are accepted back, so a coach can save a meal whose swap was archived later; the
-  // database applies the same rule (p_mealtemplate_links_insert/_update, app.meal_template_links_ok).
+  // database applies the same rule (p_mealtemplate_links_insert/_update, 20270502011100).
   private async assertTemplateLinks(
     coachId: string,
     dto: { swap_template_ids?: string[]; recipe_id?: string | null },
@@ -154,7 +154,7 @@ export class RealMealPlansService {
     ) {
       const recipe = dto.recipe_id
         ? await this.prisma.recipe.findFirst({
-            where: { AND: [{ id: dto.recipe_id }, linkableRecipesWhere(coachId)] },
+            where: { id: dto.recipe_id, created_by_id: coachId },
             select: { id: true },
           })
         : null;
@@ -838,8 +838,7 @@ export class RealMealPlansService {
         ? this.prisma.recipe.findMany({
             where: {
               AND: [
-                { id: { in: recipeIds } },
-                linkableRecipesWhere(coachId),
+                { id: { in: recipeIds }, created_by_id: coachId },
                 visibleRecipesWhere(viewer, avoid),
               ],
             },

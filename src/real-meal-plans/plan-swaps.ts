@@ -3,9 +3,8 @@
  * changes that are pure. RealMealPlansService does the reads and writes.
  *
  *   * A meal template carries the coach's swaps (`swap_template_ids`: their own live templates, never the
- *     template itself) and one recipe (`recipe_id`: the coach's own, or one of the app's library). The coach
- *     meal routes refuse any other id with MEAL_SWAP_INVALID or MEAL_RECIPE_INVALID (400, the house
- *     `{ code, error, message }` body).
+ *     template itself) and the coach's own recipe (`recipe_id`). The coach meal routes refuse any other id
+ *     with MEAL_SWAP_INVALID or MEAL_RECIPE_INVALID (400, the house `{ code, error, message }` body).
  *   * Each meal change in a coach's plan edit writes one DailyMealPlanRevision in the same transaction
  *     (revisionsFor). A time-only change is not a meal change and writes none.
  *   * GET /me/meal-plan/today reports the revisions made since the client's local midnight
@@ -22,7 +21,7 @@ export const PLAN_SWAPS_ERROR_MESSAGES = {
   [MEAL_SWAP_INVALID]:
     'A swap must be one of your own meals that is not archived, and not this meal. Pick swaps from your meals and save again.',
   [MEAL_RECIPE_INVALID]:
-    'This recipe cannot be linked. Pick one of your recipes or a TGP recipe and save again.',
+    'The recipe must be one of your own recipes. Pick a recipe you created and save again.',
 } as const;
 
 type PlanSwapsErrorCode = keyof typeof PLAN_SWAPS_ERROR_MESSAGES;
@@ -100,12 +99,7 @@ export function revisionsFor(
   newId: () => string,
 ): RevisionRow[] {
   // A revision is history, not a slot write (test/c2-c0-planned-times.spec.ts walks slot writers).
-  const row = (
-    slot_id: string,
-    slot_label: string,
-    from: string | null,
-    to: string | null,
-  ): RevisionRow => ({
+  const row = (slot_id: string, slot_label: string, from: string | null, to: string | null): RevisionRow => ({
     id: newId(),
     plan_id: planId,
     slot_id,
@@ -115,10 +109,7 @@ export function revisionsFor(
     changed_at: changedAt,
   });
   const before: SlotRow[] = [...kept.map((k) => k.before), ...removed];
-  const after: SlotRow[] = [
-    ...kept.map((k) => ({ ...k.before, meal_template_id: k.afterTemplateId })),
-    ...added,
-  ];
+  const after: SlotRow[] = [...kept.map((k) => ({ ...k.before, meal_template_id: k.afterTemplateId })), ...added];
   const changes: RevisionRow[] = [];
   const gone: RevisionRow[] = [];
   const fresh: RevisionRow[] = [];
@@ -145,8 +136,7 @@ export function revisionsFor(
       return false;
     });
     const pairs = Math.min(b.length, a.length);
-    for (let i = 0; i < pairs; i++)
-      changes.push(row(a[i].id, label, b[i].meal_template_id, a[i].meal_template_id));
+    for (let i = 0; i < pairs; i++) changes.push(row(a[i].id, label, b[i].meal_template_id, a[i].meal_template_id));
     for (const x of b.slice(pairs)) gone.push(row(x.id, label, x.meal_template_id, null));
     for (const y of a.slice(pairs)) fresh.push(row(y.id, label, null, y.meal_template_id));
   }

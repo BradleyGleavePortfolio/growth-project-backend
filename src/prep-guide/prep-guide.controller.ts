@@ -16,14 +16,12 @@ export class PrepGuideController {
   /**
    * GET /prep-guide?week=YYYY-MM-DD
    *
-   * Returns recipes the user can open, the first of three that is not empty,
-   * named by `source`: 'saved' (the last 6 bookmarks), 'library' (the 6 newest
-   * recipes of persons), 'suggested' (3 of the app's recipes to cook ahead that
-   * fit the saved allergens and diet).
+   * Returns visible recipes referenced by the user's unarchived meal plans,
+   * or the latest visible library recipes, identified by `source`.
    * Pure computation — no DB writes.
    *
-   * `week` is echoed and is not a filter (`week_filter_applied: false`); it only
-   * picks which three are suggested. If omitted, it is the current week's Monday (ISO).
+   * `week` is a compatibility echo only, not a filter (`week_filter_applied: false`).
+   * If omitted, its echo defaults to the current week's Monday (ISO).
    */
   @Get()
   async getWeeklyGuide(
