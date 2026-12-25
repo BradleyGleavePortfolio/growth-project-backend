@@ -1,0 +1,7 @@
+--logHeapUsage
+test/ls-cost.spec.ts
+test/ls-1408-r1.spec.ts
+test/ls-mended.spec.ts
+test/ls-main.spec.ts
+test/ls-p2-k1.spec.ts
+test/ls-rest.spec.ts
