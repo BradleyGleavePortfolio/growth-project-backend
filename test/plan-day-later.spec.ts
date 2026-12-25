@@ -117,7 +117,7 @@ describe('a swap', () => {
     ]);
   });
 
-  it('with new numbers: they come where the later day had the old ones, the weight always: it is of the new one', () => {
+  it('with new numbers: they come where the later day had the old ones; the weight, given for 6, does not go on 8', () => {
     const list = [
       {
         from: 1,
@@ -131,8 +131,8 @@ describe('a swap', () => {
     ];
     expect(lands(here, list, here, ['squat 5x8 /120 @80'], ['squat 3x8 @60'])).toEqual([
       ['front 4x6 /60 @95', 'press 3x10'],
-      ['front 5x8 /120 @95'],
-      ['front 4x8 /60 @95'],
+      ['front 5x8 /120'],
+      ['front 4x8 /60'],
     ]);
   });
 
@@ -165,6 +165,124 @@ describe('a swap', () => {
     // Three of the old one before, three of the new one after.
     const three = ['squat', 'squat', 'press', 'squat'];
     expect(lands(here, both, three)).toEqual([['front 3x10', 'front 3x10', 'front 3x10']]);
+  });
+
+  it('what that day had more of it before, when this day had it too, is its own and sends none off', () => {
+    // A warm-up swapped for a front squat on every day, and back: the later day has one more light set.
+    const back = [{ from: 1, ...id('squat') }, { from: 2 }];
+    expect(
+      lands(['front 1x5', 'squat 4x6'], back, ['front 1x5', 'squat 4x6', 'squat 1x12']),
+    ).toEqual([['squat 1x5', 'squat 4x6', 'squat 1x12']]);
+    const [swap, days] = [
+      [{ from: 1 }, { from: 2, ...id('front') }],
+      [
+        ['front', 'front', 'squat'],
+        ['front', 'squat', 'squat'],
+      ],
+    ];
+    expect(lands(['front', 'squat'], swap, ...days)).toEqual([
+      ['front 3x10', 'front 3x10', 'front 3x10'],
+      ['front 3x10', 'front 3x10'],
+    ]);
+    // Fewer of it there than here is no reason to send one off.
+    const third = [{ from: 1 }, { from: 2 }, { from: 3, ...id('front') }];
+    expect(lands(['front', 'front', 'squat'], third, days[1])).toEqual([
+      ['front 3x10', 'front 3x10', 'front 3x10'],
+    ]);
+  });
+});
+
+describe('a weight never meets work it was not given for', () => {
+  const swap = (weight_lbs: number, over = {}) => [
+    { from: 1, ...id('front'), weight_lbs, ...over },
+  ];
+
+  it.each([
+    [4, 5, true],
+    [8, 10, true],
+    [12, 15, true],
+    [10, 12, true],
+    [10, 5, true],
+    [3, 5, false],
+    [5, 15, false],
+    [3, 12, false],
+    [10, 13, false],
+  ])('given for %i, and %i there: it fits, %s', (given, count, fits) => {
+    const [here, there] = [[`squat 3x${given} @100`], [`squat 3x${count} @100`]];
+    expect(lands(here, swap(90), there)).toEqual([[`front 3x${count}${fits ? ' @90' : ''}`]]);
+    const heavier = [{ from: 1, weight_lbs: 110 }];
+    expect(lands(here, heavier, there)).toEqual([fits ? [`squat 3x${count} @110`] : 'stays']);
+  });
+
+  it('after a swap: only where the old exercise was no lighter there than here; a warm-up and a light day have none', () => {
+    const [warmUp, work] = ['squat 1x10 @45 "Warm up"', 'squat 4x6 @155'];
+    expect(lands([work], swap(300), [warmUp, work], ['squat 1x5 @45'])).toEqual([
+      ['front 1x10', 'front 4x6 @300'],
+      ['front 1x5'],
+    ]);
+    const weeks = [['squat 3x5 @185'], ['squat 3x15 @95'], ['squat 1x5 @225']];
+    expect(lands(['squat 3x5 @185'], swap(360), ...weeks)).toEqual([
+      ...[['front 3x5 @360'], ['front 3x15'], ['front 1x5 @360']],
+    ]);
+    const own = [['squat 3x12 @135'], ['squat 5x2 @245'], ['squat 5x3 @215']];
+    expect(lands(['squat 5x3 @225'], swap(185), ...own)).toEqual([
+      ...[['front 3x12'], ['front 5x2 @185'], ['front 5x3']],
+    ]);
+    const light = ['squat 1x10 @45', 'squat 4x8 @145'];
+    expect(lands(['squat 4x8 @135'], swap(200), light)).toEqual([['front 1x10', 'front 4x8 @200']]);
+  });
+
+  it('without a swap: as the later day had it; where that does not fit the count it ends with, the other one', () => {
+    const list = [{ from: 1, sets: 3, reps_or_duration_seconds: 10, weight_lbs: 155 }];
+    const days = [['squat 5x3 @225'], ['squat 5x3 @235'], ['squat 5x3'], ['squat 4x2 @245']];
+    expect(lands(['squat 5x3 @225'], list, ...days, ['squat 3x12 @135'])).toEqual([
+      ...[['squat 3x10 @155'], ['squat 3x10 @155'], ['squat 3x10']],
+      ...['stays', 'stays'],
+    ]);
+    const more = [{ from: 1, sets: 4, weight_lbs: 110 }];
+    expect(lands(['squat 3x10 @100'], more, ['squat 3x15 @100'])).toEqual([['squat 4x15 @100']]);
+    // Taken off and added again it is the same exercise: the same rule.
+    const [here, week] = [
+      ['squat 5x3 @225', 'press'],
+      ['squat 5x3 @235', 'press'],
+    ];
+    expect(lands(here, [{ from: 2 }, add('squat')], here, week)).toEqual([
+      ['press 3x10', 'squat 3x10'],
+      ['press 3x10', 'squat 3x10'],
+    ]);
+    expect(lands(here, [{ from: 2 }, add('squat', { weight_lbs: 155 })], week)).toEqual([
+      ['press 3x10', 'squat 3x10 @155'],
+    ]);
+  });
+
+  it('a weight for reps does not fit seconds', () => {
+    expect(lands(['squat 3x10 @100'], swap(90), ['squat 3x10s @100'])).toEqual([['front 3x10s']]);
+    const held = [{ from: 1, reps_or_duration_seconds: 12, unit: 'seconds', weight_lbs: 60 }];
+    expect(lands(['squat 3x10 @100'], held, ['squat 3x10 @110'])).toEqual([['squat 3x12s @60']]);
+  });
+
+  it('no weight, 0 lb, and a row without a count', () => {
+    const [none, zero, loaded] = [['squat 3x5'], ['squat 3x5 @0'], ['squat 3x5 @80']];
+    // Of the old exercise: none and 0 lb are alike. 80 lb is more than 0 lb, but nobody knows whether it is more than none.
+    expect(lands(none, swap(95), none, zero, loaded)).toEqual([
+      ...[['front 3x5 @95'], ['front 3x5 @95'], ['front 3x5']],
+    ]);
+    expect(lands(zero, swap(95), none, zero, loaded)).toEqual([
+      ...[['front 3x5 @95'], ['front 3x5 @95'], ['front 3x5 @95']],
+    ]);
+    expect(lands(loaded, swap(95), none, zero)).toEqual([['front 3x5'], ['front 3x5']]);
+    // Of the new one: 0 lb is body weight and fits every day, as before.
+    const others = [none, ['squat 3x15 @45'], ['squat 3x30s @0']];
+    expect(lands(loaded, swap(0), ...others)).toEqual([
+      ...[['front 3x5 @0'], ['front 3x15 @0'], ['front 3x30s @0']],
+    ]);
+    const body = [{ from: 1, reps_or_duration_seconds: 12 }];
+    expect(lands(zero, body, zero, none)).toEqual([['squat 3x12 @0'], ['squat 3x12']]);
+    // A row stored without a count reads 0: a weight given for it fits no count, and one given for a count fits it.
+    expect(lands(['squat 3x0 @80'], swap(95), ['squat 3x0 @80'], loaded)).toEqual([
+      ...[['front 3x0 @95'], ['front 3x5']],
+    ]);
+    expect(lands(loaded, swap(95), ['squat 3x0 @80'])).toEqual([['front 3x0 @95']]);
   });
 });
 
@@ -316,6 +434,68 @@ describe('taken off and added again in the same save: the same exercise, moved',
     ]);
     expect(lands(twice, [light, { from: 2 }, { from: 3 }, light], later)).toEqual(['stays']);
   });
+
+  it('two of them off and added again: the first taken off is the first added', () => {
+    const [here, later] = [
+      ['squat 1x3', 'press', 'squat 4x6'],
+      ['squat 1x3', 'press', 'squat 4x7'],
+    ];
+    const five = add('squat', { sets: 1, reps_or_duration_seconds: 5 });
+    const eight = add('squat', { sets: 4, reps_or_duration_seconds: 8 });
+    expect(lands(here, [{ from: 2 }, five, eight], here, later)).toEqual([
+      ['press 3x10', 'squat 1x5', 'squat 4x8'],
+      ['press 3x10', 'squat 1x5', 'squat 4x7'],
+    ]);
+    // One of the two added: it is the first, and the second one is gone.
+    expect(lands(here, [{ from: 2 }, five], later)).toEqual([['press 3x10', 'squat 1x5']]);
+  });
+});
+
+describe('taken out of its superset: off and added again, as an added one stands in none', () => {
+  const here = ['squat 4x8 (g)', 'row 4x10 (g)', 'curl 3x12'];
+  const again = (over = {}) => [{ from: 1 }, { from: 3 }, add('row', over)];
+
+  it('it leaves the superset of the later day too, and its partner keeps its own sets', () => {
+    const week = ['squat 4x9 @145 (g)', 'row 4x11 (g)', 'curl 3x12'];
+    expect(lands(here, again(), here, week)).toEqual([
+      ['squat 4x8', 'curl 3x12', 'row 3x10'],
+      ['squat 4x9 @145', 'curl 3x12', 'row 3x11'],
+    ]);
+    // With the numbers it had: only the superset is gone, and a day where it stands in none stays as it is.
+    const days = [
+      ['dip', 'squat 4x8 (h)', 'row 4x10 (h)'],
+      ['row 4x10', 'squat 4x8'],
+    ];
+    expect(lands(here, again({ sets: 4 }), here, ...days)).toEqual([
+      ['squat 4x8', 'curl 3x12', 'row 4x10'],
+      ['dip 3x10', 'squat 4x8', 'row 4x10'],
+      'stays',
+    ]);
+  });
+
+  it('of three: the two others stay one superset with their own rounds, also on a day with other exercises', () => {
+    const three = ['squat 4x10 (g)', 'press 4x10 (g)', 'row 4x10 (g)', 'plank'];
+    const middle = [{ from: 1, sets: 5 }, { from: 3, sets: 5 }, { from: 4 }, add('press')];
+    expect(lands(three, middle, three, ['dip', ...three])).toEqual([
+      ['squat 5x10 (g)', 'row 5x10 (g)', 'plank 3x10', 'press 3x10'],
+      ['dip 3x10', 'squat 5x10 (g)', 'row 5x10 (g)', 'press 3x10', 'plank 3x10'],
+    ]);
+    const first = [{ from: 2 }, { from: 3 }, { from: 4 }, add('squat')];
+    expect(lands(three, first, ['dip', ...three])).toEqual([
+      ['dip 3x10', 'squat 3x10', 'press 4x10 (g)', 'row 4x10 (g)', 'plank 3x10'],
+    ]);
+    const both = [add('squat'), add('press')];
+    const pair = ['squat (h)', 'press (h)'];
+    expect(lands(pair, both, ['dip', ...pair])).toEqual([['dip 3x10', 'squat 3x10', 'press 3x10']]);
+  });
+
+  it('one that stood in none here: the later day keeps the superset it has', () => {
+    const list = [{ from: 2 }, add('squat')];
+    const there = ['dip', 'squat (h)', 'press (h)'];
+    expect(lands(['squat', 'press'], list, there)).toEqual(['stays']);
+    // A superset of one is a normal exercise.
+    expect(lands(['squat (g)', 'press'], list, there)).toEqual(['stays']);
+  });
 });
 
 it('a new order: only on a day that had the same exercises in the same old order; the rest of the change lands', () => {
@@ -355,27 +535,36 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
   const pick = <X>(...from: X[]): X => from[Math.floor(r() * from.length)];
   const name = () => pick('squat', 'back-squat', 'front', 'press', 'row', 'dip', 'curl');
   const fields = () => ({
-    ...(r() < 0.3 ? { sets: pick(3, 4, 5) } : {}),
     ...(r() < 0.3 ? { reps_or_duration_seconds: pick(8, 10), unit: pick('reps', 'seconds') } : {}),
     ...(r() < 0.3 ? { weight_lbs: pick(null, 60), notes: pick(null, 'Slow') } : {}),
   });
-  const random = () =>
-    day(
-      ...Array.from(
-        { length: 1 + Math.floor(r() * 6) },
-        () => `${name()} ${pick(3, 4)}x${pick(8, 10)}`,
-      ),
-    ).map((row, i) => ({ ...row, superset_group_id: r() < 0.3 ? 'ghi'[i >> 1] : null }));
+  /** Two next to each other are a superset now and then, with one number of rounds, as the phone has it. */
+  const random = () => {
+    const names = Array.from({ length: 1 + Math.floor(r() * 6) }, name);
+    const rows = names.map((one) => `${one} ${pick(3, 4)}x${pick(6, 8, 10)}${pick('', ' @45')}`);
+    const pairs = [r() < 0.4, r() < 0.4, r() < 0.4];
+    return day(...rows).map((row, i, all) => ({
+      ...row,
+      sets: all[pairs[i >> 1] ? i & ~1 : i].sets,
+      superset_group_id: pairs[i >> 1] ? 'ghi'[i >> 1] : null,
+    }));
+  };
   const keys = (rows: Row[]) => rows.map((row) => edits().keyOf(row.exercise_external_id));
   const times = (rows: Row[], key: string) => keys(rows).filter((other) => other === key).length;
-  const seen = { changed: 0, stayed: 0, twice: 0 };
+  const seen = { changed: 0, stayed: 0, twice: 0, supersets: 0, moved: 0, weights: 0 };
   for (let n = 0; n < 1500; n++) {
     const [here, there] = [random(), random()];
+    const rounds = here.map(() => (r() < 0.3 ? { sets: pick(3, 4, 5) } : {}));
     const list: any[] = here
+      .map((row, i) => ({
+        ...{ from: row.order, ...fields() },
+        ...rounds[row.superset_group_id ? i & ~1 : i],
+      }))
       .filter(() => r() > 0.2)
-      .map((row) => ({ from: row.order, ...fields(), ...(r() < 0.25 ? id(name()) : {}) }));
-    if (list.length === 0 || r() < 0.3) list.splice(pick(0, 1, 9), 0, add(name()));
+      .map((row) => ({ ...row, ...(r() < 0.25 ? id(name()) : {}) }));
     if (r() < 0.3) list.push(...list.splice(0, 1));
+    if (list.length === 0 || r() < 0.3) list.splice(pick(0, 9), 0, add(name()));
+    const after: any[] = edits().placedRows(here, list);
     const rows = carried(here, list, there);
     if (!rows) seen.stayed++;
     else {
@@ -387,29 +576,57 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
         rows.map((_, i) => there.length + 1 + i),
       );
       expect(rows.length).toBeGreaterThan(0);
-      // No exercise stands more often than on this day after the save, unless it, or the one it stands for, did so before.
-      const after: any[] = edits().placedRows(here, list);
+      // No exercise stands more often than on this day after the save, and what that day had more of it before, when this
+      // day had it too; unless it, or the one it stands for, did so before.
       for (const key of keys(rows)) {
         const stoodFor = here.filter((row) =>
           keys(after.filter((p) => p.from === row.order)).includes(key),
         );
         const before = [key, ...keys(stoodFor)].map((one) => times(there, one));
-        expect([n, times(rows, key) <= Math.max(times(after, key), ...before)]).toEqual([n, true]);
+        const more = times(here, key) && Math.max(0, times(there, key) - times(here, key));
+        const most = Math.max(times(after, key) + more, ...before);
+        expect([n, times(rows, key) <= most]).toEqual([n, true]);
+      }
+      // Every weight was given to that exercise, here or there, for the same unit and at least four fifths of the count.
+      for (const row of rows.filter((one) => one.weight_lbs)) {
+        const given = [...after, ...there].filter(
+          (one) =>
+            keys([one])[0] === keys([row])[0] &&
+            one.weight_lbs === row.weight_lbs &&
+            one.unit === row.unit &&
+            one.reps_or_duration_seconds * 1.25 >= row.reps_or_duration_seconds,
+        );
+        expect([n, given.length > 0]).toEqual([n, true]);
+        seen.weights++;
       }
     }
-    // A later day that is this very day reads as this day does, also with an exercise twice. Only an exercise that is
-    // added though it stands here does not come; one that was taken off in the same save is not an added one.
-    const twin = here.map((row) => ({ ...row, superset_group_id: null }));
-    const placed: any[] = edits().placedRows(twin, list);
-    const off = keys(twin.filter((row) => !placed.some((p) => p.from === row.order)));
-    const own = placed.filter((row) => {
-      const [key] = keys([row]);
-      return row.from !== null || off.includes(key) || times(placed, key) === 1;
+    // A later day that is this very day ends as this day does, supersets, swap choices and the number each row came from
+    // too. Only an exercise that is added though it stands here does not come; one that was taken off in the same save is
+    // not an added one: it is the first of those taken off, and keeps the swap choices it has there.
+    const off = here.filter((row) => !after.some((p) => p.from === row.order));
+    const own = after.flatMap((row) => {
+      if (row.from !== null) return [row];
+      const first = off.find((one) => keys([one])[0] === keys([row])[0]);
+      if (first) seen.moved++;
+      if (first) return [{ ...row, from: first.order, alternative_external_ids: ['choice'] }];
+      return times(after, keys([row])[0]) === 1 ? [row] : [];
     });
     const read = (all: any[]) =>
-      all.map((row, i) => text({ ...row, exercise_external_id: keys(all)[i] }));
-    expect([n, read(carried(twin, list, twin) ?? twin)]).toEqual([n, read(own)]);
+      edits()
+        .aloneIsNormal(all)
+        .map((row: any, i: number) => [
+          text({ ...row, exercise_external_id: keys(all)[i] }),
+          ...[row.from, row.alternative_external_ids],
+        ]);
+    const twin = carried(here, list, here) ?? here.map((row) => ({ ...row, from: row.order }));
+    expect([n, read(twin)]).toEqual([n, read(own)]);
     if (keys(own).some((key) => times(own, key) > 1)) seen.twice++;
+    if (
+      edits()
+        .aloneIsNormal(own)
+        .some((row: any) => row.superset_group_id)
+    )
+      seen.supersets++;
   }
   expect(Math.min(...Object.values(seen))).toBeGreaterThan(100);
 });
