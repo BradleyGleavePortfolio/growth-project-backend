@@ -1,0 +1,8 @@
+test/rls/goal-moves-rls.spec.ts
+test/rls/ls-goal-attack2-rls.spec.ts
+test/rls/zz-fix-attack2-rls.spec.ts
+test/rls/zz-fix-builder-rls.spec.ts
+test/rls/zz-main-attack2-rls.spec.ts
+test/rls/zz-m12-r5-rls.spec.ts
+test/rls/zz-m13-r5-rls.spec.ts
+test/rls/zz-main-builder-rls.spec.ts
