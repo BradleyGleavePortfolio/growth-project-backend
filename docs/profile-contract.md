@@ -5,11 +5,11 @@
 `src/macros/macro-calculator.ts` is the only place that turns measurements
 into daily targets. Callers:
 
-| Caller                                                      | Behaviour when inputs are missing                                                     |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Caller                                                      | Behaviour when inputs are missing                                                                         |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `PUT /profile` (`ProfileService.updateProfile`)             | 409 `{ code: "consultation_incomplete", missing }`; nothing is written (a date of birth alone is stored). |
-| `POST /coach/macros/preset` (`MacrosService.computePreset`) | 400 (`Invalid preset input`), including an unknown `activity_level` (no silent 1.55). |
-| `POST /me/onboarding/complete` (C05/C07)                    | 409 `consultation_incomplete`.                                                        |
+| `POST /coach/macros/preset` (`MacrosService.computePreset`) | 400 (`Invalid preset input`), including an unknown `activity_level` (no silent 1.55).                     |
+| `POST /me/onboarding/complete` (C05/C07)                    | 409 `consultation_incomplete`.                                                                            |
 
 Method: Mifflin-St Jeor (`method: "mifflin_st_jeor"`). `prefer_not_to_say` uses
 the MALE equation with the 1,500 kcal floor (approved method). Activity factors

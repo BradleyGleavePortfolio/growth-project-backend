@@ -256,7 +256,8 @@ export type ProfileWriteMode =
   | 'allow_incomplete';
 
 export type ProfileWriteResult =
-  { ok: true; row: UserProfile } | { ok: false; missing: string[]; row: UserProfile | null };
+  | { ok: true; row: UserProfile }
+  | { ok: false; missing: string[]; row: UserProfile | null };
 
 /**
  * The single profile write path (B606-3). Inside the caller's transaction:
