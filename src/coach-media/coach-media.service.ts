@@ -81,6 +81,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { CoachMediaAsset, Prisma } from '@prisma/client';
 import { randomBytes, randomUUID } from 'crypto';
+import { closedPieces } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { MuxService } from '../video/mux.service';
 import { MuxDisabledError } from '../video/mux.errors';
@@ -408,6 +409,10 @@ export class CoachMediaService {
       },
     });
     if (!grant || grant.revoked_at) {
+      throw notFound();
+    }
+    // UNPAID-PLAN-CLOSES-BE: a file only a plan nobody paid for gave is closed until it is paid.
+    if ((await closedPieces(this.prisma, buyerUserId)).ids.includes(grant.id)) {
       throw notFound();
     }
     // Audit P2-4 fix: tenant double-check at URL-ISSUANCE time. The

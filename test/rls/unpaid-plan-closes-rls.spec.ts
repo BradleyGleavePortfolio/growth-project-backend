@@ -56,6 +56,9 @@ const on = (day: number) => new Date(T0 + day * DAY + 600_000);
 const PLAN = 'Strength Coaching';
 const FREE = 'Getting started';
 
+/** Sam's own account can take payments; one that cannot makes a renewal wait and starts no ten days. */
+const ACCOUNT = { charges_enabled: true, payouts_enabled: true, details_submitted: true };
+
 /** What Riley's app is answered with the plan open: on day 9, after the payment, and for ever without this job. */
 const OPEN = {
   workouts: { 'done Base one': 1, 'Base day': 8, 'Arm day': 1, 'First step': 9 },
@@ -96,6 +99,7 @@ const CLOSED = {
     }),
     retrieveInvoice: async (id) => ({ id, status: 'open' }),
     listOpenInvoices: async () => [],
+    retrieveAccount: async (id) => ({ id, ...ACCOUNT }),
     cancelSubscription: async (id) => ({ id, status: 'canceled' }),
   };
   const payments = new Proxy(pay, {
@@ -230,6 +234,8 @@ const CLOSED = {
     const sam = await person('coach', 'Sam');
     const profile = { user_id: sam, invite_code: `up-${sam}`, timezone: 'America/Los_Angeles' };
     await prisma.coachProfile.create({ data: profile });
+    const account = { coach_user_id: sam, stripe_account_id: `acct_${sam}` };
+    await prisma.connectAccount.create({ data: { ...account, ...ACCOUNT } });
     const riley = await person('student', 'Riley', sam);
     const born = { user_id: riley, date_of_birth: new Date('1990-01-01') };
     await prisma.userProfile.create({ data: born });
@@ -340,6 +346,7 @@ const CLOSED = {
   const unpaid = async (w: World, day: number) => {
     jest.setSystemTime(on(0));
     await fail(w.sub);
+    expect((await home(w)).state).toBe('past_due');
     await until(day);
   };
 
@@ -646,6 +653,18 @@ const CLOSED = {
       };
       await app.get(DunningV2Service).handleLateReversal({ ...dispute, chargeId: `ch_${w.plan}` });
       await until(11);
+      expect(await sees(w)).toEqual(OPEN);
+    });
+
+    it('pin: a renewal that waits because Sam cannot take payments', async () => {
+      const w = await world();
+      await prisma.connectAccount.delete({ where: { coach_user_id: w.sam } });
+      jest.setSystemTime(on(0));
+      await fail(w.sub);
+      await until(12);
+      expect((await home(w)).state).toBe('none');
+      expect(await sees(w)).toEqual(OPEN);
+      await ends(w.sub);
       expect(await sees(w)).toEqual(OPEN);
     });
 
