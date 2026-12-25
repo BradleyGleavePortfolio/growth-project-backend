@@ -9,7 +9,11 @@ import { ConnectOnboardingReturnController } from '../src/connect/connect-onboar
 import type { InviteCodesService } from '../src/invite-codes/invite-codes.service';
 import { InviteLandingController } from '../src/invite-landing/invite-landing.controller';
 import { InviteLandingService } from '../src/invite-landing/invite-landing.service';
-import { signUnsubscribeToken } from '../src/notifications/digest-links';
+import {
+  UNSUBSCRIBE_KINDS,
+  signUnsubscribeToken,
+  type UnsubscribeKind,
+} from '../src/notifications/digest-links';
 import { DigestUnsubscribeController } from '../src/notifications/digest-unsubscribe.controller';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { PublicPagesController } from '../src/public-pages/public-pages.controller';
@@ -141,8 +145,6 @@ it.each([
   expect(body).not.toMatch(OLD_NAME);
 });
 
-const token = (now?: Date) => encodeURIComponent(signUnsubscribeToken('user-1', 'digest', now));
-
 describe('the pages behind the buttons of an email', () => {
   it.each([
     [
@@ -216,15 +218,33 @@ describe('the pages behind the buttons of an email', () => {
     );
   });
 
-  it.each([
-    ['before the tap', 'GET', () => token(), 200, 'Turn off summary emails'],
-    ['after the tap', 'POST', () => token(), 200, 'Summary emails are off'],
-    ['too old', 'GET', () => token(new Date('2026-01-01')), 400, 'This link has expired'],
-    ['broken', 'GET', () => 'broken', 400, 'This link does not work'],
-  ])('the page that turns emails off, %s', async (_state, method, t, code, headline) => {
-    const { status, body } = await call(`/email/unsubscribe?t=${t()}`, method);
-    expect(status).toBe(code);
-    expectPublicPage(body, 'TGP Fitness — Summary emails', headline, '');
+  // Each kind of email a link can turn off, as the page calls it.
+  describe.each<[UnsubscribeKind, string]>([
+    ['digest', 'summary emails'],
+    ['nudge_missed_checkin', 'check-in reminder emails'],
+    ['nudge_practice_paused', 'practice reminder emails'],
+    ['nudge_onboarding_abandoned', 'setup reminder emails'],
+    ['nudge_inactive', 'emails after a quiet week'],
+  ])('the page that turns emails off: %s', (kind, emails) => {
+    const named = emails.charAt(0).toUpperCase() + emails.slice(1);
+    const token = (now?: Date) => encodeURIComponent(signUnsubscribeToken('user-1', kind, now));
+    it.each([
+      ['before the tap', 'GET', () => token(), 200, `Turn off ${emails}`],
+      ['after the tap', 'POST', () => token(), 200, `${named} are off`],
+      ['too old', 'GET', () => token(new Date('2026-01-01')), 400, 'This link has expired'],
+      ['broken', 'GET', () => `${token()}broken`, 400, 'This link does not work'],
+    ])('%s', async (_state, method, t, code, headline) => {
+      const { status, body } = await call(`/email/unsubscribe?t=${t()}`, method);
+      expect(status).toBe(code);
+      expectPublicPage(body, `TGP Fitness — ${named}`, headline, '');
+    });
+  });
+
+  it('a broken link that names no kind speaks of the summary emails; there is no sixth kind', async () => {
+    const { status, body } = await call('/email/unsubscribe?t=broken');
+    expect(status).toBe(400);
+    expectPublicPage(body, 'TGP Fitness — Summary emails', 'This link does not work', '');
+    expect(Object.keys(UNSUBSCRIBE_KINDS)).toHaveLength(5);
   });
 });
 

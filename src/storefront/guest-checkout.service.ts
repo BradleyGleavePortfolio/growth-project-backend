@@ -156,6 +156,14 @@ class GuestTrialRefusedError extends Error {
   }
 }
 
+// DISPUTE-MENDS-BE - the row was closed while this try ran (a refund, a dispute, another worker's
+// failed try, or another run that made the account): roll back, and try no more from here.
+class CheckoutClosedError extends Error {
+  constructor() {
+    super('checkout_closed');
+  }
+}
+
 // Audit #3 P1-6 — reconciliation retry cap. After 5 consecutive failures
 // the row moves to `conversion_failed_terminal`, and a payment raises one
 // money alert (paid-no-account-alert.ts). The cap exists to bound how long a
@@ -1436,17 +1444,7 @@ export class GuestCheckoutService {
       // A guest can be refunded while account conversion is still pending.
       // The local refunded mirror must not leave that subscription billing.
       if (fullyRefunded && row?.stripe_subscription_id) {
-        await this.stripe.pauseSubscriptionCollection({
-          subscriptionId: row.stripe_subscription_id,
-          idempotencyKey: `tgp-guest-full-refund-pause-${row.id}`,
-        });
-        const open = await this.stripe.listOpenInvoices(row.stripe_subscription_id);
-        for (const invoice of open) {
-          await this.stripe.markInvoiceUncollectible({
-            invoiceId: invoice.id,
-            idempotencyKey: `tgp-guest-full-refund-invoice-${invoice.id}`,
-          });
-        }
+        await this.stopCharges(row.id, row.stripe_subscription_id, 'full-refund');
       }
       // A276 P0-1: 'refunded' is admitted by GuestCheckout_status_check
       // as of migration 20260921000000_add_refunded_disputed_to_guest_checkout_status.
@@ -1594,6 +1592,24 @@ export class GuestCheckoutService {
     }
   }
 
+  /** The plan charges nothing more, and what is open is written off. Done again, it does nothing. */
+  private async stopCharges(
+    checkoutId: string,
+    subscriptionId: string,
+    why: 'full-refund' | 'dispute',
+  ): Promise<void> {
+    await this.stripe.pauseSubscriptionCollection({
+      subscriptionId,
+      idempotencyKey: `tgp-guest-${why}-pause-${checkoutId}`,
+    });
+    for (const invoice of await this.stripe.listOpenInvoices(subscriptionId)) {
+      await this.stripe.markInvoiceUncollectible({
+        invoiceId: invoice.id,
+        idempotencyKey: `tgp-guest-${why}-invoice-${invoice.id}`,
+      });
+    }
+  }
+
   // r48 #13 + A276-P1-4 — dispute opened handler.
   //
   // A dispute is NOT a refund — Stripe has only flagged the charge for
@@ -1603,6 +1619,12 @@ export class GuestCheckoutService {
   // answers the bank, before the deadline.  Entitlement revocation
   // happens later if/when charge.refunded fires (Stripe issues an
   // automatic refund on a lost dispute).
+  //
+  // DISPUTE-MENDS-BE: a plan without an account can never get one after this
+  // write, so nobody would ever use it or stop it: its charges stop here, as
+  // after a refund. After the write, so that no account comes in between, and
+  // after the notice, so that a failure at Stripe (the event comes again) never
+  // costs the coach the notice. With an account, dunning pauses it.
   async handleDisputeOpened(
     paymentIntentId: string,
     reason: string | null,
@@ -1658,6 +1680,10 @@ export class GuestCheckoutService {
               `coach dispute notification failed pi=${paymentIntentId} (tag=${safeErrorTag(err)})`,
             );
           });
+      }
+
+      if (row.stripe_subscription_id && !row.created_user_id) {
+        await this.stopCharges(row.id, row.stripe_subscription_id, 'dispute');
       }
 
       this.logger.warn(`guest checkout disputed: pi=${paymentIntentId} reason=${reason ?? 'none'}`);
@@ -1827,7 +1853,6 @@ export class GuestCheckoutService {
     }
 
     let entitledPurchaseId: string | null = null;
-    let lostConversionClaim = false;
     let convertedUserId = '';
 
     try {
@@ -2052,10 +2077,9 @@ export class GuestCheckoutService {
           where: { id: checkout.id, status: 'paid' },
           data: { status: 'converted', created_user_id: dbUser.id },
         });
-        if (won.count !== 1) {
-          lostConversionClaim = true;
-          return;
-        }
+        // What the late copy wrote goes back: after a refund or a dispute nobody
+        // may have the package too, and a run that won has written it already.
+        if (won.count !== 1) throw new CheckoutClosedError();
 
         // FIRST-PAY-WEB: a web sale is the coach's first payment under the
         // in-app rule: same flag, the money Stripe collected (collectedCents,
@@ -2106,6 +2130,12 @@ export class GuestCheckoutService {
         await this.refuseSecondTrial(checkout);
         return;
       }
+      if (err instanceof CheckoutClosedError) {
+        this.logger.log(
+          `convertGuestToUser: ${checkout.id} was closed or converted meanwhile; nothing kept, no welcome email`,
+        );
+        return;
+      }
       // Audit #3 P1-6 — DB transaction failures (deadlocks, unique
       // races, connection drops) are transient. Flip to
       // conversion_failed_retryable; the reconciliation worker will
@@ -2124,13 +2154,6 @@ export class GuestCheckoutService {
         }
       }
       await this.markRetryable(checkout.id, `db:${safeErrorTag(err)}`);
-      return;
-    }
-
-    if (lostConversionClaim) {
-      this.logger.log(
-        `convertGuestToUser: ${checkout.id} already converted by another run; welcome email not re-sent`,
-      );
       return;
     }
 
@@ -2920,8 +2943,8 @@ ${lines}</body></html>`,
     checkout: CheckoutWithRelations,
     inviteLink: string | null,
   ): { subject: string; html: string } {
-    // Audit #5 P2-3 — customer-facing copy uses the brand name
-    // "Growth Project", never the internal abbreviation "TGP" (the body
+    // Audit #5 P2-3 + #STORE-COPY — customer-facing copy uses the app's name
+    // "TGP Fitness", never the internal abbreviation "TGP" alone (the body
     // line "added X to your existing ... account" and the subject line).
 
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
@@ -2948,7 +2971,7 @@ ${lines}</body></html>`,
           )}</strong>.</p>`
         : `<p>We've added <strong>${escapeHtml(
             packageName,
-          )}</strong> to your existing Growth Project account — sign in with your usual credentials.</p>`;
+          )}</strong> to your existing TGP Fitness account — sign in with your usual credentials.</p>`;
 
     // A276-P0-2 — Stripe-hosted receipt link. Only rendered when the
     // upstream resolveReceiptUrl produced an https URL (rejects local://
@@ -2965,7 +2988,7 @@ ${lines}</body></html>`,
       subject:
         inviteLink !== null
           ? `Confirm your email to start with ${coachName} on TGP Fitness`
-          : `${coachName} is ready for you on Growth Project`,
+          : `${coachName} is ready for you on TGP Fitness`,
       html: `<!doctype html><html><body style="font-family:Inter,Arial,sans-serif;background:#F5F0E8;margin:0;padding:24px;">
 <h1 style="font-family:Georgia,serif;color:#1A1A1A;">Welcome, ${escapeHtml(checkout.guest_name)}.</h1>
 <p>You're enrolled in <strong>${escapeHtml(packageName)}</strong> with ${escapeHtml(coachName)}.</p>

@@ -244,7 +244,7 @@ describe('GC-1 pay page GET /p/:token', () => {
     for (const raw of ['<img src=x', '<svg', '<b>Sam', '<script>alert', 'javascript:'])
       expect(res.body).not.toContain(raw);
     expect(res.body).toContain('&lt;img src=x onerror=alert(1)&gt;');
-    expect(res.body).toContain('&lt;b&gt;Sam&lt;/b&gt; on The Growth Project');
+    expect(res.body).toContain('&lt;b&gt;Sam&lt;/b&gt; on TGP Fitness');
     expect(res.body).not.toContain(COACH_EMAIL);
     expect(res.body).not.toContain(`coach-${A}`);
   });
@@ -438,7 +438,8 @@ describe('GC-1 pay page GET /p/:token', () => {
   };
   const CODE_REQUIRED = {
     error: 'BUYER_CODE_REQUIRED',
-    message: 'This email already has a TGP account. Enter the code we emailed you to keep going.',
+    message:
+      'This email already has a TGP Fitness account. Enter the code we emailed you to keep going.',
   };
   const REFUSED = { message: 'This checkout link has expired. Please request a new one.' };
   async function bootPage(answers: Answers = {}) {

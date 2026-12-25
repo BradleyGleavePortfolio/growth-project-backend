@@ -49,6 +49,7 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import { dayMore, plannedDay, plannedWithin } from '../../workout/planned-day';
 import { rowOf } from '../../workout/same-exercise';
 import { renderClientContext } from './roman-client-context.renderer';
 import {
@@ -78,6 +79,7 @@ import {
 import { onRomanContextInvalidate } from './roman-context-invalidation';
 import { resolveRomanCoachScope } from './roman-coach-scope';
 import { notInBlockWith } from '../../messaging/block-pair';
+import { sorenessForModel } from '../../check-ins/soreness';
 import { unitOf, type PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
 
 export const ROMAN_CONTEXT_MEMO_TTL_MS = 15_000;
@@ -99,6 +101,8 @@ export const ROMAN_CTX_LIMITS = {
   plan_upcoming: 30,
   /** B-665-4: the last 14 local days plus today, newest first (read cap+1). */
   plan_history: 40,
+  /** ROMAN-WHICH-DAY-BE: rows of the two added days (dayMore) a plan read may hold beside its cap+1. */
+  plan_added_days: 20,
   consultation_answers: 30,
   screen_answers: 12,
   bookings: 3,
@@ -514,6 +518,14 @@ export class RomanClientContextService {
     const plus14 = addDays(today, 14);
     // B-665-3: assignment times are instants; window bounds are local midnights.
     const tz = clock.timezone;
+    // ROMAN-WHICH-DAY-BE: a workout stands on its planned day; both reads take a day more on both sides (dayMore).
+    const localDay = localDateOf(tz);
+    const dayOf = (at: Date) => plannedDay(at, localDay);
+    const {
+      plan_history: maxPast,
+      plan_upcoming: maxComing,
+      plan_added_days: added,
+    } = ROMAN_CTX_LIMITS;
     const truncated: string[] = [];
 
     const [
@@ -566,13 +578,10 @@ export class RomanClientContextService {
           this.prisma.clientWorkoutAssignment.findMany({
             where: {
               client_id: userId,
-              scheduled_for: {
-                gte: localDayStart(d14, tz),
-                lt: localDayStart(addDays(today, 1), tz),
-              },
+              scheduled_for: dayMore(localDayStart(d14, tz), localDayStart(addDays(today, 1), tz)),
             },
-            orderBy: { scheduled_for: 'desc' },
-            take: ROMAN_CTX_LIMITS.plan_history + 1,
+            orderBy: [{ scheduled_for: 'desc' }, { id: 'desc' }],
+            take: maxPast + 1 + added,
             select: {
               scheduled_for: true,
               completed_at: true,
@@ -589,13 +598,13 @@ export class RomanClientContextService {
           this.prisma.clientWorkoutAssignment.findMany({
             where: {
               client_id: userId,
-              scheduled_for: {
-                gte: localDayStart(today, tz),
-                lt: localDayStart(addDays(plus14, 1), tz),
-              },
+              scheduled_for: dayMore(
+                localDayStart(today, tz),
+                localDayStart(addDays(plus14, 1), tz),
+              ),
             },
-            orderBy: { scheduled_for: 'asc' },
-            take: ROMAN_CTX_LIMITS.plan_upcoming + 1,
+            orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
+            take: maxComing + 1 + added,
             select: {
               scheduled_for: true,
               completed_at: true,
@@ -785,14 +794,15 @@ export class RomanClientContextService {
         : [],
     ]);
 
-    // B-665-4: cap+1 rows means the window is incomplete; say so, never guess.
-    const history = historyRows.slice(0, ROMAN_CTX_LIMITS.plan_history);
-    const historyComplete = historyRows.length <= ROMAN_CTX_LIMITS.plan_history;
+    // B-665-4: a window over its cap, or a read that was cut, is incomplete; say so, never guess.
+    const past = plannedWithin([...historyRows].reverse(), localDay, d14, today).reverse();
+    const history = past.slice(0, maxPast);
+    const historyComplete = past.length <= maxPast && historyRows.length <= maxPast + added;
     if (!historyComplete) truncated.push('plan.history');
-    const upcoming = upcomingRows.slice(0, ROMAN_CTX_LIMITS.plan_upcoming);
-    const upcomingComplete = upcomingRows.length <= ROMAN_CTX_LIMITS.plan_upcoming;
+    const coming = plannedWithin(upcomingRows, localDay, today, plus14);
+    const upcoming = coming.slice(0, maxComing);
+    const upcomingComplete = coming.length <= maxComing && upcomingRows.length <= maxComing + added;
     if (!upcomingComplete) truncated.push('plan.upcoming');
-    const dayOf = localDateOf(tz);
 
     // Exercise names for the next/today session (one catalog lookup).
     const sessionsNeedingNames = pickSessions(upcoming, today, dayOf);
@@ -1027,7 +1037,7 @@ export class RomanClientContextService {
       type: String(c.type),
       mood: c.mood ?? null,
       energy: c.energy ?? null,
-      soreness: c.soreness ?? null,
+      ...sorenessForModel(c.soreness),
       sleep_hours: c.sleep_hours ?? null,
       notes: clamp(c.notes, 140),
     }));
