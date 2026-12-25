@@ -26,11 +26,11 @@ ALTER TABLE "Recipe"
   ADD COLUMN "source_name" TEXT;
 
 ALTER TABLE "Recipe"
-  ALTER COLUMN "allergens_may_contain" SET NOT NULL,
   ALTER COLUMN "created_by_id" DROP NOT NULL,
-  ADD CONSTRAINT "Recipe_creator_or_library" CHECK (("created_by_id" IS NULL) <> ("library_key" IS NULL));
+  ADD CONSTRAINT "Recipe_creator_or_library" CHECK (("created_by_id" IS NULL) OR ("library_key" IS NULL));
 
 CREATE UNIQUE INDEX "Recipe_library_key_key" ON "Recipe"("library_key");
+ALTER TABLE "Recipe" DROP CONSTRAINT "Recipe_created_by_id_fkey", ADD CONSTRAINT "Recipe_created_by_id_fkey" FOREIGN KEY ("created_by_id") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 CREATE OR REPLACE FUNCTION app.meal_template_links_ok(p_id text, p_coach text, p_swaps text[], p_recipe text)
 RETURNS boolean
@@ -50,7 +50,7 @@ AS $$
   ) AND (
     p_recipe IS NULL
     OR EXISTS (SELECT 1 FROM public."MealTemplate" o WHERE o."id" = p_id AND o."coach_id" = p_coach AND o."recipe_id" = p_recipe)
-    OR EXISTS (SELECT 1 FROM public."Recipe" r WHERE r."id" = p_recipe AND (r."created_by_id" = p_coach OR r."library_key" IS NOT NULL))
+    OR EXISTS (SELECT 1 FROM public."Recipe" r WHERE r."id" = p_recipe AND r."created_by_id" = p_coach)
   )
 $$;
 COMMENT ON FUNCTION app.meal_template_links_ok(text, text, text[], text) IS
