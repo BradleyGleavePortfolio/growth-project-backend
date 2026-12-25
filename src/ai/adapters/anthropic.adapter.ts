@@ -116,7 +116,9 @@ export class AnthropicAdapter {
     const startedAt = Date.now();
 
     let lastErr: unknown = null;
+    let waitRanOut = false;
     for (let attempt = 0; attempt < RETRY_DELAYS_MS.length + 1; attempt++) {
+      const triedAt = Date.now();
       try {
         const client = this.getClient();
         // R2b — the consent gate runs inside the egress call, per attempt.
@@ -163,8 +165,8 @@ export class AnthropicAdapter {
         // R2b — the gate's transient-error rule (connection errors, 408,
         // 409, 429, 5xx), since SDK auto-retry is off on every request.
         const isRetryable = isRetryableProviderError(err);
-        const waitRanOut = opts.cutOffError !== undefined && isAnthropicTimeout(err);
-        if (waitRanOut || !isRetryable || attempt >= RETRY_DELAYS_MS.length) break;
+        waitRanOut = isAnthropicTimeout(err) && Date.now() - triedAt > 60_000;
+        if ((waitRanOut && opts.cutOffError) || !isRetryable || attempt >= RETRY_DELAYS_MS.length) break;
         const delay = RETRY_DELAYS_MS[attempt];
         this.logger.warn(
           `[anthropic] retryable error status=${status} attempt=${attempt + 1} delay=${delay}ms`,
@@ -182,7 +184,7 @@ export class AnthropicAdapter {
       errorMessage: errorMessageOf(lastErr),
       opts,
     });
-    if (opts.cutOffError && isAnthropicTimeout(lastErr)) {
+    if (opts.cutOffError && waitRanOut) {
       throw opts.cutOffError({ why: 'wait ran out', tokensOut: null, latencyMs });
     }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
