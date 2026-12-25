@@ -1,0 +1,12 @@
+test/lo-month-attack.spec.ts
+test/lomut-bound.spec.ts
+test/lomut-endgt.spec.ts
+test/lomut-extra.spec.ts
+test/lomut-hours.spec.ts
+test/lomut-left.spec.ts
+test/lomut-link.spec.ts
+test/lomut-ltto.spec.ts
+test/lomut-name.spec.ts
+test/lomut-order.spec.ts
+test/lomut-ovedge.spec.ts
+test/lomut-zone.spec.ts
