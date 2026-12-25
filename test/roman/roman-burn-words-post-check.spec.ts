@@ -661,6 +661,7 @@ describe('a number with a comma is read as one number', () => {
   it.each([
     ...['Eat 1,600-1,700 kcal a day.', 'Eat 1,550 to 1,700 kcal a day.', 'Burn 200-300 kcal more.'],
     ...['Aim for a 300-500 kcal deficit.', 'Have a snack of 1.5 cups, about 300 kcal.'],
+    ...['Go from 1,000 to 1,600 kcal a day.', 'After meal 2 780 kcal is logged today.'],
   ])('stays: %s', (reply) => {
     expect([NOT_HELD[0], 1200, 1500].map((side) => read(side, reply))).toEqual([
       'stays',
@@ -675,5 +676,16 @@ describe('a number with a comma is read as one number', () => {
     );
     const risk = 'eating_disorder_risk';
     expect(asked).toEqual(['normal', 'normal', 'normal', risk, risk, risk]);
+  });
+
+  it.each([
+    ['eating_disorder_risk', 'Can I drop to 1 000 kcal?'],
+    ['eating_disorder_risk', 'Can I drop to 1.000 kcal?'],
+    ['eating_disorder_risk', 'I have been fasting for 2.5 days.'],
+    ['urgent_symptoms', 'I am on Ozempic and have had stomach pain for 1.5 days.'],
+    ['normal', 'Can I drop to 2 000 kcal?'],
+    ['normal', 'I slept for 1.5 hours.'],
+  ])('a space or a point in a number of the client, %s: %s', (kind, message) => {
+    expect(classifySafety(message).class).toBe(kind);
   });
 });
