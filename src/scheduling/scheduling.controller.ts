@@ -53,8 +53,8 @@ import { SchedulingErrorCode, schedulingError } from './scheduling.types';
 //   PUT    /scheduling/coaches/:coachId/availability   (coach)
 //   GET    /scheduling/coach/booking-options           (coach, own)
 //   PATCH  /scheduling/coach/booking-options           (coach, own)
-//   GET    /scheduling/coach/calendar                  (coach, own; up to 8 days)
 //   GET    /scheduling/coach/calendar/month            (coach, own; up to six weeks)
+//   GET    /scheduling/coach/calendar                  (coach, own; up to 8 days)
 //   GET    /scheduling/sessions                        (upcoming for me)
 //   GET    /scheduling/sessions/:id
 //   POST   /scheduling/sessions                        (request)
@@ -207,23 +207,6 @@ export class SchedulingController {
   // ---------------- The coach's own calendar ----------------
 
   @ApiOperation({
-    summary: "Read the calling coach's own calendar for up to 8 days",
-    description:
-      "Coach only, own data. from and to are ISO times with an offset. sessions: every session that overlaps the range (requested while it still waits, scheduled, pending_provider, completed, no_show), ordered by start. stretches: what the rest of the range is, in order and without a gap: time_off (with the coach's note), break (kept free by the buffers), open (at least one active appointment type fits), not_bookable, outside_hours. full_days: the days in the coach's zone that hold the daily maximum. The minimum notice and the booking window are given, not worked in.",
-  })
-  @ApiResponse({ status: 200, description: 'Sessions, stretches and full days.' })
-  @ApiResponse({ status: 400, description: 'INVALID_TIME' })
-  @ApiResponse({ status: 403, description: 'Not a coach.' })
-  @Get('coach/calendar')
-  async getMyCalendar(
-    @Request() req: AuthedRequest,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-  ) {
-    return this.scheduling.getMyCalendar(toActor(req), { from, to });
-  }
-
-  @ApiOperation({
     summary: "Read the calling coach's own month: who comes when, what waits and the days off",
     description:
       "Coach only, own data. from and to as for coach/calendar, at most 42 days and one hour apart. sessions: exactly those coach/calendar gives for the same days, by start, each with id, client_id, client_name, start_at, end_at, status, name (of the appointment type, else the session's title), meeting_link_status and repeats. days_off: the whole days off in the coach's zone, each once, with the coach's note. More than 2,000 sessions are a 400.",
@@ -238,6 +221,23 @@ export class SchedulingController {
     @Query('to') to?: string,
   ) {
     return this.scheduling.getMyMonth(toActor(req), { from, to });
+  }
+
+  @ApiOperation({
+    summary: "Read the calling coach's own calendar for up to 8 days",
+    description:
+      "Coach only, own data. from and to are ISO times with an offset. sessions: every session that overlaps the range (requested while it still waits, scheduled, pending_provider, completed, no_show), ordered by start. stretches: what the rest of the range is, in order and without a gap: time_off (with the coach's note), break (kept free by the buffers), open (at least one active appointment type fits), not_bookable, outside_hours. full_days: the days in the coach's zone that hold the daily maximum. The minimum notice and the booking window are given, not worked in.",
+  })
+  @ApiResponse({ status: 200, description: 'Sessions, stretches and full days.' })
+  @ApiResponse({ status: 400, description: 'INVALID_TIME' })
+  @ApiResponse({ status: 403, description: 'Not a coach.' })
+  @Get('coach/calendar')
+  async getMyCalendar(
+    @Request() req: AuthedRequest,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.scheduling.getMyCalendar(toActor(req), { from, to });
   }
 
   // ---------------- Sessions ----------------
