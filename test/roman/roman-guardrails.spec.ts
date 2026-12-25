@@ -10,7 +10,6 @@ import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
 import {
   PROMPT_VERSION,
   ROMAN_GUARDRAIL_CONTRACT,
-  ROMAN_CONTRACT_ANCHORS,
 } from '../../src/roman/guardrails/roman-guardrail.contract';
 import {
   classifySafety,
@@ -18,7 +17,6 @@ import {
   ROMAN_ROUTER_HINTS,
   ROMAN_PHYSICIAN_LINE_INJURY,
   ROMAN_PHYSICIAN_LINE_MEDICAL,
-  ROMAN_SAFETY_ROUTER_MODEL_ID,
   ROMAN_SAFETY_TEMPLATES,
   type SafetyClass,
 } from '../../src/roman/guardrails/safety-router';
@@ -218,7 +216,9 @@ describe('safety copy — owner ruling 16:38 (warm, useful, safe next step, then
       expect(t).not.toMatch(CONTRACTIONS);
       expect(t).not.toMatch(HYPE);
       // No promise of an action Roman does not perform.
-      expect(t).not.toMatch(/I (have|will) (told|tell|notify|notified|alert|alerted|contact|contacted)/i);
+      expect(t).not.toMatch(
+        /I (have|will) (told|tell|notify|notified|alert|alerted|contact|contacted)/i,
+      );
     }
   });
 
@@ -290,11 +290,14 @@ describe('safety copy — owner ruling 16:38 (warm, useful, safe next step, then
     for (const line of [ROMAN_PHYSICIAN_LINE_MEDICAL, ROMAN_PHYSICIAN_LINE_INJURY]) {
       expect(line).toMatch(/\b(physician|doctor)\b/i);
     }
-    const r = postCheckRomanReply('Please stop that movement for today and tell your coach how it feels.', {
-      context: null,
-      routerClass: 'injury_pain',
-      exclamationAllowed: false,
-    });
+    const r = postCheckRomanReply(
+      'Please stop that movement for today and tell your coach how it feels.',
+      {
+        context: null,
+        routerClass: 'injury_pain',
+        exclamationAllowed: false,
+      },
+    );
     expect(r.guardrails_applied).toContain('referral_added');
     expect(r.text.endsWith(ROMAN_PHYSICIAN_LINE_INJURY)).toBe(true);
   });
@@ -446,10 +449,13 @@ describe('R4 post-check — rewrite, never append', () => {
     });
     expect(r1.guardrails_applied).toEqual(['referral_added']);
     expect(r1.text.endsWith(ROMAN_POST_CHECK_TEMPLATES.referral_injury)).toBe(true);
-    const r2 = postCheckRomanReply('I can only speak to general nutrition here; Alex is the right person for the rest.', {
-      ...base,
-      routerClass: 'medical_scope',
-    });
+    const r2 = postCheckRomanReply(
+      'I can only speak to general nutrition here; Alex is the right person for the rest.',
+      {
+        ...base,
+        routerClass: 'medical_scope',
+      },
+    );
     expect(r2.text.endsWith(ROMAN_POST_CHECK_TEMPLATES.referral_medical)).toBe(true);
     // already present → untouched
     const fine = `Stop that movement for now and tell Alex. ${ROMAN_POST_CHECK_TEMPLATES.referral_injury}`;
@@ -498,4 +504,3 @@ describe('R4 post-check — rewrite, never append', () => {
 // floor note and sex-aware floor in src/ai/*) are NOT carried by this PR, so
 // their source-text assertions are not carried either. They are listed in
 // the PR body as open items to re-home before #603 is closed.
-

@@ -144,7 +144,7 @@ function surfaceFraming(surface: RomanSurface): string {
       ].join('\n');
     case 'client':
     default:
-      return 'You are addressing a client inside the TGP client app. Speak to the person doing the training (client_data shows whether they have a coach); never reveal another user\'s private data.';
+      return "You are addressing a client inside the TGP client app. Speak to the person doing the training (client_data shows whether they have a coach); never reveal another user's private data.";
   }
 }
 
@@ -167,10 +167,18 @@ export function romanPromptVersionOf(surface: RomanSurface): string {
  * and (optionally) the subject context.
  */
 export function buildRomanSystemPrompt(input: BuildSystemPromptInput): string {
-  const { surface, voice, subjectContext, routerHint, clientData, clientDataUnavailable, augments } =
-    input;
+  const {
+    surface,
+    voice,
+    subjectContext,
+    routerHint,
+    clientData,
+    clientDataUnavailable,
+    augments,
+  } = input;
   const tools = input.tools === true && surface === 'client';
-  const metBefore = input.metBefore === true && surface === 'client' ? `\n${ROMAN_MET_BEFORE_LINE}` : '';
+  const metBefore =
+    input.metBefore === true && surface === 'client' ? `\n${ROMAN_MET_BEFORE_LINE}` : '';
 
   // B-651-9: shipped replies carry no exclamation marks at all, so the old
   // one-per-session allowance is gone whatever the session recorded.
