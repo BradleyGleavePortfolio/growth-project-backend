@@ -70,6 +70,10 @@ const MISFIT = 'One answer does not fit its question.';
     await prisma.user.create({
       data: { id, supabase_id: id, email: `${id}@example.org`, name, role, coach_id },
     });
+    // A client gets in only with a confirmed age.
+    const date_of_birth = new Date('1990-01-01');
+    if (role === 'student')
+      await prisma.userProfile.create({ data: { user_id: id, date_of_birth } });
     return id;
   };
   const client = (name = 'Maya Lopez', coach: string | null = kim) =>
