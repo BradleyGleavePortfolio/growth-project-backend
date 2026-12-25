@@ -10,6 +10,8 @@ import { isFreeOffer } from '../packages/packages.service';
 // no signed coach agreement needed. Free (a $0 package, or a free / prepaid
 // code) -> granted at once via the $0 grant path; paid -> the existing in-app
 // checkout, coachless until the purchase's entitlement attaches them.
+// JOIN-LINK-FREE-BE: nobody chose the package of step 3, so in step 2 it is the
+// default only while the coach has no other usable one (isAutomatic).
 // #ALM-E109: a paid join also lists the coach's other usable paid packages (`options`) to pick.
 
 export const GETTING_STARTED_PACKAGE_NAME = 'Getting started';
@@ -67,6 +69,20 @@ function usable(pkg: CoachPackage | null, coachId: string): pkg is CoachPackage 
   );
 }
 
+/** The free package step 3 made. Renamed or priced by the coach, it is the coach's own. */
+function isAutomatic(pkg: CoachPackage): boolean {
+  return pkg.name === GETTING_STARTED_PACKAGE_NAME && isFreeOffer(pkg);
+}
+
+/** The coach's usable packages, oldest first. */
+async function usablePackages(db: PackageDb, coachId: string): Promise<CoachPackage[]> {
+  const rows = await db.coachPackage.findMany({
+    where: { coach_id: coachId, is_active: true, archived_at: null, published_at: { not: null } },
+    orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+  });
+  return rows.filter((r) => usable(r, coachId));
+}
+
 /** Steps 1 and 2 above (no write). Null only for a coach with no usable package. */
 export async function findJoinPackage(
   db: PackageDb,
@@ -87,7 +103,9 @@ export async function findJoinPackage(
     },
     orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
   });
-  return usable(first, coachId) ? first : null;
+  if (!usable(first, coachId)) return null;
+  if (!isAutomatic(first)) return first;
+  return (await usablePackages(db, coachId)).find((r) => !isAutomatic(r)) ?? first;
 }
 
 /** #ALM-E109 — a package a paid join lists and its checkout accepts: usable and not free. */
@@ -101,10 +119,7 @@ export async function findJoinOptions(
   coachId: string,
   first: CoachPackage,
 ): Promise<CoachPackage[]> {
-  const rows = await db.coachPackage.findMany({
-    where: { coach_id: coachId, is_active: true, archived_at: null, published_at: { not: null } },
-    orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
-  });
+  const rows = await usablePackages(db, coachId);
   return [first, ...rows.filter((r) => r.id !== first.id && isJoinOption(r, coachId))];
 }
 
@@ -140,6 +155,17 @@ export function joinGrantMode(
   if (picked && picked.package_id === pkg.id && picked.grant_mode !== 'none')
     return picked.grant_mode;
   return isFreeOffer(pkg) ? 'free' : 'none';
+}
+
+/**
+ * LOCK-HOLDS-BE: the coach picked this package for this very code. Not so the coach's default, nor
+ * the free package that the set-up puts on the coach's own link.
+ */
+export function givenOnPurpose(
+  pkg: CoachPackage,
+  code: { package_id: string | null; coach_link: boolean },
+): boolean {
+  return pkg.id === code.package_id && !(code.coach_link && isFreeOffer(pkg));
 }
 
 export function joinPackageView(pkg: CoachPackage, mode: InviteGrantMode): JoinPackageView {

@@ -24,6 +24,7 @@ import {
 } from './package-contents.dto';
 import { clientCadencePayload, computeFireAt as sharedComputeFireAt } from './drip-fire-at';
 import { AuditService } from '../audit/audit.service';
+import { wordsToKeep } from './message-words';
 import { nameForClient } from '../workout-builder/program-name';
 
 // Prisma's `TransactionClient` minus `$transaction` / `$connect` / etc.
@@ -100,6 +101,10 @@ export class PackageContentsService {
   ): Promise<CoachPackageContent> {
     await this.packages.requireOwnedPackage(tenantCoachId, packageId);
     const input = this.parseCreate(body);
+    if (input.asset_type === 'auto_message') {
+      input.display_title = wordsToKeep(input.display_title);
+      input.display_caption = wordsToKeep(input.display_caption);
+    }
 
     // (PR-18 B2, #5) Actor-scope guard. A sub-coach must prove they belong
     // to this head-coach team (and, for client-bound assets, that they can
@@ -247,9 +252,11 @@ export class PackageContentsService {
         });
       }
       const data: Record<string, unknown> = {};
+      const text = (typed: string | null) =>
+        row.asset_type === 'auto_message' ? wordsToKeep(typed) : typed;
       if (input.display_order !== undefined) data.display_order = input.display_order;
-      if (input.display_title !== undefined) data.display_title = input.display_title;
-      if (input.display_caption !== undefined) data.display_caption = input.display_caption;
+      if (input.display_title !== undefined) data.display_title = text(input.display_title);
+      if (input.display_caption !== undefined) data.display_caption = text(input.display_caption);
       if (input.asset_revision_id !== undefined) data.asset_revision_id = input.asset_revision_id;
       if (cadence) {
         data.cadence_kind = cadence.cadence_kind;

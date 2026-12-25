@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Post,
   Request,
@@ -22,6 +23,9 @@ import { CreateInviteCodeDto } from './invite-codes.dto';
 import { BulkInviteDto } from './bulk-invite.dto';
 import { SendOneInviteDto } from './dto/send-one-invite.dto';
 import { InviteCodesService } from './invite-codes.service';
+import { shareNeedsGetPaid } from './share-readiness';
+import { ConnectService } from '../connect/connect.service';
+import { PrismaService } from '../prisma.service';
 import { LoginThrottleResetService, extractIp } from '../throttler/login-throttle-reset.service';
 
 // Coach-authenticated endpoints for managing invite codes. Mounted under
@@ -33,15 +37,15 @@ export class InviteCodesController {
     private inviteCodes: InviteCodesService,
     // A7 — limit on wrong invite-code guesses (per address, and per account).
     private inviteGuess: LoginThrottleResetService,
+    // INVITE-GET-PAID-BE: always injected in the app; optional for hand-built test wiring.
+    @Optional() private prisma?: PrismaService,
+    @Optional() private connect?: ConnectService,
   ) {}
 
   // ----- existing legacy InviteCode CRUD (unchanged) -----------------
   @Post('coach/invite-codes')
   @UseGuards(JwtAuthGuard, CoachGuard)
-  async create(
-    @Request() req: AuthedRequest,
-    @Body() body: CreateInviteCodeDto,
-  ) {
+  async create(@Request() req: AuthedRequest, @Body() body: CreateInviteCodeDto) {
     return this.inviteCodes.createForCoach(req.user.id, body);
   }
 
@@ -83,10 +87,7 @@ export class InviteCodesController {
   @UseGuards(JwtAuthGuard, CoachGuard)
   @Throttle({ default: { ttl: 60_000, limit: 5 } })
   @HttpCode(HttpStatus.OK)
-  async bulk(
-    @Request() req: AuthedRequest,
-    @Body() body: BulkInviteDto,
-  ) {
+  async bulk(@Request() req: AuthedRequest, @Body() body: BulkInviteDto) {
     return this.inviteCodes.bulkInvite(req.user.id, body.rows);
   }
 
@@ -123,10 +124,7 @@ export class InviteCodesController {
   @Post('coach/invite-codes/bulk/parse')
   @UseGuards(JwtAuthGuard, CoachGuard)
   @HttpCode(HttpStatus.OK)
-  parseBulk(
-    @Request() _req: AuthedRequest,
-    @Body() body: { input: string },
-  ) {
+  parseBulk(@Request() _req: AuthedRequest, @Body() body: { input: string }) {
     if (typeof body.input !== 'string') return { rows: [] };
     return { rows: this.inviteCodes.parsePasted(body.input, 100) };
   }
@@ -140,25 +138,29 @@ export class InviteCodesController {
   @Get('coaches/me/invite-link')
   @UseGuards(JwtAuthGuard, CoachGuard)
   async getMyInviteLink(@Request() req: AuthedRequest) {
-    const profile = await this.inviteCodes.getOrCreateDefaultForCoach(
-      req.user.id,
-    );
-    return {
-      code: profile.invite_code,
-      url: `${process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join'}/${profile.invite_code}`,
-    };
+    const profile = await this.inviteCodes.getOrCreateDefaultForCoach(req.user.id);
+    return this.linkAnswer(profile);
   }
 
   @Post('coaches/me/invite-link/regenerate')
   @UseGuards(JwtAuthGuard, CoachGuard)
   @HttpCode(HttpStatus.OK)
   async regenerateMyInviteLink(@Request() req: AuthedRequest) {
-    const profile = await this.inviteCodes.regenerateDefaultForCoach(
-      req.user.id,
-    );
+    const profile = await this.inviteCodes.regenerateDefaultForCoach(req.user.id);
+    return this.linkAnswer(profile);
+  }
+
+  /** The link, and whether Get paid must be finished before it is shared (share-readiness.ts). */
+  private async linkAnswer(
+    profile: Awaited<ReturnType<InviteCodesService['getOrCreateDefaultForCoach']>>,
+  ) {
+    const [needsGetPaid] = await shareNeedsGetPaid(this.prisma, this.connect, profile.user_id, [
+      true, // the link always takes new clients
+    ]);
     return {
       code: profile.invite_code,
       url: `${process.env.PUBLIC_INVITE_BASE_URL || 'https://app.trygrowthproject.com/join'}/${profile.invite_code}`,
+      share_needs_get_paid: needsGetPaid,
     };
   }
 
@@ -173,7 +175,10 @@ export class InviteCodesController {
   // C14 — public read behind every /join/<code> landing; dedicated per-IP
   // bucket sized for a room of clients scanning one QR on shared Wi-Fi.
   @Throttle({
-    [THROTTLER_NAMES.PUBLIC_READS]: { ttl: 60_000, limit: THROTTLER_ROUTE_LIMITS.PUBLIC_READS_PER_MIN },
+    [THROTTLER_NAMES.PUBLIC_READS]: {
+      ttl: 60_000,
+      limit: THROTTLER_ROUTE_LIMITS.PUBLIC_READS_PER_MIN,
+    },
   })
   async previewInvite(@Param('code') code: string, @Request() req: Record<string, unknown>) {
     return this.inviteGuess.guardInviteCodeLookup(
@@ -219,10 +224,7 @@ export class InviteCodesController {
   @Post('auth/attach-coach-code')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  async attachCoachCode(
-    @Request() req: AuthedRequest,
-    @Body() body: { code: string },
-  ) {
+  async attachCoachCode(@Request() req: AuthedRequest, @Body() body: { code: string }) {
     return this.inviteGuess.guardInviteCodeLookup(
       extractIp(req),
       () => this.inviteCodes.attachUserToCoachByCode(req.user.id, body.code),

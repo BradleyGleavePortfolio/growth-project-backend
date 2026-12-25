@@ -17,6 +17,9 @@ import { ContractRequiredException } from '../contracts/contract-required.except
 import { isContractsEnabled } from '../contracts/contracts.feature';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
 import { coachingCoachFor } from '../packages/coach-selling';
+import { givenOnPurpose } from '../invite-codes/join-package';
+import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
+import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
 
 // Partner launch C01 — invite-code → package grants and free packages.
@@ -121,6 +124,8 @@ export type CodeBinding = {
   code: string;
   package_id: string | null;
   grant_mode: InviteGrantMode;
+  /** The coach's own link, or one it replaced: for everybody, not made for one purpose. */
+  coach_link: boolean;
 };
 
 type GrantActor = { id: string; role: string; email?: string | null };
@@ -263,11 +268,19 @@ export class InviteGrantService implements OnModuleInit {
         code: profile.invite_code,
         package_id: profile.invite_code_package_id,
         grant_mode: profile.invite_code_grant_mode,
+        coach_link: true,
       };
     }
     const row = await this.prisma.inviteCode.findUnique({
       where: { code },
-      select: { id: true, code: true, coach_id: true, package_id: true, grant_mode: true },
+      select: {
+        id: true,
+        code: true,
+        coach_id: true,
+        package_id: true,
+        grant_mode: true,
+        successor_code: true,
+      },
     });
     if (!row) return null;
     return {
@@ -277,6 +290,7 @@ export class InviteGrantService implements OnModuleInit {
       code: row.code,
       package_id: row.package_id,
       grant_mode: row.grant_mode,
+      coach_link: !!row.successor_code,
     };
   }
 
@@ -794,6 +808,41 @@ export class InviteGrantService implements OnModuleInit {
   }
 
   /**
+   * LOCK-HOLDS-BE: the one rule of every door that gives a free package nobody picked on purpose (the
+   * join, claim-free, claim-grant): none is added beside a plan whose payment is open. The purchase of
+   * that plan, behind the lock (effectiveLock) or in its ten days with this coach. Null: none, the
+   * switch is off, or the package is on the account already (in the ten days a waiting grant too).
+   */
+  async unpaidPlanBeside(clientId: string, pkg: CoachPackage): Promise<string | null> {
+    if (!isDunningV2Enabled()) return null;
+    const lock = await effectiveLock(this.prisma, clientId);
+    if (lock.locked) return lock.lockedPurchaseId;
+    const mine = await this.prisma.clientPurchase.findUnique({
+      where: { idempotency_key: grantIdempotencyKey(pkg.id, clientId) },
+      select: { id: true },
+    });
+    if (mine) return null;
+    const purchase = { client_user_id: clientId, coach_user_id: pkg.coach_id };
+    const open = await this.prisma.dunningState.findFirst({
+      // As the status answer reads it (DunningV2Service.getClientStatus): a renewal that waits on
+      // the coach's own Stripe account (step -1) is no payment the client owes.
+      where: { status: 'active', client_canceled_at: null, step_index: { gte: 0 }, purchase },
+      select: { purchase_id: true },
+    });
+    return open?.purchase_id ?? null;
+  }
+
+  private async refuseBesideUnpaidPlan(clientId: string, pkg: CoachPackage): Promise<void> {
+    const purchase_id = await this.unpaidPlanBeside(clientId, pkg);
+    if (!purchase_id) return;
+    throw new ConflictException({
+      code: 'PLAN_PAYMENT_OPEN',
+      message: 'Nothing was added. A payment for the plan you hold is still open.',
+      purchase_id,
+    });
+  }
+
+  /**
    * An already-attached client of the code's coach claims the grant a bound
    * code carries (web /join page for existing clients; retry after consent).
    * Sol SOL-C01-A2: coach membership is NOT permission — the client must
@@ -827,6 +876,7 @@ export class InviteGrantService implements OnModuleInit {
     if (!pkg || pkg.coach_id !== binding.coach_id || !pkg.is_active || pkg.archived_at) {
       throw new NotFoundException({ error: 'PACKAGE_NOT_FOUND', message: 'Package not available' });
     }
+    if (!givenOnPurpose(pkg, binding)) await this.refuseBesideUnpaidPlan(client.id, pkg);
     const person = await this.prisma.user.findUnique({
       where: { id: client.id },
       select: { id: true, email: true, name: true, role: true, coach_id: true },
@@ -890,6 +940,7 @@ export class InviteGrantService implements OnModuleInit {
         message: 'This package is not free; purchase it through checkout',
       });
     }
+    await this.refuseBesideUnpaidPlan(client.id, pkg);
     const person = await this.prisma.user.findUnique({
       where: { id: client.id },
       select: { id: true, email: true, name: true, role: true, coach_id: true },
