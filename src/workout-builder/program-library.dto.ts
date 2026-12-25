@@ -148,25 +148,6 @@ export class SetProgramDayDto {
   from_day_index?: number;
 }
 
-/** COPY-WEEK-BE: into which weeks, and what happens to a day that has a workout already. */
-export class CopyProgramWeekDto {
-  /** Counted from 0. None, the week itself or one twice: the service refuses it with its own code. */
-  @IsArray()
-  @ArrayMaxSize(PROGRAM_MAX_WEEKS - 1)
-  @IsInt({ each: true })
-  into!: number[];
-
-  @IsIn(['replace', 'keep'])
-  if_filled!: 'replace' | 'keep';
-}
-
-export class UndoWeekCopyDto {
-  /** The version the copy answered with. */
-  @IsInt()
-  @Min(1)
-  version!: number;
-}
-
 export class DuplicateProgramDto {
   @IsOptional()
   @IsString()

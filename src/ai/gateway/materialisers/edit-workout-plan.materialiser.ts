@@ -165,20 +165,15 @@ export class EditWorkoutPlanMaterializer implements CapabilityMaterializer {
           // SELECT … FOR UPDATE the plan + its head revision. We lock the plan
           // row so a concurrent edit serialises against this one.
           const lockedRows = await tx.$queryRaw<
-            Array<{
-              id: string;
-              head_revision_id: string | null;
-              day_note: string | null;
-              archived_at: Date | null;
-            }>
+            Array<{ id: string; head_revision_id: string | null; day_note: string | null }>
           >(Prisma.sql`
-            SELECT id, head_revision_id, day_note, archived_at
+            SELECT id, head_revision_id, day_note
             FROM "WorkoutPlan"
             WHERE id = ${payload.target_plan_id}
             FOR UPDATE
           `);
           const locked = lockedRows[0];
-          if (!locked || locked.archived_at) {
+          if (!locked) {
             throw new LiveCreateMaterialiseError(
               'AI_LIVE_CREATE_PLAN_NOT_FOUND',
               `edit target plan ${payload.target_plan_id} not found`,

@@ -167,29 +167,16 @@ describe('COPY-WEEK: a whole week is copied in one step, and back', () => {
 
   beforeAll(async () => {
     process.env.FEATURE_MWB_TEMPLATES = 'true';
-    // One service per case, on that case's own tables.
-    const service = () => {
-      const ledger = {
-        withIdempotency: (_u: string, _r: string, _k: string, op: () => unknown) => op(),
-      };
-      const seat = {
-        getHeadCoachIdForSubCoach: async () => KIM,
-        getAuthorizedClientIds: async () => [],
-      };
-      return new ProgramLibraryService(stub(mem.db), stub(ledger), stub({}), stub(seat));
+    // One service, on the tables of the case that runs.
+    const db = new Proxy({}, { get: (_t, name) => Reflect.get(mem.db, name) });
+    const ledger = {
+      withIdempotency: (_u: string, _r: string, _k: string, op: () => unknown) => op(),
     };
-    const lazy = new Proxy(
-      {},
-      {
-        get: (_t, name) =>
-          name === 'then'
-            ? undefined
-            : (...args: unknown[]) => {
-                const svc = service();
-                return Reflect.apply(Reflect.get(svc, name), svc, args);
-              },
-      },
-    );
+    const seat = {
+      getHeadCoachIdForSubCoach: async () => KIM,
+      getAuthorizedClientIds: async () => [],
+    };
+    const library = new ProgramLibraryService(stub(db), stub(ledger), stub({}), stub(seat));
     const login = (ctx: ExecutionContext) => {
       const req = ctx.switchToHttp().getRequest();
       req.user = { id: req.headers.authorization, role: 'coach' };
@@ -197,7 +184,7 @@ describe('COPY-WEEK: a whole week is copied in one step, and back', () => {
     };
     const module = await Test.createTestingModule({
       controllers: [ProgramLibraryController],
-      providers: [{ provide: ProgramLibraryService, useFactory: () => lazy }],
+      providers: [{ provide: ProgramLibraryService, useValue: library }],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: login })
