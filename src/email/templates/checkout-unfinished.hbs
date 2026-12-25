@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <body style="font-family: -apple-system, system-ui, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px 24px; color: #1a1a1a;">
+    <h1 style="font-size: 22px; margin: 0 0 16px;">Your checkout is not finished yet</h1>
+    <p>Hi{{#if recipient_name}} {{recipient_name}}{{/if}},</p>
+    <p>You started to buy <strong>{{package_name}}</strong>{{#if amount_display}} for <strong>{{amount_display}}</strong>{{/if}}. You can finish it here:</p>
+    <p style="margin: 24px 0;">
+      <a href="{{resume_url}}" style="display: inline-block; background: #4f46e5; color: #fff; padding: 12px 22px; border-radius: 8px; text-decoration: none; font-weight: 600;">Finish checkout</a>
+    </p>
+    <p style="font-size: 14px; color: #555;">The link works once, for 15 minutes. After that, open your coach's link again.</p>
+    <p>If you did not start this, you can ignore this email.</p>
+    <hr style="border: 0; border-top: 1px solid #eaeaea; margin: 32px 0;" />
+    <p style="font-size: 12px; color: #555;">Questions? Reply to this email and it goes to TGP Fitness support.</p>
+  </body>
+</html>
