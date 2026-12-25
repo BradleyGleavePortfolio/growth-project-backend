@@ -69,3 +69,22 @@ questions to the coach and physician.
 
 `GET /roman/context/me` returns the rendered block, hash and version so a
 client can see exactly what Roman saw.
+
+## A coach asks about a client (COACH-ROMAN-CLIENT-BE)
+
+A coach's own chat carries no client. When the coach's message names one of their clients, code
+finds that client by name (`context/roman-coach-client.ts`, never the model) and the prompt gets one
+block, `# CLIENT IN QUESTION` (`context/roman-coach-client-block.ts`, at most 2,400 characters):
+an open community safety alert, food limits, workouts, food, weight, check-ins and the next session.
+
+- Only a client of this coach now, and only one who allows AI help. The grant is read again at the
+  send; if it is gone by then the turn is answered without the client.
+- A kind of data the coach may not read says "not shared with this coach". The line on food limits
+  is always there.
+- Never in the block: the client's chats with Roman, notes Roman keeps, the playbook, a wearable,
+  messages, photos, payments, health answers other than food limits.
+- Every amount in the answer must stand in the block or in the coach's own words
+  (`guardrails/roman-coach-numbers.ts`), else its sentence is taken out.
+- The stored reply holds `{ "about": clientId }` in `RomanMessage.copilot`. A later turn about
+  another client does not send it, the coach's data export leaves its text out, and the client's
+  account deletion blanks it.

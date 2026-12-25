@@ -28,6 +28,7 @@ import { RomanTimelineReader } from './memory/roman-timeline.reader';
 import { RomanReadToolbox } from './tools/roman-read-tools';
 import { ROMAN_TOOLBOX } from './tools/roman-tool.types';
 import { RomanClientContextService } from './context/roman-client-context.service';
+import { RomanCoachClientService } from './context/roman-coach-client.service';
 import { RomanConsultationIntakeSource } from './context/roman-consultation.source';
 import { PlaybookSignalsService } from './playbook/playbook-signals.service';
 import { PlaybookSourceCollector } from './playbook/playbook-sources';
@@ -90,6 +91,8 @@ import { RomanModelHealthService } from './health/roman-model-health.service';
     RomanReadToolbox,
     { provide: ROMAN_TOOLBOX, useExisting: RomanReadToolbox },
     RomanClientContextService,
+    // COACH-ROMAN-CLIENT-BE: which client a coach's turn is about, and that client's own numbers.
+    RomanCoachClientService,
     // R11-P3b: playbook signals, sources, builder and its schedule (all inert
     // while FEATURE_ROMAN_PLAYBOOK is off).
     PlaybookSignalsService,

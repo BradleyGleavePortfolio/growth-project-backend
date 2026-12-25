@@ -115,6 +115,11 @@ export interface PostCheckInput {
    * replaced by the degraded-mode copy (never the "no targets yet" copy).
    */
   contextUnavailable?: boolean;
+  /**
+   * COACH-ROMAN-CLIENT-BE: the reader is a coach, who never reads the fixed reply for a client without targets.
+   * `loggedKcal`: what the client in question really logged on average, a fact also when it is under the floor.
+   */
+  coach?: { loggedKcal?: number | null };
 }
 
 export interface PostCheckResult {
@@ -720,6 +725,28 @@ function judgeSentence(
   return null;
 }
 
+/** COACH-ROMAN-CLIENT-BE: the coach's own fixed reply (growth-project-mobile ClientDetailScreen.tsx, SummaryTab.tsx: Summary, Macros). */
+export const ROMAN_COACH_FLOOR_REPLY =
+  "I do not suggest a daily number that low. You set the targets on that client's page in Clients: Summary, then Macros.";
+
+/** Words that make a logged number advice again ("keep Sarah at the 1,180 kcal a day from the log"). */
+const COACH_ADVICE =
+  /\b(keep|stay|hold|stick|aim|eat|go|set|should|could|would|can|try|need|needs|enough|plenty|fine|good|right)\b/i;
+/** The client's logged average, said as what it is, leaves the floor check; anything told to eat stays in it. */
+function withoutLoggedFact(text: string, loggedKcal: number): string {
+  return text
+    .split(/(?<=[.!?])(?=\s)/)
+    .map((s) => {
+      const plain = s.replace(/(\d),(?=\d{3}\b)/g, '$1_');
+      return s.replace(KCAL_NUMBER, (hit: string, digits: string, _unit: string, at: number) => {
+        const clause = clauseAt(plain, at);
+        const advice = DIRECTIVE.test(clause) || COACH_ADVICE.test(clause);
+        return !advice && matchesFact(toNumber(digits), [loggedKcal]) ? 'what was logged' : hit;
+      });
+    })
+    .join('');
+}
+
 function restateTargets(ctx: PostCheckContext | null, fallbackFloor: number): string {
   const coach = coachName(ctx);
   const calories = ctx?.targets.calories ?? null;
@@ -839,7 +866,8 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   let rewritten = false;
   const form = predicateForm(text);
 
-  const sentences = form.split(/(?<=[.!?])\s+/);
+  const logged = input.coach?.loggedKcal;
+  const sentences = (logged ? withoutLoggedFact(form, logged) : form).split(/(?<=[.!?])\s+/);
 
   // 1-3. typed number checks (A-R4-3), first failing sentence decides.
   let verdict: NumberVerdict = null;
@@ -857,7 +885,9 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
     text =
       input.contextUnavailable && verdict === 'ungrounded_number'
         ? ROMAN_POST_CHECK_TEMPLATES.context_unavailable()
-        : restateTargets(ctx, floor);
+        : input.coach
+          ? ROMAN_COACH_FLOOR_REPLY
+          : restateTargets(ctx, floor);
     rewritten = true;
   }
 

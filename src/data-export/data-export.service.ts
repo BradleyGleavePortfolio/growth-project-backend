@@ -20,6 +20,7 @@ import {
 } from './data-export-archive.store';
 import { PrismaService } from '../prisma.service';
 import { photosOfCard } from '../messaging/chat-photos';
+import { storedAboutOf } from '../copilot/copilot-turn';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { SLOT_LABELS } from '../real-meal-plans/real-meal-plans.dto';
 import { DataExportRequest, DataExportStatus, Prisma } from '@prisma/client';
@@ -214,6 +215,16 @@ const ROMAN_SESSION_EXPORT_SELECT: Record<string, true> = {
   last_activity_at: true,
   created_at: true,
 };
+
+/**
+ * COACH-ROMAN-CLIENT-BE: what Roman told a coach about a client is that client's data, like a coach brief: the coach's
+ * export keeps the turn without its text. The mark itself (`copilot`) is never exported.
+ */
+const withoutClientAnswers = (rows: unknown[]): unknown[] =>
+  rows.map((row) => {
+    const { copilot, ...shown } = row as Record<string, unknown>;
+    return storedAboutOf(copilot) ? { ...shown, content: null } : shown;
+  });
 
 /** Roman message columns: what was said, by whom, when, and which model replied. */
 const ROMAN_MESSAGE_EXPORT_SELECT: Record<string, true> = {
@@ -1629,8 +1640,8 @@ export class DataExportService {
       this._streamAll(
         'romanMessage',
         { user_id: userId, session: { user_id: userId, deleted_at: null } },
-        { select: ROMAN_MESSAGE_EXPORT_SELECT, orderBy: CHRONOLOGICAL },
-      ),
+        { select: { ...ROMAN_MESSAGE_EXPORT_SELECT, copilot: true }, orderBy: CHRONOLOGICAL },
+      ).then(withoutClientAnswers),
       // C-636-2: the AI-processing consent ledger (every grant and withdrawal).
       this._streamAll('aiProcessingConsentEvent', { user_id: userId }, { orderBy: CHRONOLOGICAL }),
       // W3-13: day-1 data. Posts and messages the user deleted are left out,
