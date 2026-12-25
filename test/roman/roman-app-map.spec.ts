@@ -75,6 +75,13 @@ describe('ROMAN-MAP-BE: the client prompt says where things are', () => {
     );
   });
 
+  it('says what Train and Food hold, and where the coach is written to', () => {
+    expect(CLIENT_MAP).toContain(
+      '- Train: the workout of the day and the program. Food: logging food and the planned meals.',
+    );
+    expect(CLIENT_MAP).toContain('- Write to the coach: the message button on Home or in You.');
+  });
+
   it('says when Update card shows: the phone draws it only on a plan whose payment failed', () => {
     expect(CLIENT_MAP).toContain('Update card shows there when a payment did not go through.');
   });
