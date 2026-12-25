@@ -163,7 +163,7 @@ describe('AuthService.extensionLogin', () => {
   it('rejects bad credentials with 401 and never logs the password', async () => {
     supa.__supaSignIn = jest.fn(async () => ({
       data: {},
-      error: { message: 'Invalid login credentials' },
+      error: { message: 'Invalid login credentials', status: 400 },
     }));
     prismaMock.user.findUnique.mockResolvedValue({ id: 'u-1', email: 'a@b.com' });
 

@@ -323,7 +323,9 @@ key, canonical email)>` (the nonce only makes each request's marker
   (`auth-login-per-hour`) next to its 5/min. `/auth/google` and `/auth/apple` use their own per-IP buckets
   (`AUTH_OAUTH_PER_MIN` 60, `AUTH_OAUTH_PER_HOUR` 400) sized for a 40-person
   room on one Wi-Fi. Lock check / failure record fail closed (503
-  `login_temporarily_unavailable`) on a storage error. Tests:
+  `login_temporarily_unavailable`) on a storage error. A fault of the sign-in
+  service itself (no status, 0, 429 or 500 and above) answers the same 503 and
+  is neither counted nor audited as a failed sign-in (COACH-COUNT-BE). Tests:
   `test/login-account-lock.spec.ts`, `test/throttler-isolation.spec.ts`.
 - A coach can never be demoted or re-parented by a client invite code.
   `InviteCodesService.attachUserToCoachByCode` refuses `coach`,
