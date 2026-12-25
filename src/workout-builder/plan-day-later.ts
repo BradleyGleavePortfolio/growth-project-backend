@@ -83,20 +83,18 @@ export function changeFor(
     const placed: PlacedRow[] = stand.map((r) => r.row);
     /** Where a row of this day's list stands on the later one: its own place there, or that of the same exercise. */
     const placeOf = (r: PlacedRow): number => {
-      const own = stand.find((s) => s.by?.after === r)?.row ?? r;
-      if (placed.includes(own)) return placed.indexOf(own);
+      const own = stand.find((s) => s.by?.after === r);
+      if (own) return placed.indexOf(own.row);
       const went = rows.some((s) => s.by?.after === r);
       return r.from === null || went ? placed.findIndex((p) => keyOfRow(p) === keyOfRow(r)) : -1;
     };
-    // An added one comes as long as it then stands there no more often than on this day, what stands there counted first.
     list.forEach((added, i) => {
-      const often = (keys: string[]) => keys.filter((key) => key === keyOfRow(added)).length;
-      if (added.from !== null || often(placed.map(keyOfRow)) >= often(listed)) return;
+      if (added.from !== null || placeOf(added) >= 0) return;
       const behind = i === 0 ? -1 : placeOf(list[i - 1]);
       let at = i > 0 && behind < 0 ? placed.length : behind + 1;
       const group = placed[at - 1]?.superset_group_id;
       while (group && placed[at]?.superset_group_id === group) at += 1;
-      placed.splice(at, 0, added);
+      placed.splice(at, 0, { ...added });
     });
 
     return placed.length === 0 || leavesAll(later, placed) ? null : aloneIsNormal(placed);
