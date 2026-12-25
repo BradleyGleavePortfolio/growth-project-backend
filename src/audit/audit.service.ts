@@ -91,6 +91,8 @@ export const AuditAction = {
   // Concierge scheduling — every state transition on a CoachingSession
   // emits one of these. See docs/rfcs/142-concierge-scheduling.md.
   SESSION_REQUESTED: 'session.requested',
+  // SESSIONS-REPEAT-BE: one row for a press, whatever the number of sessions.
+  SESSION_BOOKED_BY_COACH: 'session.booked_by_coach',
   SESSION_APPROVED: 'session.approved',
   SESSION_DECLINED: 'session.declined',
   SESSION_RESCHEDULED: 'session.rescheduled',

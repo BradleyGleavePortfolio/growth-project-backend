@@ -64,6 +64,9 @@ const WORKOUT_REFUSAL_DETAILS: Readonly<Record<string, Readonly<Record<string, D
 
 // OFFER-TIMES-BE: which of the offered starts a coach's calendar refused, to that coach.
 const OFFERED_START: Readonly<Record<string, DetailCheck>> = { start_at: isoOrNull };
+// SESSIONS-REPEAT-BE: the starts of a coach's own press that somebody else took, to that coach.
+const isoList: DetailCheck = (v) =>
+  Array.isArray(v) && v.length <= 52 && v.every((s) => typeof s === 'string' && ISO_RE.test(s));
 
 /** code -> field name -> shape check. Extend only with client-safe facts. */
 export const ERROR_DETAIL_ALLOWLIST: Readonly<
@@ -108,7 +111,7 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
   'community.content.rejected': COMMUNITY_CRISIS_REFUSAL,
   PHOTO_NOT_ALLOWED: COMMUNITY_CRISIS_REFUSAL,
   CAPTION_NOT_ALLOWED: COMMUNITY_CRISIS_REFUSAL,
-  SLOT_TAKEN: OFFERED_START,
+  SLOT_TAKEN: { ...OFFERED_START, starts: isoList },
   SLOT_UNAVAILABLE: OFFERED_START,
   SESSION_IN_PAST: OFFERED_START,
   BEYOND_BOOKING_HORIZON: OFFERED_START,

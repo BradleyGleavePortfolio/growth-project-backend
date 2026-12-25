@@ -979,7 +979,7 @@ export class SchedulingSessionLifecycleService {
   // Per-coach serialised booking transaction. Lock first, then every read
   // inside `fn` sees the latest committed rows (READ COMMITTED takes a new
   // snapshot per statement), so the re-check cannot be stale.
-  private async runBookingTx<T>(
+  async runBookingTx<T>(
     coachId: string,
     asks: ActorContext['role'],
     fn: (tx: Tx) => Promise<T>,
@@ -1237,7 +1237,7 @@ export class SchedulingSessionLifecycleService {
   // Provisioning runs after the booking committed. A provider failure must
   // not turn a confirmed booking into an error for the client: log it and
   // return the committed row (the coach is prompted for a link instead).
-  private async provisionSafely(sessionId: string, actor: ActorContext): Promise<CoachingSession> {
+  async provisionSafely(sessionId: string, actor: ActorContext): Promise<CoachingSession> {
     try {
       return await this.runProviderProvisioning(sessionId, actor);
     } catch (err) {
@@ -1499,7 +1499,10 @@ export function parseInterval(startIso: string, endIso: string): { start: Date; 
 
 // Checked before the lock: the loosest rules any coach can set (5 minutes,
 // 365 days). The coach's own rules are checked again inside the lock.
-const OUTER_BOOKING_BOUNDS: Pick<BookingOptions, 'min_notice_minutes' | 'booking_window_days'> = {
+export const OUTER_BOOKING_BOUNDS: Pick<
+  BookingOptions,
+  'min_notice_minutes' | 'booking_window_days'
+> = {
   min_notice_minutes: MIN_BOOKING_LEAD_MINUTES,
   booking_window_days: BOOKING_OPTION_LIMITS.booking_window_days.max,
 };
