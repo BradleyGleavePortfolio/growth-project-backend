@@ -41,10 +41,15 @@ export interface AnthropicCompleteOptions {
   capability?: CoachAICapability | string;
   coachId?: string | null;
   clientId?: string | null;
+  // completeStructured only: what to throw when an unreadable answer had stopped at maxTokens. The same limit cuts a
+  // second try as well, so none is made. Without it such an answer gets its second try, like any other broken one.
+  cutOffError?: () => Error;
 }
 
 export interface AnthropicCompleteResult {
   text: string;
+  // Why the answer ended, as the provider says it: 'max_tokens' is an answer cut off at its limit.
+  stopReason: string | null;
   tokensIn: number;
   tokensOut: number;
   modelUsed: string;
@@ -140,7 +145,8 @@ export class AnthropicAdapter {
           success: true,
           opts,
         });
-        return { text, tokensIn, tokensOut, modelUsed, latencyMs };
+        const stopReason = resp.stop_reason ?? null;
+        return { text, stopReason, tokensIn, tokensOut, modelUsed, latencyMs };
       } catch (err) {
         // R2b — a consent / egress refusal sent nothing: no retry, no call
         // log row, surface it unchanged so the caller can show the reason.
@@ -175,7 +181,8 @@ export class AnthropicAdapter {
   // prompt to return ONLY valid JSON conforming to the schema, then
   // JSON.parse + runtime-validate. On parse/validation failure we issue
   // ONE repair prompt asking for "valid JSON only matching the schema"
-  // before bubbling the error.
+  // before bubbling the error. An answer cut off at its limit: see
+  // cutOffError in the options.
   async completeStructured<T>(
     prompt: AnthropicCompleteInput,
     validator: RuntimeValidator<T>,
@@ -200,6 +207,7 @@ export class AnthropicAdapter {
         latencyMs: first.latencyMs,
       };
     } catch (err) {
+      if (first.stopReason === 'max_tokens' && opts.cutOffError) throw opts.cutOffError();
       this.logger.warn(
         `[anthropic] structured parse failed; attempting one repair: ${errorMessageOf(err)}`,
       );
@@ -220,8 +228,13 @@ export class AnthropicAdapter {
       },
       opts,
     );
-    const parsed = safeJsonParse(repair.text);
-    const validated = validator(parsed);
+    let validated: T;
+    try {
+      validated = validator(safeJsonParse(repair.text));
+    } catch (err) {
+      if (repair.stopReason === 'max_tokens' && opts.cutOffError) throw opts.cutOffError();
+      throw err;
+    }
     return {
       data: validated,
       tokensIn: first.tokensIn + repair.tokensIn,
@@ -235,8 +248,7 @@ export class AnthropicAdapter {
   // probe and tests can reuse the math without re-importing constants.
   static computeCostCents(tokensIn: number, tokensOut: number): number {
     const dollars =
-      (tokensIn / 1_000_000) * INPUT_USD_PER_MTOK +
-      (tokensOut / 1_000_000) * OUTPUT_USD_PER_MTOK;
+      (tokensIn / 1_000_000) * INPUT_USD_PER_MTOK + (tokensOut / 1_000_000) * OUTPUT_USD_PER_MTOK;
     return Math.round(dollars * 100);
   }
 
