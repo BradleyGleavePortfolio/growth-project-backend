@@ -1247,7 +1247,7 @@ export const ENV_RULES: EnvRule[] = [
     tier: 'feature',
     default: "unset → 'log' transport only (dev sender); any live transport refuses to send",
     reason:
-      'B-EMAILFROM-126 — the ONE From address for every email the backend sends (EmailService templates, digests, guest-checkout welcome; src/email/email-sender.ts). Must be on the domain verified with Resend (production: The Growth Project <noreply@growthprojectapp.com>). EmailService refuses to boot EMAIL_TRANSPORT=resend without a valid value; with a live transport and no valid value nothing is sent and the log names this variable.',
+      'B-EMAILFROM-126 — the ONE From address for every email the backend sends (EmailService templates, digests, guest-checkout welcome; src/email/email-sender.ts). Must be on the domain verified with Resend (production: noreply@growthprojectapp.com). Only the address counts: the sender name is always TGP Fitness, whatever name stands here (EMAIL-NAME-BE). EmailService refuses to boot EMAIL_TRANSPORT=resend without a valid value; with a live transport and no valid value nothing is sent and the log names this variable.',
   },
   {
     name: 'OWNER_ALERT_EMAIL',
