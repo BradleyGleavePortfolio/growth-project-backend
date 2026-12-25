@@ -408,7 +408,7 @@ at. A refused send saves nothing and sends no part of itself.
 | 400    | `messaging.idempotency_key_invalid`   | photos without a `client_message_id`                         |
 | 400    | `messaging.photo.not_alone`           | a voice note or a card beside photos                         |
 | 422    | `messaging.photo.key_invalid`         | not made here for this person, too old, or twice in one send |
-| 422    | `messaging.photo.key_used`            | this upload was sent or deleted before                       |
+| 422    | `messaging.photo.key_used`            | this upload was sent or deleted, or its send failed          |
 | 422    | `messaging.photo.missing`             | nothing was uploaded to the link                             |
 | 422    | `messaging.photo.too_large`           | over 10 MB; the file is erased                               |
 | 422    | `messaging.photo.not_jpeg`            | not a JPEG; the file is erased                               |
@@ -417,7 +417,19 @@ at. A refused send saves nothing and sends no part of itself.
 
 After `key_invalid`, `key_used`, `missing` or 503 the phone uploads anew and
 sends with the same `client_message_id`: if the first try was saved after all,
-its message is the answer.
+its message is the answer. `key_used` is also the answer when an earlier try
+with these uploads failed at storage.
+
+**The same send twice.** A second try that comes while the first still copies or
+saves waits for it: 201 with the first message once that stands, `key_used` if
+the first try fails. Another message with these uploads hears `key_used`.
+
+**While the photos are copied.** The transaction that writes the message asks
+again whose client this is, whether both accounts are there and whether there is
+a block, before the copies and after them. After a block, a move or a deletion
+nothing is saved and nobody is told: 403 `BLOCKED`, 404, or for a client without
+a coach 409 `NO_COACH_ASSIGNED`. Words and voice notes are asked once, before
+their one insert.
 
 **No photo lost, no copy left.** Before a copy is made, its erasure is written
 to `community_voice_erasures`, due in an hour; a row that is there already is

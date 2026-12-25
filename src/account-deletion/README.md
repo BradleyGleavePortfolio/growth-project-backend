@@ -134,7 +134,10 @@ Admin: any state ──POST /admin/users/:id/delete──► DELETED
    `${userId}/` voice prefix, only ever inside that prefix; coach media on
    Supabase and Mux; a coach's classroom media; Supabase bloodwork
    attachments, only `bloodwork/<userId>/…`; local data-export archives) and
-   live Stripe subscription ids. Nothing external happens yet.
+   live Stripe subscription ids. Write down in the erasure ledger
+   (`community_voice_erasures`) the folder of the person's own photos (space,
+   meals, coaching chat) and every photo a coach sent them in the coaching
+   chat. Nothing external happens yet.
 2. Tombstone the `User` row: email `deleted-<id>@tombstone.invalid`, name
    "Deleted user", phone, coach link, push token, leaderboard name, signup
    ref and payout method cleared, `deleted_at` set.
@@ -284,9 +287,9 @@ and a bookmark therefore no longer opens anything.
 ## Residual risks
 
 - Rows inserted by an unrelated in-flight request at the instant the
-  finalization commits (for example a coach message to the deleted client)
-  can survive until noticed; the tombstone blocks the account from any new
-  activity.
+  finalization commits (for example a coach message of words to the deleted
+  client; one with photos is refused) can survive until noticed; the tombstone
+  blocks the account from any new activity.
 - Coaches' free-text notes (for example `CoachDailyLog`) can mention a client
   by name; they belong to the coach and are not parsed.
 - Bloodwork attachments on non-Supabase backends are client-supplied external
