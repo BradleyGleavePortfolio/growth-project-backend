@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../consent/consent.service';
 import { weightIfShared } from '../consent/coach-sharing-gate';
+import { checkInForApp } from '../check-ins/soreness';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
@@ -560,7 +561,7 @@ export class CoachService {
     ]);
     const meals = this.mealPhotos ? await this.mealPhotos.withPhotos(foodRows) : foodRows;
     // C8-S: a check-in's weight follows Weigh-ins, not Check-ins and habits (rows and events alike).
-    const checkIns = sharedCheckIns.map((c) => weightIfShared(c, flags.bodyMetrics));
+    const checkIns = sharedCheckIns.map((c) => checkInForApp(weightIfShared(c, flags.bodyMetrics)));
 
     // Every event date is a calendar day; the stable sort keeps one order inside a
     // day: meals, workouts, weights, check-ins, each in its slice's order.
@@ -872,6 +873,26 @@ export class CoachService {
       }
     }
 
+    // COACH-SEES-NOTE-BE: how hard it was and what the client wrote stand on the planned day, and the
+    // sets of a workout name that day; sets of two days are no guess. Only days of this client are
+    // read, and only for workouts that the sharing check above let through.
+    const dayOf = ({ exercises }: WorkoutSessionWithExercises) => {
+      const ids = new Set(exercises.flatMap((e) => e.plan_assignment_id ?? []));
+      return ids.size === 1 ? [...ids][0] : null;
+    };
+    const dayIds = recentWorkouts.flatMap((w) => dayOf(w) ?? []);
+    const days = dayIds.length
+      ? await this.prisma.clientWorkoutAssignment.findMany({
+          where: { id: { in: dayIds }, client_id: clientId },
+          select: { id: true, post_rpe: true, post_notes: true },
+        })
+      : [];
+    const workoutsWithWords = recentWorkouts.map((w) => {
+      const day = days.find((d) => d.id === dayOf(w));
+      const post_notes = day?.post_notes?.trim() ? day.post_notes : null;
+      return { ...w, post_rpe: day?.post_rpe ?? null, post_notes };
+    });
+
     return {
       profile: flags.bodyMetrics ? client.profile : null,
       client_name: client.name,
@@ -883,7 +904,7 @@ export class CoachService {
         total_fat_g: Math.round(total_fat_g),
       },
       weight_logs: weightLogs,
-      recent_workouts: recentWorkouts,
+      recent_workouts: workoutsWithWords,
       recent_assignments: recentAssignments,
       consent: {
         workouts: flags.workouts,

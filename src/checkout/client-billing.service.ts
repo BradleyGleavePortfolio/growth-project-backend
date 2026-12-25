@@ -420,7 +420,7 @@ export class ClientBillingService {
         ephemeral_key: ephemeralKey.secret,
         customer_id: customer.stripe_customer_id,
         publishable_key: publishableKey,
-        merchant_display_name: 'The Growth Project',
+        merchant_display_name: 'TGP Fitness',
       };
     } catch (err) {
       throw this.stripeFailure(err, 'card_setup');

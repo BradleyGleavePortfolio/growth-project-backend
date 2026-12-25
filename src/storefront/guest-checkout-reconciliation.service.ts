@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma.service';
+import { GuestCheckoutService, RECONCILIATION_MAX_ATTEMPTS } from './guest-checkout.service';
 import {
-  GuestCheckoutService,
-  RECONCILIATION_MAX_ATTEMPTS,
-} from './guest-checkout.service';
-import { OUTCOME_MAIL_GAP_MS, OUTCOME_MAIL_TEMPLATES, outcomeMailCheckoutId } from './guest-outcome-mail';
+  OUTCOME_MAIL_GAP_MS,
+  OUTCOME_MAIL_TEMPLATES,
+  outcomeMailCheckoutId,
+} from './guest-outcome-mail';
 
 // Audit #3 P1-6 + P1-7 — durable reconciliation worker for paid guest
 // checkouts whose conversion didn't complete inline.
@@ -16,7 +17,8 @@ import { OUTCOME_MAIL_GAP_MS, OUTCOME_MAIL_TEMPLATES, outcomeMailCheckoutId } fr
 //      last_retry_at older than the backoff window. These rows already
 //      know they failed; we just need to re-run convertGuestToUser. After
 //      RECONCILIATION_MAX_ATTEMPTS attempts the row moves to
-//      `conversion_failed_terminal` and pages on-call.
+//      `conversion_failed_terminal`, and a payment raises one money alert
+//      (paid-no-account-alert.ts).
 //   2. `paid` rows with no created_user_id past a short grace window —
 //      covers the P1-7 case where handlePaymentSucceeded crashed between
 //      flipping the row to `paid` and calling markRetryable. Without
@@ -82,10 +84,7 @@ export class GuestCheckoutReconciliationService {
       where: {
         status: 'conversion_failed_retryable',
         retry_count: { lt: RECONCILIATION_MAX_ATTEMPTS },
-        OR: [
-          { last_retry_at: null },
-          { last_retry_at: { lte: cutoff } },
-        ],
+        OR: [{ last_retry_at: null }, { last_retry_at: { lte: cutoff } }],
       },
       orderBy: [{ last_retry_at: 'asc' }],
       take: RECONCILIATION_BATCH_SIZE,
@@ -172,7 +171,9 @@ export class GuestCheckoutReconciliationService {
           select: { idempotency_key: true, created_at: true },
         });
       } catch (err) {
-        this.logger.error(`outcome email scan failed (tag=${err instanceof Error ? err.name : 'unknown'})`);
+        this.logger.error(
+          `outcome email scan failed (tag=${err instanceof Error ? err.name : 'unknown'})`,
+        );
         return seen.size;
       }
       for (const t of tries) {

@@ -25,6 +25,7 @@ import {
   ApproveSessionDto,
   AttachManualVideoLinkDto,
   CancelSessionDto,
+  CancelThisSessionDto,
   CompleteSessionDto,
   CreateAvailabilityOverrideDto,
   CreateSessionTypeDto,
@@ -314,14 +315,14 @@ export class SchedulingController {
     return this.scheduling.rescheduleSession(toActor(req), id, body);
   }
 
-  @ApiOperation({ summary: 'Cancel a session' })
+  @ApiOperation({ summary: 'Cancel a session, or (coach only) it and all that follow in its row' })
   @ApiResponse({ status: 200, description: 'Session canceled.' })
   @Post('sessions/:id/cancel')
   @HttpCode(HttpStatus.OK)
   async cancel(
     @Request() req: AuthedRequest,
     @Param('id') id: string,
-    @Body() body: CancelSessionDto,
+    @Body() body: CancelThisSessionDto,
   ) {
     return this.scheduling.cancelSession(toActor(req), id, body);
   }

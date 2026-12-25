@@ -9,7 +9,7 @@ order: 30
 
 The [published app tour](https://app.trygrowthproject.com/help/tour)
 is maintained in `src/public-pages/help-pages.html.ts`.
-Coach tools are in The Growth Project mobile app.
+Coach tools are in the TGP Fitness mobile app.
 
 - **Overview**: coaching activity and unfinished setup.
 - **Clients**: linked clients, consultations, logs, training, meal plans and conversations.
