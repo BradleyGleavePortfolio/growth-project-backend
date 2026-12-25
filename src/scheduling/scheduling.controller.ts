@@ -54,6 +54,7 @@ import { SchedulingErrorCode, schedulingError } from './scheduling.types';
 //   PUT    /scheduling/coaches/:coachId/availability   (coach)
 //   GET    /scheduling/coach/booking-options           (coach, own)
 //   PATCH  /scheduling/coach/booking-options           (coach, own)
+//   GET    /scheduling/coach/calendar/month            (coach, own; up to six weeks)
 //   GET    /scheduling/coach/calendar                  (coach, own; up to 8 days)
 //   GET    /scheduling/coach/bookings/dates            (coach, own; before booking a client)
 //   POST   /scheduling/coach/bookings                  (coach, own; books a client)
@@ -207,6 +208,23 @@ export class SchedulingController {
   }
 
   // ---------------- The coach's own calendar ----------------
+
+  @ApiOperation({
+    summary: "Read the calling coach's own month: who comes when, what waits and the days off",
+    description:
+      "Coach only, own data. from and to as for coach/calendar, at most 42 days and one hour apart. sessions: exactly those coach/calendar gives for the same days, by start, each with id, client_id, client_name, start_at, end_at, status, name (of the appointment type, else the session's title), meeting_link_status and repeats. days_off: the whole days off in the coach's zone, each once, with the coach's note. More than 2,000 sessions are a 400.",
+  })
+  @ApiResponse({ status: 200, description: 'Sessions and whole days off.' })
+  @ApiResponse({ status: 400, description: 'INVALID_TIME' })
+  @ApiResponse({ status: 403, description: 'Not a coach.' })
+  @Get('coach/calendar/month')
+  async getMyMonth(
+    @Request() req: AuthedRequest,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.scheduling.getMyMonth(toActor(req), { from, to });
+  }
 
   @ApiOperation({
     summary: "Read the calling coach's own calendar for up to 8 days",
