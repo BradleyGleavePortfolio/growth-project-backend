@@ -975,7 +975,8 @@ export class OnboardingService {
                 carbs_g: macros.carbs_g,
                 fats_g: macros.fat_g,
                 notes: targetNote(macros),
-                effective_from: now,
+                effective_from:
+                  live && live.effective_from >= now ? new Date(+live.effective_from + 1) : now,
               },
             });
           }
