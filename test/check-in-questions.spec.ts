@@ -149,4 +149,20 @@ describe('6. what a card asks', () => {
     for (const none of [null, undefined, [], 'x', { asks: 'x' }])
       expect(rules.keptAsks(none)).toEqual([]);
   });
+
+  it('the answers in words come out one by one, whatever else stands in the row', () => {
+    const own = [
+      ...[
+        { ...SORE, value: 4 },
+        { ...HARDEST, value: 'Sleep' },
+        { ...WALKED, value: true },
+      ],
+      ...[{ ...HARDEST, id: 'q5', value: null }, null, 'x', [], { ...HARDEST, value: 'Stairs' }],
+    ];
+    const other = { id: 'n', own: [{ ...HARDEST, value: 'Hills' }] };
+    expect(rules.wordsIn({ asks: [{ id: 'm', own }, other, 'x'] })).toEqual([
+      ...['Sleep', 'Stairs', 'Hills'],
+    ]);
+    expect(rules.wordsIn(null)).toEqual([]);
+  });
 });
