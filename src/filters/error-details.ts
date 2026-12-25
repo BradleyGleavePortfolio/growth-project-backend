@@ -91,6 +91,8 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
     included_by: oneOf('invite', 'free_claim', 'purchase'),
     access_expires_at: isoOrNull,
   },
+  // LOCK-HOLDS-BE: no free package beside a plan whose payment is open; the plan held.
+  PLAN_PAYMENT_OPEN: { purchase_id: uuid },
   PACKAGE_COACH_NOT_CONNECTED: {
     reason: oneOf('no_coach', 'other_coach'),
   },
