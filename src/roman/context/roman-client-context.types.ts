@@ -102,6 +102,8 @@ export interface RomanCtxMacroMethod {
   summary: string;
   floor_kcal: number | null;
   floor_applied: boolean | null;
+  /** HELD-NUMBER: the server's number that counts is held at maintenance; false for a coach's number. */
+  held: boolean | null;
 }
 
 export interface RomanCtxDayTotals {
