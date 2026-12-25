@@ -12,7 +12,9 @@ import {
   files,
   JPEG,
   type Json,
+  LINK_DIES,
   linkTo,
+  pause,
   storage,
   supabase,
 } from '../utils/chat-photo-world';
@@ -58,7 +60,7 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
 
 (DB_URL ? describe : describe.skip)('CHAT-PHOTO-ERASE-BE: photos go with the account', () => {
   const world = chatPhotoWorld(DB_URL);
-  const { db, server, person, call, ledger } = world;
+  const { db, server, person, coachOf, call, photo, ledger } = world;
   const service = () =>
     cast<{ get: (t: unknown) => ChatPhotosService }>(server.app).get(ChatPhotosService);
 
@@ -174,12 +176,12 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
     return outcome;
   };
   /** The 10-minute job, some minutes later. */
-  const job = () =>
+  const job = (at = Date.now() + 600_000) =>
     new VoiceErasureService(
       cast(db),
       new VoiceUploadProvider(stored),
       new CommunityImageStore(stored),
-    ).retryDue(new Date(Date.now() + 600_000));
+    ).retryDue(new Date(at));
 
   it("a client is deleted: every photo of that chat goes, whoever sent it, and another client's stay", async () => {
     const { coach, member, client } = await team();
@@ -237,6 +239,70 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
       expect(seen).toContain(linkTo(key));
     }
   });
+
+  it('a client who had another coach before is deleted: the photos of both coaches go', async () => {
+    const [former, today] = [await team(), await team()];
+    const client_id = await former.client();
+    const first = await send({ coach_id: former.coach, client_id }, former.coach);
+    await db.user.update({ where: { id: client_id }, data: { coach_id: today.coach } });
+    const second = await send({ coach_id: today.coach, client_id }, today.coach);
+    const objects = [...first.objects, ...second.objects];
+    expect([objects.length, there(objects)]).toEqual([4, objects]);
+    expect(await erase(client_id)).toBe('finalized');
+    await job();
+    expect(there(objects)).toEqual([]);
+  });
+
+  type Name = 'client' | 'coach' | 'member';
+  /** Resolves once a statement waits for the rows that a deletion holds. */
+  const held = async () => {
+    for (let n = 0; !n; await pause(20)) {
+      [{ n }] = await db.$queryRaw<Array<{ n: number }>>`
+        SELECT count(*)::int AS "n" FROM pg_stat_activity
+         WHERE "wait_event_type" = 'Lock' AND "datname" = current_database()`;
+    }
+  };
+  it.each<[Name, Name]>([
+    ['client', 'coach'],
+    ['client', 'member'],
+    ['client', 'client'],
+    ['coach', 'coach'],
+    ['coach', 'client'],
+    ['member', 'member'],
+  ])(
+    'the account of the %s goes while a photo of the %s waits for it: refused as after it, nothing is left',
+    async (gone, by) => {
+      const { coach, member, client } = await team();
+      const ids = { coach, member, client: await client() };
+      const who =
+        by === 'client'
+          ? ({ id: ids.client, role: 'student', chat: '/messages' } as const)
+          : coachOf(ids[by], ids.client);
+      const upload = await photo(who);
+      const client_message_id = randomUUID();
+      const again = async () => {
+        const answer = await call(who, 'POST', who.chat, { photos: [upload], client_message_id });
+        return [answer.status, answer.body.error, answer.body.message];
+      };
+      let sending: Promise<unknown[]> | undefined;
+      const last = async () => {
+        sending = again();
+        await held();
+        return quiet();
+      };
+      expect(await erase(ids[gone], [], last)).toBe('finalized');
+      const answer = await sending;
+      const words =
+        by === 'client' ? [409, 'NO_COACH_ASSIGNED'] : [404, 'Not Found', 'Client not found'];
+      expect(answer).toEqual(expect.arrayContaining(words));
+      expect(answer).toEqual(await again());
+      expect(await db.coachMessage.count({ where: { client_message_id } })).toBe(0);
+      expect(await cards([{ coach_id: coach, client_id: ids.client }])).toEqual([]);
+      expect(storage.calls.filter((made) => made.startsWith('copy'))).toEqual([]);
+      while ((await job((LINK_DIES + 172_800) * 1000)).completed > 0);
+      expect(there(both([upload]))).toEqual([]);
+    },
+  );
 
   it("a coach is deleted: no card holds a photo of theirs, and everyone else's cards stay as they were", async () => {
     const { coach, member, client } = await team();

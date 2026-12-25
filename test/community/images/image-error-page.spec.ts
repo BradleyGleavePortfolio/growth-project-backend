@@ -1,7 +1,8 @@
 /**
  * CHAT-PHOTO-BE-2 (LO C1 of #1394): storage answers the read of a good photo with an error page. That is storage's
- * fault and not the photo's: 503, and the upload stays, for a space photo and a meal photo alike (the chat's case is
- * in test/rls/chat-photos-rls.spec.ts). The real services and photo store run over a fake storage client.
+ * fault and not the photo's: 503, and the upload stays, for a space photo and a meal photo alike, whatever the status
+ * of the page (the chat's case is in test/rls/chat-photos-rls.spec.ts). The real services and photo store run over a
+ * fake storage client.
  */
 import { HttpException, Logger } from '@nestjs/common';
 import type { User } from '@prisma/client';
@@ -57,6 +58,7 @@ const onMeal = () => {
 };
 
 beforeEach(() => {
+  remove.mockClear();
   process.env.FEATURE_COMMUNITY_IMAGES = 'true';
   process.env.VOICE_KEY_SIGNING_SECRET = 'made-up-secret-for-photo-tests';
   jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -67,13 +69,15 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-it.each([
-  ['a space photo', inSpace, 'community.image.storage_unavailable'],
-  ['a meal photo', onMeal, 'log.photo.storage_unavailable'],
-])(
-  '%s, and storage answers with an error page: 503, the upload stays',
-  async (_name, send, code) => {
-    const page = new Response('{"statusCode":"503","error":"Slow down"}', { status: 503 });
+it.each(
+  [400, 429, 503].flatMap((status) => [
+    { name: 'a space photo', status, send: inSpace, code: 'community.image.storage_unavailable' },
+    { name: 'a meal photo', status, send: onMeal, code: 'log.photo.storage_unavailable' },
+  ]),
+)(
+  '$name, and storage answers with an error page of $status: 503, the upload stays',
+  async ({ status, send, code }) => {
+    const page = new Response(`{"statusCode":"${status}","error":"Slow down"}`, { status });
     jest.spyOn(global, 'fetch').mockResolvedValueOnce(page);
     const refusal = await send().catch((err: unknown) => err);
     expect(refusal).toBeInstanceOf(HttpException);
