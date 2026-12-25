@@ -84,7 +84,12 @@ export class MacrosService {
     if (!client) throw new NotFoundException('Client not found');
   }
 
-  async createForClient(coachId: string, clientId: string, dto: CreateMacroTargetDto, coachRole?: string) {
+  async createForClient(
+    coachId: string,
+    clientId: string,
+    dto: CreateMacroTargetDto,
+    coachRole?: string,
+  ) {
     await this.assertClientOfCoach(coachId, clientId);
     const profile = await this.prisma.userProfile.findUnique({
       where: { user_id: clientId },
@@ -284,7 +289,7 @@ export class MacrosService {
     const fiber_g = Math.round((m.calories / 1000) * 14);
     const factor = ACTIVITY_FACTORS[input.activity_level];
     const rationale =
-      `Mifflin-St Jeor BMR ${m.bmr} kcal, activity factor ${factor}, goal ${input.goal}` +
+      `Energy at rest ${m.bmr} kcal, activity factor ${factor}, goal ${input.goal}` +
       `${m.floor_applied ? `, raised to the ${m.floor_kcal} kcal floor` : ''}` +
       `${m.no_deficit_under_18 ? ', no deficit under 18' : ''}. ` +
       'Protein 1 g per lb of body weight, fats 25% of kcal, carbs fill remainder. Fiber 14 g per 1000 kcal.';
@@ -307,7 +312,10 @@ export class MacrosService {
  * so the reason names the one that applies.
  */
 function safeFloorRefusal(held: boolean, answers: unknown): string {
-  const p6 = typeof answers === 'object' && answers !== null ? (answers as Record<string, unknown>).P6 : undefined;
+  const p6 =
+    typeof answers === 'object' && answers !== null
+      ? (answers as Record<string, unknown>).P6
+      : undefined;
   const why = !held
     ? "They are under 18, so calories can't go below maintenance."
     : p6 === 'yes'
