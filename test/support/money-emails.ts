@@ -183,7 +183,7 @@ export function unfinishedCheckout(
     },
     ...row.checkout,
   });
-  const box = mailbox(db, { CHECKOUT_RECOVERY_SECRET: 's'.repeat(40) });
+  const box = mailbox(db, { CHECKOUT_RECOVERY_SECRET: 's'.repeat(48) });
   const recovery = new CheckoutRecoveryService(box.prisma, box.config, box.email);
   return { ...box, send: (email = BUYER) => recovery.sendRecoveryLink(SHARE, email) };
 }
