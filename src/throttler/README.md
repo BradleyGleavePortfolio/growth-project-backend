@@ -93,6 +93,7 @@ Redis in CI), `test/throttler-isolation.spec.ts` (40-person room).
 | `POST /auth/signup-with-code` (well-formed `invite_code`) | POST   | `auth-signup-with-code`    | 100 (`AUTH_SIGNUP_WITH_CODE_PER_HOUR`) | 1 hr   | IP (unauthenticated)    |
 | `POST /coach/clients/:id/messages`                        | POST   | `coach-messages`           | 30                                     | 1 min  | user-id (authenticated) |
 | `POST /coach/clients/:id/messages/voice-upload`           | POST   | `coach-messages`           | 20                                     | 1 min  | user-id (authenticated) |
+| `POST /coach/clients/:id/messages/photos/upload-url`      | POST   | `coach-messages`           | 30                                     | 1 min  | user-id (authenticated) |
 | `PUT /notifications/preferences`                          | PUT    | `notifications-prefs`      | 30                                     | 1 min  | user-id (authenticated) |
 | `POST /bloodwork/*`                                       | POST   | `bloodwork-write`          | 30                                     | 1 min  | user-id (authenticated) |
 | `GET /coach/command-center/*`                             | GET    | `coach-command-center`     | 60                                     | 1 min  | user-id (authenticated) |
