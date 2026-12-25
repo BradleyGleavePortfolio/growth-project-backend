@@ -786,7 +786,7 @@ function applyOrderTake<T extends Row>(
 ): T[] {
   let out = [...rows];
   if (args.orderBy) {
-    const [[key, dir]] = Object.entries(args.orderBy);
+    const [[key, dir]] = [args.orderBy].flat().flatMap(Object.entries);
     out.sort((a, b) => (dir === 'asc' ? cmp(a[key], b[key]) : cmp(b[key], a[key])));
   }
   if (args.take != null) out = out.slice(0, args.take);

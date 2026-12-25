@@ -471,12 +471,9 @@ describe('CopilotService week block and past questions', () => {
         ]),
       },
       clientWorkoutAssignment: {
-        findMany: jest.fn(async () => [
-          { completed_at: NOW },
-          { completed_at: null },
-          { completed_at: null },
-          { completed_at: null },
-        ]),
+        findMany: jest.fn(async () =>
+          [NOW, null, null, null].map((completed_at) => ({ completed_at, scheduled_for: NOW })),
+        ),
       },
       checkIn: { findFirst: jest.fn(async () => ({ date: new Date('2026-10-18T00:00:00Z') })) },
       romanMessage: {
