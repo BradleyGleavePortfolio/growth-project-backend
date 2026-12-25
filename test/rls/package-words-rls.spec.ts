@@ -107,12 +107,19 @@ class Phones extends PushDeliveryService {
   const newPackage = async (coach_id = kim) =>
     (await prisma.coachPackage.create({ data: { coach_id, name: 'Week 1', amount_cents: 4900 } }))
       .id;
-  type Piece = { text?: string; title?: string; day?: number; type?: string; thing?: string };
-  const body = ({ text, title, day, type = 'auto_message', thing = 'message' }: Piece) => ({
+  type Piece = {
+    text?: string;
+    title?: string;
+    day?: number;
+    at?: string;
+    type?: string;
+    thing?: string;
+  };
+  const body = ({ text, title, day, at, type = 'auto_message', thing = 'message' }: Piece) => ({
     asset_type: type,
     asset_id: thing,
     cadence_kind: day ? 'relative_to_purchase' : 'immediate',
-    cadence_payload: day ? { offset_days: day } : {},
+    cadence_payload: day ? { offset_days: day, ...(at && { at }) } : {},
     ...(text && { display_caption: text }),
     ...(title && { display_title: title }),
   });
@@ -223,7 +230,8 @@ class Phones extends PushDeliveryService {
 
   it('21: due at 5:00 on the client clock, it is in the chat at 5:00 and the phone rings at 8:00, once', async () => {
     const pkg = await newPackage();
-    await add(pkg, { text: 'Today is a rest day.', day: 1 });
+    // PACKAGE-DAYS-BE: the hour is the coach's now, not the one of the purchase.
+    await add(pkg, { text: 'Today is a rest day.', day: 1, at: '05:00' });
     const maya = await person('Maya Lopez', kim);
     await buy(maya, pkg, { at: clock(0, 5) });
     await tick(clock(1, 5));
@@ -312,7 +320,11 @@ class Phones extends PushDeliveryService {
     await tick(clock(1, 10));
     const again = { audience: 'all', mode: 'resend', notify: true, fireAt: new Date() } as const;
     await pushes.pushContentToExistingBuyers(kim, pkg, piece, again);
-    await settled();
+    // PACKAGE-DAYS-BE: a text on a day leaves by the dispatcher, at its hour of the picked day.
+    for (const row of await prisma.scheduledDrop.findMany({
+      where: { content_id: piece, push_seq: 1 },
+    }))
+      await tick(row.fire_at!);
     expect([await chat(ben), await chat(ana)]).toEqual([
       ['Hi Ben.', 'Hi Ben.'],
       ['Hi Ana.', 'Hi Ana.'],
