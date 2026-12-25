@@ -27,6 +27,8 @@ import { PackagePushService } from '../../src/packages/package-push.service';
 import { PackagesService } from '../../src/packages/packages.service';
 import { PurchaseFanoutService } from '../../src/packages/purchase-fanout.service';
 import { PrismaService } from '../../src/prisma.service';
+import { renderThankYouPage } from '../../src/storefront/thank-you.html';
+import { ThankYouService } from '../../src/storefront/thank-you.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { SupabaseService } from '../../src/supabase/supabase.service';
 import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
@@ -346,6 +348,46 @@ class Phones extends PushDeliveryService {
     const maya = await person('', kim);
     await buy(maya, pkg);
     expect(await chat(maya)).toEqual(['Hi there, good to have you here.']);
+  });
+
+  it('14: a first name of 59 letters and an emoji goes in whole, and the purchase stands', async () => {
+    const name = `${'x'.repeat(59)}\u{1F600}`;
+    const pkg = await newPackage();
+    await add(pkg, { text: 'Hi {first name}.' });
+    const maya = await person(`${name}yz Lopez`, kim);
+    const sale = await buy(maya, pkg).catch((e: Error) => e.message);
+    const sales = await prisma.clientPurchase.findMany({ where: { client_user_id: maya } });
+    expect([sales.map((s) => s.id), await chat(maya), rings(maya).length]).toEqual([
+      [sale],
+      [`Hi ${name}.`],
+      1,
+    ]);
+  });
+
+  it('22: after paying for messages alone the page waits for no item; else it reads as before', async () => {
+    const lists = stub<CheckoutService>({ prisma });
+    const listDropsForBuyer = CheckoutService.prototype.listDropsForBuyer.bind(lists);
+    const pages = new ThankYouService(prisma, stub<CheckoutService>({ listDropsForBuyer }));
+    const maya = await person('Maya Lopez', kim);
+    const always = ['Thanks for joining Week 1.', '$49.00', 'Open the Growth Project app'];
+    const block = 'finalising your deliverables';
+    /** The real page after a real purchase, `failed`: with a PDF beside the pieces that could not be given. */
+    const shown = async (pieces: Piece[], failed = false) => {
+      const pkg = await newPackage();
+      for (const piece of pieces) await add(pkg, piece);
+      const client_purchase_id = await buy(maya, pkg);
+      if (failed) {
+        const pdf = { asset_type: 'pdf', asset_id: 'gone', content_id: randomUUID() };
+        const how = { cadence_kind: 'immediate', cadence_payload: {}, status: 'failed' };
+        await prisma.scheduledDrop.create({ data: { client_purchase_id, ...pdf, ...how } });
+      }
+      const html = renderThankYouPage(await pages.buildViewModel(`cs_${client_purchase_id}`));
+      return [...always, block].filter((part) => html.includes(part));
+    };
+    const texts = [{ text: 'Hi {first name}.' }, { text: 'How was week one?', day: 6 }];
+    expect(await shown(texts)).toEqual(always);
+    expect(await shown(texts, true)).toEqual([...always, block]);
+    expect(await shown([])).toEqual([...always, block]);
   });
 
   it('13, attack d: a piece kept before this change goes out filled in, and is put right when it is opened', async () => {

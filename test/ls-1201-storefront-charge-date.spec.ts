@@ -37,6 +37,7 @@ describe('LS-1201 B1: every live storefront Next charge row uses the Pacific day
         amount_cents: 14900,
         currency: 'usd',
         package: { name: 'Monthly coaching' },
+        scheduled_drops: [],
       };
       const db = { clientPurchase: { findFirst: jest.fn(async () => purchase) } };
       const checkout = { listDropsForBuyer: jest.fn(async () => ({ drops: [] })) };
