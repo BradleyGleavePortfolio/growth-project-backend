@@ -1,0 +1,6 @@
+test/autosave-new-row-place.spec.ts
+test/several-clients-give.spec.ts
+test/ai/coach-ai-week-notes.spec.ts
+test/b1-place.spec.ts
+test/b2-place.spec.ts
+test/b3-place.spec.ts
