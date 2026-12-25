@@ -173,6 +173,7 @@ describe('a claim about a part of the day is taken out, held or not', () => {
     'At rest you burn close to 2,124 kcal a day.',
     ...[
       ...['a workout', 'your sessions', 'training', 'exercise', 'cardio', 'the gym', 'two classes'],
+      ...['working out', 'moving', 'the pool', 'pilates', 'spinning', 'a dance'],
       ...['yoga', 'sport', 'playing', 'lifting', 'your runs', 'running', 'a jog', 'a hike'],
       ...['cycling', 'a ride', 'the bike', 'rowing', 'a walk', 'walking', 'a swim', 'your steps'],
       ...[
@@ -221,7 +222,7 @@ describe('what the body burns in a whole day stays in the answer of a held clien
     ),
     ...[
       ...['a day', 'per day', 'every single day', 'in one day', 'on an average day'],
-      ...['on a typical day', 'over a full day', 'over the whole day'],
+      ...['on a typical day', 'over a full day', 'over the whole day', 'daily'],
     ].map((day) => `You'll burn close to 2,124 kcal ${day}.`),
     ...['nearly', 'almost', 'approximately', 'some'].map(
       (about) => `Your body will burn ${about} 2,124 kcal a day.`,
@@ -237,7 +238,12 @@ describe('what the body burns in a whole day stays in the answer of a held clien
     // What may stand behind the day.
     ...[
       ...[' on average', ' in total', ' right now', ' at the moment', ' given your age'],
-      ...[' at your current weight', ' at your size', ' with your activity level'],
+      ...[
+        ' at your current weight',
+        ' at your size',
+        ' at your height and weight',
+        ' with your activity level',
+      ],
       ...[' based on your height, weight and age', ' because nothing is taken off'],
       ...[' so nothing is taken off', ' and that is your target', ', which is your target'],
     ].map((end) => `2,124 kcal is about what you burn in a day${end}.`),
