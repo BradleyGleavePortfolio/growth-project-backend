@@ -5,17 +5,21 @@
  * program it is told to, counts 4 characters as one token, and stops at the limit the request gave it, as the provider does.
  */
 import { COACH_AI_MODEL } from '../../src/ai/coach/coach-ai.constants';
+import { CoachAIController } from '../../src/ai/coach/coach-ai.controller';
 import { CoachAIService } from '../../src/ai/coach/coach-ai.service';
 import { AnthropicAdapter } from '../../src/ai/adapters/anthropic.adapter';
 import { createAnthropicClient } from '../../src/ai-egress/provider-clients';
 import { ClientInsightPrompt } from '../../src/ai/prompts/client-insight.prompt';
 import { MealPlanPrompt } from '../../src/ai/prompts/meal-plan.prompt';
 import {
+  programAnswerTokens,
   WorkoutProgramPrompt,
   type WorkoutProgramPayload,
 } from '../../src/ai/prompts/workout-program.prompt';
 import type { CoachAIBudgetService } from '../../src/ai-credits/coach-ai-budget.service';
-import { fakeOf, grantAllEgress, withTx } from '../ai-egress/ai-egress.fakes';
+import { CoachGuard } from '../../src/auth/coach.guard';
+import { JwtAuthGuard } from '../../src/auth/auth.guard';
+import { egressWithGrants, fakeOf, withTx } from '../ai-egress/ai-egress.fakes';
 
 const CHARS_PER_TOKEN = 4;
 const TOO_LONG = {
@@ -70,7 +74,15 @@ interface Sent {
   messages: Array<{ role: string; content: string }>;
 }
 
-function world(answers: string[], opts: { injuries?: string[] } = {}) {
+interface Asker {
+  injuries?: string[];
+  engineOff?: boolean;
+  notTheirClient?: boolean;
+  noConsent?: boolean;
+  noCredits?: boolean;
+}
+function world(answers: string[], opts: Asker = {}) {
+  const { egress, reader } = egressWithGrants(opts.noConsent ? [] : ['client-1']);
   const sent: Sent[] = [];
   const transport = async (_url: unknown, init?: { body?: unknown }) => {
     const body = JSON.parse(String(init?.body)) as Sent;
@@ -110,11 +122,18 @@ function world(answers: string[], opts: { injuries?: string[] } = {}) {
       },
     }),
   );
+  const canCharge = jest.fn(async () => ({
+    allowed: !opts.noCredits,
+    budget: {
+      actual_used_cents: opts.noCredits ? 4_000 : 0,
+      total_actual_available_cents: 4_000,
+    },
+  }));
   const recordUsage = jest.fn(async (_debit: { actualCostCents: number }) => ({ recorded: true }));
   const adapter = new AnthropicAdapter(
     fakeOf({ get: () => undefined }),
     db,
-    grantAllEgress(),
+    egress,
     createAnthropicClient('test-key', { fetch: transport as typeof fetch }),
   );
   const context = {
@@ -130,23 +149,25 @@ function world(answers: string[], opts: { injuries?: string[] } = {}) {
   };
   const service = new CoachAIService(
     db,
-    fakeOf({ isReady: () => true }),
+    fakeOf({ isReady: () => !opts.engineOff }),
     adapter,
     fakeOf({ build: async () => context }),
     fakeOf({}),
-    fakeOf({ assertCanAccessClient: async () => undefined }),
+    fakeOf({
+      assertCanAccessClient: async () => {
+        if (opts.notTheirClient) throw new Error('no access');
+      },
+    }),
     fakeOf<CoachAIBudgetService>({
       resolveHeadCoachId: async (id: string) => id,
-      canCharge: async () => ({
-        allowed: true,
-        budget: { actual_used_cents: 0, total_actual_available_cents: 4_000 },
-      }),
+      canCharge,
+      getBudgetDto: async () => ({}),
       recordUsage,
     }),
   );
   const generate = (weeks: number, daysPerWeek: number, notes?: string) =>
     service.generateWorkoutProgram('coach-1', { clientId: 'client-1', weeks, daysPerWeek, notes });
-  return { service, generate, sent, callLog, drafts, recordUsage };
+  return { service, generate, sent, callLog, drafts, canCharge, recordUsage, reader };
 }
 
 /** What a coach reads when the call fails: the status and the body. */
@@ -172,6 +193,9 @@ describe('the limit follows the size', () => {
     [4, 4, 8],
     [8, 5, 5],
     [12, 4, 5],
+    [9, 6, 5],
+    [11, 5, 5],
+    [8, 7, 5],
   ])('%i weeks of %i days with %i exercises a day: a draft in one call', async (w, d, rows) => {
     const { generate, sent, drafts, recordUsage } = world([program(w, d, rows)]);
     await expect(generate(w, d)).resolves.toMatchObject({ draftId: 'draft-1' });
@@ -184,27 +208,33 @@ describe('the limit follows the size', () => {
     expect(recordUsage).toHaveBeenCalledTimes(1);
   });
 
-  it('every size the form offers: from 4,096 to 21,000 tokens, never less for more days, and the client package takes it', async () => {
-    const limits: Array<[number, number]> = [];
+  it('every size: from 4,096 to 21,000 tokens, never less for more days', () => {
+    const sizes: Array<[number, number]> = [];
+    for (let w = 1; w <= 12; w++) {
+      for (let d = 1; d <= 7; d++) sizes.push([w * d, programAnswerTokens(w, d)]);
+    }
+    const limits = sizes.sort((a, b) => a[0] - b[0]).map(([, limit]) => limit);
+    expect(limits).toHaveLength(84);
+    expect(limits.every(Number.isInteger)).toBe(true);
+    expect(limits).toEqual([...limits].sort((a, b) => a - b));
+    expect(limits[0]).toBe(4_096);
+    expect(limits[83]).toBe(21_000);
+  });
+
+  it('every size the form offers either goes to the client package, which takes its limit, or is refused before', async () => {
+    const refused: string[] = [];
     for (let w = 1; w <= 12; w++) {
       for (let d = 1; d <= 7; d++) {
         const { generate, sent } = world([program(w, d, 1)]);
-        await generate(w, d); // the installed package throws here when the limit is too high for it
-        limits.push([w * d, sent[0].max_tokens]);
+        const { status } = await refusal(generate(w, d)); // the installed package throws when the limit is too high for it
+        if (status === 422) refused.push(`${w}x${d}`);
+        else expect([w, d, status]).toEqual([w, d, 200]);
+        expect(sent.map((x) => x.max_tokens)).toEqual(
+          status === 422 ? [] : [programAnswerTokens(w, d)],
+        );
       }
     }
-    expect(limits).toHaveLength(84);
-    for (const [, limit] of limits) {
-      expect(Number.isInteger(limit)).toBe(true);
-      expect(limit).toBeGreaterThanOrEqual(4_096);
-      expect(limit).toBeLessThanOrEqual(21_000);
-    }
-    limits.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    expect(limits.map(([, limit]) => limit)).toEqual(
-      limits.map(([, limit]) => limit).sort((a, b) => a - b),
-    );
-    expect(limits[0][1]).toBe(4_096);
-    expect(limits[limits.length - 1][1]).toBe(21_000);
+    expect(refused).toEqual(['9x7', '10x6', '10x7', '11x6', '11x7', '12x5', '12x6', '12x7']);
   });
 
   it('the model is told to write no line breaks or spare blanks and short notes', () => {
@@ -216,10 +246,65 @@ describe('the limit follows the size', () => {
   });
 });
 
+describe('more than 56 training days are refused before the call', () => {
+  // The form reaches 55 (11 by 5) and 56 (8 by 7), then 60. 56 and 57 weeks of one day show the edge itself.
+  it.each([
+    [57, 1],
+    [12, 5],
+    [10, 6],
+    [9, 7],
+    [12, 7],
+  ])(
+    '%i weeks of %i days: the same 422, and nothing was called, charged or written',
+    async (w, d) => {
+      const { generate, sent, callLog, drafts, canCharge, recordUsage } = world([program(1, 1, 5)]);
+      expect(await refusal(generate(w, d))).toEqual({ status: 422, body: TOO_LONG });
+      expect(sent).toHaveLength(0);
+      expect(callLog).toHaveLength(0);
+      expect(drafts).toHaveLength(0);
+      expect(canCharge).not.toHaveBeenCalled();
+      expect(recordUsage).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [56, 1],
+    [11, 5],
+  ])('%i weeks of %i days go to the model', async (w, d) => {
+    const { generate, sent } = world([program(w, d, 1)]);
+    await expect(generate(w, d)).resolves.toMatchObject({ draftId: 'draft-1' });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sign-in and the coach role stand before the service, for every size', () => {
+    const guards = Reflect.getMetadata('__guards__', CoachAIController) as unknown[];
+    expect(guards).toEqual([JwtAuthGuard, CoachGuard]);
+  });
+
+  // The first two say who may ask, so they come before the refusal. Credits and consent guard spending and sending:
+  // a refused size does neither, so they are asked for a size that goes.
+  it.each([
+    ['the engine is off', { engineOff: true }, 503, 503],
+    ['not a client of this coach', { notTheirClient: true }, 404, 404],
+    ['no credits left', { noCredits: true }, 402, 422],
+    ['the client has not allowed it', { noConsent: true }, 403, 422],
+  ] as const)('%s: a size that goes answers as before', async (_who, asker, goes, tooLong) => {
+    const small = world([program(4, 4, 5)], asker);
+    expect((await refusal(small.generate(4, 4))).status).toBe(goes);
+    expect(small.sent).toHaveLength(0);
+    const large = world([program(4, 4, 5)], asker);
+    expect((await refusal(large.generate(12, 5))).status).toBe(tooLong);
+    expect(large.sent).toHaveLength(0);
+    expect(large.reader.calls).toHaveLength(0);
+    expect(large.canCharge).not.toHaveBeenCalled();
+    expect(small.drafts.length + large.drafts.length).toBe(0);
+  });
+});
+
 describe('an answer that was cut off is said', () => {
-  it('12 weeks of 7 days: 422 with one sentence, one call, no draft, nothing from the pool, the call log keeps the tokens', async () => {
-    const { generate, sent, callLog, drafts, recordUsage } = world([program(12, 7, 5)]);
-    expect(await refusal(generate(12, 7))).toEqual({ status: 422, body: TOO_LONG });
+  it('a size that goes, with more exercises than fit: 422 with one sentence, one call, no draft, nothing from the pool, the call log keeps the tokens', async () => {
+    const { generate, sent, callLog, drafts, recordUsage } = world([program(8, 7, 8)]);
+    expect(await refusal(generate(8, 7))).toEqual({ status: 422, body: TOO_LONG });
     expect(sent).toHaveLength(1);
     expect(drafts).toHaveLength(0);
     expect(recordUsage).not.toHaveBeenCalled();
@@ -241,8 +326,8 @@ describe('an answer that was cut off is said', () => {
   });
 
   it('broken first, cut off on the second try: the same 422', async () => {
-    const { generate, sent, drafts, recordUsage } = world(['Here is the plan', program(12, 7, 5)]);
-    expect(await refusal(generate(12, 7))).toEqual({ status: 422, body: TOO_LONG });
+    const { generate, sent, drafts, recordUsage } = world(['Here is the plan', program(8, 7, 8)]);
+    expect(await refusal(generate(8, 7))).toEqual({ status: 422, body: TOO_LONG });
     expect(sent).toHaveLength(2);
     expect(drafts).toHaveLength(0);
     expect(recordUsage).not.toHaveBeenCalled();
