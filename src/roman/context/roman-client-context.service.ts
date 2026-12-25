@@ -145,10 +145,12 @@ export const ROMAN_MACRO_METHOD_SUMMARY =
   'BMR (Mifflin-St Jeor) → TDEE via activity level → goal adjustment → calorie floor ' +
   '(1,200 kcal women / 1,500 kcal men or unspecified) → protein ≈ 1 g per lb of target weight, ' +
   'capped at 35% of calories → fat → carbs as the remainder. A yes in the health questions takes ' +
-  `the goal adjustment away, and under ${NO_DEFICIT_UNDER_AGE} there is no cut: the number is then held ` +
-  'at maintenance (TDEE, or the floor when that is higher). macro_method.held says whether the number ' +
-  'that counts today is such a one. The coach may override any of it, but not below the floor or, for ' +
-  'such a client, below maintenance; when targets.source is coach_set, the coach numbers are authoritative.';
+  'the goal adjustment away: the number is then held at maintenance (TDEE, or the floor when that is ' +
+  `higher). For a client under ${NO_DEFICIT_UNDER_AGE} on the day the number was worked out only a cut is ` +
+  'taken away, a surplus stays. macro_method.held says whether something was taken away from the number ' +
+  'that counts today. The coach may override any of it, but not below the floor or, with such a yes or ' +
+  `under ${NO_DEFICIT_UNDER_AGE}, below maintenance; when targets.source is coach_set, the coach numbers are ` +
+  'authoritative.';
 
 // ─── local time helpers ──────────────────────────────────────────────────────
 
@@ -921,8 +923,10 @@ export class RomanClientContextService {
           };
     if (targets.source === 'none') missing.push('targets');
     // HELD-NUMBER: the calculator's own rule, as of the day the number was worked out (a birthday since
-    // changes no number). A coach's number is the coach's.
-    const worked = resolveMacroInputs(profile ?? {}, macroTarget?.effective_from ?? now);
+    // changes no number). The number on the profile alone is as old as the profile's last save. A
+    // coach's number is the coach's.
+    const day = macroTarget?.effective_from ?? profile?.updated_at ?? now;
+    const worked = resolveMacroInputs(profile ?? {}, day);
     const screening_yes = consult.safety_intake.clearance_recommended === true;
     const rule = worked.ok ? computeMacros({ ...worked.inputs, screening_yes }) : null;
     const known = targets.source === 'none' ? null : rule;

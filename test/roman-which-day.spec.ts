@@ -160,7 +160,7 @@ async function copilot(rows: Workout[], tz: string, now: Date) {
   const consent = fakeOf<ConsentService>({ grantedScopesByClient: async () => shares });
   const ctx = fakeOf<RomanClientContext>({
     ...{ identity: { timezone: tz }, coach: {}, weight_trend: { points: [] }, plan: null },
-    ...{ last_7_days: { days_logged: 0 }, macro_method: {} },
+    ...{ last_7_days: { days_logged: 0 }, macro_method: {}, safety_intake: {} },
   });
   const turn = new CopilotTurnService(dbOf(rows, tz), consent, grantAllEgress());
   const facts = await turn.facts(ME, ctx, now);
