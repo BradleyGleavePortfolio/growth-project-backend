@@ -20,6 +20,7 @@ import {
 } from './client-ai-context.types';
 import { everyoneInBlockWith, notInBlockWith } from '../messaging/block-pair';
 import { authorReadableBy } from '../common/count-rule';
+import { askedSoreness } from '../check-ins/soreness';
 
 // Token-budget knobs. Picked so the assembled context stays well under
 // ~3KB of JSON in the typical case (a 7-day, 5-workout user). Exported
@@ -350,7 +351,7 @@ export class ClientAIContextService {
         type: c.type as 'morning' | 'evening',
         mood: c.mood,
         energy: c.energy,
-        soreness: c.soreness,
+        soreness: askedSoreness(c.soreness),
         sleep_hours: c.sleep_hours,
         notes: clampStr(c.notes, 200),
       })),

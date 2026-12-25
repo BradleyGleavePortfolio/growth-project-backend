@@ -11,6 +11,7 @@ import {
 } from './client-context.types';
 import { notInBlockWith } from '../../messaging/block-pair';
 import { authorReadableBy } from '../../common/count-rule';
+import { sorenessForModel } from '../../check-ins/soreness';
 
 // Coach AI v1 — per-client context builder.
 //
@@ -260,7 +261,7 @@ export class ClientContextService {
         type: c.type,
         mood: c.mood,
         energy: c.energy,
-        soreness: c.soreness,
+        ...sorenessForModel(c.soreness),
         sleep_hours: c.sleep_hours,
         notes: c.notes ? sanitizePromptInput(clampStr(c.notes, 200) ?? '') || null : null,
       })),
