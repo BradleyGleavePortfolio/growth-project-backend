@@ -31,13 +31,16 @@ export function changeFor(
   const list = withMoved(standing, sent);
   const listed = list.map(keyOfRow);
   const after = new Map(list.map((r) => [r.from, r]));
-  const here = standing.map((before) => ({
+  const here = aloneIsNormal(standing).map((before) => ({
     before,
     key: keyOfRow(before),
     after: after.get(before.order),
   }));
   type Here = (typeof here)[number];
   const leaves = (h: Here) => !h.after || keyOfRow(h.after) !== h.key;
+  /** Out of its superset: only one that was taken off and added again, as an added one stands in none. */
+  const isOut = (h: Here) =>
+    h.after?.superset_group_id === null && h.before.superset_group_id !== null;
 
   /**
    * The exercise of this day that each one of the later day goes by: the first for the first, the second for the second.
@@ -53,24 +56,36 @@ export function changeFor(
   return (later) => {
     const keys = later.map(keyOfRow);
     const guide = guides(keys);
-    const rounds = roundsOf(later, guide);
-    const rows = later.flatMap((row, i) => {
+    // Out of its superset here: out of the one there too, and from between two that stay in it to behind them.
+    const left = guide.map((by, i) => !!by && isOut(by) && later[i].superset_group_id !== null);
+    const day = later.map((r, i) => (left[i] ? { ...r, superset_group_id: null } : r));
+    const groups = day.map((r) => r.superset_group_id);
+    const place = later.map(({ superset_group_id: group }, i) => {
+      const [first, last] = [groups.indexOf(group), groups.lastIndexOf(group)];
+      return left[i] && first < i && i < last ? last + 0.5 : i;
+    });
+    const rounds = roundsOf(day, guide);
+    const rows = day.flatMap((row, i) => {
       const by = guide[i];
       if (by && !by.after) return [];
       const swapped = by !== undefined && leaves(by);
       const next = by?.after ? carried(row, by.before, by.after, swapped) : row;
       const { order: from, ...rest } = { ...row, ...next, sets: rounds[i] };
-      return [{ row: { ...rest, from }, by, key: keys[i], swapped }];
+      return [{ row: { ...rest, from }, by, key: keys[i], swapped, place: place[i] }];
     });
+    rows.sort((a, b) => a.place - b.place);
     // Swapped for an exercise that stands there already: the old one goes off where the new one would stand more often
-    // than on this day, unless the old one did so before.
+    // than on this day, unless the old one did so before. What that day had more of the new one before the save, when
+    // this day had it too, is its own and does not count.
     const cameFrom = rows.filter((r) => !r.swapped).map((r) => ({ now: r.key, was: r.key }));
     const stand = rows.filter(({ row, key: was, swapped }) => {
       if (!swapped) return true;
       const now = keyOfRow(row);
       const same = cameFrom.filter((other) => other.now === now);
       const onThisDay = listed.filter((key) => key === now).length;
-      const stays = same.length < onThisDay || same.every((other) => other.was === was);
+      const before = here.filter((h) => h.key === now).length;
+      const more = before && Math.max(0, keys.filter((key) => key === now).length - before);
+      const stays = same.length < onThisDay + more || same.every((other) => other.was === was);
       if (stays) cameFrom.push({ now, was });
       return stays;
     });
@@ -97,15 +112,31 @@ export function changeFor(
       placed.splice(at, 0, { ...added });
     });
 
-    return placed.length === 0 || leavesAll(later, placed) ? null : aloneIsNormal(placed);
+    const asItWas = leavesAll(later, placed) && !left.includes(true);
+    return placed.length === 0 || asItWas ? null : aloneIsNormal(placed);
   };
 }
 
 type Fields = Partial<Omit<AssignmentExerciseRow, 'order'>>;
 
+type Load = Pick<PlacedRow, 'weight_lbs' | 'reps_or_duration_seconds' | 'unit'>;
 /**
- * What one exercise takes over, without its sets: each field only where the later day had the old value. The weight of a
- * swapped one, and its count when the unit is another, say nothing of the new exercise: those are this day's.
+ * Whether a weight fits a count: one of the same unit, at most a quarter higher than the count it was given for. No weight
+ * and 0 lb (body weight) fit every count.
+ */
+const fits = (given: Load, count: Load): boolean =>
+  !given.weight_lbs ||
+  (given.unit === count.unit &&
+    count.reps_or_duration_seconds <= given.reps_or_duration_seconds * 1.25);
+
+/** The same weight or more there than here, or none on both days (0 lb is as good as none). None beside a load: not known. */
+const noLighter = (there: number | null, here: number | null): boolean =>
+  (!there && !here) || (there !== null && here !== null && there >= here);
+
+/**
+ * What one exercise takes over, without its sets: each field only where the later day had the old value. After a swap to
+ * another unit the count is this day's, and after any swap the weight is this day's or none. Without a swap a weight that
+ * does not fit the count the row ends with gives way to the one of the other day.
  */
 function carried(
   row: AssignmentExerciseRow,
@@ -115,16 +146,21 @@ function carried(
 ): Fields {
   const had = (...fields: Parameters<typeof compared>[1][]) =>
     fields.every((f) => compared(row, f) === compared(before, f));
-  const { weight_lbs, notes, rest_seconds, reps_or_duration_seconds, unit } = after;
+  const { exercise_external_id, notes, rest_seconds } = after;
+  const newCount =
+    (swapped && after.unit !== before.unit) || had('reps_or_duration_seconds', 'unit');
+  const count = newCount ? after : row;
+  const comes = !after.weight_lbs || noLighter(row.weight_lbs, before.weight_lbs);
+  let weights: Load[] = had('weight_lbs') ? [after, row] : [row, after];
+  if (swapped) weights = comes ? [after] : [];
   return {
-    ...((swapped && unit !== before.unit) || had('reps_or_duration_seconds', 'unit')
-      ? { reps_or_duration_seconds, unit }
-      : {}),
+    reps_or_duration_seconds: count.reps_or_duration_seconds,
+    unit: count.unit,
+    weight_lbs: weights.find((given) => fits(given, count))?.weight_lbs ?? null,
     ...(had('rest_seconds') ? { rest_seconds } : {}),
     ...(swapped
-      ? { exercise_external_id: after.exercise_external_id, alternative_external_ids: [], notes }
+      ? { exercise_external_id, alternative_external_ids: [], notes }
       : had('notes') && { notes }),
-    ...(swapped || had('weight_lbs') ? { weight_lbs } : {}),
   };
 }
 

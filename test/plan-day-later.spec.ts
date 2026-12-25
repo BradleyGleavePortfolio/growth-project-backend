@@ -563,7 +563,10 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
       .filter(() => r() > 0.2)
       .map((row) => ({ ...row, ...(r() < 0.25 ? id(name()) : {}) }));
     if (r() < 0.3) list.push(...list.splice(0, 1));
-    if (list.length === 0 || r() < 0.3) list.splice(pick(0, 9), 0, add(name()));
+    // Now and then the one added is one that was taken off.
+    const gone = here.find((row) => !list.some((p) => p.from === row.order));
+    const added = pick(gone?.exercise_external_id, undefined) ?? name();
+    if (list.length === 0 || r() < 0.3) list.splice(pick(0, 9), 0, add(added));
     const after: any[] = edits().placedRows(here, list);
     const rows = carried(here, list, there);
     if (!rows) seen.stayed++;
