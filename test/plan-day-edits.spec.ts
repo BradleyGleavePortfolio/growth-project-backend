@@ -349,13 +349,16 @@ describe('the column', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/Secret|seed:/);
   });
 
-  it('only this feature and the deletion manifest name it, and no read takes the whole copy of a day (both that are left are shared cards)', () => {
+  it('only this feature and the deletion manifest name it, and no read takes the whole copy of a day (the five that are left are shared cards)', () => {
     const files = (re: string) =>
       execFileSync('git', ['grep', '-lE', re, '--', 'src'], { cwd: `${__dirname}/..` })
         .toString()
         .trim()
         .split('\n');
     expect(files('\\bsnapshot: true')).toEqual([
+      'src/account-deletion/account-deletion.service.ts',
+      'src/data-export/data-export.service.ts',
+      'src/messaging/message-actions.service.ts',
       'src/messaging/messaging.service.ts',
       'src/scheduling/time-offer.ts',
     ]);

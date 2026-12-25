@@ -217,6 +217,7 @@ const EXPECTED_REACHABLE_WHILE_LOCKED: readonly string[] = [
   'me/delete-account/confirm',
   'me/delete-account/status',
   'messages', // ClientMessagingController GET thread / POST send (S-DUNNING F8, B-353-10)
+  'messages/photos/upload-url', // ClientMessagingController POST — a link for one photo in the coach chat, free as words are (CHAT-PHOTO-BE)
   'messages/read', // ClientMessagingController POST mark read
   'messages/report', // MessagesSafetyController POST — report a message
   'messages/unread-count', // ClientMessagingController GET unread count
@@ -266,6 +267,7 @@ const EXPECTED_BASIC_FUNCTIONS_WHILE_LOCKED: readonly string[] = [
   'GET client/courses/:id ClientCoursesController',
   'PUT client/lessons/:id/position ClientCoursesController',
   'GET client/lessons/:id/video ClientCoursesController',
+  'GET check-ins/ask ClientCheckInsController', // CHECKIN-KEPT-BE: what the coach asks, beside the check-in itself
   'GET check-ins/:id ClientCheckInsController',
   'GET fasting/history FastingController',
   'GET habits HabitsController',

@@ -45,6 +45,8 @@ export const EmailTemplateKey = {
   MONEY_CHECK_DAILY: 'money-check-daily',
   // DISPUTE-WON-ALERT-BE (owner #ALM-E179): a dispute was won. Coach, amount, day and what is left to do, to OWNER_ALERT_EMAIL. Append-only.
   DISPUTE_WON: 'dispute-won',
+  // MONEY-EMAILS-BE: the link back to a checkout that was not finished.
+  CHECKOUT_UNFINISHED: 'checkout-unfinished',
 } as const;
 export type EmailTemplateKey = (typeof EmailTemplateKey)[keyof typeof EmailTemplateKey];
 
