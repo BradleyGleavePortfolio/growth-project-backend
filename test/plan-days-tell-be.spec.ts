@@ -89,10 +89,12 @@ function gym(now: string, days: any[], zone = LA) {
       if (sql.join().includes('FROM "ClientWorkoutAssignment"')) return []; // the lock of the row
       if (!sql.join().includes('UPDATE "ClientWorkoutAssignmentSnapshot"'))
         return world.db.$queryRaw(sql, ...values);
-      const [rows, edits, id] = values;
-      const { snapshot } = days.find((d) => d.id === id);
-      if (rows) snapshot.exercises_json = JSON.parse(rows);
-      return [Object.assign(snapshot, { coach_edits_json: JSON.parse(edits) })];
+      const [writes, id] = values;
+      const copy = (day: string) => days.find((d) => d.id === day).snapshot;
+      for (const { id: day, rows, edits } of JSON.parse(writes)) {
+        Object.assign(copy(day), { coach_edits_json: edits }, rows && { exercises_json: rows });
+      }
+      return [copy(id)];
     },
     $transaction: async (work: (tx: any) => unknown) => work(db),
   };
