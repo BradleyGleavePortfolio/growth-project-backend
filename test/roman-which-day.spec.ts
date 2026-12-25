@@ -40,8 +40,8 @@ function clock(day: string, time: string, tz: string): Date {
   return new Date(t);
 }
 /** "Tue 13 Oct" */
-const label = (day: string) =>
-  new Date(day).toUTCString().replace(/^(\w+), 0?(\d+ \w+) .*$/, '$1 $2');
+const SHORT = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' } as const;
+const label = (day: string) => new Date(day).toLocaleDateString('en-GB', SHORT);
 
 type Row = Record<string, unknown>;
 type Workout = Row & { id: string; scheduled_for: Date; completed_at: Date | null };
@@ -71,12 +71,14 @@ const byDay = (rows: Workout[], tz: string) =>
 const named = (r?: { id: string; day: string }) => (r ? `${r.id} ${r.day}` : null);
 
 type Find = { where?: Row; orderBy?: object | object[]; take?: number };
-/** A table that keeps the where, the order and the cap it is asked for; what no order tells apart comes last first. */
+/** A table that keeps the where, the order and the cap it is asked for; what no order tells apart comes the wrong way round. */
 const table = (rows: Row[]) => ({
   findMany: async ({ where, orderBy, take }: Find) => {
     const text = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-    const found = rows.filter((r) => matches(r, where)).reverse();
-    for (const [key, way] of [orderBy ?? []].flat().flatMap(Object.entries).reverse()) {
+    const order = [orderBy ?? []].flat().flatMap(Object.entries);
+    const found = rows.filter((r) => matches(r, where));
+    if (order[0]?.[1] === 'asc') found.reverse();
+    for (const [key, way] of order.reverse()) {
       found.sort((x, y) => text(x[key]).localeCompare(text(y[key])) * (way === 'asc' ? 1 : -1));
     }
     return found.slice(0, take ?? found.length);
@@ -115,7 +117,7 @@ function timeline(rows: Workout[], tz: string, water: Row[] = [], food: Row[] = 
 async function proposals(rows: Workout[], tz: string, now: Date) {
   const [made, closed]: string[][] = [[], []];
   const samples = Array.from({ length: 60 }, (_, i) => {
-    const at = new Date(+now - (i >> 1) * DAY);
+    const at = new Date(`${plus(dateIn(now, tz), -(i >> 1))}T10:00Z`); // that day in every zone here
     const [metric, dipped, usual] = i % 2 ? ['HRV_MS', 46, 60] : ['RESTING_HEART_RATE_BPM', 61, 55];
     return { user_id: ME, metric, value: i < 6 ? dipped : usual, start_at: at, end_at: at };
   });
@@ -237,8 +239,7 @@ async function wrong(tz: string, ask: (c: Case) => Promise<Answer[]>) {
 }
 
 const PLACES: Record<string, (c: Case) => Promise<Answer[]>> = {
-  "1. Roman's view": async (c) => {
-    const { tz, today, now } = c;
+  "1. Roman's view": async (c, { tz, today, now } = c) => {
     const monday = -((new Date(today).getUTCDay() + 6) % 7);
     const away = new Set([-15, -14, -13, -2, -1, monday, 0, 1, 2, monday + 7, 13, 14, 15]);
     const rows = planned(c, [...away], [-15, -14, -13, -2, -1, monday || -1]);
@@ -257,20 +258,17 @@ const PLACES: Record<string, (c: Case) => Promise<Answer[]>> = {
       [plan?.adherence_14d, { completed: done.length, scheduled: past.length }],
     ];
   },
-  '2. the timeline': async (c) => {
-    const { tz, today, now } = c;
+  '2. the timeline': async (c, { tz, today, now } = c) => {
     const rows = planned(c, [-9, -8, -7, -3, -2, -1, 0, 1, 2], [-3, -1]);
-    const first = plus(today, -8);
-    const [from, to] = [clock(first, '00:00', tz), clock(plus(today, 1), '00:00', tz)];
+    const [from, to] = [-8, 1].map((n) => clock(plus(today, n), '00:00', tz));
     const { events } = await timeline(rows, tz).read({ from, to, now });
     const day = (e: (typeof events)[number]) => e.facts.scheduled_date ?? e.local_date;
     const want = byDay(rows, tz)
-      .filter((r) => r.completed_at || (r.day >= first && r.day < today))
+      .filter((r) => r.completed_at || (r.day > plus(today, -9) && r.day < today))
       .map((r) => `workout_${r.completed_at ? 'done' : 'missed'} ${named(r)}`);
     return [[events.map((e) => `${e.kind} ${e.source.id} ${day(e)}`).sort(), want.sort()]];
   },
-  '3. the proposals': async (c) => {
-    const { tz, today, now } = c;
+  '3. the proposals': async (c, { tz, today, now } = c) => {
     const [soon, dayAgo] = [new Date(+now + 3 * DAY), new Date(+now - DAY)];
     const answers: Answer[] = [];
     for (const n of [0, 1, 3, 4]) {
@@ -293,8 +291,7 @@ const PLACES: Record<string, (c: Case) => Promise<Answer[]>> = {
     const done = mine.filter((r) => r.completed_at).length;
     return [[await week(rows, c.tz, c.now), `${done} of ${mine.length}`]];
   },
-  '5. a move in the Copilot': async (c) => {
-    const { tz, today, now } = c;
+  '5. a move in the Copilot': async (c, { tz, today, now } = c) => {
     const rows = byDay(planned(c, [-3, -2, -1, 0, 1, 7, 8]), tz);
     const { listed, move } = await copilot(rows, tz, now);
     const [from, to] = [new Date(+now - 2 * DAY), new Date(+now + 7 * DAY)];
