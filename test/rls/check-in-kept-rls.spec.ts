@@ -702,7 +702,11 @@ const MISFIT = 'One answer does not fit its question.';
           ...{ capability: 'draft.coach_message', status: 'pending', rationale: 'A reply' },
           ...{ requester_id: kim, tenant_coach_id: kim, subject_user_id: maya },
           ...{ payload: { clientId: maya, body: 'Well done' }, redacted_inputs: {} },
-          provenance: [{ source: 'check_in', ref: row.id, count: 1, hash }],
+          // Both entries, as the gateway stores them: Kim has a team, so only Roman's own text is hers to decide.
+          provenance: [
+            { source: 'check_in', ref: row.id, count: 1, hash },
+            { source: 'roman_message_text', count: 1 },
+          ],
           expires_at: new Date(Date.now() + 24 * HOUR),
         },
       });
