@@ -539,7 +539,7 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
     ...(r() < 0.3 ? { weight_lbs: pick(null, 60), notes: pick(null, 'Slow') } : {}),
   });
   /** Two next to each other are a superset now and then, with one number of rounds, as the phone has it. */
-  const random = () => {
+  const random = (): Row[] => {
     const names = Array.from({ length: 1 + Math.floor(r() * 6) }, name);
     const rows = names.map((one) => `${one} ${pick(3, 4)}x${pick(6, 8, 10)}${pick('', ' @45')}`);
     const pairs = [r() < 0.4, r() < 0.4, r() < 0.4];
@@ -563,7 +563,10 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
       .filter(() => r() > 0.2)
       .map((row) => ({ ...row, ...(r() < 0.25 ? id(name()) : {}) }));
     if (r() < 0.3) list.push(...list.splice(0, 1));
-    if (list.length === 0 || r() < 0.3) list.splice(pick(0, 9), 0, add(name()));
+    // Now and then the one added is one that was taken off.
+    const gone = here.find((row) => !list.some((p) => p.from === row.order));
+    const added = pick(gone?.exercise_external_id, undefined) ?? name();
+    if (list.length === 0 || r() < 0.3) list.splice(pick(0, 9), 0, add(added));
     const after: any[] = edits().placedRows(here, list);
     const rows = carried(here, list, there);
     if (!rows) seen.stayed++;
