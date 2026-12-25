@@ -4,6 +4,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { ClientPurchase, Prisma, ScheduledDrop } from '@prisma/client';
 import type { PrismaService } from '../prisma.service';
 import { SubCoachOutOfScopeError } from './asset-resolvers/assignable-asset-resolver.errors';
+import { sendsAnyway } from './check-in-asks';
 import {
   clientZone,
   hasDay,
@@ -68,12 +69,16 @@ export async function textToSend(
   const skipped = (failure_reason: string): TextStop => ({ status: 'skipped', failure_reason });
   const piece = await prisma.coachPackageContent.findUnique({
     where: { id: row.content_id },
-    select: { removed_at: true, display_title: true, display_caption: true },
+    select: { removed_at: true, display_title: true, display_caption: true, cadence_payload: true },
   });
   if (piece?.removed_at) return { status: 'canceled', failure_reason: 'the coach removed it' };
   if (purchase.status === 'disputed') return skipped('the payment is in dispute');
   if (isLate(row, now)) return skipped('more than 12 hours late');
-  if (isCheckIn(row) && (await checkedInToday(prisma, purchase.client_user_id, now)))
+  if (
+    isCheckIn(row) &&
+    !sendsAnyway((piece ?? row).cadence_payload) &&
+    (await checkedInToday(prisma, purchase.client_user_id, now))
+  )
     return skipped('the client has checked in today');
   // A piece whose row is gone from the table: the client's own copy goes out.
   if (!piece) return row;
