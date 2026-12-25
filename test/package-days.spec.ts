@@ -507,7 +507,7 @@ describe('sent by hand to clients who bought before', () => {
     ['Right away', {}, '23:30'],
     ['a day at 9:00', { offset_days: 2 }, '20:00'],
     ['a day at 18:30, by the midnight of today', { offset_days: 2, at: '18:30' }, '22:15'],
-  ])('8, 10c: %s sent for today at %s goes out within a minute, once', async (_what, p, clock) => {
+  ])('8, 10c pin: %s sent for today at %s goes out within a minute, once', async (_what, p, clock) => {
     const w = world();
     await w.buy('maya', on(NY, '01-04 12:00'));
     const piece = w.piece(p);
@@ -577,22 +577,14 @@ describe('the gate', () => {
     w.piece({ offset_days: 1 });
     await w.buy('maya', on(NY, '01-04 23:00'));
     w.zones.maya = HONOLULU;
-    await w.tick(on(NY, '01-05 09:00'));
+    jest.setSystemTime(on(NY, '01-05 09:00'));
+    expect((await w.cron.runOnce()).claimed).toBe(0);
     expect(w.rows[0]).toMatchObject({
       ...{ status: 'pending', attempt_count: 0, locked_at: null },
       fire_at: on(HONOLULU, '01-05 09:00'),
     });
     await w.until(END);
     expect(w.read('maya')).toEqual(['01-05 09:00 piece-1']);
-  });
-
-  it('9: the row is never taken while it is held', async () => {
-    const w = world();
-    w.piece({ offset_days: 1 });
-    await w.buy('maya', on(NY, '01-04 23:00'));
-    w.zones.maya = HONOLULU;
-    const stats = await (jest.setSystemTime(on(NY, '01-05 09:00')), w.cron.runOnce());
-    expect(stats.claimed).toBe(0);
   });
 
   it('9: a client who flew east gets it when it is due, also hours after that hour there', async () => {
@@ -656,7 +648,7 @@ describe('the gate', () => {
     expect([w.read('maya'), w.state('piece-2')]).toEqual([['01-05 21:00 piece-1'], ['skipped']]);
   });
 
-  it('10c: a row written today for a moment that is long past still comes (created_at counts)', async () => {
+  it('10c pin: a row written today for a moment that is long past still comes (created_at counts)', async () => {
     const w = world();
     const piece = w.piece({ offset_days: 1 });
     await w.buy('maya', on(NY, '01-04 23:00'));
