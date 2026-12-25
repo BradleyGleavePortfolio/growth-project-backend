@@ -18,6 +18,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
+import { ImageUploadUrlDto } from '../community/dto/community-message.dto';
 import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -93,16 +94,23 @@ export class ClientMessagingController {
     });
   }
 
+  // CHAT-PHOTO-BE: a signed upload link for one photo, for who may write here.
+  // Free as words are (see the controller header).
+  @Throttle({ default: { ttl: 60000, limit: 30 } })
+  @Post('photos/upload-url')
+  async photoUploadUrl(@Request() req: AuthedRequest, @Body() _body: ImageUploadUrlDto) {
+    return this.messaging.createPhotoUpload(
+      await this.messaging.resolveThreadForClient(req.user.id),
+    );
+  }
+
   // Phase 6C — pre-signed upload URL for client-side voice attachments. The
   // client must already have a coach (the upload endpoint shares the same
   // 409 NO_COACH_ASSIGNED contract as send).
   @Throttle({ default: { ttl: 60000, limit: 20 } })
   @Post('voice-upload')
   @UseGuards(JwtAuthGuard, ClientEntitlementGuard)
-  async voiceUpload(
-    @Request() req: AuthedRequest,
-    @Body() body: VoiceUploadRequestDto,
-  ) {
+  async voiceUpload(@Request() req: AuthedRequest, @Body() body: VoiceUploadRequestDto) {
     return this.messaging.createThreadVoiceUpload(req.user.id, null, body);
   }
 
