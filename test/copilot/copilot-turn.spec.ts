@@ -510,16 +510,16 @@ describe('CopilotService week block and past questions', () => {
       workouts: { done: 1, total: 4 },
       last_check_in: '2026-10-18',
     });
-    // Monday 19 Oct to Monday 26 Oct, local midnight to local midnight.
+    // Monday 19 Oct to Monday 26 Oct, local midnight to local midnight, and a day more on both sides.
     expect(prisma.clientWorkoutAssignment.findMany).toHaveBeenCalledWith({
       where: {
         client_id: 'client-a',
         scheduled_for: {
-          gte: new Date('2026-10-19T07:00:00Z'),
-          lt: new Date('2026-10-26T07:00:00Z'),
+          gte: new Date('2026-10-18T07:00:00Z'),
+          lt: new Date('2026-10-27T07:00:00Z'),
         },
       },
-      select: { completed_at: true },
+      select: { scheduled_for: true, completed_at: true },
     });
     expect(prisma.macroTarget.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ client_id: 'client-a' }) }),
