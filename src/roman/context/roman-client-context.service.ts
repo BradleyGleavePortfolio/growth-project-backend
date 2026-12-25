@@ -917,7 +917,7 @@ export class RomanClientContextService {
     if (targets.source === 'none') missing.push('targets');
     // HELD-NUMBER: the calculator's own rule, as of the day the number was worked out (a birthday since
     // changes no number). A coach's number is the coach's.
-    const worked = resolveMacroInputs(profile ?? {}, macroTarget?.effective_from ?? now);
+    const worked = resolveMacroInputs(profile ?? {}, macroTarget?.effective_from ?? profile?.updated_at ?? now);
     const screening_yes = consult.safety_intake.clearance_recommended === true;
     const rule = worked.ok ? computeMacros({ ...worked.inputs, screening_yes }) : null;
     const known = targets.source === 'none' ? null : rule;

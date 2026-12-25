@@ -1,0 +1,61 @@
+# Database CI lane (COMMUNITY-MENTIONS-BE, agent 203). Lives ONLY on ci/** branches; never merge it.
+# The rls-live-tests job's own steps (Postgres 15, the migration chain replayed from empty into rls_replay, then
+# scripts/ci/run-rls-suites.mjs) for the suites listed in .ci-lane-specs, one job.
+name: ci-lane-db
+on:
+  push:
+    branches: ['ci/**']
+concurrency:
+  group: ci-lane-db-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RLS_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Install postgresql-client
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          if ! command -v psql >/dev/null 2>&1; then
+            for i in 1 2 3; do
+              timeout 120 sudo apt-get update -o Acquire::Retries=3 && timeout 240 sudo apt-get install -y postgresql-client && break
+              sleep 10
+            done
+          fi
+          psql --version
+      - name: Template rls_replay
+        run: bash scripts/ci/replay-migrations.sh rls_replay
+      - name: Listed live suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t SPECS < <(grep -vE '^\s*(#|$)' .ci-lane-specs)
+          echo "specs: ${SPECS[*]}"
+          node scripts/ci/run-rls-suites.mjs "${SPECS[@]}"
+      - name: Suite logs
+        if: always()
+        run: for f in /tmp/rls-suites/*; do echo "== $f"; tail -n 400 "$f"; done
