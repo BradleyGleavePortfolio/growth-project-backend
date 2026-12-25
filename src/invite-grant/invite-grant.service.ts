@@ -824,7 +824,9 @@ export class InviteGrantService implements OnModuleInit {
     if (mine) return null;
     const purchase = { client_user_id: clientId, coach_user_id: pkg.coach_id };
     const open = await this.prisma.dunningState.findFirst({
-      where: { status: 'active', purchase },
+      // As the status answer reads it (DunningV2Service.getClientStatus): a renewal that waits on
+      // the coach's own Stripe account (step -1) is no payment the client owes.
+      where: { status: 'active', client_canceled_at: null, step_index: { gte: 0 }, purchase },
       select: { purchase_id: true },
     });
     return open?.purchase_id ?? null;

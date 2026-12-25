@@ -11,6 +11,7 @@ import { AuditService } from '../src/audit/audit.service';
 import { AppleVerifierService } from '../src/auth/apple-verifier.service';
 import { AuthService } from '../src/auth/auth.service';
 import { GoogleVerifierService } from '../src/auth/google-verifier.service';
+import { COACH_ACCOUNT_HOLD_REASON } from '../src/checkout/dunning-v2/coach-account-hold';
 import { DUNNING_V2_REVERSAL_REASON } from '../src/checkout/dunning-v2/dunning-cycle';
 import { DunningLockoutGuard } from '../src/checkout/dunning-v2/dunning-lockout.guard';
 import { DunningV2Service } from '../src/checkout/dunning-v2/dunning-v2.service';
@@ -212,7 +213,7 @@ async function build(w: World = {}) {
   const invites = module.get(InviteCodesService);
   const redeem = module.get(CoachCodeRedemptionService);
   const guard = module.get(DunningLockoutGuard);
-  const status: DunningV2Service = Reflect.construct(DunningV2Service, [
+  const dunning: DunningV2Service = Reflect.construct(DunningV2Service, [
     db,
     new DunningV2Telemetry(),
   ]);
@@ -262,10 +263,11 @@ async function build(w: World = {}) {
         return true;
       });
   };
+  const status = () => dunning.getClientStatus(CLIENT);
   /** The app as this client meets it now. The guard and the status must say the same. */
   const app = async (): Promise<'locked' | 'open'> => {
     const stopped = await stops('GET', '/api/v1/clients/me/packages');
-    expect((await status.getClientStatus(CLIENT)).state === 'locked').toBe(stopped);
+    expect((await status()).state === 'locked').toBe(stopped);
     return stopped ? 'locked' : 'open';
   };
   const grants = module.get(InviteGrantService);
@@ -302,7 +304,7 @@ async function build(w: World = {}) {
   };
   const held = () =>
     db.state.clientPurchase.filter((p) => p.client_user_id === CLIENT).map((p) => p.package_id);
-  return { db, enter, app, stops, claim, claimCode, rows, pays, dayTen, held, grants };
+  return { db, enter, app, status, stops, claim, claimCode, rows, pays, dayTen, held, grants };
 }
 
 const env = { ...process.env };
@@ -574,7 +576,8 @@ describe('LOCK-HOLDS-BE - a free package on the Plans page while a payment is op
     const none = await build({ owes: null });
     // The open payment of somebody else is not this client's.
     none.db.state.clientPurchase.push({ id: 'cp-x', client_user_id: 'x', coach_user_id: COACH_A });
-    none.db.state.dunningState.push({ id: 'ds-x', purchase_id: 'cp-x', status: 'active' });
+    const cycle = { status: 'active', step_index: 1, client_canceled_at: null };
+    none.db.state.dunningState.push({ id: 'ds-x', purchase_id: 'cp-x', ...cycle });
     expect(await none.claim()).toMatchObject({ ok: { status: 'created' } });
     const paid = await build({ owes: null, holds: [{ package_id: 'plan' }] });
     expect(await paid.claim()).toMatchObject({ ok: { status: 'created' } });
@@ -658,5 +661,43 @@ describe('LOCK-HOLDS-BE - the join page of the web while a payment is open', () 
   it('w5 without an open payment it is given', async () => {
     const w = await build({ link: bound, owes: null, holds: [{ package_id: 'plan' }] });
     expect(await w.claimCode(LINK)).toMatchObject({ ok: { status: 'created' } });
+  });
+});
+
+// PLAN_PAYMENT_OPEN goes out only where the client owes a payment, as the status answer reads it.
+describe('LOCK-HOLDS-BE - who is told that a payment is open, and who is not', () => {
+  const both = async (owes: World['owes']) => {
+    const plans = await build({ link: bound, owes });
+    const web = await build({ link: bound, owes });
+    const { state } = await plans.status();
+    return { state, answers: [await plans.claim(), await web.claimCode(LINK)] };
+  };
+
+  it.each([
+    ['no reason on record', { step_index: 0, last_failure_reason: null }],
+    ['the card was declined', { step_index: 0, last_failure_reason: 'card_declined' }],
+    ['the third try failed', { step_index: 3, last_failure_reason: 'insufficient_funds' }],
+  ])('m1 told: %s', async (_name, over) => {
+    const { state, answers } = await both(unpaid(1, over));
+    expect(state).toBe('past_due');
+    for (const answer of answers) expect(answer).toMatchObject(PLAN_HELD);
+  });
+
+  const paid = { status: 'active', entitlement_active: true, access_expires_at: ago(-30) };
+  const ended = { status: 'canceled', entitlement_active: false, access_expires_at: ago(1) };
+  it.each<[string, Row, Row]>([
+    [
+      "a renewal on hold, because the coach's Stripe account cannot take it",
+      {},
+      { step_index: -1, last_failure_reason: COACH_ACCOUNT_HOLD_REASON },
+    ],
+    ['a payment that went through a moment ago', paid, { status: 'resolved' }],
+    ['a plan that ended', ended, { status: 'abandoned' }],
+    ['a plan the client is ending', {}, { client_canceled_at: ago(1) }],
+  ])('m2 not told, and the free package is given: %s', async (_name, plan, dunning) => {
+    const open = unpaid(5, dunning);
+    const { state, answers } = await both({ ...open, plan: { ...open.plan, ...plan } });
+    expect(state).toBe('none');
+    for (const answer of answers) expect(answer).toMatchObject({ ok: { status: 'created' } });
   });
 });
