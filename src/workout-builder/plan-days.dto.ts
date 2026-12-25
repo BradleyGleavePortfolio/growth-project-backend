@@ -108,3 +108,16 @@ export class SavePlanDayDto {
   @IsUUID('all', { each: true })
   also?: string[];
 }
+
+/** POST /coach/clients/:clientId/plan-days/undo: a change by its `change_id`, and the days it was sent to. */
+export class UndoPlanDaysDto {
+  @IsUUID('all')
+  change_id!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(201)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  ids!: string[];
+}
