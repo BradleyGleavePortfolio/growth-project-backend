@@ -260,7 +260,7 @@ describe('the email for a checkout that was not finished', () => {
 
   it('shows an html sign in a name as text', async () => {
     const { html } = await mailFor(plan({ name: '<b>Lift</b> & Run' }));
-    expect(html).toContain('buy &lt;b&gt;Lift&lt;/b&gt; &amp; Run for');
+    expect(html).toContain('<strong>&lt;b&gt;Lift&lt;/b&gt; &amp; Run</strong> for');
   });
 
   it('sends nothing when no checkout is open', async () => {
