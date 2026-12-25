@@ -158,7 +158,7 @@ describe('saving', () => {
     ['a workout', { asset_type: 'workout_plan', asset_id: 'plan' }],
   ])('1: %s asks nothing: refused on attach and on patch', async (_what, over) => {
     const w = world();
-    const attached = await refused(w.attach({ ...DAY, check_in: asks() }, over));
+    const attached = await refused(w.attach({ offset_days: 4, check_in: asks() }, over));
     w.pieces.push({ id: 'old', removed_at: null, asset_type: 'auto_message', ...over });
     w.pieces[0].display_caption = 'Hi';
     const patched = await refused(w.patch('old', { offset_days: 4, check_in: asks() }));

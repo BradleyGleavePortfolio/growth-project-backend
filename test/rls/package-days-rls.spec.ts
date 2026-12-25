@@ -611,7 +611,7 @@ class Phones extends PushDeliveryService {
         async (pkg, maya) => {
           const piece = await asks(pkg, 'immediate', {});
           await buy(maya, pkg);
-          await tick(on(1, '23:01'));
+          await tick(new Date());
           return piece;
         },
       ],
@@ -752,7 +752,7 @@ class Phones extends PushDeliveryService {
         const pkg = await newPackage();
         const piece = await asks(pkg, day, { offset_days: 1 }, picked({ own }));
         await buy(maya, pkg);
-        await audited.pushToExisting(kim, pkg, piece, {});
+        await audited.pushToExisting(kim, pkg, piece, { push: true });
         await tick(on(2, '09:00'));
         const wrong = { own: [{ kind: 'words', text: `${text}\nAnd why?` }] };
         await asks(pkg, day, { offset_days: 1 }, picked(wrong)).catch((e) =>
