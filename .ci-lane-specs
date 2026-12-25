@@ -1,0 +1,9 @@
+test/roman/ls-probe.spec.ts
+test/roman/eval/coach-text-egress.eval.spec.ts
+test/roman/roman-context-a2-fixes.spec.ts
+test/roman/roman-context-round2.spec.ts
+test/roman/roman-context-core.spec.ts
+test/roman/roman-client-context-injection.spec.ts
+test/timed-sets-context-be.spec.ts
+test/roman-which-day.spec.ts
+test/soreness-unasked.spec.ts

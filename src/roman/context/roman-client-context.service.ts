@@ -836,7 +836,7 @@ export class RomanClientContextService {
     const mayUse = (author: string) => author === userId || allowed.has(author);
     // CAC-HIDE: what the client wrote may carry the current coach's name or plan titles.
     const coachOk = !coachId || sideOk.has(coachId);
-    for (const s of picked) {
+    for (const s of picked.slice(0, 1)) {
       if (s && !mayUse(s.row.assigned_by_coach_id)) {
         s.rawExercises = s.rawExercises.map((e) => ({ ...e, notes: null }));
       }
