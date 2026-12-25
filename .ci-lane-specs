@@ -1,0 +1,3 @@
+test/rls/chat-photos-rls.spec.ts
+test/rls/chat-photo-messages-rls.spec.ts
+test/rls/chat-photos-race-rls.spec.ts
