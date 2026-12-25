@@ -119,7 +119,28 @@ class Phones extends PushDeliveryService {
   /** Kim adds a piece as the app does: `day` days after the purchase, or right away. */
   const add = async (pkg: string, piece: Piece, coach = kim) =>
     (await contents.attach(coach, coach, pkg, body(piece))).id;
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 120));
+  /** What a message or a purchase leaves running (the bell, the inbox row): the calls still open. */
+  let open = 0;
+  const follow = (service: object, name: string) => {
+    const real: unknown = Reflect.get(service, name);
+    if (typeof real !== 'function') throw new Error(`nothing to wait for: ${name}`);
+    Reflect.set(service, name, async (...args: unknown[]) => {
+      open += 1;
+      try {
+        return await Reflect.apply(real, service, args);
+      } finally {
+        open -= 1;
+      }
+    });
+  };
+  for (const name of ['isThreadMutedFor', 'resolveSenderName']) follow(messaging, name);
+  for (const name of ['createNotification', 'sendPush']) follow(notifications, name);
+  /** Until none is open. The next of a chain opens in the same turn, before this looks again. */
+  const settled = async () => {
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    } while (open > 0);
+  };
   /** The purchase: its row and the fan-out in one transaction, then the alerts after the commit. */
   const buy = async (
     who: string,

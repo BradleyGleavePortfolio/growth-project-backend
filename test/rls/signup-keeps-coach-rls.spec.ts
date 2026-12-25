@@ -311,11 +311,18 @@ const ANSWERS = {
   });
 
   describe('the holds stay', () => {
-    /** Answers of two days ago; the coach's number counts from yesterday; the end is today. */
+    /** Answers of two days ago; the coach's number was dated ahead and counts from yesterday; the end is today. */
     const overdue = async (kcal: number, over: Record<string, unknown>) => {
       const id = await joined(K, ago(2));
-      await coachSets(id, kcal, { effective_from: ago(1).toISOString() });
-      return answered(id, over, ago(2));
+      // The sex is known first: the coach's page takes 1,400 for a woman.
+      await answer(id, { B1: 'female' }, ago(2));
+      await coachSets(id, kcal, { effective_from: ago(-1).toISOString() });
+      await answered(id, over, ago(2));
+      await prisma.macroTarget.updateMany({
+        where: { client_id: id },
+        data: { effective_from: ago(1) },
+      });
+      return id;
     };
     it.each<[string, Record<string, unknown>, number, Four]>([
       ['a yes in the health questions', { P3: 'yes' }, 1700, KEEP],
@@ -324,11 +331,7 @@ const ANSWERS = {
       ['17 years, to build muscle', { B2: born(17), G1: 'muscle_gain' }, 1700, teenGain],
       ['a man under the calorie floor', { B1: 'male' }, 1400, sum({ sex: 'male' })],
     ])("%s: the server's number goes over the coach's", async (_who, over, kcal, want) => {
-      const id = await joined(K, ago(2));
-      // The sex is known first: the coach's page takes 1,400 for a woman.
-      await answer(id, { B1: 'female' }, ago(2));
-      await coachSets(id, kcal, { effective_from: ago(1).toISOString() });
-      await answered(id, over, ago(2));
+      const id = await overdue(kcal, over);
       expect((await macros.getCurrentForSelf(id))?.calories_kcal).toBe(kcal);
       expect((await end(id)).shown).toEqual(want);
       expect(await read(id)).toEqual(everywhere(want));
@@ -548,6 +551,15 @@ const ANSWERS = {
       },
     );
 
+    const lockProfile = (id: string) => (tx: Prisma.TransactionClient) =>
+      tx.$queryRaw`SELECT 1 FROM "UserProfile" WHERE "user_id" = ${id} FOR UPDATE`;
+    const refused = {
+      status: 'rejected',
+      reason: {
+        status: 400,
+        message: `Calorie targets can't go below ${KEEP[0].toLocaleString('en-US')} for this client. Their readiness answers or age rule out a deficit.`,
+      },
+    };
     const lockClient = (id: string) => (tx: Prisma.TransactionClient) =>
       tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR NO KEY UPDATE`;
     const lowSave = (service: MacrosService, id: string) =>
@@ -591,13 +603,6 @@ const ANSWERS = {
         };
         if (during) await heldUp(lockClient(id), [() => end(id)], write);
         else await end(id);
-        const refused = {
-          status: 'rejected',
-          reason: {
-            status: 400,
-            message: `Calorie targets can't go below ${KEEP[0].toLocaleString('en-US')} for this client. Their readiness answers or age rule out a deficit.`,
-          },
-        };
         expect(await write()).toMatchObject([refused]);
         expect(await Promise.allSettled([coachSets(id, 1700)])).toMatchObject([refused]);
         expect(await read(id)).toEqual(everywhere(KEEP));
@@ -605,13 +610,26 @@ const ANSWERS = {
       },
     );
 
+    it('a low number that waits while the health yes is saved: refused as ever', async () => {
+      const id = await answered(await joined());
+      const [late] = await heldUp(
+        lockProfile(id),
+        [() => Promise.allSettled([coachSets(id, 1700)])],
+        (tx) =>
+          tx.clientOnboardingIntake.update({
+            where: { client_id: id },
+            data: { screening_any_yes: true },
+          }),
+      );
+      expect(late).toMatchObject([refused]);
+      expect(await rows(id)).toHaveLength(0);
+    });
+
     it('a low number that stands there, dated after the end began: the hold lies over it by one millisecond', async () => {
       const id = await answered(await joined(), { P3: 'yes' });
       const data = { ...target(1700), coach_id: K, client_id: id };
-      const [shown] = await heldUp(
-        (tx) => tx.$queryRaw`SELECT 1 FROM "UserProfile" WHERE "user_id" = ${id} FOR UPDATE`,
-        [() => end(id)],
-        (tx) => tx.macroTarget.create({ data: { ...data, effective_from: new Date() } }),
+      const [shown] = await heldUp(lockProfile(id), [() => end(id)], (tx) =>
+        tx.macroTarget.create({ data: { ...data, effective_from: new Date() } }),
       );
       expect(shown).toEqual({ shown: KEEP, floor: false });
       expect(await read(id)).toEqual(everywhere(KEEP));

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { ConsentService } from '../consent/consent.service';
 import { seesWeight } from '../consent/coach-sharing-gate';
@@ -65,6 +66,52 @@ export interface PresetOutput {
   rationale: string;
 }
 
+/**
+ * Why a coach's number may not stand, null when it may. `blind` is the same for a coach who may not
+ * see the client's weight.
+ */
+async function refusalOf(
+  tx: Prisma.TransactionClient,
+  clientId: string,
+  kcal: number,
+): Promise<{ text: string; blind?: string } | null> {
+  const profile = await tx.userProfile.findUnique({
+    where: { user_id: clientId },
+    select: {
+      sex: true,
+      current_weight_lbs: true,
+      height_cm: true,
+      date_of_birth: true,
+      activity_level: true,
+      goal_type: true,
+    },
+  });
+  const under = (least: number) =>
+    `Calorie targets can't go below ${least.toLocaleString('en-US')} for this client.`;
+  const floor = calorieFloorKcal(profile?.sex);
+  if (kcal < floor) return { text: under(floor) };
+  // Owner decision 6: a readiness (PAR-Q) or pregnancy "yes" holds the
+  // client at maintenance, and no deficit under 18: no coach target below
+  // maintenance for either. Above maintenance is still allowed.
+  const resolved = profile ? resolveMacroInputs(profile, new Date()) : null;
+  if (!resolved?.ok) return null;
+  const intake = await tx.clientOnboardingIntake.findUnique({
+    where: { client_id: clientId },
+    select: { screening_any_yes: true, answers: true },
+  });
+  const m = computeMacros({
+    ...resolved.inputs,
+    screening_yes: intake?.screening_any_yes === true,
+  });
+  const minor = resolved.inputs.age_years < NO_DEFICIT_UNDER_AGE;
+  const maintenance = Math.max(m.floor_kcal, m.tdee);
+  if (!(m.maintenance_hold || minor) || kcal >= maintenance) return null;
+  return {
+    text: `${under(maintenance)} Their readiness answers or age rule out a deficit.`,
+    blind: safeFloorRefusal(m.maintenance_hold, intake?.answers),
+  };
+}
+
 @Injectable()
 export class MacrosService {
   private readonly logger = new Logger(MacrosService.name);
@@ -92,54 +139,14 @@ export class MacrosService {
     coachRole?: string,
   ) {
     await this.assertClientOfCoach(coachId, clientId);
-    const profile = await this.prisma.userProfile.findUnique({
-      where: { user_id: clientId },
-      select: {
-        sex: true,
-        current_weight_lbs: true,
-        height_cm: true,
-        date_of_birth: true,
-        activity_level: true,
-        goal_type: true,
-      },
-    });
-    const floor = calorieFloorKcal(profile?.sex);
-    if (dto.calories_kcal < floor) {
-      throw new BadRequestException(
-        `Calorie targets can't go below ${floor.toLocaleString('en-US')} for this client.`,
-      );
-    }
-    // Owner decision 6: a readiness (PAR-Q) or pregnancy "yes" holds the
-    // client at maintenance, and no deficit under 18: no coach target below
-    // maintenance for either. Above maintenance is still allowed.
-    const resolved = profile ? resolveMacroInputs(profile, new Date()) : null;
-    if (resolved?.ok) {
-      const intake = await this.prisma.clientOnboardingIntake.findUnique({
-        where: { client_id: clientId },
-        select: { screening_any_yes: true, answers: true },
-      });
-      const m = computeMacros({
-        ...resolved.inputs,
-        screening_yes: intake?.screening_any_yes === true,
-      });
-      const minor = resolved.inputs.age_years < NO_DEFICIT_UNDER_AGE;
-      const maintenance = Math.max(m.floor_kcal, m.tdee);
-      if ((m.maintenance_hold || minor) && dto.calories_kcal < maintenance) {
-        // WEIGHTWALL: maintenance is computed from the client's weight. A coach the client keeps
-        // Weigh-ins from gets the same refusal with the reason in place of the number.
-        if (!(await seesWeight(this.consent, coachId, clientId, coachRole))) {
-          throw new BadRequestException(safeFloorRefusal(m.maintenance_hold, intake?.answers));
-        }
-        throw new BadRequestException(
-          `Calorie targets can't go below ${maintenance.toLocaleString('en-US')} for this client. Their readiness answers or age rule out a deficit.`,
-        );
-      }
-    }
     // GOAL-MOVES: behind the profile row lock and dated after it, so a client's save at the same
-    // moment never leaves a newer server-written target over the coach's.
-    const target = await this.prisma.$transaction(async (tx) => {
+    // moment never leaves a newer server-written target over the coach's. HELD-NUMBER-2: whether the
+    // number may stand is asked behind that lock too, or a health yes saved meanwhile is not seen.
+    const { refused, target } = await this.prisma.$transaction(async (tx) => {
       await lockProfileRow(tx, clientId);
-      return tx.macroTarget.create({
+      const refused = await refusalOf(tx, clientId, dto.calories_kcal);
+      if (refused) return { refused };
+      const target = await tx.macroTarget.create({
         data: {
           coach_id: coachId,
           client_id: clientId,
@@ -152,7 +159,15 @@ export class MacrosService {
           effective_from: dto.effective_from ? new Date(dto.effective_from) : new Date(),
         },
       });
+      return { target };
     });
+    if (refused) {
+      // WEIGHTWALL: maintenance is computed from the client's weight. A coach the client keeps
+      // Weigh-ins from gets the same refusal with the reason in place of the number.
+      const { text, blind } = refused;
+      const sees = !blind || (await seesWeight(this.consent, coachId, clientId, coachRole));
+      throw new BadRequestException(sees ? text : blind);
+    }
     this.logger.log(
       `MacroTarget created coach=${coachId} client=${clientId} kcal=${dto.calories_kcal}`,
     );
