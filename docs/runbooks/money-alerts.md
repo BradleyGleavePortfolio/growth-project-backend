@@ -39,8 +39,8 @@ person does all the steps, and nobody else refunds.
 
 **Is there also an alert `WEB_PAID_NO_ACCOUNT` for one of these two payments?** Its `web_checkout_id` stands under
 **Metadata** on that payment, as `guest_checkout_id`. Then go by the next part, "A client paid on the web and has no
-account", and not by this one. One refund settles both alerts. Did that refund already settle another alert like this
-one? Then go by this part.
+account", and not by this one. One refund settles both alerts. Did that refund already settle another
+`ONE_TIME_PAID_TWICE`? Then go by this part: one more payment goes back, and one stays.
 
 1. Open both payments in the Stripe Dashboard, as above. **Stop if either of the two is already refunded in full, has a
    refund in progress, or has a dispute.** A second one back ends access.
@@ -88,16 +88,17 @@ One goes back, never both. Take the first line that fits:
 ## A client paid on the web and has no account
 
 Code `WEB_PAID_NO_ACCOUNT`. Somebody paid on a coach's web pay page, and the server could not finish the sale. It tried
-five times and stopped. TGP has the money. The buyer has no account, or an account without this purchase, and got no
-mail. The coach was not told.
+five times and stopped. TGP has the money. Only when `stopped_at` is `stripe` is it not known if the buyer paid: step 1
+shows it. The buyer has no account, or an account without this purchase, and got no mail. The coach was not told.
 
-Within a day the buyer gets the account or the money back, never both and never neither. One person does all the steps,
-in this order. The server can still finish the sale by itself, when a notice from Stripe comes late. So refund nothing
-before a step says so.
+Within a day, two at most, the buyer gets the account or the money back, never both and never neither. One person does
+all the steps, in this order. The server can still finish the sale by itself, when a notice from Stripe comes late. So
+refund nothing before a step says so.
 
 - `web_checkout_id`: the web checkout of this payment.
 - `stopped_at`: what did not answer. `login_service` is the sign-in service, `coach_account` the coach's Stripe account
-  and `database` the server's own database. `unknown` is anything else.
+  and `database` the server's own database. `stripe` is Stripe itself: the server could not see if the buyer paid.
+  `unknown` is anything else.
 
 1. **Find the payment** with `web_checkout_id`, as above. It has the buyer's name, email and phone. For a plan, the
    search may find only the subscription and no customer. Then the buyer was a client of TGP before: the account is
@@ -106,11 +107,15 @@ before a step says so.
      subscription in Stripe too, at once and with no refund, if it still runs. Then nothing is left to do.
    - **A refund in progress:** press nothing. Look again every day until it has arrived or failed.
    - **A refund that failed or was canceled:** the first time, refund the payment again, in full. The second time, write
-     to the buyer, and ask Stripe's support for another way to pay it back. The server makes no account from this payment
-     any more. Look again every day until the money has arrived.
+     to the buyer, and ask Stripe's support for another way to pay it back. For a plan, cancel its subscription too, as
+     in the first line. The server makes no account from this payment any more. Look again every day until the money has
+     arrived.
    - **A dispute or an inquiry that is still open:** refund nothing here. Go by
      [answer-a-dispute.md](answer-a-dispute.md). This payment may never have become a plan: section 3 there says what
      to do then. When the bank has decided, start again at step 1 here.
+   - **Not paid, which can be when `stopped_at` is `stripe`:** TGP has no money. Refund nothing and ask for nothing. Look
+     once more the next day. Still not paid? Then nothing is left to do: if the buyer pays after all, the server makes
+     the account by itself.
    - **None of these:** go to step 2.
 2. **Did the buyer pay twice?** Paste the buyer's email into the search. Look for another payment for the same package,
    from the day before this one or later. The id of the package stands under **Metadata**, on the subscription for a
@@ -120,9 +125,7 @@ before a step says so.
      stands under **Metadata**, as `guest_checkout_id` or `tgp_guest_checkout_id`. Compare it with the `web_checkout_id`
      of the other `WEB_PAID_NO_ACCOUNT` alerts. Then go to step 3.
 3. **Ask for the status of the row.** Send `web_checkout_id` to engineering and ask: "What is the status of this row?"
-   Do both payments have an alert? Send both ids. No answer by the end of the day? Refund nothing without it. Write to
-   the buyer that it takes a day longer, and ask again in the morning. The answer is one word for each id. Do what
-   stands beside it:
+   Do both payments have an alert? Send both ids. The answer is one word for each id. Do what stands beside it:
    - `converted`: the server made the account from this payment after all. The buyer has the package and the mail.
      Refund it only if the buyer paid twice. Go to step 4.
    - `conversion_failed_terminal`: the server has stopped. The buyer has nothing for this payment yet. Go to step 4.
@@ -133,20 +136,24 @@ before a step says so.
      open, or was it lost? Go back to step 1. Was it won, or was the inquiry closed? TGP has the money: give the money
      back.
    - **No such row:** the id is not right. Copy it again from the alert, and ask again.
+   - **No answer by the end of the day:** refund nothing without it. Write to the buyer that it takes a day longer, and
+     ask again in the morning. None by the next evening either? Give the money back. It takes the package back too, if
+     there is one.
 4. **Paid twice: give one back first,** as under "Give the money back" below. Paid once? Go to step 5.
    - **Only this payment has an alert:** give this one back, never the other one. Then you are done with this alert. The
-     other one gives the buyer the package. If it cannot, an alert of its own comes. Does the buyer have another coach?
-     Then only the coach who sold it is told, "Refund needed": refund that one too. "A client paid twice" can name either
-     of the two: one refund settles both alerts.
+     other one gives the buyer the package. If it cannot, an alert of its own comes. "A client paid twice" can name
+     either of the two: one refund settles both alerts. Does the buyer have another coach? Then no alert comes: only the
+     coach who sold it is told, "Refund needed". Ask the coach who sold it to write to you if a notice "Refund needed"
+     comes. Then refund that one too.
    - **Both have an alert:** keep one, and give the other one back. Keep the one that says `converted`. Does neither say
      so, or do both? Keep the older one, but never one that says `refunded` or `disputed`. Then do step 5 for the one you
      keep, and for that one alone.
 5. **Paid once, or the payment you keep.** Take the first line that fits, and only that one:
-   - **It says `converted`:** done. Do not refund it. The mail can speak of an existing account and name no password.
-     Write to the buyer: without a password, open the app and tap **Forgot password?**
+   - **It says `converted`:** look once more for a second payment, as in step 2: the buyer can have paid again while you
+     waited. There is one: go to step 4. There is none: done. Do not refund it. The mail can speak of an existing account
+     and name no password. Write to the buyer: without a password, open the app and tap **Forgot password?**
    - **The cause is gone: give the account.** For `login_service`, look at
-     [Supabase's status page](https://status.supabase.com). For the others, ask engineering. First do step 2 once more:
-     the buyer can have paid again while you waited.
+     [Supabase's status page](https://status.supabase.com). For the others, ask engineering.
    - **The cause is still there:** look again every hour. At the end of the day, do step 3 once more. The same answer?
      Give the money back.
 
@@ -154,9 +161,9 @@ before a step says so.
 server makes the account, or adds the purchase to the one that is there, and sends the welcome mail. The buyer pays
 nothing now. Refund nothing until engineering tells you the new status, about ten minutes later:
 
-- `converted`: done, as in step 5.
+- `converted`: go by the first line of step 5.
 - `conversion_failed_terminal`: the five new tries failed as well. Give the money back.
-- **Anything else:** do what step 3 says for it.
+- **Anything else, or no answer:** do what step 3 says for it.
 
 **Give the money back.** Refund the payment in full in the Dashboard. The server tells the coach, and stops the charges
 of a plan. No account can come from this payment any more. Write to the buyer, at the email on the payment, that the
@@ -239,9 +246,10 @@ fits what it says under "What happens by itself":
 1. Sign in to TGP's Stripe account, in live mode. Open
    [Connected accounts](https://dashboard.stripe.com/connect/accounts) and search for the coach's name. Nothing, or not
    sure that it is the right one? Stripe can have another name: search for the coach id from the email. Open the account.
-2. Look for a transfer from after the dispute closed with the text "TGP coach payout reinstated after dispute", the
-   purchase id from the email behind it, and the amount from the email's step 1 or less. Another id is another sale. One
-   transfer counts for one dispute only: a plan that repeats has the same id every month. No id in the email, or no
+2. Look for a transfer from after the dispute closed. The email says "Still owed"? Then only one from after the email
+   counts: the server has already counted the earlier ones. It has the text "TGP coach payout reinstated after dispute",
+   the purchase id from the email behind it, and the amount from the email's step 1 or less. Another id is another sale.
+   One transfer counts for one dispute only: a plan that repeats has the same id every month. No id in the email, or no
    email? Go by the day. **It is there:** the coach is paid. Stop.
 3. Open [Disputes](https://dashboard.stripe.com/disputes) and choose the won one with the amount from the email. Check
    there, or in the list on the Balances page (step 4), that Stripe gave this money back to TGP. Not back yet? Stop, and
@@ -251,16 +259,21 @@ fits what it says under "What happens by itself":
    amount can be higher than the coach's share of the sale: it also makes up for what the server took, or will still
    take, from later sales. **Stripe refuses it?** Then nothing was sent, and you can try again:
    - **TGP's balance is too low:** on the same page, click **Add to balance**, then **Payments balance**. It can take
-     some days to arrive. Then start again at step 1.
+     some days to arrive. With automatic payouts on, it can leave again with the next payout, so look each day. Once it
+     is there, start again at step 1.
    - **The account cannot take transfers:** ask the coach to finish **Get paid** in the app. Then start again at step 1.
    - **Another reason, or the email says "Deleted user":** send the email to engineering, with the reason Stripe gives.
 5. On the same day, send the email to engineering, with what you paid and when. They write it in the books, so that the
    server does not pay it a second time.
 
-**The email names the head coach?** That happens on a team. Do the steps for the head coach's account too.
+**The email names the head coach?** That happens on a team. Do the steps for the head coach's account too. There the text
+of the transfer is "TGP head-coach split reinstated after dispute".
 
 **Neither the name nor the coach id finds an account?** Then there is none to pay to. Ask the coach to finish **Get
 paid** in the app, and start again at step 1. The email says "Deleted user"? Send it to engineering instead.
+
+**The same email twice?** Pay once. The mail service can bring one email again a day later. Not sure if you paid? Look on
+the coach's account for your own payment first.
 
 **No email, but Stripe says won?** Wait, four days at most: a check each day at 11:00 UTC sends what did not go out, and
 it waits while a transfer to the coach is still on its way. Still none? Do steps 1 and 2, and tell engineering. The

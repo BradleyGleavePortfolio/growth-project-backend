@@ -236,11 +236,19 @@ export class StripeConnectApiService {
 
   // Overridable in tests via subclass to avoid monkey-patching globalThis.fetch.
   // Wraps every call with an AbortController so hung Stripe connections never
-  // block a request thread past stripeTimeoutMs.
-  protected fetchImpl: typeof fetch = (input, init) => {
+  // block a request thread past stripeTimeoutMs. `fetch` resolves with the
+  // headers, so the body is read here, inside the same limit.
+  protected fetchImpl: typeof fetch = async (input, init) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.stripeTimeoutMs);
-    return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+    try {
+      const res = await fetch(input, { ...init, signal: controller.signal });
+      const { status, statusText, headers } = res;
+      // `null`: a 204 may not carry a body, not even an empty one.
+      return new Response((await res.text()) || null, { status, statusText, headers });
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   isConfigured(): boolean {
