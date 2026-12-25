@@ -15,6 +15,8 @@ import { PackagesService } from './packages.service';
 import type { PushAudience, PushMode } from './package-contents.dto';
 import { REFUND_STOPS, SHIPPED_STATUSES } from './drop-status';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { clientZones, isText, planByHand } from './drip-fire-at';
+import { isBlocked, leftToDispatcher } from './text-gate';
 
 // PR-17 B2 — package PUSH / BACKFILL service (decision-set in
 // PR17_EXPANSION_PLAN.md §2.2). Pushes ONE authored CoachPackageContent
@@ -380,13 +382,21 @@ export class PackagePushService {
     const purchaseById = new Map(purchases.map((p) => [p.id, p]));
     const cadencePayload = content.cadence_payload as Prisma.InputJsonValue;
     let alreadyOnProgram = 0;
+    // PACKAGE-DAYS-BE: a text goes out on the picked day where each client is; read before the transaction.
+    const zones = isText(content)
+      ? await clientZones(
+          this.prisma,
+          purchases.map((p) => p.client_user_id),
+        )
+      : null;
     const seededDropIds = await this.prisma.$transaction(async (tx) => {
       // COACH-COUNT-BE: two presses of one program, also from two packages, go one after the
       // other, so the second one reads what the first one gave.
       if (content.asset_type === 'workout_program') {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_PUSH}::int4, hashtext(${content.asset_id}))`;
       }
-      // (4)/(5) Build seed rows. fire_at is the coach date DIRECTLY (#2). The
+      // (4)/(5) Build seed rows. fire_at is the coach date DIRECTLY (#2), but
+      // for a text: that calendar day at the piece's hour, on the client's clock. The
       // cadence_kind / cadence_payload are SNAPSHOTTED from the current content
       // row for buyer-side display + consumer routing, but they do NOT change
       // the scheduling date. push_seq is deterministic per (purchase, content).
@@ -395,9 +405,12 @@ export class PackagePushService {
       alreadyOnProgram = plan.alreadyOnProgram;
       const targetSeqByPurchase = plan.seqByPurchase;
       if (targetSeqByPurchase.size === 0) return [];
-      const seedRows = [...targetSeqByPurchase].map(([id, seq]) =>
-        this.buildSeedRow(id, content, cadencePayload, opts, seq),
-      );
+      const seedRows = [...targetSeqByPurchase].map(([id, seq]) => {
+        const row = this.buildSeedRow(id, content, cadencePayload, opts, seq);
+        const { client_user_id, created_at } = purchaseById.get(id)!;
+        const zone = zones?.get(client_user_id);
+        return zone ? { ...row, ...planByHand(content, opts.fireAt, created_at, now, zone) } : row;
+      });
 
       let total = 0;
       for (let i = 0; i < seedRows.length; i += CHUNK_SIZE) {
@@ -449,6 +462,8 @@ export class PackagePushService {
         // FR-1190 (LS-1190 B2): only a live purchase is delivered inline. Any other drop stays
         // pending; the dispatcher delivers it once the plan is live again (dueWhere, same rule).
         if (!isLiveAccess(purchase, now)) continue;
+        // PACKAGE-DAYS-BE: a text on a day or a date, and every check-in, leaves by the dispatcher.
+        if (leftToDispatcher(drop, now)) continue;
         if (!this.resolvers) {
           throw new Error(
             `PackagePush: AssignableAssetResolverRegistry not wired; cannot materialise drop=${drop.id} type=${drop.asset_type}`,
@@ -485,7 +500,14 @@ export class PackagePushService {
           deferByAsset.set(assetKey, defer);
         }
         if (defer) continue;
-        const result = await this.resolvers.materialise(drop.asset_type, materialiseInput);
+        let result: { materialisedRef: string };
+        try {
+          result = await this.resolvers.materialise(drop.asset_type, materialiseInput);
+        } catch (err) {
+          // A block with one client does not stop the others; the dispatcher skips it and tells nobody.
+          if (isBlocked(drop, err)) continue;
+          throw err;
+        }
 
         await tx.scheduledDrop.update({
           where: { id: drop.id },
