@@ -1333,7 +1333,7 @@ export class InviteCodesService {
     if (!plan) return { grant: null, join: null };
     const free = plan.join.status === 'granted';
     // A free or prepaid package the coach picked for this very code is given as before.
-    if (!free || plan.pkg.id !== target.packageId) {
+    if (!free || !givenOnPurpose(plan, target)) {
       const held = await this.heldJoin(userId, plan);
       if (held && !(free && held.join.package.id === plan.pkg.id)) return held;
     }

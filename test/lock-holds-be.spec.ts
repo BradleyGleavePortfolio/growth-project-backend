@@ -283,9 +283,14 @@ async function build(w: World = {}) {
       locked_out_at: null,
     });
   };
+  /** What the sweep of day ten writes. */
+  const dayTen = () => {
+    db.state.clientPurchase.find((p) => p.id === 'cp-plan')!.entitlement_active = false;
+    db.state.dunningState[0].locked_out_at = new Date();
+  };
   const held = () =>
     db.state.clientPurchase.filter((p) => p.client_user_id === CLIENT).map((p) => p.package_id);
-  return { db, enter, app, rows, pays, held, grants: module.get(InviteGrantService) };
+  return { db, enter, app, rows, pays, dayTen, held, grants: module.get(InviteGrantService) };
 }
 
 const env = { ...process.env };
@@ -297,6 +302,14 @@ afterAll(() => {
   process.env = env;
 });
 
+const bound = { invite_code_package_id: 'free', invite_code_grant_mode: 'free' };
+const before = { package_id: 'free', grant_mode: 'free', successor_code: LINK };
+/** The ways a free package is the default: the coach's oldest, on the link, on the link before it. */
+const DEFAULTS: Array<[string, World, string]> = [
+  ["the coach's own free one", {}, LINK],
+  ['the one on the link', { link: bound }, LINK],
+  ['the one on the link before this one', { code: before }, ROW],
+];
 const IN = { in_already: true, join: 'granted', options: undefined, grant: undefined };
 
 describe('LOCK-HOLDS-BE - a payment lock ends by paying', () => {
@@ -316,8 +329,6 @@ describe('LOCK-HOLDS-BE - a payment lock ends by paying', () => {
     },
   );
 
-  const bound = { invite_code_package_id: 'free', invite_code_grant_mode: 'free' };
-  const before = { package_id: 'free', grant_mode: 'free', successor_code: LINK };
   it.each<[string, World, string, string]>([
     ['the automatic one', { packages: [AUTO, { ...PLAN, ...AWAY }] }, LINK, 'auto'],
     ["the coach's own free one", {}, ROW, 'free'],
@@ -419,9 +430,7 @@ describe('LOCK-HOLDS-BE - what a coach gives on purpose goes on counting', () =>
   });
 });
 
-describe('LOCK-HOLDS-BE - everybody without a lock is answered as before', () => {
-  const bound = { invite_code_package_id: 'free', invite_code_grant_mode: 'free' };
-
+describe('LOCK-HOLDS-BE - a client without a lock', () => {
   it('u3 a client who owes nothing and holds nothing is given the default package', async () => {
     const w = await build({ owes: null });
     expect(await w.enter(LINK)).toMatchObject({
@@ -433,24 +442,42 @@ describe('LOCK-HOLDS-BE - everybody without a lock is answered as before', () =>
     expect(await w.app()).toBe('open');
   });
 
-  it('u4 inside the ten days: the plan is the package held, and the app is open', async () => {
-    const w = await build({ owes: unpaid(5) });
-    const before = w.rows();
-    expect(await w.enter(LINK)).toMatchObject({ package: 'plan', grant: 'already_active' });
-    expect(w.rows()).toBe(before);
-    expect(await w.app()).toBe('open');
-  });
+  it.each(DEFAULTS)(
+    'u4 inside the ten days the plan is the package held; from day ten the lock holds until the payment (%s)',
+    async (_name, world, code) => {
+      const w = await build({ ...world, owes: unpaid(5) });
+      const start = w.rows();
+      expect(await w.enter(code)).toMatchObject({ package: 'plan', grant: 'already_active' });
+      expect(w.rows()).toBe(start);
+      expect(await w.app()).toBe('open');
+      w.dayTen();
+      expect(await w.app()).toBe('locked');
+      expect(await w.enter(code)).toEqual({ ...IN, package: 'free' });
+      expect(await w.app()).toBe('locked');
+      w.pays();
+      expect(await w.app()).toBe('open');
+      expect(w.held()).toEqual(['plan']);
+    },
+  );
 
-  it('u5 another paid plan: the app is open, and the answers are as before', async () => {
-    const holds = [{ package_id: 'other' }];
-    const packages = [FREE, PLAN, OTHER];
-    const w = await build({ packages, holds });
-    expect(await w.app()).toBe('open');
-    expect(await w.enter(LINK)).toMatchObject({ package: 'other', grant: 'already_active' });
-    expect(w.held()).toEqual(['plan', 'other']);
-    const link = await build({ packages, holds, link: bound });
-    expect(await link.enter(LINK)).toMatchObject({ package: 'free', grant: 'created' });
-  });
+  it.each(DEFAULTS)(
+    'u5 a live paid plan is the package held, and no second one is given (%s)',
+    async (_name, world, code) => {
+      const plan = { package_id: 'plan' };
+      const paid = await build({ ...world, owes: null, holds: [plan] });
+      const start = paid.rows();
+      expect(await paid.enter(code)).toMatchObject({ package: 'plan', grant: 'already_active' });
+      expect(paid.rows()).toBe(start);
+      expect(await paid.app()).toBe('open');
+      // Beside a plan that is locked: the other one keeps the app open.
+      const holds = [{ package_id: 'other' }];
+      const two = await build({ ...world, packages: [FREE, PLAN, OTHER], holds });
+      expect(await two.app()).toBe('open');
+      expect(await two.enter(code)).toMatchObject({ package: 'other', grant: 'already_active' });
+      expect(two.held()).toEqual(['plan', 'other']);
+      expect(await two.app()).toBe('open');
+    },
+  );
 
   it('u6 the very first join is in with the default package', async () => {
     const w = await build({ owes: null, coach: null });

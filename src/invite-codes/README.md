@@ -170,7 +170,9 @@ reads the `join` of a new client. Tests: `test/code-packages-pick-be.spec.ts`,
 
 LOCK-HOLDS-BE: a payment lock ends by paying, or by access the coach gives on purpose. While it stands, the
 default package is answered and not given, by the same rule as `DunningLockoutGuard` and
-`GET /v1/me/dunning-status` (`effectiveLock`). Tests: `test/lock-holds-be.spec.ts`.
+`GET /v1/me/dunning-status` (`effectiveLock`). The free package that the set-up puts on the coach's own link is
+the default too, not a pick (`givenOnPurpose`): a client who holds a live package reads that one and gets no second.
+Tests: `test/lock-holds-be.spec.ts`.
 
 Tests: `test/invite-attach-idempotent-replay.spec.ts`,
 `test/select-role-canonical-attach.spec.ts`,
