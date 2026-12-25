@@ -459,6 +459,8 @@ const KEEP = sum('maintenance');
       await save(id, form(body));
       expect(sum('fat_loss', small)[0]).toBe(1200);
       expect(await read(id)).toEqual(everywhere(sum('fat_loss', small)));
+      const note = 'Updated after a profile change (kept at a safe minimum).';
+      expect((await rows(id)).pop()?.notes).toBe(note);
     });
   });
 
