@@ -1,8 +1,8 @@
 // CI-SUPERSEDED-BE: a new commit on a pull request cancels that pull request's
 // older workflow runs.
 // MAIN-QUEUE-BE (12-25): a new push on main cancels the older runs of main, the
-// waiting ones and one that still runs. A schedule, a run by hand and a run that
-// is started again are never grouped, queued behind another run or cancelled.
+// waiting ones and one that still runs. A schedule, a run by hand and a push run
+// that is started again are never grouped, queued behind another run or cancelled.
 //
 // Why: the account's GitHub Actions run at the 20-job cap. An older head's runs
 // hold runner slots that the newest head needs, and after a bundle of merges the
