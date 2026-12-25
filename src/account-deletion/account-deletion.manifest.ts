@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { PHOTO_CARD_TYPE } from '../messaging/chat-photos';
 import { SHIPPED_STATUSES } from '../packages/drop-status';
 
 /**
@@ -96,6 +97,14 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
 
   // ── Coach-client messaging. Order matters: scrub what the user wrote, then
   // remove whole threads where the user was the client, then detach a coach.
+  // CHAT-PHOTO-ERASE-BE: a photo card holds the keys of its sender's files, so it goes first, while
+  // the message still names the sender. The files go by the image_folder erasure.
+  {
+    model: 'CoachMessageCard',
+    field: 'message.sender_id',
+    where: { card_type: PHOTO_CARD_TYPE },
+    action: del,
+  },
   {
     model: 'CoachMessage',
     field: 'sender_id',

@@ -24,6 +24,7 @@ import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guar
 import {
   ApproveSessionDto,
   AttachManualVideoLinkDto,
+  BookClientDto,
   CancelSessionDto,
   CancelThisSessionDto,
   CompleteSessionDto,
@@ -53,7 +54,10 @@ import { SchedulingErrorCode, schedulingError } from './scheduling.types';
 //   PUT    /scheduling/coaches/:coachId/availability   (coach)
 //   GET    /scheduling/coach/booking-options           (coach, own)
 //   PATCH  /scheduling/coach/booking-options           (coach, own)
+//   GET    /scheduling/coach/calendar/month            (coach, own; up to six weeks)
 //   GET    /scheduling/coach/calendar                  (coach, own; up to 8 days)
+//   GET    /scheduling/coach/bookings/dates            (coach, own; before booking a client)
+//   POST   /scheduling/coach/bookings                  (coach, own; books a client)
 //   GET    /scheduling/sessions                        (upcoming for me)
 //   GET    /scheduling/sessions/:id
 //   POST   /scheduling/sessions                        (request)
@@ -206,6 +210,23 @@ export class SchedulingController {
   // ---------------- The coach's own calendar ----------------
 
   @ApiOperation({
+    summary: "Read the calling coach's own month: who comes when, what waits and the days off",
+    description:
+      "Coach only, own data. from and to as for coach/calendar, at most 42 days and one hour apart. sessions: exactly those coach/calendar gives for the same days, by start, each with id, client_id, client_name, start_at, end_at, status, name (of the appointment type, else the session's title), meeting_link_status and repeats. days_off: the whole days off in the coach's zone, each once, with the coach's note. More than 2,000 sessions are a 400.",
+  })
+  @ApiResponse({ status: 200, description: 'Sessions and whole days off.' })
+  @ApiResponse({ status: 400, description: 'INVALID_TIME' })
+  @ApiResponse({ status: 403, description: 'Not a coach.' })
+  @Get('coach/calendar/month')
+  async getMyMonth(
+    @Request() req: AuthedRequest,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.scheduling.getMyMonth(toActor(req), { from, to });
+  }
+
+  @ApiOperation({
     summary: "Read the calling coach's own calendar for up to 8 days",
     description:
       "Coach only, own data. from and to are ISO times with an offset. sessions: every session that overlaps the range (requested while it still waits, scheduled, pending_provider, completed, no_show), ordered by start. stretches: what the rest of the range is, in order and without a gap: time_off (with the coach's note), break (kept free by the buffers), open (at least one active appointment type fits), not_bookable, outside_hours. full_days: the days in the coach's zone that hold the daily maximum. The minimum notice and the booking window are given, not worked in.",
@@ -220,6 +241,59 @@ export class SchedulingController {
     @Query('to') to?: string,
   ) {
     return this.scheduling.getMyCalendar(toActor(req), { from, to });
+  }
+
+  // ---------------- A coach books a client ----------------
+
+  @ApiOperation({
+    summary: 'The dates of a session with a client, once or every week, before it is booked',
+    description:
+      "Coach only, own calendar. start_at is an ISO time with an offset, on the minute; count is 1 to 52. dates: one a week, in order, at the same time on the coach's wall clock. state is the first that is true: taken (taken_by says by whom; client_name is null when the coach may no longer see that client), time_off, outside_hours, open. skipped: left out of the row (a taken date always, a day off when it is not the first). The list goes on until count dates are not left out, and never past 365 days from now. client_time_zone is the zone the client supplied, or null.",
+  })
+  @ApiResponse({ status: 200, description: 'The dates, and both time zones.' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'INVALID_TIME | SESSION_IN_PAST | BEYOND_BOOKING_HORIZON | SESSION_TYPE_UNAVAILABLE',
+  })
+  @ApiResponse({ status: 403, description: 'COACH_NOT_BOOKABLE, or not a coach.' })
+  @ApiResponse({ status: 409, description: 'WELCOME_ALREADY_BOOKED' })
+  @Get('coach/bookings/dates')
+  async getBookingDates(
+    @Request() req: AuthedRequest,
+    @Query('client_id') client_id?: string,
+    @Query('session_type_id') session_type_id?: string,
+    @Query('start_at') start_at?: string,
+    @Query('count') count?: string,
+  ) {
+    return this.scheduling.getBookingDates(toActor(req), {
+      client_id,
+      session_type_id,
+      start_at,
+      count,
+    });
+  }
+
+  @ApiOperation({
+    summary: 'Book a session with a client, once or every week',
+    description:
+      "Coach only, own calendar. Books exactly the given starts, all or none, confirmed at once; hours and days off do not bind a coach. id is a UUID the caller makes: the id of the first session. The same id again answers the first press again and books nothing. starts: 1 to 52 ISO times with an offset, on the minute, rising, each a whole number of weeks after the first at the same time on the coach's wall clock, from 5 minutes to 365 days from now. The client gets one notice for all.",
+  })
+  @ApiResponse({ status: 201, description: 'count, last_start_at and the first session.' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'INVALID_TIME | SESSION_IN_PAST | BEYOND_BOOKING_HORIZON | SESSION_TYPE_UNAVAILABLE',
+  })
+  @ApiResponse({ status: 403, description: 'COACH_NOT_BOOKABLE, or not a coach.' })
+  @ApiResponse({
+    status: 409,
+    description: 'SLOT_TAKEN with the taken starts | WELCOME_ALREADY_BOOKED',
+  })
+  @ApiResponse({ status: 503, description: 'CALENDAR_BUSY' })
+  @Post('coach/bookings')
+  async bookClient(@Request() req: AuthedRequest, @Body() body: BookClientDto) {
+    return this.scheduling.bookClient(toActor(req), body);
   }
 
   // ---------------- Sessions ----------------

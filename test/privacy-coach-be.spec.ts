@@ -411,7 +411,7 @@ describe.each(SHARED)('%s: community content in three parts', (page, heading) =>
 
   it('what you can delete, what a block hides, and what we keep', () => {
     expect(at('You can delete your own').text).toBe(
-      'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.',
+      'You can delete your own posts, group messages, photos, voice notes and shared wins, and you can block another member, so that you no longer see each other’s posts, comments, messages or voice notes. When you delete a post, a group message or a photo, everyone in the app stops seeing it, and we keep its words (for a photo, the caption) until you ask us to delete them or your account is deleted. The pictures, voice recordings and shared wins you delete are erased. A message you delete in a coaching chat is removed for both of you, with its photos, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.',
     );
   });
 
@@ -542,7 +542,7 @@ describe('7: what the server does when an author deletes', () => {
 
   it('the vendor and backup record says the same', () => {
     expect(read('docs/privacy/vendor-deletion-and-backups.md')).toMatch(
-      /^5\. A post, group message or photo its author deletes: .*words stay until the person asks us to delete them or the account is deleted.*files .*erased.*a message deleted in a coaching chat is removed for both people at once, and a copy of its words can stay until the person asks us to delete it or the account is deleted: .*`CoachBrief`.*`AiActionDraft`.*`AIDraft`/m,
+      /^5\. A post, group message or photo its author deletes: .*words stay until the person asks us to delete them or the account is deleted.*files .*erased.*a message deleted in a coaching chat is removed for both people at once, with its photos, and a copy of its words can stay until the person asks us to delete it or the account is deleted: .*`CoachBrief`.*`AiActionDraft`.*`AIDraft`/m,
     );
   });
 });

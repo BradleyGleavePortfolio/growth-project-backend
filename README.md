@@ -824,7 +824,9 @@ log, honoring a manual GDPR delete, follow-ups) lives in
   sleep_hours, weight_kg, type). Unique on `(user_id, date)` so
   `POST /check-ins` is an idempotent daily upsert. `coach_id` is
   denormalized at write so historical check-ins stay attached to
-  the coach-of-record.
+  the coach-of-record. `answers` holds what the client answered that
+  day to a coach's own questions: `GET /check-ins/ask` gives the
+  questions, `POST /check-ins` takes the answers in `ask`.
 - `MealPlan` is the coach-authored, server-persisted plan for a
   specific client. `items` is jsonb, validated at the DTO boundary.
   `archived_at` is the soft-delete column.
