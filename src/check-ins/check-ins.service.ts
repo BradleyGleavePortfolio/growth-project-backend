@@ -27,6 +27,8 @@ const PTM_STREAK_LOOKBACK = 366;
 // ROMAN-EXTRAS R3 (owner #161-2 op 1): the Roman streak card's tiers.
 const STREAK_MILESTONES = [3, 7, 30] as const;
 export type CheckInStreak = { days: number; milestone: (typeof STREAK_MILESTONES)[number] | null };
+// A save with `ask` waits for the client's row as long as its neighbours do (common/give-to-several.ts).
+const SAVE_LIMITS = { maxWait: 10_000, timeout: 15_000 };
 // PTM miss threshold — emit checkin_miss only when the latest check-in is at
 // least this many calendar days behind today. Below the threshold the gap is
 // noise.
@@ -173,9 +175,12 @@ export class CheckInsService {
       });
     const { ask } = dto;
     const row = ask
-      ? await this.prisma.$transaction(async (tx) =>
-          save(tx, await this.keepAnswers(tx, clientId, day, ask)),
-        )
+      ? await this.prisma.$transaction(async (tx) => {
+          // CHECKIN-SAFE-BE: a new row needs the coach's row. The deletion of an account takes the coach's row,
+          // then the clients' (account-deletion.service.ts), so a save does too, or each waits for the other.
+          await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${coachId} FOR KEY SHARE`;
+          return save(tx, await this.keepAnswers(tx, clientId, day, ask));
+        }, SAVE_LIMITS)
       : await save(this.prisma);
 
     // One read serves the streak in the reply and the PTM signals below.
@@ -244,7 +249,8 @@ export class CheckInsService {
   }
 
   // What a save with `ask` changes in the row of `day`, inside the save's transaction. Nothing when every
-  // answer stands already, so the coach's tick stays; else the answers, and the tick is taken back.
+  // answer stands already, or none was sent and another day holds them, so the coach's tick stays; else the
+  // answers, and the tick is taken back.
   // The lock on the client's row puts two saves of one client in order: the first save of a day has no
   // check-in to lock, and answers given on another day than before move here from that day's row.
   private async keepAnswers(
@@ -274,6 +280,7 @@ export class CheckInsService {
     const elsewhere = rows.filter((row) => row.date.getTime() !== day.getTime());
     const stands = here.find((a) => a.id === asked.id);
     const moved = elsewhere.flatMap((row) => keptAsks(row.answers)).find((a) => a.id === asked.id);
+    if (moved && !stands && !sent.own.length) return {};
     const own = answered(asked.own, sent.own, (stands ?? moved)?.own);
     for (const row of elsewhere) {
       const asks = keptAsks(row.answers).filter((a) => a.id !== asked.id);

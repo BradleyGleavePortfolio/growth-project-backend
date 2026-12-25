@@ -57,7 +57,7 @@ import {
 } from '../../macros/macro-calculator';
 import { dayMore, plannedDay, plannedWithin } from '../../workout/planned-day';
 import { rowOf } from '../../workout/same-exercise';
-import { renderClientContext } from './roman-client-context.renderer';
+import { ROMAN_DAY_WHOLE_EXERCISES, renderClientContext } from './roman-client-context.renderer';
 import {
   ROMAN_CONTEXT_VERSION,
   ROMAN_SAFETY_INTAKE_SOURCE,
@@ -109,6 +109,9 @@ export const ROMAN_CTX_LIMITS = {
   plan_history: 40,
   /** ROMAN-WHICH-DAY-BE: rows of the two added days (dayMore) a plan read may hold beside its cap+1. */
   plan_added_days: 20,
+  /** ROMAN-DAY-BE: a day lists its first eight exercises whole, up to the 24th without the cue, past it only the count. */
+  day_whole_exercises: ROMAN_DAY_WHOLE_EXERCISES,
+  day_exercises: 24,
   consultation_answers: 30,
   screen_answers: 12,
   bookings: 3,
@@ -142,10 +145,12 @@ export const ROMAN_MACRO_METHOD_SUMMARY =
   'BMR (Mifflin-St Jeor) → TDEE via activity level → goal adjustment → calorie floor ' +
   '(1,200 kcal women / 1,500 kcal men or unspecified) → protein ≈ 1 g per lb of target weight, ' +
   'capped at 35% of calories → fat → carbs as the remainder. A yes in the health questions takes ' +
-  `the goal adjustment away, and under ${NO_DEFICIT_UNDER_AGE} there is no cut: the number is then held ` +
-  'at maintenance (TDEE, or the floor when that is higher). macro_method.held says whether the number ' +
-  'that counts today is such a one. The coach may override any of it, but not below the floor or, for ' +
-  'such a client, below maintenance; when targets.source is coach_set, the coach numbers are authoritative.';
+  'the goal adjustment away: the number is then held at maintenance (TDEE, or the floor when that is ' +
+  `higher). For a client under ${NO_DEFICIT_UNDER_AGE} on the day the number was worked out only a cut is ` +
+  'taken away, a surplus stays. macro_method.held says whether something was taken away from the number ' +
+  'that counts today. The coach may override any of it, but not below the floor or, with such a yes or ' +
+  `under ${NO_DEFICIT_UNDER_AGE}, below maintenance; when targets.source is coach_set, the coach numbers are ` +
+  'authoritative.';
 
 // ─── local time helpers ──────────────────────────────────────────────────────
 
@@ -617,6 +622,7 @@ export class RomanClientContextService {
             select: {
               scheduled_for: true,
               completed_at: true,
+              skipped_at: true,
               post_rpe: true,
               post_notes: true,
               assigned_by_coach_id: true,
@@ -626,10 +632,11 @@ export class RomanClientContextService {
                   name: true,
                   type: true,
                   program: { select: { name: true } },
+                  _count: { select: { exercises: { where: { archived_at: null } } } },
                   exercises: {
                     where: { archived_at: null },
                     orderBy: { order: 'asc' },
-                    take: 8,
+                    take: ROMAN_CTX_LIMITS.day_exercises,
                     select: {
                       exercise_external_id: true,
                       sets: true,
@@ -916,8 +923,10 @@ export class RomanClientContextService {
           };
     if (targets.source === 'none') missing.push('targets');
     // HELD-NUMBER: the calculator's own rule, as of the day the number was worked out (a birthday since
-    // changes no number). A coach's number is the coach's.
-    const worked = resolveMacroInputs(profile ?? {}, macroTarget?.effective_from ?? now);
+    // changes no number). The number on the profile alone is as old as the profile's last save. A
+    // coach's number is the coach's.
+    const day = macroTarget?.effective_from ?? profile?.updated_at ?? now;
+    const worked = resolveMacroInputs(profile ?? {}, day);
     const screening_yes = consult.safety_intake.clearance_recommended === true;
     const rule = worked.ok ? computeMacros({ ...worked.inputs, screening_yes }) : null;
     const known = targets.source === 'none' ? null : rule;
@@ -1329,6 +1338,7 @@ type RawExercise = {
 type AssignmentRow = {
   scheduled_for: Date;
   completed_at: Date | null;
+  skipped_at: Date | null;
   post_rpe: number | null;
   post_notes: string | null;
   assigned_by_coach_id: string;
@@ -1337,10 +1347,13 @@ type AssignmentRow = {
     name: string;
     type: string;
     program: { name: string } | null;
+    _count: { exercises: number };
     exercises: RawExercise[];
   };
 };
-type PickedSession = { row: AssignmentRow; rawExercises: RawExercise[] };
+/** ROMAN-DAY-BE: the exercises a day lists, and how many it has. */
+type DayExercises = { rawExercises: RawExercise[]; exerciseCount: number };
+type PickedSession = DayExercises & { row: AssignmentRow };
 /** B-665-4: the light history projection (no exercises). */
 type HistoryRow = {
   scheduled_for: Date;
@@ -1360,7 +1373,7 @@ const titleOf = (a: HistoryRow, mayUse: MayUse): string => {
 };
 type DayOf = (d: Date) => string;
 
-function rawExercisesOf(a: AssignmentRow): RawExercise[] {
+function rawExercisesOf(a: AssignmentRow): DayExercises {
   const snap = a.snapshot?.exercises_json;
   if (Array.isArray(snap)) {
     const out: RawExercise[] = [];
@@ -1378,26 +1391,31 @@ function rawExercisesOf(a: AssignmentRow): RawExercise[] {
         notes: typeof r.notes === 'string' ? r.notes : null,
       });
     }
-    return out.slice(0, 8);
+    return {
+      rawExercises: out.slice(0, ROMAN_CTX_LIMITS.day_exercises),
+      exerciseCount: out.length,
+    };
   }
-  return a.workout_plan.exercises.slice(0, 8);
+  const { exercises, _count } = a.workout_plan;
+  return { rawExercises: exercises, exerciseCount: _count.exercises };
 }
 
 /**
  * `upcoming` is ascending from local today: the first open row of each kind
- * is exact even when the read hit its cap (every earlier row was read).
+ * is exact even when the read hit its cap (every earlier row was read). A
+ * workout the client left out is not open.
  */
 function pickSessions(
   upcoming: AssignmentRow[],
   today: string,
   dayOf: DayOf,
 ): { today: PickedSession | null; next: PickedSession | null } {
-  const todayRow =
-    upcoming.find((a) => dayOf(a.scheduled_for) === today && !a.completed_at) ?? null;
-  const nextRow = upcoming.find((a) => dayOf(a.scheduled_for) > today && !a.completed_at) ?? null;
+  const open = upcoming.filter((a) => !a.completed_at && !a.skipped_at);
+  const todayRow = open.find((a) => dayOf(a.scheduled_for) === today) ?? null;
+  const nextRow = open.find((a) => dayOf(a.scheduled_for) > today) ?? null;
   return {
-    today: todayRow ? { row: todayRow, rawExercises: rawExercisesOf(todayRow) } : null,
-    next: nextRow ? { row: nextRow, rawExercises: rawExercisesOf(nextRow) } : null,
+    today: todayRow ? { row: todayRow, ...rawExercisesOf(todayRow) } : null,
+    next: nextRow ? { row: nextRow, ...rawExercisesOf(nextRow) } : null,
   };
 }
 
@@ -1409,17 +1427,19 @@ function toSession(
 ): RomanCtxSession {
   // PLAN-IDS-BE: the catalog's name, else our own list's: a drafted plan holds the list's ids.
   const nameOf = (id: string) => nameById.get(id) ?? rowOf(id, undefined)?.name;
-  const exercises: RomanCtxExercise[] = p.rawExercises.map((e) => ({
+  const exercises: RomanCtxExercise[] = p.rawExercises.map((e, i) => ({
     name: clamp(nameOf(e.exercise_external_id), 60) ?? 'Exercise',
     sets: e.sets,
-    reps_or_duration_seconds: e.reps_or_duration_seconds,
-    unit: e.unit,
-    cue: clamp(e.notes, 80),
+    ...(e.unit === 'seconds'
+      ? { seconds: e.reps_or_duration_seconds }
+      : { reps: e.reps_or_duration_seconds }),
+    cue: i < ROMAN_CTX_LIMITS.day_whole_exercises ? clamp(e.notes, 80) : null,
   }));
   return {
     date: dayOf(p.row.scheduled_for),
     name: titleOf(p.row, mayUse),
     type: clamp(p.row.snapshot?.plan_type ?? p.row.workout_plan.type, 30),
+    exercise_count: p.exerciseCount,
     exercises,
   };
 }
