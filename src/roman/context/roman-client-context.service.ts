@@ -50,6 +50,11 @@ import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { coachSetTarget } from '../../copilot/copilot.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
+import {
+  computeMacros,
+  NO_DEFICIT_UNDER_AGE,
+  resolveMacroInputs,
+} from '../../macros/macro-calculator';
 import { dayMore, plannedDay, plannedWithin } from '../../workout/planned-day';
 import { rowOf } from '../../workout/same-exercise';
 import { ROMAN_DAY_WHOLE_EXERCISES, renderClientContext } from './roman-client-context.renderer';
@@ -139,8 +144,11 @@ export const ROMAN_CALORIE_FLOOR_KCAL = {
 export const ROMAN_MACRO_METHOD_SUMMARY =
   'BMR (Mifflin-St Jeor) → TDEE via activity level → goal adjustment → calorie floor ' +
   '(1,200 kcal women / 1,500 kcal men or unspecified) → protein ≈ 1 g per lb of target weight, ' +
-  'capped at 35% of calories → fat → carbs as the remainder. The coach may override any of it; ' +
-  'when targets.source is coach_set, the coach numbers are authoritative.';
+  'capped at 35% of calories → fat → carbs as the remainder. A yes in the health questions takes ' +
+  `the goal adjustment away, and under ${NO_DEFICIT_UNDER_AGE} there is no cut: the number is then held ` +
+  'at maintenance (TDEE, or the floor when that is higher). macro_method.held says whether the number ' +
+  'that counts today is such a one. The coach may override any of it, but not below the floor or, for ' +
+  'such a client, below maintenance; when targets.source is coach_set, the coach numbers are authoritative.';
 
 // ─── local time helpers ──────────────────────────────────────────────────────
 
@@ -912,6 +920,13 @@ export class RomanClientContextService {
             notes: null,
           };
     if (targets.source === 'none') missing.push('targets');
+    // HELD-NUMBER: the calculator's own rule, as of the day the number was worked out (a birthday since
+    // changes no number). A coach's number is the coach's.
+    const worked = resolveMacroInputs(profile ?? {}, macroTarget?.effective_from ?? now);
+    const screening_yes = consult.safety_intake.clearance_recommended === true;
+    const rule = worked.ok ? computeMacros({ ...worked.inputs, screening_yes }) : null;
+    const known = targets.source === 'none' ? null : rule;
+    const held = byCoach ? false : known && (known.maintenance_hold || known.no_deficit_under_18);
 
     const floor = ROMAN_CALORIE_FLOOR_KCAL[sex ?? 'prefer_not_to_say'];
     // R4d: Roman reads max(stored target, floor) (decision 6). The grams scale
@@ -1182,6 +1197,7 @@ export class RomanClientContextService {
         summary: ROMAN_MACRO_METHOD_SUMMARY,
         floor_kcal: floor,
         floor_applied: targets.calories != null ? targets.calories <= floor : null,
+        held,
       },
       today: {
         ...todayTotals,
@@ -1259,7 +1275,12 @@ export class RomanClientContextService {
         effective_from: null,
         notes: null,
       },
-      macro_method: { summary: ROMAN_MACRO_METHOD_SUMMARY, floor_kcal: null, floor_applied: null },
+      macro_method: {
+        summary: ROMAN_MACRO_METHOD_SUMMARY,
+        floor_kcal: null,
+        floor_applied: null,
+        held: null,
+      },
       today: {
         date: clock.local_date,
         kcal: 0,
