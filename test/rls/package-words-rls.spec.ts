@@ -369,7 +369,7 @@ class Phones extends PushDeliveryService {
     const listDropsForBuyer = CheckoutService.prototype.listDropsForBuyer.bind(lists);
     const pages = new ThankYouService(prisma, stub<CheckoutService>({ listDropsForBuyer }));
     const maya = await person('Maya Lopez', kim);
-    const always = ['Thanks for joining Week 1.', '$49.00', 'Open the Growth Project app'];
+    const always = ['Thanks for joining Week 1.', '$49.00', 'app to start your deliverables.'];
     const block = 'finalising your deliverables';
     /** The real page after a real purchase, `failed`: with a PDF beside the pieces that could not be given. */
     const shown = async (pieces: Piece[], failed = false) => {

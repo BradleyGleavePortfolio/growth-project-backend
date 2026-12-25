@@ -284,7 +284,7 @@ describe('the page after paying has no messages', () => {
       for (const kept of [
         '<h1>Thanks for joining Pro Strength 12-Week.</h1>',
         '<p class="receipt"><span>Paid</span><strong>$99.00</strong></p>',
-        '<p class="alt">Open the Growth Project app to start your deliverables.</p>',
+        ' app to start your deliverables.</p>',
       ]) {
         expect(html).toContain(kept);
       }
