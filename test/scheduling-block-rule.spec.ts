@@ -448,7 +448,11 @@ describe('what a block does not change', () => {
   it('who had no calendar before has none now, with the same refusal', async () => {
     const w = harness();
     w.db.blocks = [block('cam', 'kim'), block('owner', 'dee')];
-    for (const go of [() => times(w, CAM), () => ask(w, CAM, local(13, '10:00'))]) {
+    for (const go of [
+      () => times(w, CAM),
+      () => ask(w, CAM, local(13, '10:00')),
+      () => w.svc.getAvailability(CAM, 'kim'),
+    ]) {
       expect(await refusal(go())).toMatchObject({ status: 403, code: 'COACH_NOT_BOOKABLE' });
     }
     const own = { kind: 'owner-call', coach: 'owner' };
