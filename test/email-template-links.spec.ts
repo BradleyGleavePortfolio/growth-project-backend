@@ -43,6 +43,8 @@ interface Sent {
   sender: string;
   links: Array<Record<string, string>>;
 }
+/** A coach changes the card on Stripe's own login page: the one link here that is not ours. */
+const STRIPE_LOGIN = 'https://billing.stripe.com/p/login/test_page';
 const updateCard = [{ billing_portal_url: DUNNING_UPDATE_CARD_URL }];
 const dunningV1: Sent = { sender: 'src/checkout/dunning.service.ts', links: updateCard };
 const digest = digestLinksFor('user-1', new Date(), { RECENT_AUTH_SECRET: 'r'.repeat(48) });
@@ -54,6 +56,10 @@ const noLink = (sender: string): Sent => ({ sender, links: [{}] });
 
 const SENT: Record<string, Sent> = {
   'buyer-email-code': noLink('src/storefront/checkout-recovery.service.ts'),
+  'checkout-unfinished': {
+    sender: 'src/storefront/checkout-recovery.service.ts',
+    links: [{ resume_url: resumeUrl(undefined, 'share-token', 'signed-token') }],
+  },
   'coach-invites-client': {
     sender: 'src/invite-codes/invite-codes.service.ts',
     links: [{ accept_url: `${ORIGIN}/join/GP-ABC123` }],
@@ -67,17 +73,13 @@ const SENT: Record<string, Sent> = {
   },
   'dunning-v2-coach': noLink('src/checkout/dunning-v2/dunning-v2.dispatcher.ts'),
   'money-check-daily': noLink('src/checkout/reconciliation-daily.cron.ts'),
-  'payment-failed': noLink('src/billing/billing.service.ts'),
+  'payment-failed': {
+    sender: 'src/billing/billing.service.ts',
+    links: [{}, { billing_portal_url: STRIPE_LOGIN }],
+  },
   'payment-final-notice': dunningV1,
   'payment-receipt': noLink('src/storefront/checkout-receipt.service.ts'),
   'payment-recovered': dunningV1,
-  'payment-reminder': {
-    sender: 'src/storefront/checkout-recovery.service.ts',
-    links: [
-      { billing_portal_url: resumeUrl(undefined, 'share-token', 'signed-token') },
-      ...updateCard,
-    ],
-  },
   'payment-reminder-soft': dunningV1,
   'payment-reminder-urgent': dunningV1,
   'report-alert': noLink('src/report-alerts/report-alert.service.ts'),
@@ -103,12 +105,6 @@ const WRITTEN: Record<GuestEmail, string[]> = {
   'guest-trial-refused': [],
   'guest-trial-not-started': [`${ORIGIN}/p/${SHARE_TOKEN}`],
 };
-
-/**
- * Broken today and outside this change: the coach's own plan email is sent
- * without the address of its button. Take the line out with the repair.
- */
-const KNOWN_BROKEN: Record<string, string[]> = { 'payment-failed': [''] };
 
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -195,11 +191,12 @@ describe('links in the emails the server sends', () => {
     expect(templatesIn(EMAIL_DIR)).toEqual(Object.values(EmailTemplateKey).sort());
   });
 
-  it('nothing sends the two welcome emails or the old weekly summary', () => {
+  it('nothing sends the two welcome emails, the old weekly summary or the renewal reminder', () => {
     const sent = namedInSource();
     expect(templatesIn(EMAIL_DIR).filter((name) => !sent.includes(name))).toEqual([
       'client-onboarding-welcome',
       'coach-onboarding-welcome',
+      'payment-reminder',
       'weekly-digest',
     ]);
   });
@@ -217,8 +214,8 @@ describe('links in the emails the server sends', () => {
       for (const variable of Object.keys(data))
         expect(source).toMatch(new RegExp(`\\b${variable}\\b`));
       const found = hrefs(template(data));
-      expect(found).toHaveLength(Object.keys(data).length + (KNOWN_BROKEN[name]?.length ?? 0));
-      expect(broken(found)).toEqual(KNOWN_BROKEN[name] ?? []);
+      expect(found).toEqual(Object.values(data));
+      expect(broken(found.filter((link) => link !== STRIPE_LOGIN))).toEqual([]);
     }
   });
 

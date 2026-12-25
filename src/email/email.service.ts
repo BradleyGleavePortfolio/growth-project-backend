@@ -53,7 +53,7 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   // ─── existing templates below; append new templates above the legacy block ───
   'coach-invites-client': '{{coach_name}} invited you to TGP Fitness',
   'payment-reminder': 'Your subscription payment is due soon',
-  'payment-failed': 'We could not process your payment',
+  'payment-failed': 'Your payment did not go through',
   'coach-onboarding-welcome': 'Welcome to TGP Fitness, Coach {{coach_name}}',
   'client-onboarding-welcome': 'Welcome to TGP Fitness',
   'weekly-digest': 'Your weekly TGP Fitness summary',
@@ -85,6 +85,8 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   'money-check-daily': '{{#if subject}}{{subject}}{{else}}Money check{{/if}}',
   // DISPUTE-WON-ALERT-BE: to the TGP owner (dispute-won-alert.service.ts).
   'dispute-won': 'A dispute was won',
+  // MONEY-EMAILS-BE: to a buyer (checkout-recovery.service.ts).
+  'checkout-unfinished': 'Your checkout is not finished yet',
 };
 
 // MONEY-MAIL-128 (FW-MONEY-128 B-2) — payment and dunning emails come from a
@@ -105,6 +107,7 @@ const PAYMENT_REPLY_TEMPLATES: ReadonlySet<EmailTemplateKey> = new Set<EmailTemp
   'coach-payout-adjustment',
   'dunning-v2-client',
   'dunning-v2-coach',
+  'checkout-unfinished',
 ]);
 
 const isSingleAddress = (v: string | null | undefined): v is string =>

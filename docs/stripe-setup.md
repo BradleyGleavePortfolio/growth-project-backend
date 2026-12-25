@@ -357,8 +357,9 @@ Behavior when unset:
   `STRIPE_NOT_CONFIGURED` — only the portal-session path uses this var.
 - **Both `STRIPE_SECRET_KEY` and `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` set.**
   The per-coach SDK session takes precedence (returns `fallback: false`).
-  The login URL is unused but keeping it set is fine and gives operators
-  a documented break-glass if the SDK path ever needs to be disabled.
+  The login URL is the button of the email a coach gets when a plan payment
+  failed (without it that email has no button and asks for a reply), and a
+  documented break-glass if the SDK path ever needs to be disabled.
 - **`BILLING_ENFORCEMENT` unset or anything other than `enforce`.**
   `SubscriptionGuard` runs in observe-only mode: the lookup happens but
   every request is allowed through. This is the correct posture during

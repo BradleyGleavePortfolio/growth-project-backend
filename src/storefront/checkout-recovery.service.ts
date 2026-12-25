@@ -10,10 +10,13 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
+import type { CoachPackage } from '@prisma/client';
+import { formatMoney } from '../connect/fees/payout-notice-copy';
 import { PrismaService } from '../prisma.service';
 import { EmailService } from '../email/email.service';
 import { EmailTemplateKey } from '../email/email.types';
 import { describeFailure } from '../observability/log-pii';
+import { cadence } from './pay-page.html';
 import { resumeUrl } from './storefront-links';
 import { COACHING_COACH } from '../packages/coach-selling';
 import {
@@ -227,6 +230,16 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
         package: { share_token: shareToken },
       },
       orderBy: { created_at: 'desc' },
+      include: {
+        package: {
+          select: {
+            name: true,
+            recurring_amount_cents: true,
+            recurring_interval: true,
+            recurring_interval_count: true,
+          },
+        },
+      },
     });
 
     if (!checkout) {
@@ -239,11 +252,11 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
     // Enforce the 3/hr/email rate limit.  We count recovery emails
     // sent to this address in the last hour by reading EmailSendLog
     // directly — the table already exists and is indexed on
-    // (recipient_email, status).
+    // (recipient_email, status). Only this service writes the key prefix, so
+    // it alone says which emails count, whatever template they used.
     const recentCount = await this.prisma.emailSendLog.count({
       where: {
         recipient_email: email.toLowerCase(),
-        template_key: EmailTemplateKey.PAYMENT_REMINDER,
         idempotency_key: { startsWith: 'checkout-recovery:' },
         created_at: { gte: new Date(Date.now() - RATE_LIMIT_WINDOW_MS) },
       },
@@ -264,23 +277,18 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
     // request after the bucket rolls succeeds.
     const minuteBucket = Math.floor(Date.now() / 60_000);
     const idempotencyKey = `checkout-recovery:${checkout.id}:${minuteBucket}`;
+    const snapshot = (checkout.package_snapshot ?? {}) as Record<string, unknown>;
 
     try {
       await this.email.send({
         to: email,
-        // Reuse PAYMENT_REMINDER template — the closest existing copy
-        // ("Your payment didn't go through, click to retry").  A
-        // dedicated checkout-recovery template is a follow-up cosmetic.
-        template: EmailTemplateKey.PAYMENT_REMINDER,
+        template: EmailTemplateKey.CHECKOUT_UNFINISHED,
         idempotencyKey,
         data: {
           recipient_name: checkout.guest_name,
-          billing_portal_url: link,
-          // Keep the failure_reason field empty — we don't know why
-          // they abandoned (or whether they did).
-          failure_reason: '',
-          amount_display: this.formatAmount(checkout),
-          attempted_at: new Date().toISOString().slice(0, 10),
+          package_name: snapshot.name || checkout.package.name,
+          amount_display: this.priceText(snapshot, checkout.package),
+          resume_url: link,
         },
       });
     } catch (err) {
@@ -754,11 +762,28 @@ export class CheckoutRecoveryService implements OnModuleInit, OnModuleDestroy {
     return recoverySecretKey(this.config);
   }
 
-  private formatAmount(row: { package_snapshot: unknown }): string {
-    const snap = row.package_snapshot as Record<string, unknown> | null;
-    if (!snap || typeof snap !== 'object') return '';
-    const cents = typeof snap.price_cents === 'number' ? snap.price_cents : 0;
-    const currency = typeof snap.currency === 'string' ? snap.currency.toUpperCase() : 'USD';
-    return `${(cents / 100).toFixed(2)} ${currency}`;
+  /**
+   * The price of a checkout in the words of the pay page (payPageTerms): what
+   * was kept when it started, and the second, renewing price of its package if
+   * it has one. Null when there is none to read.
+   */
+  private priceText(
+    snapshot: Record<string, unknown>,
+    second: Pick<
+      CoachPackage,
+      'recurring_amount_cents' | 'recurring_interval' | 'recurring_interval_count'
+    >,
+  ): string | null {
+    const { price_cents: cents, currency, billing_type, interval, interval_count } = snapshot;
+    if (typeof cents !== 'number' || !(cents > 0)) return null;
+    const money = (c: number) => formatMoney(c, typeof currency === 'string' ? currency : 'usd');
+    if (billing_type === 'recurring') {
+      if (typeof interval !== 'string') return null;
+      return `${money(cents)} ${cadence(interval, Number(interval_count) || 1)}`;
+    }
+    if (!second.recurring_amount_cents || !second.recurring_interval) return money(cents);
+    const count = second.recurring_interval_count ?? 1;
+    const each = `${money(second.recurring_amount_cents)} ${cadence(second.recurring_interval, count)}`;
+    return `${each}, plus ${money(cents)} once`;
   }
 }
