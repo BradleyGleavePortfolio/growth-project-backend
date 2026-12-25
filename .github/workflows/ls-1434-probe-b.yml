@@ -1,0 +1,17 @@
+# Throwaway probe of the LS review of 1434 (never merge): the group expression of ci.yml under a prefix of its own.
+name: ls-1434-probe-b
+on:
+  push:
+    branches: ['ci/dup-LS-MAIN-QUEUE-BE-1-*']
+permissions: {}
+concurrency:
+  group: ls-1434-probe-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+jobs:
+  hold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "event $GITHUB_EVENT_NAME attempt $GITHUB_RUN_ATTEMPT run $GITHUB_RUN_ID"
+          sleep 90
