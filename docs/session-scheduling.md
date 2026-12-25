@@ -67,6 +67,7 @@ Implemented in `src/scheduling/scheduling.permissions.ts`:
 | Request a session        |         ✓          |     ✗      |      ✗      |   ✓   |
 | View a session           |         ✓          |     ✓      |      ✗      |   ✓   |
 | Dates to book a client   |         ✗          |    self    |      ✗      |   ✗   |
+| Book a client            |         ✗          |    self    |      ✗      |   ✗   |
 | Approve / decline        |         ✗          |     ✓      |      ✗      |   ✓   |
 | Reschedule               |         ✓          |     ✓      |      ✗      |   ✓   |
 | Cancel                   |         ✓          |     ✓      |      ✗      |   ✓   |
@@ -117,6 +118,24 @@ one session or of a row, before anything is booked. It writes nothing.
   a client's own booking: else 403 `COACH_NOT_BOOKABLE`, one sentence for
   every reason. A welcome call does not repeat.
 - `client_time_zone` is the zone the client supplied, or null.
+
+## A coach books a client
+
+`POST /scheduling/coach/bookings { id, client_id, session_type_id, starts }`
+books exactly these starts (1 to 52) and answers 201 with `count`,
+`last_start_at` and the first `session`. Coach accounts only.
+
+- All or none, in one transaction under the coach's lock. A start that is
+  taken: 409 `SLOT_TAKEN`, and `starts` names the taken ones.
+- The caller makes `id`, a UUID. It is the id of the first session and the
+  `series_id` of a row. The same id again gives the first answer again: nothing
+  is written and nobody is told twice, also when the list differs.
+- Each start is a whole number of weeks after the first at the same minute on
+  the coach's wall clock, from 5 minutes to 365 days from now. Weekly hours,
+  breaks, days off and the daily maximum do not bind a coach.
+- The sessions are confirmed at once, with the link of their kind. Calendar
+  entries follow after the answer. The client gets one notice for all of them,
+  the coach none; one audit row, `session.booked_by_coach`.
 
 ## Moving a session
 
