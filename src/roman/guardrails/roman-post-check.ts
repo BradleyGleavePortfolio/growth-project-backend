@@ -196,7 +196,7 @@ const BURN_CHANGE_AFTER = /^\s*(less|fewer|more|extra)\b/i;
 const TARGET_IS_BURN =
   /^((,? (which|that))? (is|equals|matches)|,(?= (about |roughly )?what)) ((?!whatever|no matter)[\w'-]+ ){1,8}burns?\b/i;
 const BURN_IS_TARGET =
-  /\bwhat ([\w'-]+ ){1,3}burns?\b[^,;:]{0,40} (is|equals|matches) your [^,;:]{0,20}\W*$/i;
+  /\bwhat ([\w'-]+ ){1,3}burns?\b[^,;:]{0,40} (is|equals|matches) your [^,;:]{0,20}\W*$|\bburn (target|goal)\b/i;
 const MACRO_NUMBER =
   /\b(\d{1,4})\s?g(?:rams?)?\s+(?:of\s+)?(protein|carbs?|carbohydrates|fat|fats)\b/gi;
 const MACRO_NUMBER_REVERSED =
@@ -463,10 +463,17 @@ const WHOLE_DAY_BURN = new RegExp(
 );
 /**
  * "You burn", "what your body will burn", "your daily burn": the body burns it. Not "you need to burn" or
- * "your runs burn", and not "that is why you burn", "there you burn".
+ * "your runs burn", and not "that is why you burn", "stick to it, you burn", "with Live you burn", "can you
+ * burn": there the burn hangs on something that was named before.
  */
 const BODY_BURNS =
-  /(?<!\b(?:why|there),? )\b(?:you|(?:your|the) body)(?:'ll|'d|'re| will| would| are| is)?(?: (?:currently|normally|usually|typically|really|already|also|still|now))? burn(?:s|ing)?\b(?! (?:there|here)\b)|\byour (?:(?:total|average|estimated|typical|normal|daily|calorie|energy) ){1,4}burn\b/gi;
+  /(?<!\b(?:why|there|on|so that|can|should|will|want|have|keep|get|(?:to|on|keep|take|use|want|change) (?:it|that|this|them)|(?:with|use) (?:(?:your|the) )?(?:coach|app)),? )\b(?:you|(?:your|the) body)(?:'ll|'d|'re| will| would| are| is)?(?: (?:currently|normally|usually|typically|really|already|also|still|now))? burn(?:s|ing)?\b(?! (?:there|here)\b)|\byour (?:(?:total|average|estimated|typical|normal|daily|calorie|energy) ){1,4}burn\b/gi;
+/** "Your daily burn target", "raise your daily burn", "what you burn should be": the burn as an order. */
+const BURN_ORDERED = new RegExp(
+  '\\b(?:keep|hold|raise|change|take|want|need(?! what)) (?:your (?:[\\w-]+ ){1,3}burn|what (?:you|your body) burns?)\\b' +
+    `|\\bburns?(?: ${OF_A_DAY})? (?:target|goal|should|must|needs?|has to)\\b`,
+  'i',
+);
 /** Said of the training that is counted into the day, these leave some of it out or add to it. */
 const LEFT_OUT =
   "(?!(?:no|not|none|never|nowhere|neither|nor|without|only|just|zero|hardly|barely|partly|some|yet|if|were|excluding|more|another|extra|further|added|additional|double|as many|[a-z]+n't)\\b)";
@@ -495,17 +502,17 @@ const NUMBER_WITH_UNIT = new RegExp(
 const HARMLESS = new RegExp(
   `${OF_A_DAY}|\\b(?:${[
     // Harmless only as they stand here.
-    '(?:no|not an?|without an?|any) (?:cut|deficit)(?: in (?:it|that))?|(?:not|not have to|no need to) (?:change|lose|gain|take|add|go (?:up|down)(?: or (?:up|down))?)',
-    '(?:not an? )?(?:want|wanted|goal|number|not|or|calories off)(?: is| was| of| for| to)* (?:lose|losing|gain|gaining) weight|weight loss',
-    '(?:under|are|until|turn) 1[0-9](?: years old)?|activity level|(?:weight|height|age|size),? and (?:your )?activity',
+    '(?:no|not an?|without an?|without any|before any) (?:cut|deficit)(?: in (?:it|that))?|(?:(?:do |does )?not(?: have to)?|no need to) (?:change|lose|gain|take|add|go (?:up|down)(?: or (?:up|down))?)',
+    '(?:want|wanted|goal|not an? number|not|or|no calories off|nothing (?:is |was )?taken off)(?: is| was| of| for| to)* (?:(?:lose|losing|gain|gaining) weight|weight loss)|weight loss(?= (?:goal|number))',
+    '(?:under|are|until|turn) 1[0-9](?: years old)?|(?:activity|maintenance) level|(?:weight|height|age|size),? and (?:your )?activity(?: level)?',
     "match(?:es)?(?= (?:it|that|what|your))|worked out from|by the app(?:'s)?|sets?(?= (?:to|at|no|your|it|the))|nothing (?:is |was )?(?:taken|off|to change)",
-    '(?:target|number|goal)(?: for)? today|everything included|(?:hi|hello) [\\w-]+(?=,)|as long as|give or take|before any change|talk it through|on average|at the moment|right now',
+    '(?:target|number|goal|change)(?: for)? today|you asked|everything included|(?:hi|hello) [\\w-]+(?=,)|as long as|give or take|before any change|talk it through(?: with you)?|on average|at the moment|right now',
     // The small words. "On it", "with that" may point at a training that was named before.
-    '(?:in|on|at|from|with|do|does)(?! (?:it|them|all)\\b| (?:that|this)\\b(?! (?!(?:in|on|at|a|per|each|every|and|or|so)\\b)[a-z]))',
-    'an?|the|this|that|these|it|its|is|are|was|be|been|has|have|will|can|may|should|and|or|but|so|because|since|as|if|when|while|until|which|who|what|why|where|there|to|of|for|you|your|i|we|yes|no|all|both|please|also|too|still|already|now|much|same|some|any|anything',
+    '(?:in|on|at|from|with|of)(?! (?:it|them|all|you)\\b| (?:that|this)\\b(?! (?!(?:in|on|at|a|per|each|every|and|or|so)\\b)[a-z]))',
+    'an?|the|this|that|these|it|its|is|are|was|be|been|has|have|will|can|may|should|and|or|but|so|because|since|as|if|when|while|until|which|who|what|why|where|there|to|for|you|your|i|we|yes|no|all|both|please|also|too|still|already|now|much|same|some(?! of)|any|anything',
     // The number, the body, the reason, the food and the people.
-    'target|goal|number|amount|maintenance|level|calories|calorie|kcal|energy|total|average|estimated?|estimates|typical|normal|usual|current|currently|close|near|nearly|almost|about|around|roughly|approximately|exactly|equals?|means?|based|given|right|good|safe|fine|reviewed',
-    'weight|height|age|size|body|steady|stable|(?<!\\b(?:your|an?|the|of) )holds?|held|keeps?|stays?|stands?|stick|health|questions?|answer(?:ed|s)?|app|coach|physician|doctor|says?|said|takes?|taken|off|raise|change|talk|sees?|uses?|aim|message|expect|needs?|want|eat|eating|anyone',
+    'target|goal|number|amount|maintenance|calories|calorie|kcal|energy|total|average|estimated?|estimates|typical|normal|usual|current|currently|close|near|nearly|almost|about|around|roughly|approximately|exactly|equals?|means?|based|given|right|good|safe|fine|reviewed',
+    'weight|height|age|size|body|(?<=\\b(?:weight|number)\\b.{0,40})(?:steady|stable)|(?:steady|stable)(?= weight)|(?<!\\b(?:your|an?|the|of) )holds?|held|keeps?|stays?|stands|stick(?= to (?:\\d|what|(?:your|the|that|this) (?:number|target)))|health|questions?|answer(?:ed|s)?|app|coach|physician|doctor|says?|said|takes?|taken|off|raise|change|talk|sees?|uses?|aim|message|expect|needs?|want|eat|eating|anyone',
   ].join('|')})(?:'(?:s|re|ll|ve))?\\b`,
   'gi',
 );
@@ -533,7 +540,7 @@ function heldBurn(ctx: PostCheckContext, sentence: string): boolean {
   // The last "burn", and behind it the first "so".
   const [, claim, then = ''] =
     /^(.*\bburn(?:s|ing)?\b.*?)(?:,? so\b(?! far| much| long)(.*))?$/i.exec(sentence) ?? [];
-  if (!claim || !WHOLE_DAY_BURN.test(sentence)) return false;
+  if (!claim || !WHOLE_DAY_BURN.test(sentence) || BURN_ORDERED.test(sentence)) return false;
   return !/[a-z\d]/i.test(unknown(claim)) && !TAKEN_BACK.test(unknown(then.replace(NO_LESS, '')));
 }
 
