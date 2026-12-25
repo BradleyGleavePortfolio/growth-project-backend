@@ -120,7 +120,7 @@ function baseContext(): RomanClientContext {
       effective_from: null,
       notes: null,
     },
-    macro_method: { summary: '', floor_kcal: 1200, floor_applied: null },
+    macro_method: { summary: '', floor_kcal: 1200, floor_applied: null, held: null },
     today: {
       date: '2026-10-05',
       kcal: 0,
