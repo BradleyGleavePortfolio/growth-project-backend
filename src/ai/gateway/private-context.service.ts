@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import type { CheckIn, User, UserProfile } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma.service';
@@ -17,7 +23,10 @@ import { CHECK_IN_SOURCE } from './roman-message-draft';
 
 // B-AIB3-126 (plan section 1, SAFE 2): the workout capabilities get the minimised block — no name, body weight, height,
 // preferred snacks or coach message excerpt (the message row is not even read).
-const WORKOUT_CAPABILITIES: ReadonlySet<string> = new Set([CREATE_WORKOUT_PLAN_CAPABILITY, EDIT_WORKOUT_PLAN_CAPABILITY]);
+const WORKOUT_CAPABILITIES: ReadonlySet<string> = new Set([
+  CREATE_WORKOUT_PLAN_CAPABILITY,
+  EDIT_WORKOUT_PLAN_CAPABILITY,
+]);
 
 // Permissioned context retrieval for the AI gateway. The gateway never
 // reads the database directly: capability-specific services call into
@@ -180,26 +189,50 @@ export class PrivateContextService {
    * passed loadClientContext. Unknown, another client's and not shared are one identical 404 (no probing).
    * Sends only the note, mood, energy and sleep that are present; weight (its own switch) and soreness are not read.
    */
-  async loadCheckInDraft(caller: CallerScope, clientId: string, checkInId: string): Promise<CheckInDraftRequest> {
-    const row = clientId === caller.id
-      ? null
-      : await this.prisma.checkIn.findFirst({
-          where: { id: checkInId, user_id: clientId },
-          select: { id: true, date: true, notes: true, mood: true, energy: true, sleep_hours: true },
-        });
+  async loadCheckInDraft(
+    caller: CallerScope,
+    clientId: string,
+    checkInId: string,
+  ): Promise<CheckInDraftRequest> {
+    const row =
+      clientId === caller.id
+        ? null
+        : await this.prisma.checkIn.findFirst({
+            where: { id: checkInId, user_id: clientId },
+            select: {
+              id: true,
+              date: true,
+              notes: true,
+              mood: true,
+              energy: true,
+              sleep_hours: true,
+            },
+          });
     const shared = this.consent
-      ? await this.consent.coachCanAccess(caller.id, clientId, ConsentScope.FITNESS_HABITS_PROGRESS, caller.role)
+      ? await this.consent.coachCanAccess(
+          caller.id,
+          clientId,
+          ConsentScope.FITNESS_HABITS_PROGRESS,
+          caller.role,
+        )
       : false;
-    if (!row || !shared) throw new NotFoundException({ code: 'CHECK_IN_NOT_FOUND', message: 'Check-in not found' });
+    if (!row || !shared)
+      throw new NotFoundException({ code: 'CHECK_IN_NOT_FOUND', message: 'Check-in not found' });
 
     const { note, sent, hash: sentHash } = checkInSent(row);
     if (!note && Object.keys(sent).length === 0) {
-      throw new UnprocessableEntityException({ code: 'CHECK_IN_NOTHING_TO_DRAFT', message: CHECK_IN_CANNOT_DRAFT });
+      throw new UnprocessableEntityException({
+        code: 'CHECK_IN_NOTHING_TO_DRAFT',
+        message: CHECK_IN_CANNOT_DRAFT,
+      });
     }
     // The two checks Roman's own path makes: such a note gets the coach's own words, never a draft.
     const safety = note ? classifySafety(note) : null;
     if (safety && (safety.short_circuit || safety.class === 'eating_disorder_risk')) {
-      throw new UnprocessableEntityException({ code: 'CHECK_IN_NEEDS_COACH', message: CHECK_IN_CANNOT_DRAFT });
+      throw new UnprocessableEntityException({
+        code: 'CHECK_IN_NEEDS_COACH',
+        message: CHECK_IN_CANNOT_DRAFT,
+      });
     }
     // FIX-1234R1: and Roman's router hint (medical_scope, injury_pain), server-written and outside the fence.
     const hint = safety ? routerHintFor(safety.class) : null;
@@ -258,7 +291,10 @@ function workoutBlock(role: User['role'], profile: UserProfile | null) {
  * the redaction patterns that start at a word boundary would miss a number there. One line, and < > & set apart.
  */
 function flatForRedaction(note: string): string {
-  return note.replace(/[<>&]/g, ' $& ').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return note
+    .replace(/[<>&]/g, ' $& ')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .trim();
 }
 
 /**
@@ -276,5 +312,7 @@ export function checkInSent(row: Pick<CheckIn, 'notes' | 'mood' | 'energy' | 'sl
 }
 
 function hash(s: string): string {
-  return createHash('sha256').update(s ?? '', 'utf8').digest('hex');
+  return createHash('sha256')
+    .update(s ?? '', 'utf8')
+    .digest('hex');
 }

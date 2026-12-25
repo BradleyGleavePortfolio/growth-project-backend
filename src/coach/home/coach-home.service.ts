@@ -59,9 +59,7 @@ export const DailyRingsSchema = z
   .object({
     checkIns: z.object({ reviewed: z.number(), submitted: z.number() }).strict(),
     brief: z.object({ opened: z.boolean() }).strict(),
-    review: z
-      .object({ reviewed: z.number(), totalConversations: z.number() })
-      .strict(),
+    review: z.object({ reviewed: z.number(), totalConversations: z.number() }).strict(),
   })
   .strict();
 
@@ -108,10 +106,7 @@ export class CoachHomeService {
    * @param coachId  always `req.user.id` — never client-supplied.
    * @param now      injectable clock for deterministic tests.
    */
-  async getDailyRings(
-    coachId: string,
-    now: Date = new Date(),
-  ): Promise<DailyRingsResponse> {
+  async getDailyRings(coachId: string, now: Date = new Date()): Promise<DailyRingsResponse> {
     // Flag OFF → zeroed shape, no Prisma reads, no cache pollution, no
     // telemetry. Parsed through the strict schema so the OFF path obeys the
     // same response contract as the ON path.
@@ -210,10 +205,7 @@ export class CoachHomeService {
    * the canonical day key (string YYYY-MM-DD) on the unique
    * (coach_id, brief_date) pair.
    */
-  private async briefOpened(
-    coachId: string,
-    utcDay: string,
-  ): Promise<{ opened: boolean }> {
+  private async briefOpened(coachId: string, utcDay: string): Promise<{ opened: boolean }> {
     const count = await this.prisma.coachBrief.count({
       where: {
         coach_id: coachId,
@@ -263,9 +255,7 @@ export class CoachHomeService {
         distinct: ['client_id'],
       }),
     ]);
-    const totalConversations = senders.filter(
-      (s) => s.client_id != null,
-    ).length;
+    const totalConversations = senders.filter((s) => s.client_id != null).length;
     return { reviewed, totalConversations };
   }
 }
