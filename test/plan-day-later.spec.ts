@@ -270,11 +270,46 @@ describe('an added exercise', () => {
     ]);
   });
 
-  it('never when the later day has it already; the next one stands behind it there', () => {
+  it('no more often than on this day, what stands there first; the next one stands behind it there', () => {
     const list = [{ from: 1 }, add('front'), add('curl')];
     expect(lands(['squat'], list.slice(0, 2), ['front 5x5', 'squat'])).toEqual(['stays']);
     expect(lands(['squat'], list, ['front 5x5', 'squat'])).toEqual([
       ['front 5x5', 'curl 3x10', 'squat 3x10'],
+    ]);
+    // Two are added here and one of them stands there: one more comes.
+    const both = [{ from: 1 }, add('front', { sets: 1 }), add('front')];
+    const days = [['front 5x5', 'squat'], ['front', 'front', 'squat'], ['squat']];
+    expect(lands(['squat'], both, ...days)).toEqual([
+      ['front 5x5', 'squat 3x10', 'front 1x10'],
+      'stays',
+      ['squat 3x10', 'front 1x10', 'front 3x10'],
+    ]);
+  });
+
+  it('a second, lighter one of an exercise that stands here comes along, and the next one stands behind it', () => {
+    const here = ['squat 4x5 @100', 'press'];
+    const light = add('back-squat', { sets: 2, reps_or_duration_seconds: 12, weight_lbs: 60 });
+    const last = [{ from: 1 }, { from: 2 }, light];
+    const days = [
+      ['squat 4x6 @105', 'press', 'dip'],
+      ['squat 5x5', 'press', 'squat 1x3'],
+      ['press'],
+    ];
+    expect(lands(here, last, here, ...days)).toEqual([
+      ['squat 4x5 @100', 'press 3x10', 'back-squat 2x12 @60'],
+      ['squat 4x6 @105', 'press 3x10', 'back-squat 2x12 @60', 'dip 3x10'],
+      'stays',
+      ['press 3x10', 'back-squat 2x12 @60'],
+    ]);
+    const next = [{ from: 1 }, light, add('curl'), { from: 2 }];
+    expect(lands(here, next, here)).toEqual([
+      ['squat 4x5 @100', 'back-squat 2x12 @60', 'curl 3x10', 'press 3x10'],
+    ]);
+    // One that a swap here brought counts too: the squat that stands there, and one more.
+    const swap = [{ from: 1 }, { from: 2, ...id('squat') }, light];
+    expect(lands(here, swap, ['squat 4x5', 'press'], ['squat 4x5', 'squat 1x3', 'press'])).toEqual([
+      ['squat 4x5', 'squat 3x10', 'back-squat 2x12 @60'],
+      ['squat 4x5', 'squat 1x3', 'squat 3x10'],
     ]);
   });
 });
@@ -314,7 +349,9 @@ describe('taken off and added again in the same save: the same exercise, moved',
     expect(lands(twice, [{ from: 2 }, { from: 3 }, light], later)).toEqual([
       ['press 3x10', 'squat 2x8', 'squat 1x3'],
     ]);
-    expect(lands(twice, [light, { from: 2 }, { from: 3 }, light], later)).toEqual(['stays']);
+    expect(lands(twice, [light, { from: 2 }, { from: 3 }, light], later)).toEqual([
+      ['squat 1x3', 'press 3x10', 'squat 2x8', 'squat 1x3'],
+    ]);
   });
 });
 
@@ -397,19 +434,13 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
         expect([n, times(rows, key) <= Math.max(times(after, key), ...before)]).toEqual([n, true]);
       }
     }
-    // A later day that is this very day reads as this day does, also with an exercise twice. Only an exercise that is
-    // added though it stands here does not come; one that was taken off in the same save is not an added one.
+    // A later day that is this very day reads as this day does, also with an exercise twice.
     const twin = here.map((row) => ({ ...row, superset_group_id: null }));
     const placed: any[] = edits().placedRows(twin, list);
-    const off = keys(twin.filter((row) => !placed.some((p) => p.from === row.order)));
-    const own = placed.filter((row) => {
-      const [key] = keys([row]);
-      return row.from !== null || off.includes(key) || times(placed, key) === 1;
-    });
     const read = (all: any[]) =>
       all.map((row, i) => text({ ...row, exercise_external_id: keys(all)[i] }));
-    expect([n, read(carried(twin, list, twin) ?? twin)]).toEqual([n, read(own)]);
-    if (keys(own).some((key) => times(own, key) > 1)) seen.twice++;
+    expect([n, read(carried(twin, list, twin) ?? twin)]).toEqual([n, read(placed)]);
+    if (keys(placed).some((key) => times(placed, key) > 1)) seen.twice++;
   }
   expect(Math.min(...Object.values(seen))).toBeGreaterThan(100);
 });

@@ -126,6 +126,15 @@ function gym(now: string, days: any[], zone = LA) {
     await settled();
     return out;
   };
+  const undo = async (change_id: string, ids: string[], key: string) => {
+    const [caller, from] = [
+      { id: KIM, role: 'coach' },
+      { ip: null, userAgent: null },
+    ];
+    const out = await stub<any>(plan).undo(caller, ANA, { change_id, ids }, key, from);
+    await settled();
+    return out;
+  };
   /** The first exercise gets `count` sets (3 is how the day was given), the other one stays. */
   const sets = (id: string, count: number, key?: string) => {
     const [first, second] = days.find((d) => d.id === id).snapshot.exercises_json;
@@ -140,7 +149,7 @@ function gym(now: string, days: any[], zone = LA) {
       typeof when === 'number' ? new Date(now).getTime() + when * MINUTE : new Date(when),
     );
   return {
-    ...{ db, days, ana, locks, inbox, world, notifications, prisma, save, sets, at },
+    ...{ db, days, ana, locks, inbox, world, notifications, prisma, save, sets, undo, at },
     links: () => inbox.map((row) => row.deep_link.replace('tgp://workouts/', '')),
     /** The phone's lock screen after the worker's next pass: everything sent so far. */
     phone: async (when?: string | number): Promise<any[]> => {
@@ -332,6 +341,29 @@ describe('only a save that wrote tells, and the save never waits for the notice 
     });
     expect(more).toMatchObject({ changed: ['w0', 'w2'], stayed: ['w1'] });
     expect([g.links(), (await g.phone()).length]).toEqual([['w1', 'w1'], 2]);
+  });
+
+  it('a change taken back: at once nothing is sent; later one notice for one tap, and none for the same key again', async () => {
+    const g = gym(NOON, [workout('w2', TOMORROW), workout('w1', TODAY)]);
+    const [ids, both] = [['w2', 'gone', 'w1'], { back: ['w2', 'w1'], stayed: ['gone'] }];
+    const sent = { exercises: [{ from: 1, sets: 4 }, { from: 2 }], also: ['w1'] };
+    await g.save('w2', sent, 'first');
+    expect(await g.undo('first', ids, 'undo')).toEqual(both);
+    expect([g.links(), await g.phone()]).toEqual([['w1'], []]);
+    g.at(20);
+    const again = { ...sent, exercises: [{ from: 5, sets: 4 }, { from: 6 }] };
+    await g.save('w2', again, 'second');
+    expect((await g.phone()).length).toBe(1);
+    for (const [minute, change, rows, pushes] of [
+      [40, 'second', 3, 2],
+      [60, 'second', 3, 2],
+      [80, 'first', 3, 2], // no day has this change as its latest one any more
+    ] as const) {
+      g.at(minute);
+      const out = await g.undo(change, ids, `undo ${change}`);
+      expect(out).toEqual(change === 'second' ? both : { back: [], stayed: ids });
+      expect([minute, g.links().length, (await g.phone()).length]).toEqual([minute, rows, pushes]);
+    }
   });
 
   it('the note alone is a change', async () => {
