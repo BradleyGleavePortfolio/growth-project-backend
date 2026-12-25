@@ -728,6 +728,7 @@ const wearableSamples = [
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
+type OrderBy = Record<string, 'asc' | 'desc'>;
 
 function cmp(a: unknown, b: unknown): number {
   const av = a instanceof Date ? a.getTime() : (a as number | string);
@@ -782,11 +783,10 @@ export function matches(row: Row, where: Where | undefined): boolean {
 
 function applyOrderTake<T extends Row>(
   rows: T[],
-  args: { orderBy?: Record<string, 'asc' | 'desc'>; take?: number },
+  args: { orderBy?: OrderBy | OrderBy[]; take?: number },
 ): T[] {
   let out = [...rows];
-  if (args.orderBy) {
-    const [[key, dir]] = Object.entries(args.orderBy);
+  for (const [key, dir] of [args.orderBy ?? []].flat().flatMap(Object.entries).reverse()) {
     out.sort((a, b) => (dir === 'asc' ? cmp(a[key], b[key]) : cmp(b[key], a[key])));
   }
   if (args.take != null) out = out.slice(0, args.take);
@@ -853,18 +853,14 @@ export function makePersonaDb(): PersonaDb {
   const forbiddenTouched: string[] = [];
 
   const many = (name: string, table: () => Row[]) =>
-    jest.fn(
-      async (
-        args: { where?: Where; orderBy?: Record<string, 'asc' | 'desc'>; take?: number } = {},
-      ) => {
-        calls.push(`${name}.findMany`);
-        wheres.push({ table: name, where: args.where });
-        return applyOrderTake(
-          table().filter((r) => matches(r, args.where)),
-          args,
-        );
-      },
-    );
+    jest.fn(async (args: { where?: Where; orderBy?: OrderBy | OrderBy[]; take?: number } = {}) => {
+      calls.push(`${name}.findMany`);
+      wheres.push({ table: name, where: args.where });
+      return applyOrderTake(
+        table().filter((r) => matches(r, args.where)),
+        args,
+      );
+    });
   const first = (name: string, table: () => Row[]) =>
     jest.fn(async (args: { where?: Where; orderBy?: Record<string, 'asc' | 'desc'> } = {}) => {
       calls.push(`${name}.findFirst`);

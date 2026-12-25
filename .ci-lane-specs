@@ -1,0 +1,6 @@
+test/roman-which-day.spec.ts
+test/copilot/copilot-turn.spec.ts
+test/k1-week.spec.ts
+test/roman-adjust/roman-adjust.service.spec.ts
+test/roman/roman-client-context.spec.ts
+test/roman/roman-context-a2-fixes.spec.ts
