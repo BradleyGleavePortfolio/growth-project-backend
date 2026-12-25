@@ -832,8 +832,11 @@ const MISFIT = 'One answer does not fit its question.';
       const [a, b] = [bare.went[0], full.went[0]];
       expect(b.userMessage).toContain(NOTE);
       expect(b.userMessage).toBe(a.userMessage);
+      // CHECKIN-ASKS-BE: the hash alone differs, it says when the answers were given.
       const source = ({ provenance }: typeof a) =>
-        provenance?.filter((p) => p.source === 'check_in').map((p) => ({ ...p, ref: '' }));
+        provenance
+          ?.filter((p) => p.source === 'check_in')
+          .map((p) => ({ ...p, ref: '', hash: '' }));
       expect(source(b)).toEqual(source(a));
       const all = JSON.stringify(full.went);
       expect([SWIM, ...own.map((q) => q.text)].filter((words) => all.includes(words))).toEqual([]);
