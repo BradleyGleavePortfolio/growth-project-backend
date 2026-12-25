@@ -551,7 +551,7 @@ const EAT_LESS = [
   // "eat a bit less", "stay 200 under it", "go a little lower"
   "(?:eat|eating|have|stay|aim|go|get|keep)(?: (?!no\\b)[\\w',]+){0,4}? (?:(?:less|lower)(?= ?(?:$|[.,;:!?)]|(?:than|to|so|and|each|every|a|per|for|on|if|until|overall|food|calories|kcal|helps|will help|is (?:the way|fine))\\b))|fewer (?:calories|kcal)|(?:below|under) (?:it|that|this|what|maintenance|(?:your|the) (?:number|target)(?! of| weight)))",
   // "cut 300 kcal", "cut back", "take some off", "aim for a small deficit"
-  '(?:cut|trim|drop|shave)(?: (?:out|off|about|some|a few|a (?:little|bit|few)|\\d[\\d,]*))* (?:off|back|down|kcal|calories|a day)|take (?:(?:about|some|a (?:little|bit)|\\d[\\d,]*|kcal|calories) )+off|(?:aim for|go for|try|use|add|start|eat (?:at|in)) an?(?: [\\w-]+){0,2} (?:deficit|cut)|an? (?:[\\w-]+ )?(?:deficit|cut) of (?:about )?\\d+',
+  '(?:cut|trim|drop|shave)(?: (?:out|off|about|some|a (?:little|bit|few)|\\d[\\d,]*)){0,4} (?:off|back|down|kcal|calories|a day)|take (?:(?:about|some|a (?:little|bit)|\\d[\\d,]*|kcal|calories) ){1,4}off|(?:aim for|go for|try|use|add|start|eat (?:at|in)) an?(?: [\\w-]+){0,2} (?:deficit|cut)|an? (?:[\\w-]+ )?(?:deficit|cut) of (?:about )?\\d+',
   // "eat 1,800": a number of its own
   '(?:eat|try|aim for|stick to|stay (?:at|around)|go for|(?:drop|go|get|cut)(?: down| back)? to|keep (?:it |yourself |your calories )?(?:at|to|around))(?: (?:about|around|roughly|only|just|close to|up to|no more than))? (\\d,\\d{3}|\\d{3,4})(?= ?(?:$|[.;:!?)]|,(?! ?\\d)|(?:kcal|calories|a day|per day|each day|every day|daily|instead|today|so|and|to lose|until|while|for)\\b))',
 ].map((advice) => new RegExp(`${ADVISED}(?:${advice})(?!\\w)`, 'gi'));
