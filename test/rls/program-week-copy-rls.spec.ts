@@ -7,6 +7,7 @@
 import { randomUUID } from 'crypto';
 import { ExecutionContext, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import { EditWorkoutPlanMaterializer } from '../../src/ai/gateway/materialisers/edit-workout-plan.materialiser';
 import { JwtAuthGuard } from '../../src/auth/auth.guard';
 import { PrismaService } from '../../src/prisma.service';
@@ -146,22 +147,39 @@ const FOUR: Day[] = [0, 2, 4, 5].map((day) => [0, day, `Week 1, Day ${day + 1}`]
       () => 200,
       (e: { getStatus?: () => number }) => e.getStatus?.() ?? String(e),
     );
+  /** Until this many calls wait for a lock. */
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 200; i += 1) {
+      const [{ now }] = await prisma.$queryRaw<{ now: number }[]>`
+        SELECT count(*)::int AS now FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (now >= n) return;
+      await new Promise((done) => setTimeout(done, 25));
+    }
+    throw new Error(`fewer than ${n} are waiting`);
+  };
+  /** Does `work` in a transaction of its own that ends only when `press`, sent after it, waits for it. */
+  const meets = async <T>(
+    work: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    press: () => Promise<T>,
+  ) => {
+    const { sent } = await prisma.$transaction(
+      async (tx) => {
+        await work(tx);
+        const sent = press();
+        await waiting(1);
+        return { sent };
+      },
+      { timeout: 30_000 },
+    );
+    return sent;
+  };
   /** Runs `first`, then `second`, both waiting for one row, and lets them go in that order. */
   const inOrder = async <A, B>(
     planId: string,
     first: () => Promise<A>,
     second: () => Promise<B>,
   ) => {
-    const waiting = async (n: number) => {
-      for (let i = 0; i < 200; i += 1) {
-        const [{ now }] = await prisma.$queryRaw<{ now: number }[]>`
-          SELECT count(*)::int AS now FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-        if (now >= n) return;
-        await new Promise((done) => setTimeout(done, 25));
-      }
-      throw new Error(`fewer than ${n} are waiting`);
-    };
     const run = await prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT 1 FROM "WorkoutPlan" WHERE "id" = ${planId} FOR UPDATE`;
@@ -415,6 +433,49 @@ const FOUR: Day[] = [0, 2, 4, 5].map((day) => [0, day, `Week 1, Day ${day + 1}`]
       [409, 201],
     ]).toContainEqual([cut, wide.status]);
     expect(await slots(short)).toHaveLength(cut === 200 ? 4 : 8);
+  });
+
+  it('point 1: a copy waits for a day that is being filled and for a line that is being written into the history', async () => {
+    const id = await program(2, FOUR);
+    const plan = { coach_id: KIM, program_id: id, name: 'Own push', type: 'strength' as const };
+    const fill = async (tx: Prisma.TransactionClient) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${0x4d574247}::int4, hashtext(${id}))`;
+      await tx.workoutPlan.create({ data: { ...plan, week_index: 1, day_index: 0 } });
+    };
+    const first = await meets(fill, () => copy(id, [1], 'keep'));
+    expect(first).toMatchObject({ status: 201, copy: { copied: 3, kept: 1 } });
+    // The rename of a regime (regimes.service.ts) knows the program's row lock alone.
+    const line = { author_id: KIM, author_kind: 'coach', cause: 'manual_edit', structure_json: {} };
+    const rename = async (tx: Prisma.TransactionClient) => {
+      await tx.$queryRaw`SELECT "id" FROM "WorkoutProgram" WHERE "id" = ${id} FOR UPDATE`;
+      const revision_index = await tx.workoutProgramRevision.count({ where: { program_id: id } });
+      await tx.workoutProgramRevision.create({ data: { ...line, program_id: id, revision_index } });
+    };
+    const lines = await history(id);
+    expect((await meets(rename, () => copy(id, [1]))).status).toBe(201);
+    expect(await history(id)).toBe(lines + 2);
+  });
+
+  it('points 6 and 7: the same press with a new key is a second copy, and undo takes back that one alone', async () => {
+    const id = await program(2, [
+      [0, 0, 'Push'],
+      [0, 2, 'Empty', 0],
+    ]);
+    await prisma.workoutPlanExercise.updateMany({
+      where: { workout_plan: { program_id: id }, order: 1 },
+      data: { exercise_external_id: 'no-longer-in-the-list' },
+    });
+    const first = await copy(id, [1]);
+    const once = await grid(id);
+    expect(once.map((d) => d.exercises.length)).toEqual([3, 0, 3, 0]);
+    expect(once[2].exercises[0].exercise_external_id).toBe('no-longer-in-the-list');
+    const second = await copy(id, [1]);
+    expect(second.copy).toMatchObject({ copied: 2, replaced: 2 });
+    expect(await undo(id, first.copy.version)).toEqual(GONE);
+    expect((await undo(id, second.copy.version)).status).toBe(201);
+    expect(await grid(id)).toEqual(once);
+    for (const v of [0, 1, 2]) expect(await undo(id, first.copy.version + v)).toEqual(GONE);
+    expect(await grid(id)).toEqual(once);
   });
 
   it('point 1: the same key again gives the first answer and writes nothing', async () => {
