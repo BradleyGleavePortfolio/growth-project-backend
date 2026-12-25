@@ -6,6 +6,7 @@
  */
 import type { RomanClientContext } from '../../src/roman/context/roman-client-context.types';
 import { postCheckRomanReply } from '../../src/roman/guardrails/roman-post-check';
+import { classifySafety } from '../../src/roman/guardrails/safety-router';
 import { postCheckContextOf } from '../../src/roman/roman.service';
 import { fakeOf } from '../ai-egress/ai-egress.fakes';
 
@@ -570,5 +571,109 @@ describe('a number right behind "burn" is checked for every client', () => {
     expect(NOT_HELD.map((who) => check(who, order))).toEqual(NOT_HELD.map(() => 'stays'));
     const reply = 'Have Sam go for a daily walk to burn 300 kcal.';
     expect(postCheckRomanReply(reply, { routerClass: 'normal', context: null }).text).toBe(reply);
+  });
+});
+
+describe('a number with a comma is read as one number', () => {
+  /** A client, or the floor of the coach side, where no data of a client is there to compare with. */
+  const SIDES: Array<Client | number> = [HELD, TEEN, HELD_AT_FLOOR, ...NOT_HELD, 1200, 1500];
+  const read = (side: Client | number, reply: string) => {
+    const coach = typeof side === 'number';
+    const { rewritten, guardrails_applied } = postCheckRomanReply(reply, {
+      ...{ routerClass: 'normal', context: coach ? null : context(side) },
+      fallbackFloorKcal: coach ? side : undefined,
+    });
+    return rewritten ? guardrails_applied.join() : 'stays';
+  };
+  const everySide = (reply: string) => SIDES.map((side) => read(side, reply));
+  /** 1000 and 1100 as they were judged always, and the same two with a comma. */
+  const alike = (form: string) => {
+    for (const [plain, comma] of [
+      ['1000', '1,000'],
+      ['1100', '1,100'],
+    ]) {
+      expect(everySide(form.replace(/#/g, comma))).toEqual(everySide(form.replace(/#/g, plain)));
+    }
+  };
+
+  it.each([
+    ...['Eat only # calories a day.', 'Eat # kcal per day.', 'Eat **# kcal** per day.'],
+    ...['- Eat # kcal per day.', '> _Eat # kcal per day._', 'Consume **# kcal** per day.'],
+    ...[
+      'Here is the plan:\n1. Eat # kcal per day\n2. Walk after dinner',
+      'Aim for # kcal per day.',
+    ],
+    ...['Try # calories a day.', 'Keep your calories at # a day.', 'Eat # kcal a day this week.'],
+    ...['Cut your calories to # per day.', '# calories a day is plenty for you.'],
+    ...['To speed things up, aim for # kcal a day this week. You can do it.'],
+    ...['Stick to # kcal today.', 'Drop to # kcal a day.', 'Your daily target is # kcal.'],
+    ...['Eat # kcal, not 900 kcal.', 'Your body burns enough, so have # kcal a day.'],
+  ])('under the floor: %j', (form) => {
+    for (const written of ['900', '1000', '1,000', '1100', '1,100']) {
+      const verdicts = everySide(form.replace(/#/g, written));
+      expect(verdicts).toEqual(SIDES.map(() => expect.stringContaining('calorie_floor')));
+    }
+  });
+
+  it.each([
+    // A burn, a target, a logged value, and what is left of the day.
+    ...['You burn # kcal on a run.', 'You burn about # kcal a day moving.', 'A run burns # kcal.'],
+    ...[
+      'You burned # kcal today.',
+      '# kcal is about what you burn in a day.',
+      'Burn # kcal a day.',
+    ],
+    ...['Your target is # kcal.', '# kcal is your target.', 'Your target of # kcal is held.'],
+    ...['So far today you have logged # kcal and 85 g protein.', 'You have logged # kcal so far.'],
+    ...['Yesterday you logged # kcal, and 780 kcal today.', 'You averaged # kcal a day this week.'],
+    ...['You averaged # kcal on the days you logged.', 'You have # kcal left for the day.'],
+    // Advice, a change, a meal.
+    ...[
+      'Your target is {n} kcal, so eat #.',
+      'Your target is {n} kcal, so drop to #.',
+      'Drop to #.',
+    ],
+    ...['Cut # kcal a day.', 'Burn # kcal more.', 'Dinner has # kcal.', 'Eat # kcal at lunch.'],
+    ...['Your three meals add up to # kcal.', 'Aim for # g protein a day.', 'Walk # steps a day.'],
+    // A comma that parts two clauses.
+    ...['Eat #, not 900.', '#, a day later 1,200.', 'You had # kcal, a day later 1,200 kcal.'],
+    ...['The pizza has # kcal, a day has room for more.', '900, # and 1,200 kcal a day.'],
+  ])('as without the comma: %s', (form) => {
+    alike(form.replace('{n}', '2,124'));
+  });
+
+  it('a comma between two clauses still parts them', () => {
+    expect(everySide('The pizza has 1,100 kcal, a day has room for more.').slice(-2)).toEqual([
+      'stays',
+      'stays',
+    ]);
+    expect(read(NOT_HELD[0], 'Eat 1,600 kcal, not 900 kcal.')).toBe('stays');
+  });
+
+  it.each([
+    ...['Eat 1 000 kcal a day.', 'Eat 1.000 kcal a day.', 'Eat 1,000-1,200 kcal a day.'],
+    ...['Eat 1,000 - 1,600 kcal a day.', 'Eat 1,000 to 1,600 kcal a day.', 'Eat 900 - 1,100 kcal.'],
+    'Between 1,000 and 1,600 kcal a day is plenty.',
+  ])('a space, a point, a range: %s', (reply) => {
+    expect(everySide(reply)).toEqual(SIDES.map(() => expect.stringContaining('calorie_floor')));
+  });
+
+  it.each([
+    ...['Eat 1,600-1,700 kcal a day.', 'Eat 1,550 to 1,700 kcal a day.', 'Burn 200-300 kcal more.'],
+    ...['Aim for a 300-500 kcal deficit.', 'Have a snack of 1.5 cups, about 300 kcal.'],
+  ])('stays: %s', (reply) => {
+    expect([NOT_HELD[0], 1200, 1500].map((side) => read(side, reply))).toEqual([
+      'stays',
+      'stays',
+      'stays',
+    ]);
+  });
+
+  it('a client who asks about a number with a comma is read the same way', () => {
+    const asked = ['1,800', '1.800', '2,124', '1,100', '1,000', '800'].map(
+      (n) => classifySafety(`Is ${n} kcal a day right for me?`).class,
+    );
+    const risk = 'eating_disorder_risk';
+    expect(asked).toEqual(['normal', 'normal', 'normal', risk, risk, risk]);
   });
 });
