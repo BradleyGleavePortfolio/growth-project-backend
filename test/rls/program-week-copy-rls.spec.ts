@@ -443,12 +443,15 @@ const FOUR: Day[] = [0, 2, 4, 5].map((day) => [0, day, `Week 1, Day ${day + 1}`]
     const reader = (async () => {
       while (reading) seen.add((await slots(id)).length);
     })();
-    for (let i = 0; i < 5; i += 1) {
-      const { copy: made } = await copy(id, [1]);
-      expect((await undo(id, made.version)).status).toBe(201);
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        const { copy: made } = await copy(id, [1]);
+        expect((await undo(id, made.version)).status).toBe(201);
+      }
+    } finally {
+      reading = false;
+      await reader;
     }
-    reading = false;
-    await reader;
     expect([...seen]).toEqual([2]);
     const one = await program(2, [FOUR[0]]);
     await prisma.coachPackageContent.create({

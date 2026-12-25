@@ -34,11 +34,9 @@ import { RequiredIdempotencyKey } from './workout-builder.controller';
 import { isMwbTemplatesEnabled } from './mwb-templates.feature';
 import {
   BulkAssignProgramDto,
-  CopyProgramWeekDto,
   CreateProgramDto,
   DuplicateProgramDto,
   SetProgramDayDto,
-  UndoWeekCopyDto,
   UpdateProgramDto,
 } from './program-library.dto';
 import { ProgramLibraryService } from './program-library.service';
@@ -170,35 +168,6 @@ export class ProgramLibraryController {
     @Param('day', new ParseIntPipe()) day: number,
   ) {
     return this.programs.clearDay(req.user.id, programId, week, day);
-  }
-
-  @Post(':programId/weeks/:week/copy')
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
-  @ApiOperation({ summary: 'Copy every workout of a week into other weeks, in one step.' })
-  @ApiResponse({ status: 400, description: 'copy_week_target | program_day_out_of_range' })
-  @ApiResponse({
-    status: 409,
-    description: 'copy_week_empty | copy_week_nothing | program_archived',
-  })
-  copyWeek(
-    @Req() req: AuthedRequest,
-    @Param('programId', new ParseUUIDPipe()) programId: string,
-    @Param('week', new ParseIntPipe()) week: number,
-    @Body() dto: CopyProgramWeekDto,
-    @RequiredIdempotencyKey() idempotencyKey: string,
-  ) {
-    return this.programs.copyWeek(req.user.id, programId, week, dto, idempotencyKey);
-  }
-
-  @Post(':programId/weeks/copy/undo')
-  @ApiOperation({ summary: 'Take back the last copy of a week while nothing was changed since.' })
-  @ApiResponse({ status: 409, description: 'copy_undo_gone | program_archived' })
-  undoWeekCopy(
-    @Req() req: AuthedRequest,
-    @Param('programId', new ParseUUIDPipe()) programId: string,
-    @Body() dto: UndoWeekCopyDto,
-  ) {
-    return this.programs.undoWeekCopy(req.user.id, programId, dto.version);
   }
 
   @Post(':programId/duplicate')
