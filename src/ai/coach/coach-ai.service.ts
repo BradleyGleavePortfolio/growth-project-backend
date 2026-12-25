@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma, type AIDraft } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
@@ -15,6 +16,7 @@ import { CoachAIStateService } from './coach-ai-state.service';
 import { clientDataSubject } from '../../ai-egress/ai-egress.types';
 import { COACH_AI_CAPABILITIES, COACH_AI_MODEL, coachAiCostCents } from './coach-ai.constants';
 import {
+  programAnswerTokens,
   WorkoutProgramPrompt,
   WorkoutProgramInput,
   WorkoutProgramPayload,
@@ -57,6 +59,13 @@ const INSIGHT_SHARING_SCOPES: readonly string[] = [
   ConsentScope.FITNESS_WORKOUTS,
   ConsentScope.FITNESS_HABITS_PROGRESS,
 ];
+
+/** The program did not fit into one answer. The phone shows the message of a 4xx word for word. */
+const PROGRAM_TOO_LONG = {
+  code: 'ai_program_too_long',
+  message:
+    'This program is too long to write in one go. Choose fewer weeks or fewer days a week, then generate again.',
+};
 
 /** One AI day made into a plan: 0-based week and day offsets, and its week's note to the client (AI-WEEK-NOTE-BE). */
 type DayPlan = { id: string; week_index: number; day_index: number; client_note?: string };
@@ -342,7 +351,8 @@ export class CoachAIService {
         // ownership check above, so the refusal is no cross-tenant oracle).
         dataSubject: clientDataSubject(input.clientId, 'coach', 'base', coachId),
         surface: 'coach_ai.workout_program',
-        maxTokens: 4096,
+        maxTokens: programAnswerTokens(input.weeks, input.daysPerWeek),
+        cutOffError: () => new UnprocessableEntityException(PROGRAM_TOO_LONG),
       },
     );
     // B-AIB3-126 — server-side pass: injury substitutions + hard bounds, before the draft is stored or shown.
