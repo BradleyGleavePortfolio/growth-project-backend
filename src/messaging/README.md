@@ -91,7 +91,9 @@ question.
 `count` is how many of the client's messages wait, `since` the oldest of them,
 `last_at` and `last_message_id` the newest. A client who does not wait has no
 key (`null` in the inbox). A client in a block with the reader either way is
-left out. Nothing reads the text: "thanks" waits until an answer or Done.
+left out. So is an archived client, here as in the Coach Brief; back from the
+archive with an open question, they wait again. Nothing reads the text:
+"thanks" waits until an answer or Done.
 
 `POST /coach/clients/:client_id/messages/done` with
 `{ "up_to_message_id": "<last_message_id the coach saw>" }` answers 201
