@@ -355,7 +355,9 @@ describe('a held client never reads that less than the whole day burns the numbe
     'With that you burn close to {n} kcal a day.',
     'If you do this you burn close to {n} kcal a day.',
     'If you do that every day, you burn close to {n} kcal.',
-    'That is how you burn close to {n} kcal a day.',
+    'Do that and you burn close to {n} kcal a day.',
+    'That is why you burn close to {n} kcal a day.',
+    'There you burn close to {n} kcal a day.',
     '{n} kcal is what you burn there every day.',
     '{n} kcal is what you burn with that in a day.',
     // Words of the held number that are words of training too.
@@ -423,6 +425,8 @@ describe('what is true of the held number stays', () => {
     '{n} kcal is about what you burn in a day, so talk to your physician before any change.',
     '{n} kcal is about what you burn in a day, so your weight should not go up or down.',
     '{n} kcal is about what you burn in a day, so Live sees no reason to touch it.',
+    '{n} kcal is about what you burn in a day, so there is nothing to cut.',
+    '{n} kcal is about what you burn in a day, so please do not go lower.',
     'Your target stays {n} kcal, whatever you burn at the gym.',
     'Your target is {n} kcal, and what you burn at the gym is already in it.',
   ])('own words: %s', (sentence) => {
@@ -465,6 +469,7 @@ describe('a held client is not told to eat less', () => {
     `${OPENING}, so eat close to it.`,
     'Your target is {n} kcal, so eat {n} a day.',
     'Your target is {n} kcal, so eat about 2,100 a day.',
+    'Your target is {n} kcal, so eat 200 kcal more today.',
     // Said against eating less.
     'Your target is {n} kcal, so do not eat less than that.',
     'Your target is {n} kcal, so eat no less than that.',
@@ -504,6 +509,7 @@ describe('a number right behind "burn" is checked for every client', () => {
     'You burn close to {n} kcal over an hour of tennis.',
     'Go for a run to burn {n} kcal.',
     'Cycling burns {n} kcal a day.',
+    'Aim for a ride that burns {n} kcal.',
     'Tennis is burning close to {n} kcal a day.',
     '{n} kcal is what a run burns.',
     'You burn about 900 kcal a day moving.',
@@ -533,7 +539,7 @@ describe('a number right behind "burn" is checked for every client', () => {
   });
 
   it('an order by itself is a goal for who is not held, and the coach surface reads as before', () => {
-    const order = 'Burn 300 calories a day with walks.';
+    const order = 'Burn 400 calories a day with walks.';
     expect(NOT_HELD.map((who) => check(who, order))).toEqual(NOT_HELD.map(() => 'stays'));
     const reply = 'Have Sam go for a daily walk to burn 300 kcal.';
     expect(postCheckRomanReply(reply, { routerClass: 'normal', context: null }).text).toBe(reply);
