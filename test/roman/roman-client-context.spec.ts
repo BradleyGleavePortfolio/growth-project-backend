@@ -689,6 +689,22 @@ describe('R3 renderer — delimiting, hash and the token cap', () => {
     );
     // the input is not mutated
     expect(big.logged_workouts).toHaveLength(5);
+
+    // ROMAN-DAY-BE: the same client with 60 exercises today and 60 on the next day, 24 of each listed.
+    const exercises = Array.from({ length: 24 }, (_, i) => ({
+      ...{ name: `${pad(57)} ${i}`, sets: 3, reps_or_duration_seconds: 10, unit: 'reps' as const },
+      cue: i < 8 ? pad(80) : null,
+    }));
+    const day = { ...big.plan!.next_session!, exercise_count: 60, exercises };
+    const full = renderClientContext({
+      ...big,
+      plan: { ...big.plan!, today_session: day, next_session: day },
+    });
+    expect(full.estimated_tokens).toBeLessThanOrEqual(ROMAN_CONTEXT_HARD_CAP_TOKENS);
+    expect(full.context.plan?.today_session?.exercises).toEqual(exercises);
+    expect(full.context.plan?.next_session).toEqual({ ...day, exercises: exercises.slice(0, 8) });
+    expect(full.context.data_quality.truncated[0]).toBe('plan.next_session.exercises.short');
+    expect(full.rendered).toContain('today_session has 60 exercises, only the first 24 are listed');
   });
 });
 
