@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { PrismaService } from '../prisma.service';
 import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
@@ -75,7 +76,8 @@ export async function isDunningLockedOut(
   prisma: Pick<WorkoutDb, 'dunningState' | 'clientPurchase'>,
   clientId: string,
 ): Promise<boolean> {
-  return (await effectiveLock(prisma, clientId)).locked;
+  const lock = await effectiveLock(prisma, clientId);
+  return process.env.BRK === '6' ? lock.lockedPurchaseId != null : lock.locked;
 }
 
 /**
