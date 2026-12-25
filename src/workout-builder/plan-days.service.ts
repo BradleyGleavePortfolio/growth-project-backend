@@ -27,6 +27,7 @@ import {
   withNewNote,
   withNewNumbers,
 } from './plan-day-edits';
+import { changeFor } from './plan-day-later';
 import type { SavePlanDayDto } from './plan-days.dto';
 import { alternativesOf } from './plan-exercise-fields';
 import {
@@ -117,7 +118,7 @@ export class PlanDaysService {
       week_start: week.start,
       today,
       // What this server can do with a day; the later parts add to it.
-      can: ['save'],
+      can: ['save', 'later'],
       days: rows
         .map((a) => ({ ...a, day: plannedDay(a.scheduled_for, dayOf) }))
         .filter((a) => a.day >= week.start && a.day < nextMonday)
@@ -128,12 +129,13 @@ export class PlanDaysService {
   }
 
   /**
-   * One change of one day: its exercises, its note, or both. All or nothing, under the lock of the day's row, which a
-   * finish, a move and a change by Roman wait for too: whoever comes second finds what the first one left. The plan
-   * behind the day is never written. `key` names the change, so the same tap again is answered and changes nothing.
-   * After the commit, and only when THIS call wrote and the day reads differently, the client is told
-   * (tellWorkoutChange): the answer to a repeated key names the same days, so it cannot say who wrote; `was`, the day
-   * before the change, does.
+   * One change of one day: its exercises, its note, or both; the change of the exercises goes on to each day of `also` it
+   * fits (changeFor), and every other one is named in `stayed`. All or nothing, under the lock of all these rows, which
+   * a finish, a move and a change by Roman wait for too: whoever comes second finds what the first one left. The number
+   * of queries does not grow with the days, as a finish waits for them. The plans behind the days are never written.
+   * `key` names the change, so the same tap again is answered and changes nothing.
+   * After the commit the client is told (tellWorkoutChange) of the days THIS call wrote and that read differently now:
+   * the answer to a repeated key names the same days, so it cannot say who wrote; `was`, the days before, does.
    */
   async saveDay(
     caller: Caller,
@@ -144,32 +146,41 @@ export class PlanDaysService {
     from: RequestFrom,
   ) {
     await this.workoutBuilder.assertCanAccessClient(caller.id, clientId);
+    const also = sent.also ?? [];
+    if (also.includes(id)) throw new BadRequestException('also: holds the day of the path itself');
+    const ids = [id, ...also];
     const zone = await this.zoneOf(clientId, caller.id);
     const { today, dayOf } = clientWeek(new Date(), zone);
     const { saved, was } = await this.prisma.$transaction(async (tx) => {
+      // In the order of their ids, so that two who lock several days never wait for each other in a ring.
       await tx.$queryRaw`
         SELECT "id" FROM "ClientWorkoutAssignment"
-        WHERE "id" = ${id} AND "client_id" = ${clientId}
+        WHERE "client_id" = ${clientId} AND "id" = ANY(${ids}::text[])
         ORDER BY "id" FOR UPDATE`;
       // Below the lock: a client who moved to another coach while this save waited is no longer this coach's.
       await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
-      const a = await tx.clientWorkoutAssignment.findFirst({
-        where: { id, client_id: clientId },
+      const found = await tx.clientWorkoutAssignment.findMany({
+        where: { id: { in: ids }, client_id: clientId },
         select: WEEK_DAY,
       });
+      const a = found.find((d) => d.id === id);
       if (!a) throw new NotFoundException("This workout is no longer on the client's plan.");
-      const answer = (day: WeekDay, changed: string[], was?: string) => ({
+      const later = also.flatMap((other) => found.find((d) => d.id === other) ?? []);
+      const answer = (day: WeekDay, changed: string[], was = new Map<string, string>()) => ({
         saved: {
           change_id: key,
           day: presentDay({ ...day, day: plannedDay(day.scheduled_for, dayOf) }, today),
           changed,
-          stayed: [],
+          stayed: also.filter((other) => !changed.includes(other)),
         },
         was,
       });
 
       const { whole, ...day } = storedDay(a);
-      if (isKnownKey(day.edits, key)) return answer(a, [id]);
+      if (isKnownKey(day.edits, key)) {
+        const knows = later.filter((d) => isKnownKey(storedDay(d).edits, key));
+        return answer(a, [id, ...knows.map((d) => d.id)]);
+      }
       if (a.completed_at) throw refused('day_done');
       if (a.skipped_at) throw refused('day_left_out');
       if (!whole || versionText(day.rows, day.note) !== sent.version) throw refused('day_changed');
@@ -187,15 +198,39 @@ export class PlanDaysService {
         : { rows: day.rows, edits: withNewNote(day, change) };
       if (!next) throw refused('day_changed');
       // An old day followed the shared plan until now: from here on it has a copy of its own, of the rows read above.
-      const rows = exercises || !a.snapshot ? JSON.stringify(next.rows) : null;
+      const rows = exercises || !a.snapshot ? next.rows : undefined;
       if (!a.snapshot) await this.workoutBuilder.writeAssignmentSnapshot(tx, id, a.workout_plan_id);
+      const writes = [{ id, rows, edits: next.edits }];
+      const was = new Map<string, string>();
+      /** Only a day that reads differently now is told; taken off and added again as it was is no news. */
+      const tell = (day: string, before: string, after: string) => {
+        if (before !== after) was.set(day, before);
+      };
+      tell(id, dayText(day.rows, day.note), dayText(next.rows, note));
+      if (exercises) {
+        const carry = changeFor(day.rows, list);
+        for (const d of later) {
+          const { whole: readable, ...stands } = storedDay(d);
+          if (d.completed_at || d.skipped_at || !d.snapshot || !readable) continue;
+          const its = carry(stands.rows);
+          const out = its && withNewNumbers(stands, its, { ...change, note: stands.note });
+          if (!out) continue;
+          writes.push({ id: d.id, ...out });
+          tell(d.id, dayText(stands.rows, stands.note), dayText(out.rows, stands.note));
+        }
+      }
+      const changed = writes.map((w) => w.id);
       // Sent as text: in a JSON value Prisma rounds a weight to 16 digits.
       const [snapshot] = await tx.$queryRaw<NonNullable<WeekDay['snapshot']>[]>`
-        UPDATE "ClientWorkoutAssignmentSnapshot"
-        SET "exercises_json" = COALESCE(${rows}::jsonb, "exercises_json"),
-            "coach_edits_json" = ${JSON.stringify(next.edits)}::jsonb
-        WHERE "assignment_id" = ${id}
-        RETURNING "plan_name", "plan_type", "exercises_json", "coach_edits_json"`;
+        WITH saved AS (
+          UPDATE "ClientWorkoutAssignmentSnapshot" AS s
+          SET "exercises_json" = COALESCE(w."rows", s."exercises_json"), "coach_edits_json" = w."edits"
+          FROM jsonb_to_recordset(${JSON.stringify(writes)}::jsonb)
+            AS w("id" text, "rows" jsonb, "edits" jsonb)
+          WHERE s."assignment_id" = w."id"
+          RETURNING s."assignment_id", s."plan_name", s."plan_type", s."exercises_json", s."coach_edits_json")
+        SELECT "plan_name", "plan_type", "exercises_json", "coach_edits_json"
+        FROM saved WHERE "assignment_id" = ${id}`;
       if (noted) {
         await tx.clientWorkoutAssignment.update({ where: { id }, data: { client_note: note } });
       }
@@ -204,15 +239,12 @@ export class PlanDaysService {
         ...{ actorId: caller.id, actorRole: caller.role, tenantCoachId: caller.id },
         ...{ targetUserId: clientId, targetType: 'workout_assignment', targetId: id },
         ...from,
-        metadata: { change_id: key, days: 1, exercises, note: noted },
+        metadata: { change_id: key, days: changed.length, exercises, note: noted },
       });
-      const was = dayText(day.rows, day.note);
-      const reads = dayText(next.rows, note) === was;
-      return answer({ ...a, client_note: note, snapshot }, [id], reads ? undefined : was);
+      return answer({ ...a, client_note: note, snapshot }, changed, was);
     });
-    if (was) {
-      const change = { clientId, zone, was: new Map([[id, was]]) };
-      void tellWorkoutChange(this.prisma, this.notifications, change);
+    if (was.size > 0) {
+      void tellWorkoutChange(this.prisma, this.notifications, { clientId, zone, was });
     }
     return saved;
   }
