@@ -68,9 +68,7 @@ export class CheckInsService {
   private parseDay(value: string): Date | undefined {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return undefined;
-    return new Date(
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-    );
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
 
   private async assertClientOfCoach(
@@ -204,11 +202,7 @@ export class CheckInsService {
   //   * streak_dropped     — fired when priorStreak ≥ 7 and newStreak = 0
   //
   // Failures here MUST NOT bubble — the upsert has already succeeded.
-  private emitPtmAfterUpsert(
-    clientId: string,
-    coachId: string | null,
-    recent: Date[],
-  ): void {
+  private emitPtmAfterUpsert(clientId: string, coachId: string | null, recent: Date[]): void {
     try {
       const streak = this.computeStreak(recent);
       this.ptm.emit(clientId, 'checkin_streak', streak);
@@ -216,9 +210,7 @@ export class CheckInsService {
       const today = this.midnightUtc(new Date());
       const latest = recent[0];
       if (latest) {
-        const gap = Math.floor(
-          (today.getTime() - this.midnightUtc(latest).getTime()) / ONE_DAY_MS,
-        );
+        const gap = Math.floor((today.getTime() - this.midnightUtc(latest).getTime()) / ONE_DAY_MS);
         if (gap >= PTM_MISS_MIN_DAYS) {
           this.ptm.emit(clientId, 'checkin_miss', gap);
 
@@ -292,9 +284,7 @@ export class CheckInsService {
   }
 
   private midnightUtc(d: Date): Date {
-    return new Date(
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-    );
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
 
   // Count consecutive calendar days starting from the most recent date and
@@ -381,9 +371,7 @@ export class CheckInsService {
     if (!from) {
       const d = new Date();
       d.setUTCDate(d.getUTCDate() - COACH_DEFAULT_WINDOW_DAYS);
-      from = new Date(
-        Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-      );
+      from = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
     }
 
     const rows = await this.prisma.checkIn.findMany({
@@ -400,7 +388,12 @@ export class CheckInsService {
     // C8-S: a check-in's weight follows the Weigh-ins switch, not this one.
     const weighIns =
       !this.consent ||
-      (await this.consent.coachCanAccess(coachId, clientId, ConsentScope.FITNESS_BODY_METRICS, callerRole));
+      (await this.consent.coachCanAccess(
+        coachId,
+        clientId,
+        ConsentScope.FITNESS_BODY_METRICS,
+        callerRole,
+      ));
     return rows.map((row) => weightIfShared(row, weighIns));
   }
 

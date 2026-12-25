@@ -186,9 +186,8 @@ export class ClientContextService {
       injuries: (profile?.injuries ?? []).map((inj) =>
         typeof inj === 'string' ? sanitizePromptInput(inj, 200) : inj,
       ),
-      food_preferences: profile?.food_preferences != null
-        ? sanitizeJsonValue(profile.food_preferences)
-        : null,
+      food_preferences:
+        profile?.food_preferences != null ? sanitizeJsonValue(profile.food_preferences) : null,
       preferred_training_time: profile?.preferred_training_time
         ? sanitizePromptInput(profile.preferred_training_time, 100)
         : null,
@@ -205,7 +204,11 @@ export class ClientContextService {
         ? Math.round((calories / macroTarget.calories_kcal) * 100)
         : null;
 
-    const foodLogTotals: ClientContextFoodLogTotals = this.average7d(foodEntries7d, sevenDaysAgo, today);
+    const foodLogTotals: ClientContextFoodLogTotals = this.average7d(
+      foodEntries7d,
+      sevenDaysAgo,
+      today,
+    );
 
     return {
       client_id: clientId,
@@ -223,7 +226,9 @@ export class ClientContextService {
         fiber_g: macroTarget?.fiber_g ?? null,
         meals_per_day: profile?.meals_per_day ?? null,
         water_ml: profile?.water_goal_oz ? Math.round(profile.water_goal_oz * 29.5735) : null,
-        effective_from: macroTarget?.effective_from ? macroTarget.effective_from.toISOString() : null,
+        effective_from: macroTarget?.effective_from
+          ? macroTarget.effective_from.toISOString()
+          : null,
       },
       today: {
         date: isoDate(today),
@@ -243,7 +248,9 @@ export class ClientContextService {
         date: isoDate(a.scheduled_for),
         completed_at: a.completed_at ? a.completed_at.toISOString() : null,
         post_rpe: a.post_rpe,
-        post_notes: a.post_notes ? sanitizePromptInput(clampStr(a.post_notes, 200) ?? '') || null : null,
+        post_notes: a.post_notes
+          ? sanitizePromptInput(clampStr(a.post_notes, 200) ?? '') || null
+          : null,
         plan_name: a.workout_plan?.name ?? 'Unknown plan',
         plan_type: a.workout_plan?.type ?? 'strength',
       })),
