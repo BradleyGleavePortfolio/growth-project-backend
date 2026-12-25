@@ -7,6 +7,7 @@ import { isCoachReviewedAtEnabled } from '../roman/coach-reviewed.feature';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
 import { weightIfShared } from '../consent/coach-sharing-gate';
 import type { CreateCheckInDto, ListCheckInsQueryDto } from './check-ins.dto';
+import { checkInForApp } from './soreness';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 365;
@@ -68,9 +69,7 @@ export class CheckInsService {
   private parseDay(value: string): Date | undefined {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return undefined;
-    return new Date(
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-    );
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
 
   private async assertClientOfCoach(
@@ -149,8 +148,8 @@ export class CheckInsService {
         sleep_hours: dto.sleep_hours ?? null,
         weight_kg: dto.weight_kg ?? null,
         notes: dto.notes ?? null,
-        // `soreness` is pre-existing and NOT NULL; default 0 keeps the
-        // legacy column populated without forcing callers to supply it.
+        // The column needs a number and the app does not ask: 0 means "not
+        // asked", never "none". Readers go through askedSoreness (soreness.ts).
         soreness: 0,
       },
       update: updateData,
@@ -162,7 +161,7 @@ export class CheckInsService {
     // M2 — bust AI context cache so next chat sees the new check-in.
     this.aiContext?.invalidateForUser(clientId);
 
-    return { ...row, streak: recent && this.streakOn(recent, day) };
+    return { ...checkInForApp(row), streak: recent && this.streakOn(recent, day) };
   }
 
   // The newest check-in dates (up to `upTo` when given), newest first. Null
@@ -204,11 +203,7 @@ export class CheckInsService {
   //   * streak_dropped     — fired when priorStreak ≥ 7 and newStreak = 0
   //
   // Failures here MUST NOT bubble — the upsert has already succeeded.
-  private emitPtmAfterUpsert(
-    clientId: string,
-    coachId: string | null,
-    recent: Date[],
-  ): void {
+  private emitPtmAfterUpsert(clientId: string, coachId: string | null, recent: Date[]): void {
     try {
       const streak = this.computeStreak(recent);
       this.ptm.emit(clientId, 'checkin_streak', streak);
@@ -216,9 +211,7 @@ export class CheckInsService {
       const today = this.midnightUtc(new Date());
       const latest = recent[0];
       if (latest) {
-        const gap = Math.floor(
-          (today.getTime() - this.midnightUtc(latest).getTime()) / ONE_DAY_MS,
-        );
+        const gap = Math.floor((today.getTime() - this.midnightUtc(latest).getTime()) / ONE_DAY_MS);
         if (gap >= PTM_MISS_MIN_DAYS) {
           this.ptm.emit(clientId, 'checkin_miss', gap);
 
@@ -292,9 +285,7 @@ export class CheckInsService {
   }
 
   private midnightUtc(d: Date): Date {
-    return new Date(
-      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-    );
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   }
 
   // Count consecutive calendar days starting from the most recent date and
@@ -324,7 +315,7 @@ export class CheckInsService {
     const from = query.from ? this.parseDay(query.from) : undefined;
     const to = query.to ? this.parseDay(query.to) : undefined;
 
-    const rows = await this.prisma.checkIn.findMany({
+    const stored = await this.prisma.checkIn.findMany({
       where: {
         user_id: clientId,
         ...(from || to
@@ -339,6 +330,7 @@ export class CheckInsService {
       orderBy: { date: 'desc' },
       take: limit,
     });
+    const rows = stored.map((row) => checkInForApp(row));
     // ROMAN-EXTRAS R3: a one-day read (from = to, how the app asks for today's
     // row) carries the streak on that day's row.
     const [dayRow] = rows;
@@ -354,7 +346,7 @@ export class CheckInsService {
       where: { id, user_id: clientId },
     });
     if (!row) throw new NotFoundException('Check-in not found');
-    return row;
+    return checkInForApp(row);
   }
 
   // ---- coach reads ----
@@ -381,9 +373,7 @@ export class CheckInsService {
     if (!from) {
       const d = new Date();
       d.setUTCDate(d.getUTCDate() - COACH_DEFAULT_WINDOW_DAYS);
-      from = new Date(
-        Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
-      );
+      from = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
     }
 
     const rows = await this.prisma.checkIn.findMany({
@@ -400,8 +390,13 @@ export class CheckInsService {
     // C8-S: a check-in's weight follows the Weigh-ins switch, not this one.
     const weighIns =
       !this.consent ||
-      (await this.consent.coachCanAccess(coachId, clientId, ConsentScope.FITNESS_BODY_METRICS, callerRole));
-    return rows.map((row) => weightIfShared(row, weighIns));
+      (await this.consent.coachCanAccess(
+        coachId,
+        clientId,
+        ConsentScope.FITNESS_BODY_METRICS,
+        callerRole,
+      ));
+    return rows.map((row) => checkInForApp(weightIfShared(row, weighIns)));
   }
 
   // ---- coach review (ED.6) ----

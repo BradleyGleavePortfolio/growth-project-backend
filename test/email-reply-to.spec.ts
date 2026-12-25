@@ -37,7 +37,7 @@ function buildSvc(prisma: ReturnType<typeof mockPrisma>) {
 }
 
 const TO_COACH = 'Reply to this email and it goes to your coach.';
-const TO_SUPPORT = 'Reply to this email and it goes to The Growth Project support team.';
+const TO_SUPPORT = 'Reply to this email and it goes to the TGP Fitness support team.';
 
 describe('MONEY-MAIL-128 payment email Reply-To', () => {
   let fetchSpy: jest.SpyInstance;

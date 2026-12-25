@@ -112,6 +112,7 @@ function pgDouble(initial: Row | null, opts: DoubleOptions) {
       },
       // Read for the maintenance hold (decision 6); no consultation here.
       clientOnboardingIntake: { findUnique: async () => null },
+      macroTarget: { findFirst: async () => null },
       userProfile: {
         findUnique: async ({ where }: { where: { user_id: string } }) => {
           log.push('read');
@@ -312,6 +313,7 @@ describe('B606-3: concurrent partial PUT /profile never stores targets inconsist
         return fn({
           $queryRaw: async () => [],
           clientOnboardingIntake: { findUnique: async () => null },
+          macroTarget: { findFirst: async () => null },
           userProfile: {
             findUnique: async () => null,
             create: async () => {
