@@ -155,6 +155,7 @@ describe('ProfileService.updateProfile + computeAndSaveMacros', () => {
       // B606-3 row lock (SELECT ... FOR UPDATE); no contention in this suite.
       $queryRaw: jest.fn(async () => []),
       clientOnboardingIntake: { findUnique: jest.fn(async () => null) },
+      macroTarget: { findFirst: jest.fn(async () => null) },
       userProfile: {
         findUnique: jest.fn(async () => row),
         update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
