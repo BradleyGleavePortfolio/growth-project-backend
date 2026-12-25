@@ -343,6 +343,7 @@ const DB_URL = liveTestDatabaseUrl();
       .mockImplementation(() => cast<never>(Promise.reject(new Error('database away'))));
     const { status } = await act(client, 'DELETE', id).finally(() => ledgerAway.mockRestore());
     expect([status, (await page(coach))[0].body]).toEqual([200, null]);
+    expect(said).toContainEqual(expect.stringContaining('left open for the erasure job'));
     // The work was saved with the delete: the 10-minute job does it.
     const work = (await ledger(both(photos))).map((row) => [row.target, row.completed_at]);
     expect(work).toEqual(both(photos).map((key) => [key, null]));
