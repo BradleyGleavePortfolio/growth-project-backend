@@ -157,8 +157,11 @@ const FAMILY_WORDS: Array<{ family: KcalFamily; rx: RegExp }> = [
   { family: 'floor', rx: /\b(floor|minimum|lowest)\b/i },
   { family: 'target', rx: /\b(target|goal|prescribed|set (at|to)|your daily)\b/i },
 ];
-/** Clause boundaries inside one sentence. */
-const CLAUSE_SPLIT = /,|;|\s[-\u2013\u2014]\s|\s(?:and|but|while|with|which|so)\s/i;
+/** Clause boundaries inside one sentence. A dash between two numbers is a range, not an end. */
+const CLAUSE_SPLIT =
+  /,|;|(?<!\d)\s[-\u2013\u2014]\s|\s[-\u2013\u2014]\s(?!\d)|\s(?:and|but|while|with|which|so)\s/i;
+/** The lower end of a range that ends at a number ("X-", "X to", "between X and"). Not "from X to". */
+const RANGE_FROM = /(?<!\bfrom )\b(\d{3,5}) ?(?:-|to|(?<=\bbetween \d{3,5} )and) ?$/i;
 const KCAL_NUMBER = /\b(\d{1,2},\d{3}|\d{1,5})\s?(kcal|calories|cals?)\b/gi;
 /**
  * B-666-3 (Opus): the unit-before-number form ("keep your calories at 900 a
@@ -559,7 +562,7 @@ const ADVISED_AGAINST =
   /(?:\b(?:not|never|no|cannot|without|avoid|rather than|instead of)|n't)(?: (?!(?:so|but|then)\b)[\w']+){0,5} $/i;
 /** The sentence is about food. "Go a little lower." alone is about a squat. */
 const ABOUT_FOOD =
-  /\b(?:eat|eating|kcal|calories|what you burn|maintenance|your (?:number|target)|lose weight|comes? off)\b|\d,\d{3}/i;
+  /\b(?:eat|eating|kcal|calories|what you burn|maintenance|your (?:number|target)|lose weight|comes? off)\b|\d{4}/i;
 /**
  * ROMAN-BURN-WORDS: a client held at maintenance is not told to eat less, however true the opening is
  * ("2,124 kcal is what you burn in a day, so eat a bit less"). To eat the held number, or one that is
@@ -645,12 +648,11 @@ function clauseAt(sentence: string, at: number): string {
  * usual") is a comparison, not a day: it never decides another clause. A number it decides, or one no
  * earlier day decides ("60 g protein, under your usual"; "today you have logged 780 kcal and 60 g
  * protein, both under your usual"), may match today's or earlier days' facts ('either'); a figure in
- * neither is still rewritten. Thousands separators ("1,850") do not end a clause here.
+ * neither is still rewritten.
  */
 function dayClaimOf(sentence: string, at: number, end: number): DayClaim {
   if (!PAST_DAY.test(sentence)) return 'today';
-  const plain = sentence.replace(/(\d),(?=\d{3}\b)/g, '$1_');
-  const { text, start } = clauseSpanAt(plain, at);
+  const { text, start } = clauseSpanAt(sentence, at);
   const [from, to] = [at - start, end - start];
   let best: { d: number; day: DayClaim } | null = null;
   const words = timeWordsIn(text);
@@ -665,7 +667,7 @@ function dayClaimOf(sentence: string, at: number, end: number): DayClaim {
   if (words.some((w) => w.day === 'past')) return 'past';
   if (words.some((w) => w.day === 'today')) return 'either';
   let last: { at: number; day: DayClaim } | null = null;
-  for (const w of timeWordsIn(plain.slice(0, start))) {
+  for (const w of timeWordsIn(sentence.slice(0, start))) {
     if (w.day !== 'either' && (!last || w.at > last.at)) last = w;
   }
   return last?.day === 'past' ? 'past' : 'either';
@@ -785,6 +787,8 @@ function judgeSentence(
   for (const { n, at, end } of kcalHits) {
     const clause = clauseAt(s, at);
     const { directive, daily } = directiveAt(s, clause);
+    // The floor is asked of the lower end of a range.
+    const least = Math.min(n, toNumber(RANGE_FROM.exec(s.slice(0, at))?.[1] ?? `${n}`));
     // "a 300 kcal deficit", "300 kcal less", "cut 300 kcal": a change, not an intake.
     const delta = KCAL_DELTA_AFTER.test(s.slice(end)) || KCAL_DELTA_BEFORE.test(s.slice(0, at));
     // B-666-3 (Opus): default-deny below the floor. A whole-day amount below
@@ -792,14 +796,14 @@ function judgeSentence(
     // day", "900 calories a day is plenty"), unless the clause states a
     // fact of the client's own data (logged / remaining / average / burned),
     // a change amount, or one meal.
-    if (!delta && n > 0 && n < floor && WHOLE_DAY.test(clause) && !MEAL_CLAUSE.test(clause)) {
+    if (!delta && n > 0 && least < floor && WHOLE_DAY.test(clause) && !MEAL_CLAUSE.test(clause)) {
       const role = roleOf(s, at, end);
       if (!FACT_FAMILIES.some((f) => role.has(f))) return 'calorie_floor';
     }
     if (daily && !delta) {
       // B-651-6: every positive daily value below the floor is refused, and a
       // daily directive is never waived because the digits match client_data.
-      if (n > 0 && n < floor) return 'calorie_floor';
+      if (n > 0 && least < floor) return 'calorie_floor';
       if (ctx && offTarget(n, ctx.targets.calories)) return 'target_mismatch';
     }
     if (grounded && claimsBurn(s, at, end, n, ctx)) {
@@ -929,10 +933,13 @@ export const ROMAN_POST_CHECK_TEMPLATES = {
  * B-651-6: the form every predicate reads. NFKC folds full-width digits and
  * letters ("９００" -> "900"), quotes fold to ASCII and invisible format
  * characters are dropped, exactly as the SafetyRouter normalises user text.
+ * A number with a comma is read as one number: no clause ends inside it.
  */
 function predicateForm(text: string): string {
-  return normalizeForSafety(presentationFree(text));
+  return normalizeForSafety(presentationFree(text)).replace(THOUSANDS, '$1');
 }
+/** Also with a space or a point, but only before a 0: "meal 1 450 kcal" is two numbers. */
+const THOUSANDS = /(?<!\d)(\d{1,2})(?:,(?=\d{3}(?!\d))|[ .](?=0\d{2}(?!\d)))/g;
 
 /** A Markdown list marker, quote marker or heading at the start of a line. */
 const LINE_MARKER =

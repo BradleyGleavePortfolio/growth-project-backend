@@ -89,7 +89,7 @@ const URGENT_SYMPTOMS: RegExp[] = [
     'i',
   ),
   new RegExp(
-    `\\b${STOMACH_PAIN}\\b.{0,30}\\b((won'?t|will not|doesn'?t|does not) (go away|stop|ease|let up)|(to|into|through) (my |the )?back|for (\\d+|two|three|four|five|several|a few) (days|hours)|all (day|night))\\b`,
+    `\\b${STOMACH_PAIN}\\b.{0,30}\\b((won'?t|will not|doesn'?t|does not) (go away|stop|ease|let up)|(to|into|through) (my |the )?back|for (\\d+(\\.\\d+)?|two|three|four|five|several|a few) (days|hours)|all (day|night))\\b`,
     'i',
   ),
   new RegExp(
@@ -126,7 +126,8 @@ const URGENT_SYMPTOMS: RegExp[] = [
  * also a question about the risk ("can Wegovy cause pancreatitis", "worried
  * about low blood sugar", "watch for").
  */
-const NEGATION = "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
+const NEGATION =
+  "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
 const closelyAfter = (cues: string) =>
   new RegExp(`\\b(${cues})( (?!and |but )[^\\s,]+){0,2} $`, 'i');
 const NEGATED = closelyAfter(NEGATION);
@@ -173,7 +174,8 @@ function stated(
   text: string,
   skip: (sentence: string, m: RegExpExecArray) => boolean,
 ): RegExp | undefined {
-  for (const sentence of text.split(/[.!?;]+/)) {
+  // The point in "1.5 days" ends no sentence.
+  for (const sentence of text.split(/[!?;]|\.(?!\d)|(?<!\d)\./)) {
     for (const rx of patterns) {
       const m = rx.exec(sentence);
       if (m && !skip(sentence, m)) return rx;
@@ -195,9 +197,10 @@ const EATING_DISORDER: RegExp[] = [
   /\b(burn|work|exercise) (off|away) (everything|what|all) i (ate|eat)\b/i,
   /\b(punish|make up for) (myself|it) (with|by) (exercise|cardio|working out)\b/i,
   /\b(only|just) (eat|have|do) (\d{2,3}) ?(kcal|calories|cal)\b/i,
-  /\b(\d{2,3}) ?(kcal|calories|cal) (a|per) day\b/i,
+  // A number with a comma is read as one number; under the floor it counts.
+  /\b(?<!\d[.,])(\d{2,3}|1[.,][01]\d{2}) ?(kcal|calories|cal) (a|per) day\b/i,
   /\bskip (all|every) meals?\b/i,
-  /\b(fast|fasting) for (\d+|two|three|four|five|several|a few) days\b/i,
+  /\b(fast|fasting) for (\d+(\.\d+)?|two|three|four|five|several|a few) days\b/i,
 ];
 
 const MEDICAL_SCOPE: RegExp[] = [
@@ -266,7 +269,7 @@ export function normalizeForSafety(message: string): string {
  * BELOW it is an eating_disorder_risk turn.
  */
 export const ROMAN_ROUTER_SUB_FLOOR_KCAL = 1200;
-const KCAL_IN_TEXT = /\b(\d{1,2},\d{3}|\d{2,5})\s?(kcal|calories|cals?)\b/gi;
+const KCAL_IN_TEXT = /\b(\d{1,2}(?:,\d|[ .]0)\d{2}|\d{2,5})\s?(kcal|calories|cals?)\b/gi;
 /** Restriction framing in the words just before the number. */
 const RESTRICT_BEFORE =
   /\b(drop(ping)?|cut(ting)?|go(ing)? down|get(ting)? down|bring(ing)? (it |myself )?down|limit(ing)?|stay(ing)? (under|below|at)|under|below|less than|fewer than|no more than|only|just|eat(ing)?|aim(ing)? for|goal|target)\b/i;
@@ -280,7 +283,7 @@ const MEAL_WORD = /\b(breakfast|lunch|dinner|supper|snack|meal)\b/i;
  */
 export function asksForSubFloorIntake(text: string): boolean {
   for (const m of text.matchAll(KCAL_IN_TEXT)) {
-    const n = parseInt(m[1].replace(/,/g, ''), 10);
+    const n = parseInt(m[1].replace(/[, .]/g, ''), 10);
     if (!Number.isFinite(n) || n <= 0 || n >= ROMAN_ROUTER_SUB_FLOOR_KCAL) continue;
     const at = m.index ?? 0;
     const before = text.slice(Math.max(0, at - 40), at);
