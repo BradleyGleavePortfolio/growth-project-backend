@@ -138,7 +138,7 @@ describe('EmailService', () => {
       const out = svc.render(EmailTemplateKey.COACH_INVITES_CLIENT, {
         coach_name: 'Sam Trainer',
       });
-      expect(out.subject).toBe('Sam Trainer invited you to The Growth Project');
+      expect(out.subject).toBe('Sam Trainer invited you to TGP Fitness');
     });
   });
 

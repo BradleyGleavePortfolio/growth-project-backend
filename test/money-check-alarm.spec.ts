@@ -1525,7 +1525,8 @@ describe('MONEY-EMAIL-BE: the daily result is emailed to OWNER_ALERT_EMAIL, and 
     const sent = calls[0].body;
     expect(Object.keys(sent).sort()).toEqual(['from', 'html', 'subject', 'to']);
     expect(sent.subject).toBe(title);
-    expect(sent.from).toBe(SENDER);
+    // EMAIL-NAME-BE: the address of the setting under the app's name.
+    expect(sent.from).toBe('TGP Fitness <money-sender@example.com>');
     const html = String(sent.html);
     expect(html).toContain(`>${esc(title)}</h1>`);
     expect(html).toContain(esc(body));
