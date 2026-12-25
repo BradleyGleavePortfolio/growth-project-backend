@@ -357,6 +357,16 @@ const FOUR: Day[] = [0, 2, 4, 5].map((day) => [0, day, `Week 1, Day ${day + 1}`]
     },
   );
 
+  it('point 8: a save on the way while "replace" takes that day out: undo brings the day back with the save in it', async () => {
+    const id = await program(2, [...FOUR, [1, 0, 'Own push']]);
+    const plan = await at(id, 1, 0);
+    const [saved, pressed] = await inOrder(plan, await opened(plan), () => copy(id, [1]));
+    expect([saved, pressed.status]).toEqual([200, 201]);
+    expect((await undo(id, pressed.copy.version)).status).toBe(201);
+    expect(await grid(id)).toHaveLength(5);
+    expect((await daysOf(id))[4]).toMatchObject({ id: plan, name: 'Saved by Kim' });
+  });
+
   it('point 8: a draft of Ask AI that waits for a replaced day is refused when it is approved', async () => {
     const id = await program(2, [...FOUR, [1, 0, 'Own push']]);
     const target_plan_id = await at(id, 1, 0);
@@ -411,6 +421,7 @@ const FOUR: Day[] = [0, 2, 4, 5].map((day) => [0, day, `Week 1, Day ${day + 1}`]
     const id = await program(2, FOUR);
     const key = randomUUID();
     const first = await copy(id, [1], 'replace', key);
+    expect(first.status).toBe(201);
     const after = [await grid(id), await history(id)];
     expect(await copy(id, [1], 'replace', key)).toEqual(first);
     expect([await grid(id), await history(id)]).toEqual(after);
@@ -443,12 +454,15 @@ const FOUR: Day[] = [0, 2, 4, 5].map((day) => [0, day, `Week 1, Day ${day + 1}`]
     const reader = (async () => {
       while (reading) seen.add((await slots(id)).length);
     })();
-    for (let i = 0; i < 5; i += 1) {
-      const { copy: made } = await copy(id, [1]);
-      expect((await undo(id, made.version)).status).toBe(201);
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        const { copy: made } = await copy(id, [1]);
+        expect((await undo(id, made.version)).status).toBe(201);
+      }
+    } finally {
+      reading = false;
+      await reader;
     }
-    reading = false;
-    await reader;
     expect([...seen]).toEqual([2]);
     const one = await program(2, [FOUR[0]]);
     await prisma.coachPackageContent.create({
