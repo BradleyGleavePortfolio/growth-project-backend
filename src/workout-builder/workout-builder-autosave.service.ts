@@ -729,11 +729,11 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     const model = new Map<string, RevisionExerciseRow & { _key: string }>();
     let synthCounter = 0;
     const synthKey = () => `__new_${synthCounter++}`;
-    for (const r of liveRows) {
+    for (const [at, r] of liveRows.entries()) {
       model.set(r.id, {
         _key: r.id,
         exercise_external_id: r.exercise_external_id,
-        order: r.order,
+        order: at + 1, // its place: the stored numbers may have gaps
         sets: r.sets,
         reps_or_duration_seconds: r.reps_or_duration_seconds,
         weight_lbs: r.weight_lbs ?? null,
@@ -803,11 +803,10 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
       }
     }
 
-    // Normalise the final order to a 1-based dense sequence in model order so
-    // upserts that supplied an arbitrary `order` and inserts interleave
-    // deterministically (the revision snapshot is the authority, not the raw
-    // op-supplied order ints).
-    const finalRows: RevisionExerciseRow[] = [...model.values()].map((r, idx) => ({
+    // The order is the place each row names (an op's own, else the one it has; equal ones as they came), so a new row
+    // stands where the coach put it. What is stored counts 1, 2, 3 without a gap.
+    const inOrder = [...model.values()].sort((a, b) => a.order - b.order);
+    const finalRows: RevisionExerciseRow[] = inOrder.map((r, idx) => ({
       exercise_external_id: r.exercise_external_id,
       order: idx + 1,
       sets: r.sets,

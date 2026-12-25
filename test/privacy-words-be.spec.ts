@@ -5,7 +5,11 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { BloodworkModule } from '../src/bloodwork/bloodwork.module';
 import { renderHelpPage, type HelpPage } from '../src/public-pages/help-pages.html';
-import { renderTrustPage, type TrustPage } from '../src/public-pages/trust-pages.html';
+import {
+  POLICY_LAST_REVIEWED,
+  renderTrustPage,
+  type TrustPage,
+} from '../src/public-pages/trust-pages.html';
 
 const TRUST: TrustPage[] = ['privacy', 'consumer-health', 'terms', 'security', 'status'];
 const HELP: HelpPage[] = [
@@ -69,6 +73,37 @@ describe('row 1: meal photos', () => {
     ).toEqual([
       'Lifestyle and nutrition — activity level, sleep, way of eating, foods you avoid, meals per day, food, macro, water and fasting logs, and meal photos: a photo you choose to keep with a food entry. No AI looks at it. Used to coach your nutrition and habits.',
     ]);
+  });
+});
+
+// CHAT-PHOTO-ERASE-BE (#203-D117 op 1): a coach and a client send each other photos.
+describe('photos in the coaching chat', () => {
+  it('/privacy "What we collect" says it once, right after the meal photos', () => {
+    const list = lines('privacy', COLLECT.privacy);
+    const at = list.indexOf(
+      'Photos in your coaching chat — the photos you and your coach send each other. You, your coach and any coach on their team who is assigned to you can see them. No AI looks at them.',
+    );
+    expect(list[at - 1]).toMatch(/^Meal photos — /);
+    expect(starting(list, 'Photos in your coaching chat')).toHaveLength(1);
+  });
+
+  it.each<[Policy, string]>([
+    ['privacy', 'Who can see your data'],
+    ['consumer-health', 'Categories we share'],
+  ])('%s: a message you delete goes with its photos', (page, heading) => {
+    expect(lines(page, heading).join(' ')).toContain(
+      'A message you delete in a coaching chat is removed for both of you, with its photos, and a copy of its words can stay in our records until you ask us to delete it or your account is deleted.',
+    );
+  });
+
+  it('no AI looks at them: the code of a chat photo calls none', () => {
+    const code = readFileSync(join(__dirname, '../src/messaging/chat-photos.ts'), 'utf8');
+    expect(code).not.toMatch(/photo-check|openai|anthropic|ai-gateway/i);
+  });
+
+  it.each(POLICIES)('%s: the Last reviewed date moved with the change', (page) => {
+    expect(POLICY_LAST_REVIEWED >= '2026-12-26').toBe(true);
+    expect(visible(renderTrustPage(page))).toContain(`Last reviewed ${POLICY_LAST_REVIEWED}`);
   });
 });
 
