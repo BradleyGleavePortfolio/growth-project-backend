@@ -41,6 +41,8 @@ import { THREAD_UPDATED_EVENT, type ThreadUpdateKind } from './messaging-realtim
 import { SHARE_CARD_TYPE, shareCardOf } from './share-card';
 import { TIME_OFFER_CARD_TYPE, TimeOffersService } from '../scheduling/time-offer';
 import { assertPairOpen, type ConversationClosed } from './block-pair';
+import { CommunityImageStore } from '../community/images/community-image-store';
+import { ChatPhotosService } from './chat-photos';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -183,6 +185,12 @@ export class MessagingService {
     @Optional() @Inject(VoiceUploadProvider) private voiceUpload: VoiceUploadProvider | null = null,
     // OFFER-TIMES-BE: stateless, so one made here answers as the injected one.
     @Optional() private readonly timeOffers: TimeOffersService = new TimeOffersService(prisma),
+    // CHAT-PHOTO-BE: stateless too.
+    @Optional()
+    readonly photos: ChatPhotosService = new ChatPhotosService(
+      prisma,
+      new CommunityImageStore(supabase),
+    ),
   ) {}
 
   // Resolve the extracted signed-upload provider, lazily constructing one from
@@ -1112,6 +1120,17 @@ export class MessagingService {
       });
     }
     return out;
+  }
+
+  // ---- photo upload (signed URL) ----
+
+  /** CHAT-PHOTO-BE: a link for one photo, for who may write in this chat (chat-photos.ts). */
+  async createPhotoUpload(thread: ResolvedThread) {
+    const { actorSide, actorId, otherPartyId } = thread;
+    // A coach on the client's route: the 404 of a foreign thread, as for a share.
+    if (actorSide === 'client') await this.assertClientOfCoach(thread.coachId, actorId);
+    await assertPairOpen(this.prisma, actorId, otherPartyId);
+    return this.photos.uploadUrl(actorId);
   }
 
   // ---- voice upload (signed URL) ----
