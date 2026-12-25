@@ -1,3 +1,4 @@
+process.env.FEATURE_DUNNING_V2 = 'true';
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
