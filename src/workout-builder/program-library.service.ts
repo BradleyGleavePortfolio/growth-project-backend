@@ -35,7 +35,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
-import { Prisma, WorkoutPlanType, type WorkoutProgram } from '@prisma/client';
+import { Prisma, WorkoutPlanType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -60,6 +60,7 @@ import {
 } from './program-library.dto';
 import { nameForClient } from './program-name';
 import { inTenantSql, inTenantWhere } from './tenant-clients';
+import { alternativesOf, unitOf } from './plan-exercise-fields';
 import {
   dayPlanRows,
   daySourceOf,
@@ -67,6 +68,7 @@ import {
   undoWeekCopy,
   writeWeekCopy,
   type DaySource,
+  type EditedProgram,
   type WeekCopy,
 } from './program-week-copy';
 
@@ -790,11 +792,11 @@ export class ProgramLibraryService {
     day: number,
     source: DaySource,
   ): Promise<string> {
-    const { plan, exercises, revision } = dayPlanRows(actor, programId, week, day, source);
-    await tx.workoutPlan.create({ data: plan });
+    const { planRow, exercises, revision } = dayPlanRows(actor, programId, week, day, source);
+    await tx.workoutPlan.create({ data: planRow });
     if (exercises.length > 0) await tx.workoutPlanExercise.createMany({ data: exercises });
     await tx.workoutPlanRevision.create({ data: revision });
-    return plan.id;
+    return planRow.id;
   }
 
   async clearDay(
@@ -840,7 +842,7 @@ export class ProgramLibraryService {
   private editGrid<T>(
     actor: ProgramActor,
     programId: string,
-    change: (tx: Prisma.TransactionClient, program: WorkoutProgram) => Promise<T>,
+    change: (tx: Prisma.TransactionClient, program: EditedProgram) => Promise<T>,
   ): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {
@@ -932,17 +934,28 @@ export class ProgramLibraryService {
           const plans = await tx.workoutPlan.findMany({
             where: programDaysWhere(source),
             orderBy: [{ week_index: 'asc' }, { day_index: 'asc' }],
-            include: EXERCISES_IN_ORDER,
+            include: { exercises: { where: { archived_at: null }, orderBy: { order: 'asc' } } },
           });
           for (const p of plans) {
-            await this.writeDayPlan(
-              tx,
-              actor,
-              id,
-              p.week_index ?? 0,
-              p.day_index ?? 0,
-              daySourceOf(p),
-            );
+            await this.writeDayPlan(tx, actor, id, p.week_index ?? 0, p.day_index ?? 0, {
+              name: p.name,
+              type: p.type,
+              duration: p.duration_estimate_minutes ?? null,
+              dayNote: p.day_note,
+              sourcePlanId: p.id,
+              exercises: p.exercises.map((e) => ({
+                exercise_external_id: e.exercise_external_id,
+                order: e.order,
+                sets: e.sets,
+                reps_or_duration_seconds: e.reps_or_duration_seconds,
+                weight_lbs: e.weight_lbs ?? null,
+                rest_seconds: e.rest_seconds ?? null,
+                superset_group_id: e.superset_group_id ?? null,
+                notes: e.notes ?? null,
+                alternative_external_ids: alternativesOf(e),
+                unit: unitOf(e),
+              })),
+            });
           }
           await this.bumpRevision(tx, actor, id, 'clone');
         });
