@@ -141,10 +141,18 @@ is a new redemption.
 package, else a free "Getting started" package made on first use. That one nobody chose, so it steps back
 (JOIN-LINK-FREE-BE): while it is still free and still has that name, it is the default only for a coach with no
 other usable package, and it is never made twice while one is usable. Free or prepaid: granted inside the attach
-transaction (a failed grant rolls the attach back). Paid: no attach, no seat, no ledger row; the result carries
-`join.status: 'checkout_required'` and the app sends `join_code` to payment-intent or subscription-intent
-(`paidJoinAllowed`). The purchase's entitlement attaches the client (`attachPaidJoinTx`). Every result carries
-`join` (`invite_join` on the auth routes). Tests: `test/invite-grant.spec.ts` (B-PACKAGE-135 block).
+transaction (a failed grant rolls the attach back). Paid: no attach, no seat and no ledger row before the money is
+there; the result carries `join.status: 'checkout_required'` and the app sends `join_code` to payment-intent or
+subscription-intent (`paidJoinAllowed`). The purchase's entitlement attaches the client (`attachPaidJoinTx`). Every
+result carries `join` (`invite_join` on the auth routes). Tests: `test/invite-grant.spec.ts` (B-PACKAGE-135 block).
+
+PAID-JOIN-INVITE-BE: the code a paid join was allowed with stays on the purchase (`grant_metadata.join_code` as
+stored, `join_invite_code_id` when it is an invite) and never with a `source`, which only free access has. The
+transaction that attaches the client then takes a place of the invite and writes the ledger row, with the package
+bought (`countPaidJoinTx`); a free trial counts when it starts. The money wins: an invite that was turned off, ran
+out or was filled meanwhile still lets the client in and the ledger names them, `used_count` never goes over
+`max_uses`, and the first `accepted_by_user_id` stays. A repeated notice, a renewal, a client who has a coach and a
+purchase without a code write nothing. Tests: `test/rls/paid-join-invite-rls.spec.ts`.
 
 JOINQUOTE: a paid join's `join.package.quote` is what that checkout charges this client (`packageQuote`, the
 rule of the client package reads: their trial offer and the attempt the checkout would resume), read fresh on

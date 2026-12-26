@@ -128,8 +128,8 @@ const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
   const invite = (over: Json = {}) =>
     prisma.inviteCode.create({ data: { code: newCode(), coach_id: KIM, max_uses: 1, ...over } });
   /** The app's pay tap: the sheet is open, nothing is paid. The code is sent as a person types it. */
-  const start = async (who: Person, package_id: string, code?: string) => {
-    const input = { package_id, idempotency_key: randomUUID(), join_code: code?.toLowerCase() };
+  const start = async (who: Person, package_id: string, code?: string, key = randomUUID()) => {
+    const input = { package_id, idempotency_key: key, join_code: code?.toLowerCase() };
     if (package_id === ONCE) await checkout.createPaymentIntentForClient(who.id, input);
     else await plans.createSubscriptionIntent(who.id, input);
     return prisma.clientPurchase.findFirstOrThrow({
@@ -176,7 +176,10 @@ const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
     package_id,
   });
 
+  // As in production: the onboarding agreement is not asked for.
+  const agreements = process.env.FEATURE_CONTRACTS_ENABLED;
   beforeAll(async () => {
+    process.env.FEATURE_CONTRACTS_ENABLED = 'false';
     for (const level of ['error', 'warn', 'log'] as const)
       jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
     await person('Kim', { id: KIM, supabase_id: KIM, role: 'coach' });
@@ -199,6 +202,8 @@ const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
     });
   });
   afterAll(async () => {
+    if (agreements === undefined) delete process.env.FEATURE_CONTRACTS_ENABLED;
+    else process.env.FEATURE_CONTRACTS_ENABLED = agreements;
     await prisma.$disconnect();
     jest.restoreAllMocks();
   });
@@ -265,6 +270,9 @@ const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
     expect(both.map((r) => r.status)).toContain('fulfilled');
     await notice(second); // Stripe sends a refused one again
     expect(await shown(sent.id)).toBe('Accepted 2/any | Ann, Ben');
+    expect(await prisma.inviteCode.findUnique({ where: { id: sent.id } })).toMatchObject({
+      accepted_by_user_id: ann.id, // the first name stays
+    });
     expect([await ledger(ann), await ledger(ben)].map((rows) => rows.length)).toEqual([1, 1]);
   });
 
@@ -316,11 +324,16 @@ const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
     expect(await ledger(ben)).toEqual([line(sent, TRIAL)]);
   });
 
-  it('p9 a second invite on a plan whose sheet is still open: the one Ben paid through counts', async () => {
+  it.each([
+    ['a payment, the sheet of the same tap', ONCE, true],
+    ['a plan, the sheet of the same tap', MONTHLY, true],
+    ['a plan, a new tap', MONTHLY, false],
+  ])('p9 a second invite while the sheet is open (%s): it counts', async (_case, pack, same) => {
     const ben = await person('Ben');
     const [old, sent] = [await invite(), await invite()];
-    const before = await start(ben, MONTHLY, old.code);
-    const p = await start(ben, MONTHLY, sent.code);
+    const key = randomUUID();
+    const before = await start(ben, pack, old.code, key);
+    const p = await start(ben, pack, sent.code, same ? key : randomUUID());
     expect(p.id).toBe(before.id);
     await notice(p);
     expect([await shown(old.id), await shown(sent.id)]).toEqual([

@@ -37,6 +37,7 @@ import {
   joinGrantMode,
   joinPackageView,
   type JoinOutcome,
+  type PaidJoinCode,
 } from './join-package';
 import { publicCoachCardFields as coachCardFields } from '../coach/consultation/coach-consultation.vocab';
 import {
@@ -340,14 +341,16 @@ export function inviteCodeRowLifecycle(
  * carries (a code that takes a new signup, for this person; no coach plan
  * check, owner TM-P1), or (#ALM-E109) any other package that join lists
  * (isJoinOption). Else false: the caller keeps its non-leaking 404.
+ * PAID-JOIN-INVITE-BE — allowed answers the code itself, which the purchase keeps.
  */
 export async function paidJoinAllowed(
   prisma: PrismaService,
   client: { email: string | null },
   pkg: Pick<CoachPackage, 'id' | 'coach_id'>,
   rawCode: string | null | undefined,
-): Promise<boolean> {
+): Promise<PaidJoinCode | false> {
   for (const code of inviteCodeLookupCandidates(rawCode)) {
+    const allowed: PaidJoinCode = { join_code: code, join_invite_code_id: null };
     let coachId: string;
     let picked: { package_id: string | null; grant_mode: InviteGrantMode };
     const profile = await prisma.coachProfile.findUnique({
@@ -371,12 +374,14 @@ export async function paidJoinAllowed(
       if (intendedRecipientMismatch(row.intended_email, client.email)) return false;
       coachId = row.coach_id;
       picked = { package_id: row.package_id, grant_mode: row.grant_mode };
+      allowed.join_invite_code_id = row.id;
     }
     if (coachId !== pkg.coach_id) return false;
     const joinPkg = await findJoinPackage(prisma, coachId, picked.package_id);
     if (!joinPkg || joinGrantMode(joinPkg, picked) !== 'none') return false;
-    if (joinPkg.id === pkg.id) return true;
-    return isJoinOption(await prisma.coachPackage.findUnique({ where: { id: pkg.id } }), coachId);
+    if (joinPkg.id === pkg.id) return allowed;
+    const other = await prisma.coachPackage.findUnique({ where: { id: pkg.id } });
+    return isJoinOption(other, coachId) && allowed;
   }
   return false;
 }
