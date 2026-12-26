@@ -107,7 +107,7 @@ describe('S14 B-623-1 — wearables throttler isolation (real UserThrottlerGuard
     storage = made.storage;
     const put = ctxFor(
       WearableSamplesController,
-      Reflect.get(WearableSamplesController.prototype, 'replaceWeights') as Handler,
+      WearableSamplesController.prototype.replaceWeights as Handler,
       userReq('/v1/wearables/samples/weights'),
     );
     const ingest = ctxFor(

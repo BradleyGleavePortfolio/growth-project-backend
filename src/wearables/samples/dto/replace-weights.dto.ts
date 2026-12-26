@@ -13,7 +13,8 @@ const MAX_WINDOW_MS = (31 * 24 + 1) * 3_600_000;
 /** How far the clock of a phone may run ahead. */
 const MAX_AHEAD_MS = 10 * 60_000;
 
-const IsoInstant = z.iso.datetime({ offset: true }).transform((s) => new Date(s));
+// `abort`: without it a time that cannot be read still reaches the checks below, as a string.
+const IsoInstant = z.iso.datetime({ offset: true, abort: true }).transform((s) => new Date(s));
 
 export const ReplaceWeightsBodySchema = z
   .object({
