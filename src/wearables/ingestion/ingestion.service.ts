@@ -241,7 +241,7 @@ export class IngestionService {
           select: { id: true, dedup_key: true, value: true },
         });
         const kept = stored.filter((row) =>
-          listed.get(row.dedup_key)?.some((s) => s.value === row.value),
+          listed.get(row.dedup_key)?.some((s) => Math.abs(s.value - row.value) < SAME_WEIGHT_KG),
         );
         const keptKeys = new Set(kept.map((row) => row.dedup_key));
         const gone = stored.filter((row) => !keptKeys.has(row.dedup_key)).map((row) => row.id);
@@ -429,6 +429,8 @@ function toRow(s: NormalizedSample) {
 /** pg_advisory_xact_lock namespace, one list of weights at a time per client: ASCII 'wght'. */
 const LOCK_NS_REPLACE_WEIGHTS = 0x77676874;
 const REPLACE_WEIGHTS_TRIES = 5;
+/** Closer than this is the same weight: a stored one can have a digit less than the phone sends. */
+const SAME_WEIGHT_KG = 1e-6;
 
 /** Another request wrote one of the same minutes while a list was being stored. */
 class WeightInTheWay extends Error {}

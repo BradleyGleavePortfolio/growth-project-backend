@@ -777,7 +777,7 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   {
     write: 'PUT /v1/wearables/samples/weights',
     phone: [
-      'HEALTH-WEIGHT-GONE-M (the weights Apple Health has now, sent again after a lost answer)',
+      'HEALTH-WEIGHT-GONE-M (after a lost answer Health is read anew and sent as it is then)',
     ],
     rule: {
       kind: 'natural',
