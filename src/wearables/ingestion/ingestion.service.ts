@@ -430,7 +430,7 @@ function toRow(s: NormalizedSample) {
 const LOCK_NS_REPLACE_WEIGHTS = 0x77676874;
 const REPLACE_WEIGHTS_TRIES = 5;
 /** Closer than this is the same weight: a stored one can have a digit less than the phone sends. */
-const SAME_WEIGHT_KG = 1e-6;
+const SAME_WEIGHT_KG = 1e-2;
 
 /** Another request wrote one of the same minutes while a list was being stored. */
 class WeightInTheWay extends Error {}
