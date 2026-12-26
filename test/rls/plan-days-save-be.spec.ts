@@ -891,6 +891,18 @@ function put(day: any, { exercises, note }: any) {
     });
   });
 
+  it('swapped on every day and back again by hand: a light day has its own first weight, not the one of the edited day', async () => {
+    const [A, id] = await one([exercise(1, SQUAT, { weight_lbs: 155 })]);
+    const light = await single(A, [exercise(1, SQUAT, { weight_lbs: 95 })]);
+    const before = await read(A, light);
+    await edit(A, id, { 1: { exercise_external_id: FRONT } }, { also: [light] });
+    const back = { exercise_external_id: SQUAT, weight_lbs: 155 };
+    const out = await edit(A, id, { 2: back }, { also: [light] });
+    expect(out.changed).toEqual([id, light]);
+    const [now] = (await read(A, light)).exercises;
+    expect(now).toEqual({ ...before.exercises[0], order: 3, alternatives: 0 });
+  });
+
   describe('a change taken back', () => {
     const set = (id: string, data: object) =>
       prisma.clientWorkoutAssignment.update({ where: { id }, data });
