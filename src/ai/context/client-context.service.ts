@@ -13,6 +13,7 @@ import {
 import { notInBlockWith } from '../../messaging/block-pair';
 import { authorReadableBy } from '../../common/count-rule';
 import { sorenessForModel } from '../../check-ins/soreness';
+import { WEIGH_INS_OLDEST_FIRST } from '../../weight/weight-order';
 
 // Coach AI v1 — per-client context builder.
 //
@@ -119,7 +120,7 @@ export class ClientContextService {
       }),
       this.prisma.weightLog.findMany({
         where: { user_id: clientId, date: { gte: ninetyDaysAgo } },
-        orderBy: { date: 'asc' },
+        orderBy: WEIGH_INS_OLDEST_FIRST,
       }),
       this.prisma.clientWorkoutAssignment.findMany({
         where: { client_id: clientId, scheduled_for: { gte: ninetyDaysAgo }, ...notClosed },
