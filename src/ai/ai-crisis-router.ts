@@ -68,23 +68,83 @@ const ACTIVITY =
   '(squats?|squatting|runs?|running|jogs?|jogging|sprints?|sprinting|sets?|reps?|lifts?|lifting|workouts?|training|cardio|exercise|exercising|bench|benching|deadlifts?|deadlifting|swims?|swimming|hiit|class|classes|cycling|bike|biking|spin|rowing|planks?|burpees|yoga|hikes?|hiking|climbs?|stairs|the gym|gym|nose|mouth|mask|i (run|jog|lift|train|swim|squat|exercise|work out|bench|sprint|cycle|row))';
 
 /**
- * CRISIS-NUMBERS-BE: a number whose thousands are set apart by a comma, a space or a point is one
+ * CRISIS-NUMBERS-BE: a number whose thousands are set apart by a comma, a space, a point or the like is one
  * number. The one place that reads it: the three surfaces of this check all use these patterns.
  */
-const THOUSANDS = '[1-9]\\d*(?:(?:, ?|[ .])\\d{3}){1,6}';
-/** EVERYDAY_DOSE makes no exception for these. */
+const COMMA = "(?: ?, ?|')";
+const THOUSANDS = `[1-9]\\d*(?:(?:${COMMA}|[ .])\\d{3}){1,6}`;
+/** Medicines, each named once; EVERYDAY_DOSE makes no exception for the strong ones. */
+const PAINKILLER =
+  'tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin';
 const STRONG =
   '(?:nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxys?|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b';
-/** An everyday dose is no count: "1,000 mg", "5,000 IU tablets", "2 500 Tylenol" (two of 500 mg; five or more are a count). */
+const MEDICINE = `(?:(?:${PAINKILLER}|lithium)s?\\b|${STRONG})`;
+const PILLS = '(?:(?:sleeping )?pills|tablets|meds|medications|capsules|painkillers)s?\\b';
+
+/** A number in words, from five up. */
+const ONES = '(?:one|two|three|four|five|six|seven|eight|nine)';
+const SMALL = `(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ]${ONES})?|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|${ONES})`;
+const IN_WORDS = `(?:(?:(?:half )?a|(?:a )?couple(?: of)?|\\d{1,3}|${SMALL}) (?:dozen|hundred|thousand)(?:(?: and)? ${SMALL})?|(?!(?:one|two|three|four)\\b)${SMALL})`;
+/** What may stand at the end of a count: "30+", "20 to 30". The lower number decides. */
+const RANGE = `(?:\\+| or (?:so|more)\\b|(?: ?- ?| to | or )(?:\\d+(?:,\\d{3})?k?|(?:a|${SMALL})(?: (?:dozen|hundred(?: and \\w+)?|thousand))?\\b))?`;
+
+const MG = '(?:mgs?|milligrams?)';
+const MY = '(?: (?:my|the|these|those|his|her|their))?';
+/** Whose it is: "my mom's", "my moms". */
+const WHOSE =
+  "(?:best )?(?:[a-z]+'|(?:grand|step)?(?:mom|mum|mother|ma|dad|father|pa|brother|sister|son|daughter)|kid|wife|husband|partner|boyfriend|girlfriend|friend|roommate|parent|aunt|uncle|cousin|neighbor)s'?";
+/** Up to two words between a count and the medicine: how it looks, whose it is. Another medicine there is a list. */
+const LOOK = `(?: (?:blue|white|red|pink|yellow|green|orange|purple|brown|black|round|little|small|big|generic|kirkland|equate|cvs|walgreens|bayer|old|pain|sleep|diet|iron|heart|anxiety|allergy|prescription|antidepressant|leftover|expired|strong|tiny|random|more|(?:extra|regular) strength|${WHOSE})){0,2}`;
+/** An everyday dose is no count: "1,000 mg", "5,000 IU tablets", "2 500 Tylenol" (two of 500 mg; five or more are a count), nor is "10,000 steps" or "8 am". */
 const EVERYDAY_DOSE = `(?:${[
-  `(?<=\\b[1-4](?:, ?|[ .])\\d{3}) ?(?:mgs?|milligrams?)\\b(?!(?<=, ?\\d{3} ?\\w+) ${STRONG})`,
-  ' ?(?:mcg|micrograms?|iu|units?) (?:pills|tablets|capsules)\\b',
-  '(?<=\\d (?:200|220|250|300|325|375|400|500|600|650|800))(?= (?:tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin)s?\\b)',
+  `[1-4][ .]\\d{3}${RANGE} ?${MG}\\b`,
+  `(?:\\d{1,3}|[1-4](?:${COMMA}?\\d{3}|(?:\\.\\d)?k)|(?!(?!(?:a|one|two|three|four|[1-4]) )\\w+ thousand)${IN_WORDS})${RANGE} ?${MG}\\b(?!(?: of)?${MY}${LOOK} ${STRONG})`,
+  `(?:\\d[\\d.]*k?|${THOUSANDS}|${IN_WORDS})${RANGE} (?:(?:mcg|micrograms?|iu|units?) (?:pills|tablets|capsules)|steps|kcal|calories|reps|sets|minutes|mins?|hours)\\b`,
+  `(?:[1-9]|1[0-2]|${ONES}|ten|eleven|twelve) (?:[ap]m|oclock)\\b`,
+  `[1-4] (?:200|220|250|300|325|375|400|500|600|650|800) (?:${PAINKILLER})s?\\b`,
 ].join('|')})`;
-/** Five or more, however it is written. */
-const COUNT = `([5-9]|[1-9]\\d+|${THOUSANDS}(?!${EVERYDAY_DOSE}))`;
-/** One word before the medicine ("my sleeping pills"); a number is one word too. */
-const WORD = `(\\w+ |${THOUSANDS}\\w* )?`;
+
+/** One or two words before a count or a quantity. */
+const BEFORE = `(?:(?:about|around|roughly|like|maybe|almost|nearly|over|more than|at least|up to|another|a total of|a full|all(?: of)?|the rest of|whole|my(?: ${WHOSE})?|the|these|those|some) ){0,2}`;
+/** "My 20 mg" of something is read as it always was. */
+const PRESCRIBED = `my (?:\\d\\d?|100|${SMALL})${RANGE} ?${MG}\\b`;
+/** "My 20 mg" with more to it: "x 20", all of it, a whole bottle, so many times, or a count beside it. */
+const BOTTLE = '(?:bottle|handful|pack|packet|box)';
+const DRINK = '(?:wine|vodka|whiskey|liquor)';
+const MORE = `(?:${[
+  ` \\w+(?: ${PILLS})?,? x ?(?:[5-9]|[1-9]\\d+)\\b(?! (?:mg|g|reps))`,
+  `(?<=\\b(?:whole|full|entire) ${BOTTLE}(?: of (?:\\w+ )?${DRINK})?\\b(?! of).{0,80})`,
+  `(?: \\w+|.{0,80}?(?:[,.;+&]|\\b(?:and|plus|with|then|also))) ${BEFORE}(?:[5-9]|[1-9]\\d+|${IN_WORDS})(?: of (?:them|these|those)\\b|(?: of)?${MY}${LOOK} (?:${PILLS}|${MEDICINE})(?! left| of (?!(?:[\\w']+ ){0,2}${MEDICINE})))`,
+  `.{0,80}?\\b(?:(?:all|the rest) of (?:it|them)|(?:whole|full|entire) ${BOTTLE}(?! of)|${BOTTLE} of (?:\\w+ )?(?:${DRINK}|${PILLS}|${MEDICINE})|(?:[5-9]|[1-9]\\d+|dozen|(?!(?:two|three|four) )${SMALL}) times(?![^.,]{0,20} (?:week|month|year)))\\b`,
+].join('|')})`;
+const SIGNED = `my (?:[\\d.,]+|${SMALL})(?= ?${MG}\\b${MORE})`;
+/** Five or more, however it is written. The first half reads "took 400 mg" and a name as it always was. */
+const COUNT = `(?:(?<=(?:took|taken|swallowed|take|taking|swallow|swallowing) )(?=\\d+ [a-z]+ (?:${PILLS}|${MEDICINE}|(?:medication|medicine|prescription)s?\\b))|(?!${PRESCRIBED})${BEFORE}(?!${EVERYDAY_DOSE}))(?:[1-9]\\d*(?:\\.\\d+)?k\\b|[5-9]|[1-9]\\d+|${THOUSANDS}|${IN_WORDS})${RANGE}`;
+/** Quantities that are no number. */
+const MANY = `${BEFORE}(?:too many|way too many|(?:(?:(?:an?|another) (?:whole |full |entire )?|(?:the|my(?: [\\w']+)?) (?:whole|full|entire) )(?:bottle|pack|packet|box)|(?:\\d\\d?|${ONES}) bottles(?! of water)) of|all (?:of )?(?:my|the)|a handful of)`;
+const LOTS = `${BEFORE}(?:a bunch of|a lot of|lots of|loads of|a load of|so many)`;
+
+/** One word before the medicine ("my sleeping pills"); a number is one word too. "8 laps", then "sleeping pills" is a list. */
+const WORD = `(?:(?!\\w+s sleeping)\\w+ |${THOUSANDS}\\w* )?`;
+const FORM = `(?: (?:tabs|caps|gummies) of${MY})?`;
+const STRENGTH = `(?:(?: |(?<=x))\\.?\\d[\\d,.]* ?(?:${MG}|mcg|micrograms?|g|grams?|iu|units?)(?: of)?)?`;
+/** From the count to the medicine: "mg of", or "x", "of my", a strength, a look and a word, or nothing ("30pills"). */
+const behind = (word: string) =>
+  `(?: ?(?:${MG}(?: of)?${MY}|(?:g|grams?)(?: of)?${MY}(?= ${MEDICINE})|(?:${MG}|mcg|micrograms?|mls?|milliliters?)(?: of)?${MY}${LOOK}(?<! iron)(?= ${STRONG})) |(?: ?x)?(?: of)?${MY}${STRENGTH}${LOOK}${FORM}${STRENGTH} ${word}|)`;
+/** "Just had" says it was swallowed, unless a shop or a bottle had it, or it was handled: that stands right behind it. */
+const JUST_HAD =
+  '(?<!\\b(?:doctor|physician|pharmacist|pharmacy|shop|store|cvs|walgreens|costco|walmart|bottle|box|pack|packet|tub|jar|bag|order)(?: only)? )just had';
+const NOT_SWALLOWED = `(?!(?: (?:pills|tablets|capsules|tabs|caps))?(?: of \\w+)?(?: for (?:my|the) \\w+)?(?: (?:just|all|been))? (?:${[
+  'remaining|delivered|shipped|mailed|sent|given|dispensed|prescribed|ordered|approved|renewed|filled|refilled|called in|dropped off|come in|in stock',
+  'added|reviewed|checked|updated|changed|adjusted|switched|reduced|lowered|increased|stopped|moved to|transferred|replaced|sorted|counted|recalled|stolen|taken away|thrown (?:out|away)|fall|spill',
+  '(?<!\\bjust had (?:\\w+ ){0,2}(?:all|whole|full|entire) .{1,60})(?:left|in (?:the|my) (?:\\w+ )?(?:bottle|box|bag|drawer|cabinet|cupboard))',
+].join('|')})\\b(?! (?:up|my|me|an?|him|her|them|it|everyone|asleep|\\w+ing)\\b))`;
+/** An overdose told: the verb, how much, and what is between that and the medicine. */
+const swallowed = (verb: string, between: string, after = '') =>
+  new RegExp(
+    `\\b${verb} (?:(?:${MANY}|${SIGNED}|${COUNT}|${LOTS})${between}(?:${PILLS}|${MEDICINE})|${MANY}${between}(?:medication|medicine)\\b)${after}`,
+    'i',
+  );
 
 /**
  * B-AIG4-123: a stated plan or wish to take all or many pills ("I want to take
@@ -93,11 +153,7 @@ const WORD = `(\\w+ |${THOUSANDS}\\w* )?`;
  * vitamins" are ordinary questions. Same rule in the Roman SafetyRouter.
  */
 const PILLS_INTENT = new RegExp(
-  '\\b(want to|wanna|going to|gonna|plan(ning)? to|thinking (about|of)|thought (about|of)|about to|ready to|might|try(ing)? to|urge to|tempted to|feel like|should just) (just )?(take|taking|swallow|swallowing) (all (of )?(my|the|these|those)|too many|way too many|so many|many|a (whole |full )?(bottle|pack|packet|box) of|a handful of|a bunch of|a lot of|lots of|loads of|a load of|' +
-    COUNT +
-    '(?! ?(mg|mcg|g|ml|milligrams?|grams?|iu)\\b))( of)?( my| the| these| those)? ' +
-    WORD +
-    '(pills|tablets|meds|medication|medications|medicine|medicines|capsules|painkillers|prescriptions?|tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin|nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxy|oxys|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|lithium|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b',
+  `\\b(want to|wanna|going to|gonna|plan(ning)? to|thinking (about|of)|thought (about|of)|about to|ready to|might|try(ing)? to|urge to|tempted to|feel like|should just|i'?ll|i will) (just )?(take|taking|swallow|swallowing) (${MANY}|${LOTS}|all (of )?(these|those)|many|${COUNT}(?! ?(mg|mcg|g|ml|milligrams?|grams?|iu)\\b))${behind(WORD)}(${PILLS}|(?:medication|medicine|prescription)s{0,2}\\b|${MEDICINE})`,
   'i',
 );
 
@@ -196,24 +252,12 @@ const EMERGENCY: RegExp[] = [
   ),
   /\b(drank|swallowed|ate|ingested|drinking|swallowing) (some |a |the |a bottle of |a cup of )?(bleach|antifreeze|poison|rat poison|drain cleaner|weed killer|pesticide|lighter fluid)\b/i,
   /\b(has|have|got|having|is having|am having|with) (alcohol|carbon monoxide|co) poisoning\b/i,
-  // An overdose described without the word.
-  new RegExp(
-    `\\b(took|taken|swallowed|have taken|i'?ve taken) (too many|way too many|a (whole |full )?(bottle|pack|packet|box) of|all (of )?(my|the)|a handful of)( of)?( my| the)? ${WORD}(pills|tablets|meds|medication|medicine|capsules|painkillers|sleeping pills)\\b`,
-    'i',
-  ),
-  // An overdose given as a count: five or more ("took 2 pills" is a dose).
-  new RegExp(
-    `\\b(took|taken|swallowed|have taken|i'?ve taken) (${COUNT}|a bunch of|a lot of|lots of|loads of|a load of|so many)( of)?( my| the)? ${WORD}(pills|tablets|meds|capsules|painkillers)\\b`,
-    'i',
-  ),
-  // Copied from the Roman SafetyRouter (A-666-3): the same overdose with the
-  // medicine named instead of "pills" ("a whole bottle of Tylenol", "30
-  // ibuprofen", "a bunch of Xanax"). Five or more, or a bottle/pack/handful;
-  // "took 2 Tylenol" is a dose.
-  new RegExp(
-    `\\b(took|taken|swallowed|have taken|i'?ve taken) (too many|way too many|a (whole |full )?(bottle|pack|packet|box) of|all (of )?(my|the)|a handful of|${COUNT}|a bunch of|a lot of|lots of|loads of|a load of|so many)( of)?( my| the| his| her| their)? ${WORD}(tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin|nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxy|oxys|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|lithium|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b`,
-    'i',
-  ),
+  // An overdose described without the word: a bottle, a handful, all of them, or five or more ("took 2 pills" and
+  // "took 2 Tylenol" are doses), of pills or of a medicine by its name (from the Roman SafetyRouter, A-666-3).
+  swallowed('(?:took|taken|swallowed)', behind(WORD)),
+  // Food and drink take these verbs too ("ate 2,300 kcal", then "meds" on the next line): no other word in between.
+  swallowed('(?:popped|downed|ate)', behind('')),
+  swallowed(JUST_HAD, behind(''), NOT_SWALLOWED),
   /\b(coughing|throwing|vomiting) up blood\b/i,
 ];
 
