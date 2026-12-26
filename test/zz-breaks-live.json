@@ -1,0 +1,1 @@
+[["none (control)", "src/wearables/ingestion/ingestion.service.ts", "const mine = {", "const mine = {", "private replaceWeightsOnce"], ["giving way left out", "src/wearables/ingestion/ingestion.service.ts", "await tx.$executeRaw`SET LOCAL lock_timeout = '400ms'`;", "", "private replaceWeightsOnce"]]
