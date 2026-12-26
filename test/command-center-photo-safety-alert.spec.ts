@@ -9,7 +9,7 @@
 
 import {
   CoachAlertsService,
-  ROMAN_SAFETY_ALERT_TYPES,
+  SAFETY_ALERT_TYPES,
   type CoachAlertType,
 } from '../src/coach/coach-alerts.service';
 import { CommandCenterService } from '../src/coach/command-center/command-center.service';
@@ -35,7 +35,7 @@ const CARD_LINE =
 
 describe('the photo safety alert type', () => {
   it('is a safety alert type, with the approved urgent push and inbox lines', () => {
-    expect(ROMAN_SAFETY_ALERT_TYPES).toContain(TYPE);
+    expect(SAFETY_ALERT_TYPES).toContain(TYPE);
     expect(SAFETY_ALERT_PUSH_BODY[TYPE]).toBe(URGENT_PUSH);
     expect(SAFETY_ALERT_INBOX_BODY[TYPE]).toBe(URGENT_INBOX);
     const now = new Date('2026-10-24T12:00:00Z');
@@ -136,7 +136,7 @@ describe('the photo safety alert in the Command Center', () => {
           { id: 'm1', user_id: 'client-1', content: 'never shown', created_at: new Date() },
         ]),
       },
-      communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
+      communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no place
     };
     const scope = {
       getAuthorizedClientIds: jest.fn(async () => ['client-1']),

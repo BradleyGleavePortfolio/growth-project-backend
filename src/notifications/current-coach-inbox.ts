@@ -3,12 +3,8 @@ import type { PrismaService } from '../prisma.service';
 import { SchedulingAccessService } from '../scheduling/scheduling-access.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { NotificationKind } from './notification-kind';
-import {
-  COACH_CLIENT_LINK,
-  COACH_SPACE_ALERT_LINK,
-  COMMUNITY_CRISIS_ALERT_KEY,
-} from './push/lock-screen-copy';
-import { publicSpacesLedBy } from '../community/space-safety-alerts';
+import { COACH_CLIENT_LINK, COACH_SPACE_ALERT_LINK } from './push/lock-screen-copy';
+import { placesLedBy } from '../community/space-safety-alerts';
 
 /**
  * Owner 4 (137-8): when a client moves, the coach they left loses everything
@@ -21,12 +17,10 @@ import { publicSpacesLedBy } from '../community/space-safety-alerts';
  *     check-ins, the first payment (COACH_CLIENT_LINK) and messages (the
  *     thread is the client);
  *   - a session link, then the session id: every booking notice;
- *   - a space alert link, then the space id: a public space's copy of a photo
- *     safety alert, while the reader still leads that space (FR-1152R3 B1,
- *     owner rule D; src/community/space-safety-alerts.ts);
+ *   - a space alert link, then the place (a space, or the community's Hall):
+ *     a leader's copy of a community safety alert, while the reader still
+ *     leads that place (FR-1152R3 B1; src/community/space-safety-alerts.ts);
  *   - no link: the onboarding flag item names its client in payload.client_id.
- * The community crisis staff alert (#203-E21) names no client: it is the
- * reader's own row, listed by its payload.type (community-safety.service.ts).
  * Every other row (money notices, digests) is unchanged.
  */
 export const CLIENT_LINKS = [COACH_CLIENT_LINK, 'tgp://messages/'];
@@ -52,27 +46,27 @@ async function reach(
   db: PrismaService,
   userId: string,
   coach = false,
-  withSpaces = false,
-): Promise<{ mine: string[]; left: string[]; spaces: string[] }> {
+  withPlaces = false,
+): Promise<{ mine: string[]; left: string[]; places: string[] }> {
   const me = coach
     ? null
     : await db.user.findUnique({ where: { id: userId }, select: { role: true } });
-  if (me?.role === 'student') return { mine: [userId], left: [], spaces: [] };
+  if (me?.role === 'student') return { mine: [userId], left: [], places: [] };
   let rules = access.get(db);
   if (!rules) {
     rules = [new SubCoachScopeService(db), new SchedulingAccessService(db)];
     access.set(db, rules);
   }
-  const [clients, still, spaces] = await Promise.all([
+  const [clients, still, places] = await Promise.all([
     rules[0].getAuthorizedClientIds(userId),
     rules[1].sessionsStillTheirs(userId),
-    withSpaces ? publicSpacesLedBy(db, userId) : [],
+    withPlaces ? placesLedBy(db, userId) : [],
   ]);
   const sessions = await db.coachingSession.findMany({
     where: { coach_id: userId, NOT: still },
     select: { id: true },
   });
-  return { mine: [userId, ...clients], left: sessions.map((s) => s.id), spaces };
+  return { mine: [userId, ...clients], left: sessions.map((s) => s.id), places };
 }
 
 /** The reader's inbox: list, unread count, badge, mark read, mark all read. */
@@ -80,7 +74,7 @@ export async function currentCoachInbox(
   db: PrismaService,
   userId: string,
 ): Promise<Prisma.NotificationWhereInput> {
-  const { mine, left, spaces } = await reach(db, userId, false, true);
+  const { mine, left, places } = await reach(db, userId, false, true);
   return {
     user_id: userId,
     OR: [
@@ -88,7 +82,7 @@ export async function currentCoachInbox(
       ...CLIENT_LINKS.flatMap((p) =>
         mine.map((id) => ({ deep_link: { startsWith: `${p}${id}/` } })),
       ),
-      { deep_link: { in: spaces.map((id) => COACH_SPACE_ALERT_LINK + id) } },
+      { deep_link: { in: places.map((place) => COACH_SPACE_ALERT_LINK + place) } },
       {
         deep_link: { not: null, notIn: SESSION_LINKS.flatMap((p) => left.map((id) => p + id)) },
         NOT: [...CLIENT_LINKS, COACH_SPACE_ALERT_LINK].map((p) => ({
@@ -108,11 +102,6 @@ export async function currentCoachInbox(
       },
       { deep_link: null, kind: { not: NotificationKind.COACH_ALERT } },
       ...mine.map((id) => ({ deep_link: null, payload: { path: ['client_id'], equals: id } })),
-      {
-        deep_link: null,
-        kind: NotificationKind.COACH_ALERT,
-        payload: { path: ['type'], equals: COMMUNITY_CRISIS_ALERT_KEY },
-      },
     ],
   };
 }
@@ -126,7 +115,7 @@ export async function pushStillCurrent(
   const link = data && typeof data === 'object' && !Array.isArray(data) ? data.deepLink : null;
   if (typeof link !== 'string') return true;
   if (link.startsWith(COACH_SPACE_ALERT_LINK)) {
-    return (await publicSpacesLedBy(db, userId)).some((id) => link === COACH_SPACE_ALERT_LINK + id);
+    return (await placesLedBy(db, userId)).includes(link.slice(COACH_SPACE_ALERT_LINK.length));
   }
   const client = CLIENT_LINKS.some((p) => link.startsWith(p));
   if (!client && !SESSION_LINKS.some((p) => link.startsWith(p))) return true;

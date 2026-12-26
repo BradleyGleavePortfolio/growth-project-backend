@@ -752,7 +752,7 @@ async function coachAlertSent(row: SenderRow, e: FunnelPush) {
     alertType: typeof cx.safetyAlert === 'string' ? cx.safetyAlert : 'kt4_alert',
     severity: e.urgent ? 'critical' : 'warning',
     ...(cx.passesMuteAll === true ? { money: true as const } : {}),
-    ...(cx.spaceAlert === true ? { spaceId: 'space-1' } : {}),
+    ...(cx.spaceAlert === true ? { place: 'space-1' } : {}),
   };
   const from: string[] = [];
   if (vs.length === 0) from.push('registry (the scan cannot read its argument)');
