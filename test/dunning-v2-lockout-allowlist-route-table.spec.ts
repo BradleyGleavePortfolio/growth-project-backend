@@ -1,7 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as ts from 'typescript';
+import type { ExecutionContext } from '@nestjs/common';
+import type { PrismaService } from '../src/prisma.service';
 import {
+  DunningLockoutGuard,
   isAllowedWhileLocked,
   isBasicFunctionWhileLocked,
   isCoachThreadOperationWhileLocked,
@@ -407,6 +410,44 @@ describe('DunningLockoutGuard allow-list vs the real mounted route table', () =>
       'GET users/blocks MessagesSafetyController',
       'POST users/:id/block MessagesSafetyController',
     ]);
+  });
+
+  // REFUND-KEEPS-FILES-BE: the guard itself is asked for every route, for a locked client whose every file was
+  // delivered by a purchase refunded in full, and for one without a refund.
+  it('a full refund opens exactly one route more, the link of a delivered file', async () => {
+    const admitted = async (refunded: boolean) => {
+      const one = (row: object | null) => ({ findFirst: async () => row });
+      const prisma = {
+        dunningState: one({ id: 'd1', purchase_id: 'p1' }),
+        clientPurchase: { findMany: async () => [] },
+        clientAssetGrant: one({ id: 'g1' }),
+        scheduledDrop: one(refunded ? { id: 's1' } : null),
+      };
+      const guard = new DunningLockoutGuard(prisma as unknown as PrismaService);
+      const routes: string[] = [];
+      for (const r of table.routes) {
+        const request = {
+          method: r.method,
+          path: `/api/${asSent(r.normalized)}`,
+          user: { id: 'u1' },
+        };
+        const context = { switchToHttp: () => ({ getRequest: () => request }) };
+        const open = guard.canActivate(context as unknown as ExecutionContext);
+        if (await open.catch(() => false))
+          routes.push(`${r.method} ${r.normalized} ${r.controller}`);
+      }
+      return routes;
+    };
+    jest.replaceProperty(process, 'env', { ...process.env, FEATURE_DUNNING_V2: 'true' });
+    const today = await admitted(false).finally(() => jest.restoreAllMocks());
+    jest.replaceProperty(process, 'env', { ...process.env, FEATURE_DUNNING_V2: 'true' });
+    const refunded = await admitted(true).finally(() => jest.restoreAllMocks());
+    expect(today.length).toBeGreaterThan(EXPECTED_REACHABLE_WHILE_LOCKED.length - 1);
+    expect(today).not.toContain('GET client/media/:id/signed-url ClientMediaController');
+    expect(refunded.filter((route) => !today.includes(route))).toEqual([
+      'GET client/media/:id/signed-url ClientMediaController',
+    ]);
+    expect(today.filter((route) => !refunded.includes(route))).toEqual([]);
   });
 
   it('admits EXACTLY the reviewed basic-function routes through @OpenToCoachlessClient()', () => {

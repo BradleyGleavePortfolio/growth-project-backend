@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { packageProgramKey, resentProgramKey, SHIPPED_STATUSES } from '../../packages/drop-status';
 import { isCoachAccountHoldReason } from './coach-account-hold';
-import { isBillingPauseReason } from './dunning-cycle';
+import { FULL_REFUND_PAUSE_REASON, isBillingPauseReason } from './dunning-cycle';
 import { type AccessDb, effectiveLock } from './dunning-effective-access';
 import { dunningV2LockoutAt } from './dunning-v2.cadence';
 import { isDunningV2Enabled } from './dunning-v2.feature';
@@ -12,6 +12,8 @@ import { isDunningV2Enabled } from './dunning-v2.feature';
  * another plan goes on; the payment opens it again. It is asked at the moment of reading and no row of a piece is ever
  * written, so nothing has to be put back. What stays open in every case: a finished workout, what the client logged,
  * the finish of a workout already begun, the chat, a booked call and Learn. The coach's own pages do not ask it.
+ * REFUND-KEEPS-FILES-BE (owner #162-2, #203-D132, #203-E224): a renewing plan refunded in full closes the same from the
+ * refund on, but for its files: what was delivered stays open. The two kinds of plan are never named as one another.
  * The push worker loads this file, so it takes no service but as a type.
  */
 export type PiecesDb = AccessDb & Pick<Prisma.TransactionClient, 'scheduledDrop'>;
@@ -36,7 +38,24 @@ export const NOTHING_CLOSED: ClosedPieces = { ids: [], program_keys: [] };
 const MAY_BE_CLOSED = {
   resolved_at: null,
   OR: [{ status: 'active', locked_out_at: { not: null } }, { status: 'abandoned' }],
+  NOT: { purchase: { status: 'refunded' } },
 } satisfies Prisma.DunningStateWhereInput;
+
+/**
+ * Refunded in full: the status says it. A plan that ended after its refund says "canceled", and keeps the refund's mark
+ * until the coach starts the plan again.
+ */
+const REFUNDED_IN_FULL = {
+  OR: [
+    { status: 'refunded' },
+    { dunning: { is: { last_failure_reason: FULL_REFUND_PAUSE_REASON, resolved_at: null } } },
+  ],
+} satisfies Prisma.ClientPurchaseWhereInput;
+
+const RENEWING_REFUNDED = { billing_type: 'recurring', ...REFUNDED_IN_FULL };
+
+/** The pieces that are a file of the client's own (ClientAssetGrant): a full refund leaves them open. */
+const FILES: readonly string[] = ['pdf', 'video'];
 
 /**
  * The client's plans that are closed because nobody paid, the longest unpaid first: the client's payment failed (a
@@ -72,17 +91,45 @@ export async function closedUnpaidPlans(
   return plans;
 }
 
+/** Who of these clients has a plan of either kind at all: one query, and the only one when nobody has. */
+async function mayHaveClosed(db: AccessDb, clientIds: readonly string[]): Promise<Set<string>> {
+  if (!isDunningV2Enabled() || clientIds.length === 0) return new Set();
+  const plans = await db.clientPurchase.findMany({
+    where: {
+      client_user_id: { in: [...clientIds] },
+      OR: [RENEWING_REFUNDED, { dunning: { is: MAY_BE_CLOSED } }],
+    },
+    select: { client_user_id: true },
+  });
+  return new Set(plans.map((p) => p.client_user_id));
+}
+
+/** The client's renewing plans refunded in full by `now`; none for a wholly locked client, as above. */
+async function refundedPlans(db: AccessDb, clientId: string, now: Date): Promise<string[]> {
+  const plans = await db.clientPurchase.findMany({
+    where: { client_user_id: clientId, ...RENEWING_REFUNDED },
+    select: { id: true, dunning: { select: { entered_at: true } } },
+  });
+  const since = plans.filter((p) => !(p.dunning?.entered_at && p.dunning.entered_at > now));
+  if (since.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
+  return since.map((p) => p.id);
+}
+
 /**
  * The pieces of those plans. A row is closed when a delivered drop of a closed plan points at it and no delivered drop
  * of any other plan does: the same file can come from two plans and is one row. A row no drop points at was given by
- * hand and stays. A drop names only the first day of a program, so a program is closed by its delivery_key.
+ * hand and stays. A drop names only the first day of a program, so a program is closed by its delivery_key. A file of a
+ * refunded plan is not closed, also when an unpaid plan gave it too.
  */
 export async function closedPieces(
   db: PiecesDb,
   clientId: string,
   now: Date = new Date(),
 ): Promise<ClosedPieces> {
-  const closed = new Set((await closedUnpaidPlans(db, clientId, now)).map((p) => p.purchase_id));
+  if ((await mayHaveClosed(db, [clientId])).size === 0) return NOTHING_CLOSED;
+  const refunded = new Set(await refundedPlans(db, clientId, now));
+  const unpaid = await closedUnpaidPlans(db, clientId, now);
+  const closed = new Set([...refunded, ...unpaid.map((p) => p.purchase_id)]);
   if (closed.size === 0) return NOTHING_CLOSED;
   const drops = await db.scheduledDrop.findMany({
     where: {
@@ -96,8 +143,10 @@ export async function closedPieces(
     },
   });
   const [gone, kept] = [new Set<string>(), new Set<string>()];
-  for (const d of drops)
-    (closed.has(d.client_purchase_id) ? gone : kept).add(d.materialised_ref as string);
+  for (const d of drops) {
+    const stays = refunded.has(d.client_purchase_id) && FILES.includes(d.asset_type);
+    (closed.has(d.client_purchase_id) && !stays ? gone : kept).add(d.materialised_ref as string);
+  }
   return {
     ids: [...gone].filter((id) => !kept.has(id)),
     program_keys: drops
@@ -110,19 +159,39 @@ export async function closedPieces(
   };
 }
 
-/** The same for several clients at once: one query finds who has such a cycle at all, and only they are read. */
+/**
+ * REFUND-KEEPS-FILES-BE: true when this file is the client's own and a purchase of the client that was refunded in full,
+ * renewing or paid once, delivered it. The lock guard asks it for the one route that opens a file.
+ */
+export async function refundKeepsFile(
+  db: Pick<Prisma.TransactionClient, 'clientAssetGrant' | 'scheduledDrop'>,
+  clientId: string,
+  mediaAssetId: string,
+): Promise<boolean> {
+  const grant = await db.clientAssetGrant.findFirst({
+    where: { client_id: clientId, media_asset_id: mediaAssetId, revoked_at: null },
+    select: { id: true },
+  });
+  if (!grant) return false;
+  const drop = await db.scheduledDrop.findFirst({
+    where: {
+      client_purchase: { client_user_id: clientId, ...REFUNDED_IN_FULL },
+      status: { in: [...SHIPPED_STATUSES] },
+      materialised_ref: grant.id,
+    },
+    select: { id: true },
+  });
+  return drop != null;
+}
+
+/** The same for several clients at once: one query finds who has such a plan at all, and only they are read. */
 export async function closedPiecesOf(
   db: PiecesDb,
   clientIds: readonly string[],
   now: Date = new Date(),
 ): Promise<ClosedPieces> {
   const all: ClosedPieces = { ids: [], program_keys: [] };
-  if (!isDunningV2Enabled() || clientIds.length === 0) return all;
-  const unpaid = await db.dunningState.findMany({
-    where: { purchase: { client_user_id: { in: [...clientIds] } }, ...MAY_BE_CLOSED },
-    select: { purchase: { select: { client_user_id: true } } },
-  });
-  for (const clientId of new Set(unpaid.map((c) => c.purchase.client_user_id))) {
+  for (const clientId of await mayHaveClosed(db, clientIds)) {
     const one = await closedPieces(db, clientId, now);
     all.ids.push(...one.ids);
     all.program_keys.push(...one.program_keys);
