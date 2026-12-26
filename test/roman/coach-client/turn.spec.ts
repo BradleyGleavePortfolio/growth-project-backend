@@ -3,6 +3,7 @@
 
 import { Logger } from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
+import { calorieFloorKcal } from '../../../src/macros/calorie-floor';
 import { RomanCoachClientService } from '../../../src/roman/context/roman-coach-client.service';
 import { ROMAN_COACH_FLOOR_REPLY } from '../../../src/roman/guardrails/roman-post-check';
 import { RomanModule } from '../../../src/roman/roman.module';
@@ -475,6 +476,25 @@ describe('COACH-ROMAN-CLIENT-BE: what the frame around the block says', () => {
   ])('%s', async (rule) =>
     expect(await frame('what should Sarah eat after training')).toContain(rule),
   );
+
+  // The guard behind the reply reads words, and "Yes, that is doable" holds no number at all.
+  const FLOOR_RULE =
+    "Never suggest or agree to a daily number of calories under a client's floor (1,200 kcal for women, 1,500 kcal for men or when sex is not given), for any number of days, even when the coach names the number first.";
+
+  it.each([
+    ['one client', 'can Sarah go to 1,100 kcal for two weeks?', HEAD],
+    ['no client of that name', 'how is Zebedee doing?', NOT_FOUND],
+    ['no client at all', 'is 1,100 kcal a day fine for two weeks?', CANNOT_SEE],
+  ])('a number under the floor is never agreed to: %s', async (_, question, form) => {
+    const system = await frame(question);
+    expect(system).toContain(form);
+    expect(system).toContain(FLOOR_RULE);
+  });
+
+  it('the numbers of that rule are the floors the app keeps', () => {
+    for (const sex of ['female', 'male', null])
+      expect(FLOOR_RULE).toContain(`${calorieFloorKcal(sex).toLocaleString('en-US')} kcal`);
+  });
 
   it('a client who has not said yet: the block says to ask before food', async () => {
     const said = await coachWorld().ask('give me a snack for Ben');
