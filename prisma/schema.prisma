@@ -1980,6 +1980,7 @@ model Recipe {
   /// true once the author confirmed `allergens` is complete (an empty list then means none of the listed allergens).
   allergens_declared Boolean  @default(false)
   /// RECIPES-BE: the part of a library recipe's `allergens` that a normal store brand may hold ("May contain").
+  /// The CHECK "Recipe_library_allergens" keeps it a part of `allergens`, which alone hides a recipe.
   allergens_may_contain String[] @default([])
   is_public     Boolean       @default(false)
   /// RECIPES-BE: set on a recipe of the app ("tgp/three-bean-chili"), null on a person's.
@@ -3416,7 +3417,8 @@ model MealTemplate {
   created_at    DateTime  @default(now())
   archived_at   DateTime?
   // PLAN-SWAPS-BE (C2 S2): the coach's swaps for this meal (ids of their own live templates, never this one)
-  // and the coach's own recipe for it. Plain ids: GET /me/meal-plan/today re-checks both on every read.
+  // and a recipe for it, the coach's own or one of the app's library. Plain ids: GET /me/meal-plan/today
+  // re-checks both on every read.
   swap_template_ids String[] @default([])
   recipe_id         String?
   recipe            Recipe?   @relation(fields: [recipe_id], references: [id], onDelete: SetNull)

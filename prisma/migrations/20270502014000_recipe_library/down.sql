@@ -11,7 +11,9 @@ DELETE FROM "SavedRecipe"
  WHERE r."id" = "SavedRecipe"."recipe_id" AND r."library_key" IS NOT NULL;
 DELETE FROM "Recipe" WHERE "library_key" IS NOT NULL;
 
-ALTER TABLE "Recipe" DROP CONSTRAINT IF EXISTS "Recipe_creator_or_library";
+ALTER TABLE "Recipe"
+  DROP CONSTRAINT IF EXISTS "Recipe_library_allergens",
+  DROP CONSTRAINT IF EXISTS "Recipe_creator_or_library";
 DROP INDEX IF EXISTS "Recipe_library_key_key";
 ALTER TABLE "Recipe"
   DROP COLUMN IF EXISTS "source_name",
