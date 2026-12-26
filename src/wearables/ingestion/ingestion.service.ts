@@ -3,6 +3,7 @@ import { Prisma, WearableMetricType, WearableProvider, WearableSample } from '@p
 import { PrismaService } from '../../prisma.service';
 import { NormalizedSample } from '../normalization/normalizer.types';
 import { computeDedupKey } from './dedup.util';
+import { heldByPrompt, replaceHeldRecords } from './held-samples';
 
 /**
  * PR-HK-0 — canonical ingestion lane.
@@ -116,8 +117,8 @@ export class IngestionService {
     // (redacted) BEFORE the fail-loud rethrow (#36).
     const replaceWhere = buildSourceRecordReplaceWhere(samples);
 
-    try {
-      const { inserted, skipped } = await this.prisma.$transaction(
+    const store = (named: boolean) =>
+      this.prisma.$transaction(
         async (tx) => {
           // (2b) #732 — a provider can rewrite a record it wrote earlier
           // (same source record id, new interval or value, e.g. a Health
@@ -126,7 +127,10 @@ export class IngestionService {
           // value would count twice. Replace the stored version first: ONE
           // deleteMany over every incoming record identity, then the
           // createMany below inserts the complete incoming sample set.
-          if (replaceWhere) {
+          let held: Awaited<ReturnType<typeof replaceHeldRecords>> | null = null;
+          if (replaceWhere && named) {
+            held = await replaceHeldRecords(tx, replaceWhere, rows);
+          } else if (replaceWhere) {
             await tx.wearableSample.deleteMany({ where: replaceWhere });
           }
 
@@ -136,6 +140,7 @@ export class IngestionService {
             data: rows,
             skipDuplicates: true,
           });
+          await held?.finish();
 
           // (4) Bump last_synced_at on every connection these samples arrived
           // through — a SINGLE updateMany over the distinct connection ids.
@@ -153,13 +158,22 @@ export class IngestionService {
           // (≤2 buckets × #users) pairs in the batch, not by row count.
           await this.invalidateInsightCache(samples, tx);
 
-          return { inserted: count, skipped: rows.length - count };
+          const inserted = count + (held?.written ?? 0);
+          return { inserted, skipped: rows.length - inserted };
         },
         {
           timeout: 10_000, // 10s — generous for batch upserts
           isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
         },
       );
+
+    try {
+      // A coach's prompt may name one of the stored records; the database then refuses the delete,
+      // nothing is stored, and the same samples go the way that keeps what a prompt names.
+      const { inserted, skipped } = await store(false).catch((err: unknown) => {
+        if (!heldByPrompt(err)) throw err;
+        return store(true);
+      });
 
       this.logger.log({
         msg: 'wearables.ingest.success',
