@@ -1213,9 +1213,10 @@ export function pushTapData(
     bookingRole !== null &&
     typeof sessionId === 'string' &&
     sessionId.length > 0;
-  // FU-WORKLOG-126: a workout push (assigned, updated or reminder) opens the
-  // client's Workouts tab, where the coach's workout is, instead of the inbox.
-  const workout = ['workout_assigned', 'workout_updated', 'workout_reminder'].includes(kind);
+  // FU-WORKLOG-126: a workout push (assigned or reminder) opens the client's
+  // Workouts tab, where the coach's workout is, instead of the inbox. An updated
+  // one names no screen of its own: the phone follows its link to that workout.
+  const workout = ['workout_assigned', 'workout_reminder'].includes(kind);
   const drip = kind === 'drip_released' && !!purchaseId;
   const actionScreen = booking
     ? BOOKING_PUSH_SCREEN[bookingRole]
