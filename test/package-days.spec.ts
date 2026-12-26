@@ -982,6 +982,16 @@ describe('fix round 1 of #1430', () => {
       },
     );
 
+    it('1: "Right away" for today at 1:30 in New York goes out now in Los Angeles too, where it is still yesterday', async () => {
+      const w = world();
+      w.zones.kim = NY;
+      await w.buy('ben', on(NY, '01-04 12:00'));
+      const piece = w.piece();
+      jest.setSystemTime(on(NY, '01-13 01:30'));
+      await w.push(piece, on(NY, '01-13 00:00'));
+      expect(w.read('ben')).toEqual([`01-12 22:30 ${piece}`]);
+    });
+
     it('1 pin: "Right away" for today, early, by nine in the morning as #1273 sends it: now', async () => {
       const w = world();
       w.zones.kim = NY;
@@ -1042,6 +1052,23 @@ describe('fix round 1 of #1430', () => {
         expect(w.read('maya', zone)).toEqual(['01-05 05:00 piece-1', '01-08 18:30 piece-2']);
       },
     );
+
+    it('3: sent by hand to a client who never gives a zone: the hour in the zone of the coach', async () => {
+      const w = joined(LA);
+      await w.buy('maya', on(LA, '01-04 12:00'));
+      const piece = w.piece({ offset_days: 1, at: '05:00' });
+      jest.setSystemTime(on(LA, '01-12 16:00'));
+      await w.push(piece, on(LA, '01-15 00:00'));
+      await w.until(END);
+      expect(w.read('maya')).toEqual([`01-15 05:00 ${piece}`]);
+    });
+
+    it('3 pin: a client whose zone is known is planned at the hour itself, not early', async () => {
+      const w = world();
+      const piece = w.piece({ offset_days: 1, at: '05:00' });
+      await w.buy('ben', on(LA, '01-04 12:00'));
+      expect(w.due(piece, LA)).toEqual(['01-05 05:00']);
+    });
 
     it('3: a check-in held twice: no zone yet, then Honolulu', async () => {
       const w = joined(LA);
