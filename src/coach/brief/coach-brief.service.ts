@@ -1303,9 +1303,13 @@ export class CoachBriefService {
               "user_id",
               "weight_lbs",
               "logged_at",
-              ROW_NUMBER() OVER (PARTITION BY "user_id" ORDER BY "logged_at" DESC) AS rn
+              ROW_NUMBER() OVER (
+                PARTITION BY "user_id" ORDER BY "date" DESC, "logged_at" DESC, "id" DESC
+              ) AS rn
             FROM "WeightLog"
             WHERE "user_id" = ANY(${weighInIds}::text[])
+              -- A day after today at UTC+14 waits for its day, as in the PTM trend.
+              AND "date" <= (now() AT TIME ZONE 'UTC' + interval '14 hours')::date
           )
           SELECT
             r1."user_id"      AS user_id,

@@ -44,7 +44,7 @@ function ownRows(p: string, user: string, canary = ''): Record<string, Row[]> {
       { id: `${p}-f2`, user_id: user, date: D('2026-10-02'), meal_type: 'lunch', quantity_multiplier: 1, food_item: { calories: 450, protein_g: 30, carbs_g: 40, fat_g: 12 } },
     ],
     workoutSession: [{ id: `${p}-ws1`, user_id: user, date: D('2026-10-05'), workout_name: `Run ${canary}`, workout_type: 'cardio', duration_minutes: 30, intensity: 'moderate', notes: `Easy pace ${canary}`, _count: { exercises: 0 } }],
-    weightLog: [{ id: `${p}-w1`, user_id: user, date: D('2026-10-02'), weight_lbs: 170.04 }],
+    weightLog: [{ id: `${p}-w1`, user_id: user, date: D('2026-10-02'), logged_at: T('2026-10-02T14:00:00Z'), weight_lbs: 170.04 }],
     waterLog: [{ id: `${p}-h2o`, user_id: user, logged_at: T('2026-10-02T20:00:00Z'), amount_ml: 500 }],
     habitLog: [{ id: `${p}-hb1`, habit_id: `${p}-habit`, habit: { user_id: user, name: `Walk ${canary}`, category: 'movement', unit: 'min', target_value: 30 }, date: D('2026-10-03'), value: 35, completed: true }],
     checkIn: [{ id: `${p}-ci1`, user_id: user, date: D('2026-10-02'), type: 'morning', mood: 4, energy: 3, soreness: 2, sleep_hours: 7.5, weight_kg: null, notes: `Felt good ${canary}` }],
@@ -105,19 +105,24 @@ function makeDb() {
   const { users, tables } = seed();
   const log: { table: string; where: Row; select: Row }[] = [];
   const many = (name: string) => ({
-    findMany: jest.fn(async (args: { where: Row; select: Row; orderBy?: Row; take?: number }) => {
-      log.push({ table: name, where: args.where, select: args.select });
-      let rows = tables[name].filter((r) => matches(r, args.where));
-      if (args.orderBy) {
-        const [[key, dir]] = Object.entries(args.orderBy) as [string, 'asc' | 'desc'][];
-        const v = (r: Row) => (r[key] instanceof Date ? r[key].getTime() : r[key]);
-        rows = [...rows].sort(
-          (x, y) => (v(x) < v(y) ? -1 : v(x) > v(y) ? 1 : 0) * (dir === 'asc' ? 1 : -1),
-        );
-      }
-      if (args.take != null) rows = rows.slice(0, args.take);
-      return rows.map((r) => project(r, args.select));
-    }),
+    findMany: jest.fn(
+      async (args: { where: Row; select: Row; orderBy?: Row | Row[]; take?: number }) => {
+        log.push({ table: name, where: args.where, select: args.select });
+        let rows = tables[name].filter((r) => matches(r, args.where));
+        if (args.orderBy) {
+          const keys = [args.orderBy].flat().flatMap(Object.entries) as [string, 'asc' | 'desc'][];
+          rows = [...rows].sort((x, y) => {
+            for (const [key, dir] of keys) {
+              const by = +(x[key] > y[key]) - +(x[key] < y[key]);
+              if (by !== 0) return dir === 'asc' ? by : -by;
+            }
+            return 0;
+          });
+        }
+        if (args.take != null) rows = rows.slice(0, args.take);
+        return rows.map((r) => project(r, args.select));
+      },
+    ),
   });
   const prisma: Row = {
     user: {

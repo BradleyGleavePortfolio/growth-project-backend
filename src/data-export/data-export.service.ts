@@ -1561,7 +1561,11 @@ export class DataExportService {
       this._streamAll('userProfile', { user_id: userId }),
       this._streamAll('userPreferences', { user_id: userId }),
       this._streamAll('notificationPreferences', { user_id: userId }),
-      this._streamAll('weightLog', { user_id: userId }),
+      this._streamAll(
+        'weightLog',
+        { user_id: userId },
+        { orderBy: [{ date: 'asc' }, { logged_at: 'asc' }, { id: 'asc' }] },
+      ),
       this._streamAll('loggedFoodEntry', { user_id: userId }),
       // MEAL-PHOTO-BE: each meal photo's details, never its storage key or a link (the bytes stay out,
       // as for every stored photo and recording today).
