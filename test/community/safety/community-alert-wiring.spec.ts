@@ -12,14 +12,18 @@ import { CommunitySafetyService } from '../../../src/community/safety/community-
 import type { PrismaService } from '../../../src/prisma.service';
 import { stub } from '../../utils/trial-fakes';
 
-/** The files of the circle, each with the class whose constructor Nest reads. */
+/** The files of the circle, each with its class and a class that Nest must give it (a lost one is undefined or Object). */
 const FILES = [
-  ['community/safety/community-safety.service', 'CommunitySafetyService'],
-  ['coach/coach-alerts.service', 'CoachAlertsService'],
-  ['notifications/emitters/coach-alert.emitter', 'CoachAlertEmitter'],
-  ['notifications/notifications.service', 'NotificationsService'],
-  ['notifications/push/push-delivery.service', 'PushDeliveryService'],
-  ['community/space-reads/community-space-reads.service', 'CommunitySpaceReadsService'],
+  ['community/safety/community-safety.service', 'CommunitySafetyService', 'PrismaService'],
+  ['coach/coach-alerts.service', 'CoachAlertsService', 'CoachAlertEmitter'],
+  ['notifications/emitters/coach-alert.emitter', 'CoachAlertEmitter', 'NotificationsService'],
+  ['notifications/notifications.service', 'NotificationsService', 'PushDeliveryService'],
+  ['notifications/push/push-delivery.service', 'PushDeliveryService', 'PrismaService'],
+  [
+    'community/space-reads/community-space-reads.service',
+    'CommunitySpaceReadsService',
+    'CommunitySafetyService',
+  ],
 ] as const;
 
 describe('the check of a community text in the running app', () => {
@@ -52,10 +56,13 @@ describe('the check of a community text in the running app', () => {
   it.each(FILES)('%s loaded first: every class of the circle knows what it is given', (first) => {
     jest.isolateModules(() => {
       jest.requireActual(`../../../src/${first}`);
-      for (const [file, name] of FILES) {
+      for (const [file, name, needs] of FILES) {
         const loaded: Record<string, object> = jest.requireActual(`../../../src/${file}`);
-        const given: unknown[] = Reflect.getMetadata('design:paramtypes', loaded[name]);
-        expect([name, given.indexOf(undefined)]).toEqual([name, -1]);
+        const given: Array<{ name: string } | undefined> = Reflect.getMetadata(
+          'design:paramtypes',
+          loaded[name],
+        );
+        expect([name, given.map((t) => t?.name)]).toEqual([name, expect.arrayContaining([needs])]);
       }
     });
   });
