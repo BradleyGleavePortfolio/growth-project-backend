@@ -73,11 +73,12 @@ describe('COACH-ROMAN-CLIENT-BE: who is meant decides what the model gets', () =
     expect(said.system).toContain(CANNOT_SEE);
     expect(said.system).not.toContain(NOT_FOUND);
     expect(said.system).not.toMatch(/Sarah|CLIENT IN QUESTION/);
-    expect(
-      w.reads.filter(
-        (t) => /weightLog|checkIn|loggedFood|Assignment$/.test(t) && t !== 'subCoachAssignment',
-      ),
-    ).toEqual([]);
+    for (const table of [
+      ...['weightLog', 'checkIn', 'loggedFoodEntry', 'macroTarget', 'clientWorkoutAssignment'],
+      ...['coachAlert', 'coachingSession'],
+    ]) {
+      expect(w.reads).not.toContain(table);
+    }
     expect(audits(w)).toEqual([]);
   });
 
