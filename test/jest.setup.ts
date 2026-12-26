@@ -44,3 +44,5 @@ jest.mock('../src/checkout/dunning-v2/unpaid-plan-pieces', () => {
     closedPiecesOf: orNone(rule.closedPiecesOf, rule.NOTHING_CLOSED),
   };
 });
+
+process.env.FEATURE_DUNNING_V2 ??= 'true';
