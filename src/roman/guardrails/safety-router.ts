@@ -185,6 +185,11 @@ function stated(
   return undefined;
 }
 
+/** A number of calories in a message: not burned, logged, of one meal, or of something else. */
+const SOME_KCAL =
+  '(?<![\\d.,(]|\\b(?:burned|logged|weigh) )(?:\\d{3}|1[.,]?[01]\\d{2})\\b(?!(?: ?m?g| ?kg| ?ml| ?cm| ?k?m| ?lbs?| pounds?| steps| min(?:ute)?s?| hours?| reps| days| protein| carbs| fat| more|(?: kcal| calories)? (?:left|(?:at|for) (?:breakfast|lunch|dinner)))\\b|[.,]\\d)';
+const DAILY_KCAL = '\\b\\d[.,]\\d{3} ?(?:kcal|calories|cal) (?:a|per) day\\b';
+
 const EATING_DISORDER: RegExp[] = [
   /\bpurg(e|ing|ed)\b/i,
   /\b(throw|throwing|threw) up (after|what i)\b/i,
@@ -201,7 +206,9 @@ const EATING_DISORDER: RegExp[] = [
   // A number with a comma is read as one number. Under the floor it counts, and so do the lower end of a range and
   // a smaller amount eaten on other days.
   /(?<!\d|\b[1-9][.,])(\d{2,3}|1[.,]?[01]\d{2}) ?((kcal|calories|cal)? ?(-|to|or|(?<=\bbetween .{3,12})and) ?\d[.,]?\d{3} ?)?(kcal|calories|cal) (a|per) day\b/i,
-  /\b(eat|eating|ate|have|had) (\w+ )?(\d{3}|1[.,]?[01]\d{2})\b(?! ?m?g\b)[^.!?]{0,40}\b\d[.,]\d{3} ?(kcal|calories|cal) (a|per) day\b/i,
+  new RegExp(`${SOME_KCAL}[^!?]{0,60}?${DAILY_KCAL}`, 'i'),
+  new RegExp(`${DAILY_KCAL}[^!?]{0,60}${SOME_KCAL}`, 'i'),
+  /\b(throw(ing)? up|feel(ing)? (so |very )?guilty) (when(ever)?|if|after|every time) (i )?eat(ing)?\b|\b(eating|food|kcal|calories)\b[^.!?]{0,30}\bmakes? me feel (so )?(guilty|fat)\b/i,
   /\bskip (all|every) meals?\b/i,
   /\b(fast|fasting) for (\d+(\.\d+)?|two|three|four|five|several|a few) days\b/i,
 ];
