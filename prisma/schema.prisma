@@ -290,6 +290,7 @@ model User {
   // UNPAID-CHOICE-BE: what a coach chose for a client whose plan stayed unpaid.
   unpaid_choices_as_client     UnpaidPlanChoice[]             @relation("UnpaidPlanChoiceClient")
   unpaid_choices_as_coach      UnpaidPlanChoice[]             @relation("UnpaidPlanChoiceCoach")
+  unpaid_choice_alert          UnpaidChoiceAlert?
   // Roman P4 (Option C) — at most ONE row per coach (CoachFirstPaymentNotification
   // has coachId @unique), recording the coach's first-ever client payment so the
   // first-payment celebration fires exactly once, forever.
@@ -5426,6 +5427,18 @@ model UnpaidPlanChoice {
   @@unique([purchase_id, cycle_entered_at])
   @@index([coach_id, client_id])
   @@index([client_id])
+}
+
+/// UNPAID-ALERT-BE (owner #203-E232): the once a day alert about unpaid plans, one row per coach whose phone has asked
+/// for the list (asked_at, the first time). last_alerted_on is a day on the coach's own clock, last_alerted_at the
+/// minute of it, notification_id the row in the bell while somebody waits. Server only; it goes with the account.
+model UnpaidChoiceAlert {
+  coach_id        String    @id
+  coach           User      @relation(fields: [coach_id], references: [id], onDelete: Cascade)
+  asked_at        DateTime
+  last_alerted_on DateTime? @db.Date
+  last_alerted_at DateTime?
+  notification_id String?
 }
 
 /// S-DUNNING-R3 (B-628-9) — per-purchase billing-action lease with a

@@ -21,15 +21,16 @@ import { BillingService } from '../../src/billing/billing.service';
 import { zonedWallTimeToUtc } from '../../src/broadcasts/tz';
 import { DunningV2Service } from '../../src/checkout/dunning-v2/dunning-v2.service';
 import {
+  COACHES_A_RUN,
+  UnpaidAlertService,
+} from '../../src/checkout/unpaid-choice/unpaid-alert.service';
+import {
   StripeConnectApiError,
   StripeConnectApiService,
 } from '../../src/connect/stripe-connect-api.service';
 import { NotificationsService } from '../../src/notifications/notifications.service';
 import { ExpoHttpError } from '../../src/notifications/push/expo-push-client';
-import {
-  EXPO_PUSH_CLIENT,
-  PushDeliveryService,
-} from '../../src/notifications/push/push-delivery.service';
+import { PushDeliveryService } from '../../src/notifications/push/push-delivery.service';
 import { PrismaService } from '../../src/prisma.service';
 import { UserThrottlerGuard } from '../../src/throttler/user-throttler.guard';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -42,6 +43,7 @@ jest.setTimeout(300_000);
 
 const [HOUR, DAY] = [3_600_000, 86_400_000];
 const LA = 'America/Los_Angeles';
+const READY = { charges_enabled: true, payouts_enabled: true, details_submitted: true };
 const NEXT = 'Choose what happens next.';
 /** "12-28 09:20" on somebody's clock, in the winter of 2031: after today, as the database's own clock says. */
 const on = (when: string, zone = LA) => {
@@ -78,6 +80,7 @@ const says = (ms: number, zone: string) =>
     retrieveSubscription: shown,
     retrieveInvoice: invoice,
     listOpenInvoices: (id) => (books.get(id) === 'past_due' ? [invoice(`in_${id}`)] : []),
+    retrieveAccount: (id) => ({ id, ...READY }),
     voidInvoice: (id) => ({ ...invoice(id), status: 'void' }),
   };
   const payments = new Proxy(pay, {
@@ -155,8 +158,7 @@ const says = (ms: number, zone: string) =>
   const coach = async (zone?: string, asks = true) => {
     const id = await person('coach', 'Sam');
     await prisma.coachProfile.create({ data: { user_id: id, invite_code: `ua-${id}` } });
-    const ready = { charges_enabled: true, payouts_enabled: true, details_submitted: true };
-    const account = { coach_user_id: id, stripe_account_id: `acct_${id}`, ...ready };
+    const account = { coach_user_id: id, stripe_account_id: `acct_${id}`, ...READY };
     await prisma.connectAccount.create({ data: account });
     if (zone) await flies(id, zone);
     if (asks) expect(await opensHome(id)).toBe(200);
@@ -240,14 +242,16 @@ const says = (ms: number, zone: string) =>
       .useValue({ verify, verifyForDeletionReceipt: verify })
       .overrideProvider(StripeConnectApiService)
       .useValue(payments)
-      .overrideProvider(EXPO_PUSH_CLIENT)
-      .useValue(phones)
       .compile();
     app = ref.createNestApplication({ logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     await app.listen(0, '127.0.0.1');
     base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
-    app.get(PushDeliveryService).autoDrain = false;
+    const outbox = app.get(PushDeliveryService);
+    outbox.autoDrain = false;
+    // No module gives the outbox its client, so the stand-in is put in by hand: nothing leaves this machine.
+    Reflect.set(outbox, 'client', phones);
+    expect(Reflect.get(outbox, 'client')).toBe(phones);
     const jobs = ref.get(SchedulerRegistry);
     jobs.getCronJobs().forEach((job) => void job.stop());
     jobs.getIntervals().forEach((name) => jobs.deleteInterval(name));
@@ -424,10 +428,13 @@ const says = (ms: number, zone: string) =>
     await until(on('12-29 13:00'));
     expect([told(sam), await bell(sam)]).toEqual([[], []]);
     const asked = () =>
-      prisma.$queryRaw`SELECT "asked_at" FROM "UnpaidChoiceAlert" WHERE "coach_id" = ${sam}`;
-    expect(await opensHome(sam)).toBe(200);
+      prisma.unpaidChoiceAlert.findMany({ where: { coach_id: sam }, select: { asked_at: true } });
+    // The note fails once: the list is answered all the same, and the next opening writes it.
+    const note = jest.spyOn(prisma.unpaidChoiceAlert, 'createMany');
+    note.mockRejectedValueOnce(new Error('down'));
+    expect([await opensHome(sam), await asked()]).toEqual([200, []]);
     const first = [{ asked_at: new Date(on('12-29 13:00')) }];
-    expect(await asked()).toEqual(first);
+    expect([await opensHome(sam), await asked()]).toEqual([200, first]);
     await until(on('12-29 14:00'));
     expect(told(sam)).toEqual(['Dec 29, 1:20 PM']);
     await opensHome(sam);
@@ -442,7 +449,10 @@ const says = (ms: number, zone: string) =>
     jest.setSystemTime(on('12-28 09:20'));
     // What the timer calls, without its own guard against a second start in one process.
     const [tick] = Reflect.get(cron()!, '_callbacks') as Array<() => Promise<void>>;
+    const queue = jest.spyOn(app.get(PushDeliveryService), 'enqueue');
     await Promise.all([1, 2, 3, 4].map(() => tick()));
+    expect(queue).toHaveBeenCalledTimes(1);
+    queue.mockRestore();
     await app.get(PushDeliveryService).drain();
     expect([told(sam).length, (await bell(sam)).length]).toEqual([1, 1]);
     const queued = { user_id: sam, title: { startsWith: 'Unpaid' } };
@@ -480,6 +490,27 @@ const says = (ms: number, zone: string) =>
     await until(on('12-28 12:00'));
     write.mockRestore();
     expect([told(sam), told(alex)]).toEqual([['Dec 28, 10:20 AM'], ['Dec 28, 9:20 AM']]);
+  });
+
+  it('a run tells 500 coaches at the most, the longest waiting first; the others the next hour', async () => {
+    expect(COACHES_A_RUN).toBe(500);
+    const [late, early] = [await coach(), await coach()];
+    await client(late, 'Riley', on('12-28 07:30'));
+    await client(early, 'Kim', on('12-28 06:30'));
+    jest.setSystemTime(on('12-28 09:20'));
+    await sweep();
+    const seen = [];
+    for (let hour = 9; hour < 12; hour++) {
+      jest.setSystemTime(on(`12-28 ${hour}:20`));
+      await app.get(UnpaidAlertService).run(new Date(), 1);
+      await app.get(PushDeliveryService).drain();
+      seen.push([told(early).length, told(late).length]);
+    }
+    expect(seen).toEqual([
+      [1, 0],
+      [1, 1],
+      [1, 1],
+    ]);
   });
 
   describe('9: what stands on the lock screen, and what the switches do', () => {
@@ -552,9 +583,9 @@ const says = (ms: number, zone: string) =>
     await until(on('12-28 12:00'));
     const mine = lock.filter((p) => p.to.includes(sam)).map((p) => p.title);
     expect(mine).toEqual(['Client update', 'Unpaid plan']);
-    const erased = ERASURE_MANIFEST.filter((e) => String(e.model) === 'UnpaidChoiceAlert');
+    const erased = ERASURE_MANIFEST.filter((e) => e.model === 'UnpaidChoiceAlert');
     expect(erased.map((e) => [e.field, e.action.op])).toEqual([['coach_id', 'delete']]);
-    await prisma.$executeRaw`DELETE FROM "UnpaidChoiceAlert" WHERE "coach_id" = ${sam}`;
+    await prisma.unpaidChoiceAlert.delete({ where: { coach_id: sam } });
     await until(on('12-30 12:00'));
     expect(told(sam)).toHaveLength(1);
   });

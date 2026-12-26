@@ -27,6 +27,8 @@ export const CLIENT_LINKS = [COACH_CLIENT_LINK, 'tgp://messages/'];
 export const SESSION_LINKS = ['tgp://coach/sessions/', 'tgp://sessions/'];
 /** payload.type of the daily money-check row to the owner account (reconciliation-daily.cron.ts alertOwner). */
 export const MONEY_CHECK_ROW_TYPE = 'money_check';
+/** payload.type of a coach's daily alert about several unpaid plans (unpaid-alert.service.ts); with one it names the client. */
+export const UNPAID_PLANS_ROW_TYPE = 'unpaid_plans';
 /** payload.event of a coach's held-for-refund notice (guest-checkout.service.ts holdForRefund). */
 export const HELD_FOR_REFUND_EVENT = 'guest_purchase_held_for_refund';
 
@@ -89,7 +91,7 @@ export async function currentCoachInbox(
           deep_link: { startsWith: p },
         })),
       },
-      // MONEY-ROW-INBOX-BE: two link-free money notices that name no client; each is only its own recipient's row.
+      // MONEY-ROW-INBOX-BE: link-free money notices that name no client; each is only its own recipient's row.
       {
         deep_link: null,
         kind: NotificationKind.COACH_ALERT,
@@ -99,6 +101,11 @@ export async function currentCoachInbox(
         deep_link: null,
         kind: NotificationKind.COACH_ALERT,
         payload: { path: ['event'], equals: HELD_FOR_REFUND_EVENT },
+      },
+      {
+        deep_link: null,
+        kind: NotificationKind.COACH_ALERT,
+        payload: { path: ['type'], equals: UNPAID_PLANS_ROW_TYPE },
       },
       { deep_link: null, kind: { not: NotificationKind.COACH_ALERT } },
       ...mine.map((id) => ({ deep_link: null, payload: { path: ['client_id'], equals: id } })),
