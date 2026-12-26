@@ -80,6 +80,13 @@ function put(day: any, { exercises, note }: any) {
   const prisma = new PrismaService({ datasources: { db: { url } }, log });
   let queries = 0;
   stub<any>(prisma).$on('query', () => (queries += 1));
+  /** Waits until nothing was asked of the database for 300 ms: what a call still does after its answer is over. */
+  const quiet = async () => {
+    for (let before = -1; before !== queries; ) {
+      before = queries;
+      await new Promise((next) => setTimeout(next, 300));
+    }
+  };
   const scope = new SubCoachScopeService(prisma);
   const builder = new WorkoutBuilderService(prisma, undefined, scope);
   const audit = new AuditService(prisma);
@@ -880,9 +887,10 @@ function put(day: any, { exercises, note }: any) {
         const { days } = await call('GET', `${A}/plan-days?week=2026-10-20`);
         const exercises = [{ from: 1, sets: 4 }];
         const body = { version: days[0].version, exercises, also: rest.slice(0, more) };
+        await quiet(); // what the call above still does
         queries = 0;
         const { changed } = await save(A, id, body);
-        await new Promise((next) => setTimeout(next, 200));
+        await quiet();
         counts.push([changed.length, queries]);
       }
       const [[one, n], many] = counts;
@@ -1072,9 +1080,10 @@ function put(day: any, { exercises, note }: any) {
           ...body,
           exercises: [{ from: 1, sets: 4 }],
         });
+        await quiet(); // what the call above still does
         queries = 0;
         const { back } = await undo(A, change_id, changed);
-        await new Promise((next) => setTimeout(next, 200));
+        await quiet();
         counts.push([back.length, queries]);
       }
       const [[one, n], many] = counts;
