@@ -10,6 +10,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { hasEdits } from './plan-day-edits';
 import { parseAssignmentRows } from './workout-builder.service';
 
 const LOCK_NS_PROGRAM_ASSIGN = 0x4d574241; // 'MWBA': assign and removal, per (master, client)
@@ -140,7 +141,7 @@ function keptExercises(
 ): KeptExercises {
   const { snapshot, workout_plan: plan } = day;
   if (!snapshot) return { version: plan.version };
-  const changed = snapshot.coach_edits_json !== null || day.adjustment_proposals.length > 0;
+  const changed = hasEdits(snapshot.coach_edits_json) || day.adjustment_proposals.length > 0;
   const version = changed ? null : snapshot.source_version;
   if (version === plan.version && plan.program?.is_template === false) return { version };
   return { version, rows: rowsThatStood(snapshot.exercises_json) };

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -5,22 +6,25 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { zonedWallTimeToUtc } from '../broadcasts/tz';
 import { clientWeek } from '../coach/client-week';
 import { NotificationsService } from '../notifications/notifications.service';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { PrismaService } from '../prisma.service';
-import { openFromToday, plannedDay } from '../workout/planned-day';
+import { openFromToday, plannedDay, plannedMoment } from '../workout/planned-day';
 import {
   aloneIsNormal,
   changesOf,
   dayText,
+  firstState,
+  hasEdits,
   isKnownKey,
   isWhole,
   keyOf,
   leavesAll,
+  moveOf,
   type PlanDayEdits,
   placedRows,
   readEdits,
@@ -30,7 +34,12 @@ import {
   withNewNumbers,
 } from './plan-day-edits';
 import { changeFor } from './plan-day-later';
-import type { SavePlanDayDto, UndoPlanDaysDto } from './plan-days.dto';
+import type {
+  AddPlanDayDto,
+  MovePlanDayDto,
+  SavePlanDayDto,
+  UndoPlanDaysDto,
+} from './plan-days.dto';
 import { alternativesOf } from './plan-exercise-fields';
 import {
   type AssignmentExerciseRow,
@@ -69,14 +78,26 @@ type WeekDay = Prisma.ClientWorkoutAssignmentGetPayload<{ select: typeof WEEK_DA
 type Caller = { id: string; role: string };
 type RequestFrom = { ip: string | null; userAgent: string | null };
 
-/** Why a day that is there is not changed now; the phone goes by the code and reads the week again. */
+/** Why a day or a workout that is there is not taken now; the phone goes by the code and reads it again. */
 const REFUSALS = {
   day_changed: 'This day was changed somewhere else a moment ago.',
   day_done: 'This workout is finished, so it stays as it was.',
   day_left_out: 'The client left this workout out.',
+  workout_changed: 'This workout was changed somewhere else a moment ago.',
 };
 const refused = (code: keyof typeof REFUSALS) =>
   new ConflictException({ code, message: REFUSALS[code] });
+const gone = () => new NotFoundException("This workout is no longer on the client's plan.");
+
+/** A day a coach may give: from the client's today to the same date a year on. */
+function assertWithinAYear(day: string, today: string) {
+  if (day < today || day > `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`) {
+    throw new BadRequestException("The day must be from the client's today up to one year ahead");
+  }
+}
+/** The note after a request: left out, or the one that stands, it stays as it is stored. */
+const noteAfter = (sent: string | null | undefined, stands: string | null) =>
+  sent === undefined || sent === (stands?.trim() || null) ? stands : sent;
 
 /** PLAN-DAYS: one client's planned days, for the coach who has the client now. */
 @Injectable()
@@ -121,7 +142,7 @@ export class PlanDaysService {
       week_start: week.start,
       today,
       // What this server can do with a day; the later parts add to it.
-      can: ['save', 'later', 'undo'],
+      can: ['save', 'later', 'undo', 'move', 'add'],
       days: rows
         .map((a) => ({ ...a, day: plannedDay(a.scheduled_for, dayOf) }))
         .filter((a) => a.day >= week.start && a.day < nextMonday)
@@ -157,7 +178,7 @@ export class PlanDaysService {
     const { saved, was } = await this.prisma.$transaction(async (tx) => {
       const found = await this.lockDays(tx, caller, clientId, ids);
       const a = found.find((d) => d.id === id);
-      if (!a) throw new NotFoundException("This workout is no longer on the client's plan.");
+      if (!a) throw gone();
       const later = also.flatMap((other) => found.find((d) => d.id === other) ?? []);
       const answer = (day: WeekDay, changed: string[], was = new Map<string, string>()) => ({
         saved: {
@@ -181,10 +202,10 @@ export class PlanDaysService {
       const list = sent.exercises && placedRows(day.rows, sent.exercises);
       if (list === null) throw new BadRequestException('exercises: a number is not on this day');
       const exercises = list !== undefined && !leavesAll(day.rows, list);
-      const noted = sent.note !== undefined && sent.note !== (day.note?.trim() || null);
+      const note = noteAfter(sent.note, day.note);
+      const noted = note !== day.note;
       if (!exercises && !noted) return answer(a, []);
 
-      const note = noted ? (sent.note ?? null) : day.note;
       const change = { id: key, by: caller.id, at: new Date().toISOString(), note };
       const next = exercises
         ? withNewNumbers(day, aloneIsNormal(list), change)
@@ -217,13 +238,8 @@ export class PlanDaysService {
       if (noted) {
         await tx.clientWorkoutAssignment.update({ where: { id }, data: { client_note: note } });
       }
-      await this.audit.writeTx(tx, {
-        action: AuditAction.COACH_PLAN_DAY_CHANGED,
-        ...{ actorId: caller.id, actorRole: caller.role, tenantCoachId: caller.id },
-        ...{ targetUserId: clientId, targetType: 'workout_assignment', targetId: id },
-        ...from,
-        metadata: { change_id: key, days: changed.length, exercises, note: noted },
-      });
+      const what = { days: changed.length, exercises, note: noted };
+      await this.record(tx, caller, clientId, id, from, { change_id: key, ...what });
       return answer({ ...a, client_note: note, snapshot }, changed, was);
     });
     if (was.size > 0) {
@@ -277,19 +293,8 @@ export class PlanDaysService {
         });
       }
       const exercises = writes.some((w) => w.rows);
-      await this.audit.writeTx(tx, {
-        action: AuditAction.COACH_PLAN_DAY_CHANGED,
-        ...{ actorId: caller.id, actorRole: caller.role, tenantCoachId: caller.id },
-        ...{ targetUserId: clientId, targetType: 'workout_assignment', targetId: days[0].id },
-        ...from,
-        metadata: {
-          change_id: key,
-          days: days.length,
-          exercises,
-          note: notes.length > 0,
-          undo: true,
-        },
-      });
+      const what = { days: days.length, exercises, note: notes.length > 0, undo: true };
+      await this.record(tx, caller, clientId, days[0].id, from, { change_id: key, ...what });
       for (const { id, day, next } of days) {
         const before = dayText(day.rows, day.note);
         if (before !== dayText(next.rows, next.note)) was.set(id, before);
@@ -303,6 +308,176 @@ export class PlanDaysService {
     return { back: ids.filter(went), stayed: ids.filter((id) => !went(id)) };
   }
 
+  /**
+   * PLAN-DAYS-MOVE-BE: one day to the date `to`, and each of `also` by as many days as lie between: only while it still
+   * stands on `from`, where the coach saw it, or that number is wrong for all of them. Nothing but dates is written, and a
+   * day the client left out is back on the plan; no day of `also` is, and none goes before today. The lock is the one of
+   * a save, so a finish, a skip, a client's own move, a save and a removal wait or are seen, and the number of queries
+   * does not grow with the days. `key` is kept beside the edits of the day: the same tap again finds what it moved, and
+   * moves nothing. The client is not told, as of a day taken off.
+   */
+  async move(
+    caller: Caller,
+    clientId: string,
+    { id, from, to, also = [] }: MovePlanDayDto,
+    key: string,
+    source: RequestFrom,
+  ) {
+    await this.workoutBuilder.assertCanAccessClient(caller.id, clientId);
+    const { today, dayOf } = clientWeek(new Date(), await this.zoneOf(clientId, caller.id));
+    const ids = [id, ...also.filter((other) => other !== id)];
+    const moved = await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, caller, clientId, ids);
+      const rows = await tx.clientWorkoutAssignment.findMany({
+        where: { id: { in: ids }, client_id: clientId },
+        select: {
+          ...{ id: true, workout_plan_id: true, scheduled_for: true },
+          ...{ completed_at: true, skipped_at: true },
+        },
+      });
+      const found = new Map(
+        rows.map((d) => [d.id, { ...d, day: plannedDay(d.scheduled_for, dayOf) }]),
+      );
+      const a = found.get(id);
+      if (!a) throw gone();
+      const copy = await tx.clientWorkoutAssignmentSnapshot.findUnique({
+        where: { assignment_id: id },
+        select: { coach_edits_json: true },
+      });
+      const last = moveOf(copy?.coach_edits_json);
+      if (last?.change_id === key) {
+        const went = ids.flatMap((one) => (last.ids.includes(one) ? (found.get(one) ?? []) : []));
+        return went.map((d) => ({ id: d.id, day: d.day }));
+      }
+      assertWithinAYear(to, today);
+      if (a.completed_at) throw refused('day_done');
+      if (a.day !== from) throw refused('day_changed');
+
+      const by = Date.parse(to) - Date.parse(from);
+      const goes = ids.flatMap((one) => {
+        const d = found.get(one);
+        // Left out: the day itself alone goes back on the plan, also on its own date. Any other needs another date.
+        if (!d || d.completed_at || (d.skipped_at ? one !== id : by === 0)) return [];
+        const day = new Date(Date.parse(d.day) + by).toISOString().slice(0, 10);
+        return day < today ? [] : [{ id: one, day }];
+      });
+      if (goes.length === 0) return [];
+
+      // An old day followed the shared plan until now: from here on it has a copy of its own, as after a save.
+      if (!copy) await this.workoutBuilder.writeAssignmentSnapshot(tx, id, a.workout_plan_id);
+      const dates = goes.map((d) => ({ id: d.id, at: plannedMoment(d.day, dayOf) }));
+      await tx.$executeRaw`
+        UPDATE "ClientWorkoutAssignment" AS a SET "scheduled_for" = d."at", "skipped_at" = NULL
+        FROM jsonb_to_recordset(${JSON.stringify(dates)}::jsonb) AS d("id" text, "at" timestamp)
+        WHERE a."id" = d."id"`;
+      const change = { change_id: key, by: caller.id, at: new Date().toISOString() };
+      const part = { moved: { ...change, from, to, ids: goes.map((d) => d.id) } };
+      await tx.$executeRaw`
+        UPDATE "ClientWorkoutAssignmentSnapshot"
+        SET "coach_edits_json" = COALESCE("coach_edits_json", '{}') || ${JSON.stringify(part)}::jsonb
+        WHERE "assignment_id" = ${id}`;
+      const what = { change_id: key, days: goes.length, moved: true };
+      await this.record(tx, caller, clientId, id, source, what);
+      return goes;
+    });
+    const went = new Set(moved.map((d) => d.id));
+    return { moved, stayed: ids.slice(1).filter((one) => !went.has(one)) };
+  }
+
+  /**
+   * PLAN-DAYS-MOVE-BE: one of the coach's saved workouts as one more day, already with its changes: the day, its frozen
+   * copy and its note stand at once, so the client never opens it half finished. That is the day as first given
+   * (firstState), so nothing reads as changed; the saved workout is never written. A hash of coach, client and `key` on
+   * the day lets one tap give one day: the same key again gets that day, as it is now. After the commit the client is
+   * told once, as of any new workout.
+   */
+  async add(
+    caller: Caller,
+    clientId: string,
+    sent: AddPlanDayDto,
+    key: string,
+    source: RequestFrom,
+  ) {
+    await this.workoutBuilder.assertMayGiveTo(caller.id, clientId);
+    const { today, dayOf } = clientWeek(new Date(), await this.zoneOf(clientId, caller.id));
+    const answer = (d: WeekDay) => ({
+      day: presentDay({ ...d, day: plannedDay(d.scheduled_for, dayOf) }, today),
+    });
+    const idempotency_key = createHash('sha256')
+      .update(`${caller.id}:${clientId}:${key}`)
+      .digest('hex');
+    const known = () =>
+      this.prisma.clientWorkoutAssignment.findUnique({
+        where: { idempotency_key },
+        select: WEEK_DAY,
+      });
+    const before = await known();
+    if (before) return answer(before);
+    assertWithinAYear(sent.day, today);
+
+    let added: WeekDay;
+    try {
+      added = await this.prisma.$transaction(async (tx) => {
+        // As giveToSeveral: an archive or a move to another coach is seen here, or waits until the day stands.
+        await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${clientId} FOR SHARE`;
+        await this.workoutBuilder.assertMayGiveTo(caller.id, clientId, tx);
+        const { workout_plan_id, revision } = sent;
+        const workout = await this.workoutBuilder.readSavedToGive(tx, caller.id, workout_plan_id);
+        if (revision !== undefined && revision !== workout.head_revision_id) {
+          throw refused('workout_changed');
+        }
+        const saved = { rows: parseAssignmentRows(workout.exercises), note: workout.day_note };
+        const list = sent.exercises && placedRows(saved.rows, sent.exercises);
+        const note = noteAfter(sent.note, saved.note);
+        const change = { id: key, by: caller.id, at: new Date().toISOString(), note };
+        const first = list === null ? null : firstState(saved, list, change);
+        if (!first) throw new BadRequestException('exercises: a number is not in this workout');
+        if (first.rows.length === 0) throw new BadRequestException('exercises: there is none');
+
+        const { id } = await tx.clientWorkoutAssignment.create({
+          data: {
+            ...{ workout_plan_id, client_id: clientId, assigned_by_coach_id: caller.id },
+            ...{ scheduled_for: plannedMoment(sent.day, dayOf), client_note: note },
+            idempotency_key,
+          },
+        });
+        await this.workoutBuilder.writeAssignmentSnapshot(tx, id, workout);
+        if (first.edits) {
+          await this.writeDays(tx, [{ id, rows: first.rows, edits: first.edits }], id);
+        }
+        const what = { change_id: key, days: 1, added: true };
+        await this.record(tx, caller, clientId, id, source, what);
+        return tx.clientWorkoutAssignment.findUniqueOrThrow({ where: { id }, select: WEEK_DAY });
+      });
+    } catch (err) {
+      // Sent twice at once: the other call wrote the day first, and tells the client.
+      const twice = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      const first = twice ? await known() : null;
+      if (first) return answer(first);
+      throw err;
+    }
+    this.workoutBuilder.notifyProgramAssigned(clientId, added.id, added.workout_plan_id);
+    return answer(added);
+  }
+
+  /** The one audit row of a write, in its transaction: ids and counts, no exercise, no note, no date. */
+  private record(
+    tx: Prisma.TransactionClient,
+    caller: Caller,
+    clientId: string,
+    id: string,
+    source: RequestFrom,
+    metadata: Prisma.InputJsonObject,
+  ) {
+    return this.audit.writeTx(tx, {
+      action: AuditAction.COACH_PLAN_DAY_CHANGED,
+      ...{ actorId: caller.id, actorRole: caller.role, tenantCoachId: caller.id },
+      ...{ targetUserId: clientId, targetType: 'workout_assignment', targetId: id },
+      ...source,
+      metadata,
+    });
+  }
+
   /** The days of `ids` that are on this client's plan, as they stand, held until the transaction ends. */
   private async lockDays(
     tx: Prisma.TransactionClient,
@@ -310,6 +485,19 @@ export class PlanDaysService {
     clientId: string,
     ids: string[],
   ): Promise<WeekDay[]> {
+    await this.lock(tx, caller, clientId, ids);
+    return tx.clientWorkoutAssignment.findMany({
+      where: { id: { in: ids }, client_id: clientId },
+      select: WEEK_DAY,
+    });
+  }
+
+  private async lock(
+    tx: Prisma.TransactionClient,
+    caller: Caller,
+    clientId: string,
+    ids: string[],
+  ): Promise<void> {
     // In the order of their ids, so that two who lock several days never wait for each other in a ring.
     await tx.$queryRaw`
       SELECT "id" FROM "ClientWorkoutAssignment"
@@ -317,13 +505,12 @@ export class PlanDaysService {
       ORDER BY "id" FOR UPDATE`;
     // Below the lock: a client who moved to another coach while this call waited is no longer this coach's.
     await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);
-    return tx.clientWorkoutAssignment.findMany({
-      where: { id: { in: ids }, client_id: clientId },
-      select: WEEK_DAY,
-    });
   }
 
-  /** Writes the copies of these days in one statement, without `rows` the edits alone, and gives back the one of `id`. */
+  /**
+   * Writes the copies of these days in one statement, without `rows` the edits alone, and gives back the one of `id`. The
+   * newest move of a day (moveOf) stays, also where the day had no edits yet.
+   */
   private writeDays(
     tx: Prisma.TransactionClient,
     writes: { id: string; rows?: AssignmentExerciseRow[]; edits: PlanDayEdits }[],
@@ -333,7 +520,8 @@ export class PlanDaysService {
     return tx.$queryRaw<NonNullable<WeekDay['snapshot']>[]>`
       WITH saved AS (
         UPDATE "ClientWorkoutAssignmentSnapshot" AS s
-        SET "exercises_json" = COALESCE(w."rows", s."exercises_json"), "coach_edits_json" = w."edits"
+        SET "exercises_json" = COALESCE(w."rows", s."exercises_json"), "coach_edits_json" =
+          jsonb_strip_nulls(jsonb_build_object('moved', s."coach_edits_json"->'moved')) || w."edits"
         FROM jsonb_to_recordset(${JSON.stringify(writes)}::jsonb)
           AS w("id" text, "rows" jsonb, "edits" jsonb)
         WHERE s."assignment_id" = w."id"
@@ -397,7 +585,7 @@ function storedDay({
   const rows = parseAssignmentRows(stored);
   const column = snapshot?.coach_edits_json ?? null;
   const edits = readEdits(column, id);
-  const whole = isWhole(stored, rows) && (edits !== null || column === null);
+  const whole = isWhole(stored, rows) && (edits !== null || !hasEdits(column));
   return { rows, note: client_note, edits, roman: romanAdjustedSets(adjustment_proposals), whole };
 }
 
