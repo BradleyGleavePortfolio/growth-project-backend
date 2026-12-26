@@ -10,6 +10,7 @@ import { Module } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { JwksVerifierService } from '../auth/jwks.service';
 import { OwnerGuard } from '../common/guards/owner.guard';
+import { ExerciseLibraryModule } from '../exercise-library/exercise-library.module';
 import { VideoModule } from '../video/video.module';
 import {
   AdminExerciseCatalogController,
@@ -21,14 +22,9 @@ import { ExerciseCatalogService } from './exercise-catalog.service';
 // + JwksVerifierService locally rather than pulling AuthModule (avoids
 // circular imports). PrismaService is global.
 @Module({
-  imports: [VideoModule],
+  imports: [VideoModule, ExerciseLibraryModule],
   controllers: [ExerciseCatalogController, AdminExerciseCatalogController],
-  providers: [
-    ExerciseCatalogService,
-    JwtAuthGuard,
-    JwksVerifierService,
-    OwnerGuard,
-  ],
+  providers: [ExerciseCatalogService, JwtAuthGuard, JwksVerifierService, OwnerGuard],
   exports: [ExerciseCatalogService],
 })
 export class ExerciseCatalogModule {}
