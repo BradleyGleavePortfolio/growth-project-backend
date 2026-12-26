@@ -1,0 +1,17 @@
+[
+["none (control)","src/wearables/ingestion/held-samples.ts","type Row","type Row"],
+["the second way out","src/wearables/ingestion/ingestion.service.ts","if (!heldByPrompt(err)) throw err;","if (err) throw err;"],
+["any foreign key goes the second way","src/wearables/ingestion/held-samples.ts","`${JSON.stringify(err.meta)} ${err.message}`.includes(\n      'community_wearable_prompt_sources_sampleId_fkey',\n    )","true"],
+["always the second way","src/wearables/ingestion/ingestion.service.ts","await store(false).catch(","await store(true).catch("],
+["free ones stay","src/wearables/ingestion/held-samples.ts","await tx.wearableSample.deleteMany({ where: { id: { in: free } } });","void free;"],
+["value not written","src/wearables/ingestion/held-samples.ts","data: { ...row, recorded_at: new Date() }","data: { dedup_key: row.dedup_key }"],
+["recorded_at not renewed","src/wearables/ingestion/held-samples.ts","{ ...row, recorded_at: new Date() }","{ ...row }"],
+["same time: record not compared","src/wearables/ingestion/held-samples.ts","if (row && recordOf(row) === recordOf(sample)) await","if (row) await"],
+["other time: record not compared","src/wearables/ingestion/held-samples.ts",".find((r) => recordOf(r) === recordOf(sample))",".find(() => true)"],
+["old keys not freed","src/wearables/ingestion/held-samples.ts","data: { dedup_key: `moved:${id}` }","data: {}"],
+["taken not looked at","src/wearables/ingestion/held-samples.ts","for (const { dedup_key } of taken) incoming.delete(dedup_key);","void taken;"],
+["finish out","src/wearables/ingestion/ingestion.service.ts","await held?.finish();","void held?.finish;"],
+["source not moved on","src/wearables/ingestion/held-samples.ts","data: { sampleId },","data: {},"],
+["written not counted","src/wearables/ingestion/ingestion.service.ts","count + (held?.written ?? 0)","count"],
+["first of two with one key not kept","src/wearables/ingestion/held-samples.ts","if (!incoming.has(row.dedup_key)) incoming","incoming"]
+]
