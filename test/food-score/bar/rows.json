@@ -470,6 +470,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20greek%20yogurt&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20greek%20yogurt&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yogurt&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
@@ -496,6 +497,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almond%20milk&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almond%20milk&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almond%20milk&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
@@ -558,6 +560,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20hummus&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20hummus&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true,
@@ -590,6 +593,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cinnamon%20granola&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cinnamon%20granola&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true,
@@ -733,6 +737,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20vanilla%20ice%20cream&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20vanilla%20ice%20cream&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20vanilla%20ice%20cream&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
@@ -759,6 +764,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20orange%20juice&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20orange%20juice&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true,
@@ -828,6 +834,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20sprouted%20whole%20wheat%20bread&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20sprouted%20whole%20wheat%20bread&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20sprouted%20whole%20wheat%20bread&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
@@ -2025,6 +2032,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almon%20milk&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20almon%20milk&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20almon%20milk&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true
@@ -2051,6 +2059,7 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20chese&pageSize=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20chese&pageSize=20&dataType=Branded",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20"
       ],
       "recorded": true,

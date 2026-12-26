@@ -234,6 +234,36 @@ describe('a portion shows the protein, carbohydrate and fat of its label, or no 
       'a wrap of 82 g, 200 kcal, 20 g and 30 g: 16.4 g of protein',
       cells('0888849000067', '1 wrap (82 g)', 82, ['243.90243902439', '20', '30', '0']),
     ],
+    // FOOD-RANK-BE: each whole number is asked by itself. The labels of recorded foods, then two made ones.
+    [
+      'Jennie-O ground turkey of 170 kcal, 22 g and 8 g: 24.6 g of protein',
+      cells('0042222302005', '4 oz (112 g)', 112, ['151.785714285714', '22', '0', '8']),
+    ],
+    [
+      'a yogurt with 17 g of carbohydrate that is right, a whole 10: 23.8 g of protein for 14 g',
+      cells('0818290010476', '0.75 cup (170 g)', 170, ['76.4705882352941', '14', '10', '0']),
+    ],
+    [
+      'a yogurt with 15 g of carbohydrate that is right: 18 g of protein for 12 g',
+      cells('0818290012791', '1 portion (150 g)', 150, ['73.3333333333333', '12', '10', '0']),
+    ],
+    [
+      'a milk shake with 24 g of protein that is right: 4.8 g of fat for 2 g',
+      cells('0811620020602', '1 bottle (240 ml)', 240, ['54.1666666666667', '10', '2.5', '2']),
+    ],
+    [
+      'a slice of cheese: 2 g of protein for 7 g',
+      cells('0756702132708', '1 slice (28 g)', 28, [
+        '392.857142857143',
+        '7',
+        '0',
+        '32.1428571428571',
+      ]),
+    ],
+    [
+      'a plant milk: 4.8 g of protein and of carbohydrate for 2 g',
+      cells('0756702132708', '1 cup (240 ml)', 240, ['29.1666666666667', '2', '2', '2.5']),
+    ],
   ])('left out: %s', (_name, food) => {
     const b = build([food]);
     expect(portion(b.rows.find((r) => r.source_key === `off:${food.code}`))).toEqual(NONE);
@@ -252,6 +282,36 @@ describe('a portion shows the protein, carbohydrate and fat of its label, or no 
       'turkey breast, 112 g',
       cells('0042222302043', '112.0g', 112, ['107.142857142857', '25', '0', '0.89300925']),
       [28, 1, 0],
+    ],
+    [
+      'ground turkey as it is recorded, 112 g',
+      cells('0042222302005', '4 ONZ (112 g)', 112, [
+        '151.785714285714',
+        '19.6428571428571',
+        '0',
+        '7.14285714285715',
+      ]),
+      [22, 8, 0],
+    ],
+    [
+      'a yogurt as it is recorded, 170 g',
+      cells('0818290010476', '0.75 cup (170 g)', 170, [
+        '76.4705882352941',
+        '8.23529411764706',
+        '10',
+        '0',
+      ]),
+      [14, 0, 17],
+    ],
+    [
+      'a milk shake as it is recorded, 240 ml',
+      cells('0811620020602', '1 bottle (240 ml)', 240, [
+        '54.1666666666667',
+        '10',
+        '2.5',
+        '0.833333333333333',
+      ]),
+      [24, 2, 6],
     ],
   ])('whole numbers that are right stay: %s', (_name, food, label) => {
     const row = build([food]).rows.find((r) => r.source_key === `off:${food.code}`);
