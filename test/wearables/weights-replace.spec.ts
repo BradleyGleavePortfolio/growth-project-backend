@@ -381,6 +381,18 @@ describe('PUT /v1/wearables/samples/weights', () => {
     expect(db.wearableSample.rows).toEqual(rows);
   });
 
+  // The database client keeps 16 digits of a number, a weight typed in pounds can have 17.
+  it.each([
+    ['a digit less than the phone sends is the same weight', 100.062476822, 0, 1],
+    ['a gram more is another weight', 100.063476822, 1, 0],
+    ['a hundredth of a gram less is another weight', 100.062466822, 1, 0],
+  ])('5. stored with %s', async (_name, stored, changed, kept) => {
+    await store(ago(1), stored);
+    const body = list([weight(HEALTH, ago(1), 220.6 * 0.45359237)]);
+    expect((await h.put(MAYA, body)).body).toEqual({ removed: changed, added: changed, kept });
+    expect(values()).toEqual([changed ? 220.6 * 0.45359237 : stored]);
+  });
+
   it('5. two weights in one minute from two apps are one row, whichever comes first the next time', async () => {
     const two = [weight(HEALTH, ago(1), 80), weight(HEALTH, ago(1), 80.4)];
     expect((await h.put(MAYA, list(two))).body).toEqual({ removed: 0, added: 1, kept: 0 });
