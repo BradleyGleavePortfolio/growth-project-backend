@@ -90,7 +90,7 @@ function world(opts: { coachAlertInApp?: false; moved?: number } = {}) {
   };
   jest.spyOn(SubCoachScopeService.prototype, 'getAuthorizedClientIds').mockResolvedValue([]);
   jest.spyOn(SchedulingAccessService.prototype, 'sessionsStillTheirs').mockResolvedValue(stub({}));
-  jest.spyOn(spaces, 'publicSpacesLedBy').mockResolvedValue([]);
+  jest.spyOn(spaces, 'placesLedBy').mockResolvedValue([]);
   jest.spyOn(blockPair, 'everyoneInBlockWith').mockResolvedValue([]);
   const notifications = new NotificationsService(
     stub(db),
