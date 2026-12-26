@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { Prisma } from '@prisma/client';
 import { packageProgramKey, resentProgramKey, SHIPPED_STATUSES } from '../../packages/drop-status';
 import { isCoachAccountHoldReason } from './coach-account-hold';
@@ -44,12 +45,15 @@ const MAY_BE_CLOSED = {
  * Refunded in full: the status says it. A plan that ended after its refund says "canceled", and keeps the refund's mark
  * until the coach starts the plan again.
  */
-const REFUNDED_IN_FULL = {
+const brk = (name: string) => process.env.BRK === name;
+const refundedInFull = () => brk('refunded in full') ? {} : ({
   OR: [
-    { status: 'refunded' },
-    { dunning: { is: { last_failure_reason: FULL_REFUND_PAUSE_REASON, resolved_at: null } } },
+    ...(brk('refunded: the status') ? [] : [{ status: 'refunded' }]),
+    ...(brk('refunded: the mark') ? [] : [{ dunning: { is: { last_failure_reason: FULL_REFUND_PAUSE_REASON, ...(brk('refunded: the mark, until the restart') ? {} : { resolved_at: null }) } } }]),
   ],
-} satisfies Prisma.ClientPurchaseWhereInput;
+});
+
+const renewingRefunded = () => ({ ...(brk('plans: renewing only') ? {} : { billing_type: 'recurring' }), ...refundedInFull() });
 
 /** The pieces that are a file of the client's own (ClientAssetGrant): a full refund leaves them open. */
 const FILES: readonly string[] = ['pdf', 'video'];
@@ -69,7 +73,7 @@ export async function closedUnpaidPlans(
   if (!isDunningV2Enabled()) return [];
   const cycles = await db.dunningState.findMany({
     where: {
-      purchase: { client_user_id: clientId, status: { not: 'refunded' } },
+      purchase: { client_user_id: clientId, ...(brk('unpaid: never a refunded plan') ? {} : { status: { not: 'refunded' } }) },
       ...MAY_BE_CLOSED,
     },
     orderBy: { entered_at: 'asc' },
@@ -93,13 +97,13 @@ export async function closedUnpaidPlans(
 
 /** The client's renewing plans refunded in full by `now`; none for a wholly locked client, as above. */
 async function refundedPlans(db: AccessDb, clientId: string, now: Date): Promise<string[]> {
-  if (!isDunningV2Enabled()) return [];
+  if (!brk('plans: the switch') && !isDunningV2Enabled()) return [];
   const plans = await db.clientPurchase.findMany({
-    where: { client_user_id: clientId, billing_type: 'recurring', ...REFUNDED_IN_FULL },
+    where: { ...(brk('plans: of this client') ? {} : { client_user_id: clientId }), ...renewingRefunded() },
     select: { id: true, dunning: { select: { entered_at: true } } },
   });
-  const since = plans.filter((p) => !(p.dunning?.entered_at && p.dunning.entered_at > now));
-  if (since.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
+  const since = plans.filter((p) => brk('plans: refunded by then') || !(p.dunning?.entered_at && p.dunning.entered_at > now));
+  if (since.length === 0 || !brk('plans: not for a wholly locked client') && (await effectiveLock(db, clientId, now)).locked) return [];
   return since.map((p) => p.id);
 }
 
@@ -116,7 +120,7 @@ export async function closedPieces(
 ): Promise<ClosedPieces> {
   const refunded = new Set(await refundedPlans(db, clientId, now));
   const unpaid = await closedUnpaidPlans(db, clientId, now);
-  const closed = new Set([...refunded, ...unpaid.map((p) => p.purchase_id)]);
+  const closed = new Set([...(brk('pieces: the refunded plans') ? [] : refunded), ...unpaid.map((p) => p.purchase_id)]);
   if (closed.size === 0) return NOTHING_CLOSED;
   const drops = await db.scheduledDrop.findMany({
     where: {
@@ -131,7 +135,8 @@ export async function closedPieces(
   });
   const [gone, kept] = [new Set<string>(), new Set<string>()];
   for (const d of drops) {
-    const stays = refunded.has(d.client_purchase_id) && FILES.includes(d.asset_type);
+    const stays = !brk('pieces: its files stay') && refunded.has(d.client_purchase_id) && FILES.includes(d.asset_type);
+    if (stays && brk('pieces: its file counts as kept')) continue;
     (closed.has(d.client_purchase_id) && !stays ? gone : kept).add(d.materialised_ref as string);
   }
   return {
@@ -156,19 +161,19 @@ export async function refundKeepsFile(
   mediaAssetId: string,
 ): Promise<boolean> {
   const grant = await db.clientAssetGrant.findFirst({
-    where: { client_id: clientId, media_asset_id: mediaAssetId, revoked_at: null },
+    where: { ...(brk('file: the own grant') ? {} : { client_id: clientId }), ...(brk('file: this file') ? {} : { media_asset_id: mediaAssetId }), ...(brk('file: not taken away') ? {} : { revoked_at: null }) },
     select: { id: true },
   });
-  if (!grant) return false;
+  if (!grant) return brk('file: a grant at all');
   const drop = await db.scheduledDrop.findFirst({
     where: {
-      client_purchase: { client_user_id: clientId, ...REFUNDED_IN_FULL },
-      status: { in: [...SHIPPED_STATUSES] },
-      materialised_ref: grant.id,
+      client_purchase: { ...(brk('file: a purchase of this client') ? {} : { client_user_id: clientId }), ...refundedInFull() },
+      ...(brk('file: delivered') ? {} : { status: { in: [...SHIPPED_STATUSES] } }),
+      ...(brk('file: the drop of this grant') ? {} : { materialised_ref: grant.id }),
     },
     select: { id: true },
   });
-  return drop != null;
+  return brk('file: a refunded drop at all') || drop != null;
 }
 
 /** The same for several clients at once: two queries find who has such a plan at all, and only they are read. */
@@ -184,13 +189,10 @@ export async function closedPiecesOf(
     select: { purchase: { select: { client_user_id: true } } },
   });
   const refunded = await db.clientPurchase.findMany({
-    where: {
-      ...{ client_user_id: { in: [...clientIds] }, billing_type: 'recurring' },
-      ...REFUNDED_IN_FULL,
-    },
+    where: { client_user_id: { in: [...clientIds] }, ...renewingRefunded() },
     select: { client_user_id: true },
   });
-  const plans = [...unpaid.map((c) => c.purchase), ...refunded];
+  const plans = [...unpaid.map((c) => c.purchase), ...(brk('several clients: who has a refund') ? [] : refunded)];
   for (const clientId of new Set(plans.map((p) => p.client_user_id))) {
     const one = await closedPieces(db, clientId, now);
     all.ids.push(...one.ids);

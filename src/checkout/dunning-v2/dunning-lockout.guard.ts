@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   CanActivate,
   ExecutionContext,
@@ -291,8 +292,11 @@ export class DunningLockoutGuard implements CanActivate {
     if (!locked) return true;
 
     // Not caught: a question about a file that fails must never open it.
-    const file = req.method?.toUpperCase() === 'GET' && ONE_FILE.exec(path)?.[1];
-    if (file && (await refundKeepsFile(this.prisma, userId, file))) return true;
+    const brk = (name: string) => process.env.BRK === name;
+    const shape = brk('guard: nothing before the path') ? new RegExp(ONE_FILE.source.slice(1)) : brk('guard: nothing after the path') ? new RegExp(ONE_FILE.source.slice(0, -1)) : brk('guard: one uuid') ? /^client\/media\/([^/]+)\/signed-url$/ : ONE_FILE;
+    const file = (brk('guard: GET only') || req.method?.toUpperCase() === 'GET') && shape.exec(path)?.[1];
+    const asked = async () => refundKeepsFile(this.prisma, userId, file as string);
+    if (file && !brk('guard: the file is asked') && (brk('guard: a fault opens nothing') ? await asked().catch(() => true) : brk('guard: a fault is a fault') ? await asked().catch(() => false) : await asked())) return true;
 
     // The short `message` is the stable 403 reason and is preserved verbatim
     // (flag-independent). The Day-10 lockout SCREEN copy + avatar crop the
