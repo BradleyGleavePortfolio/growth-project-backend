@@ -12,6 +12,7 @@ import { attachPaidJoinTx } from '../invite-codes/join-package';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { describeFailure } from '../observability/log-pii';
 import {
   SchedulingSessionLifecycleService,
   type MoveCancelledSession,
@@ -113,6 +114,12 @@ import {
 //   need alerting on the service instance (or via Logger if no hook is
 //   injected) so an out-of-tx step can pick them up after the outer
 //   $transaction commits.
+//
+// SALE-ALERT-BE: a failed statement inside the tx is never caught here. After
+//   one, PostgreSQL keeps nothing of the tx and the COMMIT reports no error, so
+//   a caught one is a purchase that is gone while the caller reads success.
+//   What only the alert needs (the two names) is read after the commit. The
+//   catch around materialise lets refusals pass, and a write follows it.
 
 export type FanoutEntrypoint =
   | 'in_app_hosted'
@@ -154,7 +161,6 @@ type TxOrPrisma = Prisma.TransactionClient & {
   // a single flush per purchase across Stripe webhook replay. Optional
   // because legacy PR-4 tests stub the tx without engine tables.
   dripResolverMarker?: Prisma.TransactionClient['dripResolverMarker'];
-  coachPackage?: Prisma.TransactionClient['coachPackage'];
 };
 
 interface AlertDescriptor {
@@ -183,9 +189,8 @@ export interface DripAlertDispatchHook {
 interface CoachNewPurchaseAlertDescriptor {
   coachId: string;
   buyerId: string;
-  buyerDisplayName: string;
   purchaseId: string;
-  packageName: string;
+  packageId: string;
   amountCents: number;
   currency: string;
   // ClientPurchase.source: null for a Stripe sale, set for a $0 grant (an
@@ -543,44 +548,27 @@ export class PurchaseFanoutService {
     const amountCents = purchaseRow.amount_cents ?? 0;
     const currency = purchaseRow.currency ?? 'usd';
 
-    let buyerDisplayName = 'A new client';
-    try {
-      const buyer = await (tx as Prisma.TransactionClient).user.findUnique({
-        where: { id: purchaseRow.client_user_id },
-        select: { id: true, name: true, email: true },
-      });
-      if (buyer) {
-        const trimmed = (buyer.name ?? '').trim();
-        if (trimmed) buyerDisplayName = trimmed;
-        else if (buyer.email) buyerDisplayName = buyer.email;
-      }
-    } catch {
-      // Best-effort.
-    }
-
-    let packageName = 'your package';
-    if (tx.coachPackage) {
-      try {
-        const pkg = await tx.coachPackage.findUnique({
-          where: { id: purchaseRow.package_id },
-          select: { name: true },
-        });
-        if (pkg?.name) packageName = pkg.name;
-      } catch {
-        // Best-effort.
-      }
-    }
-
     this.pendingCoachNewPurchaseAlerts.set(purchaseId, {
       coachId,
       buyerId: purchaseRow.client_user_id,
-      buyerDisplayName,
       purchaseId,
-      packageName,
+      packageId: purchaseRow.package_id,
       amountCents,
       currency,
       source: purchaseRow.source ?? null,
     });
+  }
+
+  /** SALE-ALERT-BE: a name for the coach's alert, after the commit. One that cannot be read is left out. */
+  private async readForAlert<T>(purchaseId: string, read: () => Promise<T> | undefined) {
+    try {
+      return await read();
+    } catch (err) {
+      this.logger.warn(
+        `coach_new_purchase: a name could not be read purchase=${purchaseId}: ${describeFailure(err)}`,
+      );
+      return undefined;
+    }
   }
 
   /**
@@ -806,17 +794,6 @@ export class PurchaseFanoutService {
       return;
     }
 
-    const amountStr = formatAmount(alert.amountCents, alert.currency);
-    const body =
-      `${alert.buyerDisplayName} just bought ${alert.packageName}` +
-      (amountStr ? ` (${amountStr})` : '');
-    const payload = {
-      purchase_id: alert.purchaseId,
-      buyer_id: alert.buyerId,
-      package_name: alert.packageName,
-      amount_cents: alert.amountCents,
-      currency: alert.currency,
-    };
     // The charge page shows Stripe sales only (getChargeBreakdown reads
     // source null), so a $0 grant's alert opens the client's page instead.
     const deep_link = alert.source
@@ -824,6 +801,30 @@ export class PurchaseFanoutService {
       : `tgp://coach/purchases/${alert.purchaseId}`;
 
     void (async () => {
+      const buyer = await this.readForAlert(purchaseId, () =>
+        this.prisma?.user.findUnique({
+          where: { id: alert.buyerId },
+          select: { name: true, email: true },
+        }),
+      );
+      const pkg = await this.readForAlert(purchaseId, () =>
+        this.prisma?.coachPackage.findUnique({
+          where: { id: alert.packageId },
+          select: { name: true },
+        }),
+      );
+      const buyerDisplayName = buyer?.name?.trim() || buyer?.email || 'A new client';
+      const packageName = pkg?.name || 'your package';
+      const amountStr = formatAmount(alert.amountCents, alert.currency);
+      const body =
+        `${buyerDisplayName} just bought ${packageName}` + (amountStr ? ` (${amountStr})` : '');
+      const payload = {
+        purchase_id: alert.purchaseId,
+        buyer_id: alert.buyerId,
+        package_name: packageName,
+        amount_cents: alert.amountCents,
+        currency: alert.currency,
+      };
       // B-648-7: the push row below is hidden only behind a stored inapp row.
       let inappStored = false;
       try {

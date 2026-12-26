@@ -1,5 +1,6 @@
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
+import { stub } from './utils/trial-fakes';
 
 // PR-15A A2 — PurchaseFanoutService.onPurchaseEntitled emits exactly one
 // COACH_NEW_PURCHASE alert per purchase, idempotent across Stripe webhook
@@ -144,17 +145,25 @@ function baseState(): MockTxState {
 }
 
 describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
-  // Helper: await all microtasks so the fire-and-forget IIFE inside
-  // flushCoachNewPurchaseAlert finishes before assertions.
-  async function flush() {
-    for (let i = 0; i < 3; i++) await Promise.resolve();
-  }
+  // Helper: let the fire-and-forget IIFE inside flushCoachNewPurchaseAlert
+  // (two reads, then the three sends) finish before assertions.
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  // SALE-ALERT-BE: the service's own connection, where the two names are read after the commit.
+  const namesOf = (state: MockTxState) => {
+    const { user, coachPackage } = makeTxBundle(state);
+    return stub<never>({ user, coachPackage });
+  };
 
   it('coach gets exactly one COACH_NEW_PURCHASE on entitlement', async () => {
     const state = baseState();
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      notifications as never,
+      namesOf(state),
+    );
     await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
@@ -180,11 +189,61 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     expect(firstCall.deep_link).toBe('tgp://coach/purchases/pur_1');
   });
 
+  it('SALE-ALERT-BE: no name is read inside the transaction, and none before the flush', async () => {
+    const state = baseState();
+    const tx = makeTxBundle(state);
+    const own = makeTxBundle(state);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      stub<never>(makeNotifications()),
+      stub<never>(own),
+    );
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
+    await flush();
+    const reads = () =>
+      [tx, own].flatMap((db) => [db.user, db.coachPackage].map((t) => t.findUnique.mock.calls));
+    expect(reads()).toEqual([[], [], [], []]);
+    svc.flushAlerts('pur_1');
+    await flush();
+    expect(reads().map((calls) => calls.map(([args]: any[]) => args.where.id))).toEqual([
+      ...[[], [], ['buyer_1'], ['pkg_1']],
+    ]);
+  });
+
+  it.each([
+    ['A new client just bought Pro Strength 12-Week ($49.00)', 'user'],
+    ['Alex Buyer just bought your package ($49.00)', 'coachPackage'],
+  ])('SALE-ALERT-BE: a read that fails after the commit: %s', async (words, table) => {
+    const state = baseState();
+    const own = makeTxBundle(state);
+    own[table].findUnique.mockRejectedValue(new Error('synthetic outage'));
+    const notifications = makeNotifications();
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      stub<never>(notifications),
+      stub<never>(own),
+    );
+    const tx = makeTxBundle(state);
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
+    svc.flushAlerts('pur_1');
+    await flush();
+    const bodies = notifications.createNotification.mock.calls.map(([n]: any[]) => n.body);
+    expect(bodies).toEqual([words, words]);
+    expect(notifications.sendPush).toHaveBeenCalledTimes(1);
+  });
+
   it('replay does not double-notify the coach', async () => {
     const state = baseState();
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      notifications as never,
+      namesOf(state),
+    );
 
     // First commit.
     await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
@@ -205,7 +264,12 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     const state = baseState();
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      notifications as never,
+      namesOf(state),
+    );
 
     await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     // Caller's tx rolled back — simulate the discardPending hook
@@ -226,7 +290,12 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     state.users[0] = { id: 'buyer_1', name: '', email: 'guest@example.com' };
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
-    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      notifications as never,
+      namesOf(state),
+    );
     await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'storefront_guest' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
@@ -249,7 +318,12 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     const tx = makeTxBundle(state);
     const notifications = makeNotifications();
     notifications.createNotification = jest.fn(async (_input: unknown): Promise<unknown> => null);
-    const svc = new PurchaseFanoutService(undefined, undefined, notifications as never);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      notifications as never,
+      namesOf(state),
+    );
     await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
     svc.flushAlerts('pur_1');
     await flush();
