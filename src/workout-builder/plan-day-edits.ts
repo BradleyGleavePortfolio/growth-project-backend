@@ -42,6 +42,8 @@ const ROWS = z.array(z.unknown()).transform((stored, ctx) => {
 });
 const TEXT = z.string().nullable();
 const CHANGE = { change_id: z.string(), by: z.string(), at: z.string() };
+/** PLAN-DAYS-MOVE-BE: the day's newest move by a coach, and every day that went with it. */
+const MOVED = z.object({ ...CHANGE, from: z.string(), to: z.string(), ids: z.array(z.string()) });
 const EDITS = z.object({
   /** The next free exercise number; it never goes down. */
   next: z.int(),
@@ -70,12 +72,22 @@ const EDITS = z.object({
   note_by: TEXT,
   /** The client finished an earlier version, and the day shows that one. */
   kept_earlier: z.boolean(),
+  /** Not an edit: a column may hold this part alone (hasEdits), and each write of the edits keeps it (writeDays). */
+  moved: MOVED.optional(),
 });
 export type PlanDayEdits = z.infer<typeof EDITS>;
 
+/** Whether the column holds more than a move, which leaves the day itself as it was. */
+export const hasEdits = (column: unknown): boolean =>
+  column !== null && column !== undefined && Object.keys(column).join() !== 'moved';
+
+/** The newest move of the day; null: none. */
+export const moveOf = (column: unknown): z.infer<typeof MOVED> | null =>
+  z.object({ moved: MOVED }).safeParse(column).data?.moved ?? null;
+
 /** The column as stored. One that cannot be read counts as "no edits known"; the log names the day, never its words. */
 export function readEdits(column: unknown, assignmentId: string): PlanDayEdits | null {
-  if (column === null || column === undefined) return null;
+  if (!hasEdits(column)) return null;
   const read = EDITS.safeParse(column);
   if (read.success) return read.data;
   logger.warn(`coach edits of assignment ${assignmentId} cannot be read: no edits known`);
@@ -380,6 +392,26 @@ export function withNewNumbers(
       kept_earlier: false,
     },
   };
+}
+
+/**
+ * PLAN-DAYS-MOVE-BE: a saved workout with the coach's list for it (none: as it is) and note, as the first state of a new
+ * day: the client never had another one, so no version stands before it, nothing reads as changed and nothing can be
+ * taken back. The column then says that the day is not the workout itself, and who wrote the note; null: it is.
+ */
+export function firstState(
+  { rows, note }: Pick<PlanDayState, 'rows' | 'note'>,
+  list: readonly PlacedRow[] | undefined,
+  change: PlanDayChange,
+): { rows: AssignmentExerciseRow[]; edits: PlanDayEdits | null } | null {
+  const day = { rows, note, edits: null, roman: [] };
+  const changed = list !== undefined && !leavesAll(rows, list);
+  if (!changed && change.note === note) return { rows, edits: null };
+  const next = changed
+    ? withNewNumbers(day, aloneIsNormal(list), change)
+    : { rows, edits: withNewNote(day, change) };
+  const none = { origins: {}, versions: [], last: null };
+  return next && { rows: next.rows, edits: { ...next.edits, first: next.rows, ...none } };
 }
 
 /**

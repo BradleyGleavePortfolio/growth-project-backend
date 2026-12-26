@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -6,12 +7,14 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsISO8601,
   IsNotEmpty,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -29,6 +32,35 @@ const NeededWhenAdded = () =>
 /** Without the spaces around it; a blank text is none. */
 const Trimmed = () =>
   Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value));
+
+/** A real calendar day, YYYY-MM-DD. */
+export const IsDay = () =>
+  applyDecorators(Matches(/^20\d\d-\d\d-\d\d$/), IsISO8601({ strict: true }));
+/** Checked unless left out; null is not left out. */
+const UnlessLeftOut = () => ValidateIf((_body, value) => value !== undefined);
+/** The coach's list of exercises for one day. */
+const IsExerciseList = () =>
+  applyDecorators(
+    IsArray(),
+    ArrayMinSize(1),
+    ArrayMaxSize(200),
+    ArrayUnique((row: PlanDayRowDto) => row.from ?? row),
+    IsObject({ each: true }),
+    ValidateNested({ each: true }),
+    Type(() => PlanDayRowDto),
+  );
+/** The note of one day; null and a blank one are none. */
+const IsDayNote = () =>
+  applyDecorators(IsOptional(), Trimmed(), IsString(), MaxLength(COACH_TEXT_MAX));
+/** Other days of the client, by their ids. */
+const IsOtherDays = () =>
+  applyDecorators(
+    UnlessLeftOut(),
+    IsArray(),
+    ArrayMaxSize(200),
+    ArrayUnique(),
+    IsUUID('all', { each: true }),
+  );
 
 /** One exercise of the new list; the limits of UpsertExerciseRowDto. In the last three null is none. */
 export class PlanDayRowDto {
@@ -85,27 +117,14 @@ export class SavePlanDayDto {
   version!: string;
 
   @ValidateIf((day: SavePlanDayDto, value) => value !== undefined || day.note === undefined)
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(200)
-  @ArrayUnique((row: PlanDayRowDto) => row.from ?? row)
-  @IsObject({ each: true })
-  @ValidateNested({ each: true })
-  @Type(() => PlanDayRowDto)
+  @IsExerciseList()
   exercises?: PlanDayRowDto[];
 
-  @IsOptional()
-  @Trimmed()
-  @IsString()
-  @MaxLength(COACH_TEXT_MAX)
+  @IsDayNote()
   note?: string | null;
 
   /** The other days the change goes on to, by their ids: the ones the coach was shown, never the day of the path. */
-  @ValidateIf((_day, value) => value !== undefined)
-  @IsArray()
-  @ArrayMaxSize(200)
-  @ArrayUnique()
-  @IsUUID('all', { each: true })
+  @IsOtherDays()
   also?: string[];
 }
 
@@ -119,4 +138,45 @@ export class UndoPlanDaysDto {
   @ArrayUnique()
   @IsUUID('all', { each: true })
   ids!: string[];
+}
+
+/** POST /coach/clients/:clientId/plan-days/move: one day to another date, and others by as many days. */
+export class MovePlanDayDto {
+  @IsUUID('all')
+  id!: string;
+
+  /** The date the coach saw it on: the others go by the days between the two. */
+  @IsDay()
+  from!: string;
+
+  @IsDay()
+  to!: string;
+
+  @IsOtherDays()
+  also?: string[];
+}
+
+/** POST /coach/clients/:clientId/plan-days: one of the coach's saved workouts as one more day, with its changes. */
+export class AddPlanDayDto {
+  @IsUUID('all')
+  workout_plan_id!: string;
+
+  @IsDay()
+  day!: string;
+
+  /** `head_revision_id` of the workout as it was read, null when it had none; a list names its numbers, so it needs this. */
+  @ValidateIf((add: AddPlanDayDto, value) =>
+    value === undefined ? add.exercises !== undefined : value !== null,
+  )
+  @IsUUID('all')
+  revision?: string | null;
+
+  /** `from` is the number of an exercise in the workout; left out: the workout as it is. */
+  @UnlessLeftOut()
+  @IsExerciseList()
+  exercises?: PlanDayRowDto[];
+
+  /** Left out: the note of the workout. */
+  @IsDayNote()
+  note?: string | null;
 }

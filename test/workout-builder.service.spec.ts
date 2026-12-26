@@ -186,7 +186,7 @@ describe('WorkoutBuilderService', () => {
       if (where.id === COACH_ID) return Promise.resolve(coachRow);
       if (where.id === STUDENT_ID) return Promise.resolve(studentRow);
       if (where.id === ownerRow.id) return Promise.resolve(ownerRow);
-      if (where.id === CLIENT_ID) return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
+      if (where.id === CLIENT_ID) return Promise.resolve({ ...studentRow, id: CLIENT_ID });
       return Promise.resolve(null);
     });
 
@@ -1172,7 +1172,7 @@ describe('WorkoutBuilderService', () => {
       prismaMock.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
         if (where.id === 'p' || where.id === 's')
           return Promise.resolve({ id: where.id, role: 'coach', coach_id: COACH_ID });
-        if (where.id === CLIENT_ID) return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
+        if (where.id === CLIENT_ID) return Promise.resolve({ ...studentRow, id: CLIENT_ID });
         return Promise.resolve(null);
       });
       prismaMock.workoutProgram.create.mockResolvedValue({
