@@ -27,7 +27,9 @@ if (!DB_URL && process.env.CI === 'true') {
 }
 
 (DB_URL ? describe : describe.skip)('PUT /v1/wearables/samples/weights on Postgres', () => {
-  const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+  // The runner gives one connection; two requests at once need more, or they only queue.
+  const url = DB_URL.replace('connection_limit=1', 'connection_limit=8');
+  const prisma = new PrismaClient({ datasources: { db: { url } } });
   const [maya, sam, kim, lee] = Array.from({ length: 4 }, () => randomUUID());
   const [health, healthOld, scale, samsHealth] = Array.from({ length: 4 }, () => randomUUID());
   const roles: Record<string, Role> = {
@@ -201,16 +203,17 @@ if (!DB_URL && process.env.CI === 'true') {
     expect((await h.put(maya, body)).body).toEqual({ removed: 0, added: 0, kept: 250 });
   });
 
-  it('10. two lists at once, twenty times: no error, and one of the two stands whole', async () => {
-    const a = [weight(health, ago(1), 80), weight(health, ago(2), 81), weight(health, ago(3), 82)];
-    const b = [weight(health, ago(3), 72), weight(health, ago(1), 70), weight(health, ago(4), 73)];
+  it.each([
+    ['that share a day', [1, 3]],
+    ['that share none', [4, 5]],
+  ])('10. two lists %s at once, twenty times: no error, and one stands whole', async (_n, days) => {
+    const a = [weight(health, ago(1), 80), weight(health, ago(3), 82)];
+    const b = days.map((day) => weight(health, ago(day), 70 + day)).reverse();
     for (let i = 0; i < 20; i += 1) {
+      await prisma.wearableSample.deleteMany({ where: { user_id: maya } });
       const out = await Promise.all([h.put(maya, list(a)), h.put(maya, list(b))]);
       expect(out.map((o) => o.status)).toEqual([200, 200]);
-      expect([
-        [80, 81, 82],
-        [70, 72, 73],
-      ]).toContainEqual(await values());
+      expect([[80, 82], days.map((day) => 70 + day)]).toContainEqual(await values());
     }
   });
 
@@ -240,6 +243,7 @@ if (!DB_URL && process.env.CI === 'true') {
     await store(ago(1), 180);
     // Stands for the ingest: it has written one minute, and wants the other one.
     let put: ReturnType<Harness['put']> | undefined;
+    let waited = 0;
     await prisma.$transaction(
       async (tx) => {
         const add = (at: Date, value: number) => {
@@ -261,11 +265,15 @@ if (!DB_URL && process.env.CI === 'true') {
         await add(ago(2), 181);
         put = h.put(maya, list([weight(health, ago(1), 80), weight(health, ago(2), 81)]));
         await new Promise((r) => setTimeout(r, 250));
+        const since = Date.now();
         await add(ago(1), 179);
+        waited = Date.now() - since;
       },
       { timeout: 9000 },
     );
     expect((await put)?.status).toBe(200);
+    // Postgres looks for a deadlock after a second, and may end the ingest: the list is quicker.
+    expect(waited).toBeLessThan(600);
     expect(await values()).toEqual([80, 81]);
   });
 
