@@ -42,8 +42,9 @@ export class TimelineService {
   private readonly logger = new Logger(TimelineService.name);
 
   // Streak thresholds that produce a Win-lane event.
-  private static readonly STREAK_THRESHOLDS: ReadonlyArray<7 | 14 | 30 | 60 | 90> =
-    [7, 14, 30, 60, 90];
+  private static readonly STREAK_THRESHOLDS: ReadonlyArray<7 | 14 | 30 | 60 | 90> = [
+    7, 14, 30, 60, 90,
+  ];
 
   // Page size ceiling.
   private static readonly MAX_LIMIT = 50;
@@ -80,19 +81,13 @@ export class TimelineService {
         : Promise.resolve([] as TimelineEvent[]),
     ]);
 
-    const all: TimelineEvent[] = [
-      ...bodyEvents,
-      ...winEvents,
-      ...frictionEvents,
-    ];
+    const all: TimelineEvent[] = [...bodyEvents, ...winEvents, ...frictionEvents];
 
     // Sort reverse-chronological.
     all.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 
     // If we had a cursor, skip events matching the cursor's id.
-    const afterCursor = cursor
-      ? all.filter((e) => e.id !== cursor.id)
-      : all;
+    const afterCursor = cursor ? all.filter((e) => e.id !== cursor.id) : all;
 
     const page = afterCursor.slice(0, limit);
     const nextCursor =
@@ -123,10 +118,14 @@ export class TimelineService {
         orderBy: [{ date: 'desc' }, { logged_at: 'desc' }],
         take: 200,
       }),
-      this.prisma.userProfile.findUnique({ where: { user_id: userId }, select: { weight_unit: true } }),
+      this.prisma.userProfile.findUnique({
+        where: { user_id: userId },
+        select: { weight_unit: true },
+      }),
     ]);
     const kg = profile?.weight_unit === 'kg';
-    const show = (lbs: number) => `${(Math.round((kg ? lbs * KG_PER_LB : lbs) * 10) / 10).toFixed(1)} ${kg ? 'kg' : 'lb'}`;
+    const show = (lbs: number) =>
+      `${(Math.round((kg ? lbs * KG_PER_LB : lbs) * 10) / 10).toFixed(1)} ${kg ? 'kg' : 'lb'}`;
 
     // C8 trend: one reading a day (the latest wins), smoothed 10% a day; shown from the second day.
     const daily = new Map<number, number>();
@@ -146,7 +145,10 @@ export class TimelineService {
         eventType: 'weight_logged',
         at: w.date.toISOString(),
         title: `Weighed in at ${show(w.weight_lbs)}`,
-        body: [trendLbs === null ? null : `Trend ${show(trendLbs)}`, w.notes].filter(Boolean).join('. ') || undefined,
+        body:
+          [trendLbs === null ? null : `Trend ${show(trendLbs)}`, w.notes]
+            .filter(Boolean)
+            .join('. ') || undefined,
         metadata: { weightLbs: w.weight_lbs, trendLbs },
       };
     });
@@ -266,16 +268,18 @@ export class TimelineService {
       take: 100,
     });
 
-    return missSignals.map((sig): FrictionMissedDayEvent => ({
-      id: this.makeId(sig.recorded_at.toISOString(), sig.id),
-      lane: 'friction',
-      eventType: 'missed_checkin',
-      at: sig.recorded_at.toISOString(),
-      title: 'No check-in',
-      metadata: {
-        consecutiveMisses: Math.round(sig.value ?? 1),
-      },
-    }));
+    return missSignals.map(
+      (sig): FrictionMissedDayEvent => ({
+        id: this.makeId(sig.recorded_at.toISOString(), sig.id),
+        lane: 'friction',
+        eventType: 'missed_checkin',
+        at: sig.recorded_at.toISOString(),
+        title: 'No check-in',
+        metadata: {
+          consecutiveMisses: Math.round(sig.value ?? 1),
+        },
+      }),
+    );
   }
 
   // ─── Cursor helpers ────────────────────────────────────────────────────────

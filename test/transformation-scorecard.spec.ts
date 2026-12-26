@@ -35,16 +35,18 @@ function makeFinanceClientStub(configured = false) {
   } as any;
 }
 
-function makePrisma(overrides: {
-  diagnostic?: 'present' | 'missing' | 'throws';
-  buildWeek?: 'present' | 'missing' | 'throws';
-  hasWeights?: boolean;
-  hasCheckIn?: boolean;
-  hasPrediction?: boolean;
-  hasOutcome?: boolean;
-  workoutCount?: number;
-  mealsLogged?: number;
-} = {}) {
+function makePrisma(
+  overrides: {
+    diagnostic?: 'present' | 'missing' | 'throws';
+    buildWeek?: 'present' | 'missing' | 'throws';
+    hasWeights?: boolean;
+    hasCheckIn?: boolean;
+    hasPrediction?: boolean;
+    hasOutcome?: boolean;
+    workoutCount?: number;
+    mealsLogged?: number;
+  } = {},
+) {
   const userRows = [
     {
       id: 'u-1',
@@ -56,70 +58,65 @@ function makePrisma(overrides: {
     },
   ];
 
-  const checkIn = overrides.hasCheckIn === false
-    ? null
-    : { mood: 4, energy: 3, sleep_hours: 7.5, weight_kg: 80 };
+  const checkIn =
+    overrides.hasCheckIn === false ? null : { mood: 4, energy: 3, sleep_hours: 7.5, weight_kg: 80 };
 
-  const earliestWeight = overrides.hasWeights === false
-    ? null
-    : { weight_lbs: 200 };
-  const latestWeight = overrides.hasWeights === false
-    ? null
-    : { weight_lbs: 188.4 };
+  const earliestWeight = overrides.hasWeights === false ? null : { weight_lbs: 200 };
+  const latestWeight = overrides.hasWeights === false ? null : { weight_lbs: 188.4 };
 
-  const sessions = (overrides.workoutCount ?? 1) > 0
-    ? [
-        {
-          exercises: [
-            // 5 reps × 100 lbs × 3 sets = 1500
-            { sets_completed: 3, reps_per_set: [5, 5, 5], weight_per_set: [100, 100, 100] },
-            // 8 reps × 50 lbs × 2 sets = 800
-            { sets_completed: 2, reps_per_set: [8, 8], weight_per_set: [50, 50] },
-          ],
-        },
-      ]
-    : [];
+  const sessions =
+    (overrides.workoutCount ?? 1) > 0
+      ? [
+          {
+            exercises: [
+              // 5 reps × 100 lbs × 3 sets = 1500
+              { sets_completed: 3, reps_per_set: [5, 5, 5], weight_per_set: [100, 100, 100] },
+              // 8 reps × 50 lbs × 2 sets = 800
+              { sets_completed: 2, reps_per_set: [8, 8], weight_per_set: [50, 50] },
+            ],
+          },
+        ]
+      : [];
 
   const mealCount = overrides.mealsLogged ?? 12;
   const mealRows = Array.from({ length: mealCount }).map((_, i) => ({
     recorded_at: new Date(NOW.getTime() - i * 86_400_000),
   }));
 
-  const prediction = overrides.hasPrediction === false
-    ? null
-    : { risk_score: 0.72, success_score: 0.41 };
+  const prediction =
+    overrides.hasPrediction === false ? null : { risk_score: 0.72, success_score: 0.41 };
 
-  const outcome = overrides.hasOutcome
-    ? { outcome_type: 'churned' }
-    : null;
+  const outcome = overrides.hasOutcome ? { outcome_type: 'churned' } : null;
 
-  const diagnosticTable: any = overrides.diagnostic === 'throws'
-    ? {
-        findFirst: jest.fn(async () => {
-          throw new Error('relation "diagnostic_submissions" does not exist');
-        }),
-      }
-    : overrides.diagnostic === 'present'
+  const diagnosticTable: any =
+    overrides.diagnostic === 'throws'
       ? {
-          findFirst: jest.fn(async () => ({ overall_score: 72, bucket: 'amber' })),
+          findFirst: jest.fn(async () => {
+            throw new Error('relation "diagnostic_submissions" does not exist');
+          }),
         }
-      : undefined;
+      : overrides.diagnostic === 'present'
+        ? {
+            findFirst: jest.fn(async () => ({ overall_score: 72, bucket: 'amber' })),
+          }
+        : undefined;
 
-  const buildWeekTable: any = overrides.buildWeek === 'throws'
-    ? {
-        findFirst: jest.fn(async () => {
-          throw new Error('relation "build_week_enrollments" does not exist');
-        }),
-      }
-    : overrides.buildWeek === 'present'
+  const buildWeekTable: any =
+    overrides.buildWeek === 'throws'
       ? {
-          findFirst: jest.fn(async () => ({
-            status: null,
-            current_day: 5,
-            completed_at: null,
-          })),
+          findFirst: jest.fn(async () => {
+            throw new Error('relation "build_week_enrollments" does not exist');
+          }),
         }
-      : undefined;
+      : overrides.buildWeek === 'present'
+        ? {
+            findFirst: jest.fn(async () => ({
+              status: null,
+              current_day: 5,
+              completed_at: null,
+            })),
+          }
+        : undefined;
 
   const prisma: any = {
     user: {
