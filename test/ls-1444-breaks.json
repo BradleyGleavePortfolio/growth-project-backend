@@ -1,0 +1,18 @@
+[
+ ["01 second way out", "H", "err.code === 'P2003' &&", "err.code === 'none' &&"],
+ ["02 any foreign key takes the second way", "H", "`${JSON.stringify(err.meta)} ${err.message}`.includes(\n      'community_wearable_prompt_sources_sampleId_fkey',\n    )", "true"],
+ ["03 named and free not kept apart", "H", "new Set(sources.map((s) => s.sampleId))", "new Set(sources.map(() => ''))"],
+ ["04 free ones stay", "H", "where: { id: { in: free } }", "where: { id: { in: free.slice(0, 0) } }"],
+ ["05 the last of two with one key counts", "H", "if (!incoming.has(row.dedup_key)) incoming", "incoming"],
+ ["06 value not written", "H", "data: { ...row, recorded_at: new Date() }", "data: { ...row, value: undefined, recorded_at: new Date() }"],
+ ["07 recorded_at not new", "H", "data: { ...row, recorded_at: new Date() }", "data: { ...row }"],
+ ["08 record not compared, same time", "H", "row && recordOf(row) === recordOf(sample)", "row"],
+ ["09 record not compared, other time", "H", ".find((r) => recordOf(r) === recordOf(sample))", ".find((r) => r === r)"],
+ ["10 old keys not freed", "H", "data: { dedup_key: `moved:${id}` }", "data: {}"],
+ ["11 taken time not looked at", "H", "for (const { dedup_key } of taken) incoming.delete(dedup_key);", "void taken;"],
+ ["12 end step out", "I", "await held?.finish();", ""],
+ ["13 source not moved on", "H", "where: { sampleId: sample.id },", "where: { sampleId: 'none' },"],
+ ["14 old one of the record stays", "H", "await tx.wearableSample.delete({ where: { id: sample.id } });", ""],
+ ["15 the count of written ones left out", "I", "count + (held?.written ?? 0)", "count"],
+ ["16 always the second way", "I", "await store(false).catch(", "await store(true).catch("]
+]
