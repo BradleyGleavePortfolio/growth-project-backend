@@ -23,7 +23,7 @@ import {
   routerHintFor,
   type SafetyRouteResult,
 } from '../../roman/guardrails/safety-router';
-import { wordsIn } from '../../check-ins/check-in-questions';
+import { givenAt, wordsIn } from '../../check-ins/check-in-questions';
 import { CHECK_IN_SOURCE } from './roman-message-draft';
 
 // B-AIB3-126 (plan section 1, SAFE 2): the workout capabilities get the minimised block — no name, body weight, height,
@@ -194,6 +194,7 @@ export class PrivateContextService {
    * passed loadClientContext. Unknown, another client's and not shared are one identical 404 (no probing).
    * Sends only the note, mood, energy and sleep that are present; weight (its own switch) and soreness are not read.
    * CHECKIN-SAFE-BE: the answers to a coach's own questions are read for the safety check alone and go nowhere.
+   * CHECKIN-ASKS-BE: when they were given is part of the draft's hash, so a draft older than an answer is known.
    */
   async loadCheckInDraft(
     caller: CallerScope,
@@ -226,10 +227,10 @@ export class PrivateContextService {
     if (!row || !shared)
       throw new NotFoundException({ code: 'CHECK_IN_NOT_FOUND', message: 'Check-in not found' });
 
-    const { note, sent, hash: sentHash } = checkInSent(row);
+    const { note, sent, hash: sentHash } = checkInSent(row, givenAt(row.answers));
     // The two checks Roman's own path makes: such words get the coach's own words, never a draft.
     const safety = note ? classifySafety(note) : null;
-    if ((safety && needsCoach(safety)) || answersNeedCoach(row.answers)) {
+    if ((safety && needsCoach(safety)) || answersNeedCoach(note, row.answers)) {
       throw new UnprocessableEntityException({
         code: 'CHECK_IN_NEEDS_COACH',
         message: CHECK_IN_CANNOT_DRAFT,
@@ -307,22 +308,34 @@ function flatForRedaction(note: string): string {
 const needsCoach = (found: SafetyRouteResult): boolean =>
   found.short_circuit || found.class === 'eating_disorder_risk';
 
-/** CHECKIN-SAFE-BE: true when an answer to a coach's own question, each read by itself, gets no draft. */
-const answersNeedCoach = (answers: unknown): boolean =>
-  wordsIn(answers).some((words) => needsCoach(classifySafety(words)));
+/**
+ * CHECKIN-SAFE-BE: true when the answers to a coach's own questions get no draft: one of them by itself or
+ * (CHECKIN-ASKS-BE) the note and all of them as one text, each a sentence of its own and then in one breath, so a
+ * sign split over two boxes is seen.
+ */
+function answersNeedCoach(note: string | null, answers: unknown): boolean {
+  const words = wordsIn(answers);
+  if (words.length === 0) return false;
+  const all = note ? [note, ...words] : words;
+  return [...words, all.join('. '), all.join(' ')].some((text) => needsCoach(classifySafety(text)));
+}
 
 /**
  * CHECKIN-DRAFT-BE: what a check-in draft is written from (the note, flattened, and the numbers present) and the hash
  * its provenance stores. FIX-1234R1: the one builder, so the approval service's stale check compares like with like.
+ * CHECKIN-ASKS-BE: `given` is when the own answers of that day were given (givenAt): in the hash, never in `sent`.
  */
-export function checkInSent(row: Pick<CheckIn, 'notes' | 'mood' | 'energy' | 'sleep_hours'>) {
+export function checkInSent(
+  row: Pick<CheckIn, 'notes' | 'mood' | 'energy' | 'sleep_hours'>,
+  given: readonly string[],
+) {
   const note = row.notes?.trim() || null;
   const numbers = { mood: row.mood, energy: row.energy, sleep_hours: row.sleep_hours };
   const sent = {
     ...(note ? { note: flatForRedaction(note) } : {}),
     ...Object.fromEntries(Object.entries(numbers).filter(([, n]) => n !== null)),
   };
-  return { note, sent, hash: hash(JSON.stringify(sent)) };
+  return { note, sent, hash: hash(JSON.stringify(given.length > 0 ? { ...sent, given } : sent)) };
 }
 
 function hash(s: string): string {

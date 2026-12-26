@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { MessagingService } from '../../messaging/messaging.service';
 import { PrismaService } from '../../prisma.service';
+import { asksOnCard } from '../check-in-asks';
 import { wordsToSend } from '../message-words';
 import { ResolverSubCoachScope } from './sub-coach-scope.helper';
 import { CHECK_IN } from './assignable-asset-resolver.interface';
@@ -157,7 +158,7 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
             ? {
                 card_type: 'check_in',
                 ref_id: input.pieceId ?? null,
-                snapshot: { title: 'Check-in', note: null },
+                snapshot: { title: 'Check-in', note: null, ...(await this.asksNow(input)) },
               }
             : undefined,
       },
@@ -192,6 +193,16 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
       }
     }
     return { materialisedRef: sent.id };
+  }
+
+  /** CHECKIN-ASKS-BE: what the coach has this check-in ask now. The card keeps it as it is at this send. */
+  private async asksNow({ pieceId, tx }: AssignableAssetMaterialiseInput) {
+    if (!pieceId) return {};
+    const piece = await (tx ?? this.prisma).coachPackageContent.findUnique({
+      where: { id: pieceId },
+      select: { cadence_payload: true },
+    });
+    return asksOnCard(piece?.cadence_payload);
   }
 
   private async tryClaimMarker(
