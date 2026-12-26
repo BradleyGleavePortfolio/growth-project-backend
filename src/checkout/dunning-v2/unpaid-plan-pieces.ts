@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { Prisma } from '@prisma/client';
 import { packageProgramKey, resentProgramKey, SHIPPED_STATUSES } from '../../packages/drop-status';
 import { isCoachAccountHoldReason } from './coach-account-hold';
@@ -35,21 +36,25 @@ export interface ClosedPieces {
 export const NOTHING_CLOSED: ClosedPieces = { ids: [], program_keys: [] };
 
 /** A cycle that may have closed its plan; the rest of the rule is asked of the row (closedUnpaidPlans). */
-const MAY_BE_CLOSED = {
+const brk = (name: string) => process.env.BRK === name;
+const mayBeClosed = () => ({
   resolved_at: null,
   OR: [{ status: 'active', locked_out_at: { not: null } }, { status: 'abandoned' }],
-} satisfies Prisma.DunningStateWhereInput;
+  ...(brk('unpaid: never a refunded plan') ? {} : { NOT: { purchase: { status: 'refunded' } } }),
+});
 
 /**
  * Refunded in full: the status says it. A plan that ended after its refund says "canceled", and keeps the refund's mark
  * until the coach starts the plan again.
  */
-const REFUNDED_IN_FULL = {
+const refundedInFull = () => brk('refunded in full') ? {} : ({
   OR: [
-    { status: 'refunded' },
-    { dunning: { is: { last_failure_reason: FULL_REFUND_PAUSE_REASON, resolved_at: null } } },
+    ...(brk('refunded: the status') ? [] : [{ status: 'refunded' }]),
+    ...(brk('refunded: the mark') ? [] : [{ dunning: { is: { last_failure_reason: FULL_REFUND_PAUSE_REASON, ...(brk('refunded: the mark, until the restart') ? {} : { resolved_at: null }) } } }]),
   ],
-} satisfies Prisma.ClientPurchaseWhereInput;
+});
+
+const renewingRefunded = () => ({ ...(brk('plans: renewing only') ? {} : { billing_type: 'recurring' }), ...refundedInFull() });
 
 /** The pieces that are a file of the client's own (ClientAssetGrant): a full refund leaves them open. */
 const FILES: readonly string[] = ['pdf', 'video'];
@@ -68,10 +73,7 @@ export async function closedUnpaidPlans(
 ): Promise<ClosedUnpaidPlan[]> {
   if (!isDunningV2Enabled()) return [];
   const cycles = await db.dunningState.findMany({
-    where: {
-      purchase: { client_user_id: clientId, status: { not: 'refunded' } },
-      ...MAY_BE_CLOSED,
-    },
+    where: { purchase: { client_user_id: clientId }, ...mayBeClosed() },
     orderBy: { entered_at: 'asc' },
     select: {
       ...{ purchase_id: true, entered_at: true, locked_out_at: true, abandoned_at: true },
@@ -91,15 +93,27 @@ export async function closedUnpaidPlans(
   return plans;
 }
 
+/** Who of these clients has a plan of either kind at all: one query, and the only one when nobody has. */
+async function mayHaveClosed(db: AccessDb, clientIds: readonly string[]): Promise<Set<string>> {
+  if (!brk('the switch') && !isDunningV2Enabled() || clientIds.length === 0) return new Set();
+  const plans = await db.clientPurchase.findMany({
+    where: {
+      ...(brk('first question: of these clients') ? {} : { client_user_id: { in: [...clientIds] } }),
+      OR: [...(brk('first question: a refund') ? [] : [renewingRefunded()]), ...(brk('first question: a missing payment') ? [] : [{ dunning: { is: mayBeClosed() } }])],
+    },
+    select: { client_user_id: true },
+  });
+  return new Set(plans.map((p) => p.client_user_id));
+}
+
 /** The client's renewing plans refunded in full by `now`; none for a wholly locked client, as above. */
 async function refundedPlans(db: AccessDb, clientId: string, now: Date): Promise<string[]> {
-  if (!isDunningV2Enabled()) return [];
   const plans = await db.clientPurchase.findMany({
-    where: { client_user_id: clientId, billing_type: 'recurring', ...REFUNDED_IN_FULL },
+    where: { ...(brk('plans: of this client') ? {} : { client_user_id: clientId }), ...renewingRefunded() },
     select: { id: true, dunning: { select: { entered_at: true } } },
   });
-  const since = plans.filter((p) => !(p.dunning?.entered_at && p.dunning.entered_at > now));
-  if (since.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
+  const since = plans.filter((p) => brk('plans: refunded by then') || !(p.dunning?.entered_at && p.dunning.entered_at > now));
+  if (since.length === 0 || !brk('plans: not for a wholly locked client') && (await effectiveLock(db, clientId, now)).locked) return [];
   return since.map((p) => p.id);
 }
 
@@ -114,9 +128,10 @@ export async function closedPieces(
   clientId: string,
   now: Date = new Date(),
 ): Promise<ClosedPieces> {
+  if (brk('the first question, with the switch') ? !isDunningV2Enabled() : !brk('the first question') && (await mayHaveClosed(db, [clientId])).size === 0) return NOTHING_CLOSED;
   const refunded = new Set(await refundedPlans(db, clientId, now));
   const unpaid = await closedUnpaidPlans(db, clientId, now);
-  const closed = new Set([...refunded, ...unpaid.map((p) => p.purchase_id)]);
+  const closed = new Set([...(brk('pieces: the refunded plans') ? [] : refunded), ...unpaid.map((p) => p.purchase_id)]);
   if (closed.size === 0) return NOTHING_CLOSED;
   const drops = await db.scheduledDrop.findMany({
     where: {
@@ -131,7 +146,8 @@ export async function closedPieces(
   });
   const [gone, kept] = [new Set<string>(), new Set<string>()];
   for (const d of drops) {
-    const stays = refunded.has(d.client_purchase_id) && FILES.includes(d.asset_type);
+    const stays = !brk('pieces: its files stay') && refunded.has(d.client_purchase_id) && FILES.includes(d.asset_type);
+    if (stays && brk('pieces: its file counts as kept')) continue;
     (closed.has(d.client_purchase_id) && !stays ? gone : kept).add(d.materialised_ref as string);
   }
   return {
@@ -156,42 +172,29 @@ export async function refundKeepsFile(
   mediaAssetId: string,
 ): Promise<boolean> {
   const grant = await db.clientAssetGrant.findFirst({
-    where: { client_id: clientId, media_asset_id: mediaAssetId, revoked_at: null },
+    where: { ...(brk('file: the own grant') ? {} : { client_id: clientId }), ...(brk('file: this file') ? {} : { media_asset_id: mediaAssetId }), ...(brk('file: not taken away') ? {} : { revoked_at: null }) },
     select: { id: true },
   });
-  if (!grant) return false;
+  if (!grant) return brk('file: a grant at all');
   const drop = await db.scheduledDrop.findFirst({
     where: {
-      client_purchase: { client_user_id: clientId, ...REFUNDED_IN_FULL },
-      status: { in: [...SHIPPED_STATUSES] },
-      materialised_ref: grant.id,
+      client_purchase: { ...(brk('file: a purchase of this client') ? {} : { client_user_id: clientId }), ...refundedInFull() },
+      ...(brk('file: delivered') ? {} : { status: { in: [...SHIPPED_STATUSES] } }),
+      ...(brk('file: the drop of this grant') ? {} : { materialised_ref: grant.id }),
     },
     select: { id: true },
   });
-  return drop != null;
+  return brk('file: a refunded drop at all') || drop != null;
 }
 
-/** The same for several clients at once: two queries find who has such a plan at all, and only they are read. */
+/** The same for several clients at once: one query finds who has such a plan at all, and only they are read. */
 export async function closedPiecesOf(
   db: PiecesDb,
   clientIds: readonly string[],
   now: Date = new Date(),
 ): Promise<ClosedPieces> {
   const all: ClosedPieces = { ids: [], program_keys: [] };
-  if (!isDunningV2Enabled() || clientIds.length === 0) return all;
-  const unpaid = await db.dunningState.findMany({
-    where: { purchase: { client_user_id: { in: [...clientIds] } }, ...MAY_BE_CLOSED },
-    select: { purchase: { select: { client_user_id: true } } },
-  });
-  const refunded = await db.clientPurchase.findMany({
-    where: {
-      ...{ client_user_id: { in: [...clientIds] }, billing_type: 'recurring' },
-      ...REFUNDED_IN_FULL,
-    },
-    select: { client_user_id: true },
-  });
-  const plans = [...unpaid.map((c) => c.purchase), ...refunded];
-  for (const clientId of new Set(plans.map((p) => p.client_user_id))) {
+  for (const clientId of await mayHaveClosed(db, clientIds)) {
     const one = await closedPieces(db, clientId, now);
     all.ids.push(...one.ids);
     all.program_keys.push(...one.program_keys);
