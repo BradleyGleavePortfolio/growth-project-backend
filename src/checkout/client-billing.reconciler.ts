@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ClientBillingService } from './client-billing.service';
 import { dunningErrorCode } from './dunning-v2/dunning-v2.safe-error';
+import { UnpaidChoiceService } from './unpaid-choice/unpaid-choice.service';
 
 /** Hourly at minute 37 UTC: away from the dunning v2 sweep (minute 7). */
 export const CLIENT_BILLING_RECONCILE_CRON_EXPRESSION = '37 * * * *';
@@ -30,7 +31,10 @@ export class ClientBillingReconciler {
   private running = false;
   private movedRunning = false;
 
-  constructor(private readonly billing: ClientBillingService) {}
+  constructor(
+    private readonly billing: ClientBillingService,
+    @Optional() private readonly choices?: UnpaidChoiceService,
+  ) {}
 
   @Cron(CLIENT_BILLING_RECONCILE_CRON_EXPRESSION, {
     name: 'client-billing-reconcile',
@@ -46,6 +50,11 @@ export class ClientBillingReconciler {
       const out = await this.billing.reconcile();
       if (out.finished + out.applied + out.failed > 0) {
         this.logger.log(JSON.stringify({ event: 'client_billing.reconcile_completed', ...out }));
+      }
+      // UNPAID-CHOICE-BE: then every Remove of a coach that stopped half way.
+      const removes = await this.choices?.finishRemoves();
+      if (removes && removes.finished + removes.failed > 0) {
+        this.logger.log(JSON.stringify({ event: 'unpaid_choice.removes_completed', ...removes }));
       }
     } catch (err: unknown) {
       this.logger.error(`client billing reconcile: fatal error: ${dunningErrorCode(err)}`);

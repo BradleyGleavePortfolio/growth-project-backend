@@ -557,6 +557,10 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   },
   { model: 'ClientPurchase', field: 'client_user_id', action: retain(FINANCE) },
   { model: 'ClientPurchase', field: 'coach_user_id', action: retain(FINANCE) },
+  // UNPAID-CHOICE-BE: a coach's choice about a client goes with the account of either.
+  { model: 'UnpaidPlanChoice', field: 'client_id', action: del },
+  { model: 'UnpaidPlanChoice', field: 'coach_id', action: del },
+  { model: 'UnpaidPlanChoice', field: 'chosen_by', action: del },
   // B-TRIALS (#656) — free-trial bookkeeping. Ids, dates and trial lengths
   // only; useful only while the person exists (a tombstoned id never buys a
   // second trial). No FK to ClientPurchase (purchase_id is a plain id), so

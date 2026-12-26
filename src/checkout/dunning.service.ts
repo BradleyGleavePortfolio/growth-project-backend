@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma.service';
 import { ADMIN_PURCHASE_OMIT, type AdminPurchaseView } from './admin-purchase.select';
 import { isDunningV2Enabled } from './dunning-v2/dunning-v2.feature';
 import { DUNNING_UPDATE_CARD_URL } from './dunning-v2/dunning-v2.cadence';
+import { isBillingPauseReason } from './dunning-v2/dunning-cycle';
 import { DUNNING_V2_REVERSAL_REASON } from './dunning-v2/dunning-v2.service';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -241,11 +242,12 @@ export class DunningService {
             last_failed_amount_cents: input.amount_due_cents ?? existing.last_failed_amount_cents,
             last_failure_at: now,
             // B-628-13: a decline never replaces the dispute marker of an
-            // active dispute cycle (the dispute is still outstanding).
+            // active dispute cycle (the dispute is still outstanding), nor
+            // that of a full refund: its plan stays paused by the refund.
             last_failure_reason:
               !reopened &&
               existing.status === 'active' &&
-              existing.last_failure_reason === DUNNING_V2_REVERSAL_REASON
+              isBillingPauseReason(existing.last_failure_reason)
                 ? existing.last_failure_reason
                 : (input.reason ?? existing.last_failure_reason),
             grace_period_ends_at:
