@@ -23,7 +23,9 @@ import { PushDeliveryService } from '../../../src/notifications/push/push-delive
 import { pushOutboxWorld } from '../../utils/push-outbox-fake';
 
 export const rot13 = (s: string): string =>
-  s.replace(/[a-z]/gi, (c) => String.fromCharCode(c.charCodeAt(0) + (c.toLowerCase() <= 'm' ? 13 : -13)));
+  s.replace(/[a-z]/gi, (c) =>
+    String.fromCharCode(c.charCodeAt(0) + (c.toLowerCase() <= 'm' ? 13 : -13)),
+  );
 export const stub = <T>(v: unknown): T => v as T;
 
 // A first-person statement of wanting to stop living (class self_harm).
@@ -72,12 +74,20 @@ export interface WorldOptions {
 export function world(opts: WorldOptions = {}) {
   const owners = opts.owners ?? [STAFF_A, STAFF_B];
   const clock = { at: opts.at ?? DAY };
-  const out = pushOutboxWorld({ now: () => clock.at, tokens: Object.fromEntries(owners.map((o) => [o, TOKEN])) });
-  for (const o of owners) out.prefs[o] = { muted: false, timezone: ZONE, timezone_updated_at: DAY, ...opts.prefs };
+  const out = pushOutboxWorld({
+    now: () => clock.at,
+    tokens: Object.fromEntries(owners.map((o) => [o, TOKEN])),
+  });
+  for (const o of owners)
+    out.prefs[o] = { muted: false, timezone: ZONE, timezone_updated_at: DAY, ...opts.prefs };
   const inbox: Row[] = [];
   const db = {
     ...out.db,
-    userBlock: { findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
+    userBlock: {
+      findFirst: jest.fn(async () => null),
+      findMany: jest.fn(async () => []),
+      count: jest.fn(async () => 0),
+    },
     notification: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(async (a: { data: Row }) => {
@@ -92,30 +102,62 @@ export function world(opts: WorldOptions = {}) {
     }
   }
   // Typed as its base class (as staff-alert-world.ts does) so the exported world()'s type can be named (tsc TS4094).
-  const delivery: PushDeliveryService = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), {
-    send: jest.fn(async (m: unknown[]) => m.map(() => ({ status: 'ok' as const, id: 't' }))),
-    getReceipts: jest.fn(async () => ({})),
-  });
+  const delivery: PushDeliveryService = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    {
+      send: jest.fn(async (m: unknown[]) => m.map(() => ({ status: 'ok' as const, id: 't' }))),
+      getReceipts: jest.fn(async () => ({})),
+    },
+  );
   delivery.autoDrain = false;
-  const notifications = new NotificationsService(stub<ConstructorParameters<typeof NotificationsService>[0]>(db), undefined, undefined, delivery);
-  if (opts.failNotification) jest.spyOn(notifications, 'createNotification').mockRejectedValue(new Error('row write failed'));
-  if (opts.failPush) jest.spyOn(notifications, 'sendPush').mockRejectedValue(new Error('push write failed'));
+  const notifications = new NotificationsService(
+    stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
+    undefined,
+    undefined,
+    delivery,
+  );
+  if (opts.failNotification)
+    jest
+      .spyOn(notifications, 'createNotification')
+      .mockRejectedValue(new Error('row write failed'));
+  if (opts.failPush)
+    jest.spyOn(notifications, 'sendPush').mockRejectedValue(new Error('push write failed'));
   const prisma = {
     user: {
-      findMany: jest.fn(async (a: { where: { role: string; deleted_at: null; deletion_scheduled_at: null; id: { not: string } } }) => {
-        expect(a.where).toMatchObject({ role: 'owner', deleted_at: null, deletion_scheduled_at: null });
-        return owners.filter((id) => id !== a.where.id.not).map((id) => ({ id }));
-      }),
+      findMany: jest.fn(
+        async (a: {
+          where: {
+            role: string;
+            deleted_at: null;
+            deletion_scheduled_at: null;
+            id: { not: string };
+          };
+        }) => {
+          expect(a.where).toMatchObject({
+            role: 'owner',
+            deleted_at: null,
+            deletion_scheduled_at: null,
+          });
+          return owners.filter((id) => id !== a.where.id.not).map((id) => ({ id }));
+        },
+      ),
       findUnique: jest.fn(async () => ({ id: POSTER, role: 'student', coach_id: null })),
     },
     communityWin: {
-      create: jest.fn(async (a: { data: Row }) => ({ id: randomUUID(), ...a.data, created_at: new Date(), user: { name: POSTER_NAME } })),
+      create: jest.fn(async (a: { data: Row }) => ({
+        id: randomUUID(),
+        ...a.data,
+        created_at: new Date(),
+        user: { name: POSTER_NAME },
+      })),
     },
     $queryRaw: jest.fn(async () => []),
   };
   const safety = new CommunitySafetyService(
     stub(prisma),
-    stub<ModuleRef>({ get: (t: unknown) => (t === NotificationsService ? notifications : undefined) }),
+    stub<ModuleRef>({
+      get: (t: unknown) => (t === NotificationsService ? notifications : undefined),
+    }),
   );
 
   const realtime = { broadcastCommunityEvent: jest.fn(async () => undefined) };
@@ -168,13 +210,19 @@ export function world(opts: WorldOptions = {}) {
     createCohortMessage: async (d: Row) => stamp({ body: d.body }),
     createKeyedCohortMessage: async (id: string, d: Row) => keyed(id, { body: d.body }),
     createImageMessage: async (d: Row) => stamp({ body: d.body, kind: 'image' }),
-    createKeyedImageMessage: async (id: string, d: Row) => keyed(id, { body: d.body, kind: 'image' }),
+    createKeyedImageMessage: async (id: string, d: Row) =>
+      keyed(id, { body: d.body, kind: 'image' }),
     updateBody: async (m: Row, body: string) => stamp({ ...m, body, updated_at: new Date() }),
     imagesFor: async () => [],
     markCohortClientMessagesReplied: async () => undefined,
     listCohortPushRecipients: async () => [{ user_id: MEMBER, notify_level: 'all' }],
     listCohortMessages: async () => [...messages.values()],
-    chatExtras: async () => ({ parents: [], people: new Map(), coachId: null, fullName: () => false }),
+    chatExtras: async () => ({
+      parents: [],
+      people: new Map(),
+      coachId: null,
+      fullName: () => false,
+    }),
     voiceNotesFor: async () => new Map(),
     isPublicRowOfMyClient: async () => false,
   };
@@ -201,44 +249,56 @@ export function world(opts: WorldOptions = {}) {
   const postRows = new Map<string, Row>();
   const postView = (r: Row) => ({ id: r.id, title: r.title, body: r.body });
   const commentRow = (id: string | undefined, d: Row) =>
-    stamp({ ...(id ? { id } : {}), body: d.body, plan_context_type: COMMENT_CONTEXT_TYPE, plan_context_id: d.postId });
-  const posts = Object.assign(Object.create(CommunityPostsService.prototype) as Record<string, unknown>, {
-    access,
-    safety,
-    realtime,
-    communityPush: memberPush,
-    posts: {
-      findById: async (id: string) => postRows.get(id) ?? null,
-      create: async (d: Row) => storePost(undefined, d),
-      createKeyed: async (id: string, d: Row) =>
-        race.landed ? { row: storePost(id, race.landed), replayed: true } : { row: storePost(id, d), replayed: false },
-      update: async (id: string, d: Row) => {
-        const row = { ...postRows.get(id)!, ...d };
-        postRows.set(id, row);
-        return row;
+    stamp({
+      ...(id ? { id } : {}),
+      body: d.body,
+      plan_context_type: COMMENT_CONTEXT_TYPE,
+      plan_context_id: d.postId,
+    });
+  const posts = Object.assign(
+    Object.create(CommunityPostsService.prototype) as Record<string, unknown>,
+    {
+      access,
+      safety,
+      realtime,
+      communityPush: memberPush,
+      posts: {
+        findById: async (id: string) => postRows.get(id) ?? null,
+        create: async (d: Row) => storePost(undefined, d),
+        createKeyed: async (id: string, d: Row) =>
+          race.landed
+            ? { row: storePost(id, race.landed), replayed: true }
+            : { row: storePost(id, d), replayed: false },
+        update: async (id: string, d: Row) => {
+          const row = { ...postRows.get(id)!, ...d };
+          postRows.set(id, row);
+          return row;
+        },
       },
+      messages: {
+        findById: messageRepo.findById,
+        createComment: async (d: Row) => commentRow(undefined, d),
+        createKeyedComment: async (id: string, d: Row) =>
+          race.landed
+            ? { row: commentRow(id, { ...race.landed, postId: d.postId }), replayed: true }
+            : { row: commentRow(id, d), replayed: false },
+      },
+      readablePost: async (_u: unknown, id: string) => postRows.get(id),
+      visiblePost: async (_u: unknown, id: string) => ({ post: postRows.get(id), outside: false }),
+      postResponse: async (_u: unknown, r: Row) => ({ post: postView(r) }),
+      commentViews: async (_u: unknown, rows: Row[]) =>
+        rows.map((r) => ({
+          id: r.id,
+          post_id: r.plan_context_id,
+          author_user_id: r.sender_id,
+          author_name: 'Olive',
+          body: r.body,
+          created_at: (r.created_at as Date).toISOString(),
+          reactions: [],
+        })),
+      logger: new Logger('t'),
     },
-    messages: {
-      findById: messageRepo.findById,
-      createComment: async (d: Row) => commentRow(undefined, d),
-      createKeyedComment: async (id: string, d: Row) =>
-        race.landed ? { row: commentRow(id, { ...race.landed, postId: d.postId }), replayed: true } : { row: commentRow(id, d), replayed: false },
-    },
-    readablePost: async (_u: unknown, id: string) => postRows.get(id),
-    visiblePost: async (_u: unknown, id: string) => ({ post: postRows.get(id), outside: false }),
-    postResponse: async (_u: unknown, r: Row) => ({ post: postView(r) }),
-    commentViews: async (_u: unknown, rows: Row[]) =>
-      rows.map((r) => ({
-        id: r.id,
-        post_id: r.plan_context_id,
-        author_user_id: r.sender_id,
-        author_name: 'Olive',
-        body: r.body,
-        created_at: (r.created_at as Date).toISOString(),
-        reactions: [],
-      })),
-    logger: new Logger('t'),
-  });
+  );
   function storePost(id: string | undefined, d: Row): Row {
     const row: Row = {
       id: id ?? randomUUID(),
@@ -253,42 +313,72 @@ export function world(opts: WorldOptions = {}) {
     postRows.set(String(row.id), row);
     return row;
   }
-  const seedPost = (title: string, body: string) => String(storePost(undefined, { title, body }).id);
+  const seedPost = (title: string, body: string) =>
+    String(storePost(undefined, { title, body }).id);
   const POST = seedPost('Morning crew', 'Who is in tomorrow');
 
-  const dms = Object.assign(Object.create(CommunityDmsService.prototype) as Record<string, unknown>, {
-    safety,
-    realtime,
-    communityPush: memberPush,
-    authoriseDm: async () => 'dm-key',
-    dms: {
-      findById: messageRepo.findById,
-      createDm: async (d: Row) => stamp({ body: d.body, scope: 'dm', dm_key: d.dmKey, recipient_user_id: d.recipientId }),
-      createKeyedDm: async (id: string, d: Row) =>
-        keyed(id, { body: d.body, scope: 'dm', dm_key: d.dmKey, recipient_user_id: d.recipientId }),
+  const dms = Object.assign(
+    Object.create(CommunityDmsService.prototype) as Record<string, unknown>,
+    {
+      safety,
+      realtime,
+      communityPush: memberPush,
+      authoriseDm: async () => 'dm-key',
+      dms: {
+        findById: messageRepo.findById,
+        createDm: async (d: Row) =>
+          stamp({ body: d.body, scope: 'dm', dm_key: d.dmKey, recipient_user_id: d.recipientId }),
+        createKeyedDm: async (id: string, d: Row) =>
+          keyed(id, {
+            body: d.body,
+            scope: 'dm',
+            dm_key: d.dmKey,
+            recipient_user_id: d.recipientId,
+          }),
+      },
     },
-  });
+  );
 
   const challengeRow = (d: Row) => ({
     body: d.body,
     plan_context_type: CHALLENGE_COMMENT_CONTEXT_TYPE,
     plan_context_id: CHALLENGE,
   });
-  const challenges = Object.assign(Object.create(CommunityChallengesService.prototype) as Record<string, unknown>, {
-    safety,
-    readableChallenge: async () => ({ id: CHALLENGE, workspace_id: WS, cohort_id: null }),
-    repo: {
-      findCommentById: messageRepo.findById,
-      createComment: async (d: Row) => stamp(challengeRow(d)),
-      createKeyedComment: async (id: string, d: Row) => keyed(id, challengeRow(d)),
+  const challenges = Object.assign(
+    Object.create(CommunityChallengesService.prototype) as Record<string, unknown>,
+    {
+      safety,
+      readableChallenge: async () => ({ id: CHALLENGE, workspace_id: WS, cohort_id: null }),
+      repo: {
+        findCommentById: messageRepo.findById,
+        createComment: async (d: Row) => stamp(challengeRow(d)),
+        createKeyedComment: async (id: string, d: Row) => keyed(id, challengeRow(d)),
+      },
     },
-  });
+  );
 
   const wins = new CommunityService(stub(prisma), stub({}), safety);
 
   return {
-    clock, out, inbox, prisma, safety, notifications, realtime, memberPush, messages, postRows, race, POST, seedPost,
-    chat, messageRepo, stamp, wins, access, delivery,
+    clock,
+    out,
+    inbox,
+    prisma,
+    safety,
+    notifications,
+    realtime,
+    memberPush,
+    messages,
+    postRows,
+    race,
+    POST,
+    seedPost,
+    chat,
+    messageRepo,
+    stamp,
+    wins,
+    access,
+    delivery,
     posts: posts as unknown as CommunityPostsService,
     dms: dms as unknown as CommunityDmsService,
     challenges: challenges as unknown as CommunityChallengesService,
@@ -324,7 +414,10 @@ export const PATHS: PathRow[] = [
     surface: 'space_chat',
     keyed: true,
     stored: (w) => w.messages.size,
-    write: async (w, text, key) => answer(await w.chat.send(poster, SPACE, text, undefined, undefined, undefined, undefined, key)),
+    write: async (w, text, key) =>
+      answer(
+        await w.chat.send(poster, SPACE, text, undefined, undefined, undefined, undefined, key),
+      ),
   },
   {
     id: 'S2 space chat edit',
@@ -341,17 +434,28 @@ export const PATHS: PathRow[] = [
     surface: 'post',
     keyed: true,
     stored: (w) => w.postRows.size - 1,
-    write: async (w, text, key) => answer(await w.posts.create(poster, WS, { title: text, body: ORDINARY }, key)),
+    write: async (w, text, key) =>
+      answer(await w.posts.create(poster, WS, { title: text, body: ORDINARY }, key)),
     fields: [
-      { name: 'title', write: async (w, text) => answer(await w.posts.create(poster, WS, { title: text, body: ORDINARY })) },
-      { name: 'body', write: async (w, text) => answer(await w.posts.create(poster, WS, { title: ORDINARY, body: text })) },
+      {
+        name: 'title',
+        write: async (w, text) =>
+          answer(await w.posts.create(poster, WS, { title: text, body: ORDINARY })),
+      },
+      {
+        name: 'body',
+        write: async (w, text) =>
+          answer(await w.posts.create(poster, WS, { title: ORDINARY, body: text })),
+      },
     ],
   },
   {
     id: 'S4 post edit',
     surface: 'post_edit',
     keyed: false,
-    stored: (w) => [...w.postRows.values()].filter((p) => p.title !== ORDINARY && p.title !== 'Morning crew').length,
+    stored: (w) =>
+      [...w.postRows.values()].filter((p) => p.title !== ORDINARY && p.title !== 'Morning crew')
+        .length,
     write: async (w, text) => {
       const id = w.seedPost(ORDINARY, ORDINARY);
       return answer(await w.posts.edit(poster, id, { title: text, body: ORDINARY }));
@@ -359,9 +463,14 @@ export const PATHS: PathRow[] = [
     fields: [
       {
         name: 'title',
-        write: async (w, text) => answer(await w.posts.edit(poster, w.seedPost(ORDINARY, ORDINARY), { title: text })),
+        write: async (w, text) =>
+          answer(await w.posts.edit(poster, w.seedPost(ORDINARY, ORDINARY), { title: text })),
       },
-      { name: 'body', write: async (w, text) => answer(await w.posts.edit(poster, w.seedPost(ORDINARY, ORDINARY), { body: text })) },
+      {
+        name: 'body',
+        write: async (w, text) =>
+          answer(await w.posts.edit(poster, w.seedPost(ORDINARY, ORDINARY), { body: text })),
+      },
     ],
   },
   {
@@ -383,24 +492,36 @@ export const PATHS: PathRow[] = [
     surface: 'challenge_comment',
     keyed: true,
     stored: (w) => w.messages.size,
-    write: async (w, text, key) => answer(await w.challenges.addComment(poster, CHALLENGE, text, key)),
+    write: async (w, text, key) =>
+      answer(await w.challenges.addComment(poster, CHALLENGE, text, key)),
   },
   {
     id: 'S8 win',
     surface: 'win',
     keyed: false,
     stored: (w) => w.prisma.communityWin.create.mock.calls.length,
-    write: async (w, text) => answer(await w.wins.postWin(POSTER, { title: text, description: ORDINARY })),
+    write: async (w, text) =>
+      answer(await w.wins.postWin(POSTER, { title: text, description: ORDINARY })),
     fields: [
-      { name: 'title', write: async (w, text) => answer(await w.wins.postWin(POSTER, { title: text, description: ORDINARY })) },
-      { name: 'description', write: async (w, text) => answer(await w.wins.postWin(POSTER, { title: ORDINARY, description: text })) },
+      {
+        name: 'title',
+        write: async (w, text) =>
+          answer(await w.wins.postWin(POSTER, { title: text, description: ORDINARY })),
+      },
+      {
+        name: 'description',
+        write: async (w, text) =>
+          answer(await w.wins.postWin(POSTER, { title: ORDINARY, description: text })),
+      },
     ],
   },
 ];
 export const KEYED = PATHS.filter((p) => p.keyed);
 export const eachPath = PATHS.map((p) => [p.id, p] as const);
 export const eachKeyed = KEYED.map((p) => [p.id, p] as const);
-export const FIELDS = PATHS.flatMap((p) => (p.fields ?? []).map((f) => [`${p.id}: ${f.name}`, p, f] as const));
+export const FIELDS = PATHS.flatMap((p) =>
+  (p.fields ?? []).map((f) => [`${p.id}: ${f.name}`, p, f] as const),
+);
 
 /** The real filter's answer, as the phone receives it. */
 export function asSent(err: unknown): { status: number; body: Row } {
@@ -416,7 +537,10 @@ export function asSent(err: unknown): { status: number; body: Row } {
     },
   };
   const host = stub<ArgumentsHost>({
-    switchToHttp: () => ({ getResponse: () => res, getRequest: () => ({ method: 'POST', url: '/x', route: { path: '/x' } }) }),
+    switchToHttp: () => ({
+      getResponse: () => res,
+      getRequest: () => ({ method: 'POST', url: '/x', route: { path: '/x' } }),
+    }),
   });
   new HttpExceptionFilter().catch(err, host);
   return sent;

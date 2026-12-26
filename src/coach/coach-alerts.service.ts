@@ -201,7 +201,10 @@ export class CoachAlertsService {
   async acknowledge(alertId: string, coachId: string): Promise<CoachAlert> {
     return this.acknowledgeWhere(
       alertId,
-      withSpaceCopies({ coach_id: coachId, ...currentCoachAlerts(coachId) }, await spaceAlertCopies(this.prisma, coachId)),
+      withSpaceCopies(
+        { coach_id: coachId, ...currentCoachAlerts(coachId) },
+        await spaceAlertCopies(this.prisma, coachId),
+      ),
     );
   }
 
@@ -231,7 +234,10 @@ export class CoachAlertsService {
   ): Promise<CoachAlert> {
     return this.acknowledgeWhere(
       alertId,
-      withSpaceCopies({ coach_id: ownerCoachId, client_id: { in: allowedClientIds }, ...extra }, spaceCopies),
+      withSpaceCopies(
+        { coach_id: ownerCoachId, client_id: { in: allowedClientIds }, ...extra },
+        spaceCopies,
+      ),
     );
   }
 
@@ -265,11 +271,13 @@ export class CoachAlertsService {
   /**
    * OWNER-only aggregator. Optional coach filter and `since` lower bound.
    */
-  async listAllForOwner(opts: {
-    coachId?: string;
-    since?: Date;
-    limit?: number;
-  } = {}): Promise<CoachAlert[]> {
+  async listAllForOwner(
+    opts: {
+      coachId?: string;
+      since?: Date;
+      limit?: number;
+    } = {},
+  ): Promise<CoachAlert[]> {
     const limit = clamp(opts.limit ?? DEFAULT_BATCH_LIMIT, 1, MAX_BATCH_LIMIT);
     const where: Prisma.CoachAlertWhereInput = {};
     if (opts.coachId) where.coach_id = opts.coachId;

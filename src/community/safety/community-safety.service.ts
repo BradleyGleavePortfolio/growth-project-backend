@@ -78,7 +78,10 @@ export function crisisField(screen: CrisisScreen): { crisis_flag?: true } {
 }
 
 /** The photo check's two refusals (community-photo-check.ts); its 503 is not a refusal. */
-const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set(['PHOTO_NOT_ALLOWED', 'CAPTION_NOT_ALLOWED']);
+const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'PHOTO_NOT_ALLOWED',
+  'CAPTION_NOT_ALLOWED',
+]);
 
 /**
  * Roman's crisis check over each field alone. Only the two classes that get
@@ -108,7 +111,10 @@ export const DM_BLOCKED_BY_YOU = {
  * blocked is told, so the phone shows "{N} has blocked you" (BAM-2b). Nobody
  * else learns of the block: spaces, search and notifications are unchanged.
  */
-export const DM_BLOCKED_BY_THEM = { error: 'forbidden', code: 'community.dm.blocked_by_them' } as const;
+export const DM_BLOCKED_BY_THEM = {
+  error: 'forbidden',
+  code: 'community.dm.blocked_by_them',
+} as const;
 
 /**
  * DM refusal when a member is not there (left, banned, never joined). Kept
@@ -277,7 +283,9 @@ export class CommunitySafetyService {
     const screen: CrisisScreen = { surface, posterId, flag, page };
     if (!checkCommunityText(...fields).allowed) {
       void this.alertStaff(screen, null);
-      throw new UnprocessableEntityException(flag ? { ...CONTENT_REJECTED, crisis_flag: true } : CONTENT_REJECTED);
+      throw new UnprocessableEntityException(
+        flag ? { ...CONTENT_REJECTED, crisis_flag: true } : CONTENT_REJECTED,
+      );
     }
     return screen;
   }
@@ -292,7 +300,10 @@ export class CommunitySafetyService {
     try {
       return await check();
     } catch (err) {
-      const body = err instanceof UnprocessableEntityException ? (err.getResponse() as Record<string, unknown>) : null;
+      const body =
+        err instanceof UnprocessableEntityException
+          ? (err.getResponse() as Record<string, unknown>)
+          : null;
       if (!screen.flag || !body || !PHOTO_REFUSAL_CODES.has(String(body.code))) throw err;
       void this.alertStaff(screen, null);
       throw new UnprocessableEntityException({ ...body, crisis_flag: true });
@@ -323,7 +334,12 @@ export class CommunitySafetyService {
         return;
       }
       const staff = await this.prisma.user.findMany({
-        where: { role: 'owner', deleted_at: null, deletion_scheduled_at: null, id: { not: screen.posterId } },
+        where: {
+          role: 'owner',
+          deleted_at: null,
+          deletion_scheduled_at: null,
+          id: { not: screen.posterId },
+        },
         select: { id: true },
       });
       if (staff.length === 0) {
@@ -369,8 +385,10 @@ export class CommunitySafetyService {
         }
         if (got) reached += 1;
       }
-      if (failure) this.logger.warn(`community.crisis_alert outcome=send_failed ${describeFailure(failure)}`);
-      if (reached === 0) this.logger.warn(`community.crisis_alert outcome=none_delivered staff=${staff.length}`);
+      if (failure)
+        this.logger.warn(`community.crisis_alert outcome=send_failed ${describeFailure(failure)}`);
+      if (reached === 0)
+        this.logger.warn(`community.crisis_alert outcome=none_delivered staff=${staff.length}`);
     } catch (err) {
       this.logger.warn(`community.crisis_alert outcome=failed ${describeFailure(err)}`);
     }
@@ -423,7 +441,9 @@ export class CommunitySafetyService {
     placeOf?: (row: T) => RowPlace,
   ): Promise<T[]> {
     if (rows.length === 0) return rows;
-    const kept = placeOf ? await rowsByAuthorsWhoStay(this.prisma, viewerId, rows, authorOf, placeOf) : rows;
+    const kept = placeOf
+      ? await rowsByAuthorsWhoStay(this.prisma, viewerId, rows, authorOf, placeOf)
+      : rows;
     const hidden = await this.hiddenFromViewer(viewerId);
     if (hidden.size === 0) return kept;
     return kept.filter((r) => {
@@ -446,7 +466,15 @@ export class CommunitySafetyService {
   ): Promise<void> {
     if (!authorId || authorId === viewerId) return;
     const left = async (p: RowPlace) =>
-      (await rowsByAuthorsWhoStay(this.prisma, viewerId, [p], () => authorId, (r) => r)).length === 0;
+      (
+        await rowsByAuthorsWhoStay(
+          this.prisma,
+          viewerId,
+          [p],
+          () => authorId,
+          (r) => r,
+        )
+      ).length === 0;
     if ((await this.isBlockedEitherWay(viewerId, authorId)) || (place && (await left(place)))) {
       throw new NotFoundException(notFoundBody);
     }

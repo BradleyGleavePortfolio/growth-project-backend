@@ -170,20 +170,35 @@ export class InMemoryPrisma {
   authorLeft(workspaceId: string, spaceId: string | null, a: string): boolean {
     const w = this.table('communityWorkspace').find((r) => r.id === workspaceId);
     const u = this.table('user').find((r) => r.id === a);
-    return !!w && !!u && u.role === 'student' && (u.coach_id ?? null) !== (w.coach_id ?? null) &&
+    return (
+      !!w &&
+      !!u &&
+      u.role === 'student' &&
+      (u.coach_id ?? null) !== (w.coach_id ?? null) &&
       !this.table('communityCohort').some((c) => c.id === spaceId && c.visibility === 'public') &&
-      !this.table('communityMembership').some((m) => m.workspace_id === w.id && m.user_id === a &&
-        m.role !== 'student' && m.status !== 'removed');
+      !this.table('communityMembership').some(
+        (m) =>
+          m.workspace_id === w.id &&
+          m.user_id === a &&
+          m.role !== 'student' &&
+          m.status !== 'removed',
+      )
+    );
   }
 
   /** (#168-4) NOT app.community_author_unbanned: an active ban on the author in that community. */
   authorBanned(workspaceId: string, a: string): boolean {
-    return this.table('communityWorkspaceBan').some((b) => b.workspace_id === workspaceId && b.user_id === a && b.lifted_at == null);
+    return this.table('communityWorkspaceBan').some(
+      (b) => b.workspace_id === workspaceId && b.user_id === a && b.lifted_at == null,
+    );
   }
 
   /** app.users_in_block: a block either way between the two people. */
   inBlock(x: string, y: string): boolean {
-    return this.table('userBlock').some((b) => (b.blocker_id === x && b.blocked_id === y) || (b.blocker_id === y && b.blocked_id === x));
+    return this.table('userBlock').some(
+      (b) =>
+        (b.blocker_id === x && b.blocked_id === y) || (b.blocker_id === y && b.blocked_id === x),
+    );
   }
 
   /**
@@ -197,16 +212,34 @@ export class InMemoryPrisma {
     const w = this.table('communityWorkspace').find((r) => r.id === workspaceId);
     const u = this.table('user').find((r) => r.id === clientId);
     if (!w || !u || !coachId || clientId === coachId || w.coach_id !== coachId) return false;
-    if (u.role !== 'student' || (u.coach_id ?? null) === w.coach_id || this.authorBanned(workspaceId, clientId)) return false;
+    if (
+      u.role !== 'student' ||
+      (u.coach_id ?? null) === w.coach_id ||
+      this.authorBanned(workspaceId, clientId)
+    )
+      return false;
     const inCommunity = this.table('communityMembership').some((m) => {
       const c = this.table('communityCohort').find((s) => s.id === m.cohort_id);
       const visibility = (c?.visibility ?? 'members') as string;
-      return !!c && m.workspace_id === workspaceId && m.user_id === clientId && m.status === 'active' &&
-        c.workspace_id === workspaceId && visibility !== 'public' && c.archived_at == null && (c.status ?? 'active') === 'active' &&
-        (m.role !== 'student' || visibility !== 'package');
+      return (
+        !!c &&
+        m.workspace_id === workspaceId &&
+        m.user_id === clientId &&
+        m.status === 'active' &&
+        c.workspace_id === workspaceId &&
+        visibility !== 'public' &&
+        c.archived_at == null &&
+        (c.status ?? 'active') === 'active' &&
+        (m.role !== 'student' || visibility !== 'package')
+      );
     });
-    const thread = this.table('communityMessage').some((t) => t.workspace_id === workspaceId && t.scope === 'dm' &&
-      ((t.sender_id === coachId && t.recipient_user_id === clientId) || (t.sender_id === clientId && t.recipient_user_id === coachId)));
+    const thread = this.table('communityMessage').some(
+      (t) =>
+        t.workspace_id === workspaceId &&
+        t.scope === 'dm' &&
+        ((t.sender_id === coachId && t.recipient_user_id === clientId) ||
+          (t.sender_id === clientId && t.recipient_user_id === coachId)),
+    );
     return inCommunity && thread;
   }
 
@@ -524,7 +557,11 @@ export function activeSql(strings: readonly string[]): string {
       while (j < s.length && !(s[j] === '"' && s[j + 1] !== '"')) j += s[j] === '"' ? 2 : 1;
       out += s.slice(i, j + 1);
       i = j + 1;
-    } else if (c === '$' && !/\w/.test(s[i - 1] ?? '') && /^\$(?:[A-Za-z_]\w*)?\$/.test(s.slice(i))) {
+    } else if (
+      c === '$' &&
+      !/\w/.test(s[i - 1] ?? '') &&
+      /^\$(?:[A-Za-z_]\w*)?\$/.test(s.slice(i))
+    ) {
       const tag = (/^\$(?:[A-Za-z_]\w*)?\$/.exec(s.slice(i)) as RegExpExecArray)[0];
       const end = s.indexOf(tag, i + tag.length);
       i = end < 0 ? s.length : end + tag.length;
@@ -577,10 +614,13 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
           pairs.set(`${r.cohort_id}:${a}`, { w: r.workspace_id, s: r.cohort_id, a });
         }
       }
-      return [...pairs.values()].filter((p) =>
-        (asks.stays && db.authorLeft(p.w as string, p.s as string, p.a as string)) ||
-        (asks.unbanned && db.authorBanned(p.w as string, p.a as string)) ||
-        (asks.block && db.inBlock(viewer, p.a as string)))
+      return [...pairs.values()]
+        .filter(
+          (p) =>
+            (asks.stays && db.authorLeft(p.w as string, p.s as string, p.a as string)) ||
+            (asks.unbanned && db.authorBanned(p.w as string, p.a as string)) ||
+            (asks.block && db.inBlock(viewer, p.a as string)),
+        )
         .map((p) => ({ s: p.s, a: p.a }));
     },
   },
@@ -591,7 +631,9 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     // The spaces whose community has no active ban on the viewer; without the ban line, every space.
     answer(db, asks, values) {
       const [ids, ws, viewer] = values as [string[], string[], string];
-      return ids.flatMap((id, n) => (asks.unbanned && db.authorBanned(ws[n], viewer) ? [] : [{ id }]));
+      return ids.flatMap((id, n) =>
+        asks.unbanned && db.authorBanned(ws[n], viewer) ? [] : [{ id }],
+      );
     },
   },
   {
@@ -610,7 +652,11 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     answer(db, asks, values) {
       const [ws, spaces, authors] = values as [string[], string[], string[]];
       return authors.flatMap((a, n) =>
-        (asks.stays && db.authorLeft(ws[n], spaces[n] || null, a)) || (asks.unbanned && db.authorBanned(ws[n], a)) ? [] : [{ n }]);
+        (asks.stays && db.authorLeft(ws[n], spaces[n] || null, a)) ||
+        (asks.unbanned && db.authorBanned(ws[n], a))
+          ? []
+          : [{ n }],
+      );
     },
   },
   {
@@ -623,7 +669,9 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
     // The clients of the [coach, client] pairs the function lets keep their thread.
     answer(db, _rules, values) {
       const [coaches, clients, workspaceId] = values as [string[], string[], string];
-      return clients.flatMap((k, i) => (db.dmFormerClient(workspaceId, coaches[i], k) ? [{ id: k }] : []));
+      return clients.flatMap((k, i) =>
+        db.dmFormerClient(workspaceId, coaches[i], k) ? [{ id: k }] : [],
+      );
     },
   },
   {
@@ -637,12 +685,25 @@ export const RAW_SQL_BRANCHES: readonly RawSqlBranch[] = [
       if (!asks.access) return [];
       return spaces.flatMap((c, i) => {
         const u = people[i];
-        const ws = db.table('communityWorkspace').find((w) =>
-          db.table('communityCohort').some((r) => r.id === c && r.workspace_id === w.id));
-        const open = !!ws && (ws.coach_id === u || (
-          !db.authorBanned(ws.id as string, u) &&
-          db.table('communityMembership').some((m) => m.cohort_id === c && m.user_id === u && (m.status === 'active' || (!!listed && m.status !== 'removed')) &&
-            (m.role !== 'student' || db.table('user').some((p) => p.id === u && p.coach_id === ws.coach_id)))));
+        const ws = db
+          .table('communityWorkspace')
+          .find((w) =>
+            db.table('communityCohort').some((r) => r.id === c && r.workspace_id === w.id),
+          );
+        const open =
+          !!ws &&
+          (ws.coach_id === u ||
+            (!db.authorBanned(ws.id as string, u) &&
+              db
+                .table('communityMembership')
+                .some(
+                  (m) =>
+                    m.cohort_id === c &&
+                    m.user_id === u &&
+                    (m.status === 'active' || (!!listed && m.status !== 'removed')) &&
+                    (m.role !== 'student' ||
+                      db.table('user').some((p) => p.id === u && p.coach_id === ws.coach_id)),
+                )));
         return open ? [{ k: `${c}:${u}` }] : [];
       });
     },

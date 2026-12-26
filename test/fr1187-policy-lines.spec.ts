@@ -15,24 +15,37 @@ const ALL_TRUST_PAGES: TrustPage[] = ['privacy', 'consumer-health', 'terms', 'se
 
 const OPENAI_LINE =
   'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.';
-const PHOTOS_LINE = 'Community photos — the photos you post in a community space, and their captions.';
+const PHOTOS_LINE =
+  'Community photos — the photos you post in a community space, and their captions.';
 const ALERT_LINE =
   'If the photo check refuses a photo or caption for self-harm, your coach gets a safety alert, and so do the coach and team who run a public space; the alert does not show the photo or caption.';
 
-const ENTITIES: Record<string, string> = { '&quot;': '"', '&#39;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
-const decode = (s: string): string => s.replace(/&(?:quot|#39|lt|gt|amp);/g, (m) => ENTITIES[m] ?? m);
+const ENTITIES: Record<string, string> = {
+  '&quot;': '"',
+  '&#39;': "'",
+  '&lt;': '<',
+  '&gt;': '>',
+  '&amp;': '&',
+};
+const decode = (s: string): string =>
+  s.replace(/&(?:quot|#39|lt|gt|amp);/g, (m) => ENTITIES[m] ?? m);
 
 /** One section's list items and paragraphs, as the reader sees them. */
-function section(page: 'privacy' | 'consumer-health', heading: string): { items: string[]; paragraphs: string[] } {
+function section(
+  page: 'privacy' | 'consumer-health',
+  heading: string,
+): { items: string[]; paragraphs: string[] } {
   const html = renderTrustPage(page);
   const start = html.indexOf(`<h2>${heading}</h2>`);
   expect(start).toBeGreaterThan(0);
   const body = html.slice(start, html.indexOf('</section>', start));
-  const all = (tag: string) => [...body.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => decode(m[1]));
+  const all = (tag: string) =>
+    [...body.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => decode(m[1]));
   return { items: all('li'), paragraphs: all('p') };
 }
 const times = (list: string[], line: string) => list.filter((x) => x === line).length;
-const onPage = (page: 'privacy' | 'consumer-health', line: string) => decode(renderTrustPage(page)).split(line).length - 1;
+const onPage = (page: 'privacy' | 'consumer-health', line: string) =>
+  decode(renderTrustPage(page)).split(line).length - 1;
 
 describe('FR-1187: the policy lines for the photo check', () => {
   it('the shared alert sentence is the drafted wording', () => {

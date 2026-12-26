@@ -3,7 +3,11 @@ import type { PrismaService } from '../prisma.service';
 import { SchedulingAccessService } from '../scheduling/scheduling-access.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { NotificationKind } from './notification-kind';
-import { COACH_CLIENT_LINK, COACH_SPACE_ALERT_LINK, COMMUNITY_CRISIS_ALERT_KEY } from './push/lock-screen-copy';
+import {
+  COACH_CLIENT_LINK,
+  COACH_SPACE_ALERT_LINK,
+  COMMUNITY_CRISIS_ALERT_KEY,
+} from './push/lock-screen-copy';
 import { publicSpacesLedBy } from '../community/space-safety-alerts';
 
 /**
@@ -50,7 +54,9 @@ async function reach(
   coach = false,
   withSpaces = false,
 ): Promise<{ mine: string[]; left: string[]; spaces: string[] }> {
-  const me = coach ? null : await db.user.findUnique({ where: { id: userId }, select: { role: true } });
+  const me = coach
+    ? null
+    : await db.user.findUnique({ where: { id: userId }, select: { role: true } });
   if (me?.role === 'student') return { mine: [userId], left: [], spaces: [] };
   let rules = access.get(db);
   if (!rules) {
@@ -70,30 +76,53 @@ async function reach(
 }
 
 /** The reader's inbox: list, unread count, badge, mark read, mark all read. */
-export async function currentCoachInbox(db: PrismaService, userId: string): Promise<Prisma.NotificationWhereInput> {
+export async function currentCoachInbox(
+  db: PrismaService,
+  userId: string,
+): Promise<Prisma.NotificationWhereInput> {
   const { mine, left, spaces } = await reach(db, userId, false, true);
   return {
     user_id: userId,
     OR: [
       { deep_link: { in: CLIENT_LINKS.flatMap((p) => mine.map((id) => p + id)) } },
-      ...CLIENT_LINKS.flatMap((p) => mine.map((id) => ({ deep_link: { startsWith: `${p}${id}/` } }))),
+      ...CLIENT_LINKS.flatMap((p) =>
+        mine.map((id) => ({ deep_link: { startsWith: `${p}${id}/` } })),
+      ),
       { deep_link: { in: spaces.map((id) => COACH_SPACE_ALERT_LINK + id) } },
       {
         deep_link: { not: null, notIn: SESSION_LINKS.flatMap((p) => left.map((id) => p + id)) },
-        NOT: [...CLIENT_LINKS, COACH_SPACE_ALERT_LINK].map((p) => ({ deep_link: { startsWith: p } })),
+        NOT: [...CLIENT_LINKS, COACH_SPACE_ALERT_LINK].map((p) => ({
+          deep_link: { startsWith: p },
+        })),
       },
       // MONEY-ROW-INBOX-BE: two link-free money notices that name no client; each is only its own recipient's row.
-      { deep_link: null, kind: NotificationKind.COACH_ALERT, payload: { path: ['type'], equals: MONEY_CHECK_ROW_TYPE } },
-      { deep_link: null, kind: NotificationKind.COACH_ALERT, payload: { path: ['event'], equals: HELD_FOR_REFUND_EVENT } },
+      {
+        deep_link: null,
+        kind: NotificationKind.COACH_ALERT,
+        payload: { path: ['type'], equals: MONEY_CHECK_ROW_TYPE },
+      },
+      {
+        deep_link: null,
+        kind: NotificationKind.COACH_ALERT,
+        payload: { path: ['event'], equals: HELD_FOR_REFUND_EVENT },
+      },
       { deep_link: null, kind: { not: NotificationKind.COACH_ALERT } },
       ...mine.map((id) => ({ deep_link: null, payload: { path: ['client_id'], equals: id } })),
-      { deep_link: null, kind: NotificationKind.COACH_ALERT, payload: { path: ['type'], equals: COMMUNITY_CRISIS_ALERT_KEY } },
+      {
+        deep_link: null,
+        kind: NotificationKind.COACH_ALERT,
+        payload: { path: ['type'], equals: COMMUNITY_CRISIS_ALERT_KEY },
+      },
     ],
   };
 }
 
 /** The same rule for one queued push to a coach, at send time (its tap link). */
-export async function pushStillCurrent(db: PrismaService, userId: string, data: Prisma.JsonValue): Promise<boolean> {
+export async function pushStillCurrent(
+  db: PrismaService,
+  userId: string,
+  data: Prisma.JsonValue,
+): Promise<boolean> {
   const link = data && typeof data === 'object' && !Array.isArray(data) ? data.deepLink : null;
   if (typeof link !== 'string') return true;
   if (link.startsWith(COACH_SPACE_ALERT_LINK)) {

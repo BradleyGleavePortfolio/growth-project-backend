@@ -24,7 +24,10 @@ export async function spaceLeaders(
 ): Promise<string[]> {
   if (space.visibility !== 'public') return [];
   const [workspace, team] = await Promise.all([
-    db.communityWorkspace.findUnique({ where: { id: space.workspace_id }, select: { coach_id: true } }),
+    db.communityWorkspace.findUnique({
+      where: { id: space.workspace_id },
+      select: { coach_id: true },
+    }),
     db.communityMembership.findMany({
       where: {
         cohort_id: space.id,
@@ -45,7 +48,11 @@ export async function publicSpacesLedBy(db: Db, userId: string): Promise<string[
       visibility: 'public',
       OR: [
         { workspace: { coach_id: userId } },
-        { memberships: { some: { user_id: userId, status: 'active', role: { in: ['coach', 'assistant'] } } } },
+        {
+          memberships: {
+            some: { user_id: userId, status: 'active', role: { in: ['coach', 'assistant'] } },
+          },
+        },
       ],
     },
     select: { id: true },
@@ -54,7 +61,10 @@ export async function publicSpacesLedBy(db: Db, userId: string): Promise<string[
 }
 
 /** The space copies a coach may read now, as one OR arm; none if they lead no public space. */
-export async function spaceAlertCopies(db: Db, coachId: string): Promise<Prisma.CoachAlertWhereInput[]> {
+export async function spaceAlertCopies(
+  db: Db,
+  coachId: string,
+): Promise<Prisma.CoachAlertWhereInput[]> {
   const spaces = await publicSpacesLedBy(db, coachId);
   if (spaces.length === 0) return [];
   return [
@@ -75,8 +85,14 @@ export function withSpaceCopies(
 }
 
 /** The space a stored alert is a space copy for, if it is one. */
-export function spaceCopyOf(alert: { alert_type: string; payload?: Prisma.JsonValue }): string | undefined {
+export function spaceCopyOf(alert: {
+  alert_type: string;
+  payload?: Prisma.JsonValue;
+}): string | undefined {
   const p = alert.payload;
-  const id = alert.alert_type === SPACE_ALERT_TYPE && p && typeof p === 'object' && !Array.isArray(p) ? p.space_id : undefined;
+  const id =
+    alert.alert_type === SPACE_ALERT_TYPE && p && typeof p === 'object' && !Array.isArray(p)
+      ? p.space_id
+      : undefined;
   return typeof id === 'string' ? id : undefined;
 }

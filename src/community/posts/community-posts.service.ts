@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import type { CommunityMessage, CommunityPost, CommunityResponse, User } from '@prisma/client';
 import { CommunityAccessService } from '../community-access.service';
 import { memberName } from '../member-display-name';
@@ -7,7 +13,10 @@ import { CommunityNotificationsService } from '../notifications/community-notifi
 import { COMMUNITY_BROADCAST_EVENTS } from '../community-events';
 import { NotificationKind } from '../../notifications/notification-kind';
 import { CommunityPostsRepository } from './community-posts.repository';
-import { COMMENT_CONTEXT_TYPE, CommunityMessagesRepository } from '../messages/community-messages.repository';
+import {
+  COMMENT_CONTEXT_TYPE,
+  CommunityMessagesRepository,
+} from '../messages/community-messages.repository';
 import { IDEMPOTENCY_KEY_REUSED, keyedSendId } from '../messages/message-idempotency';
 import { CommunityReactionsRepository } from '../reactions/community-reactions.repository';
 import { CommunityReactionSummary, summariseReactions } from '../dto/community-reaction.dto';
@@ -27,7 +36,13 @@ import { CommunitySafetyService, crisisField } from '../safety/community-safety.
 import { placeOf } from '../community-space-access';
 import { countedReactions } from '../../common/count-rule';
 import { z } from 'zod';
-import { RemovedKeys, coachRemoved, publishPostChanged, removedByOf, type Removed } from './community-post-removal';
+import {
+  RemovedKeys,
+  coachRemoved,
+  publishPostChanged,
+  removedByOf,
+  type Removed,
+} from './community-post-removal';
 
 /**
  * FR-1165R3: a post and a reply as sent. A coach's removal of someone else's
@@ -37,9 +52,16 @@ import { RemovedKeys, coachRemoved, publishPostChanged, removedByOf, type Remove
  */
 const PostRowSchema = CommunityPostSchema.extend(RemovedKeys).strict();
 const PostRowResponseSchema = CommunityPostResponseSchema.extend({ post: PostRowSchema }).strict();
-const PostRowListSchema = CommunityPostListResponseSchema.extend({ posts: z.array(PostRowSchema) }).strict();
-const CommentRowSchema = CommunityCommentSchema.extend({ body: z.string().nullable(), ...RemovedKeys }).strict();
-const CommentRowListSchema = CommunityCommentListResponseSchema.extend({ comments: z.array(CommentRowSchema) }).strict();
+const PostRowListSchema = CommunityPostListResponseSchema.extend({
+  posts: z.array(PostRowSchema),
+}).strict();
+const CommentRowSchema = CommunityCommentSchema.extend({
+  body: z.string().nullable(),
+  ...RemovedKeys,
+}).strict();
+const CommentRowListSchema = CommunityCommentListResponseSchema.extend({
+  comments: z.array(CommentRowSchema),
+}).strict();
 type PostRow = z.infer<typeof PostRowSchema>;
 type CommentRow = z.infer<typeof CommentRowSchema>;
 
@@ -148,7 +170,10 @@ export class CommunityPostsService {
     // block with the viewer either way, banned from the community, or gone
     // from the item's space is counted.
     const spaceOf = new Map(items.map((i) => [i.id, i.spaceId]));
-    const visible = await countedReactions(this.safety, viewer.id, rows, (r) => [r.workspace_id, spaceOf.get(r.target_id) ?? null]);
+    const visible = await countedReactions(this.safety, viewer.id, rows, (r) => [
+      r.workspace_id,
+      spaceOf.get(r.target_id) ?? null,
+    ]);
     const byTarget = new Map<string, CommunityResponse[]>();
     for (const r of visible) {
       const forTarget = byTarget.get(r.target_id);
@@ -184,7 +209,9 @@ export class CommunityPostsService {
     return rows.map((p) => {
       const view = this.postView(p, extras(p.id, p.author_id, p.cohort_id));
       const gone = removed(p);
-      return gone ? { ...view, title: null, body: null, pinned: false, reactions: [], ...gone } : view;
+      return gone
+        ? { ...view, title: null, body: null, pinned: false, reactions: [], ...gone }
+        : view;
     });
   }
 
@@ -192,7 +219,11 @@ export class CommunityPostsService {
     return PostRowResponseSchema.parse({ post: (await this.postViews(viewer, [post], shown))[0] });
   }
 
-  private async commentViews(viewer: User, rows: CommunityMessage[], shown = false): Promise<CommentRow[]> {
+  private async commentViews(
+    viewer: User,
+    rows: CommunityMessage[],
+    shown = false,
+  ): Promise<CommentRow[]> {
     const [extras, removed] = await Promise.all([
       this.viewExtras(
         viewer,
@@ -255,14 +286,24 @@ export class CommunityPostsService {
     const screen = this.safety.screenText('post', user.id, [input.title, input.body]);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same workspace) answers with the first
     // post and repeats no Hall ping; the same key on another title or body is refused (409).
-    const keyedId = idempotencyKey ? keyedSendId('post', user.id, workspaceId, idempotencyKey) : null;
+    const keyedId = idempotencyKey
+      ? keyedSendId('post', user.id, workspaceId, idempotencyKey)
+      : null;
     const sentBefore = keyedId ? await this.posts.findById(keyedId) : null;
-    if (sentBefore) return { ...(await this.replayPost(sentBefore, user, workspaceId, input)), ...crisisField(screen) };
+    if (sentBefore)
+      return {
+        ...(await this.replayPost(sentBefore, user, workspaceId, input)),
+        ...crisisField(screen),
+      };
     const params = { workspaceId, authorId: user.id, title: input.title, body: input.body };
     const { row: created, replayed } = keyedId
       ? await this.posts.createKeyed(keyedId, params)
       : { row: await this.posts.create(params), replayed: false };
-    if (replayed) return { ...(await this.replayPost(created, user, workspaceId, input)), ...crisisField(screen) };
+    if (replayed)
+      return {
+        ...(await this.replayPost(created, user, workspaceId, input)),
+        ...crisisField(screen),
+      };
     // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
     void this.safety.alertStaff(screen, created.id);
     // v1-4 post-write tail — best-effort realtime ping (IDs only, #24/#36) to
@@ -288,8 +329,11 @@ export class CommunityPostsService {
     workspaceId: string,
     input: { title: string; body: string },
   ): Promise<CommunityPostResponse> {
-    const same = row.author_id === user.id && row.workspace_id === workspaceId && row.title === input.title
-      && row.body === input.body;
+    const same =
+      row.author_id === user.id &&
+      row.workspace_id === workspaceId &&
+      row.title === input.title &&
+      row.body === input.body;
     if (!same) throw new ConflictException(IDEMPOTENCY_KEY_REUSED);
     return this.postResponse(user, row);
   }
@@ -338,14 +382,25 @@ export class CommunityPostsService {
    * comments with it. Rule D (FR-1173, LS-INBOX2 B2): a public space's post by the caller's own client opens to
    * that coach too, `outside` the space: read only, that post and that client's own comments on it.
    */
-  private async findReadable(user: User, postId: string, removed: boolean): Promise<{ post: CommunityPost; outside: boolean }> {
+  private async findReadable(
+    user: User,
+    postId: string,
+    removed: boolean,
+  ): Promise<{ post: CommunityPost; outside: boolean }> {
     const post = await this.posts.findById(postId);
-    if (!post || (post.deleted_at && !(removed && coachRemoved(post)))) throw new NotFoundException(POST_NOT_FOUND);
+    if (!post || (post.deleted_at && !(removed && coachRemoved(post))))
+      throw new NotFoundException(POST_NOT_FOUND);
     const open = post.cohort_id
-      ? await this.access.canAccessCohort({ id: post.cohort_id, workspace_id: post.workspace_id }, user)
+      ? await this.access.canAccessCohort(
+          { id: post.cohort_id, workspace_id: post.workspace_id },
+          user,
+        )
       : await this.access.canAccessWorkspace(post.workspace_id, user);
     if (open) return { post, outside: false };
-    if (post.cohort_id && (await this.posts.isPublicRowOfMyClient(post.cohort_id, user.id, post.author_id))) {
+    if (
+      post.cohort_id &&
+      (await this.posts.isPublicRowOfMyClient(post.cohort_id, user.id, post.author_id))
+    ) {
       return { post, outside: true };
     }
     throw new NotFoundException(POST_NOT_FOUND);
@@ -357,9 +412,18 @@ export class CommunityPostsService {
    * edit/remove stay on readablePost (author-only / coach paths), and a reply
    * needs a way into the space (addComment refuses `outside`).
    */
-  private async visiblePost(user: User, postId: string, removed = false): Promise<{ post: CommunityPost; outside: boolean }> {
+  private async visiblePost(
+    user: User,
+    postId: string,
+    removed = false,
+  ): Promise<{ post: CommunityPost; outside: boolean }> {
     const read = await this.findReadable(user, postId, removed);
-    await this.safety.assertVisibleTo(user.id, read.post.author_id, POST_NOT_FOUND, placeOf(read.post));
+    await this.safety.assertVisibleTo(
+      user.id,
+      read.post.author_id,
+      POST_NOT_FOUND,
+      placeOf(read.post),
+    );
     return read;
   }
 
@@ -422,15 +486,26 @@ export class CommunityPostsService {
     // the author is told once, and the post's readers get the edit's ping.
     const removed = await this.posts.removeByCoach(post, user.id);
     if (coachRemoved(removed)) {
-      const place = { id: removed.id, workspaceId: removed.workspace_id, cohortId: removed.cohort_id };
-      void publishPostChanged(this.realtime, place, user.id, removed.deleted_at).catch(() => this.logger.warn(`post ${removed.id}: removal ping not sent`));
+      const place = {
+        id: removed.id,
+        workspaceId: removed.workspace_id,
+        cohortId: removed.cohort_id,
+      };
+      void publishPostChanged(this.realtime, place, user.id, removed.deleted_at).catch(() =>
+        this.logger.warn(`post ${removed.id}: removal ping not sent`),
+      );
     }
     return this.postResponse(user, removed, shown);
   }
 
   // ── Comments ───────────────────────────────────────────────────────────────
 
-  async addComment(user: User, postId: string, body: string, idempotencyKey?: string | null): Promise<CommunityCommentResponse & { crisis_flag?: true }> {
+  async addComment(
+    user: User,
+    postId: string,
+    body: string,
+    idempotencyKey?: string | null,
+  ): Promise<CommunityCommentResponse & { crisis_flag?: true }> {
     // A blocked pair can neither see nor reply to each other's posts, so the
     // reply push below can never reach the other side of a block.
     const { post, outside } = await this.visiblePost(user, postId);
@@ -439,14 +514,27 @@ export class CommunityPostsService {
     const screen = this.safety.screenText('post_comment', user.id, [body]);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same post) answers with the first
     // comment and repeats neither the ping nor the author's "replied" push; another body under the key is a 409.
-    const keyedId = idempotencyKey ? keyedSendId('comment', user.id, post.id, idempotencyKey) : null;
+    const keyedId = idempotencyKey
+      ? keyedSendId('comment', user.id, post.id, idempotencyKey)
+      : null;
     const sentBefore = keyedId ? await this.messages.findById(keyedId) : null;
-    if (sentBefore) return { ...(await this.replayComment(sentBefore, user, post, body)), ...crisisField(screen) };
-    const params = { workspaceId: post.workspace_id, cohortId: post.cohort_id, senderId: user.id, postId: post.id, body };
+    if (sentBefore)
+      return {
+        ...(await this.replayComment(sentBefore, user, post, body)),
+        ...crisisField(screen),
+      };
+    const params = {
+      workspaceId: post.workspace_id,
+      cohortId: post.cohort_id,
+      senderId: user.id,
+      postId: post.id,
+      body,
+    };
     const { row: created, replayed } = keyedId
       ? await this.messages.createKeyedComment(keyedId, params)
       : { row: await this.messages.createComment(params), replayed: false };
-    if (replayed) return { ...(await this.replayComment(created, user, post, body)), ...crisisField(screen) };
+    if (replayed)
+      return { ...(await this.replayComment(created, user, post, body)), ...crisisField(screen) };
     // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
     void this.safety.alertStaff(screen, created.id);
     // v1-4 post-write tail — realtime ping to the post's readers: its space, or
@@ -464,7 +552,11 @@ export class CommunityPostsService {
     );
     // Push the post author (not the commenter) that their post got a reply.
     // Fire-and-forget; gated behind FEATURE_COMMUNITY_PUSH inside the service.
-    if (post.author_id !== user.id && (await this.access.readersOf(post.workspace_id, post.cohort_id ?? null, [post.author_id])).length) {
+    if (
+      post.author_id !== user.id &&
+      (await this.access.readersOf(post.workspace_id, post.cohort_id ?? null, [post.author_id]))
+        .length
+    ) {
       void this.communityPush.sendCommunityPush({
         recipientId: post.author_id,
         kind: NotificationKind.COMMUNITY_POST_REPLIED,
@@ -489,10 +581,15 @@ export class CommunityPostsService {
     post: CommunityPost,
     body: string,
   ): Promise<CommunityCommentResponse> {
-    const same = row.sender_id === user.id && row.plan_context_type === COMMENT_CONTEXT_TYPE
-      && row.plan_context_id === post.id && row.body === body;
+    const same =
+      row.sender_id === user.id &&
+      row.plan_context_type === COMMENT_CONTEXT_TYPE &&
+      row.plan_context_id === post.id &&
+      row.body === body;
     if (!same) throw new ConflictException(IDEMPOTENCY_KEY_REUSED);
-    return CommunityCommentResponseSchema.parse({ comment: (await this.commentViews(user, [row]))[0] });
+    return CommunityCommentResponseSchema.parse({
+      comment: (await this.commentViews(user, [row]))[0],
+    });
   }
 
   async listComments(user: User, postId: string, shown = false) {
@@ -501,11 +598,15 @@ export class CommunityPostsService {
     let rows = post.deleted_at ? [] : await this.messages.listComments(post.id, shown);
     // Rule D (FR-1173): outside the space, the own coach reads their own clients' replies, no one else's.
     if (outside) {
-      const mine = await this.posts.clientsAmong(user.id, [...new Set(rows.map((m) => m.sender_id))]);
+      const mine = await this.posts.clientsAmong(user.id, [
+        ...new Set(rows.map((m) => m.sender_id)),
+      ]);
       rows = rows.filter((m) => mine.has(m.sender_id));
     }
     const visible = await this.safety.filterBlocked(user.id, rows, (m) => m.sender_id, placeOf);
     const comments = await this.commentViews(user, visible, shown);
-    return CommentRowListSchema.parse({ comments: outside ? comments.map((c) => ({ ...c, reactions: [] })) : comments });
+    return CommentRowListSchema.parse({
+      comments: outside ? comments.map((c) => ({ ...c, reactions: [] })) : comments,
+    });
   }
 }
