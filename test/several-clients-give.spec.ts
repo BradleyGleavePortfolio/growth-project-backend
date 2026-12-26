@@ -229,14 +229,14 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     expect(lines).toEqual(both);
   });
 
-  it('ALREADY-UNTIL-BE 5: the route for one keeps its answer: no days, no limit on a wait, its own word on an archived plan', async () => {
+  it('ALREADY-UNTIL-BE 5: the route for one keeps its answer: no days, no limit on a wait, 404 for an archived plan', async () => {
     const { data } = await w.post<Row>(KIM, path, on({ client_id: MAYA }), KEY);
     expect(data).toEqual(JSON.parse(JSON.stringify(w.given[0])));
     expect(data).not.toHaveProperty('held');
     expect(sql()).toEqual(waits);
     Object.assign(w.plan, { archived_at: new Date() });
     const { status } = await w.post(KIM, path, on({ client_id: MAYA }), KEY);
-    expect([status, w.given.length]).toEqual(isMeal ? [404, 1] : [201, 2]);
+    expect([status, w.given.length]).toEqual([404, 1]);
   });
 
   it('11 and 13: 10 calls a minute, and the only writes are new assignments', async () => {

@@ -164,6 +164,7 @@ export class WorkoutAssetResolver implements AssignableAssetResolver {
         scheduled_for: scheduledFor.toISOString(),
       },
       idempotencyKey,
+      true, // bought: a workout that the coach took out since is delivered all the same
     );
 
     if (!assignment || typeof assignment !== 'object' || !('id' in assignment)) {
