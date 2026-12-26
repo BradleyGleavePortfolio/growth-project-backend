@@ -87,7 +87,9 @@ function world() {
     },
     coachProfile: {
       findUnique: async ({ where }: Row) =>
-        where.user_id === 'kim' ? { timezone: zones.kim } : null,
+        where.user_id === 'kim'
+          ? { timezone: 'profile' in zones ? zones.profile : zones.kim }
+          : null,
     },
     user: { findUnique: async () => ({ coach_id: 'kim', name: 'Maya Lopez', email: '' }) },
     checkIn: {
@@ -105,10 +107,7 @@ function world() {
       findUnique: one(pieces),
       create: async ({ data }: Row) => ({ ...data }),
       update: async ({ where, data }: Row) =>
-        Object.assign(
-          pieces.find((p) => p.id === where.id)!,
-          data,
-        ),
+        Object.assign(pieces.find((p) => p.id === where.id)!, data),
     },
     scheduledDrop: {
       findMany: list(rows),
@@ -883,5 +882,35 @@ describe('who gets nothing', () => {
       throw err;
     };
     await expect(w.buy('maya', on(NY, '01-04 23:00'))).rejects.toBe(err);
+  });
+});
+
+describe('LO round 1, #1430', () => {
+  it.each([
+    ['by its midnight, as the app in the store sends a picked day', '00:00'],
+    ['pin: by nine in the morning, as the phone of #1273 sends it', '09:00'],
+  ])('B1: Friday picked in New York %s: every client gets it on Friday', async (_how, picked) => {
+    const w = world();
+    const chicago = 'America/Chicago';
+    Object.assign(w.zones, { cal: chicago, hana: HONOLULU, kim: NY });
+    const all = ['maya', 'cal', 'ben', 'hana'];
+    for (const who of all) await w.buy(who, on(NY, '01-04 12:00'));
+    const piece = w.piece({ offset_days: 2 });
+    jest.setSystemTime(on(NY, '01-12 10:00'));
+    await w.push(piece, on(NY, `01-15 ${picked}`));
+    await w.until(END);
+    expect(all.map((who) => w.read(who))).toEqual(all.map(() => [`01-15 09:00 ${piece}`]));
+  });
+
+  it('B2: joined by the code of the coach or bought from the web link, so no zone yet: 18:30 is 18:30 on the clock of the client, not of Los Angeles', async () => {
+    const w = world();
+    // The free package of a code is given inside the sign-up (invite-codes.service.ts:1231), before the phone can say
+    // its zone. Sign-up writes no zone into the profile of a coach and no route does; the phone of Kim has said it.
+    Object.assign(w.zones, { maya: null, kim: NY, profile: null });
+    w.piece({ offset_days: 2, at: '18:30' });
+    await w.buy('maya', on(NY, '01-04 10:00'));
+    w.zones.maya = NY;
+    await w.until(END);
+    expect(w.read('maya')).toEqual(['01-06 18:30 piece-1']);
   });
 });
