@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { COACH_ZONE_SELECT, knownCoachZone } from '../scheduling/coach-calendar-zone';
 import { usableTimeZone } from './local-time';
 
 // The time zone notification copy (and quiet hours) use for one recipient
@@ -10,9 +11,11 @@ import { usableTimeZone } from './local-time';
 //      default (America/Los_Angeles) and a row is created by any preference
 //      toggle, so an unstamped row is not the person's zone and is ignored;
 //   2. the recipient's own CoachProfile.timezone (coach recipients);
-//   3. the booking's zone: the session coach's CoachProfile.timezone, the
+//   3. the booking's zone: the one the session coach's calendar runs on, the
 //      zone the coach published the bookable slots in;
-//   4. for a client outside a booking: their coach's CoachProfile.timezone.
+//   4. for a client outside a booking: the one their coach's calendar runs on.
+// COACH-ZONE-BE: 2 to 4 ask scheduling/coach-calendar-zone.ts, as the calendar
+// does: the coach's profile, else the zone the coach's own phone gave.
 // UTC aliases and invalid names are skipped (see usableTimeZone). Returns
 // null when nothing usable is known; callers then write copy without a
 // clock time and do not apply quiet hours. Never a silent Pacific default.
@@ -24,7 +27,10 @@ type TimeZoneReader = Pick<
 >;
 
 export type RecipientTimeZoneSource =
-  'recipient' | 'own_coach_profile' | 'booking_coach' | 'assigned_coach';
+  | 'recipient'
+  | 'own_coach_profile'
+  | 'booking_coach'
+  | 'assigned_coach';
 
 export interface RecipientTimeZone {
   timeZone: string;
@@ -38,11 +44,17 @@ async function coachProfileZone(
   userId: string | null | undefined,
 ): Promise<string | null> {
   if (!userId) return null;
-  const profile = await prisma.coachProfile.findUnique({
-    where: { user_id: userId },
-    select: { timezone: true },
-  });
-  return usableTimeZone(profile?.timezone);
+  const where = { user_id: userId };
+  const { coach_profile, notification_prefs } = COACH_ZONE_SELECT;
+  return usableTimeZone(
+    knownCoachZone({
+      coach_profile: await prisma.coachProfile.findUnique({ where, ...coach_profile }),
+      notification_prefs: await prisma.notificationPreferences.findUnique({
+        where,
+        ...notification_prefs,
+      }),
+    }),
+  );
 }
 
 export async function resolveRecipientTimeZoneWithSource(

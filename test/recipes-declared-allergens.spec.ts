@@ -13,9 +13,9 @@
  * allergies), so every case below fails there.
  *
  * The services run against an in-memory Prisma double that EVALUATES the where
- * clauses they send (OR / AND / NOT / id / created_by_id / is_public /
- * created_by / allergens.hasSome); any other key throws, so an unknown
- * predicate fails the test instead of silently matching.
+ * clauses they send (OR / AND / NOT / id / created_by_id / library_key /
+ * is_public / created_by / allergens.hasSome) and their order; any other key
+ * throws, so an unknown predicate fails the test instead of silently matching.
  */
 import { NotFoundException } from '@nestjs/common';
 import type { Role } from '@prisma/client';
@@ -38,6 +38,7 @@ import {
 } from '../src/recipes/allergens';
 import { CreateRecipeDto } from '../src/recipes/recipes.dto';
 import { asPrismaDouble } from '../src/regimes/__tests__/prisma-test-double';
+import { libraryKeyMatches, sortRecipes } from './utils/recipe-library-db';
 
 type Row = Record<string, unknown>;
 
@@ -59,6 +60,8 @@ interface FakeRecipe {
   allergens_declared: boolean;
   is_public: boolean;
   created_by_id: string;
+  /** RECIPES-BE: null on every recipe a person wrote, which are all in this suite. */
+  library_key: string | null;
   created_at: Date;
 }
 
@@ -89,11 +92,18 @@ function makeDb() {
           throw new Error('id supports a string or { in }');
         case 'created_by_id':
           return r.created_by_id === v;
+        case 'library_key':
+          return libraryKeyMatches(r.library_key, v);
         case 'is_public':
           return r.is_public === v;
         case 'created_by': {
           const u = users.get(r.created_by_id);
-          if (!isRecord(v) || !isRecord(v.role) || !Array.isArray(v.role.in) || v.deleted_at !== null) {
+          if (
+            !isRecord(v) ||
+            !isRecord(v.role) ||
+            !Array.isArray(v.role.in) ||
+            v.deleted_at !== null
+          ) {
             throw new Error('created_by supports { role: { in }, deleted_at: null }');
           }
           return !!u && v.role.in.includes(u.role) && u.deleted_at === null;
@@ -125,8 +135,9 @@ function makeDb() {
       }),
     },
     recipe: {
-      findMany: jest.fn(async (args: { where?: unknown; take?: number }) => {
-        const rows = recipes.filter((r) => matchRecipe(r, args.where));
+      findMany: jest.fn(async (args: { where?: unknown; orderBy?: unknown; take?: number }) => {
+        const found = recipes.filter((r) => matchRecipe(r, args.where));
+        const rows = args.orderBy === undefined ? found : sortRecipes(found, args.orderBy);
         return (typeof args.take === 'number' ? rows.slice(0, args.take) : rows).map(withCount);
       }),
       findFirst: jest.fn(
@@ -142,18 +153,26 @@ function makeDb() {
           return { ...withCount(r), saved_by: [] };
         },
       ),
-      create: jest.fn(async (args: { data: Omit<FakeRecipe, 'id' | 'created_at'> }) => {
-        const row: FakeRecipe = { ...args.data, id: `recipe-${recipes.length + 1}`, created_at: tick() };
-        recipes.push(row);
-        return row;
-      }),
+      create: jest.fn(
+        async (args: { data: Omit<FakeRecipe, 'id' | 'library_key' | 'created_at'> }) => {
+          const row: FakeRecipe = {
+            ...args.data,
+            library_key: null,
+            id: `recipe-${recipes.length + 1}`,
+            created_at: tick(),
+          };
+          recipes.push(row);
+          return row;
+        },
+      ),
     },
     savedRecipe: {
       findMany: jest.fn(async (args: { where: { user_id: string; recipe: unknown } }) => {
         const out: Row[] = [];
         for (const s of saved) {
           const r = recipes.find((x) => x.id === s.recipe_id);
-          if (s.user_id !== args.where.user_id || !r || !matchRecipe(r, args.where.recipe)) continue;
+          if (s.user_id !== args.where.user_id || !r || !matchRecipe(r, args.where.recipe))
+            continue;
           out.push({ ...s, recipe: withCount(r) });
         }
         return out;
@@ -183,6 +202,7 @@ function makeDb() {
       allergens: [],
       allergens_declared: false,
       is_public: true,
+      library_key: null,
       created_at: tick(),
       ...over,
     };
@@ -277,16 +297,34 @@ describe('the one allergen list and the saved-answer lookup', () => {
   it.each([
     [['Nut Allergy'], ['peanuts', 'tree_nuts']],
     [['Peanut Allergy'], ['peanuts']],
-    [['Shellfish Allergy', 'Egg Allergy'], ['eggs', 'shellfish']],
-    [['Dairy Allergy', 'Gluten-Free'], ['dairy', 'gluten']],
+    [
+      ['Shellfish Allergy', 'Egg Allergy'],
+      ['eggs', 'shellfish'],
+    ],
+    [
+      ['Dairy Allergy', 'Gluten-Free'],
+      ['dairy', 'gluten'],
+    ],
     [['No Fish'], ['fish']],
-    [['Soy', 'Sesame'], ['soy', 'sesame']],
-    [['nuts', 'dairy', 'gluten', 'shellfish', 'eggs', 'soy'], ['peanuts', 'tree_nuts', 'dairy', 'eggs', 'shellfish', 'soy', 'gluten']],
-    [['  GLUTEN free ', 'tree_nuts', 'Sesame'], ['tree_nuts', 'sesame', 'gluten']],
+    [
+      ['Soy', 'Sesame'],
+      ['soy', 'sesame'],
+    ],
+    [
+      ['nuts', 'dairy', 'gluten', 'shellfish', 'eggs', 'soy'],
+      ['peanuts', 'tree_nuts', 'dairy', 'eggs', 'shellfish', 'soy', 'gluten'],
+    ],
+    [
+      ['  GLUTEN free ', 'tree_nuts', 'Sesame'],
+      ['tree_nuts', 'sesame', 'gluten'],
+    ],
     // NUT-FREE-132: lean onboarding saves its "Nut-free" chip as the value "nut_free".
     [['nut_free'], ['peanuts', 'tree_nuts']],
     [['Nut-free'], ['peanuts', 'tree_nuts']],
-    [['gluten_free', 'nut_free', 'vegan'], ['peanuts', 'tree_nuts', 'gluten']],
+    [
+      ['gluten_free', 'nut_free', 'vegan'],
+      ['peanuts', 'tree_nuts', 'gluten'],
+    ],
   ])('maps the saved answers %j to %j (every app vocabulary, exact lookup)', (saved, codes) => {
     expect(allergensFromRestrictions(saved)).toEqual(codes);
   });
@@ -320,7 +358,7 @@ describe('the one allergen list and the saved-answer lookup', () => {
 });
 
 describe('visibleRecipesWhere with saved allergens', () => {
-  it('leaves out shared recipes declaring any saved allergen, never the viewer own ones', () => {
+  it('leaves out shared and library recipes declaring any saved allergen, never the viewer own ones', () => {
     expect(
       visibleRecipesWhere({ id: 'c1', role: 'student', coach_id: 'k1' }, ['peanuts', 'tree_nuts']),
     ).toEqual({
@@ -330,6 +368,10 @@ describe('visibleRecipesWhere with saved allergens', () => {
           is_public: true,
           created_by_id: 'k1',
           created_by: { role: { in: ['coach', 'owner'] }, deleted_at: null },
+          NOT: { allergens: { hasSome: ['peanuts', 'tree_nuts'] } },
+        },
+        {
+          library_key: { not: null },
           NOT: { allergens: { hasSome: ['peanuts', 'tree_nuts'] } },
         },
       ],
@@ -439,13 +481,17 @@ describe('a client library hides a recipe only on a declared match', () => {
     const { recipes, db, r } = build(['Peanut Allergy']);
     db.users.set('client-b', { role: 'student', deleted_at: null });
     const other: RecipeViewer = { id: 'client-b', role: 'student', coach_id: 'coach-b' };
-    const err = (await recipes.getById(r.satay.id, other).catch((e: unknown) => e)) as NotFoundException;
+    const err = (await recipes
+      .getById(r.satay.id, other)
+      .catch((e: unknown) => e)) as NotFoundException;
     expect(err.getResponse()).toMatchObject({ code: RECIPE_ERROR_NOT_FOUND });
   });
 
   it('the prep guide leaves out a recipe that declares a saved allergen', async () => {
     const { prep, client } = build(['Peanut Allergy']);
-    const titles = (await prep.getWeeklyPrepGuide(client, '2026-10-05')).recipes.map((x) => x.title);
+    const titles = (await prep.getWeeklyPrepGuide(client, '2026-10-05')).recipes.map(
+      (x) => x.title,
+    );
     expect(titles).not.toContain('Satay chicken');
     expect(titles).toEqual(expect.arrayContaining(['Plain rice bowl', 'My peanut snack']));
   });
@@ -474,7 +520,10 @@ describe('authors declare allergens on create', () => {
     const { recipes, coach, db } = build(null);
     const declared = await recipes.create(
       coach,
-      plainToInstance(CreateRecipeDto, body({ allergens: ['gluten', 'dairy'], allergensDeclared: true })),
+      plainToInstance(
+        CreateRecipeDto,
+        body({ allergens: ['gluten', 'dairy'], allergensDeclared: true }),
+      ),
     );
     expect(declared).toMatchObject({ allergens: ['dairy', 'gluten'], allergens_declared: true });
     const none = await recipes.create(
@@ -489,7 +538,9 @@ describe('authors declare allergens on create', () => {
 
   it('accepts the old body, a declared list and an explicit "contains none"', async () => {
     expect(await errorsFor({})).toEqual([]);
-    expect(await errorsFor({ allergens: ['peanuts', 'sesame'], allergensDeclared: true })).toEqual([]);
+    expect(await errorsFor({ allergens: ['peanuts', 'sesame'], allergensDeclared: true })).toEqual(
+      [],
+    );
     expect(await errorsFor({ allergens: [], allergensDeclared: true })).toEqual([]);
   });
 

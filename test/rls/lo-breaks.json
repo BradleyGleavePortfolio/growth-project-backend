@@ -1,0 +1,205 @@
+[
+ {
+  "name": "01 not the latest change",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "  if (!edits?.last || edits.last.change_id !== changeId) return null;",
+  "put": "  if (!edits?.last) return null;",
+  "kind": "mem"
+ },
+ {
+  "name": "02 what stands is not what it left",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "  if (last.version !== versionText(rows, stands)) return null;\n",
+  "put": "",
+  "kind": "mem"
+ },
+ {
+  "name": "03 note alone: writer of before",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "edits: withNewNote(day, { ...by, note, note_by }) };",
+  "put": "edits: withNewNote(day, { ...by, note }) };",
+  "kind": "mem"
+ },
+ {
+  "name": "04 writer of before is kept",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "      note_by_before: edits?.note_by ?? null,\n",
+  "put": "",
+  "kind": "mem"
+ },
+ {
+  "name": "05 exercises: writer of before",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "list, { ...by, note, note_by }, before.rows)",
+  "put": "list, { ...by, note }, before.rows)",
+  "kind": "mem"
+ },
+ {
+  "name": "06 numbers of the kept version",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "{ ...by, note, note_by }, before.rows)",
+  "put": "{ ...by, note, note_by })",
+  "kind": "mem"
+ },
+ {
+  "name": "07 one that comes back keeps its origin",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "({ order: from, ...row }) => ({ ...row, from }));",
+  "put": "({ order: _from, ...row }) => ({ ...row, from: null }));",
+  "kind": "mem"
+ },
+ {
+  "name": "08 the version of this change",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "versions.find((v) => v.change_id === changeId);",
+  "put": "versions[versions.length - 1];",
+  "kind": "mem"
+ },
+ {
+  "name": "09 the note comes back with the exercises",
+  "file": "src/workout-builder/plan-day-edits.ts",
+  "find": "  return back && { ...back, note };",
+  "put": "  return back && { ...back, note: stands };",
+  "kind": "mem"
+ },
+ {
+  "name": "10 a finished day stays",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "        if (!d || d.completed_at || d.skipped_at) return [];",
+  "put": "        if (!d || d.skipped_at) return [];",
+  "kind": "live"
+ },
+ {
+  "name": "11 one left out stays",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "        if (!d || d.completed_at || d.skipped_at) return [];",
+  "put": "        if (!d || d.completed_at) return [];",
+  "kind": "live"
+ },
+ {
+  "name": "12 the same key again",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "      if (known.length > 0) return known.map((d) => d.id);\n",
+  "put": "",
+  "kind": "live"
+ },
+ {
+  "name": "13 a damaged day",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "const next = whole ? takenBack(day, change_id, by) : null;",
+  "put": "const next = takenBack(day, change_id, by); void whole;",
+  "kind": "live"
+ },
+ {
+  "name": "14 the note on the day",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "          data: { client_note: next.note },",
+  "put": "          data: {},",
+  "kind": "live"
+ },
+ {
+  "name": "15 the write inside the transaction",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "await this.writeDays(tx, writes, days[0].id);",
+  "put": "await this.writeDays(this.prisma, writes, days[0].id);",
+  "kind": "live"
+ },
+ {
+  "name": "16 the lock",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "      ORDER BY \"id\" FOR UPDATE`;\n    // Below the lock: a client who moved to another coach while this call",
+  "put": "      ORDER BY \"id\"`;\n    // Below the lock: a client who moved to another coach while this call",
+  "kind": "live"
+ },
+ {
+  "name": "17 access below the lock",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "    await this.workoutBuilder.assertCanAccessClient(caller.id, clientId, tx);\n",
+  "put": "",
+  "kind": "live"
+ },
+ {
+  "name": "18 the key of the change itself",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "    if (key === change_id) throw",
+  "put": "    if (false) throw",
+  "kind": "live"
+ },
+ {
+  "name": "19 the order asked for",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "return { back: ids.filter(went),",
+  "put": "return { back,",
+  "kind": "live"
+ },
+ {
+  "name": "20 this client only",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "      where: { id: { in: ids }, client_id: clientId },\n      select: WEEK_DAY,",
+  "put": "      where: { id: { in: ids } },\n      select: WEEK_DAY,",
+  "kind": "live"
+ },
+ {
+  "name": "21 told only when it reads differently",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "        if (before !== dayText(next.rows, next.note)) was.set(id, before);",
+  "put": "        was.set(id, before);",
+  "kind": "mem"
+ },
+ {
+  "name": "22 told at all",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "        if (before !== dayText(next.rows, next.note)) was.set(id, before);",
+  "put": "",
+  "kind": "mem"
+ },
+ {
+  "name": "23 later: what that day had more of",
+  "file": "src/workout-builder/plan-day-later.ts",
+  "find": "        if (times(placed.map(keyOfRow)) >= times(listed) + more) continue;",
+  "put": "        if (times(placed.map(keyOfRow)) >= times(listed)) continue; void more;",
+  "kind": "mem"
+ },
+ {
+  "name": "24 later: no more often than here",
+  "file": "src/workout-builder/plan-day-later.ts",
+  "find": "        if (times(placed.map(keyOfRow)) >= times(listed) + more) continue;",
+  "put": "        void more;",
+  "kind": "mem"
+ },
+ {
+  "name": "25 later: own first weight",
+  "file": "src/workout-builder/plan-day-later.ts",
+  "find": "rest.weight_lbs = fits(own, rest) ? own.weight_lbs : null;",
+  "put": "void own;",
+  "kind": "mem"
+ },
+ {
+  "name": "26 later: that weight only where it fits",
+  "file": "src/workout-builder/plan-day-later.ts",
+  "find": "rest.weight_lbs = fits(own, rest) ? own.weight_lbs : null;",
+  "put": "rest.weight_lbs = own.weight_lbs;",
+  "kind": "mem"
+ },
+ {
+  "name": "27 later: the first rows handed over",
+  "file": "src/workout-builder/plan-days.service.ts",
+  "find": "carry(stands.rows, stands.edits)",
+  "put": "carry(stands.rows)",
+  "kind": "live"
+ },
+ {
+  "name": "28 later: reads the same stays",
+  "file": "src/workout-builder/plan-day-later.ts",
+  "find": "    return placed.length === 0 || asItWas ?",
+  "put": "    void asItWas; return placed.length === 0 ?",
+  "kind": "mem"
+ },
+ {
+  "name": "29 later: the next one after one that did not come",
+  "file": "src/workout-builder/plan-day-later.ts",
+  "find": "+ more) continue;",
+  "put": "+ more) { last = r; continue; }",
+  "kind": "mem"
+ }
+]
