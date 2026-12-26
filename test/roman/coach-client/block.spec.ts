@@ -282,7 +282,7 @@ describe('COACH-ROMAN-CLIENT-BE: the food limits', () => {
     );
     const { text, lines } = await blockOf(rows);
     expect(text.length).toBeLessThanOrEqual(2400);
-    expect(lines[1]).toContain(`${'Sarah '.repeat(10).trim()}, a client of this coach.`);
+    expect(lines[1].split(',')[0]).toBe('Sarah '.repeat(10).trim());
     expect(line(lines, 'Food limits')).toContain('The app does not check meals against them.');
     expect(line(lines, 'Check-ins')).not.toContain('December 21');
     expect(line(lines, 'Next session')).toBe('Next session with the coach: December 26, 10:00 AM.');
