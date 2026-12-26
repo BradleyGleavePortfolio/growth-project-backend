@@ -986,6 +986,11 @@ export class WorkoutBuilderService {
       });
     }
 
+    // UNPAID-PLAN-CLOSES: a day whose plan was already closed when the workout
+    // began is not found, as when it is read; one begun before is finished.
+    const began = dto.started_at ? new Date(dto.started_at) : new Date();
+    const closed = await closedPieces(this.prisma, clientId, began);
+
     // Conditional atomic update: only succeeds if the row is still not
     // completed. Two concurrent requests can't both match.
     const updated = await this.prisma.clientWorkoutAssignment.updateMany({
@@ -993,6 +998,7 @@ export class WorkoutBuilderService {
         id: assignmentId,
         client_id: clientId,
         completed_at: null,
+        ...openWorkoutsWhere(closed),
       },
       data: { ...this.finishOf(dto), skipped_at: null },
     });
@@ -1014,6 +1020,7 @@ export class WorkoutBuilderService {
     if (after.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
+    if (!after.completed_at) throw new NotFoundException('Assignment not found');
     return this.sameFinish(after, dto);
   }
 
@@ -1134,7 +1141,8 @@ export class WorkoutBuilderService {
    * C1V2-C1: PATCH /assignments/:id, one field per call. The client moves
    * (scheduled_for) or skips (skip) their own day while it is neither completed
    * nor skipped; a new date runs from two days back (today in every time zone)
-   * to seven days ahead. The client's current coach, or a delegated sub-coach,
+   * to seven days ahead; a day closed with an unpaid plan is not found.
+   * The client's current coach, or a delegated sub-coach,
    * writes the day's note to the client (client_note) or, C2-C0, its planned
    * time (scheduled_time), and reads back only { id, <that field> }: a coach
    * write never returns the day's logged results, which follow the client's
@@ -1183,11 +1191,17 @@ export class WorkoutBuilderService {
     if (at && (at.getTime() < now.getTime() - 2 * day || at.getTime() > now.getTime() + 7 * day)) {
       throw new BadRequestException('scheduled_for must fall between 2 days ago and 7 days ahead');
     }
+    const open = openWorkoutsWhere(await closedPieces(this.prisma, userId, now));
+    const mine = { id: assignmentId, client_id: userId, ...open };
     const moved = await this.prisma.clientWorkoutAssignment.updateMany({
-      where: { id: assignmentId, client_id: userId, completed_at: null, skipped_at: null },
+      where: { ...mine, completed_at: null, skipped_at: null },
       data: at ? { scheduled_for: at } : { skipped_at: now },
     });
-    if (moved.count !== 1) throw new ConflictException('Assignment already completed or skipped');
+    if (moved.count !== 1) {
+      if (open.AND && !(await this.prisma.clientWorkoutAssignment.count({ where: mine })))
+        throw new NotFoundException('Assignment not found');
+      throw new ConflictException('Assignment already completed or skipped');
+    }
     return this.prisma.clientWorkoutAssignment.findUnique({ where: { id: assignmentId } });
   }
 
