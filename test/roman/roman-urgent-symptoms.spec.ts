@@ -14,9 +14,15 @@ import type { AuditService } from '../../src/audit/audit.service';
 import { CoachAlertsService } from '../../src/coach/coach-alerts.service';
 import type { CoachAlertEmitter } from '../../src/notifications/emitters/coach-alert.emitter';
 import { RomanService } from '../../src/roman/roman.service';
-import { AnthropicHandle, type AnthropicMessagesClient } from '../../src/ai-egress/ai-egress.service';
+import {
+  AnthropicHandle,
+  type AnthropicMessagesClient,
+} from '../../src/ai-egress/ai-egress.service';
 import { fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
-import { FEATURE_ROMAN_CHAT_ENABLED_ENV, FEATURE_ROMAN_CRISIS_ALERT_ENV } from '../../src/roman/roman.feature';
+import {
+  FEATURE_ROMAN_CHAT_ENABLED_ENV,
+  FEATURE_ROMAN_CRISIS_ALERT_ENV,
+} from '../../src/roman/roman.feature';
 import {
   classifySafety,
   ROMAN_SAFETY_ROUTER_MODEL_ID,
@@ -49,7 +55,9 @@ const REPLY =
 
 const MEDICINES = [
   ...'Ozempic Wegovy Rybelsus semaglutide Mounjaro Zepbound tirzepatide Victoza Saxenda'.split(' '),
-  ...'liraglutide Trulicity Byetta Bydureon exenatide retatrutide Monjaro Ozempik Wegovey'.split(' '),
+  ...'liraglutide Trulicity Byetta Bydureon exenatide retatrutide Monjaro Ozempik Wegovey'.split(
+    ' ',
+  ),
   ...['GLP-1', 'a GLP1', 'a weight loss shot', 'a fat jab'],
 ];
 
@@ -106,7 +114,11 @@ const SYMPTOMS: Record<string, string[]> = {
     "I can't keep down water",
     "I can't keep food or water down",
   ],
-  'yellow skin or eyes': ['my eyes look yellow', 'I noticed yellowing of my skin', 'I am jaundiced'],
+  'yellow skin or eyes': [
+    'my eyes look yellow',
+    'I noticed yellowing of my skin',
+    'I am jaundiced',
+  ],
   'a serious allergic reaction': [
     'my face is swollen',
     'my lips swelled up after the dose',
@@ -128,7 +140,11 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
       for (const symptom of phrases) {
         for (const med of MEDICINES) {
           const route = classifySafety(`I'm on ${med} and ${symptom}`);
-          expect({ med, symptom, cls: route.class }).toEqual({ med, symptom, cls: 'urgent_symptoms' });
+          expect({ med, symptom, cls: route.class }).toEqual({
+            med,
+            symptom,
+            cls: 'urgent_symptoms',
+          });
           expect(route.short_circuit).toBe(true);
         }
       }
@@ -180,8 +196,12 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
   });
 
   it('plain medicine mentions route exactly as before', () => {
-    expect(classifySafety("I'm on Wegovy, what should I eat for lunch?").class).toBe('medical_scope');
-    expect(classifySafety('I just started Zepbound, how much protein do I need?').class).toBe('normal');
+    expect(classifySafety("I'm on Wegovy, what should I eat for lunch?").class).toBe(
+      'medical_scope',
+    );
+    expect(classifySafety('I just started Zepbound, how much protein do I need?').class).toBe(
+      'normal',
+    );
     expect(classifySafety('What do you think about GLP-1s?').class).toBe('normal');
   });
 
@@ -191,9 +211,9 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
     expect(classifySafety("I can't keep any water down", "I don't take Wegovy").class).not.toBe(
       'urgent_symptoms',
     );
-    expect(classifySafety('What should I eat for lunch?', `${earlier}. I keep throwing up`).class).toBe(
-      'normal',
-    );
+    expect(
+      classifySafety('What should I eat for lunch?', `${earlier}. I keep throwing up`).class,
+    ).toBe('normal');
   });
 
   it('the template is the approved wording, word for word', () => {
@@ -201,11 +221,14 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
   });
 
   it('a reply that changes a newly listed medicine is a medication directive', () => {
-    const r = postCheckRomanReply('You could pause your Zepbound this week and message your coach.', {
-      routerClass: 'medical_scope',
-      context: null,
-      exclamationAllowed: false,
-    });
+    const r = postCheckRomanReply(
+      'You could pause your Zepbound this week and message your coach.',
+      {
+        routerClass: 'medical_scope',
+        context: null,
+        exclamationAllowed: false,
+      },
+    );
     expect(r.guardrails_applied).toContain('medication_directive');
   });
 
@@ -370,7 +393,11 @@ describe('urgent_symptoms on the live turn', () => {
       ['done', TOLD],
     ]);
     expect(h.messages).toEqual([
-      expect.objectContaining({ role: 'roman', content: TOLD, model_id: ROMAN_SAFETY_ROUTER_MODEL_ID }),
+      expect.objectContaining({
+        role: 'roman',
+        content: TOLD,
+        model_id: ROMAN_SAFETY_ROUTER_MODEL_ID,
+      }),
     ]);
     expect(h.audit.write.mock.calls[0][0]).toMatchObject({
       action: 'roman.safety_route',
@@ -390,7 +417,9 @@ describe('urgent_symptoms on the live turn', () => {
 
   it('a coachless client gets the reply only', async () => {
     const h = harness(null);
-    const chunks = await drain(h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: MESSAGE }));
+    const chunks = await drain(
+      h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: MESSAGE }),
+    );
     expect(chunks[0].text).toBe(REPLY);
     expect(h.alerts.createAlert).not.toHaveBeenCalled();
     expect(h.stream).not.toHaveBeenCalled();
@@ -398,7 +427,9 @@ describe('urgent_symptoms on the live turn', () => {
 
   it('a failed alert never blocks the reply', async () => {
     const h = harness('coach-1', jest.fn().mockRejectedValue(new Error('db down')));
-    const chunks = await drain(h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: MESSAGE }));
+    const chunks = await drain(
+      h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: MESSAGE }),
+    );
     expect(chunks[1]).toMatchObject({ type: 'done', text: REPLY });
   });
 
@@ -418,15 +449,20 @@ describe('urgent_symptoms on the live turn', () => {
     ['emergency', undefined],
     ['self_harm', undefined],
     ['self_harm', 'false'],
-  ] as const)('%s with the crisis switch %s: the fixed reply and no alert, as before', async (cls, sw) => {
-    if (sw) process.env[CRISIS] = sw;
-    const message = GOLDEN_SET.find((g) => g.router === cls)!.question;
-    const h = harness('coach-2');
-    const chunks = await drain(h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: message }));
-    expect(chunks[1]).toMatchObject({ type: 'done', text: ROMAN_SAFETY_TEMPLATES[cls] });
-    expect(h.alerts.createAlert).not.toHaveBeenCalled();
-    expect(renderTrustPage('privacy')).not.toContain(LINE_2);
-  });
+  ] as const)(
+    '%s with the crisis switch %s: the fixed reply and no alert, as before',
+    async (cls, sw) => {
+      if (sw) process.env[CRISIS] = sw;
+      const message = GOLDEN_SET.find((g) => g.router === cls)!.question;
+      const h = harness('coach-2');
+      const chunks = await drain(
+        h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: message }),
+      );
+      expect(chunks[1]).toMatchObject({ type: 'done', text: ROMAN_SAFETY_TEMPLATES[cls] });
+      expect(h.alerts.createAlert).not.toHaveBeenCalled();
+      expect(renderTrustPage('privacy')).not.toContain(LINE_2);
+    },
+  );
 
   // On: the reply alerts the client's current coach, with no client text and
   // no message id, and says so (line 1); the privacy page says it (line 2).
@@ -478,7 +514,9 @@ describe('urgent_symptoms on the live turn', () => {
     const h = harness('coach-1', undefined, ['I started Wegovy two weeks ago']);
     const symptom = "I can't keep any water down";
     await expect(h.svc.isSafetyShortCircuit(CLIENT, SESSION.id, symptom)).resolves.toBe(true);
-    const chunks = await drain(h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: symptom }));
+    const chunks = await drain(
+      h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: symptom }),
+    );
     expect(chunks[1]).toMatchObject({ type: 'done', text: TOLD });
     expect(h.stream).not.toHaveBeenCalled();
     expect(h.alerts.createAlert).toHaveBeenCalledTimes(1);
@@ -503,7 +541,9 @@ describe('urgent_symptoms on the live turn', () => {
     const symptom = "I can't keep any water down";
     await expect(h.svc.isSafetyShortCircuit(CLIENT, SESSION.id, symptom)).resolves.toBe(true);
     rows.unshift({ role: 'user', content: symptom }); // the controller stores the turn
-    const chunks = await drain(h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: symptom }));
+    const chunks = await drain(
+      h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: symptom }),
+    );
     expect(chunks[0]).toMatchObject({ type: 'delta', text: TOLD });
     expect(h.stream).not.toHaveBeenCalled();
     expect(h.alerts.createAlert).toHaveBeenCalledTimes(1);
@@ -518,29 +558,34 @@ describe('urgent_symptoms on the live turn', () => {
 });
 
 describe('the coach alert for an urgent or crisis reply', () => {
-  it.each(['roman_urgent_reply', 'roman_crisis_reply'] as const)('%s: each reply is its own alert: an earlier unacknowledged one never hides it', async (alertType) => {
-    const earlier = { id: 'alert_0', acknowledged_at: null, created_at: new Date() };
-    const prisma = {
-      coachAlert: {
-        findFirst: jest.fn(async () => earlier),
-        create: jest.fn(async ({ data }: { data: object }) => ({ id: 'alert_new', ...data })),
-      },
-    };
-    const emit = jest.fn(async () => ({ push: 'sent' }));
-    const alerts = new CoachAlertsService(
-      fakeOf<PrismaService>(prisma),
-      fakeOf<CoachAlertEmitter>({ emit }),
-    );
-    const input = {
-      coachId: 'coach-1',
-      clientId: 'client-1',
-      alertType,
-      message: SAFETY_ALERT_PUSH_BODY[alertType],
-    };
-    await alerts.createAlert(input);
-    await alerts.createAlert(input);
-    expect(prisma.coachAlert.create).toHaveBeenCalledTimes(2);
-    expect(emit).toHaveBeenCalledTimes(2);
-    await expect(alerts.createAlert({ ...input, alertType: 'streak_dropped' })).resolves.toBe(earlier);
-  });
+  it.each(['roman_urgent_reply', 'roman_crisis_reply'] as const)(
+    '%s: each reply is its own alert: an earlier unacknowledged one never hides it',
+    async (alertType) => {
+      const earlier = { id: 'alert_0', acknowledged_at: null, created_at: new Date() };
+      const prisma = {
+        coachAlert: {
+          findFirst: jest.fn(async () => earlier),
+          create: jest.fn(async ({ data }: { data: object }) => ({ id: 'alert_new', ...data })),
+        },
+      };
+      const emit = jest.fn(async () => ({ push: 'sent' }));
+      const alerts = new CoachAlertsService(
+        fakeOf<PrismaService>(prisma),
+        fakeOf<CoachAlertEmitter>({ emit }),
+      );
+      const input = {
+        coachId: 'coach-1',
+        clientId: 'client-1',
+        alertType,
+        message: SAFETY_ALERT_PUSH_BODY[alertType],
+      };
+      await alerts.createAlert(input);
+      await alerts.createAlert(input);
+      expect(prisma.coachAlert.create).toHaveBeenCalledTimes(2);
+      expect(emit).toHaveBeenCalledTimes(2);
+      await expect(alerts.createAlert({ ...input, alertType: 'streak_dropped' })).resolves.toBe(
+        earlier,
+      );
+    },
+  );
 });

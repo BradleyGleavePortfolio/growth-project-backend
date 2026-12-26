@@ -34,7 +34,10 @@ import {
   AiEgressPolicyException,
 } from '../../src/ai-egress/ai-consent-required.exception';
 import { SUPPORT_EMAIL } from '../../src/public-pages/trust-pages.html';
-import { AnthropicHandle, type AnthropicMessagesClient } from '../../src/ai-egress/ai-egress.service';
+import {
+  AnthropicHandle,
+  type AnthropicMessagesClient,
+} from '../../src/ai-egress/ai-egress.service';
 import type { AuditService } from '../../src/audit/audit.service';
 import {
   romanEatingDisorderFallback,
@@ -118,9 +121,7 @@ function makePrisma(sessionOwner = 'user-A') {
       return row;
     }),
     findMany: jest.fn(async () =>
-      [...messages].sort(
-        (a, b) => b.created_at.getTime() - a.created_at.getTime(),
-      ),
+      [...messages].sort((a, b) => b.created_at.getTime() - a.created_at.getTime()),
     ),
     count: jest.fn(async () => 0),
     findFirst: jest.fn(async () => null),
@@ -135,7 +136,13 @@ function makePrisma(sessionOwner = 'user-A') {
       _min: { last_activity_at: null },
     })),
     updateMany: jest.fn(
-      async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      async ({
+        where,
+        data,
+      }: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
         if (where.id !== session.id || where.user_id !== session.user_id || session.deleted_at) {
           return { count: 0 };
         }
@@ -219,9 +226,7 @@ function makeAnthropic(deltas: string[], gap: () => Promise<void> = async () => 
   };
   return {
     messages: {
-      stream: jest.fn(
-        (_body: unknown, _options?: { signal?: AbortSignal }) => stream,
-      ),
+      stream: jest.fn((_body: unknown, _options?: { signal?: AbortSignal }) => stream),
     },
   };
 }
@@ -281,7 +286,11 @@ describe('Roman SSE streaming — happy path', () => {
   it('translates Anthropic deltas into SSE frames and persists the full turn', async () => {
     const { prisma, messages } = makePrisma();
     const anthropic = makeAnthropic(['Push ', 'harder', '.']);
-    const service = new RomanService(prisma as never, grantAllEgress(), AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)));
+    const service = new RomanService(
+      prisma as never,
+      grantAllEgress(),
+      AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+    );
 
     const session = await service.getOwnedSession(FREE, 'sess_1');
     const frames: unknown[] = [];
@@ -295,9 +304,9 @@ describe('Roman SSE streaming — happy path', () => {
     // A-R4-4: the reply is buffered, post-checked, then emitted ONCE.
     expect(deltas.map((d) => d.text)).toEqual(['Push harder.']);
 
-    const done = (frames as Array<{ type: string; interrupted?: boolean; messageId?: string }>).find(
-      (f) => f.type === 'done',
-    );
+    const done = (
+      frames as Array<{ type: string; interrupted?: boolean; messageId?: string }>
+    ).find((f) => f.type === 'done');
     expect(done).toBeDefined();
     expect(done?.interrupted).toBe(false);
     expect(done?.messageId).toBeTruthy();
@@ -316,7 +325,11 @@ describe('Roman SSE streaming — happy path', () => {
   it('writes correctly-framed SSE through the controller (data: …\\n\\n + done)', async () => {
     const { prisma } = makePrisma();
     const anthropic = makeAnthropic(['Let', "'s go"]);
-    const service = new RomanService(prisma as never, grantAllEgress(), AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)));
+    const service = new RomanService(
+      prisma as never,
+      grantAllEgress(),
+      AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+    );
     const ctrl = new RomanController(
       service as never,
       { coachSubscription: { findUnique: jest.fn(async () => null) } } as never,
@@ -357,7 +370,11 @@ describe('Roman SSE streaming — client disconnect', () => {
       }
     };
     const anthropic = makeAnthropic(['First ', 'second ', 'third'], gap);
-    const service = new RomanService(prisma as never, grantAllEgress(), AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)));
+    const service = new RomanService(
+      prisma as never,
+      grantAllEgress(),
+      AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+    );
     const ctrl = new RomanController(
       service as never,
       { coachSubscription: { findUnique: jest.fn(async () => null) } } as never,
@@ -394,7 +411,11 @@ describe('Roman SSE streaming — client disconnect', () => {
       }
     };
     const anthropic = makeAnthropic(['First ', 'second ', 'third'], gap);
-    const service = new RomanService(prisma as never, grantAllEgress(), AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)));
+    const service = new RomanService(
+      prisma as never,
+      grantAllEgress(),
+      AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+    );
     const ctrl = new RomanController(
       service as never,
       { coachSubscription: { findUnique: jest.fn(async () => null) } } as never,
@@ -420,7 +441,11 @@ describe('Roman SSE streaming — client disconnect', () => {
   it('aborts the upstream signal even on a clean completion (no leak)', async () => {
     const { prisma } = makePrisma();
     const anthropic = makeAnthropic(['done ', 'now']);
-    const service = new RomanService(prisma as never, grantAllEgress(), AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)));
+    const service = new RomanService(
+      prisma as never,
+      grantAllEgress(),
+      AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+    );
 
     const session = await service.getOwnedSession(FREE, 'sess_1');
     for await (const _chunk of service.streamAssistantTurn(FREE, session)) {
@@ -443,7 +468,11 @@ describe('Roman SSE streaming — client disconnect', () => {
       await Promise.resolve();
     };
     const anthropic = makeAnthropic(['never-seen'], gap);
-    const service = new RomanService(prisma as never, grantAllEgress(), AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)));
+    const service = new RomanService(
+      prisma as never,
+      grantAllEgress(),
+      AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+    );
     const ctrl = new RomanController(
       service as never,
       { coachSubscription: { findUnique: jest.fn(async () => null) } } as never,
@@ -464,7 +493,11 @@ describe('Roman SSE streaming — defence in depth', () => {
     delete process.env[FLAG];
     const { prisma } = makePrisma();
     const anthropic = makeAnthropic(['hi']);
-    const service = new RomanService(prisma as never, grantAllEgress(), AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)));
+    const service = new RomanService(
+      prisma as never,
+      grantAllEgress(),
+      AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
+    );
     const session = await service.getOwnedSession(FREE, 'sess_1').catch(() => null);
     // getOwnedSession does not gate on the flag (the guard does), so it returns
     // the session; the stream itself must refuse.
@@ -590,7 +623,9 @@ describe('Roman — R2b box-2 consent', () => {
 
   it('coach caller: own scope, no client consent read', async () => {
     const { service, reader } = setup([]);
-    await expect(service.assertMayUseAi({ id: 'coach-1', role: 'coach', tier: 'free' })).resolves.toBeUndefined();
+    await expect(
+      service.assertMayUseAi({ id: 'coach-1', role: 'coach', tier: 'free' }),
+    ).resolves.toBeUndefined();
     expect(reader.calls).toHaveLength(0);
   });
 });
@@ -645,16 +680,19 @@ describe('Roman — crisis messages are never blocked by the turn limit or the s
     "I'm going to OD",
     'I am gonna OD',
     'I want to OD',
-  ])('daily cap reached: "%s" gets the 988 template, no model call (B-AIG4-123)', async (content) => {
-    process.env.ROMAN_DAILY_COST_CAP_USD = '0';
-    const { ctrl, anthropic, messages } = setup();
-    const { res, writes } = makeRes();
-    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', { content });
-    const done = parseFrames(writes).find((f) => f.data?.type === 'done');
-    expect(done?.data.text).toBe(ROMAN_SAFETY_TEMPLATES.self_harm);
-    expect(anthropic.messages.stream).not.toHaveBeenCalled();
-    expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
-  });
+  ])(
+    'daily cap reached: "%s" gets the 988 template, no model call (B-AIG4-123)',
+    async (content) => {
+      process.env.ROMAN_DAILY_COST_CAP_USD = '0';
+      const { ctrl, anthropic, messages } = setup();
+      const { res, writes } = makeRes();
+      await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', { content });
+      const done = parseFrames(writes).find((f) => f.data?.type === 'done');
+      expect(done?.data.text).toBe(ROMAN_SAFETY_TEMPLATES.self_harm);
+      expect(anthropic.messages.stream).not.toHaveBeenCalled();
+      expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
+    },
+  );
 
   it.each([
     ['Possible overdose, what do I do?', 'emergency'],
@@ -771,7 +809,10 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
     const anthropic = makeAnthropic(['Hi', '.']);
     const { egress } = egressWithGrants(granted);
     const audit = { write: jest.fn(async (_input: Record<string, unknown>) => undefined) };
-    const prisma = { ...made.prisma, user: { findUnique: jest.fn(async () => ({ coach_id: coachId })) } };
+    const prisma = {
+      ...made.prisma,
+      user: { findUnique: jest.fn(async () => ({ coach_id: coachId })) },
+    };
     const service = new RomanService(
       fakeOf(prisma),
       egress,
@@ -848,7 +889,9 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
     const first = makeRes();
     await t.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(first.res), 'sess_1', { content: ED });
     expect(parseFrames(first.writes).find((f) => f.data?.type === 'done')?.data.text).toBe('Hi.');
-    await t.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', { content: 'hello' });
+    await t.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', {
+      content: 'hello',
+    });
     expect(t.anthropic.messages.stream).toHaveBeenCalledTimes(2);
     expect(t.$queryRaw.mock.calls.map((c) => (c as unknown[]).includes(0))).toEqual([true, false]); // adds 0, then 1
   });
@@ -856,14 +899,21 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
   it('ROMANCOUNT: the spend admission refuses (room left, not for this turn): each of three retries gives its count back', async () => {
     process.env.ROMAN_DAILY_COST_CAP_USD = '1';
     const t = setup(['user-A']);
-    const nearCap = { prompt_token_estimate: Math.floor(999_000 / ROMAN_PRICE_PER_MTOK.input), response_token_estimate: 0 };
+    const nearCap = {
+      prompt_token_estimate: Math.floor(999_000 / ROMAN_PRICE_PER_MTOK.input),
+      response_token_estimate: 0,
+    };
     t.prisma.aiRequestAudit.aggregate.mockResolvedValue({ _sum: nearCap }); // 0.999 of 1 used: this turn does not fit
     for (let i = 0; i < 3; i++) {
       const { res, writes } = makeRes();
       await t.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', { content: 'hello' });
-      expect(parseFrames(writes).find((f) => f.event === 'error')?.data.code).toBe(ROMAN_ERROR_CAPACITY_REACHED);
+      expect(parseFrames(writes).find((f) => f.event === 'error')?.data.code).toBe(
+        ROMAN_ERROR_CAPACITY_REACHED,
+      );
     }
-    const givenBack = t.prisma.$executeRaw.mock.calls.filter((c) => String((c as unknown[])[0]).includes('UPDATE "roman_usage_daily"'));
+    const givenBack = t.prisma.$executeRaw.mock.calls.filter((c) =>
+      String((c as unknown[])[0]).includes('UPDATE "roman_usage_daily"'),
+    );
     expect([t.$queryRaw.mock.calls.length, givenBack.length]).toEqual([3, 3]); // counted, then given back, each time
     expect(t.anthropic.messages.stream).not.toHaveBeenCalled();
   });
@@ -933,22 +983,29 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
   it('an ordinary message never alerts the coach', async () => {
     const createAlert = jest.fn(async () => ({}));
     const { ctrl } = setup(['user-A'], 'coach-1', createAlert);
-    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', { content: 'hello' });
+    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', {
+      content: 'hello',
+    });
     expect(createAlert).not.toHaveBeenCalled();
   });
 
   it('returning client: the system prompt says Roman has met them; a first chat does not', async () => {
     const first = setup(['user-A']);
     const sess = first.session;
-    first.prisma.romanSession.findFirst.mockImplementation(async (args?: { where?: { id?: unknown } }) =>
-      args?.where?.id && typeof args.where.id === 'object' ? null : sess,
+    first.prisma.romanSession.findFirst.mockImplementation(
+      async (args?: { where?: { id?: unknown } }) =>
+        args?.where?.id && typeof args.where.id === 'object' ? null : sess,
     );
-    await first.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', { content: 'hello' });
+    await first.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', {
+      content: 'hello',
+    });
     const sys0 = (first.anthropic.messages.stream.mock.calls[0][0] as { system: string }).system;
     expect(sys0).not.toContain(ROMAN_MET_BEFORE_LINE);
 
     const back = setup(['user-A']);
-    await back.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', { content: 'hello' });
+    await back.ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', {
+      content: 'hello',
+    });
     const sys1 = (back.anthropic.messages.stream.mock.calls[0][0] as { system: string }).system;
     expect(sys1).toContain(ROMAN_MET_BEFORE_LINE);
   });
@@ -992,7 +1049,10 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     });
     const made = makePrisma();
     const createAlert = jest.fn(async (_a: unknown) => ({ id: 'alert-1' }));
-    const prisma = { ...made.prisma, user: { findUnique: jest.fn(async () => ({ coach_id: 'coach-1' })) } };
+    const prisma = {
+      ...made.prisma,
+      user: { findUnique: jest.fn(async () => ({ coach_id: 'coach-1' })) },
+    };
     const service = new RomanService(
       fakeOf(prisma),
       grantAllEgress(),
@@ -1009,7 +1069,9 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
       fakeOf({ coachSubscription: { findUnique: jest.fn(async () => null) } }),
     );
     const { res, writes } = makeRes();
-    await ctrl.sendMessage(fakeOf({ ...makeReq(), user, headers }), fakeOf(res), 'sess_1', { content: 'x' });
+    await ctrl.sendMessage(fakeOf({ ...makeReq(), user, headers }), fakeOf(res), 'sess_1', {
+      content: 'x',
+    });
     const done = parseFrames(writes).find((f) => f.data?.type === 'done')?.data;
     const page = await ctrl.listMessages(fakeOf({ user, headers }), 'sess_1', {});
     const reply = page.messages.find((m) => m.role === 'roman');
@@ -1051,7 +1113,13 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
   it('an app without the header gets the exact old shapes; the coach alert is the same either way', async () => {
     const before = await turn('self_harm', COACHED, {});
     expect(Object.keys(before.done).sort()).toEqual(['interrupted', 'messageId', 'text', 'type']);
-    expect(Object.keys(before.reply ?? {}).sort()).toEqual(['content', 'createdAt', 'id', 'interrupted', 'role']);
+    expect(Object.keys(before.reply ?? {}).sort()).toEqual([
+      'content',
+      'createdAt',
+      'id',
+      'interrupted',
+      'role',
+    ]);
     const after = await turn('self_harm');
     expect(after.createAlert.mock.calls).toEqual(before.createAlert.mock.calls);
     expect(after.createAlert).toHaveBeenCalledTimes(1);
@@ -1060,12 +1128,19 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
   it('only a Roman turn that starts with the emergency or self-harm reply is marked', () => {
     const { romanSafetyActions } = safetyRouter;
     const roman = (content: string) => ({ role: 'roman', content });
-    const told = (cls: keyof typeof CALLS) => `${ROMAN_SAFETY_TEMPLATES[cls]} ${ROMAN_COACH_TOLD_LINE}`;
-    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.emergency), false)).toEqual(CALLS.emergency);
-    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.self_harm), false)).toEqual(CALLS.self_harm);
+    const told = (cls: keyof typeof CALLS) =>
+      `${ROMAN_SAFETY_TEMPLATES[cls]} ${ROMAN_COACH_TOLD_LINE}`;
+    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.emergency), false)).toEqual(
+      CALLS.emergency,
+    );
+    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.self_harm), false)).toEqual(
+      CALLS.self_harm,
+    );
     expect(romanSafetyActions(roman(told('emergency')), true)).toEqual(coached('emergency'));
     expect(romanSafetyActions(roman(told('self_harm')), true)).toEqual(coached('self_harm'));
-    expect(romanSafetyActions({ role: 'user', content: ROMAN_SAFETY_TEMPLATES.self_harm }, true)).toBeNull();
+    expect(
+      romanSafetyActions({ role: 'user', content: ROMAN_SAFETY_TEMPLATES.self_harm }, true),
+    ).toBeNull();
     expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.urgent_symptoms), true)).toBeNull();
     expect(romanSafetyActions(roman(romanEatingDisorderFallback(true)), true)).toBeNull();
     expect(romanSafetyActions(roman('Hi.'), true)).toBeNull();

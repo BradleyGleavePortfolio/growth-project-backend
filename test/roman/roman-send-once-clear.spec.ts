@@ -16,8 +16,14 @@ import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { RomanController } from '../../src/roman/roman.controller';
 import { RomanService, romanTurnIds } from '../../src/roman/roman.service';
-import { FEATURE_ROMAN_CHAT_ENABLED_ENV, FEATURE_ROMAN_CRISIS_ALERT_ENV } from '../../src/roman/roman.feature';
-import { AnthropicHandle, type AnthropicMessagesClient } from '../../src/ai-egress/ai-egress.service';
+import {
+  FEATURE_ROMAN_CHAT_ENABLED_ENV,
+  FEATURE_ROMAN_CRISIS_ALERT_ENV,
+} from '../../src/roman/roman.feature';
+import {
+  AnthropicHandle,
+  type AnthropicMessagesClient,
+} from '../../src/ai-egress/ai-egress.service';
 import { AiConsentRequiredException } from '../../src/ai-egress/ai-consent-required.exception';
 import type { AuditService } from '../../src/audit/audit.service';
 import type { CoachAlertsService } from '../../src/coach/coach-alerts.service';
@@ -27,8 +33,10 @@ import { RomanModule } from '../../src/roman/roman.module';
 import { fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
 
 /** The wire contract, as literals (the same bytes test/roman/roman-send-once-pending.spec.ts pins). */
-const WIRE_UNAVAILABLE = 'event: error\ndata: {"code":"ROMAN_UNAVAILABLE","message":"Roman is not available right now."}\n\n';
-const WIRE_PENDING = 'event: error\ndata: {"code":"ROMAN_REPLY_PENDING","message":"Roman is not available right now."}\n\n';
+const WIRE_UNAVAILABLE =
+  'event: error\ndata: {"code":"ROMAN_UNAVAILABLE","message":"Roman is not available right now."}\n\n';
+const WIRE_PENDING =
+  'event: error\ndata: {"code":"ROMAN_REPLY_PENDING","message":"Roman is not available right now."}\n\n';
 
 /** The marks, bounds and shutdown deadlines as literals, so these guards also run against a server without them. */
 const MARK = -1;
@@ -81,7 +89,10 @@ function makeDb() {
   const romanMessage = {
     create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
       if (data.id && messages.some((m) => m.id === data.id)) {
-        throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'clear-double' });
+        throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'clear-double',
+        });
       }
       const row = {
         prompt_tokens: null,
@@ -101,20 +112,36 @@ function makeDb() {
       const hit = messages.find((m) => matches(m, where));
       return hit ? { ...hit } : null;
     }),
-    findMany: jest.fn(async ({ where, orderBy, take }: { where?: Where; orderBy?: unknown; take?: number } = {}) => {
-      const hits = messages.filter((m) => matches(m, where)).map((m) => ({ ...m }));
-      const first = (Array.isArray(orderBy) ? orderBy[0] : orderBy) as { created_at?: 'asc' | 'desc' } | undefined;
-      if (first?.created_at) {
-        hits.sort((a, b) => (a.created_at.getTime() - b.created_at.getTime()) * (first.created_at === 'desc' ? -1 : 1));
-      }
-      return take === undefined ? hits : hits.slice(0, take);
-    }),
-    count: jest.fn(async ({ where }: { where?: Where } = {}) => messages.filter((m) => matches(m, where)).length),
-    updateMany: jest.fn(async ({ where, data }: { where?: Where; data: Record<string, unknown> }) => {
-      const hits = messages.filter((m) => matches(m, where));
-      for (const m of hits) Object.assign(m, data);
-      return { count: hits.length };
-    }),
+    findMany: jest.fn(
+      async ({
+        where,
+        orderBy,
+        take,
+      }: { where?: Where; orderBy?: unknown; take?: number } = {}) => {
+        const hits = messages.filter((m) => matches(m, where)).map((m) => ({ ...m }));
+        const first = (Array.isArray(orderBy) ? orderBy[0] : orderBy) as
+          | { created_at?: 'asc' | 'desc' }
+          | undefined;
+        if (first?.created_at) {
+          hits.sort(
+            (a, b) =>
+              (a.created_at.getTime() - b.created_at.getTime()) *
+              (first.created_at === 'desc' ? -1 : 1),
+          );
+        }
+        return take === undefined ? hits : hits.slice(0, take);
+      },
+    ),
+    count: jest.fn(
+      async ({ where }: { where?: Where } = {}) => messages.filter((m) => matches(m, where)).length,
+    ),
+    updateMany: jest.fn(
+      async ({ where, data }: { where?: Where; data: Record<string, unknown> }) => {
+        const hits = messages.filter((m) => matches(m, where));
+        for (const m of hits) Object.assign(m, data);
+        return { count: hits.length };
+      },
+    ),
   };
   const romanSession = {
     findFirst: jest.fn(async ({ where }: { where: Where }) => {
@@ -122,16 +149,23 @@ function makeDb() {
       return sessions.find((s) => matches(s, where)) ?? null;
     }),
     findMany: jest.fn(async () => []),
-    aggregate: jest.fn(async () => ({ _sum: { message_count: null }, _min: { last_activity_at: null } })),
-    updateMany: jest.fn(async ({ where, data }: { where: Where; data: Record<string, unknown> }) => {
-      const hits = sessions.filter((s) => matches(s, where));
-      for (const s of hits) if (data.message_count) s.message_count += 1;
-      return { count: hits.length };
-    }),
+    aggregate: jest.fn(async () => ({
+      _sum: { message_count: null },
+      _min: { last_activity_at: null },
+    })),
+    updateMany: jest.fn(
+      async ({ where, data }: { where: Where; data: Record<string, unknown> }) => {
+        const hits = sessions.filter((s) => matches(s, where));
+        for (const s of hits) if (data.message_count) s.message_count += 1;
+        return { count: hits.length };
+      },
+    ),
   };
   const aiRequestAudit = {
     create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => data),
-    aggregate: jest.fn(async () => ({ _sum: { prompt_token_estimate: 0, response_token_estimate: 0 } })),
+    aggregate: jest.fn(async () => ({
+      _sum: { prompt_token_estimate: 0, response_token_estimate: 0 },
+    })),
     update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => data),
   };
   const prisma: Record<string, unknown> = {
@@ -151,7 +185,8 @@ function makeDb() {
     erase(id: string) {
       const s = sessions.find((x) => x.id === id);
       if (s) s.deleted_at = new Date();
-      for (let i = messages.length - 1; i >= 0; i--) if (messages[i].session_id === id) messages.splice(i, 1);
+      for (let i = messages.length - 1; i >= 0; i--)
+        if (messages[i].session_id === id) messages.splice(i, 1);
     },
   };
 }
@@ -163,7 +198,14 @@ function hold() {
   let arrive!: () => void;
   const released = new Promise<void>((r) => (open = r));
   const reached = new Promise<void>((r) => (arrive = r));
-  return { reached, open, wait: async () => { arrive(); await released; } };
+  return {
+    reached,
+    open,
+    wait: async () => {
+      arrive();
+      await released;
+    },
+  };
 }
 
 /** One server process: its own RomanService (and so its own open turns) over a database it may share. */
@@ -180,7 +222,9 @@ function world(db: Db = makeDb()) {
       yield { type: 'message_delta', usage: { output_tokens: 7 } };
     },
   };
-  const anthropic = { messages: { stream: jest.fn((_b: unknown, _o?: unknown): unknown => stream) } };
+  const anthropic = {
+    messages: { stream: jest.fn((_b: unknown, _o?: unknown): unknown => stream) },
+  };
   const createAlert = jest.fn(async (_a: unknown): Promise<unknown> => ({ id: 'alert-1' }));
   const audit = { write: jest.fn(async (_i: Record<string, unknown>) => undefined) };
   const egress = grantAllEgress();
@@ -195,9 +239,17 @@ function world(db: Db = makeDb()) {
     null,
     fakeOf<CoachAlertsService>({ createAlert }),
   );
-  const ctrl = new RomanController(fakeOf(service), fakeOf({ coachSubscription: { findUnique: jest.fn(async () => null) } }), null);
-  const warn = jest.spyOn((service as never as { logger: { warn: (m: string) => void } }).logger, 'warn');
-  const lines = (prefix: string) => warn.mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith(prefix));
+  const ctrl = new RomanController(
+    fakeOf(service),
+    fakeOf({ coachSubscription: { findUnique: jest.fn(async () => null) } }),
+    null,
+  );
+  const warn = jest.spyOn(
+    (service as never as { logger: { warn: (m: string) => void } }).logger,
+    'warn',
+  );
+  const lines = (prefix: string) =>
+    warn.mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith(prefix));
   /** The shutdown hook, where the server has one. */
   const shutdown = () => (service as Partial<OnModuleDestroy>).onModuleDestroy?.();
 
@@ -216,18 +268,27 @@ function world(db: Db = makeDb()) {
     return { res, writes };
   }
 
-  const turnIdOf = (key: string, user = USER_A, session = SESSION) => romanTurnIds(user.id, session, key).turn;
-  const turn = (key = KEY, user = USER_A, session = SESSION) => db.messages.find((m) => m.id === turnIdOf(key, user, session));
+  const turnIdOf = (key: string, user = USER_A, session = SESSION) =>
+    romanTurnIds(user.id, session, key).turn;
+  const turn = (key = KEY, user = USER_A, session = SESSION) =>
+    db.messages.find((m) => m.id === turnIdOf(key, user, session));
 
-  async function send(content: string, o: { key?: string | null; user?: typeof USER_A; session?: string } = {}) {
+  async function send(
+    content: string,
+    o: { key?: string | null; user?: typeof USER_A; session?: string } = {},
+  ) {
     const key = o.key === undefined ? KEY : o.key;
     const handlers: Record<string, Array<() => void>> = {};
     const req = {
       user: o.user ?? USER_A,
       requestId: REQUEST_ID,
       headers: key ? { 'idempotency-key': key } : {},
-      on: (ev: string, fn: () => void) => { (handlers[ev] ??= []).push(fn); },
-      off: (ev: string, fn: () => void) => { handlers[ev] = (handlers[ev] ?? []).filter((h) => h !== fn); },
+      on: (ev: string, fn: () => void) => {
+        (handlers[ev] ??= []).push(fn);
+      },
+      off: (ev: string, fn: () => void) => {
+        handlers[ev] = (handlers[ev] ?? []).filter((h) => h !== fn);
+      },
     };
     const out = response();
     await ctrl.sendMessage(fakeOf(req), fakeOf(out.res), o.session ?? SESSION, { content });
@@ -252,7 +313,20 @@ function world(db: Db = makeDb()) {
     } as unknown as Row);
   }
 
-  return { db, hooks, anthropic, createAlert, egress, service, warn, lines, shutdown, send, turn, seedTurn };
+  return {
+    db,
+    hooks,
+    anthropic,
+    createAlert,
+    egress,
+    service,
+    warn,
+    lines,
+    shutdown,
+    send,
+    turn,
+    seedTurn,
+  };
 }
 type World = ReturnType<typeof world>;
 
@@ -273,32 +347,77 @@ afterEach(() => {
 });
 
 const routeAs = (cls: 'self_harm' | 'eating_disorder_risk') =>
-  jest.spyOn(safetyRouter, 'classifySafety').mockReturnValue({ class: cls, matched: 'x', short_circuit: cls === 'self_harm' });
+  jest
+    .spyOn(safetyRouter, 'classifySafety')
+    .mockReturnValue({ class: cls, matched: 'x', short_circuit: cls === 'self_harm' });
 
 /** Each kind of keyed first send, parked mid-answer; `fixed` = its reply is fixed text decided before any model call. */
-const kinds: Array<[string, { fixed: boolean; user?: typeof USER_A }, (w: World, wait: () => Promise<void>) => void]> = [
-  ['a normal turn', { fixed: false }, (w, wait) => { w.hooks.gap = async (i) => { if (i === 0) await wait(); }; }],
-  ['a crisis turn (fixed reply, controller :159)', { fixed: true }, (w, wait) => {
-    routeAs('self_harm');
-    w.createAlert.mockImplementationOnce(async () => { await wait(); return { id: 'alert-1' }; });
-  }],
-  ['an eating-disorder fallback chosen for no coach (:173)', { fixed: true, user: { ...USER_A, coach_id: null } }, (w, wait) => {
-    routeAs('eating_disorder_risk');
-    w.createAlert.mockImplementationOnce(async () => { await wait(); return { id: 'alert-1' }; });
-  }],
-  ['an eating-disorder fallback chosen for a refused check (:205)', { fixed: true }, (w, wait) => {
-    routeAs('eating_disorder_risk');
-    jest.spyOn(w.egress, 'assertMaySend').mockRejectedValue(new AiConsentRequiredException('client'));
-    w.createAlert.mockImplementationOnce(async () => { await wait(); return { id: 'alert-1' }; });
-  }],
-  ['an eating-disorder-risk turn that reached the model', { fixed: false }, (w, wait) => {
-    routeAs('eating_disorder_risk');
-    w.hooks.gap = async (i) => { if (i === 0) await wait(); };
-  }],
+const kinds: Array<
+  [string, { fixed: boolean; user?: typeof USER_A }, (w: World, wait: () => Promise<void>) => void]
+> = [
+  [
+    'a normal turn',
+    { fixed: false },
+    (w, wait) => {
+      w.hooks.gap = async (i) => {
+        if (i === 0) await wait();
+      };
+    },
+  ],
+  [
+    'a crisis turn (fixed reply, controller :159)',
+    { fixed: true },
+    (w, wait) => {
+      routeAs('self_harm');
+      w.createAlert.mockImplementationOnce(async () => {
+        await wait();
+        return { id: 'alert-1' };
+      });
+    },
+  ],
+  [
+    'an eating-disorder fallback chosen for no coach (:173)',
+    { fixed: true, user: { ...USER_A, coach_id: null } },
+    (w, wait) => {
+      routeAs('eating_disorder_risk');
+      w.createAlert.mockImplementationOnce(async () => {
+        await wait();
+        return { id: 'alert-1' };
+      });
+    },
+  ],
+  [
+    'an eating-disorder fallback chosen for a refused check (:205)',
+    { fixed: true },
+    (w, wait) => {
+      routeAs('eating_disorder_risk');
+      jest
+        .spyOn(w.egress, 'assertMaySend')
+        .mockRejectedValue(new AiConsentRequiredException('client'));
+      w.createAlert.mockImplementationOnce(async () => {
+        await wait();
+        return { id: 'alert-1' };
+      });
+    },
+  ],
+  [
+    'an eating-disorder-risk turn that reached the model',
+    { fixed: false },
+    (w, wait) => {
+      routeAs('eating_disorder_risk');
+      w.hooks.gap = async (i) => {
+        if (i === 0) await wait();
+      };
+    },
+  ],
 ];
 
 /** Parks a first send; the returned promise is the first send (never released = the process died there). */
-async function park(w: World, arrange: (w: World, wait: () => Promise<void>) => void, user = USER_A) {
+async function park(
+  w: World,
+  arrange: (w: World, wait: () => Promise<void>) => void,
+  user = USER_A,
+) {
   const h = hold();
   arrange(w, h.wait);
   const first = w.send(WORDS, { user });
@@ -307,13 +426,18 @@ async function park(w: World, arrange: (w: World, wait: () => Promise<void>) => 
 }
 
 /** Fake timers for the hook's own deadlines only (the clock, microtasks and setImmediate stay real). */
-const fakeTimers = () => jest.useFakeTimers({ doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask', 'performance'] });
+const fakeTimers = () =>
+  jest.useFakeTimers({
+    doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask', 'performance'],
+  });
 
 /** Runs the shutdown hook to its end under fake timers, advancing the clock no further than its own deadlines. */
 async function shutDown(w: World) {
   fakeTimers();
   let ended = false;
-  const hook = Promise.resolve(w.shutdown()).then(() => { ended = true; });
+  const hook = Promise.resolve(w.shutdown()).then(() => {
+    ended = true;
+  });
   await jest.advanceTimersByTimeAsync(WAIT_MS);
   if (!ended) await jest.advanceTimersByTimeAsync(CLEAR_MS);
   expect(ended).toBe(true);
@@ -332,10 +456,15 @@ describe('case 1: a clear that changes no row is logged by code', () => {
     w.db.romanMessage.updateMany.mockResolvedValueOnce({ count: 0 });
     const out = await w.send(WORDS);
     expect(out.writes).toEqual(expected);
-    expect(out.res.writeHead).toHaveBeenCalledWith(200, expect.objectContaining({ 'Content-Type': 'text/event-stream' }));
+    expect(out.res.writeHead).toHaveBeenCalledWith(
+      200,
+      expect.objectContaining({ 'Content-Type': 'text/event-stream' }),
+    );
     expect(out.res.end).toHaveBeenCalledTimes(1);
     expect(w.turn()?.completion_tokens).toBe(MARK);
-    expect(w.lines('roman.reply_pending_clear')).toEqual(['roman.reply_pending_clear_noop session=sess_1']);
+    expect(w.lines('roman.reply_pending_clear')).toEqual([
+      'roman.reply_pending_clear_noop session=sess_1',
+    ]);
     expect(w.warn.mock.calls.join(' ')).not.toContain(WORDS);
   });
 
@@ -346,14 +475,20 @@ describe('case 1: a clear that changes no row is logged by code', () => {
     const out = await w.send(WORDS);
     expect(out.writes.filter((c) => c.startsWith('event: error'))).toHaveLength(1);
     expect(out.res.end).toHaveBeenCalledTimes(1);
-    expect(w.lines('roman.reply_pending_clear')).toEqual(['roman.reply_pending_clear_noop session=sess_1']);
+    expect(w.lines('roman.reply_pending_clear')).toEqual([
+      'roman.reply_pending_clear_noop session=sess_1',
+    ]);
   });
 
-  it('a chat deleted while Roman answers clears no row either, and says so the same way (the PLAN\'s choice: no re-read)', async () => {
+  it("a chat deleted while Roman answers clears no row either, and says so the same way (the PLAN's choice: no re-read)", async () => {
     const w = world();
-    w.hooks.gap = async (i) => { if (i === 0) w.db.erase(SESSION); };
+    w.hooks.gap = async (i) => {
+      if (i === 0) w.db.erase(SESSION);
+    };
     await w.send(WORDS);
-    expect(w.lines('roman.reply_pending_clear')).toEqual(['roman.reply_pending_clear_noop session=sess_1']);
+    expect(w.lines('roman.reply_pending_clear')).toEqual([
+      'roman.reply_pending_clear_noop session=sess_1',
+    ]);
   });
 });
 
@@ -373,7 +508,9 @@ describe('case 2: the clear throws', () => {
 describe('case 3: the chat is deleted while Roman answers', () => {
   it('no throw, no row brought back, the frame as today, no failed-clear line', async () => {
     const w = world();
-    w.hooks.gap = async (i) => { if (i === 0) w.db.erase(SESSION); };
+    w.hooks.gap = async (i) => {
+      if (i === 0) w.db.erase(SESSION);
+    };
     const out = await w.send(WORDS);
     expect(out.writes).toHaveLength(1);
     expect(out.writes[0]).toContain('"code":"ROMAN_SESSION_NOT_FOUND"');
@@ -386,32 +523,38 @@ describe('case 3: the chat is deleted while Roman answers', () => {
 // ─── Item 2 ───────────────────────────────────────────────────────────────────
 
 describe('cases 4 and 5: a fixed-reply turn whose process died after the insert', () => {
-  it.each(kinds.filter(([, o]) => o.fixed))('%s: pending inside the short bound, ROMAN_UNAVAILABLE past it', async (_name, o, arrange) => {
-    const w = world();
-    await park(w, arrange, o.user);
-    expect(w.turn()?.completion_tokens).toBe(FIXED_MARK);
-    expect(w.db.messages.filter((m) => m.role === 'roman')).toHaveLength(0);
+  it.each(kinds.filter(([, o]) => o.fixed))(
+    '%s: pending inside the short bound, ROMAN_UNAVAILABLE past it',
+    async (_name, o, arrange) => {
+      const w = world();
+      await park(w, arrange, o.user);
+      expect(w.turn()?.completion_tokens).toBe(FIXED_MARK);
+      expect(w.db.messages.filter((m) => m.role === 'roman')).toHaveLength(0);
 
-    (w.turn() as Row).created_at = new Date(Date.now() - FIXED_BOUND_MS + 5_000);
-    expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_PENDING]);
-    (w.turn() as Row).created_at = new Date(Date.now() - FIXED_BOUND_MS - 1_000);
-    expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_UNAVAILABLE]);
-    expect(w.createAlert).toHaveBeenCalledTimes(1);
-  });
+      (w.turn() as Row).created_at = new Date(Date.now() - FIXED_BOUND_MS + 5_000);
+      expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_PENDING]);
+      (w.turn() as Row).created_at = new Date(Date.now() - FIXED_BOUND_MS - 1_000);
+      expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_UNAVAILABLE]);
+      expect(w.createAlert).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe('case 6: a turn that reaches the model keeps the 660 s mark', () => {
-  it.each(kinds.filter(([, o]) => !o.fixed))('%s: the long mark, still pending past the short bound and just under 660 s', async (_name, o, arrange) => {
-    const w = world();
-    const { first, open } = await park(w, arrange, o.user);
-    expect(w.turn()?.completion_tokens).toBe(MARK);
-    (w.turn() as Row).created_at = new Date(Date.now() - FIXED_BOUND_MS - 1_000);
-    expect((await w.send(WORDS)).writes).toEqual([WIRE_PENDING]);
-    (w.turn() as Row).created_at = new Date(Date.now() - BOUND_MS + 5_000);
-    expect((await w.send(WORDS)).writes).toEqual([WIRE_PENDING]);
-    open();
-    await first;
-  });
+  it.each(kinds.filter(([, o]) => !o.fixed))(
+    '%s: the long mark, still pending past the short bound and just under 660 s',
+    async (_name, o, arrange) => {
+      const w = world();
+      const { first, open } = await park(w, arrange, o.user);
+      expect(w.turn()?.completion_tokens).toBe(MARK);
+      (w.turn() as Row).created_at = new Date(Date.now() - FIXED_BOUND_MS - 1_000);
+      expect((await w.send(WORDS)).writes).toEqual([WIRE_PENDING]);
+      (w.turn() as Row).created_at = new Date(Date.now() - BOUND_MS + 5_000);
+      expect((await w.send(WORDS)).writes).toEqual([WIRE_PENDING]);
+      open();
+      await first;
+    },
+  );
 });
 
 describe('case 7: turns that finish', () => {
@@ -448,14 +591,17 @@ describe('case 8: a turn stored before this deploy', () => {
 
 // ─── Item 3 ───────────────────────────────────────────────────────────────────
 
-describe('case 9: a keyed turn still running at the hook\'s deadline', () => {
-  it.each(kinds)('%s: the hook clears its mark; a resend gets ROMAN_UNAVAILABLE', async (_name, o, arrange) => {
-    const w = world();
-    await park(w, arrange, o.user);
-    await shutDown(w);
-    expect(w.turn()?.completion_tokens).toBeNull();
-    expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_UNAVAILABLE]);
-  });
+describe("case 9: a keyed turn still running at the hook's deadline", () => {
+  it.each(kinds)(
+    '%s: the hook clears its mark; a resend gets ROMAN_UNAVAILABLE',
+    async (_name, o, arrange) => {
+      const w = world();
+      await park(w, arrange, o.user);
+      await shutDown(w);
+      expect(w.turn()?.completion_tokens).toBeNull();
+      expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_UNAVAILABLE]);
+    },
+  );
 });
 
 describe('case 10: a turn that ends during the wait', () => {
@@ -464,26 +610,35 @@ describe('case 10: a turn that ends during the wait', () => {
     const { first, open } = await park(w, kinds[0][2]);
     fakeTimers();
     let ended = false;
-    const hook = Promise.resolve(w.shutdown()).then(() => { ended = true; });
+    const hook = Promise.resolve(w.shutdown()).then(() => {
+      ended = true;
+    });
     await jest.advanceTimersByTimeAsync(WAIT_MS / 3);
     open();
     const done = await first;
     await hook;
     expect(ended).toBe(true);
     expect(w.db.romanMessage.updateMany).toHaveBeenCalledTimes(1);
-    expect(w.db.romanMessage.updateMany.mock.calls[0][0].where).toEqual({ id: romanTurnIds(USER_A.id, SESSION, KEY).turn, session_id: SESSION, user_id: USER_A.id, role: 'user' });
+    expect(w.db.romanMessage.updateMany.mock.calls[0][0].where).toEqual({
+      id: romanTurnIds(USER_A.id, SESSION, KEY).turn,
+      session_id: SESSION,
+      user_id: USER_A.id,
+      role: 'user',
+    });
     expect((await w.send(WORDS)).writes).toEqual(done.writes);
   });
 });
 
 describe('case 11: two machines on one database', () => {
-  it('one shuts down; the other\'s live mark is untouched', async () => {
+  it("one shuts down; the other's live mark is untouched", async () => {
     const db = makeDb();
     const one = world(db);
     const two = world(db);
     await park(one, kinds[0][2]);
     const h = hold();
-    two.hooks.gap = async (i) => { if (i === 0) await h.wait(); };
+    two.hooks.gap = async (i) => {
+      if (i === 0) await h.wait();
+    };
     const other = two.send(WORDS, { key: KEY_2 });
     await h.reached;
 
@@ -508,21 +663,37 @@ describe('case 12: a turn the hook cleared stores its reply before the kill', ()
   });
 });
 
-describe('case 13: the hook\'s write fails', () => {
+describe("case 13: the hook's write fails", () => {
   it.each<[string, (w: World) => void, RegExp]>([
-    ['it throws', (w) => w.db.romanMessage.updateMany.mockRejectedValueOnce(new Error('db down')), /^roman\.reply_pending_shutdown_clear_failed turns=1: /],
-    ['it changes no row', (w) => w.db.romanMessage.updateMany.mockResolvedValueOnce({ count: 0 }), /^roman\.reply_pending_shutdown_clear_noop turns=1 cleared=0$/],
-    ['it never answers', (w) => w.db.romanMessage.updateMany.mockReturnValueOnce(new Promise(() => undefined) as never), /^roman\.reply_pending_shutdown_clear_timeout turns=1$/],
-  ])('%s: logged by code, the hook returns inside its deadline and never throws', async (_name, arrange, line) => {
-    const w = world();
-    await park(w, kinds[0][2]);
-    arrange(w);
-    await shutDown(w);
-    const lines = w.lines('roman.reply_pending_shutdown');
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(line);
-    expect(lines[0]).not.toContain('db down');
-  });
+    [
+      'it throws',
+      (w) => w.db.romanMessage.updateMany.mockRejectedValueOnce(new Error('db down')),
+      /^roman\.reply_pending_shutdown_clear_failed turns=1: /,
+    ],
+    [
+      'it changes no row',
+      (w) => w.db.romanMessage.updateMany.mockResolvedValueOnce({ count: 0 }),
+      /^roman\.reply_pending_shutdown_clear_noop turns=1 cleared=0$/,
+    ],
+    [
+      'it never answers',
+      (w) =>
+        w.db.romanMessage.updateMany.mockReturnValueOnce(new Promise(() => undefined) as never),
+      /^roman\.reply_pending_shutdown_clear_timeout turns=1$/,
+    ],
+  ])(
+    '%s: logged by code, the hook returns inside its deadline and never throws',
+    async (_name, arrange, line) => {
+      const w = world();
+      await park(w, kinds[0][2]);
+      arrange(w);
+      await shutDown(w);
+      const lines = w.lines('roman.reply_pending_shutdown');
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(line);
+      expect(lines[0]).not.toContain('db down');
+    },
+  );
 });
 
 describe('case 14: no keyed turn in flight', () => {
@@ -538,19 +709,43 @@ describe('case 14: no keyed turn in flight', () => {
   });
 });
 
-describe('case 15: the hook\'s where', () => {
-  it('names each turn by id, chat, member, role and its own mark; another member\'s or chat\'s turn under the same key is untouched', async () => {
+describe("case 15: the hook's where", () => {
+  it("names each turn by id, chat, member, role and its own mark; another member's or chat's turn under the same key is untouched", async () => {
     const w = world();
     const theirs = romanTurnIds(USER_B.id, 'sess_B', KEY).turn;
     const otherChat = romanTurnIds(USER_A.id, 'sess_2', KEY).turn;
-    for (const [id, user, session] of [[theirs, USER_B.id, 'sess_B'], [otherChat, USER_A.id, 'sess_2']]) {
-      w.db.messages.push({ id, session_id: session, user_id: user, role: 'user', content: WORDS, completion_tokens: MARK, created_at: new Date() } as Row);
+    for (const [id, user, session] of [
+      [theirs, USER_B.id, 'sess_B'],
+      [otherChat, USER_A.id, 'sess_2'],
+    ]) {
+      w.db.messages.push({
+        id,
+        session_id: session,
+        user_id: user,
+        role: 'user',
+        content: WORDS,
+        completion_tokens: MARK,
+        created_at: new Date(),
+      } as Row);
     }
     await park(w, kinds[0][2]);
     await shutDown(w);
-    const hookWrite = w.db.romanMessage.updateMany.mock.calls[w.db.romanMessage.updateMany.mock.calls.length - 1][0];
+    const hookWrite =
+      w.db.romanMessage.updateMany.mock.calls[
+        w.db.romanMessage.updateMany.mock.calls.length - 1
+      ][0];
     expect(hookWrite).toEqual({
-      where: { OR: [{ id: romanTurnIds(USER_A.id, SESSION, KEY).turn, session_id: SESSION, user_id: USER_A.id, role: 'user', completion_tokens: MARK }] },
+      where: {
+        OR: [
+          {
+            id: romanTurnIds(USER_A.id, SESSION, KEY).turn,
+            session_id: SESSION,
+            user_id: USER_A.id,
+            role: 'user',
+            completion_tokens: MARK,
+          },
+        ],
+      },
       data: { completion_tokens: null },
     });
     expect(w.db.messages.find((m) => m.id === theirs)?.completion_tokens).toBe(MARK);
@@ -575,8 +770,13 @@ describe('case 16: a fixed-reply turn at shutdown', () => {
     const w = world();
     await park(w, kinds[1][2]);
     await shutDown(w);
-    const hookWrite = w.db.romanMessage.updateMany.mock.calls[w.db.romanMessage.updateMany.mock.calls.length - 1][0];
-    expect((hookWrite.where as { OR: Array<Record<string, unknown>> }).OR[0].completion_tokens).toBe(FIXED_MARK);
+    const hookWrite =
+      w.db.romanMessage.updateMany.mock.calls[
+        w.db.romanMessage.updateMany.mock.calls.length - 1
+      ][0];
+    expect(
+      (hookWrite.where as { OR: Array<Record<string, unknown>> }).OR[0].completion_tokens,
+    ).toBe(FIXED_MARK);
     expect(w.turn()?.completion_tokens).toBeNull();
     expect((await w.send(WORDS)).writes).toEqual([WIRE_UNAVAILABLE]);
   });
@@ -585,15 +785,24 @@ describe('case 16: a fixed-reply turn at shutdown', () => {
 
 // ─── Where the hook runs in Nest's close ─────────────────────────────────────
 
-describe('the hook runs before PrismaService\'s $disconnect', () => {
-  it('Nest runs a plain module\'s onModuleDestroy before a @Global module\'s; PrismaModule is global, RomanModule is not', async () => {
+describe("the hook runs before PrismaService's $disconnect", () => {
+  it("Nest runs a plain module's onModuleDestroy before a @Global module's; PrismaModule is global, RomanModule is not", async () => {
     const order: string[] = [];
     @Injectable()
-    class Db implements OnModuleDestroy { onModuleDestroy() { order.push('global $disconnect'); } }
-    @Global() @Module({ providers: [Db], exports: [Db] })
+    class Db implements OnModuleDestroy {
+      onModuleDestroy() {
+        order.push('global $disconnect');
+      }
+    }
+    @Global()
+    @Module({ providers: [Db], exports: [Db] })
     class GlobalDb {}
     @Injectable()
-    class Turns implements OnModuleDestroy { onModuleDestroy() { order.push('plain hook'); } }
+    class Turns implements OnModuleDestroy {
+      onModuleDestroy() {
+        order.push('plain hook');
+      }
+    }
     @Module({ providers: [Turns] })
     class Plain {}
     const app = await Test.createTestingModule({ imports: [GlobalDb, Plain] }).compile();

@@ -47,7 +47,11 @@ class HeaderAuthGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest();
     const id = req.headers[H_USER];
     if (typeof id !== 'string' || !id) throw new UnauthorizedException();
-    req.user = { id, role: req.headers[H_ROLE] ?? 'student', coach_id: req.headers[H_COACH] ?? null };
+    req.user = {
+      id,
+      role: req.headers[H_ROLE] ?? 'student',
+      coach_id: req.headers[H_COACH] ?? null,
+    };
     return true;
   }
 }
@@ -183,36 +187,71 @@ describe('/me/ai-consent HTTP contract (R2a)', () => {
     });
     const other = await call('GET', '/me/ai-consent?variant=COACH_FREE', 'u_a');
     expect(other.status).toBe(200);
-    expect(other.body).toMatchObject({ current_version: 'client-ai-v4', copy: { version: 'client-ai-v4' } });
+    expect(other.body).toMatchObject({
+      current_version: 'client-ai-v4',
+      copy: { version: 'client-ai-v4' },
+    });
   });
 
   it('a live coach-free grant reads as live without a coach (any GET) and as needs_reconsent with a coach', async () => {
-    const body = { version: 'client-ai-v4-coach-free', copy_sha256: CLIENT_AI_CONSENT_V4_COACH_FREE_COPY_SHA256 };
+    const body = {
+      version: 'client-ai-v4-coach-free',
+      copy_sha256: CLIENT_AI_CONSENT_V4_COACH_FREE_COPY_SHA256,
+    };
     expect((await call('POST', '/me/ai-consent/roman', 'u_a', body)).status).toBe(200);
     for (const path of ['/me/ai-consent', '/me/ai-consent?variant=coach_free']) {
-      expect((await call('GET', path, 'u_a')).body).toMatchObject({ granted: true, version: 'client-ai-v4-coach-free' });
+      expect((await call('GET', path, 'u_a')).body).toMatchObject({
+        granted: true,
+        version: 'client-ai-v4-coach-free',
+      });
       const joined = await call('GET', path, 'u_a', undefined, 'student', 'coach_1');
-      expect(joined.body).toMatchObject({ granted: false, state: 'needs_reconsent', current_version: 'client-ai-v4' });
+      expect(joined.body).toMatchObject({
+        granted: false,
+        state: 'needs_reconsent',
+        current_version: 'client-ai-v4',
+      });
     }
   });
 
   it('owner 57c: GET ?variant=safety_exception offers client-ai-v6 with the exception; a plain GET keeps client-ai-v4', async () => {
     const asked = await call('GET', '/me/ai-consent?variant=safety_exception', 'u_a');
-    expect(asked.body).toMatchObject({ current_version: 'client-ai-v6', copy: { version: 'client-ai-v6' } });
+    expect(asked.body).toMatchObject({
+      current_version: 'client-ai-v6',
+      copy: { version: 'client-ai-v6' },
+    });
     expect((asked.body?.copy as { paragraph: { text: string } }).paragraph.text).toContain(
       'One exception: if Roman sends you an urgent medical safety reply',
     );
     const plain = await call('GET', '/me/ai-consent', 'u_a');
-    expect(plain.body).toMatchObject({ current_version: 'client-ai-v4', copy: { version: 'client-ai-v4' } });
+    expect(plain.body).toMatchObject({
+      current_version: 'client-ai-v4',
+      copy: { version: 'client-ai-v4' },
+    });
     const sha = (asked.body?.copy as { sha256: string }).sha256;
-    const g = await call('POST', '/me/ai-consent/roman', 'u_a', { version: 'client-ai-v6', copy_sha256: sha });
-    expect(g.body).toMatchObject({ granted: true, version: 'client-ai-v6', current_version: 'client-ai-v6' });
+    const g = await call('POST', '/me/ai-consent/roman', 'u_a', {
+      version: 'client-ai-v6',
+      copy_sha256: sha,
+    });
+    expect(g.body).toMatchObject({
+      granted: true,
+      version: 'client-ai-v6',
+      current_version: 'client-ai-v6',
+    });
     // A live v6 grant reads its own copy on every GET.
-    expect((await call('GET', '/me/ai-consent', 'u_a')).body).toMatchObject({ granted: true, current_version: 'client-ai-v6' });
+    expect((await call('GET', '/me/ai-consent', 'u_a')).body).toMatchObject({
+      granted: true,
+      current_version: 'client-ai-v6',
+    });
   });
 
   it('POST grant -> 200 granted; repeat is idempotent (one row)', async () => {
-    const body = { version: 'client-ai-v4', copy_sha256: COPY_SHA, platform: 'ios', app_version: '1.0.0', locale: 'en-US' };
+    const body = {
+      version: 'client-ai-v4',
+      copy_sha256: COPY_SHA,
+      platform: 'ios',
+      app_version: '1.0.0',
+      locale: 'en-US',
+    };
     const a = await call('POST', '/me/ai-consent/roman', 'u_a', body);
     expect(a.status).toBe(200);
     expect(a.headers['cache-control']).toBe('no-store');
@@ -255,7 +294,10 @@ describe('/me/ai-consent HTTP contract (R2a)', () => {
   });
 
   it.each([
-    ['a foreign user_id (subject is never a body field)', { version: 'client-ai-v4', user_id: 'u_b' }],
+    [
+      'a foreign user_id (subject is never a body field)',
+      { version: 'client-ai-v4', user_id: 'u_b' },
+    ],
     ['a missing version', {}],
     ['a malformed copy_sha256', { version: 'client-ai-v4', copy_sha256: 'xyz' }],
     ['an unknown platform', { version: 'client-ai-v4', platform: 'tv' }],
@@ -293,12 +335,16 @@ describe('/me/ai-consent HTTP contract (R2a)', () => {
     expect(b.body).toMatchObject({ granted: false, state: 'not_granted' });
   });
 
-  it.each(['student', 'coach', 'owner'])('role %s may read and write its own record', async (role) => {
-    expect((await call('GET', '/me/ai-consent', 'u_r', undefined, role)).status).toBe(200);
-    expect(
-      (await call('POST', '/me/ai-consent/roman', 'u_r', { version: 'client-ai-v4' }, role)).status,
-    ).toBe(200);
-  });
+  it.each(['student', 'coach', 'owner'])(
+    'role %s may read and write its own record',
+    async (role) => {
+      expect((await call('GET', '/me/ai-consent', 'u_r', undefined, role)).status).toBe(200);
+      expect(
+        (await call('POST', '/me/ai-consent/roman', 'u_r', { version: 'client-ai-v4' }, role))
+          .status,
+      ).toBe(200);
+    },
+  );
 
   // Sol B-622-3: optional means omitted. A null digest (or any null optional
   // field) is a malformed request -> 400, never an internal error.
@@ -343,12 +389,15 @@ describe('/me/ai-consent HTTP contract (R2a)', () => {
       ['POST', '/me/ai-consent/roman', { version: 'client-ai-v4' }],
       ['POST', '/me/ai-consent/roman', { bogus: true }],
       ['DELETE', '/me/ai-consent/roman', undefined],
-    ])('%s %s -> 503 AI_CONSENT_UNAVAILABLE (before body validation)', async (method, path, body) => {
-      delete process.env.FEATURE_AI_CONSENT_LEDGER_ENABLED;
-      const r = await call(method, path, 'u_a', body);
-      expect(r.status).toBe(503);
-      expect(r.body).toMatchObject({ statusCode: 503, code: 'AI_CONSENT_UNAVAILABLE' });
-      expect(fake.calls.create + fake.calls.findFirst).toBe(0);
-    });
+    ])(
+      '%s %s -> 503 AI_CONSENT_UNAVAILABLE (before body validation)',
+      async (method, path, body) => {
+        delete process.env.FEATURE_AI_CONSENT_LEDGER_ENABLED;
+        const r = await call(method, path, 'u_a', body);
+        expect(r.status).toBe(503);
+        expect(r.body).toMatchObject({ statusCode: 503, code: 'AI_CONSENT_UNAVAILABLE' });
+        expect(fake.calls.create + fake.calls.findFirst).toBe(0);
+      },
+    );
   });
 });

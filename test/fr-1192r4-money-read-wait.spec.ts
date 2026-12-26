@@ -39,15 +39,26 @@ async function rig(source: Source) {
     },
   });
   const state = {
-    id: 'cycle', status: 'active', locked_out_at: null,
-    last_failure_reason: 'card_declined', client_canceled_at: null, entered_at: ENTERED,
+    id: 'cycle',
+    status: 'active',
+    locked_out_at: null,
+    last_failure_reason: 'card_declined',
+    client_canceled_at: null,
+    entered_at: ENTERED,
   };
   const purchases = makeTable([['id']], () => ({}));
   purchases.rows.push({
-    id: 'purchase', client_user_id: 'client', coach_user_id: 'coach',
-    package_id: 'package', amount_cents: 4900, currency: 'usd',
-    status: 'trialing', entitlement_active: true, trial_ends_at: END,
-    card_on_file: true, cancel_at_period_end: false,
+    id: 'purchase',
+    client_user_id: 'client',
+    coach_user_id: 'coach',
+    package_id: 'package',
+    amount_cents: 4900,
+    currency: 'usd',
+    status: 'trialing',
+    entitlement_active: true,
+    trial_ends_at: END,
+    card_on_file: true,
+    cancel_at_period_end: false,
   });
   const purchase = purchases.rows[0] as Record<string, unknown>;
   const notices = makeTrialNoticeTable();
@@ -90,7 +101,9 @@ async function rig(source: Source) {
     messages.map((_message, i) => ({ status: 'ok' as const, id: `ticket-${i}` })),
   );
   class Clocked extends PushDeliveryService {
-    protected now(): Date { return new Date(clock.at.getTime()); }
+    protected now(): Date {
+      return new Date(clock.at.getTime());
+    }
   }
   const makeDelivery = () => {
     const d = new Clocked(
@@ -103,51 +116,80 @@ async function rig(source: Source) {
   const delivery = makeDelivery();
   const notifications = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
-    undefined, undefined, delivery,
+    undefined,
+    undefined,
+    delivery,
   );
   if (source === 'client reminder') {
     const dispatcher = new DunningV2Dispatcher(
-      new DunningEscalationClassifier(), new DunningV2Renderer(),
+      new DunningEscalationClassifier(),
+      new DunningV2Renderer(),
       stub<ConstructorParameters<typeof DunningV2Dispatcher>[2]>({
-        attemptFailed: jest.fn(), notifySent: jest.fn(), coachNotified: jest.fn(),
+        attemptFailed: jest.fn(),
+        notifySent: jest.fn(),
+        coachNotified: jest.fn(),
       }),
-      notifications, undefined, new CoachAlertEmitter(notifications),
+      notifications,
+      undefined,
+      new CoachAlertEmitter(notifications),
     );
-    await dispatcher.dispatchStepDetailed({
-      dunningStateId: state.id, cycleKey: dunningCycleKey(ENTERED), stepIndex: 1,
-      isLateReversalCycle: false, clientUserId: 'client', coachUserId: 'coach',
-      clientEmail: null, coachEmail: null,
-      tokens: {
-        firstName: 'Avery', clientName: 'Avery', coachName: 'Morgan',
-        amount: 'USD 100.00', lockoutDate: 'October 15',
+    await dispatcher.dispatchStepDetailed(
+      {
+        dunningStateId: state.id,
+        cycleKey: dunningCycleKey(ENTERED),
+        stepIndex: 1,
+        isLateReversalCycle: false,
+        clientUserId: 'client',
+        coachUserId: 'coach',
+        clientEmail: null,
+        coachEmail: null,
+        tokens: {
+          firstName: 'Avery',
+          clientName: 'Avery',
+          coachName: 'Morgan',
+          amount: 'USD 100.00',
+          lockoutDate: 'October 15',
+        },
+        dunningDetailDeeplink: 'tgp://coach/clients/client',
       },
-      dunningDetailDeeplink: 'tgp://coach/clients/client',
-    }, undefined, { channels: ['client_push'] });
+      undefined,
+      { channels: ['client_push'] },
+    );
   } else if (source === 'trial notice') {
     await notices.createMany({
-      data: [{
-        id: 'notice', purchase_id: 'purchase', client_user_id: 'client',
-        trial_ends_at: END, amount_cents: 4900, currency: 'usd',
-        created_at: new Date(NIGHT.getTime() - 60_000),
-      }],
+      data: [
+        {
+          id: 'notice',
+          purchase_id: 'purchase',
+          client_user_id: 'client',
+          trial_ends_at: END,
+          amount_cents: 4900,
+          currency: 'usd',
+          created_at: new Date(NIGHT.getTime() - 60_000),
+        },
+      ],
       skipDuplicates: true,
     });
     await new TrialNoticeService(
-      stub<ConstructorParameters<typeof TrialNoticeService>[0]>(db), notifications,
+      stub<ConstructorParameters<typeof TrialNoticeService>[0]>(db),
+      notifications,
     ).deliver('notice', NIGHT);
   } else {
     const crisis = source === 'coach crisis alert';
-    await new CoachAlertEmitter(notifications).emit({
-      coachId: 'coach',
-      clientUserId: 'client',
-      alertId: crisis ? 'crisis-alert' : 'day7-alert',
-      alertType: crisis ? 'roman_crisis_reply' : 'dunning_step7',
-      severity: crisis ? 'critical' : 'warning',
-      message: 'An existing alert',
-      ...(crisis
-        ? {}
-        : { money: true, dunning: { stateId: state.id, cycleKey: dunningCycleKey(ENTERED) } }),
-    }, { inapp: false });
+    await new CoachAlertEmitter(notifications).emit(
+      {
+        coachId: 'coach',
+        clientUserId: 'client',
+        alertId: crisis ? 'crisis-alert' : 'day7-alert',
+        alertType: crisis ? 'roman_crisis_reply' : 'dunning_step7',
+        severity: crisis ? 'critical' : 'warning',
+        message: 'An existing alert',
+        ...(crisis
+          ? {}
+          : { money: true, dunning: { stateId: state.id, cycleKey: dunningCycleKey(ENTERED) } }),
+      },
+      { inapp: false },
+    );
   }
   expect(w.rows).toHaveLength(1);
   const reads: Record<Read, { fail(): void; heal(): void }> = {
@@ -184,31 +226,36 @@ const CASES: [Source, Read][] = [
 ];
 
 describe('FR-1192R4: a held money push whose read fails before the handoff', () => {
-  it.each(CASES)('%s, %s fails three times: waits unsent, then sends once', async (source, read) => {
-    const r = await rig(source);
-    const row = r.w.rows[0];
-    expect(row).toMatchObject({ status: 'pending', not_before: MORNING });
-    const key = row.dedupe_key;
-    r.reads[read].fail();
-    r.clock.at = MORNING;
-    for (let pass = 0; pass < 3; pass += 1) {
-      await r.delivery.drain();
-      expect(r.send).not.toHaveBeenCalled();
+  it.each(CASES)(
+    '%s, %s fails three times: waits unsent, then sends once',
+    async (source, read) => {
+      const r = await rig(source);
+      const row = r.w.rows[0];
+      expect(row).toMatchObject({ status: 'pending', not_before: MORNING });
+      const key = row.dedupe_key;
+      r.reads[read].fail();
+      r.clock.at = MORNING;
+      for (let pass = 0; pass < 3; pass += 1) {
+        await r.delivery.drain();
+        expect(r.send).not.toHaveBeenCalled();
+        expect(r.w.rows).toHaveLength(1);
+        expect(r.w.rows[0]).toMatchObject({
+          status: 'pending',
+          deferred_reason: 'source_unread',
+          attempts: 0,
+          not_before: new Date(r.clock.at.getTime() + SOURCE_RECHECK_MS),
+        });
+        r.clock.at = new Date(r.w.rows[0].not_before);
+      }
+      r.reads[read].heal();
+      const restarted = r.makeDelivery();
+      await restarted.drain();
+      await restarted.drain();
+      expect(r.send).toHaveBeenCalledTimes(1);
       expect(r.w.rows).toHaveLength(1);
-      expect(r.w.rows[0]).toMatchObject({
-        status: 'pending', deferred_reason: 'source_unread', attempts: 0,
-        not_before: new Date(r.clock.at.getTime() + SOURCE_RECHECK_MS),
-      });
-      r.clock.at = new Date(r.w.rows[0].not_before);
-    }
-    r.reads[read].heal();
-    const restarted = r.makeDelivery();
-    await restarted.drain();
-    await restarted.drain();
-    expect(r.send).toHaveBeenCalledTimes(1);
-    expect(r.w.rows).toHaveLength(1);
-    expect(r.w.rows[0]).toMatchObject({ status: 'sent', attempts: 1, dedupe_key: key });
-  });
+      expect(r.w.rows[0]).toMatchObject({ status: 'sent', attempts: 1, dedupe_key: key });
+    },
+  );
 
   it('coach Day 7: the roster read fails twice, then reads: one send, same row and key', async () => {
     const r = await rig('coach Day 7');
@@ -227,7 +274,9 @@ describe('FR-1192R4: a held money push whose read fails before the handoff', () 
     expect(r.send).toHaveBeenCalledTimes(1);
     expect(r.w.rows).toHaveLength(1);
     expect(r.w.rows[0]).toMatchObject({
-      status: 'sent', attempts: 1, dedupe_key: 'coach_alert:day7-alert',
+      status: 'sent',
+      attempts: 1,
+      dedupe_key: 'coach_alert:day7-alert',
     });
   });
 
@@ -260,7 +309,9 @@ describe('FR-1192R4: a safety alert keeps its own path', () => {
     await r.delivery.drain();
     expect(r.send).not.toHaveBeenCalled();
     expect(r.w.rows[0]).toMatchObject({
-      status: 'pending', deferred_reason: 'worker_retry', attempts: 1,
+      status: 'pending',
+      deferred_reason: 'worker_retry',
+      attempts: 1,
     });
     r.clock.at = new Date(r.w.rows[0].not_before);
     await r.delivery.drain();

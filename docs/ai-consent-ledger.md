@@ -16,6 +16,7 @@ Code: `src/ai-consent/`. Migration: `prisma/migrations/20270203000000_ai_process
 `true` (case-insensitive).
 
 While OFF:
+
 - every `/api/me/ai-consent` route returns `503 {code: "AI_CONSENT_UNAVAILABLE"}`
   (before body validation);
 - `hasClientAiConsent()` is `false` and `clientsWithAiConsent()` is empty for
@@ -51,7 +52,10 @@ being on. Every response carries `Cache-Control: no-store`.
     "version": "client-ai-v4",
     "processor": "anthropic",
     "paragraph": { "text": "Roman, the assistant in this app, ...", "sha256": "56d14fb9..." },
-    "box_label": { "text": "Optional: I allow Roman and my coach's AI tools ...", "sha256": "77da153d..." },
+    "box_label": {
+      "text": "Optional: I allow Roman and my coach's AI tools ...",
+      "sha256": "77da153d..."
+    },
     "sha256": "fbf82140..."
   }
 }
@@ -69,10 +73,10 @@ being on. Every response carries `Cache-Control: no-store`.
 
 Pinned digests for `client-ai-v4` (current):
 
-| Part | sha256 |
-|---|---|
-| paragraph | `56d14fb96b9f7b6abdd43242f5ce9eaee419bc0d9fb4302bc283ecc1529d430b` |
-| box_label | `77da153df7f06a045e1abbbb83b771f8a33941d47268e276becc6b4ffe5e5eba` |
+| Part                     | sha256                                                             |
+| ------------------------ | ------------------------------------------------------------------ |
+| paragraph                | `56d14fb96b9f7b6abdd43242f5ce9eaee419bc0d9fb4302bc283ecc1529d430b` |
+| box_label                | `77da153df7f06a045e1abbbb83b771f8a33941d47268e276becc6b4ffe5e5eba` |
 | combined (`copy.sha256`) | `fbf821401d4313c6a301a6cc08d3870bb117c293fbb970e321bf87f49abe34f4` |
 
 v4 changed only the retention sentence of the paragraph: v3 said Roman
@@ -101,27 +105,27 @@ summaries (kept when a chat is deleted, removed with the account) and learning
 the coach's methods, including from the coach's private session notes, never
 quoted. Box label unchanged.
 
-| Part | sha256 |
-|---|---|
-| v5 paragraph | `768ae3451fd1fbd22c65fd7758b51604a9ee0696c6ae7fab694c8238a6584782` |
+| Part                        | sha256                                                             |
+| --------------------------- | ------------------------------------------------------------------ |
+| v5 paragraph                | `768ae3451fd1fbd22c65fd7758b51604a9ee0696c6ae7fab694c8238a6584782` |
 | v5 combined (`copy.sha256`) | `8c19fca94c2455094c47b1802bb6693aff47d24c7b6df3b256d0a0e8e90fe8ee` |
 
 Accepted grants (`CLIENT_AI_CONSENT_ACCEPTED`; version AND its exact sha256):
 
-| Live grant | `scope` | Covers |
-|---|---|---|
-| `client-ai-v4` | `base` | every day-1 AI path (Roman chat, coach AI drafts, brief, triage) |
-| `client-ai-v5` | `memory` | `base` + Roman v1.1 notes, summaries, coach-method learning |
-| `client-ai-v4-coach-free` | `base` | the client's own AI use only (`audience` 'client': Roman chat and other client-facing paths); never coach AI drafts, brief or triage (owner 62: v4 text with every coach sentence or clause removed) |
-| `client-ai-v5-coach-free` | `memory` | as `client-ai-v4-coach-free` + Roman v1.1 notes and summaries; never coach-method learning (owner 62: v5 text with every coach sentence or clause removed) |
-| `client-ai-v6` | `base` | as `client-ai-v4` (owner 57c: v4 text + the safety-reply exception sentence) |
-| `client-ai-v7` | `memory` | as `client-ai-v5` (owner 57c: v5 text + the safety-reply exception sentence) |
-| `client-ai-v8` | `base` | as `client-ai-v4` (CRISIS-APP-COPY: v6 text + the approved crisis sentence right after the exception; combined sha256 `af4cc4fa55aa72cab8e7c6cdcee881d6ba1f448df048088e47acd5e7d479e0ef`) |
-| `client-ai-v9` | `memory` | as `client-ai-v5` (CRISIS-APP-COPY: v7 text + the approved crisis sentence right after the exception; combined sha256 `16074f18ce0e985e35ba7cfb3f12233cd993159585a35759c4580a730ed3c9dd`) |
-| `client-ai-v10` | `memory` | as `client-ai-v5` (owner #162-6: v7 text + the approved WEAR-AI-03 Health-notes sentence right after the purpose sentence; combined sha256 `61ea52ec78fed32eae4df3ac74e696677cd78fcba0ab96266bbffae1f4e0be04`) |
-| `client-ai-v11` | `memory` | as `client-ai-v5` (owner #162-6: v9 text + the same sentence; combined sha256 `fe3d8e294d1fc0d4868fb20969fdb9528c4f19a13a94a0339da87efc384b7b28`) |
-| `client-ai-v12` | `base` | as `client-ai-v4` (owner #162-6, memory off: v6 text + the same sentence in the same place; combined sha256 `8f29d9a5185e3fbe01c1e4b3de445d1057b5cbe1c44e10568c81a805e8b9aac0`) |
-| `client-ai-v13` | `base` | as `client-ai-v4` (owner #162-6, memory off: v8 text + the same sentence; combined sha256 `495b3c623df2b09c74c7163388a8e56abfc90469896537d7a785bd4fc4fd434d`) |
+| Live grant                | `scope`  | Covers                                                                                                                                                                                                         |
+| ------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client-ai-v4`            | `base`   | every day-1 AI path (Roman chat, coach AI drafts, brief, triage)                                                                                                                                               |
+| `client-ai-v5`            | `memory` | `base` + Roman v1.1 notes, summaries, coach-method learning                                                                                                                                                    |
+| `client-ai-v4-coach-free` | `base`   | the client's own AI use only (`audience` 'client': Roman chat and other client-facing paths); never coach AI drafts, brief or triage (owner 62: v4 text with every coach sentence or clause removed)           |
+| `client-ai-v5-coach-free` | `memory` | as `client-ai-v4-coach-free` + Roman v1.1 notes and summaries; never coach-method learning (owner 62: v5 text with every coach sentence or clause removed)                                                     |
+| `client-ai-v6`            | `base`   | as `client-ai-v4` (owner 57c: v4 text + the safety-reply exception sentence)                                                                                                                                   |
+| `client-ai-v7`            | `memory` | as `client-ai-v5` (owner 57c: v5 text + the safety-reply exception sentence)                                                                                                                                   |
+| `client-ai-v8`            | `base`   | as `client-ai-v4` (CRISIS-APP-COPY: v6 text + the approved crisis sentence right after the exception; combined sha256 `af4cc4fa55aa72cab8e7c6cdcee881d6ba1f448df048088e47acd5e7d479e0ef`)                      |
+| `client-ai-v9`            | `memory` | as `client-ai-v5` (CRISIS-APP-COPY: v7 text + the approved crisis sentence right after the exception; combined sha256 `16074f18ce0e985e35ba7cfb3f12233cd993159585a35759c4580a730ed3c9dd`)                      |
+| `client-ai-v10`           | `memory` | as `client-ai-v5` (owner #162-6: v7 text + the approved WEAR-AI-03 Health-notes sentence right after the purpose sentence; combined sha256 `61ea52ec78fed32eae4df3ac74e696677cd78fcba0ab96266bbffae1f4e0be04`) |
+| `client-ai-v11`           | `memory` | as `client-ai-v5` (owner #162-6: v9 text + the same sentence; combined sha256 `fe3d8e294d1fc0d4868fb20969fdb9528c4f19a13a94a0339da87efc384b7b28`)                                                              |
+| `client-ai-v12`           | `base`   | as `client-ai-v4` (owner #162-6, memory off: v6 text + the same sentence in the same place; combined sha256 `8f29d9a5185e3fbe01c1e4b3de445d1057b5cbe1c44e10568c81a805e8b9aac0`)                                |
+| `client-ai-v13`           | `base`   | as `client-ai-v4` (owner #162-6, memory off: v8 text + the same sentence; combined sha256 `495b3c623df2b09c74c7163388a8e56abfc90469896537d7a785bd4fc4fd434d`)                                                  |
 
 - Safety-reply exception (owner 57c, 2026-10-12): `GET /api/me/ai-consent?variant=safety_exception`
   (the app sends it from the CONSENT-2 build on) offers `client-ai-v6` as `copy` and
@@ -181,7 +185,7 @@ Accepted grants (`CLIENT_AI_CONSENT_ACCEPTED`; version AND its exact sha256):
   shows the v5 offer only when `memory_on` is `true`.
 - A withdrawal ends both scopes (it is recorded against the grant it ends).
 - `hasClientAiConsent(id, scope = 'base')`, `clientsWithAiConsent(ids, scope =
-  'base')` and `clientDataSubject(ids, audience, scope = 'base')`: a `memory`
+'base')` and `clientDataSubject(ids, audience, scope = 'base')`: a `memory`
   subject is refused by the egress gate (`ai_consent_required`, before any
   provider call) unless every listed client holds a live v5 grant.
 - Onboarding P0 `consult-consent-v4` is the v3 screen with the v5 paragraph 4;
@@ -191,13 +195,13 @@ Accepted grants (`CLIENT_AI_CONSENT_ACCEPTED`; version AND its exact sha256):
 
 Request (JSON; only these fields):
 
-| Field | Required | Rule |
-|---|---|---|
-| `version` | yes | string, `client-ai-v4`, `client-ai-v5`, `client-ai-v6`, `client-ai-v7`, `client-ai-v8`, `client-ai-v9`, `client-ai-v10`, `client-ai-v11`, `client-ai-v12`, `client-ai-v13`, `client-ai-v4-coach-free` or `client-ai-v5-coach-free` |
-| `copy_sha256` | no | 64 hex chars; when sent must equal that version's combined sha256 (case-insensitive) |
-| `platform` | no | `ios`, `android` or `web` |
-| `app_version` | no | max 32 chars, `[0-9A-Za-z.+-]` |
-| `locale` | no | max 16 chars, BCP-47 shape (e.g. `en-US`) |
+| Field         | Required | Rule                                                                                                                                                                                                                               |
+| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`     | yes      | string, `client-ai-v4`, `client-ai-v5`, `client-ai-v6`, `client-ai-v7`, `client-ai-v8`, `client-ai-v9`, `client-ai-v10`, `client-ai-v11`, `client-ai-v12`, `client-ai-v13`, `client-ai-v4-coach-free` or `client-ai-v5-coach-free` |
+| `copy_sha256` | no       | 64 hex chars; when sent must equal that version's combined sha256 (case-insensitive)                                                                                                                                               |
+| `platform`    | no       | `ios`, `android` or `web`                                                                                                                                                                                                          |
+| `app_version` | no       | max 32 chars, `[0-9A-Za-z.+-]`                                                                                                                                                                                                     |
+| `locale`      | no       | max 16 chars, BCP-47 shape (e.g. `en-US`)                                                                                                                                                                                          |
 
 Optional fields are OMITTED when not sent; `null` for any of them is a 400.
 
@@ -217,13 +221,13 @@ The global exception filter returns
 `{statusCode, code, message, error, timestamp, path, request_id}`; only `code`
 is machine-readable.
 
-| Status | `code` | When | Client action |
-|---|---|---|---|
-| 400 | (none) | body fails validation or carries an unknown field | fix the request; do not retry as-is |
-| 401 | (none) | no or invalid JWT | re-authenticate |
-| 409 | `CONSENT_VERSION_MISMATCH` | `version` is not `client-ai-v4` or `client-ai-v5`, or `copy_sha256` differs from that version's | `GET /api/me/ai-consent`, show the new copy, ask again |
-| 409 | `AI_CONSENT_CONFLICT` | concurrent writers kept colliding (bounded retries exhausted) | retry once |
-| 503 | `AI_CONSENT_UNAVAILABLE` | switch off, or any ledger read or write failed | treat as "unavailable right now"; never block onboarding |
+| Status | `code`                     | When                                                                                            | Client action                                            |
+| ------ | -------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 400    | (none)                     | body fails validation or carries an unknown field                                               | fix the request; do not retry as-is                      |
+| 401    | (none)                     | no or invalid JWT                                                                               | re-authenticate                                          |
+| 409    | `CONSENT_VERSION_MISMATCH` | `version` is not `client-ai-v4` or `client-ai-v5`, or `copy_sha256` differs from that version's | `GET /api/me/ai-consent`, show the new copy, ask again   |
+| 409    | `AI_CONSENT_CONFLICT`      | concurrent writers kept colliding (bounded retries exhausted)                                   | retry once                                               |
+| 503    | `AI_CONSENT_UNAVAILABLE`   | switch off, or any ledger read or write failed                                                  | treat as "unavailable right now"; never block onboarding |
 
 A 404 means the backend predates this PR; treat it like 503.
 
@@ -231,17 +235,17 @@ A 404 means the backend predates this PR; treat it like 503.
 
 `AiProcessingConsentEvent`: one append-only row per decision.
 
-| Column | Notes |
-|---|---|
-| `id` | uuid |
-| `user_id` | FK `User.id`, ON DELETE CASCADE (account erasure removes the history) |
-| `processor` / `purpose` | `anthropic` / `client_ai_processing` |
-| `seq` | 1-based per (user, processor, purpose); unique with them |
-| `action` | `grant` or `withdraw` (CHECK) |
-| `consent_version` | the copy version the decision refers to (a withdraw carries the withdrawn grant's version) |
-| `copy_sha256` | server `copy.sha256` the decision refers to (CHECK: 64 lowercase hex) |
-| `platform`, `app_version`, `locale` | optional client metadata (grant only) |
-| `created_at` | decision time |
+| Column                              | Notes                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `id`                                | uuid                                                                                       |
+| `user_id`                           | FK `User.id`, ON DELETE CASCADE (account erasure removes the history)                      |
+| `processor` / `purpose`             | `anthropic` / `client_ai_processing`                                                       |
+| `seq`                               | 1-based per (user, processor, purpose); unique with them                                   |
+| `action`                            | `grant` or `withdraw` (CHECK)                                                              |
+| `consent_version`                   | the copy version the decision refers to (a withdraw carries the withdrawn grant's version) |
+| `copy_sha256`                       | server `copy.sha256` the decision refers to (CHECK: 64 lowercase hex)                      |
+| `platform`, `app_version`, `locale` | optional client metadata (grant only)                                                      |
+| `created_at`                        | decision time                                                                              |
 
 - Current state = the row with the highest `seq`. Effective consent = that row
   is a `grant` whose `consent_version` AND `copy_sha256` equal the current

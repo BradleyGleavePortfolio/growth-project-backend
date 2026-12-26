@@ -556,7 +556,10 @@ export class AiConsentService implements ClientAiConsentReader {
     }
   }
 
-  private async latest(userId: string, purpose = CLIENT_AI_CONSENT_PURPOSE): Promise<AiConsentLatestRow | null> {
+  private async latest(
+    userId: string,
+    purpose = CLIENT_AI_CONSENT_PURPOSE,
+  ): Promise<AiConsentLatestRow | null> {
     return this.prisma.aiProcessingConsentEvent.findFirst({
       where: {
         user_id: userId,
@@ -581,7 +584,11 @@ export class AiConsentService implements ClientAiConsentReader {
    * contract's 503 AI_CONSENT_UNAVAILABLE, never a generic 500 (Sol B-622-2);
    * the log carries the operation, user id and Prisma error code only.
    */
-  private async latestOr503(userId: string, op: string, purpose?: string): Promise<AiConsentLatestRow | null> {
+  private async latestOr503(
+    userId: string,
+    op: string,
+    purpose?: string,
+  ): Promise<AiConsentLatestRow | null> {
     try {
       return await this.latest(userId, purpose);
     } catch (err) {
@@ -859,7 +866,9 @@ export class AiConsentService implements ClientAiConsentReader {
             message: 'Another change to this choice is in progress. Please try again.',
           });
         }
-        this.logger.error(`ai_consent.${action}_failed user=${userId} code=${prismaErrorCode(err)}`);
+        this.logger.error(
+          `ai_consent.${action}_failed user=${userId} code=${prismaErrorCode(err)}`,
+        );
         throw this.unavailable();
       }
     }

@@ -13,7 +13,10 @@ import type { AuditService } from '../../src/audit/audit.service';
 import type { CoachAlertsService } from '../../src/coach/coach-alerts.service';
 import { RomanService } from '../../src/roman/roman.service';
 import { RomanController } from '../../src/roman/roman.controller';
-import { AnthropicHandle, type AnthropicMessagesClient } from '../../src/ai-egress/ai-egress.service';
+import {
+  AnthropicHandle,
+  type AnthropicMessagesClient,
+} from '../../src/ai-egress/ai-egress.service';
 import { fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
 
 // ─── the phone's wire form, copied (a server test cannot import the phone's code) ───────────────────────────────
@@ -24,7 +27,10 @@ import { fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
 export const ROMAN_QUOTE_MAX = 200;
 export const ROMAN_MESSAGE_MAX_LENGTH = 8000;
 export function romanQuoteExcerpt(content: string, max: number = ROMAN_QUOTE_MAX): string {
-  const line = content.replace(/\*\*|__/g, '').replace(/\s+/g, ' ').trim();
+  const line = content
+    .replace(/\*\*|__/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (line.length <= max) return line;
   return `${line.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
 }
@@ -49,7 +55,8 @@ export const MEMBER_CALLER = { id: MEMBER, role: 'student' };
 export const COACH_CALLER = { id: COACH, role: 'coach' };
 
 /** Neutral words only: a Roman reply with nothing on any list, and an ordinary answer. */
-export const NEUTRAL_REPLY = 'Here is your plan for today: three sets of squats, then a short walk after dinner.';
+export const NEUTRAL_REPLY =
+  'Here is your plan for today: three sets of squats, then a short walk after dinner.';
 export const NEUTRAL_BODY = 'Thanks, that makes sense.';
 export const MODEL_SAYS = 'Glad it helps.';
 
@@ -112,7 +119,14 @@ export function world() {
   const rows: Row[] = [];
   let seq = 0;
   const stamp = () => new Date(Date.UTC(2026, 10, 9, 12) + ++seq * 1000);
-  const query = (args: { where?: Where; orderBy?: { created_at?: 'asc' | 'desc' }; take?: number; select?: Record<string, boolean> } = {}) => {
+  const query = (
+    args: {
+      where?: Where;
+      orderBy?: { created_at?: 'asc' | 'desc' };
+      take?: number;
+      select?: Record<string, boolean>;
+    } = {},
+  ) => {
     let out = rows.filter((r) => matches(r, args.where));
     if (args.orderBy?.created_at) {
       const dir = args.orderBy.created_at === 'desc' ? -1 : 1;
@@ -120,29 +134,46 @@ export function world() {
     }
     if (typeof args.take === 'number') out = out.slice(0, args.take);
     const pick = args.select;
-    return pick ? out.map((r) => Object.fromEntries(Object.keys(pick).map((k) => [k, r[k]]))) : out.map((r) => ({ ...r }));
+    return pick
+      ? out.map((r) => Object.fromEntries(Object.keys(pick).map((k) => [k, r[k]])))
+      : out.map((r) => ({ ...r }));
   };
   const romanMessage = {
     create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
-      const row = { id: `msg_${seq + 1}`, copilot: null, interrupted: false, ...data, created_at: stamp() } as Row;
+      const row = {
+        id: `msg_${seq + 1}`,
+        copilot: null,
+        interrupted: false,
+        ...data,
+        created_at: stamp(),
+      } as Row;
       rows.push(row);
       return { ...row };
     }),
     findMany: jest.fn(async (args: Parameters<typeof query>[0]) => query(args)),
-    findFirst: jest.fn(async (args: Parameters<typeof query>[0]) => query({ ...args, take: 1 })[0] ?? null),
+    findFirst: jest.fn(
+      async (args: Parameters<typeof query>[0]) => query({ ...args, take: 1 })[0] ?? null,
+    ),
     count: jest.fn(async () => 0),
   };
   const romanSession = {
     findFirst: jest.fn(async ({ where }: { where: { id?: unknown; user_id?: string } }) =>
-      typeof where.id === 'string' && SESSIONS[where.id]?.user_id === where.user_id ? sessionRow(where.id) : null,
+      typeof where.id === 'string' && SESSIONS[where.id]?.user_id === where.user_id
+        ? sessionRow(where.id)
+        : null,
     ),
     updateMany: jest.fn(async ({ where }: { where: { id: string; user_id: string } }) => ({
       count: SESSIONS[where.id]?.user_id === where.user_id ? 1 : 0,
     })),
   };
   const aiRequestAudit = {
-    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'ledger_1', ...data })),
-    aggregate: jest.fn(async () => ({ _sum: { prompt_token_estimate: 0, response_token_estimate: 0 } })),
+    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: 'ledger_1',
+      ...data,
+    })),
+    aggregate: jest.fn(async () => ({
+      _sum: { prompt_token_estimate: 0, response_token_estimate: 0 },
+    })),
     update: jest.fn(async () => ({})),
   };
   const $executeRaw = jest.fn(async () => 1);
@@ -155,7 +186,12 @@ export function world() {
   };
 
   /** Store one turn as it was written (a Roman reply, or an earlier turn of the member). */
-  const store = (session_id: string, role: 'user' | 'roman', content: string, copilot: unknown = null) =>
+  const store = (
+    session_id: string,
+    role: 'user' | 'roman',
+    content: string,
+    copilot: unknown = null,
+  ) =>
     rows.push({
       id: `seed_${seq + 1}`,
       session_id,
@@ -167,19 +203,25 @@ export function world() {
       created_at: stamp(),
     });
 
-  const modelCalls: Array<{ system: string; messages: Array<{ role: string; content: string }> }> = [];
+  const modelCalls: Array<{ system: string; messages: Array<{ role: string; content: string }> }> =
+    [];
   const anthropic = {
     messages: {
-      stream: jest.fn((body: { system: string; messages: Array<{ role: string; content: string }> }) => {
-        modelCalls.push(body);
-        return {
-          async *[Symbol.asyncIterator]() {
-            yield { type: 'message_start', message: { usage: { input_tokens: 10 } } };
-            yield { type: 'content_block_delta', delta: { type: 'text_delta', text: MODEL_SAYS } };
-            yield { type: 'message_delta', usage: { output_tokens: 4 } };
-          },
-        };
-      }),
+      stream: jest.fn(
+        (body: { system: string; messages: Array<{ role: string; content: string }> }) => {
+          modelCalls.push(body);
+          return {
+            async *[Symbol.asyncIterator]() {
+              yield { type: 'message_start', message: { usage: { input_tokens: 10 } } };
+              yield {
+                type: 'content_block_delta',
+                delta: { type: 'text_delta', text: MODEL_SAYS },
+              };
+              yield { type: 'message_delta', usage: { output_tokens: 4 } };
+            },
+          };
+        },
+      ),
     },
   };
   const alerts = { createAlert: jest.fn(async (_input: Record<string, unknown>) => ({})) };
@@ -213,9 +255,20 @@ export function world() {
   /** POST /roman/sessions/:id/messages as the member's phone sends it; the SSE frames that came back. */
   const send = async (content: string, opts: { key?: string; session?: string } = {}) => {
     const frames: string[] = [];
-    const res = { writeHead: jest.fn(), setHeader: jest.fn(), write: (s: string) => frames.push(s), end: jest.fn() };
+    const res = {
+      writeHead: jest.fn(),
+      setHeader: jest.fn(),
+      write: (s: string) => frames.push(s),
+      end: jest.fn(),
+    };
     const req = reqOf(opts.key ? { 'idempotency-key': opts.key } : {});
-    await (ctl.sendMessage as (...a: unknown[]) => Promise<void>).call(ctl, req, res, opts.session ?? CHAT, { content });
+    await (ctl.sendMessage as (...a: unknown[]) => Promise<void>).call(
+      ctl,
+      req,
+      res,
+      opts.session ?? CHAT,
+      { content },
+    );
     const done = frames
       .filter((f) => f.startsWith('data: '))
       .map((f) => JSON.parse(f.slice(6)) as { type: string; text?: string })
@@ -225,11 +278,29 @@ export function world() {
 
   /** GET /roman/sessions/:id/messages as the room reads it (no Copilot header). */
   const list = async (session = CHAT) =>
-    (await ctl.listMessages(reqOf() as never, session, {})) as { messages: Array<{ role: string; content: string }> };
+    (await ctl.listMessages(reqOf() as never, session, {})) as {
+      messages: Array<{ role: string; content: string }>;
+    };
 
   /** The Roman-row reads the quote proof made (role 'roman' in the where). */
   const romanReads = () =>
-    romanMessage.findMany.mock.calls.filter((c) => (c[0]?.where as { role?: string } | undefined)?.role === 'roman');
+    romanMessage.findMany.mock.calls.filter(
+      (c) => (c[0]?.where as { role?: string } | undefined)?.role === 'roman',
+    );
 
-  return { rows, store, svc, ctl, send, list, modelCalls, alerts, preCheck, warn, romanMessage, romanReads, key: randomUUID };
+  return {
+    rows,
+    store,
+    svc,
+    ctl,
+    send,
+    list,
+    modelCalls,
+    alerts,
+    preCheck,
+    warn,
+    romanMessage,
+    romanReads,
+    key: randomUUID,
+  };
 }

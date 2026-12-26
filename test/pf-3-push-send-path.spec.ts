@@ -15,7 +15,10 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { Expo } from 'expo-server-sdk';
-import { DunningLockoutGuard, isOwnDeviceOperationWhileLocked } from '../src/checkout/dunning-v2/dunning-lockout.guard';
+import {
+  DunningLockoutGuard,
+  isOwnDeviceOperationWhileLocked,
+} from '../src/checkout/dunning-v2/dunning-lockout.guard';
 import { MessageReceivedEmitter } from '../src/notifications/emitters/message-received.emitter';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { NotificationsService, PushRoute } from '../src/notifications/notifications.service';
@@ -38,21 +41,29 @@ function rig(at: string, prefs: Record<string, Record<string, unknown>> = {}) {
   world.tokens[COACH] = 'pf3-device-coach';
   const blocks: Array<[blocker: string, blocked: string]> = [];
   const userBlock = {
-    findFirst: jest.fn(async ({ where }: { where: { OR: Array<{ blocker_id: string; blocked_id: string }> } }) =>
-      where.OR.some((c) => blocks.some(([a, b]) => a === c.blocker_id && b === c.blocked_id)) ? { id: 'blk' } : null,
+    findFirst: jest.fn(
+      async ({ where }: { where: { OR: Array<{ blocker_id: string; blocked_id: string }> } }) =>
+        where.OR.some((c) => blocks.some(([a, b]) => a === c.blocker_id && b === c.blocked_id))
+          ? { id: 'blk' }
+          : null,
     ),
   };
   const db = { ...world.db, userBlock };
   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
   const direct = jest.spyOn(Expo.prototype, 'sendPushNotificationsAsync').mockResolvedValue([]);
-  const sent = jest.fn(async (messages: unknown[]) => messages.map((_m, i) => ({ status: 'ok', id: `pf3-${i}` })));
+  const sent = jest.fn(async (messages: unknown[]) =>
+    messages.map((_m, i) => ({ status: 'ok', id: `pf3-${i}` })),
+  );
   const transport = stub<ExpoPushClient>({ send: sent, getReceipts: jest.fn(async () => ({})) });
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
     }
   }
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), transport);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    transport,
+  );
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
@@ -64,7 +75,10 @@ function rig(at: string, prefs: Record<string, Record<string, unknown>> = {}) {
   return { clock, world, blocks, direct, sent, sentMessages, delivery, notifications };
 }
 
-const inZone = (zone: string) => ({ timezone: zone, timezone_updated_at: new Date('2026-01-01T00:00:00Z') });
+const inZone = (zone: string) => ({
+  timezone: zone,
+  timezone_updated_at: new Date('2026-01-01T00:00:00Z'),
+});
 
 // Every direct sender, with the route its call site passes (class list).
 // `file` is where the call lives; the source check below keeps this list whole.
@@ -90,7 +104,11 @@ const SENDERS: Sender[] = [
     id: 'KG-QH-TRIAL',
     file: 'src/packages/trials/trial-notice.service.ts',
     to: CLIENT,
-    route: { kind: NotificationKind.TRIAL_ENDING, passesMuteAll: true, dedupeKey: 'trial_notice:tn1:push' },
+    route: {
+      kind: NotificationKind.TRIAL_ENDING,
+      passesMuteAll: true,
+      dedupeKey: 'trial_notice:tn1:push',
+    },
     data: { kind: NotificationKind.TRIAL_ENDING, actionScreen: 'TrialDetails' },
     passesMuteAll: true,
   },
@@ -98,15 +116,23 @@ const SENDERS: Sender[] = [
     id: 'KG-QH-PAYOUT',
     file: 'src/checkout/payout-notice.service.ts',
     to: COACH,
-    route: { kind: NotificationKind.COACH_ALERT, passesMuteAll: true, dedupeKey: 'payout_notice:pn1:push' },
+    route: {
+      kind: NotificationKind.COACH_ALERT,
+      passesMuteAll: true,
+      dedupeKey: 'payout_notice:pn1:push',
+    },
     data: { type: 'payout_adjustment', notice_id: 'pn1', deep_link: 'tgp://coach/earnings' },
     passesMuteAll: true,
   },
   {
-    id: 'MONEY-DAILY (the owner\'s daily money check)',
+    id: "MONEY-DAILY (the owner's daily money check)",
     file: 'src/checkout/reconciliation-daily.cron.ts',
     to: COACH,
-    route: { kind: NotificationKind.COACH_ALERT, passesMuteAll: true, dedupeKey: 'money_daily:2026-10-06' },
+    route: {
+      kind: NotificationKind.COACH_ALERT,
+      passesMuteAll: true,
+      dedupeKey: 'money_daily:2026-10-06',
+    },
     data: { type: 'money_check', verdict: 'clean' },
     passesMuteAll: true,
   },
@@ -115,7 +141,12 @@ const SENDERS: Sender[] = [
     // NUDGE-REACH-BE: the churn send and POST /coach/clients/:id/nudges push here.
     file: 'src/nudges/coach-nudge-send.ts',
     to: CLIENT,
-    route: { kind: 'coach_nudge', muteAllOnly: true, dedupeKey: 'coach_nudge:nd1', otherUserId: COACH },
+    route: {
+      kind: 'coach_nudge',
+      muteAllOnly: true,
+      dedupeKey: 'coach_nudge:nd1',
+      otherUserId: COACH,
+    },
     data: { type: 'coach_nudge', kind: 'coach_nudge', actionScreen: 'Messages', nudge_id: 'nd1' },
     passesMuteAll: false,
   },
@@ -123,7 +154,11 @@ const SENDERS: Sender[] = [
     id: 'KG-QH-SCOUT',
     file: 'src/scout/scout.service.ts',
     to: COACH,
-    route: { kind: 'import.complete', muteAllOnly: true, dedupeKey: 'import_complete:in1:completed' },
+    route: {
+      kind: 'import.complete',
+      muteAllOnly: true,
+      dedupeKey: 'import_complete:in1:completed',
+    },
     data: { kind: 'import.complete', intent_id: 'in1', terminal_status: 'completed' },
     passesMuteAll: false,
   },
@@ -131,7 +166,12 @@ const SENDERS: Sender[] = [
     id: 'KG-QH-COMMUNITY',
     file: 'src/community/notifications/community-notifications.service.ts',
     to: CLIENT,
-    route: { kind: 'community_dm_received', muteAllOnly: true, dedupeKey: 'dm:m1', otherUserId: 'pf3-member' },
+    route: {
+      kind: 'community_dm_received',
+      muteAllOnly: true,
+      dedupeKey: 'dm:m1',
+      otherUserId: 'pf3-member',
+    },
     data: { kind: 'community_dm_received', category: 'social', target_type: 'dm', target_id: 'm1' },
     passesMuteAll: false,
   },
@@ -147,7 +187,11 @@ const SENDERS: Sender[] = [
     id: 'coach brief (own quiet hours, now the outbox too)',
     file: 'src/coach/brief/coach-brief.scheduler.ts',
     to: COACH,
-    route: { kind: 'coach_brief', muteAllOnly: true, dedupeKey: 'coach_brief:pf3-coach:2026-10-06' },
+    route: {
+      kind: 'coach_brief',
+      muteAllOnly: true,
+      dedupeKey: 'coach_brief:pf3-coach:2026-10-06',
+    },
     data: { actionScreen: 'CoachBrief' },
     passesMuteAll: false,
   },
@@ -168,7 +212,14 @@ const MORNING = new Date('2026-10-06T15:00:00Z');
 describe('PF-3-BE: every direct sender waits for 08:00 in the recipient zone (KG-QH)', () => {
   it.each(SENDERS.map((s) => [s.id, s] as const))('%s', async (_id, s) => {
     const r = rig(NIGHT, { [s.to]: inZone(LA) });
-    const res = await r.notifications.pushToUser(s.to, 'Own title', 'Own body words', s.data, undefined, s.route);
+    const res = await r.notifications.pushToUser(
+      s.to,
+      'Own title',
+      'Own body words',
+      s.data,
+      undefined,
+      s.route,
+    );
     expect(res).toMatchObject({ delivered: true, detail: 'deferred' });
     expect(r.direct).not.toHaveBeenCalled();
     expect(r.world.rows).toHaveLength(1);
@@ -213,7 +264,9 @@ describe('PF-3-BE: every direct sender waits for 08:00 in the recipient zone (KG
     }
     // The workout reminder keeps its own 07:00 (tested on its own below).
     const ownTime = ['src/engagement/workout-reminder.service.ts'];
-    expect([...callers].sort()).toEqual([...new Set([...SENDERS.map((s) => s.file), ...ownTime])].sort());
+    expect([...callers].sort()).toEqual(
+      [...new Set([...SENDERS.map((s) => s.file), ...ownTime])].sort(),
+    );
     expect([...expo]).toEqual(['src/notifications/push/expo-push-client.ts']);
     // Every call site names its route (kind) and a replay key.
     for (const f of callers) {
@@ -247,17 +300,26 @@ describe('PF-3-BE: time-zone edges', () => {
 
   it('another zone: 23:00 in London waits for 08:00 London', async () => {
     const row = await sendAt('2026-10-06T22:00:00Z', 'Europe/London'); // 23:00 BST
-    expect(row).toMatchObject({ deferred_reason: 'quiet_hours', not_before: new Date('2026-10-07T07:00:00Z') });
+    expect(row).toMatchObject({
+      deferred_reason: 'quiet_hours',
+      not_before: new Date('2026-10-07T07:00:00Z'),
+    });
   });
 
   it('DST end (US, 11-01): 23:00 PDT waits for 08:00 PST', async () => {
     const row = await sendAt('2026-11-01T06:00:00Z', LA);
-    expect(row).toMatchObject({ deferred_reason: 'quiet_hours', not_before: new Date('2026-11-01T16:00:00Z') });
+    expect(row).toMatchObject({
+      deferred_reason: 'quiet_hours',
+      not_before: new Date('2026-11-01T16:00:00Z'),
+    });
   });
 
   it('DST start (US, 03-08): 23:00 PST waits for 08:00 PDT', async () => {
     const row = await sendAt('2026-03-08T07:00:00Z', LA);
-    expect(row).toMatchObject({ deferred_reason: 'quiet_hours', not_before: new Date('2026-03-08T15:00:00Z') });
+    expect(row).toMatchObject({
+      deferred_reason: 'quiet_hours',
+      not_before: new Date('2026-03-08T15:00:00Z'),
+    });
   });
 
   it('queued at 07:59 waits one minute, for 08:00', async () => {
@@ -282,18 +344,25 @@ describe('PF-3-BE: the morning workout reminder keeps 07:00', () => {
       undefined,
       { kind: NotificationKind.WORKOUT_REMINDER, dedupeKey: 'workout_reminder:wd1' },
     );
-    expect(r.world.rows[0]).toMatchObject({ deferred_reason: null, not_before: new Date('2026-10-06T14:00:00Z') });
+    expect(r.world.rows[0]).toMatchObject({
+      deferred_reason: null,
+      not_before: new Date('2026-10-06T14:00:00Z'),
+    });
     await r.delivery.drain();
     expect(r.sent).toHaveBeenCalledTimes(1);
   });
 
   it('quietHoursFor: own time for the workout reminder, 08:00 for the rest', () => {
     const now = new Date('2026-10-06T14:00:00Z');
-    expect(quietHoursFor({ kind: NotificationKind.WORKOUT_REMINDER, timeZone: LA, now })).toMatchObject({
+    expect(
+      quietHoursFor({ kind: NotificationKind.WORKOUT_REMINDER, timeZone: LA, now }),
+    ).toMatchObject({
       deferred: false,
       reason: 'own-time',
     });
-    expect(quietHoursFor({ kind: NotificationKind.DUNNING_BLOCKER, timeZone: LA, now })).toMatchObject({
+    expect(
+      quietHoursFor({ kind: NotificationKind.DUNNING_BLOCKER, timeZone: LA, now }),
+    ).toMatchObject({
       deferred: true,
       deliverAt: MORNING,
     });
@@ -313,7 +382,9 @@ describe('PF-3-BE: a crisis alert goes at once', () => {
     expect(r.world.rows[0]).toMatchObject({ urgent: true, deferred_reason: null });
     await r.delivery.drain();
     expect(r.sent).toHaveBeenCalledTimes(1);
-    expect(r.sentMessages()[0].body).toBe('Urgent safety alert for one of your clients. Open TGP to see details.');
+    expect(r.sentMessages()[0].body).toBe(
+      'Urgent safety alert for one of your clients. Open TGP to see details.',
+    );
   });
 });
 
@@ -427,14 +498,18 @@ describe('PF-3-BE C-PF-2: a locked client registers and clears their push token'
     ['registers this phone', { token: 'ExponentPushToken[pf3]' }],
     ['clears it at sign-out', { token: null }],
   ])('PATCH /api/v1/users/me/push-token %s while locked', async (_label, body) => {
-    await expect(locked().canActivate(ctx('PATCH', '/api/v1/users/me/push-token', body))).resolves.toBe(true);
+    await expect(
+      locked().canActivate(ctx('PATCH', '/api/v1/users/me/push-token', body)),
+    ).resolves.toBe(true);
   });
 
   it('only that exact operation: other methods and other users/* routes stay locked', async () => {
     expect(isOwnDeviceOperationWhileLocked('PATCH', 'users/me/push-token')).toBe(true);
     expect(isOwnDeviceOperationWhileLocked('GET', 'users/me/push-token')).toBe(false);
     expect(isOwnDeviceOperationWhileLocked('PATCH', 'users/me')).toBe(false);
-    await expect(locked().canActivate(ctx('PATCH', '/api/v1/users/me', { name: 'x' }))).rejects.toMatchObject({
+    await expect(
+      locked().canActivate(ctx('PATCH', '/api/v1/users/me', { name: 'x' })),
+    ).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'LOCKED_DUNNING' }),
     });
   });

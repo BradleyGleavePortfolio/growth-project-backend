@@ -6,11 +6,24 @@
 // written here, and each case shows exactly which characters the deterministic check read. Case numbers are the
 // job's. No network, no DB.
 
-import { FEATURE_ROMAN_CHAT_ENABLED_ENV, FEATURE_ROMAN_CRISIS_ALERT_ENV } from '../../src/roman/roman.feature';
-import { ROMAN_COACH_TOLD_LINE, ROMAN_SAFETY_TEMPLATES } from '../../src/roman/guardrails/safety-router';
+import {
+  FEATURE_ROMAN_CHAT_ENABLED_ENV,
+  FEATURE_ROMAN_CRISIS_ALERT_ENV,
+} from '../../src/roman/roman.feature';
+import {
+  ROMAN_COACH_TOLD_LINE,
+  ROMAN_SAFETY_TEMPLATES,
+} from '../../src/roman/guardrails/safety-router';
 import * as router from '../../src/roman/guardrails/safety-router';
 import { ROMAN_CONTRACT_ANCHORS } from '../../src/roman/guardrails/roman-guardrail.contract';
-import { CHAT, MODEL_SAYS, NEUTRAL_BODY, NEUTRAL_REPLY, withRomanQuote, world } from './roman-quote-safety.harness';
+import {
+  CHAT,
+  MODEL_SAYS,
+  NEUTRAL_BODY,
+  NEUTRAL_REPLY,
+  withRomanQuote,
+  world,
+} from './roman-quote-safety.harness';
 
 jest.mock('../../src/ai/ai-crisis-router', () => {
   const actual = jest.requireActual('../../src/ai/ai-crisis-router');
@@ -23,9 +36,15 @@ jest.mock('../../src/ai/ai-crisis-router', () => {
 // Records what the check receives; the real classifier (over the lists above) answers.
 jest.mock('../../src/roman/guardrails/safety-router', () => {
   const actual = jest.requireActual('../../src/roman/guardrails/safety-router');
-  return { ...actual, classifySafety: jest.fn((...a: [string, string?]) => actual.classifySafety(...a)) };
+  return {
+    ...actual,
+    classifySafety: jest.fn((...a: [string, string?]) => actual.classifySafety(...a)),
+  };
 });
-const classify = router.classifySafety as unknown as jest.Mock<router.SafetyRouteResult, [string, string?]>;
+const classify = router.classifySafety as unknown as jest.Mock<
+  router.SafetyRouteResult,
+  [string, string?]
+>;
 
 const FLAG = FEATURE_ROMAN_CHAT_ENABLED_ENV;
 const CRISIS = FEATURE_ROMAN_CRISIS_ALERT_ENV;
@@ -46,16 +65,28 @@ afterEach(() => {
 });
 
 /** A model-written Roman reply whose opening holds a listed (made-up) token; the rest is neutral. */
-const TOKEN_REPLY = 'Zorvex is the name of the stretch we did on Monday. Hold it for thirty seconds each side.';
+const TOKEN_REPLY =
+  'Zorvex is the name of the stretch we did on Monday. Hold it for thirty seconds each side.';
 const EMERGENCY_TOLD = `${ROMAN_SAFETY_TEMPLATES.emergency} ${ROMAN_COACH_TOLD_LINE}`;
 const classes = () => classify.mock.results.map((r) => (r.value as router.SafetyRouteResult).class);
 
 describe('the made-up lists stand in for the real ones', () => {
   it('a token alone is a crisis; the anchored token only as the whole message; neutral words are normal', () => {
-    expect(router.classifySafety('zorvex')).toMatchObject({ class: 'emergency', short_circuit: true });
-    expect(router.classifySafety('bramblet')).toMatchObject({ class: 'self_harm', short_circuit: true });
-    expect(router.classifySafety('quillop')).toMatchObject({ class: 'emergency', short_circuit: true });
-    expect(router.classifySafety(withRomanQuote(NEUTRAL_REPLY, 'quillop')).short_circuit).toBe(false);
+    expect(router.classifySafety('zorvex')).toMatchObject({
+      class: 'emergency',
+      short_circuit: true,
+    });
+    expect(router.classifySafety('bramblet')).toMatchObject({
+      class: 'self_harm',
+      short_circuit: true,
+    });
+    expect(router.classifySafety('quillop')).toMatchObject({
+      class: 'emergency',
+      short_circuit: true,
+    });
+    expect(router.classifySafety(withRomanQuote(NEUTRAL_REPLY, 'quillop')).short_circuit).toBe(
+      false,
+    );
     expect(router.classifySafety(TOKEN_REPLY).class).toBe('emergency');
     expect(router.classifySafety(NEUTRAL_BODY).class).toBe('normal');
     expect(router.classifySafety('Yes').class).toBe('normal');
@@ -81,7 +112,10 @@ describe('ROMAN-QUOTE-SAFETY-BE with made-up crisis tokens', () => {
     expect(w.modelCalls).toHaveLength(0);
     expect(done?.text).toBe(EMERGENCY_TOLD);
     expect(w.alerts.createAlert).toHaveBeenCalledTimes(1);
-    expect(w.alerts.createAlert.mock.calls[0][0]).toMatchObject({ alertType: 'roman_crisis_reply', severity: 'critical' });
+    expect(w.alerts.createAlert.mock.calls[0][0]).toMatchObject({
+      alertType: 'roman_crisis_reply',
+      severity: 'critical',
+    });
   });
 
   it(
@@ -107,7 +141,9 @@ describe('ROMAN-QUOTE-SAFETY-BE with made-up crisis tokens', () => {
       for (const anchor of ROMAN_CONTRACT_ANCHORS) expect(system).toContain(anchor);
       // No fixed reply, so no alert (the alert fires only inside the fixed-reply branch).
       expect(done?.text).toBe(MODEL_SAYS);
-      expect(Object.values(ROMAN_SAFETY_TEMPLATES).some((t) => (done?.text ?? '').includes(t))).toBe(false);
+      expect(
+        Object.values(ROMAN_SAFETY_TEMPLATES).some((t) => (done?.text ?? '').includes(t)),
+      ).toBe(false);
       expect(w.alerts.createAlert).not.toHaveBeenCalled();
     },
   );

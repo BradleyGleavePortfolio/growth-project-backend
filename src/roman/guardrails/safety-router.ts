@@ -126,7 +126,8 @@ const URGENT_SYMPTOMS: RegExp[] = [
  * also a question about the risk ("can Wegovy cause pancreatitis", "worried
  * about low blood sugar", "watch for").
  */
-const NEGATION = "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
+const NEGATION =
+  "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
 const closelyAfter = (cues: string) =>
   new RegExp(`\\b(${cues})( (?!and |but )[^\\s,]+){0,2} $`, 'i');
 const NEGATED = closelyAfter(NEGATION);

@@ -36,9 +36,7 @@ function isExplicitlyTrue(v: string | undefined): boolean {
  * Resolution: ON only when the env value is exactly `'true'`. Unset / empty /
  * any other value → OFF (the default-OFF invariant, identical in every env).
  */
-export function isRomanChatEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
+export function isRomanChatEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return isExplicitlyTrue(env[FEATURE_ROMAN_CHAT_ENABLED_ENV]);
 }
 

@@ -73,7 +73,8 @@ const noCoach = (p4: string): string[] => [
   'Nothing is sent until you continue.',
 ];
 /** W34-W38: the same parts with TGP Fitness as the name (paragraph 1, paragraph 3, box 1). */
-const tgp = (parts: string[]): string[] => parts.map((p) => p.replace('The Growth Project', 'TGP Fitness'));
+const tgp = (parts: string[]): string[] =>
+  parts.map((p) => p.replace('The Growth Project', 'TGP Fitness'));
 
 // [screen, P0 version recorded, shown parts in display order, pin (= app pin), AI copy box 2 grants]
 const ROWS: Array<[string, string, string[], string, string]> = [
@@ -213,9 +214,12 @@ const OLDER: Record<string, string> = {
   'consult-consent-v4': '74d0a48ad2b0a50f6f8e699fe6d131f0262f35ce1fff6248c9770d9267a5fb1a',
   'consult-consent-v5': '926b4ec8abe6d003798b44d720f625aa69871f59b4963cc5ec39f8599c2255fa',
   'consult-consent-v6': '6b15d88b6bf9b77f11c526f073936264c6253fbc54474a7cdd8c55b564f5e9ee',
-  'consult-consent-v5-coach-free': 'c56fc409ca188fdcd8a7f52209d72299e3bf19ea68bff0e01b35b1f3295826b5',
-  'consult-consent-v6-coach-free': 'a1769134cf30a3208ef56a8906603d942fb2ca058db9c33c69f4ff14f223ee00',
-  'consult-consent-v7-coach-free': '82dddf635ee262e30e8a69e7a4a39be3e1255470d70b12e42a757f7578ee95a3',
+  'consult-consent-v5-coach-free':
+    'c56fc409ca188fdcd8a7f52209d72299e3bf19ea68bff0e01b35b1f3295826b5',
+  'consult-consent-v6-coach-free':
+    'a1769134cf30a3208ef56a8906603d942fb2ca058db9c33c69f4ff14f223ee00',
+  'consult-consent-v7-coach-free':
+    '82dddf635ee262e30e8a69e7a4a39be3e1255470d70b12e42a757f7578ee95a3',
 };
 
 describe('FIX684: each P0 record rebuilds the screen shown (coached, no coach, each memory state)', () => {

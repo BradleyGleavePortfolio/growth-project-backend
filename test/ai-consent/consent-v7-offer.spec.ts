@@ -130,7 +130,12 @@ describe('CONSENTV7: the memory-on grant records the text the client was shown',
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     fake = new FakeLedgerPrisma();
     const providers = [{ provide: PrismaService, useValue: fake }];
-    const prismaModule: DynamicModule = { module: class P {}, global: true, providers, exports: [PrismaService] };
+    const prismaModule: DynamicModule = {
+      module: class P {},
+      global: true,
+      providers,
+      exports: [PrismaService],
+    };
     const moduleRef = await Test.createTestingModule({ imports: [prismaModule, AiConsentModule] })
       .overrideGuard(JwtAuthGuard)
       .useValue({
@@ -142,7 +147,9 @@ describe('CONSENTV7: the memory-on grant records the text the client was shown',
       })
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.listen(0, '127.0.0.1');
     baseUrl = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
@@ -151,7 +158,9 @@ describe('CONSENTV7: the memory-on grant records the text the client was shown',
   afterEach(async () => {
     await app.close();
     jest.restoreAllMocks();
-    ENV.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i])));
+    ENV.forEach((k, i) =>
+      saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i]),
+    );
   });
 
   const title = 'live %s, %s, ?variant=%s: records %s, then offers memory as %s';
@@ -161,7 +170,8 @@ describe('CONSENTV7: the memory-on grant records the text the client was shown',
     if (grant) expect((await post(grant)).status).toBe(200);
     const before = fake.rows.map((r) => ({ ...r }));
     const q = ask ? `?variant=${ask === CRISIS_OFF ? CRISIS : ask}` : '';
-    const s = grant && action === 'allow' ? await call('DELETE', `/roman${q}`) : await call('GET', q);
+    const s =
+      grant && action === 'allow' ? await call('DELETE', `/roman${q}`) : await call('GET', q);
     if (grant && action !== 'allow') expect(s.body.copy.version).toBe(grant); // a grant keeps its text
     const base = action === 'memory on' && s.body.scope === 'base';
     if (base) expect(s.body.upgrade).toEqual(s.body.memory_copy);
@@ -174,24 +184,41 @@ describe('CONSENTV7: the memory-on grant records the text the client was shown',
     expect(offer?.version ?? null).toBe(v(rec));
     if (offer) {
       expect(offer.sha256).toBe(SHA[offer.version]);
-      const r = await call('POST', `/roman${q}`, 'u_a', { version: offer.version, copy_sha256: offer.sha256 });
+      const r = await call('POST', `/roman${q}`, 'u_a', {
+        version: offer.version,
+        copy_sha256: offer.sha256,
+      });
       expect(r.body).toMatchObject({ granted: true, version: offer.version });
       expect(r.body.memory_copy?.version ?? null).toBe(v(next));
       expect(r.body.upgrade?.version ?? null).toBe(v(next));
       const last = fake.rows[fake.rows.length - 1];
-      expect(last).toMatchObject({ action: 'grant', consent_version: offer.version, copy_sha256: offer.sha256 });
+      expect(last).toMatchObject({
+        action: 'grant',
+        consent_version: offer.version,
+        copy_sha256: offer.sha256,
+      });
     }
     expect(fake.rows.slice(0, before.length)).toEqual(before);
-    expect(fake.rows).toHaveLength(before.length + (offer ? 1 : 0) + (grant && action === 'allow' ? 1 : 0));
+    expect(fake.rows).toHaveLength(
+      before.length + (offer ? 1 : 0) + (grant && action === 'allow' ? 1 : 0),
+    );
   });
 
   it("the ask never reaches another user's ledger: the subject is always the caller", async () => {
     await post('client-ai-v4');
     const mine = fake.rows.map((r) => ({ ...r }));
-    expect((await call('DELETE', `/roman?variant=${ASK}`, 'u_b')).body).toMatchObject({ state: 'not_granted' });
-    expect((await post('client-ai-v7', `?variant=${ASK}`, 'u_b')).body).toMatchObject({ version: 'client-ai-v7' });
+    expect((await call('DELETE', `/roman?variant=${ASK}`, 'u_b')).body).toMatchObject({
+      state: 'not_granted',
+    });
+    expect((await post('client-ai-v7', `?variant=${ASK}`, 'u_b')).body).toMatchObject({
+      version: 'client-ai-v7',
+    });
     expect(fake.rows.filter((r) => r.user_id === 'u_a')).toEqual(mine);
     const a = (await call('GET', `?variant=${ASK}`)).body;
-    expect(a).toMatchObject({ granted: true, version: 'client-ai-v4', upgrade: { version: 'client-ai-v7' } });
+    expect(a).toMatchObject({
+      granted: true,
+      version: 'client-ai-v4',
+      upgrade: { version: 'client-ai-v7' },
+    });
   });
 });

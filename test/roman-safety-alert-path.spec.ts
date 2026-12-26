@@ -18,7 +18,10 @@ import { CoachAlertsService, type CoachAlertType } from '../src/coach/coach-aler
 import { CoachAlertEmitter } from '../src/notifications/emitters/coach-alert.emitter';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { NotificationsService } from '../src/notifications/notifications.service';
-import { COACH_SAFETY_ALERT_SCREEN, SAFETY_ALERT_PUSH_BODY } from '../src/notifications/push/lock-screen-copy';
+import {
+  COACH_SAFETY_ALERT_SCREEN,
+  SAFETY_ALERT_PUSH_BODY,
+} from '../src/notifications/push/lock-screen-copy';
 import {
   PushDeliveryService,
   USER_WINDOW_MAX,
@@ -46,12 +49,19 @@ function coachPhone() {
   const w = pushOutboxWorld({
     now: () => clock,
     tokens: { 'coach-1': TOKEN },
-    prefs: { 'coach-1': { timezone: 'America/New_York', timezone_updated_at: new Date('2026-06-01T00:00:00Z') } },
+    prefs: {
+      'coach-1': {
+        timezone: 'America/New_York',
+        timezone_updated_at: new Date('2026-06-01T00:00:00Z'),
+      },
+    },
   });
   const alerts: Array<Record<string, unknown>> = [];
   const db = {
     ...w.db,
-    notification: { create: jest.fn(async ({ data }: { data: object }) => ({ id: 'n1', ...data })) },
+    notification: {
+      create: jest.fn(async ({ data }: { data: object }) => ({ id: 'n1', ...data })),
+    },
     coachAlert: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -61,11 +71,24 @@ function coachPhone() {
       }),
     },
   };
-  const send = jest.fn(async (m: ExpoPushMessage[]) => m.map((_, i) => ({ status: 'ok' as const, id: `t-${i}` })));
-  const delivery = new Clocked(fakeOf<PrismaService>(Object.create(db)), { send, getReceipts: jest.fn(async () => ({})) });
+  const send = jest.fn(async (m: ExpoPushMessage[]) =>
+    m.map((_, i) => ({ status: 'ok' as const, id: `t-${i}` })),
+  );
+  const delivery = new Clocked(fakeOf<PrismaService>(Object.create(db)), {
+    send,
+    getReceipts: jest.fn(async () => ({})),
+  });
   delivery.autoDrain = false;
-  const notifications = new NotificationsService(fakeOf<PrismaService>(Object.create(db)), undefined, undefined, delivery);
-  const coachAlerts = new CoachAlertsService(fakeOf<PrismaService>(db), new CoachAlertEmitter(notifications));
+  const notifications = new NotificationsService(
+    fakeOf<PrismaService>(Object.create(db)),
+    undefined,
+    undefined,
+    delivery,
+  );
+  const coachAlerts = new CoachAlertsService(
+    fakeOf<PrismaService>(db),
+    new CoachAlertEmitter(notifications),
+  );
   return {
     rows: w.rows,
     alerts,
@@ -74,7 +97,10 @@ function coachPhone() {
     // The alert type, line and severity Roman writes for one client (roman.service.ts).
     alert: (alertType: CoachAlertType, clientId: string) =>
       coachAlerts.createAlert({
-        coachId: 'coach-1', clientId, alertType, message: SAFETY_ALERT_PUSH_BODY[alertType],
+        coachId: 'coach-1',
+        clientId,
+        alertType,
+        message: SAFETY_ALERT_PUSH_BODY[alertType],
         severity: alertType === 'roman_eating_disorder_reply' ? 'warning' : 'critical',
       }),
     // An ordinary push: a new message in one client's thread.
@@ -88,7 +114,10 @@ function coachPhone() {
     // The safety pushes that reached the phone, in order: [line, the alert it opens].
     alertLines: () =>
       send.mock.calls
-        .map(([[m]]) => ({ body: m.body, tap: m.data as { actionScreen?: string; actionParams?: unknown } }))
+        .map(([[m]]) => ({
+          body: m.body,
+          tap: m.data as { actionScreen?: string; actionParams?: unknown },
+        }))
         .filter(({ tap }) => tap.actionScreen === COACH_SAFETY_ALERT_SCREEN)
         .map(({ body, tap }) => [body, tap.actionParams]),
   };
@@ -96,7 +125,7 @@ function coachPhone() {
 
 describe('a busy morning on the coach phone (owner: never lost or merged, urgent at once, eating-disorder at 08:00)', () => {
   it.each(['roman_urgent_reply', 'roman_crisis_reply'] as const)(
-    '%s goes out at once past the burst cap; the night\'s eating-disorder push waits for room and still arrives',
+    "%s goes out at once past the burst cap; the night's eating-disorder push waits for room and still arrives",
     async (urgentType) => {
       const p = coachPhone();
       // 22:00: clients write, and one gets the eating-disorder reply. Every push waits for 08:00.
@@ -121,7 +150,9 @@ describe('a busy morning on the coach phone (owner: never lost or merged, urgent
       clock = minutesAfter8(1);
       await p.alert(urgentType, 'client-u');
       expect(await p.drain()).toBe(1);
-      expect(p.alertLines()).toEqual([[SAFETY_ALERT_PUSH_BODY[urgentType], { alertId: 'alert-2' }]]);
+      expect(p.alertLines()).toEqual([
+        [SAFETY_ALERT_PUSH_BODY[urgentType], { alertId: 'alert-2' }],
+      ]);
 
       // When there is room: the eating-disorder push arrives with its own line,
       // opening its own alert.

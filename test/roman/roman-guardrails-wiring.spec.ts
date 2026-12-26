@@ -8,7 +8,10 @@ import 'reflect-metadata';
 import type { PrismaService } from '../../src/prisma.service';
 import type { AuditService } from '../../src/audit/audit.service';
 import { RomanService } from '../../src/roman/roman.service';
-import { AnthropicHandle, type AnthropicMessagesClient } from '../../src/ai-egress/ai-egress.service';
+import {
+  AnthropicHandle,
+  type AnthropicMessagesClient,
+} from '../../src/ai-egress/ai-egress.service';
 import { fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
 import { buildRomanSystemPrompt, ROMAN_VOICE_CONTRACT } from '../../src/roman/roman.prompts';
 import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
@@ -18,20 +21,11 @@ import {
   ROMAN_CONTRACT_ANCHORS,
 } from '../../src/roman/guardrails/roman-guardrail.contract';
 import {
-  classifySafety,
-  routerHintFor,
   ROMAN_ROUTER_HINTS,
-  ROMAN_PHYSICIAN_LINE_INJURY,
-  ROMAN_PHYSICIAN_LINE_MEDICAL,
   ROMAN_SAFETY_ROUTER_MODEL_ID,
   ROMAN_SAFETY_TEMPLATES,
-  type SafetyClass,
 } from '../../src/roman/guardrails/safety-router';
-import {
-  postCheckRomanReply,
-  ROMAN_POST_CHECK_TEMPLATES,
-  type PostCheckContext,
-} from '../../src/roman/guardrails/roman-post-check';
+import { ROMAN_POST_CHECK_TEMPLATES } from '../../src/roman/guardrails/roman-post-check';
 
 const FLAG = FEATURE_ROMAN_CHAT_ENABLED_ENV;
 let saved: string | undefined;
@@ -117,8 +111,13 @@ function makeDb(userMessage: string) {
     findFirst: jest.fn(async () => null),
   };
   const aiRequestAudit = {
-    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'ledger_1', ...data })),
-    aggregate: jest.fn(async () => ({ _sum: { prompt_token_estimate: 0, response_token_estimate: 0 } })),
+    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: 'ledger_1',
+      ...data,
+    })),
+    aggregate: jest.fn(async () => ({
+      _sum: { prompt_token_estimate: 0, response_token_estimate: 0 },
+    })),
     update: jest.fn(async () => ({})),
   };
   // B-651-5: the spend admission takes a per-day advisory lock in its tx.
@@ -278,4 +277,3 @@ describe('R4 wiring — router short-circuit, buffered emit, post-check, audit',
     expect(chunks.every((c) => c.type !== 'delta' || !c.text!.includes('SARMs'))).toBe(true);
   });
 });
-

@@ -58,10 +58,7 @@ import {
   type ChurnInterventionDto,
   type SendInterventionResponse,
 } from './churn-intervention.service';
-import {
-  GenerateChurnDraftDto,
-  SendInterventionDto,
-} from './churn-intervention.dto';
+import { GenerateChurnDraftDto, SendInterventionDto } from './churn-intervention.dto';
 
 function parseInt0(s: string | undefined): number | undefined {
   if (!s) return undefined;
@@ -130,8 +127,7 @@ export class CommandCenterController {
     @Query('bucket') bucket?: 'red' | 'amber',
     @Query('limit') limit?: string,
   ): Promise<AtRiskResponse> {
-    const safeBucket =
-      bucket === 'red' || bucket === 'amber' ? bucket : undefined;
+    const safeBucket = bucket === 'red' || bucket === 'amber' ? bucket : undefined;
     return this.commandCenter.getAtRisk(req.user.id, {
       bucket: safeBucket,
       limit: parseInt0(limit),
@@ -277,8 +273,7 @@ export class CommandCenterController {
     @Query('minBucket') minBucket?: 'amber' | 'red',
   ): Promise<ChurnAtRiskResponse> {
     const parsedLimit = limit ? parseInt(limit, 10) : undefined;
-    const safeBucket =
-      minBucket === 'red' || minBucket === 'amber' ? minBucket : undefined;
+    const safeBucket = minBucket === 'red' || minBucket === 'amber' ? minBucket : undefined;
     return this.churn.getChurnAtRisk(req.user.id, {
       limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
       minBucket: safeBucket,
