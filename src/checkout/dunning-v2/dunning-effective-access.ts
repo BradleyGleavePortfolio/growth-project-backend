@@ -21,22 +21,27 @@ export interface EffectiveLock {
   locked: boolean;
 }
 
-/**
- * Live access other than `excludePurchaseId`: an entitled purchase whose own
- * cycle (if any) is not locked, unexpired in a paid status or in live grace.
- */
-export function otherLiveAccessWhere(
+/** Live access other than `excludePurchaseId`. */
+export const otherLiveAccessWhere = (
   clientUserId: string,
   excludePurchaseId: string,
   now: Date = new Date(),
-): Prisma.ClientPurchaseWhereInput {
+): Prisma.ClientPurchaseWhereInput => ({
+  client_user_id: clientUserId,
+  id: { not: excludePurchaseId },
+  ...liveAccessWhere(now),
+});
+
+/**
+ * Live access: an entitled purchase whose own cycle (if any) is not locked,
+ * unexpired in a paid status or in live grace.
+ */
+export function liveAccessWhere(now: Date = new Date()) {
   // B-687-1 (Sol): "not itself locked" is part of the query, so the one row
   // fetched is a live grant however many locked alternatives the client
   // holds (a page of the first N rows could be all locked and hide it).
   const grace = dunningGraceWhere();
   return {
-    client_user_id: clientUserId,
-    id: { not: excludePurchaseId },
     entitlement_active: true,
     AND: [
       // FR-1190 (LS-1190 B3): a paid plan inside its window, or (v2 on) another failed renewal in
@@ -52,7 +57,7 @@ export function otherLiveAccessWhere(
       },
       NOT_DUNNING_LOCKED,
     ],
-  };
+  } satisfies Prisma.ClientPurchaseWhereInput;
 }
 
 /** The same test on the row keeps the answer right for any caller-supplied db. */

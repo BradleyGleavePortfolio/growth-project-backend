@@ -167,6 +167,8 @@ interface Sub {
     const id = randomUUID();
     const email = `${name}-${id}@example.org`;
     await prisma.user.create({ data: { id, supabase_id: id, email, name, role, coach_id } });
+    const born = { user_id: id, date_of_birth: new Date('1990-01-01') };
+    if (role === 'student') await prisma.userProfile.create({ data: born });
     return id;
   };
   const file = async (coach_id: string, title: string) => {
@@ -408,7 +410,13 @@ interface Sub {
       const prepaid = { source: 'invite_grant:prepaid' };
       await buy(sam.id, others.prepaid.id, await pack(sam.id, 'Paid by hand'), prepaid);
       const kim = await coach();
-      await buy(kim.id, others.elsewhere.id, kim.free, { source: GIFT });
+      // Given before the client came from Kim to Sam.
+      const theirs = { client_user_id: others.elsewhere.id, coach_user_id: kim.id };
+      const given = { status: 'paid', amount_cents: 0, source: GIFT, entitlement_active: true };
+      const keys = { stripe_checkout_session_id: randomUUID(), idempotency_key: randomUUID() };
+      await prisma.clientPurchase.create({
+        data: { ...theirs, ...given, ...keys, package_id: kim.free },
+      });
       jest.setSystemTime(on(0));
       for (const c of [riley, ...Object.values(others)]) await fail(c.sub);
       await app.get(DunningV2Service).pauseAfterFullRefund(refund.plan);
