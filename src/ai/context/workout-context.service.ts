@@ -2,6 +2,7 @@
 // client-written text. Callers run their tenancy check first; box-2 consent is enforced where data leaves (adapter / gateway).
 // Coach style reads ONLY plans the coach owns (WorkoutPlan.coach_id = coachId) and holds no client data.
 import { Injectable } from '@nestjs/common';
+import { closedPieces, openWorkoutsWhere } from '../../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../../prisma.service';
 import {
   classifyStrengthDay,
@@ -252,6 +253,9 @@ export class WorkoutContextService {
   private async clientSignals(clientId: string, now: Date): Promise<WorkoutClientSignals> {
     const t = now.getTime();
     const p = this.prisma;
+    // UNPAID-PLAN-CLOSES-BE: a day the client could not open is not one they skipped.
+    const notClosed = openWorkoutsWhere(await closedPieces(p, clientId, now));
+    const scheduled_for = { gte: new Date(t - 28 * DAY_MS), lte: now };
     const [profile, intake, sessions, assignments, checkIns, wearable] = await Promise.all([
       p.userProfile.findUnique({
         where: { user_id: clientId },
@@ -277,7 +281,7 @@ export class WorkoutContextService {
         },
       }),
       p.clientWorkoutAssignment.findMany({
-        where: { client_id: clientId, scheduled_for: { gte: new Date(t - 28 * DAY_MS), lte: now } },
+        where: { client_id: clientId, scheduled_for, ...notClosed },
         select: { completed_at: true },
         take: 200,
       }),

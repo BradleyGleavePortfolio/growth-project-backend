@@ -19,6 +19,7 @@
  */
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { closedPiecesOf, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { AiEgressService } from '../ai-egress/ai-egress.service';
 import { ConsentScope, ConsentService } from '../consent/consent.service';
@@ -231,6 +232,8 @@ export class RomanAdjustService {
     const ids = eligible.map((c) => c.id);
 
     const horizon = new Date(now.getTime() + ADJUST_LOOKAHEAD_DAYS * 86_400_000);
+    // UNPAID-PLAN-CLOSES-BE: the next workout each client can open.
+    const closed = await closedPiecesOf(this.prisma, ids, now);
     const upcoming = await this.prisma.clientWorkoutAssignment.findMany({
       where: {
         client_id: { in: ids },
@@ -238,6 +241,7 @@ export class RomanAdjustService {
         started_at: null,
         completed_at: null,
         skipped_at: null,
+        ...openWorkoutsWhere(closed),
       },
       orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
       select: { id: true, client_id: true, scheduled_for: true },

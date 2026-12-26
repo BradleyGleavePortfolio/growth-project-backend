@@ -7,6 +7,7 @@ import {
   PATH_CHANGE_PENDING_MS,
   pathChangeLapsed,
 } from '../ai/gateway/materialisers/client-path-change.materialiser';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { assertRomanClient } from '../roman/roman-requires-coach';
 import {
@@ -113,6 +114,8 @@ export class CopilotService {
       clock.local_date,
       -((new Date(`${clock.local_date}T00:00:00Z`).getUTCDay() + 6) % 7),
     );
+    // UNPAID-PLAN-CLOSES-BE: no session the client cannot open.
+    const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, clientId, now));
     const [targets, read, checkIn] = await Promise.all([
       // The same row MacrosService.getCurrentForClient reads, and the one before it.
       this.prisma.macroTarget.findMany({
@@ -134,6 +137,7 @@ export class CopilotService {
             localDayStart(monday, clock.timezone),
             localDayStart(addDays(monday, 7), clock.timezone),
           ),
+          ...notClosed,
         },
         select: { scheduled_for: true, completed_at: true },
       }),

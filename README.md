@@ -1737,8 +1737,10 @@ Both are reversible (drop tables in reverse order).
 exercise catalog with Mux-hosted demo videos. This lives alongside the
 existing `src/exercise-library/` list:
 
-- `/exercises/*` — our own exercise list, in code. Wide, no videos.
-  Used by the workout builder to pick exercises.
+- `/exercises/*` — our own exercise list, in code. Wide. Used by the
+  workout builder to pick exercises. `GET /exercises/:id` carries the
+  link to our own clip of a row when there is one
+  ([docs/exercise-clips.md](docs/exercise-clips.md)).
 - `/exercise-catalog/*` — canonical, owner-curated catalog. Smaller,
   but each row can carry a Mux HLS playback URL.
 
@@ -1756,7 +1758,7 @@ we can wire an adapter behind the same controllers — the
 | Method | Route                                          | Auth        | Behavior |
 |--------|------------------------------------------------|-------------|----------|
 | GET    | `/exercise-catalog`                            | JWT         | List with `q`, `category`, `primaryMuscle`, `equipment`, `limit`, `cursor`. Returns `{ items, nextCursor, total }`. |
-| GET    | `/exercise-catalog/:idOrSlug`                  | JWT         | Detail. Returns `playbackUrl` (signed/public HLS) or `null` if no video attached. |
+| GET    | `/exercise-catalog/:idOrSlug`                  | JWT         | Detail. Returns `playbackUrl` (signed/public HLS, else the link to our own clip) or `null` if there is neither. |
 | POST   | `/admin/exercise-catalog`                      | OWNER       | Create a new catalog row (slug + metadata only — videos attached separately). |
 | POST   | `/admin/exercise-catalog/:idOrSlug/video/upload` | OWNER     | Mints a Mux Direct Upload URL. Requires Mux configured — 503 with `{ error: 'mux_disabled', action }` otherwise. |
 | PUT    | `/admin/exercise-catalog/:idOrSlug/video`      | OWNER       | Attach an existing Mux asset id. Verifies the asset on Mux before persisting. |
@@ -1764,7 +1766,7 @@ we can wire an adapter behind the same controllers — the
 | POST   | `/v1/webhooks/mux`                             | HMAC        | Mux event receiver. Verifies `Mux-Signature` against `MUX_WEBHOOK_SECRET`. Handles `video.asset.ready`, `video.asset.errored`, `video.upload.asset_created`. |
 
 The list + detail reads tolerate Mux being unconfigured: every row's
-`playbackUrl` is just `null` until an owner attaches an asset. The
+`playbackUrl` is our own clip or `null` until an owner attaches an asset. The
 owner-only attach + upload routes fail loud with 503 — no fake
 playback URLs, ever.
 

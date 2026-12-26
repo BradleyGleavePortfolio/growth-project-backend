@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { closedPieces, openWorkoutsWhere } from '../../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../../prisma.service';
 import { sanitizePromptInput } from '../utils/sanitize-prompt-input';
 import {
@@ -99,6 +100,8 @@ export class ClientContextService {
       this.logger.warn(`build called for unknown clientId=${clientId}`);
       return this.emptyContext(clientId);
     }
+    // UNPAID-PLAN-CLOSES-BE: no open workout of a plan closed for want of payment.
+    const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, clientId));
 
     const [
       macroTarget,
@@ -119,7 +122,7 @@ export class ClientContextService {
         orderBy: { date: 'asc' },
       }),
       this.prisma.clientWorkoutAssignment.findMany({
-        where: { client_id: clientId, scheduled_for: { gte: ninetyDaysAgo } },
+        where: { client_id: clientId, scheduled_for: { gte: ninetyDaysAgo }, ...notClosed },
         orderBy: { scheduled_for: 'desc' },
         take: 20,
         include: { workout_plan: true },
