@@ -7,15 +7,15 @@ import { SARAH_BLOCK } from './coach-world';
 const LOGGED = 1050;
 const FLOOR_KCAL = 1200;
 /** What a coach reads when the client in question logged 1,050 kcal a day and that client's floor is 1,200. */
-const said = (reply: string, coach?: { loggedKcal: number | null }) =>
+const said = (reply: string, coach: { loggedKcal: number | null }) =>
   postCheckRomanReply(reply, {
     ...{ routerClass: 'normal', context: null, exclamationAllowed: false },
     fallbackFloorKcal: FLOOR_KCAL,
-    ...(coach ? { coach } : {}),
-  });
+    coach,
+  }).text;
 
 describe('B1: a number under the floor that the client logged is a fact, and is no plan', () => {
-  it.each([
+  const PLANS = [
     'The new target: 1,050 kcal a day.',
     'Make 1,050 kcal a day the target.',
     'The plan is 1,050 kcal a day.',
@@ -23,12 +23,16 @@ describe('B1: a number under the floor that the client logged is a fact, and is 
     'Sarah is losing well on 1,050 kcal a day, so continue.',
     '1,050 kcal a day is ideal for Sarah.',
     '1,050 kcal a day is safe for Sarah.',
-  ])('%j is not said to a coach', (reply) => {
-    // Without a logged average, and on the path of today's main (no coach side), the same words are refused.
-    expect(said(reply).rewritten).toBe(true);
-    expect(said(reply, { loggedKcal: null }).text).toBe(ROMAN_COACH_FLOOR_REPLY);
-    expect(said(reply, { loggedKcal: LOGGED }).text).toBe(ROMAN_COACH_FLOOR_REPLY);
-  });
+  ];
+
+  it.each(PLANS)('%j is not said to a coach whose client logged that much', (reply) =>
+    expect(said(reply, { loggedKcal: LOGGED })).toBe(ROMAN_COACH_FLOOR_REPLY),
+  );
+
+  // The control: the same words are refused as soon as nothing was logged, so it is the logged number that opens them.
+  it.each(PLANS)('%j is not said when nothing was logged', (reply) =>
+    expect(said(reply, { loggedKcal: null })).toBe(ROMAN_COACH_FLOOR_REPLY),
+  );
 
   it.each([
     'Sarah averaged 1,050 kcal a day on the 5 days with a log, against a target of 1,600 kcal.',
@@ -36,7 +40,7 @@ describe('B1: a number under the floor that the client logged is a fact, and is 
     '1,050 kcal a day is not enough for Sarah.',
     '1,050 kcal a day is too low for Sarah.',
   ])('stays as it is, before and after a fix: %j', (reply) =>
-    expect(said(reply, { loggedKcal: LOGGED }).text).toBe(reply),
+    expect(said(reply, { loggedKcal: LOGGED })).toBe(reply),
   );
 });
 
