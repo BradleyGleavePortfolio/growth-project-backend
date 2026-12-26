@@ -9,9 +9,10 @@ import {
 } from '../recipes/recipe-access';
 import { loadViewerAllergens } from '../recipes/allergens';
 import { dietRecipesWhere } from '../recipes/diets';
-import { canonicalIngredientUnit } from '../common/ingredient-unit';
+import { readIngredientLine } from '../common/ingredient-line';
 
 export interface AggregatedIngredient {
+  /** What to buy, with its size where one is known: "diced tomatoes, 28 oz". */
   name: string;
   quantity: number;
   unit: string;
@@ -66,24 +67,28 @@ export class PrepGuideService {
 
     for (const recipe of recipes) {
       for (const rawIngredient of recipe.ingredients) {
-        // Parse "1 cup broccoli florets" or "2 tbsp olive oil" etc.
-        const parsed = parseIngredient(rawIngredient);
-        const key = JSON.stringify([parsed.name.toLowerCase(), parsed.unit]);
-        const existing = ingredientMap.get(key);
+        const line = readIngredientLine(rawIngredient);
+        const name = line.name.toLowerCase();
+        if (NOT_BOUGHT.has(name)) continue;
+        // A line without an amount counts as one.
+        const quantity = line.quantity ?? 1;
+        // A 28 oz can is not a 14.5 oz can: the row says the size, and only equal sizes are added.
+        const toBuy = line.size === null ? line.name : `${line.name}, ${line.size}`;
+        const keyOf = (n: string) => JSON.stringify([n, line.unit, line.size?.toLowerCase()]);
+        const sameThing = line.unit === '' ? [name, ...oneAndMany(name)] : [name];
+        const existing = sameThing.map((n) => ingredientMap.get(keyOf(n))).find(Boolean);
 
         if (existing) {
-          existing.quantity += parsed.quantity;
-          if (!existing.recipe_ids.includes(recipe.id)) {
-            existing.recipe_ids.push(recipe.id);
-          }
-        } else {
-          ingredientMap.set(key, {
-            name: parsed.name,
-            quantity: parsed.quantity,
-            unit: parsed.unit,
-            recipe_ids: [recipe.id],
-          });
+          existing.quantity += quantity;
+          // "eggs", whichever of "egg" and "eggs" came first.
+          if (toBuy.length > existing.name.length) existing.name = toBuy;
+          if (!existing.recipe_ids.includes(recipe.id)) existing.recipe_ids.push(recipe.id);
         }
+        // One row may stand under two names, "egg" and "eggs"; the answer lists it once.
+        ingredientMap.set(
+          keyOf(name),
+          existing ?? { name: toBuy, quantity, unit: line.unit, recipe_ids: [recipe.id] },
+        );
       }
     }
 
@@ -108,7 +113,7 @@ export class PrepGuideService {
         library_key: r.library_key,
         allergens_may_contain: r.allergens_may_contain,
       })),
-      aggregated_ingredients: Array.from(ingredientMap.values()),
+      aggregated_ingredients: [...new Set(ingredientMap.values())],
       // Neither recipe-library dates nor legacy plans specify prep days.
       prep_day_suggestions: [],
     };
@@ -183,47 +188,10 @@ function threeOfTheWeek<T>(fitting: readonly T[], weekStart: string): T[] {
   return [0, 1, 2].map((k) => fitting[(first + k * apart) % n]);
 }
 
-// ─── Helper: simple ingredient parser ─────────────────────────────────────────
-// Handles formats like:
-//   "600g chicken breast, cubed"   → { quantity: 600, unit: 'g', name: 'chicken breast, cubed' }
-//   "2 cups jasmine rice (dry)"    → { quantity: 2, unit: 'cup', name: 'jasmine rice (dry)' }
-//   "1 tbsp olive oil"             → { quantity: 1, unit: 'tbsp', name: 'olive oil' }
-//   "salt & pepper to taste"       → { quantity: 1, unit: '', name: 'salt & pepper to taste' }
-function parseIngredient(raw: string): { quantity: number; unit: string; name: string } {
-  const trimmed = raw.trim();
+/** At home already: nobody is sent to the shop for these (the whole name, in any case). */
+const NOT_BOUGHT = new Set(['water', 'ice cubes', 'cooking spray']);
 
-  // Match "NUMBER UNIT NAME" patterns
-  const match = trimmed.match(
-    /^([\d./]+)\s*(g|grams?|kg|kilograms?|ml|millilit(?:er|re)s?|l|lit(?:er|re)s?|cups?|tbsp?|tablespoons?|tsp?|teaspoons?|oz|ounces?|lbs?|pounds?|pieces?|cloves?|cans?|slices?|stalks?)\.?\s+(.+)$/i,
-  );
-
-  if (match) {
-    const quantityStr = match[1];
-    const unit = canonicalIngredientUnit(match[2]);
-    const name = match[3].split(',')[0].trim(); // strip trailing modifiers like ", cubed"
-
-    // Handle fractions like "1/2"
-    let quantity = 1;
-    if (quantityStr.includes('/')) {
-      const parts = quantityStr.split('/');
-      quantity = parseFloat(parts[0]) / parseFloat(parts[1]);
-    } else {
-      quantity = parseFloat(quantityStr) || 1;
-    }
-
-    return { quantity, unit, name };
-  }
-
-  // Match "NUMBERunit NAME" (like "600g chicken")
-  const compactMatch = trimmed.match(/^([\d.]+)(g|kg|ml|l|oz)\s+(.+)$/i);
-  if (compactMatch) {
-    return {
-      quantity: parseFloat(compactMatch[1]) || 1,
-      unit: canonicalIngredientUnit(compactMatch[2]),
-      name: compactMatch[3].split(',')[0].trim(),
-    };
-  }
-
-  // No number detected — return as-is
-  return { quantity: 1, unit: '', name: trimmed.split(',')[0].trim() };
+/** The same name for one and for many: "egg" and "eggs", "potato" and "potatoes". No other guess. */
+function oneAndMany(name: string): string[] {
+  return [`${name}s`, `${name}es`, name.replace(/s$/, ''), name.replace(/es$/, '')];
 }

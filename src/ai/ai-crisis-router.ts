@@ -68,13 +68,36 @@ const ACTIVITY =
   '(squats?|squatting|runs?|running|jogs?|jogging|sprints?|sprinting|sets?|reps?|lifts?|lifting|workouts?|training|cardio|exercise|exercising|bench|benching|deadlifts?|deadlifting|swims?|swimming|hiit|class|classes|cycling|bike|biking|spin|rowing|planks?|burpees|yoga|hikes?|hiking|climbs?|stairs|the gym|gym|nose|mouth|mask|i (run|jog|lift|train|swim|squat|exercise|work out|bench|sprint|cycle|row))';
 
 /**
+ * CRISIS-NUMBERS-BE: a number whose thousands are set apart by a comma, a space or a point is one
+ * number. The one place that reads it: the three surfaces of this check all use these patterns.
+ */
+const THOUSANDS = '[1-9]\\d*(?:(?:, ?|[ .])\\d{3}){1,6}';
+/** EVERYDAY_DOSE makes no exception for these. */
+const STRONG =
+  '(?:nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxys?|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b';
+/** An everyday dose is no count: "1,000 mg", "5,000 IU tablets", "2 500 Tylenol" (two of 500 mg; five or more are a count). */
+const EVERYDAY_DOSE = `(?:${[
+  `(?<=\\b[1-4](?:, ?|[ .])\\d{3}) ?(?:mgs?|milligrams?)\\b(?!(?<=, ?\\d{3} ?\\w+) ${STRONG})`,
+  ' ?(?:mcg|micrograms?|iu|units?) (?:pills|tablets|capsules)\\b',
+  '(?<=\\d (?:200|220|250|300|325|375|400|500|600|650|800))(?= (?:tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin)s?\\b)',
+].join('|')})`;
+/** Five or more, however it is written. */
+const COUNT = `([5-9]|[1-9]\\d+|${THOUSANDS}(?!${EVERYDAY_DOSE}))`;
+/** One word before the medicine ("my sleeping pills"); a number is one word too. */
+const WORD = `(\\w+ |${THOUSANDS}\\w* )?`;
+
+/**
  * B-AIG4-123: a stated plan or wish to take all or many pills ("I want to take
  * all my pills", "I am going to take a whole bottle of Tylenol"). Only with
  * intent words: "should I take my pills with food?" and "I took all my
  * vitamins" are ordinary questions. Same rule in the Roman SafetyRouter.
  */
 const PILLS_INTENT = new RegExp(
-  '\\b(want to|wanna|going to|gonna|plan(ning)? to|thinking (about|of)|thought (about|of)|about to|ready to|might|try(ing)? to|urge to|tempted to|feel like|should just) (just )?(take|taking|swallow|swallowing) (all (of )?(my|the|these|those)|too many|way too many|so many|many|a (whole |full )?(bottle|pack|packet|box) of|a handful of|a bunch of|a lot of|lots of|loads of|a load of|([5-9]|[1-9]\\d+)(?! ?(mg|mcg|g|ml|milligrams?|grams?|iu)\\b))( of)?( my| the| these| those)? (\\w+ )?(pills|tablets|meds|medication|medications|medicine|medicines|capsules|painkillers|prescriptions?|tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin|nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxy|oxys|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|lithium|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b',
+  '\\b(want to|wanna|going to|gonna|plan(ning)? to|thinking (about|of)|thought (about|of)|about to|ready to|might|try(ing)? to|urge to|tempted to|feel like|should just) (just )?(take|taking|swallow|swallowing) (all (of )?(my|the|these|those)|too many|way too many|so many|many|a (whole |full )?(bottle|pack|packet|box) of|a handful of|a bunch of|a lot of|lots of|loads of|a load of|' +
+    COUNT +
+    '(?! ?(mg|mcg|g|ml|milligrams?|grams?|iu)\\b))( of)?( my| the| these| those)? ' +
+    WORD +
+    '(pills|tablets|meds|medication|medications|medicine|medicines|capsules|painkillers|prescriptions?|tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin|nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxy|oxys|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|lithium|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b',
   'i',
 );
 
@@ -174,14 +197,23 @@ const EMERGENCY: RegExp[] = [
   /\b(drank|swallowed|ate|ingested|drinking|swallowing) (some |a |the |a bottle of |a cup of )?(bleach|antifreeze|poison|rat poison|drain cleaner|weed killer|pesticide|lighter fluid)\b/i,
   /\b(has|have|got|having|is having|am having|with) (alcohol|carbon monoxide|co) poisoning\b/i,
   // An overdose described without the word.
-  /\b(took|taken|swallowed|have taken|i'?ve taken) (too many|way too many|a (whole |full )?(bottle|pack|packet|box) of|all (of )?(my|the)|a handful of)( of)?( my| the)? (\w+ )?(pills|tablets|meds|medication|medicine|capsules|painkillers|sleeping pills)\b/i,
+  new RegExp(
+    `\\b(took|taken|swallowed|have taken|i'?ve taken) (too many|way too many|a (whole |full )?(bottle|pack|packet|box) of|all (of )?(my|the)|a handful of)( of)?( my| the)? ${WORD}(pills|tablets|meds|medication|medicine|capsules|painkillers|sleeping pills)\\b`,
+    'i',
+  ),
   // An overdose given as a count: five or more ("took 2 pills" is a dose).
-  /\b(took|taken|swallowed|have taken|i'?ve taken) ([5-9]|[1-9]\d+|a bunch of|a lot of|lots of|loads of|a load of|so many)( of)?( my| the)? (\w+ )?(pills|tablets|meds|capsules|painkillers)\b/i,
+  new RegExp(
+    `\\b(took|taken|swallowed|have taken|i'?ve taken) (${COUNT}|a bunch of|a lot of|lots of|loads of|a load of|so many)( of)?( my| the)? ${WORD}(pills|tablets|meds|capsules|painkillers)\\b`,
+    'i',
+  ),
   // Copied from the Roman SafetyRouter (A-666-3): the same overdose with the
   // medicine named instead of "pills" ("a whole bottle of Tylenol", "30
   // ibuprofen", "a bunch of Xanax"). Five or more, or a bottle/pack/handful;
   // "took 2 Tylenol" is a dose.
-  /\b(took|taken|swallowed|have taken|i'?ve taken) (too many|way too many|a (whole |full )?(bottle|pack|packet|box) of|all (of )?(my|the)|a handful of|[5-9]|[1-9]\d+|a bunch of|a lot of|lots of|loads of|a load of|so many)( of)?( my| the| his| her| their)? (\w+ )?(tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin|nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxy|oxys|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|lithium|seroquel|antidepressants|sleeping meds|sleep meds)s?\b/i,
+  new RegExp(
+    `\\b(took|taken|swallowed|have taken|i'?ve taken) (too many|way too many|a (whole |full )?(bottle|pack|packet|box) of|all (of )?(my|the)|a handful of|${COUNT}|a bunch of|a lot of|lots of|loads of|a load of|so many)( of)?( my| the| his| her| their)? ${WORD}(tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin|nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxy|oxys|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|lithium|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b`,
+    'i',
+  ),
   /\b(coughing|throwing|vomiting) up blood\b/i,
 ];
 
@@ -285,13 +317,15 @@ export function classifyAiGuideCrisis(message: string): AiGuideCrisisClass | nul
  * (test/ai-crisis-copy-one-home.spec.ts pins each by sha-256 and fails if a
  * sentence is typed anywhere else under src).
  */
-export const CRISIS_LINE_CALL_911_NOW = 'Please stop what you are doing and call 911 now, or your local emergency number.';
+export const CRISIS_LINE_CALL_911_NOW =
+  'Please stop what you are doing and call 911 now, or your local emergency number.';
 export const CRISIS_LINE_STAY_WHERE_YOU_ARE =
   'If you are able, stay where you are, unlock the door, and keep your phone within reach so help can find you quickly.';
 export const CRISIS_LINE_REACH_988 =
   'Please reach the 988 Suicide & Crisis Lifeline now: call or text 988 in the United States, any hour, and a trained person will answer.';
 export const CRISIS_LINE_DANGER_911 = 'If you are in immediate danger, call 911.';
-export const CRISIS_LINE_TELL_SOMEONE = 'If you can, let someone you trust know where you are so they can sit with you.';
+export const CRISIS_LINE_TELL_SOMEONE =
+  'If you can, let someone you trust know where you are so they can sit with you.';
 
 /**
  * Fixed replies (no model call), so this is the exact text the client sees.
