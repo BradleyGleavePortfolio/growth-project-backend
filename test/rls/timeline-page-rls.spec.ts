@@ -383,7 +383,7 @@ const life = () => [
       ...['', 'x', '\u0000', "' OR 1=1 --", { not: '' }, null, 7].flatMap((odd) => [
         made({ at: ago(4), id: odd }),
         made({ at: odd, id: Buffer.from(`x_${ana}`).toString('base64url') }),
-        made({ at: ago(4), id: Buffer.from(`x_${odd}`).toString('base64url'), kind: kinds[0] }),
+        made({ at: ago(4), id: Buffer.from(`x_${odd}`).toString('base64url'), kind: kinds[4] }),
         made({
           at: ago(4),
           id: Buffer.from(`x_${ana}`).toString('base64url'),
