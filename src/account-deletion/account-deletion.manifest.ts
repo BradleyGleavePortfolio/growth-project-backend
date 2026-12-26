@@ -38,6 +38,9 @@ import { SHIPPED_STATUSES } from '../packages/drop-status';
 
 export const NOW = '__erasure_now__';
 export const TOMBSTONE_EMAIL = '__erasure_tombstone_email__';
+/** COACH-ROMAN-CLIENT-BE: what stands in a coach's chat with Roman where an answer named the deleted client. */
+export const ROMAN_DELETED_CLIENT_REPLY =
+  'This answer was about a client whose account is deleted.';
 
 type ScrubValue = string | number | boolean | null | typeof Prisma.DbNull | typeof Prisma.JsonNull;
 
@@ -1140,6 +1143,15 @@ export async function executeErasureManifest(
         OR "action_items"::text LIKE ${`%${ctx.userId}%`}
   `;
   results.push({ model: 'CoachBrief', field: 'brief_context', op: 'update', count: briefs });
+
+  // COACH-ROMAN-CLIENT-BE: what Roman told a coach about this client. `about` is one id, or a list of ids on a
+  // question that names several clients; @> finds the id in both.
+  const answers = await tx.$executeRaw`
+    UPDATE "RomanMessage"
+       SET "content" = ${ROMAN_DELETED_CLIENT_REPLY}, "copilot" = NULL
+     WHERE "copilot" -> 'about' @> to_jsonb(${ctx.userId}::text)
+  `;
+  results.push({ model: 'RomanMessage', field: 'copilot', op: 'update', count: answers });
 
   results.push(...(await purgeOptionalUserTables(tx, ctx.userId)));
   return results;

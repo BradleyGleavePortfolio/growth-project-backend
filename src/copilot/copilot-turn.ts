@@ -59,6 +59,18 @@ const storedSchema = z.object({
 export type StoredCopilot = z.infer<typeof storedSchema>;
 export const storedCopilotOf = (v: Prisma.JsonValue | null | undefined): StoredCopilot | null =>
   storedSchema.safeParse(v).data ?? null;
+/**
+ * COACH-ROMAN-CLIENT-BE: the same column on a reply Roman gave a coach about a client: whom it is about (a question
+ * back names several). `held`: today's answer with one line of code under it, that this client was not read. It is
+ * read by the server only; the phone never gets it.
+ */
+const aboutSchema = z.object({
+  about: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+  held: z.literal(true).optional(),
+});
+export type StoredAbout = z.infer<typeof aboutSchema>;
+export const storedAboutOf = (v: unknown): StoredAbout | null =>
+  aboutSchema.safeParse(v).data ?? null;
 /** A Copilot reply's text without its [n] markers: what an app without ROMAN_COPILOT_HEADER and Roman's own history read. */
 export const withoutCites = (text: string) => text.replace(/ ?\[\d+\]/g, '');
 
