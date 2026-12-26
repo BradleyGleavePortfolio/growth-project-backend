@@ -257,6 +257,10 @@ describe('ROMAN-QUIET-BE: the words that stay and the code that goes', () => {
     expect(named(/roman_(crisis|urgent|eating_disorder)_reply|roman_crisis_alert/)).toEqual([]);
     expect(named(/roman\.safety_route|isRomanCrisisAlertEnabled/)).toEqual([]);
     // The name stays registered until the release is live: the release tool refuses a manifest name nobody registered.
-    expect(named(/FEATURE_ROMAN_CRISIS_ALERT/)).toEqual(['common/env-validation.ts']);
+    // The consultation screens are records and stay untouched; one comment there still says when they were shown.
+    expect(named(/FEATURE_ROMAN_CRISIS_ALERT/).sort()).toEqual([
+      'common/env-validation.ts',
+      'onboarding/consult-consent-copy.ts',
+    ]);
   });
 });
