@@ -7,13 +7,14 @@ any coach, current or past (#TIMELINE-COACH op 1); they stay in Messages.
 
 ## 3-lane architecture
 
-| Lane | What it shows | Data sources |
-|------|---------------|--------------|
-| **Body** | Weigh-ins in the client's unit (`UserProfile.weight_unit`, lb or kg) with the C8 Progress trend from the second day | `WeightLog` |
-| **Win** | Milestone hits: first 7-day streak, 30-day streak, goal weight reached, Build Week Day 7 completion, finance milestones via federation | `ClientSignal` where `signal_type IN ('checkin_streak', 'finance_milestone')` AND value crosses 7 / 14 / 30 / 60 / 90; `BuildWeekEnrollment.status = 'completed'` |
-| **Friction** | A plain "No check-in", no count | `ClientSignal` where `signal_type = 'checkin_miss'` |
+| Lane         | What it shows                                                                                                                          | Data sources                                                                                                                                                      |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Body**     | Weigh-ins in the client's unit (`UserProfile.weight_unit`, lb or kg) with the C8 Progress trend from the second day                    | `WeightLog`                                                                                                                                                       |
+| **Win**      | Milestone hits: first 7-day streak, 30-day streak, goal weight reached, Build Week Day 7 completion, finance milestones via federation | `ClientSignal` where `signal_type IN ('checkin_streak', 'finance_milestone')` AND value crosses 7 / 14 / 30 / 60 / 90; `BuildWeekEnrollment.status = 'completed'` |
+| **Friction** | A plain "No check-in", no count                                                                                                        | `ClientSignal` where `signal_type = 'checkin_miss'`                                                                                                               |
 
 ### Explicitly excluded (noise suppression)
+
 - Raw daily check-ins (only streak threshold crossings land in Win)
 - Every meal log
 - Every workout log unless it broke a PR (no PR tracking in current schema)
@@ -25,17 +26,18 @@ GET /me/timeline
 ```
 
 ### Authentication
+
 JWT required (enforced globally by `JwtAuthGuard`). The `userId` is taken
 exclusively from the verified token — no query parameter can override it.
 
 ### Query parameters
 
-| Parameter | Type | Default | Constraints | Description |
-|-----------|------|---------|-------------|-------------|
-| `since_days` | integer | 180 | 1..730 | How far back to include events |
-| `lanes` | string | all | comma-separated: `body,win,friction` (retired `coach` is accepted and returns nothing) | Filter to specific lanes |
-| `cursor` | string | — | opaque | Pagination cursor from a previous response |
-| `limit` | integer | 20 | 1..50 | Events per page |
+| Parameter    | Type    | Default | Constraints                                                                            | Description                                |
+| ------------ | ------- | ------- | -------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `since_days` | integer | 180     | 1..730                                                                                 | How far back to include events             |
+| `lanes`      | string  | all     | comma-separated: `body,win,friction` (retired `coach` is accepted and returns nothing) | Filter to specific lanes                   |
+| `cursor`     | string  | —       | opaque                                                                                 | Pagination cursor from a previous response |
+| `limit`      | integer | 20      | 1..50                                                                                  | Events per page                            |
 
 ### Response shape
 
@@ -91,21 +93,21 @@ client and should never be constructed manually.
 
 ## Key files
 
-| File | What it owns |
-|------|--------------|
-| `timeline.controller.ts` | `GET /me/timeline` — query parsing, auth, lane validation |
-| `timeline.service.ts` | Event composition from WeightLog, UserProfile (unit), ClientSignal, BuildWeekEnrollment |
-| `timeline.types.ts` | `TimelineEvent` discriminated-union type and supporting types |
-| `timeline.module.ts` | Module wiring |
-| `README.md` | This file |
+| File                     | What it owns                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| `timeline.controller.ts` | `GET /me/timeline` — query parsing, auth, lane validation                               |
+| `timeline.service.ts`    | Event composition from WeightLog, UserProfile (unit), ClientSignal, BuildWeekEnrollment |
+| `timeline.types.ts`      | `TimelineEvent` discriminated-union type and supporting types                           |
+| `timeline.module.ts`     | Module wiring                                                                           |
+| `README.md`              | This file                                                                               |
 
 ## Tests
 
-| File | Coverage |
-|------|----------|
-| `test/timeline.service.spec.ts` | Event composition from synthetic fixtures; ordering; lane filtering; pagination cursor; PTM score exclusion |
-| `test/timeline.controller.spec.ts` | Auth gating (no JWT → 401); lane filter validation; since_days clamping; correct userId taken from JWT |
-| `test/rls/timeline-no-coach-messages-rls.spec.ts` | Live database: no message from a current or past coach and no other client's weigh-in reaches the feed |
+| File                                              | Coverage                                                                                                    |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `test/timeline.service.spec.ts`                   | Event composition from synthetic fixtures; ordering; lane filtering; pagination cursor; PTM score exclusion |
+| `test/timeline.controller.spec.ts`                | Auth gating (no JWT → 401); lane filter validation; since_days clamping; correct userId taken from JWT      |
+| `test/rls/timeline-no-coach-messages-rls.spec.ts` | Live database: no message from a current or past coach and no other client's weigh-in reaches the feed      |
 
 ## No environment variables
 
