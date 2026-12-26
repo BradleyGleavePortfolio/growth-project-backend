@@ -373,3 +373,106 @@ describe('the column', () => {
     ]);
   });
 });
+
+describe('PLAN-DAYS-MOVE-BE: what a move leaves in the column', () => {
+  const moved = {
+    ...{ change_id: 'm1', by: 'kim', at: 'now', from: '2026-10-13', to: '2026-10-15' },
+    ids: ['a1', 'a2'],
+  };
+
+  it('a column with a move alone holds no edits and is no damage; one with both gives both', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { readEdits, moveOf, hasEdits } = lib();
+    const { edits } = save(three(), keep(three(), 2, 1));
+    const both = { ...edits, moved };
+    const cases: [unknown, unknown, unknown, boolean][] = [
+      [null, null, null, false],
+      [undefined, null, null, false],
+      [{ moved }, null, moved, false],
+      [edits, edits, null, true],
+      [both, both, moved, true],
+    ];
+    for (const [column, holds, move, has] of cases) {
+      expect([readEdits(column, 'a1'), moveOf(column), hasEdits(column)]).toEqual([
+        holds,
+        move,
+        has,
+      ]);
+    }
+    expect(warn).not.toHaveBeenCalled();
+    for (const damaged of [{ next: 'x', moved }, {}, 5, [moved]]) {
+      expect([readEdits(damaged, 'a1'), hasEdits(damaged)]).toEqual([null, true]);
+    }
+    expect(warn).toHaveBeenCalledTimes(4);
+    warn.mockRestore();
+  });
+});
+
+describe('PLAN-DAYS-MOVE-BE: a saved workout as the first state of a new day', () => {
+  const by = (note: string | null) => ({ id: 'a1', by: 'kim', at: 'now', note });
+  const workout = () => ({ rows: three().rows, note: 'Of the workout' });
+
+  it('as it is there is nothing to keep; a list that changes nothing is the same', () => {
+    const { rows, note } = workout();
+    const all = keep(three(), 1, 2, 4);
+    for (const list of [undefined, all]) {
+      expect(lib().firstState(workout(), list, by(note))).toEqual({ rows, edits: null });
+    }
+  });
+
+  it('with changes nothing is marked, nothing can be taken back, and the numbers are used by no other row', () => {
+    const [push, squat] = keep(three(), 2, 1);
+    const list = [{ ...push, sets: 5, superset_group_id: 'g' }, add(FRONT), squat];
+    const { rows, edits } = lib().firstState(workout(), list, by('Easy'));
+    expect(rows.map((r: Row) => [r.order, r.exercise_external_id, r.sets])).toEqual([
+      [5, PUSH, 5],
+      [6, FRONT, 3],
+      [7, SQUAT, 3],
+    ]);
+    expect(rows[0].superset_group_id).toBeNull(); // alone in it
+    const none = { origins: {}, versions: [], last: null, kept_earlier: false };
+    expect(edits).toEqual({ next: 8, first: rows, note_by: 'kim', ...none });
+    const read = lib().readEdits(JSON.parse(JSON.stringify(edits)), 'a1');
+    const d = { rows, note: 'Easy', edits: read, roman: [] };
+    expect(seen(d)).toEqual({ rows: [same, same, same], removed: [] });
+    expect(lib().takenBack(d, 'a1', by(null))).toBeNull();
+    const told = { by: null, note_by: 'kim', rows: [], removed: [] };
+    expect(lib().coachChanges(rows, read, [])).toEqual(told);
+    // The next change is marked against it.
+    const next = save(d, keep(d, 5, 6));
+    expect(seen(next)).toEqual({ rows: [same, same], removed: [SQUAT] });
+  });
+
+  it('a note alone keeps the numbers; without one nobody has signed it', () => {
+    const { rows } = workout();
+    for (const [note, note_by] of [
+      ['Easy', 'kim'],
+      [null, null],
+    ] as const) {
+      const out = lib().firstState(workout(), undefined, by(note));
+      expect(out).toMatchObject({ rows, edits: { first: rows, last: null, note_by } });
+    }
+  });
+});
+
+it('PLAN-DAYS-MOVE-BE: the moment of a day: noon UTC, the plain date where that is the next day', () => {
+  const { plannedDay, plannedMoment } = jest.requireActual('../src/workout/planned-day');
+  const zones: [string, string][] = [
+    ['Pacific/Pago_Pago', 'T12'],
+    ['Pacific/Honolulu', 'T12'],
+    ['America/New_York', 'T12'],
+    ['Asia/Kolkata', 'T12'],
+    ['Pacific/Noumea', 'T12'], // 11 hours ahead
+    ['Pacific/Fiji', 'T00'],
+    ['Pacific/Auckland', 'T00'],
+    ['Pacific/Kiritimati', 'T00'],
+  ];
+  for (const [timeZone, hour] of zones) {
+    const local = new Intl.DateTimeFormat('en-CA', { timeZone });
+    for (const day of ['2026-10-14', '2026-11-01', '2027-04-04', '2028-02-29']) {
+      const at = plannedMoment(day, (moment: Date) => local.format(moment));
+      const read = plannedDay(at, (moment: Date) => local.format(moment));
+      expect([timeZone, at.toISOString().slice(0, 13), read]).toEqual([timeZone, day + hour, day]);
+    }
+  }
+});
