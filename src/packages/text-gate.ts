@@ -5,7 +5,7 @@ import type { ClientPurchase, Prisma, ScheduledDrop } from '@prisma/client';
 import type { PrismaService } from '../prisma.service';
 import { SubCoachOutOfScopeError } from './asset-resolvers/assignable-asset-resolver.errors';
 import {
-  clientZone,
+  clientClock,
   hasDay,
   isCheckIn,
   isText,
@@ -31,21 +31,25 @@ export function leftToDispatcher(row: ScheduledDrop, now: Date): boolean {
 }
 
 /**
- * Before the take: true when the row's hour has not come where the client is now (they flew west). It then moves to
- * that hour, still waiting, with no attempt spent. The update names the hour it read, so one server does it once.
+ * Before the take: true when the row's hour has not come where the client is now (they flew west, or gave their zone
+ * after the purchase). It then moves to that hour, still waiting, with no attempt spent. The update names the hour it
+ * read, so one server does it once. A row planned on the client's own zone moves only by that zone: when it cannot be
+ * read, the row goes out at the hour it was planned for.
  */
 export async function heldForHour(
   prisma: PrismaService,
   row: ScheduledDrop,
   now: Date,
 ): Promise<boolean> {
-  if (!isText(row) || !planOf(row.cadence_payload)) return false;
+  const plan = planOf(row.cadence_payload);
+  if (!isText(row) || !plan) return false;
   const purchase = await prisma.clientPurchase.findUnique({
     where: { id: row.client_purchase_id },
-    select: { client_user_id: true },
+    select: { client_user_id: true, coach_user_id: true },
   });
   if (!purchase) return false;
-  const zone = await clientZone(prisma, purchase.client_user_id);
+  const { zone, own } = await clientClock(prisma, purchase.client_user_id, purchase.coach_user_id);
+  if (!own && !plan.early) return false;
   const hour = plannedMoment(row.cadence_payload, zone);
   if (!hour || hour <= now) return false;
   await prisma.scheduledDrop.updateMany({
@@ -61,7 +65,7 @@ export type TextStop = { status: 'canceled' | 'skipped'; failure_reason: string 
 export async function textToSend(
   prisma: PrismaService,
   row: ScheduledDrop,
-  purchase: Pick<ClientPurchase, 'client_user_id' | 'status'>,
+  purchase: Pick<ClientPurchase, 'client_user_id' | 'coach_user_id' | 'status'>,
   now: Date,
 ): Promise<ScheduledDrop | TextStop> {
   if (!isText(row)) return row;
@@ -73,7 +77,7 @@ export async function textToSend(
   if (piece?.removed_at) return { status: 'canceled', failure_reason: 'the coach removed it' };
   if (purchase.status === 'disputed') return skipped('the payment is in dispute');
   if (isLate(row, now)) return skipped('more than 12 hours late');
-  if (isCheckIn(row) && (await checkedInToday(prisma, purchase.client_user_id, now)))
+  if (isCheckIn(row) && (await checkedInToday(prisma, purchase, now)))
     return skipped('the client has checked in today');
   // A piece whose row is gone from the table: the client's own copy goes out.
   if (!piece) return row;
@@ -81,8 +85,16 @@ export async function textToSend(
 }
 
 /** A check-in is kept by the client's own date, at midnight UTC. */
-async function checkedInToday(prisma: PrismaService, user_id: string, now: Date) {
-  const date = new Date(localDate(now, await clientZone(prisma, user_id)));
+async function checkedInToday(
+  prisma: PrismaService,
+  {
+    client_user_id: user_id,
+    coach_user_id,
+  }: Pick<ClientPurchase, 'client_user_id' | 'coach_user_id'>,
+  now: Date,
+) {
+  const { zone } = await clientClock(prisma, user_id, coach_user_id);
+  const date = new Date(localDate(now, zone));
   const where: Prisma.CheckInWhereUniqueInput = { CheckIn_user_id_date_key: { user_id, date } };
   return (await prisma.checkIn.findUnique({ where, select: { id: true } })) !== null;
 }

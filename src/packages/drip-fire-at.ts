@@ -24,7 +24,10 @@ import {
   zonedParts,
   zonedWallTimeToUtc,
 } from '../broadcasts/tz';
-import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
+import {
+  resolveRecipientTimeZone,
+  resolveRecipientTimeZoneWithSource,
+} from '../notifications/recipient-timezone';
 import { CHECK_IN } from './asset-resolvers/assignable-asset-resolver.interface';
 
 export type CadenceKind =
@@ -122,6 +125,8 @@ export interface DayPlan {
   on: string;
   /** A person picked this day (the push to those who bought). */
   hand?: true;
+  /** The client's own zone was not known: planned early, and the gate holds it until the hour where they are. */
+  early?: true;
 }
 
 interface Timed {
@@ -135,27 +140,47 @@ const FIRST_HOUR = '09:00';
 const fields = (payload: unknown) => (payload ?? {}) as { at?: string; plan?: DayPlan };
 export const planOf = (payload: unknown): DayPlan | undefined => fields(payload).plan;
 
-/** The client's own zone, then the coach's, then Los Angeles. A false one never stops a purchase. */
-export async function clientZone(
-  db: Parameters<typeof resolveRecipientTimeZone>[0],
-  clientId: string,
-): Promise<string> {
-  return (await resolveRecipientTimeZone(db, clientId)) ?? 'America/Los_Angeles';
+type Zones = Parameters<typeof resolveRecipientTimeZone>[0];
+/** The clock a client is read on; `own` when the client gave it, else it is only the best guess. */
+export interface Clock {
+  zone: string;
+  own: boolean;
 }
 
-/** The zones of many clients, ten at a time: read before a transaction, never one by one inside it. */
-export async function clientZones(
-  db: Parameters<typeof resolveRecipientTimeZone>[0],
+/** The zone a coach's own phone gave, then the coach's profile. */
+export const coachZone = (db: Zones, coachId: string) => resolveRecipientTimeZone(db, coachId);
+
+/**
+ * The client's own zone, then the coach's profile, then the coach's phone, then Los Angeles. A client who joins with
+ * a code or buys on the web has none yet at the purchase. A false one never stops a purchase.
+ */
+export async function clientClock(
+  db: Zones,
+  clientId: string,
+  coach: string | (() => Promise<string | null>),
+): Promise<Clock> {
+  const found = await resolveRecipientTimeZoneWithSource(db, clientId);
+  if (found) return { zone: found.timeZone, own: found.source !== 'assigned_coach' };
+  const guess = typeof coach === 'string' ? await coachZone(db, coach) : await coach();
+  return { zone: guess ?? 'America/Los_Angeles', own: false };
+}
+
+/** The clocks of many clients of one coach, ten at a time: read before a transaction, never one by one inside it. */
+export async function clientClocks(
+  db: Zones,
   clientIds: string[],
-): Promise<Map<string, string>> {
+  coachId: string,
+): Promise<Map<string, Clock>> {
   const ids = [...new Set(clientIds)];
-  const zones = new Map<string, string>();
+  const clocks = new Map<string, Clock>();
+  let coach: Promise<string | null> | undefined;
+  const once = () => (coach ??= coachZone(db, coachId));
   for (let i = 0; i < ids.length; i += 10) {
     const ten = ids.slice(i, i + 10);
-    const read = await Promise.all(ten.map((id) => clientZone(db, id)));
-    ten.forEach((id, n) => zones.set(id, read[n]));
+    const read = await Promise.all(ten.map((id) => clientClock(db, id, once)));
+    ten.forEach((id, n) => clocks.set(id, read[n]));
   }
-  return zones;
+  return clocks;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -191,6 +216,13 @@ export function plannedMoment(payload: unknown, zone: string): Date | null {
 
 const later = (a: Date, b: Date) => (a > b ? a : b);
 
+/** When a text is first looked at: its hour, or for a client whose own zone is not known that hour in New York too. */
+function firstLook(date: string, at: string, { zone, own }: Clock): Date {
+  const hour = moment(date, at, zone);
+  const east = moment(date, at, 'America/New_York');
+  return own || hour < east ? hour : east;
+}
+
 /**
  * When a piece goes out to a client who bought at `purchase`, and for a text on a day or a date its plan. Null: a
  * text whose date was over before the purchase, which is not planned at all. Nothing is earlier than the purchase.
@@ -200,10 +232,11 @@ export function planPiece(
   piece: Timed,
   purchase: Date,
   now: Date,
-  zone: string,
-  day1 = localDate(purchase, zone),
+  clock: Clock,
+  day1 = localDate(purchase, clock.zone),
 ): { fire_at: Date | null; plan?: DayPlan } | null {
   const { cadence_kind: kind, cadence_payload: payload } = piece;
+  const { zone, own } = clock;
   const text = isText(piece);
   if (kind !== 'relative_to_purchase' && !(text && kind === 'fixed_calendar'))
     return { fire_at: computeFireAt(kind, payload, purchase, now) };
@@ -214,27 +247,36 @@ export function planPiece(
   if (!text) return { fire_at: later(moment(on, '00:00', zone), purchase) };
   if (on < day1) return null;
   const at = fields(payload).at ?? FIRST_HOUR;
-  return { fire_at: later(moment(on, at, zone), purchase), plan: { day1, on } };
+  const plan: DayPlan = { day1, on, ...(!own && { early: true as const }) };
+  return { fire_at: later(firstLook(on, at, clock), purchase), plan };
 }
 
 /**
- * The same for a text whose day a person picked: that calendar day where the client is, at the piece's hour. "Right
- * away" picked for today goes out now, and the row carries the hour it is there, so that no gate holds it back.
+ * The same for a text whose day a person picked: that calendar day where the client is, at the piece's hour. The day is
+ * read on the clock of the coach who picked it (the phone names a day by its midnight there), or on the client's when
+ * the coach has none. "Right away" picked for today goes out now, and the row carries the date and the hour it is where
+ * the client is, so that no gate holds it back.
  */
 export function planByHand(
   piece: Timed,
   picked: Date,
   purchase: Date,
   now: Date,
-  zone: string,
+  clock: Clock,
+  pressed: string | null,
 ): { fire_at: Date; cadence_payload: object } {
-  const on = localDate(picked, zone);
-  const plan: DayPlan = { day1: localDate(purchase, zone), on, hand: true };
+  const { zone } = clock;
+  const day = localDate(picked, pressed ?? zone);
   const own = fields(piece.cadence_payload);
-  if (piece.cadence_kind === 'immediate' && on <= localDate(now, zone)) {
+  const plan = (on: string): DayPlan => ({
+    ...{ day1: localDate(purchase, zone), on, hand: true },
+    ...(!clock.own && { early: true }),
+  });
+  if (piece.cadence_kind === 'immediate' && day <= localDate(now, pressed ?? zone)) {
     const { hour, minute } = zonedParts(now, zone);
-    return { fire_at: now, cadence_payload: { ...own, at: `${pad(hour)}:${pad(minute)}`, plan } };
+    const at = `${pad(hour)}:${pad(minute)}`;
+    return { fire_at: now, cadence_payload: { ...own, at, plan: plan(localDate(now, zone)) } };
   }
-  const cadence_payload = { ...own, plan };
-  return { fire_at: later(moment(on, own.at ?? FIRST_HOUR, zone), now), cadence_payload };
+  const fire_at = later(firstLook(day, own.at ?? FIRST_HOUR, clock), now);
+  return { fire_at, cadence_payload: { ...own, plan: plan(day) } };
 }

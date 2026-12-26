@@ -5,7 +5,7 @@ import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-as
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { PrismaService } from '../prisma.service';
-import { clientCadencePayload, clientZone, hasDay, isText, planPiece } from './drip-fire-at';
+import { clientCadencePayload, clientClock, hasDay, isText, planPiece } from './drip-fire-at';
 import { SHIPPED_STATUSES } from './drop-status';
 import { isBlocked, leftToDispatcher } from './text-gate';
 import { attachPaidJoinTx } from '../invite-codes/join-package';
@@ -332,14 +332,14 @@ export class PurchaseFanoutService {
             })
           ).map((d) => d.content_id),
     );
-    const zone = contents.some((c) => hasDay(c.cadence_kind))
-      ? await clientZone(tx, purchaseRow.client_user_id)
-      : 'UTC';
+    const clock = contents.some((c) => hasDay(c.cadence_kind))
+      ? await clientClock(tx, purchaseRow.client_user_id, purchaseRow.coach_user_id)
+      : { zone: 'UTC', own: true };
     const seedRows = contents.flatMap((c) => {
       if (isText(c) && (fannedOutBefore || got.has(c.id))) return [];
       // The anchor is the BUYER'S purchase time, never `now`: that is a second reading of the clock and can
       // fall on the next day (see drip-fire-at.ts header LAW).
-      const planned = planPiece(c, purchaseTime, now, zone);
+      const planned = planPiece(c, purchaseTime, now, clock);
       if (!planned) return [];
       // PACKAGE-PIECES-KEPT-BE: what the piece waits for is written down now, in the client's row.
       const own = clientCadencePayload(c, contents) as Prisma.JsonObject;
