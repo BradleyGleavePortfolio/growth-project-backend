@@ -877,7 +877,11 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect([lean.length, await inForceToday(prisma, lean)]).toEqual([1, []]);
       // Asked for the day before the refund, nothing was closed: a workout begun then can be finished.
       const { closedPieces } = await import('../../src/checkout/dunning-v2/unpaid-plan-pieces');
+      const plansRead = jest.spyOn(prisma.clientPurchase, 'findMany');
       expect(await closedPieces(prisma, w.riley, on(-1))).toEqual({ ids: [], program_keys: [] });
+      const about = plansRead.mock.calls.map(([q]) => JSON.stringify(q?.where).includes(w.riley));
+      plansRead.mockRestore();
+      expect(about).toEqual(about.map(() => true));
       // A decline that wrote over the mark of the refund does not make it a missing payment.
       const [where, mark] = [{ purchase_id: w.plan }, 'charge_refunded'];
       const { last_failure_reason: was } = await prisma.dunningState.findFirstOrThrow({ where });
@@ -1177,7 +1181,7 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
     });
   });
 
-  it('my workouts asks two queries more for a client without a failed payment or a refund, on an index', async () => {
+  it('my workouts asks one query more for a client without a failed payment, on an index', async () => {
     const w = await world();
     const count = async () => {
       asked.length = 0;
@@ -1188,9 +1192,8 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
     process.stdout.write(
       `QUERIES of my workouts: before ${before.length}, after ${today.length}\n`,
     );
-    expect(today.length).toBe(before.length + 2);
-    const added = today.filter((q) => q.query.includes('DunningState'));
-    expect(added).toHaveLength(2);
+    expect(today.length).toBe(before.length + 1);
+    const [added] = today.filter((q) => q.query.includes('DunningState'));
     // Enough clients that the planner has a reason to use the index.
     const many = Array.from({ length: 4000 }, () => ({ id: randomUUID(), u: randomUUID() }));
     const { package_id } = await prisma.clientPurchase.findUniqueOrThrow({ where: { id: w.plan } });
@@ -1220,15 +1223,13 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       data: many.map(({ id }) => ({ purchase_id: id, status: 'active', entered_at: on(0) })),
     });
     await prisma.$executeRawUnsafe('ANALYZE "ClientPurchase", "DunningState"');
-    for (const { query, params } of added) {
-      const plan = await prisma.$queryRawUnsafe<Array<{ 'QUERY PLAN': string }>>(
-        `EXPLAIN ${query}`,
-        ...JSON.parse(params),
-      );
-      const lines = plan.map((l) => l['QUERY PLAN']).join('\n');
-      process.stdout.write(`${lines.replace(/^/gm, 'EXPLAIN ')}\n`);
-      expect(lines).toMatch(/Index Scan .*ClientPurchase|Bitmap Index Scan on "ClientPurchase/);
-      expect(lines).not.toMatch(/Seq Scan/);
-    }
+    const plan = await prisma.$queryRawUnsafe<Array<{ 'QUERY PLAN': string }>>(
+      `EXPLAIN ${added.query}`,
+      ...JSON.parse(added.params),
+    );
+    const lines = plan.map((l) => l['QUERY PLAN']).join('\n');
+    process.stdout.write(`${lines.replace(/^/gm, 'EXPLAIN ')}\n`);
+    expect(lines).toMatch(/Index Scan .*ClientPurchase|Bitmap Index Scan on "ClientPurchase/);
+    expect(lines).not.toMatch(/Seq Scan/);
   });
 });
