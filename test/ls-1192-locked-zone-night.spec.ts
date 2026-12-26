@@ -17,7 +17,9 @@ function rig(locked: boolean, priorZone: string) {
   const world = pushOutboxWorld({
     now: () => clock.at,
     tokens: { [CLIENT]: 'review-device' },
-    prefs: { [CLIENT]: { timezone: priorZone, timezone_updated_at: new Date('2026-10-01T12:00:00Z') } },
+    prefs: {
+      [CLIENT]: { timezone: priorZone, timezone_updated_at: new Date('2026-10-01T12:00:00Z') },
+    },
   });
   const db = {
     ...world.db,
@@ -28,16 +30,26 @@ function rig(locked: boolean, priorZone: string) {
         return world.prefs[CLIENT];
       }),
     },
-    dunningState: { findFirst: jest.fn(async () => locked ? { id: 'review-cycle', purchase_id: 'review-plan' } : null) },
+    dunningState: {
+      findFirst: jest.fn(async () =>
+        locked ? { id: 'review-cycle', purchase_id: 'review-plan' } : null,
+      ),
+    },
     clientPurchase: { findMany: jest.fn(async () => []) },
     userBlock: { findFirst: jest.fn(async () => null) },
   };
-  const guard = new DunningLockoutGuard(stub<ConstructorParameters<typeof DunningLockoutGuard>[0]>(db));
+  const guard = new DunningLockoutGuard(
+    stub<ConstructorParameters<typeof DunningLockoutGuard>[0]>(db),
+  );
   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
   const direct = jest.spyOn(Expo.prototype, 'sendPushNotificationsAsync').mockResolvedValue([]);
-  const send = jest.fn(async (messages: unknown[]) => messages.map(() => ({ status: 'ok', id: 'review-ticket' })));
+  const send = jest.fn(async (messages: unknown[]) =>
+    messages.map(() => ({ status: 'ok', id: 'review-ticket' })),
+  );
   class Clocked extends PushDeliveryService {
-    protected now(): Date { return clock.at; }
+    protected now(): Date {
+      return clock.at;
+    }
   }
   const delivery = new Clocked(
     stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
@@ -45,14 +57,19 @@ function rig(locked: boolean, priorZone: string) {
   );
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
-    stub<ConstructorParameters<typeof NotificationsService>[0]>(db), undefined, undefined, delivery,
+    stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
+    undefined,
+    undefined,
+    delivery,
   );
   jest.spyOn(notifications, 'createNotification').mockResolvedValue(null);
   const emitter = new MessageReceivedEmitter(notifications);
   const context = stub<Parameters<DunningLockoutGuard['canActivate']>[0]>({
     switchToHttp: () => ({
       getRequest: () => ({
-        method: 'PUT', path: '/api/v1/notifications/timezone', user: { id: CLIENT },
+        method: 'PUT',
+        path: '/api/v1/notifications/timezone',
+        user: { id: CLIENT },
         body: { timezone: 'America/Los_Angeles', source: 'device' },
       }),
     }),
@@ -76,7 +93,9 @@ describe('LS-1192 B2: a locked traveller receives pushes in the device zone, not
   const oldFlag = process.env.FEATURE_DUNNING_V2;
   beforeEach(() => {
     process.env.FEATURE_DUNNING_V2 = 'true';
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'] });
+    jest.useFakeTimers({
+      doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'],
+    });
     jest.setSystemTime(NIGHT);
   });
   afterEach(() => {
@@ -105,17 +124,24 @@ describe('LS-1192 B2: a locked traveller receives pushes in the device zone, not
   it.each([
     ['America/New_York', '2026-10-07T12:00:00Z'], // 08:00 old zone is 05:00 on device
     ['Europe/London', '2026-10-07T07:00:00Z'], // 08:00 old zone is midnight on device
-  ])('B2: a locked client returning from %s is not woken before the device reaches 08:00', async (priorZone, oldRelease) => {
-    const r = rig(true, priorZone);
-    const syncFailure = await r.phoneForegroundSync();
-    await r.emitter.emit(CLIENT, { senderName: 'Review coach', threadId: CLIENT, senderId: COACH });
-    expect(r.direct).not.toHaveBeenCalled();
-    r.clock.at = new Date(oldRelease);
-    jest.setSystemTime(r.clock.at);
-    await r.delivery.drain();
-    expect(r.send).not.toHaveBeenCalled();
-    expect(r.world.rows[0]).toMatchObject({ status: 'pending', not_before: MORNING });
-    expect(syncFailure).toBeNull();
-    expect(r.world.prefs[CLIENT].timezone).toBe('America/Los_Angeles');
-  });
+  ])(
+    'B2: a locked client returning from %s is not woken before the device reaches 08:00',
+    async (priorZone, oldRelease) => {
+      const r = rig(true, priorZone);
+      const syncFailure = await r.phoneForegroundSync();
+      await r.emitter.emit(CLIENT, {
+        senderName: 'Review coach',
+        threadId: CLIENT,
+        senderId: COACH,
+      });
+      expect(r.direct).not.toHaveBeenCalled();
+      r.clock.at = new Date(oldRelease);
+      jest.setSystemTime(r.clock.at);
+      await r.delivery.drain();
+      expect(r.send).not.toHaveBeenCalled();
+      expect(r.world.rows[0]).toMatchObject({ status: 'pending', not_before: MORNING });
+      expect(syncFailure).toBeNull();
+      expect(r.world.prefs[CLIENT].timezone).toBe('America/Los_Angeles');
+    },
+  );
 });

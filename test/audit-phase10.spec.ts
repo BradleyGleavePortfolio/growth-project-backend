@@ -177,9 +177,7 @@ describe('AuditService append-only contract', () => {
 describe('AuditController', () => {
   it('has RolesGuard applied at class level', () => {
     const guards = Reflect.getMetadata('__guards__', AuditController);
-    const hasRolesGuard = guards?.some(
-      (g: any) => g === RolesGuard || g?.name === 'RolesGuard',
-    );
+    const hasRolesGuard = guards?.some((g: any) => g === RolesGuard || g?.name === 'RolesGuard');
     expect(hasRolesGuard).toBe(true);
   });
 
@@ -191,13 +189,7 @@ describe('AuditController', () => {
   it('calls audit.list with parsed params', async () => {
     const auditSvc = { list: jest.fn(async () => []) } as any;
     const ctrl = new AuditController(auditSvc);
-    await ctrl.listAuditLog(
-      'auth.login',
-      'user-1',
-      'coach-1',
-      '2026-01-01T00:00:00.000Z',
-      '25',
-    );
+    await ctrl.listAuditLog('auth.login', 'user-1', 'coach-1', '2026-01-01T00:00:00.000Z', '25');
     expect(auditSvc.list).toHaveBeenCalledWith({
       action: 'auth.login',
       targetUserId: 'user-1',
@@ -225,8 +217,6 @@ describe('AuditController', () => {
 // We test the audit call via a mock on audit.write. The service is constructed
 // with minimal prisma + audit mocks to avoid real Supabase calls.
 
-import { AuthService } from '../src/auth/auth.service';
-
 describe('AuthService audit hooks', () => {
   function buildMinimalPrisma(userRow: any = null) {
     return {
@@ -241,7 +231,7 @@ describe('AuthService audit hooks', () => {
 
   it('writes auth.login on successful login', async () => {
     const audit = buildAuditMock();
-    const prisma = buildMinimalPrisma({
+    buildMinimalPrisma({
       id: 'u-1',
       email: 'a@test.com',
       name: 'A',
@@ -352,10 +342,17 @@ describe('CoachService audit hooks', () => {
       habitsProgress: true,
     }));
 
-    await svc.getClientTimeline('coach-1', 'client-1', 90, 'coach', {}, {
-      ip: '10.0.0.1',
-      userAgent: 'jest',
-    });
+    await svc.getClientTimeline(
+      'coach-1',
+      'client-1',
+      90,
+      'coach',
+      {},
+      {
+        ip: '10.0.0.1',
+        userAgent: 'jest',
+      },
+    );
 
     expect(audit.write).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -464,11 +461,11 @@ describe('NotificationsService audit hooks', () => {
     const prisma = buildPrisma();
     const svc = new NotificationsService(prisma, audit);
 
-    await svc.updatePreferences(
-      'user-1',
-      { water_enabled: false } as any,
-      { ip: '10.0.0.1', userAgent: 'jest', actorRole: 'student' },
-    );
+    await svc.updatePreferences('user-1', { water_enabled: false } as any, {
+      ip: '10.0.0.1',
+      userAgent: 'jest',
+      actorRole: 'student',
+    });
 
     expect(audit.write).toHaveBeenCalledWith(
       expect.objectContaining({
