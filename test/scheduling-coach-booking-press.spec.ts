@@ -277,13 +277,15 @@ describe('8. all or nothing', () => {
     expect(world.db.sessions[1].approved_at).toEqual(plus(NOW, 2));
   });
 
-  it('7. after the wait: a welcome call that is over is not ahead, and a start can be too near', async () => {
+  it('7. after the wait: a welcome call that is over is not ahead, and the first and last start count from now', async () => {
     const welcome = { session_type_id: 'welcome' };
     world.add('over', plus(NOW, -59), { ...welcome, client_id: 'jordan' });
     expect((await waits(welcome)).status).toBe(201);
-    expect((await waits({ id: OTHER, starts: [iso(plus(NOW, 8))] })).body.code).toBe(
-      'SESSION_IN_PAST',
-    );
+    const row = async (first: Date) =>
+      (await waits({ id: OTHER, starts: [first, plus(first, 7 * 24 * 60)].map(iso) })).body;
+    expect((await row(plus(NOW, 8))).code).toBe('SESSION_IN_PAST');
+    // The last one is 365 days and a minute ahead at the press, and less when the calendar is free.
+    expect((await row(plus(NOW, YEAR + 5 - 7 * 24 * 60))).count).toBe(2);
   });
 
   it('7. a request that lapses after the look at requests still holds its time, and is named', async () => {
