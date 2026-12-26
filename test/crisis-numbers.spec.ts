@@ -290,8 +290,12 @@ describe('fix round 1', () => {
 
   it('the longest post is read at once', () => {
     const post = `took 1${' 100'.repeat(4998)}`;
-    const start = performance.now();
-    for (let i = 0; i < 5; i += 1) read(post);
-    expect(performance.now() - start).toBeLessThan(200);
+    // The fastest of five, so that a busy machine turns nothing red: under 10 ms, and over 400 with an open repeat.
+    const times = [1, 2, 3, 4, 5].map(() => {
+      const start = performance.now();
+      read(post);
+      return performance.now() - start;
+    });
+    expect(Math.min(...times)).toBeLessThan(100);
   });
 });

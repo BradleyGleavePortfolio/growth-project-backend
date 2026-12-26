@@ -1,0 +1,3 @@
+test/crisis-numbers.spec.ts
+test/crisis-k05.spec.ts
+test/crisis-k90.spec.ts
