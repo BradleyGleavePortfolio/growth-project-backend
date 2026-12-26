@@ -46,6 +46,7 @@ import { parseCheckoutTerms, termsStillOffered } from './subscription-terms';
 import { inProgress, keyOtherPlan } from './subscription-errors';
 import { errorLabel } from './error-label';
 import { dunningGraceWhere, NOT_DUNNING_LOCKED } from './dunning-v2/dunning-grace';
+import { closedUnpaidPlans } from './dunning-v2/unpaid-plan-pieces';
 import { type AttemptReads, refuseWhileAttemptUnclear } from './unclear-attempt-guard';
 import { paidWithinTheHour, webPaymentWaiting } from './just-paid-guard';
 
@@ -1252,10 +1253,13 @@ export class CheckoutService {
   // (DROP_LIST_HARD_CAP) is defensive — a single purchase's drop count is
   // bounded by package_contents and we expect <50 in practice; the cap
   // exists so a runaway content table cannot OOM this endpoint.
+  //
+  // UNPAID-PLAN-CLOSES-BE: a plan closed for want of payment answers an empty
+  // list with `closed_unpaid: true`; no other answer has the field.
   async listDropsForBuyer(
     buyerUserId: string,
     purchaseId: string,
-  ): Promise<{ drops: BuyerDropView[] }> {
+  ): Promise<{ drops: BuyerDropView[]; closed_unpaid?: true }> {
     // requireOwned pattern — cross-user purchase or non-existent purchase
     // both return 404. We never leak which case it is.
     const purchase = await this.prisma.clientPurchase.findFirst({
@@ -1267,6 +1271,10 @@ export class CheckoutService {
         error: 'PURCHASE_NOT_FOUND',
         message: 'No purchase with that id for this account.',
       });
+    }
+    const closed = await closedUnpaidPlans(this.prisma, buyerUserId);
+    if (closed.some((plan) => plan.purchase_id === purchaseId)) {
+      return { drops: [], closed_unpaid: true };
     }
 
     // SQL WHERE filter — failed/canceled/skipped never leave the DB.
