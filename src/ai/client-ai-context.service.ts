@@ -22,6 +22,7 @@ import {
 import { everyoneInBlockWith, notInBlockWith } from '../messaging/block-pair';
 import { authorReadableBy } from '../common/count-rule';
 import { askedSoreness } from '../check-ins/soreness';
+import { WEIGH_INS_OLDEST_FIRST } from '../weight/weight-order';
 
 // Token-budget knobs. Picked so the assembled context stays well under
 // ~3KB of JSON in the typical case (a 7-day, 5-workout user). Exported
@@ -174,7 +175,7 @@ export class ClientAIContextService {
       }),
       this.prisma.weightLog.findMany({
         where: { user_id: userId, date: { gte: fourteenDaysAgo } },
-        orderBy: { date: 'asc' },
+        orderBy: WEIGH_INS_OLDEST_FIRST,
       }),
       this.prisma.habit.findMany({
         where: { user_id: userId, archived_at: null },
