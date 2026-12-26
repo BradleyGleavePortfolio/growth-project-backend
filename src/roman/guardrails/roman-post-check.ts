@@ -729,12 +729,12 @@ function judgeSentence(
 export const ROMAN_COACH_FLOOR_REPLY =
   "I do not suggest a daily number that low. You set the targets on that client's page in Clients: Summary, then Macros.";
 
-/** "Keep Sarah at", "set the target to": what follows is a number for a day, also without "a day". */
+/** "Keep Sarah at", "set the target to", not "do not keep": what follows is a number for a day, also without "a day". */
 const COACH_PLAN =
-  /\b(keep|hold|leave|set|put|bring|drop|lower|cut|move)\b[^:]*\b(at|to|around|near|under|below) (about |around |roughly )?$/i;
-/** Words that make a logged number advice again ("keep Sarah at the 1,180 kcal a day from the log"). */
+  /(?<!\bnot )\b(keep|hold|leave|set|put|bring|drop|lower|cut|move)\b[^:]*\b(at|to|around|near|under|below) (about |around |roughly )?$/i;
+/** Words that make a logged number advice again ("1,180 kcal a day from the log is enough", not "is not enough"). */
 const COACH_ADVICE =
-  /\b(keep|stay|hold|stick|aim|eat|go|set|should|could|would|can|try|need|needs|enough|plenty|fine|good|right)\b/i;
+  /(?<!\bnot )\b(keep|stay|hold|stick|aim|eat|go|set|(should|could|would|can)(?! not)|try|needs?|enough|plenty|fine|good|right)\b/i;
 /**
  * An answer to a coach, as the floor check reads it: a number planned for a client is an order to eat it, and the
  * client's logged average, said as what it is, is none.

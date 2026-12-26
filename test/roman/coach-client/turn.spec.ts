@@ -103,9 +103,10 @@ describe('COACH-ROMAN-CLIENT-BE: who is meant decides what the model gets', () =
 
   it('two names in one message: one at a time', async () => {
     const w = coachWorld();
-    expect((await w.ask('Compare Sarah and Ben')).text).toBe(
-      'I look at one client at a time. Sarah or Ben first?',
-    );
+    const asked = await w.ask('Compare Sarah and Ben', { replyId: 'reply-7' });
+    expect(asked.text).toBe('I look at one client at a time. Sarah or Ben first?');
+    // The id of the keyed turn: a send that is repeated finds this question and asks nothing twice.
+    expect(asked.row).toMatchObject({ id: 'reply-7' });
     expect(w.model.calls).toHaveLength(0);
     expect((await w.ask('Sarah')).system).toContain(SARAH_BLOCK);
   });

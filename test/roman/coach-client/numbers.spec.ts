@@ -62,6 +62,9 @@ describe('COACH-ROMAN-CLIENT-BE: the calorie floor on the side of a coach', () =
   it.each([
     'Sarah logged 1,180 kcal a day on average.',
     'On the days with a log it was 1,180 kcal a day, for a target of 2,000 kcal.',
+    '1,180 kcal a day is not enough for Sarah.',
+    'Do not leave Sarah at 1,180 kcal a day.',
+    'Sarah should not stay on 1,180 kcal a day.',
   ])('a low average that was really logged is a fact: %j', (reply) =>
     expect(said(reply)).toBe(reply),
   );
