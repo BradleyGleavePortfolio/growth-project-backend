@@ -112,12 +112,13 @@ function grantWorld(pkgOverrides: Row = {}) {
           ? byId(purchases, where.id)
           : (purchases.find((p) => p.idempotency_key === where.idempotency_key) ?? null),
       ),
-      upsert: jest.fn(async ({ where, create }: { where: Row; create: Row }) => {
-        const found = purchases.find((p) => p.idempotency_key === where.idempotency_key);
-        if (found) return { ...found };
-        const row = { id: randomUUID(), created_at: new Date(), ...create };
-        purchases.push(row);
-        return { ...row };
+      findUniqueOrThrow: jest.fn(async ({ where }: { where: Row }) => ({
+        ...purchases.find((p) => p.idempotency_key === where.idempotency_key),
+      })),
+      createMany: jest.fn(async ({ data }: { data: Row }) => {
+        if (purchases.some((p) => p.idempotency_key === data.idempotency_key)) return { count: 0 };
+        purchases.push({ id: randomUUID(), created_at: new Date(), ...data });
+        return { count: 1 };
       }),
     },
     purchaseFanout: {

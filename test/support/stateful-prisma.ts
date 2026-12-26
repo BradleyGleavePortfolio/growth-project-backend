@@ -287,6 +287,19 @@ export class Model {
     this.rows.push(row);
     return pick(row, select);
   };
+  /** INSERT ... ON CONFLICT DO NOTHING with `skipDuplicates`, else the first taken key throws. */
+  createMany = async ({ data, skipDuplicates }: any) => {
+    let count = 0;
+    for (const row of [data].flat()) {
+      try {
+        await this.create({ data: row });
+        count++;
+      } catch (e: any) {
+        if (!skipDuplicates || e.code !== 'P2002') throw e;
+      }
+    }
+    return { count };
+  };
   update = async ({ where, data, select }: any) => {
     const idx = this.rows.findIndex((r) => matchWhere(r, where));
     if (idx < 0) {

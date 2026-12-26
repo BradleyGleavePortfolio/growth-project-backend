@@ -516,49 +516,65 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
     });
   });
 
-  it('pin: a plan opened twice and paid on the older page: given once, and every event is taken', async () => {
-    const id = await person(KIM);
-    const [older, newer] = [`cs_${randomUUID()}`, `cs_${randomUUID()}`];
-    const customer = `cus_${id}`;
-    for (const [stripe_checkout_session_id, day] of [
-      [older, 2],
-      [newer, 1],
-    ] as const) {
+  describe('a plan paid on the hosted page', () => {
+    /** An open checkout of the plan, so many hours old. */
+    const opens = async (client: string, hours: number) => {
+      const cs = `cs_${randomUUID()}`;
       await plain.clientPurchase.create({
         data: {
-          ...{
-            client_user_id: id,
-            coach_user_id: KIM,
-            package_id: PLAN,
-            stripe_customer_id: customer,
-          },
-          ...{ amount_cents: 2900, status: 'pending', billing_type: 'recurring' },
-          ...{ stripe_checkout_session_id, idempotency_key: stripe_checkout_session_id },
-          created_at: new Date(Date.now() - day * 3_600_000),
+          ...{ client_user_id: client, coach_user_id: KIM, package_id: PLAN, amount_cents: 2900 },
+          ...{ status: 'pending', billing_type: 'recurring', stripe_customer_id: `cus_${client}` },
+          ...{ stripe_checkout_session_id: cs, idempotency_key: cs },
+          created_at: new Date(Date.now() - hours * 3_600_000),
         },
       });
-    }
-    plan = {
-      ...{ id: `sub_${id}`, status: 'active', customer },
-      current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400,
-      metadata: { tgp_client_user_id: id, tgp_coach_user_id: KIM, tgp_package_id: PLAN },
+      return cs;
     };
-    expect(await sent(stripeSays('customer.subscription.created', `a${id}`, plan))).toBe('taken');
-    const session = {
-      ...{ id: older, mode: 'subscription', subscription: plan.id, customer },
-      ...{ payment_status: 'paid', payment_intent: null },
+    /** Stripe starts the plan of this client. */
+    const starts = (client: string) => {
+      plan = {
+        ...{ id: `sub_${client}`, status: 'active', customer: `cus_${client}` },
+        current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400,
+        metadata: { tgp_client_user_id: client, tgp_coach_user_id: KIM, tgp_package_id: PLAN },
+      };
+      return stripeSays('customer.subscription.created', `starts_${client}`, plan);
     };
-    expect(await sent(stripeSays('checkout.session.completed', `b${id}`, session))).toBe('taken');
-    expect(await saved()).toBe(WHOLE);
-    expect(told).toEqual(once('Ana Ruiz just bought Every month ($29.00)'));
-    const rows = await plain.clientPurchase.findMany({
-      where: { client_user_id: id },
-      select: { stripe_checkout_session_id: true, status: true, stripe_subscription_id: true },
-      orderBy: { created_at: 'asc' },
+    const completes = (cs: string, client: string) =>
+      stripeSays('checkout.session.completed', cs, {
+        ...{ id: cs, mode: 'subscription', subscription: plan.id, customer: `cus_${client}` },
+        ...{ payment_status: 'paid', payment_intent: null },
+      });
+    const rowsOf = async (client: string) => {
+      const rows = await plain.clientPurchase.findMany({
+        where: { client_user_id: client },
+        select: { stripe_checkout_session_id: true, status: true, stripe_subscription_id: true },
+        orderBy: { created_at: 'asc' },
+      });
+      return rows.map((row) => Object.values(row).join(' '));
+    };
+
+    it('pin: opened twice and paid on the older page: given once, and every event is taken', async () => {
+      const ana = await person(KIM);
+      const [older, newer] = [await opens(ana, 2), await opens(ana, 1)];
+      expect(await sent(starts(ana))).toBe('taken');
+      expect(await sent(completes(older, ana))).toBe('taken');
+      expect(await saved()).toBe(WHOLE);
+      expect(told).toEqual(once('Ana Ruiz just bought Every month ($29.00)'));
+      expect(await rowsOf(ana)).toEqual([
+        ...[`${older} pending `, `${newer} active ${plan.id as string}`],
+      ]);
     });
-    expect(rows.map((row) => Object.values(row).join(' '))).toEqual([
-      ...[`${older} pending `, `${newer} active ${plan.id as string}`],
-    ]);
+
+    it('it stands on the purchase of another client: refused, never answered as done', async () => {
+      const ben = await person(KIM);
+      await opens(ben, 1);
+      expect(await sent(starts(ben))).toBe('taken');
+      [told, email] = [[], `ana-${randomUUID()}\u0040example.test`];
+      const ana = await person(KIM);
+      const page = await opens(ana, 1);
+      expect(await sent(completes(page, ana))).toBe('refused');
+      expect([await rowsOf(ana), told]).toEqual([[`${page} pending `], []]);
+    });
   });
 
   it('two first claims of a free package at once, eight times: both hear that it is theirs', async () => {

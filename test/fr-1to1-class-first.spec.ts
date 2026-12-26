@@ -78,8 +78,10 @@ describe('FR-1TO1 class A: every package read that sells or grants uses the one 
 describe('FR-1TO1 class B: the one entitlement writer refuses a coach who cannot coach the buyer', () => {
   it('is the only place this service writes an entitlement row', () => {
     expect(
-      src('invite-grant/invite-grant.service.ts').match(/clientPurchase\.upsert\(/g),
-    ).toHaveLength(1);
+      src('invite-grant/invite-grant.service.ts').match(
+        /clientPurchase\.(create|createMany|upsert)\(/g,
+      ),
+    ).toEqual(['clientPurchase.createMany(']);
   });
 
   const pkg = {
@@ -92,17 +94,18 @@ describe('FR-1TO1 class B: the one entitlement writer refuses a coach who cannot
     archived_at: null,
   };
   function fixture(blocked: boolean) {
-    const upsert = jest.fn(async ({ create }: { create: Record<string, unknown> }) => ({
-      id: 'purchase',
-      status: create.status,
-      entitlement_active: create.entitlement_active,
-      stripe_checkout_session_id: create.stripe_checkout_session_id,
-      grant_metadata: {},
-    }));
+    let row: Record<string, unknown> = {};
+    const createMany = jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      row = { ...data, id: 'purchase' };
+      return { count: 1 };
+    });
     const findUnique = jest.fn(async ({ where }: { where: { coach?: unknown } }) =>
       blocked && where.coach ? null : pkg,
     );
-    const db = { coachPackage: { findUnique }, clientPurchase: { upsert } };
+    const db = {
+      coachPackage: { findUnique },
+      clientPurchase: { createMany, findUniqueOrThrow: async () => row },
+    };
     const grants = new InviteGrantService(
       stub<PrismaService>(db),
       stub<never>({ write: jest.fn(async () => undefined) }),
@@ -110,7 +113,7 @@ describe('FR-1TO1 class B: the one entitlement writer refuses a coach who cannot
       undefined,
       stub<never>({ isGranted: jest.fn(async () => true) }),
     );
-    return { grants, upsert, findUnique };
+    return { grants, createMany, findUnique };
   }
   const rows = [
     ['invite free', GRANT_SOURCE.INVITE_FREE, true],
@@ -134,7 +137,7 @@ describe('FR-1TO1 class B: the one entitlement writer refuses a coach who cannot
       expect(f.findUnique).toHaveBeenCalledWith({
         where: { id: pkg.id, coach: coachingCoachFor('buyer') },
       });
-      expect(f.upsert).toHaveBeenCalledTimes(1);
+      expect(f.createMany).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -152,7 +155,7 @@ describe('FR-1TO1 class B: the one entitlement writer refuses a coach who cannot
       });
       await expect(out).rejects.toBeInstanceOf(NotFoundException);
       await expect(out).rejects.toMatchObject({ response: { error: 'PACKAGE_NOT_FOUND' } });
-      expect(f.upsert).not.toHaveBeenCalled();
+      expect(f.createMany).not.toHaveBeenCalled();
     },
   );
 });

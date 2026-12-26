@@ -289,7 +289,7 @@ export class BillingService {
         // delivery that started before this transaction commits will
         // either (a) see the row in its own findUnique fast-path above
         // and short-circuit, or (b) lose the unique-constraint race
-        // here and we translate that to an alreadyProcessed return.
+        // here and, once the winner's row is seen, answer alreadyProcessed.
         await tx.stripeProcessedEvent.create({
           data: { stripe_event_id: event.id, type: event.type },
         });
@@ -620,9 +620,11 @@ export class BillingService {
         });
       });
     } catch (err) {
-      // If the failure is a unique-constraint violation, a concurrent
-      // delivery beat us to the insert; treat as duplicate.
-      if (this.isUniqueViolation(err)) {
+      // A unique-constraint violation is a duplicate only when the event is
+      // on record: a concurrent delivery beat us to the insert. Without that
+      // row another key inside the transaction was taken, nothing of this
+      // event was kept, and it goes out as an error like any other.
+      if (this.isUniqueViolation(err) && (await this.isOnRecord(event.id))) {
         return { processed: false, alreadyProcessed: true };
       }
       // Any other error: roll back (already done by Prisma) and re-throw
@@ -889,6 +891,20 @@ export class BillingService {
         `maybeResolveGuestBySubscriptionEvent lookup failed sub=${subId}: ${(err as Error).message}`,
       );
       return null;
+    }
+  }
+
+  // SALE-ALERT-2-BE: true when the event's own row stands. A failed read is
+  // no proof, so Stripe sends the event again.
+  private async isOnRecord(stripeEventId: string): Promise<boolean> {
+    try {
+      const row = await this.prisma.stripeProcessedEvent.findUnique({
+        where: { stripe_event_id: stripeEventId },
+        select: { stripe_event_id: true },
+      });
+      return row !== null;
+    } catch {
+      return false;
     }
   }
 
