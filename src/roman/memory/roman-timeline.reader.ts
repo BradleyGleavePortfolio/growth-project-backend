@@ -45,6 +45,7 @@
  */
 
 import { Injectable } from '@nestjs/common';
+import { closedPieces, openWorkoutsWhere } from '../../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../../prisma.service';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
@@ -413,6 +414,8 @@ export class RomanTimelineReader {
       where: {
         client_id: p.clientId,
         OR: [{ scheduled_for: dayMore(gte, lt) }, { completed_at: p.instants }],
+        // UNPAID-PLAN-CLOSES-BE: a day of a plan closed for want of payment is not one the client missed.
+        ...openWorkoutsWhere(await closedPieces(this.prisma, p.clientId, p.now)),
       },
       orderBy: { scheduled_for: 'asc' },
       take: CAP + 1,
