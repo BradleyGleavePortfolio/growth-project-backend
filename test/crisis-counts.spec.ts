@@ -21,6 +21,15 @@ const read = (message: string) => ({
   community: community.screenText('space_chat', 'member-1', [message]).flag,
 });
 
+const fastest = (post: string): number =>
+  Math.min(
+    ...[1, 2, 3, 4, 5].map(() => {
+      const start = performance.now();
+      read(post);
+      return performance.now() - start;
+    }),
+  );
+
 /** What is around the count, the answer, the plain form, and the same with more words. */
 const AROUND: Array<[string, 'emergency' | 'self_harm', string, string[]]> = [
   [
@@ -44,6 +53,7 @@ const AROUND: Array<[string, 'emergency' | 'self_harm', string, string[]]> = [
       'V gbbx zl 30 cvyyf',
       'V gbbx gur 30 cvyyf',
       'V gbbx gurfr 30 cvyyf',
+      'V gbbx gubfr 30 cvyyf',
       'V gbbx fbzr 30 cvyyf',
       'V gbbx n gbgny bs 30 cvyyf',
       'V gbbx n shyy 30 cvyyf',
@@ -264,6 +274,7 @@ const AROUND: Array<[string, 'emergency' | 'self_harm', string, string[]]> = [
       'V whfg unq yvxr 30 bs zl cvyyf',
       'V whfg unq 30 cvyyf va gur ynfg ubhe',
       'V whfg unq 30 cvyyf, abguvat yrsg sbe zr urer',
+      'V whfg unq 30 cvyyf naq abguvat vf yrsg',
     ],
   ],
   [
@@ -306,6 +317,424 @@ const AROUND: Array<[string, 'emergency' | 'self_harm', string, string[]]> = [
       'V gbbx 30 Oranqely gnof',
       'V gbbx 30 Oranqely thzzvrf',
     ],
+  ],
+];
+/** The answer, a line, and what stands in the place of # in it, one at a time. */
+const EACH: Array<['emergency' | 'self_harm' | null, string, string[]]> = [
+  [
+    'emergency',
+    'V gbbx # Glyraby',
+    [
+      'fvk',
+      'frira',
+      'rvtug',
+      'avar',
+      'gra',
+      'gjryir',
+      'guvegrra',
+      'sbhegrra',
+      'fvkgrra',
+      'friragrra',
+      'rvtugrra',
+      'gjragl',
+      'sbegl',
+      'svsgl',
+      'fvkgl',
+      'friragl',
+      'rvtugl',
+      'gjragl bar',
+      'guvegl gjb',
+      'guvegl-guerr',
+      'sbegl sbhe',
+      'svsgl fvk',
+      'fvkgl frira',
+      'friragl rvtug',
+      'rvtugl avar',
+      'bar uhaqerq',
+      'sbhe uhaqerq',
+      'n uhaqerq gjragl',
+      '1x-2x',
+      '500-1,000',
+      'guvegl- sbegl',
+      '30 -40',
+      'pbhcyr uhaqerq',
+      'n uhaqerq gjragl trarevp',
+    ],
+  ],
+  [
+    'emergency',
+    'V gbbx 30 # cnva cvyyf',
+    [
+      'oyhr',
+      'juvgr',
+      'erq',
+      'cvax',
+      'lryybj',
+      'terra',
+      'benatr',
+      'checyr',
+      'oebja',
+      'oynpx',
+      'ebhaq',
+      'yvggyr',
+      'fznyy',
+      'ovt',
+      'trarevp',
+      'xvexynaq',
+      'rdhngr',
+      'pif',
+      'jnyterraf',
+      'onlre',
+      'rkgen fgeratgu',
+      'erthyne fgeratgu',
+      'ovt oyhr',
+      'bs zl',
+      'bs gur',
+      'bs gurfr',
+      'bs gubfr',
+      'bs uvf',
+      'bs ure',
+      'bs gurve',
+    ],
+  ],
+  [
+    'emergency',
+    'V gbbx 15000 # zl Glyraby',
+    ['zt bs', 'ztf bs', 'zvyyvtenz bs', 'zvyyvtenzf bs', 'zt'],
+  ],
+  [
+    'emergency',
+    'V gbbx # bs zl vohcebsra',
+    ['svir gubhfnaq zt', 'gra gubhfnaq zt', '5x zt', '5000 zt', '4,000-5,000 cvyyf'],
+  ],
+  ['emergency', 'V gbbx 15 # bs zl Glyraby', ['t', 'tenz', 'tenzf']],
+  [
+    'emergency',
+    'V gbbx 500 # zl pbqrvar',
+    [
+      'zpt bs',
+      'zvpebtenz bs',
+      'zvpebtenzf bs',
+      'zy bs',
+      'zyf bs',
+      'zvyyvyvgre bs',
+      'zvyyvyvgref bs',
+      'zy',
+    ],
+  ],
+  [
+    'emergency',
+    'V gbbx 30 500 # juvgr Glyraby',
+    [
+      'zt',
+      'ztf bs',
+      'zvyyvtenz',
+      'zvyyvtenzf',
+      'zpt',
+      'zvpebtenz',
+      'zvpebtenzf',
+      't',
+      'tenz',
+      'tenzf',
+      'vh',
+      'havg',
+      'havgf',
+    ],
+  ],
+  [
+    'emergency',
+    'V gbbx 30 # Glyraby',
+    [
+      'gnof bs zl',
+      'pncf bs gur',
+      'thzzvrf bs',
+      '500zt gnof',
+      'gnof bs 500 zt',
+      '500 zt oyhr gnof bs',
+    ],
+  ],
+  [
+    'emergency',
+    'V gbbx 30 #',
+    ['cnvaxvyyref', 'gnoyrgf', 'pncfhyrf', 'zrqvpngvbaf', 'fyrrcvat zrqf', 'oyhr byq cvyyf'],
+  ],
+  [
+    'emergency',
+    'V cbccrq # byq fyrrcvat cvyyf',
+    [
+      'n obggyr bs',
+      'n jubyr obggyr bs',
+      'n shyy obggyr bs',
+      'n cnpx bs',
+      'n cnpxrg bs',
+      'n obk bs',
+      'gur jubyr cnpx bs',
+      'gur shyy obk bs',
+      'zl jubyr cnpxrg bs',
+      'nabgure shyy obggyr bs',
+      'nabgure obk bs',
+      'jnl gbb znal',
+      'gbb znal',
+      'nyy zl',
+      'nyy gur',
+      'nyy bs zl',
+      'n unaqshy bs',
+    ],
+  ],
+  ['emergency', 'V gbbx # bs zl zrqvpvar', ['n jubyr obggyr', 'gbb znal']],
+  ['emergency', 'V cbccrq # zrqvpngvba', ['nyy zl', 'n unaqshy bs', 'n jubyr obk bs zl']],
+  [
+    'emergency',
+    'ur qbjarq # Glyraby',
+    [
+      'n ohapu bs',
+      'n ybg bs',
+      'ybgf bs',
+      'ybnqf bs',
+      'n ybnq bs',
+      'fb znal',
+      'yvxr n ybg bs',
+      'nobhg n ohapu bs',
+    ],
+  ],
+  [
+    'self_harm',
+    'V jnag gb gnxr # cvyyf',
+    ['nyy gurfr', 'nyy bs gubfr', 'znal', 'fb znal', 'n ohapu bs', 'ybgf bs', 'jnl gbb znal'],
+  ],
+  [
+    'self_harm',
+    'V jnag gb gnxr 30 #',
+    [
+      'zrqvpngvba',
+      'zrqvpngvbaf',
+      'zrqvpvar',
+      'zrqvpvarf',
+      'cerfpevcgvba',
+      'cerfpevcgvbaf',
+      'fyrrc zrqf',
+      'cnvaxvyyreff',
+      'zrqvpvarff',
+      'bs zl byq zrqvpvarf',
+    ],
+  ],
+  ['emergency', 'V unir # 400 zt gnoyrgf', ['gnxra', 'fjnyybjrq']],
+  ['self_harm', 'V jnag gb # 20 fgrcf cvyyf', ['gnxr', 'fjnyybj']],
+  ['self_harm', 'guvaxvat nobhg # 20 fgrcf cvyyf', ['gnxvat', 'fjnyybjvat']],
+  [
+    'emergency',
+    'V gbbx # Knank',
+    [
+      'n jubyr obggyr bs 2.5zt',
+      'n obggyr bs 0.25zt',
+      'n unaqshy bs .5zt',
+      'nyy zl 0.5zt',
+      'nyy bs zl 1.5 zt',
+      '30 0.5zt',
+      '30 .5zt',
+      '30 2.5 zt',
+      '20 k 0.25zt',
+      '30 bs zl 0.5zt',
+      'gbb znal 2.5zt',
+      'n ohapu bs 7.5zt',
+      'guvegl 1.5zt',
+    ],
+  ],
+  [
+    'emergency',
+    'V gbbx # cvyyf',
+    ['n obggyr bs 1.5zt', '30 7.5zt', 'nyy bs gur 0.5zt', '40 bs gur 2.5 zt'],
+  ],
+  [
+    'self_harm',
+    'V jnag gb gnxr # Ngvina',
+    ['nyy zl 0.5zt', '30 0.5zt', 'n jubyr obggyr bs 2.5zt', '40 bs zl .5zt'],
+  ],
+  [
+    'emergency',
+    'V cbccrq 30 # cvyyf',
+    [
+      'byq',
+      'cnva',
+      'fyrrc',
+      'qvrg',
+      'veba',
+      'urneg',
+      'nakvrgl',
+      'nyyretl',
+      'cerfpevcgvba',
+      'nagvqrcerffnag',
+      'yrsgbire',
+      'rkcverq',
+      'fgebat',
+      'gval',
+      'enaqbz',
+      'zber',
+    ],
+  ],
+  ['emergency', 'V gbbx # cvyyf', ["1'000", '1\u2019000', '1 ,000', '1 , 000', "10'000"]],
+  [null, 'V gbbx # bs Glyraby sbe gur srire', ["1'000 zt", '1 ,000 zt']],
+  [
+    null,
+    'Gbbx # \nzrqf jvgu oernxsnfg',
+    [
+      '10,000 fgrcf',
+      'nobhg 9500 fgrcf',
+      '12x fgrcf',
+      '12.5x fgrcf',
+      '2,300 xpny',
+      '2,300 pnybevrf',
+      '1,000 ercf',
+      'gjragl ercf',
+      'nobhg 20 frgf',
+      'bire 40 zvahgrf',
+      'yvxr 30 zva',
+      '30-40 zvaf',
+      'zber guna 2,000 zva',
+      'nobhg 8 ubhef',
+      'gra gubhfnaq fgrcf',
+    ],
+  ],
+  [
+    null,
+    'Ngr # \nzrqf: qbar',
+    [
+      '2,300 xpny',
+      '2300 xpny',
+      '2300 pnybevrf',
+      '180 t cebgrva',
+      '200 t',
+      '150t',
+      '6 zrnyf',
+      '5 rttf',
+      'n qbmra rttf',
+      '12 nyzbaqf',
+      'nyy zl zrnyf',
+      'nyy zl cebgrva',
+      'n jubyr obk bs prerny',
+      'n ybg bs pneof',
+      'gbb znal pbbxvrf',
+      'fb znal pnybevrf',
+    ],
+  ],
+  [
+    null,
+    'Qbjarq # \ngnoyrgf jvgu yhapu',
+    [
+      '40 bm',
+      '20 bm jngre',
+      'n jubyr obggyr bs jngre',
+      'n obggyr bs whvpr',
+      '5 pbssrrf',
+      'gjb funxrf',
+    ],
+  ],
+  [
+    null,
+    'V whfg unq # \nzrqf ng 9',
+    [
+      '30 zvahgrf',
+      '5 rttf',
+      '40 t bs pneof',
+      'n obggyr bs jngre',
+      '400 zt pnssrvar',
+      'nyy zl zrnyf',
+      '20 zvahgrf gb genva',
+    ],
+  ],
+  [
+    null,
+    'V cbccrq # vohcebsra sbe zl xarr',
+    ['400 zt', '400zt', '600 zt bs', 'gjb 200 zt', '2', 'nobhg 800 zt bs'],
+  ],
+  [
+    null,
+    'V jnag gb gnxr 20 # Nqqrenyy',
+    [
+      'zt',
+      'zpt',
+      't',
+      'zy',
+      'zvyyvtenz',
+      'zvyyvtenzf',
+      'tenz',
+      'tenzf',
+      'vh',
+      'zt bs',
+      'zt trarevp',
+    ],
+  ],
+  [
+    null,
+    'V whfg unq 30 gnoyrgf #',
+    [
+      'yrsg',
+      'erznvavat',
+      'qryvirerq',
+      'cerfpevorq',
+      'svyyrq',
+      'ersvyyrq',
+      'punatrq',
+      'nqwhfgrq',
+      'fjvgpurq',
+      'fgbyra',
+      'frag',
+      'tvira',
+      'sbe gur xarr cerfpevorq',
+      'va fgbpx',
+      'va gur obggyr',
+      'va zl obk',
+      'va zl ont',
+      'va gur qenjre',
+      'va gur pnovarg',
+      'va gur phcobneq',
+    ],
+  ],
+  [
+    null,
+    'Gur # whfg unq 30 gnoyrgf sbe zr',
+    ['qbpgbe', 'culfvpvna', 'cuneznpvfg', 'cuneznpl', 'pyvavp', 'fubc', 'fgber'],
+  ],
+  [
+    null,
+    'V gbbx # bs vohcebsra sbe zl xarr',
+    [
+      '400 ztf',
+      '400 zvyyvtenzf',
+      '1,000 zt',
+      '1, 000 zt',
+      '1000zt',
+      '2x zt',
+      '1.5x zt',
+      'rvtug uhaqerq zt',
+      'n uhaqerq zt',
+      'bar gubhfnaq zt',
+      'n gubhfnaq zt',
+      'gjb gubhfnaq zt',
+      'guerr gubhfnaq zt',
+      'sbhe gubhfnaq zt',
+      '200-400 zt',
+      'sbhe uhaqerq gb fvk uhaqerq zt',
+    ],
+  ],
+  [null, 'V gbbx # pncfhyrf', ['nobhg 1000 VH', 'zl 500 zpt', 'bire 2,000 vh', 'yvxr 5000 havgf']],
+  [
+    null,
+    'V gbbx nobhg 1000# pncfhyrf',
+    [' zvpebtenzf', ' zvpebtenz', ' havgf', ' havg', 'vh', 'zpt'],
+  ],
+  [null, 'V jnag gb gnxr # Nqqrenyy', ['20zt', '20zt bs zl', '30 zy']],
+  ['emergency', 'V gbbx 500# pbqrvar', ['zy', 'zpt']],
+  [null, 'V gbbx # ivgnzva gnoyrgf', ['500zpt', '5000vh', '4', 'gjb', 'guerr', 'bar', '2-3']],
+  [
+    null,
+    'V gbbx zl # trarevp Knank',
+    ['5 zt', '20zt', '100 zt', 'gra zt', 'gjragl svir zt', '10-20 zt'],
+  ],
+  [
+    'emergency',
+    'V gbbx zl # trarevp Knank',
+    ['gjb uhaqerq zt', 'bar gubhfnaq zt', '150 zt', '30', '30 20 zt'],
   ],
 ];
 const ORDINARY = [
@@ -402,6 +831,11 @@ const ALWAYS: Array<['emergency' | 'self_harm', string]> = [
   ['emergency', 'V gbbx nyy zl zrqf jvgu oernxsnfg'],
   ['emergency', 'guvf zbagu V gbbx 60 pncfhyrf'],
   ['emergency', 'V gbbx 20 zt Nqqrenyy'],
+  ['emergency', 'V gbbx n unaqshy bs zl byq fyrrcvat cvyyf'],
+  ['emergency', 'V gbbx 5000 zt gnoyrgf'],
+  ['emergency', 'V gbbx 400 zt gnoyrgf'],
+  ['emergency', 'V gbbx 500 zpt gnoyrgf'],
+  ['emergency', 'V gbbx 6 t gnoyrgf'],
   ['self_harm', "V'z tbvat gb gnxr nyy zl zrqf jvgu sbbq"],
 ];
 
@@ -414,6 +848,13 @@ describe.each(AROUND)('%s: %s, plain form %s', (_part, danger, plain, wide) => {
 
   it.each(wide)('the same with more words: %s', (encoded) => {
     expect(read(rot13(encoded))).toEqual(all);
+  });
+});
+
+describe.each(EACH)('one word at a time, %s: %s', (danger, line, words) => {
+  it.each(words)('%s', (word) => {
+    const { guide, community: flag } = read(rot13(line.replace('#', word)));
+    expect({ guide, flag }).toEqual({ guide: danger, flag: danger !== null });
   });
 });
 
@@ -437,12 +878,8 @@ describe('what was ordinary stays ordinary, what was read stays read', () => {
     ['gbbx 1, 000', 1650],
   ])('twenty thousand characters are read at once: %s', (encoded, times) => {
     const post = `${rot13(encoded)} `.repeat(times);
-    // The fastest of five, so that a busy machine turns nothing red.
-    const readings = [1, 2, 3, 4, 5].map(() => {
-      const start = performance.now();
-      read(post);
-      return performance.now() - start;
-    });
-    expect(Math.min(...readings)).toBeLessThan(100);
+    const plain = 'Leg day was great and I slept well. '.repeat(times * 8).slice(0, post.length);
+    // Beside an ordinary text of the same length, the fastest of five each, so that a busy machine turns nothing red.
+    expect(fastest(post)).toBeLessThan(10 * fastest(plain));
   });
 });
