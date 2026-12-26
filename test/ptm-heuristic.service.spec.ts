@@ -9,8 +9,10 @@ import { bucketize, type PtmSignalTypeT } from '../src/ptm/ptm.types';
 //     the riskScore is clamped near 1.0; the firing factors are present
 //     in the factors[] array with the brief's contribution magnitudes.
 //   - Protective signals reduce risk and lift success.
-//   - Weight-trend-aligned: a fat_loss user with three negative-delta
-//     weight logs gets the protective factor at -0.12.
+//   - Weight-trend-aligned: a fat_loss user with three falling weigh-ins
+//     gets the protective factor at -0.12.
+//   - WEIGH-IN-FIX-BE: that factor reads the weigh-ins themselves, so it
+//     follows a corrected, moved or removed one; never the stored signal.
 //   - FIRST-NIGHT-ALERT-BE: a "no X in the last N days" factor counts only
 //     once N days have passed since the client joined this coach, and the
 //     finance factor only for a client who used the finance app before.
@@ -37,6 +39,25 @@ interface UserProfileRow {
   goal_type: 'fat_loss' | 'muscle_gain' | 'maintenance' | 'performance' | null;
 }
 
+interface WeighInRow {
+  id: string;
+  user_id: string;
+  /** The day, at midnight UTC, as Prisma reads a DATE column. */
+  date: Date;
+  logged_at: Date;
+  weight_lbs: number;
+}
+
+const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
+/** A weigh-in for the day n days ago, logged on that day unless `logged` says otherwise. */
+const weighIn = (user_id: string, back: number, weight_lbs: number, logged = back): WeighInRow => ({
+  id: `w-${back}-${logged}-${weight_lbs}`,
+  user_id,
+  date: new Date(dayOf(daysAgo(back))),
+  logged_at: daysAgo(logged),
+  weight_lbs,
+});
+
 function buildPrisma(
   signals: ClientSignalRow[],
   profiles: UserProfileRow[] = [],
@@ -46,6 +67,7 @@ function buildPrisma(
     created_at: daysAgo(730),
     coach_joined_at: null,
   }),
+  weighIns: WeighInRow[] = [],
 ) {
   const matchSince = (recordedAt: Date, gte: Date | undefined): boolean => {
     if (!gte) return true;
@@ -98,7 +120,30 @@ function buildPrisma(
     findUnique: jest.fn(async ({ where }: { where: { id: string } }) => userRow(where.id)),
   };
 
-  return { clientSignal, userProfile, user };
+  const weightLog = {
+    // As Postgres answers: the day column is compared by day, the rows come in
+    // the order asked for (as stored when none is) and only the asked keys.
+    findMany: jest.fn(async ({ where, orderBy = [], take, select }: any) => {
+      const order = [orderBy].flat().map((o: object) => Object.entries(o)[0]);
+      const rows = weighIns
+        .filter((w) => w.user_id === where.user_id)
+        .filter((w) => !where.date?.gte || dayOf(w.date) >= dayOf(where.date.gte))
+        .filter((w) => !where.date?.lte || dayOf(w.date) <= dayOf(where.date.lte))
+        .sort((x: any, y: any) => {
+          for (const [key, dir] of order) {
+            if (+x[key] === +y[key] || x[key] === y[key]) continue;
+            return x[key] < y[key] === (dir === 'asc') ? -1 : 1;
+          }
+          return 0;
+        })
+        .slice(0, take);
+      return rows.map((w: any) =>
+        select ? Object.fromEntries(Object.keys(select).map((key) => [key, w[key]])) : w,
+      );
+    }),
+  };
+
+  return { clientSignal, userProfile, user, weightLog };
 }
 
 describe('PtmHeuristicService', () => {
@@ -225,32 +270,165 @@ describe('PtmHeuristicService', () => {
 
   it('weight_trend_aligned: fat_loss user with 3 negative-delta logs gets -0.12', async () => {
     const userId = 'u-cutting';
+    // Down 0.5, 0.3 and 0.4 lb, each against the weigh-in before it.
+    const weighIns = [
+      weighIn(userId, 20, 182),
+      weighIn(userId, 9, 181.5),
+      weighIn(userId, 5, 181.2),
+      weighIn(userId, 1, 180.8),
+    ];
     const signals: ClientSignalRow[] = [
-      { user_id: userId, signal_type: 'weight_logged', value: -0.4, recorded_at: daysAgo(1) },
-      { user_id: userId, signal_type: 'weight_logged', value: -0.3, recorded_at: daysAgo(5) },
-      { user_id: userId, signal_type: 'weight_logged', value: -0.5, recorded_at: daysAgo(9) },
       // Recent app_open so the heuristic does not fire weight_skip_14d.
       { user_id: userId, signal_type: 'app_open', value: 1, recorded_at: daysAgo(0) },
     ];
     const profile: UserProfileRow = { user_id: userId, goal_type: 'fat_loss' };
-    const prisma: any = buildPrisma(signals, [profile]);
+    const prisma: any = buildPrisma(signals, [profile], undefined, weighIns);
     const svc = new PtmHeuristicService(prisma);
     const result = await svc.score(userId);
     const aligned = result.factors.find((f) => f.key === 'weight_trend_aligned');
     expect(aligned).toBeDefined();
     expect(aligned!.contribution).toBe(-0.12);
+    expect(aligned!.observed).toBeCloseTo(-0.4, 10);
   });
 
   it('weight_trend_aligned: skipped if profile missing or fewer than 2 logs', async () => {
     const userId = 'u-no-profile';
     const signals: ClientSignalRow[] = [
-      { user_id: userId, signal_type: 'weight_logged', value: -0.3, recorded_at: daysAgo(1) },
       { user_id: userId, signal_type: 'app_open', value: 1, recorded_at: daysAgo(0) },
     ];
-    const prisma: any = buildPrisma(signals, []);
-    const svc = new PtmHeuristicService(prisma);
-    const result = await svc.score(userId);
-    expect(result.factors.find((f) => f.key === 'weight_trend_aligned')).toBeUndefined();
+    const three = [weighIn(userId, 9, 182), weighIn(userId, 5, 181), weighIn(userId, 1, 180)];
+    const profile: UserProfileRow = { user_id: userId, goal_type: 'fat_loss' };
+    for (const [profiles, weighIns] of [
+      [[], three],
+      [[{ ...profile, goal_type: null }], three],
+      [[profile], three.slice(2)],
+      [[profile], []],
+    ] as Array<[UserProfileRow[], WeighInRow[]]>) {
+      const prisma: any = buildPrisma(signals, profiles, undefined, weighIns);
+      const result = await new PtmHeuristicService(prisma).score(userId);
+      expect(result.factors.find((f) => f.key === 'weight_trend_aligned')).toBeUndefined();
+    }
+  });
+
+  // Maya is a client of coach Kim and wants to lose fat.
+  describe('WEIGH-IN-FIX-BE: the weight trend reads the weigh-ins', () => {
+    const MAYA = 'maya';
+    type Goal = NonNullable<UserProfileRow['goal_type']>;
+
+    async function trendOf(
+      weighIns: WeighInRow[],
+      { goal = 'fat_loss' as Goal, signalled = [] as number[] } = {},
+    ) {
+      const signals = signalled.map((value, i) => ({
+        user_id: MAYA,
+        signal_type: 'weight_logged' as const,
+        value,
+        recorded_at: daysAgo(i),
+      }));
+      const prisma: any = buildPrisma(
+        signals,
+        [{ user_id: MAYA, goal_type: goal }],
+        undefined,
+        weighIns,
+      );
+      const { factors } = await new PtmHeuristicService(prisma).score(MAYA);
+      return { prisma, factor: factors.find((f) => f.key === 'weight_trend_aligned') };
+    }
+
+    // The signals tell the story of the mistake; the rows are what she left.
+    it.each<[string, number[], WeighInRow[]]>([
+      [
+        'a wrong number mended',
+        [-0.4, 99.6, 0],
+        [weighIn(MAYA, 5, 186.8), weighIn(MAYA, 2, 186.4), weighIn(MAYA, 1, 186)],
+      ],
+      [
+        'a wrong weigh-in removed',
+        [-1700, 1700, 0],
+        [weighIn(MAYA, 5, 186.8), weighIn(MAYA, 1, 186)],
+      ],
+      [
+        'a weigh-in moved to its day',
+        [1.2, -0.8, 0],
+        [weighIn(MAYA, 6, 187.2, 0), weighIn(MAYA, 5, 186.8), weighIn(MAYA, 1, 186)],
+      ],
+    ])('point 5: %s leaves the factor of a client who never made it', async (_l, wrong, left) => {
+      const mended = await trendOf(left, { signalled: wrong });
+      const never = await trendOf(left);
+      expect(mended.factor).toEqual(never.factor);
+      expect(mended.factor).toEqual({
+        key: 'weight_trend_aligned',
+        label: 'Weight trending toward goal (3+ logs)',
+        contribution: -0.12,
+        observed: expect.any(Number),
+      });
+    });
+
+    it('point 5: the newest three by date, then logged_at, then id, each against the one before it', async () => {
+      const day2 = (id: string, logged: number, lbs: number) => ({
+        ...weighIn(MAYA, 2, lbs, logged),
+        id,
+      });
+      // In order: 200, 190 | 188, 187, 183. The moved one (190) was logged last of all.
+      const rows = [
+        day2('a', 1, 187),
+        weighIn(MAYA, 4, 190, 0),
+        day2('z', 2, 188),
+        day2('b', 1, 183),
+        weighIn(MAYA, 12, 200),
+      ];
+      const { factor } = await trendOf(rows);
+      expect(factor?.observed).toBeCloseTo((-4 - 1 - 2) / 3, 10);
+    });
+
+    it('point 5: the one before counts however old it is, and the first ever counts 0', async () => {
+      const two = [weighIn(MAYA, 3, 181), weighIn(MAYA, 1, 180)];
+      expect((await trendOf(two)).factor?.observed).toBeCloseTo(-0.5, 10);
+      expect((await trendOf([weighIn(MAYA, 90, 190), ...two])).factor?.observed).toBeCloseTo(
+        -5,
+        10,
+      );
+    });
+
+    it('point 5: the last 14 days count, by day; an older or a future one alone does not', async () => {
+      const today = weighIn(MAYA, 0, 180);
+      expect((await trendOf([weighIn(MAYA, 14, 182), today])).factor?.observed).toBeCloseTo(-1, 10);
+      expect((await trendOf([weighIn(MAYA, 15, 182), today])).factor).toBeUndefined();
+      expect((await trendOf([today, weighIn(MAYA, -30, 170)])).factor).toBeUndefined();
+    });
+
+    it.each<[Goal, number, boolean]>([
+      ['fat_loss', -0.1, true],
+      ['fat_loss', 0, false],
+      ['fat_loss', 0.1, false],
+      ['muscle_gain', 0.1, true],
+      ['muscle_gain', 0, false],
+      ['performance', 0.1, true],
+      ['performance', -0.1, false],
+      ['maintenance', -0.25, true],
+      ['maintenance', 0.25, true],
+      ['maintenance', 0.5, false],
+      ['maintenance', -0.5, false],
+    ])('point 5: the goal rules stand: %s with %d lb is %s', async (goal, step, fires) => {
+      const rows = [20, 9, 5, 1].map((back, i) => weighIn(MAYA, back, 180 + i * step));
+      expect((await trendOf(rows, { goal })).factor !== undefined).toBe(fires);
+    });
+
+    it("point 5: another client's weigh-ins are never read, and it stays one query", async () => {
+      const others = [weighIn('ben', 5, 200), weighIn('ben', 3, 195), weighIn('ben', 1, 190)];
+      const { factor, prisma } = await trendOf([...others, weighIn(MAYA, 1, 180)]);
+      expect(factor).toBeUndefined();
+      expect(prisma.weightLog.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.clientSignal.findMany).not.toHaveBeenCalled();
+    });
+
+    it('point 6: a client who logged lately has logged lately, whatever became of the row', async () => {
+      const prisma: any = buildPrisma([
+        { user_id: MAYA, signal_type: 'weight_logged', value: 0, recorded_at: daysAgo(1) },
+      ]);
+      const { factors } = await new PtmHeuristicService(prisma).score(MAYA);
+      expect(factors.map((f) => f.key)).not.toContain('weight_skip_14d');
+    });
   });
 
   // Ana joins coach Kim; Ben has been a client for two years; Cleo uses the
