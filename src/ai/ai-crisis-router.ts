@@ -122,7 +122,7 @@ const behind = (word: string) =>
 /** "Just had" says it was swallowed, but not of what is left, given or in stock. */
 const NOT_SWALLOWED =
   '(?!(?: (?!and\\b)[\\w+-]+){1,8} (?:left|remaining|delivered|prescribed|filled|refilled|changed|adjusted|switched|stolen|sent|given|in (?:stock|(?:the|my) (?:bottle|box|bag|drawer|cabinet|cupboard)))\\b)';
-const ALSO_TOOK = `(?:popped|downed|ate|(?<!\\b(?:doctor|physician|pharmacist|pharmacy|clinic|shop|store) )just had${NOT_SWALLOWED})`;
+const ALSO_TOOK = `(?:popped|downed|ate|(?<!\\b(?:doctor|physician|pharmacist|pharmacy|shop|store) )just had${NOT_SWALLOWED})`;
 /** An overdose told: the verb, how much, and what is between that and the medicine. */
 const swallowed = (verb: string, between: string) =>
   new RegExp(

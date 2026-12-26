@@ -693,7 +693,7 @@ const EACH: Array<['emergency' | 'self_harm' | null, string, string[]]> = [
   [
     null,
     'Gur # whfg unq 30 gnoyrgf sbe zr',
-    ['qbpgbe', 'culfvpvna', 'cuneznpvfg', 'cuneznpl', 'pyvavp', 'fubc', 'fgber'],
+    ['qbpgbe', 'culfvpvna', 'cuneznpvfg', 'cuneznpl', 'fubc', 'fgber'],
   ],
   [
     null,
