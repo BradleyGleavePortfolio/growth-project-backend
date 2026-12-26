@@ -6,6 +6,7 @@
  * MessagingService with the real block check, its emitter, NotificationsService and PushDeliveryService. Nothing is
  * sent to a phone. Everybody buys on a Monday that lies ahead, so no moment is behind the clock of the database.
  * Clients Maya, Ben and Ana are made up. "pin:" cases are green on main and must stay green; the others are red there.
+ * PACKAGE-REPEATS-BE adds, at the end, how often a text goes out and until when, its change and its pause.
  * Runs in rls-live-tests. Gate: TEST_DATABASE_URL (CI=true without it fails).
  */
 import { randomUUID } from 'crypto';
@@ -30,6 +31,7 @@ import { PackagePushService } from '../../src/packages/package-push.service';
 import { PackagesService } from '../../src/packages/packages.service';
 import { PurchaseFanoutService } from '../../src/packages/purchase-fanout.service';
 import { PrismaService } from '../../src/prisma.service';
+import { PartialRefundDecisionService } from '../../src/regimes/partial-refund-decision.service';
 import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
 import { RomanTimelineReader } from '../../src/roman/memory/roman-timeline.reader';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
@@ -851,6 +853,441 @@ class Phones extends PushDeliveryService {
         ["Roman's facts", true, false],
         ["Roman's history", true, false],
         ['the coach tools', true, false],
+      ]);
+    });
+  });
+
+  describe('PACKAGE-REPEATS-BE', () => {
+    const push = new PackagePushService(prisma, packages, registry, notifications);
+    const day = 'relative_to_purchase';
+    const weekly = (...weekdays: number[]) => ({ weekdays, every_weeks: 1 });
+    const daily = { offset_days: 0, at: '07:00', repeat: { every_days: 1 } };
+    const text = async (pkg: string, words: string, cadence_payload: object, check = false) =>
+      (
+        await contents.attach(kim, kim, pkg, {
+          ...{ asset_type: 'auto_message', asset_id: check ? 'check_in' : 'message' },
+          ...{ display_caption: words, cadence_kind: day, cadence_payload },
+        })
+      ).id;
+    const change = (pkg: string, piece: string, cadence_payload: object, by = contents) =>
+      by.patch(kim, pkg, piece, { cadence_kind: day, cadence_payload });
+    const rowsOf = (sale: string) =>
+      prisma.scheduledDrop.findMany({
+        where: { client_purchase_id: sale },
+        orderBy: [{ content_id: 'asc' }, { push_seq: 'asc' }],
+      });
+    const planOf = (row: ScheduledDrop) =>
+      (row.cadence_payload as { plan: { on: string; n?: number } }).plan;
+    /** 'day 3 7:00 delivered', by the hour each row waits for or went out at. */
+    const chain = async (sale: string) =>
+      (await rowsOf(sale)).map((r) => `${reads(r.fire_at!)} ${r.status}`);
+    /** The same database, but a transaction is not closed before `until` is over, or goes through `as`. */
+    const through = (
+      until: () => Promise<unknown>,
+      as = (tx: Prisma.TransactionClient): Prisma.TransactionClient => tx,
+    ) =>
+      new Proxy(prisma, {
+        get: (db, key) =>
+          key !== '$transaction'
+            ? Reflect.get(db, key)
+            : (run: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+                db.$transaction(
+                  async (tx) => {
+                    const answer = await run(as(tx));
+                    await until();
+                    return answer;
+                  },
+                  { timeout: 20_000 },
+                ),
+      });
+
+    // STEP 6, THE ACCEPTANCE TABLE, printed before it compares.
+    it('45 days: Maya joins on Monday at 23:00 in New York', async () => {
+      const pkg = await newPackage();
+      const mornings = { offset_days: 0, repeat: weekly(1, 4) };
+      const table: string[] = [];
+      const own: string[] = [];
+      for (const [words, payload, check] of [
+        ['Time to weigh in.', { ...mornings, at: '07:00' }, false],
+        [
+          'How was the week?',
+          { offset_days: 6, at: '05:00', repeat: { every_days: 7 }, ends: { times: 6 } },
+          true,
+        ],
+        [
+          'How was today?',
+          { offset_days: 0, at: '21:00', repeat: { every_days: 1 }, ends: { offset_days: 9 } },
+          false,
+        ],
+      ] as const)
+        own.push(
+          await text(pkg, words, payload, check).catch(async () => {
+            table.push(`Kim cannot save how often: ${words}`);
+            return text(pkg, words, { offset_days: payload.offset_days, at: payload.at }, check);
+          }),
+        );
+      const [weigh, week] = own;
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      let [said, rang] = [0, 0];
+      const walk = async (end: Date) => {
+        for (let i = 0; i < 200; i++) {
+          const next = await prisma.scheduledDrop.findFirst({
+            where: { client_purchase_id: sale, status: 'pending', fire_at: { lte: end } },
+            orderBy: { fire_at: 'asc' },
+          });
+          if (!next) return;
+          const now = new Date(Math.max(next.fire_at!.getTime(), phones.time.getTime()));
+          await tick(now);
+          const news = (await messages(maya)).slice(said);
+          const rings = phones.rings.filter((ring) => ring.who === maya).slice(rang);
+          said += news.length;
+          rang += rings.length;
+          for (const [n, { body, card }] of news.entries())
+            table.push(
+              `${reads(now)} | "${body}"${card ? ' with a card' : ''} | rings ${rings[n] ? reads(rings[n].at) : 'never'}`,
+            );
+        }
+        throw new Error('it never ends');
+      };
+      const kimDoes = async (at: Date, what: string, act: () => Promise<unknown>) => {
+        await walk(at);
+        phones.time = at;
+        const done = await act().then(
+          () => what,
+          () => `Kim cannot: ${what}`,
+        );
+        table.push(`${reads(at)} | ${done}`);
+      };
+      const sixty = { offset_days: 6, at: '05:00', repeat: { every_days: 7 }, ends: { times: 6 } };
+      await kimDoes(on(12, '12:00'), 'Kim moves 7:00 to 6:30', () =>
+        change(pkg, weigh, { ...mornings, at: '06:30' }),
+      );
+      await kimDoes(on(15, '12:00'), 'Kim pauses the check-in', () =>
+        change(pkg, week, { ...sixty, paused: true }),
+      );
+      await kimDoes(on(24, '12:00'), 'Kim turns the check-in on', () => change(pkg, week, sixty));
+      await kimDoes(on(30, '12:00'), 'Maya asks for the money back', () => refund(sale));
+      await walk(on(45, '23:59'));
+      process.stdout.write(table.map((line) => `TABLE ${line}\n`).join(''));
+
+      const evening = (n: number) => `day ${n} 21:00 | "How was today?" | rings day ${n + 1} 8:00`;
+      const morning = (n: number, at: string) =>
+        `day ${n} ${at} | "Time to weigh in." | rings day ${n} 8:00`;
+      const asked = (n: number) =>
+        `day ${n} 5:00 | "How was the week?" with a card | rings day ${n} 8:00`;
+      expect(table).toEqual([
+        ...[evening(2), evening(3)],
+        ...[morning(4, '7:00'), evening(4), evening(5), evening(6)],
+        ...[asked(7), evening(7), morning(8, '7:00'), evening(8), evening(9), evening(10)],
+        ...[morning(11, '7:00'), 'day 12 12:00 | Kim moves 7:00 to 6:30'],
+        ...[asked(14), morning(15, '6:30'), 'day 15 12:00 | Kim pauses the check-in'],
+        ...[morning(18, '6:30'), morning(22, '6:30')],
+        'day 24 12:00 | Kim turns the check-in on',
+        ...[morning(25, '6:30'), asked(28), morning(29, '6:30')],
+        'day 30 12:00 | Maya asks for the money back',
+      ]);
+      const left = await prisma.scheduledDrop.groupBy({
+        by: ['status'],
+        where: { client_purchase_id: sale },
+        _count: true,
+        orderBy: { status: 'asc' },
+      });
+      expect(left.map((g) => `${g._count} ${g.status}`)).toEqual([
+        ...['2 canceled', '20 delivered', '1 skipped'],
+      ]);
+    });
+
+    it('5, attack a: two dispatchers, day after day: one message, one ring, one row that waits', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'Morning.', daily);
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      for (let n = 2; n <= 8; n += 1) {
+        await Promise.all([tick(on(n, '07:00'), cron, other), tick(on(n, '07:00'), cron, other)]);
+        expect([(await chat(maya)).length, (await chain(sale)).slice(-2)]).toEqual([
+          n - 1,
+          [`day ${n} 7:00 delivered`, `day ${n + 1} 7:00 pending`],
+        ]);
+      }
+      expect(phones.rings.filter((ring) => ring.who === maya)).toHaveLength(7);
+      expect((await rowsOf(sale)).map((row) => planOf(row).n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    });
+
+    it.each([
+      ['after the take', false],
+      ['after the send, before the row is settled', true],
+    ])(
+      '5, attack a: a dispatcher dies %s: one message, one next row, one ring',
+      async (_when, sent) => {
+        const pkg = await newPackage();
+        await text(pkg, 'Morning.', daily);
+        const maya = await person('Maya Lopez', NY);
+        const sale = await buy(maya, pkg);
+        const real = worker.dispatch.bind(worker);
+        const dies = jest.spyOn(worker, 'dispatch').mockImplementationOnce(async (row, now) => {
+          if (sent) await real(row, now);
+          throw new Error('killed');
+        });
+        await expect(tick(on(2, '07:00'))).rejects.toThrow('killed');
+        dies.mockRestore();
+        await settled();
+        if (sent) {
+          const { id } = (await rowsOf(sale))[0];
+          const taken = { status: 'dispatching' as const, materialised_ref: null };
+          await prisma.scheduledDrop.update({
+            where: { id },
+            data: { ...taken, locked_at: on(2, '07:00') },
+          });
+        }
+        await tick(on(2, '07:06'), cron, other);
+        await tick(on(2, '07:12'), cron, other);
+        expect([await chat(maya), await chain(sale)]).toEqual([
+          ['Morning.'],
+          ['day 2 7:00 delivered', 'day 3 7:00 pending'],
+        ]);
+        expect(phones.rings.filter((ring) => ring.who === maya)).toHaveLength(1);
+      },
+    );
+
+    it('8, attack b: locked for 20 days, then paid: nothing old, one new, its number as the rule says', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'Morning.', { ...daily, ends: { times: 30 } });
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      const locked = { purchase_id: sale, status: 'active', locked_out_at: on(2, '06:00') };
+      await prisma.dunningState.create({ data: locked as never });
+      for (const n of [2, 3, 10]) await tick(on(n, '07:00'));
+      expect(await chain(sale)).toEqual(['day 2 7:00 pending']);
+      await prisma.dunningState.delete({ where: { purchase_id: sale } });
+      await entitled(sale, maya, on(22, '12:00'));
+      await tick(on(22, '12:01'));
+      expect([await chat(maya), await chain(sale)]).toEqual([
+        [],
+        ['day 2 7:00 skipped', 'day 23 7:00 pending'],
+      ]);
+      expect(planOf((await rowsOf(sale))[1]).n).toBe(22);
+    });
+
+    it('9: a change wakes the waiting rows of this piece alone, and what the database keeps in its own order is the same', async () => {
+      const pkg = await newPackage();
+      const rhythm = { offset_days: 0, at: '07:00', repeat: { weekdays: [1, 4], every_weeks: 2 } };
+      const piece = await text(pkg, 'a', { ...rhythm, ends: { times: 9 } });
+      await text(pkg, 'b', { offset_days: 9 });
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      const before = await rowsOf(sale);
+      // The same settings, and then with a pause: nothing moves.
+      const same = {
+        ends: { times: 9 },
+        repeat: { every_weeks: 2, weekdays: [4, 1] },
+        ...{ at: '07:00', offset_days: 0 },
+      };
+      await change(pkg, piece, same);
+      await change(pkg, piece, { ...same, paused: true });
+      expect(await rowsOf(sale)).toEqual(before);
+      await change(pkg, piece, { ...same, at: '06:30' });
+      const woken = await rowsOf(sale);
+      for (const [n, row] of woken.entries())
+        if (row.content_id === piece)
+          expect(row.fire_at!.getTime()).toBeLessThanOrEqual(Date.now());
+        else expect(row).toEqual(before[n]);
+      await tick(on(3, '12:00'), cron, other);
+      expect([await chat(maya), await state(sale)]).toEqual([[], ['a: pending', 'b: pending']]);
+      const [row] = (await rowsOf(sale)).filter((r) => r.content_id === piece);
+      expect([reads(row.fire_at!), planOf(row).n, row.failure_reason]).toEqual([
+        ...['day 4 6:30', 1, null],
+      ]);
+    });
+
+    it('4, 9: a row written before both changes, without a plan, is not woken', async () => {
+      const pkg = await newPackage();
+      const piece = await text(pkg, 'a', { offset_days: 3 });
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      const [{ id }] = await rowsOf(sale);
+      const old = { cadence_payload: { offset_days: 3 } };
+      const before = await prisma.scheduledDrop.update({ where: { id }, data: old });
+      await change(pkg, piece, { offset_days: 5 });
+      expect(await rowsOf(sale)).toEqual([before]);
+    });
+
+    it('9: the rows wake in the transaction of the change: when they cannot, the settings stay as they were', async () => {
+      const pkg = await newPackage();
+      const piece = await text(pkg, 'a', daily);
+      const sale = await buy(await person('Maya Lopez', NY), pkg);
+      const before = [
+        await prisma.coachPackageContent.findUnique({ where: { id: piece } }),
+        await rowsOf(sale),
+      ];
+      const as = (tx: Prisma.TransactionClient) => {
+        const rows = new Proxy(tx.scheduledDrop, {
+          get: (t, k) =>
+            k === 'updateMany' ? () => tx.$queryRawUnsafe('SELECT 1 / 0') : Reflect.get(t, k),
+        });
+        return new Proxy(tx, {
+          get: (t, k) => (k === 'scheduledDrop' ? rows : Reflect.get(t, k)),
+        });
+      };
+      const broken = new PackageContentsService(
+        through(async () => null, as),
+        packages,
+        scope,
+        audit,
+      );
+      await expect(change(pkg, piece, { ...daily, at: '06:30' }, broken)).rejects.toThrow();
+      expect([
+        await prisma.coachPackageContent.findUnique({ where: { id: piece } }),
+        await rowsOf(sale),
+      ]).toEqual(before);
+    });
+
+    it('9, attack c: five changes, to once and back, 20 clients under way, two dispatchers at the same time', async () => {
+      const pkg = await newPackage();
+      const piece = await text(pkg, 'Morning.', daily);
+      const clients = await Promise.all(
+        Array.from({ length: 20 }, (_, n) => person(`Client ${n}`, n % 2 ? NY : LA)),
+      );
+      const sales: string[] = [];
+      for (const who of clients) sales.push(await buy(who, pkg));
+      await tick(on(2, '07:00'), cron, other);
+      await tick(on(2, '10:00'), cron, other);
+      const once = { offset_days: 0, at: '06:30' };
+      const settings = [
+        { ...daily, at: '06:30' },
+        once,
+        { ...once, repeat: weekly(1, 4) },
+        { ...once, at: '07:00' },
+        daily,
+      ];
+      for (const [n, to] of settings.entries())
+        await Promise.all([change(pkg, piece, to), tick(on(2, `12:0${n}`), cron, other)]);
+      await tick(on(2, '12:06'), cron, other);
+      for (const at of [on(3, '07:00'), on(3, '10:00')]) await tick(at, cron, other);
+      for (const [n, sale] of sales.entries()) {
+        const rows = await rowsOf(sale);
+        const own = (r: ScheduledDrop) => reads(r.fire_at!, n % 2 ? NY : LA);
+        expect(rows.map((row) => `${own(row)} ${row.status} ${planOf(row).n}`)).toEqual([
+          'day 2 7:00 delivered 1',
+          'day 3 7:00 delivered 2',
+          'day 4 7:00 pending 3',
+        ]);
+        expect(await chat(clients[n])).toHaveLength(2);
+      }
+    });
+
+    it.each<[string, (h: Held) => Promise<unknown>, string[]]>([
+      [
+        'Kim moves it to 6:30: it goes as it was, the next one by the new hour',
+        ({ pkg, piece }) => change(pkg, piece, { ...daily, at: '06:30' }),
+        ['delivered 7:00', 'delivered 6:30', 'pending 6:30'],
+      ],
+      [
+        'Kim makes it go once: it goes, and no other',
+        ({ pkg, piece }) => change(pkg, piece, { offset_days: 0, at: '07:00' }),
+        ['delivered 7:00', 'canceled 7:00'],
+      ],
+      [
+        'Kim removes it',
+        ({ pkg, piece }) => contents.softDelete(kim, pkg, piece),
+        ['canceled 7:00', 'canceled 7:00'],
+      ],
+      [
+        'Kim pauses it: left out, and the chain goes on',
+        ({ pkg, piece }) => change(pkg, piece, { ...daily, paused: true }),
+        ['skipped 7:00', 'skipped 7:00', 'pending 7:00'],
+      ],
+      ['Maya gets the money back', ({ sale }) => refund(sale), ['canceled 7:00', 'canceled 7:00']],
+    ])('attack d, in the second the dispatcher holds it: %s', async (_what, act, ends) => {
+      const pkg = await newPackage();
+      const piece = await text(pkg, 'Morning.', daily);
+      const sale = await buy(await person('Maya Lopez', NY), pkg);
+      const real = worker.dispatch.bind(worker);
+      const held = jest.spyOn(worker, 'dispatch').mockImplementationOnce(async (row, now) => {
+        await act({ pkg, piece, sale });
+        return real(row, now);
+      });
+      await tick(on(2, '07:00'));
+      held.mockRestore();
+      await tick(on(2, '12:00'));
+      await tick(on(3, '07:00'));
+      const hour = (r: ScheduledDrop) => reads(r.fire_at!).split(' ')[2];
+      expect((await rowsOf(sale)).map((r) => `${r.status} ${hour(r)}`)).toEqual(ends);
+    });
+
+    it('8: Kim takes the rest off after a partial refund while the dispatcher writes the next row: none is left', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'Morning.', daily);
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      const refundId = `re_${randomUUID()}`;
+      await prisma.partialRefundDecision.create({
+        data: { client_purchase_id: sale, stripe_refund_id: refundId },
+      });
+      const decisions = new PartialRefundDecisionService(prisma, fanout);
+      let decided: Promise<unknown> = Promise.resolve();
+      // The take has written the next row and has not closed yet; Kim decides in that moment.
+      const slow = new DripDispatcherCron(
+        through(async () => {
+          decided = decisions.decide(kim, refundId, 'unassign_drops');
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }),
+        registry,
+        notifications,
+      );
+      await tick(on(2, '07:00'), slow);
+      await decided;
+      expect(await chain(sale)).toEqual(['day 2 7:00 delivered', 'day 3 7:00 canceled']);
+    });
+
+    it('13, check 6: the paper plane on a repeat, by two presses at once: each client has one, on the next date', async () => {
+      const pkg = await newPackage();
+      const [maya, ben] = [await person('Maya Lopez', NY), await person('Ben Ito', LA)];
+      const sales = [await buy(maya, pkg), await buy(ben, pkg)];
+      const piece = await text(pkg, 'Morning.', daily);
+      const all = { audience: 'all' as const, mode: 'push_existing' as const };
+      const press = () =>
+        push.pushContentToExistingBuyers(kim, pkg, piece, {
+          ...{ ...all, fireAt: new Date(), notify: true },
+        });
+      expect(await push.previewPush(kim, pkg, piece, all)).toMatchObject({ count: 2 });
+      await Promise.all([press(), press()]);
+      expect(await push.previewPush(kim, pkg, piece, all)).toMatchObject({ count: 0 });
+      expect(await press()).toMatchObject({ scheduled: 0, skipped: 2 });
+      const rows = (await Promise.all(sales.map(rowsOf))).flat();
+      expect(rows.map((r) => [r.push_seq, r.status, planOf(r).n])).toEqual([
+        [0, 'pending', 1],
+        [0, 'pending', 1],
+      ]);
+    });
+
+    it('11: the paper plane on a paused text: 409, and no row', async () => {
+      const pkg = await newPackage();
+      const sale = await buy(await person('Maya Lopez', NY), pkg);
+      const piece = await text(pkg, 'Morning.', { ...daily, paused: true });
+      const all = { audience: 'all' as const, mode: 'push_existing' as const };
+      const press = push.pushContentToExistingBuyers(kim, pkg, piece, {
+        ...{ ...all, fireAt: new Date(), notify: true },
+      });
+      await expect(press).rejects.toMatchObject({
+        response: { error: 'MESSAGE_PAUSED' },
+        status: 409,
+      });
+      expect(await rowsOf(sale)).toEqual([]);
+    });
+
+    it('15, attack h: bought a second time while the first one is live: one chain, by the newer purchase', async () => {
+      const pkg = await newPackage();
+      await text(pkg, 'Morning.', daily);
+      const maya = await person('Maya Lopez', NY);
+      const first = await buy(maya, pkg);
+      await tick(on(2, '07:00'));
+      const second = await buy(maya, pkg, on(2, '12:00'));
+      for (const n of [3, 4]) await tick(on(n, '07:00'), cron, other);
+      expect([(await chat(maya)).length, await chain(first), await chain(second)]).toEqual([
+        3,
+        ['day 2 7:00 delivered', 'day 3 7:00 canceled'],
+        ['day 3 7:00 delivered', 'day 4 7:00 delivered', 'day 5 7:00 pending'],
       ]);
     });
   });

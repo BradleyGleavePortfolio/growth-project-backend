@@ -1,255 +1,23 @@
 /**
  * PACKAGE-DAYS-BE: a package sends its messages and check-ins on their day, at the coach's hour, on the client's own
  * clock, once, and never one that should not come. The real fan-out, dispatcher, push service, contents service,
- * registry and message resolver run on one small stand-in for the database; the chat writes down what it was asked to
- * send, and when. Coach Kim and the clients Maya, Ben and Ana are made up. The number in a name is the point of the
- * job it holds. "pin:" cases are green on main and must stay green; the others are red there.
+ * registry and message resolver run on one small stand-in for the database (./support/package-world); the chat writes
+ * down what it was asked to send, and when. Coach Kim and the clients Maya, Ben and Ana are made up. The number in a
+ * name is the point of the job it holds. "pin:" cases are green on main and must stay green; the others are red there.
  */
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { zonedParts, zonedWallTimeToUtc } from '../src/broadcasts/tz';
-import { AssignableAssetResolverRegistry } from '../src/packages/asset-resolvers/assignable-asset-resolver.registry';
 import { SubCoachOutOfScopeError } from '../src/packages/asset-resolvers/assignable-asset-resolver.errors';
-import { AutoMessageAssetResolver } from '../src/packages/asset-resolvers/auto-message.resolver';
-import { DripDispatcherCron } from '../src/packages/drip-dispatcher.cron';
-import { PackageContentsService } from '../src/packages/package-contents.service';
-import { PackagePushService } from '../src/packages/package-push.service';
-import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
-import { stub } from './utils/trial-fakes';
-
-type Row = Record<string, any>;
-const NY = 'America/New_York';
-const LA = 'America/Los_Angeles';
-const HONOLULU = 'Pacific/Honolulu';
-const PHOENIX = 'America/Phoenix';
-const LONDON = 'Europe/London';
-
-/** 'MM-DD HH:MM' of 2027 on the clock of `zone`. */
-const on = (zone: string, wall: string) => {
-  const [month, day, hour, minute] = wall.split(/[- :]/).map(Number);
-  return zonedWallTimeToUtc(2027, month, day, hour, minute, zone);
-};
-const reads = (at: Date, zone: string) => {
-  const p = zonedParts(at, zone);
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${two(p.month)}-${two(p.day)} ${two(p.hour)}:${two(p.minute)}`;
-};
-const num = (v: unknown) => (v instanceof Date ? v.getTime() : v) as number;
-
-function world() {
-  const zones: Record<string, string | null> = { maya: NY, ben: LA, ana: NY, kim: null };
-  const pieces: Row[] = [];
-  const purchases: Row[] = [];
-  const rows: Row[] = [];
-  const fanouts: Row[] = [];
-  const checkIns: Row[] = [];
-  const events: string[] = [];
-
-  const fits = (row: Row, where: Row = {}): boolean =>
-    Object.entries(where).every(([key, want]) => {
-      if (key === 'OR') return (want as Row[]).some((w) => fits(row, w));
-      if (key === 'AND') return (want as Row[]).every((w) => fits(row, w));
-      if (key === 'client_purchase') {
-        const who = (want as Row).client_user_id as string | undefined;
-        const sale = purchases.find((p) => p.id === row.client_purchase_id);
-        return !who || sale?.client_user_id === who;
-      }
-      const has = row[key] ?? null;
-      if (want === null || typeof want !== 'object' || want instanceof Date)
-        return num(has) === num(want);
-      const w = want as Row;
-      if (w.in) return (w.in as unknown[]).includes(has);
-      if (w.notIn) return !(w.notIn as unknown[]).includes(has);
-      if ('not' in w && has === null) return false;
-      if (w.lte) return has !== null && num(has) <= num(w.lte);
-      if (w.lt) return has !== null && num(has) < num(w.lt);
-      return true;
-    });
-  const set = async ({ where, data }: Row) => {
-    const hit = rows.filter((r) => fits(r, where));
-    for (const r of hit)
-      for (const [key, v] of Object.entries(data as Row))
-        r[key] = v?.increment ? (r[key] as number) + v.increment : v;
-    return { count: hit.length };
-  };
-  const list =
-    (from: Row[]) =>
-    async ({ where }: Row = {}) =>
-      from.filter((r) => fits(r, where)).map((r) => ({ ...r }));
-  const one = (from: Row[]) => async (args: Row) => (await list(from)(args))[0] ?? null;
-  const hooks = {
-    read: () => undefined as unknown,
-    send: (_to: string) => undefined as unknown,
-    zone: (_whose: string) => undefined as unknown,
-  };
-  const db: Row = {
-    notificationPreferences: {
-      findUnique: async ({ where }: Row) => {
-        events.push('zone');
-        hooks.zone(where.user_id);
-        const timezone = zones[where.user_id];
-        return timezone ? { timezone, timezone_updated_at: new Date() } : null;
-      },
-    },
-    coachProfile: {
-      findUnique: async ({ where }: Row) =>
-        where.user_id === 'kim'
-          ? { timezone: 'profile' in zones ? zones.profile : zones.kim }
-          : null,
-    },
-    user: { findUnique: async () => ({ coach_id: 'kim', name: 'Maya Lopez', email: '' }) },
-    checkIn: {
-      findUnique: async ({ where }: Row) =>
-        one(checkIns)({ where: where.CheckIn_user_id_date_key }),
-    },
-    clientPurchase: { findUnique: one(purchases), findMany: list(purchases) },
-    coachPackageContent: {
-      findMany: async (args: Row) => {
-        const found = await list(pieces)(args);
-        hooks.read();
-        return found;
-      },
-      findFirst: one(pieces),
-      findUnique: one(pieces),
-      create: async ({ data }: Row) => ({ ...data }),
-      update: async ({ where, data }: Row) =>
-        Object.assign(pieces.find((p) => p.id === where.id)!, data),
-    },
-    scheduledDrop: {
-      findMany: list(rows),
-      findUnique: one(rows),
-      ...{ update: set, updateMany: set },
-      createMany: async ({ data }: { data: Row[] }) => {
-        const key = (r: Row) => `${r.client_purchase_id} ${r.content_id} ${r.push_seq ?? 0}`;
-        const fresh = data.filter((d) => !rows.some((r) => key(r) === key(d)));
-        for (const d of fresh)
-          rows.push({
-            ...{ id: `row-${rows.length + 1}`, push_seq: 0, attempt_count: 0, locked_at: null },
-            ...{ materialised_ref: null, next_retry_at: null, created_at: new Date(), ...d },
-          });
-        return { count: fresh.length };
-      },
-    },
-    dripResolverMarker: {
-      ...{ create: async () => ({}), update: async () => ({}) },
-      createMany: async () => ({ count: 0 }),
-    },
-    purchaseFanout: {
-      findUnique: one(fanouts),
-      upsert: async ({ where, create }: Row) => {
-        if (!(await one(fanouts)({ where }))) fanouts.push({ id: 'f', ...create });
-      },
-      update: async () => ({}),
-    },
-    $executeRaw: async () => 1,
-    $transaction: async (run: (tx: unknown) => Promise<unknown>) => {
-      events.push('begin');
-      const answer = await run(db);
-      events.push('commit');
-      return answer;
-    },
-  };
-
-  const chat: Array<{ to: string; body: string; at: Date }> = [];
-  const told: string[] = [];
-  const messaging = {
-    sendAsCoach: async (_coach: string, to: string, payload: Row) => {
-      hooks.send(to);
-      chat.push({ to, body: String(payload.body), at: new Date() });
-      return { id: `m-${chat.length}` };
-    },
-  };
-  const scope = { resolve: async () => ({ actingCoachId: 'kim' }), onlyInTx: async () => false };
-  const other = {
-    assetType: 'pdf',
-    canHandle: (type: string) => type !== 'auto_message',
-    materialise: async (input: Row) => ({ materialisedRef: `given-${input.scheduledDropId}` }),
-  };
-  const registry = new AssignableAssetResolverRegistry([
-    new AutoMessageAssetResolver(stub(messaging), stub(scope), stub(db)),
-    stub(other),
-  ]);
-  const notifications = {
-    createNotification: async (n: Row) => told.push(`${n.user_id}: ${n.body}`),
-    sendPush: async () => null,
-  };
-  const packages = { requireOwnedPackage: async () => ({}) };
-  const sub = { getHeadCoachIdForSubCoach: async () => null };
-  const fanout = new PurchaseFanoutService(registry, undefined, undefined, stub(db));
-  const cron = new DripDispatcherCron(stub(db), registry, stub(notifications));
-  const push = new PackagePushService(stub(db), stub(packages), registry, stub(notifications));
-  const contents = new PackageContentsService(
-    stub(db),
-    stub(packages),
-    stub(sub),
-    stub({ write: async () => undefined }),
-  );
-
-  const w = {
-    ...{ zones, pieces, purchases, rows, checkIns, events, chat, told, hooks, contents, cron },
-    /** A text of the package, unless `over` says another thing. */
-    piece: (cadence_payload: Row = {}, over: Row = {}) => {
-      const id = `piece-${pieces.length + 1}`;
-      const kind = cadence_payload.release_at ? 'fixed_calendar' : 'relative_to_purchase';
-      pieces.push({
-        ...{ id, package_id: 'pkg', asset_type: 'auto_message', asset_id: 'message' },
-        ...{ asset_revision_id: null, display_order: pieces.length, display_title: null },
-        ...{ display_caption: id, removed_at: null, cadence_payload },
-        cadence_kind:
-          'offset_days' in cadence_payload || cadence_payload.release_at ? kind : 'immediate',
-        ...over,
-      });
-      return id;
-    },
-    /** `who` pays at `at`: the purchase and the fan-out, by the clock of that moment. */
-    buy: async (who: string, at: Date, over: Row = {}) => {
-      jest.setSystemTime(at);
-      const id = `buy-${purchases.length + 1}`;
-      purchases.push({
-        ...{ id, client_user_id: who, coach_user_id: 'kim', package_id: 'pkg', status: 'paid' },
-        ...{ entitlement_active: true, billing_type: 'one_time', created_at: at, ...over },
-      });
-      await w.entitled(id);
-      return id;
-    },
-    /** The payment service says that this purchase is paid, now. */
-    entitled: async (id: string) => {
-      const purchaseTime = new Date();
-      await fanout.onPurchaseEntitled(
-        { id },
-        { entrypoint: 'invite_grant', purchaseTime },
-        stub(db),
-      );
-    },
-    tick: async (at: Date) => {
-      jest.setSystemTime(at);
-      await cron.runOnce();
-    },
-    /** The dispatcher runs at every moment something is due, until `end`. */
-    until: async (end: Date) => {
-      for (let i = 0; i < 200; i++) {
-        const due = rows.filter((r) => r.status === 'pending' && r.fire_at && r.fire_at <= end);
-        if (due.length === 0) return;
-        const next = Math.min(...due.map((r) => num(r.fire_at)));
-        await w.tick(new Date(Math.max(next, Date.now())));
-      }
-      throw new Error('it never ends');
-    },
-    push: (piece: string, picked: Date, pressedBy = 'kim') =>
-      push.pushContentToExistingBuyers('kim', 'pkg', piece, {
-        ...{ pressedBy },
-        ...{ audience: 'all', fireAt: picked, mode: 'push_existing', notify: true },
-      }),
-    /** What stands in the chat of `who`: when, on the client's clock, and what. */
-    read: (who: string, zone = zones[who] ?? LA) =>
-      chat.filter((m) => m.to === who).map((m) => `${reads(m.at, zone)} ${m.body}`),
-    state: (piece: string) => rows.filter((r) => r.content_id === piece).map((r) => r.status),
-    due: (piece: string, zone = NY) =>
-      rows
-        .filter((r) => r.content_id === piece)
-        .map((r) => (r.fire_at ? reads(r.fire_at, zone) : null)),
-  };
-  return w;
-}
+import {
+  HONOLULU,
+  LA,
+  LONDON,
+  NY,
+  on,
+  PHOENIX,
+  reads,
+  type Row,
+  world,
+} from './support/package-world';
 
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
@@ -526,7 +294,7 @@ describe('sent by hand to clients who bought before', () => {
       await w.tick(new Date(now.getTime() + 60_000));
       await w.tick(new Date(now.getTime() + 120_000));
       expect(w.chat).toHaveLength(1);
-      expect(num(w.chat[0].at) - now.getTime()).toBeLessThanOrEqual(60_000);
+      expect(w.chat[0].at.getTime() - now.getTime()).toBeLessThanOrEqual(60_000);
     },
   );
 
