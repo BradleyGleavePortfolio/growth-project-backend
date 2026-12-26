@@ -225,8 +225,8 @@ const GOOGLE: Provider = {
 const APPLE: Provider = {
   name: 'apple',
   tokens: { access_token: 'a-at', refresh_token: 'a-rt' },
-  // No full name from the phone and none in the identity: the address.
-  newName: (email) => email,
+  // No full name from the phone and none in the identity: no name (NAME-SOURCE-BE).
+  newName: () => '',
   signIn: (deps, who, opts = {}) => {
     deps.appleVerifier.verify.mockResolvedValue({
       sub: `apple-${who.supabaseId}`,

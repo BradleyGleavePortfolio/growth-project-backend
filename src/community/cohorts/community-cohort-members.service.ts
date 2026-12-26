@@ -139,7 +139,7 @@ export class CommunityCohortMembersService {
     return {
       id: p.row?.id ?? null,
       user_id: p.id,
-      display_name: known ? p.name : memberName(p.name, fullName && !coachView),
+      display_name: memberName(p.name, known || (fullName && !coachView)),
       role,
       status: coachView ? (p.row?.status ?? 'active') : null,
       email: known ? p.email : null,

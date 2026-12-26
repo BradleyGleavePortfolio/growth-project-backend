@@ -1057,8 +1057,10 @@ describe('GET /coach/clients/:clientId/consultation', () => {
     client.coach_id = 'other-coach';
     await notFound(nameFor('coach-1'));
     expect(await nameFor('other-coach')).toBe('Sam Lee');
-    client.name = ' ';
-    expect(await nameFor('other-coach')).toBeNull();
+    // No saved name: the coach the client has now reads the email, the old one the same 404.
+    Object.assign(client, { name: ' ', email: 'sam.lee@example.com' });
+    expect(await nameFor('other-coach')).toBe('Client (sam.lee@example.com)');
+    await notFound(nameFor('coach-1'));
   });
 });
 

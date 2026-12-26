@@ -68,7 +68,7 @@
       <p class="section-title">{{needingAttention.length}} client{{#if (gt needingAttention.length 1)}}s{{/if}} need check-in this week</p>
       {{#each needingAttention}}
       <div class="client-row">
-        <div class="client-name">{{this.displayName}}</div>
+        <div class="client-name">{{#if this.displayName}}{{this.displayName}}{{else}}Client{{/if}}</div>
         <div class="client-detail">{{this.reason}}</div>
       </div>
       {{/each}}

@@ -109,7 +109,9 @@ export class CoachCodeLookupService {
         name: true,
         role: true,
         profile: { select: { avatar_url: true } },
-        coach_profile: { select: { business_name: true, bio: true, headline: true, specialties: true } },
+        coach_profile: {
+          select: { business_name: true, bio: true, headline: true, specialties: true },
+        },
       },
     });
     if (!coach || coach.role !== 'coach') return null;

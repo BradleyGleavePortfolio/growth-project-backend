@@ -427,6 +427,19 @@ describe('SC-PUSH service', () => {
       });
     });
 
+    // NAME-SOURCE-BE: an address saved as a name is not read out to the person replied to.
+    it.each([
+      ['an address', 'sam.rivers@example.com', 'Member'],
+      ['an address with words', 'sam.rivers@example.com Rivers', 'Member'],
+      ['real', 'Sam Rivers', 'Sam'],
+    ])('a sender whose saved name is %s', async (_what, name, from) => {
+      replyTo('a');
+      prisma.user.findUnique.mockResolvedValue({ name });
+      await svc.messageStored('m2');
+      expect(sendPush.mock.calls[0][0].context.spacePush.from).toBe(from);
+      expect(JSON.stringify(sendPush.mock.calls)).not.toContain('example.com');
+    });
+
     it('mute modes: Mute low still gets the reply, Mute all (or a running silence) gets nothing', async () => {
       for (const [row, pushed] of [
         [{ user_id: 'a', notify_mode: 'mute_low', silenced_until: null }, true],

@@ -28,7 +28,7 @@ import { memberName } from '../member-display-name';
  *
  * LS-B1 and LS-C1 (b#1271): the inbox and the triage summary name the poster from these rows. A poster in a public
  * space only by its link, and none of the space coach's own nor the viewer's client (onlyByLink), comes back with
- * the name members see: a first name.
+ * the name members see: a first name. A poster with no saved name comes back as "Member".
  */
 export type MessageWithSender = CommunityMessage & {
   sender: Pick<User, 'id' | 'name' | 'role'>;
@@ -124,11 +124,10 @@ export class CommunityCoachInboxRepository {
       params.viewerId ?? null,
       rows.map((m) => [m.cohort_id, m.sender_id] as const),
     );
-    return rows.map((m) =>
-      byLink(m.cohort_id, m.sender_id)
-        ? { ...m, sender: { ...m.sender, name: memberName(m.sender.name, false) } }
-        : m,
-    );
+    return rows.map((m) => ({
+      ...m,
+      sender: { ...m.sender, name: memberName(m.sender.name, !byLink(m.cohort_id, m.sender_id)) },
+    }));
   }
 
   /**
@@ -199,11 +198,10 @@ export class CommunityCoachInboxRepository {
       params.viewerId ?? null,
       page.map((p) => [p.cohort_id, p.author_id] as const),
     );
-    return page.map((p) =>
-      byLink(p.cohort_id, p.author_id)
-        ? { ...p, author: { ...p.author, name: memberName(p.author.name, false) } }
-        : p,
-    );
+    return page.map((p) => ({
+      ...p,
+      author: { ...p.author, name: memberName(p.author.name, !byLink(p.cohort_id, p.author_id)) },
+    }));
   }
 
   /**

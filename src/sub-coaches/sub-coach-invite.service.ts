@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { randomBytes, createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
+import { realNameOrEmpty } from '../common/person-name';
 import { PrismaService } from '../prisma.service';
 import {
   SchedulingSessionLifecycleService,
@@ -18,15 +19,8 @@ import {
 import { TeamService } from '../team/team.service';
 import { deleteDraftsLeftByMove } from '../coach/moved-client-drafts';
 import { endSubCoachSeat } from '../sub-coach/end-sub-coach-seat';
-import type {
-  AcceptInviteResult,
-  InvitePreviewView,
-  InviteResult,
-} from './sub-coaches.types';
-import {
-  INVITE_TTL_DAYS,
-  SUB_COACH_HEAD_CAP,
-} from './sub-coaches.types';
+import type { AcceptInviteResult, InvitePreviewView, InviteResult } from './sub-coaches.types';
+import { INVITE_TTL_DAYS, SUB_COACH_HEAD_CAP } from './sub-coaches.types';
 
 // Phase 8 — invite lifecycle (issue / preview / accept / reissue / revoke).
 // Split out of the monolithic SubCoachesService so each surface
@@ -220,7 +214,7 @@ export class SubCoachInviteService {
       status,
       head_coach: {
         id: invite.head_coach.id,
-        name: invite.head_coach.name,
+        name: realNameOrEmpty(invite.head_coach.name, null),
         business_name: invite.head_coach.coach_profile?.business_name ?? null,
       },
     };
@@ -337,9 +331,7 @@ export class SubCoachInviteService {
     // (which generates a fresh token bound to the right address). Without
     // this hook, an invite typo with no recovery was a TestFlight
     // blocker.
-    if (
-      callerEmail.trim().toLowerCase() !== invite.email.trim().toLowerCase()
-    ) {
+    if (callerEmail.trim().toLowerCase() !== invite.email.trim().toLowerCase()) {
       throw new ForbiddenException({
         kind: 'invite_email_mismatch',
         message:
@@ -385,13 +377,12 @@ export class SubCoachInviteService {
     if (!accepter) throw new NotFoundException('Accepting user not found');
 
     // Existing assignment row (may be archived from a prior revoke).
-    const existingAssignment =
-      await this.prisma.teamSubCoachAssignment.findFirst({
-        where: {
-          head_coach_id: invite.head_coach_id,
-          sub_coach_id: callerId,
-        },
-      });
+    const existingAssignment = await this.prisma.teamSubCoachAssignment.findFirst({
+      where: {
+        head_coach_id: invite.head_coach_id,
+        sub_coach_id: callerId,
+      },
+    });
     if (existingAssignment && !existingAssignment.archived_at) {
       // Already on the team — treat as idempotent success and mark the
       // invite consumed so the audit feed stays clean.

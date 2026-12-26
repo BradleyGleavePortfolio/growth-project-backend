@@ -259,6 +259,24 @@ describe('GET .../search?view=groups (COMMUNITY-SEARCH-BE)', () => {
     expect((await ask({ q, view: 'groups' })).people).toEqual(people);
   });
 
+  // NAME-SOURCE-BE: an address saved as a name is neither found nor shown, to a member or the coach.
+  it.each([
+    ['a member, by first name', ME, undefined],
+    ['a member, by full name', ME, () => true],
+    ['the coach', COACH, undefined],
+  ])('a person whose saved name is an address, read by %s', async (_what, viewer, full) => {
+    const { ask, repo } = build({ viewer, full, hits: [hit(1)] });
+    const names = new Map(NAMES).set('dana', 'dana.kale@example.com');
+    repo.namesOf.mockResolvedValue(names);
+    const { lists } = await repo.peopleOf();
+    repo.peopleOf.mockResolvedValue({ lists, names });
+    const res = await ask({ q: 'dana', view: 'groups' });
+    expect(res.people).toEqual([]);
+    expect(res.messages.map((m) => m.author)).toEqual([
+      { id: 'dana', name: 'Member', isCoach: false },
+    ]);
+  });
+
   it('MESSAGES: plain text with the matched ranges, the author as the chat names them, newest first by cursor', async () => {
     const { ask, repo } = build({
       hits: [hit(3, { sender_id: COACH, space_id: EVERYONE }), hit(2), hit(1)],

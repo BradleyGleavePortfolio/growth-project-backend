@@ -3,6 +3,7 @@ import { Prisma, type PtmPrediction } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { PtmHeuristicService } from './ptm-heuristic.service';
 import { PtmWeightedService } from './ptm-weighted.service';
+import { clientForCoach } from '../common/person-name';
 import {
   bucketize,
   PTM_WINDOWS,
@@ -143,7 +144,7 @@ export class PtmRecomputeService {
     try {
       const user = await this.prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, coach_id: true },
+        select: { id: true, name: true, email: true, coach_id: true },
       });
       if (!user || !user.coach_id) return;
       const pct = Math.round(next.risk_score * 100);
@@ -152,7 +153,7 @@ export class PtmRecomputeService {
         clientId: user.id,
         alertType: 'risk_red_transition',
         severity: 'critical',
-        message: `${user.name} crossed into the red risk band (${pct}%).`,
+        message: `${clientForCoach(user.name, user.email)} crossed into the red risk band (${pct}%).`,
         payload: {
           prior_bucket: prevBucket,
           next_bucket: nextBucket,
@@ -169,14 +170,10 @@ export class PtmRecomputeService {
   // Walk the eligible set in CHUNK_SIZE batches. A failure on one user
   // is logged and counted but does not abort the run — the cron is
   // best-effort, and the next tick will retry naturally.
-  async recomputeBatch(
-    options: RecomputeBatchOptions = {},
-  ): Promise<RecomputeBatchReport> {
+  async recomputeBatch(options: RecomputeBatchOptions = {}): Promise<RecomputeBatchReport> {
     const now = options.now ?? new Date();
     const limit = resolveLimit(options.limit);
-    const since = new Date(
-      now.getTime() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * DAY_MS,
-    );
+    const since = new Date(now.getTime() - PTM_WINDOWS.RECENT_SIGNAL_WINDOW_DAYS * DAY_MS);
 
     const eligibleRows = await this.prisma.clientSignal.findMany({
       where: { recorded_at: { gte: since } },
@@ -199,9 +196,7 @@ export class PtmRecomputeService {
           errors += 1;
           const msg = err instanceof Error ? err.message : String(err);
           // Never include PII (no email, no name) — user_id only.
-          this.logger.error(
-            `PTM recompute failed (user=${userId}): ${msg}`,
-          );
+          this.logger.error(`PTM recompute failed (user=${userId}): ${msg}`);
         }
       }
       if (i + CHUNK_SIZE < userIds.length) {
@@ -219,10 +214,7 @@ export class PtmRecomputeService {
   // Single source of truth for prediction writes. APPEND-ONLY: callers
   // never UPDATE; every recompute creates a fresh row so the admin
   // "score history" drawer can show drift over time.
-  private async persist(
-    userId: string,
-    result: PtmScoreResult,
-  ): Promise<PtmPrediction> {
+  private async persist(userId: string, result: PtmScoreResult): Promise<PtmPrediction> {
     const basis: PtmPredictionBasisT = result.basis;
     return this.prisma.ptmPrediction.create({
       data: {
