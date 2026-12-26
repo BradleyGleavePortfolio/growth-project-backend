@@ -674,11 +674,12 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     // `version` here so the caller can derive the optimistic-lock token from
     // the row's PERSISTED concurrency markers (version + head_revision_id).
     const rows = await tx.$queryRaw<
-      Array<{ head_revision_id: string | null; version: number | bigint }>
+      Array<{ head_revision_id: string | null; version: number | bigint; archived_at: Date | null }>
     >`
-      SELECT "head_revision_id", "version" FROM "WorkoutPlan" WHERE "id" = ${planId} FOR UPDATE
+      SELECT "head_revision_id", "version", "archived_at" FROM "WorkoutPlan" WHERE "id" = ${planId} FOR UPDATE
     `;
-    if (rows.length === 0) {
+    // COPY-WEEK-BE: an archived workout takes no save, or the coach reads "saved" of work nobody sees again.
+    if (rows.length === 0 || rows[0].archived_at) {
       throw new NotFoundException('Workout plan not found');
     }
     const headRevisionId = rows[0].head_revision_id;

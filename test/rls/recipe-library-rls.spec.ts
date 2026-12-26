@@ -1,10 +1,10 @@
 /**
  * RECIPES-BE, live on the replayed migration chain: the recipes that belong to the app.
  *
- * The table (one of two keys, never both, never neither), its row rules for an API token, the database's own
- * word on a coach's meal that links one, the real services over real rows (the order of the list, the
- * allergen rule, the link of the day, the Prep guide), what an account's export and deletion leave alone,
- * and down.sql and migration.sql over rows that exist.
+ * The table (one of two keys, never both, never neither; no library recipe the allergen filter cannot judge),
+ * its row rules for an API token, the database's own word on a coach's meal that links one, the real services
+ * over real rows (the order of the list, the allergen rule, the link of the day, the Prep guide), what an
+ * account's export and deletion leave alone, and down.sql and migration.sql over rows that exist.
  * Made-up people: coaches Sam and Kim, clients Ana and Jordan, and three who delete their accounts.
  * Gate: TEST_DATABASE_URL; no URL -> skip, except under CI=true (hard failure).
  */
@@ -69,17 +69,19 @@ type Row = Record<string, unknown>;
     by?: string | null;
     key?: string | null;
     shared?: boolean;
-    allergens?: string[];
+    allergens?: string[] | null;
     may?: string[];
+    declared?: boolean;
     tags?: string[];
   }): Promise<string> => {
+    const allergens = row.allergens === undefined ? [] : row.allergens;
     const id = row.id ?? randomUUID();
     await prisma.$executeRaw`
       INSERT INTO "Recipe" ("id", "title", "prep_time_min", "cook_time_min", "servings", "calories", "protein",
         "carbs", "fat", "ingredients", "instructions", "tags", "allergens", "allergens_declared", "is_public",
         "created_by_id", "library_key", "fiber", "allergens_may_contain", "source_name", "updated_at")
       VALUES (${id}, ${row.title ?? 'Dish'}, 10, 20, 4, 313, 17, 48, 6, ARRAY['1 cup rice'], ARRAY['Cook it.'],
-        ${row.tags ?? []}::text[], ${row.allergens ?? []}::text[], true, ${row.shared ?? false},
+        ${row.tags ?? []}::text[], ${allergens}::text[], ${row.declared ?? true}, ${row.shared ?? false},
         ${row.by ?? null}::text, ${row.key ?? null}::text, ${row.key ? 11 : null}::float8, ${row.may ?? []}::text[],
         ${row.key ? 'One-Pot Meals, November 2022' : null}::text, CURRENT_TIMESTAMP)`;
     return id;
@@ -136,6 +138,47 @@ type Row = Record<string, unknown>;
       await expect(insert({})).rejects.toThrow(rule);
       await expect(insert({ key: chili.key })).rejects.toThrow(/library_key/);
       expect(await library()).toEqual(before);
+    });
+
+    // FIX-1425 round 1 (LS B1, LO C1): the filter reads "allergens" alone, so the table holds what it rests on.
+    const unjudged: Array<
+      [string, { allergens?: string[] | null; may?: string[]; declared?: boolean }]
+    > = [
+      ['nuts only under "may contain"', { allergens: [], may: ['peanuts', 'tree_nuts'] }],
+      ['a code that is none of the nine', { allergens: ['gluten', 'Tree Nuts'] }],
+      ['allergens nobody declared', { declared: false }],
+      ['no list of allergens', { allergens: null }],
+    ];
+
+    it.each(unjudged)(
+      '6: the table refuses a library recipe with %s, new or changed, and takes the right one',
+      async (_what, bad) => {
+        const before = await library();
+        const [right, wrong] = [`tgp-${run}/right`, `tgp-${run}/wrong`];
+        const id = await insert({ key: right, allergens: ['gluten', 'soy'], may: ['soy'] });
+        const row = { allergens: ['gluten'], may: [] as string[], declared: true, ...bad };
+        const answers = [
+          await insert({ key: wrong, ...row }).then(() => 'taken', String),
+          await prisma.$executeRaw`
+            UPDATE "Recipe" SET "allergens" = ${row.allergens}::text[], "allergens_declared" = ${row.declared},
+              "allergens_may_contain" = ${row.may}::text[] WHERE "id" = ${id}`.then(
+            () => 'taken',
+            String,
+          ),
+        ];
+        await prisma.$executeRaw`DELETE FROM "Recipe" WHERE "library_key" IN (${right}, ${wrong})`;
+        const refused = expect.stringContaining('Recipe_library_allergens');
+        expect(answers).toEqual([refused, refused]);
+        expect(await library()).toEqual(before);
+      },
+    );
+
+    it("6: a person's recipe is not touched by that rule: each of the same four is taken as before", async () => {
+      for (const [, bad] of unjudged) {
+        const id = await insert({ by: sam.id, ...bad });
+        expect(await stored('Recipe', '"id" = $1', id)).toHaveLength(1);
+        await prisma.$executeRaw`DELETE FROM "Recipe" WHERE "id" = ${id}`;
+      }
     });
 
     it('1: a recipe the server writes for a person reads empty new columns, never an empty "may contain"', async () => {
@@ -448,7 +491,17 @@ type Row = Record<string, unknown>;
         false,
       ]);
 
+      const rules = async () =>
+        (
+          await prisma.$queryRaw<Row[]>`
+            SELECT conname::text AS "name" FROM pg_constraint
+             WHERE conrelid = '"Recipe"'::regclass AND contype = 'c' ORDER BY 1`
+        ).map((c) => c.name);
+      const both = ['Recipe_creator_or_library', 'Recipe_library_allergens'];
+      expect(await rules()).toEqual(both);
+
       await play('down.sql');
+      expect(await rules()).toEqual([]);
       const gone = ['library_key', 'fiber', 'allergens_may_contain', 'source_name'];
       const as_before = persons.map((r) =>
         Object.fromEntries(Object.entries(r).filter(([k]) => !gone.includes(k))),
@@ -471,6 +524,7 @@ type Row = Record<string, unknown>;
       expect([await allowed(samOwn), await allowed(kimShared)]).toEqual([true, false]);
 
       await play('migration.sql');
+      expect(await rules()).toEqual(both);
       expect(await library()).toEqual([]);
       await insert({ ...chili, title: 'Three-Bean Chili' });
       expect([await allowed(samOwn), await allowed(chili.id), await allowed(kimShared)]).toEqual([

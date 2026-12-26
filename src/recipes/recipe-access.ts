@@ -28,8 +28,9 @@
  * library, is hidden from the viewer when its DECLARED allergens hold one saved
  * on the viewer's profile (src/recipes/allergens.ts). A library recipe declares
  * what it contains and what a store brand of its foods may contain
- * (`allergens_may_contain` is always a part of `allergens`), so one rule hides
- * both. The viewer's own recipes are never hidden. A recipe with no declared
+ * (`allergens_may_contain` is always a part of `allergens`; the table's CHECK
+ * "Recipe_library_allergens" refuses any other row), so one rule hides both.
+ * The viewer's own recipes are never hidden. A person's recipe with no declared
  * allergens is shown (the app labels it as undeclared); recipe text is never
  * guessed into an allergen.
  *

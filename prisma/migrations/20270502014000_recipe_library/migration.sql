@@ -4,6 +4,10 @@
 -- own loader.
 --   * "allergens" of a library recipe holds what it contains AND what a normal store brand of its foods may
 --     hold; "allergens_may_contain" is the second part alone, so that a screen can say "May contain".
+--   * The app hides a recipe from a client by "allergens" alone. So the CHECK "Recipe_library_allergens" takes a
+--     library recipe only when that list is there and declared, holds the whole "may contain" part and knows
+--     only the nine codes of src/recipes/allergens.ts. A new code there needs a new CHECK. A person's recipe
+--     is not touched by it.
 --   * The foreign key to the creator stays as it is, ON DELETE RESTRICT: a person's recipe can never be left
 --     without its creator (the CHECK would refuse it too).
 --   * app.meal_template_links_ok lets a coach's meal link a library recipe beside the coach's own. Only its
@@ -12,7 +16,7 @@
 -- anon and authenticated, no table grant for either), and a row rule covers every column of its row, so the
 -- new columns and the new kind of row have no new reader and no new writer.
 -- Lock-safe: the new columns are a catalog-only change (no table rewrite: none, or a constant default). NOT
--- NULL, the CHECK and the unique index each read the table once; it holds only recipes persons wrote, which
+-- NULL, the two CHECKs and the unique index each read the table once; it holds only recipes persons wrote, which
 -- no screen can write yet. The short lock_timeout makes the deploy fail fast in place of queueing recipe
 -- reads behind a long transaction. Reverse: down.sql.
 BEGIN;
@@ -28,7 +32,10 @@ ALTER TABLE "Recipe"
 ALTER TABLE "Recipe"
   ALTER COLUMN "allergens_may_contain" SET NOT NULL,
   ALTER COLUMN "created_by_id" DROP NOT NULL,
-  ADD CONSTRAINT "Recipe_creator_or_library" CHECK (("created_by_id" IS NULL) <> ("library_key" IS NULL));
+  ADD CONSTRAINT "Recipe_creator_or_library" CHECK (("created_by_id" IS NULL) <> ("library_key" IS NULL)),
+  ADD CONSTRAINT "Recipe_library_allergens" CHECK ("library_key" IS NULL OR (
+    "allergens" IS NOT NULL AND "allergens_declared" AND "allergens_may_contain" <@ "allergens"
+    AND "allergens" <@ ARRAY['peanuts','tree_nuts','dairy','eggs','fish','shellfish','soy','sesame','gluten']::text[]));
 
 CREATE UNIQUE INDEX "Recipe_library_key_key" ON "Recipe"("library_key");
 

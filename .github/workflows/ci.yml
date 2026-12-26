@@ -6,11 +6,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A new commit on a PR cancels that PR's older run. Every other event (push to
-# main, workflow_dispatch) gets a group of its own run id: never queued or cancelled.
+# A new commit on a PR cancels that PR's older run; a new push on main cancels every
+# older run of main, a running one too. On main a run by hand or started again stays.
+# Each merge is proven by a combined test before it goes in, and a release waits for the
+# finished run of its own commit with no merge in between.
+# To test an older commit of main: start this workflow by hand on a branch at that commit.
 concurrency:
-  group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   build-and-test:

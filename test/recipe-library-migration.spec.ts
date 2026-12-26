@@ -1,5 +1,5 @@
 /**
- * RECIPES-BE points 1 to 4: static checks of the migration that makes room for the app's own recipes.
+ * RECIPES-BE points 1 to 4, and 6 in the table: static checks of the migration that makes room for the app's own recipes.
  *
  * The real-Postgres proof is CI: migration-dry-run.yml proves down and up, schema-parity.yml holds the chain
  * against schema.prisma, and rls/recipe-library-rls.spec.ts runs both files over real rows. These checks pin
@@ -8,6 +8,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { ALLERGEN_CODES } from '../src/recipes/allergens';
 
 const ROOT = join(__dirname, '..');
 const MIGRATIONS = join(ROOT, 'prisma', 'migrations');
@@ -78,6 +79,17 @@ describe('points 1 and 4: the table learns a second kind of recipe', () => {
     );
   });
 
+  it('6: a library recipe stands only as the allergen filter can judge it, by the same nine codes as the app', () => {
+    const rule = /ADD CONSTRAINT "Recipe_library_allergens" CHECK \([\s\S]*?\)\);/.exec(code(SQL));
+    const nine = ALLERGEN_CODES.map((c) => `'${c}'`).join(',');
+    expect(flat(rule?.[0] ?? '')).toBe(
+      'ADD CONSTRAINT "Recipe_library_allergens" CHECK ("library_key" IS NULL OR ( ' +
+        '"allergens" IS NOT NULL AND "allergens_declared" AND "allergens_may_contain" <@ "allergens" ' +
+        `AND "allergens" <@ ARRAY[${nine}]::text[]));`,
+    );
+    expect(ALLERGEN_CODES).toHaveLength(9);
+  });
+
   it('1: it changes no row, no policy and no foreign key, and the head comment says why', () => {
     const c = code(SQL);
     expect(c).not.toMatch(
@@ -133,11 +145,12 @@ describe('point 2: the database asks the same question about a linked recipe', (
 });
 
 describe('point 3: the way back', () => {
-  it('3: bookmarks, then recipes of the library, then the CHECK, the columns, NOT NULL and the old function', () => {
+  it('3: bookmarks, then recipes of the library, then the two CHECKs, the columns, NOT NULL and the old function', () => {
     const c = flat(code(DOWN));
     const steps = [
       'DELETE FROM "SavedRecipe"',
       'DELETE FROM "Recipe" WHERE "library_key" IS NOT NULL;',
+      'DROP CONSTRAINT IF EXISTS "Recipe_library_allergens"',
       'DROP CONSTRAINT IF EXISTS "Recipe_creator_or_library"',
       'DROP COLUMN IF EXISTS "library_key"',
       'ALTER COLUMN "created_by_id" SET NOT NULL',
