@@ -299,18 +299,23 @@ const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
     ]);
   });
 
-  it('p7 a client who has a coach, and a purchase of before without a code, write nothing', async () => {
-    const [ann, ben] = [await person('Ann', { coach_id: KIM }), await person('Ben')];
-    const sent = await invite();
-    const [has, old] = [await start(ann, ONCE, sent.code), await start(ben, ONCE, sent.code)];
+  it('p7 a client who has a coach, at the start or by the time the money is there, and an old purchase without a code write nothing', async () => {
+    const [ann, ben, cam] = [
+      ...[await person('Ann', { coach_id: KIM }), await person('Ben'), await person('Cam')],
+    ];
+    const sent = await invite({ max_uses: null });
+    const has = await start(ann, ONCE, sent.code);
     expect(has.grant_metadata).toBeNull();
+    const old = await start(ben, ONCE, sent.code);
     await prisma.$executeRaw`UPDATE "ClientPurchase" SET grant_metadata = NULL WHERE id = ${old.id}`;
-    await notice(has);
-    await notice(old);
-    expect([await isIn(ann, has), await isIn(ben, old)]).toEqual([true, true]);
-    expect([await shown(sent.id), await ledger(ann), await ledger(ben)]).toEqual([
-      ...['Pending 0/1 | nobody', [], []],
+    const late = await start(cam, ONCE, sent.code);
+    await prisma.user.update({ where: { id: cam.id }, data: { coach_id: KIM } });
+    for (const p of [has, old, late]) await notice(p);
+    expect([await isIn(ann, has), await isIn(ben, old), await isIn(cam, late)]).toEqual([
+      ...[true, true, true],
     ]);
+    expect(await shown(sent.id)).toBe('Pending 0/any | nobody');
+    expect((await Promise.all([ann, ben, cam].map(ledger))).flat()).toEqual([]);
   });
 
   it('p8 a plan with a free trial counts when the trial starts', async () => {
