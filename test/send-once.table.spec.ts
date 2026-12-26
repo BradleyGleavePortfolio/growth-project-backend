@@ -40,7 +40,10 @@ import { CommunityVoiceService } from '../src/community/voice/community-voice.se
 import type { CommunityAccessService } from '../src/community/community-access.service';
 import type { AnalyticsService } from '../src/analytics/analytics.service';
 import type { CommunityRealtimeService } from '../src/community/realtime/community-realtime.service';
-import type { CommunityVoiceRepository, VoiceNoteSeed } from '../src/community/voice/community-voice.repository';
+import type {
+  CommunityVoiceRepository,
+  VoiceNoteSeed,
+} from '../src/community/voice/community-voice.repository';
 import type { VoiceUploadProvider } from '../src/community/voice/voice-upload.provider';
 import { mintVoiceKey } from '../src/community/voice/voice-storage-key';
 import { makeUser } from '../src/community/voice/__tests__/test-user.factory';
@@ -65,7 +68,10 @@ import { CommunityChallengesService } from '../src/community/challenges/communit
 import { CommunityChallengesRepository } from '../src/community/challenges/community-challenges.repository';
 import { RomanController } from '../src/roman/roman.controller';
 import { RomanService } from '../src/roman/roman.service';
-import { ROMAN_SSE_FALLBACK_ERROR, ROMAN_SSE_REPLY_PENDING_ERROR } from '../src/roman/roman-sse-error';
+import {
+  ROMAN_SSE_FALLBACK_ERROR,
+  ROMAN_SSE_REPLY_PENDING_ERROR,
+} from '../src/roman/roman-sse-error';
 import { ROMAN_REPLY_PENDING_MARK } from '../src/roman/roman.constants';
 import { keyedSendId } from '../src/community/messages/message-idempotency';
 import { AiConsentService } from '../src/ai-consent/ai-consent.service';
@@ -84,7 +90,9 @@ type Row = Record<string, unknown>;
 type ModelSpec = { unique?: string[][]; onCreate?: (row: Row) => void };
 
 const same = (a: unknown, b: unknown) =>
-  a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : (a ?? null) === (b ?? null);
+  a instanceof Date && b instanceof Date
+    ? a.getTime() === b.getTime()
+    : (a ?? null) === (b ?? null);
 
 function matches(row: Row, where: Row | undefined): boolean {
   if (!where) return true;
@@ -115,7 +123,9 @@ function fakeDb(specs: Record<string, ModelSpec> = {}) {
   const clash = (name: string, row: Row, except?: Row) =>
     [['id'], ...(spec(name).unique ?? [])].some((cols) =>
       table(name).some(
-        (r) => r !== except && cols.every((c) => row[c] !== undefined && row[c] !== null && same(r[c], row[c])),
+        (r) =>
+          r !== except &&
+          cols.every((c) => row[c] !== undefined && row[c] !== null && same(r[c], row[c])),
       ),
     );
   const insert = (name: string, data: Row): Row => {
@@ -137,8 +147,12 @@ function fakeDb(specs: Record<string, ModelSpec> = {}) {
       const r = hits[0];
       return r ? { ...r } : null;
     },
-    findMany: async (args: { where?: Row } = {}) => table(name).filter((x) => matches(x, args.where)).map((r) => ({ ...r })),
-    count: async (args: { where?: Row } = {}) => table(name).filter((x) => matches(x, args.where)).length,
+    findMany: async (args: { where?: Row } = {}) =>
+      table(name)
+        .filter((x) => matches(x, args.where))
+        .map((r) => ({ ...r })),
+    count: async (args: { where?: Row } = {}) =>
+      table(name).filter((x) => matches(x, args.where)).length,
     create: async ({ data }: { data: Row }) => insert(name, data),
     createMany: async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
       let count = 0;
@@ -154,7 +168,11 @@ function fakeDb(specs: Record<string, ModelSpec> = {}) {
     },
     update: async ({ where, data }: { where: Row; data: Row }) => {
       const r = table(name).find((x) => matches(x, where));
-      if (!r) throw new Prisma.PrismaClientKnownRequestError('Not found', { code: 'P2025', clientVersion: 'send-once-double' });
+      if (!r)
+        throw new Prisma.PrismaClientKnownRequestError('Not found', {
+          code: 'P2025',
+          clientVersion: 'send-once-double',
+        });
       for (const [k, v] of Object.entries(data)) if (v !== undefined) r[k] = v;
       return { ...r };
     },
@@ -183,7 +201,9 @@ function fakeDb(specs: Record<string, ModelSpec> = {}) {
       get: (_t, prop: string) => {
         if (prop === '$transaction') {
           return async (arg: unknown) =>
-            typeof arg === 'function' ? (arg as (tx: unknown) => unknown)(db) : Promise.all(arg as unknown[]);
+            typeof arg === 'function'
+              ? (arg as (tx: unknown) => unknown)(db)
+              : Promise.all(arg as unknown[]);
         }
         if (prop === '$executeRaw' || prop === '$executeRawUnsafe') return async () => 0;
         if (prop === '$queryRaw' || prop === '$queryRawUnsafe') return async () => [];
@@ -192,7 +212,11 @@ function fakeDb(specs: Record<string, ModelSpec> = {}) {
       },
     },
   );
-  return { db: db as never, rows: (name: string) => table(name), seed: (name: string, row: Row) => table(name).push(row) };
+  return {
+    db: db as never,
+    rows: (name: string) => table(name),
+    seed: (name: string, row: Row) => table(name).push(row),
+  };
 }
 
 // ─── The table ───────────────────────────────────────────────────────────────
@@ -203,7 +227,12 @@ type GapClaim = { file: string; holds?: RegExp; lacks?: RegExp };
 type SendOnceRow = {
   write: string;
   phone: string[];
-  rule?: { kind: 'key' | 'natural' | 'revision'; says: string; server: Claim[]; proof: () => Promise<void> };
+  rule?: {
+    kind: 'key' | 'natural' | 'revision';
+    says: string;
+    server: Claim[];
+    proof: () => Promise<void>;
+  };
   knownGap?: { why: string; next: string; stillOpen: GapClaim[] };
 };
 
@@ -222,16 +251,29 @@ const stamped = (row: Row) => {
  *  the write, not the view), pings and pushes counted. */
 function postsService(f: ReturnType<typeof fakeDb>, ping: jest.Mock, push: jest.Mock = jest.fn()) {
   const svc = Object.create(CommunityPostsService.prototype) as Record<string, unknown>;
-  const view = (r: Row) => ({ id: r.id, title: r.title ?? null, body: r.body, at: (r.created_at as Date).toISOString() });
+  const view = (r: Row) => ({
+    id: r.id,
+    title: r.title ?? null,
+    body: r.body,
+    at: (r.created_at as Date).toISOString(),
+  });
   Object.assign(svc, {
-    posts: new CommunityPostsRepository(f.db), messages: new CommunityMessagesRepository(f.db),
-    safety: textPasses, realtime: { broadcastCommunityEvent: ping },
+    posts: new CommunityPostsRepository(f.db),
+    messages: new CommunityMessagesRepository(f.db),
+    safety: textPasses,
+    realtime: { broadcastCommunityEvent: ping },
     communityPush: { sendCommunityPush: push },
     postResponse: async (_u: unknown, r: Row) => ({ post: view(r) }),
-    commentViews: async (_u: unknown, rows: Row[]) => rows.map((r) => ({
-      id: r.id, post_id: r.plan_context_id, author_user_id: r.sender_id, author_name: 'Olive', body: r.body,
-      created_at: (r.created_at as Date).toISOString(), reactions: [],
-    })),
+    commentViews: async (_u: unknown, rows: Row[]) =>
+      rows.map((r) => ({
+        id: r.id,
+        post_id: r.plan_context_id,
+        author_user_id: r.sender_id,
+        author_name: 'Olive',
+        body: r.body,
+        created_at: (r.created_at as Date).toISOString(),
+        reactions: [],
+      })),
   });
   return svc;
 }
@@ -247,15 +289,23 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> (user_id, client_key) unique; a resend answers with the stored workout',
       server: [
-        { file: 'src/workout/workout.controller.ts', holds: /@Headers\('idempotency-key'\) idempotencyKey/ },
-        { file: 'src/workout/workout.service.ts', holds: /where: \{ user_id_client_key: \{ user_id: userId, client_key: clientKey \} \}/ },
+        {
+          file: 'src/workout/workout.controller.ts',
+          holds: /@Headers\('idempotency-key'\) idempotencyKey/,
+        },
+        {
+          file: 'src/workout/workout.service.ts',
+          holds: /where: \{ user_id_client_key: \{ user_id: userId, client_key: clientKey \} \}/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({
           workoutSession: {
             unique: [['user_id', 'client_key']],
             onCreate: (r) => {
-              r.exercises = ((r.exercises as { create?: Row[] } | undefined)?.create ?? []).map((e) => ({ ...e }));
+              r.exercises = ((r.exercises as { create?: Row[] } | undefined)?.create ?? []).map(
+                (e) => ({ ...e }),
+              );
             },
           },
         });
@@ -263,7 +313,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         const svc = new WorkoutService(f.db, ptm as never, busted() as never);
         const body = {
           workout_name: 'Legs',
-          exercises: [{ exercise_name: 'Squat', sets_completed: 1, reps_per_set: [5], weight_per_set: [100] }],
+          exercises: [
+            { exercise_name: 'Squat', sets_completed: 1, reps_per_set: [5], weight_per_set: [100] },
+          ],
         } as never;
         const first = (await svc.createWorkout(USER, body, `${USER}:1730000000000`)) as Row;
         const again = (await svc.createWorkout(USER, body, `${USER}:1730000000000`)) as Row;
@@ -275,12 +327,17 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'PUT /workouts/:id',
-    phone: ['src/offline/sync/sync-engine.ts:634-636 (queued edit of a stored workout, re-sent by the sync engine)'],
+    phone: [
+      'src/offline/sync/sync-engine.ts:634-636 (queued edit of a stored workout, re-sent by the sync engine)',
+    ],
     rule: {
       kind: 'natural',
       says: 'replace-all by id: the second send writes the same session and the same sets over the first',
       server: [
-        { file: 'src/workout/workout.service.ts', holds: /await tx\.exerciseSet\.deleteMany\(\{ where: \{ workout_id: id \} \}\);/ },
+        {
+          file: 'src/workout/workout.service.ts',
+          holds: /await tx\.exerciseSet\.deleteMany\(\{ where: \{ workout_id: id \} \}\);/,
+        },
       ],
       proof: async () => {
         const f = fakeDb();
@@ -288,7 +345,14 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         const svc = new WorkoutService(f.db, emitted() as never, busted() as never);
         const body = {
           workout_name: 'Legs (fixed)',
-          exercises: [{ exercise_name: 'Squat', sets_completed: 2, reps_per_set: [5, 5], weight_per_set: [100, 100] }],
+          exercises: [
+            {
+              exercise_name: 'Squat',
+              sets_completed: 2,
+              reps_per_set: [5, 5],
+              weight_per_set: [100, 100],
+            },
+          ],
         } as never;
         await svc.updateWorkout(USER, 'w1', body);
         await svc.updateWorkout(USER, 'w1', body);
@@ -310,14 +374,20 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       server: [
         {
           file: 'src/workout-builder/workout-builder.service.ts',
-          holds: /existing\.completed_at && existing\.completion_idempotency_key === dto\.idempotency_key/,
+          holds:
+            /existing\.completed_at && existing\.completion_idempotency_key === dto\.idempotency_key/,
         },
       ],
       proof: async () => {
         const f = fakeDb();
         f.seed('clientWorkoutAssignment', {
-          id: 'a1', client_id: USER, coach_id: COACH, workout_plan_id: 'p1',
-          completed_at: null, completion_idempotency_key: null, completion_feedback: null,
+          id: 'a1',
+          client_id: USER,
+          coach_id: COACH,
+          workout_plan_id: 'p1',
+          completed_at: null,
+          completion_idempotency_key: null,
+          completion_feedback: null,
         });
         const drip = { onContentCompleted: jest.fn().mockResolvedValue(undefined) };
         const svc = new WorkoutBuilderService(f.db, drip as never);
@@ -341,16 +411,36 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'client_uuid unique; upsert with update {} so a resend stores nothing and returns the first entry',
       server: [
-        { file: 'src/log/log.service.ts', holds: /where: \{ client_uuid: data\.client_uuid \},\s*create: \{ \.\.\.entryData, client_uuid: data\.client_uuid \},\s*update: \{\}/ },
+        {
+          file: 'src/log/log.service.ts',
+          holds:
+            /where: \{ client_uuid: data\.client_uuid \},\s*create: \{ \.\.\.entryData, client_uuid: data\.client_uuid \},\s*update: \{\}/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({
-          loggedFoodEntry: { unique: [['client_uuid']], onCreate: (r) => (r.food_item = { id: 'food-1', calories: 200 }) },
+          loggedFoodEntry: {
+            unique: [['client_uuid']],
+            onCreate: (r) => (r.food_item = { id: 'food-1', calories: 200 }),
+          },
         });
         const ptm = emitted();
-        const svc = new LogService(f.db, {} as never, { capture: jest.fn() } as never, ptm as never, busted() as never);
-        jest.spyOn(svc as never as { resolveFood: () => Promise<string> }, 'resolveFood').mockResolvedValue('food-1');
-        const body = { client_uuid: uuid(), date: '2026-11-05', meal_type: 'lunch', food_item_id: 'food-1' } as never;
+        const svc = new LogService(
+          f.db,
+          {} as never,
+          { capture: jest.fn() } as never,
+          ptm as never,
+          busted() as never,
+        );
+        jest
+          .spyOn(svc as never as { resolveFood: () => Promise<string> }, 'resolveFood')
+          .mockResolvedValue('food-1');
+        const body = {
+          client_uuid: uuid(),
+          date: '2026-11-05',
+          meal_type: 'lunch',
+          food_item_id: 'food-1',
+        } as never;
         const first = (await svc.logFood(USER, body)) as Row;
         const again = (await svc.logFood(USER, body)) as Row;
         expect(again.id).toBe(first.id);
@@ -360,12 +450,17 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'POST /weight',
-    phone: ['src/services/api.ts:869-871 (weightKeys.send: the same weigh-in keeps its client_uuid until answered)'],
+    phone: [
+      'src/services/api.ts:869-871 (weightKeys.send: the same weigh-in keeps its client_uuid until answered)',
+    ],
     rule: {
       kind: 'key',
       says: 'client_uuid unique (saveOnce); a resend answers with the first row, no second weight_logged',
       server: [
-        { file: 'src/weight/weight.service.ts', holds: /this\.prisma\.weightLog\.findUnique\(\{ where: \{ client_uuid: key \} \}\)/ },
+        {
+          file: 'src/weight/weight.service.ts',
+          holds: /this\.prisma\.weightLog\.findUnique\(\{ where: \{ client_uuid: key \} \}\)/,
+        },
         { file: 'src/weight/weight.service.ts', holds: /return saveOnce\(/ },
       ],
       proof: async () => {
@@ -385,12 +480,17 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'POST /nutrition/water',
-    phone: ['src/store/clientStore.ts:405 (withSaveKey: the same glass keeps its client_uuid until answered)'],
+    phone: [
+      'src/store/clientStore.ts:405 (withSaveKey: the same glass keeps its client_uuid until answered)',
+    ],
     rule: {
       kind: 'key',
       says: 'client_uuid unique (saveOnce); a resend answers with the first row',
       server: [
-        { file: 'src/water/water.service.ts', holds: /this\.prisma\.waterLog\.findUnique\(\{ where: \{ client_uuid: key \} \}\)/ },
+        {
+          file: 'src/water/water.service.ts',
+          holds: /this\.prisma\.waterLog\.findUnique\(\{ where: \{ client_uuid: key \} \}\)/,
+        },
         { file: 'src/water/water.service.ts', holds: /return saveOnce\(/ },
       ],
       proof: async () => {
@@ -415,10 +515,19 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'client_message_id (or the matching Idempotency-Key) -> (sender_id, client_message_id) unique; a replay returns the first row, replayed=true',
       server: [
-        { file: 'src/messaging/client-messaging.controller.ts', holds: /resolveIdempotencyKey\(idemHeader, body\.client_message_id\)/ },
-        { file: 'src/messaging/messaging.service.ts', holds: /where: \{ sender_id: senderId, client_message_id: key \}/ },
+        {
+          file: 'src/messaging/client-messaging.controller.ts',
+          holds: /resolveIdempotencyKey\(idemHeader, body\.client_message_id\)/,
+        },
+        {
+          file: 'src/messaging/messaging.service.ts',
+          holds: /where: \{ sender_id: senderId, client_message_id: key \}/,
+        },
         // A replay returns before the ping, push, audit and analytics (sendAsClient).
-        { file: 'src/messaging/messaging.service.ts', holds: /\n\s*if \(replayed\) return out;\n\s*\/\/ Ping both people in the chat/ },
+        {
+          file: 'src/messaging/messaging.service.ts',
+          holds: /\n\s*if \(replayed\) return out;\n\s*\/\/ Ping both people in the chat/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({ coachMessage: { unique: [['sender_id', 'client_message_id']] } });
@@ -426,10 +535,24 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         svc.prisma = f.db;
         const key = uuid();
         const effective = resolveIdempotencyKey(key, key);
-        const send = svc.insertThreadMessage as (...a: unknown[]) => Promise<{ row: Row; replayed: boolean }>;
+        const send = svc.insertThreadMessage as (
+          ...a: unknown[]
+        ) => Promise<{ row: Row; replayed: boolean }>;
         const thread = { coachId: COACH, clientId: USER };
-        const first = await send.call(svc, thread, USER, { body: 'on my way' }, { client_message_id: effective });
-        const again = await send.call(svc, thread, USER, { body: 'on my way' }, { client_message_id: effective });
+        const first = await send.call(
+          svc,
+          thread,
+          USER,
+          { body: 'on my way' },
+          { client_message_id: effective },
+        );
+        const again = await send.call(
+          svc,
+          thread,
+          USER,
+          { body: 'on my way' },
+          { client_message_id: effective },
+        );
         expect(first.replayed).toBe(false);
         expect(again.replayed).toBe(true);
         expect(again.row.id).toBe(first.row.id);
@@ -439,25 +562,51 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'POST /coach/messaging thread message (coach send)',
-    phone: ['src/screens/coach/ClientMessagesScreen.tsx:246-248 (a failed send keeps its key with its text; Send again reuses it)'],
+    phone: [
+      'src/screens/coach/ClientMessagesScreen.tsx:246-248 (a failed send keeps its key with its text; Send again reuses it)',
+    ],
     rule: {
       kind: 'key',
       says: 'the same rule as the client send: (sender_id, client_message_id) unique, a replay returns the first row',
       server: [
-        { file: 'src/messaging/coach-messaging.controller.ts', holds: /resolveIdempotencyKey\(idemHeader, body\.client_message_id\)/ },
-        { file: 'src/messaging/messaging.service.ts', holds: /where: \{ sender_id: senderId, client_message_id: key \}/ },
+        {
+          file: 'src/messaging/coach-messaging.controller.ts',
+          holds: /resolveIdempotencyKey\(idemHeader, body\.client_message_id\)/,
+        },
+        {
+          file: 'src/messaging/messaging.service.ts',
+          holds: /where: \{ sender_id: senderId, client_message_id: key \}/,
+        },
         // A replay returns before the ping, push, audit and analytics (sendAsCoach).
-        { file: 'src/messaging/messaging.service.ts', holds: /\.then\(\(\{ row, replayed \}\) => \(\{ row, duplicate: replayed \}\)\);[\s\S]{0,600}?\n\s*if \(duplicate\) return created;\n/ },
+        {
+          file: 'src/messaging/messaging.service.ts',
+          holds:
+            /\.then\(\(\{ row, replayed \}\) => \(\{ row, duplicate: replayed \}\)\);[\s\S]{0,600}?\n\s*if \(duplicate\) return created;\n/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({ coachMessage: { unique: [['sender_id', 'client_message_id']] } });
         const svc = Object.create(MessagingService.prototype) as Record<string, unknown>;
         svc.prisma = f.db;
         const key = resolveIdempotencyKey(undefined, uuid());
-        const send = svc.insertThreadMessage as (...a: unknown[]) => Promise<{ row: Row; replayed: boolean }>;
+        const send = svc.insertThreadMessage as (
+          ...a: unknown[]
+        ) => Promise<{ row: Row; replayed: boolean }>;
         const thread = { coachId: COACH, clientId: USER };
-        const first = await send.call(svc, thread, COACH, { body: 'Good work today' }, { client_message_id: key });
-        const again = await send.call(svc, thread, COACH, { body: 'Good work today' }, { client_message_id: key });
+        const first = await send.call(
+          svc,
+          thread,
+          COACH,
+          { body: 'Good work today' },
+          { client_message_id: key },
+        );
+        const again = await send.call(
+          svc,
+          thread,
+          COACH,
+          { body: 'Good work today' },
+          { client_message_id: key },
+        );
         expect(again.replayed).toBe(true);
         expect(again.row.id).toBe(first.row.id);
         expect(f.rows('coachMessage')).toHaveLength(1);
@@ -472,8 +621,13 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
     ],
     rule: {
       kind: 'key',
-      says: 'storage_key: the author\'s first note for the key, in the same place, comes back; one row, one ping',
-      server: [{ file: 'src/community/voice/community-voice.service.ts', holds: /this\.repo\.findByStorageKey\(dto\.storage_key\)/ }],
+      says: "storage_key: the author's first note for the key, in the same place, comes back; one row, one ping",
+      server: [
+        {
+          file: 'src/community/voice/community-voice.service.ts',
+          holds: /this\.repo\.findByStorageKey\(dto\.storage_key\)/,
+        },
+      ],
       proof: async () => {
         process.env.VOICE_KEY_SIGNING_SECRET = 'send-once-voice-secret';
         delete process.env.FEATURE_COMMUNITY_VOICE_NOTES_REQUIRE_ENTITLEMENT;
@@ -484,46 +638,91 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         const rows: CommunityVoiceNote[] = [];
         const chats = new Map<string, Row>();
         const repo = {
-          findByStorageKey: jest.fn(async (k: string) => rows.find((r) => r.storage_key === k) ?? null),
+          findByStorageKey: jest.fn(
+            async (k: string) => rows.find((r) => r.storage_key === k) ?? null,
+          ),
           createVoiceNote: jest.fn(async (seed: VoiceNoteSeed) => {
             const hit = rows.find((r) => r.storage_key === seed.storageKey);
             if (hit) return { row: hit, replayed: true };
             const row: CommunityVoiceNote = {
-              id: uuid(), workspace_id: seed.workspaceId, cohort_id: seed.cohortId, conversation_id: seed.conversationId,
-              author_id: seed.authorId, storage_key: seed.storageKey, duration_ms: seed.durationMs, bytes: BigInt(seed.bytes),
-              mime_type: seed.mimeType, waveform_peaks: null, created_at: new Date('2026-11-05T00:00:00.000Z'),
-              soft_deleted_at: null, removed_by_user_id: null,
+              id: uuid(),
+              workspace_id: seed.workspaceId,
+              cohort_id: seed.cohortId,
+              conversation_id: seed.conversationId,
+              author_id: seed.authorId,
+              storage_key: seed.storageKey,
+              duration_ms: seed.durationMs,
+              bytes: BigInt(seed.bytes),
+              mime_type: seed.mimeType,
+              waveform_peaks: null,
+              created_at: new Date('2026-11-05T00:00:00.000Z'),
+              soft_deleted_at: null,
+              removed_by_user_id: null,
             };
             rows.push(row);
             chats.set(row.id, {
-              id: row.id, kind: 'voice', scope: 'cohort', workspace_id: WS, cohort_id: SPACE, sender_id: USER,
-              deleted_at: null, visibility: 'active', plan_context_type: null, created_at: row.created_at,
-              parent_message_id: null, parent_message_at: null,
+              id: row.id,
+              kind: 'voice',
+              scope: 'cohort',
+              workspace_id: WS,
+              cohort_id: SPACE,
+              sender_id: USER,
+              deleted_at: null,
+              visibility: 'active',
+              plan_context_type: null,
+              created_at: row.created_at,
+              parent_message_id: null,
+              parent_message_at: null,
             });
             return { row, replayed: false };
           }),
           findChatMessage: jest.fn(async (id: string) => chats.get(id) ?? null),
           viewExtras: jest.fn(async (_viewer: string, list: CommunityVoiceNote[]) => ({
-            coachId: COACH, names: new Map([[USER, 'Sam Rivers']]), fullName: () => false, heardAt: new Map(),
+            coachId: COACH,
+            names: new Map([[USER, 'Sam Rivers']]),
+            fullName: () => false,
+            heardAt: new Map(),
             chat: new Map(list.map((r) => [r.id, { parent_message_id: null }] as const)),
           })),
         };
         const access = stub<CommunityAccessService>({
           findWorkspace: async () => ({ id: WS }),
           canAccessWorkspace: async () => true,
-          findCohort: async (id: string) => ({ id, workspace_id: WS, kind: 'channel', posting_policy: 'all' }),
+          findCohort: async (id: string) => ({
+            id,
+            workspace_id: WS,
+            kind: 'channel',
+            posting_policy: 'all',
+          }),
           canAccessCohort: async () => true,
           assertCanPost: async () => undefined,
           isWorkspaceCoach: async () => false,
         });
-        const statObject = jest.fn().mockResolvedValue({ state: 'present', size: 1000, contentType: 'audio/mp4' });
+        const statObject = jest
+          .fn()
+          .mockResolvedValue({ state: 'present', size: 1000, contentType: 'audio/mp4' });
         const upload = stub<VoiceUploadProvider>({
-          bucket: () => 'voice-notes', statObject, createSignedDownload: async () => 'https://signed.download/get',
+          bucket: () => 'voice-notes',
+          statObject,
+          createSignedDownload: async () => 'https://signed.download/get',
         });
-        const svc = new CommunityVoiceService(access, stub<CommunityVoiceRepository>(repo), upload,
-          stub<CommunityRealtimeService>({ broadcastCommunityEvent: jest.fn().mockResolvedValue(undefined) }),
-          stub<AnalyticsService>({ capture: jest.fn() }), safetyWithBlocks([]));
-        const dto = { storage_key: key, cohort_id: SPACE, duration_ms: 5000, bytes: 1000, mime_type: 'audio/mp4' as const };
+        const svc = new CommunityVoiceService(
+          access,
+          stub<CommunityVoiceRepository>(repo),
+          upload,
+          stub<CommunityRealtimeService>({
+            broadcastCommunityEvent: jest.fn().mockResolvedValue(undefined),
+          }),
+          stub<AnalyticsService>({ capture: jest.fn() }),
+          safetyWithBlocks([]),
+        );
+        const dto = {
+          storage_key: key,
+          cohort_id: SPACE,
+          duration_ms: 5000,
+          bytes: 1000,
+          mime_type: 'audio/mp4' as const,
+        };
         const first = await svc.create(member, WS, dto);
         const again = await svc.create(member, WS, dto);
         expect(again.voice_note.id).toBe(first.voice_note.id);
@@ -534,23 +733,41 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'POST /v1/wearables/samples/ingest',
-    phone: ['src/services/health/ingestBatching.ts:363 (paced batches; a 429 or no answer re-sends the batch)'],
+    phone: [
+      'src/services/health/ingestBatching.ts:363 (paced batches; a 429 or no answer re-sends the batch)',
+    ],
     rule: {
       kind: 'key',
       says: 'dedup_key (user, provider, metric, interval) unique; createMany skipDuplicates, so a re-sent batch inserts 0',
       server: [
-        { file: 'src/wearables/ingestion/ingestion.service.ts', holds: /dedup_key: computeDedupKey\(/ },
-        { file: 'src/wearables/ingestion/ingestion.service.ts', holds: /data: rows,\s*skipDuplicates: true,/ },
+        {
+          file: 'src/wearables/ingestion/ingestion.service.ts',
+          holds: /dedup_key: computeDedupKey\(/,
+        },
+        {
+          file: 'src/wearables/ingestion/ingestion.service.ts',
+          holds: /data: rows,\s*skipDuplicates: true,/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({ wearableSample: { unique: [['dedup_key']] } });
         const svc = new IngestionService(f.db);
-        const batch = [{
-          userId: USER, connectionId: 'conn-1', provider: WearableProvider.OURA,
-          metric: WearableMetricType.SLEEP_TOTAL_MIN, bucket: WearableMetricBucket.SLEEP_RECOVERY,
-          value: 462, unit: 'min', startAt: new Date('2026-11-04T22:00:00.000Z'), endAt: new Date('2026-11-05T06:30:00.000Z'),
-          sourceTz: 'America/Los_Angeles', sourceRecordId: null, rawRef: null,
-        }];
+        const batch = [
+          {
+            userId: USER,
+            connectionId: 'conn-1',
+            provider: WearableProvider.OURA,
+            metric: WearableMetricType.SLEEP_TOTAL_MIN,
+            bucket: WearableMetricBucket.SLEEP_RECOVERY,
+            value: 462,
+            unit: 'min',
+            startAt: new Date('2026-11-04T22:00:00.000Z'),
+            endAt: new Date('2026-11-05T06:30:00.000Z'),
+            sourceTz: 'America/Los_Angeles',
+            sourceRecordId: null,
+            rawRef: null,
+          },
+        ];
         expect(await svc.ingest(batch as never)).toEqual({ inserted: 1, skipped: 0 });
         expect(await svc.ingest(batch as never)).toEqual({ inserted: 0, skipped: 1 });
         expect(f.rows('wearableSample')).toHaveLength(1);
@@ -563,7 +780,12 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
     rule: {
       kind: 'natural',
       says: 'merge onto one row per user (upsert on user_id); the same patch twice leaves the same row',
-      server: [{ file: 'src/users/preferences.service.ts', holds: /this\.prisma\.userPreferences\.upsert\(/ }],
+      server: [
+        {
+          file: 'src/users/preferences.service.ts',
+          holds: /this\.prisma\.userPreferences\.upsert\(/,
+        },
+      ],
       proof: async () => {
         const f = fakeDb({ userPreferences: { unique: [['user_id']] } });
         const svc = new PreferencesService(f.db);
@@ -577,11 +799,18 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'PUT /notifications/timezone',
-    phone: ['src/screens/day-one/api.ts:193 (withRetry: setTimezone, falls back to PATCH /notifications/preferences)'],
+    phone: [
+      'src/screens/day-one/api.ts:193 (withRetry: setTimezone, falls back to PATCH /notifications/preferences)',
+    ],
     rule: {
       kind: 'natural',
       says: 'upsert on user_id with the zone; the same zone twice leaves one row with that zone',
-      server: [{ file: 'src/notifications/notifications.service.ts', holds: /const row = await this\.prisma\.notificationPreferences\.upsert\(/ }],
+      server: [
+        {
+          file: 'src/notifications/notifications.service.ts',
+          holds: /const row = await this\.prisma\.notificationPreferences\.upsert\(/,
+        },
+      ],
       proof: async () => {
         const f = fakeDb({ notificationPreferences: { unique: [['user_id']] } });
         const svc = new NotificationsService(f.db);
@@ -599,7 +828,13 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
     rule: {
       kind: 'natural',
       says: 'one profile per user_id, merged under a row lock; the same body twice leaves one row with the same values',
-      server: [{ file: 'src/profile/profile.service.ts', holds: /const existing = await tx\.userProfile\.findUnique\(\{ where: \{ user_id: userId \} \}\);/ }],
+      server: [
+        {
+          file: 'src/profile/profile.service.ts',
+          holds:
+            /const existing = await tx\.userProfile\.findUnique\(\{ where: \{ user_id: userId \} \}\);/,
+        },
+      ],
       proof: async () => {
         const f = fakeDb({ userProfile: { unique: [['user_id']] } });
         const svc = new ProfileService(f.db);
@@ -622,15 +857,42 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> (user_id, idempotency_key) ledger row; a completed key replays its stored answer, the redemption runs once',
       server: [
-        { file: 'src/coachless/coachless.controller.ts', holds: /if \(!idempotencyKey\) throw new CoachlessError\(COACHLESS_ERROR\.IDEMPOTENCY_KEY_REQUIRED\)/ },
-        { file: 'src/coachless/coach-code-redemption.service.ts', holds: /where: \{ user_id_idempotency_key: \{ user_id: userId, idempotency_key: key \} \}/ },
+        {
+          file: 'src/coachless/coachless.controller.ts',
+          holds:
+            /if \(!idempotencyKey\) throw new CoachlessError\(COACHLESS_ERROR\.IDEMPOTENCY_KEY_REQUIRED\)/,
+        },
+        {
+          file: 'src/coachless/coach-code-redemption.service.ts',
+          holds:
+            /where: \{ user_id_idempotency_key: \{ user_id: userId, idempotency_key: key \} \}/,
+        },
       ],
       proof: async () => {
-        const f = fakeDb({ coachCodeRedemption: { unique: [['user_id', 'idempotency_key']], onCreate: (r) => (r.updated_at = new Date()) } });
+        const f = fakeDb({
+          coachCodeRedemption: {
+            unique: [['user_id', 'idempotency_key']],
+            onCreate: (r) => (r.updated_at = new Date()),
+          },
+        });
         const audit = { write: jest.fn().mockResolvedValue(undefined) };
-        const svc = new CoachCodeRedemptionService(f.db, {} as never, {} as never, {} as never, audit as never);
-        const answer = { status: 'attached', already_attached: false, coach: { id: COACH, name: 'Coach Dana' }, next: { screen: 'home' }, grant: null };
-        const execute = jest.spyOn(svc as never as { execute: () => Promise<unknown> }, 'execute').mockResolvedValue(answer);
+        const svc = new CoachCodeRedemptionService(
+          f.db,
+          {} as never,
+          {} as never,
+          {} as never,
+          audit as never,
+        );
+        const answer = {
+          status: 'attached',
+          already_attached: false,
+          coach: { id: COACH, name: 'Coach Dana' },
+          next: { screen: 'home' },
+          grant: null,
+        };
+        const execute = jest
+          .spyOn(svc as never as { execute: () => Promise<unknown> }, 'execute')
+          .mockResolvedValue(answer);
         const args = { userId: USER, rawCode: 'DANA-2026', idempotencyKey: uuid() };
         const first = await svc.redeem(args);
         const again = await svc.redeem(args);
@@ -644,25 +906,54 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'POST /coach/broadcasts',
-    phone: ['src/screens/coach/broadcasts/BroadcastComposerScreen.tsx:86-120 (one Idempotency-Key per broadcast; a retried tap reuses it)'],
+    phone: [
+      'src/screens/coach/broadcasts/BroadcastComposerScreen.tsx:86-120 (one Idempotency-Key per broadcast; a retried tap reuses it)',
+    ],
     rule: {
       kind: 'key',
       says: 'Idempotency-Key -> (coach, author, key); a resend with the same text returns the first broadcast',
       server: [
-        { file: 'src/broadcasts/broadcasts.controller.ts', holds: /return this\.broadcasts\.create\(req\.user\.id, dto, idempotencyKey\)/ },
-        { file: 'src/broadcasts/broadcasts.service.ts', holds: /const existing = await this\.findOwnKey\(scope, key\);\s*if \(existing\) return this\.replay\(scope, existing, input\);/ },
+        {
+          file: 'src/broadcasts/broadcasts.controller.ts',
+          holds: /return this\.broadcasts\.create\(req\.user\.id, dto, idempotencyKey\)/,
+        },
+        {
+          file: 'src/broadcasts/broadcasts.service.ts',
+          holds:
+            /const existing = await this\.findOwnKey\(scope, key\);\s*if \(existing\) return this\.replay\(scope, existing, input\);/,
+        },
       ],
       proof: async () => {
         const f = fakeDb();
-        const scopes = { resolve: jest.fn().mockResolvedValue({ tenantId: COACH, actorId: COACH }) };
-        const svc = new BroadcastsService(f.db, scopes as never, {} as never, {} as never, { write: jest.fn() } as never);
+        const scopes = {
+          resolve: jest.fn().mockResolvedValue({ tenantId: COACH, actorId: COACH }),
+        };
+        const svc = new BroadcastsService(
+          f.db,
+          scopes as never,
+          {} as never,
+          {} as never,
+          { write: jest.fn() } as never,
+        );
         const s = svc as never as Record<string, unknown>;
-        jest.spyOn(s as never as { validate: () => Promise<unknown> }, 'validate').mockResolvedValue({
-          status: 'draft', body: 'Deload week starts Monday', card: null, segment: { kind: 'all' },
-          timezone: 'America/Los_Angeles', sendAt: null, recurrence: null, urgent: false,
-        });
-        jest.spyOn(s as never as { segmentJson: () => unknown }, 'segmentJson').mockReturnValue({ kind: 'all' });
-        jest.spyOn(s as never as { answer: (scope: unknown, row: Row) => unknown }, 'answer').mockImplementation(async (_scope, row) => row);
+        jest
+          .spyOn(s as never as { validate: () => Promise<unknown> }, 'validate')
+          .mockResolvedValue({
+            status: 'draft',
+            body: 'Deload week starts Monday',
+            card: null,
+            segment: { kind: 'all' },
+            timezone: 'America/Los_Angeles',
+            sendAt: null,
+            recurrence: null,
+            urgent: false,
+          });
+        jest
+          .spyOn(s as never as { segmentJson: () => unknown }, 'segmentJson')
+          .mockReturnValue({ kind: 'all' });
+        jest
+          .spyOn(s as never as { answer: (scope: unknown, row: Row) => unknown }, 'answer')
+          .mockImplementation(async (_scope, row) => row);
         const key = `bc-${uuid()}`;
         const input = { body: 'Deload week starts Monday' } as never;
         const first = (await svc.create(COACH, input, key)) as Row;
@@ -682,11 +973,19 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> (user_id, route_key, key) claim row in the same transaction as the package; a resend returns the first package',
       server: [
-        { file: 'src/packages/packages.controller.ts', holds: /@Headers\('idempotency-key'\) idempotencyKey: string \| undefined/ },
-        { file: 'src/packages/packages.service.ts', holds: /const claim = await tx\.workoutBuilderIdempotencyKey\.create\(/ },
+        {
+          file: 'src/packages/packages.controller.ts',
+          holds: /@Headers\('idempotency-key'\) idempotencyKey: string \| undefined/,
+        },
+        {
+          file: 'src/packages/packages.service.ts',
+          holds: /const claim = await tx\.workoutBuilderIdempotencyKey\.create\(/,
+        },
       ],
       proof: async () => {
-        const f = fakeDb({ workoutBuilderIdempotencyKey: { unique: [['user_id', 'route_key', 'idempotency_key']] } });
+        const f = fakeDb({
+          workoutBuilderIdempotencyKey: { unique: [['user_id', 'route_key', 'idempotency_key']] },
+        });
         const svc = new PackagesService(f.db, {} as never);
         const input = { name: '12-week build', amount_cents: 19900 } as never;
         const key = `pkg-${uuid()}`;
@@ -701,13 +1000,21 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
   },
   {
     write: 'PATCH /workout-plans/:planId/autosave',
-    phone: ['src/hooks/useAutosave.ts:693 (the mirror replays the pending batch; on 409 it re-diffs against the server head)'],
+    phone: [
+      'src/hooks/useAutosave.ts:693 (the mirror replays the pending batch; on 409 it re-diffs against the server head)',
+    ],
     rule: {
       kind: 'revision',
       says: 'lock_token + base_revision_index: a replay after the first was applied is refused 409 before any row is written',
       server: [
-        { file: 'src/workout-builder/workout-builder-autosave.service.ts', holds: /if \(body\.lock_token !== expectedToken\)/ },
-        { file: 'src/workout-builder/workout-builder-autosave.service.ts', holds: /if \(body\.base_revision_index !== locked\.headIndex\)/ },
+        {
+          file: 'src/workout-builder/workout-builder-autosave.service.ts',
+          holds: /if \(body\.lock_token !== expectedToken\)/,
+        },
+        {
+          file: 'src/workout-builder/workout-builder-autosave.service.ts',
+          holds: /if \(body\.base_revision_index !== locked\.headIndex\)/,
+        },
       ],
       proof: async () => {
         const prev = process.env[FEATURE_MWB_AUTOSAVE_UNDO_ENV];
@@ -716,19 +1023,28 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         process.env.MWB_AUTOSAVE_LOCK_TOKEN_SECRET = 'a0'.repeat(32);
         try {
           const f = fakeDb();
-          const svc = new WorkoutBuilderAutosaveService(f.db, {} as never, { capture: jest.fn() } as never, {} as never);
+          const svc = new WorkoutBuilderAutosaveService(
+            f.db,
+            {} as never,
+            { capture: jest.fn() } as never,
+            {} as never,
+          );
           const s = svc as never as Record<string, jest.Mock>;
           jest.spyOn(s, 'resolveAuthorKind' as never).mockResolvedValue('coach' as never);
           jest.spyOn(s, 'authorisePlanAccess' as never).mockResolvedValue(undefined as never);
           // The first send was applied: the head moved from 3 (rev-3, v7) to 4 (rev-4, v8).
-          jest.spyOn(s, 'lockPlanAndHead' as never).mockResolvedValue({ version: 8, headRevisionId: 'rev-4', headIndex: 4 } as never);
+          jest
+            .spyOn(s, 'lockPlanAndHead' as never)
+            .mockResolvedValue({ version: 8, headRevisionId: 'rev-4', headIndex: 4 } as never);
           const replay = {
             base_revision_index: 3,
             lock_token: computeLockToken('plan-1', 7, 'rev-3'),
             ops: [{ op: 'plan_meta', meta: { name: 'Day 1 Push' } }],
             cause: 'autosave',
           };
-          await expect(svc.applyAutosave('plan-1', { userId: COACH } as never, replay)).rejects.toBeInstanceOf(ConflictException);
+          await expect(
+            svc.applyAutosave('plan-1', { userId: COACH } as never, replay),
+          ).rejects.toBeInstanceOf(ConflictException);
           expect(f.rows('workoutPlanRevision')).toHaveLength(0);
           expect(f.rows('workoutPlan')).toHaveLength(0);
         } finally {
@@ -750,41 +1066,100 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> the turn id and the reply id (romanTurnIds: caller + session + key) under the keyed-write lock; a resend is answered from what is stored before any check: no model call, no counted message, no spend; the stored reply as its done frame, ROMAN_REPLY_PENDING while the first send may still store one (the mark on the turn, younger than the bound), or ROMAN_UNAVAILABLE when there is none; other words under the key: 409; a racing first send gives back what it counted',
       server: [
-        { file: 'src/roman/roman.controller.ts', holds: /const sentBefore = keyed \? await this\.roman\.findKeyedTurn\(caller, session\.id, keyed\) : null;\s*if \(sentBefore\) return this\.replayTurn\(/ },
-        { file: 'src/roman/roman.controller.ts', holds: /if \(keyed && keyedTurn\?\.replayed\) \{[\s\S]*?await this\.roman\.giveBackTurn\(usageDebit\);/ },
-        { file: 'src/roman/roman.controller.ts', holds: /first\.pending \? ROMAN_SSE_REPLY_PENDING_ERROR : ROMAN_SSE_FALLBACK_ERROR/ },
-        { file: 'src/roman/roman.service.ts', holds: /role: 'user', content, id, completionTokens: ROMAN_REPLY_PENDING_MARK/ },
-        { file: 'src/roman/roman.service.ts', holds: /keyedWrite\(tx, id, \(\) => this\.ownTurn\(tx, caller, sessionId, id\)/ },
+        {
+          file: 'src/roman/roman.controller.ts',
+          holds:
+            /const sentBefore = keyed \? await this\.roman\.findKeyedTurn\(caller, session\.id, keyed\) : null;\s*if \(sentBefore\) return this\.replayTurn\(/,
+        },
+        {
+          file: 'src/roman/roman.controller.ts',
+          holds:
+            /if \(keyed && keyedTurn\?\.replayed\) \{[\s\S]*?await this\.roman\.giveBackTurn\(usageDebit\);/,
+        },
+        {
+          file: 'src/roman/roman.controller.ts',
+          holds: /first\.pending \? ROMAN_SSE_REPLY_PENDING_ERROR : ROMAN_SSE_FALLBACK_ERROR/,
+        },
+        {
+          file: 'src/roman/roman.service.ts',
+          holds: /role: 'user', content, id, completionTokens: ROMAN_REPLY_PENDING_MARK/,
+        },
+        {
+          file: 'src/roman/roman.service.ts',
+          holds: /keyedWrite\(tx, id, \(\) => this\.ownTurn\(tx, caller, sessionId, id\)/,
+        },
         { file: 'src/roman/roman.service.ts', holds: /interrupted,\s*id: opts\.replyId,/ },
       ],
       proof: async () => {
         const SESSION = 'cm3romansession0000000001';
         const f = fakeDb();
-        f.seed('romanSession', { id: SESSION, user_id: USER, surface: 'client', deleted_at: null, message_count: 0 });
+        f.seed('romanSession', {
+          id: SESSION,
+          user_id: USER,
+          surface: 'client',
+          deleted_at: null,
+          message_count: 0,
+        });
         const svc = Object.create(RomanService.prototype) as Record<string, unknown>;
         const debit = { clientId: USER, kind: 'messages', day: '2026-11-06' };
         const counted = jest.fn(async () => debit);
-        const model = jest.fn(async function* (caller: unknown, session: { id: string }, opts: { replyId?: string }) {
-          const said = await (svc.appendMessage as (...a: unknown[]) => Promise<Row>).call(svc, caller, session.id, {
-            role: 'roman', content: 'Rest today, legs tomorrow.', interrupted: false, id: opts.replyId,
-          });
+        const model = jest.fn(async function* (
+          caller: unknown,
+          session: { id: string },
+          opts: { replyId?: string },
+        ) {
+          const said = await (svc.appendMessage as (...a: unknown[]) => Promise<Row>).call(
+            svc,
+            caller,
+            session.id,
+            {
+              role: 'roman',
+              content: 'Rest today, legs tomorrow.',
+              interrupted: false,
+              id: opts.replyId,
+            },
+          );
           yield { type: 'delta', text: said.content };
           yield { type: 'done', text: said.content, messageId: said.id, interrupted: false };
         });
         Object.assign(svc, {
-          prisma: f.db, isSafetyShortCircuit: async () => false, isEatingDisorderRisk: () => false,
+          prisma: f.db,
+          isSafetyShortCircuit: async () => false,
+          isEatingDisorderRisk: () => false,
           getOwnedSession: async () => ({ id: SESSION, user_id: USER, surface: 'client' }),
-          assertMayUseAi: async () => undefined, assertDailyCapacity: async () => undefined,
-          assertCoachPoolOpen: async () => undefined, assertWithinRateLimit: counted, streamAssistantTurn: model,
+          assertMayUseAi: async () => undefined,
+          assertDailyCapacity: async () => undefined,
+          assertCoachPoolOpen: async () => undefined,
+          assertWithinRateLimit: counted,
+          streamAssistantTurn: model,
         });
-        const gaveBack = jest.spyOn(svc as never as { giveBackTurn: () => Promise<void> }, 'giveBackTurn');
+        const gaveBack = jest.spyOn(
+          svc as never as { giveBackTurn: () => Promise<void> },
+          'giveBackTurn',
+        );
         const ctl = Object.create(RomanController.prototype) as Record<string, unknown>;
         Object.assign(ctl, { roman: svc, prisma: f.db, copilot: null });
         const send = async (key: string, content: string) => {
           const frames: string[] = [];
-          const req = { user: { id: USER, role: 'student', coach_id: COACH }, headers: { 'idempotency-key': key }, on: () => undefined, off: () => undefined };
-          const res = { writeHead: jest.fn(), setHeader: jest.fn(), write: (s: string) => frames.push(s), end: jest.fn() };
-          await (ctl.sendMessage as (...a: unknown[]) => Promise<void>).call(ctl, req, res, SESSION, { content });
+          const req = {
+            user: { id: USER, role: 'student', coach_id: COACH },
+            headers: { 'idempotency-key': key },
+            on: () => undefined,
+            off: () => undefined,
+          };
+          const res = {
+            writeHead: jest.fn(),
+            setHeader: jest.fn(),
+            write: (s: string) => frames.push(s),
+            end: jest.fn(),
+          };
+          await (ctl.sendMessage as (...a: unknown[]) => Promise<void>).call(
+            ctl,
+            req,
+            res,
+            SESSION,
+            { content },
+          );
           return frames;
         };
         const key = uuid();
@@ -800,7 +1175,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         // Two first sends raced: the one that lost the keyed lock counted, gives it back and answers the stored turn.
         const raced = uuid();
         const won = await send(raced, 'Is a rest day fine?');
-        jest.spyOn(svc as never as { findKeyedTurn: () => Promise<unknown> }, 'findKeyedTurn').mockResolvedValueOnce(null);
+        jest
+          .spyOn(svc as never as { findKeyedTurn: () => Promise<unknown> }, 'findKeyedTurn')
+          .mockResolvedValueOnce(null);
         const lost = await send(raced, 'Is a rest day fine?');
         expect(lost).toEqual(won);
         expect(gaveBack).toHaveBeenLastCalledWith(debit);
@@ -810,12 +1187,30 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         // The first send stored the turn but no reply yet: while its mark says the reply may still come, the
         // pending frame; a turn with no mark (it ended with no reply) the coded frame. No model call either way.
         const writing = uuid();
-        f.seed('romanMessage', { id: keyedSendId('roman', USER, SESSION, writing), session_id: SESSION, user_id: USER, role: 'user', content: 'Still there?', completion_tokens: ROMAN_REPLY_PENDING_MARK, created_at: new Date() });
-        expect(await send(writing, 'Still there?')).toEqual([`event: error\ndata: ${JSON.stringify(ROMAN_SSE_REPLY_PENDING_ERROR)}\n\n`]);
+        f.seed('romanMessage', {
+          id: keyedSendId('roman', USER, SESSION, writing),
+          session_id: SESSION,
+          user_id: USER,
+          role: 'user',
+          content: 'Still there?',
+          completion_tokens: ROMAN_REPLY_PENDING_MARK,
+          created_at: new Date(),
+        });
+        expect(await send(writing, 'Still there?')).toEqual([
+          `event: error\ndata: ${JSON.stringify(ROMAN_SSE_REPLY_PENDING_ERROR)}\n\n`,
+        ]);
         const open = uuid();
-        f.seed('romanMessage', { id: keyedSendId('roman', USER, SESSION, open), session_id: SESSION, user_id: USER, role: 'user', content: 'Still there?' });
+        f.seed('romanMessage', {
+          id: keyedSendId('roman', USER, SESSION, open),
+          session_id: SESSION,
+          user_id: USER,
+          role: 'user',
+          content: 'Still there?',
+        });
         const waiting = await send(open, 'Still there?');
-        expect(waiting).toEqual([`event: error\ndata: ${JSON.stringify(ROMAN_SSE_FALLBACK_ERROR)}\n\n`]);
+        expect(waiting).toEqual([
+          `event: error\ndata: ${JSON.stringify(ROMAN_SSE_FALLBACK_ERROR)}\n\n`,
+        ]);
         expect(model).toHaveBeenCalledTimes(2);
         expect(f.rows('romanMessage')).toHaveLength(6);
       },
@@ -833,20 +1228,40 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'natural',
       says: 'nothingToWithdraw: when there is no decision or the latest is already a withdraw, nothing is written and the latest row is the answer',
       server: [
-        { file: 'src/ai-consent/ai-consent.service.ts', holds: /const nothingToWithdraw = \(row: AiConsentLatestRow \| null\): boolean =>\s*row === null \|\| row\.action !== AI_CONSENT_ACTION_GRANT;/ },
-        { file: 'src/ai-consent/ai-consent.service.ts', holds: /AI_CONSENT_ACTION_WITHDRAW,[\s\S]{0,300}?undefined,\s*nothingToWithdraw,\s*\);/ },
-        { file: 'src/ai-consent/ai-consent.service.ts', holds: /const row = await this\.latestOr503\(userId, action, purpose\);\s*if \(keep\(row\)\) return row;/ },
+        {
+          file: 'src/ai-consent/ai-consent.service.ts',
+          holds:
+            /const nothingToWithdraw = \(row: AiConsentLatestRow \| null\): boolean =>\s*row === null \|\| row\.action !== AI_CONSENT_ACTION_GRANT;/,
+        },
+        {
+          file: 'src/ai-consent/ai-consent.service.ts',
+          holds: /AI_CONSENT_ACTION_WITHDRAW,[\s\S]{0,300}?undefined,\s*nothingToWithdraw,\s*\);/,
+        },
+        {
+          file: 'src/ai-consent/ai-consent.service.ts',
+          holds:
+            /const row = await this\.latestOr503\(userId, action, purpose\);\s*if \(keep\(row\)\) return row;/,
+        },
       ],
       proof: async () => {
         const prev = process.env.FEATURE_AI_CONSENT_LEDGER_ENABLED;
         process.env.FEATURE_AI_CONSENT_LEDGER_ENABLED = 'true';
         try {
           const f = fakeDb({
-            aiProcessingConsentEvent: { unique: [['user_id', 'processor', 'purpose', 'seq']], onCreate: (r) => (r.created_at ??= new Date()) },
+            aiProcessingConsentEvent: {
+              unique: [['user_id', 'processor', 'purpose', 'seq']],
+              onCreate: (r) => (r.created_at ??= new Date()),
+            },
           });
           f.seed('aiProcessingConsentEvent', {
-            id: 'grant-1', user_id: USER, processor: CLIENT_AI_CONSENT_PROCESSOR, purpose: CLIENT_AI_CONSENT_PURPOSE, seq: 1,
-            action: AI_CONSENT_ACTION_GRANT, consent_version: CLIENT_AI_CONSENT_VERSION, copy_sha256: CLIENT_AI_CONSENT_COPY_SHA256,
+            id: 'grant-1',
+            user_id: USER,
+            processor: CLIENT_AI_CONSENT_PROCESSOR,
+            purpose: CLIENT_AI_CONSENT_PURPOSE,
+            seq: 1,
+            action: AI_CONSENT_ACTION_GRANT,
+            consent_version: CLIENT_AI_CONSENT_VERSION,
+            copy_sha256: CLIENT_AI_CONSENT_COPY_SHA256,
             created_at: new Date('2026-11-01T09:00:00Z'),
           });
           const svc = new AiConsentService(f.db);
@@ -854,7 +1269,10 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
           const again = await svc.withdraw(USER);
           expect(again).toEqual(first);
           expect(first.state).toBe('withdrawn');
-          expect(f.rows('aiProcessingConsentEvent').map((r) => r.action)).toEqual([AI_CONSENT_ACTION_GRANT, AI_CONSENT_ACTION_WITHDRAW]);
+          expect(f.rows('aiProcessingConsentEvent').map((r) => r.action)).toEqual([
+            AI_CONSENT_ACTION_GRANT,
+            AI_CONSENT_ACTION_WITHDRAW,
+          ]);
           // Nothing on record: the drain's resend writes nothing at all.
           const empty = fakeDb();
           await new AiConsentService(empty.db).withdraw(USER);
@@ -877,9 +1295,20 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> the DM id itself (keyedSendId: author + dm_key + key) under the keyed-write lock; a replay answers the first message, no second ping or push; other words under the key: 409',
       server: [
-        { file: 'src/community/dms/community-dms.controller.ts', holds: /const key = messageKey\(idempotencyKey\);\s*return this\.dms\.send\(req\.user, workspaceId, recipientId, body\.body, key\)/ },
-        { file: 'src/community/dms/community-dms.service.ts', holds: /keyedSendId\('dm', user\.id, dmKey, idempotencyKey\)/ },
-        { file: 'src/community/dms/community-dms.repository.ts', holds: /keyedWrite\(tx, id, \(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/ },
+        {
+          file: 'src/community/dms/community-dms.controller.ts',
+          holds:
+            /const key = messageKey\(idempotencyKey\);\s*return this\.dms\.send\(req\.user, workspaceId, recipientId, body\.body, key\)/,
+        },
+        {
+          file: 'src/community/dms/community-dms.service.ts',
+          holds: /keyedSendId\('dm', user\.id, dmKey, idempotencyKey\)/,
+        },
+        {
+          file: 'src/community/dms/community-dms.repository.ts',
+          holds:
+            /keyedWrite\(tx, id, \(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({ communityMessage: { onCreate: stamped } });
@@ -889,10 +1318,15 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         const push = jest.fn().mockResolvedValue(undefined);
         const ping = jest.fn().mockResolvedValue(undefined);
         Object.assign(svc, {
-          dms: new CommunityDmsRepository(f.db), authoriseDm: async () => dmKey, safety: textPasses,
-          realtime: { broadcastCommunityEvent: ping }, communityPush: { sendCommunityPush: push },
+          dms: new CommunityDmsRepository(f.db),
+          authoriseDm: async () => dmKey,
+          safety: textPasses,
+          realtime: { broadcastCommunityEvent: ping },
+          communityPush: { sendCommunityPush: push },
         });
-        const send = (svc.send as (...a: unknown[]) => Promise<{ message: { id: string; body: string | null } }>).bind(svc);
+        const send = (
+          svc.send as (...a: unknown[]) => Promise<{ message: { id: string; body: string | null } }>
+        ).bind(svc);
         const sender = makeUser({ id: USER, role: 'student' });
         const key = uuid();
         const first = await send(sender, WS, COACH, 'see you at 6', key);
@@ -901,7 +1335,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         expect(f.rows('communityMessage')).toHaveLength(1);
         expect(push).toHaveBeenCalledTimes(1);
         expect(ping).toHaveBeenCalledTimes(1);
-        await expect(send(sender, WS, COACH, 'other words', key)).rejects.toBeInstanceOf(ConflictException);
+        await expect(send(sender, WS, COACH, 'other words', key)).rejects.toBeInstanceOf(
+          ConflictException,
+        );
         // No key, or a fresh key per call (what the phone sends today): a new DM each time, as before.
         await send(sender, WS, COACH, 'see you at 6', null);
         await send(sender, WS, COACH, 'see you at 6', uuid());
@@ -919,9 +1355,20 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> the post id itself (keyedSendId: author + workspace + key) under the keyed-write lock; a replay answers the first post, no second Hall ping; another title or body under the key: 409',
       server: [
-        { file: 'src/community/posts/community-posts.controller.ts', holds: /const key = messageKey\(idempotencyKey\);\s*return this\.posts\.create\(req\.user, workspaceId, body, key\)/ },
-        { file: 'src/community/posts/community-posts.service.ts', holds: /keyedSendId\('post', user\.id, workspaceId, idempotencyKey\)/ },
-        { file: 'src/community/posts/community-posts.repository.ts', holds: /keyedWrite\(tx, id, \(\) => tx\.communityPost\.findUnique\(\{ where: \{ id \} \}\)/ },
+        {
+          file: 'src/community/posts/community-posts.controller.ts',
+          holds:
+            /const key = messageKey\(idempotencyKey\);\s*return this\.posts\.create\(req\.user, workspaceId, body, key\)/,
+        },
+        {
+          file: 'src/community/posts/community-posts.service.ts',
+          holds: /keyedSendId\('post', user\.id, workspaceId, idempotencyKey\)/,
+        },
+        {
+          file: 'src/community/posts/community-posts.repository.ts',
+          holds:
+            /keyedWrite\(tx, id, \(\) => tx\.communityPost\.findUnique\(\{ where: \{ id \} \}\)/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({ communityPost: { onCreate: stamped } });
@@ -932,7 +1379,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
           access: { findWorkspace: async () => ({ id: WS }), canAccessWorkspace: async () => true },
           canCreatePost: async () => true,
         });
-        const create = (svc.create as (...a: unknown[]) => Promise<{ post: { id: string } }>).bind(svc);
+        const create = (svc.create as (...a: unknown[]) => Promise<{ post: { id: string } }>).bind(
+          svc,
+        );
         const author = makeUser({ id: USER, role: 'student' });
         const key = uuid();
         const draft = { title: 'Week 3', body: 'new squat PR' };
@@ -941,7 +1390,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         expect(again).toEqual(first);
         expect(f.rows('communityPost')).toHaveLength(1);
         expect(ping).toHaveBeenCalledTimes(1);
-        await expect(create(author, WS, { ...draft, body: 'other words' }, key)).rejects.toBeInstanceOf(ConflictException);
+        await expect(
+          create(author, WS, { ...draft, body: 'other words' }, key),
+        ).rejects.toBeInstanceOf(ConflictException);
         // No key, or a fresh key per call (what the phone sends today): a new post each time, as before.
         await create(author, WS, draft, null);
         await create(author, WS, draft, uuid());
@@ -958,14 +1409,30 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> the comment id itself (keyedSendId: author + post + key) under the keyed-write lock; a replay answers the first comment, no second ping or "replied" push; another body under the key: 409',
       server: [
-        { file: 'src/community/posts/community-posts.controller.ts', holds: /const key = messageKey\(idempotencyKey\);\s*return this\.posts\.addComment\(req\.user, postId, body\.body, key\)/ },
-        { file: 'src/community/posts/community-posts.service.ts', holds: /keyedSendId\('comment', user\.id, post\.id, idempotencyKey\)/ },
-        { file: 'src/community/messages/community-messages.repository.ts', holds: /this\.keyed\(tx, id, \(\) => tx\.communityMessage\.create\(\{ data: \{ \.\.\.commentData\(params\), id \} \}\)\)/ },
+        {
+          file: 'src/community/posts/community-posts.controller.ts',
+          holds:
+            /const key = messageKey\(idempotencyKey\);\s*return this\.posts\.addComment\(req\.user, postId, body\.body, key\)/,
+        },
+        {
+          file: 'src/community/posts/community-posts.service.ts',
+          holds: /keyedSendId\('comment', user\.id, post\.id, idempotencyKey\)/,
+        },
+        {
+          file: 'src/community/messages/community-messages.repository.ts',
+          holds:
+            /this\.keyed\(tx, id, \(\) => tx\.communityMessage\.create\(\{ data: \{ \.\.\.commentData\(params\), id \} \}\)\)/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({ communityMessage: { onCreate: stamped } });
         const POST = '44444444-4444-4444-8444-444444444444';
-        const post = { id: POST, workspace_id: '11111111-1111-4111-8111-111111111111', cohort_id: null, author_id: COACH };
+        const post = {
+          id: POST,
+          workspace_id: '11111111-1111-4111-8111-111111111111',
+          cohort_id: null,
+          author_id: COACH,
+        };
         const ping = jest.fn().mockResolvedValue(undefined);
         const push = jest.fn().mockResolvedValue(undefined);
         const svc = postsService(f, ping, push);
@@ -973,7 +1440,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
           visiblePost: async () => ({ post, outside: false }),
           access: { readersOf: async (_w: string, _c: string | null, ids: string[]) => ids },
         });
-        const add = (svc.addComment as (...a: unknown[]) => Promise<{ comment: { id: string } }>).bind(svc);
+        const add = (
+          svc.addComment as (...a: unknown[]) => Promise<{ comment: { id: string } }>
+        ).bind(svc);
         const author = makeUser({ id: USER, role: 'student' });
         const key = uuid();
         const first = await add(author, POST, 'nice one coach', key);
@@ -982,7 +1451,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
         expect(f.rows('communityMessage')).toHaveLength(1);
         expect(ping).toHaveBeenCalledTimes(1);
         expect(push).toHaveBeenCalledTimes(1);
-        await expect(add(author, POST, 'other words', key)).rejects.toBeInstanceOf(ConflictException);
+        await expect(add(author, POST, 'other words', key)).rejects.toBeInstanceOf(
+          ConflictException,
+        );
         await add(author, POST, 'nice one coach', null);
         await add(author, POST, 'nice one coach', uuid());
         expect(f.rows('communityMessage')).toHaveLength(3);
@@ -998,26 +1469,46 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
       kind: 'key',
       says: 'Idempotency-Key -> the comment id itself (keyedSendId: author + challenge + key) under the keyed-write lock; a replay answers the first comment; another body under the key: 409',
       server: [
-        { file: 'src/community/challenges/community-challenges.controller.ts', holds: /const key = messageKey\(idempotencyKey\);\s*return this\.challenges\.addComment\(req\.user, challengeId, body\.body, key\)/ },
-        { file: 'src/community/challenges/community-challenges.service.ts', holds: /keyedSendId\('challenge-comment', user\.id, challengeId, idempotencyKey\)/ },
-        { file: 'src/community/challenges/community-challenges.repository.ts', holds: /keyedWrite\(tx, id, \(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/ },
+        {
+          file: 'src/community/challenges/community-challenges.controller.ts',
+          holds:
+            /const key = messageKey\(idempotencyKey\);\s*return this\.challenges\.addComment\(req\.user, challengeId, body\.body, key\)/,
+        },
+        {
+          file: 'src/community/challenges/community-challenges.service.ts',
+          holds: /keyedSendId\('challenge-comment', user\.id, challengeId, idempotencyKey\)/,
+        },
+        {
+          file: 'src/community/challenges/community-challenges.repository.ts',
+          holds:
+            /keyedWrite\(tx, id, \(\) => tx\.communityMessage\.findFirst\(\{ where: \{ id \} \}\)/,
+        },
       ],
       proof: async () => {
         const f = fakeDb({ communityMessage: { onCreate: stamped } });
         const CHALLENGE = '55555555-5555-4555-8555-555555555555';
         const svc = Object.create(CommunityChallengesService.prototype) as Record<string, unknown>;
         Object.assign(svc, {
-          repo: new CommunityChallengesRepository(f.db), safety: textPasses,
-          readableChallenge: async () => ({ id: CHALLENGE, workspace_id: '11111111-1111-4111-8111-111111111111', cohort_id: null }),
+          repo: new CommunityChallengesRepository(f.db),
+          safety: textPasses,
+          readableChallenge: async () => ({
+            id: CHALLENGE,
+            workspace_id: '11111111-1111-4111-8111-111111111111',
+            cohort_id: null,
+          }),
         });
-        const add = (svc.addComment as (...a: unknown[]) => Promise<{ comment: { id: string } }>).bind(svc);
+        const add = (
+          svc.addComment as (...a: unknown[]) => Promise<{ comment: { id: string } }>
+        ).bind(svc);
         const author = makeUser({ id: USER, role: 'student' });
         const key = uuid();
         const first = await add(author, CHALLENGE, 'day 12 done', key);
         const again = await add(author, CHALLENGE, 'day 12 done', key);
         expect(again).toEqual(first);
         expect(f.rows('communityMessage')).toHaveLength(1);
-        await expect(add(author, CHALLENGE, 'other words', key)).rejects.toBeInstanceOf(ConflictException);
+        await expect(add(author, CHALLENGE, 'other words', key)).rejects.toBeInstanceOf(
+          ConflictException,
+        );
         await add(author, CHALLENGE, 'day 12 done', null);
         await add(author, CHALLENGE, 'day 12 done', uuid());
         expect(f.rows('communityMessage')).toHaveLength(3);
@@ -1052,7 +1543,10 @@ describe('SEND-ONCE: every phone write that can resend has a send-once rule', ()
     '%s: the claimed rule is in its server file',
     (write, claim) => {
       const at = lineOf(source(claim.file), claim.holds);
-      if (!at) throw new Error(`${write}: claimed rule missing — ${claim.file} no longer holds ${claim.holds}`);
+      if (!at)
+        throw new Error(
+          `${write}: claimed rule missing — ${claim.file} no longer holds ${claim.holds}`,
+        );
       expect(at).toBeGreaterThan(0);
     },
   );
@@ -1067,14 +1561,18 @@ describe('SEND-ONCE: every phone write that can resend has a send-once rule', ()
   const gaps = SEND_ONCE_TABLE.filter((r) => r.knownGap);
   // SEND-ONCE-SERVER closed the last gap; a gap row added later is checked below.
   if (gaps.length === 0) it('no row is a KNOWN GAP today', () => expect(gaps).toEqual([]));
-  else it.each(gaps.map((r) => [r.write, r] as const))(
-    '%s: KNOWN GAP still open (turn this row into a rule when it closes)',
-    (write, row) => {
-      for (const c of row.knownGap!.stillOpen) {
-        const text = source(c.file);
-        const open = (!c.holds || lineOf(text, c.holds) > 0) && (!c.lacks || !c.lacks.test(text));
-        if (!open) throw new Error(`${write}: the gap looks closed (${c.file} changed); name the new rule in this row`);
-      }
-    },
-  );
+  else
+    it.each(gaps.map((r) => [r.write, r] as const))(
+      '%s: KNOWN GAP still open (turn this row into a rule when it closes)',
+      (write, row) => {
+        for (const c of row.knownGap!.stillOpen) {
+          const text = source(c.file);
+          const open = (!c.holds || lineOf(text, c.holds) > 0) && (!c.lacks || !c.lacks.test(text));
+          if (!open)
+            throw new Error(
+              `${write}: the gap looks closed (${c.file} changed); name the new rule in this row`,
+            );
+        }
+      },
+    );
 });

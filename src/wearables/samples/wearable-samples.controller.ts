@@ -39,10 +39,7 @@ import {
 } from './dto/ingest-samples.dto';
 import { assertOnDeviceIngestEnabled } from '../on-device-ingest.feature';
 import { IngestionService } from '../ingestion/ingestion.service';
-import {
-  SamplesResponse,
-  SamplesResponseSchema,
-} from './dto/sample-response.schema';
+import { SamplesResponse, SamplesResponseSchema } from './dto/sample-response.schema';
 import { SamplesResponseDto } from './dto/sample-response.dto';
 
 /**
@@ -123,8 +120,7 @@ export class WearableSamplesController {
     name: 'clientId',
     type: String,
     required: false,
-    description:
-      'UUID of a coached client to read on their behalf (coach/owner only).',
+    description: 'UUID of a coached client to read on their behalf (coach/owner only).',
   })
   @ApiQuery({
     name: 'granularity',
@@ -152,13 +148,11 @@ export class WearableSamplesController {
   })
   @ApiResponse({
     status: 403,
-    description:
-      'WEARABLE_SAMPLES_FORBIDDEN — coach is not assigned to the requested client.',
+    description: 'WEARABLE_SAMPLES_FORBIDDEN — coach is not assigned to the requested client.',
   })
   @ApiResponse({
     status: 503,
-    description:
-      'WEARABLE_SAMPLES_DEGRADED — the wearable data store did not respond in time.',
+    description: 'WEARABLE_SAMPLES_DEGRADED — the wearable data store did not respond in time.',
   })
   async getSamples(
     @Request() req: AuthedRequest,
@@ -341,10 +335,7 @@ function rejectBodyUserId(raw: unknown): void {
  * field-level issues. The error code is the locked
  * WEARABLE_SAMPLES_QUERY_INVALID contract value (auditor-gated).
  */
-function parseOrThrow<S extends z.ZodTypeAny>(
-  schema: S,
-  raw: unknown,
-): z.infer<S> {
+function parseOrThrow<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.infer<S> {
   const result = schema.safeParse(raw);
   if (!result.success) {
     throw new BadRequestException({

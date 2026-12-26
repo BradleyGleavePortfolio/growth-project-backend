@@ -18,7 +18,10 @@ import { WEARABLES_SKIP_THROTTLERS } from '../../src/wearables/wearables-throttl
 
 type Handler = (...args: never[]) => unknown;
 
-async function makeGuard(): Promise<{ guard: UserThrottlerGuard; storage: ThrottlerStorageService }> {
+async function makeGuard(): Promise<{
+  guard: UserThrottlerGuard;
+  storage: ThrottlerStorageService;
+}> {
   const storage = new ThrottlerStorageService();
   const guard = new UserThrottlerGuard(
     { throttlers: THROTTLER_LIMITS.map((t) => ({ ...t })) },
@@ -85,8 +88,16 @@ describe('S14 B-623-1 — wearables throttler isolation (real UserThrottlerGuard
     const made = await makeGuard();
     storage = made.storage;
     const handler = WearableSamplesController.prototype.ingestSamples as Handler;
-    const a = ctxFor(WearableSamplesController, handler, userReq('/v1/wearables/samples/ingest', 'a'));
-    const b = ctxFor(WearableSamplesController, handler, userReq('/v1/wearables/samples/ingest', 'b'));
+    const a = ctxFor(
+      WearableSamplesController,
+      handler,
+      userReq('/v1/wearables/samples/ingest', 'a'),
+    );
+    const b = ctxFor(
+      WearableSamplesController,
+      handler,
+      userReq('/v1/wearables/samples/ingest', 'b'),
+    );
     expect(await countUntilBlocked(made.guard, a, 70)).toEqual({ accepted: 60, status: 429 });
     expect(await countUntilBlocked(made.guard, b, 5)).toEqual({ accepted: 5, status: null });
   });
