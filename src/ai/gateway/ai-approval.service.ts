@@ -28,6 +28,7 @@ import {
   parseCoachMessageEdit,
 } from './materialisers/coach-message.materialiser';
 import type { MaterializeResult } from './materialisers/capability-materialiser.interface';
+import { LiveCreateMaterialiseError, PLAN_GONE } from './materialisers/__shared/live-create.shared';
 import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { ReportAlertService } from '../../report-alerts/report-alert.service';
 import type { ReportReason } from '../../messages-safety/dto/report-message.dto';
@@ -817,6 +818,10 @@ export class AiApprovalService {
             // — it's a benign concurrency outcome and the winner will
             // record the success. Re-throw so the caller sees a 409.
             throw err;
+          }
+          // WORKOUT-GONE-BE: a workout that was taken out is an expected refusal too; the draft stays as it is.
+          if (err instanceof LiveCreateMaterialiseError && err.code === PLAN_GONE) {
+            throw new NotFoundException({ code: PLAN_GONE, message: 'Workout plan not found' });
           }
           // Surface as a 500 with the underlying message so the coach UI
           // can render a retry CTA. The draft remains in 'pending' status,

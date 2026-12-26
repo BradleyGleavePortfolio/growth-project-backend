@@ -11,6 +11,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -98,4 +99,12 @@ export class SavePlanDayDto {
   @IsString()
   @MaxLength(COACH_TEXT_MAX)
   note?: string | null;
+
+  /** The other days the change goes on to, by their ids: the ones the coach was shown, never the day of the path. */
+  @ValidateIf((_day, value) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  also?: string[];
 }

@@ -358,6 +358,21 @@ class Phones extends PushDeliveryService {
     expect(await until(sale, ben, on(9, '12:00'), LA)).toEqual(['day 3 18:30 Day three.']);
   });
 
+  it('2, 3: Maya joins, and the phone gives its zone an hour later: each text at its hour in New York', async () => {
+    const pkg = await newPackage();
+    await add(pkg, 'Day two.', { day: 2, at: '05:00' });
+    await add(pkg, 'Day three.', { day: 3, at: '18:30' });
+    // The profile of Kim has no zone, as after a sign-up; the phone of Kim has given one.
+    const maya = await person('Maya Lopez', null);
+    const sale = await buy(maya, pkg, on(1, '12:00'));
+    await tick(on(1, '23:00'));
+    await prisma.notificationPreferences.create({
+      data: { user_id: maya, timezone: NY, timezone_updated_at: new Date() },
+    });
+    const came = await until(sale, maya, on(9, '12:00'));
+    expect(came).toEqual(['day 2 5:00 Day two.', 'day 3 18:30 Day three.']);
+  });
+
   it('5, 6, 24: Maya blocks Kim: the purchase stands, nothing comes, Kim is told nothing', async () => {
     const pkg = await newPackage();
     await add(pkg, 'a right away');
@@ -555,7 +570,8 @@ class Phones extends PushDeliveryService {
         });
       };
       await expect(buy(maya, pkg, on(1, '23:00'), as)).rejects.toThrow();
-      expect([read, await sales(maya)]).toEqual([1, 0]);
+      // The read of the client's zone, then of the coach's, on a transaction that is already lost.
+      expect([read, await sales(maya)]).toEqual([2, 0]);
       const sale = await buy(maya, pkg);
       expect(await until(sale, maya, on(9, '12:00'))).toEqual(['day 2 9:00 Day two.']);
     });

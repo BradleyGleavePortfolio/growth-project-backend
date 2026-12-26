@@ -1950,11 +1950,16 @@ model UserPreferences {
 // ingredients and instructions stored as String[] (text[] in Postgres).
 // tags drive filter chips in the mobile UI.
 //
-// Visibility (src/recipes/recipe-access.ts, B-RECIPES): private to the creator
-// by default. `is_public = true` means "shared with the creator coach's own
-// clients" and only has that effect when the creator is a coach or the owner
-// account; there is no platform-wide recipe feed. `image_url` is never served
-// (no recipe-photo storage exists; the API refuses links on create).
+// Two kinds (RECIPES-BE), told apart by exactly one of two columns (CHECK
+// "Recipe_creator_or_library"): a PERSON'S recipe has created_by_id, a LIBRARY
+// recipe belongs to the app and has library_key.
+//
+// Visibility (src/recipes/recipe-access.ts): every signed-in person sees the
+// library. A person's recipe is private to the creator by default (B-RECIPES);
+// `is_public = true` means "shared with the creator coach's own clients" and
+// only has that effect when the creator is a coach or the owner account.
+// `image_url` is never served (no recipe-photo storage exists; the API refuses
+// links on create).
 model Recipe {
   id            String        @id @default(uuid())
   title         String
@@ -1974,9 +1979,19 @@ model Recipe {
   allergens          String[] @default([])
   /// true once the author confirmed `allergens` is complete (an empty list then means none of the listed allergens).
   allergens_declared Boolean  @default(false)
+  /// RECIPES-BE: the part of a library recipe's `allergens` that a normal store brand may hold ("May contain").
+  /// The CHECK "Recipe_library_allergens" keeps it a part of `allergens`, which alone hides a recipe.
+  allergens_may_contain String[] @default([])
   is_public     Boolean       @default(false)
-  created_by_id String
-  created_by    User          @relation("RecipeCreator", fields: [created_by_id], references: [id])
+  /// RECIPES-BE: set on a recipe of the app ("tgp/three-bean-chili"), null on a person's.
+  library_key   String?       @unique
+  /// Grams a serving; library recipes only.
+  fiber         Float?
+  /// Where a library recipe was first published, shown on its page.
+  source_name   String?
+  created_by_id String?
+  /// Restrict, not Prisma's SetNull for an optional relation: a person's recipe never stays without its creator.
+  created_by    User?         @relation("RecipeCreator", fields: [created_by_id], references: [id], onDelete: Restrict)
   saved_by      SavedRecipe[]
   meal_templates MealTemplate[]
   created_at    DateTime      @default(now())
@@ -3402,7 +3417,8 @@ model MealTemplate {
   created_at    DateTime  @default(now())
   archived_at   DateTime?
   // PLAN-SWAPS-BE (C2 S2): the coach's swaps for this meal (ids of their own live templates, never this one)
-  // and the coach's own recipe for it. Plain ids: GET /me/meal-plan/today re-checks both on every read.
+  // and a recipe for it, the coach's own or one of the app's library. Plain ids: GET /me/meal-plan/today
+  // re-checks both on every read.
   swap_template_ids String[] @default([])
   recipe_id         String?
   recipe            Recipe?   @relation(fields: [recipe_id], references: [id], onDelete: SetNull)

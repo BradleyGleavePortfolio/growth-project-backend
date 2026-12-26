@@ -76,18 +76,25 @@ function world() {
     async ({ where }: Row = {}) =>
       from.filter((r) => fits(r, where)).map((r) => ({ ...r }));
   const one = (from: Row[]) => async (args: Row) => (await list(from)(args))[0] ?? null;
-  const hooks = { read: () => undefined as unknown, send: (_to: string) => undefined as unknown };
+  const hooks = {
+    read: () => undefined as unknown,
+    send: (_to: string) => undefined as unknown,
+    zone: (_whose: string) => undefined as unknown,
+  };
   const db: Row = {
     notificationPreferences: {
       findUnique: async ({ where }: Row) => {
         events.push('zone');
+        hooks.zone(where.user_id);
         const timezone = zones[where.user_id];
         return timezone ? { timezone, timezone_updated_at: new Date() } : null;
       },
     },
     coachProfile: {
       findUnique: async ({ where }: Row) =>
-        where.user_id === 'kim' ? { timezone: zones.kim } : null,
+        where.user_id === 'kim'
+          ? { timezone: 'profile' in zones ? zones.profile : zones.kim }
+          : null,
     },
     user: { findUnique: async () => ({ coach_id: 'kim', name: 'Maya Lopez', email: '' }) },
     checkIn: {
@@ -105,10 +112,7 @@ function world() {
       findUnique: one(pieces),
       create: async ({ data }: Row) => ({ ...data }),
       update: async ({ where, data }: Row) =>
-        Object.assign(
-          pieces.find((p) => p.id === where.id)!,
-          data,
-        ),
+        Object.assign(pieces.find((p) => p.id === where.id)!, data),
     },
     scheduledDrop: {
       findMany: list(rows),
@@ -230,8 +234,9 @@ function world() {
       }
       throw new Error('it never ends');
     },
-    push: (piece: string, picked: Date) =>
+    push: (piece: string, picked: Date, pressedBy = 'kim') =>
       push.pushContentToExistingBuyers('kim', 'pkg', piece, {
+        ...{ pressedBy },
         ...{ audience: 'all', fireAt: picked, mode: 'push_existing', notify: true },
       }),
     /** What stands in the chat of `who`: when, on the client's clock, and what. */
@@ -494,12 +499,13 @@ describe('sent by hand to clients who bought before', () => {
     },
   );
 
-  it('8: the zones are read before the transaction, once for each client', async () => {
+  it('8: the zones are read before the transaction, once for the coach and for each client', async () => {
     const { w, piece } = await sold({ offset_days: 2 });
     jest.setSystemTime(on(NY, '01-12 10:00'));
     w.events.length = 0;
     await w.push(piece, on(NY, '01-15 09:00'));
-    expect(w.events).toEqual(['zone', 'zone', 'begin', 'commit']);
+    // The coach who presses, that coach's phone again for the calendar's zone (new with #1440), then the two clients.
+    expect(w.events).toEqual(['zone', 'zone', 'zone', 'zone', 'begin', 'commit']);
   });
 
   it.each([
@@ -884,4 +890,253 @@ describe('who gets nothing', () => {
     };
     await expect(w.buy('maya', on(NY, '01-04 23:00'))).rejects.toBe(err);
   });
+});
+
+describe('LO round 1, #1430', () => {
+  it.each([
+    ['by its midnight, as the app in the store sends a picked day', '00:00'],
+    ['pin: by nine in the morning, as the phone of #1273 sends it', '09:00'],
+  ])('B1: Friday picked in New York %s: every client gets it on Friday', async (_how, picked) => {
+    const w = world();
+    const chicago = 'America/Chicago';
+    Object.assign(w.zones, { cal: chicago, hana: HONOLULU, kim: NY });
+    const all = ['maya', 'cal', 'ben', 'hana'];
+    for (const who of all) await w.buy(who, on(NY, '01-04 12:00'));
+    const piece = w.piece({ offset_days: 2 });
+    jest.setSystemTime(on(NY, '01-12 10:00'));
+    await w.push(piece, on(NY, `01-15 ${picked}`));
+    await w.until(END);
+    expect(all.map((who) => w.read(who))).toEqual(all.map(() => [`01-15 09:00 ${piece}`]));
+  });
+
+  it('B2: joined by the code of the coach or bought from the web link, so no zone yet: 18:30 is 18:30 on the clock of the client, not of Los Angeles', async () => {
+    const w = world();
+    // The free package of a code is given inside the sign-up (invite-codes.service.ts:1231), before the phone can say
+    // its zone. Sign-up writes no zone into the profile of a coach and no route does; the phone of Kim has said it.
+    Object.assign(w.zones, { maya: null, kim: NY, profile: null });
+    w.piece({ offset_days: 2, at: '18:30' });
+    await w.buy('maya', on(NY, '01-04 10:00'));
+    w.zones.maya = NY;
+    await w.until(END);
+    expect(w.read('maya')).toEqual(['01-06 18:30 piece-1']);
+  });
+});
+
+describe('fix round 1 of #1430', () => {
+  describe('1: the day a coach picks by hand is read on the clock of that coach', () => {
+    it.each(['00:00', '09:00'])(
+      '1 pin: Kim in Los Angeles picks Friday by its %s: Maya in New York gets it on Friday at 18:30',
+      async (picked) => {
+        const w = world();
+        w.zones.kim = LA;
+        await w.buy('maya', on(NY, '01-04 12:00'));
+        const piece = w.piece({ offset_days: 2, at: '18:30' });
+        jest.setSystemTime(on(LA, '01-12 22:00'));
+        await w.push(piece, on(LA, `01-15 ${picked}`));
+        await w.until(END);
+        expect(w.read('maya')).toEqual([`01-15 18:30 ${piece}`]);
+      },
+    );
+
+    it('1: "Right away" for tomorrow by its midnight in New York: tomorrow at 9:00 in Los Angeles too', async () => {
+      const w = world();
+      w.zones.kim = NY;
+      for (const who of ['maya', 'ben']) await w.buy(who, on(NY, '01-04 12:00'));
+      const piece = w.piece();
+      jest.setSystemTime(on(NY, '01-12 15:00'));
+      await w.push(piece, on(NY, '01-13 00:00'));
+      expect(w.chat).toEqual([]);
+      await w.until(END);
+      const comes = [`01-13 09:00 ${piece}`];
+      expect([w.read('maya'), w.read('ben')]).toEqual([comes, comes]);
+    });
+
+    it("1: a coach of Kim's team presses: the day on that one's own phone", async () => {
+      const w = world();
+      Object.assign(w.zones, { kim: LA, sam: NY });
+      await w.buy('ben', on(NY, '01-04 12:00'));
+      const piece = w.piece({ offset_days: 2 });
+      jest.setSystemTime(on(NY, '01-12 10:00'));
+      await w.push(piece, on(NY, '01-15 00:00'), 'sam');
+      await w.until(END);
+      expect(w.read('ben')).toEqual([`01-15 09:00 ${piece}`]);
+    });
+
+    it.each(['01-12 00:00', '01-12 09:00', '01-12 22:30'])(
+      '1: "Right away" for today (Kim in Los Angeles at 22:30, picked %s) goes out now; the row has the date of the client',
+      async (picked) => {
+        const w = world();
+        w.zones.kim = LA;
+        for (const who of ['maya', 'ben']) await w.buy(who, on(NY, '01-04 12:00'));
+        const piece = w.piece();
+        jest.setSystemTime(on(LA, '01-12 22:30'));
+        await w.push(piece, on(LA, picked));
+        expect([w.read('maya'), w.read('ben')]).toEqual([
+          [`01-13 01:30 ${piece}`],
+          [`01-12 22:30 ${piece}`],
+        ]);
+        expect(w.rows.map((r) => r.cadence_payload.plan.on)).toEqual(['2027-01-13', '2027-01-12']);
+      },
+    );
+
+    it('1: "Right away" for today at 1:30 in New York goes out now in Los Angeles too, where it is still yesterday', async () => {
+      const w = world();
+      w.zones.kim = NY;
+      await w.buy('ben', on(NY, '01-04 12:00'));
+      const piece = w.piece();
+      jest.setSystemTime(on(NY, '01-13 01:30'));
+      await w.push(piece, on(NY, '01-13 00:00'));
+      expect(w.read('ben')).toEqual([`01-12 22:30 ${piece}`]);
+    });
+
+    it('1 pin: "Right away" for today, early, by nine in the morning as #1273 sends it: now', async () => {
+      const w = world();
+      w.zones.kim = NY;
+      await w.buy('maya', on(NY, '01-04 12:00'));
+      const piece = w.piece();
+      jest.setSystemTime(on(NY, '01-12 06:10'));
+      await w.push(piece, on(NY, '01-12 09:00'));
+      expect(w.read('maya')).toEqual([`01-12 06:10 ${piece}`]);
+    });
+  });
+
+  describe('2 and 3: a client whose own zone is not known at the purchase', () => {
+    /** Kim's profile has no zone, as after a sign-up; the phone of Kim has given one, or none. */
+    const joined = (kim: string | null) => {
+      const w = world();
+      Object.assign(w.zones, { maya: null, kim, profile: null });
+      return w;
+    };
+
+    it.each([
+      [LA, NY],
+      [NY, NY],
+      [NY, LA],
+      [HONOLULU, NY],
+      [LA, HONOLULU],
+      [null, NY],
+    ])(
+      '3: coach in %s, client in %s, zone given an hour later: 5:00 and 18:30 there',
+      async (kim, own) => {
+        const w = joined(kim);
+        w.piece({ offset_days: 1, at: '05:00' });
+        w.piece({ offset_days: 2, at: '18:30' });
+        const bought = on(own, '01-04 12:00');
+        await w.buy('maya', bought);
+        await w.tick(new Date(bought.getTime() + 3_600_000));
+        w.zones.maya = own;
+        await w.until(END);
+        expect(w.read('maya')).toEqual(['01-05 05:00 piece-1', '01-06 18:30 piece-2']);
+        expect(w.rows.map((r) => r.attempt_count)).toEqual([1, 1]);
+      },
+    );
+
+    it.each([
+      [LA, LA],
+      [HONOLULU, HONOLULU],
+      [NY, NY],
+      [null, LA],
+    ])(
+      '2, 3: coach in %s, the client never gives a zone: the hour in %s, once',
+      async (kim, zone) => {
+        const w = joined(kim);
+        w.piece({ offset_days: 1, at: '05:00' });
+        w.piece({ release_at: on(zone, '01-08 09:00').toISOString(), at: '18:30' });
+        w.piece({ offset_days: 1 }, { asset_type: 'pdf' });
+        await w.buy('maya', on(zone, '01-04 23:00'));
+        expect(w.due('piece-3', zone)).toEqual(['01-05 00:00']);
+        await w.until(END);
+        expect(w.read('maya', zone)).toEqual(['01-05 05:00 piece-1', '01-08 18:30 piece-2']);
+      },
+    );
+
+    it('3: sent by hand to a client who never gives a zone: the hour in the zone of the coach', async () => {
+      const w = joined(LA);
+      await w.buy('maya', on(LA, '01-04 12:00'));
+      const piece = w.piece({ offset_days: 1, at: '05:00' });
+      jest.setSystemTime(on(LA, '01-12 16:00'));
+      await w.push(piece, on(LA, '01-15 00:00'));
+      await w.until(END);
+      expect(w.read('maya')).toEqual([`01-15 05:00 ${piece}`]);
+    });
+
+    it('3 pin: a client whose zone is known is planned at the hour itself, not early', async () => {
+      const w = world();
+      const piece = w.piece({ offset_days: 1, at: '05:00' });
+      await w.buy('ben', on(LA, '01-04 12:00'));
+      expect(w.due(piece, LA)).toEqual(['01-05 05:00']);
+    });
+
+    it('3: a check-in held twice: no zone yet, then Honolulu', async () => {
+      const w = joined(LA);
+      const piece = w.piece({ offset_days: 6, at: '05:00' }, { asset_id: 'check_in' });
+      await w.buy('maya', on(LA, '01-04 12:00'));
+      expect(w.due(piece, NY)).toEqual(['01-10 05:00']);
+      await w.tick(on(NY, '01-10 05:00'));
+      expect(w.due(piece, LA)).toEqual(['01-10 05:00']);
+      w.zones.maya = HONOLULU;
+      await w.tick(on(LA, '01-10 05:00'));
+      expect([w.due(piece, HONOLULU), w.chat]).toEqual([['01-10 05:00'], []]);
+      await w.until(END);
+      expect([w.read('maya'), w.rows[0].attempt_count]).toEqual([[`01-10 05:00 ${piece}`], 1]);
+    });
+
+    it('3: sent by hand and pushed to existing, before the client has given a zone: the hour there too', async () => {
+      const w = joined(LA);
+      const first = w.piece({ offset_days: 20 });
+      await w.buy('maya', on(LA, '01-04 12:00'));
+      const byHand = w.piece({ offset_days: 1, at: '05:00' });
+      w.pieces[0].cadence_payload = { offset_days: 9, at: '18:30' };
+      // 16:00 in Los Angeles: 18:30 of today is over in New York and still ahead in Los Angeles.
+      jest.setSystemTime(on(LA, '01-12 16:00'));
+      await w.push(byHand, on(LA, '01-15 00:00'));
+      await w.contents.pushToExisting('kim', 'pkg', first, { push: true });
+      w.pieces[0].cadence_payload = { offset_days: 8, at: '18:30' };
+      await w.contents.pushToExisting('kim', 'pkg', first, { push: true });
+      expect(w.rows[0].cadence_payload.plan.on).toBe('2027-01-12');
+      await w.until(on(LA, '01-12 23:00'));
+      expect(w.read('maya')).toEqual([`01-12 18:30 ${first}`]);
+      w.zones.maya = NY;
+      await w.until(END);
+      expect(w.chat.map((m) => reads(m.at, NY)).slice(1)).toEqual(['01-15 05:00']);
+    });
+  });
+
+  it.each([
+    ['the coach is known, in Los Angeles', LA],
+    ['nobody else is known', null],
+  ])(
+    '4: the read of the client fails once at the gate, %s: it goes out at its planned hour',
+    async (_what, kim) => {
+      const w = world();
+      w.zones.kim = kim;
+      w.piece({ offset_days: 1 });
+      await w.buy('maya', on(NY, '01-04 23:00'));
+      let failed = 0;
+      w.hooks.zone = (whose) => {
+        if (whose !== 'maya' || failed++) return;
+        throw new Error('the database is away');
+      };
+      await w.tick(on(NY, '01-05 09:00'));
+      expect([failed, w.read('maya')]).toEqual([1, ['01-05 09:00 piece-1']]);
+    },
+  );
+
+  it.each([
+    ['took it', { status: 'dispatching' }],
+    ['canceled it', { status: 'canceled' }],
+    ['moved it', { fire_at: on(NY, '01-09 09:00') }],
+  ])(
+    '5 pin: the gate moves only the row it read: another server %s meanwhile',
+    async (_what, meanwhile) => {
+      const w = world();
+      w.piece({ offset_days: 1 });
+      await w.buy('maya', on(NY, '01-04 23:00'));
+      w.zones.maya = HONOLULU;
+      w.hooks.zone = () => Object.assign(w.rows[0], meanwhile);
+      await w.tick(on(NY, '01-05 09:00'));
+      expect(w.rows[0]).toMatchObject({ fire_at: on(NY, '01-05 09:00'), ...meanwhile });
+      expect(w.chat).toEqual([]);
+    },
+  );
 });

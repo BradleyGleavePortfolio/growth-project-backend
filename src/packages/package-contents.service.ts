@@ -24,12 +24,14 @@ import {
 } from './package-contents.dto';
 import {
   clientCadencePayload,
-  clientZones,
+  clientClocks,
   computeFireAt as sharedComputeFireAt,
   hasDay,
   isText,
   planOf,
+  plannedMoment,
   planPiece,
+  type Clock,
 } from './drip-fire-at';
 import { AuditService } from '../audit/audit.service';
 import { assertAsks } from './check-in-asks';
@@ -595,17 +597,18 @@ export class PackageContentsService {
     const now = new Date();
 
     // PACKAGE-DAYS-BE: whose clock, for a text; read before the transaction.
-    const zoneOf = new Map<string, string>();
+    const clockOf = new Map<string, Clock>();
     if (isText(content)) {
       const waiting = await this.prisma.clientPurchase.findMany({
         where: { id: { in: allDropsForContent.map((d) => d.client_purchase_id) } },
         select: { id: true, client_user_id: true },
       });
-      const zones = await clientZones(
+      const clocks = await clientClocks(
         this.prisma,
         waiting.map((p) => p.client_user_id),
+        coachUserId,
       );
-      for (const p of waiting) zoneOf.set(p.id, zones.get(p.client_user_id)!);
+      for (const p of waiting) clockOf.set(p.id, clocks.get(p.client_user_id)!);
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -715,7 +718,7 @@ export class PackageContentsService {
             drop,
             anchor,
             sharedNow,
-            zoneOf.get(drop.client_purchase_id),
+            clockOf.get(drop.client_purchase_id),
             schedule,
           );
         }
@@ -795,19 +798,25 @@ export class PackageContentsService {
     row: { cadence_payload: Prisma.JsonValue },
     purchase: Date,
     now: Date,
-    zone = 'America/Los_Angeles',
+    clock: Clock = { zone: 'America/Los_Angeles', own: false },
     otherwise: Prisma.ScheduledDropUncheckedUpdateManyInput,
   ): Prisma.ScheduledDropUncheckedUpdateManyInput {
     const had = planOf(row.cadence_payload);
     if (had?.hand) return {};
     if (!hasDay(piece.cadence_kind)) return otherwise;
-    const next = planPiece(piece, purchase, now, zone, had?.day1);
-    if (!next?.plan || !next.fire_at || next.fire_at <= now) return {};
-    const own = piece.cadence_payload as Prisma.JsonObject;
+    const next = planPiece(piece, purchase, now, clock, had?.day1);
+    if (!next?.plan || !next.fire_at) return {};
+    const cadence_payload = {
+      ...(piece.cadence_payload as Prisma.JsonObject),
+      plan: { ...next.plan },
+    };
+    const hour = plannedMoment(cadence_payload, clock.zone);
+    if (!hour || hour <= now) return {};
     return {
       cadence_kind: piece.cadence_kind,
-      cadence_payload: { ...own, plan: { ...next.plan } },
-      fire_at: next.fire_at,
+      cadence_payload,
+      // Early for a client without a zone of its own: then the gate looks at the next tick.
+      fire_at: next.fire_at > now ? next.fire_at : now,
     };
   }
 

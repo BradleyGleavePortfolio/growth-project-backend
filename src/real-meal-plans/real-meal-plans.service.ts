@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { Prisma } from '@prisma/client';
 import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
+import { closedPieces, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -22,7 +23,7 @@ import {
   tellMealPlanChange,
   whoSeesToday,
 } from './meal-plan-notice';
-import { visibleRecipesWhere } from '../recipes/recipe-access';
+import { linkableRecipesWhere, visibleRecipesWhere } from '../recipes/recipe-access';
 import { loadViewerAllergens } from '../recipes/allergens';
 import {
   CHANGES_TODAY_LIMIT,
@@ -122,10 +123,10 @@ export class RealMealPlansService {
   }
 
   // PLAN-SWAPS-BE: every swap is one of this coach's live templates and not the template itself; the
-  // recipe is one this coach created. Anything else (another coach's, archived, missing, an empty
-  // recipe id) is refused. FIX-1221 (LO-1221 C1): on an update, swaps and the recipe the template
+  // recipe is one this coach created or one of the app's library. Anything else (another person's,
+  // archived, missing, an empty recipe id) is refused. FIX-1221 (LO-1221 C1): on an update, swaps and the recipe the template
   // already stores are accepted back, so a coach can save a meal whose swap was archived later; the
-  // database applies the same rule (p_mealtemplate_links_insert/_update, 20270502011100).
+  // database applies the same rule (p_mealtemplate_links_insert/_update, app.meal_template_links_ok).
   private async assertTemplateLinks(
     coachId: string,
     dto: { swap_template_ids?: string[]; recipe_id?: string | null },
@@ -154,7 +155,7 @@ export class RealMealPlansService {
     ) {
       const recipe = dto.recipe_id
         ? await this.prisma.recipe.findFirst({
-            where: { id: dto.recipe_id, created_by_id: coachId },
+            where: { AND: [{ id: dto.recipe_id }, linkableRecipesWhere(coachId)] },
             select: { id: true },
           })
         : null;
@@ -673,10 +674,13 @@ export class RealMealPlansService {
       if (client.coach_id !== own.coach_id || client.role !== own.role)
         return refused('not_your_client');
       // This plan, or another one the client sees, on any of these days; the one that ends last first.
-      const { daily_meal_plan: seen } = inForceWhere(client_id, row.starts_on);
+      const { ids: closed } = await closedPieces(tx, client_id);
+      const { daily_meal_plan: seen } = inForceWhere(client_id, row.starts_on, closed);
       const held = await tx.dailyMealPlanAssignment.findMany({
         where: {
           client_id,
+          // UNPAID-PLAN-CLOSES-BE: a plan closed for want of payment is not one the client has.
+          ...notClosed(closed),
           ...(row.ends_on ? { starts_on: { lte: row.ends_on } } : {}),
           OR: [{ ends_on: null }, { ends_on: { gte: row.starts_on } }],
           AND: { OR: [{ daily_meal_plan_id: planId }, { daily_meal_plan: seen }] },
@@ -761,9 +765,10 @@ export class RealMealPlansService {
   // if starts_on <= date and (ends_on is null OR ends_on >= date).
   async getTodayForClient(clientId: string, dateIso?: string) {
     const today = planDay(dateIso);
+    const { ids: closed } = await closedPieces(this.prisma, clientId);
     const assignments = await this.prisma.dailyMealPlanAssignment.findMany({
       // MEAL-PLAN-NOTICE-BE: the same where tells a client their plan changed (meal-plan-notice.ts).
-      where: inForceWhere(clientId, today),
+      where: inForceWhere(clientId, today, closed),
       orderBy: { starts_on: 'desc' },
       include: {
         daily_meal_plan: {
@@ -838,7 +843,8 @@ export class RealMealPlansService {
         ? this.prisma.recipe.findMany({
             where: {
               AND: [
-                { id: { in: recipeIds }, created_by_id: coachId },
+                { id: { in: recipeIds } },
+                linkableRecipesWhere(coachId),
                 visibleRecipesWhere(viewer, avoid),
               ],
             },
