@@ -40,7 +40,8 @@ type Way =
   | 'throws'
   | 'answers with an error'
   | 'never answers'
-  | 'answers after 3 seconds';
+  | 'answers after 3 seconds'
+  | 'answers after 0.4 seconds';
 const FAILURES: Way[] = ['throws', 'answers with an error', 'never answers'];
 
 /** The storage as the server meets it: one bucket, read in pages, and a way to be for each of its two answers. */
@@ -85,6 +86,7 @@ class FakeStorage {
     if (way === 'answers with an error') return { data: null, error: new Error(SAID) };
     if (way === 'never answers') await new Promise(() => undefined);
     if (way === 'answers after 3 seconds') await new Promise((done) => setTimeout(done, 3_000));
+    if (way === 'answers after 0.4 seconds') await new Promise((done) => setTimeout(done, 400));
     return { data, error: null };
   }
 }
@@ -292,6 +294,15 @@ describe('the list of files', () => {
       expect(later.ms).toBeLessThanOrEqual(LIMIT);
     },
   );
+
+  it('a new read that never answers leaves the older list time for a link that takes 0.4 seconds', async () => {
+    await byId('seed:push-003');
+    [storage.listing, storage.signing] = ['never answers', 'answers after 0.4 seconds'];
+    jest.setSystemTime(Date.now() + 10 * MINUTE);
+    const { answer, ms } = await timed(byId('seed:push-003'));
+    expect(answer.video_url).toBe(link('push-003.mp4'));
+    expect(ms).toBeLessThanOrEqual(LIMIT);
+  });
 
   it.each(FAILURES)(
     'a file is there, but for its link the storage %s: the page is as before in time',
