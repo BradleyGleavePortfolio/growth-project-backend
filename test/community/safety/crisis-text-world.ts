@@ -5,7 +5,7 @@
  * were added. Samples stay ROT13-encoded and are described, never quoted ([R22]).
  */
 import { randomUUID } from 'crypto';
-import { Logger } from '@nestjs/common';
+import { Logger, UnprocessableEntityException } from '@nestjs/common';
 import type { ModuleRef } from '@nestjs/core';
 import type { ArgumentsHost } from '@nestjs/common';
 import type { User } from '@prisma/client';
@@ -18,9 +18,14 @@ import { CommunityDmsService } from '../../../src/community/dms/community-dms.se
 import { CommunityChallengesService } from '../../../src/community/challenges/community-challenges.service';
 import { CommunityService } from '../../../src/community/community.service';
 import { HttpExceptionFilter } from '../../../src/filters/http-exception.filter';
+import { CoachAlertsService } from '../../../src/coach/coach-alerts.service';
+import * as photoCheck from '../../../src/community/images/community-photo-check';
+import { mintImageKey } from '../../../src/community/images/community-image-store';
+import { CoachAlertEmitter } from '../../../src/notifications/emitters/coach-alert.emitter';
 import { NotificationsService } from '../../../src/notifications/notifications.service';
 import { PushDeliveryService } from '../../../src/notifications/push/push-delivery.service';
 import { pushOutboxWorld } from '../../utils/push-outbox-fake';
+import { InMemoryPrisma } from './in-memory-prisma';
 
 export const rot13 = (s: string): string =>
   s.replace(/[a-z]/gi, (c) =>
@@ -60,6 +65,10 @@ export const WS = '11111111-1111-4111-8111-111111111111';
 export const SPACE = '22222222-2222-4222-8222-222222222222';
 export const CHALLENGE = '55555555-5555-4555-8555-555555555555';
 export const POSTER_NAME = 'Olive Quill';
+/** COMMUNITY-ALERT-BE: the writer's own coach, who also owns the community unless a case says otherwise. */
+export const COACH = 'coach-1';
+/** An assistant of SPACE. The TGP accounts (role owner) hold an assistant's row there too: that is no way in. */
+export const TEAM = 'team-1';
 
 export type Row = Record<string, unknown>;
 export type Answer = Record<string, unknown>;
@@ -69,16 +78,19 @@ export interface WorldOptions {
   prefs?: Record<string, unknown>;
   failNotification?: boolean;
   failPush?: boolean;
+  /** More people with a phone (seed their rows on `mem`). */
+  others?: string[];
 }
 
 export function world(opts: WorldOptions = {}) {
   const owners = opts.owners ?? [STAFF_A, STAFF_B];
   const clock = { at: opts.at ?? DAY };
+  const people = [...owners, COACH, TEAM, ...(opts.others ?? [])];
   const out = pushOutboxWorld({
     now: () => clock.at,
-    tokens: Object.fromEntries(owners.map((o) => [o, TOKEN])),
+    tokens: Object.fromEntries(people.map((o) => [o, TOKEN])),
   });
-  for (const o of owners)
+  for (const o of people)
     out.prefs[o] = { muted: false, timezone: ZONE, timezone_updated_at: DAY, ...opts.prefs };
   const inbox: Row[] = [];
   const db = {
@@ -122,7 +134,51 @@ export function world(opts: WorldOptions = {}) {
       .mockRejectedValue(new Error('row write failed'));
   if (opts.failPush)
     jest.spyOn(notifications, 'sendPush').mockRejectedValue(new Error('push write failed'));
+  // Who is there, and the alerts written: rows in memory, read by the real services.
+  const mem = new InMemoryPrisma();
+  const table = (name: string) =>
+    stub<Record<string, (a: unknown) => Promise<Row>>>(Reflect.get(mem, name));
+  const person = (id: string, role: string, coach_id: string | null = null) =>
+    mem.seed('user', { id, role, coach_id, name: 'Someone Here' });
+  const row = (user_id: string, cohort_id: string, role: string, status = 'active') =>
+    mem.seed('communityMembership', { user_id, cohort_id, workspace_id: WS, role, status });
+  mem.seed('communityWorkspace', { id: WS, coach_id: COACH, archived_at: null });
+  mem.seed('communityCohort', {
+    id: SPACE,
+    workspace_id: WS,
+    visibility: 'clients',
+    archived_at: null,
+  });
+  for (const id of [COACH, TEAM]) person(id, 'coach');
+  for (const id of owners) if (id !== POSTER) person(id, 'owner');
+  mem.seed('user', { id: POSTER, role: 'student', coach_id: COACH, name: POSTER_NAME });
+  person(MEMBER, 'student', COACH);
+  for (const id of [TEAM, ...owners]) row(id, SPACE, 'assistant');
+  const coachAlert = {
+    ...table('coachAlert'),
+    // A read is answered as the rows stood when it was asked: another write may land before the answer.
+    findFirst: jest.fn(async (a: unknown) => {
+      const found = await table('coachAlert').findFirst(a);
+      await new Promise((r) => setImmediate(r));
+      return found;
+    }),
+    create: jest.fn(async (a: { data: Row }) =>
+      table('coachAlert').create({
+        data: { created_at: new Date(), acknowledged_at: null, ...a.data },
+      }),
+    ),
+  };
   const prisma = {
+    coachAlert,
+    ...Object.fromEntries(
+      [
+        'communityWorkspace',
+        'communityCohort',
+        'communityMembership',
+        'communityWorkspaceBan',
+        'userBlock',
+      ].map((n) => [n, table(n)]),
+    ),
     user: {
       findMany: jest.fn(
         async (a: {
@@ -141,7 +197,7 @@ export function world(opts: WorldOptions = {}) {
           return owners.filter((id) => id !== a.where.id.not).map((id) => ({ id }));
         },
       ),
-      findUnique: jest.fn(async () => ({ id: POSTER, role: 'student', coach_id: null })),
+      findUnique: jest.fn(async (a: unknown) => table('user').findUnique(a)),
     },
     communityWin: {
       create: jest.fn(async (a: { data: Row }) => ({
@@ -153,12 +209,12 @@ export function world(opts: WorldOptions = {}) {
     },
     $queryRaw: jest.fn(async () => []),
   };
-  const safety = new CommunitySafetyService(
-    stub(prisma),
-    stub<ModuleRef>({
-      get: (t: unknown) => (t === NotificationsService ? notifications : undefined),
-    }),
-  );
+  const alerts = new CoachAlertsService(stub(prisma), new CoachAlertEmitter(notifications));
+  const moduleRef = stub<ModuleRef>({
+    get: (t: unknown) =>
+      t === NotificationsService ? notifications : t === CoachAlertsService ? alerts : undefined,
+  });
+  const safety = new CommunitySafetyService(stub(prisma), moduleRef);
 
   const realtime = { broadcastCommunityEvent: jest.fn(async () => undefined) };
   const memberPush = { pushEnabled: () => true, sendCommunityPush: jest.fn(async () => undefined) };
@@ -243,7 +299,7 @@ export function world(opts: WorldOptions = {}) {
     stub(images),
     undefined,
     stub(egress),
-    stub<ModuleRef>({ get: () => undefined }),
+    moduleRef,
   );
 
   const postRows = new Map<string, Row>();
@@ -379,6 +435,10 @@ export function world(opts: WorldOptions = {}) {
     wins,
     access,
     delivery,
+    mem,
+    person,
+    row,
+    coachAlert,
     posts: posts as unknown as CommunityPostsService,
     dms: dms as unknown as CommunityDmsService,
     challenges: challenges as unknown as CommunityChallengesService,
@@ -390,7 +450,7 @@ export const poster = stub<User>({ id: POSTER, role: 'student', coach_id: 'coach
 export const answer = (a: unknown) => a as Answer;
 /** The voided alert tail has finished. */
 export const settled = async () => {
-  for (let i = 0; i < 40; i += 1) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 80; i += 1) await new Promise((r) => setImmediate(r));
 };
 export const pushesOf = (w: World) => w.out.rows;
 
@@ -545,3 +605,41 @@ export function asSent(err: unknown): { status: number; body: Row } {
   new HttpExceptionFilter().catch(err, host);
   return sent;
 }
+
+export const IMAGES = {
+  FEATURE_COMMUNITY_IMAGES: 'true',
+  VOICE_KEY_SIGNING_SECRET: 'crisis-text-world-secret',
+};
+/** The caption a photo message has before its edit (ordinary, and not either edit's text). */
+export const PHOTO_CAPTION = 'Photo from leg day';
+
+/** A photo send (S1) the photo check refuses with `code`; `forSelfHarm`: its own alert runs first, as it does live. */
+export const photoRefused =
+  (code: string, error: string, text: string, forSelfHarm = true) =>
+  async (w: World) => {
+    Object.assign(process.env, IMAGES);
+    jest.spyOn(photoCheck, 'assertPhotoAllowed').mockImplementation(async (...a) => {
+      if (forSelfHarm) await a[6]?.();
+      throw new UnprocessableEntityException({ error, code });
+    });
+    return w.chat
+      .send(poster, SPACE, text, undefined, undefined, {
+        key: mintImageKey(POSTER, SPACE),
+        width: 10,
+        height: 10,
+      })
+      .catch((e: unknown) => e);
+  };
+
+/** A photo message's caption edit (S2) that the caption check refuses for self-harm. */
+export const captionEditRefused = (text: string) => async (w: World) => {
+  jest.spyOn(photoCheck, 'assertCaptionAllowed').mockImplementation(async (...a) => {
+    await a[2]?.();
+    throw new UnprocessableEntityException({
+      error: 'invalid_caption',
+      code: 'CAPTION_NOT_ALLOWED',
+    });
+  });
+  const m = w.stamp({ body: PHOTO_CAPTION, kind: 'image' });
+  return w.chat.edit(poster, String(m.id), text).catch((e: unknown) => e);
+};
