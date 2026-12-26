@@ -59,6 +59,7 @@ interface Taken {
   fresh: boolean;
 }
 interface Entry {
+  coach_id: string;
   client_id: string;
   client_name: string | null;
   /** The plans the choice is about, the longest unpaid first. */
@@ -134,6 +135,14 @@ export class UnpaidChoiceService {
     return { total: entries.length, items };
   }
 
+  /** UNPAID-ALERT-BE: the clients who wait, by coach, the longest unpaid first; of the coaches whose phone has asked. */
+  async waiting(): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    for (const { coach_id, client_id, state } of await this.entries(this.prisma, null))
+      if (state === 'waiting') out.set(coach_id, [...(out.get(coach_id) ?? []), client_id]);
+    return out;
+  }
+
   async choose(
     coach: Coach,
     purchase_id: string,
@@ -185,34 +194,45 @@ export class UnpaidChoiceService {
    * Who waits for this coach's choice, or is being removed: one entry per client, the longest unpaid first. The client
    * is this coach's and neither archived nor deleted; a plan this coach sold is closed because nobody paid and has no
    * finished choice; and what else the client has is free packages of this coach, at least one, and nothing more.
+   * Without a coach (null): the same for every coach whose phone has asked for the list.
    */
-  private async entries(db: Db, coachId: string, clientId?: string): Promise<Entry[]> {
-    const plans = await closedPlansWhere(db, {
-      coach_user_id: coachId,
-      client: { id: clientId, coach_id: coachId, archived_at: null, deleted_at: null },
-    });
+  private async entries(db: Db, coachId: string | null, clientId?: string): Promise<Entry[]> {
+    const here = { archived_at: null, deleted_at: null };
+    const plans = await closedPlansWhere(
+      db,
+      coachId === null
+        ? { coach: { unpaid_choice_alert: { isNot: null } }, client: here }
+        : { coach_user_id: coachId, client: { id: clientId, coach_id: coachId, ...here } },
+    );
     if (plans.length === 0) return [];
     const ids = [...new Set(plans.map((p) => p.client_id))];
     const rows = await db.unpaidPlanChoice.findMany({
-      where: { coach_id: coachId, client_id: { in: ids } },
+      where: { client_id: { in: ids } },
     });
     const live = await db.clientPurchase.findMany({
       where: { client_user_id: { in: ids }, ...liveAccessWhere() },
       orderBy: { created_at: 'desc' },
       select: {
         ...{ client_user_id: true, coach_user_id: true, source: true },
-        ...{ package: { select: { name: true } }, client: { select: { name: true } } },
+        ...{
+          package: { select: { name: true } },
+          client: { select: { name: true, coach_id: true } },
+        },
       },
     });
     // `plans` stand in the order of their first failed payment, so the entries do too.
     return ids.flatMap((client_id): Entry[] => {
-      const open = plans.filter((p) => p.client_id === client_id && !rowOf(rows, p)?.done_at);
       const has = live.filter((p) => p.client_user_id === client_id);
-      if (!open.length || !has.length || !has.every((p) => isFreeOf(p, coachId))) return [];
-      const removing = rows.some((r) => r.client_id === client_id && !r.done_at);
+      const coach_id = has[0]?.client.coach_id;
+      if (!coach_id || !has.every((p) => isFreeOf(p, coach_id))) return [];
+      const theirs = { client_id, coach_id };
+      const of = (r: typeof theirs) => r.client_id === client_id && r.coach_id === coach_id;
+      const open = plans.filter((p) => of(p) && !rowOf(rows, p)?.done_at);
+      if (!open.length) return [];
+      const removing = rows.some((r) => of(r) && !r.done_at);
       return [
         {
-          ...{ client_id, client_name: has[0].client.name, plans: open },
+          ...{ ...theirs, client_name: has[0].client.name, plans: open },
           ...{ free: has.map((p) => p.package.name), state: removing ? 'removing' : 'waiting' },
         },
       ];
