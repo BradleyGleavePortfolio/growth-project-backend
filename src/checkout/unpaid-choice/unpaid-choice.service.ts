@@ -44,18 +44,11 @@ export interface UnpaidChoiceItem {
   state: 'waiting' | 'removing';
 }
 
-export interface UnpaidChoiceAnswer {
-  id: string;
-  choice: UnpaidChoice;
-  client_id: string;
-  client_name: string | null;
-  plan_name: string;
-  free_plan_names: string[];
-  plan_ended: boolean;
-  chosen_at: string;
-  /** How many clients still wait for a choice. */
-  left: number;
-}
+/** `left`: how many clients still wait for a choice. */
+export type UnpaidChoiceAnswer = Pick<
+  UnpaidChoiceItem,
+  'id' | 'client_id' | 'client_name' | 'plan_name' | 'free_plan_names' | 'plan_ended'
+> & { choice: UnpaidChoice; chosen_at: string; left: number };
 
 type Db = Prisma.TransactionClient;
 type Coach = Pick<User, 'id' | 'role' | 'email'>;
@@ -130,17 +123,12 @@ export class UnpaidChoiceService {
     const items = entries.slice(0, LIST_LIMIT).map((e): UnpaidChoiceItem => {
       const [plan] = e.plans;
       return {
-        id: plan.purchase_id,
-        client_id: e.client_id,
-        client_name: e.client_name,
-        plan_name: plan.package_name,
-        amount_cents: plan.amount_cents,
-        currency: plan.currency,
+        ...{ id: plan.purchase_id, client_id: e.client_id, client_name: e.client_name },
+        ...{ plan_name: plan.package_name, plan_ended: plan.ended },
+        ...{ amount_cents: plan.amount_cents, currency: plan.currency },
         unpaid_since: plan.entered_at.toISOString(),
         closed_since: plan.closed_since.toISOString(),
-        plan_ended: plan.ended,
-        free_plan_names: e.free,
-        state: e.state,
+        ...{ free_plan_names: e.free, state: e.state },
       };
     });
     return { total: entries.length, items };
@@ -180,10 +168,14 @@ export class UnpaidChoiceService {
         if (!taken.row.done_at) await this.finishRemove(coach, taken, {});
         out.finished += 1;
       } catch (err) {
-        if (err instanceof NotFoundException) await this.forget(row);
-        if (err instanceof NotFoundException || err instanceof PaidMeanwhileError)
+        const gone = err instanceof NotFoundException;
+        if (gone) await this.forget(row);
+        if (gone || err instanceof PaidMeanwhileError) {
           out.finished += 1;
-        else out.failed += 1;
+          continue;
+        }
+        out.failed += 1;
+        this.logger.warn(`remove: not finished choice=${row.id}: ${dunningErrorCode(err)}`);
       }
     }
     return out;
@@ -287,7 +279,8 @@ export class UnpaidChoiceService {
       where: { client_id, coach_id, done_at: null },
     });
     const closed = await closedPlansWhere(this.prisma, purchase);
-    let ended = false;
+    // True once a step was taken that is not taken back.
+    let begunToEnd = false;
     try {
       for (const id of new Set([...begun, ...closed].map((p) => p.purchase_id))) {
         const { outcome } = await this.billing.cancelPlan(client_id, id, undefined, 'leave');
@@ -296,15 +289,14 @@ export class UnpaidChoiceService {
           await this.forget(row);
           throw new PaidMeanwhileError();
         }
-        ended ||= outcome === 'ended';
+        begunToEnd ||= outcome === 'ended';
       }
     } catch (err) {
       if (err instanceof PaidMeanwhileError) throw err;
       this.logger.warn(`remove: plan not ended choice=${row.id}: ${dunningErrorCode(err)}`);
-      const operation = { purchase, kind: 'cancel', completed_at: null };
-      const moved =
-        ended || (await this.prisma.clientBillingOperation.count({ where: operation })) > 0;
-      if (!fresh || moved || isInProgress(err)) throw pending();
+      const open = { purchase, kind: 'cancel', completed_at: null };
+      begunToEnd ||= (await this.prisma.clientBillingOperation.count({ where: open })) > 0;
+      if (!fresh || begunToEnd || isInProgress(err)) throw pending();
       await this.forget(row);
       throw unreachable();
     }
@@ -373,11 +365,8 @@ export class UnpaidChoiceService {
     });
     const entries = await this.entries(this.prisma, coach_id);
     return {
-      id: purchase_id,
-      choice: removed ? 'remove' : 'keep',
-      client_id,
-      client_name: row.client.name,
-      plan_name: row.purchase.package.name,
+      ...{ id: purchase_id, choice: removed ? 'remove' : 'keep' },
+      ...{ client_id, client_name: row.client.name, plan_name: row.purchase.package.name },
       free_plan_names: free.map((p) => p.package.name),
       plan_ended: removed || row.purchase.status === 'canceled',
       chosen_at: row.chosen_at.toISOString(),
