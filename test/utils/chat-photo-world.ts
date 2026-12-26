@@ -196,6 +196,14 @@ export function chatPhotoWorld(databaseUrl: string) {
     const where = { kind, target: { in: keys } };
     return db.communityVoiceErasure.findMany({ where, orderBy: { target: 'asc' } });
   };
+  /** Resolves once so many statements wait for rows that another transaction holds. */
+  const held = async (waiters = 1) => {
+    for (let n = 0; n < waiters; await pause(20)) {
+      [{ n }] = await db.$queryRaw<Array<{ n: number }>>`
+        SELECT count(*)::int AS "n" FROM pg_stat_activity
+         WHERE "wait_event_type" = 'Lock' AND "datname" = current_database()`;
+    }
+  };
 
   beforeAll(async () => {
     process.env.VOICE_KEY_SIGNING_SECRET = 'made-up-secret-for-chat-photo-tests';
@@ -253,5 +261,5 @@ export function chatPhotoWorld(databaseUrl: string) {
     await server.app?.close();
     await db.$disconnect();
   });
-  return { db, H, S, N, said, server, person, coachOf, newChat, call, link, photo, ledger };
+  return { db, H, S, N, said, server, person, coachOf, newChat, call, link, photo, ledger, held };
 }
