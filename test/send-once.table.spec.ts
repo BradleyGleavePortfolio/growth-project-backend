@@ -815,10 +815,9 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
             },
           ],
         };
-        const replace = Reflect.get(svc, 'replaceWeights').bind(svc);
-        expect(await replace(list)).toEqual({ removed: 0, added: 1, kept: 0 });
+        expect(await svc.replaceWeights(list)).toEqual({ removed: 0, added: 1, kept: 0 });
         const rows = f.rows('wearableSample').map((r) => ({ ...r }));
-        expect(await replace(list)).toEqual({ removed: 0, added: 0, kept: 1 });
+        expect(await svc.replaceWeights(list)).toEqual({ removed: 0, added: 0, kept: 1 });
         expect(f.rows('wearableSample')).toEqual(rows);
       },
     },

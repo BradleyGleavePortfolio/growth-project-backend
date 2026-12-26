@@ -6,7 +6,9 @@
  */
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Prisma } from '@prisma/client';
+import { JwtAuthGuard } from '../../src/auth/auth.guard';
 import { ROLES_KEY } from '../../src/common/decorators/roles.decorator';
 import type { PrismaService } from '../../src/prisma.service';
 import {
@@ -71,8 +73,10 @@ function makeDb() {
   const tables = { wearableSample, wearableConnection, wearableInsightCache };
   const all = Object.values(tables);
   const prisma = {
-    ...tables,
-    $executeRaw: async () => 0,
+    // Outside a transaction there is only the read of the guard: a write there fails.
+    wearableConnection: {
+      findMany: (args: Parameters<FakeTable['findMany']>[0]) => wearableConnection.findMany(args),
+    },
     // The samples service reads its metric list at start, and goes on without a database.
     wearableMetricDef: {
       findMany: async () => {
@@ -83,7 +87,7 @@ function makeDb() {
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => {
       const kept = all.map((t) => t.rows.map((r) => ({ ...r })));
       try {
-        return await work(prisma);
+        return await work({ ...tables, $executeRaw: async () => 0 });
       } catch (err) {
         all.forEach((t, i) => (t.rows = kept[i]));
         throw err;
@@ -243,11 +247,13 @@ describe('PUT /v1/wearables/samples/weights', () => {
       expect(db.wearableSample.writes).toBe(0);
     });
 
-    it('3. the route has the role of the ingest', () => {
-      const roles = (name: string) =>
-        Reflect.getMetadata(ROLES_KEY, Reflect.get(WearableSamplesController.prototype, name));
-      expect(roles('replaceWeights')).toEqual(roles('ingestSamples'));
-      expect(roles('replaceWeights')).toEqual(['student']);
+    it.each([
+      ['role', ROLES_KEY, ['student']],
+      ['sign-in guard', GUARDS_METADATA, [JwtAuthGuard]],
+    ])('3. the route has the %s of the ingest', (_name, key, want) => {
+      const { ingestSamples, replaceWeights } = WearableSamplesController.prototype;
+      expect(Reflect.getMetadata(key, ingestSamples)).toEqual(want);
+      expect(Reflect.getMetadata(key, replaceWeights)).toEqual(want);
     });
 
     it('3. with the switch off it is the ingest 503, before the body is read', async () => {
