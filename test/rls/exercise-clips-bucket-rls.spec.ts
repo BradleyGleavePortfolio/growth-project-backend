@@ -44,6 +44,8 @@ const STORAGE_FIXTURE = [
   `CREATE TABLE storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text REFERENCES storage.buckets (id),
      name text, UNIQUE (bucket_id, name))`,
   `ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY`,
+  // As published (0002-storage-schema.sql); the check of a deleted bucket's files runs as the owner of storage.objects.
+  `GRANT ALL ON SCHEMA storage TO supabase_storage_admin`,
   `GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role`,
   `GRANT ALL ON storage.buckets, storage.objects TO anon, authenticated, service_role`,
   `ALTER TABLE storage.objects OWNER TO supabase_storage_admin`,
