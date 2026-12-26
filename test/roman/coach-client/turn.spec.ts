@@ -103,6 +103,18 @@ describe('COACH-ROMAN-CLIENT-BE: who is meant decides what the model gets', () =
     ]);
   });
 
+  it.each(['how is tom kim doing', 'kim berg?'])(
+    'after that question a full name is that client, in small letters too: %j',
+    async (message) => {
+      const others = [person('id-bell', 'Sarah Bell'), person('id-berg', 'Kim Berg')];
+      const w = coachWorld(withUsers(...others, person('id-tom', 'Tom Kim')));
+      await w.ask('How is Sarah doing?');
+      const said = await w.ask(message);
+      const name = message.includes('tom') ? 'Tom Kim' : 'Kim Berg';
+      expect(said.system).toContain(`${name}, a client of this coach.`);
+    },
+  );
+
   it('two names in one message: one at a time', async () => {
     const w = coachWorld();
     const asked = await w.ask('Compare Sarah and Ben', { replyId: 'reply-7' });

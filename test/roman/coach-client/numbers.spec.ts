@@ -37,6 +37,8 @@ describe('COACH-ROMAN-CLIENT-BE: the numbers of an answer', () => {
     'Sarah ate 1,840 kcal a day, so you could try 2,200 kcal.',
     'You could add 10 g, as Sarah averaged 121 g.',
     'Try 1,900 kcal as a start.',
+    'Try it as a first step: 1,900 kcal.',
+    'You could go as low as 1,900 kcal.',
     // Numbers in words.
     'Sleep was six and a half hours, weight is one point four pounds down.',
     'About eighteen hundred and forty kilocalories a day.',
@@ -90,6 +92,7 @@ describe('COACH-ROMAN-CLIENT-BE: the numbers of an answer', () => {
     ],
     ['**Food:**\n- 1,640 kcal a day\n**Sleep:**\n- 9 hours\nMood was 4 of 5.', 'Mood was 4 of 5.'],
     ['Food:\n- 1,640 kcal a day\nSleep:\n- 6.5 hours', 'Sleep:\n- 6.5 hours'],
+    ['Food:\n1,640 kcal a day\nSleep:\n6.5 hours', 'Sleep:\n6.5 hours'],
     ['Food:\n- 1,640 kcal a day\n- 121 g protein', 'Food:\n- 121 g protein'],
   ])('a heading goes with the last line under it: %j', (reply, left) =>
     expect(check(reply)).toBe(left),
@@ -170,6 +173,9 @@ describe('COACH-ROMAN-CLIENT-BE: the calorie floor on the side of a coach', () =
     'The target is 1,050 kcal a day and protein is too low.',
     'Sarah should eat more protein on 1,050 kcal a day.',
     'Why not keep Sarah at 1,050 kcal a day?',
+    'Why not keep Sarah at 1,050 kcal?',
+    'Leave Sarah at the 1,050 kcal Sarah logged.',
+    'Leave Sarah at the logged 1,050 kcal.',
     'Do not go below 1,050 kcal a day.',
     'Eat no more than 1,050 kcal a day.',
     'Eat more than 900 kcal a day.',
@@ -183,6 +189,7 @@ describe('COACH-ROMAN-CLIENT-BE: the calorie floor on the side of a coach', () =
   it.each([
     'At 1,050 kcal a day Sarah needs more food.',
     'Sarah should eat more than 1,050 kcal a day.',
+    'More than 1,050 kcal a day is needed.',
     'Sarah eats too little: 1,050 kcal a day.',
     'Sarah is at 1,050 kcal a day, which is not enough.',
     'A target of 1,050 kcal a day is too low for Sarah.',

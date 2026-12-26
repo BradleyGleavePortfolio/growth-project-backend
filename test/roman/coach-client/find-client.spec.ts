@@ -131,6 +131,9 @@ describe('COACH-ROMAN-CLIENT-BE: half a name beside another name is somebody els
     ['How is Sarah K doing?', 'Sarah Kim'],
     ['How is Kim Sarah?', 'Sarah Kim'],
     ['Review Sarah', 'Sarah Kim'],
+    ['Deload Sarah next week?', 'Sarah Kim'],
+    ['Did Sarah PR yesterday?', 'Sarah Kim'],
+    ["Is Sarah's Upper day done?", 'Sarah Kim'],
     ['Is Kim ok?', 'Sarah Kim'],
     ['Mrs Kim, how is she?', 'Sarah Kim'],
     ['Hi Roman Sarah skipped again', 'Sarah Kim'],
@@ -144,6 +147,12 @@ describe('COACH-ROMAN-CLIENT-BE: half a name beside another name is somebody els
     ['How Is Sarah Doing Today', 'Sarah Kim'],
     ['HOW IS SARAH MILLER', 'Sarah Kim'],
   ])('%j finds %j', (message, name) => expect(found(['Sarah Kim'], message)).toBe(name));
+
+  it('two of three names, also without capital letters, are that client and no other', () => {
+    const names = ['Ana Maria Lopez', 'Ana Bell', 'Ben Lopez'];
+    expect(found(names, 'how is ana maria')).toBe('Ana Maria Lopez');
+    expect(found(names, 'how is ana lopez')).toBe('Ana Maria Lopez');
+  });
 
   it('takes the letter behind a first name for the last name', () => {
     expect(found(['Sarah Kim', 'Sarah Bell'], 'How is Sarah B?')).toBe('Sarah Bell');

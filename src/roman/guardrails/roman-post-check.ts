@@ -762,7 +762,7 @@ const WHOSE = "(?:an? |the |that |her |his |their |\\S+'s )?(?:(?:daily|current|
 /** "Keep Sarah at", "stay on", "go on with", "make it", "do not leave Sarah at": right before the number. */
 const ORDERS =
   '(?<!\\b(?:an?|the|this|that) )\\b(?:(?:keep|hold|leave|set|put|bring|drop|lower|cut|move|stay|stick|go|continue|carry on)(?:s|ing)?' +
-  '\\b[^:]*\\b(?:at|to|on|with|around|near|under|below)|make it)(?: about| around| roughly| only| just)* $';
+  "\\b[^:]*\\b(?:at|to|on|with|around|near|under|below)|make it)(?: (?:about|around|roughly|only|just|the|that|this|her|his|their|\\S+'s|same|current|logged))* $";
 const COACH_ORDER = new RegExp(`(?<!(?<!\\bwhy )\\bnot )${ORDERS}`, 'i');
 const COACH_AGAINST = new RegExp(
   `(?<!\\bwhy )${NOT} (?:let \\S+ )?(?!.*\\b(?:under|below)\\b[^:]*$)${ORDERS}`,
@@ -850,11 +850,7 @@ function coachForm(text: string, loggedKcal: number | null | undefined): string 
         )
         .replace(TOO_LITTLE, ' ')
         .replace(condemned ? GOAL_NOUN : /$^/, ' ');
-      const planned =
-        !against &&
-        (COACH_ORDER.test(before) ||
-          (!condemned && COACH_GOAL.test(before)) ||
-          COACH_PLAN.test(rest));
+      const planned = !against && (COACH_ORDER.test(before) || COACH_PLAN.test(rest));
       if ((tooLittle || toldLogged) && !planned && !ENDORSED.test(after)) return 'what was logged';
       const wholeDay = WHOLE_DAY.test(clause);
       const ordered =

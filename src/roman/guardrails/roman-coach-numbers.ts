@@ -86,9 +86,9 @@ const RULE_BEFORE = new RegExp(
 const PROPOSES =
   /(?<!\b(?:an?|the|this|that|'s)\s)\b(?:[Cc]ould|[Ww]ould|[Tt]ry|[Cc]onsider|[Aa]im|[Aa]dd|[Cc]ut|[Rr]aise|[Ll]ower(?!\s+(?:than\b|[A-Z0-9]\b|[Bb]ody)))\b/;
 
-/** Where a proposal gives its reason, a fact is told again: "raise it, as Sarah ate 1,640 kcal". */
+/** Where a proposal gives its reason, a fact is told again: "raise it, as Sarah ate 1,640 kcal". Not "as low as". */
 const REASON =
-  /\b(?:as(?! (?:an?|much|little|many|few|low|high|well)\b)|since|because|given|while|whereas) /;
+  /\b(?:(?<!\bas \w+ )as(?! (?:an?|much|little|many|few|low|high|well)\b)|since|because|given|while|whereas) /;
 /** The parts of a sentence that tell a fact: all of it, or what stands before and behind a proposal. */
 function factsOf(sentence: string): string[] {
   const at = PROPOSES.exec(sentence)?.index;
