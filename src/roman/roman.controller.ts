@@ -53,7 +53,11 @@ import { RolesGuard } from '../auth/roles.guard';
 import { PrismaService } from '../prisma.service';
 import { RomanFeatureGuard } from './roman-feature.guard';
 import { romanSafetyActions, type RomanSafetyAction } from './guardrails/safety-router';
-import { ROMAN_SSE_FALLBACK_ERROR, ROMAN_SSE_REPLY_PENDING_ERROR, toRomanSseErrorFrame } from './roman-sse-error';
+import {
+  ROMAN_SSE_FALLBACK_ERROR,
+  ROMAN_SSE_REPLY_PENDING_ERROR,
+  toRomanSseErrorFrame,
+} from './roman-sse-error';
 import { IDEMPOTENCY_KEY_REUSED, messageKey } from '../community/messages/message-idempotency';
 import type { RomanUsageDebit } from './roman-usage';
 import {
@@ -61,16 +65,8 @@ import {
   romanRequiresCoach,
   romanRequiresCoachException,
 } from './roman-requires-coach';
-import {
-  RomanCaller,
-  RomanService,
-  romanTurnIds,
-} from './roman.service';
-import {
-  ListMessagesQueryDto,
-  OpenSessionDto,
-  SendMessageDto,
-} from './roman.dto';
+import { RomanCaller, RomanService, romanTurnIds } from './roman.service';
+import { ListMessagesQueryDto, OpenSessionDto, SendMessageDto } from './roman.dto';
 import { KeepRomanContext } from './context/roman-context-invalidation';
 import { CopilotTurnService, ROMAN_COPILOT_HEADER, withoutCites } from '../copilot/copilot-turn';
 import { isCopilotEnabled } from '../copilot/copilot.controller';
@@ -89,7 +85,9 @@ export class RomanController {
   constructor(
     private readonly roman: RomanService,
     private readonly prisma: PrismaService,
-    @Optional() @Inject(CopilotTurnService) private readonly copilot: CopilotTurnService | null = null,
+    @Optional()
+    @Inject(CopilotTurnService)
+    private readonly copilot: CopilotTurnService | null = null,
   ) {}
 
   // ─── POST /roman/sessions — open or resume ─────────────────────────────────
@@ -124,12 +122,19 @@ export class RomanController {
     const marker = this.safetyMarker(req);
     // COPILOT-BE2: each Copilot reply's facts and suggestion, only for an app that sent ROMAN_COPILOT_HEADER;
     // any other app reads that reply without its [n] markers, as plain text.
-    const copilot = this.copilotAsked(req, caller) && this.copilot ? await this.copilot.views(caller.id, page.messages) : null;
+    const copilot =
+      this.copilotAsked(req, caller) && this.copilot
+        ? await this.copilot.views(caller.id, page.messages)
+        : null;
     return {
       messages: page.messages.map((m) => ({
         ...this.toMessageView(m),
         ...marker(m),
-        ...(copilot?.has(m.id) ? { copilot: copilot.get(m.id) } : m.copilot ? { content: withoutCites(m.content) } : {}),
+        ...(copilot?.has(m.id)
+          ? { copilot: copilot.get(m.id) }
+          : m.copilot
+            ? { content: withoutCites(m.content) }
+            : {}),
       })),
       nextCursor: page.nextCursor,
     };
@@ -194,12 +199,16 @@ export class RomanController {
       if (!crisis && !edFallback) await this.roman.assertCoachPoolOpen(caller);
       // ROMANCOUNT — counted last, so a turn refused above never counts (the spend
       // admission gives it back). An eating-disorder-risk turn is checked, never counted.
-      if (!crisis && !edFallback) usageDebit = await this.roman.assertWithinRateLimit(caller, edRisk);
+      if (!crisis && !edFallback)
+        usageDebit = await this.roman.assertWithinRateLimit(caller, edRisk);
     } catch (err) {
       if (!edRisk) {
         // 429: the wait as a real Retry-After header (RFC 6585 §4).
-        const retry = (err as { getResponse?: () => { retryAfterSeconds?: unknown } }).getResponse?.();
-        if (typeof retry?.retryAfterSeconds === 'number') res.setHeader('Retry-After', String(retry.retryAfterSeconds));
+        const retry = (
+          err as { getResponse?: () => { retryAfterSeconds?: unknown } }
+        ).getResponse?.();
+        if (typeof retry?.retryAfterSeconds === 'number')
+          res.setHeader('Retry-After', String(retry.retryAfterSeconds));
         throw err;
       }
       edFallback = true;
@@ -207,13 +216,25 @@ export class RomanController {
     // The stored turn's id: a safety alert points at this one message.
     // SEND-ONCE-CLEAR-BE: a fixed reply (no model call) carries the short mark.
     const keyedTurn = keyed
-      ? await this.roman.appendKeyedTurn(caller, session.id, keyed.turn, dto.content, crisis || edFallback)
+      ? await this.roman.appendKeyedTurn(
+          caller,
+          session.id,
+          keyed.turn,
+          dto.content,
+          crisis || edFallback,
+        )
       : null;
     if (keyed && keyedTurn?.replayed) {
       // Two first sends raced and the other one stored the turn: this one gives back what it counted.
       await this.roman.giveBackTurn(usageDebit);
       const first = await this.roman.findKeyedTurn(caller, session.id, keyed);
-      return this.replayTurn(req, res, caller, dto.content, first ?? { turn: keyedTurn.row, reply: null });
+      return this.replayTurn(
+        req,
+        res,
+        caller,
+        dto.content,
+        first ?? { turn: keyedTurn.row, reply: null },
+      );
     }
     const stored = keyedTurn
       ? keyedTurn.row
@@ -313,9 +334,10 @@ export class RomanController {
       res.end();
       return;
     }
-    const views = reply.copilot && this.copilotAsked(req, caller) && this.copilot
-      ? await this.copilot.views(caller.id, [reply])
-      : null;
+    const views =
+      reply.copilot && this.copilotAsked(req, caller) && this.copilot
+        ? await this.copilot.views(caller.id, [reply])
+        : null;
     const facts = views?.get(reply.id);
     const text = !facts && reply.copilot ? withoutCites(reply.content) : reply.content;
     const done = {
@@ -333,7 +355,12 @@ export class RomanController {
 
   /** COPILOT-BE2: a client with a coach (as on every Copilot route) asked for Copilot (header '1') while FEATURE_CLIENT_PATH_COPILOT is on. */
   private copilotAsked(req: AuthedRequest, caller: RomanCaller): boolean {
-    return caller.role === 'student' && !!req.user.coach_id && isCopilotEnabled() && req.headers?.[ROMAN_COPILOT_HEADER] === '1';
+    return (
+      caller.role === 'student' &&
+      !!req.user.coach_id &&
+      isCopilotEnabled() &&
+      req.headers?.[ROMAN_COPILOT_HEADER] === '1'
+    );
   }
 
   /**

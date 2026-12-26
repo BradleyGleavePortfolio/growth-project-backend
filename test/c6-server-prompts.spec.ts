@@ -79,8 +79,8 @@ function readable(path: string, text: string): Readable[] {
     ? ts.parseJsonText(path, text)
     : ts.createSourceFile(path, text, ts.ScriptTarget.Latest);
   const statement = source.statements[0];
-  const jsonRoot = json && statement && ts.isExpressionStatement(statement)
-    ? statement.expression : undefined;
+  const jsonRoot =
+    json && statement && ts.isExpressionStatement(statement) ? statement.expression : undefined;
   const out: Readable[] = [];
   const fold = (n: ts.Node): string | undefined => {
     if (ts.isStringLiteral(n) || ts.isTemplateLiteralToken(n)) return n.text;
@@ -112,15 +112,24 @@ function readable(path: string, text: string): Readable[] {
     if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) return;
     // This root metadata field is an operator-only id, not program copy.
     if (
-      json && ts.isPropertyAssignment(n) &&
-      ts.isStringLiteral(n.name) && n.name.text === 'fixture_version' &&
-      jsonRoot && ts.isObjectLiteralExpression(jsonRoot) && jsonRoot.properties.includes(n) &&
+      json &&
+      ts.isPropertyAssignment(n) &&
+      ts.isStringLiteral(n.name) &&
+      n.name.text === 'fixture_version' &&
+      jsonRoot &&
+      ts.isObjectLiteralExpression(jsonRoot) &&
+      jsonRoot.properties.includes(n) &&
       ts.isStringLiteral(n.initializer) &&
       /^[a-z0-9]+(?:[-_.][a-z0-9]+)+$/i.test(n.initializer.text)
-    ) return;
+    )
+      return;
     const s = fold(n);
     if (s === undefined) ts.forEachChild(n, visit);
-    else out.push({ text: s, line: source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1 });
+    else
+      out.push({
+        text: s,
+        line: source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1,
+      });
   };
   visit(source);
   return out;
@@ -128,16 +137,19 @@ function readable(path: string, text: string): Readable[] {
 
 const violations = (path: string, parts: Readable[], rendered = false) =>
   parts
-    .filter(({ text }) =>
-      (rendered ? BARRED : WORD).test(text) && (rendered || sha(text) !== HISTORIC[path]),
+    .filter(
+      ({ text }) =>
+        (rendered ? BARRED : WORD).test(text) && (rendered || sha(text) !== HISTORIC[path]),
     )
     .map(({ line }) => `${mask(path)}:${line}: [C-6 word]`);
 
 const hits = (files: Array<[string, string]>) =>
-  files.flatMap(([p, t]) => exempt(p) ? [] : violations(p, readable(p, t)));
+  files.flatMap(([p, t]) => (exempt(p) ? [] : violations(p, readable(p, t))));
 
 const sourceLine = (path: string, marker: string) =>
-  readFileSync(join(ROOT, path), 'utf8').split('\n').findIndex((line) => line.includes(marker)) + 1;
+  readFileSync(join(ROOT, path), 'utf8')
+    .split('\n')
+    .findIndex((line) => line.includes(marker)) + 1;
 
 describe('C-6: no barred word in any server-side text a model or person reads', () => {
   const scanned = [
@@ -153,29 +165,31 @@ describe('C-6: no barred word in any server-side text a model or person reads', 
     expect(hits(files)).toEqual([]);
   });
 
-  it.each([
-    'src/roman/tools/roman-read-tools.ts',
-    'src/roman/guardrails/safety-router.ts',
-    'src/roman/guardrails/roman-post-check.ts',
-    'src/roman/guardrails/roman-guardrail.contract.ts',
-    'src/roman/memory/roman-client-memory.augmenter.ts',
-    'src/wearables/insights/wearable-insights.service.ts',
-    'src/community/ai-triage/ai-triage.service.ts',
-    'src/coach/brief/coach-brief.service.ts',
-    'src/ai/adapters/anthropic.adapter.ts',
-    'src/ai/coach/coach-ai-execution.controller.ts',
-    'src/ai/ai.service.ts',
-    'src/public-pages/trust-pages.html.ts',
-    'src/email/templates/payment-receipt.hbs',
-    'src/contracts/templates/seed/platform-waiver-v1.md',
-    CONSENT,
-    'prisma/seed-diagnostic.json',
-    'prisma/seed-build-week.json',
-    'prisma/seed-foods.ts',
-    'prisma/seed-recipes.ts',
-    'prisma/data/seed-foods.json',
-    PROGRAM_SEED,
-  ].map((p) => [mask(p), p]))('%s is scanned', (_label, p) => {
+  it.each(
+    [
+      'src/roman/tools/roman-read-tools.ts',
+      'src/roman/guardrails/safety-router.ts',
+      'src/roman/guardrails/roman-post-check.ts',
+      'src/roman/guardrails/roman-guardrail.contract.ts',
+      'src/roman/memory/roman-client-memory.augmenter.ts',
+      'src/wearables/insights/wearable-insights.service.ts',
+      'src/community/ai-triage/ai-triage.service.ts',
+      'src/coach/brief/coach-brief.service.ts',
+      'src/ai/adapters/anthropic.adapter.ts',
+      'src/ai/coach/coach-ai-execution.controller.ts',
+      'src/ai/ai.service.ts',
+      'src/public-pages/trust-pages.html.ts',
+      'src/email/templates/payment-receipt.hbs',
+      'src/contracts/templates/seed/platform-waiver-v1.md',
+      CONSENT,
+      'prisma/seed-diagnostic.json',
+      'prisma/seed-build-week.json',
+      'prisma/seed-foods.ts',
+      'prisma/seed-recipes.ts',
+      'prisma/data/seed-foods.json',
+      PROGRAM_SEED,
+    ].map((p) => [mask(p), p]),
+  )('%s is scanned', (_label, p) => {
     expect(scanned.map(mask)).toContain(mask(p));
   });
 
@@ -192,26 +206,38 @@ describe('C-6: no barred word in any server-side text a model or person reads', 
     ['day narrative', 'prisma/seed-build-week.json', [{ narrative: `${W}al care` }], 3],
     ['food name', 'prisma/data/seed-foods.json', [{ name: W }], 3],
     ['program description', PROGRAM_SEED, { programs: [{ description: W }] }, 4],
-    ['nested version is still copy', PROGRAM_SEED, { programs: [{ fixture_version: `${W}-programs.v1` }] }, 4],
+    [
+      'nested version is still copy',
+      PROGRAM_SEED,
+      { programs: [{ fixture_version: `${W}-programs.v1` }] },
+      4,
+    ],
     ['prose is not a machine version', PROGRAM_SEED, { fixture_version: `Ask the ${W}` }, 2],
   ])('seed text fails with a masked file and source line: %s', (_case, p, value, line) => {
-    expect(hits([[p, JSON.stringify(value, null, 2)]])).toEqual([
-      `${mask(p)}:${line}: [C-6 word]`,
-    ]);
+    expect(hits([[p, JSON.stringify(value, null, 2)]])).toEqual([`${mask(p)}:${line}: [C-6 word]`]);
   });
 
   it('decodes JSON escapes before checking seed copy', () => {
-    const escaped = [...W].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    const escaped = [...W]
+      .map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+      .join('');
     expect(hits([[PROGRAM_SEED, `{\n  "name": "${escaped}"\n}`]])).toEqual([
       `${mask(PROGRAM_SEED)}:2: [C-6 word]`,
     ]);
   });
 
   it('JSON machine identifiers stay allowed', () => {
-    expect(hits([[PROGRAM_SEED, JSON.stringify({
-      fixture_version: `${W}-programs.v1`,
-      code: `program_in_${W}_set`,
-    })]])).toEqual([]);
+    expect(
+      hits([
+        [
+          PROGRAM_SEED,
+          JSON.stringify({
+            fixture_version: `${W}-programs.v1`,
+            code: `program_in_${W}_set`,
+          }),
+        ],
+      ]),
+    ).toEqual([]);
   });
 
   it.each([
@@ -253,34 +279,57 @@ describe('C-6: no barred word in any server-side text a model or person reads', 
 
   // v1/v2 were retired; v3/v4 are pinned acknowledgements, never server-offered
   // copy. Every other entry, including a future spread of either, must be clean.
-  it.each(Object.entries(CONSULT_CONSENT_COPIES).filter(
-    ([version]) => version !== CONSULT_CONSENT_V3 && version !== CONSULT_CONSENT_V4,
-  ))('%s renders without the word', (_version, { copy }) => {
-    expect(violations(CONSENT, [{
-      text: consultConsentScreenText(copy),
-      line: sourceLine(CONSENT, 'export const CONSULT_CONSENT_COPIES:'),
-    }], true)).toEqual([]);
+  it.each(
+    Object.entries(CONSULT_CONSENT_COPIES).filter(
+      ([version]) => version !== CONSULT_CONSENT_V3 && version !== CONSULT_CONSENT_V4,
+    ),
+  )('%s renders without the word', (_version, { copy }) => {
+    expect(
+      violations(
+        CONSENT,
+        [
+          {
+            text: consultConsentScreenText(copy),
+            line: sourceLine(CONSENT, 'export const CONSULT_CONSENT_COPIES:'),
+          },
+        ],
+        true,
+      ),
+    ).toEqual([]);
   });
 
-  it.each<ClientAiCopyFamily>(['pre57c', 'coached', 'crisis', 'coach_free', 'health', 'health_crisis'])(
-    'every server-offered AI consent scope renders without the word: %s',
-    (family) => {
-      for (const render of [clientAiConsentCopy, clientAiConsentV5Copy]) {
-        const copy = render(family);
-        expect(violations(AI_CONSENT, [{
-          text: `${copy.paragraph.text}\n\n${copy.box_label.text}`,
-          line: sourceLine(AI_CONSENT, `export function ${render.name}(`),
-        }], true)).toEqual([]);
-      }
-    },
-  );
+  it.each<ClientAiCopyFamily>([
+    'pre57c',
+    'coached',
+    'crisis',
+    'coach_free',
+    'health',
+    'health_crisis',
+  ])('every server-offered AI consent scope renders without the word: %s', (family) => {
+    for (const render of [clientAiConsentCopy, clientAiConsentV5Copy]) {
+      const copy = render(family);
+      expect(
+        violations(
+          AI_CONSENT,
+          [
+            {
+              text: `${copy.paragraph.text}\n\n${copy.box_label.text}`,
+              line: sourceLine(AI_CONSENT, `export function ${render.name}(`),
+            },
+          ],
+          true,
+        ),
+      ).toEqual([]);
+    }
+  });
 
   it.each([CONSULT_CONSENT_V3, CONSULT_CONSENT_V4])(
     'a newly rendered spread of pinned %s fails, without its historic exemption',
     (version) => {
       const copy = { ...CONSULT_CONSENT_COPIES[version].copy };
-      expect(violations(CONSENT, [{ text: consultConsentScreenText(copy), line: 1 }], true))
-        .toEqual([`${CONSENT}:1: [C-6 word]`]);
+      expect(
+        violations(CONSENT, [{ text: consultConsentScreenText(copy), line: 1 }], true),
+      ).toEqual([`${CONSENT}:1: [C-6 word]`]);
     },
   );
 

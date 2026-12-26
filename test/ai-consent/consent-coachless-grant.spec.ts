@@ -29,7 +29,11 @@ import { ROMAN_REQUIRES_COACH } from '../../src/roman/roman-requires-coach';
 import { fakeOf } from '../ai-egress/ai-egress.fakes';
 import { FakeLedgerPrisma, type LedgerRow } from './_support/fake-ledger-prisma';
 
-const ENV = ['FEATURE_AI_CONSENT_LEDGER_ENABLED', 'FEATURE_ROMAN_CHAT_ENABLED', 'FEATURE_ROMAN_MEMORY'];
+const ENV = [
+  'FEATURE_AI_CONSENT_LEDGER_ENABLED',
+  'FEATURE_ROMAN_CHAT_ENABLED',
+  'FEATURE_ROMAN_MEMORY',
+];
 const V6 = { version: 'client-ai-v6', copy_sha256: V6_SHA };
 const V6_ROW = { consent_version: 'client-ai-v6', copy_sha256: V6_SHA };
 const EVIDENCE = { platform: 'ios', app_version: '1.4.0', locale: 'en-GB' };
@@ -51,12 +55,20 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
   };
   function makeRoman() {
     const now = new Date('2026-10-14T07:00:00.000Z');
-    const session = { id: 'sess_1', surface: 'client', message_count: 0, started_at: now, last_activity_at: now };
+    const session = {
+      id: 'sess_1',
+      surface: 'client',
+      message_count: 0,
+      started_at: now,
+      last_activity_at: now,
+    };
     return {
       openOrResumeSession: jest.fn(async () => session),
       getOwnedSession: jest.fn(async () => session),
       assertWithinRateLimit: jest.fn(async () => undefined),
-      assertMayUseAi: jest.fn((c: RomanCaller) => RomanService.prototype.assertMayUseAi.call(fakeOf<RomanService>(gate), c)),
+      assertMayUseAi: jest.fn((c: RomanCaller) =>
+        RomanService.prototype.assertMayUseAi.call(fakeOf<RomanService>(gate), c),
+      ),
       assertDailyCapacity: jest.fn(async () => undefined),
       assertCoachPoolOpen: jest.fn(async () => null),
       isSafetyShortCircuit: jest.fn(async () => false),
@@ -77,12 +89,18 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     const raw = await res.text();
     // A Roman turn answers with an event stream; `raw` carries it.
     const json = res.headers.get('content-type')?.includes('json') ?? false;
-    return { status: res.status, body: json ? (JSON.parse(raw) as Record<string, unknown>) : {}, raw };
+    return {
+      status: res.status,
+      body: json ? (JSON.parse(raw) as Record<string, unknown>) : {},
+      raw,
+    };
   }
-  const grant = (user: string, body: unknown = { ...V6, ...EVIDENCE }) => call('POST', '/me/ai-consent/roman', user, body);
+  const grant = (user: string, body: unknown = { ...V6, ...EVIDENCE }) =>
+    call('POST', '/me/ai-consent/roman', user, body);
   const withdraw = (user: string) => call('DELETE', '/me/ai-consent/roman', user);
   const status = (user: string, query = '') => call('GET', `/me/ai-consent${query}`, user);
-  const askRoman = (user: string) => call('POST', '/roman/sessions/sess_1/messages', user, { content: 'Plan my lunch' });
+  const askRoman = (user: string) =>
+    call('POST', '/roman/sessions/sess_1/messages', user, { content: 'Plan my lunch' });
   /** What a ledger row records, without its own id, owner and time. */
   const recorded = (row?: LedgerRow) => {
     const { id: _id, user_id: _u, created_at: _t, ...rest } = row ?? ({} as LedgerRow);
@@ -92,14 +110,24 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
 
   beforeEach(async () => {
     ENV.forEach((k, i) => (i < 2 ? (process.env[k] = 'true') : delete process.env[k]));
-    users = { u_a: { id: 'u_a', role: 'student', coach_id: null }, u_b: { id: 'u_b', role: 'student', coach_id: 'coach_1' } };
+    users = {
+      u_a: { id: 'u_a', role: 'student', coach_id: null },
+      u_b: { id: 'u_b', role: 'student', coach_id: 'coach_1' },
+    };
     logLines = [];
-    jest.spyOn(Logger.prototype, 'log').mockImplementation((m: unknown) => void logLines.push(String(m)));
+    jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation((m: unknown) => void logLines.push(String(m)));
     roman = makeRoman();
     fake = new FakeLedgerPrisma();
     const prisma = Object.assign(fake, { coachSubscription: { findUnique: async () => null } });
     const providers = [{ provide: PrismaService, useValue: prisma }];
-    const fakePrismaModule: DynamicModule = { module: class P {}, global: true, providers, exports: [PrismaService] };
+    const fakePrismaModule: DynamicModule = {
+      module: class P {},
+      global: true,
+      providers,
+      exports: [PrismaService],
+    };
     const moduleRef = await Test.createTestingModule({
       imports: [fakePrismaModule, AiConsentModule],
       controllers: [RomanController],
@@ -117,7 +145,9 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     consent = moduleRef.get(AiConsentService);
     gate.egress = new AiEgressService(consent);
     app = moduleRef.createNestApplication({ logger: false });
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.listen(0, '127.0.0.1');
     baseUrl = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
@@ -126,32 +156,56 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
   afterEach(async () => {
     await app.close();
     jest.restoreAllMocks();
-    ENV.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i])));
+    ENV.forEach((k, i) =>
+      saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i]),
+    );
   });
 
   it('a coachless grant is stored and audited exactly like a coached one; GET reads it', async () => {
     const a = await grant('u_a');
     const b = await grant('u_b');
     expect(a.status).toBe(200);
-    expect(a.body).toMatchObject({ granted: true, state: 'granted', version: 'client-ai-v6', scope: 'base' });
+    expect(a.body).toMatchObject({
+      granted: true,
+      state: 'granted',
+      version: 'client-ai-v6',
+      scope: 'base',
+    });
     expect(b.body).toEqual({ ...a.body, granted_at: expect.any(String) });
-    const row = { processor: 'anthropic', purpose: 'client_ai_processing', seq: 1, action: 'grant' };
+    const row = {
+      processor: 'anthropic',
+      purpose: 'client_ai_processing',
+      seq: 1,
+      action: 'grant',
+    };
     expect(recorded(rowsOf('u_a')[0])).toEqual({ ...row, ...V6_ROW, ...EVIDENCE });
     expect(recorded(rowsOf('u_b')[0])).toEqual(recorded(rowsOf('u_a')[0]));
     expect(logLines).toContain('ai_consent.grant user=u_a version=client-ai-v6 seq=1');
     expect(logLines).toContain('ai_consent.grant user=u_b version=client-ai-v6 seq=1');
     for (const q of ['', '?variant=safety_exception', '?variant=coach_free']) {
-      expect((await status('u_a', q)).body).toMatchObject({ granted: true, current_version: 'client-ai-v6', needs_reconsent: false });
+      expect((await status('u_a', q)).body).toMatchObject({
+        granted: true,
+        current_version: 'client-ai-v6',
+        needs_reconsent: false,
+      });
     }
   });
 
   it('with a stored grant, Roman still answers 403 ROMAN_REQUIRES_COACH and nothing reaches the AI', async () => {
     await grant('u_a');
-    for (const r of [await call('POST', '/roman/sessions', 'u_a', { surface: 'client' }), await askRoman('u_a')]) {
+    for (const r of [
+      await call('POST', '/roman/sessions', 'u_a', { surface: 'client' }),
+      await askRoman('u_a'),
+    ]) {
       expect(r.status).toBe(403);
       expect(r.body).toMatchObject({ code: ROMAN_REQUIRES_COACH, action: 'JOIN_COACH' });
     }
-    for (const fn of [roman.openOrResumeSession, roman.assertMayUseAi, roman.appendMessage, roman.streamAssistantTurn]) {
+    for (const fn of [
+      roman.openOrResumeSession,
+      roman.assertMayUseAi,
+      roman.appendMessage,
+      roman.streamAssistantTurn,
+    ]) {
       expect(fn).not.toHaveBeenCalled();
     }
   });
@@ -166,7 +220,11 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     expect(roman.assertMayUseAi).toHaveBeenCalledTimes(1);
     expect(fake.rows).toHaveLength(1);
     const after = await status('u_a', '?variant=safety_exception');
-    expect(after.body).toMatchObject({ granted: true, version: 'client-ai-v6', needs_reconsent: false });
+    expect(after.body).toMatchObject({
+      granted: true,
+      version: 'client-ai-v6',
+      needs_reconsent: false,
+    });
     // The coached text also covers the coach's AI tools (audience 'coach').
     expect(await consent.hasClientAiConsent('u_a', 'base', 'coach')).toBe(true);
   });
@@ -185,7 +243,10 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     for (const user of ['u_a', 'u_b']) {
       const r = await askRoman(user);
       expect(r.status).toBe(403);
-      expect(r.body).toMatchObject({ code: AI_CONSENT_REQUIRED_CODE, message: AI_CONSENT_REQUIRED_CLIENT_MESSAGE });
+      expect(r.body).toMatchObject({
+        code: AI_CONSENT_REQUIRED_CODE,
+        message: AI_CONSENT_REQUIRED_CLIENT_MESSAGE,
+      });
     }
     expect(roman.appendMessage).not.toHaveBeenCalled();
   });
@@ -193,20 +254,33 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
   it('versions: the coachless ask offers the coached copies; v7 and v4 are kept and cover Roman once coached', async () => {
     process.env.FEATURE_ROMAN_MEMORY = 'true';
     const ask = (await status('u_a', '?variant=safety_exception')).body;
-    expect(ask).toMatchObject({ state: 'not_granted', copy: { version: 'client-ai-v6', sha256: V6_SHA } });
+    expect(ask).toMatchObject({
+      state: 'not_granted',
+      copy: { version: 'client-ai-v6', sha256: V6_SHA },
+    });
     expect(ask).toMatchObject({ memory_copy: { version: 'client-ai-v7', sha256: V7_SHA } });
     const v7 = await grant('u_a', { version: 'client-ai-v7', copy_sha256: V7_SHA });
     expect(v7.body).toMatchObject({ granted: true, version: 'client-ai-v7', scope: 'memory' });
     // An installed build that pins client-ai-v4 (plain GET) is kept the same way.
     users.u_c = { id: 'u_c', role: 'student', coach_id: null };
-    expect((await grant('u_c', { version: 'client-ai-v4' })).body).toMatchObject({ version: 'client-ai-v4' });
+    expect((await grant('u_c', { version: 'client-ai-v4' })).body).toMatchObject({
+      version: 'client-ai-v4',
+    });
     // A copy the client did not see is the same 409 as for a coached client, and writes nothing.
     const stale = await grant('u_a', { version: 'client-ai-v6', copy_sha256: V7_SHA });
     expect(stale).toMatchObject({ status: 409, body: { code: 'CONSENT_VERSION_MISMATCH' } });
     expect(fake.rows).toHaveLength(2);
     users.u_a.coach_id = users.u_c.coach_id = 'coach_1';
-    expect((await status('u_a')).body).toMatchObject({ granted: true, scope: 'memory', needs_reconsent: false });
-    expect((await status('u_c')).body).toMatchObject({ granted: true, scope: 'base', needs_reconsent: false });
+    expect((await status('u_a')).body).toMatchObject({
+      granted: true,
+      scope: 'memory',
+      needs_reconsent: false,
+    });
+    expect((await status('u_c')).body).toMatchObject({
+      granted: true,
+      scope: 'base',
+      needs_reconsent: false,
+    });
     expect(await consent.hasClientAiConsent('u_a', 'memory', 'client')).toBe(true);
     expect((await askRoman('u_c')).status).toBe(200);
   });
