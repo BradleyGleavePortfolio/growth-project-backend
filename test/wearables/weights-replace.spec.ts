@@ -350,6 +350,15 @@ describe('PUT /v1/wearables/samples/weights', () => {
       expect(values()).toEqual([55, 80]);
     });
 
+    it('4. a wrong weight on the first and one on the last instant of the window go', async () => {
+      await store(ago(10), 180);
+      await store(ago(1), 181);
+      const edges = { from: ago(10).toISOString(), to: ago(1).toISOString() };
+      const out = await h.put(MAYA, list([weight(HEALTH, ago(5), 80)], edges));
+      expect(out.body).toEqual({ removed: 2, added: 1, kept: 0 });
+      expect(values()).toEqual([80]);
+    });
+
     it('4. when the adding fails, nothing has gone', async () => {
       await store(ago(2), 79);
       const before = conn(HEALTH).last_synced_at;
@@ -485,7 +494,7 @@ describe('PUT /v1/wearables/samples/weights', () => {
     });
 
     it.each([
-      ['a deadlock', 'P2034', 'write conflict or a deadlock'],
+      ['a write conflict', 'P2034', 'write conflict'],
       ['a wait that ran out', 'P2010', 'Code: `55P03`. canceling statement due to lock timeout'],
     ])('10. after %s it begins again', async (_name, code, message) => {
       db.wearableSample.before = async () => {
