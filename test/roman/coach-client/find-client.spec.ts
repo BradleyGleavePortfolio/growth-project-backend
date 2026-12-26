@@ -47,6 +47,7 @@ describe('COACH-ROMAN-CLIENT-BE: one client by name', () => {
     ['Will this work', null],
     ['Fine. Will it rain?', null],
     ['WILL THIS WORK', null],
+    ['WHAT WILL WORK', null],
     ['how is will stone', 'Will Stone'],
     ['mark the last set', null],
     // Not a whole word.
@@ -62,6 +63,13 @@ describe('COACH-ROMAN-CLIENT-BE: one client by name', () => {
     [[], 'how is Sarah', null],
     [['Sarah Ann Kim', 'Sarah Kim Jr.'], 'Sarah Ann Kim', 'Sarah Ann Kim'],
     [['Sarah Ann Kim', 'Sarah Lee'], 'Sarah Kim', 'Sarah Ann Kim'],
+    // The second Kim here is no Kim Berg, and the second Sarah no other Sarah.
+    [['Sarah Ann Kim', 'Kim Berg'], 'how is Sarah Kim', 'Sarah Ann Kim'],
+    [['Sarah Ann Kim', 'Sarah Lee'], 'how is Sarah Ann', 'Sarah Ann Kim'],
+    [['Sarah Kim', 'Sarah Bell'], 'How is Sarah Kim? Did Sarah train?', 'Sarah Kim'],
+    [['Sarah Kim Jr.'], 'how is Kim', 'Sarah Kim Jr.'],
+    [['\u0141ukasz Nowak'], 'how is lukasz', '\u0141ukasz Nowak'],
+    [['Kim B'], 'what is plan b', null],
     // First name before last name.
     [['Kim Berg', 'Sarah Kim'], 'how is Kim', 'Kim Berg'],
     // The coach speaks to Roman and of the coach's own work.

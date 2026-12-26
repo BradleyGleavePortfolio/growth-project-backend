@@ -82,7 +82,8 @@ describe('COACH-ROMAN-CLIENT-BE: who is meant decides what the model gets', () =
   });
 
   it('two of one name, then "Kim": a question without a model and without spend, then that client', async () => {
-    const w = coachWorld(withUsers(person('id-bell', 'Sarah Bell')));
+    // Kim Berg was not asked about: the short answer means one of the two.
+    const w = coachWorld(withUsers(person('id-bell', 'Sarah Bell'), person('id-berg', 'Kim Berg')));
     const first = await w.ask('How is Sarah doing?');
     expect(first.text).toBe(
       'You have two clients called Sarah: Sarah Bell and Sarah Kim. Which one do you mean?',
@@ -209,11 +210,14 @@ describe('COACH-ROMAN-CLIENT-BE: the rest of the chat', () => {
     const ben = await w.ask('And Ben?', { reply: 'Ben has logged nothing.' });
     expect(ben.system).toContain('Ben Ode, a client of this coach.');
     expect(ben.sent.map((m) => m.content)).toEqual(['How is Sarah doing?', ELSEWHERE, 'And Ben?']);
+    expect((await w.ask('and last week?')).system).toContain('Ben Ode, a client of this coach.');
     const sarah = await w.ask('Back to Sarah');
     expect(sarah.sent.map((m) => m.content)).toEqual([
       'How is Sarah doing?',
       'Sarah is on track.',
       'And Ben?',
+      ELSEWHERE,
+      'and last week?',
       ELSEWHERE,
       'Back to Sarah',
     ]);
