@@ -77,9 +77,7 @@ function makeTx(contents: any[], purchase: any) {
       }),
     },
     clientPurchase: {
-      findUnique: jest.fn(async ({ where }: any) =>
-        where.id === purchase.id ? purchase : null,
-      ),
+      findUnique: jest.fn(async ({ where }: any) => (where.id === purchase.id ? purchase : null)),
     },
     coachPackageContent: {
       findMany: jest.fn(async ({ where, orderBy }: any) => {
@@ -98,8 +96,7 @@ function makeTx(contents: any[], purchase: any) {
         for (const row of data) {
           const exists = drops.find(
             (d) =>
-              d.client_purchase_id === row.client_purchase_id &&
-              d.content_id === row.content_id,
+              d.client_purchase_id === row.client_purchase_id && d.content_id === row.content_id,
           );
           if (exists) {
             if (skipDuplicates) continue;
@@ -113,6 +110,7 @@ function makeTx(contents: any[], purchase: any) {
             materialised_ref: null,
             fired_at: null,
             failure_reason: null,
+            created_at: new Date(),
             ...row,
           });
           created += 1;
@@ -121,9 +119,7 @@ function makeTx(contents: any[], purchase: any) {
       }),
       findMany: jest.fn(async ({ where }: any) =>
         drops
-          .filter((d) =>
-            Object.entries(where).every(([k, v]) => d[k] === v),
-          )
+          .filter((d) => Object.entries(where).every(([k, v]) => d[k] === v))
           .map((d) => ({ ...d })),
       ),
       update: jest.fn(async ({ where, data }: any) => {
@@ -282,7 +278,9 @@ class TwoResolverRegistry extends AssignableAssetResolverRegistry {
   constructor(
     private readonly workout: WorkoutAssetResolver,
     private readonly auto: AutoMessageAssetResolver,
-  ) { super([]); }
+  ) {
+    super([]);
+  }
   override async materialise(assetType: string, input: any) {
     if (assetType === 'workout_program' || assetType === 'workout_plan') {
       return this.workout.materialise(input);
@@ -292,7 +290,9 @@ class TwoResolverRegistry extends AssignableAssetResolverRegistry {
     }
     throw new Error(`unhandled type ${assetType}`);
   }
-  override resolve(): any { return null; }
+  override resolve(): any {
+    return null;
+  }
 }
 
 describe('PR-9 R1 audit-fix — rollback+retry idempotency for workout & auto_message', () => {
@@ -309,26 +309,34 @@ describe('PR-9 R1 audit-fix — rollback+retry idempotency for workout & auto_me
       markers.set(k, { materialised_ref: null });
       return { id: `marker-${markers.size}`, ...data, materialised_ref: null };
     });
-    (prisma.dripResolverMarker.findUnique as jest.Mock).mockImplementation(async ({ where }: any) => {
-      const w = where.purpose_purchase_id_content_id;
-      const k = `${w.purpose}::${w.purchase_id}::${w.content_id}`;
-      const markers = (prisma as any).__markers ?? new Map();
-      const row = markers.get(k);
-      if (!row) return null;
-      return { purpose: w.purpose, purchase_id: w.purchase_id, content_id: w.content_id, ...row };
-    });
-    (prisma.dripResolverMarker.update as jest.Mock).mockImplementation(async ({ where, data }: any) => {
-      const w = where.purpose_purchase_id_content_id;
-      const k = `${w.purpose}::${w.purchase_id}::${w.content_id}`;
-      const markers = (prisma as any).__markers ?? new Map();
-      const row = markers.get(k);
-      if (!row) throw new Error('not found');
-      Object.assign(row, data);
-      return { ...row };
-    });
+    (prisma.dripResolverMarker.findUnique as jest.Mock).mockImplementation(
+      async ({ where }: any) => {
+        const w = where.purpose_purchase_id_content_id;
+        const k = `${w.purpose}::${w.purchase_id}::${w.content_id}`;
+        const markers = (prisma as any).__markers ?? new Map();
+        const row = markers.get(k);
+        if (!row) return null;
+        return { purpose: w.purpose, purchase_id: w.purchase_id, content_id: w.content_id, ...row };
+      },
+    );
+    (prisma.dripResolverMarker.update as jest.Mock).mockImplementation(
+      async ({ where, data }: any) => {
+        const w = where.purpose_purchase_id_content_id;
+        const k = `${w.purpose}::${w.purchase_id}::${w.content_id}`;
+        const markers = (prisma as any).__markers ?? new Map();
+        const row = markers.get(k);
+        if (!row) throw new Error('not found');
+        Object.assign(row, data);
+        return { ...row };
+      },
+    );
 
     const workoutResolver = new WorkoutAssetResolver(wb as any, makeScopeAllowing(), noPrograms());
-    const autoResolver = new AutoMessageAssetResolver(msg as any, makeScopeAllowing(), prisma as any);
+    const autoResolver = new AutoMessageAssetResolver(
+      msg as any,
+      makeScopeAllowing(),
+      prisma as any,
+    );
     const registry = new TwoResolverRegistry(workoutResolver, autoResolver);
     const fanout = new PurchaseFanoutService(registry);
 
@@ -411,7 +419,12 @@ describe('PR-9 R1 audit-fix — rollback+retry idempotency for workout & auto_me
           const k = `${w.purpose}::${w.purchase_id}::${w.content_id}`;
           const row = markers.get(k);
           if (!row) return null;
-          return { purpose: w.purpose, purchase_id: w.purchase_id, content_id: w.content_id, ...row };
+          return {
+            purpose: w.purpose,
+            purchase_id: w.purchase_id,
+            content_id: w.content_id,
+            ...row,
+          };
         }),
         update: jest.fn(async ({ where, data }: any) => {
           const w = where.purpose_purchase_id_content_id;
@@ -423,14 +436,14 @@ describe('PR-9 R1 audit-fix — rollback+retry idempotency for workout & auto_me
         }),
       },
     };
-    const autoResolver = new AutoMessageAssetResolver(msg as any, makeScopeAllowing(), prisma as any);
+    const autoResolver = new AutoMessageAssetResolver(
+      msg as any,
+      makeScopeAllowing(),
+      prisma as any,
+    );
     const registry = new TwoResolverRegistry(
       // workout never used in this test — placeholder
-      new WorkoutAssetResolver(
-        { assignPlan: jest.fn() } as any,
-        makeScopeAllowing(),
-        noPrograms(),
-      ),
+      new WorkoutAssetResolver({ assignPlan: jest.fn() } as any, makeScopeAllowing(), noPrograms()),
       autoResolver,
     );
     const fanout = new PurchaseFanoutService(registry);
@@ -491,7 +504,12 @@ describe('PR-9 R1 audit-fix — rollback+retry idempotency for workout & auto_me
           const k = `${w.purpose}::${w.purchase_id}::${w.content_id}`;
           const row = markers.get(k);
           if (!row) return null;
-          return { purpose: w.purpose, purchase_id: w.purchase_id, content_id: w.content_id, ...row };
+          return {
+            purpose: w.purpose,
+            purchase_id: w.purchase_id,
+            content_id: w.content_id,
+            ...row,
+          };
         }),
         update: jest.fn(async ({ where, data }: any) => {
           const w = where.purpose_purchase_id_content_id;
@@ -503,7 +521,11 @@ describe('PR-9 R1 audit-fix — rollback+retry idempotency for workout & auto_me
         }),
       },
     };
-    const autoResolver = new AutoMessageAssetResolver(msg as any, makeScopeAllowing(), prisma as any);
+    const autoResolver = new AutoMessageAssetResolver(
+      msg as any,
+      makeScopeAllowing(),
+      prisma as any,
+    );
     const registry = new TwoResolverRegistry(
       new WorkoutAssetResolver({ assignPlan: jest.fn() } as any, makeScopeAllowing(), noPrograms()),
       autoResolver,
