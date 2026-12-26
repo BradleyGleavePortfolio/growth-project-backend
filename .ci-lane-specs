@@ -1,0 +1,7 @@
+test/rls/package-days-rls.spec.ts
+test/rls/package-days-by-hand-rls.spec.ts
+test/rls/package-words-rls.spec.ts
+test/rls/package-pieces-kept-rls.spec.ts
+test/rls/join-delivery-rls.spec.ts
+test/rls/check-in-kept-rls.spec.ts
+test/rls/zz-zones-rls.spec.ts
