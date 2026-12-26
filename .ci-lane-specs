@@ -1,0 +1,7 @@
+test/rls/zz-ls-attack-clips.spec.ts
+test/rls/zz-ls-mut-nofence.spec.ts
+test/rls/zz-ls-mut-public-stays.spec.ts
+test/rls/zz-ls-mut-read-only-fence.spec.ts
+test/rls/zz-ls-steady-load.spec.ts
+test/rls/zz-ls-steady-red.spec.ts
+test/rls/exercise-clips-bucket-rls.spec.ts

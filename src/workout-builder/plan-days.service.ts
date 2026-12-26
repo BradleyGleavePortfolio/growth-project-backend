@@ -213,6 +213,8 @@ export class PlanDaysService {
         }
       }
       const changed = writes.map((w) => w.id);
+      if ((globalThis as unknown as { LS_PER_DAY?: boolean }).LS_PER_DAY)
+        for (const _day of writes) await tx.$queryRaw`SELECT 1 AS "one"`;
       const [snapshot] = await this.writeDays(tx, writes, id);
       if (noted) {
         await tx.clientWorkoutAssignment.update({ where: { id }, data: { client_note: note } });
@@ -268,6 +270,8 @@ export class PlanDaysService {
         rows: next.rows === day.rows ? undefined : next.rows,
       }));
       const notes = days.filter(({ day, next }) => next.note !== day.note);
+      if ((globalThis as unknown as { LS_PER_DAY?: boolean }).LS_PER_DAY)
+        for (const _day of writes) await tx.$queryRaw`SELECT 1 AS "one"`;
       await this.writeDays(tx, writes, days[0].id);
       // A change has a note for the day it was made on only, so this is one query at most.
       for (const { id, next } of notes) {
