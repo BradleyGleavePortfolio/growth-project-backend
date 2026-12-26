@@ -2,11 +2,22 @@
  * PLAN-DAYS-LATER-BE: one change of a client's day carried to a later day: the change, never the whole day, so a later day
  * keeps what it had of its own. Plain functions without a database; the rules by letter stand in the pull request.
  */
-import { aloneIsNormal, compared, keyOf, leavesAll, type PlacedRow } from './plan-day-edits';
+import {
+  aloneIsNormal,
+  compared,
+  dayText,
+  givenAs,
+  keyOf,
+  type PlacedRow,
+  type PlanDayEdits,
+} from './plan-day-edits';
 import type { AssignmentExerciseRow } from './plan-exercise-fields';
 
-/** The later day's new list, as placedRows gives this day's; null: the day stays as it is. */
-export type CarryTo = (later: readonly AssignmentExerciseRow[]) => PlacedRow[] | null;
+/** The later day's new list, as placedRows gives this day's; null: the day stays as it is. `edits`: that day's own. */
+export type CarryTo = (
+  later: readonly AssignmentExerciseRow[],
+  edits?: PlanDayEdits | null,
+) => PlacedRow[] | null;
 
 const keyOfRow = (r: Pick<PlacedRow, 'exercise_external_id'>): string =>
   keyOf(r.exercise_external_id);
@@ -53,7 +64,7 @@ export function changeFor(
       return same[nth] ?? (same.every(leaves) ? same[same.length - 1] : undefined);
     });
 
-  return (later) => {
+  return (later, edits = null) => {
     const keys = later.map(keyOfRow);
     const guide = guides(keys);
     // Out of its superset here: out of the one there too, and from between two that stay in it to behind them.
@@ -71,6 +82,11 @@ export function changeFor(
       const swapped = by !== undefined && leaves(by);
       const next = by?.after ? carried(row, by.before, by.after, swapped) : row;
       const { order: from, ...rest } = { ...row, ...next, sets: rounds[i] };
+      // Swapped back to what that day was first given: its own first weight, never the one of this day.
+      const own = swapped ? givenAs(edits, from) : undefined;
+      if (own && keyOfRow(own) === keyOfRow(rest)) {
+        rest.weight_lbs = fits(own, rest) ? own.weight_lbs : null;
+      }
       return [{ row: { ...rest, from }, by, key: keys[i], swapped, place: place[i] }];
     });
     rows.sort((a, b) => a.place - b.place);
@@ -98,21 +114,31 @@ export function changeFor(
     const placed: PlacedRow[] = stand.map((r) => r.row);
     /** Where a row of this day's list stands on the later one: its own place there, or that of the same exercise. */
     const placeOf = (r: PlacedRow): number => {
-      const own = stand.find((s) => s.by?.after === r);
-      if (own) return placed.indexOf(own.row);
+      const own = stand.find((s) => s.by?.after === r)?.row ?? r;
+      if (placed.includes(own)) return placed.indexOf(own);
       const went = rows.some((s) => s.by?.after === r);
-      return r.from === null || went ? placed.findIndex((p) => keyOfRow(p) === keyOfRow(r)) : -1;
+      return went ? placed.findIndex((p) => keyOfRow(p) === keyOfRow(r)) : -1;
     };
-    list.forEach((added, i) => {
-      if (added.from !== null || placeOf(added) >= 0) return;
-      const behind = i === 0 ? -1 : placeOf(list[i - 1]);
-      let at = i > 0 && behind < 0 ? placed.length : behind + 1;
-      const group = placed[at - 1]?.superset_group_id;
-      while (group && placed[at]?.superset_group_id === group) at += 1;
-      placed.splice(at, 0, { ...added });
-    });
+    // An added one counts as one swapped in does (above): it comes while fewer of it stand there than may, and those that
+    // stand there already count first. Where it does not come, the next one goes behind the one before it.
+    let last: PlacedRow | undefined;
+    for (const r of list) {
+      if (r.from === null) {
+        const times = (all: readonly string[]) => all.filter((key) => key === keyOfRow(r)).length;
+        const before = times(here.map((h) => h.key));
+        const more = before && Math.max(0, times(keys) - before);
+        if (times(placed.map(keyOfRow)) >= times(listed) + more) continue;
+        const behind = last ? placeOf(last) : -1;
+        let at = last && behind < 0 ? placed.length : behind + 1;
+        const group = placed[at - 1]?.superset_group_id;
+        while (group && placed[at]?.superset_group_id === group) at += 1;
+        placed.splice(at, 0, r);
+      }
+      last = r;
+    }
 
-    const asItWas = leavesAll(later, placed) && !left.includes(true);
+    // A day that reads the same stays, also where a superset of one or the order of two that are alike is another one.
+    const asItWas = dayText(later, null) === dayText(placed, null);
     return placed.length === 0 || asItWas ? null : aloneIsNormal(placed);
   };
 }

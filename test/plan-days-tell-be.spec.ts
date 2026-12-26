@@ -127,6 +127,15 @@ function gym(now: string, days: any[], zone = LA) {
     await settled();
     return out;
   };
+  const undo = async (change_id: string, ids: string[], key: string) => {
+    const [caller, from] = [
+      { id: KIM, role: 'coach' },
+      { ip: null, userAgent: null },
+    ];
+    const out = await stub<any>(plan).undo(caller, ANA, { change_id, ids }, key, from);
+    await settled();
+    return out;
+  };
   /** The first exercise gets `count` sets (3 is how the day was given), the other one stays. */
   const sets = (id: string, count: number, key?: string) => {
     const [first, second] = days.find((d) => d.id === id).snapshot.exercises_json;
@@ -141,7 +150,7 @@ function gym(now: string, days: any[], zone = LA) {
       typeof when === 'number' ? new Date(now).getTime() + when * MINUTE : new Date(when),
     );
   return {
-    ...{ db, days, ana, locks, inbox, world, notifications, prisma, save, sets, at },
+    ...{ db, days, ana, locks, inbox, world, notifications, prisma, save, sets, undo, at },
     links: () => inbox.map((row) => row.deep_link.replace('tgp://workouts/', '')),
     /** The phone's lock screen after the worker's next pass: everything sent so far. */
     phone: async (when?: string | number): Promise<any[]> => {
@@ -298,13 +307,14 @@ describe('only a save that wrote tells, and the save never waits for the notice 
     ['this day', 'w1', []],
     ['this day and a later one', 'w0', ['w1']],
   ])(
-    'taken off and added again as it was, in one save, on %s: it reads the same, nobody is told',
+    'taken off and added again as it was, in one save, on %s: it reads the same, nobody is told, also when it is taken back',
     async (_what, id, also) => {
       const g = gym(NOON, [workout('w0', YESTERDAY), workout('w1', TODAY)]);
       const { order: _order, ...again } = exercise(2, 'kettle-row');
       const { weight_lbs: _w, superset_group_id: _g, ...row } = again;
       const sent = { exercises: [{ from: 1 }, row], ...(also.length ? { also } : {}) };
-      expect(await g.save(id, sent)).toMatchObject({ changed: [id], stayed: also });
+      expect(await g.save(id, sent, 'c1')).toMatchObject({ changed: [id], stayed: also });
+      expect(await g.undo('c1', [id], 'undo')).toEqual({ back: [id], stayed: [] });
       expect([g.links(), (await g.phone()).length]).toEqual([[], 0]);
     },
   );
@@ -333,6 +343,31 @@ describe('only a save that wrote tells, and the save never waits for the notice 
     });
     expect(more).toMatchObject({ changed: ['w0', 'w2'], stayed: ['w1'] });
     expect([g.links(), (await g.phone()).length]).toEqual([['w1', 'w1'], 2]);
+  });
+
+  it('a change taken back: at once nothing is sent; later one notice for one tap, and none for the same key again', async () => {
+    const g = gym(NOON, [workout('w2', TOMORROW), workout('w1', TODAY)]);
+    const [ids, both] = [['w2', 'gone', 'w1'], { back: ['w2', 'w1'], stayed: ['gone'] }];
+    const sent = { exercises: [{ from: 1, sets: 4 }, { from: 2 }], also: ['w1'] };
+    await g.save('w2', sent, 'first');
+    expect(await g.undo('first', ids, 'undo')).toEqual(both);
+    expect([g.links(), await g.phone()]).toEqual([['w1'], []]);
+    g.at(20);
+    const again = { ...sent, exercises: [{ from: 5, sets: 4 }, { from: 6 }] };
+    await g.save('w2', again, 'second');
+    expect((await g.phone()).length).toBe(1);
+    for (const [minute, change, reads] of [
+      [40, 'second', 2], // the days, and the open ones for the notice
+      [60, 'second', 1],
+      [80, 'first', 1], // no day has this change as its latest one any more
+    ] as const) {
+      g.at(minute);
+      const read = g.db.clientWorkoutAssignment.findMany.mockClear();
+      const out = await g.undo(change, ids, `undo ${change}`);
+      expect(out).toEqual(change === 'second' ? both : { back: [], stayed: ids });
+      expect([minute, read.mock.calls.length]).toEqual([minute, reads]);
+      expect([minute, g.links().length, (await g.phone()).length]).toEqual([minute, 3, 2]);
+    }
   });
 
   it('the note alone is a change', async () => {
