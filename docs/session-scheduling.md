@@ -145,6 +145,23 @@ longer stands there, the answer is 409 `SESSION_MOVED` and nothing moves.
 A coach moves up to 365 days ahead; a client keeps the coach's own notice
 and booking window.
 
+## The clock a calendar runs on
+
+Opening hours, days off and the days of a daily maximum are on the coach's
+wall clock. `coach-calendar-zone.ts` says which one that is, for every reader:
+the zone in `CoachProfile.timezone`, else the one the coach's phone or settings
+gave (`NotificationPreferences`, only with `timezone_updated_at`), else
+`America/Los_Angeles`.
+
+- It stays. The first zone that a coach's phone or settings give is written to
+  the profile in the same save, and no later one moves it: a week in Honolulu
+  keeps the hours of home. If the person gave one earlier, that one is written.
+- The coach changes it with `time_zone` in `GET` and
+  `PATCH /scheduling/coach/booking-options`. What is no zone is a 400
+  `INVALID_BOOKING_OPTIONS`.
+- A change moves the opening hours with their wall clock. No session, no row of
+  sessions and no offered time moves: those are points in time.
+
 ## The coach's own calendar
 
 `GET /scheduling/coach/calendar?from=<ISO>&to=<ISO>` gives a coach the
