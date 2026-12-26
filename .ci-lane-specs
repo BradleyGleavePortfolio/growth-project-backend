@@ -1,0 +1,9 @@
+test/roman/coach-client/answers.spec.ts
+test/roman/coach-client/block.spec.ts
+test/roman/coach-client/btest-lo-1438-r1.spec.ts
+test/roman/coach-client/btest-lo-1438-r2.spec.ts
+test/roman/coach-client/btest-ls-1438-r1.spec.ts
+test/roman/coach-client/btest-ls-1438-r2.spec.ts
+test/roman/coach-client/find-client.spec.ts
+test/roman/coach-client/numbers.spec.ts
+test/roman/coach-client/turn.spec.ts
