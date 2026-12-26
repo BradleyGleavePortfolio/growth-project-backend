@@ -335,27 +335,29 @@ const HEAVY = { ...ROW, weight_lbs: 222 };
     }
   });
 
-  it('point 2: an explicit Save that is overtaken twice answers 409 with the sentence of the autosave, and the same press goes in afterwards', async () => {
-    const plan = await workout();
-    const before = await content(plan);
-    const key = randomUUID();
-    const run = await prisma.$transaction(
-      async (tx) => {
-        await tx.workoutPlan.update({ where: { id: plan }, data: { updated_at: new Date() } });
-        const saved = save(plan, key);
-        await waiting(1);
-        // Has its turn before the second try of the save, and ends once that one waits for it.
-        const second = overtake(plan, () => waiting(1)).catch((e: Error) => e.message);
-        await waiting(2);
-        return { saved, second };
-      },
-      { timeout: 30_000 },
-    );
-    expect(await run.saved).toMatchObject({ status: 409, message: 'autosave_conflict_retry' });
-    expect(await run.second).toBeUndefined();
-    expect(await content(plan)).toEqual(before);
-    expect((await save(plan, key)).status).toBe(200);
-    expect(await weights(plan)).toEqual([222]);
+  it('point 2: an explicit Save that is overtaken twice answers 409 with the sentence of the autosave, and the same press goes in afterwards, six times', async () => {
+    for (const _ of ROUNDS) {
+      const plan = await workout();
+      const before = await content(plan);
+      const key = randomUUID();
+      const run = await prisma.$transaction(
+        async (tx) => {
+          await tx.workoutPlan.update({ where: { id: plan }, data: { updated_at: new Date() } });
+          const saved = save(plan, key);
+          await waiting(1);
+          // Has its turn before the second try of the save, and ends once that one waits for it.
+          const second = overtake(plan, () => waiting(1)).catch((e: Error) => e.message);
+          await waiting(2);
+          return { saved, second };
+        },
+        { timeout: 30_000 },
+      );
+      expect(await run.saved).toMatchObject({ status: 409, message: 'autosave_conflict_retry' });
+      expect(await run.second).toBeUndefined();
+      expect(await content(plan)).toEqual(before);
+      expect((await save(plan, key)).status).toBe(200);
+      expect(await weights(plan)).toEqual([222]);
+    }
   });
 
   it("point 3: Roman's change of a workout that was taken out is refused with its own code, writes nothing, and can be applied once the workout is back", async () => {
