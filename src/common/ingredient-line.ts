@@ -26,9 +26,10 @@ export interface IngredientLine {
 // are no amounts.
 const AMOUNT =
   /^(?:(\d{1,6})\s+)?(\d{1,6})\/(\d{1,6})(?=[\sa-z]|$)|^\d{1,6}(?:\.\d{1,6})?(?=[\sa-z]|$)/i;
-// An amount that goes on is none of its own: "1 to 2 cups", "1 - 2 cups", "1 cup plus 2 tbsp".
+// An amount that goes on, with or without a unit, is none of its own: "1 to 2 cups", "1 - 2 cups",
+// "1 cup plus 2 tbsp".
 const GOES_ON = /^\s*(?:[-+&\u2013\u2014]|(?:to|or|and|plus|x)\s)/i;
-// The same right after the number: any sign (a half written as one), the rest of a fraction
+// The same right after a number: any sign (a half written as one), the rest of a fraction
 // ("1 1/2-inch"), or a group of three digits ("1 000 g").
 const NUMBER_GOES_ON = /^\s+(?:[^\s\p{L}\d(]|\d+\s*[/\u2044\u2215]|\d{3}(?!\d))/u;
 const GRAMS = /(?:^|\s)\((\d{1,6}(?:\.\d{1,6})?) ?g\)/i;
@@ -61,7 +62,7 @@ export function readIngredientLine(raw: string): IngredientLine {
   if (!(quantity > 0 && Number.isFinite(quantity))) return whole;
 
   const rest = line.slice(digits.length);
-  if (GOES_ON.test(rest) || NUMBER_GOES_ON.test(rest)) return whole;
+  if (NUMBER_GOES_ON.test(rest)) return whole;
   const word = /^\s*([a-z]+)\.?(?=[\s,(]|$)/i.exec(rest);
   const measured = word !== null && isIngredientUnit(word[1]);
   // "2x eggs": a word that touches the number must be a unit.
