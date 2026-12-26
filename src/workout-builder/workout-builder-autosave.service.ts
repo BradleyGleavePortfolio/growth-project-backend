@@ -46,6 +46,7 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { WorkoutBuilderService } from './workout-builder.service';
 import { isMwbAutosaveUndoEnabled } from './workout-builder-autosave.feature';
 import { planStaysInTenantWhere } from './tenant-clients';
+import { coerceSerializationConflict } from './write-conflict';
 import {
   alternativesOf,
   planMetaJson,
@@ -313,7 +314,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     } catch (err) {
-      throw this.coerceSerializationConflict(err);
+      throw coerceSerializationConflict(err);
     }
   }
 
@@ -439,7 +440,7 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     } catch (err) {
-      throw this.coerceSerializationConflict(err);
+      throw coerceSerializationConflict(err);
     }
   }
 
@@ -1011,48 +1012,6 @@ export class WorkoutBuilderAutosaveService implements OnModuleInit {
     if (bytes > AUTOSAVE_OPS_MAX_BYTES) {
       throw new BadRequestException(`ops payload exceeds the ${AUTOSAVE_OPS_MAX_BYTES}-byte limit`);
     }
-  }
-
-  /**
-   * Coerce a Postgres serialization/deadlock failure raised under Serializable
-   * isolation into a typed ConflictException('autosave_conflict_retry') — never
-   * a leaked Prisma error (raw HTTP 500). Any other error is rethrown unchanged.
-   * Mirrors cloneProgramToClient's P2034 posture (MWB-2 R3).
-   *
-   * Two Prisma surfaces can carry the same underlying conflict and BOTH must be
-   * coerced:
-   *   - P2034 — Prisma's own "transaction conflict / write conflict" code,
-   *     raised when a serialization failure occurs inside a TYPED query Prisma
-   *     manages directly.
-   *   - P2010 — "raw query failed", raised when the failure occurs inside a
-   *     `$queryRaw`/`$executeRaw`. The optimistic lock here is a raw
-   *     `SELECT … FOR UPDATE`, so under Serializable a concurrent committed
-   *     update surfaces as P2010 whose message carries the Postgres SQLSTATE
-   *     `40001` (serialization_failure) — and, defensively, `40P01`
-   *     (deadlock_detected), the same optimistic-conflict class. Without this
-   *     branch the loser of a real race leaks a raw 500 instead of a typed 409
-   *     (proven by the live concurrency spec, matrix #1/#8).
-   */
-  private coerceSerializationConflict(err: unknown): unknown {
-    if (err instanceof Prisma.PrismaClientKnownRequestError) {
-      if (err.code === 'P2034') {
-        return new ConflictException('autosave_conflict_retry');
-      }
-      if (err.code === 'P2010' && this.isPgSerializationFailure(err.message)) {
-        return new ConflictException('autosave_conflict_retry');
-      }
-    }
-    return err;
-  }
-
-  /**
-   * True when a raw-query error message carries a Postgres serialization-class
-   * SQLSTATE: `40001` (serialization_failure) or `40P01` (deadlock_detected).
-   * Both are transient optimistic-concurrency conflicts the client should
-   * retry, not server faults.
-   */
-  private isPgSerializationFailure(message: string): boolean {
-    return /\b(40001|40P01)\b/.test(message);
   }
 
   /** Validate `raw` against a zod schema or throw a uniform 400 envelope. */
