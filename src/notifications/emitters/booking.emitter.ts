@@ -104,8 +104,8 @@ export interface BookingCancelledPayload extends BaseBookingPayload {
   cancellingPartyDisplayName: string;
   scheduledAt: Date;
   cancelReason: string | null;
-  /** SESSIONS-ROW-BE: this session and later ones of its row, in one notice to the client. */
-  several?: boolean;
+  /** SESSIONS-ROW-BE: how many one press cancelled, this session and later ones of its row. */
+  count?: number;
 }
 
 export interface BookingRescheduledPayload extends BaseBookingPayload {
@@ -354,6 +354,7 @@ export class BookingEmitter {
     const tz = await this.zoneFor(p.recipientUserId, p.sessionId);
     const what = typeLabel(p.sessionTypeName, 'session');
     const next = role === 'client' ? ' You can book a new time in Calendar.' : '';
+    const count = p.count ?? 1;
     const one = tz
       ? `${p.cancellingPartyDisplayName} cancelled the ${what} on ${formatWhen(p.scheduledAt, tz)}.${next}`
       : `${p.cancellingPartyDisplayName} cancelled your upcoming ${what}.${next}`;
@@ -361,9 +362,9 @@ export class BookingEmitter {
       userId: p.recipientUserId,
       role,
       kind: NotificationKind.BOOKING_CANCELLED,
-      severalCancelled: p.several,
-      title: p.several ? 'Sessions cancelled' : 'Session cancelled',
-      body: p.several ? severalCancelledBody(p, tz) : one,
+      severalCancelled: count > 1,
+      title: count > 1 ? 'Sessions cancelled' : 'Session cancelled',
+      body: count > 1 ? severalCancelledBody(p, count, tz) : one,
       sessionId: p.sessionId,
       otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
@@ -731,11 +732,15 @@ function bookedByCoachBody(p: BookingBookedByCoachPayload, tz: string | null): s
   const when = formatWhen(p.scheduledAt, tz);
   if (p.count === 1) return `${booked} for ${when}.`;
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long' });
-  return `${booked}, every ${weekday.format(p.scheduledAt)}. The first is ${when}.`;
+  return `${booked}, on ${weekday.format(p.scheduledAt)}s. The first is ${when}.`;
 }
 
-// SESSIONS-ROW-BE: what fits a notice is cut from the kind, never from the date.
-function severalCancelledBody(p: BookingCancelledPayload, tz: string | null): string {
+// SESSIONS-ROW-BE: what fits a notice is cut from the kind, never from the number or the date.
+function severalCancelledBody(
+  p: BookingCancelledPayload,
+  count: number,
+  tz: string | null,
+): string {
   const day =
     tz &&
     new Intl.DateTimeFormat('en-US', {
@@ -744,8 +749,8 @@ function severalCancelledBody(p: BookingCancelledPayload, tz: string | null): st
       month: 'short',
       day: 'numeric',
     }).format(p.scheduledAt);
-  const before = `${p.cancellingPartyDisplayName} cancelled your ${day ? '' : 'coming '}`;
-  const after = `${day ? ` from ${day} on` : ''}. You can book a new time in Calendar.`;
+  const before = `${p.cancellingPartyDisplayName} cancelled ${count} of your ${day ? '' : 'coming '}`;
+  const after = `${day ? `, from ${day} on` : ''}. Calendar shows what still stands.`;
   const kind = p.sessionTypeName?.trim() ?? '';
   const room = 160 - before.length - after.length;
   let what = `${kind} sessions`.trim();

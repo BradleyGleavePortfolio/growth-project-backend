@@ -96,9 +96,10 @@ too. Null means that the session stands alone.
   may read (`20270413000000_moved_client_session_rows`).
 - `POST /scheduling/sessions/:id/cancel` with `following: true` (coach
   accounts only) cancels this session and every session of the same mark,
-  coach and client that starts later and still holds time. All or none, in
-  one transaction under the coach's lock. The client gets one notice, and
-  each session its audit row. A session that stands alone: 400.
+  coach and client that starts later and still holds time; sessions that
+  have started stay. All or none, in one transaction under the coach's lock.
+  The client gets one notice that says how many were cancelled, and each
+  session its audit row. A session that stands alone: 400.
 
 ## Before a coach books a client
 
@@ -123,7 +124,10 @@ one session or of a row, before anything is booked. It writes nothing.
 
 `POST /scheduling/coach/bookings { id, client_id, session_type_id, starts }`
 books exactly these starts (1 to 52) and answers 201 with `count`,
-`last_start_at` and the first `session`. Coach accounts only.
+`last_start_at` and the first `session`. `count` and `last_start_at` are of the
+sessions that hold time or took place, not of cancelled ones: when the same id
+comes again after three of eight were cancelled, `count` is 5. Coach accounts
+only.
 
 - All or none, in one transaction under the coach's lock. A start that is
   taken: 409 `SLOT_TAKEN`, and `starts` names the taken ones.
