@@ -18,11 +18,12 @@ permissions:
   actions: read
   contents: read
   security-events: write
-# A new commit on a PR cancels that PR's older run. Every other event (push to
-# main, schedule, dispatch) gets a group of its own run id: never queued or cancelled.
+# The same rule as ci.yml: a new commit on a PR cancels that PR's older run, a new push
+# on main every older run of main. On main a scheduled run or one started again stays.
+# To scan an older commit of main: start its own run again (no start by hand here).
 concurrency:
-  group: codeql-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: codeql-pr-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 jobs:
   analyze:
     name: CodeQL JS/TS
