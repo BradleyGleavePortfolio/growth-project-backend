@@ -648,15 +648,19 @@ interface Sub {
       ]);
     });
 
-    it('8: Keep counts for both plans', async () => {
+    it('8: Keep counts for both plans, and a plan that ended before is not one of them', async () => {
       const sam = await coach();
       const riley = await client(sam, 'Riley');
       const club = `sub_${randomUUID()}`;
       await buy(sam.id, riley.id, await pack(sam.id, 'Running club'), { sub: club });
+      const old = `sub_${randomUUID()}`;
+      const over = await buy(sam.id, riley.id, await pack(sam.id, 'Old plan'), { sub: old });
       jest.setSystemTime(on(0));
-      await fail(riley.sub);
-      await fail(club);
+      for (const id of [riley.sub, club, old]) await fail(id);
+      await day(3);
+      await call(riley.id, 'POST', `/v1/checkout/subscriptions/${over}/cancel`, {});
       await day(10);
+      expect(await choose(sam.id, over, 'keep')).toEqual(NOTHING);
       expect((await choose(sam.id, riley.plan, 'keep')).status).toBe(200);
       expect(await names(sam.id)).toEqual([]);
       expect((await choices(riley.id)).map((r) => r.choice)).toEqual(['keep', 'keep']);
