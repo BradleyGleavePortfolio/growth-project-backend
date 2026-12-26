@@ -1303,9 +1303,12 @@ export class CoachBriefService {
               "user_id",
               "weight_lbs",
               "logged_at",
-              ROW_NUMBER() OVER (PARTITION BY "user_id" ORDER BY "logged_at" DESC) AS rn
+              ROW_NUMBER() OVER (
+                PARTITION BY "user_id" ORDER BY ${Prisma.raw(briefOrder())}
+              ) AS rn
             FROM "WeightLog"
             WHERE "user_id" = ANY(${weighInIds}::text[])
+              ${Prisma.raw((globalThis as any).BREAK === 'brief-future' ? '' : `AND "date" <= (now() AT TIME ZONE 'UTC' + interval '14 hours')::date`)}
           )
           SELECT
             r1."user_id"      AS user_id,
@@ -3022,4 +3025,9 @@ function readWallClockInTz(d: Date, timeZone: string): WallClock {
     second: pick('second'),
     ms: d.getUTCMilliseconds(),
   };
+}
+
+function briefOrder(): string {
+  const b = (globalThis as any).BREAK;
+  return [b === 'brief-day' ? '' : '"date" DESC', b === 'brief-time' ? '' : '"logged_at" DESC', b === 'brief-id' ? '' : '"id" DESC'].filter(Boolean).join(', ');
 }
