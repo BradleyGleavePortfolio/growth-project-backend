@@ -147,10 +147,17 @@ export interface TimelineQuery {
 // ─── Cursor codec ─────────────────────────────────────────────────────────────
 
 /**
- * Cursors are `<ISO timestamp>_<eventId>` encoded as URL-safe base64.
- * The service decodes these; the controller passes them through opaquely.
+ * The first row not shown yet, as JSON in URL-safe base64. The service decodes
+ * it; the controller passes it through opaquely.
  */
 export interface DecodedCursor {
   at: string;
   id: string;
+  /**
+   * With its kind (and, for a weigh-in, the time it was logged) the cursor is a
+   * place in the order, which stays when the row itself is changed or removed.
+   * Missing in a cursor from before TIMELINE-PAGE-BE.
+   */
+  kind?: TimelineEvent['eventType'];
+  logged_at?: string;
 }
