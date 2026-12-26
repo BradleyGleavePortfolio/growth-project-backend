@@ -212,6 +212,8 @@ export class RecipeLibraryDb {
   /** The three services over this data, and the day of a client whose coach Sam gave the meals in `templates`. */
   services() {
     const prisma = asPrismaDouble({
+      // UNPAID-PLAN-CLOSES-BE: with FEATURE_DUNNING_V2 on, the day asks for unpaid plans; here nobody has one.
+      dunningState: { findMany: async () => [] },
       userProfile: {
         findUnique: async ({ where, select }: { where: { user_id: string }; select: Row }) => {
           const p = this.profiles.get(where.user_id);
