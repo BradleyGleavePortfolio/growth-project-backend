@@ -160,6 +160,11 @@ export class UpdateBookingOptionsDto {
   @IsOptional()
   @IsInt({ message: 'Notice to move or cancel must be a whole number of hours.' })
   cancel_notice_hours?: number;
+
+  // COACH-ZONE-BE: the service checks it, so that everything that is no zone
+  // gets the same sentence.
+  @IsOptional()
+  time_zone?: string;
 }
 
 export class RequestSessionDto {
