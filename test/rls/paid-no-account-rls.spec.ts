@@ -80,7 +80,8 @@ const LINES = {
     "The second time, write to the buyer, and ask Stripe's support for another way to pay it back.",
   cancelToo: 'For a plan, cancel its subscription too, as in the first line.',
   notPaid:
-    '**Not paid, which can be when `stopped_at` is `stripe`:** TGP has no money. Refund nothing and ask for nothing. Look once more the next day. Still not paid? Then nothing is left to do: if the buyer pays after all, the server makes the account by itself.',
+    '**Not paid, which can be when `stopped_at` is `stripe`:** TGP has no money. Refund nothing and ask for nothing. Look once more the next day. Still not paid? Look again until Stripe shows the payment as failed or canceled.',
+  late: 'Paid more than 24 hours after the payment was started? The server makes no account from it any more: give the money back.',
   bank: '**A dispute or an inquiry that is still open:** refund nothing here. Go by [answer-a-dispute.md](answer-a-dispute.md). This payment may never have become a plan: section 3 there says what to do then.',
   decided: 'When the bank has decided, start again at step 1 here.',
   twin: 'Look if that payment has an alert like this one too. Its web checkout id stands under **Metadata**, as `guest_checkout_id` or `tgp_guest_checkout_id`. Compare it with the `web_checkout_id` of the other `WEB_PAID_NO_ACCOUNT` alerts.',
@@ -176,13 +177,18 @@ const MONEY = { ...NOTHING, refunds: 1 };
       const sub = make('subscription', 'sub', { metadata: a.metadata, first: first.id });
       return { ...sub, status: 'incomplete', latest_invoice: { payment_intent: first } };
     },
-    retrieveSubscription: async (id: string) => ({ ...stripe.get(id), status: 'active' }),
+    retrieveSubscription: async (id: string) => {
+      return { ...stripe.get(id), status: ended.includes(id) ? 'canceled' : 'active' };
+    },
     retrievePaymentIntent: async (id: string) => {
       if (stripeDown) throw new Error('Stripe does not answer');
       return { ...stripe.get(id) };
     },
     retrieveCharge: async (id: string) => ({ id, payment_intent: id.slice(3), receipt_url: null }),
-    pauseSubscriptionCollection: async (a: Json) => void paused.push(a.subscriptionId),
+    pauseSubscriptionCollection: async (a: Json) => {
+      if (ended.includes(a.subscriptionId)) throw new Error('Stripe refuses: the plan is over');
+      paused.push(a.subscriptionId);
+    },
     listOpenInvoices: async () => [],
   };
 
@@ -386,6 +392,7 @@ const MONEY = { ...NOTHING, refunds: 1 };
         if (payment.dispute === 'open' && says(LINES.bank)) return [...did, 'the dispute page'];
         if (payment.status !== 'succeeded' && says(LINES.notPaid, stepOf(1)))
           return [...did, 'not paid'];
+        if (payment.late && says(LINES.late, stepOf(1))) return giveBack(payment);
         page('**None of these:** go to step 2.');
         await afterLook?.();
         afterLook = undefined;
@@ -1248,6 +1255,21 @@ const MONEY = { ...NOTHING, refunds: 1 };
     expect(told.filter((body) => /bank opened a dispute/.test(body))).toHaveLength(1);
   });
 
+  it.each<[string, (payment: Json) => Promise<unknown>, RegExp]>([
+    ['refunded', (payment) => refund(payment), /^Refund processed/],
+    ['disputed', (payment) => asks(payment), /bank opened a dispute/],
+  ])(
+    'w6d a person ended the plan at Stripe before it was %s: the row says so, and Kim hears of it once',
+    async (status, back, words) => {
+      const { id, payment } = await stranded(ana(), MONTHLY);
+      ended.push(planOf(payment)!.id);
+      for (let i = 0; i < 2; i += 1) await back(payment);
+      expect(await look(id)).toBe(status);
+      expect(told.filter((body) => words.test(body))).toHaveLength(1);
+      expect(paused).toEqual([]);
+    },
+  );
+
   it.each<[string, string, string[], Json]>([
     ['arrives', 'succeeded', ['waited for the refund', 'nothing left'], {}],
     ['fails', 'failed', ['waited for the refund', 'refunded again'], {}],
@@ -1492,6 +1514,20 @@ const MONEY = { ...NOTHING, refunds: 1 };
     await notice(payment.id);
     await minutes(1);
     expect(await has(email)).toEqual(ACCOUNT);
+  });
+
+  it('y3 the same, and the buyer pays more than 24 hours after the start: no account, and the page gives the money back', async () => {
+    const email = ana();
+    const { id, payment } = await unseen(email, ONCE, 'requires_action');
+    expect(await follow(id)).toEqual(['not paid']);
+    page('Within a day, three at most, the buyer gets the account or the money back');
+    await prisma.guestCheckout.update({ where: { id }, data: { expires_at: new Date() } });
+    Object.assign(payment, { status: 'succeeded', late: true });
+    await notice(payment.id);
+    await minutes(1);
+    expect(await has(email)).toEqual(NOTHING);
+    expect(await follow(id)).toEqual(['refund']);
+    expect(await has(email)).toEqual(MONEY);
   });
 
   it.each<[string, Pack, (payment: Json) => Promise<unknown>]>([

@@ -663,6 +663,7 @@ export class GuestCheckoutService {
             package_id: pkg.id,
             guest_checkout_id: sentinel.id,
           },
+          cardsOnly: true,
           idempotencyKey: `guest-checkout-pi-${dto.idempotency_key}`,
         });
         paymentIntent = {
@@ -1598,6 +1599,9 @@ export class GuestCheckoutService {
     subscriptionId: string,
     why: 'full-refund' | 'dispute',
   ): Promise<void> {
+    // Stripe refuses to pause a plan that is over, and such a plan charges nothing more.
+    const { status } = await this.stripe.retrieveSubscription(subscriptionId);
+    if (status === 'canceled' || status === 'incomplete_expired') return;
     await this.stripe.pauseSubscriptionCollection({
       subscriptionId,
       idempotencyKey: `tgp-guest-${why}-pause-${checkoutId}`,

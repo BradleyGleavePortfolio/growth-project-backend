@@ -229,6 +229,11 @@ describe('the email to the owner, case by case', () => {
       ...(['the dispute closed', '$79.80 USD'] as const),
     ],
     [
+      'cannot tell, a transfer back waits and the settlement sweep still works on the sale',
+      settlement({ reconcile_requested_at: new Date(), transfers: [transfer(taken), waits()] }),
+      ...(['the dispute closed', '$79.80 USD'] as const),
+    ],
+    [
       'cannot tell, the transfer that waits is larger than the disputed amount',
       settlement({ transfers: [transfer(taken), waits({ amount_cents: 11_500 })] }),
       ...(['the dispute closed', '$115.00 USD'] as const),
@@ -483,8 +488,8 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
       /\*\*Neither the name nor the coach id finds an account\?\*\*[^#]*\*\*Get paid\*\*[^#]*step 1[^#]*engineering/,
     ],
     [
-      'the same email twice: one payment',
-      /\*\*The same email twice\?\*\* Pay once\. The mail service can bring one email again a day later\. Not sure if you paid\? Look on the coach's account for your own payment first\./,
+      'the same email twice, at "Still owed" and before step 1: the day tells one payment from two',
+      /\*\*Still owed:\*\* a person has to pay\. Do all the steps, in this order\. \*\*The same email twice, with the same day of the payment\?\*\* Pay once\. Another day is another payment: pay that one too\. Not sure if you paid\? Look on the coach's account for your own payment first\. - \*\*The server cannot tell:\*\*/,
     ],
     [
       'the head coach: the same steps, and the text of that transfer',
@@ -497,6 +502,10 @@ describe('the page "A dispute was won", read by an owner who reads no code', () 
     ],
   ])('%s', (_case, words) => {
     expect(part()).toMatch(words);
+  });
+
+  it('says it about the same email in one place only', () => {
+    expect(part().match(/same email twice/gi)).toHaveLength(1);
   });
 
   it('the words it quotes are the words the server writes on the transfer', () => {
