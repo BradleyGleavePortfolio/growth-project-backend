@@ -424,14 +424,18 @@ with these uploads failed at storage.
 
 **The same send twice.** A second try that comes while the first still copies or
 saves waits for it: 201 with the first message once that stands, `key_used` if
-the first try fails. Another message with these uploads hears `key_used`.
+the first try fails, and the refusal of the first if the chat closed meanwhile.
+Another message with these uploads hears `key_used`. A try that waits longer
+than 15 seconds hears 503.
 
 **While the photos are copied.** The transaction that writes the message asks
 again whose client this is, whether both accounts are there and whether there is
 a block, before the copies and after them. After a block, a move or a deletion
 nothing is saved and nobody is told: 403 `BLOCKED`, 404, or for a client without
 a coach 409 `NO_COACH_ASSIGNED`. Words and voice notes are asked once, before
-their one insert.
+their one insert, and again only when the database refuses it because a row it
+points to is gone: a reply that waited for the deletion of the client's account
+hears 404 or 409.
 
 **No photo lost, no copy left.** Before a copy is made, its erasure is written
 to `community_voice_erasures`, due in an hour; a row that is there already is
