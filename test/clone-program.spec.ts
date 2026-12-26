@@ -26,11 +26,7 @@
  * → its own "v1"), never mutating the source.
  */
 
-import {
-  ConflictException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../src/prisma.service';
 import { WorkoutBuilderService } from '../src/workout-builder/workout-builder.service';
@@ -121,10 +117,10 @@ function makeTx(): CloneTxMock {
  * typed ConflictException if a racing winner slips past the existence probe.
  */
 function uniqueViolation(): Prisma.PrismaClientKnownRequestError {
-  return new Prisma.PrismaClientKnownRequestError(
-    'Unique constraint failed',
-    { code: 'P2002', clientVersion: 'test' },
-  );
+  return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: 'test',
+  });
 }
 
 describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () => {
@@ -146,14 +142,11 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
         count: jest.fn().mockResolvedValue(1),
       },
       user: {
-        findUnique: jest.fn().mockImplementation(
-          ({ where }: { where: { id: string } }) => {
-            if (where.id === COACH_ID) return Promise.resolve(coachRow);
-            if (where.id === CLIENT_ID)
-              return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
-            return Promise.resolve(null);
-          },
-        ),
+        findUnique: jest.fn().mockImplementation(({ where }: { where: { id: string } }) => {
+          if (where.id === COACH_ID) return Promise.resolve(coachRow);
+          if (where.id === CLIENT_ID) return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
+          return Promise.resolve(null);
+        }),
       },
       subCoachAssignment: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(),
@@ -170,9 +163,7 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
 
   it('opens the clone in a SERIALIZABLE transaction', async () => {
     const tx = makeTx();
-    prisma.$transaction.mockImplementation(
-      async (fn: (t: CloneTxMock) => unknown) => fn(tx),
-    );
+    prisma.$transaction.mockImplementation(async (fn: (t: CloneTxMock) => unknown) => fn(tx));
 
     await service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID);
 
@@ -187,9 +178,7 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
 
   it('S-MWB-2: the duplicate probe is keyed on the client, and the clone records client_id (a second client of the same master is not a false 409)', async () => {
     const tx = makeTx();
-    prisma.$transaction.mockImplementation(
-      async (fn: (t: CloneTxMock) => unknown) => fn(tx),
-    );
+    prisma.$transaction.mockImplementation(async (fn: (t: CloneTxMock) => unknown) => fn(tx));
 
     await service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID);
 
@@ -211,15 +200,9 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
 
   it('copies by value into a fresh non-template program with its own v1 revision', async () => {
     const tx = makeTx();
-    prisma.$transaction.mockImplementation(
-      async (fn: (t: CloneTxMock) => unknown) => fn(tx),
-    );
+    prisma.$transaction.mockImplementation(async (fn: (t: CloneTxMock) => unknown) => fn(tx));
 
-    const result = await service.cloneProgramToClient(
-      MASTER_ID,
-      CLIENT_ID,
-      COACH_ID,
-    );
+    const result = await service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID);
 
     // Non-template clone with provenance back to the master.
     expect(tx.workoutProgram.create).toHaveBeenCalledWith(
@@ -259,24 +242,18 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
     // P2034 from inside the interactive transaction callback, and the WHOLE
     // unit rolls back — the prior create is undone, no partial clone persists.
     const tx = makeTx();
-    tx.workoutProgramRevision.create.mockRejectedValueOnce(
-      serializationFailure(),
-    );
+    tx.workoutProgramRevision.create.mockRejectedValueOnce(serializationFailure());
 
     let committed = false;
-    prisma.$transaction.mockImplementation(
-      async (fn: (t: CloneTxMock) => unknown) => {
-        // Real Prisma rolls back automatically when the callback throws; the
-        // returned promise rejects with the same error and nothing commits.
-        const out = await fn(tx);
-        committed = true;
-        return out;
-      },
-    );
+    prisma.$transaction.mockImplementation(async (fn: (t: CloneTxMock) => unknown) => {
+      // Real Prisma rolls back automatically when the callback throws; the
+      // returned promise rejects with the same error and nothing commits.
+      const out = await fn(tx);
+      committed = true;
+      return out;
+    });
 
-    const err = await service
-      .cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID)
-      .catch((e) => e);
+    const err = await service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID).catch((e) => e);
 
     // The conflict is NOT swallowed — it propagates as the deterministic
     // P2034 write-conflict, and the transaction never reached commit.
@@ -312,9 +289,7 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
         days_per_week: 4,
       });
     });
-    prisma.$transaction.mockImplementation(
-      async (fn: (t: CloneTxMock) => unknown) => fn(tx),
-    );
+    prisma.$transaction.mockImplementation(async (fn: (t: CloneTxMock) => unknown) => fn(tx));
 
     await service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID);
 
@@ -341,12 +316,8 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
     txLoser.workoutProgram.findFirst.mockResolvedValue({ id: 'prog-clone' });
 
     prisma.$transaction
-      .mockImplementationOnce(
-        async (fn: (t: CloneTxMock) => unknown) => fn(txWinner),
-      )
-      .mockImplementationOnce(
-        async (fn: (t: CloneTxMock) => unknown) => fn(txLoser),
-      );
+      .mockImplementationOnce(async (fn: (t: CloneTxMock) => unknown) => fn(txWinner))
+      .mockImplementationOnce(async (fn: (t: CloneTxMock) => unknown) => fn(txLoser));
 
     const [winner, loser] = await Promise.all([
       service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID).then(
@@ -389,13 +360,9 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
     // ConflictException, never a leaked raw Prisma error.
     const tx = makeTx();
     tx.workoutProgram.create.mockRejectedValueOnce(uniqueViolation());
-    prisma.$transaction.mockImplementation(
-      async (fn: (t: CloneTxMock) => unknown) => fn(tx),
-    );
+    prisma.$transaction.mockImplementation(async (fn: (t: CloneTxMock) => unknown) => fn(tx));
 
-    const err = await service
-      .cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID)
-      .catch((e) => e);
+    const err = await service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID).catch((e) => e);
 
     expect(err).toBeInstanceOf(ConflictException);
     // The lock was still acquired first; no revision/head write happened.
@@ -411,17 +378,15 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
     // whole unit aborts with NotFoundException — no advisory lock, no clone
     // create, nothing committed.
     const tx = makeTx();
-    prisma.$transaction.mockImplementation(
-      async (fn: (t: CloneTxMock) => unknown) => {
-        // The flip happens after the outer check but before the txn body runs.
-        delete process.env.FEATURE_MWB_TEMPLATES;
-        return fn(tx);
-      },
-    );
+    prisma.$transaction.mockImplementation(async (fn: (t: CloneTxMock) => unknown) => {
+      // The flip happens after the outer check but before the txn body runs.
+      delete process.env.FEATURE_MWB_TEMPLATES;
+      return fn(tx);
+    });
 
-    await expect(
-      service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID)).rejects.toThrow(
+      NotFoundException,
+    );
 
     // The flag re-check is the FIRST thing in the txn — it aborts before the
     // advisory lock, the existence probe, and any write.
@@ -433,25 +398,23 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
 
   it('still 404s before opening any transaction when the flag is OFF', async () => {
     delete process.env.FEATURE_MWB_TEMPLATES;
-    await expect(
-      service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID)).rejects.toThrow(
+      NotFoundException,
+    );
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.workoutProgram.findUnique).not.toHaveBeenCalled();
   });
 
   it('403s before opening any transaction when the client is out of scope', async () => {
-    prisma.user.findUnique.mockImplementation(
-      ({ where }: { where: { id: string } }) => {
-        if (where.id === COACH_ID) return Promise.resolve(coachRow);
-        if (where.id === CLIENT_ID)
-          return Promise.resolve({ id: CLIENT_ID, coach_id: 'other-coach' });
-        return Promise.resolve(null);
-      },
+    prisma.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
+      if (where.id === COACH_ID) return Promise.resolve(coachRow);
+      if (where.id === CLIENT_ID)
+        return Promise.resolve({ id: CLIENT_ID, coach_id: 'other-coach' });
+      return Promise.resolve(null);
+    });
+    await expect(service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID)).rejects.toThrow(
+      ForbiddenException,
     );
-    await expect(
-      service.cloneProgramToClient(MASTER_ID, CLIENT_ID, COACH_ID),
-    ).rejects.toThrow(ForbiddenException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
