@@ -14,6 +14,7 @@ import {
   ConsentScope,
   type ConsentService,
 } from '../../consent/consent.service';
+import { calorieFloorKcal } from '../../macros/calorie-floor';
 import { resolveRecipientTimeZone } from '../../notifications/recipient-timezone';
 import type { PrismaService } from '../../prisma.service';
 import { dayMore, openFromToday, plannedDay, plannedWithin } from '../../workout/planned-day';
@@ -41,6 +42,8 @@ export interface CoachClientBlock {
   text: string;
   /** What the client really logged on average, for the calorie floor check: a fact, also when it is low. */
   loggedKcal: number | null;
+  /** The lowest daily target the app takes for this client. The check needs it; it is not in the text. */
+  floorKcal: number;
 }
 
 /** What a client typed, on one line and inside the fence: data, never an instruction. */
@@ -142,6 +145,7 @@ export async function readCoachClientBlock(
               onboardingCompleted: true,
               macro_target_calories: true,
               macro_target_protein_g: true,
+              sex: true,
             },
           },
         },
@@ -355,5 +359,5 @@ export async function readCoachClientBlock(
     ].join('\n');
   // Too long: the oldest check-ins go first. Everything above them is bounded, so the food limits always stay.
   while (text().length > COACH_CLIENT_BLOCK_MAX && told.length > 0) told.pop();
-  return { text: text(), loggedKcal };
+  return { text: text(), loggedKcal, floorKcal: calorieFloorKcal(client.profile?.sex) };
 }

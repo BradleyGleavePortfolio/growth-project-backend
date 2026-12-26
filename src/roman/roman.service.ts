@@ -1445,6 +1445,7 @@ export class RomanService implements OnModuleDestroy {
       context: bundle ? withToolFacts(postCheckContextOf(bundle.context), toolLoop) : null,
       contextUnavailable: grounded && contextUnavailable,
       exclamationAllowed: false,
+      fallbackFloorKcal: inQuestion?.block.floorKcal,
       ...(coachSide ? { coach: { loggedKcal: inQuestion?.block.loggedKcal } } : {}),
     });
     // COACH-ROMAN-CLIENT-BE: an amount that neither the block nor the coach gave is taken out, then code adds its line.

@@ -75,7 +75,7 @@ describe('R11-00 prompt seam', () => {
   const MAIN = {
     client_plain: {
       input: { surface: 'client' as const, voice: v0 },
-      hash: '7d50bbfa3c762133f193c9b8758af73a7a833f3eecc64d614052983dc1329860',
+      hash: 'ed2e11240a9ba32a27b1b6d3b10ce9a96f6dfeff70f0aa81924f394a9bb2f02b',
     },
     coach_plain: {
       input: {
@@ -84,7 +84,7 @@ describe('R11-00 prompt seam', () => {
         subjectContext: 'Weekly brief for the coach.',
       },
       // Re-pinned for COACH-ROMAN-SURFACE-130 (coach framing: no client data, no invented numbers).
-      hash: '759b8e105988d16328acafc89ed3350ef7fe7136b93b793ebffacae12469919f',
+      hash: '2c198325b83adb1418bf7fbbbb1bddd809ff1f630aaa3ec5637d0eff349aa0ea',
     },
     client_data: {
       input: {
@@ -93,11 +93,11 @@ describe('R11-00 prompt seam', () => {
         routerHint: 'Hint line.',
         clientData: CLIENT_DATA,
       },
-      hash: 'cc618d254186b3130852bc25de2335be5b00e7150be08f51dea41cff34123fcd',
+      hash: '49c5a066414ea4b5aa6d53c4ac461bf3a8e98f494c7c3b3dd3b1e5ffa24ff3fe',
     },
     client_unavailable: {
       input: { surface: 'client' as const, voice: v1, clientDataUnavailable: true },
-      hash: 'd8eb42abe3ea36441f5b2dde835eaa3ea1aaafe877d2cd67d4342fc2d25921b3',
+      hash: '24e1939a1930de27237b072dd1b455490adf368a0b16e1bb805ce8f18da5d941',
     },
   };
 

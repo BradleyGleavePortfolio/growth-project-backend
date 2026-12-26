@@ -10,9 +10,11 @@ const UNITS =
   );
 const unitOf = (word: string): number =>
   UNITS.findIndex((unit) => new RegExp(`^(${unit})$`, 'i').test(word));
-/** "1,840 kcal", "121g", "1,800 to 1,900 kcal", "2k calories". Not "and": "energy 3 of 5 and 6.5 hours". */
+/** "2k calories". The k of "2000kcal" and "68kg" belongs to the unit. */
+const THOUSAND = '(k(?=[\\s\\u2013-]))?';
+/** "1,840 kcal", "121g", "1,800 to 1,900 kcal". Not "and": "energy 3 of 5 and 6.5 hours". */
 const AMOUNT = new RegExp(
-  `(?<![\\d.,])(?:(${NUMBER})(k)?\\s?(?:-|\\u2013|to)\\s?)?(${NUMBER})(k)?[\\s-]?` +
+  `(?<![\\d.,])(?:(${NUMBER})${THOUSAND}\\s?(?:-|\\u2013|to)\\s?)?(${NUMBER})${THOUSAND}[\\s-]?` +
     `(${UNITS.join('|')})(?![\\p{L}\\p{N}])`,
   'giu',
 );

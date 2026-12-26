@@ -729,21 +729,33 @@ function judgeSentence(
 export const ROMAN_COACH_FLOOR_REPLY =
   "I do not suggest a daily number that low. You set the targets on that client's page in Clients: Summary, then Macros.";
 
+/** "Keep Sarah at", "set the target to": what follows is a number for a day, also without "a day". */
+const COACH_PLAN =
+  /\b(keep|hold|leave|set|put|bring|drop|lower|cut|move)\b[^:]*\b(at|to|around|near|under|below) (about |around |roughly )?$/i;
 /** Words that make a logged number advice again ("keep Sarah at the 1,180 kcal a day from the log"). */
 const COACH_ADVICE =
   /\b(keep|stay|hold|stick|aim|eat|go|set|should|could|would|can|try|need|needs|enough|plenty|fine|good|right)\b/i;
-/** The client's logged average, said as what it is, leaves the floor check; anything told to eat stays in it. */
-function withoutLoggedFact(text: string, loggedKcal: number): string {
-  return text
+/**
+ * An answer to a coach, as the floor check reads it: a number planned for a client is an order to eat it, and the
+ * client's logged average, said as what it is, is none.
+ */
+function coachForm(text: string, loggedKcal: number | null | undefined): string {
+  const inCoachWords = (s: string): string =>
+    s.replace(KCAL_NUMBER, (hit: string, digits: string, _unit: string, at: number) => {
+      const { text: clause, start } = clauseSpanAt(s, at);
+      const change = KCAL_DELTA_AFTER.test(s.slice(at + hit.length));
+      if (COACH_PLAN.test(s.slice(start, at)) && !MEAL_CLAUSE.test(clause) && !change)
+        return `should eat ${hit} a day`;
+      const advice = DIRECTIVE.test(clause) || COACH_ADVICE.test(clause);
+      return loggedKcal && !advice && matchesFact(toNumber(digits), [loggedKcal])
+        ? 'what was logged'
+        : hit;
+    });
+  // "1,180" is one number: its comma ends no clause.
+  const plain = text.replace(/(\d),(?=\d{3}\b)/g, '$1');
+  return plain
     .split(/(?<=[.!?])(?=\s)/)
-    .map((s) => {
-      const plain = s.replace(/(\d),(?=\d{3}\b)/g, '$1_');
-      return s.replace(KCAL_NUMBER, (hit: string, digits: string, _unit: string, at: number) => {
-        const clause = clauseAt(plain, at);
-        const advice = DIRECTIVE.test(clause) || COACH_ADVICE.test(clause);
-        return !advice && matchesFact(toNumber(digits), [loggedKcal]) ? 'what was logged' : hit;
-      });
-    })
+    .map(inCoachWords)
     .join('');
 }
 
@@ -866,8 +878,8 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   let rewritten = false;
   const form = predicateForm(text);
 
-  const logged = input.coach?.loggedKcal;
-  const sentences = (logged ? withoutLoggedFact(form, logged) : form).split(/(?<=[.!?])\s+/);
+  const { coach } = input;
+  const sentences = (coach ? coachForm(form, coach.loggedKcal) : form).split(/(?<=[.!?])\s+/);
 
   // 1-3. typed number checks (A-R4-3), first failing sentence decides.
   let verdict: NumberVerdict = null;
@@ -885,7 +897,7 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
     text =
       input.contextUnavailable && verdict === 'ungrounded_number'
         ? ROMAN_POST_CHECK_TEMPLATES.context_unavailable()
-        : input.coach
+        : coach
           ? ROMAN_COACH_FLOOR_REPLY
           : restateTargets(ctx, floor);
     rewritten = true;

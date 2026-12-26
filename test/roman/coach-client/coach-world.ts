@@ -57,6 +57,11 @@ export function useClock(): void {
   afterEach(() => void jest.useRealTimers());
 }
 
+/** The shared double takes null for equal to any text: a former client would still be on the roster. */
+const fits = (row: Row, where: Row = {}): boolean =>
+  matches(row, where) &&
+  Object.entries(where).every(([key, want]) => typeof want !== 'string' || row[key] === want);
+
 /** Only what a `select` asks for leaves the store, in every relation too. */
 const pick = (row: Row, select?: Row): Row =>
   select
@@ -234,7 +239,7 @@ export function coachWorld(rows: Record<string, Row[]> = fullRows()) {
       reads.push(name);
       onRead[name]?.();
       const found = ordered(
-        (tables[name] ?? []).filter((r) => matches(r, a.where)),
+        (tables[name] ?? []).filter((r) => fits(r, a.where)),
         a.orderBy,
       );
       return found.slice(0, a.take ?? found.length).map((r) => pick(r, a.select));
@@ -298,7 +303,12 @@ export function coachWorld(rows: Record<string, Row[]> = fullRows()) {
   /** One turn of a chat, as the controller runs it: the coach's words are stored, then the reply streams. */
   async function ask(
     text: string,
-    opts: { reply?: string; caller?: { id: string; role: string }; chat?: string } = {},
+    opts: {
+      reply?: string;
+      caller?: { id: string; role: string };
+      chat?: string;
+      replyId?: string;
+    } = {},
   ): Promise<Said> {
     const caller = opts.caller ?? { id: COACH, role: 'coach' };
     const session = {
@@ -320,7 +330,9 @@ export function coachWorld(rows: Record<string, Row[]> = fullRows()) {
     const before = model.calls.length;
     await roman.appendMessage(caller, session.id, { role: 'user', content: text });
     let shown = '';
-    for await (const chunk of roman.streamAssistantTurn(caller, session, { userMessage: text })) {
+    const { replyId } = opts;
+    const turn = roman.streamAssistantTurn(caller, session, { userMessage: text, replyId });
+    for await (const chunk of turn) {
       if (chunk.type === 'done') shown = chunk.text ?? '';
     }
     const call = model.calls[before]?.body;

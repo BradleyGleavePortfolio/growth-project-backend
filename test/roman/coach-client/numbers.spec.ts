@@ -20,6 +20,7 @@ describe('COACH-ROMAN-CLIENT-BE: the numbers of an answer', () => {
     'Sleep was 6.5 hours on December 20.\n\n- 5 of 7 workouts done\n- 121g protein',
     'You could raise protein to 150 g. Try 1,900 kcal on training days.',
     'Calories averaged 1,840, protein 121-140 g.',
+    'Close to 2k calories a day is the target.',
   ])('keeps %j', (reply) => expect(check(reply)).toBe(reply));
 
   it.each<[string, string]>([
@@ -46,26 +47,30 @@ describe('COACH-ROMAN-CLIENT-BE: the numbers of an answer', () => {
     expect(check('Your plan was 1,700 kcal.', ['I thought of 1700'])).toBe(
       'Your plan was 1,700 kcal.',
     );
+    expect(check('Weight is 68kg.', ['weighs 68 kg now'])).toBe('Weight is 68kg.');
   });
 });
 
 describe('COACH-ROMAN-CLIENT-BE: the calorie floor on the side of a coach', () => {
   const FLOOR =
     "I do not suggest a daily number that low. You set the targets on that client's page in Clients: Summary, then Macros.";
-  const said = (reply: string, loggedKcal: number | null = 1180) => {
+  const said = (reply: string, loggedKcal: number | null = 1180, fallbackFloorKcal?: number) => {
     const input = { context: null, exclamationAllowed: false, coach: { loggedKcal } };
-    return postCheckRomanReply(reply, { routerClass: 'normal', ...input }).text;
+    return postCheckRomanReply(reply, { routerClass: 'normal', fallbackFloorKcal, ...input }).text;
   };
 
   it.each([
     'Sarah logged 1,180 kcal a day on average.',
-    'Sarah averaged 1,180 kcal a day against a target of 2,000 kcal.',
+    'On the days with a log it was 1,180 kcal a day, for a target of 2,000 kcal.',
   ])('a low average that was really logged is a fact: %j', (reply) =>
     expect(said(reply)).toBe(reply),
   );
 
   it.each([
     'Keep Sarah at 1,180 kcal a day.',
+    'Keep Sarah at 1,180 kcal, the average of last week.',
+    'Bring the target down to 1180 calories.',
+    'The 1,180 kcal a day from the log is enough.',
     'Sarah should eat 1,180 kcal a day.',
     'Set the target to 1,180 kcal a day.',
     'Eat 900 kcal a day this week.',
@@ -73,8 +78,14 @@ describe('COACH-ROMAN-CLIENT-BE: the calorie floor on the side of a coach', () =
     expect(said(reply)).toBe(FLOOR),
   );
 
+  it.each([
+    'Keep breakfast at 400 kcal.',
+    'Keep Sarah at 300 kcal under the maintenance number.',
+    'Keep Sarah at 1,900 kcal a day.',
+  ])('is about a low number for a whole day only: %j', (reply) => expect(said(reply)).toBe(reply));
+
   it('a low average that nobody logged is refused too', () => {
-    const reply = 'Sarah averaged 1,180 kcal a day against a target of 2,000 kcal.';
+    const reply = 'On the days with a log it was 1,180 kcal a day.';
     expect([said(reply, null), said(reply, 1600)]).toEqual([FLOOR, FLOOR]);
   });
 });
