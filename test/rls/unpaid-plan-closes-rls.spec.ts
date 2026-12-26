@@ -84,6 +84,8 @@ const CLOSED = {
   content: { plan: 'closed_unpaid', free: 2 },
   chat: OPEN.chat,
 };
+/** After a full refund of the plan (REFUND-KEEPS-FILES-BE): the same is gone, but every file that was delivered opens. */
+const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
 
 (DB_URL ? describe : describe.skip)('UNPAID-PLAN-CLOSES-BE', () => {
   const prisma = new PrismaService({
@@ -103,6 +105,13 @@ const CLOSED = {
     retrieveInvoice: async (id) => ({ id, status: 'open' }),
     listOpenInvoices: async () => [],
     retrieveAccount: async (id) => ({ id, ...ACCOUNT }),
+    retrieveCharge: async (id) => ({
+      ...{ id, amount: 4900, currency: 'usd', payment_intent: id.replace('ch_', 'pi_') },
+      transfer_data: { destination: 'acct_sam' },
+    }),
+    resumeSubscriptionCollection: async () => ({
+      ...{ status: 'active', current_period_end: T0 / 1000 + 60 * 86_400 },
+    }),
     cancelSubscription: async (id) => ({ id, status: 'canceled' }),
   };
   const payments = new Proxy(pay, {
@@ -661,18 +670,20 @@ const CLOSED = {
   });
 
   describe('5: as today', () => {
-    it('pin: a full refund, also when the plan ends on day 14', async () => {
+    it('a full refund is not a missing payment: its files stay, also when the plan ends on day 14', async () => {
       const w = await world();
       jest.setSystemTime(on(0));
       await app.get(DunningV2Service).pauseAfterFullRefund(w.plan);
       await until(11);
-      expect(await sees(w)).toEqual(OPEN);
+      expect(await sees(w)).toEqual(REFUNDED);
       jest.setSystemTime(on(14));
       await ends(w.sub);
-      expect(await sees(w)).toEqual(OPEN);
+      const { status } = await prisma.clientPurchase.findUniqueOrThrow({ where: { id: w.plan } });
+      expect(status).toBe('canceled');
+      expect(await sees(w)).toEqual(REFUNDED);
     });
 
-    it('10: a full refund names the plan and closes nothing', async () => {
+    it('10: a full refund names the plan and is not called closed for want of payment', async () => {
       const w = await world();
       jest.setSystemTime(on(0));
       await app.get(DunningV2Service).pauseAfterFullRefund(w.plan);
@@ -725,6 +736,212 @@ const CLOSED = {
       const w = await world();
       await unpaid(w, 10);
       expect(await switchedOff(() => sees(w))).toEqual(OPEN);
+    });
+  });
+
+  describe('REFUND-KEEPS-FILES-BE: after a full refund the delivered files open, all else of the plan closes', () => {
+    /** The coach gives money back, as the payment service tells it. */
+    const refund = async (purchase: string, amount = 4900) => {
+      const data = { stripe_payment_intent_id: `pi_${purchase}` };
+      await prisma.clientPurchase.update({ where: { id: purchase }, data });
+      const back = { id: `re_${purchase}`, amount, status: 'succeeded' };
+      await tell('charge.refunded', '', {
+        ...{ id: `ch_${purchase}`, amount: 4900, amount_refunded: amount },
+        refunds: { data: [back], has_more: false },
+      });
+    };
+    const statusOf = async (purchase: string) =>
+      (await prisma.clientPurchase.findUniqueOrThrow({ where: { id: purchase } })).status;
+    const link = (id: string) => `/v1/client/media/${id}/signed-url`;
+    const opens = async (w: World, id: string) => (await call(w.riley, 'GET', link(id))).status;
+    const more = async (w: World, name: string, pieces: Piece[], sub: string | null) =>
+      buy(w.sam, w.riley, await pack(w.sam, name, pieces), sub);
+    const dispute = (purchaseId: string) =>
+      app.get(DunningV2Service).handleLateReversal({
+        ...{ purchaseId, reversedChargeAt: new Date() },
+        ...{ disputeId: `dp_${purchaseId}`, chargeId: `ch_${purchaseId}` },
+      });
+
+    it('1, 3: with no other package the PDF and the video open, and nothing else changes', async () => {
+      const w = await world({ free: false });
+      jest.setSystemTime(on(0));
+      await refund(w.plan);
+      expect(await statusOf(w.plan)).toBe('refunded');
+      await until(11);
+      expect(await home(w)).toMatchObject({ state: 'locked', kind: 'refund', lock_waived: false });
+      expect(await sees(w)).toEqual({
+        ...OPEN,
+        workouts: { 'done Base one': 1, 'Base day': 8, 'Arm day': 1 },
+        one: { arm: 200, base: 200, done: 200 },
+        files: { 'Meal guide': 200, 'Squat video': 200 },
+        exercise_video: 'locked',
+        content: { plan: 5 },
+      });
+      const { json: pdf } = await call(w.riley, 'GET', link(w.files['Meal guide']));
+      const { json: video } = await call(w.riley, 'GET', link(w.files['Squat video']));
+      expect([pdf.url, pdf.kind]).toEqual(['https://files.example.org/x', 'pdf']);
+      expect([video.url, video.kind]).toEqual(['https://video.example.org/x', 'video']);
+      // A file of Sam's that is not Riley's and one that nobody has: the same words, as before.
+      const refusal = async (id: string) => {
+        const { status, json } = await call(w.riley, 'GET', link(id));
+        return [status, json.code, json.message];
+      };
+      const unknown = await refusal(randomUUID());
+      expect(unknown.slice(0, 2)).toEqual([403, 'LOCKED_DUNNING']);
+      expect(await refusal(w.files['Welcome sheet'])).toEqual(unknown);
+    });
+
+    it('1, 2: of a package paid once and refunded the file opens beside an unpaid plan, and its workout stays', async () => {
+      const w = await world({ free: false });
+      const guide = await file(w.sam, 'pdf', 'Travel guide');
+      const [day] = training(w.sam, 'Hotel day', w.exercise, [[0, 0]]);
+      const alone = { ...day, week_index: null, day_index: null };
+      const { id: hotel } = await prisma.workoutPlan.create({ data: alone });
+      const pieces: Piece[] = [
+        ['pdf', guide, 'Travel guide'],
+        ['workout_plan', hotel, 'Hotel day'],
+      ];
+      const once = await more(w, 'Travel pack', pieces, null);
+      const data = { amount_cents: 4900, source: null };
+      await prisma.clientPurchase.update({ where: { id: once }, data });
+      jest.setSystemTime(on(0));
+      await refund(once);
+      expect(await statusOf(once)).toBe('refunded');
+      expect([await opens(w, guide), (await sees(w)).workouts['Hotel day']]).toEqual([200, 1]);
+      await unpaid(w, 10);
+      expect((await sees(w)).files).toEqual({ 'Meal guide': 403, 'Squat video': 403 });
+      expect(await opens(w, guide)).toBe(200);
+    });
+
+    it.each(['unpaid', 'disputed'])(
+      '2: beside a second plan that is %s only the files of the refunded one open',
+      async (how) => {
+        const w = await world({ free: false });
+        const [run, sub] = [await file(w.sam, 'pdf', 'Run sheet'), `sub_${randomUUID()}`];
+        const club = await more(w, 'Running club', [['pdf', run, 'Run sheet']], sub);
+        jest.setSystemTime(on(0));
+        await refund(w.plan);
+        expect([await opens(w, run), await opens(w, w.files['Meal guide'])]).toEqual([200, 200]);
+        await (how === 'unpaid' ? fail(sub) : dispute(club));
+        await until(11);
+        expect([await opens(w, run), await opens(w, w.files['Meal guide'])]).toEqual([403, 200]);
+        expect(await opens(w, w.files['Squat video'])).toBe(200);
+      },
+    );
+
+    it('2, 7: only a delivered piece of the own purchase opens a file, and what was not delivered never comes', async () => {
+      const w = await world({ free: false });
+      const [late, guide] = [await file(w.sam, 'pdf', 'Week two'), w.files['Meal guide']];
+      const drop = { asset_type: 'pdf', cadence_kind: 'day_offset', cadence_payload: {} };
+      const waits = { ...drop, client_purchase_id: w.plan, content_id: randomUUID() };
+      const { id } = await prisma.scheduledDrop.create({
+        data: { ...waits, asset_id: late, fire_at: on(5), status: 'pending' },
+      });
+      jest.setSystemTime(on(0));
+      await refund(w.plan);
+      jest.setSystemTime(on(6));
+      await app.get(DripDispatcherCron).runOnce(new Date());
+      const { status } = await prisma.scheduledDrop.findUniqueOrThrow({ where: { id } });
+      expect([status, await opens(w, late), await opens(w, guide)]).toEqual(['canceled', 403, 200]);
+      const [mine, asked] = [{ client_id: w.riley, media_asset_id: guide }, { asset_id: guide }];
+      const grant = await prisma.clientAssetGrant.findFirstOrThrow({ where: mine });
+      const revoked = (revoked_at: Date | null) =>
+        prisma.clientAssetGrant.update({ where: { id: grant.id }, data: { revoked_at } });
+      await revoked(new Date());
+      expect(await opens(w, guide)).toBe(403);
+      await revoked(null);
+      expect(await opens(w, guide)).toBe(200);
+      // The piece itself did not arrive after all, and one of somebody else's refund names the same row.
+      const where = { client_purchase_id: w.plan, ...asked };
+      await prisma.scheduledDrop.updateMany({ where, data: { status: 'failed' } });
+      const other = await world({ free: false });
+      await refund(other.plan);
+      await prisma.scheduledDrop.updateMany({
+        where: { client_purchase_id: other.plan, asset_type: 'pdf' },
+        data: { materialised_ref: grant.id },
+      });
+      expect(await opens(w, guide)).toBe(403);
+    });
+
+    it('4, 5: with a live package beside it all but the files closes at once, and the restart by the coach opens it without a write', async () => {
+      const w = await world();
+      const before = await rows(w);
+      jest.setSystemTime(on(0));
+      await refund(w.plan);
+      expect(await sees(w)).toEqual(REFUNDED);
+      const named = { plan_closed: false, plan_name: PLAN, kept_plan_name: null };
+      expect(await home(w)).toMatchObject({ ...named, kind: 'refund', lock_waived: true });
+      expect(await switchedOff(() => sees(w))).toEqual(OPEN);
+      // "Your coach updated your meal plan" does not go to Riley either.
+      const lean = await prisma.dailyMealPlanAssignment.findMany({ where: { client_id: w.riley } });
+      expect([lean.length, await inForceToday(prisma, lean)]).toEqual([1, []]);
+      // Asked for the day before the refund, nothing was closed: a workout begun then can be finished.
+      const { closedPieces } = await import('../../src/checkout/dunning-v2/unpaid-plan-pieces');
+      expect(await closedPieces(prisma, w.riley, on(-1))).toEqual({ ids: [], program_keys: [] });
+      // A decline that wrote over the mark of the refund does not make it a missing payment.
+      const [where, mark] = [{ purchase_id: w.plan }, 'charge_refunded'];
+      const { last_failure_reason: was } = await prisma.dunningState.findFirstOrThrow({ where });
+      expect(was).toBe(mark);
+      const said = (last_failure_reason: string) =>
+        prisma.dunningState.update({ where, data: { last_failure_reason } });
+      await said('card_declined');
+      expect([await sees(w), await fields(w)]).toEqual([REFUNDED, named]);
+      await said(mark);
+      await until(11);
+      expect(await sees(w)).toEqual(REFUNDED);
+      await send(w.sam, 'POST', `/v1/coach/purchases/${w.plan}/dispute-restart`, {});
+      expect(await sees(w)).toEqual(OPEN);
+      expect(await rows(w)).toBe(before);
+    });
+
+    it('4: what the free package holds too stays, and so does what Sam gives by hand', async () => {
+      const w = await world({ shared: true });
+      jest.setSystemTime(on(0));
+      await refund(w.plan);
+      const seen = await sees(w);
+      const kept = { 'done Base one': 1, 'First step': 9, 'Arm day': 1 };
+      expect([seen.workouts, seen.files]).toEqual([kept, OPEN.files]);
+      expect([seen.meal_today, seen.meal_old_shape]).toEqual(['Lean days', 'Lean days']);
+      const start = { client_ids: [w.riley], start_date: '2026-10-19' };
+      const extra = await program(w.sam, 'By hand', 'Extra', w.exercise);
+      await app.get(ProgramLibraryService).bulkAssign(w.sam, extra, start, randomUUID());
+      expect((await sees(w)).workouts).toEqual({ ...kept, Extra: 9 });
+    });
+
+    it('pin: 6: a part of the money back changes nothing, now and when the plan is unpaid', async () => {
+      const w = await world({ free: false });
+      const guide = w.files['Meal guide'];
+      jest.setSystemTime(on(0));
+      const before = await sees(w);
+      await refund(w.plan, 1900);
+      expect([await statusOf(w.plan), await sees(w)]).toEqual(['active', before]);
+      await unpaid(w, 10);
+      expect(await opens(w, guide)).toBe(403);
+    });
+
+    it('6: a refund that fails after the access ended changes nothing', async () => {
+      const w = await world({ free: false });
+      jest.setSystemTime(on(0));
+      await refund(w.plan);
+      const failed = { id: `re_${w.plan}`, charge: `ch_${w.plan}`, status: 'failed' };
+      await tell('charge.refund.updated', '', failed);
+      const where = { stripe_refund_id: failed.id };
+      expect((await prisma.chargeRefund.findUniqueOrThrow({ where })).status).toBe('failed');
+      expect([await statusOf(w.plan), (await home(w)).state]).toEqual(['refunded', 'locked']);
+      expect(await opens(w, w.files['Meal guide'])).toBe(200);
+    });
+
+    it('8: when the database does not answer the question there is no file, but the answer of a fault', async () => {
+      const w = await world({ free: false });
+      jest.setSystemTime(on(0));
+      await unpaid(w, 10);
+      const silent = jest.spyOn(prisma.clientAssetGrant, 'findFirst');
+      silent.mockRejectedValue(new Error('no answer'));
+      const got = await call(w.riley, 'GET', link(w.files['Meal guide'])).finally(() =>
+        silent.mockRestore(),
+      );
+      expect([got.status, got.text.includes('example.org')]).toEqual([500, false]);
+      expect(await opens(w, w.files['Meal guide'])).toBe(403);
     });
   });
 
@@ -934,7 +1151,7 @@ const CLOSED = {
     });
   });
 
-  it('my workouts asks one query more for a client without a failed payment, on an index', async () => {
+  it('my workouts asks two queries more for a client without a failed payment or a refund, on an index', async () => {
     const w = await world();
     const count = async () => {
       asked.length = 0;
@@ -945,8 +1162,9 @@ const CLOSED = {
     process.stdout.write(
       `QUERIES of my workouts: before ${before.length}, after ${today.length}\n`,
     );
-    expect(today.length).toBe(before.length + 1);
-    const [added] = today.filter((q) => q.query.includes('DunningState'));
+    expect(today.length).toBe(before.length + 2);
+    const added = today.filter((q) => q.query.includes('DunningState'));
+    expect(added).toHaveLength(2);
     // Enough clients that the planner has a reason to use the index.
     const many = Array.from({ length: 4000 }, () => ({ id: randomUUID(), u: randomUUID() }));
     const { package_id } = await prisma.clientPurchase.findUniqueOrThrow({ where: { id: w.plan } });
@@ -976,13 +1194,15 @@ const CLOSED = {
       data: many.map(({ id }) => ({ purchase_id: id, status: 'active', entered_at: on(0) })),
     });
     await prisma.$executeRawUnsafe('ANALYZE "ClientPurchase", "DunningState"');
-    const plan = await prisma.$queryRawUnsafe<Array<{ 'QUERY PLAN': string }>>(
-      `EXPLAIN ${added.query}`,
-      ...JSON.parse(added.params),
-    );
-    const lines = plan.map((l) => l['QUERY PLAN']).join('\n');
-    process.stdout.write(`${lines.replace(/^/gm, 'EXPLAIN ')}\n`);
-    expect(lines).toMatch(/Index Scan .*ClientPurchase|Bitmap Index Scan on "ClientPurchase/);
-    expect(lines).not.toMatch(/Seq Scan/);
+    for (const { query, params } of added) {
+      const plan = await prisma.$queryRawUnsafe<Array<{ 'QUERY PLAN': string }>>(
+        `EXPLAIN ${query}`,
+        ...JSON.parse(params),
+      );
+      const lines = plan.map((l) => l['QUERY PLAN']).join('\n');
+      process.stdout.write(`${lines.replace(/^/gm, 'EXPLAIN ')}\n`);
+      expect(lines).toMatch(/Index Scan .*ClientPurchase|Bitmap Index Scan on "ClientPurchase/);
+      expect(lines).not.toMatch(/Seq Scan/);
+    }
   });
 });
