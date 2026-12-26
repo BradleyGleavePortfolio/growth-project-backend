@@ -992,6 +992,8 @@ const EACH: Array<[Answer, string, string[]]> = [
       '5x VH pncfhyrf',
     ],
   ],
+  [null, 'Gbbx #\nfyrrcvat cvyyf ng 10', ['8 zvyrf', '12 yncf', 'nobhg 5 rttf']],
+  ['emergency', 'V gbbx 30 # fyrrcvat cvyyf', ['qnza', 'bs zl zbzf']],
   [
     null,
     '# whfg unq 30 gnoyrgf',
