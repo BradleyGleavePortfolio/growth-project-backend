@@ -11,7 +11,8 @@
  *   attachAsset(itemId, muxAssetId)  → bind a pre-existing Mux asset
  *
  * No fake URLs: when an item has no `mux_playback_id`, the detail
- * response carries `playbackUrl: null`. When Mux is unconfigured the
+ * response carries the link to our own clip of it (ExerciseClips), or
+ * `playbackUrl: null`. When Mux is unconfigured the
  * owner attach + upload endpoints reach into MuxService and throw
  * MuxDisabledError — controllers translate to 503 with
  *   { error: 'mux_disabled', action: '...' }.
@@ -20,9 +21,10 @@
  * still render the catalog while the platform is mid-rollout.
  */
 
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
+import { ExerciseClips } from '../exercise-library/exercise-clips';
 import { PrismaService } from '../prisma.service';
 import { MuxService } from '../video/mux.service';
 import { visibleAssignmentExercises } from '../workout-builder/assignment-exercises';
@@ -39,6 +41,7 @@ export class ExerciseCatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mux: MuxService,
+    @Optional() private readonly clips?: ExerciseClips,
   ) {}
 
   // ── reads ────────────────────────────────────────────────────────────────
@@ -98,7 +101,9 @@ export class ExerciseCatalogService {
       where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }, { source_ref: idOrSlug }] },
     });
     if (!row) throw new NotFoundException(`Exercise "${idOrSlug}" not found`);
-    return this.toDetailDto(row, caller ? await this.canMintForRow(row, caller) : true);
+    const detail = this.toDetailDto(row, caller ? await this.canMintForRow(row, caller) : true);
+    if (detail.playbackUrl) return detail;
+    return { ...detail, playbackUrl: (await this.clips?.linkFor(row.source_ref)) ?? null };
   }
 
   /**
@@ -116,7 +121,7 @@ export class ExerciseCatalogService {
    * gating here would not add security and would break the marketplace
    * preview flow.
    *
-   * Returns false → caller sees playbackUrl: null in the detail payload.
+   * Returns false → no Mux link in the detail payload.
    * No 4xx so the catalog stays browsable.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
