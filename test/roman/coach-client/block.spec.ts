@@ -149,7 +149,8 @@ Next session with the coach: none booked.`);
       expect(block.lines).toContain(`${kind}: not shared with this coach.`);
     }
     expect(block.text).not.toMatch(/151|1,840|Lower A|Busy|safety alert/);
-    expect(block.reads).not.toEqual(expect.arrayContaining(['weightLog']));
+    expect(block.reads).not.toContain('weightLog');
+    expect(block.reads).not.toContain('workoutSession');
   });
 });
 

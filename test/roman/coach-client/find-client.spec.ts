@@ -119,6 +119,28 @@ describe('COACH-ROMAN-CLIENT-BE: words that are names too', () => {
   ])('%j: %j finds %j', (names, message, name) => expect(found(names, message)).toBe(name));
 });
 
+describe('COACH-ROMAN-CLIENT-BE: terms of the gym and the season that hold a name', () => {
+  it.each<[string, string, string | null]>([
+    ['John Smith', 'How do I do a Smith row?', null],
+    ['John Smith', 'Are Smith rows good for the back?', null],
+    ['John Smith', 'Do you like the incline Smith press?', null],
+    ['John Smith', 'Smith incline press or dumbbells?', null],
+    ['John Smith', 'How many reps on Smith squats?', null],
+    ['John Smith', 'a Smith lunge or a free one', null],
+    ['John Smith', 'Is the Smith bar lighter?', null],
+    ['John Smith', 'Smith deadlifts or free ones?', null],
+    ['John Smith', 'Smith split squats?', null],
+    ['John Smith', 'Smith hip thrusts?', null],
+    ['John Smith', 'Smith calf raises for volume?', null],
+    ['John Smith', 'How is Smith doing?', 'John Smith'],
+    ['John Smith', "Smith's row numbers?", 'John Smith'],
+    ['Leroy Black', 'Any ideas for Black Friday?', null],
+    ['Leroy Black', 'How did Black do on Friday?', 'Leroy Black'],
+    ['Chance Moore', 'Any chance of gaining muscle in a deficit?', null],
+    ['Chance Moore', 'Any news of Chance?', 'Chance Moore'],
+  ])('%s: %j finds %j', (name, message, want) => expect(found([name], message)).toBe(want));
+});
+
 describe('COACH-ROMAN-CLIENT-BE: half a name beside another name is somebody else', () => {
   it.each<[string, string | null]>([
     ['How is Sarah Miller doing?', null],
@@ -209,6 +231,29 @@ describe('COACH-ROMAN-CLIENT-BE: the questions back', () => {
     expect(found(['Sarah Long', 'Sarah Bell'], 'long', true)).toBe('Sarah Long');
     expect(found(['Sarah', 'Sarah Kim'], 'sarah', true)).toBe('Sarah');
     expect(found(['Sarah Long', 'Sarah Bell'], 'how long is a deload', true)).toBeNull();
+  });
+
+  it.each<[string, string | null]>([
+    ['i mean bell', 'Sarah Bell'],
+    ['I mean Bell', 'Sarah Bell'],
+    ['Bell, how is the food', 'Sarah Bell'],
+    ['the Kim one', 'Sarah Kim'],
+    ['kim please', 'Sarah Kim'],
+    ['Sorry Bell.', 'Sarah Bell'],
+    ['no, i meant kim', 'Sarah Kim'],
+    ["it's Bell", 'Sarah Bell'],
+    ['start with bell', 'Sarah Bell'],
+    ['the bell is loud', null],
+    ['i mean the bell is loud', null],
+    ['I mean Tom Kim', null],
+    ['Tom Bell, how is the food', null],
+  ])('and so with words round it: %j is %j', (message, want) => {
+    expect(found(['Sarah Kim', 'Sarah Bell'], message, true)).toBe(want);
+  });
+
+  it('those words answer nothing when no question was asked', () => {
+    expect(found(['Sarah Kim', 'Sarah Bell'], 'i mean bell')).toBeNull();
+    expect(found(['Sarah Kim', 'Sarah Bell'], 'Bell, how is the food')).toBeNull();
   });
 
   it('finds one Alex among 100 clients, four of them called Alex', () => {

@@ -390,6 +390,69 @@ it('COACH-ROMAN-CLIENT-BE: the Roman module holds the service, or no coach would
   );
 });
 
+describe('COACH-ROMAN-CLIENT-BE: a whole morning, as the coach reads it', () => {
+  it('ten questions in a row, eight of them about no client, and no answer loses a number', async () => {
+    const w = coachWorld();
+    for (const [question, reply] of [
+      [
+        'How is Sarah doing?',
+        'Sarah did 5 of 7 planned workouts. Food averaged 1,840 kcal and 121 g of protein against 2,000 kcal and 140 g. Weight is 151.2 lb, down 1.4 lb since December 7.',
+      ],
+      ['How do I get protein up?', 'You could add one snack a day with about 20 g of protein.'],
+      [
+        'How much sleep does a lifter need?',
+        'Most adults do best on 7 to 9 hours a night. Regular bedtimes help more than one long sleep-in.',
+      ],
+      [
+        'How much creatine should a client take?',
+        '3 to 5 g a day, every day, is the usual amount. No loading phase is needed.',
+      ],
+      [
+        'Write a short message for a client who skipped a week',
+        'Good to have you back. Two easy sessions this week, and then you build from there.',
+      ],
+      [
+        'How fast should someone lose weight?',
+        'About 0.5 to 1 percent of body weight a week keeps most of the muscle.',
+      ],
+      ['How is Ben doing?', 'Ben trained yesterday. Ask how it felt.'],
+      [
+        'What should a client eat before training?',
+        'Carbs with a little protein one to two hours before, such as a banana and yogurt.',
+      ],
+      [
+        'How do I set up a deload?',
+        'Keep the exercises, cut the sets by about half for one week, and keep the load at 80 to 90 percent of normal.',
+      ],
+      [
+        'How long to rest between sets?',
+        'Two to three minutes for big lifts, one to two for small ones.',
+      ],
+    ]) {
+      expect((await w.ask(question, { reply })).text).toBe(reply);
+    }
+  });
+
+  it.each([
+    'Try 1,000 kcal on rest days.',
+    "You could set Sarah's calories to 1,000 on rest days.",
+    'You could give Sarah 1,000 kcal on rest days.',
+    'You could put Sarah on a 1,000-calorie diet.',
+  ])('a number under the floor does not go out: %j', async (reply) => {
+    const said = await coachWorld().ask('How do I get the weight of Sarah down faster?', { reply });
+    expect(said.text).toBe(ROMAN_COACH_FLOOR_REPLY);
+  });
+
+  it.each(['i mean bell', 'Bell, how is the food', 'the Bell one'])(
+    'after the question back, %j is that client',
+    async (answer) => {
+      const w = coachWorld(withUsers(person('id-bell', 'Sarah Bell')));
+      expect((await w.ask('How is Sarah?')).text).toContain('Which one do you mean?');
+      expect((await w.ask(answer)).row).toMatchObject({ copilot: { about: 'id-bell' } });
+    },
+  );
+});
+
 describe('COACH-ROMAN-CLIENT-BE: what the frame around the block says', () => {
   const frame = async (question: string) => (await coachWorld().ask(question)).system ?? '';
 
