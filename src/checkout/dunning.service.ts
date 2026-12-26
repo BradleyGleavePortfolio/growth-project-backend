@@ -247,7 +247,7 @@ export class DunningService {
               existing.status === 'active' &&
               existing.last_failure_reason === DUNNING_V2_REVERSAL_REASON
                 ? existing.last_failure_reason
-                : (input.reason ?? existing.last_failure_reason),
+                : (input.reason ?? (process.env.BRK === 'FIX' && reopened ? null : existing.last_failure_reason)),
             grace_period_ends_at:
               existing.grace_period_ends_at && existing.grace_period_ends_at > now && !reopened
                 ? existing.grace_period_ends_at
