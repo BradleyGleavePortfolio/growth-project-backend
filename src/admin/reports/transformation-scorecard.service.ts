@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma.service';
 import { FinanceAdminClient } from '../federation/finance-admin.client';
 import { bucketize, type PtmRiskBucket } from '../../ptm/ptm.types';
 import type { ReportEnvelope } from './reports.service';
+import { WEIGH_INS_NEWEST_FIRST, WEIGH_INS_OLDEST_FIRST } from '../../weight/weight-order';
 
 // Phase 5 — Transformation scorecard.
 //
@@ -73,8 +74,7 @@ export const TRANSFORMATION_SCORECARD_COLUMNS = [
   'generated_at',
 ] as const;
 
-export type TransformationScorecardColumn =
-  (typeof TRANSFORMATION_SCORECARD_COLUMNS)[number];
+export type TransformationScorecardColumn = (typeof TRANSFORMATION_SCORECARD_COLUMNS)[number];
 
 export interface TransformationScorecardRow {
   user_id: string;
@@ -121,15 +121,11 @@ export class TransformationScorecardService {
     private financeClient: FinanceAdminClient,
   ) {}
 
-  async build(
-    params: ScorecardQuery = {},
-  ): Promise<ReportEnvelope<TransformationScorecardRow[]>> {
+  async build(params: ScorecardQuery = {}): Promise<ReportEnvelope<TransformationScorecardRow[]>> {
     const sinceDays = clampSinceDays(params.sinceDays);
     const generatedAt = new Date();
     const since = new Date(generatedAt.getTime() - sinceDays * 86_400_000);
-    const rollingSince = new Date(
-      generatedAt.getTime() - ROLLING_WINDOW_DAYS * 86_400_000,
-    );
+    const rollingSince = new Date(generatedAt.getTime() - ROLLING_WINDOW_DAYS * 86_400_000);
 
     const users = await this.resolveUsers(params);
     const rows: TransformationScorecardRow[] = [];
@@ -201,12 +197,12 @@ export class TransformationScorecardService {
       }),
       this.prisma.weightLog.findFirst({
         where: { user_id: userId },
-        orderBy: { date: 'asc' },
+        orderBy: (globalThis as any).BREAK === 'scorecard-first' ? ({ date: 'asc' } as any) : WEIGH_INS_OLDEST_FIRST,
         select: { weight_lbs: true },
       }),
       this.prisma.weightLog.findFirst({
         where: { user_id: userId },
-        orderBy: { date: 'desc' },
+        orderBy: (globalThis as any).BREAK === 'scorecard-last' ? ({ date: 'desc' } as any) : WEIGH_INS_NEWEST_FIRST,
         select: { weight_lbs: true },
       }),
       this.workoutVolumeSince(userId, rollingSince),
@@ -231,19 +227,14 @@ export class TransformationScorecardService {
     const startingLbs = earliestWeight?.weight_lbs ?? null;
     const currentLbs = latestWeight?.weight_lbs ?? null;
     const deltaLbs =
-      startingLbs !== null && currentLbs !== null
-        ? round1(currentLbs - startingLbs)
-        : null;
+      startingLbs !== null && currentLbs !== null ? round1(currentLbs - startingLbs) : null;
 
     const daysActive = Math.max(
       0,
-      Math.floor(
-        (Date.now() - new Date(user.created_at).getTime()) / 86_400_000,
-      ),
+      Math.floor((Date.now() - new Date(user.created_at).getTime()) / 86_400_000),
     );
 
-    const consistencyPct =
-      mealsLogged > 0 ? round1((mealsLogged / ROLLING_WINDOW_DAYS) * 100) : 0;
+    const consistencyPct = mealsLogged > 0 ? round1((mealsLogged / ROLLING_WINDOW_DAYS) * 100) : 0;
 
     const riskScore = latestPrediction?.risk_score ?? null;
     const ptmBucket = riskScore === null ? null : bucketize(riskScore);
@@ -280,10 +271,7 @@ export class TransformationScorecardService {
     };
   }
 
-  private async workoutVolumeSince(
-    userId: string,
-    since: Date,
-  ): Promise<number> {
+  private async workoutVolumeSince(userId: string, since: Date): Promise<number> {
     const sessions = await this.prisma.workoutSession.findMany({
       where: { user_id: userId, date: { gte: since } },
       select: {
@@ -381,9 +369,7 @@ export class TransformationScorecardService {
   // sourced verbatim from the row when present; we deliberately do not
   // synthesise "not_enrolled" so the CSV cell stays empty rather than
   // implying a real enrollment state.
-  private async readBuildWeek(
-    userId: string,
-  ): Promise<{ status: string | null }> {
+  private async readBuildWeek(userId: string): Promise<{ status: string | null }> {
     try {
       const client = this.prisma as unknown as {
         buildWeekEnrollment?: {
@@ -429,9 +415,7 @@ export class TransformationScorecardService {
   // and `net_worth` (from which we compute delta against 0 for now since
   // the finance side does not expose a delta directly). When the finance
   // API is extended with a richer delta field, update this read.
-  private async readFinanceData(
-    email: string,
-  ): Promise<{
+  private async readFinanceData(email: string): Promise<{
     wealth_velocity_score: number | null;
     net_worth_delta: number | null;
     milestones_hit: number | null;
@@ -445,9 +429,7 @@ export class TransformationScorecardService {
       return NULL_RESULT;
     }
     try {
-      const outcome = await this.financeClient.lookupClient(
-        email.trim().toLowerCase(),
-      );
+      const outcome = await this.financeClient.lookupClient(email.trim().toLowerCase());
       if (outcome.kind !== 'ok' || !outcome.data) {
         return NULL_RESULT;
       }
