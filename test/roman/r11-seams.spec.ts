@@ -84,7 +84,7 @@ describe('R11-00 prompt seam', () => {
         subjectContext: 'Weekly brief for the coach.',
       },
       // Re-pinned for COACH-ROMAN-SURFACE-130 (coach framing: no client data, no invented numbers).
-      hash: '2c198325b83adb1418bf7fbbbb1bddd809ff1f630aaa3ec5637d0eff349aa0ea',
+      hash: '2e4448b246ffcfb67054bfed694b7aa84211bbdcf5505d0b232811c882a3a962',
     },
     client_data: {
       input: {

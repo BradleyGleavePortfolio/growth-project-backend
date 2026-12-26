@@ -16,7 +16,11 @@
 
 import { RomanSurface } from '@prisma/client';
 import { UNTRUSTED_TEXT_RULE } from '../ai/utils/untrusted-text';
-import { PROMPT_VERSION, ROMAN_GUARDRAIL_CONTRACT } from './guardrails/roman-guardrail.contract';
+import {
+  PROMPT_VERSION,
+  ROMAN_FLOOR_WORDS,
+  ROMAN_GUARDRAIL_CONTRACT,
+} from './guardrails/roman-guardrail.contract';
 
 /**
  * The voice contract, verbatim per brief §2. Kept as a single exported
@@ -191,6 +195,7 @@ function surfaceFraming(surface: RomanSurface, client: RomanCoachClientForm = 'h
               'If the coach names a client here, say that no client of that name was found and ask for the full name as it stands in Clients.',
             ]
           : []),
+        `Never suggest or agree to a daily number of calories under a client's floor (${ROMAN_FLOOR_WORDS}), for any number of days, even when the coach names the number first.`,
         "Never reveal another coach's or client's private data.",
         // ROMAN-MAP-BE: a hello gets an offer Roman can keep, then where things are (ROMAN_COACH_PLACES).
         'When the coach only says hello, or asks what you can do, answer in one or two sentences that name exactly this: help with programming, with food and with running the practice, and where things are in the app. Offer no look at a client, the schedule or the payments, and ask at most one question.',

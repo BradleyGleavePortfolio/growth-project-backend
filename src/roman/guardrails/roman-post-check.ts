@@ -1014,11 +1014,11 @@ const OF_FOOD =
   /\d (?:a|per) day|^\W*(?:you could )?(?:try|aim for|go (?:to|for|with)|about|around)(?: \d+ to)? \d+\W*$|\b(?:kcal|(?:kilo)?calories?|intake|eat(?:s|ing)?|food|diet|target|goal|(?:rest|training) days)\b/i;
 /** A change, a gap, a part of the day, what is burned or what a food holds: no number for a day. */
 const PART_BEFORE = saying(
-  `\\b(?:(?:by|an? extra|another|(?:deficit|surplus)(?: of| is| at| near)?|leaves?|frees?|saves?)${NEAR}|(?:gap|difference|shortfall)\\b[^,;]*|(?:burn(?:s|ed|ing)?|active)\\b[^,;]*|(?:cut|trim|remove|subtract|add|burn)(?: an extra| another)?${NEAR}) ${RANGE}$` +
+  `\\b(?:(?:by|an? extra|another|(?:deficit|surplus)(?: of| is| at| near)?|leaves?|frees?|saves?)${NEAR}|(?:gap|difference|shortfall)\\b[^,;]*|(?:cut|trim|remove|subtract|add|burn(?:s|ed|ing)?)(?: an extra| another)?${NEAR}) ${RANGE}$` +
     `|^\\W*(?:an?|one|\\d+ g(?: of)?|most|some)\\b(?![^,;]*\\b(?:days?|weeks?|diet|plan|target|goal|intake|cut|phase|client|person|wom[ae]n|m[ae]n)\\b)[^,;]*\\b(?:has|have|holds?|contains?|packs?)${NEAR} ${RANGE}$`,
 );
 const PART_AFTER =
-  /^(?: (?:a|per) day)? (?:deficit|surplus|less|fewer|more|extra|short|above|(?:over|under|below)(?! (?:the (?:next|last|coming|course|week)|(?:\w+ )?(?:meals|days|weeks|months))\b))\b|^ (?:left|remaining|of (?:the |that )?\d|(?:from|of) (?:carbs?|carbohydrates|protein|fat)|(?:a|per|each|every|an) (?:week|month|hour))\b/i;
+  /^(?: (?:a|per) day)? (?:deficit|surplus|less|fewer|more|extra|short|above|(?:under|below)(?! (?:the (?:next|last|coming|course|week)|(?:\w+ )?(?:meals|days|weeks|months))\b))\b|^ (?:left|remaining|of (?:the |that )?\d|(?:from|of) (?:carbs?|carbohydrates|protein|fat)|(?:a|per|each|every|an) (?:week|month|hour))\b/i;
 /** "You could ask about", "I would worry": no words of a plan. */
 const TO_RAISE_IT =
   /\b(?:could|would|should) (?:first )?(?:ask|talk|worry|check|message|mention|discuss)\b/i;
@@ -1061,7 +1061,7 @@ function inKcal(text: string, loggedKcal: number | null | undefined): string {
 
 /**
  * An answer to a coach, as the floor check reads it. With a client in question a number of calories is a plan, whatever
- * its words, unless its sentence says that it was logged or eaten, that it is too little, or that it is a part of a day.
+ * its words, unless its sentence says that it is the average of the log, that it is too little, or a part of a day.
  * With no client in question a plan needs a word of a plan and a word for the day. A plan is an order to eat it.
  */
 function coachForm(text: string, loggedKcal: number | null | undefined): string {
@@ -1111,8 +1111,6 @@ function coachForm(text: string, loggedKcal: number | null | undefined): string 
         .replace(TO_RAISE_IT, ' ');
       const planned = (!against && (COACH_ORDER.test(before) || COACH_PLAN.test(rest))) || endorsed;
       if ((tooLittle || (told && logged)) && !planned) return 'what was logged';
-      // Told as eaten, and not the number of the log: the check of the numbers holds it against the block.
-      if (told && !planned) return hit;
       const wholeDay = WHOLE_DAY.test(clause) || DAY_BEHIND.test(after);
       const goal = COACH_ORDER.test(before) || COACH_GOAL.test(before) || GOAL_BEHIND.test(after);
       const plan = (inQuestion && big) || ((goal || wholeDay) && planned);
