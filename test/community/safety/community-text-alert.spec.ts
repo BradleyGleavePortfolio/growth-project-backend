@@ -615,7 +615,8 @@ describe('a private chat of two', () => {
     await settled();
     expect(match).toMatchObject({ status: 422, body: { code: 'community.content.rejected' } });
     expect(match.body).not.toHaveProperty('crisis_flag');
-    expect(match).toEqual(await refused(REFUSED_ORDINARY));
+    const plain = await refused(REFUSED_ORDINARY);
+    expect({ ...match.body, timestamp: null }).toEqual({ ...plain.body, timestamp: null });
     expect(w.messages.size).toBe(0);
     expect(w.mem.table('coachAlert')).toEqual([]);
   });

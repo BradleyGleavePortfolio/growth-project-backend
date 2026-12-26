@@ -627,7 +627,7 @@ export class CommunityChallengesService {
     idempotencyKey?: string | null,
   ): Promise<ChallengeCommentResponse & { crisis_flag?: true }> {
     const challenge = await this.readableChallenge(user, challengeId);
-    const screen = this.safety.screenText('challenge_comment', user.id, [body]);
+    const screen = this.safety.screenText(user.id, placeOf(challenge), [body]);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same challenge) answers with the first
     // comment; another body under the key is a 409.
     const keyedId = idempotencyKey
@@ -652,7 +652,7 @@ export class CommunityChallengesService {
       row.plan_context_id === challengeId &&
       row.body === body;
     if (replayed && !same) throw new ConflictException(IDEMPOTENCY_KEY_REUSED);
-    if (!replayed) void this.safety.alertStaff(screen, row.id);
+    if (!replayed) this.safety.alertOfText(screen);
     const answer = ChallengeCommentResponseSchema.parse({
       comment: this.commentView(row),
     });
