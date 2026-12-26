@@ -223,7 +223,7 @@ const TYPES: Array<[string, boolean, (w: World) => Promise<unknown>]> = [
         coachId: w.reader,
         alertId: 'a-1',
         alertType: 'community_photo_safety',
-        severity: 'critical',
+        severity: 'warning', // so that its push waits for 08:00; a critical one goes at once
         message: 'A safety alert.',
         clientUserId: 'client-1',
       }),

@@ -1,0 +1,4 @@
+test/zz-roman-quiet-breaks.spec.ts
+test/notify-move.spec.ts
+test/space-photo-safety-alerts.spec.ts
+test/roman/roman-quiet.spec.ts

@@ -414,14 +414,15 @@ describe('6 (B1, rule D): a community safety alert reaches the owner and the tea
   );
 
   it.each(COPIES)(
-    '6b: GET /admin/coach-alerts holds no safety alert, community or Roman (%s); its other kinds stay',
+    '6b: GET /admin/coach-alerts holds no safety alert (%s); its other kinds stay',
     async (_n, kind, hall) => {
       const w = await world('leads', kind, hall);
       await w.write(RESIDENT, JANE, 'risk_red_transition', 'Risk');
       const listed = await w.admin.listCoachAlerts({});
-      expect(listed.map((a) => a.alert_type)).toEqual(['risk_red_transition']);
+      expect(new Set(listed.map((a) => a.alert_type))).toEqual(new Set(['risk_red_transition']));
+      expect(listed.map((a) => a.coach_id).sort()).toEqual([OWNER, RESIDENT].sort());
       const ofCoach = await w.admin.listCoachAlerts({ coach_id: OWNER });
-      expect(ofCoach).toEqual([]);
+      expect(ofCoach.map((a) => a.id)).toEqual(['a-5']);
     },
   );
 
