@@ -43,7 +43,7 @@ const MAY_BE_CLOSED = {
  * full refund, a dispute and a renewal that waits for the coach's own account are other cases), it was not paid since,
  * and the plan is locked, or ended on day 10 or later (its end never opens it again; one that ended earlier stays as it
  * is). A wholly locked client gets none: the lock page speaks there, and no page changes. One query on the client's own
- * purchases when no payment is missing.
+ * purchases when no payment is missing. `now` in the past asks what was closed by then (a workout begun before it).
  */
 export async function closedUnpaidPlans(
   db: AccessDb,
@@ -64,7 +64,9 @@ export async function closedUnpaidPlans(
     const why = c.last_failure_reason;
     if (!c.entered_at || isBillingPauseReason(why) || isCoachAccountHoldReason(why)) return [];
     const closed_since = dunningV2LockoutAt(c.entered_at);
-    if (!c.locked_out_at && !(c.abandoned_at && c.abandoned_at >= closed_since)) return [];
+    // A lock older than day 10 of this failure is that of a full refund whose mark a late decline wrote over.
+    const at = c.locked_out_at ?? c.abandoned_at;
+    if (!at || at < closed_since || (c.locked_out_at ?? closed_since) > now) return [];
     const { purchase_id, entered_at, purchase } = c;
     return [{ purchase_id, package_name: purchase.package.name, entered_at, closed_since }];
   });
