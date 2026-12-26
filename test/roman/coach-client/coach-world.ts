@@ -343,5 +343,5 @@ export function coachWorld(rows: Record<string, Row[]> = fullRows()) {
       row: tables.romanMessage[tables.romanMessage.length - 1],
     };
   }
-  return { tables, reads, onRead, consent, egress, scopes, model, prisma, roman, coachClient, ask };
+  return { tables, reads, onRead, consent, egress, scope, scopes, model, prisma, coachClient, ask };
 }

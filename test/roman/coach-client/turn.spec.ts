@@ -295,9 +295,7 @@ describe('COACH-ROMAN-CLIENT-BE: the answer, a failed read, and the log', () => 
 
   it('when the roster cannot be read the turn is the one of today', async () => {
     const w = coachWorld();
-    w.onRead.subCoachAssignment = () => {
-      throw new Error('down');
-    };
+    jest.spyOn(w.scope, 'getAuthorizedClientIds').mockRejectedValue(new Error('down'));
     const said = await w.ask('How is Sarah doing?', { reply: 'I cannot see that here.' });
     expect(said.text).toBe('I cannot see that here.');
     expect(said.system).toContain(CANNOT_SEE);
