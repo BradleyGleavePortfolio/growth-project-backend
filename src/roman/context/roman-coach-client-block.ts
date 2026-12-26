@@ -130,7 +130,7 @@ export async function readCoachClientBlock(
   const body = may.has(ConsentScope.FITNESS_BODY_METRICS);
   const habits = may.has(ConsentScope.FITNESS_HABITS_PROGRESS);
 
-  const [client, alert, planned, last, next, entries, target, weights, checkIns, session] =
+  const [client, alert, planned, last, own, next, entries, target, weights, checkIns, session] =
     await Promise.all([
       prisma.user.findUniqueOrThrow({
         where: { id: clientId },
@@ -174,6 +174,22 @@ export async function readCoachClientBlock(
             where: { client_id: clientId, completed_at: { not: null } },
             orderBy: { completed_at: 'desc' },
             select: ROW,
+          })
+        : null,
+      // What the client logged in Train by themselves: a Quick workout, a routine of their own.
+      workouts
+        ? prisma.workoutSession.findFirst({
+            where: { user_id: clientId, date: { lte: dateOnly(today) } },
+            orderBy: [{ date: 'desc' }, { created_at: 'desc' }],
+            select: {
+              date: true,
+              workout_name: true,
+              exercises: {
+                where: { plan_assignment_id: { not: null } },
+                take: 1,
+                select: { id: true },
+              },
+            },
           })
         : null,
       workouts
@@ -234,15 +250,16 @@ export async function readCoachClientBlock(
       }),
     ]);
   // COACH-TEXT: another coach's words (a plan's title) go to the AI service only while that coach allows it.
-  const others = [last, next].flatMap((r) =>
-    r && r.assigned_by_coach_id !== coachId ? [r.assigned_by_coach_id] : [],
-  );
+  const authors = [last?.assigned_by_coach_id, next?.assigned_by_coach_id, own && client.coach_id];
+  const others = authors.flatMap((id) => (id && id !== coachId ? [id] : []));
   const allowing =
     others.length > 0 ? await deps.egress.consentedCoaches(others) : new Set<string>();
+  const mayTell = (author: string | null) =>
+    author !== null && (author === coachId || allowing.has(author));
   const title = (r: NonNullable<typeof last>): string => {
     const saved = r.snapshot?.plan_name ?? r.workout_plan.name;
-    const mine = r.assigned_by_coach_id === coachId || allowing.has(r.assigned_by_coach_id);
-    return oneLine(coachLabel(mine, saved.replace(/[<>]/g, ' '), 60, 'Workout'));
+    const told = mayTell(r.assigned_by_coach_id);
+    return oneLine(coachLabel(told, saved.replace(/[<>]/g, ' '), 60, 'Workout'));
   };
 
   const said = (ymd: string, weekday = false): string =>
@@ -275,6 +292,16 @@ export async function readCoachClientBlock(
     const missed = open.filter((r) => day(r) < today).length;
     const left = open.length - missed;
     const week = (rows: typeof fortnight) => rows.filter((r) => day(r) >= monday).length;
+    // The later of the two. A workout of the plan stands in both, on the same day: the plan's own row tells more.
+    const lastDone = last?.completed_at ? dayOf(last.completed_at) : '';
+    const byThemselves = own && ymd(own.date) > lastDone ? own : null;
+    // Its name may be a plan's, so it is told by the rule of a title; else it is the client's own word.
+    const ownName = (o: NonNullable<typeof own>): string =>
+      o.exercises.length > 0 || !mayTell(client.coach_id) || !oneLine(o.workout_name)
+        ? 'Workout'
+        : /^quick workout$/i.test(o.workout_name.trim())
+          ? 'Quick workout'
+          : fenced(cut(oneLine(o.workout_name), 60));
     lines.push(
       fortnight.length === 0
         ? 'Workouts, last 14 days: none planned.'
@@ -282,9 +309,11 @@ export async function readCoachClientBlock(
             `${fortnight.length - done.length - open.length} skipped, ${missed} missed${left > 0 ? `, ${left} still open today` : ''}. ` +
             `This week so far: ${week(fortnight)} planned, ${week(done)} done.`,
       `Last workout: ${
-        last?.completed_at
-          ? `${title(last)}, ${said(dayOf(last.completed_at))}${last.post_rpe == null ? '' : `, effort ${last.post_rpe} of 10`}`
-          : 'none done yet'
+        byThemselves
+          ? `${ownName(byThemselves)}, ${said(ymd(byThemselves.date))}`
+          : last?.completed_at
+            ? `${title(last)}, ${said(lastDone)}${last.post_rpe == null ? '' : `, effort ${last.post_rpe} of 10`}`
+            : 'none done yet'
       }. Next: ${next ? `${title(next)}, ${said(day(next))}` : 'none planned'}.`,
     );
   }

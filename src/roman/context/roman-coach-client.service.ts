@@ -71,10 +71,12 @@ export class RomanCoachClientService {
     }
 
     const about = before?.about;
-    // After a question back, its own clients come first ("Kim"); then everybody.
+    // A full name is that client, whoever was asked about. Else, after a question back, its own clients come first ("Kim").
+    const everybody = findCoachClient(roster, message);
     const among = Array.isArray(about) ? roster.filter((c) => about.includes(c.id)) : [];
     const answer = findCoachClient(among, message, true);
-    const found = answer.kind === 'one' ? answer : findCoachClient(roster, message);
+    const full = everybody.kind === 'one' && everybody.full;
+    const found = answer.kind === 'one' && !full ? answer : everybody;
     if (found.kind === 'unclear') {
       return { kind: 'ask', about: found.clients.map((c) => c.id), text: found.question };
     }
