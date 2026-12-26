@@ -110,7 +110,7 @@ export interface RowChange {
 }
 
 /** An exercise is compared by its key, a note without the spaces around it (a blank one is none). */
-function compared(
+export function compared(
   row: Omit<AssignmentExerciseRow, 'order'>,
   field: (typeof WAS_FIELDS)[number],
 ): unknown {
