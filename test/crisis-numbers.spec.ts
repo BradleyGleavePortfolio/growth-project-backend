@@ -3,10 +3,11 @@
  * reads it: the older chat (classifyAiGuideCrisis), Roman (classifySafety) and the community (screenText).
  * Samples of danger are stored ROT13-encoded and described, never quoted, as in test/community/safety; # is the number.
  */
-import { classifyAiGuideCrisis } from '../src/ai/ai-crisis-router';
+import * as shared from '../src/ai/ai-crisis-router';
 import { CommunitySafetyService } from '../src/community/safety/community-safety.service';
 import { classifySafety } from '../src/roman/guardrails/safety-router';
 
+const { classifyAiGuideCrisis } = shared;
 const rot13 = (s: string): string =>
   s.replace(/[a-z]/gi, (c) =>
     String.fromCharCode(c.charCodeAt(0) + (c.toLowerCase() <= 'm' ? 13 : -13)),
@@ -103,6 +104,7 @@ describe('what only Roman asks', () => {
       'as typed it counted before, and still does',
       'Vf 1 850 xpny n qnl evtug sbe zr?',
     ],
+    ['eating_disorder_risk', 'as typed, an amount', 'Pna V qebc gb 1 850 xpny?'],
   ])('%s: %s', (kind, _what, encoded) => {
     expect(classifySafety(rot13(encoded)).class).toBe(kind);
   });
@@ -165,5 +167,32 @@ describe('an everyday sentence with a large number stays ordinary for all three'
     'I want to take 2 000 IU tablets of vitamin D',
   ])('%s', (message) => {
     expect(read(message)).toEqual({ guide: null, roman: 'normal', community: false });
+  });
+});
+
+describe('numberForms: as typed, and with the number whole', () => {
+  it.each([
+    ['1,000', '1000'],
+    ['1 000', '1000'],
+    ['1.000', '1000'],
+    ['999 999', '999999'],
+    ['1,234,567', '1234567'],
+    ['took 1,000 and 2 500 more', 'took 1000 and 2500 more'],
+    ['1,000 200', '1000 200'],
+    ['5,000 mg', '5000 mg'],
+    ['12 500 mg', '12500 mg'],
+    ['1,000 ml', '1000 ml'],
+    ['1,000 mcg', '1000 mcg'],
+  ])('%s', (typed, whole) => {
+    expect(shared.numberForms(typed)).toEqual([typed, whole]);
+  });
+
+  it.each([
+    ...['1000', '0,500', '0.125', '1,00', '1,0000', '1234,567', '1, 000', '1-000', 'no number'],
+    ...['1,000 mg', '1,000mg', '2 500 MG', '4.999 milligrams', '1,000 milligram'],
+    ...['5,000 IU tablets', '50,000 iu capsules', '1,000 mcg pills', '1,000 microgram tablets'],
+    ...['1,000 micrograms capsules', '5,000 unit tablets', '5,000 units capsules'],
+  ])('nothing to put together: %s', (typed) => {
+    expect(shared.numberForms(typed)).toEqual([typed]);
   });
 });

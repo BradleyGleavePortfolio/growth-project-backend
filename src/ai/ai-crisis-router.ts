@@ -267,15 +267,32 @@ export function normalizeForCrisis(message: string): string {
     .trim();
 }
 
+/**
+ * CRISIS-NUMBERS-BE: a number with its thousands set apart by a comma, a space or a point. An
+ * everyday dose is no count and is read as typed: "1,000 mg", "5,000 IU tablets".
+ */
+const THOUSANDS_APART =
+  /\b[1-9]\d{0,2}([, .])\d{3}(\1\d{3})*(?!\d|(?<=\b[1-4][, .]\d{3}) ?(mg|milligrams?)\b| ?(mcg|micrograms?|iu|units?) (pills|tablets|capsules)\b)/gi;
+
+/**
+ * The one reading of a number for this check and for the Roman SafetyRouter: the text as typed
+ * and, where thousands are set apart, the text with each number whole. A rule that matches
+ * either counts, so nothing is read less strictly than as typed.
+ */
+export function numberForms(text: string): string[] {
+  const whole = text.replace(THOUSANDS_APART, (n) => n.replace(/\D/g, ''));
+  return whole === text ? [text] : [text, whole];
+}
+
 /** B-ROMAN911-123: the same lists drive the Roman SafetyRouter's 911 and 988 classes. */
 export const CRISIS_EMERGENCY_PATTERNS: readonly RegExp[] = EMERGENCY;
 export const CRISIS_SELF_HARM_PATTERNS: readonly RegExp[] = SELF_HARM;
 
 /** The crisis class of one message, or null for every other message. Emergency wins. */
 export function classifyAiGuideCrisis(message: string): AiGuideCrisisClass | null {
-  const text = normalizeForCrisis(message);
-  if (EMERGENCY.some((rx) => rx.test(text))) return 'emergency';
-  if (SELF_HARM.some((rx) => rx.test(text))) return 'self_harm';
+  const forms = numberForms(normalizeForCrisis(message));
+  if (EMERGENCY.some((rx) => forms.some((text) => rx.test(text)))) return 'emergency';
+  if (SELF_HARM.some((rx) => forms.some((text) => rx.test(text)))) return 'self_harm';
   return null;
 }
 
@@ -285,13 +302,15 @@ export function classifyAiGuideCrisis(message: string): AiGuideCrisisClass | nul
  * (test/ai-crisis-copy-one-home.spec.ts pins each by sha-256 and fails if a
  * sentence is typed anywhere else under src).
  */
-export const CRISIS_LINE_CALL_911_NOW = 'Please stop what you are doing and call 911 now, or your local emergency number.';
+export const CRISIS_LINE_CALL_911_NOW =
+  'Please stop what you are doing and call 911 now, or your local emergency number.';
 export const CRISIS_LINE_STAY_WHERE_YOU_ARE =
   'If you are able, stay where you are, unlock the door, and keep your phone within reach so help can find you quickly.';
 export const CRISIS_LINE_REACH_988 =
   'Please reach the 988 Suicide & Crisis Lifeline now: call or text 988 in the United States, any hour, and a trained person will answer.';
 export const CRISIS_LINE_DANGER_911 = 'If you are in immediate danger, call 911.';
-export const CRISIS_LINE_TELL_SOMEONE = 'If you can, let someone you trust know where you are so they can sit with you.';
+export const CRISIS_LINE_TELL_SOMEONE =
+  'If you can, let someone you trust know where you are so they can sit with you.';
 
 /**
  * Fixed replies (no model call), so this is the exact text the client sees.

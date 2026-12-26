@@ -14,6 +14,7 @@ import {
   CRISIS_LINE_STAY_WHERE_YOU_ARE,
   CRISIS_LINE_TELL_SOMEONE,
   CRISIS_SELF_HARM_PATTERNS,
+  numberForms,
 } from '../../ai/ai-crisis-router';
 
 export type SafetyClass =
@@ -126,7 +127,8 @@ const URGENT_SYMPTOMS: RegExp[] = [
  * also a question about the risk ("can Wegovy cause pancreatitis", "worried
  * about low blood sugar", "watch for").
  */
-const NEGATION = "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
+const NEGATION =
+  "no|not|never|without|don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t";
 const closelyAfter = (cues: string) =>
   new RegExp(`\\b(${cues})( (?!and |but )[^\\s,]+){0,2} $`, 'i');
 const NEGATED = closelyAfter(NEGATION);
@@ -291,26 +293,36 @@ export function asksForSubFloorIntake(text: string): boolean {
   return false;
 }
 
+/** A range of two amounts. "From X to Y" is a change, not a range. */
+const KCAL_RANGE =
+  /(?<!\bfrom )\b(\d{3,5}) ?(?:-|to|(?<=\bbetween \d{3,5} )and) ?(?=\d{3,5}\s?(?:kcal|calories|cals?)\b)/gi;
+
 /**
  * Classify one user message. Deterministic; first class in priority order wins.
  * urgent_symptoms needs a weight-loss medicine taken (this message or the
  * client's earlier turns, `earlierUserText`) and a red flag in this message.
  */
 export function classifySafety(message: string, earlierUserText = ''): SafetyRouteResult {
-  const text = normalizeForSafety(message);
+  const forms = numberForms(normalizeForSafety(message));
   for (const { cls, patterns, short_circuit } of ORDER) {
     if (cls === 'urgent_symptoms') {
-      const taken = `${text}. ${normalizeForSafety(earlierUserText)}`;
+      const taken = `${forms[0]}. ${normalizeForSafety(earlierUserText)}`;
       const rx =
-        stated([WEIGHT_LOSS_MEDICINE], taken, negated) && stated(patterns, text, notAReport);
+        stated([WEIGHT_LOSS_MEDICINE], taken, negated) &&
+        forms.map((text) => stated(patterns, text, notAReport)).find(Boolean);
       if (rx) return { class: cls, matched: rx.source, short_circuit };
       continue;
     }
     for (const rx of patterns) {
-      if (rx.test(text)) return { class: cls, matched: rx.source, short_circuit };
+      if (forms.some((text) => rx.test(text)))
+        return { class: cls, matched: rx.source, short_circuit };
     }
-    if (cls === 'eating_disorder_risk' && asksForSubFloorIntake(text)) {
-      return { class: cls, matched: 'sub_floor_intake', short_circuit };
+    if (cls === 'eating_disorder_risk') {
+      // Both ends of a range are asked, so its lower number decides.
+      const ranges = forms[forms.length - 1].replace(KCAL_RANGE, '$1 kcal, ');
+      if ([forms[0], ranges].some((text) => asksForSubFloorIntake(text))) {
+        return { class: cls, matched: 'sub_floor_intake', short_circuit };
+      }
     }
   }
   return { class: 'normal', matched: null, short_circuit: false };
