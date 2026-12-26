@@ -211,24 +211,37 @@ const statements = (file: string) =>
           (err: { getStatus?: () => number }) => err.getStatus?.() ?? String(err),
         );
       // Both have read the session as confirmed and wait for the calendar when it is let go.
-      const { both } = await prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${sam}))`;
-        const both = Promise.all([press(), press()]);
-        const waiting = async () => {
-          const [{ n }] = await tx.$queryRaw<Array<{ n: number }>>`
-            SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-              AND objid::bigint = hashtext(${sam})::bigint & 4294967295`;
-          return n;
-        };
-        for (let i = 0; i < 100 && (await waiting()) < 2; i++)
-          await new Promise((r) => setTimeout(r, 20));
-        expect(await waiting()).toBe(2);
-        return { both };
-      });
-      expect((await both).sort()).toEqual([200, 409]);
+      let letGo: () => void = () => undefined;
+      const free = new Promise<void>((resolve) => (letGo = resolve));
+      let taken: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (taken = resolve));
+      const holder = prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${sam}))`;
+          taken();
+          await free;
+        },
+        { timeout: 20_000 },
+      );
+      await held;
+      const answers: unknown[] = [];
+      const both = [press(), press()].map((p) => p.then((answer) => answers.push(answer)));
+      const waiting = async () => {
+        const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'`;
+        return n;
+      };
+      for (let i = 0; i < 100 && (await waiting()) < 2; i++)
+        await new Promise((r) => setTimeout(r, 50));
+      const seen = [await waiting(), [...answers]];
+      letGo();
+      await Promise.all([holder, ...both]);
+      expect(seen).toEqual([2, []]);
+      expect(answers.sort()).toEqual([200, 409]);
       const gone = [ids[0], ...ids.slice(3)].sort();
       expect([await standing(), [...audits].sort()]).toEqual([2, gone]);
       expect(told).toEqual([expect.stringMatching(/^Sam cancelled 4 of your /)]);
-    });
+    }, 30_000);
   });
 });
