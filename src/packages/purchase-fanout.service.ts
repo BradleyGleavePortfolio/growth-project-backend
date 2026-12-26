@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma.service';
 import { clientCadencePayload, clientClock, hasDay, isText, planPiece } from './drip-fire-at';
 import { SHIPPED_STATUSES } from './drop-status';
 import { isBlocked, leftToDispatcher } from './text-gate';
-import { attachPaidJoinTx } from '../invite-codes/join-package';
+import { attachPaidJoinTx, countPaidJoinTx } from '../invite-codes/join-package';
 import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { moveToHouseCoachTx } from '../checkout/plan-renewal/house-join';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
@@ -261,6 +261,10 @@ export class PurchaseFanoutService {
       // Owner 61a: only the purchase that attaches tells the coach about a
       // flagged consultation (a webhook replay attaches nothing).
       if (await attachPaidJoinTx(tx, ctx.clientId, ctx.coachId)) {
+        // PAID-JOIN-INVITE-BE: its invite counts them, once per purchase: a plan paid again after a
+        // lock can attach a client the coach had removed, but it is no new join.
+        if (!fannedOutBefore && tx.clientPurchase)
+          await countPaidJoinTx(tx, purchase.id, ctx.clientId, ctx.coachId);
         await alertCoachOfFlaggedJoinTx(tx, ctx.clientId, ctx.coachId);
       }
       // HOUSE-JOIN-BE — a client whose plan ended bought TGP's house coach's

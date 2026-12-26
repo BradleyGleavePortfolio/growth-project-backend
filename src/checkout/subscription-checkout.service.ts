@@ -23,6 +23,7 @@ import {
 } from '../packages/trials/trial-checkout-capability';
 import { PrismaService } from '../prisma.service';
 import { paidJoinAllowed } from '../invite-codes/invite-codes.service';
+import { keepPaidJoinCode, type PaidJoinCode } from '../invite-codes/join-package';
 import {
   CheckoutService,
   finishedPaymentReplay,
@@ -208,9 +209,11 @@ export class SubscriptionCheckoutService {
     // their join code's coach.
     // HOUSE-JOIN-BE — a coached client, their coach's or (house door) the house coach's
     // (never a package with a free trial, #166-6).
+    const joinCode =
+      !client.coach_id && (await paidJoinAllowed(this.prisma, client, pkg, input.join_code));
     const ownCoachPackage = client.coach_id
       ? pkg.coach_id === client.coach_id || !!(await houseJoinToBuy(this.prisma, client.id, pkg))
-      : await paidJoinAllowed(this.prisma, client, pkg, input.join_code);
+      : joinCode;
     if (!ownCoachPackage) {
       // R1-10 — the in-app paths (payment-intent and this route) sell only
       // the client's own coach's packages; a client who is not connected
@@ -294,7 +297,9 @@ export class SubscriptionCheckoutService {
       };
       let unclearRead: Promise<unknown> | undefined;
       const holdWhileUnclear = () => (unclearRead ??= hold());
-      return this.replayAttempt(replay, pkg, pkgTrial, offeredPrice, holdWhileUnclear);
+      const again = await this.replayAttempt(replay, pkg, pkgTrial, offeredPrice, holdWhileUnclear);
+      await keepPaidJoinCode(this.prisma, replay.id, joinCode);
+      return again;
     }
 
     // R1-2 — already included (invite grant, free claim, one-time purchase):
@@ -389,6 +394,7 @@ export class SubscriptionCheckoutService {
         destination: connectAccount.stripe_account_id,
         renewalCents: offeredPrice.amount_cents,
         contractEnvelopeId: gate.coachEnvelopeId ?? null,
+        joinCode,
         unclear,
         cleared,
       });
@@ -406,7 +412,10 @@ export class SubscriptionCheckoutService {
         client.id,
         input.idempotency_key,
       );
-      if (reused) return reused;
+      if (reused) {
+        await keepPaidJoinCode(this.prisma, reused.purchase_id, joinCode);
+        return reused;
+      }
     }
     // Two stale attempts in a row means Stripe and the database disagree.
     throw inProgress(true);
@@ -609,6 +618,7 @@ export class SubscriptionCheckoutService {
     destination: string;
     renewalCents: number;
     contractEnvelopeId: string | null;
+    joinCode: PaidJoinCode | false;
     unclear: UnclearAttemptScope;
     cleared: Map<string, string | null>;
   }): Promise<Decision> {
@@ -680,6 +690,7 @@ export class SubscriptionCheckoutService {
           idempotency_key: args.purchaseKey,
           contract_envelope_id: args.contractEnvelopeId,
           trial_days: trialDays > 0 ? trialDays : null,
+          ...(args.joinCode && { grant_metadata: args.joinCode }),
         },
       });
       return { kind: 'reserved', purchase: reservation, trialDays };

@@ -87,8 +87,13 @@ if (!DB_URL && process.env.CI === 'true') {
     const made = await packages.create(coach, data);
     return packages.publish(coach, made.id);
   };
-  const gate = (pkg: { id: string }, coach = KIM) =>
-    paidJoinAllowed(prisma, { email: null }, { id: pkg.id, coach_id: coach }, LINKS[coach]);
+  const gate = async (pkg: { id: string }, coach = KIM) =>
+    !!(await paidJoinAllowed(
+      prisma,
+      { email: null },
+      { id: pkg.id, coach_id: coach },
+      LINKS[coach],
+    ));
   /** Everything a join can write for this person and this coach. */
   const written = async (who: string, coach = KIM) => ({
     purchases: await prisma.clientPurchase.findMany({ where: { client_user_id: who } }),

@@ -20,6 +20,7 @@ import {
 import { PrismaService } from '../prisma.service';
 import { PackagesService } from '../packages/packages.service';
 import { paidJoinAllowed } from '../invite-codes/invite-codes.service';
+import { keepPaidJoinCode } from '../invite-codes/join-package';
 import { BUYER_VISIBLE_DROP_STATUSES, buyerDropStatus } from '../packages/drop-status';
 import { CheckoutContractGate } from '../contracts/checkout-contract-gate.service';
 import {
@@ -753,7 +754,9 @@ export class CheckoutService {
 
     // Hard-block unassigned clients, except a paid join (B-PACKAGE-135, #ALM-E109):
     // any package the server lists for that code's coach (entitlement attaches them).
-    if (!client.coach_id && !(await paidJoinAllowed(this.prisma, client, pkg, input.join_code))) {
+    const joinCode =
+      !client.coach_id && (await paidJoinAllowed(this.prisma, client, pkg, input.join_code));
+    if (!client.coach_id && !joinCode) {
       throw new NotFoundException({
         error: 'PACKAGE_NOT_FOUND',
         message: 'Package not available',
@@ -834,11 +837,13 @@ export class CheckoutService {
         // PAY-ONCE-BE: nor once this package was just paid with another key (order: see below).
         await this.refuseJustPaid(client, pkg);
         // OR-1221-J1 part 2: a new card key under the first answer's own key (below).
-        return this.resumeWithFreshKey(
+        const resumed = await this.resumeWithFreshKey(
           existing,
           replay,
           `stripe-idempotency-${client.id}-${input.idempotency_key}-ephkey`,
         );
+        await keepPaidJoinCode(this.prisma, existing.id, joinCode);
+        return resumed;
       }
     }
 
@@ -919,6 +924,7 @@ export class CheckoutService {
           // cleared); null for non-`requires_contract` packages. The FK is
           // @unique so the same envelope can never bind to two purchases.
           contract_envelope_id: contractGateResult.coachEnvelopeId ?? null,
+          ...(joinCode && { grant_metadata: joinCode }),
         },
       });
     } catch (err) {
