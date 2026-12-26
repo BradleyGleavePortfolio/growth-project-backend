@@ -59,8 +59,9 @@ import { VoicePolicyService } from '../../roman/voice/voice-policy.service';
  *     METHOD + PATH pairs (Sol B-622-1): no descendant path, no other method,
  *     and the rest of /me/* stays locked.
  *   - Contact the coach (S-DUNNING F8, B-353-10): exactly GET /messages,
- *     POST /messages, POST /messages/read and GET /messages/unread-count
- *     (ClientMessagingController; the thread is always with the client's
+ *     POST /messages, POST /messages/read, GET /messages/unread-count and
+ *     POST /messages/photos/upload-url (CHAT-PHOTO-BE: a photo is sent as words
+ *     are; ClientMessagingController; the thread is always with the client's
  *     assigned coach), plus POST /messages/report (MessagesSafetyController,
  *     safety). "Message coach" is the lockout screen's way back. Matched as
  *     exact METHOD + PATH pairs like the AI consent operations: voice upload
@@ -167,6 +168,7 @@ const ACCOUNT_RIGHTS_PREFIXES: readonly string[] = [
 const COACH_THREAD_OPERATIONS: ReadonlyArray<readonly [method: string, path: string]> = [
   ['GET', 'messages'], // ClientMessagingController.listThread
   ['POST', 'messages'], // ClientMessagingController.send
+  ['POST', 'messages/photos/upload-url'], // ClientMessagingController.photoUploadUrl
   ['POST', 'messages/read'], // ClientMessagingController.markRead
   ['GET', 'messages/unread-count'], // ClientMessagingController.unreadCount
   ['POST', 'messages/report'], // MessagesSafetyController — report a message

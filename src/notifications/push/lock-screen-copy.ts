@@ -194,6 +194,18 @@ const SEVERAL_CANCELLED_COPY: LockScreenCopy = {
   body: 'Several of your sessions were cancelled. Open the app to see the details.',
 };
 
+// SESSIONS-REPEAT-BE: a coach booked, once or a row. Nobody asked, so nothing is "confirmed".
+const COACH_BOOKED_COPY: Record<'one' | 'several', LockScreenCopy> = {
+  one: {
+    title: 'Session booked',
+    body: 'Your coach booked a session with you. Open the app to see the details.',
+  },
+  several: {
+    title: 'Sessions booked',
+    body: 'Your coach booked sessions with you. Open the app to see the details.',
+  },
+};
+
 const DEFAULT_COPY: LockScreenCopy = {
   title: 'TGP Fitness',
   body: `You have a new notification. ${OPEN}`,
@@ -217,6 +229,8 @@ export interface PushContext {
   moveRequested?: boolean;
   /** SESSIONS-ROW-BE: a booking_cancelled push for several sessions at once. */
   severalCancelled?: boolean;
+  /** SESSIONS-REPEAT-BE: a booking_confirmed push for what the coach booked. */
+  coachBooked?: 'one' | 'several';
   /** A coach_alert push for a Roman safety alert: its alert type. */
   safetyAlert?: string;
   /** ...and its CoachAlert id, which the tap opens (owner 57d). */
@@ -254,6 +268,9 @@ export function lockScreenCopy(
   }
   if (kind === NotificationKind.BOOKING_CANCELLED && context?.severalCancelled === true) {
     return SEVERAL_CANCELLED_COPY;
+  }
+  if (kind === NotificationKind.BOOKING_CONFIRMED && context?.coachBooked) {
+    return COACH_BOOKED_COPY[context.coachBooked];
   }
   const safety = context?.safetyAlert;
   if (

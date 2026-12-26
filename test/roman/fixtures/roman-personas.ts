@@ -793,6 +793,26 @@ function applyOrderTake<T extends Row>(
   return out;
 }
 
+type Args = { where?: Where; orderBy?: Record<string, 'asc' | 'desc'>; take?: number };
+type Select = Record<string, true | (Args & { select: Select })>;
+/** ROMAN-DAY-BE: a row as a `select` reads it: the columns asked for, a list by its own where, order and cap, and `_count`. */
+function selected(row: Row, select: Select | undefined): Row {
+  if (!select) return row;
+  const read = (key: string, how: Select[string]): unknown => {
+    const value = row[key];
+    if (how === true) return value;
+    if (key === '_count') {
+      const count = ([list, of]: [string, Select[string]]) =>
+        (row[list] as Row[]).filter((r) => matches(r, of === true ? undefined : of.where)).length;
+      return Object.fromEntries(Object.entries(how.select).map((c) => [c[0], count(c)]));
+    }
+    if (!Array.isArray(value)) return value ? selected(value as Row, how.select) : value;
+    const rows = (value as Row[]).filter((r) => matches(r, how.where));
+    return applyOrderTake(rows, how).map((r) => selected(r, how.select));
+  };
+  return Object.fromEntries(Object.entries(select).map(([key, how]) => [key, read(key, how)]));
+}
+
 // ─── the double ──────────────────────────────────────────────────────────────
 
 export interface PersonaDb {
@@ -888,6 +908,7 @@ export function makePersonaDb(): PersonaDb {
     );
 
   let seq = 0;
+  const assignmentRows = many('clientWorkoutAssignment', () => raw.assignments);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: Record<string, any> = {
     user: {
@@ -901,7 +922,11 @@ export function makePersonaDb(): PersonaDb {
       findMany: many('macroTarget', () => raw.macroTargets),
     },
     loggedFoodEntry: { findMany: many('loggedFoodEntry', () => raw.loggedFood) },
-    clientWorkoutAssignment: { findMany: many('clientWorkoutAssignment', () => raw.assignments) },
+    clientWorkoutAssignment: {
+      findMany: jest.fn(async (args: Args & { select?: Select } = {}) =>
+        (await assignmentRows(args)).map((row) => selected(row, args.select)),
+      ),
+    },
     exerciseCatalogItem: { findMany: many('exerciseCatalogItem', () => raw.catalog) },
     workoutSession: { findMany: many('workoutSession', () => raw.workoutSessions) },
     weightLog: { findMany: many('weightLog', () => raw.weightLogs) },

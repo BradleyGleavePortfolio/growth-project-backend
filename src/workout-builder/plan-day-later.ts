@@ -162,7 +162,7 @@ const noLighter = (there: number | null, here: number | null): boolean =>
 /**
  * What one exercise takes over, without its sets: each field only where the later day had the old value. After a swap to
  * another unit the count is this day's, and after any swap the weight is this day's or none. Without a swap a weight that
- * does not fit the count the row ends with gives way to the one of the other day.
+ * does not fit the count the row ends with gives way to the one of the other day; the later day's own only to a lighter one.
  */
 function carried(
   row: AssignmentExerciseRow,
@@ -178,9 +178,12 @@ function carried(
   const comes = !after.weight_lbs || noLighter(row.weight_lbs, before.weight_lbs);
   let weights: Load[] = had('weight_lbs') ? [after, row] : [row, after];
   if (swapped) weights = comes ? [after] : [];
+  // What is lighter than a weight that fits, fits too.
+  const stays = (row.weight_lbs ?? 0) <= (after.weight_lbs ?? 0);
   return {
     ...(newCount ? { reps_or_duration_seconds, unit } : {}),
-    weight_lbs: weights.find((given) => fits(given, count))?.weight_lbs ?? null,
+    weight_lbs:
+      weights.find((given) => fits(given, count) || (given === row && stays))?.weight_lbs ?? null,
     ...(had('rest_seconds') ? { rest_seconds } : {}),
     ...(swapped
       ? { exercise_external_id, alternative_external_ids: [], notes }
