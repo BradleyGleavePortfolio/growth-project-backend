@@ -186,6 +186,9 @@ endpoint is one round-trip per rule, not one per client.
   is no separate ACL.
 - Archived clients (`archived_at IS NOT NULL`) drop out of the default
   roster but remain readable through `/coach/clients?status=archived`.
+  Nothing new is given to them: the routes that give a program, a meal
+  plan or a workout answer as for a client of another coach. What they
+  have, or have bought, stays and is delivered.
 - The mobile-side `archiveClient` analytics event fires only after the
   database mutation succeeds.
 - Archive and unarchive are immutably audited as
