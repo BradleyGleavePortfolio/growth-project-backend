@@ -223,7 +223,11 @@ describe('points 8 and 9: the list and what leaves the API', () => {
     };
     expect((await w.recipes.list(w.ana)).find((r) => r.id === w.pesto.id)).toEqual(wanted);
     expect(await w.recipes.listSaved(w.ana)).toEqual([wanted]);
-    expect(await w.recipes.getById(w.pesto.id, w.ana)).toEqual({ ...wanted, isSaved: true });
+    expect(await w.recipes.getById(w.pesto.id, w.ana)).toEqual({
+      ...wanted,
+      isSaved: true,
+      ingredient_lines: [expect.objectContaining({ name: 'rice', quantity: 1, unit: 'cup' })],
+    });
   });
 
   it('9: a recipe of a person keeps its creator and its count, and answers the new keys empty', async () => {
