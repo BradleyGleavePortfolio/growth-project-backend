@@ -139,31 +139,29 @@ export async function openScheduling(
   app.useGlobalFilters(new HttpExceptionFilter());
   await app.listen(0, '127.0.0.1');
   const base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}/scheduling`;
-  const post = async (path: string, body: unknown, who: string | null) => {
+  const call = async (method: string, path: string, who: string | null, body?: unknown) => {
     const res = await fetch(`${base}/${path}`, {
-      method: 'POST',
+      method,
       headers: {
-        'content-type': 'application/json',
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         ...(who ? { authorization: `Bearer ${who}` } : {}),
       },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: res.status, body: await res.json() };
   };
+  const post = (path: string, body: unknown, who: string | null) => call('POST', path, who, body);
   return {
     close: () => app.close(),
     /** What the clients and coaches were told: the inbox, and the lock screen. */
     inbox,
     pushes,
     calendar,
+    call,
     post,
     book: (body: unknown, who: string | null): Promise<Press> => post('coach/bookings', body, who),
-    look: async (query: string | Record<string, string>, who: string | null): Promise<Look> => {
-      const res = await fetch(`${base}/coach/bookings/dates?${new URLSearchParams(query)}`, {
-        headers: who ? { authorization: `Bearer ${who}` } : {},
-      });
-      return { status: res.status, body: await res.json() };
-    },
+    look: (query: string | Record<string, string>, who: string | null): Promise<Look> =>
+      call('GET', `coach/bookings/dates?${new URLSearchParams(query)}`, who),
   };
 }
 
