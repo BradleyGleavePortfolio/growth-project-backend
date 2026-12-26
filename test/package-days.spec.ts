@@ -507,8 +507,8 @@ describe('sent by hand to clients who bought before', () => {
     jest.setSystemTime(on(NY, '01-12 10:00'));
     w.events.length = 0;
     await w.push(piece, on(NY, '01-15 09:00'));
-    // The coach who presses, then the two clients.
-    expect(w.events).toEqual(['zone', 'zone', 'zone', 'begin', 'commit']);
+    // The coach who presses, that coach's phone again for the calendar's zone (new with #1440), then the two clients.
+    expect(w.events).toEqual(['zone', 'zone', 'zone', 'zone', 'begin', 'commit']);
   });
 
   it.each([
