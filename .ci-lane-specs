@@ -1,0 +1,12 @@
+test/rls/ls-community-alert-attack-rls.spec.ts
+test/rls/ls-kill-00-control.spec.ts
+test/rls/ls-kill-01-owner-in-team.spec.ts
+test/rls/ls-kill-02-block-not-read.spec.ts
+test/rls/ls-kill-03-writer-kept.spec.ts
+test/rls/ls-kill-04-any-row-reads.spec.ts
+test/rls/ls-kill-05-no-lock.spec.ts
+test/rls/ls-kill-06-one-limit-for-all-readers.spec.ts
+test/rls/ls-kill-07-refused-text-silent.spec.ts
+test/rls/ls-kill-08-push-not-asked-again.spec.ts
+test/rls/ls-kill-09-own-module-only.spec.ts
+test/rls/ls-kill-10-own-coach-left-out.spec.ts
