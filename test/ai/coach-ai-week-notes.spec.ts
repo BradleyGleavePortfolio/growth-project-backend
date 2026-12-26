@@ -63,6 +63,7 @@ function world(generatedPayload: Row, type = 'WORKOUT_PROGRAM') {
   let failSnapshotAt = 0;
   let snapshots = 0;
   const db: Row = {
+    $executeRaw: async () => 1,
     aIDraft: {
       findUnique: async ({ where }: Row) => drafts.find((d) => d.id === where.id) ?? null,
       update: async ({ where, data }: Row) => {

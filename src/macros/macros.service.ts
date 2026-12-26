@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { ConsentService } from '../consent/consent.service';
 import { seesWeight } from '../consent/coach-sharing-gate';
@@ -85,14 +86,14 @@ export class MacrosService {
     if (!client) throw new NotFoundException('Client not found');
   }
 
-  async createForClient(
-    coachId: string,
+  /** Refuses a coach's number under the calorie floor or, for a client held for health or age, under maintenance. */
+  private async refuseTooLow(
+    tx: Prisma.TransactionClient,
     clientId: string,
     dto: CreateMacroTargetDto,
-    coachRole?: string,
+    sees: boolean,
   ) {
-    await this.assertClientOfCoach(coachId, clientId);
-    const profile = await this.prisma.userProfile.findUnique({
+    const profile = await tx.userProfile.findUnique({
       where: { user_id: clientId },
       select: {
         sex: true,
@@ -114,7 +115,7 @@ export class MacrosService {
     // maintenance for either. Above maintenance is still allowed.
     const resolved = profile ? resolveMacroInputs(profile, new Date()) : null;
     if (resolved?.ok) {
-      const intake = await this.prisma.clientOnboardingIntake.findUnique({
+      const intake = await tx.clientOnboardingIntake.findUnique({
         where: { client_id: clientId },
         select: { screening_any_yes: true, answers: true },
       });
@@ -127,7 +128,7 @@ export class MacrosService {
       if ((m.maintenance_hold || minor) && dto.calories_kcal < maintenance) {
         // WEIGHTWALL: maintenance is computed from the client's weight. A coach the client keeps
         // Weigh-ins from gets the same refusal with the reason in place of the number.
-        if (!(await seesWeight(this.consent, coachId, clientId, coachRole))) {
+        if (!sees) {
           throw new BadRequestException(safeFloorRefusal(m.maintenance_hold, intake?.answers));
         }
         throw new BadRequestException(
@@ -135,10 +136,22 @@ export class MacrosService {
         );
       }
     }
+  }
+
+  async createForClient(
+    coachId: string,
+    clientId: string,
+    dto: CreateMacroTargetDto,
+    coachRole?: string,
+  ) {
+    await this.assertClientOfCoach(coachId, clientId);
+    const sees = await seesWeight(this.consent, coachId, clientId, coachRole);
     // GOAL-MOVES: behind the profile row lock and dated after it, so a client's save at the same
-    // moment never leaves a newer server-written target over the coach's.
+    // moment never leaves a newer server-written target over the coach's. HELD-NUMBER-2: whether the
+    // number may stand is asked behind that lock too, or a health yes saved meanwhile is not seen.
     const target = await this.prisma.$transaction(async (tx) => {
       await lockProfileRow(tx, clientId);
+      await this.refuseTooLow(tx, clientId, dto, sees);
       return tx.macroTarget.create({
         data: {
           coach_id: coachId,

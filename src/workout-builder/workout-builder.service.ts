@@ -464,9 +464,10 @@ export class WorkoutBuilderService {
       coachId,
       `workout-builder:updatePlan:${planId}`,
       idempotencyKey,
-      () =>
-        this.prisma.workoutPlan.update({
-          where: { id: planId },
+      async () => {
+        // COPY-WEEK-BE: asked in the write itself, so that a workout archived in this very second takes no save.
+        const { count } = await this.prisma.workoutPlan.updateMany({
+          where: { id: planId, archived_at: null },
           data: {
             ...(dto.name !== undefined && { name: dto.name }),
             ...(dto.type !== undefined && { type: dto.type }),
@@ -474,13 +475,18 @@ export class WorkoutBuilderService {
               duration_estimate_minutes: dto.duration_estimate_minutes,
             }),
           },
+        });
+        if (count === 0) throw new NotFoundException('Workout plan not found');
+        return this.prisma.workoutPlan.findUniqueOrThrow({
+          where: { id: planId },
           include: {
             exercises: {
               where: { archived_at: null },
               orderBy: { order: 'asc' },
             },
           },
-        }),
+        });
+      },
     );
   }
 
@@ -620,12 +626,12 @@ export class WorkoutBuilderService {
             // setExercises() writers. The ownership check above already
             // confirmed the plan exists, but we still re-check inside
             // the lock because a concurrent archive could have run.
-            const planRows = await tx.$queryRaw<{ id: string }[]>`
-              SELECT "id" FROM "WorkoutPlan"
+            const planRows = await tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+              SELECT "id", "archived_at" FROM "WorkoutPlan"
               WHERE "id" = ${planId}
               FOR UPDATE
             `;
-            if (planRows.length === 0) {
+            if (planRows.length === 0 || planRows[0].archived_at) {
               throw new NotFoundException('Workout plan not found');
             }
 
@@ -714,7 +720,7 @@ export class WorkoutBuilderService {
     planId: string,
     dto: CreateAssignmentDto,
   ) {
-    const plan = await this.readPlanOfADay(tx, planId);
+    const plan = await this.readPlanToGive(tx, planId);
     const assignment = await tx.clientWorkoutAssignment.create({
       data: {
         workout_plan_id: planId,
@@ -1823,7 +1829,7 @@ export class WorkoutBuilderService {
       // Offset = full weeks (7 days each) + day-of-week within the week.
       const offsetDays = (plan.week_index ?? 0) * 7 + (plan.day_index ?? 0);
       const scheduledFor = new Date(startDate.getTime() + offsetDays * DAY_MS);
-      const source = await this.readPlanOfADay(tx, plan.id);
+      const source = await this.readPlanToGive(tx, plan.id);
       // The text the caller brings (the AI week note) goes before the workout's own.
       const client_note = plan.client_note || source.day_note;
       const assignment = await tx.clientWorkoutAssignment.create({
@@ -2091,6 +2097,15 @@ export class WorkoutBuilderService {
     });
     if (!plan) throw new NotFoundException('Workout plan not found');
     return plan;
+  }
+
+  /**
+   * The same read for a new day, once a save of the workout that is still being written is through. It is the lock the
+   * insert of the day takes on this row anyway, taken before the read: else the day would freeze the state before that save.
+   */
+  private async readPlanToGive(tx: Prisma.TransactionClient, planId: string): Promise<PlanOfADay> {
+    await tx.$executeRaw`SELECT 1 FROM "WorkoutPlan" WHERE "id" = ${planId} FOR KEY SHARE`;
+    return this.readPlanOfADay(tx, planId);
   }
 
   /**

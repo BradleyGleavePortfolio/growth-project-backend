@@ -29,7 +29,8 @@ const ALL = new Set([
 
 const CLIENT = { id: 'client-a', role: 'student', coach_id: 'coach-k' };
 const ctx = fakeOf<RomanClientContext>({
-  identity: { timezone: 'America/Los_Angeles', local_date: '2026-10-21' },
+  identity: { timezone: 'America/Los_Angeles', local_date: '2026-10-21', age_years: 36 },
+  safety_intake: { clearance_recommended: false },
   coach: { coach_first_name: 'Alex' },
   weight_trend: {
     points: [
@@ -161,6 +162,25 @@ describe('CopilotTurnService.facts (CP-A-17)', () => {
       { assignment_id: A1, workout: 'Lower body B', at: new Date('2026-10-22T16:00:00Z') },
     ]);
     expect(f.target).toEqual({ id: T1, kcal: 2150 });
+  });
+
+  // HELD-NUMBER-2: the coach's yes to less is refused for a client held for health or age.
+  it.each<[string, boolean, number | null, number]>([
+    ['a yes in the health questions', true, 36, 2150],
+    ['17 years', false, 17, 2150],
+    ['18 years', false, 18, 1500],
+    ['no date of birth', false, null, 1500],
+  ])('%s: nothing is suggested under the number that counts', async (_who, yes, age, least) => {
+    const held = {
+      ...ctx,
+      identity: { ...ctx.identity, age_years: age },
+      safety_intake: { ...ctx.safety_intake, clearance_recommended: yes },
+    };
+    const f = await build().svc.facts('client-a', held, NOW);
+    const ask = (to_kcal: number) =>
+      copilotChange({ kind: 'set_calorie_target', to_kcal, reason: 'r' }, f, NOW);
+    expect(ask(least - 1)).toBeNull();
+    expect(ask(least + 1)?.change).toMatchObject({ from_kcal: 2150, to_kcal: least + 1 });
   });
 
   it('a kind the client does not share with their coach never becomes a fact or a movable session', async () => {
