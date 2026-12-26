@@ -117,6 +117,9 @@ class Around {}
 let app: TestingModule;
 let storage: FakeStorage;
 let row: ReturnType<typeof catalogRow>;
+/** The frozen days of the client, and the client's payments that failed. */
+let days: Array<{ id: string; snapshot: { exercises_json: unknown[] } }>;
+let unpaid: unknown[];
 let mint: jest.Mock;
 let warn: jest.SpyInstance;
 
@@ -142,6 +145,7 @@ async function timed<T>(work: Promise<T>): Promise<{ answer: T; ms: number }> {
 beforeEach(async () => {
   storage = new FakeStorage();
   row = catalogRow();
+  [days, unpaid] = [[], []];
   mint = jest.fn(
     ({ playbackId }: { playbackId: string }) => `https://mux.example.invalid/${playbackId}.m3u8`,
   );
@@ -161,7 +165,19 @@ beforeEach(async () => {
           findMany: async () => [row],
           count: async () => 1,
         },
-        clientWorkoutAssignment: { findFirst: async () => null, findMany: async () => [] },
+        clientWorkoutAssignment: {
+          findFirst: async () => null,
+          findMany: async ({ where }: { where: unknown }) =>
+            days.filter(({ id }) => !asText(where).includes(`"notIn":["${id}"]`)),
+        },
+        // What the rule on unpaid plans reads (unpaid-plan-pieces.ts): plan-1 gave day-1, and a free package goes on.
+        dunningState: { findMany: async () => unpaid, findFirst: async () => unpaid[0] ?? null },
+        clientPurchase: { findMany: async () => [{ id: 'free-1', dunning: null }] },
+        scheduledDrop: {
+          findMany: async () => [
+            { id: 'drop-1', client_purchase_id: 'plan-1', materialised_ref: 'day-1' },
+          ],
+        },
         $transaction: (reads: Array<Promise<unknown>>) => Promise.all(reads),
       },
     },
@@ -332,6 +348,25 @@ describe('GET /exercise-catalog/:idOrSlug', () => {
     expect((await inCatalog()).playbackUrl).toBe(link('push-003.mp4'));
     expect(mint).not.toHaveBeenCalled();
     expect((await inCatalog('coach')).playbackUrl).toBe('https://mux.example.invalid/pb_1.m3u8');
+  });
+
+  it('a signed Mux video of a day that an unpaid plan closed stays closed, with a file beside it and without', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, FEATURE_DUNNING_V2: 'true' });
+    row = catalogRow({ ...MUX_READY, mux_playback_policy: 'signed' });
+    days = [{ id: 'day-1', snapshot: { exercises_json: [{ exercise_external_id: row.id }] } }];
+    expect((await inCatalog()).playbackUrl).toBe('https://mux.example.invalid/pb_1.m3u8');
+
+    const ago = (n: number) => new Date(Date.now() - n * 24 * 60 * MINUTE);
+    const plan = { purchase_id: 'plan-1', purchase: { package: { name: 'Strength' } } };
+    unpaid = [
+      { ...plan, last_failure_reason: 'card', entered_at: ago(20), locked_out_at: ago(10) },
+    ];
+    mint.mockClear();
+    expect((await inCatalog()).playbackUrl).toBe(link('push-003.mp4'));
+    storage.files = [];
+    jest.setSystemTime(Date.now() + 10 * MINUTE);
+    expect((await inCatalog()).playbackUrl).toBeNull();
+    expect(mint).not.toHaveBeenCalled();
   });
 
   it.each([null, '', 'push-003', 'seed:push-999', 'seed:../push-003'])(
