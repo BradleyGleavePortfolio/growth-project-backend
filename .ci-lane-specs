@@ -1,0 +1,4 @@
+test/workout-builder.service.spec.ts
+test/program-week-copy.spec.ts
+test/builder-note-be.spec.ts
+test/plan-swaps-macros-be.spec.ts
