@@ -15,7 +15,7 @@ import { PackagesService } from './packages.service';
 import type { PushAudience, PushMode } from './package-contents.dto';
 import { REFUND_STOPS, SHIPPED_STATUSES } from './drop-status';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
-import { clientZones, isText, planByHand } from './drip-fire-at';
+import { clientClocks, coachZone, isText, planByHand } from './drip-fire-at';
 import { isBlocked, leftToDispatcher } from './text-gate';
 
 // PR-17 B2 — package PUSH / BACKFILL service (decision-set in
@@ -141,6 +141,8 @@ export interface PushOptions {
   fireAt: Date;
   mode: PushMode;
   notify: boolean;
+  /** Who presses, when that is not the head coach: the picked day is a day on this person's own phone. */
+  pressedBy?: string;
 }
 
 // COACH-COUNT-BE: `already_on_program` counts the clients of the audience who are on this program
@@ -360,7 +362,6 @@ export class PackagePushService {
     opts: PushOptions,
     now: Date,
   ): Promise<PushResult> {
-    void coachUserId;
     // (3) Resolve audience → ClientPurchase rows.
     const purchases = await this.resolveAudience(packageId, opts.audience, opts.cohortPurchaseIds);
     if (purchases.length === 0) {
@@ -383,10 +384,15 @@ export class PackagePushService {
     const cadencePayload = content.cadence_payload as Prisma.InputJsonValue;
     let alreadyOnProgram = 0;
     // PACKAGE-DAYS-BE: a text goes out on the picked day where each client is; read before the transaction.
-    const zones = isText(content)
-      ? await clientZones(
+    // The day itself is the one on the clock of the coach who presses.
+    const pressed = isText(content)
+      ? await coachZone(this.prisma, opts.pressedBy ?? coachUserId)
+      : null;
+    const clocks = isText(content)
+      ? await clientClocks(
           this.prisma,
           purchases.map((p) => p.client_user_id),
+          coachUserId,
         )
       : null;
     const seededDropIds = await this.prisma.$transaction(async (tx) => {
@@ -408,8 +414,9 @@ export class PackagePushService {
       const seedRows = [...targetSeqByPurchase].map(([id, seq]) => {
         const row = this.buildSeedRow(id, content, cadencePayload, opts, seq);
         const { client_user_id, created_at } = purchaseById.get(id)!;
-        const zone = zones?.get(client_user_id);
-        return zone ? { ...row, ...planByHand(content, opts.fireAt, created_at, now, zone) } : row;
+        const clock = clocks?.get(client_user_id);
+        if (!clock) return row;
+        return { ...row, ...planByHand(content, opts.fireAt, created_at, now, clock, pressed) };
       });
 
       let total = 0;
