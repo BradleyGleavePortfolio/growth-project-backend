@@ -112,10 +112,7 @@ function world() {
       findUnique: one(pieces),
       create: async ({ data }: Row) => ({ ...data }),
       update: async ({ where, data }: Row) =>
-        Object.assign(
-          pieces.find((p) => p.id === where.id)!,
-          data,
-        ),
+        Object.assign(pieces.find((p) => p.id === where.id)!, data),
     },
     scheduledDrop: {
       findMany: list(rows),
