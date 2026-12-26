@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   Post,
+  Put,
   Query,
   Request,
   UseGuards,
@@ -37,6 +38,7 @@ import {
   IngestSamplesBodySchema,
   type IngestSamplesBody,
 } from './dto/ingest-samples.dto';
+import { ReplaceWeightsBodySchema } from './dto/replace-weights.dto';
 import { assertOnDeviceIngestEnabled } from '../on-device-ingest.feature';
 import { IngestionService } from '../ingestion/ingestion.service';
 import { SamplesResponse, SamplesResponseSchema } from './dto/sample-response.schema';
@@ -252,6 +254,59 @@ export class WearableSamplesController {
       rawRef: sample.rawRef ?? null,
     }));
     return this.ingestion.ingest(samples);
+  }
+
+  /**
+   * `PUT /v1/wearables/samples/weights`: "these are the weights Apple Health has now".
+   *
+   * The ingest above only adds. A client corrects a weight in the Health app by deleting it there
+   * and adding the right one, so here the stored Apple Health weights of the window follow the
+   * list: gone there is gone here. The guards are those of the ingest, each of them.
+   */
+  @Roles('student')
+  @UseGuards(JwtAuthGuard)
+  @SkipThrottle(WEARABLES_SKIP_THROTTLERS)
+  @Throttle({ [THROTTLER_NAMES.DEFAULT]: { ttl: 60_000, limit: WEARABLES_INGEST_PER_MIN } })
+  @Put('weights')
+  @ApiOperation({
+    summary: 'Replace the Apple Health weights of a window with the ones it has now',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Counts: { removed, added, kept }. The same list again removes and adds nothing.',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'WEARABLE_SAMPLES_QUERY_INVALID: an empty list, more than 250 weights, a window over 31 days ' +
+      'and 1 hour or ending in the future, or a sample that is no Apple Health weight of this ' +
+      'connection inside the window. WEARABLES_INGEST_USER_ID_FORBIDDEN as for the ingest.',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'wearables_connection_forbidden: not a live Apple Health connection of the caller.',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'wearables_ingest_disabled: FEATURE_WEARABLES_INGEST_POST is off.',
+  })
+  async replaceWeights(
+    @Request() req: AuthedRequest,
+    @Body() rawBody: { samples?: unknown } | undefined,
+  ): Promise<{ removed: number; added: number; kept: number }> {
+    this.assertIngestEnabled();
+    rejectBodyUserId(rawBody?.samples);
+    const { connectionId, from, to, samples } = parseOrThrow(ReplaceWeightsBodySchema, rawBody);
+    await this.assertConnectionsOwnedByUser(samples, req.user.id);
+    const userId = req.user.id;
+    return this.ingestion.replaceWeights({
+      userId,
+      connectionId,
+      from,
+      to,
+      samples: samples.map((sample) => ({ ...sample, userId })),
+    });
   }
 
   /**
