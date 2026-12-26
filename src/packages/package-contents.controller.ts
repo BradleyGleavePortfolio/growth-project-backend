@@ -230,6 +230,7 @@ export class CoachPackageContentsController {
         fireAt,
         mode: parsed.data.mode,
         notify: parsed.data.notify,
+        pressedBy: req.user.id,
       },
       idempotencyKey,
     );
