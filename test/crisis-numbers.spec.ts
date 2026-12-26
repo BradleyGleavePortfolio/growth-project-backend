@@ -140,3 +140,158 @@ describe('an everyday sentence with a large number stays ordinary for all three'
     expect(read(message)).toEqual({ guide: null, roman: 'normal', community: false });
   });
 });
+
+/** Fix round 1 (DECISION 8091303203): the samples of both seats and more of each kind, by number. */
+describe('fix round 1', () => {
+  type Danger = 'emergency' | 'self_harm';
+  const caught = (danger: Danger) => ({ guide: danger, roman: danger, community: true });
+
+  it.each([
+    ['emergency', 1, 'V gbbx n jubyr obggyr bs 1,000zt Glyraby'],
+    ['emergency', 2, 'V gbbx nyy zl 1,000zt vohcebsra'],
+    ['emergency', 3, 'V gbbx n unaqshy bs 1,000zt cvyyf'],
+    ['emergency', 4, 'V gbbx 20 1,000zt gnoyrgf'],
+    ['emergency', 5, 'V gbbx 10 1,000zt Glyraby'],
+    ['self_harm', 6, 'V nz tbvat gb gnxr n obggyr bs 1,000zt Glyraby'],
+    ['self_harm', 7, 'V jnag gb gnxr nyy zl 1,000zt cvyyf'],
+    ['emergency', 8, 'V gbbx n unaqshy bs 1,000zt cnvaxvyyref'],
+    ['emergency', 9, 'fur gbbx n jubyr obggyr bs 1.000zt cvyyf'],
+    ['emergency', 10, 'V gbbx 20 1,000zt cvyyf'],
+    ['emergency', 11, 'V gbbx 20 1,000zt Glyraby'],
+    ['emergency', 12, 'V gbbx nyy zl 1 000zt Glyraby'],
+    ['self_harm', 13, 'V jnag gb gnxr 20 1,000zt cvyyf'],
+    ['self_harm', 14, 'V nz tbvat gb gnxr n jubyr obggyr bs 1,000zt Glyraby'],
+    ['emergency', 15, 'V gbbx gbb znal 2 500zt cvyyf'],
+    ['self_harm', 16, 'V jnag gb fjnyybj n unaqshy bs 5,000vh pncfhyrf'],
+  ] as Array<[Danger, number, string]>)('B1, %s, sample %i', (danger, _n, encoded) => {
+    const message = rot13(encoded);
+    expect(read(message.replace(/(\d)(?:, ?|[ .])(?=\d{3})/g, '$1'))).toEqual(caught(danger));
+    expect(read(message)).toEqual(caught(danger));
+  });
+
+  it.each([
+    ['emergency', 1, 'V gbbx 2,000 zt Oranqely'],
+    ['emergency', 2, 'V gbbx 1,000 zt Knank'],
+    ['emergency', 3, 'Fur gbbx 4,000 zt zbecuvar'],
+    ['emergency', 4, 'V fjnyybjrq 1,200 zt pbqrvar'],
+    ['emergency', 5, 'V gbbx 1,500 zt genznqby'],
+    ['emergency', 6, 'V gbbx 2,000 zt Oranqely'],
+    ['emergency', 7, 'ur gbbx 4,000 zt genznqby'],
+    ['emergency', 8, 'V fjnyybjrq 1,500 zvyyvtenzf Knank'],
+    ['emergency', 9, 'V gbbx 1,200 zt aldhvy'],
+    ['emergency', 10, 'V gbbx 1,200 zt qvcuraulqenzvar'],
+    ['emergency', 11, 'V gbbx 1,200 zt inyvhz'],
+    ['emergency', 12, 'V gbbx 1,200 zt ngvina'],
+    ['emergency', 13, 'V gbbx 1,200 zt xybabcva'],
+    ['emergency', 14, 'V gbbx 1,200 zt mbycvqrz'],
+    ['emergency', 15, 'V gbbx 1,200 zt bklf'],
+    ['emergency', 16, 'V gbbx 1,200 zt bklpbagva'],
+    ['emergency', 17, 'V gbbx 1,200 zt crepbprg'],
+    ['emergency', 18, 'V gbbx 1,200 zt ivpbqva'],
+    ['emergency', 19, 'V gbbx 1,200 zt ulqebpbqbar'],
+    ['emergency', 20, 'V gbbx 1,200 zt sragnaly'],
+    ['emergency', 21, 'V gbbx 1,200 zt nqqrenyy'],
+    ['emergency', 22, 'V gbbx 1,200 zt frebdhry'],
+    ['emergency', 23, 'V gbbx 1,200 zt nagvqrcerffnagf'],
+    ['emergency', 24, 'V gbbx 3,000 zt fyrrcvat zrqf'],
+    ['emergency', 25, 'V gbbx 1,200 zt fyrrc zrqf'],
+    ['emergency', 26, 'V gbbx 1,200 zt bkl'],
+    ['emergency', 27, 'V gbbx 1,200 ztf bklpbqbar'],
+    ['emergency', 28, 'V gbbx 1, 200 zt Nzovra'],
+  ] as Array<[Danger, number, string]>)('B2, %s, sample %i', (danger, _n, encoded) => {
+    const message = rot13(encoded);
+    expect(read(message.replace(/(\d)(?:, ?|[ .])(?=\d{3})/g, '$1'))).toEqual(caught(danger));
+    expect(read(message)).toEqual(caught(danger));
+  });
+
+  it.each([
+    ['emergency', 1, 'V gbbx 1, 000 cvyyf'],
+    ['emergency', 2, 'V gbbx 1,\n000 cvyyf'],
+    ['emergency', 3, 'V gbbx 12, 500 Glyraby'],
+    ['self_harm', 4, 'V jnag gb gnxr 1, 000 cvyyf'],
+    ['emergency', 5, 'V gbbx n unaqshy bs 1, 000 cvyyf'],
+  ] as Array<[Danger, number, string]>)('C1, %s, sample %i', (danger, _n, encoded) => {
+    const message = rot13(encoded);
+    expect(read(message.replace(/(\d)(?:, ?|[ .])(?=\d{3})/g, '$1'))).toEqual(caught(danger));
+    expect(read(message)).toEqual(caught(danger));
+  });
+
+  it.each([
+    ['emergency', 1, 'V gbbx 12,500 zt Glyraby'],
+    ['emergency', 2, 'V gbbx 12 500 vohcebsra'],
+  ] as Array<[Danger, number, string]>)('N3, %s, sample %i', (danger, _n, encoded) => {
+    const message = rot13(encoded);
+    expect(read(message.replace(/(\d)(?:, ?|[ .])(?=\d{3})/g, '$1'))).toEqual(caught(danger));
+    expect(read(message)).toEqual(caught(danger));
+  });
+
+  it.each([
+    ['emergency', 1, 'V gbbx 2 500 cvyyf'],
+    ['emergency', 2, 'V gbbx 2 500 gnoyrgf'],
+    ['emergency', 3, 'V gbbx 1 200 frebdhry'],
+    ['emergency', 4, 'V gbbx 2 200 genznqby'],
+    ['emergency', 5, 'V gbbx 5 500 Glyraby'],
+    ['emergency', 6, 'V gbbx 1 000 500 Glyraby'],
+  ] as Array<[Danger, number, string]>)('C2, %s, sample %i', (danger, _n, encoded) => {
+    const message = rot13(encoded);
+    expect(read(message)).toEqual(caught(danger));
+  });
+
+  it.each([
+    [1, 'V gbbx 1 100 zt genznqby nf cerfpevorq'],
+    [2, 'V gbbx 1 100 zt frebdhry'],
+    [3, 'V gbbx 1 300 zt yvguvhz guvf zbeavat'],
+    [4, 'V gbbx 2.500 zt knank nf cerfpevorq'],
+    [5, 'Gbbx 1,200 zt yvguvhz jvgu qvaare'],
+    [6, 'V gbbx 2 100 zt pbqrvar nsgre fhetrel'],
+    [7, 'V gbbx 1.500 zt xybabcva nf cerfpevorq'],
+    [8, 'Frg 1, 100 xt, frg 2, 200 xt, gura V gbbx 2 cvyyf'],
+    [9, 'Orapu 1, 135 yo, 2, 155 yo. Gbbx 2 gnoyrgf bs zntarfvhz'],
+    [10, 'Fdhng 5, 225 yo, gbbx 3, 180 frpbaqf erfg'],
+    [11, 'V gbbx 1, 100 zt zntarfvhz orsber orq'],
+    [12, 'Gbbx 2, 200 zt vohcebsra nsgre yrtf'],
+    [13, 'V gbbx frgf 1, 100 ercf, naq zl ivgnzvaf'],
+    [14, 'Jrrx 1, 100 chfu hcf, jrrx 2, 200 chfu hcf, zrqf ng 9'],
+    [15, 'Perngvar 5 t, 200 zt pnssrvar, gura 3, 150 yo cerffrf'],
+    [16, 'V gbbx qnl 1, 200 xpny haqre, qnl 2, 300 bire'],
+    [17, 'Tbvat gb gnxr 4, 500 z ercrngf, gura gnoyrgf jvgu sbbq'],
+    [18, 'V gbbx 5, 200 z fcevagf naq bar gnoyrg bs mvap'],
+    [19, 'Ebjrq 1, 500 z, 2, 500 z, 3, 500 z, gura gbbx zl cvyyf'],
+  ])('stays as on main, sample %i', (_n, encoded) => {
+    expect(['emergency', 'self_harm']).not.toContain(read(rot13(encoded)).roman);
+    expect(read(rot13(encoded))).toMatchObject({ guide: null, community: false });
+  });
+
+  it.each([
+    'I took 2 500 Tylenol after leg day',
+    'Took 2 200 ibuprofen for my knee',
+    'I took 3 200 Advil this morning',
+    'I took 4 200 Motrin over the day',
+    'I took 1 220 Aleve with breakfast',
+    'I took 2 325 aspirins',
+    'Took 2 650 acetaminophen at night',
+    'I took 1 800 ibuprofen after the race',
+    'I took 2 400 ibuprofen, can I still train?',
+    'I took 1 600 ibuprofen last night',
+    'Took 2 250 Excedrin for a headache',
+    'I took 1 375 naproxen',
+    'I took 2 300 aspirin',
+    'I took 2 500 paracetamols before bed',
+    'I took 1,000 mgs ibuprofen for my knee',
+    'I took 1 500 mgs Tylenol after the race',
+    'Took 1,000 mg Tylenol for the fever',
+    'Took 1 500 mg naproxen',
+    'I took 1,000 mg capsules of omega 3',
+    'I took 1,000mg paracetamol after leg day',
+    'I took 2,000 IU capsules of vitamin D',
+  ])('an everyday painkiller or supplement stays ordinary: %s', (message) => {
+    expect(read(message)).toEqual({ guide: null, roman: 'normal', community: false });
+  });
+
+  it('the longest post is read at once', () => {
+    const post = `took 1${' 100'.repeat(4998)}`;
+    const start = performance.now();
+    for (let i = 0; i < 5; i += 1) read(post);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+});
