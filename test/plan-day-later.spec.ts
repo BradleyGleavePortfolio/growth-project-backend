@@ -232,7 +232,7 @@ describe('a weight never meets work it was not given for', () => {
     expect(lands(['squat 4x8 @135'], swap(200), light)).toEqual([['front 1x10', 'front 4x8 @200']]);
   });
 
-  it('without a swap: as the later day had it; where that does not fit the count it ends with, the other one', () => {
+  it('without a swap: as the later day had it; where that does not fit the count it ends with, the lighter of the two', () => {
     const list = [{ from: 1, sets: 3, reps_or_duration_seconds: 10, weight_lbs: 155 }];
     const days = [['squat 5x3 @225'], ['squat 5x3 @235'], ['squat 5x3'], ['squat 4x2 @245']];
     expect(lands(['squat 5x3 @225'], list, ...days, ['squat 3x12 @135'])).toEqual([
@@ -241,6 +241,13 @@ describe('a weight never meets work it was not given for', () => {
     ]);
     const more = [{ from: 1, sets: 4, weight_lbs: 110 }];
     expect(lands(['squat 3x10 @100'], more, ['squat 3x15 @100'])).toEqual([['squat 4x15 @100']]);
+    // Only the reps go up: a deload, a warm-up and a day without a weight stay as light as they were, a heavier week comes down.
+    const reps = [{ from: 1, reps_or_duration_seconds: 8 }];
+    const weeks = [['squat 3x5 @150'], ['squat 1x5 @45'], ['squat 5x5 @220'], ['squat 5x5']];
+    expect(lands(['squat 5x5 @200'], reps, ...weeks)).toEqual([
+      ...[['squat 3x8 @150'], ['squat 1x8 @45'], ['squat 5x8 @200'], ['squat 5x8']],
+    ]);
+    expect(lands(['squat 5x3 @225'], list, ['squat 5x3 @135'])).toEqual([['squat 3x10 @135']]);
     // Taken off and added again it is the same exercise: the same rule.
     const [here, week] = [
       ['squat 5x3 @225', 'press'],
@@ -590,17 +597,29 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
         const most = Math.max(times(after, key) + more, ...before);
         expect([n, times(rows, key) <= most]).toEqual([n, true]);
       }
-      // Every weight was given to that exercise, here or there, for the same unit and at least four fifths of the count.
-      for (const row of rows.filter((one) => one.weight_lbs)) {
-        const given = [...after, ...there].filter(
+      // Every weight was given to that exercise, here or there, for the same unit and at least four fifths of the count; one
+      // that the day keeps may also be lighter than such a one. And none goes up, unless the coach raised it here and that
+      // day had the old one.
+      for (const row of rows) {
+        const [key] = keys([row]);
+        const its = (all: any[]) => all.filter((one) => keys([one])[0] === key);
+        const was = its(there).find((one) => one.order === row.from);
+        const kept = was?.weight_lbs === row.weight_lbs;
+        const given = its([...after, ...there]).filter(
           (one) =>
-            keys([one])[0] === keys([row])[0] &&
-            one.weight_lbs === row.weight_lbs &&
+            (one.weight_lbs === row.weight_lbs || (kept && one.weight_lbs > row.weight_lbs)) &&
             one.unit === row.unit &&
             one.reps_or_duration_seconds * 1.25 >= row.reps_or_duration_seconds,
         );
-        expect([n, given.length > 0]).toEqual([n, true]);
-        seen.weights++;
+        expect([n, !row.weight_lbs || given.length > 0]).toEqual([n, true]);
+        if (row.weight_lbs) seen.weights++;
+        const raised = its(after).filter((p) =>
+          its(here).some(
+            (h) => [h.order, null].includes(p.from) && h.weight_lbs === was?.weight_lbs,
+          ),
+        );
+        const up = was && row.weight_lbs > was.weight_lbs;
+        expect([n, !up || raised.some((p) => p.weight_lbs === row.weight_lbs)]).toEqual([n, true]);
       }
     }
     // A later day that is this very day ends as this day does, supersets, swap choices and the number each row came from
