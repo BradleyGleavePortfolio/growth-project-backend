@@ -91,7 +91,7 @@ Code `WEB_PAID_NO_ACCOUNT`. Somebody paid on a coach's web pay page, and the ser
 five times and stopped. TGP has the money. Only when `stopped_at` is `stripe` is it not known if the buyer paid: step 1
 shows it. The buyer has no account, or an account without this purchase, and got no mail. The coach was not told.
 
-Within a day, two at most, the buyer gets the account or the money back, never both and never neither. One person does
+Within a day, three at most, the buyer gets the account or the money back, never both and never neither. One person does
 all the steps, in this order. The server can still finish the sale by itself, when a notice from Stripe comes late. So
 refund nothing before a step says so.
 
@@ -114,8 +114,8 @@ refund nothing before a step says so.
      [answer-a-dispute.md](answer-a-dispute.md). This payment may never have become a plan: section 3 there says what
      to do then. When the bank has decided, start again at step 1 here.
    - **Not paid, which can be when `stopped_at` is `stripe`:** TGP has no money. Refund nothing and ask for nothing. Look
-     once more the next day. Still not paid? Then nothing is left to do: if the buyer pays after all, the server makes
-     the account by itself.
+     once more the next day. Still not paid? Look again until Stripe shows the payment as failed or canceled. Paid more
+     than 24 hours after the payment was started? The server makes no account from it any more: give the money back.
    - **None of these:** go to step 2.
 2. **Did the buyer pay twice?** Paste the buyer's email into the search. Look for another payment for the same package,
    from the day before this one or later. The id of the package stands under **Metadata**, on the subscription for a
@@ -239,7 +239,9 @@ fits what it says under "What happens by itself":
 - **The share goes back:** do nothing. To see it, do steps 1 and 2. The transfer is smaller than the share, or missing,
   if the share was only held, or if the coach owed on another sale. Missing after one day and none of these? Tell
   engineering.
-- **Still owed:** a person has to pay. Do all the steps, in this order.
+- **Still owed:** a person has to pay. Do all the steps, in this order. **The same email twice, with the same day of the
+  payment?** Pay once. Another day is another payment: pay that one too. Not sure if you paid? Look on the coach's account
+  for your own payment first.
 - **The server cannot tell:** do steps 1 and 2. If the transfer is not there, send the email to engineering and ask how
   much is owed. Pay nothing before that.
 
@@ -271,9 +273,6 @@ of the transfer is "TGP head-coach split reinstated after dispute".
 
 **Neither the name nor the coach id finds an account?** Then there is none to pay to. Ask the coach to finish **Get
 paid** in the app, and start again at step 1. The email says "Deleted user"? Send it to engineering instead.
-
-**The same email twice?** Pay once. The mail service can bring one email again a day later. Not sure if you paid? Look on
-the coach's account for your own payment first.
 
 **No email, but Stripe says won?** Wait, four days at most: a check each day at 11:00 UTC sends what did not go out, and
 it waits while a transfer to the coach is still on its way. Still none? Do steps 1 and 2, and tell engineering. The
