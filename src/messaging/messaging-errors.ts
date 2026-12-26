@@ -43,6 +43,11 @@ export const MESSAGING_ERRORS = {
     code: 'messaging.not_editable',
     message: 'A voice note without text cannot be edited. Delete it and record a new one instead.',
   },
+  // CHAT-PHOTO-BE: the same code; the line of a photo without words is not a person's.
+  PHOTO_NOT_EDITABLE: {
+    code: 'messaging.not_editable',
+    message: 'A photo without words cannot be edited. Delete it and send a new one instead.',
+  },
   // OFFER-TIMES-BE: the same code; an offer's line and its card say one thing.
   OFFER_NOT_EDITABLE: {
     code: 'messaging.not_editable',
@@ -99,6 +104,30 @@ export function messagingError(
 ): HttpException {
   return new HttpException(
     { statusCode: status, error: spec.code, code: spec.code, message: spec.message, ...extra },
+    status,
+  );
+}
+
+/** CHAT-PHOTO-BE: why a photo is refused (chat-photos.ts); the code is `messaging.photo.<name>`. */
+const PHOTO_ERRORS = {
+  key_invalid: 'This photo waited too long or cannot be sent here. Choose it again and send it.',
+  key_used: 'This photo was sent or deleted before. Choose it again to send it once more.',
+  missing: 'The photo did not finish uploading. Choose it again and send it.',
+  too_large: 'This photo is larger than 10 MB. Choose a smaller one.',
+  not_jpeg: 'This file is not a JPEG photo. Choose another photo.',
+  has_location: 'This photo says where it was taken. Remove the location and send it again.',
+  not_alone: 'Photos are sent with words only. Send the voice note or the card on its own.',
+  storage_unavailable: 'Photos cannot be sent right now. Nothing was sent. Try again in a minute.',
+} as const;
+
+export function photoError(
+  status: HttpStatus,
+  name: keyof typeof PHOTO_ERRORS,
+  error = `messaging.photo.${name}`,
+): HttpException {
+  const code = `messaging.photo.${name}`;
+  return new HttpException(
+    { statusCode: status, error, code, message: PHOTO_ERRORS[name] },
     status,
   );
 }

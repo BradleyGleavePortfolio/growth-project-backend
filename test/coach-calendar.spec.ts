@@ -4,7 +4,8 @@
  * Prisma double (test/utils/scheduling-fake-db.ts). Who may ask, which ranges
  * are taken, which sessions are in the answer, that nothing held reads as
  * open, and what the read costs. The kinds of stretch themselves are in
- * slot-computer-calendar.spec.ts.
+ * slot-computer-calendar.spec.ts. COACH-MONTH-BE: the same of
+ * GET /scheduling/coach/calendar/month, held against the weeks.
  */
 import 'reflect-metadata';
 import type { AddressInfo } from 'node:net';
@@ -64,6 +65,23 @@ function add(id: string, start: Date, more: Record<string, unknown> = {}, minute
 /** What coach-1 saved on the booking options. */
 const options = (saved: Record<string, unknown>) =>
   Object.assign(db.users[0].coach_profile ?? {}, saved);
+
+/** The arguments of every findMany, findUnique and findFirst of every table from now on. */
+function everyRead(): unknown[] {
+  const reads: unknown[] = [];
+  for (const table of Object.values(db)) {
+    for (const [name, read] of Object.entries(table ?? {})) {
+      if (!name.startsWith('find') || typeof read !== 'function') continue;
+      Object.assign(table, {
+        [name]: (args: unknown) => {
+          reads.push(args);
+          return read(args);
+        },
+      });
+    }
+  }
+  return reads;
+}
 
 beforeEach(async () => {
   jest.useFakeTimers({
@@ -369,27 +387,323 @@ describe('the calendar beside the booking, and its cost', () => {
   it('eight reads, the same for 3 and for 120 sessions', async () => {
     db.subAssignments.push({ ...ON_THE_TEAM, client_id: 'client-2', unassigned_at: null });
     db.teamAssignments.push({ ...ON_THE_TEAM, archived_at: null });
-    let reads = 0;
-    // Every findMany, findUnique and findFirst of every table counts.
-    for (const table of Object.values(db)) {
-      for (const [name, read] of Object.entries(table ?? {})) {
-        if (!name.startsWith('find') || typeof read !== 'function') continue;
-        Object.assign(table, {
-          [name]: (args: unknown) => {
-            reads += 1;
-            return read(args);
-          },
-        });
-      }
-    }
+    const reads = everyRead();
     for (const count of [3, 120]) {
       for (let i = db.sessions.length; i < count; i++) {
         const start = new Date(+la(12, '00:00') + i * 45 * MINUTE);
         add(`s${i}`, start, { client_id: `client-${1 + (i % 2)}` });
       }
-      reads = 0;
+      reads.length = 0;
       expect(ids(await calendar())).toHaveLength(count);
-      expect(reads).toBe(8);
+      expect(reads).toHaveLength(8);
     }
+  });
+});
+
+describe('COACH-MONTH-BE: GET /scheduling/coach/calendar/month', () => {
+  const SIX_WEEKS = 'Ask for at most six weeks at a time.';
+  /** The whole answer, written out: a field more or less is a change of the phone's contract. */
+  type Month = {
+    from: string;
+    to: string;
+    timezone: string;
+    generated_at: string;
+    sessions: {
+      id: string;
+      client_id: string | null;
+      client_name: string | null;
+      start_at: string;
+      end_at: string;
+      status: string;
+      name: string;
+      meeting_link_status: string;
+      repeats: boolean;
+    }[];
+    days_off: { date: string; note: string | null }[];
+    code?: string;
+    message?: string;
+  };
+  /** Los Angeles in winter (UTC-8). */
+  const on = (date: string, time = '00:00') => new Date(`${date}T${time}:00-08:00`);
+  // January 2027 as a grid that begins on Mondays: five weeks.
+  const JANUARY = range(on('2026-12-28'), on('2027-02-01'));
+  async function month(query: Record<string, string> = JANUARY, who?: string | null) {
+    const r = await get(`/scheduling/coach/calendar/month?${new URLSearchParams(query)}`, who);
+    return { status: r.status, body: r.body as unknown as Month };
+  }
+  const named = (body: { sessions: { id: string }[] }) => body.sessions.map((s) => s.id);
+  const off = (
+    date: string,
+    kind: 'holiday' | 'block' | 'extra',
+    [start_minute, end_minute]: [number, number] | [null, null] = [null, null],
+    note: string | null = null,
+    coach_id = 'coach-1',
+  ) => {
+    const row = { coach_id, date, kind, start_minute, end_minute, note };
+    db.addOverride(row);
+  };
+
+  it.each<[string, string, string, string]>([
+    ['42 days, an hour and a minute', '2026-10-26T07:00:00Z', '2026-12-07T08:01:00Z', SIX_WEEKS],
+    ['43 days', '2027-01-01T08:00:00Z', '2027-02-13T08:00:00Z', SIX_WEEKS],
+    ['from after to', '2027-02-01T08:00:00Z', '2027-01-01T08:00:00Z', NOT_READ],
+    ['a date without its offset', '2027-01-01T00:00:00', '2027-02-01T00:00:00', NOT_READ],
+    ['a day without a time', '2027-01-01', '2027-02-01', NOT_READ],
+    ['no from and no to', '', '', NOT_READ],
+  ])('1. %s: 400 INVALID_TIME', async (_name, from, to, message) => {
+    const { status, body } = await month({ from, to });
+    expect([status, body.code, body.message]).toEqual([400, 'INVALID_TIME', message]);
+  });
+
+  it('1. six weeks in which the clocks go back are taken: 42 days and one hour', async () => {
+    const query = { from: '2026-10-26T07:00:00.000Z', to: '2026-12-07T08:00:00.000Z' };
+    add('last', on('2026-12-06', '23:00'));
+    const { status, body } = await month(query);
+    expect([status, body.from, body.to, named(body)]).toEqual([
+      200,
+      query.from,
+      query.to,
+      ['last'],
+    ]);
+  });
+
+  it('2, 3. the answer whole: who, when, what and the link sign, and no other field', async () => {
+    db.sessionTypes[0].archived_at = NOW;
+    const secret = {
+      coach_notes_md: 'SECRET notes',
+      client_recap_md: 'SECRET recap',
+      video_url: 'https://example.com/SECRET',
+      video_meeting_id: 'SECRET-meeting',
+      calendar_event_id: 'SECRET-event',
+      provider_idempotency_key: 'SECRET-key',
+      end_reason: 'SECRET reason',
+      series_id: 'SECRET-row',
+    };
+    add('b', on('2027-01-14', '10:00'), { ...secret, title: 'Not this' });
+    add('a', on('2027-01-14', '09:00'), { session_type_id: null, title: 'Walk', client_id: null });
+    add('c', on('2027-01-15', '09:00'), { status: 'requested' });
+    off('2027-01-18', 'holiday', [null, null], 'Family');
+    const { status, body } = await month();
+    expect(status).toBe(200);
+    const call = { client_id: 'client-1', client_name: 'Ana', name: 'Call' };
+    const times = (date: string, start: string, end: string) => ({
+      start_at: on(date, start).toISOString(),
+      end_at: on(date, end).toISOString(),
+    });
+    expect(body).toEqual({
+      ...JANUARY,
+      timezone: 'America/Los_Angeles',
+      generated_at: NOW.toISOString(),
+      sessions: [
+        {
+          id: 'a',
+          client_id: null,
+          client_name: null,
+          ...times('2027-01-14', '09:00', '09:30'),
+          status: 'scheduled',
+          name: 'Walk',
+          meeting_link_status: 'pending',
+          repeats: false,
+        },
+        {
+          id: 'b',
+          ...call,
+          ...times('2027-01-14', '10:00', '10:30'),
+          status: 'scheduled',
+          meeting_link_status: 'ready',
+          repeats: true,
+        },
+        {
+          id: 'c',
+          ...call,
+          ...times('2027-01-15', '09:00', '09:30'),
+          status: 'requested',
+          meeting_link_status: 'awaiting_approval',
+          repeats: false,
+        },
+      ],
+      days_off: [{ date: '2027-01-18', note: 'Family' }],
+    });
+    expect(JSON.stringify(body)).not.toContain('SECRET');
+  });
+
+  it('4. whole days off, each once and in order, as the week draws them', async () => {
+    const ALL_DAY: [number, number] = [0, 24 * 60];
+    const MORNING: [number, number] = [9 * 60, 12 * 60];
+    off('2027-01-29', 'holiday', [null, null], 'Skiing');
+    off('2027-01-04', 'block');
+    off('2027-01-12', 'block', ALL_DAY, 'Written as 0:00 to 24:00');
+    off('2027-01-12', 'block', MORNING, 'A part of it');
+    off('2027-01-12', 'extra', MORNING);
+    off('2027-01-13', 'block', MORNING, 'Some hours');
+    off('2027-01-14', 'extra', MORNING);
+    off('2027-01-15', 'holiday', [null, null], 'Opened again');
+    off('2027-01-15', 'extra', MORNING);
+    off('2027-01-20', 'holiday');
+    off('2027-01-20', 'block', [null, null], 'Two rows, one day');
+    off('2027-01-21', 'holiday', [null, null], '');
+    off('2027-01-22', 'holiday', [null, null], 'Of another coach', 'coach-2');
+    // The day before the grid, its first and last day, and the day after it.
+    for (const date of ['2026-12-27', '2026-12-28', '2027-01-31', '2027-02-01']) {
+      off(date, 'holiday', [null, null], date);
+    }
+    const { body } = await month();
+    expect(body.days_off).toEqual([
+      { date: '2026-12-28', note: '2026-12-28' },
+      { date: '2027-01-04', note: null },
+      { date: '2027-01-12', note: 'Written as 0:00 to 24:00' },
+      { date: '2027-01-20', note: 'Two rows, one day' },
+      { date: '2027-01-21', note: null },
+      { date: '2027-01-29', note: 'Skiing' },
+      { date: '2027-01-31', note: '2027-01-31' },
+    ]);
+    // Day by day the week says the same: time off from midnight to midnight, or not.
+    for (let i = 0; i < 35; i++) {
+      const start = new Date(+on('2026-12-28') + i * DAY);
+      const { stretches } = (await calendar(range(start, new Date(+start + DAY)))).body;
+      const date = start.toISOString().slice(0, 10);
+      const day = body.days_off.find((d) => d.date === date);
+      expect([date, stretches.every((s) => s.kind === 'time_off')]).toEqual([date, !!day]);
+      if (day) expect(stretches.some((s) => s.note === day.note)).toBe(true);
+    }
+  });
+
+  it("4. the days are the coach's own: New York, the grid in which the clocks go back", async () => {
+    options({ timezone: 'America/New_York' });
+    for (const date of ['2027-10-31', '2027-11-01', '2027-11-07', '2027-12-05', '2027-12-06']) {
+      off(date, 'holiday');
+    }
+    const query = { from: '2027-11-01T04:00:00.000Z', to: '2027-12-06T05:00:00.000Z' };
+    const { body } = await month(query);
+    expect(body.timezone).toBe('America/New_York');
+    expect(body.days_off.map((d) => d.date)).toEqual(['2027-11-01', '2027-11-07', '2027-12-05']);
+  });
+
+  it('5. the month names exactly the sessions its weeks name', async () => {
+    const inIt = ['requested', 'scheduled', 'pending_provider', 'completed', 'no_show'];
+    [...inIt, 'canceled', 'declined', 'expired'].forEach((status, i) =>
+      add(status, on(`2027-01-0${i + 1}`, '10:00'), { status }),
+    );
+    add('left', on('2027-01-12', '10:00'), { client_id: 'client-2' });
+    add('left-asks', on('2027-01-12', '11:00'), { client_id: 'client-2', status: 'requested' });
+    const asks = (ms: number) => ({
+      status: 'requested',
+      request_expires_at: new Date(+NOW + ms),
+    });
+    add('waits', on('2027-01-13', '10:00'), asks(MINUTE));
+    add('lapsed', on('2027-01-13', '11:00'), asks(-MINUTE));
+    add('nobody', on('2027-01-14', '10:00'), { client_id: null });
+    db.addUser({ id: 'client-3', name: 'Cy', role: 'student', coach_id: 'coach-2' });
+    db.subAssignments.push({ ...ON_THE_TEAM, client_id: 'client-3', unassigned_at: null });
+    db.teamAssignments.push({ ...ON_THE_TEAM, archived_at: null });
+    add('of-the-team', on('2027-01-15', '10:00'), { client_id: 'client-3' });
+    add('of-another-coach', on('2027-01-15', '11:00'), { coach_id: 'coach-2' });
+    add('over-from', on('2026-12-27', '23:45'));
+    add('ends-at-from', on('2026-12-27', '23:30'));
+    add('over-midnight', on('2027-01-17', '23:45')); // from one week into the next
+    add('over-to', on('2027-01-31', '23:45'));
+    add('starts-at-to', on('2027-02-01'));
+
+    const weeks = new Set<string>();
+    for (let i = 0; i < 5; i++) {
+      const monday = new Date(+on('2026-12-28') + i * 7 * DAY);
+      for (const id of ids(await calendar(range(monday, new Date(+monday + 7 * DAY))))) {
+        weeks.add(id);
+      }
+    }
+    const { body } = await month();
+    expect(named(body)).toEqual([...weeks]);
+    expect(named(body)).toEqual([
+      'over-from',
+      ...inIt,
+      ...['waits', 'nobody', 'of-the-team', 'over-midnight', 'over-to'],
+    ]);
+  });
+
+  it('6. five reads, the same for 3 and for 180 sessions, and the sessions by the index', async () => {
+    db.subAssignments.push({ ...ON_THE_TEAM, client_id: 'client-2', unassigned_at: null });
+    db.teamAssignments.push({ ...ON_THE_TEAM, archived_at: null });
+    const reads = everyRead();
+    for (const count of [3, 180]) {
+      for (let i = db.sessions.length; i < count; i++) {
+        const start = new Date(+on('2027-01-01') + i * 240 * MINUTE);
+        add(`s${i}`, start, { client_id: `client-${1 + (i % 2)}` });
+      }
+      reads.length = 0;
+      expect(named((await month()).body)).toHaveLength(count);
+      expect(reads).toHaveLength(5);
+      // Without a lower bound on start_at the read walks through every session the coach ever had.
+      expect(reads).toContainEqual(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            start_at: { gte: on('2026-12-27'), lt: on('2027-02-01') },
+          }),
+        }),
+      );
+    }
+  });
+
+  it('6. 2,000 sessions are one answer; one more is a 400 and never a list that is cut', async () => {
+    for (let i = 0; i < 2000; i++) add(`s${i}`, on('2027-01-14', '10:00'), { status: 'completed' });
+    expect(named((await month()).body)).toHaveLength(2000);
+    add('one-more', on('2027-01-14', '10:00'), { status: 'completed' });
+    const { status, body } = await month();
+    expect([status, body.code, body.message]).toEqual([400, 'INVALID_TIME', SIX_WEEKS]);
+  });
+
+  it("7. everybody else is refused as at the week's route, before the range is read", async () => {
+    const bad = { from: 'x', to: 'y' };
+    for (const [who, status, message] of [
+      ['owner-1', 403, NOT_A_COACH],
+      ['client-1', 403, NOT_A_COACH],
+      [null, 401, undefined],
+    ] as const) {
+      const [week, mine] = [await calendar(bad, who), await month(bad, who)];
+      expect(mine).toEqual(week);
+      expect(mine.status).toBe(status);
+      if (message) expect(mine.body.message).toBe(message);
+    }
+    paid = false;
+    expect((await month(JANUARY, 'client-1')).status).toBe(402);
+  });
+
+  it('acceptance 1. 118 sessions in January and a day off on the 18th: one answer names all', async () => {
+    for (let i = 0; i < 118; i++) {
+      const start = new Date(+on('2027-01-01', '06:00') + i * 360 * MINUTE);
+      add(`s${i}`, start, i % 2 ? {} : { status: 'completed' });
+    }
+    off('2027-01-18', 'holiday', [null, null], 'Skiing');
+    const { body } = await month();
+    expect(body.sessions).toHaveLength(118);
+    for (const s of body.sessions) expect(s).toMatchObject({ client_name: 'Ana', name: 'Call' });
+    expect(body.days_off).toEqual([{ date: '2027-01-18', note: 'Skiing' }]);
+  });
+
+  it('acceptance 2 and 3. who left last week is not in it; a request is, until it runs out', async () => {
+    db.addUser({ id: 'jordan', name: 'Jordan', role: 'student', coach_id: 'coach-1' });
+    add('coming', on('2027-01-14', '10:00'), { client_id: 'jordan' });
+    const asked = add('asked', on('2027-01-15', '10:00'), {
+      client_id: 'jordan',
+      status: 'requested',
+      request_expires_at: new Date(+NOW + DAY),
+    });
+    const before = (await month()).body.sessions;
+    expect(before.map((s) => [s.id, s.status])).toEqual([
+      ['coming', 'scheduled'],
+      ['asked', 'requested'],
+    ]);
+    asked.request_expires_at = new Date(+NOW - DAY);
+    expect(named((await month()).body)).toEqual(['coming']);
+    Object.assign(db.users.find((u) => u.id === 'jordan') ?? {}, { coach_id: 'coach-2' });
+    expect(named((await month()).body)).toEqual([]);
+  });
+
+  it('acceptance 4. another coach reads only the own sessions and days off of the same month', async () => {
+    add('mine', on('2027-01-14', '10:00'));
+    add('theirs', on('2027-01-14', '10:00'), { coach_id: 'coach-2', client_id: 'client-2' });
+    off('2027-01-18', 'holiday', [null, null], 'Skiing');
+    const { body } = await month(JANUARY, 'coach-2');
+    expect([named(body), body.days_off]).toEqual([['theirs'], []]);
+    expect(JSON.stringify(body)).not.toMatch(/Ana|Skiing/);
   });
 });

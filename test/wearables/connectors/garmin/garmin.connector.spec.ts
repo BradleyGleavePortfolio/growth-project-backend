@@ -23,9 +23,7 @@ function makeClient(fetchFn: jest.Mock): ProviderHttpClient {
  * RE-WRAPS rotated tokens before returning a TokenSet.
  */
 function makeKms(): KmsService & { decrypt: jest.Mock; encrypt: jest.Mock } {
-  const decrypt = jest.fn((ct: string) =>
-    ct.startsWith('enc:') ? ct.slice(4) : ct,
-  );
+  const decrypt = jest.fn((ct: string) => (ct.startsWith('enc:') ? ct.slice(4) : ct));
   const encrypt = jest.fn((pt: string) => `enc:${pt}`);
   return { decrypt, encrypt } as unknown as KmsService & {
     decrypt: jest.Mock;
@@ -117,17 +115,13 @@ describe('GarminConnector', () => {
       // URL with an empty client_id.
       delete process.env.GARMIN_CLIENT_ID;
       const { connector } = makeConnector(jest.fn());
-      expect(() => connector.buildAuthUrl('user-1', 'state-xyz')).toThrow(
-        /GARMIN_CLIENT_ID/,
-      );
+      expect(() => connector.buildAuthUrl('user-1', 'state-xyz')).toThrow(/GARMIN_CLIENT_ID/);
     });
 
     it('fails loud when GARMIN_REDIRECT_URI is missing', () => {
       delete process.env.GARMIN_REDIRECT_URI;
       const { connector } = makeConnector(jest.fn());
-      expect(() => connector.buildAuthUrl('user-1', 'state-xyz')).toThrow(
-        /GARMIN_REDIRECT_URI/,
-      );
+      expect(() => connector.buildAuthUrl('user-1', 'state-xyz')).toThrow(/GARMIN_REDIRECT_URI/);
     });
   });
 
@@ -157,13 +151,9 @@ describe('GarminConnector', () => {
     });
 
     it('throws (fail-loud) when the token response omits a refresh token', async () => {
-      const fetchFn = jest
-        .fn()
-        .mockResolvedValue(jsonResponse({ access_token: 'access-only' }));
+      const fetchFn = jest.fn().mockResolvedValue(jsonResponse({ access_token: 'access-only' }));
       const { connector } = makeConnector(fetchFn);
-      await expect(connector.exchangeCode('auth-code')).rejects.toThrow(
-        /missing refresh_token/,
-      );
+      await expect(connector.exchangeCode('auth-code')).rejects.toThrow(/missing refresh_token/);
     });
   });
 
@@ -191,15 +181,13 @@ describe('GarminConnector', () => {
 
     it('throws when the connection has no refresh token (re-consent required)', async () => {
       const { connector } = makeConnector(jest.fn());
-      await expect(
-        connector.refresh(conn({ encrypted_refresh_token: null })),
-      ).rejects.toThrow(/no refresh token/);
+      await expect(connector.refresh(conn({ encrypted_refresh_token: null }))).rejects.toThrow(
+        /no refresh token/,
+      );
     });
 
     it('propagates a 401 from Garmin as a ProviderHttpError so the connection layer can mark status=expired', async () => {
-      const fetchFn = jest
-        .fn()
-        .mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, 401));
+      const fetchFn = jest.fn().mockResolvedValue(jsonResponse({ error: 'invalid_grant' }, 401));
       const { connector } = makeConnector(fetchFn);
       const err = await connector.refresh(conn()).catch((e) => e);
       expect(err).toBeInstanceOf(ProviderHttpError);
@@ -210,6 +198,16 @@ describe('GarminConnector', () => {
   });
 
   describe('backfill', () => {
+    // The windows are counted from `since` to now in whole seconds: a second that turned between the
+    // two gave a third window.
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: new Date('2026-12-01T12:00:00Z'),
+        doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'queueMicrotask'],
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
     it('pages all five collections by ≤24h windows and wraps records with ctx', async () => {
       // 2 days window → 2 windows per collection × 5 collections = 10 calls.
       const since = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
@@ -231,9 +229,7 @@ describe('GarminConnector', () => {
         }
         return Promise.resolve(jsonResponse([]));
       });
-      const { connector } = makeConnector(
-        fetchFn as unknown as jest.Mock,
-      );
+      const { connector } = makeConnector(fetchFn as unknown as jest.Mock);
       const records = await connector.backfill(
         conn({
           encrypted_access_token: 'enc:access-cached',
@@ -320,9 +316,7 @@ describe('GarminConnector', () => {
 
     it('returns false when the header is absent', () => {
       const { connector } = makeConnector(jest.fn());
-      expect(
-        connector.verifyWebhook({ rawBody: Buffer.from('{}'), headers: {} }),
-      ).toBe(false);
+      expect(connector.verifyWebhook({ rawBody: Buffer.from('{}'), headers: {} })).toBe(false);
     });
   });
 

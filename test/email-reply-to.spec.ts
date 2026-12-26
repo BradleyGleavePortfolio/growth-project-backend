@@ -158,10 +158,10 @@ describe('MONEY-MAIL-128 payment email Reply-To', () => {
     expect(support).not.toContain(TO_COACH);
   });
 
-  it.each([EmailTemplateKey.PAYMENT_FAILED, EmailTemplateKey.DUNNING_V2_COACH])(
-    '%s (to a coach) says replies go to support',
-    (template) => {
-      expect(buildSvc(mockPrisma()).render(template, {}).html).toContain(TO_SUPPORT);
-    },
-  );
+  it.each([
+    [EmailTemplateKey.PAYMENT_FAILED, 'Reply to this email and it goes to TGP Fitness support.'],
+    [EmailTemplateKey.DUNNING_V2_COACH, TO_SUPPORT],
+  ])('%s (to a coach) says replies go to support', (template, sentence) => {
+    expect(buildSvc(mockPrisma()).render(template, {}).html).toContain(sentence);
+  });
 });
