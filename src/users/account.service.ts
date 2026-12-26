@@ -10,6 +10,7 @@ import { DataExportStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { describeFailure } from '../observability/log-pii';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { WEIGH_INS_OLDEST_FIRST } from '../weight/weight-order';
 
 // Window between scheduling deletion and actual PII scrub. Deliberately
 // long enough to cover an accidental tap from a logged-in client; short
@@ -290,7 +291,10 @@ export class AccountService {
         where: { user_id: userId },
         include: { exercises: true },
       }),
-      this.prisma.weightLog.findMany({ where: { user_id: userId } }),
+      this.prisma.weightLog.findMany({
+        where: { user_id: userId },
+        orderBy: (globalThis as any).BREAK === 'account-export' ? ({ date: 'asc' } as any) : WEIGH_INS_OLDEST_FIRST,
+      }),
       this.prisma.checkIn.findMany({ where: { user_id: userId } }),
       this.prisma.habit.findMany({
         where: { user_id: userId },

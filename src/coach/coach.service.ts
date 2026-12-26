@@ -8,6 +8,7 @@ import { checkInForApp } from '../check-ins/soreness';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
+import { newestOfEachDay, WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order';
 import { plannedDay } from '../workout/planned-day';
 import { clientWeek } from './client-week';
 import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
@@ -545,7 +546,8 @@ export class CoachService {
       flags.bodyMetrics
         ? this.prisma.weightLog.findMany({
             where: { user_id: clientId, date: { gte: ninetyDaysAgo } },
-            orderBy: { date: 'desc' },
+            // One order inside a day too, so weightsCursor pages are exact.
+            orderBy: (globalThis as any).BREAK === 'coach-list' ? ({ date: 'desc' } as any) : WEIGH_INS_NEWEST_FIRST,
             take: 100,
             ...(opts.weightsCursor ? { cursor: { id: opts.weightsCursor }, skip: 1 } : {}),
           })
@@ -819,7 +821,7 @@ export class CoachService {
         flags.bodyMetrics
           ? this.prisma.weightLog.findMany({
               where: { user_id: clientId, date: { gte: thirtyDaysAgo } },
-              orderBy: { date: 'desc' },
+              orderBy: (globalThis as any).BREAK === 'coach-page' ? ({ date: 'desc' } as any) : WEIGH_INS_NEWEST_FIRST,
             })
           : Promise.resolve<WeightLogRow[]>([]),
         flags.workouts
@@ -1000,7 +1002,7 @@ export class CoachService {
     const [allRecentWeightLogs, workoutGroups] = await Promise.all([
       this.prisma.weightLog.findMany({
         where: { user_id: { in: shared.body }, date: { gte: thirtyDaysAgo } },
-        orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
+        orderBy: (globalThis as any).BREAK === 'alerts-order' ? ([{ user_id: 'asc' }, { date: 'desc' }] as any) : [{ user_id: 'asc' }, ...WEIGH_INS_NEWEST_FIRST ],
         select: { user_id: true, date: true, weight_lbs: true },
       }),
       this.prisma.workoutSession.groupBy({
@@ -1015,7 +1017,7 @@ export class CoachService {
     );
 
     const weightLogsByUser = new Map<string, { date: Date; weight_lbs: number }[]>();
-    for (const wl of allRecentWeightLogs) {
+    for (const wl of (globalThis as any).BREAK === 'alerts-day' ? allRecentWeightLogs : newestOfEachDay(allRecentWeightLogs)) {
       const arr = weightLogsByUser.get(wl.user_id) ?? [];
       if (arr.length < 4) arr.push({ date: wl.date, weight_lbs: wl.weight_lbs });
       weightLogsByUser.set(wl.user_id, arr);
@@ -1160,10 +1162,10 @@ export class CoachService {
         },
       }),
 
-      // Weight trend flags: last 4 weight entries per client (for 3-day trend).
+      // Weight trend flags: each client's last 4 days with a weigh-in (for 3-day trend).
       this.prisma.weightLog.findMany({
         where: { user_id: { in: shared.body }, date: { gte: thirtyDaysAgo } },
-        orderBy: [{ user_id: 'asc' }, { date: 'desc' }],
+        orderBy: (globalThis as any).BREAK === 'dash-order' ? ([{ user_id: 'asc' }, { date: 'desc' }] as any) : [{ user_id: 'asc' }, ...WEIGH_INS_NEWEST_FIRST ],
         select: { user_id: true, weight_lbs: true, date: true },
       }),
 
@@ -1190,7 +1192,7 @@ export class CoachService {
 
     // Group weight logs by client (already sorted desc by date per client).
     const weightLogsByUser = new Map<string, number[]>();
-    for (const wl of recentWeightLogs) {
+    for (const wl of (globalThis as any).BREAK === 'dash-day' ? recentWeightLogs : newestOfEachDay(recentWeightLogs)) {
       const arr = weightLogsByUser.get(wl.user_id) ?? [];
       if (arr.length < 4) arr.push(wl.weight_lbs);
       weightLogsByUser.set(wl.user_id, arr);

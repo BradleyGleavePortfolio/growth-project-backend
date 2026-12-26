@@ -52,6 +52,8 @@ export type RomanTimelineTable =
 export interface RomanTimelineSource {
   table: RomanTimelineTable;
   id: string;
+  /** A weigh-in only: several of one day stand in the order they were logged. */
+  logged_at?: string;
 }
 
 export type RomanTimelineFactValue = string | number | boolean | null;
@@ -88,7 +90,7 @@ export interface RomanTimelinePage {
   client_id: string;
   /** The client's timezone used for local dates. */
   timezone: string;
-  /** Ascending by (at, kind, source.table, source.id). */
+  /** Ascending by (at, kind, source.table, source.logged_at, source.id). */
   events: RomanTimelineEvent[];
   /** Opaque; null when the window is exhausted. */
   next_cursor: string | null;

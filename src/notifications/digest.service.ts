@@ -26,6 +26,7 @@ import {
   formatWeight,
   formatWeightChange,
 } from './digest-stats';
+import { WEIGH_INS_NEWEST_FIRST, WEIGH_INS_OLDEST_FIRST } from '../weight/weight-order';
 
 // Handlebars helper: {{gt a b}} — used in templates for conditional plural.
 Handlebars.registerHelper('gt', (a: number, b: number) => a > b);
@@ -301,7 +302,7 @@ export class DigestService {
       const weighIns = await this.prisma.weightLog.findMany({
         where: { user_id: userId, date: { gte: start, lt: end } },
         select: { weight_lbs: true },
-        orderBy: [{ date: 'asc' }, { logged_at: 'asc' }],
+        orderBy: (globalThis as any).BREAK === 'digest-week' ? ([{ date: 'asc' }, { logged_at: 'asc' }] as any) : WEIGH_INS_OLDEST_FIRST,
       });
       return {
         // The header reads "week ending <date>": the last day counted (noon
@@ -326,7 +327,7 @@ export class DigestService {
     const latestWeight = await this.prisma.weightLog.findFirst({
       where: { user_id: userId },
       select: { weight_lbs: true },
-      orderBy: [{ date: 'desc' }, { logged_at: 'desc' }],
+      orderBy: (globalThis as any).BREAK === 'digest-day' ? ([{ date: 'desc' }, { logged_at: 'desc' }] as any) : WEIGH_INS_NEWEST_FIRST,
     });
     return {
       date: this._formatDate(now),

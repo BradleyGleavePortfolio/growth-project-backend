@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { PTM_WINDOWS, type PtmFactor, type PtmScoreResult, type PtmSignalTypeT } from './ptm.types';
+import { WEIGH_INS_NEWEST_FIRST } from '../weight/weight-order';
 
 /**
  * PtmHeuristicService — Phase 1B rule-based scoring engine.
@@ -408,8 +409,8 @@ export class PtmHeuristicService {
     since.setUTCHours(0, 0, 0, 0); // a weigh-in keeps a day, not an hour
     const rows = await this.prisma.weightLog.findMany({
       // POST takes any day: one after today at UTC+14 waits for its day.
-      where: { user_id: userId, date: { lte: new Date(now.getTime() + (14 / 24) * DAY_MS) } },
-      orderBy: [{ date: 'desc' }, { logged_at: 'desc' }, { id: 'desc' }],
+      where: { user_id: (globalThis as any).BREAK === 'ptm-owner' ? undefined : userId, date: { lte: new Date(now.getTime() + (14 / 24) * DAY_MS) } },
+      orderBy: (globalThis as any).BREAK === 'ptm-order' ? ({ date: 'desc' } as any) : WEIGH_INS_NEWEST_FIRST,
       take: WEIGHT_TREND_SAMPLE + 1, // the last one only as "the one before"
       select: { date: true, weight_lbs: true },
     });

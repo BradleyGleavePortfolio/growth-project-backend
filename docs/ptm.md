@@ -70,25 +70,34 @@ the last signal decides alone.
 
 ### Protective factors (each -0.10 to -0.15)
 
-| Key                        | Window  | Contribution | Condition                                                                     |
-| -------------------------- | ------- | ------------ | ----------------------------------------------------------------------------- |
-| `checkin_streak_7plus`     | 7 days  | -0.15        | A `checkin_streak` signal with `value >= 7` exists                            |
-| `finance_milestone_recent` | 14 days | -0.12        | A `finance_milestone` signal exists                                           |
-| `coach_note_recent`        | 7 days  | -0.10        | A `coach_note_received` signal exists                                         |
-| `weight_trend_aligned`     | 14 days | -0.12        | Avg sign of the last 3 `weight_logged` deltas matches `UserProfile.goal_type` |
-| `workout_recent`           | 3 days  | -0.10        | A `workout_logged` signal exists                                              |
+| Key                        | Window  | Contribution | Condition                                                            |
+| -------------------------- | ------- | ------------ | -------------------------------------------------------------------- |
+| `checkin_streak_7plus`     | 7 days  | -0.15        | A `checkin_streak` signal with `value >= 7` exists                   |
+| `finance_milestone_recent` | 14 days | -0.12        | A `finance_milestone` signal exists                                  |
+| `coach_note_recent`        | 7 days  | -0.10        | A `coach_note_received` signal exists                                |
+| `weight_trend_aligned`     | 14 days | -0.12        | Avg change of the newest 3 weigh-ins matches `UserProfile.goal_type` |
+| `workout_recent`           | 3 days  | -0.10        | A `workout_logged` signal exists                                     |
 
 ### `weight_trend_aligned` semantics
 
-`weight_logged.value` is the delta vs the prior log (kg). Negative means
-the client lost weight. Sign expectation by goal:
+Reads the weigh-ins themselves (`WeightLog`), not the `weight_logged`
+signals, so a corrected, moved or removed one counts as it now stands. Of
+the newest 3 weigh-ins, those of the last 14 days count, by day. Each one's
+change is in lb, against the weigh-in before it, however old that one is; the
+first weigh-in ever counts 0. A weigh-in for a day to come waits for its day.
+
+A weigh-in has a day and no hour, so the order is by day, then by the time it
+was logged, then by id (`src/weight/weight-order.ts`), as everywhere else
+weigh-ins are read in order. Several on one day each count.
+
+Negative means the client lost weight. Sign expectation by goal:
 
 - `fat_loss`: average should be negative.
 - `muscle_gain`, `performance`: average should be positive.
 - `maintenance`: `|avg| < 0.5` (held steady).
 
 The factor is skipped entirely if the `UserProfile` has no `goal_type`
-or there are fewer than 2 `weight_logged` signals in the window.
+or fewer than 2 weigh-ins count.
 
 ## How to interpret `factors[]` in `PtmPrediction`
 
