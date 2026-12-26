@@ -1276,12 +1276,14 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
 
     const db = asPrisma(prisma);
     const me = { email: 'c1@example.com' };
-    expect(await paidJoinAllowed(db, me, { id: PKG_PAID, coach_id: COACH }, 'gp-row001')).toBe(
-      true,
+    // PAID-JOIN-INVITE-BE: the answer is the code as stored and its invite, kept on the purchase.
+    const kept = { join_code: 'GP-ROW001', join_invite_code_id: prisma._codes[0].id };
+    expect(await paidJoinAllowed(db, me, { id: PKG_PAID, coach_id: COACH }, 'gp-row001')).toEqual(
+      kept,
     );
-    expect(await paidJoinAllowed(db, me, { id: PKG_PARTNER, coach_id: COACH }, 'GP-ROW001')).toBe(
-      true,
-    );
+    expect(
+      await paidJoinAllowed(db, me, { id: PKG_PARTNER, coach_id: COACH }, 'GP-ROW001'),
+    ).toEqual(kept);
     expect(await paidJoinAllowed(db, me, { id: PKG_PAID, coach_id: COACH }, undefined)).toBe(false);
     expect(await paidJoinAllowed(db, me, { id: PKG_FREE, coach_id: COACH }, PARTNER_CODE)).toBe(
       false,
@@ -1348,7 +1350,7 @@ describe('B-PACKAGE-135 — a client joins a coach only together with one packag
           { id: PKG_PAID, coach_id: COACH },
           'GP-ROW001',
         ),
-      ).toBe(true);
+      ).toMatchObject({ join_code: 'GP-ROW001' });
     }
     expect(prisma.coachSubscription.findUnique).not.toHaveBeenCalled();
   });

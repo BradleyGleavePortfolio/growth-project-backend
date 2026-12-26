@@ -664,6 +664,8 @@ describe('B-PACKAGE-135 paid join — subscription-intent', () => {
         client_user_id: CLIENT,
         package_id: PKG,
         entitlement_active: false,
+        // PAID-JOIN-INVITE-BE: the code as stored, for when the money is there.
+        grant_metadata: { join_code: 'GP-COACHK', join_invite_code_id: null },
       }),
     );
   });
