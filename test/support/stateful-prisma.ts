@@ -70,12 +70,21 @@ function matchRelation(related: Row | null, cond: Row, db: StatefulPrisma): bool
 }
 
 function listOp(cond: unknown): 'none' | 'some' | 'every' | undefined {
-  if (!cond || typeof cond !== 'object' || Array.isArray(cond) || cond instanceof Date) return undefined;
+  if (!cond || typeof cond !== 'object' || Array.isArray(cond) || cond instanceof Date)
+    return undefined;
   const keys = Object.keys(cond);
-  return keys.length === 1 ? (['none', 'some', 'every'] as const).find((op) => op === keys[0]) : undefined;
+  return keys.length === 1
+    ? (['none', 'some', 'every'] as const).find((op) => op === keys[0])
+    : undefined;
 }
 
-function matchList(row: Row, key: string, cond: Row, op: 'none' | 'some' | 'every', db: StatefulPrisma): boolean {
+function matchList(
+  row: Row,
+  key: string,
+  cond: Row,
+  op: 'none' | 'some' | 'every',
+  db: StatefulPrisma,
+): boolean {
   const rows = db.listRelations[key]?.(row) ?? [];
   const hit = (r: Row) => matchWhere(r, cond[op], db);
   return op === 'none' ? !rows.some(hit) : op === 'some' ? rows.some(hit) : rows.every(hit);
@@ -101,7 +110,13 @@ export function matchWhere(row: Row, where: Row | undefined, db?: StatefulPrisma
       if (!matchList(row, k, cond as Row, op, db)) return false;
       continue;
     }
-    if (db?.relations[k] && cond && typeof cond === 'object' && !(cond instanceof Date) && !Array.isArray(cond)) {
+    if (
+      db?.relations[k] &&
+      cond &&
+      typeof cond === 'object' &&
+      !(cond instanceof Date) &&
+      !Array.isArray(cond)
+    ) {
       if (!matchRelation(db.relations[k](row), cond, db)) return false;
       continue;
     }
@@ -111,7 +126,8 @@ export function matchWhere(row: Row, where: Row | undefined, db?: StatefulPrisma
       !(cond instanceof Date) &&
       !Array.isArray(cond) &&
       Object.keys(cond).some(
-        (op) => !['lt', 'lte', 'gt', 'gte', 'in', 'notIn', 'not', 'equals', 'startsWith'].includes(op),
+        (op) =>
+          !['lt', 'lte', 'gt', 'gte', 'in', 'notIn', 'not', 'equals', 'startsWith'].includes(op),
       )
     ) {
       // compound unique selector, e.g. { user_id_code: { user_id, code } }
@@ -191,7 +207,12 @@ export class Model {
   }
   findUnique = async ({ where, select, include }: any) => {
     this.db.hit(this.name, 'findUnique', where);
-    return pick(this.rows.find((r) => matchWhere(r, where, this.db)) ?? null, select, include, this.db);
+    return pick(
+      this.rows.find((r) => matchWhere(r, where, this.db)) ?? null,
+      select,
+      include,
+      this.db,
+    );
   };
   findUniqueOrThrow = async (args: any) => {
     const row = await this.findUnique(args);
@@ -252,7 +273,8 @@ export class Model {
     if (typeof take === 'number') rows = rows.slice(0, take);
     return rows.map((r) => pick(r, select) as Row);
   };
-  count = async ({ where }: any = {}) => this.rows.filter((r) => matchWhere(r, where, this.db)).length;
+  count = async ({ where }: any = {}) =>
+    this.rows.filter((r) => matchWhere(r, where, this.db)).length;
   create = async ({ data, select }: any) => {
     const row = {
       id: randomUUID(),
