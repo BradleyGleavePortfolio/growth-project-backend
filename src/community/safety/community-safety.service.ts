@@ -9,22 +9,20 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../prisma.service';
-import { NotificationKind } from '../../notifications/notification-kind';
-import { NotificationsService } from '../../notifications/notifications.service';
+import type { CreateAlertInput } from '../../coach/coach-alerts.service';
 import {
-  COMMUNITY_CRISIS_ALERT_KEY,
-  COMMUNITY_CRISIS_ALERT_TITLE,
-  SAFETY_ALERT_INBOX_BODY,
   SAFETY_ALERT_PUSH_BODY,
+  SPACE_SAFETY_ALERT_PUSH_BODY,
 } from '../../notifications/push/lock-screen-copy';
-import { COMMUNITY_CRISIS_STAFF_ALERT_ON } from '../../notifications/push/community-crisis-staff-alert';
 import { describeFailure } from '../../observability/log-pii';
+import { COACH_ALERTS_SERVICE } from '../../ptm/ptm-recompute.service';
 import { classifySafety } from '../../roman/guardrails/safety-router';
 import { checkCommunityText } from './community-content-filter';
 import { memberFirstName } from '../member-display-name';
 import { SUPPORT_EMAIL } from '../../public-pages/trust-pages.html';
 import { winModerationWorkspaceId } from '../community-wins.policy';
 import { type RowPlace, rowsByAuthorsWhoStay } from '../community-space-access';
+import { type CommunitySafetyType, leadersOf } from '../space-safety-alerts';
 import { clientsAmong } from '../community-public-row';
 import {
   COMMUNITY_MODERATION_NOTICE_KIND,
@@ -47,29 +45,19 @@ export function communityCrisisCheckEnabled(env: NodeJS.ProcessEnv = process.env
   return env.COMMUNITY_CRISIS_CHECK_ENABLED !== 'false';
 }
 
-/** The community write a crisis match came from (alert payload only). */
-export type CrisisSurface =
-  | 'space_chat'
-  | 'space_chat_edit'
-  | 'post'
-  | 'post_edit'
-  | 'post_comment'
-  | 'dm'
-  | 'challenge_comment'
-  | 'win';
-
 type TextFields = ReadonlyArray<string | null | undefined>;
 
 /**
- * What screenText found for one write. `flag`: the text as it will be stored
- * matched, so the poster's answer carries crisis_flag. `page`: staff are told
- * (a match on an edit whose text before it already matched was told once).
+ * What screenText found for one write, and who wrote it where (`place` null: a
+ * win, which has none). `flag`: the text as it will be stored matched, so the
+ * poster's answer carries crisis_flag. `alert`: the people who lead that place
+ * are told (an edit whose text before it matched was told once already).
  */
 export interface CrisisScreen {
-  surface: CrisisSurface;
   posterId: string;
+  place: RowPlace | null;
   flag: boolean;
-  page: boolean;
+  alert: boolean;
 }
 
 /** The poster's own answer: `{ crisis_flag: true }` on a match, otherwise nothing at all. */
@@ -77,8 +65,20 @@ export function crisisField(screen: CrisisScreen): { crisis_flag?: true } {
   return screen.flag ? { crisis_flag: true } : {};
 }
 
+/**
+ * CoachAlertsService, asked for by its token (PtmModule, global). Not by its
+ * class: that file loads the push worker, which loads this file again
+ * (space-push-still-due.ts), and in such a circle the app does not start.
+ */
+interface AlertWriter {
+  createAlert(input: CreateAlertInput): Promise<unknown>;
+}
+
 /** The photo check's two refusals (community-photo-check.ts); its 503 is not a refusal. */
-const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set(['PHOTO_NOT_ALLOWED', 'CAPTION_NOT_ALLOWED']);
+const PHOTO_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'PHOTO_NOT_ALLOWED',
+  'CAPTION_NOT_ALLOWED',
+]);
 
 /**
  * Roman's crisis check over each field alone. Only the two classes that get
@@ -108,7 +108,10 @@ export const DM_BLOCKED_BY_YOU = {
  * blocked is told, so the phone shows "{N} has blocked you" (BAM-2b). Nobody
  * else learns of the block: spaces, search and notifications are unchanged.
  */
-export const DM_BLOCKED_BY_THEM = { error: 'forbidden', code: 'community.dm.blocked_by_them' } as const;
+export const DM_BLOCKED_BY_THEM = {
+  error: 'forbidden',
+  code: 'community.dm.blocked_by_them',
+} as const;
 
 /**
  * DM refusal when a member is not there (left, banned, never joined). Kept
@@ -243,9 +246,8 @@ export class CommunitySafetyService {
 
   constructor(
     private readonly prisma: PrismaService,
-    // Finds NotificationsService without importing NotificationsModule into
-    // the six modules that provide this service (as alertCoachOfPhotoSafety
-    // finds CoachAlertsService).
+    // Finds CoachAlertsService without importing CoachModule into the six
+    // modules that provide this service.
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
@@ -257,123 +259,118 @@ export class CommunitySafetyService {
    * `fields` exactly as it always has: 422, nothing stored. The crisis check
    * runs over the text as it will be stored, each field alone. A refused
    * text that matched keeps its 422, with crisis_flag beside CONTENT_REJECTED's
-   * keys, and staff are told now, as nothing is written afterwards. A text
+   * keys, and the alert goes now, as nothing is written afterwards. A text
    * that passes is answered with the screen; the caller spreads crisisField
-   * on its own answer and calls alertStaff right after its write (and its
-   * replayed return), before any later step that can throw.
+   * on its own answer and calls alertOfText right after its write (and its
+   * replayed return), before any later step that can throw. A direct message
+   * is not screened: it asks the word list alone (CommunityDmsService.send).
    *
    * `edit`: the post or message as it will be stored and as it is now. An edit
-   * pages staff only when the text before it did not match.
+   * alerts only when the text before it did not match.
    */
   screenText(
-    surface: CrisisSurface,
     posterId: string,
+    place: RowPlace | null,
     fields: TextFields,
     edit?: { asStored: TextFields; before: TextFields },
   ): CrisisScreen {
     const on = communityCrisisCheckEnabled();
     const flag = on && crisisIn(edit?.asStored ?? fields);
-    const page = flag && !(edit && crisisIn(edit.before));
-    const screen: CrisisScreen = { surface, posterId, flag, page };
+    const alert = flag && !(edit && crisisIn(edit.before));
+    const screen: CrisisScreen = { posterId, place, flag, alert };
     if (!checkCommunityText(...fields).allowed) {
-      void this.alertStaff(screen, null);
-      throw new UnprocessableEntityException(flag ? { ...CONTENT_REJECTED, crisis_flag: true } : CONTENT_REJECTED);
+      this.alertOfText(screen);
+      throw new UnprocessableEntityException(
+        flag ? { ...CONTENT_REJECTED, crisis_flag: true } : CONTENT_REJECTED,
+      );
     }
     return screen;
   }
 
   /**
    * Case F for a photo: the photo check's refusal of a matching caption keeps
-   * its own 422 body (and its coach alert), with crisis_flag beside it and
-   * staff told once. Anything else (the check is unavailable, no match) is
-   * left exactly as it was thrown.
+   * its own 422 body (and its own alert, which counts for this send: the text
+   * alerts only if the photo did not), with crisis_flag beside it. Anything
+   * else (the check is unavailable, no match) is left exactly as it was thrown.
    */
   async crisisOnPhotoRefusal<T>(screen: CrisisScreen, check: () => Promise<T>): Promise<T> {
     try {
       return await check();
     } catch (err) {
-      const body = err instanceof UnprocessableEntityException ? (err.getResponse() as Record<string, unknown>) : null;
+      const body =
+        err instanceof UnprocessableEntityException
+          ? (err.getResponse() as Record<string, unknown>)
+          : null;
       if (!screen.flag || !body || !PHOTO_REFUSAL_CODES.has(String(body.code))) throw err;
-      void this.alertStaff(screen, null);
+      this.alertOfText(screen);
       throw new UnprocessableEntityException({ ...body, crisis_flag: true });
     }
   }
 
+  /** The alert of a text that matched. No write waits for it, and none fails with it. */
+  alertOfText(screen: CrisisScreen): void {
+    if (screen.alert) void this.alertLeaders('community_text_safety', screen);
+  }
+
   /**
-   * #200-S1 op 1: every TGP staff account (role owner, the one definition in
-   * code) except the poster gets one inbox row and one push: the approved
-   * generic line, ids only, no text, class or name. Never throws and is never
-   * awaited by a write; a failure is one log line by closed code.
-   *
-   * #203-E21 ("Op 1: normal push"): the row carries `type` (the alert's key),
-   * which the inbox rule lists it by (current-coach-inbox.ts), so the push's
-   * tap to the notification center finds it. The push is a normal one: Mute
-   * all stops it (push-preferences.ts) and quiet hours hold it, and its dedupe
-   * key is the poster and the UTC day, so each staff account gets at most one
-   * push per poster per day (a repeat is 'duplicate'). Every match still
-   * writes its rows. A match that reached nobody (no row written and no push
-   * queued, deferred or duplicate) is one warn line, by code and counts only.
+   * One critical alert about a client's photo or text (#172-5 op 2, owner rule
+   * D, #DYN-E66) for each person who leads the place (leadersOf) and for the
+   * client's own coach; who is both gets the leader's copy. Never for the
+   * writer, nor for a leader in a block with them either way (their own coach
+   * is told in a block too). The text of anyone but a client alerts nobody. A
+   * row holds the fixed line and the place: no word of the text, no photo and
+   * not which danger. The text's alert is once in 24 hours for each reader and
+   * writer (CoachAlertsService.createAlert). Never throws: what failed is one
+   * line by code. True when somebody was told.
    */
-  async alertStaff(screen: CrisisScreen, rowId: string | null): Promise<void> {
-    if (!COMMUNITY_CRISIS_STAFF_ALERT_ON || !screen.page) return;
-    try {
-      const notifications = this.moduleRef?.get(NotificationsService, { strict: false });
-      if (!notifications) {
-        this.logger.warn('community.crisis_alert outcome=no_service');
-        return;
-      }
-      const staff = await this.prisma.user.findMany({
-        where: { role: 'owner', deleted_at: null, deletion_scheduled_at: null, id: { not: screen.posterId } },
-        select: { id: true },
+  async alertLeaders(
+    kind: CommunitySafetyType,
+    { posterId, place }: Pick<CrisisScreen, 'posterId' | 'place'>,
+  ): Promise<boolean> {
+    let told = false;
+    let failure: unknown;
+    const attempt = (step: () => Promise<void>) => step().catch((err) => void (failure = err));
+    await attempt(async () => {
+      const alerts = this.moduleRef?.get<AlertWriter>(COACH_ALERTS_SERVICE, { strict: false });
+      const writer = await this.prisma.user.findUnique({
+        where: { id: posterId },
+        select: { role: true, coach_id: true },
       });
-      if (staff.length === 0) {
-        this.logger.warn('community.crisis_alert outcome=no_recipient');
-        return;
-      }
-      const dedupeKey = `community_crisis:${screen.posterId}:${new Date().toISOString().slice(0, 10)}`;
-      let failure: unknown;
-      let reached = 0;
-      for (const { id } of staff) {
-        let got = false;
-        try {
-          const row = await notifications.createNotification({
-            user_id: id,
-            kind: NotificationKind.COACH_ALERT,
-            body: SAFETY_ALERT_INBOX_BODY[COMMUNITY_CRISIS_ALERT_KEY],
-            payload: {
-              type: COMMUNITY_CRISIS_ALERT_KEY,
-              title: COMMUNITY_CRISIS_ALERT_TITLE,
-              severity: 'critical',
-              surface: screen.surface,
-              poster_id: screen.posterId,
-              ...(rowId ? { row_id: rowId } : {}),
-            },
-            channel: 'inapp',
-          });
-          got = row !== null;
-        } catch (err) {
-          failure = err;
+      if (!alerts || writer?.role !== 'student') return;
+      const copies = new Map<string, Record<string, string> | undefined>();
+      if (writer.coach_id) copies.set(writer.coach_id, undefined);
+      await attempt(async () => {
+        const community =
+          place?.[0] ?? (await winModerationWorkspaceId(this.prisma, writer.coach_id));
+        if (!community) return;
+        const spaceId = place?.[1] ?? null;
+        const [leaders, hidden] = await Promise.all([
+          leadersOf(this.prisma, [community, spaceId]),
+          this.hiddenFromViewer(posterId),
+        ]);
+        for (const id of leaders) {
+          if (!hidden.has(id))
+            copies.set(id, spaceId ? { space_id: spaceId } : { community_id: community });
         }
-        try {
-          const push = await notifications.sendPush({
-            user_id: id,
-            kind: NotificationKind.COACH_ALERT,
-            body: SAFETY_ALERT_PUSH_BODY[COMMUNITY_CRISIS_ALERT_KEY],
-            // No alertId: there is no CoachAlert row for a tap to open; the tap opens the inbox that lists the row.
-            context: { safetyAlert: COMMUNITY_CRISIS_ALERT_KEY },
-            dedupe_key: dedupeKey,
+      });
+      copies.delete(posterId);
+      for (const [coachId, payload] of copies) {
+        await attempt(async () => {
+          await alerts.createAlert({
+            coachId,
+            clientId: posterId,
+            alertType: kind,
+            severity: 'critical',
+            message: payload ? SPACE_SAFETY_ALERT_PUSH_BODY : SAFETY_ALERT_PUSH_BODY[kind],
+            payload,
           });
-          got = got || push !== null;
-        } catch (err) {
-          failure = err;
-        }
-        if (got) reached += 1;
+          told = true;
+        });
       }
-      if (failure) this.logger.warn(`community.crisis_alert outcome=send_failed ${describeFailure(failure)}`);
-      if (reached === 0) this.logger.warn(`community.crisis_alert outcome=none_delivered staff=${staff.length}`);
-    } catch (err) {
-      this.logger.warn(`community.crisis_alert outcome=failed ${describeFailure(err)}`);
-    }
+    });
+    if (failure)
+      this.logger.warn(`community.safety_alert outcome=failed ${describeFailure(failure)}`);
+    return told;
   }
 
   // ── Blocks ───────────────────────────────────────────────────────────────
@@ -423,7 +420,9 @@ export class CommunitySafetyService {
     placeOf?: (row: T) => RowPlace,
   ): Promise<T[]> {
     if (rows.length === 0) return rows;
-    const kept = placeOf ? await rowsByAuthorsWhoStay(this.prisma, viewerId, rows, authorOf, placeOf) : rows;
+    const kept = placeOf
+      ? await rowsByAuthorsWhoStay(this.prisma, viewerId, rows, authorOf, placeOf)
+      : rows;
     const hidden = await this.hiddenFromViewer(viewerId);
     if (hidden.size === 0) return kept;
     return kept.filter((r) => {
@@ -446,7 +445,15 @@ export class CommunitySafetyService {
   ): Promise<void> {
     if (!authorId || authorId === viewerId) return;
     const left = async (p: RowPlace) =>
-      (await rowsByAuthorsWhoStay(this.prisma, viewerId, [p], () => authorId, (r) => r)).length === 0;
+      (
+        await rowsByAuthorsWhoStay(
+          this.prisma,
+          viewerId,
+          [p],
+          () => authorId,
+          (r) => r,
+        )
+      ).length === 0;
     if ((await this.isBlockedEitherWay(viewerId, authorId)) || (place && (await left(place)))) {
       throw new NotFoundException(notFoundBody);
     }
