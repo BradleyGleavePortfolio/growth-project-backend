@@ -1045,8 +1045,6 @@ const BIG_MEAL_BEFORE = saying(
 /** Every way a number of calories is written, as "1100 kcal": "calories to 1,100", "1.1k", "a 1,100-calorie diet". */
 function inKcal(text: string, loggedKcal: number | null | undefined): string {
   const plain = inDigits(text)
-    // "1,180" is one number: its comma ends no clause.
-    .replace(/(\d),(?=\d{3}\b)/g, '$1')
     .replace(/\b(\d{1,2}(?:\.\d{1,2})?) ?k(?!\w)(?! (?:steps|run|race|row)\b)/gi, (_, n) =>
       String(Math.round(Number(n) * 1000)),
     )

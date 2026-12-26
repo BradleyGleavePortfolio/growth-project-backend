@@ -179,14 +179,14 @@ function fitAt(parts: string[], said: Said[], at: number, asked: boolean): Fit {
   const opened =
     (said[at].ends || CLOSES.has(said[at + 1]?.word)) &&
     said.slice(0, at).every((s) => OPENS.has(s.word));
-  const answers = asked && opened;
+  const answers = asked && (said.length <= 2 || opened);
   const letters = /\p{L}.*\p{L}/u.test(word);
   const bare = answers || (said.length === 1 && letters && !SMALL_WORDS.has(word));
   const everyday = EVERYDAY_NAMES.has(word) || !letters;
   if (!bare && everyday && (!named || (n > 1 && NEVER_ALONE.has(word)))) return NO_FIT;
   // "30 min", "how many cal": a unit.
   if (/^(?:min|cal)$/.test(word) && /^(?:\d|many$)/.test(said[at - 1]?.word ?? '')) return NO_FIT;
-  if (!answers && isSomebodyElse(names, said, at, !first)) return NO_FIT;
+  if (!(asked && opened) && isSomebodyElse(names, said, at, !first)) return NO_FIT;
   if (first) return { rank: answers && n === 1 ? FULL + 1 : 2, called: [parts[0]] };
   return { rank: 1, called: [parts[n - 1]] };
 }

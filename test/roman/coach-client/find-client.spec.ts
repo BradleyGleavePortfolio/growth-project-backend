@@ -241,6 +241,8 @@ describe('COACH-ROMAN-CLIENT-BE: the questions back', () => {
     ['kim please', 'Sarah Kim'],
     ['bell please', 'Sarah Bell'],
     ['the bell one', 'Sarah Bell'],
+    ['bell today', 'Sarah Bell'],
+    ['Bell today', 'Sarah Bell'],
     ['Sorry Bell.', 'Sarah Bell'],
     ['no, i meant kim', 'Sarah Kim'],
     ["it's Bell", 'Sarah Bell'],
