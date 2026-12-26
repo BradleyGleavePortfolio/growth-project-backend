@@ -1,0 +1,12 @@
+test/ls2-survey.spec.ts
+test/ls2-m1.spec.ts
+test/ls2-m1b.spec.ts
+test/ls2-m2.spec.ts
+test/ls2-m2b.spec.ts
+test/ls2-m4.spec.ts
+test/ls2-m4b.spec.ts
+test/ls2-m5.spec.ts
+test/ls2-m6.spec.ts
+test/ls2-dun-with.spec.ts
+test/ls2-dun-noline.spec.ts
+test/ls2-dun-asks.spec.ts
