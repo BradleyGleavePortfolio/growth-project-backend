@@ -81,9 +81,10 @@ export class RealMealPlansService {
   }
 
   // ─── Tenancy guards ──────────────────────────────────────────────────
+  /** Who may be given a plan. ARCHIVED-NO-GIVE-BE: as on the coach's client list, so nobody who is archived. */
   private async assertClientOfCoach(coachId: string, clientId: string) {
     const c = await this.prisma.user.findFirst({
-      where: { id: clientId, ...coachStudent(coachId) },
+      where: { id: clientId, ...coachStudent(coachId), archived_at: null },
       select: { id: true },
     });
     if (!c) throw new NotFoundException('Client not found');
@@ -668,10 +669,11 @@ export class RealMealPlansService {
       await this.assertPlanOwnedBy(coachId, planId, tx);
       const client = await tx.user.findUnique({
         where: { id: client_id },
-        select: { coach_id: true, role: true, deleted_at: true },
+        select: { coach_id: true, role: true, deleted_at: true, archived_at: true },
       });
       if (!client || client.deleted_at) return refused('client_not_found');
-      if (client.coach_id !== own.coach_id || client.role !== own.role)
+      // ARCHIVED-NO-GIVE-BE: an archived client is not on the coach's client list, like one who has left.
+      if (client.coach_id !== own.coach_id || client.role !== own.role || client.archived_at)
         return refused('not_your_client');
       // This plan, or another one the client sees, on any of these days; the one that ends last first.
       const { ids: closed } = await closedPieces(tx, client_id);
