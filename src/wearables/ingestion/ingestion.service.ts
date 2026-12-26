@@ -1,10 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import {
-  Prisma,
-  WearableMetricType,
-  WearableProvider,
-  WearableSample,
-} from '@prisma/client';
+import { Prisma, WearableMetricType, WearableProvider, WearableSample } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { NormalizedSample } from '../normalization/normalizer.types';
 import { computeDedupKey } from './dedup.util';
@@ -64,9 +59,7 @@ export class IngestionService {
    *
    * @returns counts of newly inserted vs skipped (already-present) rows.
    */
-  async ingest(
-    samples: NormalizedSample[],
-  ): Promise<{ inserted: number; skipped: number }> {
+  async ingest(samples: NormalizedSample[]): Promise<{ inserted: number; skipped: number }> {
     if (!Array.isArray(samples)) {
       throw new TypeError('ingest: samples must be an array');
     }
@@ -234,10 +227,9 @@ export class IngestionService {
     } satisfies Prisma.WearableSampleWhereInput;
 
     // (1) Preference precedence.
-    const preference =
-      await this.prisma.wearableUserMetricPreference.findUnique({
-        where: { WearablePref_user_metric_key: { user_id: userId, metric } },
-      });
+    const preference = await this.prisma.wearableUserMetricPreference.findUnique({
+      where: { WearablePref_user_metric_key: { user_id: userId, metric } },
+    });
 
     if (preference) {
       return this.prisma.wearableSample.findMany({
