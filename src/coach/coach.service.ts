@@ -9,6 +9,7 @@ import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
 import { plannedDay } from '../workout/planned-day';
+import { COACH_CLIENT_ROW, clientArchivedAudit, setArchived } from './archive-client';
 import { clientWeek } from './client-week';
 import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
 
@@ -30,14 +31,6 @@ type CheckInRow = Prisma.CheckInGetPayload<Record<string, never>>;
 // UX-COACHLOOKUP-124: user columns the roster never sends to the coach app.
 type RosterHiddenField = 'deletion_token_hash' | 'deletion_token_expires_at' | 'expo_push_token';
 
-// COACH-ROW-SCRUB-130 (AUD-FIN-FOOD-129 B1): the only client columns the
-// timeline, archive and unarchive responses carry. Never the push token, the
-// deletion token or the auth id.
-const COACH_CLIENT_ROW = {
-  id: true,
-  name: true,
-  archived_at: true,
-} as const satisfies Prisma.UserSelect;
 type CoachClientRow = Prisma.UserGetPayload<{ select: typeof COACH_CLIENT_ROW }>;
 
 // Copies only those columns, so a response stays trimmed even if a query
@@ -405,22 +398,10 @@ export class CoachService {
       // avoid polluting the log on a double-tap.
       return coachClientRow(client);
     }
-    const updated = await this.prisma.user.update({
-      where: { id: clientId },
-      data: { archived_at: new Date() },
-      select: COACH_CLIENT_ROW,
-    });
-    await this.audit.write({
-      action: AuditAction.COACH_CLIENT_ARCHIVED,
-      actorId: coachId,
-      actorRole: callerRole ?? null,
-      targetUserId: clientId,
-      targetType: 'user',
-      targetId: clientId,
-      tenantCoachId: client.coach_id ?? coachId,
-      ip: ctx.ip ?? null,
-      userAgent: ctx.userAgent ?? null,
-    });
+    const updated = await setArchived(this.prisma, clientId);
+    await this.audit.write(
+      clientArchivedAudit(coachId, callerRole, clientId, client.coach_id ?? coachId, ctx),
+    );
     return coachClientRow(updated);
   }
 
