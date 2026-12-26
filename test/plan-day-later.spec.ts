@@ -237,8 +237,14 @@ describe('swapped by hand and back again: a later day gets its own first weight,
     expect(back({}, { reps_or_duration_seconds: 15 }, ...days)).toEqual([
       ...[['squat 4x15'], ['squat 3x10 @95'], ['squat 1x5 @45', 'squat 4x15'], ['squat 4x15']],
     ]);
-    const front = { ...id('front'), weight_lbs: 95 };
-    expect(back({}, front, days[1], days[3])).toEqual([['front 3x10 @95'], ['front 4x8 @95']]);
+    const front = { ...id('front'), weight_lbs: 90 };
+    expect(back({}, front, days[1], days[3])).toEqual([['front 3x10 @90'], ['front 4x8 @90']]);
+    // One that was not swapped takes a new weight as ever.
+    const more = [
+      { ...id('squat'), sets: 5 },
+      { sets: 5, weight_lbs: 165 },
+    ] as const;
+    expect(back(...more, days[0])).toEqual([['squat 5x8 @165']]);
   });
 });
 
@@ -737,8 +743,9 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
           text({ ...row, exercise_external_id: keys(all)[i] }),
           ...[row.from, row.alternative_external_ids],
         ]);
-    const twin = carried(here, list, here) ?? here.map((row) => ({ ...row, from: row.order }));
-    expect([n, read(twin)]).toEqual([n, read(own)]);
+    const twin = carried(here, list, here);
+    if (twin) expect([n, read(twin)]).toEqual([n, read(own)]);
+    else expect([n, edits().dayText(here, null)]).toEqual([n, edits().dayText(own, null)]);
     if (keys(own).some((key) => times(own, key) > 1)) seen.twice++;
     if (
       edits()

@@ -97,6 +97,12 @@ export function firstGiven(
 }
 const originOf = (edits: PlanDayEdits | null, order: number): number =>
   edits?.origins[order] ?? order;
+/** The exercise with this number as the day was first given it; none when it was added, or when no coach changed the day. */
+export const givenAs = (
+  edits: PlanDayEdits | null,
+  order: number,
+): AssignmentExerciseRow | undefined =>
+  edits?.first.find((r) => r.order === originOf(edits, order));
 
 const WAS_FIELDS = [
   'exercise_external_id',
@@ -216,7 +222,10 @@ export function versionText(rows: readonly AssignmentExerciseRow[], note: string
  * and the note, without the numbers, as a day that is put back has new ones (versionText holds them, so it cannot say),
  * and without a superset of one, which the phone draws as a normal exercise and the first save makes one.
  */
-export function dayText(rows: readonly AssignmentExerciseRow[], note: string | null): string {
+export function dayText(
+  rows: readonly Omit<AssignmentExerciseRow, 'order'>[],
+  note: string | null,
+): string {
   const read = aloneIsNormal(rows).map((r) => [
     ...WAS_FIELDS.map((f) => compared(r, f)),
     r.superset_group_id,
