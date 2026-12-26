@@ -290,12 +290,17 @@ describe('fix round 1', () => {
 
   it('the longest post is read at once', () => {
     const post = `took 1${' 100'.repeat(4998)}`;
-    // The fastest of five, so that a busy machine turns nothing red: under 10 ms, and over 400 with an open repeat.
-    const times = [1, 2, 3, 4, 5].map(() => {
-      const start = performance.now();
-      read(post);
-      return performance.now() - start;
-    });
-    expect(Math.min(...times)).toBeLessThan(100);
+    // Beside an ordinary text of the same length: as fast, and over 20 times as long with an open repeat.
+    // The fastest of five each, so that a busy machine turns nothing red.
+    const fastest = (text: string) =>
+      Math.min(
+        ...[1, 2, 3, 4, 5].map(() => {
+          const start = performance.now();
+          read(text);
+          return performance.now() - start;
+        }),
+      );
+    const plain = 'Leg day was great and I slept well. '.repeat(600).slice(0, post.length);
+    expect(fastest(post)).toBeLessThan(10 * fastest(plain));
   });
 });
