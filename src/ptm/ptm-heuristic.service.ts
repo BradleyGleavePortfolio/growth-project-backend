@@ -392,8 +392,10 @@ export class PtmHeuristicService {
     return row ? { value: row.value } : null;
   }
 
-  // Pull last 3 weight_logged signals and return the average delta sign
-  // if it matches the user's GoalType (fat_loss => negative average).
+  // Average the newest 3 weigh-ins of the last 14 days, each against the one
+  // before it, and return it if its sign matches the user's GoalType
+  // (fat_loss => negative average). Reads the weigh-ins, not the weight_logged
+  // signals, so a corrected, moved or removed one counts as it now stands.
   // Returns the avg-delta when the factor should fire, else null.
   private async evaluateWeightTrendAligned(userId: string, now: Date): Promise<number | null> {
     const profile = await this.prisma.userProfile.findUnique({
@@ -403,24 +405,27 @@ export class PtmHeuristicService {
     if (!profile?.goal_type) return null;
 
     const since = new Date(now.getTime() - WEIGHT_TREND_LOOKBACK_DAYS * DAY_MS);
-    const rows = await this.prisma.clientSignal.findMany({
-      where: {
-        user_id: userId,
-        signal_type: 'weight_logged',
-        recorded_at: { gte: since },
-      },
-      orderBy: { recorded_at: 'desc' },
-      take: WEIGHT_TREND_SAMPLE,
-      select: { value: true },
+    since.setUTCHours(0, 0, 0, 0); // a weigh-in keeps a day, not an hour
+    const rows = await this.prisma.weightLog.findMany({
+      // POST takes any day: one after today at UTC+14 waits for its day.
+      where: { user_id: userId, date: { lte: new Date(now.getTime() + (14 / 24) * DAY_MS) } },
+      orderBy: [{ date: 'desc' }, { logged_at: 'desc' }, { id: 'desc' }],
+      take: WEIGHT_TREND_SAMPLE + 1, // the last one only as "the one before"
+      select: { date: true, weight_lbs: true },
     });
-    if (rows.length < WEIGHT_TREND_MIN_LOGS) return null;
-    const avg = rows.reduce((s, r) => s + r.value, 0) / rows.length;
+    const deltas = rows
+      .slice(0, WEIGHT_TREND_SAMPLE)
+      .filter((r) => r.date >= since)
+      // The first weigh-in ever has none before it and counts 0.
+      .map((r, i) => r.weight_lbs - (rows[i + 1] ?? r).weight_lbs);
+    if (deltas.length < WEIGHT_TREND_MIN_LOGS) return null;
+    const avg = deltas.reduce((s, d) => s + d, 0) / deltas.length;
 
-    // GoalType -> expected delta sign convention. weight_logged value
-    // is the delta vs the prior log (kg): negative = lost, positive =
-    // gained, zero = unchanged. fat_loss expects negative; muscle_gain
-    // and performance expect positive; maintenance expects ~zero (we
-    // accept any sign as "aligned" since the user is holding steady).
+    // GoalType -> expected delta sign convention. A delta is in lbs:
+    // negative = lost, positive = gained, zero = unchanged. fat_loss
+    // expects negative; muscle_gain and performance expect positive;
+    // maintenance expects ~zero (we accept any sign as "aligned" since
+    // the user is holding steady).
     const goal = profile.goal_type;
     let aligned = false;
     if (goal === 'fat_loss') aligned = avg < 0;
