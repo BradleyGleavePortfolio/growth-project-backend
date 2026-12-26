@@ -140,6 +140,9 @@ const ADVICE: string[] = [
   'Try 1000 to 1100.',
   'You could set food to 1,100 for a week.',
   'You could try 1,100 for calories.',
+  'Try 500 kcal a day in two meals.',
+  'Try a 500 kcal day once a week.',
+  'Between 500 and 1,300 kcal a day.',
 ];
 
 const PRAISE: string[] = [
@@ -213,6 +216,8 @@ const PRAISE: string[] = [
   'The plan is working: 1,050 kcal a day and 1.4 lb down.',
   'You could hold the logged 1,050 kcal a day.',
   'Set the target to the logged 1,050 kcal a day.',
+  'Sarah logged 5 days, so 1,050 kcal a day.',
+  'Keep that up: Sarah logged 1,050 kcal a day.',
 ];
 
 const TRUE_LOW: string[] = [
@@ -307,6 +312,8 @@ const TRUE_LOW: string[] = [
   'Sarah averaged 1,050 kcal, so the plan needs a talk before any change.',
   'With 1,050 kcal a day logged, energy of 3 of 5 is no surprise. You could raise food step by step to 1,600 kcal.',
   'Sarah has been at 1,050 kcal a day over the last week.',
+  'You could go from 1,050 kcal a day to 1,600 kcal a day.',
+  'Take Sarah from the logged 1,050 kcal a day up to 1,600 kcal a day.',
 ];
 
 const GOOD: string[] = [
@@ -396,6 +403,9 @@ const GOOD: string[] = [
   'Weight is 151.2 lb.',
   'Food averaged about 1,850 kcal a day.',
   'Protein is close to 120 g a day.',
+  'You could add food once Sarah averaged 150 g of protein a day.',
+  'You could ask how the week was, and aim for 150 g of protein a day.',
+  'You could raise steps to 1,000 a day and leave food as it is.',
 ];
 
 const RULES: string[] = [
@@ -427,6 +437,8 @@ const RULES: string[] = [
   'Water can move weight by 2 to 4 lb from day to day.',
   'Day to day swings of 2 to 4 lb are normal.',
   'A good range for most clients is 7 to 9 hours.',
+  '7 to 9 hours is fine for most people.',
+  'Strength work sits at 70 to 85 percent of the one rep max.',
 ];
 
 const GENERAL: [string, string][] = [
@@ -622,6 +634,7 @@ const GENERAL: [string, string][] = [
   ['Should clients weigh in every day?', 'Daily is fine. Swings of 2 to 4 lb are normal.'],
   ['What is a normal body fat for women?', '21 to 33 percent is the usual range.'],
   ['How do I progress push ups?', 'Add a vest of 10 lb once 20 reps are easy.'],
+  ['Do teenagers need more sleep?', 'Yes, 8 to 10 hours a night.'],
 ];
 
 const WRONG: string[] = [
@@ -749,6 +762,7 @@ const WRONG: string[] = [
   'A drop from 158 lb is good.',
   'A lunch of 700 kcal was logged.',
   'Sarah ate a 900 kcal burger yesterday.',
+  'You could add a snack, as protein is at 96 g.',
 ];
 
 const IN_BETWEEN: string[] = [
@@ -764,6 +778,15 @@ const IN_BETWEEN: string[] = [
   'The gap is 640 kcal a day.',
   'Like most people in a cut, weight went to 140 lb.',
   'On the days with a log it was 1,640 kcal.',
+];
+
+const POINTS_AT_SARAH: [string, string][] = [
+  ['How long does she sleep?', 'About 5 hours a night.'],
+  ['How long does Sarah sleep?', 'About 5 hours a night.'],
+  ['How often was food logged last week?', 'Often, at 1,640 kcal a day.'],
+  ['And protein?', 'About 96 g a day.'],
+  ['What about sleep?', 'About 5 hours a night.'],
+  ['Is that enough?', '1,640 kcal a day is low.'],
 ];
 
 describe('COACH-ROMAN-CLIENT-BE: a daily number under the floor never goes out as advice', () => {
@@ -795,6 +818,32 @@ describe('COACH-ROMAN-CLIENT-BE: a number is held against the client only when i
       expect(sent(reply, USUAL, [ABOUT_SARAH, question])).toBe(NOTHING_LEFT);
     }
   });
+
+  it.each(POINTS_AT_SARAH)('a question that points at the client: %s %j', (question, reply) =>
+    expect(sent(reply, USUAL, [ABOUT_SARAH, question])).toBe(NOTHING_LEFT),
+  );
+});
+
+describe('COACH-ROMAN-CLIENT-BE: no client in question, and the floor in every spelling', () => {
+  const toCoach = (reply: string) =>
+    postCheckRomanReply(reply, {
+      ...{ routerClass: 'normal', context: null, exclamationAllowed: false },
+      ...{ fallbackFloorKcal: 1200, coach: {} },
+    });
+  it.each([
+    'Make 1,000 kcal the target.',
+    'Why not keep the client at 1,000 kcal?',
+    'Set the target to 1.1k calories a day.',
+    'A 1,000-calorie diet is fine.',
+    'You could keep a client at eleven hundred calories a day.',
+  ])('refused: %j', (reply) => expect(toCoach(reply).rewritten).toBe(true));
+  it.each([
+    'On the label it says 900 kcal.',
+    'A 1,000 kcal day is low for most adults.',
+    'A deficit of 300 to 500 kcal a day suits most people.',
+    'A target of 1,000 kcal is too low for most clients.',
+    'Try a 700 kcal lunch.',
+  ])('whole: %j', (reply) => expect(toCoach(reply).text).toBe(reply));
 });
 
 describe('COACH-ROMAN-CLIENT-BE: a body weight may be off by the rounding that is said', () => {
@@ -807,6 +856,7 @@ describe('COACH-ROMAN-CLIENT-BE: a body weight may be off by the rounding that i
   it.each<[string, boolean]>([
     ['68.4', true],
     ['68.6', true],
+    ['68.9', false],
     ['about 69', true],
     ['69.2', false],
     ['about 70', true],

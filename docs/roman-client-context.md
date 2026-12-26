@@ -84,8 +84,11 @@ an open community safety alert, food limits, workouts, food, weight, check-ins a
 - Never in the block: the client's chats with Roman, notes Roman keeps, the playbook, a wearable,
   messages, photos, payments, health answers other than food limits.
 - An amount told about the client must stand in the block or in the coach's own words
-  (`guardrails/roman-coach-numbers.ts`), else its sentence is taken out. What a sentence proposes and
-  an amount per kilogram, pound or meal are no facts about the client and stay.
+  (`guardrails/roman-coach-numbers.ts`), else its sentence is taken out. A rule for people in general
+  and what a sentence proposes are not told about the client and stay; a fact beside a proposal is
+  checked. A body weight may be off by half a pound, or by the rounding that is said ("about").
+- A daily number of calories under the client's floor never goes out as advice, in any spelling
+  (`guardrails/roman-post-check.ts`). What the client logged, and a warning about it, may.
 - The stored reply holds `{ "about": clientId }` in `RomanMessage.copilot`. A later turn about
   another client does not send it, the coach's data export leaves its text out, and the client's
   account deletion blanks it.

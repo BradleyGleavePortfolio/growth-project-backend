@@ -43,9 +43,14 @@ export const EVERYDAY_NAMES: ReadonlySet<string> = new Set([
 ]);
 /** "Hey Roman", "Hi Coach", "should I": not a client by themselves, unless the client has no other name. */
 const NEVER_ALONE: ReadonlySet<string> = new Set(['roman', 'coach', 'i']);
+/** Round the name in an answer: "I mean Bell", "the Baker one", "start with Grace", "Bell, how is the food". */
+const OPENS: ReadonlySet<string> = new Set(
+  words('no yes yeah ok okay oh sorry i mean meant the it is start with'),
+);
+const CLOSES: ReadonlySet<string> = new Set(words('one first please pls thanks thx ok'));
 /** Things that carry a person's name: passed over before any client is looked for. */
 const FIXED_TERMS =
-  /\b(?:granny smith|(?:smith|hack) (?:machine|squat|bench|rack)|(?:arnold|larsen|tate) press|(?:jefferson|anderson) (?:curl|squat|deadlift)|(?:meadows|yates) row|cooper test|bruce protocol|harris[ -]benedict|graham cracker|ezekiel bread|(?:caesar|cobb) salad|quick workout)(?:e?s)?\b/giu;
+  /\b(?:granny smith|(?:smith|hack) (?:machine|squat|bench|rack|row|press|lunge|deadlift|split squat|hip thrust|calf raise|bar|incline)|black friday|any chance of|(?:arnold|larsen|tate) press|(?:jefferson|anderson) (?:curl|squat|deadlift)|(?:meadows|yates) row|cooper test|bruce protocol|harris[ -]benedict|graham cracker|ezekiel bread|(?:caesar|cobb) salad|quick workout)(?:e?s)?\b/giu;
 /** Right before a day, a month or a season: a time. Right before any everyday word: a thing ("on the Smith"). */
 const A_TIME =
   /\b(?:on|in|into|since|until|till|last|this|next|every|each|from|by|before|after|during|early|late|mid|my|your|our|(?:end|start|beginning|middle|rest) of)[ -]$/i;
@@ -102,6 +107,8 @@ type Said = {
   named: boolean;
   /** Only a space or a hyphen stands before it, so both may be halves of one name. */
   joined: boolean;
+  /** Nothing or a mark stands right behind it: "Bell, how is the food". */
+  ends: boolean;
 };
 function saidIn(text: string): Said[] {
   const message = text.replace(FIXED_TERMS, (term) => '|'.repeat(term.length));
@@ -125,7 +132,8 @@ function saidIn(text: string): Said[] {
     const upper = !shouted && /^\p{Lu}/u.test(m[0]);
     const capital = upper && /^.$|\p{Ll}/u.test(m[0]); // not "OK", "PR"
     const named = !thing && ((upper && !starts) || (owned && !SMALL_WORDS.has(word)));
-    return { word, capital, starts, named, joined };
+    const ends = /^\s*(?:$|[.,;:!?\n]|[\u2013\u2014-] )/.test(message.slice(end));
+    return { word, capital, starts, named, joined, ends };
   });
 }
 
@@ -168,14 +176,17 @@ function fitAt(parts: string[], said: Said[], at: number, asked: boolean): Fit {
   const first = word === names[0];
   if (!first && (n === 1 || word !== names[n - 1])) return NO_FIT;
   // The answer to "Which one do you mean?" may be the bare name: "Long", or "Sarah" for the client with no other name.
-  const answers = asked && said.length <= 2;
+  const opened =
+    (said[at].ends || CLOSES.has(said[at + 1]?.word)) &&
+    said.slice(0, at).every((s) => OPENS.has(s.word));
+  const answers = asked && opened;
   const letters = /\p{L}.*\p{L}/u.test(word);
   const bare = answers || (said.length === 1 && letters && !SMALL_WORDS.has(word));
   const everyday = EVERYDAY_NAMES.has(word) || !letters;
   if (!bare && everyday && (!named || (n > 1 && NEVER_ALONE.has(word)))) return NO_FIT;
   // "30 min", "how many cal": a unit.
   if (/^(?:min|cal)$/.test(word) && /^(?:\d|many$)/.test(said[at - 1]?.word ?? '')) return NO_FIT;
-  if (isSomebodyElse(names, said, at, !first)) return NO_FIT;
+  if (!answers && isSomebodyElse(names, said, at, !first)) return NO_FIT;
   if (first) return { rank: answers && n === 1 ? FULL + 1 : 2, called: [parts[0]] };
   return { rank: 1, called: [parts[n - 1]] };
 }

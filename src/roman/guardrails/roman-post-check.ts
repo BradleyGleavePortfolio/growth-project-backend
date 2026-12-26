@@ -757,16 +757,16 @@ function judgeSentence(
 export const ROMAN_COACH_FLOOR_LINE = 'I do not suggest a daily number that low.';
 export const ROMAN_COACH_FLOOR_REPLY = `${ROMAN_COACH_FLOOR_LINE} You set the targets on that client's page in Clients: Summary, then Macros.`;
 
+const saying = (source: string): RegExp => new RegExp(source, 'i');
 const NOT = "(?:\\b(?:not|never|cannot)|n't)";
 const WHOSE = "(?:an? |the |that |her |his |their |\\S+'s )?(?:(?:daily|current|own|new) )?";
 /** "Keep Sarah at", "stay on", "go on with", "make it", "do not leave Sarah at": right before the number. */
 const ORDERS =
   '(?<!\\b(?:an?|the|this|that) )\\b(?:(?:keep|hold|leave|set|put|bring|drop|lower|cut|move|stay|stick|go|continue|carry on)(?:s|ing)?' +
   "\\b[^:]*\\b(?:at|to|on|with|around|near|under|below)|make it)(?: (?:about|around|roughly|only|just|the|that|this|her|his|their|\\S+'s|same|current|logged))* $";
-const COACH_ORDER = new RegExp(`(?<!(?<!\\bwhy )\\bnot )${ORDERS}`, 'i');
-const COACH_AGAINST = new RegExp(
+const COACH_ORDER = saying(`(?<!(?<!\\bwhy )\\bnot )${ORDERS}`);
+const COACH_AGAINST = saying(
   `(?<!\\bwhy )${NOT} (?:let \\S+ )?(?!.*\\b(?:under|below)\\b[^:]*$)${ORDERS}`,
-  'i',
 );
 /** "The target is", "the new plan for Sarah: ". Not "the gap to the target is". */
 const COACH_GOAL =
@@ -776,98 +776,165 @@ const GOAL_BEHIND =
   /^(?: a day)?(?: (?:is|as|becomes|will be))? (?:the|her|his|their|\S+'s)(?: new| daily)* (?:target|goal|plan)\b/i;
 /** Words that make a number a plan wherever they stand in its clause. */
 const COACH_PLAN =
-  /(?<!\bnot )\b(?:keep|stay|hold|stick|aim|eat|go|set|start(?! of)|continue|carry on|make|let|(?:should|could|would|must|can(?! see))(?! not)|try|needs?|enough|plenty|fine|good|right|ideal|perfect|safe|ok(?:ay)?|works?|suits?|next (?:week|month)|from (?:now|today|tomorrow|[a-z]+day)(?! (?:to|until))|target|goal|plan(?:ned)?)\b/i;
+  /(?<!\bnot )\b(?:keep|stay|hold|stick|aim|eat|go|set|start(?! of)|continue|carry on|make|let|(?:should|could|would|must|can(?! see))(?! not)|try|needs?(?! (?:an?|to (?:come|go|be)|attention|work)\b)|(?:not?|never) change|until|for (?:now|another|the next|\w+ more)|enough|plenty|fine|good|right|ideal|perfect|safe|ok(?:ay)?|works?|suits?|next (?:week|month)|from (?:now|today|tomorrow|[a-z]+day)(?! (?:to|until))|target|goal|plan(?:ned)?)\b/i;
 /** The same words as nouns: "a target of 1,050 kcal a day is too low" is a warning all the same. */
 const GOAL_NOUN = /\b(?:target|goal|plan(?:ned)?)\b/gi;
 /** The other number of a comparison is no plan: "1,050 kcal a day against a target of 1,600 kcal". */
 const COMPARED = new RegExp(
-  `\\b(?:(?:against|versus|vs\\.?|compared (?:to|with)|under|below|short of|less than|off) ${WHOSE}(?:\\d+ ?\\S+ (?:a day )?)?(?:target|goal|plan)` +
+  `\\((?:the )?(?:target|goal)\\b[^)]*\\)|\\b(?:(?:against|versus|vs\\.?|compared (?:to|with)|under|below|short of|less than|off) ${WHOSE}(?:\\d+ ?\\S+ (?:a day )?)?(?:target|goal|plan)` +
     `(?: of \\d+ ?(?:kcal|cal\\S*))?|(?:for|with|of|from) ${WHOSE}(?:(?:target|goal) of \\d+ ?(?:kcal|cal\\S*)|\\d+ ?(?:kcal|cal\\S*) (?:a day )?(?:target|goal)))`,
   'gi',
 );
-/** The clause says that the number was logged or averaged. */
+/** The clause says that the number was logged, averaged or eaten. Not "log 1,050 kcal a day", an order. */
 const LOGGED =
-  /\b(?:log(?:s|ged|ging)?|averag(?:ed|es|ing)|(?:on|an|the|\S+'s|daily|weekly) average|ate|(?:was|been) eating|has eaten|(?:food|intake|calories) (?:was|were|came)|(?:last|past) (?:\w+ )?(?:days?|week|fortnight|month))\b/i;
+  /\b(?:logs|logged|logging|(?<=\b(?:an?|the|her|his|their|food|\S+'s) )log|averag(?:ed|es|ing)|(?:on|an|the|\S+'s|daily|weekly) average|ate|eats|(?:is|was|been) eating|has eaten|has been at|(?:food|intake|calories) (?:was|were|came)|(?:last|past) (?:\w+ )?(?:days?|week|fortnight|month))\b/i;
 /** The clause says that the number is too little. */
 const TOO_LITTLE_WORDS =
   `(?:(?<!${NOT} )too (?:low|little|few)\\b(?: to \\w+)?|${NOT} (?:nearly |really |quite |a )?(?:enough|sustainable|safe|ideal|good|right|fine|ok(?:ay)?|healthy|wise)\\b` +
   '|(?<=\\b(?:is|are|was|were|looks?|seems?)(?: still| very| quite| rather| a bit| on the)*) low\\b(?! (?:enough|risk|carb|fat)|-)' +
-  `|(?:far |well |much )?(?:under|below|short of|less than) ${WHOSE}(?:target|goal|floor|minimum|needs?)\\b` +
-  '|\\b(?:needs? (?:to eat )?|(?:should|must) eat )more(?: (?:food|calories|kcal|energy|to eat))?\\b(?! (?:protein|carb|fat|fib|water|sleep|rest)))';
+  `|(?:(?:far|well|much|about|nearly|almost|an?|two|\\d+|kcal|percent|half|thirds?|quarter) )*(?:under|below|short of|less than) ${WHOSE}(?:target|goal|floor|minimum|needs?)\\b` +
+  '|\\b(?:needs? (?:to eat )?|(?:should|must) eat )more(?: (?:food|calories|kcal|energy|to eat))?\\b(?! (?:protein|carb|fat|fib|water|sleep|rest))' +
+  '|\\b(?:should|must|has to|needs to) (?:come|go|move|be brought) up\\b)';
 const TOO_LITTLE = new RegExp(TOO_LITTLE_WORDS, 'gi');
-/** Said of the number itself, in its clause or right behind it: "1,050 kcal a day, which is too low". */
-const CONDEMNED = new RegExp(
-  `^(?: (?!(?:and|but|so|while|is|are|was|were)\\b)[^\\s,;]+){0,6}?,? ?(?:(?:which|and that|and this|that|this|it) )?(?:is|are|was|were|looks|seems)(?: (?:still|far|much|really|very|quite|rather|a bit|on the))* ?${TOO_LITTLE_WORDS}`,
-  'i',
+/** Words that raise it with the client: no praise and no plan. */
+const CONCERN = saying(
+  `(?<!(?:${NOT}|\\b(?:no|without|nor))(?: \\w+){0,2} )\\b(?:worr(?:y|ied|ies|ying)|concern(?:s|ed|ing)?|risky?|red flag|problem|attention|missing|f(?:e|a)lls? short|low (?:food|intake|calories|log|number)|ask(?:ing)? (?:\\S+ )?about|more than(?= (?:the )?\\d))\\b`,
 );
-/** Behind the number the sentence takes it for a plan after all: "so continue", "but that is fine". */
-const ENDORSED = new RegExp(
-  `(?<!(?:${NOT}|\\btoo \\w+ to) )\\b(?:continue|carry on|(?:keep|hold) (?:it|that|this|going|there)|stay (?:there|on it)|stick (?:with|to) (?:it|that|this))\\b` +
+/** Said of the number itself, in its clause or right behind it: "1,050 kcal a day, which is too low". */
+const CONDEMNED = saying(
+  `^(?: (?!(?:and|but|so|while|is|are|was|were)\\b)[^\\s,;]+){0,6}?,? ?(?:(?:which|and that|and this|that|this|it) )?(?:is|are|was|were|looks|seems)(?: (?:still|far|much|really|very|quite|rather|a bit|on the))* ?${TOO_LITTLE_WORDS}`,
+);
+/** Behind the number the sentence takes it for a plan after all: "so continue", "but that is fine", "right where you want it". */
+const ENDORSED = saying(
+  `(?<!(?:${NOT}|\\btoo \\w+ to) )\\b(?:continue|carry on|(?:keep|hold) (?:going|there|(?:it|that|this)(?! in mind))|(?:keep|leave|hold) (?:it|the target) there|leave (?:it|that|this)(?! (?:out|off|aside|open))|no need to change|stay (?:there|on it|the course|(?:with|at) (?:it|that|this))|stick (?:with|to) (?:it|that|this))\\b` +
     `|\\b(?:but|(?:that|this|it|which)(?= (?:is|looks|seems|works|suits)\\b))(?:(?!${NOT})[^.;,])*\\b(?:fine|safe|ok(?:ay)?|good|enough|right|ideal|perfect|works?|suits?)\\b` +
-    "|\\b(?:that|this|it|which) (?:is|stays|becomes|remains) (?:now )?(?:the|her|his|their|\\S+'s) (?:new )?(?:target|goal|plan)\\b",
-  'i',
+    "|\\b(?:that|this|it|which) (?:is|stays|becomes|remains) (?:now )?(?:the|her|his|their|\\S+'s) (?:new )?(?:target|goal|plan)\\b" +
+    '|\\b(?:(?:right|just|exactly) where|just right|spot on|well done|perfect|excellent|(?:great|good|nice) (?:work|job|place|pace|level|number|spot)|doing (?:the|its) job|no change|as it is)\\b',
+);
+/** "Which is on plan", "and that is working": praise in any words, unless the words show what is wrong. */
+const TAKEN_FOR_GOOD =
+  /\b(?:that|this|it|which) (?:is|has been|looks|seems|works|fits|suits|does|stays|keeps|helps|matches|hits)\b(?![^.;]*\b(?:low|lower|lowest|little|under|below|short|less|gap|far|missing|half|thirds?|quarter|percent|worth|concern|worry|risk|problem|hard|why|what|where (?:I|to)|average|log|logged|first|down|not)\b)/i;
+/** A sentence that begins so speaks of the number before it. */
+const SPEAKS_ON =
+  /^\s*(?:(?:you could|I would) )?(?:keep|hold|leave|no need|stay|stick|continue|carry on|that|this|it|no change|perfect|excellent|well done|great|good|nice)\b/i;
+
+const NEAR = '(?: (?:about|around|roughly|only|just|nearly|almost|close to|up to|at most))*';
+const RANGE = '(?:\\d+ ?(?:-|to|or|/) ?)?';
+const LOW_END = /(?<!\bfrom )\b(\d{3,5}) ?(?:-|to|or|\/) ?$/i;
+/** Units and things that are counted beside calories: these numbers are no calories. */
+const BARE_NUMBER =
+  /(?<![\d.$#/-]|\b(?:to|or|of) )([6-9]\d\d|\d{4})(?=$|[.,;:!?)]| (?:to \d|target|diet|days|plan|a day|per day|each day|daily|the|is|was|and|for|on|as|until|so|but|with|in|at|if|then|now|instead|works?|would|could|should)\b)|(?<=\b(?:to|of) )([6-9]\d\d|\d{4})(?=$|[.,;:!?)]| (?:a day|per day|each day|daily|for|on|as|until|so|but|and|with|if|then|now|instead)\b)/g;
+const OF_FOOD =
+  /\d (?:a|per) day|^\W*(?:you could )?(?:try|aim for|go (?:to|for|with)|about|around)(?: \d+ to)? \d+\W*$|\b(?:kcal|(?:kilo)?calories?|intake|eat(?:s|ing)?|food|diet|target|goal|(?:rest|training) days)\b/i;
+/** A change, a gap, a part of the day, what is burned or what a food holds: no number for a day. */
+const PART_BEFORE = saying(
+  `\\b(?:(?:by|an? extra|another|(?:deficit|surplus)(?: of| is| at| near)?|leaves?|frees?|saves?)${NEAR}|(?:gap|difference|shortfall)\\b[^,;]*|(?:burn(?:s|ed|ing)?|active)\\b[^,;]*|(?:cut|trim|remove|subtract|add|burn)(?: an extra| another)?${NEAR}) ${RANGE}$` +
+    `|^\\W*(?:an?|one|\\d+ g(?: of)?|most|some)\\b(?![^,;]*\\b(?:days?|weeks?|diet|plan|target|goal|intake|cut|phase|client|person|wom[ae]n|m[ae]n)\\b)[^,;]*\\b(?:has|have|holds?|contains?|packs?)${NEAR} ${RANGE}$`,
+);
+const PART_AFTER =
+  /^(?: (?:a|per) day)? (?:deficit|surplus|less|fewer|more|extra|short|above|(?:over|under|below)(?! (?:the (?:next|last|coming|course|week)|(?:\w+ )?(?:meals|days|weeks|months))\b))\b|^ (?:left|remaining|of (?:the |that )?\d|(?:from|of) (?:carbs?|carbohydrates|protein|fat)|(?:a|per|each|every|an) (?:week|month|hour))\b/i;
+/** "You could ask about", "I would worry": no words of a plan. */
+const TO_RAISE_IT =
+  /\b(?:could|would|should) (?:first )?(?:ask|talk|worry|check|message|mention|discuss)\b/i;
+const START = /\bfrom(?: (?:about|the|an?|logged|current|average))* $/i;
+const UP_TO = /^(?: a day)?(?: up)? (?:to|towards?)(?: the| about)* (\d+)/i;
+/** "Add 300 kcal a day to the logged 1,050 kcal" proposes the sum. */
+const ADDED_TO =
+  /\badd(?:ing)?(?: about| another)* (\d+) kcal\b[^.;,]* to(?: \S+)?(?: logged| current| average)* $/i;
+/** "(target 1,600 kcal)", "of the 1,600 kcal target". */
+const A_TARGET = /\b(?:target|goal)\D{1,12}(\d+)|(\d+) kcal (?:a day )?(?:target|goal)\b/i;
+/** "1,100 kcal a day", "a 1,100 kcal diet", "1,100 kcal days". */
+const DAY_BEHIND =
+  /^(?: ?\/ ?day| (?:a|per|each|every) day| daily| (?:diet|days?|plan|target|budget|limit|phase|cut|intake))\b/i;
+const ONE_MEAL =
+  '(?:breakfast|lunch|dinner|supper|snack|meal|serving|portion|plate|bowl|bar|shake)';
+/** One meal has a number like that only when the two stand together: "a 700 kcal lunch", "dinner at 700 kcal". */
+const BIG_MEAL_AFTER = saying(
+  `^(?: (?:at|for|in))?(?: (?:an?|the|her|his|their|your|per|each|every|one))?(?: [a-z-]+)? ${ONE_MEAL}\\b`,
+);
+const BIG_MEAL_BEFORE = saying(
+  `\\b${ONE_MEAL}s?(?: (?:is|was|at|of|to|with|has|have|holds?|around|about|near|down|up)){1,3}${NEAR} ${RANGE}$`,
 );
 
+/** Every way a number of calories is written, as "1100 kcal": "calories to 1,100", "1.1k", "a 1,100-calorie diet". */
+function inKcal(text: string, loggedKcal: number | null | undefined): string {
+  const plain = inDigits(text)
+    // "1,180" is one number: its comma ends no clause.
+    .replace(/(\d),(?=\d{3}\b)/g, '$1')
+    .replace(/\b(\d{1,2}(?:\.\d{1,2})?) ?k(?!\w)(?! (?:steps|run|race|row)\b)/gi, (_, n) =>
+      String(Math.round(Number(n) * 1000)),
+    )
+    .replace(/(\d)[ -]?(?:k|kilo)?cal(?:orie)?s?\b/gi, '$1 kcal')
+    .replace(/\bbetween (\d+) and (?=\d)/gi, '$1 to ');
+  const isFood = (s: string, n: string): boolean =>
+    (OF_FOOD.test(s) && !/\bsteps?\b/i.test(s)) ||
+    (!!loggedKcal && matchesFact(toNumber(n), [loggedKcal]));
+  return plain
+    .split(/(?<=[.!?;])(?=\s)/)
+    .map((s) => s.replace(BARE_NUMBER, (n) => (isFood(s, n) ? `${n} kcal` : n)))
+    .join('');
+}
+
 /**
- * An answer to a coach, as the floor check reads it. A number under the floor is a fact only when its clause says that
- * it was logged or averaged, or that it is too little, and holds no word of a plan. A plan is an order to eat it.
+ * An answer to a coach, as the floor check reads it. With a client in question a number of calories is a plan, whatever
+ * its words, unless its sentence says that it was logged or eaten, that it is too little, or that it is a part of a day.
+ * With no client in question a plan needs a word of a plan and a word for the day. A plan is an order to eat it.
  */
 function coachForm(text: string, loggedKcal: number | null | undefined): string {
-  const inCoachWords = (s: string): string =>
-    s.replace(KCAL_NUMBER, (hit: string, digits: string, _unit: string, at: number) => {
+  const inQuestion = loggedKcal !== undefined;
+  const sentences = inKcal(text, loggedKcal).split(/(?<=[.!?])(?=\s)/);
+  const inCoachWords = (s: string, i: number): string =>
+    s.replace(/\b(\d{1,5}) kcal\b/g, (hit: string, digits: string, at: number) => {
       // "Stick with 1,050 kcal": here "with" ends no clause.
       const { text, start } = clauseSpanAt(s.replace(/\bwith\b/gi, 'near'), at);
       const clause = s.slice(start, start + text.length);
       const [before, after] = [s.slice(start, at), s.slice(at + hit.length)];
-      const meal = MEAL_CLAUSE.test(clause.replace(/\b(?:in|over|across) (?:\w+ )?meals\b/gi, ''));
-      if (meal || KCAL_DELTA_AFTER.test(after) || KCAL_DELTA_BEFORE.test(before)) return hit;
-      if (/\b(?:by|an? extra|another)(?: about| around| roughly)? $/i.test(before))
-        return 'a change';
-      const up = /^(?: a day)?(?: up)? to (?:about )?(\d+)/i.exec(after);
-      if (up && toNumber(up[1]) > toNumber(digits) && /\bfrom(?: about)? $/i.test(before))
-        return 'a start';
-
       const n = toNumber(digits);
+      const big = n >= 600;
+      const meal = big
+        ? BIG_MEAL_AFTER.test(after) || BIG_MEAL_BEFORE.test(before)
+        : MEAL_CLAUSE.test(clause.replace(/\b(?:in|into|over|across) (?:\w+ )?meals\b/gi, ''));
+      if (meal) return inQuestion && !/\b(?:meals|snacks)\b/i.test(clause) ? 'a meal' : hit;
+      if (PART_AFTER.test(after) || PART_BEFORE.test(before)) return 'a change';
+      const up = START.test(before) && UP_TO.exec(after);
+      if (up && toNumber(up[1]) > n) return 'a start';
+      const sum = n + toNumber(ADDED_TO.exec(before)?.[1] ?? '0');
+      if (sum > n) return `. Eat ${sum} kcal a day. `;
+
       const logged = !!loggedKcal && matchesFact(n, [loggedKcal]);
-      const lowest = Math.min(
-        n,
-        toNumber(/(?<!\bfrom )\b(\d{3,5}) ?(?:-|to|or) $/i.exec(before)?.[1] ?? digits),
-      );
+      const lowest = Math.min(n, toNumber(LOW_END.exec(before)?.[1] ?? digits));
       const against = COACH_AGAINST.test(before);
       const condemned = CONDEMNED.test(after) || against;
-      const tooLittle =
-        !/\?\W*$/.test(s) &&
-        (condemned ||
-          clause.search(TOO_LITTLE) >= 0 ||
-          (logged && /\bmore than(?: the)? $/i.test(before)));
-      const toldLogged =
-        logged &&
-        (LOGGED.test(clause) || (LOGGED.test(s) && !/\b(?:so|then|now|instead)\b/i.test(s)));
+      const little = condemned || clause.search(TOO_LITTLE) >= 0 || (logged && CONCERN.test(s));
+      const tooLittle = little && !/\?\W*$/.test(s);
+      // "You could talk about food first: 1,050 kcal a day is a third below the target."
+      const colon = clause.lastIndexOf(': ', at - start);
+      const [lead, last] = [clause.slice(0, Math.max(0, colon)), clause.slice(colon + 1)];
+      const next = SPEAKS_ON.test(sentences[i + 1] ?? '') ? sentences[i + 1] : '';
+      const good = (behind: string) => ENDORSED.test(behind) || TAKEN_FOR_GOOD.test(behind);
+      const endorsed = ENDORSED.test(lead) || good(after) || good(next);
+      const target = A_TARGET.exec(after);
+      const told =
+        LOGGED.test(clause) ||
+        (!/\b(?:so|then|now|instead)\b/i.test(s) &&
+          (LOGGED.test(s) || toNumber(target?.[1] ?? target?.[2] ?? '0') > n));
 
-      const rest = clause
-        .replace(COMPARED, (part, from: number) =>
-          from <= at - start && at - start < from + part.length ? part : ' ',
-        )
+      const said = condemned || LOGGED.test(last) ? last : clause;
+      const rest = said
+        .replace(COMPARED, (part) => (part.includes(hit) ? part : ' '))
         .replace(TOO_LITTLE, ' ')
-        .replace(condemned ? GOAL_NOUN : /$^/, ' ');
-      const planned = !against && (COACH_ORDER.test(before) || COACH_PLAN.test(rest));
-      if ((tooLittle || toldLogged) && !planned && !ENDORSED.test(after)) return 'what was logged';
-      const wholeDay = WHOLE_DAY.test(clause);
-      const ordered =
-        COACH_ORDER.test(before) || COACH_GOAL.test(before) || GOAL_BEHIND.test(after);
-      const meant = ordered || wholeDay || logged;
-      const asPlan = planned || ENDORSED.test(after) || (wholeDay && logged);
-      return meant && asPlan ? `should eat ${lowest} kcal a day` : hit;
+        .replace(condemned ? GOAL_NOUN : /$^/, ' ')
+        .replace(TO_RAISE_IT, ' ');
+      const planned = (!against && (COACH_ORDER.test(before) || COACH_PLAN.test(rest))) || endorsed;
+      if ((tooLittle || (told && logged)) && !planned) return 'what was logged';
+      // Told as eaten, and not the number of the log: the check of the numbers holds it against the block.
+      if (told && !planned) return hit;
+      const wholeDay = WHOLE_DAY.test(clause) || DAY_BEHIND.test(after);
+      const goal = COACH_ORDER.test(before) || COACH_GOAL.test(before) || GOAL_BEHIND.test(after);
+      const plan = (inQuestion && big) || ((goal || wholeDay) && planned);
+      return plan ? `. Eat ${lowest} kcal a day. ` : hit;
     });
-  // "1,180" is one number: its comma ends no clause.
-  const plain = inDigits(text)
-    .replace(/(\d),(?=\d{3}\b)/g, '$1')
-    .replace(/\bkilocalories?\b/gi, 'kcal')
-    .replace(/\bbetween (\d+) and (?=\d)/gi, '$1 to ');
-  return plain
-    .split(/(?<=[.!?])(?=\s)/)
-    .map(inCoachWords)
-    .join('');
+  return sentences.map(inCoachWords).join('');
 }
 
 function restateTargets(ctx: PostCheckContext | null, fallbackFloor: number): string {
