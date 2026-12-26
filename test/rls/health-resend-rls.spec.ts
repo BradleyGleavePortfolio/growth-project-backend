@@ -189,8 +189,12 @@ const at = (hours: number) => new Date(NIGHT + hours * HOUR).toISOString();
       await promptOver('SLEEP_TOTAL_MIN', [night]);
       const seen = await readBy(kim);
       const again = sample('night', 'SLEEP_TOTAL_MIN', from, to, value);
-      expect(await ingest(again)).toEqual([201, 1, 0]);
-      expect(await ingest(again)).toEqual([201, 1, 0]);
+      // Beside it a corrected record that no prompt names: replaced as always.
+      await ingest(sample('free', 'HRV_MS', 1, 2, 41));
+      const free = sample('free', 'HRV_MS', 1, 3, 40);
+      expect(await ingest(again, free)).toEqual([201, 2, 0]);
+      expect(await ingest(again, free)).toEqual([201, 2, 0]);
+      expect((await stored('HRV_MS')).map((r) => [r.to, r.value])).toEqual([[3, 40]]);
       expect(await stored('SLEEP_TOTAL_MIN')).toEqual([{ ...night, from, to, value }]);
       expect(await readBy(kim)).toEqual(seen);
       expect(Number(seen[0].sources[0].observedValue)).toBe(480);
@@ -217,8 +221,9 @@ const at = (hours: number) => new Date(NIGHT + hours * HOUR).toISOString();
       ['a', 51],
       ['b', 53],
     ]);
-    expect(now.find((r) => r.id === a.id)?.record).toBe('a');
-    expect(now.find((r) => r.id === b.id)?.record).toBe('b');
+    // Each takes the place the other one leaves: the first new sample of its own record.
+    expect(now.find((r) => r.id === a.id)).toMatchObject({ record: 'a', value: 51 });
+    expect(now.find((r) => r.id === b.id)).toMatchObject({ record: 'b', value: 52 });
     expect(await readBy(kim)).toEqual(seen);
   });
 
@@ -261,10 +266,13 @@ const at = (hours: number) => new Date(NIGHT + hours * HOUR).toISOString();
   it('4. after a resend the prompt can be deleted, and the erasure of Maya takes all', async () => {
     const night = sample('night', 'SLEEP_TOTAL_MIN', 0, 8, 480);
     await ingest(night);
+    const [{ id: sampleId }] = await stored('SLEEP_TOTAL_MIN');
+    const sources = () => prisma.communityWearablePromptSource.count({ where: { sampleId } });
     await promptOver('SLEEP_TOTAL_MIN', await stored('SLEEP_TOTAL_MIN'));
     expect(await ingest(night)).toEqual([201, 1, 0]);
+    expect(await sources()).toBe(1);
     await prisma.communityWearablePrompt.deleteMany({ where: { coachId: kim } });
-    expect(await prisma.communityWearablePromptSource.count()).toBe(0);
+    expect(await sources()).toBe(0);
     expect(await stored('SLEEP_TOTAL_MIN')).toHaveLength(1);
 
     await promptOver('SLEEP_TOTAL_MIN', await stored('SLEEP_TOTAL_MIN'));
@@ -279,6 +287,6 @@ const at = (hours: number) => new Date(NIGHT + hours * HOUR).toISOString();
     );
     expect(await stored('SLEEP_TOTAL_MIN')).toEqual([]);
     expect(await prisma.communityWearablePrompt.count({ where: { clientId: maya } })).toBe(0);
-    expect(await prisma.communityWearablePromptSource.count()).toBe(0);
+    expect(await sources()).toBe(0);
   });
 });
