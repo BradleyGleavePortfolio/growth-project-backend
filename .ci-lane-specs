@@ -1,0 +1,10 @@
+test/rls/ls-1450-rls.spec.ts
+test/rls/ls-main-attack-rls.spec.ts
+test/rls/ls-b1-rls.spec.ts
+test/rls/ls-b2-rls.spec.ts
+test/rls/ls-b3-rls.spec.ts
+test/rls/ls-b4-rls.spec.ts
+test/rls/ls-b5-rls.spec.ts
+test/rls/ls-b6-rls.spec.ts
+test/rls/ls-b7-rls.spec.ts
+test/rls/ls-b8-rls.spec.ts
