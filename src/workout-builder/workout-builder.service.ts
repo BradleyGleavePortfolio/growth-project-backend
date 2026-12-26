@@ -465,9 +465,10 @@ export class WorkoutBuilderService {
       coachId,
       `workout-builder:updatePlan:${planId}`,
       idempotencyKey,
-      () =>
-        this.prisma.workoutPlan.update({
-          where: { id: planId },
+      async () => {
+        // COPY-WEEK-BE: asked in the write itself, so that a workout archived in this very second takes no save.
+        const { count } = await this.prisma.workoutPlan.updateMany({
+          where: { id: planId, archived_at: null },
           data: {
             ...(dto.name !== undefined && { name: dto.name }),
             ...(dto.type !== undefined && { type: dto.type }),
@@ -475,13 +476,18 @@ export class WorkoutBuilderService {
               duration_estimate_minutes: dto.duration_estimate_minutes,
             }),
           },
+        });
+        if (count === 0) throw new NotFoundException('Workout plan not found');
+        return this.prisma.workoutPlan.findUniqueOrThrow({
+          where: { id: planId },
           include: {
             exercises: {
               where: { archived_at: null },
               orderBy: { order: 'asc' },
             },
           },
-        }),
+        });
+      },
     );
   }
 
@@ -621,12 +627,12 @@ export class WorkoutBuilderService {
             // setExercises() writers. The ownership check above already
             // confirmed the plan exists, but we still re-check inside
             // the lock because a concurrent archive could have run.
-            const planRows = await tx.$queryRaw<{ id: string }[]>`
-              SELECT "id" FROM "WorkoutPlan"
+            const planRows = await tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+              SELECT "id", "archived_at" FROM "WorkoutPlan"
               WHERE "id" = ${planId}
               FOR UPDATE
             `;
-            if (planRows.length === 0) {
+            if (planRows.length === 0 || planRows[0].archived_at) {
               throw new NotFoundException('Workout plan not found');
             }
 
