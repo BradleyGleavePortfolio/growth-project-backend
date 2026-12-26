@@ -434,6 +434,9 @@ describe('an added exercise', () => {
     expect(lands(here, [{ from: 1 }, light, add('curl'), { from: 2 }], here)).toEqual([
       ['squat 4x5 @100', set, 'curl 3x10', 'press 3x10'],
     ]);
+    expect(lands(here, [light, add('curl'), { from: 1 }, { from: 2 }], here)).toEqual([
+      [set, 'curl 3x10', 'squat 4x5 @100', 'press 3x10'],
+    ]);
     // One that a swap of the same save brought there counts too.
     const swap = [{ from: 1 }, { from: 2, ...id('front') }, add('front', { sets: 1 })];
     expect(lands(here, swap, here, ['front', 'squat', 'press'], ['front', 'squat'])).toEqual([
@@ -441,6 +444,9 @@ describe('an added exercise', () => {
       ['front 3x10', 'squat 3x10', 'front 3x10'],
       ['front 3x10', 'squat 3x10', 'front 1x10'],
     ]);
+    // Fewer of it there than here is no reason to leave it out.
+    const second = [{ from: 1 }, { from: 2, ...id('squat') }, add('front', { sets: 1 })];
+    expect(lands(['front', 'front'], second, ['front'])).toEqual([['front 3x10', 'front 1x10']]);
   });
 });
 

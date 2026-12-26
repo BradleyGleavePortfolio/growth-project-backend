@@ -96,20 +96,25 @@ export function changeFor(
     }
 
     const placed: PlacedRow[] = stand.map((r) => r.row);
-    /** Where a row of this day's list stands on the later one: its own place there, or that of the same exercise. */
+    /** Where a row of this day's list stands on the later one: its own place there, or that of the last of its kind. */
     const placeOf = (r: PlacedRow): number => {
-      const own = stand.find((s) => s.by?.after === r);
-      if (own) return placed.indexOf(own.row);
+      const own = stand.find((s) => s.by?.after === r)?.row ?? r;
+      if (placed.includes(own)) return placed.indexOf(own);
       const went = rows.some((s) => s.by?.after === r);
-      return r.from === null || went ? placed.findIndex((p) => keyOfRow(p) === keyOfRow(r)) : -1;
+      return r.from === null || went ? placed.map(keyOfRow).lastIndexOf(keyOfRow(r)) : -1;
     };
+    // An added one counts as one swapped in does (above): it comes while fewer of it stand there than may, and those that
+    // stand there already count first.
     list.forEach((added, i) => {
-      if (added.from !== null || placeOf(added) >= 0) return;
+      const times = (all: readonly string[]) => all.filter((key) => key === keyOfRow(added)).length;
+      const before = times(here.map((h) => h.key));
+      const more = before && Math.max(0, times(keys) - before);
+      if (added.from !== null || times(placed.map(keyOfRow)) >= times(listed) + more) return;
       const behind = i === 0 ? -1 : placeOf(list[i - 1]);
       let at = i > 0 && behind < 0 ? placed.length : behind + 1;
       const group = placed[at - 1]?.superset_group_id;
       while (group && placed[at]?.superset_group_id === group) at += 1;
-      placed.splice(at, 0, { ...added });
+      placed.splice(at, 0, added);
     });
 
     const asItWas = leavesAll(later, placed) && !left.includes(true);
