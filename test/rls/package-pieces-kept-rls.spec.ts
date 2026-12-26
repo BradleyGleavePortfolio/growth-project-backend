@@ -329,6 +329,27 @@ if (!DB_URL && process.env.CI === 'true') {
       expect(await holds(ben)).toEqual(['Leg day', 'Well done']);
     });
 
+    // PACKAGE-DAYS-BE takes this corner along (the DECISION on the job above): nobody can finish a message.
+    it('a piece behind a message: Mid day is out, Ben buys, the message goes out too, Ben finishes Leg day: Arm day arrives', async () => {
+      const pkg = await newPackage('Strong start');
+      const [leg, mid, arm] = [
+        await workout('Leg day'),
+        await workout('Mid day'),
+        await workout('Arm day'),
+      ];
+      await add(pkg, 'workout_plan', leg, NOW, 'Leg day');
+      const hello = await add(pkg, 'auto_message', 'message', NOW, 'Welcome');
+      const middle = await add(pkg, 'workout_plan', mid, DONE, 'Mid day');
+      await add(pkg, 'workout_plan', arm, DONE, 'Arm day');
+      await contents.softDelete(kim, pkg, middle);
+      const ben = await person('Ben', kim);
+      await buy(ben, pkg);
+      await contents.softDelete(kim, pkg, hello);
+      await finish(ben, leg);
+      await tick();
+      expect(await holds(ben)).toEqual(['Arm day', 'Leg day', 'Welcome']);
+    });
+
     it('pin: a finish sent twice sends nothing twice', async () => {
       const c = await chain();
       const ana = await person('Ana', kim);
