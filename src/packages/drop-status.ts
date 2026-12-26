@@ -9,6 +9,11 @@
 export const SHIPPED_STATUSES = ['fired', 'delivered'] as const;
 export type ShippedStatus = (typeof SHIPPED_STATUSES)[number];
 
+/** WorkoutProgram.delivery_key of a program a package gave: one for the purchase's piece, its own for a second sending. */
+export const packageProgramKey = (purchaseId: string, contentId: string) =>
+  `pkg:p=${purchaseId}:c=${contentId}`;
+export const resentProgramKey = (dropId: string) => `pkg:drop=${dropId}`;
+
 /**
  * MEDIA-ARCHIVE-DRIP (#162-2 op 1): purchase statuses that are sent nothing more (what shipped
  * stays), each with the cancel reason the refund paths write

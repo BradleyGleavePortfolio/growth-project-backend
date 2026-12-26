@@ -20,12 +20,9 @@
  * still render the catalog while the platform is mid-rollout.
  */
 
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { MuxService } from '../video/mux.service';
 import { visibleAssignmentExercises } from '../workout-builder/assignment-exercises';
@@ -89,8 +86,7 @@ export class ExerciseCatalogService {
     ]);
 
     const items = rows.map((r) => this.toListItemDto(r));
-    const nextCursor =
-      offset + items.length < total ? this.encodeCursor(offset + limit) : null;
+    const nextCursor = offset + items.length < total ? this.encodeCursor(offset + limit) : null;
     return { items, nextCursor, total };
   }
 
@@ -124,7 +120,10 @@ export class ExerciseCatalogService {
    * No 4xx so the catalog stays browsable.
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private async canMintForRow(row: any, caller: { userId: string; role: string }): Promise<boolean> {
+  private async canMintForRow(
+    row: any,
+    caller: { userId: string; role: string },
+  ): Promise<boolean> {
     if (!row.mux_playback_id || row.mux_asset_status !== 'ready') return false;
     if (row.mux_playback_policy !== 'signed') return true;
     if (caller.role === 'owner' || caller.role === 'coach') return true;
@@ -138,6 +137,8 @@ export class ExerciseCatalogService {
       (ref): ref is string => typeof ref === 'string' && ref.length > 0,
     );
     try {
+      // UNPAID-PLAN-CLOSES-BE: a day that is closed to the client shows no exercise.
+      const notClosed = openWorkoutsWhere(await closedPieces(this.prisma, caller.userId));
       // Legacy assignment (no snapshot): its live plan rows are what it shows.
       const legacy = await this.prisma.clientWorkoutAssignment.findFirst({
         where: {
@@ -148,6 +149,7 @@ export class ExerciseCatalogService {
               some: { archived_at: null, exercise_external_id: { in: refs } },
             },
           },
+          ...notClosed,
         },
         select: { id: true, snapshot: { select: { id: true } } },
       });
@@ -155,7 +157,7 @@ export class ExerciseCatalogService {
       if (legacy && !legacy.snapshot) return true;
       // Frozen assignments: only the snapshot's rows count.
       const frozen = await this.prisma.clientWorkoutAssignment.findMany({
-        where: { client_id: caller.userId, snapshot: { isNot: null } },
+        where: { client_id: caller.userId, snapshot: { isNot: null }, ...notClosed },
         select: { snapshot: { select: { exercises_json: true } } },
       });
       return frozen.some((a) =>
@@ -189,7 +191,11 @@ export class ExerciseCatalogService {
     });
   }
 
-  async createUpload(idOrSlug: string, playbackPolicy: 'public' | 'signed' = 'public', corsOrigin?: string) {
+  async createUpload(
+    idOrSlug: string,
+    playbackPolicy: 'public' | 'signed' = 'public',
+    corsOrigin?: string,
+  ) {
     const row = await this.requireItem(idOrSlug);
     // Reaches into Mux — throws MuxDisabledError if MUX_TOKEN_* are unset.
     const upload = await this.mux.createDirectUpload({ playbackPolicy, corsOrigin });
@@ -226,11 +232,15 @@ export class ExerciseCatalogService {
         mux_playback_id: first?.id ?? null,
         mux_playback_policy: first?.policy ?? 'public',
         mux_asset_status:
-          asset.status === 'ready' ? 'ready' : asset.status === 'errored' ? 'errored' : 'processing',
+          asset.status === 'ready'
+            ? 'ready'
+            : asset.status === 'errored'
+              ? 'errored'
+              : 'processing',
         mux_duration_seconds: asset.duration ?? null,
         mux_error_message:
           asset.status === 'errored'
-            ? asset.errors?.messages?.join('; ') ?? asset.errors?.type ?? 'Mux asset error'
+            ? (asset.errors?.messages?.join('; ') ?? asset.errors?.type ?? 'Mux asset error')
             : null,
       },
     });
