@@ -47,6 +47,7 @@ import {
   assertNotInActiveConsultationSet,
   lockProgramMaster,
   programDaysWhere,
+  savedWorkoutsWhere,
 } from './program-guards';
 import { lockProgramForClient, takeOffPlan } from './planned-workout-removal';
 import {
@@ -1077,7 +1078,7 @@ export class ProgramLibraryService {
    * workout the coach can see in the picker.
    */
   private savedWorkoutWhere(actor: ProgramActor): Prisma.WorkoutPlanWhereInput {
-    return { coach_id: actor.id, program_id: null, archived_at: null };
+    return savedWorkoutsWhere(actor.id);
   }
 
   async listSavedWorkouts(

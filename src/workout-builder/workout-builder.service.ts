@@ -55,7 +55,12 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { isMwbTemplatesEnabled } from './mwb-templates.feature';
-import { assertLastDayMayGo, lockProgramMaster, programDaysWhere } from './program-guards';
+import {
+  assertLastDayMayGo,
+  lockProgramMaster,
+  programDaysWhere,
+  savedWorkoutsWhere,
+} from './program-guards';
 import { inTenantWhere, planStaysInTenantWhere, programStaysInTenantWhere } from './tenant-clients';
 import {
   alternativesOf,
@@ -2148,6 +2153,21 @@ export class WorkoutBuilderService {
   private async readPlanToGive(tx: Prisma.TransactionClient, planId: string): Promise<PlanOfADay> {
     await tx.$executeRaw`SELECT 1 FROM "WorkoutPlan" WHERE "id" = ${planId} FOR KEY SHARE`;
     return this.readPlanOfADay(tx, planId);
+  }
+
+  /**
+   * PLAN-DAYS-MOVE-BE: one of the coach's saved workouts for a new day, held and read as above, with the version its
+   * numbers belong to. What is not in the coach's own list is not there, whoever has it.
+   */
+  async readSavedToGive(tx: Prisma.TransactionClient, coachId: string, planId: string) {
+    await tx.$executeRaw`SELECT 1 FROM "WorkoutPlan" WHERE "id" = ${planId} FOR KEY SHARE`;
+    const plan = await tx.workoutPlan.findFirst({
+      where: { id: planId, ...savedWorkoutsWhere(coachId) },
+      select: { ...PLAN_OF_A_DAY, head_revision_id: true },
+    });
+    if (plan) return plan;
+    const message = 'That saved workout is no longer in your library.';
+    throw new NotFoundException({ code: 'saved_workout_not_found', message });
   }
 
   /**

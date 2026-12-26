@@ -12,6 +12,15 @@ export function plannedDay(at: Date, localDay: (at: Date) => string): string {
   return isPlainDate(at) ? at.toISOString().slice(0, 10) : localDay(at);
 }
 
+/**
+ * PLAN-DAYS-MOVE-BE: the moment a day is saved as, so that plannedDay reads that day: 12:00 UTC, as programs are saved.
+ * Where that is the next day already (zones 12 hours ahead of UTC and more) the plain date.
+ */
+export function plannedMoment(day: string, localDay: (at: Date) => string): Date {
+  const noon = new Date(`${day}T12:00:00Z`);
+  return localDay(noon) === day ? noon : new Date(day);
+}
+
 /** ROMAN-WHICH-DAY-BE: a window to read by planned day: a day more on both sides, as a plain date is off local midnight. */
 export const dayMore = (from: Date, to: Date) => ({
   gte: new Date(from.getTime() - DAY_MS),
