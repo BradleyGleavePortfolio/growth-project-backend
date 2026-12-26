@@ -1,0 +1,13 @@
+test/rls/coach-gone-delivery-rls.spec.ts
+test/rls/first-pay-web-rls.spec.ts
+test/rls/guest-outer-tx-rls.spec.ts
+test/rls/house-join-rls.spec.ts
+test/rls/invite-get-paid-rls.spec.ts
+test/rls/join-delivery-rls.spec.ts
+test/rls/join-link-free-rls.spec.ts
+test/rls/package-pieces-kept-rls.spec.ts
+test/rls/paid-no-account-rls.spec.ts
+test/rls/pay-once-rls.spec.ts
+test/rls/sale-alert-rls.spec.ts
+test/rls/store-1to1-coaching-rls.spec.ts
+test/rls/unpaid-plan-closes-rls.spec.ts

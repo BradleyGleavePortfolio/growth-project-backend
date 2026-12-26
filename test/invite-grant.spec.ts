@@ -243,6 +243,11 @@ function makePrisma(seed: {
             where.idempotency_key ? p.idempotency_key === where.idempotency_key : p.id === where.id,
           ) ?? null,
       ),
+      findUniqueOrThrow: jest.fn(async ({ where }: { where: { idempotency_key: string } }) => {
+        const row = purchases.find((p) => p.idempotency_key === where.idempotency_key);
+        if (!row) throw new Error('no purchase');
+        return row;
+      }),
       findFirst: jest.fn(
         async ({ where }: { where: Where }) => purchases.find((p) => matches(p, where)) ?? null,
       ),
@@ -257,21 +262,20 @@ function makePrisma(seed: {
         purchases.push(row);
         return row;
       }),
-      // ON CONFLICT (idempotency_key) DO NOTHING ... RETURNING — the existing
-      // row is returned untouched when the key already exists.
-      upsert: jest.fn(
+      // INSERT ... ON CONFLICT DO NOTHING: a row whose key exists already is
+      // left out, and the one that stands is untouched.
+      createMany: jest.fn(
         async ({
-          where,
-          create,
+          data,
         }: {
-          where: { idempotency_key: string };
-          create: Omit<PurchaseRow, 'id' | 'canceled_at'>;
+          data: Omit<PurchaseRow, 'id' | 'canceled_at'>;
+          skipDuplicates: true;
         }) => {
-          const existing = purchases.find((p) => p.idempotency_key === where.idempotency_key);
-          if (existing) return existing;
-          const row: PurchaseRow = { id: `cp-${++seq}`, canceled_at: null, ...create };
-          purchases.push(row);
-          return row;
+          if (purchases.some((p) => p.idempotency_key === data.idempotency_key)) {
+            return { count: 0 };
+          }
+          purchases.push({ id: `cp-${++seq}`, canceled_at: null, ...data });
+          return { count: 1 };
         },
       ),
       updateMany: jest.fn(
@@ -732,7 +736,7 @@ describe('C01 — grant on attach via a bound code; paywall honours it without S
     const again = await inviteCodes.attachUserToCoachByCode('client-1', PARTNER_CODE);
     expect(again.grant).toMatchObject({ status: 'already_active', package_id: PKG_PARTNER });
     expect(prisma._purchases).toHaveLength(1);
-    expect(prisma.clientPurchase.upsert).toHaveBeenCalledTimes(2); // ON CONFLICT DO NOTHING on the replay
+    expect(prisma.clientPurchase.createMany).toHaveBeenCalledTimes(2); // ON CONFLICT DO NOTHING on the replay
   });
 
   it('legacy 4-arg InviteCodesService (no grant service) still attaches and reports no grant', async () => {
@@ -1089,11 +1093,11 @@ describe('C01 — revoke grants (audited, idempotent, never touches Stripe rows)
   it('B-595-1: revoke commits between the activation read and its conditional flip -> activation is refused, row stays revoked', async () => {
     const { prisma, consent, grants, guard } = await pendingPrepaidGrant();
     consent.agreed = true;
-    const realUpsert = prisma.clientPurchase.upsert.getMockImplementation();
-    if (!realUpsert) throw new Error('double has no upsert');
-    prisma.clientPurchase.upsert.mockImplementationOnce(async (args) => {
+    const realRead = prisma.clientPurchase.findUniqueOrThrow.getMockImplementation();
+    if (!realRead) throw new Error('double has no findUniqueOrThrow');
+    prisma.clientPurchase.findUniqueOrThrow.mockImplementationOnce(async (args) => {
       // Activation's snapshot of the row is still pending...
-      const snapshot = { ...(await realUpsert(args)) };
+      const snapshot = { ...(await realRead(args)) };
       // ...then the coach's revoke commits before the conditional flip.
       expect((await grants.revoke(coachActor, { client_user_id: 'client-1' })).revoked).toBe(1);
       return snapshot;

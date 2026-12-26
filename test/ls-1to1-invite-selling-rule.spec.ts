@@ -31,10 +31,11 @@ describe('LS-1TO1: invite grants obey the same coaching rule as a native purchas
       requires_contract: false,
       contract_template_id: null,
     };
-    const upsert = jest.fn(async ({ create }: { create: Record<string, unknown> }) => ({
-      id: 'purchase',
-      ...create,
-    }));
+    let row: Record<string, unknown> = {};
+    const createMany = jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      row = { id: 'purchase', ...data };
+      return { count: 1 };
+    });
     const db = {
       coachPackage: {
         findUnique: jest.fn(async ({ where }: { where: { coach?: unknown } }) =>
@@ -50,7 +51,11 @@ describe('LS-1TO1: invite grants obey the same coaching rule as a native purchas
         })),
       },
       user: { findUnique: jest.fn(async () => client) },
-      clientPurchase: { findUnique: jest.fn(async () => null), upsert },
+      clientPurchase: {
+        findUnique: jest.fn(async () => null),
+        findUniqueOrThrow: jest.fn(async () => row),
+        createMany,
+      },
       dunningState: { findFirst: jest.fn(async () => null) }, // no payment is open
       $transaction: jest.fn(),
     };
@@ -66,7 +71,7 @@ describe('LS-1TO1: invite grants obey the same coaching rule as a native purchas
     return {
       client,
       pkg,
-      upsert,
+      createMany,
       grants,
       packages: new PackagesService(prisma, stub<never>({})),
     };
@@ -77,7 +82,7 @@ describe('LS-1TO1: invite grants obey the same coaching rule as a native purchas
     await expect(f.grants.claimGrantForCode(f.client, 'COACH-CODE')).resolves.toMatchObject({
       status: 'created',
     });
-    expect(f.upsert).toHaveBeenCalledTimes(1);
+    expect(f.createMany).toHaveBeenCalledTimes(1);
   });
 
   it.each(['free', 'prepaid'] as const)(
@@ -88,7 +93,7 @@ describe('LS-1TO1: invite grants obey the same coaching rule as a native purchas
       await expect(f.grants.claimGrantForCode(f.client, 'COACH-CODE')).rejects.toBeInstanceOf(
         NotFoundException,
       );
-      expect(f.upsert).not.toHaveBeenCalled();
+      expect(f.createMany).not.toHaveBeenCalled();
     },
   );
 });
