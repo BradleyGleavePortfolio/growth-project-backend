@@ -150,7 +150,7 @@ describe('cloneProgramToClient — Serializable transaction (MWB-2 §3.3)', () =
           ({ where }: { where: { id: string } }) => {
             if (where.id === COACH_ID) return Promise.resolve(coachRow);
             if (where.id === CLIENT_ID)
-              return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
+              return Promise.resolve({ id: CLIENT_ID, role: 'student', coach_id: COACH_ID });
             return Promise.resolve(null);
           },
         ),
