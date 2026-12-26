@@ -1,5 +1,7 @@
 import type { PrismaService } from '../prisma.service';
+import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { dateFromKey } from './workout-reminder.policy';
 
 // FR-1192R3 (F2): the workout reminder's own send checks, in one place, so
@@ -17,12 +19,17 @@ export const ELIGIBLE_CLIENT = {
 
 export type WorkoutDb = Pick<
   PrismaService,
-  'user' | 'clientWorkoutAssignment' | 'workoutSession' | 'dunningState'
+  | 'user'
+  | 'clientWorkoutAssignment'
+  | 'workoutSession'
+  | 'dunningState'
+  | 'clientPurchase'
+  | 'scheduledDrop'
 >;
 
-/** The day's plan workouts that are not skipped, earliest first. */
-export function dayAssignments(
-  prisma: Pick<WorkoutDb, 'clientWorkoutAssignment'>,
+/** The day's plan workouts that are not skipped, and that the client can open (closedPieces), earliest first. */
+export async function dayAssignments(
+  prisma: WorkoutDb,
   clientId: string,
   dayStart: Date,
 ): Promise<Array<{ id: string; completed_at: Date | null }>> {
@@ -31,6 +38,7 @@ export function dayAssignments(
       client_id: clientId,
       scheduled_for: { gte: dayStart, lt: new Date(dayStart.getTime() + DAY_MS) },
       skipped_at: null,
+      ...openWorkoutsWhere(await closedPieces(prisma, clientId)),
     },
     select: { id: true, completed_at: true },
     orderBy: { scheduled_for: 'asc' },
@@ -44,7 +52,7 @@ export function dayAssignments(
  * LOCKED_DUNNING then, so a reminder would open a locked screen).
  */
 export async function workoutReminderSkip(
-  prisma: Pick<WorkoutDb, 'workoutSession' | 'dunningState'>,
+  prisma: Pick<WorkoutDb, 'workoutSession' | 'dunningState' | 'clientPurchase'>,
   clientId: string,
   dayStart: Date,
   assignments: ReadonlyArray<{ completed_at: Date | null }>,
@@ -60,23 +68,14 @@ export async function workoutReminderSkip(
 }
 
 /**
- * Same predicate as DunningLockoutGuard.isClientLockedOut (Day-10 hard
- * lockout): any active DunningState with locked_out_at set on one of the
- * client's purchases whose entitlement is off.
+ * The question of DunningLockoutGuard and of GET /v1/checkout/dunning: locked at Day 10 with no other live package. A
+ * lock another package waives silences nothing (UNPAID-PLAN-CLOSES-BE): that package's workouts are still due.
  */
 export async function isDunningLockedOut(
-  prisma: Pick<WorkoutDb, 'dunningState'>,
+  prisma: Pick<WorkoutDb, 'dunningState' | 'clientPurchase'>,
   clientId: string,
 ): Promise<boolean> {
-  const row = await prisma.dunningState.findFirst({
-    where: {
-      locked_out_at: { not: null },
-      status: 'active',
-      purchase: { client_user_id: clientId, entitlement_active: false },
-    },
-    select: { id: true },
-  });
-  return row != null;
+  return (await effectiveLock(prisma, clientId)).locked;
 }
 
 /**
