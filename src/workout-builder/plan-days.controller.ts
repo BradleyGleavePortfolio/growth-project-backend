@@ -2,8 +2,10 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
+  Post,
   Put,
   Query,
   Req,
@@ -21,7 +23,7 @@ import type { AuditableRequest, AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
-import { SavePlanDayDto } from './plan-days.dto';
+import { SavePlanDayDto, UndoPlanDaysDto } from './plan-days.dto';
 import { PlanDaysService } from './plan-days.service';
 import { RequiredIdempotencyKey } from './workout-builder.controller';
 
@@ -74,5 +76,20 @@ export class PlanDaysController {
     @RequiredIdempotencyKey() key: string,
   ) {
     return this.planDays.saveDay(req.user, clientId, id, body, key, auditContext(req));
+  }
+
+  @Post('undo')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Take one change back from its days; one trained or changed since stays as it is.',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  undo(
+    @Req() req: AuthedRequest,
+    @Param('clientId', new ParseUUIDPipe()) clientId: string,
+    @Body() body: UndoPlanDaysDto,
+    @RequiredIdempotencyKey() key: string,
+  ) {
+    return this.planDays.undo(req.user, clientId, body, key, auditContext(req));
   }
 }
