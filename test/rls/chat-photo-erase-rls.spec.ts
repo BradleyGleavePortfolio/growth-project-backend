@@ -14,7 +14,6 @@ import {
   type Json,
   LINK_DIES,
   linkTo,
-  pause,
   storage,
   supabase,
 } from '../utils/chat-photo-world';
@@ -60,7 +59,7 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
 
 (DB_URL ? describe : describe.skip)('CHAT-PHOTO-ERASE-BE: photos go with the account', () => {
   const world = chatPhotoWorld(DB_URL);
-  const { db, server, person, coachOf, call, photo, ledger } = world;
+  const { db, server, person, coachOf, call, photo, ledger, held } = world;
   const service = () =>
     cast<{ get: (t: unknown) => ChatPhotosService }>(server.app).get(ChatPhotosService);
 
@@ -81,6 +80,8 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
     return { coach, member, client };
   };
   type Chat = { coach_id: string; client_id: string };
+  /** Nothing closes these chats while a photo is saved. */
+  const open = async () => undefined;
   /** A photo message, saved as a send saves it, and every object it leaves in storage. */
   const send = async (chat: Chat, sender_id: string, n = 1, words: string | null = null) => {
     const photos: ChatPhotoInput[] = [];
@@ -91,7 +92,7 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
     }
     const write: Write = (tx, made) =>
       tx.coachMessage.create({ data: { ...chat, sender_id, ...made } });
-    const { id } = await service().save(sender_id, photos, words, write);
+    const { id } = await service().save(sender_id, photos, words, write, open);
     return { id, objects: both(photos) };
   };
   const write = (chat: Chat, sender_id: string | null, more: Partial<Json> = {}) =>
@@ -254,53 +255,65 @@ const stored = cast<Deps[3]>({ getClient: () => supabaseClient });
   });
 
   type Name = 'client' | 'coach' | 'member';
-  /** Resolves once a statement waits for the rows that a deletion holds. */
-  const held = async () => {
-    for (let n = 0; !n; await pause(20)) {
-      [{ n }] = await db.$queryRaw<Array<{ n: number }>>`
-        SELECT count(*)::int AS "n" FROM pg_stat_activity
-         WHERE "wait_event_type" = 'Lock' AND "datname" = current_database()`;
-    }
-  };
-  it.each<[Name, Name]>([
-    ['client', 'coach'],
-    ['client', 'member'],
-    ['client', 'client'],
-    ['coach', 'coach'],
-    ['coach', 'client'],
-    ['member', 'member'],
+  type What = 'a photo' | 'a photo sent twice' | 'a photo that is a reply' | 'a reply in words';
+  it.each<[Name, What, Name]>([
+    ['client', 'a photo', 'coach'],
+    ['client', 'a photo', 'member'],
+    ['client', 'a photo', 'client'],
+    ['coach', 'a photo', 'coach'],
+    ['coach', 'a photo', 'client'],
+    ['member', 'a photo', 'member'],
+    ['client', 'a photo sent twice', 'coach'],
+    ['client', 'a photo sent twice', 'client'],
+    ['coach', 'a photo sent twice', 'coach'],
+    ['coach', 'a photo sent twice', 'client'],
+    // The deletion takes the message that is answered, so the database refuses the row itself.
+    ['client', 'a photo that is a reply', 'coach'],
+    ['client', 'a photo that is a reply', 'client'],
+    ['client', 'a reply in words', 'coach'],
+    ['client', 'a reply in words', 'client'],
   ])(
-    'the account of the %s goes while a photo of the %s waits for it: refused as after it, nothing is left',
-    async (gone, by) => {
+    'the account of the %s goes while %s of the %s waits for it: refused as after it, nothing is left',
+    async (gone, what, by) => {
       const { coach, member, client } = await team();
       const ids = { coach, member, client: await client() };
+      const chat = { coach_id: coach, client_id: ids.client };
       const who =
         by === 'client'
           ? ({ id: ids.client, role: 'student', chat: '/messages' } as const)
           : coachOf(ids[by], ids.client);
-      const upload = await photo(who);
+      const photos = what === 'a reply in words' ? [] : [await photo(who)];
       const client_message_id = randomUUID();
+      const message = {
+        client_message_id,
+        ...(photos.length ? { photos } : { body: 'Words' }),
+        ...(/reply/.test(what) && { reply_to_id: (await write(chat, coach)).id }),
+      };
       const again = async () => {
-        const answer = await call(who, 'POST', who.chat, { photos: [upload], client_message_id });
+        const answer = await call(who, 'POST', who.chat, message);
         return [answer.status, answer.body.error, answer.body.message];
       };
-      let sending: Promise<unknown[]> | undefined;
+      const tries = what === 'a photo sent twice' ? 2 : 1;
+      // Both tries read their file before one of them claims the copy.
+      storage.together = tries;
+      let sending: Promise<unknown[][]> | undefined;
       const last = async () => {
-        sending = again();
-        await held();
+        sending = Promise.all(Array.from({ length: tries }, again));
+        await held(tries);
         return quiet();
       };
       expect(await erase(ids[gone], [], last)).toBe('finalized');
-      const answer = await sending;
+      const answers = await sending;
       const words =
         by === 'client' ? [409, 'NO_COACH_ASSIGNED'] : [404, 'Not Found', 'Client not found'];
-      expect(answer).toEqual(expect.arrayContaining(words));
-      expect(answer).toEqual(await again());
+      const after = await again();
+      expect(after).toEqual(expect.arrayContaining(words));
+      expect(answers).toEqual(Array.from({ length: tries }, () => after));
       expect(await db.coachMessage.count({ where: { client_message_id } })).toBe(0);
-      expect(await cards([{ coach_id: coach, client_id: ids.client }])).toEqual([]);
+      expect(await cards([chat])).toEqual([]);
       expect(storage.calls.filter((made) => made.startsWith('copy'))).toEqual([]);
       while ((await job((LINK_DIES + 172_800) * 1000)).completed > 0);
-      expect(there(both([upload]))).toEqual([]);
+      expect(there(both(photos))).toEqual([]);
     },
   );
 

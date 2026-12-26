@@ -6,8 +6,10 @@
  */
 import {
   bad,
+  both,
   chatPhotoWorld,
   copies,
+  files,
   type Json,
   LINK_DIES,
   NO_STORAGE,
@@ -22,7 +24,7 @@ import { randomUUID } from 'crypto';
 import { CommunityImageStore } from '../../src/community/images/community-image-store';
 import { VoiceErasureService } from '../../src/community/voice/voice-erasure';
 import { VoiceUploadProvider } from '../../src/community/voice/voice-upload.provider';
-import type { ChatPhotoInput } from '../../src/messaging/chat-photos';
+import { type ChatPhotoInput, ChatPhotosService } from '../../src/messaging/chat-photos';
 import { cast } from '../engagement/_fake-db';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 
@@ -31,7 +33,7 @@ type Answer = { status: number; body: Json };
 type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => Promise<unknown>;
 
 (DB_URL ? describe : describe.skip)('CHAT-PHOTO-BE-3: a photo sent twice, or late', () => {
-  const { db, H, N, newChat, call, photo } = chatPhotoWorld(DB_URL);
+  const { db, H, N, newChat, call, photo, held } = chatPhotoWorld(DB_URL);
   const send = (who: Person, photos: ChatPhotoInput[], client_message_id: string = randomUUID()) =>
     call(who, 'POST', who.chat, { photos, client_message_id });
   const says = ({ status, body }: Answer) => `${status} ${body.code ?? body.error ?? 'sent'}`;
@@ -90,8 +92,9 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
       let second: Promise<Answer> | undefined;
       const run = async () => {
         second = send(client, photos, key);
-        // Longer than a claim is young: only the row says that the first try still works.
-        await pause(stands ? 4_000 : 200);
+        // Longer than a claim is young, so only the row says that the first try still works; and longer than the 5
+        // seconds a transaction of Prisma lasts unless it is told otherwise.
+        await pause(stands ? 6_000 : 200);
         if (!stands) storage.down = /^copy/;
       };
       storage.meanwhile = { at: /^copy/, run };
@@ -140,6 +143,31 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
     expect(times(heard)).toEqual({ '201 sent, 422 messaging.photo.key_used': 120 });
     expect(await told(id)).toEqual([120, 120, 120]);
   }, 120_000);
+
+  it('the row waits longer than its 15 seconds, for two tries at once: 503, and nothing is left', async () => {
+    const { id, client } = await newChat();
+    const [photos, key] = [[await photo(client)], randomUUID()];
+    let tries: Promise<Answer[]> | undefined;
+    const hold = async (tx: Pick<typeof db, '$queryRaw'>) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${id} FOR UPDATE`;
+      storage.together = 2;
+      tries = Promise.all([send(client, photos, key), send(client, photos, key)]);
+      await pause(17_000);
+    };
+    await db.$transaction(hold, { timeout: 30_000 });
+    expect(await tries).toEqual([NO_STORAGE, NO_STORAGE]);
+    storage.together = 0;
+    expect([await told(id), copies(photos)]).toEqual([[0, 0, 0], [false]]);
+    await job();
+    expect(both(photos).filter((file) => files.has(file))).toEqual([]);
+    expect((await send(client, [await photo(client)], key)).status).toBe(201);
+    expect(await told(id)).toEqual([1, 1, 1]);
+  }, 60_000);
+
+  it('a save names who may still write: the look has no default', () => {
+    // A parameter with a default does not count.
+    expect(ChatPhotosService.prototype.save).toHaveLength(5);
+  });
 
   type Side = 'client' | 'coach' | 'team';
   type Pair = { id: string; me: string; other: string };
@@ -203,6 +231,34 @@ type Transaction = (run: (tx: unknown) => Promise<unknown>, options: object) => 
       expect(copies(photos)).toEqual(at === 'read' ? [false, false] : [true, true]);
       await job();
       expect(copies(photos)).toEqual([false, false]);
+    },
+  );
+
+  it.each(
+    events.flatMap(([name, run, coachSide, clientSide]) => [
+      { name, run, by: 'client' as const, wanted: clientSide },
+      { name, run, by: 'coach' as const, wanted: coachSide },
+    ]),
+  )(
+    '$name while a second try of the $by waits for the first: both hear the same refusal',
+    async ({ by, run, wanted }) => {
+      const chat = await newChat();
+      const [who, other] = [chat[by], by === 'client' ? H : chat.id];
+      const [photos, key] = [[await photo(who)], randomUUID()];
+      let second: Promise<Answer> | undefined;
+      const copying = async () => {
+        second = send(who, photos, key);
+        await held();
+        await run({ id: chat.id, me: who.id, other });
+      };
+      storage.meanwhile = { at: /^copy/, run: copying };
+      const answers = [await send(who, photos, key), await second];
+      await db.user.update({ where: { id: H }, data: { deleted_at: null } });
+      const heard = answers.map((a) => [a?.status, a?.body.error, a?.body.message]);
+      expect(heard).toEqual([wanted, wanted]);
+      expect(await told(chat.id)).toEqual([0, 0, 0]);
+      await job();
+      expect(copies(photos)).toEqual([false]);
     },
   );
 });

@@ -41,6 +41,8 @@ const NO_STORAGE = 'messaging.photo.storage_unavailable';
 (DB_URL ? describe : describe.skip)('CHAT-PHOTO-BE: a saved message keeps its photos', () => {
   const { db, H, server, newChat, photo } = chatPhotoWorld(DB_URL);
 
+  /** Nothing closes these chats while a photo is saved. */
+  const open = async () => undefined;
   /** One try of a send: 'saved', the code of its refusal, or what broke. */
   const save = (
     id: string,
@@ -56,7 +58,7 @@ const NO_STORAGE = 'messaging.photo.storage_unavailable';
     const app = cast<{ get: (t: unknown) => ChatPhotosService }>(server.app);
     return app
       .get(ChatPhotosService)
-      .save(id, photos, null, write)
+      .save(id, photos, null, write, open)
       .then(
         () => 'saved',
         (err: Error) =>
