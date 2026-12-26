@@ -381,8 +381,12 @@ export function buildSourceRecordReplaceWhere(
   if (spans.size === 0) return null;
 
   return {
-    OR: [...spans.values()].map(({ from, to, ...identity }) => ({
-      ...identity,
+    // Each key by its name: the reader of member content (test/community/access) follows this where.
+    OR: [...spans.values()].map(({ user_id, provider, metric, source_record_id, from, to }) => ({
+      user_id,
+      provider,
+      metric,
+      source_record_id,
       OR: [
         // Stored interval overlaps the incoming span (strict, so a row that
         // only touches the span edge is kept).
