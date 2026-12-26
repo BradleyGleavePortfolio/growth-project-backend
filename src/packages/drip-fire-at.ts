@@ -31,7 +31,11 @@ import {
 import { CHECK_IN } from './asset-resolvers/assignable-asset-resolver.interface';
 
 export type CadenceKind =
-  'immediate' | 'relative_to_purchase' | 'fixed_calendar' | 'on_completion' | 'on_milestone';
+  | 'immediate'
+  | 'relative_to_purchase'
+  | 'fixed_calendar'
+  | 'on_completion'
+  | 'on_milestone';
 
 export function computeFireAt(
   kind: CadenceKind | string,
