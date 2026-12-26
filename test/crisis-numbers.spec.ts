@@ -18,7 +18,7 @@ const community = new CommunitySafetyService(
 const read = (message: string) => ({
   guide: classifyAiGuideCrisis(message),
   roman: classifySafety(message).class,
-  community: community.screenText('space_chat', 'member-1', [message]).flag,
+  community: community.screenText('member-1', null, [message]).flag,
 });
 
 const DANGER: Array<['emergency' | 'self_harm', string, string]> = [

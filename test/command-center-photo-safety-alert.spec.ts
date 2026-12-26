@@ -7,7 +7,11 @@
 // card for the current coach only, and no quote (nothing the client wrote is
 // shown, as on the crisis alert). No network, no DB.
 
-import { CoachAlertsService, ROMAN_SAFETY_ALERT_TYPES, type CoachAlertType } from '../src/coach/coach-alerts.service';
+import {
+  CoachAlertsService,
+  SAFETY_ALERT_TYPES,
+  type CoachAlertType,
+} from '../src/coach/coach-alerts.service';
 import { CommandCenterService } from '../src/coach/command-center/command-center.service';
 import { CoachAlertEmitter } from '../src/notifications/emitters/coach-alert.emitter';
 import { NotificationKind } from '../src/notifications/notification-kind';
@@ -26,16 +30,19 @@ import type { SubCoachScopeService } from '../src/sub-coach/sub-coach-scope.serv
 const TYPE: CoachAlertType = 'community_photo_safety';
 const URGENT_PUSH = 'Urgent safety alert for one of your clients. Open TGP to see details.';
 const URGENT_INBOX = 'Urgent safety alert for one of your clients. Tap to see details.';
-const CARD_LINE = 'Our safety check stopped a space chat photo from Jane. Please check in with them today.';
+const CARD_LINE =
+  'Our safety check stopped a space chat photo from Jane. Please check in with them today.';
 
 describe('the photo safety alert type', () => {
   it('is a safety alert type, with the approved urgent push and inbox lines', () => {
-    expect(ROMAN_SAFETY_ALERT_TYPES).toContain(TYPE);
+    expect(SAFETY_ALERT_TYPES).toContain(TYPE);
     expect(SAFETY_ALERT_PUSH_BODY[TYPE]).toBe(URGENT_PUSH);
     expect(SAFETY_ALERT_INBOX_BODY[TYPE]).toBe(URGENT_INBOX);
     const now = new Date('2026-10-24T12:00:00Z');
     const plain = lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', {}, now);
-    expect(lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', { safetyAlert: TYPE }, now)).toEqual({
+    expect(
+      lockScreenCopy(NotificationKind.COACH_ALERT, 'Jane Doe', { safetyAlert: TYPE }, now),
+    ).toEqual({
       title: plain.title,
       body: URGENT_PUSH,
     });
@@ -43,28 +50,64 @@ describe('the photo safety alert type', () => {
 
   it('every refusal writes its own row (no dedupe, as the crisis alert), holding only the fixed line', async () => {
     let n = 0;
-    const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: `a${(n += 1)}`, ...data }));
+    const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: `a${(n += 1)}`,
+      ...data,
+    }));
     const findFirst = jest.fn(async () => ({ id: 'old' }));
-    const svc = new CoachAlertsService(fakeOf<PrismaService>({ coachAlert: { create, findFirst } }));
-    const input = { coachId: 'coach-1', clientId: 'client-1', alertType: TYPE, severity: 'critical' as const, message: URGENT_PUSH };
+    const svc = new CoachAlertsService(
+      fakeOf<PrismaService>({ coachAlert: { create, findFirst } }),
+    );
+    const input = {
+      coachId: 'coach-1',
+      clientId: 'client-1',
+      alertType: TYPE,
+      severity: 'critical' as const,
+      message: URGENT_PUSH,
+    };
     await svc.createAlert(input);
     await svc.createAlert(input);
     expect(findFirst).not.toHaveBeenCalled();
     expect(create.mock.calls.map(([a]) => a.data)).toEqual([
-      expect.objectContaining({ alert_type: TYPE, severity: 'critical', message: URGENT_PUSH, payload: null }),
-      expect.objectContaining({ alert_type: TYPE, severity: 'critical', message: URGENT_PUSH, payload: null }),
+      expect.objectContaining({
+        alert_type: TYPE,
+        severity: 'critical',
+        message: URGENT_PUSH,
+        payload: null,
+      }),
+      expect.objectContaining({
+        alert_type: TYPE,
+        severity: 'critical',
+        message: URGENT_PUSH,
+        payload: null,
+      }),
     ]);
   });
 
   it('the inbox row has the fixed line, and the row and the push open that one alert', async () => {
     const create = jest.fn(async (_input: Record<string, unknown>) => ({ id: 'n1' }));
     const sendPush = jest.fn(async (_input: Record<string, unknown>) => ({ sent: 1, failed: 0 }));
-    const e = new CoachAlertEmitter(fakeOf<NotificationsService>({ createNotification: create, sendPush }));
-    await e.emit({ coachId: 'coach-1', alertId: 'a1', severity: 'critical', clientUserId: 'client-1', alertType: TYPE, message: URGENT_PUSH });
+    const e = new CoachAlertEmitter(
+      fakeOf<NotificationsService>({ createNotification: create, sendPush }),
+    );
+    await e.emit({
+      coachId: 'coach-1',
+      alertId: 'a1',
+      severity: 'critical',
+      clientUserId: 'client-1',
+      alertType: TYPE,
+      message: URGENT_PUSH,
+    });
     const tap = { actionScreen: COACH_SAFETY_ALERT_SCREEN, actionParams: { alertId: 'a1' } };
-    expect(create.mock.calls[0][0]).toMatchObject({ body: URGENT_INBOX, payload: { alertId: 'a1', alertType: TYPE, ...tap } });
+    expect(create.mock.calls[0][0]).toMatchObject({
+      body: URGENT_INBOX,
+      payload: { alertId: 'a1', alertType: TYPE, ...tap },
+    });
     // FR-1154 (now in main): a critical safety alert's push is urgent, as the crisis one's is (#172-5 "the same alert").
-    expect(sendPush.mock.calls[0][0]).toMatchObject({ context: { safetyAlert: TYPE, alertId: 'a1' }, urgent: true });
+    expect(sendPush.mock.calls[0][0]).toMatchObject({
+      context: { safetyAlert: TYPE, alertId: 'a1' },
+      urgent: true,
+    });
   });
 });
 
@@ -88,8 +131,12 @@ describe('the photo safety alert in the Command Center', () => {
         count: jest.fn(async () => 1),
         findFirst: jest.fn(async (_a: unknown) => alert),
       },
-      romanMessage: { findMany: jest.fn(async (_a: unknown) => [{ id: 'm1', user_id: 'client-1', content: 'never shown', created_at: new Date() }]) },
-      communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
+      romanMessage: {
+        findMany: jest.fn(async (_a: unknown) => [
+          { id: 'm1', user_id: 'client-1', content: 'never shown', created_at: new Date() },
+        ]),
+      },
+      communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no place
     };
     const scope = {
       getAuthorizedClientIds: jest.fn(async () => ['client-1']),
