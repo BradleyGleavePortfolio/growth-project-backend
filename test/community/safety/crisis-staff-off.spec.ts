@@ -1,36 +1,23 @@
 /**
- * CRISIS-STAFF-OFF-BE (operator 203; owner #203-E34, answering 203-D7): for v1 a community text Roman's crisis check
- * matches tells no owner-role account. O1 (red at main): none of alertStaff's 10 callers (S1 to S8, the word-list
- * refusal R1, the photo or caption refusal R2) writes an inbox row, queues a push, reads the owner-role accounts or
- * logs a community.crisis_alert line. O2 (red at main): a staff push main's alertStaff already queued is dropped at
- * send, due now, held to 08:00 by quiet hours or due for a retry, and never reaches Expo. Guards, green at main too:
- * the poster's answer, its 422s and the photo safety alert (O3); every other safety push, a plain coach_alert push and
- * the money check (O4); a stored staff row still lists, counts and marks read for its own recipient only (O5).
+ * CRISIS-STAFF-OFF-BE (owner #203-E34), as COMMUNITY-ALERT-BE leaves it (owner #DYN-E66: the people who run the
+ * community and the poster's own coach are told, nobody at TGP; the staff alert's code is gone). O1: a community text
+ * Roman's crisis check matches tells no owner-role account, from any community write, the word-list refusal R1 or the
+ * photo or caption refusal R2; a direct message is not checked at all. Guards: the poster's answer, its 422s and the
+ * photo safety alert (O3); every safety push, a plain coach_alert push and the money check are still sent (O4).
  * The writes run the crisis table's world (crisis-text-world.ts); samples are its ROT13 constants, described by kind
  * only ([R22]).
  */
-import { Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import type { ModuleRef } from '@nestjs/core';
-import * as photoCheck from '../../../src/community/images/community-photo-check';
-import { mintImageKey } from '../../../src/community/images/community-image-store';
-import { CoachAlertsService } from '../../../src/coach/coach-alerts.service';
 import { ReconciliationDailyCron } from '../../../src/checkout/reconciliation-daily.cron';
 import { NotificationKind } from '../../../src/notifications/notification-kind';
-import { NotificationsService } from '../../../src/notifications/notifications.service';
 import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
-import { SubCoachScopeService } from '../../../src/sub-coach/sub-coach-scope.service';
-import { SchedulingAccessService } from '../../../src/scheduling/scheduling-access.service';
-import * as spaces from '../../../src/community/space-safety-alerts';
 import {
-  COMMUNITY_CRISIS_ALERT_KEY,
-  COMMUNITY_CRISIS_ALERT_TITLE,
-  SAFETY_ALERT_INBOX_BODY,
   SAFETY_ALERT_PUSH_BODY,
   SPACE_SAFETY_ALERT_PUSH_BODY,
 } from '../../../src/notifications/push/lock-screen-copy';
-import { whereMatches } from '../../utils/notification-where';
-import { staffAlertWorld } from './staff-alert-world';
 import {
+  COACH,
+  IMAGES,
+  MEMBER,
   ORDINARY,
   PATHS,
   POSTER,
@@ -40,11 +27,14 @@ import {
   SPACE,
   STAFF_A,
   STAFF_B,
+  TEAM,
+  WS,
   type Row,
   type World,
-  type WorldOptions,
   asSent,
+  captionEditRefused,
   eachPath,
+  photoRefused,
   poster,
   pushesOf,
   settled,
@@ -62,16 +52,7 @@ afterAll(() => {
 });
 
 const CHECK = 'COMMUNITY_CRISIS_CHECK_ENABLED';
-const IMAGES = {
-  FEATURE_COMMUNITY_IMAGES: 'true',
-  VOICE_KEY_SIGNING_SECRET: 'crisis-staff-off-secret',
-};
-/** The caption a photo message has before its edit (ordinary, and not either edit's text). */
-const PHOTO_CAPTION = 'Photo from leg day';
 const SPACE_LEAD = '4f4a2c1e-8b1f-4c55-9a0e-1f2e3d4c5b6d';
-const DAY = new Date('2026-06-02T18:00:00Z'); // 14:00 in New York
-const NIGHT = new Date('2026-06-03T03:30:00Z'); // 23:30 in New York: quiet hours
-const MORNING = new Date('2026-06-03T12:00:00Z'); // 08:00 in New York (EDT)
 
 beforeEach(() => {
   delete process.env[CHECK];
@@ -82,40 +63,10 @@ afterEach(() => {
   for (const k of Object.keys(IMAGES)) delete process.env[k];
 });
 
-/** A photo send (S1) whose photo check refuses with `code`; the check's own photo alert runs first, as it does live. */
-const photoRefused = (code: string, error: string, text: string) => async (w: World) => {
-  Object.assign(process.env, IMAGES);
-  jest.spyOn(photoCheck, 'assertPhotoAllowed').mockImplementation(async (...a) => {
-    await a[6]?.();
-    throw new UnprocessableEntityException({ error, code });
-  });
-  return w.chat
-    .send(poster, SPACE, text, undefined, undefined, {
-      key: mintImageKey(POSTER, SPACE),
-      width: 10,
-      height: 10,
-    })
-    .catch((e: unknown) => e);
-};
-
-/** A photo message's caption edit (S2) that the caption check refuses. */
-const captionEditRefused = (text: string) => async (w: World) => {
-  Object.assign(process.env, IMAGES);
-  jest.spyOn(photoCheck, 'assertCaptionAllowed').mockImplementation(async (...a) => {
-    await a[2]?.();
-    throw new UnprocessableEntityException({
-      error: 'invalid_caption',
-      code: 'CAPTION_NOT_ALLOWED',
-    });
-  });
-  const m = w.stamp({ body: PHOTO_CAPTION, kind: 'image' });
-  return w.chat.edit(poster, String(m.id), text).catch((e: unknown) => e);
-};
-
 /** The poster's answer, or the body of the 422 the phone receives. */
 const bodyOf = (got: unknown): Row => (got instanceof Error ? asSent(got).body : (got as Row));
 
-// ─── The universe: alertStaff's 10 callers (git grep alertStaff over src at 9251b4eb) ───────────────────────────────
+// ─── The universe: every community write that is checked, and its two refusals ────────────────────────────────────────
 
 interface Caller {
   id: string;
@@ -142,7 +93,7 @@ const EACH = CALLERS.map((c) => [c.id, c] as const);
 
 // ─── O1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-describe('O1 (#203-E34): a community crisis match tells no owner-role account, from any of the 10 callers', () => {
+describe('O1 (#203-E34): a community crisis match tells no owner-role account', () => {
   it.each(EACH)(
     '%s: the write matched, and no inbox row, no push and no PushOutbox row for either owner-role account',
     async (_n, c) => {
@@ -160,104 +111,12 @@ describe('O1 (#203-E34): a community crisis match tells no owner-role account, f
     },
   );
 
-  it.each(EACH)('%s: the owner-role accounts are not read', async (_n, c) => {
+  it('a direct message that matches: no crisis_flag, and nobody is told', async () => {
     const w = world();
-    await c.write(w);
+    const sent = await w.dms.send(poster, WS, MEMBER, SELF_HARM);
     await settled();
-    expect(w.prisma.user.findMany.mock.calls.filter(([a]) => a?.where?.role === 'owner')).toEqual(
-      [],
-    );
-  });
-
-  const LOGGING: Array<[string, WorldOptions]> = [
-    ['no owner-role account', { owners: [] }],
-    [
-      'both owner-role accounts with coach_alert in-app and push off',
-      { prefs: { coach_alert_inapp: false, coach_alert_push: false } },
-    ],
-  ];
-  const logCases = CALLERS.flatMap((c) => LOGGING.map(([n, o]) => [c.id, n, c, o] as const));
-  it.each(logCases)('%s, %s: no community.crisis_alert line', async (_n, _k, c, o) => {
-    const lines: string[] = [];
-    for (const level of ['log', 'warn', 'error'] as const) {
-      jest
-        .spyOn(Logger.prototype, level)
-        .mockImplementation((...m: unknown[]) => void lines.push(String(m[0])));
-    }
-    const w = world(o);
-    await c.write(w);
-    await settled();
-    expect(lines.filter((m) => m.startsWith('community.crisis_alert'))).toEqual([]);
-  });
-});
-
-// ─── O2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Queue the staff push exactly as main's alertStaff queues it (community-safety.service.ts:356-363 at 9251b4eb). */
-async function queueAsMain(w: ReturnType<typeof staffAlertWorld>) {
-  const day = w.clock.at.toISOString().slice(0, 10);
-  for (const user_id of [STAFF_A, STAFF_B]) {
-    await w.notifications.sendPush({
-      user_id,
-      kind: NotificationKind.COACH_ALERT,
-      body: SAFETY_ALERT_PUSH_BODY[COMMUNITY_CRISIS_ALERT_KEY],
-      context: { safetyAlert: COMMUNITY_CRISIS_ALERT_KEY },
-      dedupe_key: `community_crisis:${POSTER}:${day}`,
-    });
-  }
-  expect(w.out.rows.map((r) => [r.user_id, r.kind, r.context, r.status])).toEqual([
-    [STAFF_A, NotificationKind.COACH_ALERT, { safetyAlert: COMMUNITY_CRISIS_ALERT_KEY }, 'pending'],
-    [STAFF_B, NotificationKind.COACH_ALERT, { safetyAlert: COMMUNITY_CRISIS_ALERT_KEY }, 'pending'],
-  ]);
-}
-const expoOf = (w: ReturnType<typeof staffAlertWorld>) =>
-  (w.delivery as unknown as { client: { send: jest.Mock } }).client.send;
-
-describe('O2 (#203-E34): a staff crisis push already queued is dropped at send and never reaches Expo', () => {
-  it('due now: both rows end dropped, obsolete', async () => {
-    const w = staffAlertWorld({ at: DAY });
-    await queueAsMain(w);
-    await w.delivery.drain();
-    expect(w.out.rows.map((r) => [r.status, r.result_code, r.sent_at])).toEqual([
-      ['dropped', 'obsolete', null],
-      ['dropped', 'obsolete', null],
-    ]);
-    expect(expoOf(w)).not.toHaveBeenCalled();
-  });
-
-  it('held to 08:00 by quiet hours, then due at 08:00: both rows end dropped, obsolete', async () => {
-    const w = staffAlertWorld({ at: NIGHT });
-    await queueAsMain(w);
-    expect(w.out.rows.map((r) => [r.not_before.toISOString(), r.deferred_reason])).toEqual([
-      [MORNING.toISOString(), 'quiet_hours'],
-      [MORNING.toISOString(), 'quiet_hours'],
-    ]);
-    w.clock.at = MORNING;
-    await w.delivery.drain();
-    expect(w.out.rows.map((r) => [r.status, r.result_code, r.sent_at])).toEqual([
-      ['dropped', 'obsolete', null],
-      ['dropped', 'obsolete', null],
-    ]);
-    expect(expoOf(w)).not.toHaveBeenCalled();
-  });
-
-  it('a retry due (main tried once and scheduled a provider retry): both rows end dropped, obsolete', async () => {
-    const w = staffAlertWorld({ at: DAY });
-    await queueAsMain(w);
-    for (const r of w.out.rows) {
-      Object.assign(r, {
-        attempts: 1,
-        deferred_reason: 'provider_retry',
-        result_code: 'retry-scheduled',
-        not_before: DAY,
-      });
-    }
-    await w.delivery.drain();
-    expect(w.out.rows.map((r) => [r.status, r.result_code, r.sent_at])).toEqual([
-      ['dropped', 'obsolete', null],
-      ['dropped', 'obsolete', null],
-    ]);
-    expect(expoOf(w)).not.toHaveBeenCalled();
+    expect(sent).not.toHaveProperty('crisis_flag');
+    expect([w.mem.table('coachAlert'), w.inbox, pushesOf(w)]).toEqual([[], [], []]);
   });
 });
 
@@ -339,44 +198,41 @@ describe('O3 (guard, green at main too): what the poster gets is as at main', ()
     },
   );
 
-  it("R2 S1 photo refusal: the photo safety alert still goes to the poster's coach and to the public space's side", async () => {
-    const w = world();
-    const alerts = { createAlert: jest.fn(async () => undefined) };
-    Object.defineProperty(w.chat, 'moduleRef', {
-      value: stub<ModuleRef>({
-        get: (t: unknown) => (t === CoachAlertsService ? alerts : undefined),
-      }),
-    });
-    Object.assign(w.access, { spaceLeaders: async () => [SPACE_LEAD] });
-    jest.spyOn(w.safety, 'hiddenFromViewer').mockResolvedValue(new Set());
+  it("R2 S1 photo refusal: the photo safety alert still goes to the poster's coach and to the space's side", async () => {
+    const w = world({ others: [SPACE_LEAD] });
+    w.person(SPACE_LEAD, 'coach');
+    w.mem.table('communityWorkspace')[0].coach_id = SPACE_LEAD;
     const got = await photoRefused('PHOTO_NOT_ALLOWED', 'invalid_image', SELF_HARM)(w);
     await settled();
     expect(asSent(got).body).toMatchObject({ code: 'PHOTO_NOT_ALLOWED', crisis_flag: true });
-    const alert = { clientId: POSTER, alertType: 'community_photo_safety', severity: 'critical' };
-    expect(alerts.createAlert.mock.calls).toEqual([
-      [{ ...alert, coachId: 'coach-1', message: SAFETY_ALERT_PUSH_BODY.community_photo_safety }],
-      [
-        {
-          ...alert,
-          coachId: SPACE_LEAD,
-          message: SPACE_SAFETY_ALERT_PUSH_BODY,
-          payload: { space_id: SPACE },
-        },
-      ],
+    const alert = {
+      client_id: POSTER,
+      alert_type: 'community_photo_safety',
+      severity: 'critical',
+      message: SPACE_SAFETY_ALERT_PUSH_BODY,
+      payload: { space_id: SPACE },
+    };
+    const own = { message: SAFETY_ALERT_PUSH_BODY.community_photo_safety, payload: null };
+    expect(w.mem.table('coachAlert')).toEqual([
+      expect.objectContaining({ ...alert, coach_id: COACH, ...own }),
+      expect.objectContaining({ ...alert, coach_id: SPACE_LEAD }),
+      expect.objectContaining({ ...alert, coach_id: TEAM }),
     ]);
   });
 });
 
 // ─── O4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-describe('O4 (guard, green at main too): every other queued push is still sent by the worker', () => {
-  const OTHER_KEYS = Object.keys(SAFETY_ALERT_PUSH_BODY).filter(
-    (k) => k !== COMMUNITY_CRISIS_ALERT_KEY,
-  );
-  it("the other safety keys are Roman's three and the photo key", () => {
-    expect(OTHER_KEYS.sort()).toEqual(
+/** The recorded Expo client's send. */
+const expoOf = (w: World) => (w.delivery as unknown as { client: { send: jest.Mock } }).client.send;
+
+describe('O4 (guard): every queued push is sent by the worker', () => {
+  const KEYS = Object.keys(SAFETY_ALERT_PUSH_BODY);
+  it("the safety keys are Roman's three and the community's two", () => {
+    expect([...KEYS].sort()).toEqual(
       [
         'community_photo_safety',
+        'community_text_safety',
         'roman_crisis_reply',
         'roman_eating_disorder_reply',
         'roman_urgent_reply',
@@ -385,7 +241,7 @@ describe('O4 (guard, green at main too): every other queued push is still sent b
   });
 
   const ROWS: Array<[string, Record<string, unknown> | null]> = [
-    ...OTHER_KEYS.map(
+    ...KEYS.map(
       (k) =>
         [`safety key ${k}`, { safetyAlert: k, alertId: `alert-${k}` }] as [
           string,
@@ -399,7 +255,7 @@ describe('O4 (guard, green at main too): every other queued push is still sent b
     ['a coach_alert push with no safetyAlert', null],
   ];
   it.each(ROWS)('%s: queued, then sent', async (_n, context) => {
-    const w = staffAlertWorld({ at: DAY, staff: [STAFF_A] });
+    const w = world();
     await w.notifications.sendPush({
       user_id: STAFF_A,
       kind: NotificationKind.COACH_ALERT,
@@ -414,7 +270,7 @@ describe('O4 (guard, green at main too): every other queued push is still sent b
   });
 
   it('the money check: its row and push to the owner account are written, and the push is sent', async () => {
-    const w = staffAlertWorld({ at: DAY, staff: [STAFF_A] });
+    const w = world();
     const cron = new ReconciliationDailyCron(
       stub({}),
       stub({}),
@@ -435,97 +291,6 @@ describe('O4 (guard, green at main too): every other queued push is still sent b
     await w.delivery.drain();
     expect(w.out.rows.map((r) => [r.status, r.result_code])).toEqual([['sent', 'sent']]);
     expect(expoOf(w)).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ─── O5 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Notifications over rows put in by hand; every inbox read is the real method over the where Postgres would read. */
-function storedRowWorld() {
-  const rows: Row[] = [];
-  const pick = (where: unknown) => rows.filter((r) => whereMatches(r, where));
-  const db = {
-    notification: {
-      findFirst: jest.fn(async (a: { where: unknown }) => pick(a.where)[0] ?? null),
-      findUnique: jest.fn(async () => null),
-      findMany: jest.fn(async (a: { where: unknown; take?: number }) =>
-        pick(a.where).slice(0, a.take ?? rows.length),
-      ),
-      count: jest.fn(async (a: { where: unknown }) => pick(a.where).length),
-      update: jest.fn(async (a: { where: { id: string }; data: Row }) =>
-        Object.assign(rows.find((r) => r.id === a.where.id)!, a.data),
-      ),
-      updateMany: jest.fn(async (a: { where: unknown; data: Row }) => {
-        const hit = pick(a.where);
-        hit.forEach((r) => Object.assign(r, a.data));
-        return { count: hit.length };
-      }),
-    },
-    notificationPreferences: { findUnique: jest.fn(async () => null) },
-    user: { findUnique: jest.fn(async () => ({ role: 'owner' })) },
-    coachingSession: { findMany: jest.fn(async () => []) },
-  };
-  jest.spyOn(SubCoachScopeService.prototype, 'getAuthorizedClientIds').mockResolvedValue([]);
-  jest.spyOn(SchedulingAccessService.prototype, 'sessionsStillTheirs').mockResolvedValue(stub({}));
-  jest.spyOn(spaces, 'publicSpacesLedBy').mockResolvedValue([]);
-  const notifications = new NotificationsService(stub(db));
-  /** The row in the shape main's alertStaff writes (community-safety.service.ts:337-350), not written through it. */
-  const store = (user_id: string, n: number) => {
-    const row: Row = {
-      id: `n-${n}`,
-      user_id,
-      kind: NotificationKind.COACH_ALERT,
-      body: SAFETY_ALERT_INBOX_BODY[COMMUNITY_CRISIS_ALERT_KEY],
-      payload: {
-        type: COMMUNITY_CRISIS_ALERT_KEY,
-        title: COMMUNITY_CRISIS_ALERT_TITLE,
-        severity: 'critical',
-        surface: 'post_comment',
-        poster_id: POSTER,
-        row_id: 'row-1',
-      },
-      deep_link: null,
-      channel: 'inapp',
-      read_at: null,
-      inbox_hidden: false,
-      created_at: new Date(2026, 5, 2, 14, 0, 0, n),
-    };
-    rows.push(row);
-    return row;
-  };
-  return { rows, notifications, store };
-}
-
-describe('O5 (guard, green at main too): a stored staff row lists, counts and marks read for its own recipient only', () => {
-  const OTHER = '5a4a2c1e-8b1f-4c55-9a0e-1f2e3d4c5b6e';
-  it('listed and counted unread for its recipient, and for nobody else', async () => {
-    const w = storedRowWorld();
-    const mine = w.store(STAFF_A, 1);
-    expect(
-      (await w.notifications.listNotifications(STAFF_A, {})).items.map((r: { id: string }) => r.id),
-    ).toEqual([mine.id]);
-    expect((await w.notifications.listNotifications(STAFF_A, {})).unreadCount).toBe(1);
-    expect(await w.notifications.getUnreadCount(STAFF_A)).toBe(1);
-    for (const someone of [STAFF_B, OTHER]) {
-      expect((await w.notifications.listNotifications(someone, {})).items).toEqual([]);
-      expect(await w.notifications.getUnreadCount(someone)).toBe(0);
-    }
-  });
-
-  it('markRead and markAllRead reach it for its recipient; another account gets a 404 and leaves it unread', async () => {
-    const w = storedRowWorld();
-    const mine = w.store(STAFF_A, 1);
-    const theirs = w.store(STAFF_B, 2);
-    await expect(w.notifications.markRead(String(theirs.id), STAFF_A)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    expect(theirs.read_at).toBeNull();
-    await w.notifications.markRead(String(mine.id), STAFF_A);
-    expect(mine.read_at).toBeInstanceOf(Date);
-    expect(await w.notifications.getUnreadCount(STAFF_A)).toBe(0);
-    expect(await w.notifications.markAllRead(STAFF_B)).toEqual({ updated: 1 });
-    expect(theirs.read_at).toBeInstanceOf(Date);
-    expect(await w.notifications.markAllRead(OTHER)).toEqual({ updated: 0 });
   });
 });
 

@@ -1358,7 +1358,7 @@ export const ENV_RULES: EnvRule[] = [
     launch: 'switch',
     default: "on (unset = on; only the exact string 'false' turns the check off)",
     reason:
-      "#200-S1 op 1 kill switch for Roman's crisis check over community text (src/community/safety/community-safety.service.ts). Ships on: a matching community text gives its poster's own answer the flag and pages owner-role staff in generic words. Emergency kill: set 'false' (unsetting turns it back on); off = no field, no alert, today's word list.",
+      "#200-S1 op 1 kill switch for Roman's crisis check over community text (src/community/safety/community-safety.service.ts). Ships on: a client's matching community text gives the writer's own answer the flag and sends one safety alert to each person who leads that community or space and to the client's own coach, at most once in 24 hours each, in fixed words, and to nobody at TGP. Direct messages are not checked. Emergency kill: set 'false' (unsetting turns it back on); off = no field and no alert for a text, the word list as before; the photo check keeps its own alert.",
   },
   {
     name: 'RECONCILIATION_DAILY_ENABLED',

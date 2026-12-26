@@ -1,8 +1,7 @@
 /**
- * CRISIS-STAFF-OFF-BE (operator 203): the crisis table's world, moved here unchanged from
- * community-crisis-text.table.spec.ts (its world() and PATHS, the ROT13 samples, the ids and asSent) so that spec and
- * crisis-staff-off.spec.ts drive one copy. Only `export` and the type of `delivery` (so tsc can name world()'s type)
- * were added. Samples stay ROT13-encoded and are described, never quoted ([R22]).
+ * The world of the community crisis specs (community-crisis-text.table, crisis-staff-off, community-text-alert): the
+ * real services over people and rows in memory (InMemoryPrisma), the real alert, inbox and push stack, and PATHS, the
+ * community writes that are checked. Samples stay ROT13-encoded and are described, never quoted ([R22]).
  */
 import { randomUUID } from 'crypto';
 import { Logger, UnprocessableEntityException } from '@nestjs/common';
@@ -180,23 +179,6 @@ export function world(opts: WorldOptions = {}) {
       ].map((n) => [n, table(n)]),
     ),
     user: {
-      findMany: jest.fn(
-        async (a: {
-          where: {
-            role: string;
-            deleted_at: null;
-            deletion_scheduled_at: null;
-            id: { not: string };
-          };
-        }) => {
-          expect(a.where).toMatchObject({
-            role: 'owner',
-            deleted_at: null,
-            deletion_scheduled_at: null,
-          });
-          return owners.filter((id) => id !== a.where.id.not).map((id) => ({ id }));
-        },
-      ),
       findUnique: jest.fn(async (a: unknown) => table('user').findUnique(a)),
     },
     communityWin: {
@@ -211,8 +193,7 @@ export function world(opts: WorldOptions = {}) {
   };
   const alerts = new CoachAlertsService(stub(prisma), new CoachAlertEmitter(notifications));
   const moduleRef = stub<ModuleRef>({
-    get: (t: unknown) =>
-      t === NotificationsService ? notifications : t === CoachAlertsService ? alerts : undefined,
+    get: (t: unknown) => (t === CoachAlertsService ? alerts : undefined),
   });
   const safety = new CommunitySafetyService(stub(prisma), moduleRef);
 
@@ -299,7 +280,6 @@ export function world(opts: WorldOptions = {}) {
     stub(images),
     undefined,
     stub(egress),
-    moduleRef,
   );
 
   const postRows = new Map<string, Row>();
@@ -539,13 +519,6 @@ export const PATHS: PathRow[] = [
     keyed: true,
     stored: (w) => w.messages.size,
     write: async (w, text, key) => answer(await w.posts.addComment(poster, w.POST, text, key)),
-  },
-  {
-    id: 'S6 DM',
-    surface: 'dm',
-    keyed: true,
-    stored: (w) => w.messages.size,
-    write: async (w, text, key) => answer(await w.dms.send(poster, WS, MEMBER, text, key)),
   },
   {
     id: 'S7 challenge comment',

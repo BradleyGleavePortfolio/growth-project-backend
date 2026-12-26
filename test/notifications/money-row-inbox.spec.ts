@@ -100,7 +100,7 @@ function world(opts: { blockedWith?: string[] } = {}) {
     .spyOn(SubCoachScopeService.prototype, 'getAuthorizedClientIds')
     .mockImplementation(async (id: string) => CLIENTS[id] ?? []);
   jest.spyOn(SchedulingAccessService.prototype, 'sessionsStillTheirs').mockResolvedValue(stub({}));
-  jest.spyOn(spaces, 'publicSpacesLedBy').mockResolvedValue([]);
+  jest.spyOn(spaces, 'placesLedBy').mockResolvedValue([]);
   jest.spyOn(blockPair, 'everyoneInBlockWith').mockResolvedValue(opts.blockedWith ?? []);
   const notifications = new NotificationsService(
     stub(db),
