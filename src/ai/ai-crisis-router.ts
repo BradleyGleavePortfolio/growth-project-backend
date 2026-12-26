@@ -71,14 +71,20 @@ const ACTIVITY =
  * CRISIS-NUMBERS-BE: a number whose thousands are set apart by a comma, a space or a point is one
  * number. The one place that reads it: the three surfaces of this check all use these patterns.
  */
-const THOUSANDS = '[1-9]\\d*(?:[, .]\\d{3})+';
-/** An everyday dose is no count: "1,000 mg", "5,000 IU tablets". */
-const EVERYDAY_DOSE =
-  '(?:(?<=\\b[1-4][, .]\\d{3}) ?(?:mg|milligrams?)\\b| ?(?:mcg|micrograms?|iu|units?) (?:pills|tablets|capsules)\\b)';
+const THOUSANDS = '[1-9]\\d*(?:(?:, ?|[ .])\\d{3}){1,6}';
+/** EVERYDAY_DOSE makes no exception for these. */
+const STRONG =
+  '(?:nyquil|benadryl|diphenhydramine|xanax|valium|ativan|klonopin|ambien|zolpidem|oxys?|oxycodone|oxycontin|percocet|vicodin|hydrocodone|codeine|tramadol|morphine|fentanyl|adderall|seroquel|antidepressants|sleeping meds|sleep meds)s?\\b';
+/** An everyday dose is no count: "1,000 mg", "5,000 IU tablets", "2 500 Tylenol" (two of 500 mg; five or more are a count). */
+const EVERYDAY_DOSE = `(?:${[
+  `(?<=\\b[1-4](?:, ?|[ .])\\d{3}) ?(?:mgs?|milligrams?)\\b(?!(?<=, ?\\d{3} ?\\w+) ${STRONG})`,
+  ' ?(?:mcg|micrograms?|iu|units?) (?:pills|tablets|capsules)\\b',
+  '(?<=\\d (?:200|220|250|300|325|375|400|500|600|650|800))(?= (?:tylenol|acetaminophen|paracetamol|advil|motrin|ibuprofen|aleve|naproxen|aspirin|excedrin)s?\\b)',
+].join('|')})`;
 /** Five or more, however it is written. */
 const COUNT = `([5-9]|[1-9]\\d+|${THOUSANDS}(?!${EVERYDAY_DOSE}))`;
 /** One word before the medicine ("my sleeping pills"); a number is one word too. */
-const WORD = `(\\w+ |${THOUSANDS} )?`;
+const WORD = `(\\w+ |${THOUSANDS}\\w* )?`;
 
 /**
  * B-AIG4-123: a stated plan or wish to take all or many pills ("I want to take
