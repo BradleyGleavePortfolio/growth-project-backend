@@ -84,6 +84,8 @@ and drives every safety key and every money sender with Mute all on.
   The payout notice also sends its email through `EmailService` without reading `coach_alert_email`.
   The daily money check (`checkout/reconciliation-daily.cron.ts`) sends the owner account one inbox row and one push a day,
   counts only, with `passesMuteAll`; `test/money-daily-reconciliation.spec.ts` drives it with Mute all on.
+  The daily alert about unpaid plans (`checkout/unpaid-choice/unpaid-alert.service.ts`, one inbox row made new each day and one push a
+  day until the coach has chosen or the client has paid) passes Mute all too; `test/rls/unpaid-alert-rls.spec.ts` drives it.
 - Note 2: these senders read the settings themselves, and since FR-1154 Mute all never stops their in-app row: `engagement/workout-reminder.service.ts`
   (the push obeys Mute all), `notifications/nudges/nudge-engine.service.ts` (push and email obey Mute all; a muted user with no
   in-app channel on is `suppressed_muted`) and `community/notifications/community-notifications.service.ts` (the push obeys Mute all; it writes its

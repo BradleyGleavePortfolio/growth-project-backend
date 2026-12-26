@@ -27,6 +27,8 @@ export interface ClosedUnpaidPlan {
 /** The same plan with what the coach's list says of it (UNPAID-CHOICE-BE). `ended`: it is over at Stripe. */
 export interface ClosedPlan extends ClosedUnpaidPlan {
   client_id: string;
+  /** Who sold it. */
+  coach_id: string;
   amount_cents: number;
   currency: string;
   ended: boolean;
@@ -77,7 +79,8 @@ export async function closedPlansWhere(
       ...{ last_failure_reason: true, last_failed_amount_cents: true },
       purchase: {
         select: {
-          ...{ client_user_id: true, status: true, amount_cents: true, currency: true },
+          ...{ client_user_id: true, coach_user_id: true, status: true },
+          ...{ amount_cents: true, currency: true },
           package: { select: { name: true } },
         },
       },
@@ -94,7 +97,8 @@ export async function closedPlansWhere(
     return [
       {
         ...{ purchase_id, package_name: p.package.name, entered_at, closed_since },
-        ...{ client_id: p.client_user_id, currency: p.currency, ended: p.status === 'canceled' },
+        ...{ client_id: p.client_user_id, coach_id: p.coach_user_id },
+        ...{ currency: p.currency, ended: p.status === 'canceled' },
         amount_cents: c.last_failed_amount_cents ?? p.amount_cents,
       },
     ];

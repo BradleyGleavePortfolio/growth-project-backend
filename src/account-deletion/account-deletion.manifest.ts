@@ -561,6 +561,8 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'UnpaidPlanChoice', field: 'client_id', action: del },
   { model: 'UnpaidPlanChoice', field: 'coach_id', action: del },
   { model: 'UnpaidPlanChoice', field: 'chosen_by', action: del },
+  // UNPAID-ALERT-BE: when the coach was last told.
+  { model: 'UnpaidChoiceAlert', field: 'coach_id', action: del },
   // B-TRIALS (#656) — free-trial bookkeeping. Ids, dates and trial lengths
   // only; useful only while the person exists (a tombstoned id never buys a
   // second trial). No FK to ClientPurchase (purchase_id is a plain id), so

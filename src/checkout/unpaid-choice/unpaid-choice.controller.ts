@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../../auth/auth.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CoachOrOwnerGuard } from '../../common/guards/coach-or-owner.guard';
 import { NoActiveSubCoachGuard } from '../../common/guards/no-active-sub-coach.guard';
+import { UnpaidAlertService } from './unpaid-alert.service';
 import { UNPAID_CHOICES, type UnpaidChoice, UnpaidChoiceService } from './unpaid-choice.service';
 
 export class UnpaidChoiceDto {
@@ -21,21 +22,32 @@ export class UnpaidChoiceDto {
 @Controller('v1/coach/unpaid-choices')
 @UseGuards(JwtAuthGuard, CoachOrOwnerGuard, NoActiveSubCoachGuard)
 export class UnpaidChoiceController {
-  constructor(private readonly choices: UnpaidChoiceService) {}
+  constructor(
+    private readonly choices: UnpaidChoiceService,
+    private readonly alerts: UnpaidAlertService,
+  ) {}
 
   @Roles('coach', 'owner')
   @Get()
-  list(@Request() req: AuthedRequest) {
-    return this.choices.list(req.user.id);
+  async list(@Request() req: AuthedRequest) {
+    const { id } = req.user;
+    const [list] = await Promise.all([this.choices.list(id), this.alerts.asked(id)]);
+    return list;
   }
 
   /** `id` is an entry's id. An id that is not one is the same 404 as one that no longer waits. */
   @Roles('coach', 'owner')
   @Post(':id')
   @HttpCode(200)
-  choose(@Request() req: AuthedRequest, @Param('id') id: string, @Body() body: UnpaidChoiceDto) {
+  async choose(
+    @Request() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body() body: UnpaidChoiceDto,
+  ) {
     const agent = req.headers?.['user-agent'];
     const ctx = { ip: req.ip ?? null, userAgent: typeof agent === 'string' ? agent : null };
-    return this.choices.choose(req.user, id, body.choice, ctx);
+    const answer = await this.choices.choose(req.user, id, body.choice, ctx);
+    await this.alerts.chosen(req.user.id, answer.left);
+    return answer;
   }
 }

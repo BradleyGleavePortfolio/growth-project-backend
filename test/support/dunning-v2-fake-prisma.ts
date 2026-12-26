@@ -71,6 +71,7 @@ const MODELS = [
   'connectAccount',
   'cronLease',
   'unpaidPlanChoice',
+  'unpaidChoiceAlert',
 ] as const;
 
 export type FakeModelName = (typeof MODELS)[number];
