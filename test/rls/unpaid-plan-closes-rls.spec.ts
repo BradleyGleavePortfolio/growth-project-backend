@@ -1275,10 +1275,10 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       await unpaid(w, 3);
       await app.get(DunningV2Service).pauseAfterFullRefund(w.plan);
       await fail(w.sub, 2);
-      expect(await sees(w)).toEqual(OPEN);
+      expect(await sees(w)).toEqual(REFUNDED);
       expect((await home(w)).kind).toBe('refund');
       await until(14);
-      expect(await sees(w)).toEqual(OPEN);
+      expect(await sees(w)).toEqual(REFUNDED);
       // A row whose mark was lost before: the lock is older than day 10 of the failure, so it closes nothing either.
       const where = { purchase_id: w.plan };
       await prisma.dunningState.update({ where, data: { last_failure_reason: 'card_declined' } });
