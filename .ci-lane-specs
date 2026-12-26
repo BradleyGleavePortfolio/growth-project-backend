@@ -1,0 +1,13 @@
+test/plan-day-later.spec.ts
+test/plan-day-later-light-day.spec.ts
+test/plan-day-later-own-weight.spec.ts
+test/plan-day-later-swap-back.spec.ts
+test/plan-day-later-swap-back-more.spec.ts
+test/plan-day-edits.spec.ts
+test/plan-days-tell-be.spec.ts
+test/plan-days-tell-holds.spec.ts
+test/c1v2-c1-workout-day.spec.ts
+test/c2-c0-planned-times.spec.ts
+test/program-week-copy.spec.ts
+test/fix2-1423-breaks.spec.ts
+test/fix2-1423-twins.spec.ts
