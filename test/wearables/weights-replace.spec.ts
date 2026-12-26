@@ -73,6 +73,12 @@ function makeDb() {
   const prisma = {
     ...tables,
     $executeRaw: async () => 0,
+    // The samples service reads its metric list at start, and goes on without a database.
+    wearableMetricDef: {
+      findMany: async () => {
+        throw new Prisma.PrismaClientInitializationError('no database here', 'test');
+      },
+    },
     // All or nothing, as the database does it.
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => {
       const kept = all.map((t) => t.rows.map((r) => ({ ...r })));
