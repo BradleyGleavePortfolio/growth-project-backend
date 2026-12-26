@@ -283,7 +283,7 @@ export class CommunityPostsService {
       });
     }
     // Apple 1.2: objectionable-content filter before publication; #200-S1: and the crisis check, each field alone.
-    const screen = this.safety.screenText('post', user.id, [input.title, input.body]);
+    const screen = this.safety.screenText(user.id, [workspaceId, null], [input.title, input.body]);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same workspace) answers with the first
     // post and repeats no Hall ping; the same key on another title or body is refused (409).
     const keyedId = idempotencyKey
@@ -304,8 +304,8 @@ export class CommunityPostsService {
         ...(await this.replayPost(created, user, workspaceId, input)),
         ...crisisField(screen),
       };
-    // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
-    void this.safety.alertStaff(screen, created.id);
+    // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
+    this.safety.alertOfText(screen);
     // v1-4 post-write tail — best-effort realtime ping (IDs only, #24/#36) to
     // everyone who may read the Hall now (readablePost: canAccessWorkspace).
     void this.realtime.broadcastCommunityEvent(
@@ -447,7 +447,7 @@ export class CommunityPostsService {
       });
     }
     // The word list reads what was sent; the crisis check reads the post as it will be stored.
-    const screen = this.safety.screenText('post_edit', user.id, [input.title, input.body], {
+    const screen = this.safety.screenText(user.id, placeOf(post), [input.title, input.body], {
       asStored: [input.title ?? post.title, input.body ?? post.body],
       before: [post.title, post.body],
     });
@@ -455,8 +455,8 @@ export class CommunityPostsService {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.body !== undefined ? { body: input.body } : {}),
     });
-    // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
-    void this.safety.alertStaff(screen, updated.id);
+    // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
+    this.safety.alertOfText(screen);
     void this.realtime.broadcastCommunityEvent(
       { workspaceId: updated.workspace_id, cohortId: updated.cohort_id ?? null }, // C6-BVIS: a space post pings its space
       COMMUNITY_BROADCAST_EVENTS.postUpdated,
@@ -511,7 +511,7 @@ export class CommunityPostsService {
     const { post, outside } = await this.visiblePost(user, postId);
     // Any active workspace member (client or coach) may comment; rule D's own coach reads only (FR-1173).
     if (outside) throw new NotFoundException(POST_NOT_FOUND);
-    const screen = this.safety.screenText('post_comment', user.id, [body]);
+    const screen = this.safety.screenText(user.id, placeOf(post), [body]);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same post) answers with the first
     // comment and repeats neither the ping nor the author's "replied" push; another body under the key is a 409.
     const keyedId = idempotencyKey
@@ -535,8 +535,8 @@ export class CommunityPostsService {
       : { row: await this.messages.createComment(params), replayed: false };
     if (replayed)
       return { ...(await this.replayComment(created, user, post, body)), ...crisisField(screen) };
-    // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
-    void this.safety.alertStaff(screen, created.id);
+    // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
+    this.safety.alertOfText(screen);
     // v1-4 post-write tail — realtime ping to the post's readers: its space, or
     // the Hall (a comment is a CommunityMessage; the author refetches via REST).
     void this.realtime.broadcastCommunityEvent(

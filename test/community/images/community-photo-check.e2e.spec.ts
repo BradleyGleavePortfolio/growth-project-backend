@@ -31,6 +31,7 @@ import type { CommunityNotificationsService } from '../../../src/community/notif
 import type { PrismaService } from '../../../src/prisma.service';
 import type { SupabaseService } from '../../../src/supabase/supabase.service';
 import { assertEnv, PHOTO_CHECK_KEY_GHOST } from '../../../src/common/env-validation';
+import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
 import { safetyWithBlocks } from '../safety/safety-test-helpers';
 import { egressWithGrants } from '../../ai-egress/ai-egress.fakes';
 import {
@@ -150,6 +151,7 @@ function world(
     body: { model: string; input: Array<Record<string, unknown>> };
   }> = [];
   let reply: Reply = opts.reply ?? scoring();
+  let writer = me; // whoever sent or edited last: the alert reads their role and coach from their account
   let signs = 0;
   const from = () => ({
     createSignedUrl: async (key: string) =>
@@ -232,11 +234,25 @@ function world(
       create: async ({ data }: { data: Record<string, unknown> }) => (rows.push(data), data),
       findMany: async () => rows,
     },
-    communityWorkspace: { findUnique: async () => ({ coach_id: opts.space?.owner ?? 'coach-1' }) },
-    user: { findMany: async () => [] },
-    communityMembership: {
-      findMany: async (args?: { where?: unknown }) =>
-        (opts.space?.team ?? []).filter((m) => fits(m, args?.where)),
+    // The space's community: its owner and, by the asked-for rule, the space's team.
+    communityWorkspace: {
+      findUnique: async (args: { select?: { cohorts?: Record<string, unknown> } }) => {
+        const asked = args.select?.cohorts as
+          | { where: unknown; select: { memberships: { where: unknown } } }
+          | undefined;
+        const here = fits({ id: SPACE, visibility: opts.space?.visibility }, asked?.where);
+        const team = (opts.space?.team ?? []).filter((m) =>
+          fits(m, asked?.select.memberships.where),
+        );
+        return {
+          coach_id: opts.space?.owner ?? 'coach-1',
+          cohorts: here ? [{ memberships: team }] : [],
+        };
+      },
+    },
+    user: {
+      findMany: async () => [],
+      findUnique: async () => ({ role: writer.role, coach_id: writer.coach_id }),
     },
     communityCohort: { findMany: async () => [] },
     $queryRaw: async () => [],
@@ -277,18 +293,21 @@ function world(
       broadcastCommunityEvent: async () => undefined,
     }),
     stub<PlanContextService>({ validate: async () => null }),
-    safetyWithBlocks(opts.blocks),
+    safetyWithBlocks(opts.blocks, undefined, { reads: prisma, moduleRef }),
     stub<CommunityNotificationsService>({ pushEnabled: () => false }),
     store,
     undefined, // main's space push (SC-PUSH): not under test here
     egress,
-    moduleRef,
   );
   const key = mintImageKey(ME, SPACE);
   objects.set(key, opts.photo ?? PHOTO);
   const send = (body = CAPTION, who: User = me) =>
-    service.send(who, SPACE, body, undefined, undefined, { key, width: 1200, height: 900 });
-  const edit = (id: string, body: string, who: User = me) => service.edit(who, id, body);
+    service.send((writer = who), SPACE, body, undefined, undefined, {
+      key,
+      width: 1200,
+      height: 900,
+    });
+  const edit = (id: string, body: string, who: User = me) => service.edit((writer = who), id, body);
   return {
     service,
     send,
@@ -1493,6 +1512,9 @@ describe('a caption edit on a photo message (FR-1152, Sol B1)', () => {
   });
 });
 
+// Wording row SPACE-PUSH (owner rule 137-2).
+const SPACE_PUSH = 'Urgent safety alert in one of your spaces. Open TGP to see details.';
+
 describe('the coach alert for a self-harm refusal (#172-5 op 2)', () => {
   const ALERT = {
     coachId: COACH,
@@ -1501,6 +1523,14 @@ describe('the coach alert for a self-harm refusal (#172-5 op 2)', () => {
     severity: 'critical',
     message: URGENT_PUSH,
   };
+  // COMMUNITY-ALERT-BE (#DYN-E66): the owner of a space that is not public is told too.
+  const OWNERS = {
+    ...ALERT,
+    coachId: 'coach-1',
+    message: SPACE_PUSH,
+    payload: { space_id: SPACE },
+  };
+  const TOLD = [[ALERT], [OWNERS]];
 
   it.each([
     ['the photo', scoring({ 'self-harm/intent': 0.9 }), '422 PHOTO_NOT_ALLOWED'],
@@ -1511,11 +1541,11 @@ describe('the coach alert for a self-harm refusal (#172-5 op 2)', () => {
       '422 PHOTO_NOT_ALLOWED',
     ],
   ])(
-    'a refusal for self-harm in %s raises one critical alert for the coach, with no content',
+    'a refusal for self-harm in %s raises one critical alert for the coach and one for the owner, with no content',
     async (_part, reply, code) => {
       const w = world({ reply });
       expect(await codeOf(w.send())).toBe(code);
-      expect(w.createAlert.mock.calls).toEqual([[ALERT]]); // once; no photo, caption, category or payload
+      expect(w.createAlert.mock.calls).toEqual(TOLD); // once each; no photo, caption or category
     },
   );
 
@@ -1524,7 +1554,7 @@ describe('the coach alert for a self-harm refusal (#172-5 op 2)', () => {
     const id = (await w.send()).message.id;
     w.setReply(scoring({}, { 'self-harm/intent': 0.95 }));
     expect(await codeOf(w.edit(id, 'new caption'))).toBe('422 CAPTION_NOT_ALLOWED');
-    expect(w.createAlert.mock.calls).toEqual([[ALERT]]);
+    expect(w.createAlert.mock.calls).toEqual(TOLD);
   });
 
   it('other refusals raise no alert', async () => {
@@ -1533,15 +1563,15 @@ describe('the coach alert for a self-harm refusal (#172-5 op 2)', () => {
     expect(w.createAlert).not.toHaveBeenCalled();
   });
 
-  it('outside a public space: no coach, no alert, and the refusal stands; the same for a coach or a failed alert write', async () => {
+  it('no coach: the owner alone; a coach poster: nobody; a failed alert write: the refusal stands', async () => {
     const reply = scoring({ 'self-harm/intent': 0.9 });
-    for (const who of [
-      stub<User>({ id: ME, role: 'student', coach_id: null }),
-      stub<User>({ id: ME, role: 'coach', coach_id: COACH }),
-    ]) {
+    for (const [who, told] of [
+      [stub<User>({ id: ME, role: 'student', coach_id: null }), [[OWNERS]]],
+      [stub<User>({ id: ME, role: 'coach', coach_id: COACH }), []],
+    ] as const) {
       const w = world({ reply });
       expect(await codeOf(w.send(CAPTION, who))).toBe('422 PHOTO_NOT_ALLOWED');
-      expect(w.createAlert).not.toHaveBeenCalled();
+      expect(w.createAlert.mock.calls).toEqual(told);
     }
     const failing = world({
       reply,
@@ -1564,7 +1594,7 @@ describe('the coach alert for a self-harm refusal (#172-5 op 2)', () => {
 
 // FR-1152R3 B1 (LS-1152R3; owner rule D, 10-26): "ALL alerts and information go to the space
 // owner and their team, plus your resident coach (or just the space owner if coachless)".
-describe('B1 (rule D): in a public space the owner and the team get the alert too', () => {
+describe('B1 (rule D): the owner and the team of the space get the alert too', () => {
   const OWNER = 'dddddddd-0000-4000-8000-000000000001';
   const TEAM = 'dddddddd-0000-4000-8000-000000000002';
   const OTHER = 'dddddddd-0000-4000-8000-000000000003'; // another coach; not in the space
@@ -1580,8 +1610,6 @@ describe('B1 (rule D): in a public space the owner and the team get the alert to
     owner: OWNER,
     team: [member(TEAM, 'assistant')],
   };
-  // Wording row SPACE-PUSH (owner rule 137-2).
-  const SPACE_PUSH = 'Urgent safety alert in one of your spaces. Open TGP to see details.';
   const spaceCopy = (coachId: string) => ({
     coachId,
     clientId: ME,
@@ -1663,11 +1691,13 @@ describe('B1 (rule D): in a public space the owner and the team get the alert to
     );
   });
 
-  it('a space that is not public: the resident copy only, as before', async () => {
+  it('a space that is not public: the same people', async () => {
     for (const visibility of ['clients', 'package', 'members']) {
       const w = world({ reply: SELF_HARM, space: { ...PUBLIC, visibility } });
       expect(await codeOf(w.send())).toBe('422 PHOTO_NOT_ALLOWED');
-      expect(w.createAlert.mock.calls).toEqual([[resident(COACH)]]);
+      expect(written(w.createAlert.mock.calls)).toEqual(
+        byCoach([resident(COACH), spaceCopy(OWNER), spaceCopy(TEAM)]),
+      );
     }
   });
 
@@ -1731,7 +1761,7 @@ describe('boot and wiring', () => {
     const params = Reflect.getMetadata('design:paramtypes', CommunityMessagesService);
     // After main's space push (slot 7), so main's positional constructions keep their slots.
     expect(params[8]).toBe(AiEgressService);
-    expect(params[9]).toBe(ModuleRef);
+    expect(Reflect.getMetadata('design:paramtypes', CommunitySafetyService)[1]).toBe(ModuleRef);
     expect(Reflect.getMetadata('__module:global__', AiEgressModule)).toBe(true);
     expect(Reflect.getMetadata('exports', AiEgressModule)).toContain(AiEgressService);
     expect(Reflect.getMetadata('exports', CoachModule)).toContain(CoachAlertsService);

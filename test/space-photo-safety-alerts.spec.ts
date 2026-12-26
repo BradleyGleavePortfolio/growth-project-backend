@@ -117,7 +117,7 @@ function theSpace(visibility: string) {
     workspace_id: HALL,
     visibility,
     workspace: { coach_id: OWNER },
-    memberships: [{ user_id: TEAM, status: 'active', role: 'assistant' }],
+    memberships: [{ user_id: TEAM, status: 'active', role: 'assistant', user: { role: 'coach' } }],
   };
 }
 

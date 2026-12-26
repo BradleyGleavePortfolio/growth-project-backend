@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import type {
   CommunityMembership,
@@ -28,10 +29,11 @@ import {
   CommunityDmThreadResponse,
   CommunityDmThreadResponseSchema,
 } from '../dto/community-dm.dto';
+import { checkCommunityText } from '../safety/community-content-filter';
 import {
   CommunitySafetyService,
+  CONTENT_REJECTED,
   DM_UNAVAILABLE,
-  crisisField,
 } from '../safety/community-safety.service';
 
 const DEFAULT_PAGE = 30;
@@ -259,22 +261,20 @@ export class CommunityDmsService {
     recipientId: string,
     body: string,
     idempotencyKey?: string | null,
-  ): Promise<CommunityDmMessageResponse & { crisis_flag?: true }> {
+  ): Promise<CommunityDmMessageResponse> {
     const { workspaceId, dmKey } = await this.authoriseDm(typedWorkspaceId, user, recipientId);
-    const screen = this.safety.screenText('dm', user.id, [body]);
+    // #DYN-E66: a private chat of two has the word list only: no crisis check, no flag and no alert.
+    if (!checkCommunityText(body).allowed) throw new UnprocessableEntityException(CONTENT_REJECTED);
     // SEND-ONCE-SERVER: a resend with the same Idempotency-Key (same author, same thread) answers with the first
     // message and repeats neither the realtime ping nor the push; the same key on other words is refused (409).
     const keyedId = idempotencyKey ? keyedSendId('dm', user.id, dmKey, idempotencyKey) : null;
     const sentBefore = keyedId ? await this.dms.findById(keyedId) : null;
-    if (sentBefore)
-      return { ...this.replay(sentBefore, user, dmKey, body), ...crisisField(screen) };
+    if (sentBefore) return this.replay(sentBefore, user, dmKey, body);
     const params = { workspaceId, dmKey, senderId: user.id, recipientId, body };
     const { row: created, replayed } = keyedId
       ? await this.dms.createKeyedDm(keyedId, params)
       : { row: await this.dms.createDm(params), replayed: false };
-    if (replayed) return { ...this.replay(created, user, dmKey, body), ...crisisField(screen) };
-    // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
-    void this.safety.alertStaff(screen, created.id);
+    if (replayed) return this.replay(created, user, dmKey, body);
     // v1-4 post-write tail (after gateDmRead, inside authoriseDm). Best-effort
     // realtime refetch ping to the RECIPIENT's private topic only — IDs only,
     // never the DM body (#24/#36). DMs have no dedicated broadcast event in the
@@ -303,10 +303,7 @@ export class CommunityDmsService {
       otherUserId: created.sender_id,
       workspaceId,
     });
-    const answer = CommunityDmMessageResponseSchema.parse({
-      message: this.messageView(created),
-    });
-    return { ...answer, ...crisisField(screen) };
+    return CommunityDmMessageResponseSchema.parse({ message: this.messageView(created) });
   }
 
   /** SEND-ONCE-SERVER: the first DM under a key, answered again only for the same author, thread and words. */
