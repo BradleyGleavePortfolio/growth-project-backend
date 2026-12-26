@@ -57,6 +57,11 @@ export function useClock(): void {
   afterEach(() => void jest.useRealTimers());
 }
 
+/** The shared double takes null for equal to any text: a former client would still be on the roster. */
+const fits = (row: Row, where: Row = {}): boolean =>
+  matches(row, where) &&
+  Object.entries(where).every(([key, want]) => typeof want !== 'string' || row[key] === want);
+
 /** Only what a `select` asks for leaves the store, in every relation too. */
 const pick = (row: Row, select?: Row): Row =>
   select
@@ -234,7 +239,7 @@ export function coachWorld(rows: Record<string, Row[]> = fullRows()) {
       reads.push(name);
       onRead[name]?.();
       const found = ordered(
-        (tables[name] ?? []).filter((r) => matches(r, a.where)),
+        (tables[name] ?? []).filter((r) => fits(r, a.where)),
         a.orderBy,
       );
       return found.slice(0, a.take ?? found.length).map((r) => pick(r, a.select));

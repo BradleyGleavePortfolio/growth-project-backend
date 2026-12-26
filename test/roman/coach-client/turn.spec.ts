@@ -2,8 +2,10 @@
 // model gets, whose consent the send reads, what is stored and what later turns send again.
 
 import { Logger } from '@nestjs/common';
+import { ROMAN_COACH_FLOOR_REPLY } from '../../../src/roman/guardrails/roman-post-check';
 import { withRomanEnabled } from '../eval/harness';
 import {
+  ANSWERED,
   BEN,
   COACH,
   coachWorld,
@@ -261,8 +263,23 @@ describe('COACH-ROMAN-CLIENT-BE: the answer, a failed read, and the log', () => 
         food_item: { calories: 590, protein_g: 40 },
       })),
     });
-    const reply = 'Sarah averaged 1,180 kcal a day against a target of 2,000 kcal.';
+    const reply = 'On the days with a log it was 1,180 kcal a day, for a target of 2,000 kcal.';
     expect((await w.ask('How is Sarah doing?', { reply })).text).toBe(reply);
+  });
+
+  it.each([
+    ['female', 'The target is 1,300 kcal a day.'],
+    ['male', ROMAN_COACH_FLOOR_REPLY],
+  ])("the floor is the client's own: %s", async (sex, text) => {
+    const w = coachWorld({
+      ...withUsers(),
+      macroTarget: [{ ...fullRows().macroTarget[0], calories_kcal: 1300 }],
+    });
+    w.tables.user = w.tables.user.map((u) =>
+      u.id === SARAH ? { ...u, profile: { ...ANSWERED, sex } } : u,
+    );
+    const said = await w.ask('How is Sarah?', { reply: 'The target is 1,300 kcal a day.' });
+    expect(said.text).toBe(text);
   });
 
   it.each([

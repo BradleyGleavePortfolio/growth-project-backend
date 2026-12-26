@@ -1,0 +1,5 @@
+test/roman/coach-client/tmp-hashes.spec.ts
+test/roman/coach-client/turn.spec.ts
+test/roman/coach-client/block.spec.ts
+test/roman/coach-client/numbers.spec.ts
+test/roman/coach-client/find-client.spec.ts
