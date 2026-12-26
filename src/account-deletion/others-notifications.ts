@@ -1,5 +1,4 @@
 import { NotificationKind } from '../notifications/notification-kind';
-import { COMMUNITY_CRISIS_ALERT_KEY } from '../notifications/push/lock-screen-copy';
 import type { PrismaService } from '../prisma.service';
 
 type Db = Pick<PrismaService, '$executeRaw'>;
@@ -11,7 +10,7 @@ type Db = Pick<PrismaService, '$executeRaw'>;
  * The rule: a row goes when it holds the person's id, or points (session, dunning, AI draft) at a row of
  * theirs. A name is never enough on its own, so a namesake loses nothing. These rows stay:
  *   - a sale and a move notice, which the coach needs for Money: only the name goes (step 1);
- *   - the first-payment notice and the crisis alert to staff: they name nobody.
+ *   - the first-payment notice: it names nobody.
  * Safe to repeat, and after the commit too: a row written while the deletion ran holds the id.
  */
 export async function eraseFromOthersNotifications(db: Db, userIds: string[]): Promise<number> {
@@ -35,7 +34,6 @@ export async function eraseFromOthersNotifications(db: Db, userIds: string[]): P
     DELETE FROM "Notification" n
      WHERE n."user_id" <> ALL(${userIds}::text[])
        AND n."kind" <> ALL(${kept}::text[])
-       AND COALESCE(n."payload"->>'type', '') <> ${COMMUNITY_CRISIS_ALERT_KEY}
        AND (concat_ws(' ', n."payload"::text, n."deep_link") LIKE ANY(${holdsId}::text[])
          OR n."payload"->>'sessionId' IN (
               SELECT s."id" FROM "CoachingSession" s
@@ -54,7 +52,6 @@ export async function eraseFromOthersNotifications(db: Db, userIds: string[]): P
     DELETE FROM "PushOutbox" o
      WHERE o."user_id" <> ALL(${userIds}::text[])
        AND o."kind" <> ALL(${kept}::text[])
-       AND COALESCE(o."dedupe_key", '') NOT LIKE 'community_crisis:%'
        AND (concat_ws(' ', o."dedupe_key", o."data"::text, o."context"::text) LIKE ANY(${holdsId}::text[])
          OR o."context"->>'sessionId' IN (
               SELECT s."id" FROM "CoachingSession" s

@@ -57,9 +57,13 @@ function world(opts: { coachAlertInApp?: false; moved?: number } = {}) {
       }),
       findFirst: jest.fn(async (a: { where: unknown }) => pick(a.where)[0] ?? null),
       findUnique: jest.fn(async () => null),
-      findMany: jest.fn(async (a: { where: unknown; take?: number }) => pick(a.where).slice(0, a.take ?? rows.length)),
+      findMany: jest.fn(async (a: { where: unknown; take?: number }) =>
+        pick(a.where).slice(0, a.take ?? rows.length),
+      ),
       count: jest.fn(async (a: { where: unknown }) => pick(a.where).length),
-      update: jest.fn(async (a: { where: { id: string }; data: Row }) => Object.assign(rows.find((r) => r.id === a.where.id)!, a.data)),
+      update: jest.fn(async (a: { where: { id: string }; data: Row }) =>
+        Object.assign(rows.find((r) => r.id === a.where.id)!, a.data),
+      ),
       updateMany: jest.fn(async (a: { where: unknown; data: Row }) => {
         const hit = pick(a.where);
         hit.forEach((r) => Object.assign(r, a.data));
@@ -69,11 +73,16 @@ function world(opts: { coachAlertInApp?: false; moved?: number } = {}) {
     // notifications.service.ts:566-568: the coach's in-app coach-alert switch decides whether the row exists.
     notificationPreferences: {
       findUnique: jest.fn(async (a: { where: { user_id: string } }) =>
-        opts.coachAlertInApp === false ? { user_id: a.where.user_id, coach_alert_inapp: false } : null,
+        opts.coachAlertInApp === false
+          ? { user_id: a.where.user_id, coach_alert_inapp: false }
+          : null,
       ),
     },
     user: {
-      findUnique: jest.fn(async (a: { where: { id: string } }) => ({ role: ROLES[a.where.id] ?? 'student', coach_id: null })),
+      findUnique: jest.fn(async (a: { where: { id: string } }) => ({
+        role: ROLES[a.where.id] ?? 'student',
+        coach_id: null,
+      })),
     },
     coachingSession: { findMany: jest.fn(async () => []) },
     // holdForRefund's claim (guest-checkout.service.ts:2348-2360): 0 when another run already moved the checkout.
@@ -81,19 +90,33 @@ function world(opts: { coachAlertInApp?: false; moved?: number } = {}) {
   };
   jest.spyOn(SubCoachScopeService.prototype, 'getAuthorizedClientIds').mockResolvedValue([]);
   jest.spyOn(SchedulingAccessService.prototype, 'sessionsStillTheirs').mockResolvedValue(stub({}));
-  jest.spyOn(spaces, 'publicSpacesLedBy').mockResolvedValue([]);
+  jest.spyOn(spaces, 'placesLedBy').mockResolvedValue([]);
   jest.spyOn(blockPair, 'everyoneInBlockWith').mockResolvedValue([]);
-  const notifications = new NotificationsService(stub(db), undefined, undefined, undefined, new InboxBlockRule(stub(db)));
+  const notifications = new NotificationsService(
+    stub(db),
+    undefined,
+    undefined,
+    undefined,
+    new InboxBlockRule(stub(db)),
+  );
 
   const mail = jest.fn(async () => undefined);
-  const guest = { prisma: db, notifications, logger: { error: jest.fn(), warn: jest.fn() }, deliverOutcomeMail: mail };
+  const guest = {
+    prisma: db,
+    notifications,
+    logger: { error: jest.fn(), warn: jest.fn() },
+    deliverOutcomeMail: mail,
+  };
   const hold = (intent: string, pkg = 'Strength 12') =>
-    stub<{ holdForRefund(c: unknown): Promise<void> }>(GuestCheckoutService.prototype).holdForRefund.call(guest, {
+    stub<{ holdForRefund(c: unknown): Promise<void> }>(
+      GuestCheckoutService.prototype,
+    ).holdForRefund.call(guest, {
       id: `gc-${intent}`,
       stripe_payment_intent_id: intent,
       package: { coach_id: COACH, name: pkg },
     });
-  const listed = async (reader = COACH) => (await notifications.listNotifications(reader, {})).items;
+  const listed = async (reader = COACH) =>
+    (await notifications.listNotifications(reader, {})).items;
   return { rows, notifications, hold, listed, mail };
 }
 
@@ -105,7 +128,13 @@ describe('HELD-ROW-WORDS-BE: the held-for-refund row says what happened to the m
     await w.hold('pi_held_1');
     const items = await w.listed();
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ user_id: COACH, kind: 'coach_alert', channel: 'inapp', deep_link: null, body: PAID_BODY('Strength 12') });
+    expect(items[0]).toMatchObject({
+      user_id: COACH,
+      kind: 'coach_alert',
+      channel: 'inapp',
+      deep_link: null,
+      body: PAID_BODY('Strength 12'),
+    });
     expect(items[0].payload).toEqual({
       event: 'guest_purchase_held_for_refund',
       reason: 'buyer_has_other_coach',
@@ -121,7 +150,13 @@ describe('HELD-ROW-WORDS-BE: the held-for-refund row says what happened to the m
     await w.hold('seti_held_1');
     const items = await w.listed();
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ user_id: COACH, kind: 'coach_alert', channel: 'inapp', deep_link: null, body: TRIAL_BODY('Strength 12') });
+    expect(items[0]).toMatchObject({
+      user_id: COACH,
+      kind: 'coach_alert',
+      channel: 'inapp',
+      deep_link: null,
+      body: TRIAL_BODY('Strength 12'),
+    });
     expect(items[0].payload).toEqual({
       event: 'guest_purchase_held_for_refund',
       reason: 'buyer_has_other_coach',
@@ -138,20 +173,28 @@ describe('HELD-ROW-WORDS-BE: the held-for-refund row says what happened to the m
 
   it.each([
     ['a paid hold', 'pi_held_long', PAID_BODY, 'The payment needs a refund.'],
-    ['a held web trial', 'seti_held_long', TRIAL_BODY, 'the trial was not started and nothing was charged.'],
-  ])('3: for %s the stored body is whole at package names of 44, 54 and 120 characters and ends with its last words', async (_v, intent, words, ending) => {
-    for (const n of [44, 54, 120]) {
-      const w = world();
-      const pkg = nameOf(n);
-      expect(pkg).toHaveLength(n);
-      await w.hold(intent, pkg);
-      const items = await w.listed();
-      expect(items).toHaveLength(1);
-      expect(items[0].body).toBe(words(pkg));
-      expect(String(items[0].body).endsWith(ending)).toBe(true);
-      expect(w.rows[0].body).toBe(words(pkg));
-    }
-  });
+    [
+      'a held web trial',
+      'seti_held_long',
+      TRIAL_BODY,
+      'the trial was not started and nothing was charged.',
+    ],
+  ])(
+    '3: for %s the stored body is whole at package names of 44, 54 and 120 characters and ends with its last words',
+    async (_v, intent, words, ending) => {
+      for (const n of [44, 54, 120]) {
+        const w = world();
+        const pkg = nameOf(n);
+        expect(pkg).toHaveLength(n);
+        await w.hold(intent, pkg);
+        const items = await w.listed();
+        expect(items).toHaveLength(1);
+        expect(items[0].body).toBe(words(pkg));
+        expect(String(items[0].body).endsWith(ending)).toBe(true);
+        expect(w.rows[0].body).toBe(words(pkg));
+      }
+    },
+  );
 
   it('3 (guard, green at main too): a paid hold with a 43-character name stores the same 160-character body as on main', async () => {
     const w = world();
@@ -162,33 +205,44 @@ describe('HELD-ROW-WORDS-BE: the held-for-refund row says what happened to the m
     expect(String(row.body)).toHaveLength(160);
   });
 
-  it.each([['pi_held_2'], ['seti_held_2']])('7 (green at main too): the held row (%s) is listed, counted and marked by its own coach only', async (intent) => {
-    const w = world();
-    await w.hold(intent);
-    const [row] = w.rows;
-    for (const reader of [COACH_2, OWNER]) {
-      expect(await w.listed(reader)).toEqual([]);
-      expect(await w.notifications.getUnreadCount(reader)).toBe(0);
-      expect(await w.notifications.markAllRead(reader)).toEqual({ updated: 0 });
-      await expect(w.notifications.markRead(String(row.id), reader)).rejects.toBeInstanceOf(NotFoundException);
-    }
-    expect(row.read_at).toBeNull();
-    expect(await w.notifications.getUnreadCount(COACH)).toBe(1);
-    await w.notifications.markRead(String(row.id), COACH);
-    expect(await w.notifications.getUnreadCount(COACH)).toBe(0);
-  });
+  it.each([['pi_held_2'], ['seti_held_2']])(
+    '7 (green at main too): the held row (%s) is listed, counted and marked by its own coach only',
+    async (intent) => {
+      const w = world();
+      await w.hold(intent);
+      const [row] = w.rows;
+      for (const reader of [COACH_2, OWNER]) {
+        expect(await w.listed(reader)).toEqual([]);
+        expect(await w.notifications.getUnreadCount(reader)).toBe(0);
+        expect(await w.notifications.markAllRead(reader)).toEqual({ updated: 0 });
+        await expect(w.notifications.markRead(String(row.id), reader)).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      }
+      expect(row.read_at).toBeNull();
+      expect(await w.notifications.getUnreadCount(COACH)).toBe(1);
+      await w.notifications.markRead(String(row.id), COACH);
+      expect(await w.notifications.getUnreadCount(COACH)).toBe(0);
+    },
+  );
 
-  it.each([['pi_held_3'], ['seti_held_3']])('8 (green at main too): with the coach\'s in-app coach-alert switch off, no row is stored (%s)', async (intent) => {
-    const w = world({ coachAlertInApp: false });
-    await w.hold(intent);
-    expect(w.rows).toEqual([]);
-    expect(await w.listed()).toEqual([]);
-  });
+  it.each([['pi_held_3'], ['seti_held_3']])(
+    "8 (green at main too): with the coach's in-app coach-alert switch off, no row is stored (%s)",
+    async (intent) => {
+      const w = world({ coachAlertInApp: false });
+      await w.hold(intent);
+      expect(w.rows).toEqual([]);
+      expect(await w.listed()).toEqual([]);
+    },
+  );
 
-  it.each([['pi_held_4'], ['seti_held_4']])('9 (green at main too): a hold that moves no checkout (count 0) writes no row and sends no mail (%s)', async (intent) => {
-    const w = world({ moved: 0 });
-    await w.hold(intent);
-    expect(w.rows).toEqual([]);
-    expect(w.mail).not.toHaveBeenCalled();
-  });
+  it.each([['pi_held_4'], ['seti_held_4']])(
+    '9 (green at main too): a hold that moves no checkout (count 0) writes no row and sends no mail (%s)',
+    async (intent) => {
+      const w = world({ moved: 0 });
+      await w.hold(intent);
+      expect(w.rows).toEqual([]);
+      expect(w.mail).not.toHaveBeenCalled();
+    },
+  );
 });
