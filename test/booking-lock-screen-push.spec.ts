@@ -404,8 +404,8 @@ it('5. SESSIONS-ROW-BE: several cancelled at once have their own line, at enqueu
     scheduledAt: AT,
     cancelReason: NOTE,
   };
-  await emitter.emitCancelled({ ...cancelled, sessionId: 's-1', several: true });
-  await emitter.emitCancelled({ ...cancelled, sessionId: 's-2', several: false });
+  await emitter.emitCancelled({ ...cancelled, sessionId: 's-1', count: 2 });
+  await emitter.emitCancelled({ ...cancelled, sessionId: 's-2', count: 1 });
   const lines = [
     {
       title: 'Sessions cancelled',

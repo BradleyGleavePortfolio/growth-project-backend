@@ -335,9 +335,10 @@ export class SchedulingOpenSlotsService {
     coachId: string,
     from: Date,
     to: Date,
-    opts: { sessionTypeId: string | null; excludeSessionId: string | null },
+    opts: { sessionTypeId: string | null; excludeSessionId: string | null; now?: Date },
   ): Promise<CoachCalendarInputs> {
-    const inputs = await this.loadCalendarRows(db, coachId, from, to, opts.excludeSessionId);
+    const { excludeSessionId, now } = opts;
+    const inputs = await this.loadCalendarRows(db, coachId, from, to, excludeSessionId, now);
     // A window scoped to a session type only offers that type. Unscoped
     // windows offer every type.
     const windows = inputs.windows.filter(
@@ -359,6 +360,7 @@ export class SchedulingOpenSlotsService {
     from: Date,
     to: Date,
     excludeSessionId: string | null = null,
+    now = new Date(),
   ): Promise<CoachCalendarInputs> {
     const { timezone, options } = await this.coachCalendarProfile(db, coachId);
     // S-AVAIL-122: sessions a day either side also count, for the coach's
@@ -377,7 +379,7 @@ export class SchedulingOpenSlotsService {
         where: {
           coach_id: coachId,
           status: { in: [...OCCUPYING_SESSION_STATUSES] },
-          ...notLapsed(new Date()),
+          ...notLapsed(now),
           start_at: { lt: bookingsTo },
           end_at: { gt: bookingsFrom },
           ...(excludeSessionId ? { id: { not: excludeSessionId } } : {}),
