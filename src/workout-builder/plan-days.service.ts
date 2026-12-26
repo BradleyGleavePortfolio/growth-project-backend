@@ -205,7 +205,7 @@ export class PlanDaysService {
         for (const d of later) {
           const { whole: readable, ...stands } = storedDay(d);
           if (d.completed_at || d.skipped_at || !d.snapshot || !readable) continue;
-          const its = carry(stands.rows);
+          const its = carry(stands.rows, stands.edits);
           const out = its && withNewNumbers(stands, its, { ...change, note: stands.note });
           if (!out) continue;
           writes.push({ id: d.id, ...out });
