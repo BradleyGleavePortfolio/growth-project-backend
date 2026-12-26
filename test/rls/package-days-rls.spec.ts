@@ -562,7 +562,8 @@ class Phones extends PushDeliveryService {
         });
       };
       await expect(buy(maya, pkg, on(1, '23:00'), as)).rejects.toThrow();
-      expect([read, await sales(maya)]).toEqual([1, 0]);
+      // The read of the client's zone, then of the coach's, on a transaction that is already lost.
+      expect([read, await sales(maya)]).toEqual([2, 0]);
       const sale = await buy(maya, pkg);
       expect(await until(sale, maya, on(9, '12:00'))).toEqual(['day 2 9:00 Day two.']);
     });
