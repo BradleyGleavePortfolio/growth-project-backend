@@ -8,6 +8,7 @@ import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-as
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { REFUND_STOPS } from './drop-status';
+import { heldForHour, nobodyToSendTo, textToSend, type TextStop } from './text-gate';
 import { isLiveAccess, liveAccessWhere } from '../checkout/dunning-v2/dunning-grace';
 
 // PR-10 — DripDispatcherCron.
@@ -130,6 +131,8 @@ export class DripDispatcherCron {
     let reclaimed = 0;
     for (const candidate of candidates) {
       const priorStatus = candidate.status === 'dispatching' ? 'dispatching' : 'pending';
+      // PACKAGE-DAYS-BE: a text whose hour has not come where the client is now is not taken.
+      if (priorStatus === 'pending' && (await heldForHour(this.prisma, candidate, now))) continue;
       const claim = await this.claim(candidate.id, priorStatus, now);
       if (!claim) continue; // lost the race to another worker (or no longer eligible)
       claimed += 1;
@@ -313,12 +316,12 @@ export class DripDispatcherCron {
    * or escalate to permanent failure (status='failed' + COACH_ALERT).
    */
   private async dispatch(
-    drop: ScheduledDrop,
+    taken: ScheduledDrop,
     now: Date,
   ): Promise<'delivered' | 'retried' | 'failed_permanently' | 'noop'> {
     // Load purchase to recover client_user_id + coach_user_id.
     const purchase = await this.prisma.clientPurchase.findUnique({
-      where: { id: drop.client_purchase_id },
+      where: { id: taken.client_purchase_id },
       select: {
         id: true,
         client_user_id: true,
@@ -338,10 +341,10 @@ export class DripDispatcherCron {
     const stop = !purchase ? 'parent ClientPurchase row missing' : REFUND_STOPS[purchase.status];
     if (!purchase || stop) {
       await this.prisma.scheduledDrop.updateMany({
-        where: { id: drop.id, status: 'dispatching' },
+        where: { id: taken.id, status: 'dispatching' },
         data: { status: 'canceled', failure_reason: stop, locked_at: null },
       });
-      const line = `drip-dispatcher: drop=${drop.id} ${stop} — canceled`;
+      const line = `drip-dispatcher: drop=${taken.id} ${stop} — canceled`;
       if (purchase) this.logger.log(line);
       else this.logger.error(line);
       return 'noop';
@@ -352,9 +355,16 @@ export class DripDispatcherCron {
     // until the purchase is live again.
     if (!isLiveAccess(purchase, now)) {
       await this.prisma.scheduledDrop.updateMany({
-        where: { id: drop.id, status: 'dispatching' },
+        where: { id: taken.id, status: 'dispatching' },
         data: { status: 'pending', locked_at: null },
       });
+      return 'noop';
+    }
+
+    // PACKAGE-DAYS-BE: may this text still go out, and with which words?
+    const drop = await textToSend(this.prisma, taken, purchase, now);
+    if (!('id' in drop)) {
+      await this.settleText(taken, drop);
       return 'noop';
     }
 
@@ -433,6 +443,15 @@ export class DripDispatcherCron {
     } catch (err) {
       return this.handleDispatchFailure(drop, purchase, err as Error, now);
     }
+  }
+
+  /** PACKAGE-DAYS-BE: a text that does not go out ends here: no attempt, no alert to anybody. */
+  private async settleText(drop: ScheduledDrop, stop: TextStop): Promise<void> {
+    await this.prisma.scheduledDrop.updateMany({
+      where: { id: drop.id, status: 'dispatching' },
+      data: { ...stop, locked_at: null, next_retry_at: null },
+    });
+    this.logger.log(`drip-dispatcher: drop=${drop.id} ${stop.status}: ${stop.failure_reason}`);
   }
 
   /**
@@ -599,7 +618,13 @@ export class DripDispatcherCron {
     purchase: { id: string; client_user_id: string; coach_user_id: string; package_id: string },
     err: Error,
     now: Date,
-  ): Promise<'retried' | 'failed_permanently'> {
+  ): Promise<'retried' | 'failed_permanently' | 'noop'> {
+    // PACKAGE-DAYS-BE: asked first, because "gone for good" below takes every 404 and tells the coach.
+    if (nobodyToSendTo(drop, err)) {
+      const failure_reason = 'the client has left this coach or there is a block';
+      await this.settleText(drop, { status: 'skipped', failure_reason });
+      return 'noop';
+    }
     const nextAttempt = drop.attempt_count + 1;
     // PKG-MOVE-FULFILMENT: a source the coach can no longer deliver (a moved
     // client's copy day, an archived day plan) never comes back; fail at once

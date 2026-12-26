@@ -161,6 +161,10 @@ function makePrismaStub() {
       ),
     },
     scheduledDrop: dropClient,
+    // PACKAGE-DAYS-BE: nobody here has a time zone, so the clock is Los Angeles.
+    notificationPreferences: { findUnique: jest.fn(async () => null) },
+    coachProfile: { findUnique: jest.fn(async () => null) },
+    user: { findUnique: jest.fn(async () => null) },
     // COACH-COUNT-BE: nobody here is on a program (test/rls/coach-count-rls.spec.ts holds that).
     workoutProgram: { findUnique: jest.fn(async () => ({ weeks: 4 })) },
     clientWorkoutAssignment: { findMany: jest.fn(async () => []) },
@@ -476,10 +480,12 @@ describe('PackagePushService', () => {
         '2027-03-14T05:00:00Z',
       ],
       ['Sydney 11:00', '2026-12-23T00:00:00Z', '2026-12-22T13:00:00Z'],
+      ['pin: 25 hours and 30 minutes back', '2026-12-24T06:30:00Z', '2026-12-23T05:00:00Z'],
       ['New York noon (pin)', '2026-12-23T17:00:00Z', '2026-12-23T05:00:00Z'],
     ];
     const past: Array<[string, string, string]> = [
       ["New York 03:00, yesterday's midnight", '2026-12-23T08:00:00Z', '2026-12-22T05:00:00Z'],
+      ['26 hours and a minute back', '2026-12-24T07:01:00Z', '2026-12-23T05:00:00Z'],
       ['a week ago', '2026-12-23T17:00:00Z', '2026-12-16T05:00:00Z'],
     ];
     const push = (now: string, picked: string, key?: string) => {
@@ -495,7 +501,11 @@ describe('PackagePushService', () => {
         key,
       );
     };
-    beforeEach(() => seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' }));
+    beforeEach(() => {
+      seedPurchase(prisma, { id: 'p1', package_id: 'pkg-1' });
+      // The picked moment goes into the row as it is for every piece but a text (package-days.spec.ts, point 8).
+      Object.assign(prisma._contents[0], { asset_type: 'pdf' });
+    });
     afterEach(() => jest.useRealTimers());
 
     it.each(today)(

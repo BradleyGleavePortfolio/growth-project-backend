@@ -1,4 +1,6 @@
+import { zonedParts, zonedWallTimeToUtc } from '../src/broadcasts/tz';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
+import { clientCadencePayload } from '../src/packages/drip-fire-at';
 import { AssignableAssetResolverRegistry } from '../src/packages/asset-resolvers/assignable-asset-resolver.registry';
 import {
   MealPlanNotFoundError,
@@ -272,10 +274,19 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       expect(imm.fired_at).toBeInstanceOf(Date);
       expect(imm.attempt_count).toBe(1);
 
-      // Relative: fire_at = purchaseTime + 7 days, pending (future).
+      // Relative: 0:00 of the client's eighth day, pending (PACKAGE-DAYS-BE; nobody here has a time zone,
+      // so the clock is Los Angeles).
       const rel = byContent('c-rel');
       expect(rel.status).toBe('pending');
-      const expectedRel = new Date(purchaseTime.getTime() + 7 * 24 * 3600 * 1000);
+      const bought = zonedParts(purchaseTime, 'America/Los_Angeles');
+      const expectedRel = zonedWallTimeToUtc(
+        bought.year,
+        bought.month,
+        bought.day + 7,
+        0,
+        0,
+        'America/Los_Angeles',
+      );
       expect(rel.fire_at.toISOString()).toBe(expectedRel.toISOString());
       expect(rel.materialised_ref).toBeNull();
 
@@ -531,9 +542,10 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       );
       return (id: string): Row => tx._drops.find((d: Row) => d.content_id === id);
     };
+    const asset_type = 'workout_plan';
     const waiting = (id: string, display_order: number, cadence_payload: Row = {}) =>
-      mkContent({ id, display_order, cadence_kind: 'on_completion', cadence_payload });
-    const now = (id: string, display_order: number) => mkContent({ id, display_order });
+      mkContent({ id, display_order, asset_type, cadence_kind: 'on_completion', cadence_payload });
+    const now = (id: string, display_order: number) => mkContent({ id, display_order, asset_type });
 
     it("the client's row names the piece before it, and the coach's own row stays {}", async () => {
       const contents = [now('A', 0), waiting('B', 1), waiting('M', 2)];
@@ -541,6 +553,22 @@ describe('PurchaseFanoutService.onPurchaseEntitled — real body (PR-9)', () => 
       expect(row('B').cadence_payload).toEqual({ depends_on_content_id: 'A' });
       expect(row('M').cadence_payload).toEqual({ depends_on_content_id: 'B' });
       expect(contents.map((c) => c.cadence_payload)).toEqual([{}, {}, {}]);
+    });
+
+    it('a piece that nobody can finish is never named: the row keeps what the coach wrote', async () => {
+      const text = { asset_type: 'auto_message', display_caption: 'Hi.' };
+      const row = await buy([
+        now('A', 0),
+        mkContent({ id: 'T', display_order: 1, ...text }),
+        waiting('B', 2),
+      ]);
+      expect(row('B').cadence_payload).toEqual({});
+    });
+
+    it('a list in no fixed order: still the nearest piece before it', () => {
+      const pieces = [now('Z', 3), now('B', 1), waiting('M', 2), now('A', 0)] as never;
+      const row = clientCadencePayload(waiting('M', 2) as never, pieces);
+      expect(row).toEqual({ depends_on_content_id: 'B' });
     });
 
     it('a gap in the places: still the nearest piece before it', async () => {
