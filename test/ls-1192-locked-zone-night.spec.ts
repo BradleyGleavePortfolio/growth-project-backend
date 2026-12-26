@@ -37,6 +37,7 @@ function rig(locked: boolean, priorZone: string) {
     },
     clientPurchase: { findMany: jest.fn(async () => []) },
     userBlock: { findFirst: jest.fn(async () => null) },
+    $transaction: async (save: (tx: unknown) => Promise<unknown>): Promise<unknown> => save(db),
   };
   const guard = new DunningLockoutGuard(
     stub<ConstructorParameters<typeof DunningLockoutGuard>[0]>(db),

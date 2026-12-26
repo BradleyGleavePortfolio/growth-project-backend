@@ -495,6 +495,7 @@ describe('NotificationsService audit hooks', () => {
       quiet_hours_end: '06:00',
       timezone: 'America/Los_Angeles',
     }));
+    prisma.$transaction = async (save: (tx: unknown) => Promise<unknown>) => save(prisma);
     const svc = new NotificationsService(prisma, audit);
 
     await svc.updatePreferences(

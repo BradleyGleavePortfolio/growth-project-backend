@@ -49,6 +49,7 @@ import { createAnthropicClient } from '../../ai-egress/provider-clients';
 import { PrismaService } from '../../prisma.service';
 import { isClientOf, lockClientsForDraftWrite } from '../moved-client-drafts';
 import { PtmService } from '../../ptm/ptm.service';
+import { COACH_ZONE_SELECT, coachCalendarZone } from '../../scheduling/coach-calendar-zone';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { sendCoachNudge } from '../../nudges/coach-nudge-send';
 import {
@@ -454,10 +455,9 @@ export class ChurnInterventionService {
       where: { id: coachId },
       select: {
         name: true,
-        coach_profile: { select: { timezone: true } },
+        ...COACH_ZONE_SELECT,
       },
     });
-    const coachTimeZone = coach?.coach_profile?.timezone ?? 'America/Los_Angeles';
 
     // Winner: generate AI draft. On failure mark the row failed so the
     // status reflects reality, then surface a sanitized 503.
@@ -470,7 +470,7 @@ export class ChurnInterventionService {
         recentCheckIn,
         checkInsShared,
         coachName: coach?.name ?? 'Your coach',
-        timeZone: coachTimeZone,
+        timeZone: coachCalendarZone(coach),
       });
     } catch (err) {
       const refused = isAiEgressRefusal(err);

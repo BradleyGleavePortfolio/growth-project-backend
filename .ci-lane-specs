@@ -1,0 +1,6 @@
+test/rls/coach-zone-rls.spec.ts
+test/rls/coach-booking-rls.spec.ts
+test/rls/session-series-rls.spec.ts
+test/rls/client-follows.spec.ts
+test/rls/unanswered-rls.spec.ts
+test/rls/zz-coach-zone-breaks-rls.spec.ts
