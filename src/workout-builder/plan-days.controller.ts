@@ -61,7 +61,10 @@ export class PlanDaysController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Change one day of one client: its exercises, its note, or both.' })
+  @ApiOperation({
+    summary:
+      'Change one day of one client: its exercises, its note, or both; `also` names later days.',
+  })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   saveDay(
     @Req() req: AuthedRequest,

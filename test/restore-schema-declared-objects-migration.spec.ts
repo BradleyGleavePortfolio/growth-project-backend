@@ -13,7 +13,7 @@
  * the four new tables carry the server-only RLS posture; down.sql removes
  * exactly what the migration adds and nothing else.
  */
-import { readFileSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
 const ROOT = join(__dirname, '..');
@@ -37,6 +37,10 @@ const NEW_COLUMNS: Record<string, string[]> = {
   NotificationPreferences: ['daily_checkin_enabled', 'weekly_summary_enabled', 'new_client_alerts'],
 };
 
+const RECIPE_LIBRARY =
+  readdirSync(join(ROOT, 'prisma', 'migrations')).find((d) => d.endsWith('_recipe_library')) ??
+  'missing_recipe_library';
+
 /**
  * Columns a LATER migration adds to a table this restore creates: the model
  * declares them, this restore does not create them, and the named migration
@@ -48,6 +52,13 @@ const ADDED_LATER: ReadonlyArray<[table: string, column: string, migration: stri
   ['ListItem', 'source_plan_slot_id', '20270502011100_plan_swaps_revisions'],
   ['UserPreferences', 'tour_skipped_at', '20270502013800_tour_state'],
   ['UserPreferences', 'tour_seen', '20270502013800_tour_state'],
+  ...(['library_key', 'fiber', 'allergens_may_contain', 'source_name'] as const).map(
+    (column): [string, string, string] => ['Recipe', column, RECIPE_LIBRARY],
+  ),
+];
+/** Required here, made optional by a later migration (RECIPES-BE: a recipe of the app has no creator). */
+const RELAXED_LATER: ReadonlyArray<[table: string, column: string, migration: string]> = [
+  ['Recipe', 'created_by_id', RECIPE_LIBRARY],
 ];
 
 /** SQL with `--` comment lines removed, so header prose never satisfies an assertion. */
@@ -200,7 +211,8 @@ describe(`${NAME}: matches what schema.prisma declares`, () => {
     for (const f of fields) {
       const def = cols.get(f.name) ?? '';
       // Prisma never emits NOT NULL for scalar lists; otherwise NOT NULL iff required.
-      expect(def.includes('NOT NULL')).toBe(!f.optional && !f.list);
+      const relaxed = RELAXED_LATER.some(([t, column]) => t === table && column === f.name);
+      expect(def.includes('NOT NULL')).toBe((relaxed || !f.optional) && !f.list);
       expect(def.includes('DEFAULT')).toBe(f.hasDefault);
       if (f.list) expect(def).toMatch(/\[\]/);
       if (ENUMS.has(f.type)) expect(def).toContain(`"${f.type}"`);
@@ -226,6 +238,15 @@ describe(`${NAME}: matches what schema.prisma declares`, () => {
       expect(def.includes('DEFAULT')).toBe(f!.hasDefault);
     },
   );
+
+  it.each(RELAXED_LATER)('%s.%s is made optional later, by %s', (table, column, dir) => {
+    expect(dir > NAME).toBe(true);
+    const file = join(ROOT, 'prisma', 'migrations', dir, 'migration.sql');
+    expect(existsSync(file) ? code(readFileSync(file, 'utf8')) : '').toContain(
+      `ALTER COLUMN "${column}" DROP NOT NULL`,
+    );
+    expect(modelFields(table).find((f) => f.name === column)?.optional).toBe(true);
+  });
 
   it.each(Object.keys(NEW_COLUMNS))(
     'columns added to %s are declared on the model with matching nullability/defaults',
@@ -270,7 +291,8 @@ describe(`${NAME}: matches what schema.prisma declares`, () => {
       ['SavedRecipe_recipe_id_fkey', 'recipe_id', 'Recipe', 'ON DELETE RESTRICT ON UPDATE CASCADE'],
       ['ListItem_user_id_fkey', 'user_id', 'User', 'ON DELETE RESTRICT ON UPDATE CASCADE'],
     ]);
-    // None of these relations declares onDelete, which is what makes RESTRICT correct. A relation a
+    // None of these relations declares another onDelete, which is what makes RESTRICT correct
+    // (Recipe.created_by, optional since RECIPES-BE, says Restrict itself). A relation a
     // later migration adds (ADDED_LATER, e.g. ListItem.source_plan_slot_id: SET NULL) is that migration's.
     for (const model of NEW_TABLES) {
       const start = SCHEMA.indexOf(`\nmodel ${model} {`);
@@ -279,7 +301,7 @@ describe(`${NAME}: matches what schema.prisma declares`, () => {
         .split('\n')
         .filter((l) => !later.some((c) => l.includes(`fields: [${c}]`)))
         .join('\n');
-      expect(block).not.toMatch(/onDelete/);
+      expect(block).not.toMatch(/onDelete: (?!Restrict\b)/);
     }
   });
 

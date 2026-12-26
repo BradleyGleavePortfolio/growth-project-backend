@@ -7,7 +7,8 @@ import {
 } from '@nestjs/common';
 import type { Prisma, SessionType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { DEFAULT_COACH_TIMEZONE, SchedulingAccessService } from './scheduling-access.service';
+import { COACH_ZONE_SELECT, coachCalendarZone } from './coach-calendar-zone';
+import { SchedulingAccessService } from './scheduling-access.service';
 import {
   MAX_RANGE_DAYS as OPEN_SLOTS_MAX_RANGE_DAYS,
   computeOpenSlots,
@@ -297,7 +298,7 @@ export class SchedulingOpenSlotsService {
     );
   }
 
-  /** Coach timezone (CoachProfile.timezone, default America/Los_Angeles). Throws 404 for a non-coach. */
+  /** The zone the coach's calendar runs on (coach-calendar-zone.ts). Throws 404 for a non-coach. */
   async coachTimezone(db: Db, coachId: string): Promise<string> {
     return (await this.coachCalendarProfile(db, coachId)).timezone;
   }
@@ -311,6 +312,7 @@ export class SchedulingOpenSlotsService {
       where: { id: coachId },
       select: {
         role: true,
+        ...COACH_ZONE_SELECT,
         coach_profile: { select: { timezone: true, ...BOOKING_OPTION_SELECT } },
       },
     });
@@ -323,7 +325,7 @@ export class SchedulingOpenSlotsService {
       );
     }
     return {
-      timezone: coach.coach_profile?.timezone ?? DEFAULT_COACH_TIMEZONE,
+      timezone: coachCalendarZone(coach),
       options: toBookingOptions(coach.coach_profile),
     };
   }

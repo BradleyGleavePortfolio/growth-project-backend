@@ -14,6 +14,11 @@ import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ConnectService } from '../connect/connect.service';
 import { InviteGrantService } from '../invite-grant/invite-grant.service';
+import {
+  COACH_ZONE_SELECT,
+  coachCalendarZone,
+  knownCoachZone,
+} from '../scheduling/coach-calendar-zone';
 import { InviteCodesService, inviteCodeRowLifecycle } from './invite-codes.service';
 import { CODE_LABEL_MAX, ROTATE_GRACE_HOURS_MAX, SIGNUP_DAYS_MAX } from './coach-code-tools.dto';
 import { shareNeedsGetPaid } from './share-readiness';
@@ -27,7 +32,6 @@ import { shareNeedsGetPaid } from './share-readiness';
  */
 
 export const COACH_LINK_ID = 'coach-link' as const;
-export const DEFAULT_COACH_TIMEZONE = 'America/Los_Angeles';
 const DEFAULT_JOIN_BASE = 'https://app.trygrowthproject.com/join';
 const LIST_LIMIT = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -117,17 +121,6 @@ const ROW_SELECT = {
 export function joinUrlFor(code: string, env: NodeJS.ProcessEnv = process.env): string {
   const base = (env.PUBLIC_INVITE_BASE_URL || DEFAULT_JOIN_BASE).trim().replace(/\/+$/, '');
   return `${base}/${encodeURIComponent(code)}`;
-}
-
-/** True when `tz` is an IANA zone this runtime can format in. */
-export function isValidTimeZone(tz: string | null | undefined): tz is string {
-  if (!tz || typeof tz !== 'string') return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Calendar date (YYYY-MM-DD) of `at` in time zone `tz`. DST-safe (Intl). */
@@ -600,14 +593,15 @@ export class CoachCodeToolsService {
   async signups(coachId: string, daysRaw: number | undefined, now: Date = new Date()) {
     const days = Math.min(Math.max(Math.trunc(daysRaw ?? 30), 1), SIGNUP_DAYS_MAX);
     const scope = await this.scopeOf(coachId);
-    const profile = await this.prisma.coachProfile.findUnique({
-      where: { user_id: coachId },
-      select: { timezone: true, invite_code: true },
+    const coach = await this.prisma.user.findUnique({
+      where: { id: coachId },
+      select: {
+        ...COACH_ZONE_SELECT,
+        coach_profile: { select: { timezone: true, invite_code: true } },
+      },
     });
-    const linkCode = scope.issuerId ? null : (profile?.invite_code ?? null);
-    const tz = isValidTimeZone(profile?.timezone)
-      ? (profile?.timezone as string)
-      : DEFAULT_COACH_TIMEZONE;
+    const linkCode = scope.issuerId ? null : (coach?.coach_profile?.invite_code ?? null);
+    const tz = coachCalendarZone(coach);
     const today = localDate(now, tz);
     const dates = dateRange(today, days);
     const first = dates[0];
@@ -669,7 +663,7 @@ export class CoachCodeToolsService {
     const packageNames = await this.packageNames([...byPackage.keys()].filter(Boolean));
     return {
       timezone: tz,
-      timezone_source: tz === profile?.timezone ? 'profile' : 'default',
+      timezone_source: knownCoachZone(coach) ? 'profile' : 'default',
       from: first,
       to: today,
       total: sum(total),
