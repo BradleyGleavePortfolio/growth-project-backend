@@ -14,8 +14,9 @@ import { ModuleRef } from '@nestjs/core';
 import type { CommunityMessage, User } from '@prisma/client';
 import { AiEgressService } from '../../../src/ai-egress/ai-egress.service';
 import { AiEgressModule } from '../../../src/ai-egress/ai-egress.module';
-import { CoachAlertsService } from '../../../src/coach/coach-alerts.service';
-import { CoachModule } from '../../../src/coach/coach.module';
+import type { CoachAlertsService } from '../../../src/coach/coach-alerts.service';
+import { COACH_ALERTS_SERVICE } from '../../../src/ptm/ptm-recompute.service';
+import { PtmModule } from '../../../src/ptm/ptm.module';
 import {
   CommunityImageStore,
   mintImageKey,
@@ -278,7 +279,7 @@ function world(
   const alerts = opts.alerts === undefined ? { createAlert } : opts.alerts;
   const moduleRef = stub<ModuleRef>({
     get: (token: unknown) => {
-      if (token !== CoachAlertsService || !alerts) throw new Error('not found');
+      if (token !== COACH_ALERTS_SERVICE || !alerts) throw new Error('not found');
       return alerts;
     },
   });
@@ -1764,9 +1765,10 @@ describe('boot and wiring', () => {
     expect(Reflect.getMetadata('design:paramtypes', CommunitySafetyService)[1]).toBe(ModuleRef);
     expect(Reflect.getMetadata('__module:global__', AiEgressModule)).toBe(true);
     expect(Reflect.getMetadata('exports', AiEgressModule)).toContain(AiEgressService);
-    expect(Reflect.getMetadata('exports', CoachModule)).toContain(CoachAlertsService);
+    expect(Reflect.getMetadata('__module:global__', PtmModule)).toBe(true);
+    expect(Reflect.getMetadata('exports', PtmModule)).toContain(COACH_ALERTS_SERVICE);
     const app = readFileSync(join(__dirname, '../../../src/app.module.ts'), 'utf8');
     expect(app).toMatch(/^\s+AiEgressModule,$/m);
-    expect(app).toMatch(/^\s+CoachModule,$/m);
+    expect(app).toMatch(/^\s+PtmModule,$/m);
   });
 });

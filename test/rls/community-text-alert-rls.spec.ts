@@ -33,6 +33,7 @@ import {
   PushDeliveryService,
 } from '../../src/notifications/push/push-delivery.service';
 import type { PrismaService } from '../../src/prisma.service';
+import { COACH_ALERTS_SERVICE } from '../../src/ptm/ptm-recompute.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { ORDINARY, SELF_HARM } from '../community/safety/crisis-text-world';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -75,7 +76,7 @@ const SPACE_INBOX = 'Urgent safety alert in one of your spaces. Tap to see detai
   );
   const alerts = new CoachAlertsService(db, new CoachAlertEmitter(notifications));
   const moduleRef = stub<ModuleRef>({
-    get: (t: unknown) => (t === CoachAlertsService ? alerts : undefined),
+    get: (t: unknown) => (t === COACH_ALERTS_SERVICE ? alerts : undefined),
   });
   const safety = new CommunitySafetyService(db, moduleRef);
   const access = new CommunityAccessService(db);

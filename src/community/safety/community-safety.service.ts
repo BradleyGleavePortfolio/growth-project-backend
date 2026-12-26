@@ -9,12 +9,13 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../prisma.service';
-import { CoachAlertsService } from '../../coach/coach-alerts.service';
+import type { CreateAlertInput } from '../../coach/coach-alerts.service';
 import {
   SAFETY_ALERT_PUSH_BODY,
   SPACE_SAFETY_ALERT_PUSH_BODY,
 } from '../../notifications/push/lock-screen-copy';
 import { describeFailure } from '../../observability/log-pii';
+import { COACH_ALERTS_SERVICE } from '../../ptm/ptm-recompute.service';
 import { classifySafety } from '../../roman/guardrails/safety-router';
 import { checkCommunityText } from './community-content-filter';
 import { memberFirstName } from '../member-display-name';
@@ -62,6 +63,15 @@ export interface CrisisScreen {
 /** The poster's own answer: `{ crisis_flag: true }` on a match, otherwise nothing at all. */
 export function crisisField(screen: CrisisScreen): { crisis_flag?: true } {
   return screen.flag ? { crisis_flag: true } : {};
+}
+
+/**
+ * CoachAlertsService, asked for by its token (PtmModule, global). Not by its
+ * class: that file loads the push worker, which loads this file again
+ * (space-push-still-due.ts), and in such a circle the app does not start.
+ */
+interface AlertWriter {
+  createAlert(input: CreateAlertInput): Promise<unknown>;
 }
 
 /** The photo check's two refusals (community-photo-check.ts); its 503 is not a refusal. */
@@ -321,7 +331,7 @@ export class CommunitySafetyService {
     let failure: unknown;
     const attempt = (step: () => Promise<void>) => step().catch((err) => void (failure = err));
     await attempt(async () => {
-      const alerts = this.moduleRef?.get(CoachAlertsService, { strict: false });
+      const alerts = this.moduleRef?.get<AlertWriter>(COACH_ALERTS_SERVICE, { strict: false });
       const writer = await this.prisma.user.findUnique({
         where: { id: posterId },
         select: { role: true, coach_id: true },

@@ -1,0 +1,62 @@
+/**
+ * COMMUNITY-ALERT-BE: the check of a community text and the alert service in the running app. The other suites build
+ * both by hand, so they saw neither a circle of files that keeps the app from starting nor a check that finds no alert
+ * service there: a failed alert is one log line, and nobody would be told.
+ */
+import 'reflect-metadata';
+import type { ModuleRef } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { AppModule } from '../../../src/app.module';
+import { CoachAlertsService } from '../../../src/coach/coach-alerts.service';
+import { CommunitySafetyService } from '../../../src/community/safety/community-safety.service';
+import type { PrismaService } from '../../../src/prisma.service';
+import { stub } from '../../utils/trial-fakes';
+
+/** The files of the circle, each with the class whose constructor Nest reads. */
+const FILES = [
+  ['community/safety/community-safety.service', 'CommunitySafetyService'],
+  ['coach/coach-alerts.service', 'CoachAlertsService'],
+  ['notifications/emitters/coach-alert.emitter', 'CoachAlertEmitter'],
+  ['notifications/notifications.service', 'NotificationsService'],
+  ['notifications/push/push-delivery.service', 'PushDeliveryService'],
+  ['community/space-reads/community-space-reads.service', 'CommunitySpaceReadsService'],
+] as const;
+
+describe('the check of a community text in the running app', () => {
+  jest.setTimeout(60_000);
+
+  it('10: it finds the one alert service of the app, and the alert is written there', async () => {
+    const app = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const writer = app.get(CoachAlertsService, { strict: false });
+    const createAlert = jest
+      .spyOn(writer, 'createAlert')
+      .mockResolvedValue(stub({ id: 'alert-1' }));
+    const found = Reflect.get(app.get(CommunitySafetyService, { strict: false }), 'moduleRef');
+    const db = stub<PrismaService>({
+      user: { findUnique: async () => ({ role: 'student', coach_id: 'coach-1' }) },
+      communityWorkspace: { findUnique: async () => null },
+      userBlock: { findMany: async () => [] },
+    });
+    const safety = new CommunitySafetyService(db, found as ModuleRef);
+    const told = await safety.alertLeaders('community_text_safety', {
+      posterId: 'client-1',
+      place: ['community-1', 'space-1'],
+    });
+    expect(told).toBe(true);
+    expect(createAlert.mock.calls.map(([a]) => [a.coachId, a.clientId, a.alertType])).toEqual([
+      ['coach-1', 'client-1', 'community_text_safety'],
+    ]);
+    await app.close();
+  });
+
+  it.each(FILES)('%s loaded first: every class of the circle knows what it is given', (first) => {
+    jest.isolateModules(() => {
+      jest.requireActual(`../../../src/${first}`);
+      for (const [file, name] of FILES) {
+        const loaded: Record<string, object> = jest.requireActual(`../../../src/${file}`);
+        const given: unknown[] = Reflect.getMetadata('design:paramtypes', loaded[name]);
+        expect([name, given.indexOf(undefined)]).toEqual([name, -1]);
+      }
+    });
+  });
+});

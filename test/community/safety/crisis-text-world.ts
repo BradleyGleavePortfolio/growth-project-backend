@@ -18,6 +18,7 @@ import { CommunityChallengesService } from '../../../src/community/challenges/co
 import { CommunityService } from '../../../src/community/community.service';
 import { HttpExceptionFilter } from '../../../src/filters/http-exception.filter';
 import { CoachAlertsService } from '../../../src/coach/coach-alerts.service';
+import { COACH_ALERTS_SERVICE } from '../../../src/ptm/ptm-recompute.service';
 import * as photoCheck from '../../../src/community/images/community-photo-check';
 import { mintImageKey } from '../../../src/community/images/community-image-store';
 import { CoachAlertEmitter } from '../../../src/notifications/emitters/coach-alert.emitter';
@@ -193,7 +194,7 @@ export function world(opts: WorldOptions = {}) {
   };
   const alerts = new CoachAlertsService(stub(prisma), new CoachAlertEmitter(notifications));
   const moduleRef = stub<ModuleRef>({
-    get: (t: unknown) => (t === CoachAlertsService ? alerts : undefined),
+    get: (t: unknown) => (t === COACH_ALERTS_SERVICE ? alerts : undefined),
   });
   const safety = new CommunitySafetyService(stub(prisma), moduleRef);
 
