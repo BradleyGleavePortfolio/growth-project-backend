@@ -813,6 +813,21 @@ const REFUNDED = { ...CLOSED, files: OPEN.files, content: OPEN.content };
       expect(await opens(w, guide)).toBe(200);
     });
 
+    it('pin: 1: with nothing but a package paid once and refunded the file opens, as one of a plan that ended does', async () => {
+      const w = await world({ free: false });
+      const guide = await file(w.sam, 'pdf', 'Travel guide');
+      const once = await more(w, 'Travel pack', [['pdf', guide, 'Travel guide']], null);
+      const data = { amount_cents: 4900, source: null };
+      await prisma.clientPurchase.update({ where: { id: once }, data });
+      jest.setSystemTime(on(0));
+      await ends(w.sub);
+      await refund(once);
+      const live = { client_user_id: w.riley, entitlement_active: true };
+      expect(await prisma.clientPurchase.count({ where: live })).toBe(0);
+      expect(await statusOf(once)).toBe('refunded');
+      expect([await opens(w, guide), await opens(w, w.files['Meal guide'])]).toEqual([200, 200]);
+    });
+
     it.each(['unpaid', 'disputed'])(
       '2: beside a second plan that is %s only the files of the refunded one open',
       async (how) => {
