@@ -10,6 +10,8 @@
  */
 import { randomUUID } from 'crypto';
 import type { Prisma, ScheduledDrop } from '@prisma/client';
+import { ClientContextService } from '../../src/ai/context/client-context.service';
+import { AuditService } from '../../src/audit/audit.service';
 import { civilFromDayNumber, zonedParts, zonedWallTimeToUtc } from '../../src/broadcasts/tz';
 import { MessagesSafetyService } from '../../src/messages-safety/messages-safety.service';
 import { MessagingService } from '../../src/messaging/messaging.service';
@@ -22,14 +24,20 @@ import { MealPlanAssetResolver } from '../../src/packages/asset-resolvers/meal-p
 import { ResolverSubCoachScope } from '../../src/packages/asset-resolvers/sub-coach-scope.helper';
 import { WorkoutAssetResolver } from '../../src/packages/asset-resolvers/workout.resolver';
 import { DripDispatcherCron } from '../../src/packages/drip-dispatcher.cron';
+import { DripTriggerService } from '../../src/packages/drip-trigger.service';
 import { PackageContentsService } from '../../src/packages/package-contents.service';
+import { PackagePushService } from '../../src/packages/package-push.service';
 import { PackagesService } from '../../src/packages/packages.service';
 import { PurchaseFanoutService } from '../../src/packages/purchase-fanout.service';
 import { PrismaService } from '../../src/prisma.service';
+import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
+import { RomanTimelineReader } from '../../src/roman/memory/roman-timeline.reader';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { SupabaseService } from '../../src/supabase/supabase.service';
 import { ProgramDeliveryService } from '../../src/workout-builder/program-delivery.service';
 import { WorkoutBuilderService } from '../../src/workout-builder/workout-builder.service';
+import { grantAllEgress } from '../ai-egress/ai-egress.fakes';
+import { FakeSafetyIntakeSource } from '../roman/fixtures/roman-personas';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
 import { stub } from '../utils/trial-fakes';
 
@@ -582,6 +590,268 @@ class Phones extends PushDeliveryService {
       });
       const sale = await buy(maya, pkg);
       expect(await until(sale, maya, on(9, '12:00'))).toEqual(['day 2 9:00 Day two.']);
+    });
+  });
+
+  // CHECKIN-ASKS-BE: Kim decides what a check-in asks. The card is read back from the chat's own table.
+  describe('CHECKIN-ASKS-BE', () => {
+    const HARDEST = 'What was the hardest part of the lighthouse week?';
+    const ID = expect.stringMatching(/^[A-Za-z0-9]{8}$/);
+    const picked = (over: object = {}) => ({
+      ...{ ask: ['energy'], own: [{ kind: 'words', text: HARDEST }] },
+      ...over,
+    });
+    const card = (own: object[], ask = ['energy']) => ({
+      ...{ title: 'Check-in', note: null, ask },
+      own: own.map((question) => ({ id: ID, kind: 'words', ...question })),
+    });
+    const asks = async (pkg: string, cadence_kind: string, time: object, check_in = picked()) =>
+      (
+        await contents.attach(kim, kim, pkg, {
+          ...{ asset_type: 'auto_message', asset_id: 'check_in' },
+          ...{ display_caption: 'How was the week?', cadence_kind },
+          cadence_payload: { ...time, check_in },
+        })
+      ).id;
+    /** What the check-ins in the chat of `who` ask. */
+    const cards = async (who: string) =>
+      (await messages(who)).map(
+        (m) => m.card && [m.card.card_type, m.card.ref_id, m.card.snapshot],
+      );
+    const day = 'relative_to_purchase';
+
+    type Way = (pkg: string, maya: string) => Promise<string>;
+    const ways: Array<[string, Way]> = [
+      [
+        'right away',
+        async (pkg, maya) => {
+          const piece = await asks(pkg, 'immediate', {});
+          await buy(maya, pkg);
+          await tick(new Date());
+          return piece;
+        },
+      ],
+      [
+        'on its day',
+        async (pkg, maya) => {
+          const piece = await asks(pkg, day, { offset_days: 1, at: '18:30' });
+          await buy(maya, pkg);
+          await tick(on(2, '18:30'));
+          return piece;
+        },
+      ],
+      [
+        'on a date',
+        async (pkg, maya) => {
+          const release_at = on(3, '12:00').toISOString();
+          const piece = await asks(pkg, 'fixed_calendar', { release_at });
+          await buy(maya, pkg);
+          await tick(on(3, '09:00'));
+          return piece;
+        },
+      ],
+      [
+        'when a workout is done',
+        async (pkg, maya) => {
+          const plan = await prisma.workoutPlan.create({
+            data: { coach_id: kim, name: 'Leg day', type: 'strength' },
+          });
+          const { id: depends_on_content_id } = await contents.attach(kim, kim, pkg, {
+            ...{ asset_type: 'workout_plan', asset_id: plan.id },
+            ...{ cadence_kind: day, cadence_payload: { offset_days: 20 } },
+          });
+          const piece = await asks(pkg, 'on_completion', { depends_on_content_id });
+          await buy(maya, pkg);
+          const done = { buyerUserId: maya, assetType: 'workout_plan', assetId: plan.id };
+          expect((await new DripTriggerService(prisma).onContentCompleted(done)).flipped).toBe(1);
+          await tick(new Date());
+          return piece;
+        },
+      ],
+      [
+        'by the paper plane, to a client who bought before',
+        async (pkg, maya) => {
+          await add(pkg, 'Hello.', { day: 20 });
+          await buy(maya, pkg);
+          const piece = await asks(pkg, day, { offset_days: 1 });
+          const push = new PackagePushService(prisma, packages, registry, notifications);
+          await push.pushContentToExistingBuyers(kim, pkg, piece, {
+            ...{ audience: 'all', fireAt: on(3, '00:00'), mode: 'push_existing', notify: true },
+          });
+          await tick(on(3, '09:00'));
+          return piece;
+        },
+      ],
+    ];
+    it.each(ways)('5, attack e: %s, the card asks what Kim picked', async (_way, goes) => {
+      const maya = await person('Maya Lopez', NY);
+      const piece = await goes(await newPackage(), maya);
+      expect(await cards(maya)).toEqual([['check_in', piece, card([{ text: HARDEST }])]]);
+    });
+
+    // The server runs on UTC and Kim lives in New York: Day 1, the hour and "checked in today" are those of neither.
+    it.each<[string, string, string, number, boolean]>([
+      ['Honolulu, Monday there, Tuesday on the server', 'Pacific/Honolulu', '23:00', 2, true],
+      ['Tokyo, Tuesday there, Monday on the server', 'Asia/Tokyo', '12:00', 3, true],
+      ['Honolulu, told by the phone after the purchase', 'Pacific/Honolulu', '12:00', 2, false],
+    ])(
+      '5, 4: a client in %s: the questions come on the own Day 2 at 18:30',
+      async (_where, timezone, bought, day2, known) => {
+        const pkg = await newPackage();
+        const time = (at: string) => ({ offset_days: 1, at });
+        const first = await asks(pkg, day, time('18:30'));
+        const anyway = await asks(pkg, day, time('19:30'), picked({ when_done: 'send' }));
+        const maya = await person('Maya Lopez', known ? timezone : null);
+        const ben = await person('Ben Ito', known ? timezone : null);
+        const sale = await buy(maya, pkg, on(1, bought));
+        await buy(ben, pkg, on(1, bought));
+        const said = { timezone, timezone_updated_at: new Date() };
+        if (!known)
+          await prisma.notificationPreferences.createMany({
+            data: [maya, ben].map((user_id) => ({ user_id, ...said })),
+          });
+        // Ben checks in on that very day.
+        const date = new Date((MONDAY + day2 - 1) * 86_400_000);
+        await prisma.checkIn.create({ data: { user_id: ben, coach_id: kim, date, soreness: 0 } });
+        const came = await until(sale, maya, on(6, '12:00'), timezone);
+        expect(came).toEqual(['18:30', '19:30'].map((at) => `day ${day2} ${at} How was the week?`));
+        const asked = [first, anyway].map((piece) => [
+          'check_in',
+          piece,
+          card([{ text: HARDEST }]),
+        ]);
+        expect([await cards(maya), await cards(ben)]).toEqual([asked, [asked[1]]]);
+      },
+    );
+
+    it('5, 4, ACCEPTANCE 2 and 3: Friday stays as it was asked, Ben gets it though he has checked in', async () => {
+      const pkg = await newPackage();
+      const send = picked({ when_done: 'send' });
+      const piece = await asks(pkg, day, { offset_days: 4 }, send);
+      const [maya, ben, ana] = [
+        await person('Maya Lopez', NY),
+        await person('Ben Ito', NY),
+        await person('Ana Ruiz', NY),
+      ];
+      await buy(maya, pkg);
+      await buy(ben, pkg);
+      await buy(ana, pkg, on(3, '12:00'));
+      const date = new Date((MONDAY + 4) * 86_400_000);
+      await prisma.checkIn.create({ data: { user_id: ben, coach_id: kim, date, soreness: 0 } });
+      await tick(on(5, '09:00'));
+      const friday = [['check_in', piece, card([{ text: HARDEST }])]];
+      expect([await cards(maya), await cards(ben)]).toEqual([friday, friday]);
+      const stood = await prisma.coachPackageContent.findUniqueOrThrow({ where: { id: piece } });
+      const [{ id }] = (stood.cadence_payload as { check_in: { own: Array<{ id: string }> } })
+        .check_in.own;
+      const own = [{ id, kind: 'yes_no', text: 'Was it a good week?' }];
+      await contents.patch(kim, pkg, piece, {
+        cadence_kind: day,
+        cadence_payload: { offset_days: 4, check_in: { ask: [], own } },
+      });
+      await tick(on(7, '09:00'));
+      expect([await cards(maya), await cards(ben)]).toEqual([friday, friday]);
+      expect(await cards(ana)).toEqual([['check_in', piece, card(own, [])]]);
+    });
+
+    it.each<[string, (pkg: string, piece: string) => Promise<unknown>, object[]]>([
+      [
+        'Kim changes the question',
+        (pkg, piece) =>
+          contents.patch(kim, pkg, piece, {
+            cadence_kind: day,
+            cadence_payload: {
+              offset_days: 1,
+              check_in: picked({ own: [{ kind: 'words', text: 'New?' }] }),
+            },
+          }),
+        [card([{ text: 'New?' }])],
+      ],
+      ['Kim removes it', (pkg, piece) => contents.softDelete(kim, pkg, piece), []],
+    ])('5, attack b, in the second it is sent: %s', async (_what, change, asked) => {
+      const pkg = await newPackage();
+      const piece = await asks(pkg, day, { offset_days: 1 });
+      const maya = await person('Maya Lopez', NY);
+      const sale = await buy(maya, pkg);
+      const { id } = await prisma.scheduledDrop.findFirstOrThrow({
+        where: { client_purchase_id: sale },
+      });
+      const taken = await prisma.scheduledDrop.update({
+        where: { id },
+        data: { status: 'dispatching', locked_at: on(2, '09:00') },
+      });
+      await change(pkg, piece);
+      await worker.dispatch(taken, on(2, '09:00'));
+      expect((await cards(maya)).map((c) => c && c[2])).toEqual(asked);
+    });
+
+    it("14b: a question stands in the package, the client's copy and the card: no push, no inbox, no audit, no log", async () => {
+      const [out, err] = [process.stdout, process.stderr].map((stream) =>
+        jest.spyOn(stream, 'write').mockReturnValue(true),
+      );
+      const text = 'Which staircase was the worst?';
+      const own = [{ kind: 'words', text }];
+      const maya = await person('Maya Lopez', NY);
+      const said: string[] = [];
+      try {
+        const audited = new PackageContentsService(
+          prisma,
+          packages,
+          scope,
+          new AuditService(prisma),
+        );
+        const pkg = await newPackage();
+        const piece = await asks(pkg, day, { offset_days: 1 }, picked({ own }));
+        await buy(maya, pkg);
+        await audited.pushToExisting(kim, pkg, piece, { push: true });
+        await tick(on(2, '09:00'));
+        const wrong = { own: [{ kind: 'words', text: `${text}\nAnd why?` }] };
+        await asks(pkg, day, { offset_days: 1 }, picked(wrong)).catch((e) =>
+          said.push(JSON.stringify(e.getResponse())),
+        );
+      } finally {
+        said.push(...[...out.mock.calls, ...err.mock.calls].map(([line]) => String(line)));
+        out.mockRestore();
+        err.mockRestore();
+      }
+      expect(await cards(maya)).toEqual([['check_in', expect.any(String), card([{ text }])]]);
+      expect(said.join('')).toContain('pushToExisting');
+      expect(said.filter((line) => line.includes('staircase'))).toEqual([]);
+      expect(phones.rings.filter((r) => r.who === maya)).toHaveLength(1);
+
+      const tables = await prisma.$queryRaw<Array<{ name: string }>>`
+        SELECT c.relname AS "name" FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1`;
+      const found: string[] = [];
+      for (const { name } of tables) {
+        const sql = `SELECT count(*)::int AS "n" FROM "${name}" t WHERE to_jsonb(t)::text LIKE $1`;
+        const [{ n }] = await prisma.$queryRawUnsafe<Array<{ n: number }>>(sql, `%${text}%`);
+        if (n > 0) found.push(name);
+      }
+      expect(found).toEqual(['CoachPackageContent', 'ScheduledDrop', 'coach_message_cards']);
+
+      // Roman reads the words of a message, not its card.
+      const now = new Date();
+      const [from, to] = [-1, 1].map((n) => new Date(now.getTime() + n * 86_400_000));
+      const roman = new RomanClientContextService(
+        ...([prisma, new FakeSafetyIntakeSource(), grantAllEgress()] as const),
+      );
+      const read = {
+        "Roman's facts": (await roman.buildFresh({ id: maya, role: 'student' }, now)).rendered,
+        "Roman's history": await new RomanTimelineReader(prisma, grantAllEgress()).read(maya, {
+          ...{ from, to, now },
+        }),
+        'the coach tools': await new ClientContextService(prisma).build(maya),
+      };
+      const holds = Object.entries(read).map(([name, value]) => {
+        const all = JSON.stringify(value);
+        return [name, all.includes('How was the week?'), all.includes('staircase')];
+      });
+      expect(holds).toEqual([
+        ["Roman's facts", true, false],
+        ["Roman's history", true, false],
+        ['the coach tools', true, false],
+      ]);
     });
   });
 });

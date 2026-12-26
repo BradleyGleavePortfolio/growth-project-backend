@@ -18,7 +18,10 @@ import { WEARABLES_SKIP_THROTTLERS } from '../../src/wearables/wearables-throttl
 
 type Handler = (...args: never[]) => unknown;
 
-async function makeGuard(): Promise<{ guard: UserThrottlerGuard; storage: ThrottlerStorageService }> {
+async function makeGuard(): Promise<{
+  guard: UserThrottlerGuard;
+  storage: ThrottlerStorageService;
+}> {
   const storage = new ThrottlerStorageService();
   const guard = new UserThrottlerGuard(
     { throttlers: THROTTLER_LIMITS.map((t) => ({ ...t })) },
@@ -85,10 +88,35 @@ describe('S14 B-623-1 — wearables throttler isolation (real UserThrottlerGuard
     const made = await makeGuard();
     storage = made.storage;
     const handler = WearableSamplesController.prototype.ingestSamples as Handler;
-    const a = ctxFor(WearableSamplesController, handler, userReq('/v1/wearables/samples/ingest', 'a'));
-    const b = ctxFor(WearableSamplesController, handler, userReq('/v1/wearables/samples/ingest', 'b'));
+    const a = ctxFor(
+      WearableSamplesController,
+      handler,
+      userReq('/v1/wearables/samples/ingest', 'a'),
+    );
+    const b = ctxFor(
+      WearableSamplesController,
+      handler,
+      userReq('/v1/wearables/samples/ingest', 'b'),
+    );
     expect(await countUntilBlocked(made.guard, a, 70)).toEqual({ accepted: 60, status: 429 });
     expect(await countUntilBlocked(made.guard, b, 5)).toEqual({ accepted: 5, status: null });
+  });
+
+  it('PUT /v1/wearables/samples/weights: 60 accepted, the 61st is a 429, and the ingest keeps its own 60', async () => {
+    const made = await makeGuard();
+    storage = made.storage;
+    const put = ctxFor(
+      WearableSamplesController,
+      WearableSamplesController.prototype.replaceWeights as Handler,
+      userReq('/v1/wearables/samples/weights'),
+    );
+    const ingest = ctxFor(
+      WearableSamplesController,
+      WearableSamplesController.prototype.ingestSamples as Handler,
+      userReq('/v1/wearables/samples/ingest'),
+    );
+    expect(await countUntilBlocked(made.guard, put, 70)).toEqual({ accepted: 60, status: 429 });
+    expect(await countUntilBlocked(made.guard, ingest, 70)).toEqual({ accepted: 60, status: 429 });
   });
 
   it('GET /v1/wearables/samples: 60 accepted, the 61st is a 429', async () => {

@@ -34,6 +34,7 @@ import {
   type Clock,
 } from './drip-fire-at';
 import { AuditService } from '../audit/audit.service';
+import { assertAsks } from './check-in-asks';
 import { wordsToKeep } from './message-words';
 import { nameForClient } from '../workout-builder/program-name';
 
@@ -116,6 +117,7 @@ export class PackageContentsService {
       input.display_caption = wordsToKeep(input.display_caption);
     }
     this.assertHourOfText(input.asset_type, input.cadence_payload);
+    assertAsks(input, input.cadence_payload);
 
     // (PR-18 B2, #5) Actor-scope guard. A sub-coach must prove they belong
     // to this head-coach team (and, for client-bound assets, that they can
@@ -247,6 +249,7 @@ export class PackageContentsService {
 
     const buildData = (row: CoachPackageContent): Record<string, unknown> => {
       this.assertHourOfText(row.asset_type, cadence?.cadence_payload);
+      assertAsks(row, cadence?.cadence_payload);
       // auto_message body contract — if patching titles/captions for an
       // auto_message row, ensure the row STILL has a non-empty body after
       // the patch. (PR-7's AutoMessageAssetResolver reads body from
@@ -909,15 +912,16 @@ export class PackageContentsService {
   } {
     const parsed = CreateContentSchema.safeParse(body);
     if (!parsed.success) {
-      // An hour that is no hour, or on a kind without a day, is told by the same code as on patch.
-      const hour = parsed.error.issues.some(
+      // An hour that is no hour, or on a kind without a day, is told by the same code as on patch, and so is what
+      // a check-in asks.
+      const cadence = parsed.error.issues.some(
         (i) =>
-          i.path.join('.') === 'cadence_payload.at' ||
+          (i.path[0] === 'cadence_payload' && (i.path[1] === 'at' || i.path[1] === 'check_in')) ||
           (i.code === 'unrecognized_keys' &&
             i.path.join('.') === 'cadence_payload' &&
-            i.keys.includes('at')),
+            i.keys.some((key) => key === 'at' || key === 'check_in')),
       );
-      throw this.zodToBadRequest(parsed.error, hour ? 'CADENCE_INVALID' : 'CONTENT_INVALID');
+      throw this.zodToBadRequest(parsed.error, cadence ? 'CADENCE_INVALID' : 'CONTENT_INVALID');
     }
     const data = parsed.data as {
       asset_type: AssetType;
