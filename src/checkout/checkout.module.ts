@@ -36,6 +36,8 @@ import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 import { PayoutNoticeService } from './payout-notice.service';
 import { DisputeWonAlertService } from './dispute-won-alert.service';
 import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
+import { UnpaidChoiceController } from './unpaid-choice/unpaid-choice.controller';
+import { UnpaidChoiceService } from './unpaid-choice/unpaid-choice.service';
 
 // CheckoutModule — Stripe Checkout session minting and ClientPurchase
 // lifecycle. Pulls in ConnectModule for StripeConnectApiService +
@@ -99,6 +101,8 @@ import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
     CoachClientPaymentsController,
     // CONTRACT-1 — the seller refunds a sale by its id (same flag).
     CoachSaleRefundController,
+    // UNPAID-CHOICE-BE: the coach removes or keeps a client whose plan stayed unpaid.
+    UnpaidChoiceController,
     // C5RECEIPTS — the client's own receipts (GET /v1/checkout/receipts[/:id]).
     ClientReceiptsController,
     // MONEY-ALARM-BE — the daily money check's own status (GET /api/money-check/status).
@@ -116,6 +120,7 @@ import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
     RefundTransferReversalScheduler,
     AdminAnalyticsService,
     ClientBillingService,
+    UnpaidChoiceService,
     ClientBillingReconciler,
     // S-FEE — scheduled payout / settlement sweep (single runner via CronLease).
     CronLeaseService,

@@ -24,6 +24,13 @@ export interface ClosedUnpaidPlan {
   /** Day 10. */
   closed_since: Date;
 }
+/** The same plan with what the coach's list says of it (UNPAID-CHOICE-BE). `ended`: it is over at Stripe. */
+export interface ClosedPlan extends ClosedUnpaidPlan {
+  client_id: string;
+  amount_cents: number;
+  currency: string;
+  ended: boolean;
+}
 
 /** What is closed, by id: days of a workout, meal plan assignments and file grants; and whole programs by their key. */
 export interface ClosedPieces {
@@ -50,28 +57,48 @@ export async function closedUnpaidPlans(
   clientId: string,
   now: Date = new Date(),
 ): Promise<ClosedUnpaidPlan[]> {
+  const plans = await closedPlansWhere(db, { client_user_id: clientId }, now);
+  if (plans.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
+  return plans;
+}
+
+/** The same question for any purchases, of a client who is wholly locked too. */
+export async function closedPlansWhere(
+  db: AccessDb,
+  purchase: Prisma.ClientPurchaseWhereInput,
+  now: Date = new Date(),
+): Promise<ClosedPlan[]> {
   if (!isDunningV2Enabled()) return [];
   const cycles = await db.dunningState.findMany({
-    where: { purchase: { client_user_id: clientId }, ...MAY_BE_CLOSED },
+    where: { purchase, ...MAY_BE_CLOSED },
     orderBy: { entered_at: 'asc' },
     select: {
       ...{ purchase_id: true, entered_at: true, locked_out_at: true, abandoned_at: true },
-      last_failure_reason: true,
-      purchase: { select: { package: { select: { name: true } } } },
+      ...{ last_failure_reason: true, last_failed_amount_cents: true },
+      purchase: {
+        select: {
+          ...{ client_user_id: true, status: true, amount_cents: true, currency: true },
+          package: { select: { name: true } },
+        },
+      },
     },
   });
-  const plans = cycles.flatMap((c): ClosedUnpaidPlan[] => {
+  return cycles.flatMap((c): ClosedPlan[] => {
     const why = c.last_failure_reason;
     if (!c.entered_at || isBillingPauseReason(why) || isCoachAccountHoldReason(why)) return [];
     const closed_since = dunningV2LockoutAt(c.entered_at);
     // A lock older than day 10 of this failure is that of a full refund whose mark a late decline wrote over.
     const at = c.locked_out_at ?? c.abandoned_at;
     if (!at || at < closed_since || (c.locked_out_at ?? closed_since) > now) return [];
-    const { purchase_id, entered_at, purchase } = c;
-    return [{ purchase_id, package_name: purchase.package.name, entered_at, closed_since }];
+    const { purchase_id, entered_at, purchase: p } = c;
+    return [
+      {
+        ...{ purchase_id, package_name: p.package.name, entered_at, closed_since },
+        ...{ client_id: p.client_user_id, currency: p.currency, ended: p.status === 'canceled' },
+        amount_cents: c.last_failed_amount_cents ?? p.amount_cents,
+      },
+    ];
   });
-  if (plans.length === 0 || (await effectiveLock(db, clientId, now)).locked) return [];
-  return plans;
 }
 
 /**
