@@ -689,6 +689,41 @@ class Phones extends PushDeliveryService {
       expect(await cards(maya)).toEqual([['check_in', piece, card([{ text: HARDEST }])]]);
     });
 
+    // The server runs on UTC and Kim lives in New York: Day 1, the hour and "checked in today" are those of neither.
+    it.each<[string, string, string, number, boolean]>([
+      ['Honolulu, Monday there, Tuesday on the server', 'Pacific/Honolulu', '23:00', 2, true],
+      ['Tokyo, Tuesday there, Monday on the server', 'Asia/Tokyo', '12:00', 3, true],
+      ['Honolulu, told by the phone after the purchase', 'Pacific/Honolulu', '12:00', 2, false],
+    ])(
+      '5, 4: a client in %s: the questions come on the own Day 2 at 18:30',
+      async (_where, timezone, bought, day2, known) => {
+        const pkg = await newPackage();
+        const time = (at: string) => ({ offset_days: 1, at });
+        const first = await asks(pkg, day, time('18:30'));
+        const anyway = await asks(pkg, day, time('19:30'), picked({ when_done: 'send' }));
+        const maya = await person('Maya Lopez', known ? timezone : null);
+        const ben = await person('Ben Ito', known ? timezone : null);
+        const sale = await buy(maya, pkg, on(1, bought));
+        await buy(ben, pkg, on(1, bought));
+        const said = { timezone, timezone_updated_at: new Date() };
+        if (!known)
+          await prisma.notificationPreferences.createMany({
+            data: [maya, ben].map((user_id) => ({ user_id, ...said })),
+          });
+        // Ben checks in on that very day.
+        const date = new Date((MONDAY + day2 - 1) * 86_400_000);
+        await prisma.checkIn.create({ data: { user_id: ben, coach_id: kim, date, soreness: 0 } });
+        const came = await until(sale, maya, on(6, '12:00'), timezone);
+        expect(came).toEqual(['18:30', '19:30'].map((at) => `day ${day2} ${at} How was the week?`));
+        const asked = [first, anyway].map((piece) => [
+          'check_in',
+          piece,
+          card([{ text: HARDEST }]),
+        ]);
+        expect([await cards(maya), await cards(ben)]).toEqual([asked, [asked[1]]]);
+      },
+    );
+
     it('5, 4, ACCEPTANCE 2 and 3: Friday stays as it was asked, Ben gets it though he has checked in', async () => {
       const pkg = await newPackage();
       const send = picked({ when_done: 'send' });
