@@ -38,6 +38,7 @@ export const NOTHING_CLOSED: ClosedPieces = { ids: [], program_keys: [] };
 const MAY_BE_CLOSED = {
   resolved_at: null,
   OR: [{ status: 'active', locked_out_at: { not: null } }, { status: 'abandoned' }],
+  NOT: { purchase: { status: 'refunded' } },
 } satisfies Prisma.DunningStateWhereInput;
 
 /**
@@ -50,6 +51,8 @@ const REFUNDED_IN_FULL = {
     { dunning: { is: { last_failure_reason: FULL_REFUND_PAUSE_REASON, resolved_at: null } } },
   ],
 } satisfies Prisma.ClientPurchaseWhereInput;
+
+const RENEWING_REFUNDED = { billing_type: 'recurring', ...REFUNDED_IN_FULL };
 
 /** The pieces that are a file of the client's own (ClientAssetGrant): a full refund leaves them open. */
 const FILES: readonly string[] = ['pdf', 'video'];
@@ -68,10 +71,7 @@ export async function closedUnpaidPlans(
 ): Promise<ClosedUnpaidPlan[]> {
   if (!isDunningV2Enabled()) return [];
   const cycles = await db.dunningState.findMany({
-    where: {
-      purchase: { client_user_id: clientId, status: { not: 'refunded' } },
-      ...MAY_BE_CLOSED,
-    },
+    where: { purchase: { client_user_id: clientId }, ...MAY_BE_CLOSED },
     orderBy: { entered_at: 'asc' },
     select: {
       ...{ purchase_id: true, entered_at: true, locked_out_at: true, abandoned_at: true },
@@ -91,11 +91,23 @@ export async function closedUnpaidPlans(
   return plans;
 }
 
+/** Who of these clients has a plan of either kind at all: one query, and the only one when nobody has. */
+async function mayHaveClosed(db: AccessDb, clientIds: readonly string[]): Promise<Set<string>> {
+  if (!isDunningV2Enabled() || clientIds.length === 0) return new Set();
+  const plans = await db.clientPurchase.findMany({
+    where: {
+      client_user_id: { in: [...clientIds] },
+      OR: [RENEWING_REFUNDED, { dunning: { is: MAY_BE_CLOSED } }],
+    },
+    select: { client_user_id: true },
+  });
+  return new Set(plans.map((p) => p.client_user_id));
+}
+
 /** The client's renewing plans refunded in full by `now`; none for a wholly locked client, as above. */
 async function refundedPlans(db: AccessDb, clientId: string, now: Date): Promise<string[]> {
-  if (!isDunningV2Enabled()) return [];
   const plans = await db.clientPurchase.findMany({
-    where: { client_user_id: clientId, billing_type: 'recurring', ...REFUNDED_IN_FULL },
+    where: { client_user_id: clientId, ...RENEWING_REFUNDED },
     select: { id: true, dunning: { select: { entered_at: true } } },
   });
   const since = plans.filter((p) => !(p.dunning?.entered_at && p.dunning.entered_at > now));
@@ -114,6 +126,7 @@ export async function closedPieces(
   clientId: string,
   now: Date = new Date(),
 ): Promise<ClosedPieces> {
+  if ((await mayHaveClosed(db, [clientId])).size === 0) return NOTHING_CLOSED;
   const refunded = new Set(await refundedPlans(db, clientId, now));
   const unpaid = await closedUnpaidPlans(db, clientId, now);
   const closed = new Set([...refunded, ...unpaid.map((p) => p.purchase_id)]);
@@ -171,27 +184,14 @@ export async function refundKeepsFile(
   return drop != null;
 }
 
-/** The same for several clients at once: two queries find who has such a plan at all, and only they are read. */
+/** The same for several clients at once: one query finds who has such a plan at all, and only they are read. */
 export async function closedPiecesOf(
   db: PiecesDb,
   clientIds: readonly string[],
   now: Date = new Date(),
 ): Promise<ClosedPieces> {
   const all: ClosedPieces = { ids: [], program_keys: [] };
-  if (!isDunningV2Enabled() || clientIds.length === 0) return all;
-  const unpaid = await db.dunningState.findMany({
-    where: { purchase: { client_user_id: { in: [...clientIds] } }, ...MAY_BE_CLOSED },
-    select: { purchase: { select: { client_user_id: true } } },
-  });
-  const refunded = await db.clientPurchase.findMany({
-    where: {
-      ...{ client_user_id: { in: [...clientIds] }, billing_type: 'recurring' },
-      ...REFUNDED_IN_FULL,
-    },
-    select: { client_user_id: true },
-  });
-  const plans = [...unpaid.map((c) => c.purchase), ...refunded];
-  for (const clientId of new Set(plans.map((p) => p.client_user_id))) {
+  for (const clientId of await mayHaveClosed(db, clientIds)) {
     const one = await closedPieces(db, clientId, now);
     all.ids.push(...one.ids);
     all.program_keys.push(...one.program_keys);
