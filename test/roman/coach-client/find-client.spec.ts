@@ -84,6 +84,73 @@ describe('COACH-ROMAN-CLIENT-BE: one client by name', () => {
   ])('%j: %j finds %j', (names, message, name) => expect(found(names, message)).toBe(name));
 });
 
+describe('COACH-ROMAN-CLIENT-BE: words that are names too', () => {
+  it.each<[string[], string, string | null]>([
+    // A thing, a time or a unit, also with a capital letter.
+    [['John Smith'], 'squats on the Smith, or free?', null],
+    [['John Smith'], 'granny Smith apples or berries', null],
+    [['John Smith'], 'How is John on the Smith machine?', 'John Smith'],
+    [['Quick Vale'], 'Did the Quick Workout save?', null],
+    [['Faith Hill'], 'program hill sprints', null],
+    [['Monday Okoro'], 'What should I do on Monday?', null],
+    [['Monday Okoro'], 'Is Monday, Wednesday and Friday a good split?', null],
+    [['Sunday Ade'], "What goes into this Sunday's run?", null],
+    [['May Lee'], 'Plan a deload in May', null],
+    [['May Lee'], 'A test on the bike, May 5?', null],
+    [['May Lee'], 'How is May doing?', 'May Lee'],
+    [['Min Park'], 'rest 2 min between sets', null],
+    [['Cal Reed'], 'how many cal in rice', null],
+    [['Min Park'], 'how is min', 'Min Park'],
+    // The whole message, the name with 's, and the full name.
+    [['Mark Lund'], 'Mark?', 'Mark Lund'],
+    [['May Lee'], "May's week?", 'May Lee'],
+    [['Will Stone'], "Will's numbers last week", 'Will Stone'],
+    [['Grace Poe'], "grace's week", 'Grace Poe'],
+    [['Grace'], 'Grace', 'Grace'],
+    [['Max'], 'max', 'Max'],
+    [['John Smith'], 'how is john smith', 'John Smith'],
+    [['Grace'], 'how is grace', null],
+    [['An Vo'], 'an', null],
+    [['Kim B'], 'B', null],
+    [['Roman Diaz'], 'Roman?', null],
+    [['Roman Diaz'], "Roman's advice?", null],
+    [['Ann Day'], "one day's rest", null],
+    [['How Li'], "How's the week?", null],
+  ])('%j: %j finds %j', (names, message, name) => expect(found(names, message)).toBe(name));
+});
+
+describe('COACH-ROMAN-CLIENT-BE: half a name beside another name is somebody else', () => {
+  it.each<[string, string | null]>([
+    ['How is Sarah Miller doing?', null],
+    ['How is Sarah-Jane doing?', null],
+    ['How is Sarah May doing?', null],
+    ['how is Tom Kim', null],
+    ['Tom Kim?', null],
+    ['How is Sarah B doing?', null],
+    // The client's own other half, a sentence start, a small word, a day, and the end of a name.
+    ['How is Sarah K doing?', 'Sarah Kim'],
+    ['How is Kim Sarah?', 'Sarah Kim'],
+    ['Review Sarah', 'Sarah Kim'],
+    ['Is Kim ok?', 'Sarah Kim'],
+    ['Mrs Kim, how is she?', 'Sarah Kim'],
+    ['Hi Roman Sarah skipped again', 'Sarah Kim'],
+    ['On Monday Sarah skipped', 'Sarah Kim'],
+    ['In May Sarah lost 3 lb', 'Sarah Kim'],
+    ['Sarah Monday or Tuesday?', 'Sarah Kim'],
+    ['Is Sarah OK?', 'Sarah Kim'],
+    ["What about Sarah's Monday session?", 'Sarah Kim'],
+    ['How is Sarah? Ben asked', 'Sarah Kim'],
+    ['I coach Sarah\nHow is it going', 'Sarah Kim'],
+    ['How Is Sarah Doing Today', 'Sarah Kim'],
+    ['HOW IS SARAH MILLER', 'Sarah Kim'],
+  ])('%j finds %j', (message, name) => expect(found(['Sarah Kim'], message)).toBe(name));
+
+  it('takes the letter behind a first name for the last name', () => {
+    expect(found(['Sarah Kim', 'Sarah Bell'], 'How is Sarah B?')).toBe('Sarah Bell');
+    expect(found(['Sarah Kim', 'Sarah Bell'], 'Tom Kim', true)).toBeNull();
+  });
+});
+
 describe('COACH-ROMAN-CLIENT-BE: the questions back', () => {
   it.each<[string[], string, string]>([
     [

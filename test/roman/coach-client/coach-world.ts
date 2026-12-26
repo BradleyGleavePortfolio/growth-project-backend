@@ -66,12 +66,14 @@ const fits = (row: Row, where: Row = {}): boolean =>
 const pick = (row: Row, select?: Row): Row =>
   select
     ? Object.fromEntries(
-        Object.entries(select).map(([key, how]) => [
-          key,
-          how === true || !row[key]
-            ? (row[key] ?? null)
-            : pick(fakeOf(Object(row[key])), fakeOf<Args>(Object(how)).select),
-        ]),
+        Object.entries(select).map(([key, how]) => {
+          const value = row[key] ?? null;
+          if (how === true || !value) return [key, value];
+          const { select: inner, where } = fakeOf<Args>(Object(how));
+          return Array.isArray(value)
+            ? [key, value.filter((r: Row) => fits(r, where)).map((r: Row) => pick(r, inner))]
+            : [key, pick(fakeOf(Object(value)), inner)];
+        }),
       )
     : { ...row };
 const ordered = (rows: Row[], orderBy: Row | Row[] = []): Row[] =>
@@ -134,6 +136,15 @@ export const checkedIn = (ymd: string, more: Row = {}): Row => ({
   notes: null,
   ...more,
 });
+/** What a client logs in Train without a plan: Quick workout, or a routine of their own. */
+export const quick = (ymd: string, more: Row = {}): Row => ({
+  user_id: SARAH,
+  date: day(ymd),
+  created_at: new Date(`${ymd}T19:00:00Z`),
+  workout_name: 'Quick Workout',
+  exercises: [{ id: 'set-1', plan_assignment_id: null }],
+  ...more,
+});
 export const alert = (more: Row = {}): Row => ({
   client_id: SARAH,
   coach_id: COACH,
@@ -143,7 +154,7 @@ export const alert = (more: Row = {}): Row => ({
   ...more,
 });
 
-/** Sarah Kim with every kind of row, and Ben Ode with none. */
+/** Sarah Kim with every kind of row, and Ben Ode with one of each that would change Sarah's block if it got into it. */
 export function fullRows(): Record<string, Row[]> {
   return {
     user: [
@@ -159,7 +170,7 @@ export function fullRows(): Record<string, Row[]> {
       timezone: 'America/Los_Angeles',
       timezone_updated_at: NOW,
     })),
-    coachAlert: [alert()],
+    coachAlert: [alert(), alert({ client_id: BEN, created_at: new Date('2026-12-20T20:00:00Z') })],
     clientWorkoutAssignment: [
       done('2026-12-11'),
       done('2026-12-13'),
@@ -170,12 +181,16 @@ export function fullRows(): Record<string, Row[]> {
       done('2026-12-22', { post_rpe: 8 }),
       workout(SARAH, '2026-12-26', { workout_plan: { name: 'Upper B' } }),
       done('2026-12-10'), // before the 14 days
+      workout(BEN, '2026-12-23', { completed_at: new Date('2026-12-23T19:00:00Z'), post_rpe: 6 }),
+      workout(BEN, '2026-12-25'),
     ],
+    workoutSession: [quick('2026-12-24', { user_id: BEN })],
     loggedFoodEntry: [
       ...['2026-12-18', '2026-12-19', '2026-12-21', '2026-12-22', '2026-12-23'].map((d) =>
         ate(d, 920, 60.5, 2),
       ),
       ate('2026-12-17', 9000, 900), // before the 7 days
+      { ...ate('2026-12-23', 3000, 200), user_id: BEN },
     ],
     macroTarget: [
       {
@@ -185,20 +200,37 @@ export function fullRows(): Record<string, Row[]> {
         calories_kcal: 2000,
         protein_g: 140,
       },
+      {
+        client_id: BEN,
+        archived_at: null,
+        effective_from: day('2026-12-15'),
+        calories_kcal: 2600,
+        protein_g: 180,
+      },
     ],
     weightLog: [
       weighed('2026-12-21', 151.2),
       weighed('2026-12-14', 151.9),
       weighed('2026-12-07', 152.6),
       weighed('2026-11-01', 160),
+      { ...weighed('2026-12-22', 190), user_id: BEN },
     ],
-    checkIn: [checkedIn('2026-12-20', { notes: 'Busy week at work.' })],
+    checkIn: [
+      checkedIn('2026-12-20', { notes: 'Busy week at work.' }),
+      checkedIn('2026-12-22', { user_id: BEN, notes: 'Slept badly.' }),
+    ],
     coachingSession: [
       {
         coach_id: COACH,
         client_id: SARAH,
         status: 'scheduled',
         start_at: new Date('2026-12-26T18:00:00Z'),
+      },
+      {
+        coach_id: COACH,
+        client_id: BEN,
+        status: 'scheduled',
+        start_at: new Date('2026-12-25T18:00:00Z'),
       },
     ],
   };

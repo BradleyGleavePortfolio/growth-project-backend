@@ -221,15 +221,14 @@ describe('ROMAN-MAP-BE: the fixed reply for a client with no targets', () => {
     expect(text(null)).toContain(plain);
   });
 
-  it('a coach never reads it: a sentence of their own, and where the targets are set', () => {
-    const input = {
-      routerClass: 'normal' as const,
-      context: null,
-      exclamationAllowed: false,
-      coach: {},
-    };
-    const own = postCheckRomanReply('Eat 900 kcal a day this week.', input).text;
-    expect(own).toBe(
+  it('a coach never reads it: a sentence of their own, and with a client where the targets are set', () => {
+    const own = (coach: { loggedKcal?: number | null }) =>
+      postCheckRomanReply('Eat 900 kcal a day this week.', {
+        ...{ routerClass: 'normal', context: null, exclamationAllowed: false },
+        coach,
+      }).text;
+    expect(own({})).toBe('I do not suggest a daily number that low.');
+    expect(own({ loggedKcal: null })).toBe(
       "I do not suggest a daily number that low. You set the targets on that client's page in Clients: Summary, then Macros.",
     );
   });
