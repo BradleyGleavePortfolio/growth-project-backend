@@ -280,7 +280,7 @@ export const IMPORTS_WITHOUT_SEND: ImportWithoutSend[] = [
   {
     file: 'src/scheduling/scheduling.service.ts',
     name: 'BookingEmitter',
-    why: 'hands its optional BookingEmitter to the SchedulingSessionLifecycleService it builds; the sends are in that service (registered)',
+    why: 'hands its optional BookingEmitter to the SchedulingSessionLifecycleService and the SchedulingCoachBookingService it builds; the sends are in those (registered)',
   },
   {
     file: 'src/notifications/notifications.controller.ts',
@@ -1369,6 +1369,11 @@ export const SENDERS: SenderRow[] = [
       `SchedulingSessionLifecycleService.${fn}`,
       recipient,
     ),
+  ),
+  bookingRow(
+    'src/scheduling/scheduling-coach-booking.service.ts',
+    'SchedulingCoachBookingService.book',
+    'the client of the sessions a coach booked, once for all of them',
   ),
   // ── Meal plans ────────────────────────────────────────────────────────────────────────────────
   {

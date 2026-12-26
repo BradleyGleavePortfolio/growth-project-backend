@@ -10,6 +10,7 @@
 // exception body (Stripe codes, ids, internals) is dropped exactly as before.
 // Envelope keys can never be overridden by a detail.
 
+import { MAX_QUESTION_ID } from '../check-ins/check-in-questions';
 import {
   LOCK_TOKEN_RE,
   type MwbHeadConflictCode,
@@ -64,6 +65,14 @@ const WORKOUT_REFUSAL_DETAILS: Readonly<Record<string, Readonly<Record<string, D
 
 // OFFER-TIMES-BE: which of the offered starts a coach's calendar refused, to that coach.
 const OFFERED_START: Readonly<Record<string, DetailCheck>> = { start_at: isoOrNull };
+// SESSIONS-REPEAT-BE: the starts of a coach's own press that somebody else took, to that coach.
+const isoList: DetailCheck = (v) =>
+  Array.isArray(v) && v.length <= 52 && v.every((s) => typeof s === 'string' && ISO_RE.test(s));
+
+// CHECKIN-KEPT-BE: which question an answer did not fit, by the id the client's own phone just sent.
+const CHECK_IN_ANSWER: Readonly<Record<string, DetailCheck>> = {
+  question: (v) => typeof v === 'string' && v.length <= MAX_QUESTION_ID,
+};
 
 /** code -> field name -> shape check. Extend only with client-safe facts. */
 export const ERROR_DETAIL_ALLOWLIST: Readonly<
@@ -77,6 +86,7 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
     interval: oneOf('week', 'month', 'year'),
     interval_count: count,
   },
+  CHECK_IN_ANSWER_INVALID: CHECK_IN_ANSWER,
   // B-RECUR-3 (B-654-7) — why the attempt behind this key ended.
   SUBSCRIPTION_ATTEMPT_EXPIRED: {
     reason: oneOf('timed_out', 'terms_changed'),
@@ -108,7 +118,7 @@ export const ERROR_DETAIL_ALLOWLIST: Readonly<
   'community.content.rejected': COMMUNITY_CRISIS_REFUSAL,
   PHOTO_NOT_ALLOWED: COMMUNITY_CRISIS_REFUSAL,
   CAPTION_NOT_ALLOWED: COMMUNITY_CRISIS_REFUSAL,
-  SLOT_TAKEN: OFFERED_START,
+  SLOT_TAKEN: { ...OFFERED_START, starts: isoList },
   SLOT_UNAVAILABLE: OFFERED_START,
   SESSION_IN_PAST: OFFERED_START,
   BEYOND_BOOKING_HORIZON: OFFERED_START,
