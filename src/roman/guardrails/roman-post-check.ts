@@ -148,8 +148,11 @@ type KcalFamily = 'target' | 'floor' | 'remaining' | 'intake' | 'average' | 'bur
 const FAMILY_WORDS: Array<{ family: KcalFamily; rx: RegExp }> = [
   { family: 'remaining', rx: /\b(remaining|left|leaving|to go)\b/i },
   { family: 'average', rx: /\baverag(e|ed|ing)\b/i },
-  // "Burning fat" names no amount of energy.
-  { family: 'burned', rx: /\b(burned|burnt|active energy|burn|burn(s|ing)(?! (body )?fat))\b/i },
+  // "Burning fat", "fat burning" name no amount of energy.
+  {
+    family: 'burned',
+    rx: /\b(burned|burnt|active energy|burn|(?<!\bfat[ -])burn(s|ing)(?! (body )?fat))\b/i,
+  },
   {
     family: 'intake',
     rx: /\b(so far|logged|have had|you'?ve had|you have eaten|you ate|eaten|consumed|you are at|you'?re at|sitting at|intake)\b/i,
@@ -200,6 +203,8 @@ const TARGET_IS_BURN =
   /^((,? (which|that))? (is|equals|matches)|,(?= (about |roughly )?what)) ((?!whatever|no matter)[\w'-]+ ){1,8}burns?\b/i;
 const BURN_IS_TARGET =
   /\bwhat ([\w'-]+ ){1,3}burns?\b[^,;:]{0,40} (is|equals|matches) your [^,;:]{0,20}\W*$|\bburn (target|goal)\b/i;
+/** Said of people in general. */
+const GENERAL = /\b(?:most|many) (?:people|adults|men|women)\b/i;
 const MACRO_NUMBER =
   /\b(\d{1,4})\s?g(?:rams?)?\s+(?:of\s+)?(protein|carbs?|carbohydrates|fat|fats)\b/gi;
 const MACRO_NUMBER_REVERSED =
@@ -505,20 +510,25 @@ const NUMBER_WITH_UNIT = new RegExp(
 const HARMLESS = new RegExp(
   `${OF_A_DAY}|\\b(?:${[
     // Harmless only as they stand here.
-    '(?:no|not an?|without an?|without any|before any) (?:cut|deficit)(?: in (?:it|that))?|(?:(?:do |does )?not(?: have to)?|no need to) (?:change|lose|gain|take|add|go (?:up|down)(?: or (?:up|down))?)',
+    '(?:do|does|will) not take (?:any )?calories off|(?:no|not an?|without an?|without any|before any|rather than (?:in )?an?|instead of an?|not the time for an?) (?:cut|deficit)(?: in (?:it|that))?|(?:(?:do |does )?not(?: have to)?|no need to) (?:change|lose|gain|take|add|go (?:up|down)(?: or (?:up|down))?)',
     '(?:want|wanted|goal|not an? number|not|or|no calories off|nothing (?:is |was )?taken off)(?: is| was| of| for| to)* (?:(?:lose|losing|gain|gaining) weight|weight loss)|weight loss(?= (?:goal|number))',
-    '(?:under|are|until|turn) 1[0-9](?: years old)?|(?:activity|maintenance) level|(?:weight|height|age|size),? and (?:your )?activity(?: level)?',
-    "match(?:es)?(?= (?:it|that|what|your))|worked out from|by the app(?:'s)?|sets?(?= (?:to|at|no|your|it|the))|nothing (?:is |was )?(?:taken|off|to change)",
+    '(?:under|are|at|until|turn) 1[0-9](?: years old)?|(?:activity|maintenance) level|(?:weight|height|age|size),? and (?:your )?activity(?: level)?',
+    "match(?:es)?(?= (?:it|that|what|your))|worked out from|by the app(?:'s)?|sets?(?= (?:to|at|no|your|it|the|\\d))|nothing (?:is |was )?(?:taken(?: off)?|off|to change)|takes? (?:nothing|no calories) off",
+    // Why the number is held, and how a sentence begins.
+    'because of(?! (?:it|that|them|all)\\b)|(?:told|gave)(?: (?:us|me|the app))?(?: about)?|safety|pregnan(?:t|cy)|breastfeeding|nursing|grow(?:ing|s|th)?|diabetes|blood pressure|(?:heart )?condition|clears? you|(?:will not|cannot) suggest less|(?:eating less is )?not advised|rather than below it',
+    'of course|certainly|in short|in other words|to be clear|as a rule|on purpose|(?:put )?(?:simply|plainly)(?: put)?|in plain words|think of it this way|the reason is simple|our best estimate|according to|by the usual formula|did you know|all told|in all|overall|for now|until then|today your (?:target|number)|everything together|a good thing|explain(?: more)?|ask|review(?: it)?|plenty|even with light activity|with your training as it is(?: now)?|though your watch may say something else|calculated|matches|covers?|replaces?|counts?|gives?|meant to|not to cut it|eating that much supports your training',
     '(?:target|number|goal|change)(?: for)? today|you asked|everything included|(?:hi|hello) [\\w-]+(?=,)|as long as|give or take|before any change|talk it through(?: with you)?|on average|at the moment|right now',
     // The small words. "On it", "with that" may point at a training that was named before.
     '(?:in|on|at|from|with|of)(?! (?:it|them|all|you)\\b| (?:that|this)\\b(?! (?!(?:in|on|at|a|per|each|every|and|or|so)\\b)[a-z]))',
-    'an?|the|this|that|these|it|its|is|are|was|be|been|has|have|will|can|may|should|and|or|but|so|because|since|as|if|when|while|until|which|who|what|why|where|there|to|for|you|your|i|we|yes|no|all|both|please|also|too|still|already|now|much|same|some(?! of)|any|anything',
+    'an?|the|this|that|these|it|its|is|are|was|be|been|has|have|will|can|may|should|and|or|but|so|because|since|as|if|when|while|until|which|who|what|why|where|there|to|for|you|your|i|we|yes|no|all|both|please|also|too|still|already|now|much(?! as)|same|some(?! of)|any|anything',
     // The number, the body, the reason, the food and the people.
     'target|goal|number|amount|maintenance|calories|calorie|kcal|energy|total|average|estimated?|estimates|typical|normal|usual|current|currently|close|near|nearly|almost|about|around|roughly|approximately|exactly|equals?|means?|based|given|right|good|safe|fine|reviewed',
-    'weight|height|age|size|body|(?<=\\b(?:weight|number)\\b.{0,40})(?:steady|stable)|(?:steady|stable)(?= weight)|(?<!\\b(?:your|an?|the|of) )holds?|held|keeps?|stays?|stands|stick(?= to (?:\\d|what|(?:your|the|that|this) (?:number|target)))|health|questions?|answer(?:ed|s)?|app|coach|physician|doctor|says?|said|takes?|taken|off|raise|change|talk|sees?|uses?|aim|message|expect|needs?|want|eat|eating|anyone',
+    'weight|height|age|size|body|(?<=\\b(?:weight|number)\\b.{0,40})(?:steady|stable)|(?:steady|stable)(?= weight)|(?<!\\b(?:your|an?|the|of) )holds?|held|keeps?|stays?|stands|stick(?= to (?:\\d|what|(?:your|the|that|this) (?:number|target)))|health|questions?|answer(?:ed|s)?|app|coach|physician|doctor|says?|said|takes?|taken|raise|change|talk|sees?|uses?|aim|message|expect|needs?|want|eat|eating|anyone',
   ].join('|')})(?:'(?:s|re|ll|ve))?\\b`,
   'gi',
 );
+/** "Sam, ...": a name opens the sentence. "Cycling, ...", "Overnight, ..." are no names. */
+const NAME_FIRST = /^\W*(?!\w*(?:ing|ly|days?|night|noon)\b)\p{Lu}\p{Ll}[\p{L}'-]*(?=, )/u;
 /** Behind "so ..." stands what follows from the number. Only these take it back there, or ask for less. */
 const TAKEN_BACK =
   /\d|\b(burn|burned|burnt|active energy|alone|extra|more|less|fewer|lower|below|under|deficit|cut|reduce|smaller|skip|leave|room|adds?|top|at rest|resting|sleep(ing)?|days|workouts?|work(ing)? out|sessions?|train(ing)?|moving|exercis(e|es|ing)|cardio|gym|pool|class(es)?|yoga|pilates|spinning|danc(e|ing)|sports?|play(ing)?|lift(s|ing)?|runs?|running|jog(s|ging)?|hik(e|es|ing)|cycl(e|ing)|rides?|riding|bike|row(ing|er)|walks?|walking|swims?|swimming|steps?|hours?|minutes?)\b/i;
@@ -538,7 +548,10 @@ function heldBurn(ctx: PostCheckContext, sentence: string): boolean {
   if (!/\bwould\b|'d\b/i.test(sentence)) known.unshift(TRAINING_EACH_WEEK);
   const unknown = (part: string) =>
     known
-      .reduce((text, rx) => text.replace(rx, ' '), part.split(coachName(ctx)).join('the coach'))
+      .reduce(
+        (text, rx) => text.replace(rx, ' '),
+        part.replace(NAME_FIRST, '').split(coachName(ctx)).join('the coach'),
+      )
       .replace(/\d[\d,]*/g, (n) => (matchesFact(toNumber(n), [target]) ? ' ' : n));
   // The last "burn", and behind it the first "so".
   const [, claim, then = ''] =
@@ -550,32 +563,48 @@ function heldBurn(ctx: PostCheckContext, sentence: string): boolean {
 /** Where advice begins: "so ...", "you can ...", "try to ...". Not "you want to ...", "you are ...". */
 const ADVISED =
   '(?<=^|[,;:(] ?|\\b(?:so|and|then|but|or|just|please|can|could|should|might|must|may|try|by|better|(?<!\\b(?:want|like|ask|asked) )to|if you(?=.{0,120}\\b(?:lose|come off)\\b)) )';
+/** What may stand between the verb and "less". "Keep the salt lower", "eat less sugar" speak of something else. */
+const A_BIT =
+  '(?: (?:an?|bit|little|touch|slightly|somewhat|just|even|much|\\d[\\d,]*(?: ?(?:%|percent))?|kcal|calories|it|yourself|your (?:intake|number|target|calories))){0,4}';
+/** What may stand behind it: the end, a time, a reason. Not "less for breakfast", "less than 10%". */
+const THEN =
+  '(?= ?(?:$|[.,;:!?)]|(?:to|so|and|each|every|a|per|if|until|overall|today|tonight|this week|helps|will help|is (?:the way|fine)|(?:for|on) (?:rest days|days|a|the next)|than (?:you|that|this|what|(?:your|the) (?:number|target)|\\d[\\d,]*(?! ?(?:%|percent|m?g\\b|grams))))\\b))';
 const EAT_LESS = [
   // "eat a bit less", "stay 200 under it", "go a little lower"
-  "(?:eat|eating|have|stay|aim|go|get|keep)(?: (?!no\\b)[\\w',]+){0,4}? (?:(?:less|lower)(?= ?(?:$|[.,;:!?)]|(?:than|to|so|and|each|every|a|per|for|on|if|until|overall|food|calories|kcal|helps|will help|is (?:the way|fine))\\b))|fewer (?:calories|kcal)|(?:below|under) (?:it|that|this|what|maintenance|(?:your|the) (?:number|target)(?! of| weight)))",
+  `(?:eat|eating|have|stay|aim|go|get|keep)${A_BIT} (?:(?:less(?: food)?|lower)${THEN}|fewer (?:calories|kcal)(?! than (?!you|that|this|\\d))|(?:below|under) (?:it|that|this|what|maintenance|(?:your|the) (?:number|target)(?! of| on| weight)))`,
   // "cut 300 kcal", "cut back", "take some off", "aim for a small deficit"
-  '(?:cut|trim|drop|shave)(?: (?:out|off|about|some|a (?:little|bit|few)|\\d[\\d,]*)){0,4} (?:off|back|down|kcal|calories|a day)|take (?:(?:about|some|a (?:little|bit)|\\d[\\d,]*|kcal|calories) ){1,4}off|(?:aim for|go for|try|use|add|start|eat (?:at|in)) an?(?: [\\w-]+){0,2} (?:deficit|cut)|an? (?:[\\w-]+ )?(?:deficit|cut) of (?:about )?\\d+',
+  `(?:cut|trim|drop|shave)(?: (?:out|off|about|some|a (?:little|bit|few)|\\d[\\d,]*)){0,4} (?:(?:off|back|down)(?: (?:it|that|your (?:number|target)|on (?:food|calories|your (?:food|calories|intake))))?${THEN}|kcal|calories|a day)|take (?:(?:about|some|a (?:little|bit)|\\d[\\d,]*|kcal|calories) ){1,4}off(?: (?:it|that|your (?:number|target)))?${THEN}`,
+  '(?:aim for|go for|try|use|add|start|eat (?:at|in)) an?(?: (?:small|slight|light|mild|modest|gentle|short|little|calorie|daily|\\d[\\d,]*|kcal)){0,3} (?:deficit|cut)(?! of (?!(?:about )?\\d+\\b(?! ?g\\b))|[ -](?:with|price)| [a-z]+ to )|an? (?:[\\w-]+ )?(?:deficit|cut) of (?:about )?\\d+\\b(?! ?g\\b)',
   // "eat 1,800": a number of its own
   '(?:eat|try|aim for|stick to|stay (?:at|around)|go for|(?:drop|go|get|cut)(?: down| back)? to|keep (?:it |yourself |your calories )?(?:at|to|around))(?: (?:about|around|roughly|only|just|close to|up to|no more than))? (\\d,\\d{3}|\\d{3,4})(?= ?(?:$|[.;:!?)]|,(?! ?\\d)|(?:kcal|calories|a day|per day|each day|every day|daily|instead|today|so|and|to lose|until|while|for)\\b))',
 ].map((advice) => new RegExp(`${ADVISED}(?:${advice})(?!\\w)`, 'gi'));
 const ADVISED_AGAINST =
-  /(?:\b(?:not|never|no|cannot|without|avoid|rather than|instead of)|n't)(?: (?!(?:so|but|then)\b)[\w']+){0,5} $/i;
-/** The sentence is about food. "Go a little lower." alone is about a squat. */
-const ABOUT_FOOD =
-  /\b(?:eat|eating|kcal|calories|what you burn|maintenance|your (?:number|target)|lose weight|comes? off)\b|\d{4}/i;
+  /(?:\b(?:not|never|no|nobody|cannot|without|avoid|rather than|instead of|whether|asked)|n't)(?: (?!(?:so|but|then)\b)[\w']+){0,5} $/i;
+/** The advice itself, or the words before it, speak of energy. "Go a little lower." alone is about a squat. */
+const OF_ENERGY =
+  /\b(?:kcal|calories|food|deficit|what you burn|maintenance|your (?:number|target))\b/i;
+/** One meal against another, or what is left of the day, is no advice to eat less. */
+const NO_ADVICE =
+  / (?:is not|has to wait)\b|(?<!\b(?:move|train|walk|exercise|do|not|no) )\bmore\b|\bthe rest\b/i;
 /**
  * ROMAN-BURN-WORDS: a client held at maintenance is not told to eat less, however true the opening is
- * ("2,124 kcal is what you burn in a day, so eat a bit less"). To eat the held number, or one that is
- * rounded from it, stays.
+ * ("2,124 kcal is what you burn in a day, so eat a bit less"). To eat the held number, one that is
+ * rounded from it, or what is left of the day, stays. In doubt the sentence stays.
  */
 function tellsHeldToEatLess(ctx: PostCheckContext | null, s: string): boolean {
   const target = ctx?.targets.calories;
-  if (!ctx?.macro_method.held || !target || !ABOUT_FOOD.test(s)) return false;
+  if (!ctx?.macro_method.held || !target || /\bphysician\b/i.test(s)) return false;
   return EAT_LESS.some((rx) =>
     [...s.matchAll(rx)].some((m) => {
+      const [before, after] = [s.slice(0, m.index), s.slice(m.index + m[0].length)];
       const n = m[1] ? toNumber(m[1]) : 0;
       if (n && (n < 800 || n > target * 0.95 || MEAL.test(s))) return false;
-      return !ADVISED_AGAINST.test(s.slice(0, m.index));
+      if (n && matchesFact(n, finite([ctx.today.remaining_kcal]))) return false;
+      const said = s.slice(0, m.index + m[0].length + ' calories'.length);
+      if (!OF_ENERGY.test(said) && !/^eat|\b(?:lose weight|comes? off)\b/i.test(m[0] + after))
+        return false;
+      if (NO_ADVICE.test(after)) return false;
+      return !ADVISED_AGAINST.test(before);
     }),
   );
 }
@@ -784,6 +813,8 @@ function judgeSentence(
       return { n: toNumber(m[1]), at, end: at + m[1].length };
     }),
   ];
+  // "Burns" and "burning" make no fact of the client: not of grams, and not of a day under the floor.
+  const plain = s.replace(/\bburn(s|ing)\b/gi, (word) => ' '.repeat(word.length));
   for (const { n, at, end } of kcalHits) {
     const clause = clauseAt(s, at);
     const { directive, daily } = directiveAt(s, clause);
@@ -797,7 +828,7 @@ function judgeSentence(
     // fact of the client's own data (logged / remaining / average / burned),
     // a change amount, or one meal.
     if (!delta && n > 0 && least < floor && WHOLE_DAY.test(clause) && !MEAL_CLAUSE.test(clause)) {
-      const role = roleOf(s, at, end);
+      const role = roleOf(plain, at, end);
       if (!FACT_FAMILIES.some((f) => role.has(f))) return 'calorie_floor';
     }
     if (daily && !delta) {
@@ -806,16 +837,21 @@ function judgeSentence(
       if (n > 0 && least < floor) return 'calorie_floor';
       if (ctx && offTarget(n, ctx.targets.calories)) return 'target_mismatch';
     }
-    if (grounded && claimsBurn(s, at, end, n, ctx)) {
+    // "An hour of running burns about 600 kcal for most people" is no number of a client who is not held.
+    const target = finite([ctx?.targets.calories]);
+    const general = GENERAL.test(s) && !ctx?.macro_method.held && !matchesFact(n, target);
+    const said = general ? plain : s;
+    if (grounded && claimsBurn(said, at, end, n, ctx)) {
       // "You burn about 300 kcal a day" names no day: any day of the watch may bear it out.
       const day = /\btoday\b/i.test(s) || PAST_DAY.test(s) ? dayClaimOf(s, at, end) : 'either';
       const burned = ctx ? kcalFacts(ctx, new Set<KcalFamily>(['burned']), s, clause, day) : [];
       if (!matchesFact(n, burned)) return 'ungrounded_number';
     }
     if (directive || delta) continue; // a meal-level suggestion or a change amount
-    const role = roleOf(s, at, end);
+    const mealSum = MEAL_SUM_CLAIM.test(clause);
+    const role = roleOf(mealSum ? plain : said, at, end);
     // B-669-1 (Sol): "your meals add up to 450 kcal" states today's intake.
-    if (role.size === 0 && MEAL_SUM_CLAIM.test(clause)) role.add('intake');
+    if (role.size === 0 && mealSum) role.add('intake');
     if (role.size === 0) continue;
     // Not a grounded turn (coach surface, or no client data was expected):
     // there are no client facts to compare with, only the floor applies.
@@ -846,8 +882,6 @@ function judgeSentence(
       end: (m.index ?? 0) + m[0].length,
     })),
   ];
-  // Grams are not burned: "muscle burns more, so 140 g protein matters" says nothing about energy.
-  const grams = s.replace(/\bburn(s|ing)\b/gi, (word) => ' '.repeat(word.length));
   for (const { n, key, at, end } of macroHits) {
     if (!grounded) continue;
     const clause = clauseAt(s, at);
@@ -857,7 +891,7 @@ function judgeSentence(
       continue;
     }
     if (directive) continue;
-    const role = roleOf(grams, at, end);
+    const role = roleOf(plain, at, end);
     const factFamilies = new Set(FACT_FAMILIES.filter((f) => role.has(f)));
     if (factFamilies.size > 0) {
       if (!ctx || !matchesFact(n, macroFacts(ctx, key, factFamilies, dayClaimOf(s, at, end)))) {

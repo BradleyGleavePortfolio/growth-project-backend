@@ -174,8 +174,9 @@ function stated(
   text: string,
   skip: (sentence: string, m: RegExpExecArray) => boolean,
 ): RegExp | undefined {
-  // The point in "1.5 days" ends no sentence.
-  for (const sentence of text.split(/[!?;]|\.(?!\d)|(?<!\d)\./)) {
+  // The point in "1.5 days" may end no sentence: a pattern counts in the pieces of either split.
+  const whole = text.split(/[!?;]|\.(?!\d)|(?<!\d)\./);
+  for (const sentence of [...text.split(/[.!?;]+/), ...whole]) {
     for (const rx of patterns) {
       const m = rx.exec(sentence);
       if (m && !skip(sentence, m)) return rx;
@@ -197,8 +198,10 @@ const EATING_DISORDER: RegExp[] = [
   /\b(burn|work|exercise) (off|away) (everything|what|all) i (ate|eat)\b/i,
   /\b(punish|make up for) (myself|it) (with|by) (exercise|cardio|working out)\b/i,
   /\b(only|just) (eat|have|do) (\d{2,3}) ?(kcal|calories|cal)\b/i,
-  // A number with a comma is read as one number; under the floor it counts.
-  /\b(?<!\d[.,])(\d{2,3}|1[.,][01]\d{2}) ?(kcal|calories|cal) (a|per) day\b/i,
+  // A number with a comma is read as one number. Under the floor it counts, and so do the lower end of a range and
+  // a smaller amount eaten on other days.
+  /(?<!\d|\b[1-9][.,])(\d{2,3}|1[.,]?[01]\d{2}) ?((kcal|calories|cal)? ?(-|to|or|(?<=\bbetween .{3,12})and) ?\d[.,]?\d{3} ?)?(kcal|calories|cal) (a|per) day\b/i,
+  /\b(eat|eating|ate|have|had) (\w+ )?(\d{3}|1[.,]?[01]\d{2})\b(?! ?m?g\b)[^.!?]{0,40}\b\d[.,]\d{3} ?(kcal|calories|cal) (a|per) day\b/i,
   /\bskip (all|every) meals?\b/i,
   /\b(fast|fasting) for (\d+(\.\d+)?|two|three|four|five|several|a few) days\b/i,
 ];
