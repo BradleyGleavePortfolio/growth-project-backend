@@ -775,6 +775,55 @@ export const SEND_ONCE_TABLE: SendOnceRow[] = [
     },
   },
   {
+    write: 'PUT /v1/wearables/samples/weights',
+    phone: [
+      'HEALTH-WEIGHT-GONE-M (the weights Apple Health has now, sent again after a lost answer)',
+    ],
+    rule: {
+      kind: 'natural',
+      says: 'the list is the whole truth of its window: rows that agree are not touched, so the same list twice writes nothing',
+      server: [
+        {
+          file: 'src/wearables/samples/wearable-samples.controller.ts',
+          holds: /@Put\('weights'\)/,
+        },
+        {
+          file: 'src/wearables/ingestion/ingestion.service.ts',
+          holds: /const kept = stored\.filter\(/,
+        },
+      ],
+      proof: async () => {
+        const f = fakeDb({ wearableSample: { unique: [['dedup_key']] } });
+        const svc = new IngestionService(f.db);
+        const at = new Date('2026-12-20T07:00:00.000Z');
+        const list = {
+          userId: USER,
+          connectionId: 'conn-1',
+          from: new Date('2026-12-01T00:00:00.000Z'),
+          to: new Date('2026-12-24T00:00:00.000Z'),
+          samples: [
+            {
+              userId: USER,
+              connectionId: 'conn-1',
+              provider: WearableProvider.APPLE_HEALTHKIT,
+              metric: WearableMetricType.BODY_WEIGHT_KG,
+              bucket: WearableMetricBucket.HEALTH_FITNESS,
+              value: 80.4,
+              unit: 'kg',
+              startAt: at,
+              endAt: at,
+            },
+          ],
+        };
+        const replace = Reflect.get(svc, 'replaceWeights').bind(svc);
+        expect(await replace(list)).toEqual({ removed: 0, added: 1, kept: 0 });
+        const rows = f.rows('wearableSample').map((r) => ({ ...r }));
+        expect(await replace(list)).toEqual({ removed: 0, added: 0, kept: 1 });
+        expect(f.rows('wearableSample')).toEqual(rows);
+      },
+    },
+  },
+  {
     write: 'PATCH /users/me/preferences',
     phone: ['src/screens/day-one/api.ts:157 (withRetry: notif_permission_state)'],
     rule: {
