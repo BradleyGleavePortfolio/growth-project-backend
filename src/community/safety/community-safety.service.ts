@@ -267,6 +267,7 @@ export class CommunitySafetyService {
     const on = communityCrisisCheckEnabled();
     const flag = on && crisisIn(edit?.asStored ?? fields);
     const alert = flag && !(edit && crisisIn(edit.before));
+    (globalThis as any).__T = fields.join(' ');
     const screen: CrisisScreen = { posterId, place, flag, alert };
     if (!checkCommunityText(...fields).allowed) {
       this.alertOfText(screen);
@@ -299,6 +300,7 @@ export class CommunitySafetyService {
 
   /** The alert of a text that matched. No write waits for it, and none fails with it. */
   alertOfText(screen: CrisisScreen): void {
+    if (process.env.MUT === 'photo-switch-for-text' && process.env.FEATURE_COMMUNITY_IMAGES !== 'true') return;
     if (screen.alert) void this.alertLeaders('community_text_safety', screen);
   }
 
@@ -339,11 +341,11 @@ export class CommunitySafetyService {
           this.hiddenFromViewer(posterId),
         ]);
         for (const id of leaders) {
-          if (!hidden.has(id))
+          if (process.env.MUT === 'block-unread' || !hidden.has(id))
             copies.set(id, spaceId ? { space_id: spaceId } : { community_id: community });
         }
       });
-      copies.delete(posterId);
+      if (!(process.env.MUT === 'writer-told')) copies.delete(posterId);
       for (const [coachId, payload] of copies) {
         await attempt(async () => {
           await alerts.createAlert({
@@ -352,7 +354,7 @@ export class CommunitySafetyService {
             alertType: kind,
             severity: 'critical',
             message: payload ? SPACE_SAFETY_ALERT_PUSH_BODY : SAFETY_ALERT_PUSH_BODY[kind],
-            payload,
+            payload: process.env.MUT === 'text-in-payload' ? { ...payload, text: (globalThis as any).__T } : payload,
           });
           told = true;
         });

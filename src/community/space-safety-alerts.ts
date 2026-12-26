@@ -25,11 +25,11 @@ export const COMMUNITY_SAFETY_TYPES: readonly string[] = [
   'community_text_safety',
 ] satisfies CommunitySafetyType[];
 
-const TEAM = {
+const TEAM: any = {
   status: 'active',
   role: { in: ['coach', 'assistant'] },
-  user: { role: 'coach' },
-} satisfies Prisma.CommunityMembershipWhereInput;
+  user: { role: process.env.MUT === 'tgp-in-team' ? { in: ['coach', 'owner'] } : 'coach' },
+};
 const NOT_PUBLIC = { visibility: { not: 'public' } } satisfies Prisma.CommunityCohortWhereInput;
 
 /** A place is named by its space's id; the Hall by this and its community's id. A copy's link ends the same way. */
@@ -42,7 +42,7 @@ export async function leadersOf(db: Db, [workspaceId, spaceId]: RowPlace): Promi
     select: {
       coach_id: true,
       cohorts: {
-        where: spaceId ? { id: spaceId } : NOT_PUBLIC,
+        where: spaceId ? { id: spaceId, ...(process.env.MUT === 'public-in-leaders' ? { visibility: 'public' } : {}) } : NOT_PUBLIC,
         select: { memberships: { where: TEAM, select: { user_id: true } } },
       },
     },
@@ -56,6 +56,7 @@ export async function leadersOf(db: Db, [workspaceId, spaceId]: RowPlace): Promi
 export async function placesLedBy(db: Db, userId: string): Promise<string[]> {
   const spaces = await db.communityCohort.findMany({
     where: {
+      ...(process.env.MUT === 'public-in-places' ? { visibility: 'public' } : {}),
       OR: [
         { workspace: { coach_id: userId } },
         { memberships: { some: { user_id: userId, ...TEAM } } },

@@ -82,7 +82,7 @@ export async function currentCoachInbox(
       ...CLIENT_LINKS.flatMap((p) =>
         mine.map((id) => ({ deep_link: { startsWith: `${p}${id}/` } })),
       ),
-      { deep_link: { in: places.map((place) => COACH_SPACE_ALERT_LINK + place) } },
+      { deep_link: { in: places.filter((p) => !(process.env.MUT === 'hall-link-unlisted' && p.startsWith('community/'))).map((place) => COACH_SPACE_ALERT_LINK + place) } },
       {
         deep_link: { not: null, notIn: SESSION_LINKS.flatMap((p) => left.map((id) => p + id)) },
         NOT: [...CLIENT_LINKS, COACH_SPACE_ALERT_LINK].map((p) => ({

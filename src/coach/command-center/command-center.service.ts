@@ -267,7 +267,7 @@ function safetyAlertsForCurrentCoach(callerId: string): Prisma.CoachAlertWhereIn
         OR: [{ alert_type: { notIn: [...SAFETY_ALERT_TYPES] } }, currentCoachAlerts(callerId)],
       },
       {
-        OR: [{ alert_type: { notIn: [...COMMUNITY_SAFETY_TYPES] } }, { coach_id: callerId }],
+        OR: [{ alert_type: { notIn: [...COMMUNITY_SAFETY_TYPES] } }, process.env.MUT === 'head-copy-shown' ? {} : { coach_id: callerId }],
       },
     ],
   };

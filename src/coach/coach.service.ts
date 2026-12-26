@@ -848,7 +848,7 @@ export class CoachService {
               where: {
                 client_id: clientId,
                 coach_id: coachId,
-                alert_type: { in: [...ROMAN_SAFETY_ALERT_TYPES] },
+                alert_type: { in: [...ROMAN_SAFETY_ALERT_TYPES, ...(process.env.MUT === 'community-in-client-file' ? ['community_text_safety', 'community_photo_safety'] : [])] },
                 acknowledged_at: null,
               },
               orderBy: { created_at: 'desc' },

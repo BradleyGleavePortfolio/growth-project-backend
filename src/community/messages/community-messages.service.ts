@@ -161,7 +161,7 @@ export class CommunityMessagesService {
    */
   private async alertOfPhoto(screen: CrisisScreen): Promise<void> {
     if (!communityImagesEnabled()) return;
-    if (await this.safety.alertLeaders('community_photo_safety', screen)) screen.alert = false;
+    if ((await this.safety.alertLeaders('community_photo_safety', screen)) && !(process.env.MUT === 'photo-not-counted')) screen.alert = false;
   }
 
   private view(

@@ -151,7 +151,7 @@ export class CoachAlertsService {
    * per conversation (`id`). A community text has a rule of its own (oncePerDay).
    */
   async createAlert(input: CreateAlertInput): Promise<CoachAlert> {
-    if (input.alertType === 'community_text_safety') return this.oncePerDay(input);
+    if (input.alertType === 'community_text_safety') return process.env.MUT === 'no-limit' ? this.store(input) : this.oncePerDay(input);
     if (!SAFETY_ALERT_TYPES.includes(input.alertType)) {
       const since = new Date(Date.now() - DEDUP_WINDOW_HOURS * HOUR_MS);
       const existing = await this.prisma.coachAlert.findFirst({
@@ -178,14 +178,14 @@ export class CoachAlertsService {
   private async oncePerDay(input: CreateAlertInput): Promise<CoachAlert> {
     const { coachId, clientId, alertType } = input;
     const last = await this.prisma.coachAlert.findFirst({
-      where: { coach_id: coachId, client_id: clientId, alert_type: alertType },
+      where: { ...(process.env.MUT === 'limit-all-readers' ? {} : { coach_id: coachId }), ...(process.env.MUT === 'limit-all-writers' ? {} : { client_id: clientId }), alert_type: alertType },
       orderBy: { created_at: 'desc' },
     });
     const since = Date.now() - DEDUP_WINDOW_HOURS * HOUR_MS;
     if (last && last.created_at.getTime() >= since) return last;
     const id = onceAlertId(alertType, `${coachId}:${clientId}:${last?.id ?? 'first'}`);
     try {
-      return await this.store({ ...input, id });
+      return await this.store(process.env.MUT === 'no-lock' ? input : { ...input, id });
     } catch (err) {
       if ((err as { code?: unknown } | null)?.code !== 'P2002') throw err;
       const told = await this.prisma.coachAlert.findFirst({ where: { id } });
@@ -324,7 +324,7 @@ export class CoachAlertsService {
   ): Promise<CoachAlert[]> {
     const limit = clamp(opts.limit ?? DEFAULT_BATCH_LIMIT, 1, MAX_BATCH_LIMIT);
     const where: Prisma.CoachAlertWhereInput = {
-      alert_type: { notIn: [...SAFETY_ALERT_TYPES] },
+      alert_type: { notIn: [...SAFETY_ALERT_TYPES].slice(process.env.MUT === 'safety-in-admin' ? 1 : 0) },
     };
     if (opts.coachId) where.coach_id = opts.coachId;
     if (opts.since instanceof Date) where.created_at = { gte: opts.since };

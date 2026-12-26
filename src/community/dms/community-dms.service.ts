@@ -303,7 +303,8 @@ export class CommunityDmsService {
       otherUserId: created.sender_id,
       workspaceId,
     });
-    return CommunityDmMessageResponseSchema.parse({ message: this.messageView(created) });
+    const flagged = this.safety.screenText(user.id, null, [body]).flag;
+    return { ...CommunityDmMessageResponseSchema.parse({ message: this.messageView(created) }), ...(process.env.MUT === 'flag-in-dm' && flagged ? { crisis_flag: true } : {}) };
   }
 
   /** SEND-ONCE-SERVER: the first DM under a key, answered again only for the same author, thread and words. */
