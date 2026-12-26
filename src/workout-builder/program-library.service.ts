@@ -37,6 +37,7 @@ import {
 import * as Sentry from '@sentry/node';
 import { Prisma, WorkoutPlanType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -1371,11 +1372,15 @@ export class ProgramLibraryService {
             select: { id: true },
           });
           if (!replay && !allowRepeat) {
+            // A copy that is closed because its plan stayed unpaid is not in progress.
+            const open = openWorkoutsWhere(await closedPieces(tx, clientId));
             const active = await tx.workoutProgram.findFirst({
               where: {
                 ...this.copiesForClientWhere(masterId, clientId),
                 plans: {
-                  some: { assignments: { some: { client_id: clientId, completed_at: null } } },
+                  some: {
+                    assignments: { some: { client_id: clientId, completed_at: null, ...open } },
+                  },
                 },
               },
               select: { id: true },
