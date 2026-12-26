@@ -162,6 +162,20 @@ gave (`NotificationPreferences`, only with `timezone_updated_at`), else
 - A change moves the opening hours with their wall clock. No session, no row of
   sessions and no offered time moves: those are points in time.
 
+## The open times a client is offered
+
+`GET /scheduling/coaches/:coachId/open-slots` counts the times from the
+start of each free piece: the start of the hours, the end of a break or of
+time off, or the end of a session with its gap. The minute of asking only
+takes away what is over; it never moves a time. Nothing is rounded.
+
+- Hours that touch or overlap are one piece.
+- A time belongs to the range it starts in: at or after `from`, before `to`.
+- A piece that runs over the coach's midnight is counted anew there. A
+  session may still run over midnight.
+
+A booking does not have to be one of these times, only an open one.
+
 ## The coach's own calendar
 
 `GET /scheduling/coach/calendar?from=<ISO>&to=<ISO>` gives a coach the

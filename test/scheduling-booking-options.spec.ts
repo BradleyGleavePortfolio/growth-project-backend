@@ -693,3 +693,35 @@ describe('moved fields (moved_from_start_at, moved_by_role, last_moved_at)', () 
     expect(rest(after)).toEqual(rest(before));
   });
 });
+
+describe('open times follow the hours of the coach (OPEN-TIMES-BE)', () => {
+  const ask = async (svc: SchedulingService, type: string, from: string) => {
+    const range = { from, to: local(5, '23:00'), session_type_id: type };
+    return (await svc.getOpenSlots(CLIENT, 'coach-1', range)).slots.map((s) => s.start_at);
+  };
+
+  it('asked at 9:41 a session of 45 minutes is offered at 10:30, 11:15, 12:00', async () => {
+    const { db, svc } = harness();
+    db.addSessionType({ id: 'st-45', coach_id: 'coach-1', name: 'Check', duration_minutes: 45 });
+    jest.setSystemTime(new Date(local(5, '09:41')));
+    try {
+      const listed = await ask(svc, 'st-45', local(5, '09:41'));
+      // 9:45 is inside the notice of five minutes.
+      expect(listed.slice(0, 3)).toEqual(['10:30', '11:15', '12:00'].map((t) => local(5, t)));
+    } finally {
+      jest.setSystemTime(NOW);
+    }
+  });
+
+  it('joined hours for one kind of session count for that kind only', async () => {
+    const { db, svc } = harness();
+    db.availability.length = 0;
+    for (const id of ['st-own', 'st-other']) {
+      db.addSessionType({ id, coach_id: 'coach-1', name: id, duration_minutes: 90 });
+    }
+    db.addWindow('coach-1', 1, 9 * 60, 10 * 60);
+    db.addWindow('coach-1', 1, 10 * 60, 11 * 60, 'st-own');
+    expect(await ask(svc, 'st-own', local(5, '08:00'))).toEqual([local(5, '09:00')]);
+    expect(await ask(svc, 'st-other', local(5, '08:00'))).toEqual([]);
+  });
+});

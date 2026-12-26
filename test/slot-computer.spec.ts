@@ -220,11 +220,10 @@ describe('SlotComputerService', () => {
         overrides: [],
         bookings: [],
       });
-      // Slots are sliced from the clip point onward; a from=09:30
-      // request produces 09:30-10:30 (the tail 10:30-11:00 is shorter
-      // than one duration and is discarded).
+      // Slots are counted from the start of the hours, 09:00, whatever the
+      // minute of asking: 09:00 is over at 09:30, 10:00-11:00 is left.
       expect(slots).toEqual([
-        { start_at: '2026-05-11T09:30:00.000Z', end_at: '2026-05-11T10:30:00.000Z' },
+        { start_at: '2026-05-11T10:00:00.000Z', end_at: '2026-05-11T11:00:00.000Z' },
       ]);
     });
   });

@@ -215,52 +215,38 @@ function subtractRanges(solid: MinuteRange[], holes: MinuteRange[]): MinuteRange
   return out;
 }
 
-// Chop a range into consecutive slots of `duration` minutes,
-// discarding any tail shorter than one full slot.
-function sliceIntoSlots(r: MinuteRange, durationMin: number): MinuteRange[] {
-  const out: MinuteRange[] = [];
-  let cursor = r.startMin;
-  while (cursor + durationMin <= r.endMin) {
-    out.push({ startMin: cursor, endMin: cursor + durationMin });
-    cursor += durationMin;
-  }
-  return out;
-}
-
+// The times are counted from the start of each free piece, never from the
+// minute of asking, and those that start in [from, to) are listed. A piece that
+// runs over the coach's midnight is counted anew there: what is known of the
+// day before depends on `from`, the day itself does not.
 export function computeOpenSlots(input: ComputeInput): ComputedSlot[] {
-  const { from, to, durationMinutes } = input;
+  const { from, to, durationMinutes, coachTimezone } = input;
   if (durationMinutes <= 0) return [];
-  const afterBookings = computeFreeRanges(input);
-
-  // Clip to the requested [from, to] range.
-  const fromMin = from.getTime() / 60_000;
-  const toMin = to.getTime() / 60_000;
-  const clipped: MinuteRange[] = [];
-  for (const r of afterBookings) {
-    const s = Math.max(r.startMin, fromMin);
-    const e = Math.min(r.endMin, toMin);
-    if (e - s >= durationMinutes) clipped.push({ startMin: s, endMin: e });
-  }
-
-  // Slice into discrete duration-sized slots.
-  const sliced: MinuteRange[] = [];
-  for (const r of clipped) sliced.push(...sliceIntoSlots(r, durationMinutes));
-
-  // Sort + dedupe.
-  sliced.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  // The last session of the range may end on the day after `to`.
+  const lastEnd = new Date(to.getTime() + durationMinutes * 60_000);
+  const free = joinRanges(computeFreeRanges({ ...input, to: lastEnd }));
   const fullDays = fullLocalDays(input);
   const out: ComputedSlot[] = [];
-  let prevStart = -1;
-  for (const s of sliced) {
-    if (s.startMin === prevStart) continue;
-    if (fullDays && fullDays.has(localDayKey(new Date(s.startMin * 60_000), input.coachTimezone))) {
-      continue;
+  const lastDay = localDayKey(to, coachTimezone);
+  let date = localDayKey(from, coachTimezone);
+  while (date <= lastDay) {
+    const day = localRange(date, 0, 24 * 60, coachTimezone);
+    for (const piece of free) {
+      let cursor = Math.max(piece.startMin, day.startMin);
+      while (cursor < day.endMin && cursor + durationMinutes <= piece.endMin) {
+        const start = new Date(cursor * 60_000);
+        cursor += durationMinutes;
+        if (start < from || start >= to) continue;
+        if (fullDays?.has(localDayKey(start, coachTimezone))) continue;
+        out.push({
+          start_at: start.toISOString(),
+          end_at: new Date(cursor * 60_000).toISOString(),
+        });
+      }
     }
-    prevStart = s.startMin;
-    out.push({
-      start_at: new Date(s.startMin * 60_000).toISOString(),
-      end_at: new Date(s.endMin * 60_000).toISOString(),
-    });
+    date = addDays(new Date(`${date}T00:00:00Z`), 1)
+      .toISOString()
+      .slice(0, 10);
   }
   return out;
 }
