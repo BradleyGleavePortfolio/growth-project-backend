@@ -7,8 +7,8 @@
 import type { Prisma, UserProfile } from '@prisma/client';
 import type { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { fenceUntrusted } from '../../ai/utils/untrusted-text';
-import { ROMAN_SAFETY_ALERT_TYPES } from '../../coach/coach-alerts.service';
 import { clientWeek } from '../../coach/client-week';
+import { COMMUNITY_SAFETY_TYPES } from '../../community/space-safety-alerts';
 import {
   COACH_FITNESS_SCOPES,
   ConsentScope,
@@ -32,11 +32,6 @@ export const COACH_CLIENT_BLOCK_MAX = 2400;
 const NOTE_MAX = 300;
 const CHECK_INS_MAX = 3;
 const NOT_SHARED = 'not shared with this coach.';
-
-/** #DYN-E66: a chat with Roman alerts nobody. What a coach is told of comes from the coach's own community. */
-const COMMUNITY_ALERT_TYPES = ROMAN_SAFETY_ALERT_TYPES.filter((type) =>
-  type.startsWith('community_'),
-);
 
 export interface CoachClientBlock {
   text: string;
@@ -154,7 +149,8 @@ export async function readCoachClientBlock(
         where: {
           client_id: clientId,
           coach_id: coachId,
-          alert_type: { in: COMMUNITY_ALERT_TYPES },
+          // #DYN-E66: a chat with Roman alerts nobody, so the coach hears of the community's alerts alone.
+          alert_type: { in: [...COMMUNITY_SAFETY_TYPES] },
           acknowledged_at: null,
         },
         orderBy: { created_at: 'asc' },

@@ -382,6 +382,11 @@ describe("COACH-ROMAN-CLIENT-BE: the client's words, the alert, and another coac
       alert(),
       "A safety alert is open since December 22. It is on the coach's Home.",
     ],
+    [
+      'one for a text in the community',
+      alert({ alert_type: 'community_text_safety' }),
+      "A safety alert is open since December 22. It is on the coach's Home.",
+    ],
     ['one the coach closed', alert({ acknowledged_at: NOW }), undefined],
     ['one of another coach', alert({ coach_id: OTHER_COACH }), undefined],
     // #DYN-E66: a chat with Roman alerts nobody, so nothing here speaks of one.
