@@ -15,6 +15,7 @@ import { PackagesService } from './packages.service';
 import type { PushAudience, PushMode } from './package-contents.dto';
 import { REFUND_STOPS, SHIPPED_STATUSES } from './drop-status';
 import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
+import { closedPiecesOf, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { clientClocks, coachZone, isText, planByHand } from './drip-fire-at';
 import { isBlocked, leftToDispatcher } from './text-gate';
 
@@ -250,7 +251,7 @@ export class PackagePushService {
    * The clients who have this program already when a copy would begin at `start`: by hand or from
    * any package, with a day still open, or on its way to them before that copy is over (what waits
    * on an ended purchase never comes). A program that has ended, was finished or was taken off the
-   * client may be given again.
+   * client may be given again, and so may one that is closed because its plan stayed unpaid.
    */
   private async clientsOnProgram(
     db: Prisma.TransactionClient,
@@ -285,6 +286,7 @@ export class PackagePushService {
         // The client's own day is not known here: yesterday may still be today for them.
         scheduled_for: { gte: new Date(Date.now() - DAY_MS) },
         workout_plan: { program: { cloned_from_id: programId, archived_at: null } },
+        ...openWorkoutsWhere(await closedPiecesOf(db, clientIds)),
       },
       distinct: ['client_id'],
       select: { client_id: true },

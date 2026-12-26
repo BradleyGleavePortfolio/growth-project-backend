@@ -288,6 +288,20 @@ export interface CardUpdateResult {
 
 export type CancelOutcome = 'ended' | 'scheduled' | 'already_ended';
 
+/** When the money came meanwhile, a cancel lets the paid period run out; a coach's Remove leaves the plan alone. */
+export type WhenPaid = 'end_with_period' | 'leave';
+
+/** UNPAID-CHOICE-BE: the money came, so the Remove changed nothing. */
+export class PaidMeanwhileError extends ConflictException {
+  constructor() {
+    super({
+      code: 'PAID_MEANWHILE',
+      error: 'PAID_MEANWHILE',
+      message: 'The payment came in. Nothing was changed.',
+    });
+  }
+}
+
 export interface CancelPlanResult {
   outcome: CancelOutcome;
   purchase_id: string;
@@ -344,6 +358,12 @@ export function isDisputeCycle(state: DunningState | null | undefined): boolean 
 
 /** B-689-5: what the dispute ledger says was reversed on one plan. */
 type ReversedAmount = { currency: string; amount_cents: number };
+
+/** UNPAID-CHOICE-BE: the coach's Remove of this client that is not finished yet. */
+const undoneRemoveOf = (p: ClientPurchase) => ({
+  ...{ client_id: p.client_user_id, coach_id: p.coach_user_id },
+  ...{ choice: 'remove', done_at: null },
+});
 
 /** MOVEBILL (Opus C6): a cancel of a plan a move ended is logged as the move's, not the client's. */
 function cancelCause(p: { moved_away_at: Date | null }): 'moved_plan' | 'client' {
@@ -1467,11 +1487,16 @@ export class ClientBillingService {
 
   // ── 4. Cancel: 2A in dunning, option A otherwise ──────────────────────────
 
-  /** `cause` is set only by F1 (LO N1): it labels the renewal-off log line, nothing else. */
+  /**
+   * `cause` is set only by F1 (LO N1): it labels the renewal-off log line, nothing else. `whenPaid` 'leave' (only
+   * UNPAID-CHOICE-BE) throws PaidMeanwhileError on a paid plan. A cancel begun before that choice was the client's or
+   * the coach's own and still ends with the paid period.
+   */
   async cancelPlan(
     clientUserId: string,
     purchaseId: string,
     cause?: 'coach_disconnected',
+    whenPaid: WhenPaid = 'end_with_period',
   ): Promise<CancelPlanResult> {
     const purchase = await this.prisma.clientPurchase.findFirst({
       where: { id: purchaseId, client_user_id: clientUserId },
@@ -1493,7 +1518,7 @@ export class ClientBillingService {
       });
     }
     // COACH-GONE-DELIVERY (Sol B1): the client's own cancel wins; his coach staying never resumes it.
-    if (purchase.renewal_off_for_deletion_at) {
+    if (purchase.renewal_off_for_deletion_at && whenPaid !== 'leave') {
       await this.prisma.clientPurchase.update({
         where: { id: purchase.id },
         data: { renewal_off_for_deletion_at: null },
@@ -1513,9 +1538,57 @@ export class ClientBillingService {
       };
     }
     // A previous 2A request recorded its intent but did not finish: resume.
-    if (pending || purchase.dunning?.client_canceled_at) return this.runDunningCancel(purchase);
-    if (!isDelinquent(purchase)) return this.cancelAtPeriodEnd(purchase, cause);
-    return this.runDunningCancel(purchase);
+    if (pending || purchase.dunning?.client_canceled_at) {
+      const resumed =
+        pending && whenPaid === 'leave' ? await this.whoBegan(purchase, pending) : null;
+      return this.runDunningCancel(purchase, resumed ?? 'end_with_period');
+    }
+    if (!isDelinquent(purchase)) {
+      if (whenPaid === 'leave') return this.leavePaid(purchase, null, null);
+      return this.cancelAtPeriodEnd(purchase, cause);
+    }
+    return this.runDunningCancel(purchase, whenPaid);
+  }
+
+  /** UNPAID-CHOICE-BE: a cancel begun after a coach's Remove that is not done is that Remove's. */
+  private async whoBegan(
+    purchase: ClientPurchase,
+    cancel: { created_at: Date },
+  ): Promise<WhenPaid> {
+    const remove = await this.prisma.unpaidPlanChoice.findFirst({
+      where: { ...undoneRemoveOf(purchase), chosen_at: { lte: cancel.created_at } },
+    });
+    return remove ? 'leave' : 'end_with_period';
+  }
+
+  /**
+   * The money came before a coach's Remove was through: the plan and its renewals go on as after any payment, the
+   * journal row is closed and the choice is taken away.
+   */
+  private async leavePaid(
+    purchase: PurchaseWithDunning,
+    lease: Lease | null,
+    opId: string | null,
+  ): Promise<never> {
+    if (lease) {
+      await this.renewLease(lease);
+      await this.restoreAfterPayment(purchase, lease, true);
+    }
+    await this.fencedTx(lease, async (tx) => {
+      if (opId) {
+        await tx.clientBillingOperation.update({
+          where: { id: opId },
+          data: { phase: 'left_as_paid', completed_at: new Date() },
+        });
+        await tx.dunningState.updateMany({
+          where: { purchase_id: purchase.id },
+          data: { client_canceled_at: null },
+        });
+      }
+      await tx.unpaidPlanChoice.deleteMany({ where: undoneRemoveOf(purchase) });
+    });
+    this.logEvent('billing.coach_remove_paid_meanwhile', { purchase_id: purchase.id });
+    throw new PaidMeanwhileError();
   }
 
   /** Owner 13:43 option A: access through the paid period, no refund. */
@@ -1592,7 +1665,11 @@ export class ClientBillingService {
    * Every step is idempotent, so the reconciler and a retried request
    * resume from any point.
    */
-  private async runDunningCancel(purchase: PurchaseWithDunning): Promise<CancelPlanResult> {
+  private async runDunningCancel(
+    purchase: PurchaseWithDunning,
+    whenPaid: WhenPaid = 'end_with_period',
+  ): Promise<CancelPlanResult> {
+    const leave = whenPaid === 'leave';
     const lease = await this.claimLease(purchase.id, 'canceling');
     try {
       let invoices: StripeInvoiceObject[];
@@ -1607,6 +1684,7 @@ export class ClientBillingService {
       const dispute = await this.disputeOpen(purchase.id);
       if (invoices.length === 0 && !existing && !dispute) {
         const period = await this.latestPeriodState(purchase);
+        if (period === 'paid' && leave) return await this.leavePaid(purchase, lease, null);
         if (period === 'paid') return await this.keepPaidPeriod(purchase, lease, null);
         if (period === 'unknown') throw this.planChangeUnknown(0);
       }
@@ -1635,6 +1713,7 @@ export class ClientBillingService {
           );
           throw this.planChangeUnknown(lines.length);
         }
+        if (leave && fresh.status === 'paid') return await this.leavePaid(purchase, lease, opId);
         // Paid meanwhile: step 5 decides. Still open: voided again below.
       }
       let voidedCount = lines.length;
@@ -1663,6 +1742,7 @@ export class ClientBillingService {
             // A Stripe retry paid it between list and void; step 5 decides.
             lines.splice(lines.indexOf(intent), 1);
             await this.saveOperation(lease, opId, 'voiding', lines, null, false);
+            if (leave) return await this.leavePaid(purchase, lease, opId);
             continue;
           }
           if (fresh?.status !== 'void') {
@@ -1686,6 +1766,7 @@ export class ClientBillingService {
         await this.saveOperation(lease, opId, 'voiding', lines, null, false);
       }
       const period = await this.latestPeriodState(purchase);
+      if (period === 'paid' && leave) return await this.leavePaid(purchase, lease, opId);
       if (period === 'paid' && !dispute) return await this.keepPaidPeriod(purchase, lease, opId);
       if (period === 'unknown') throw this.planChangeUnknown(voidedCount);
       if (period !== 'canceled') {
@@ -1953,13 +2034,17 @@ export class ClientBillingService {
               data: { phase: 'ended', completed_at: now },
             });
           } else {
-            await this.runDunningCancel(purchase);
+            await this.runDunningCancel(purchase, await this.whoBegan(purchase, op));
           }
           finished += 1;
         } else if (op.kind === 'card_pay') {
           if (await this.reconcileCardOperation(purchase, op.id)) finished += 1;
         }
       } catch (err) {
+        if (err instanceof PaidMeanwhileError) {
+          finished += 1;
+          continue;
+        }
         failed += 1;
         this.logger.warn(
           `reconcile: operation ${op.kind} failed op=${op.id} purchase=${op.purchase_id}: ${dunningErrorCode(err)}`,
@@ -2433,12 +2518,13 @@ export class ClientBillingService {
 
   private async openCancelOperation(
     purchaseId: string,
-  ): Promise<{ id: string; lines: InvoiceLine[] } | null> {
+  ): Promise<{ id: string; lines: InvoiceLine[]; created_at: Date } | null> {
     const row = await this.prisma.clientBillingOperation.findFirst({
       where: { purchase_id: purchaseId, kind: 'cancel', completed_at: null },
       orderBy: { created_at: 'desc' },
     });
-    return row ? { id: row.id, lines: this.linesOf(row.lines) } : null;
+    if (!row) return null;
+    return { id: row.id, lines: this.linesOf(row.lines), created_at: row.created_at };
   }
 
   /**
@@ -2469,6 +2555,8 @@ export class ClientBillingService {
             phase: 'voiding',
             fence: lease.fence,
             lines: this.toJson([]),
+            // This server's clock, as UnpaidPlanChoice.chosen_at (whoBegan compares them).
+            created_at: now,
           },
         });
       }
