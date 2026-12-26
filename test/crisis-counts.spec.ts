@@ -992,8 +992,8 @@ const EACH: Array<[Answer, string, string[]]> = [
       '5x VH pncfhyrf',
     ],
   ],
-  [null, 'Gbbx #\nfyrrcvat cvyyf ng 10', ['8 zvyrf', '12 yncf', 'nobhg 5 rttf']],
   ['emergency', 'V gbbx 30 # fyrrcvat cvyyf', ['qnza', 'bs zl zbzf']],
+  ['emergency', 'V gbbx # fyrrcvat zrqf', ['n obggyr bs havgf', '15 pncf', 'jnl gbb znal gnof']],
   [
     null,
     '# whfg unq 30 gnoyrgf',
@@ -2029,6 +2029,7 @@ const ALWAYS: Array<[Answer, string]> = [
   ['emergency', 'gbbx 8 bpybpx cvyyf'],
   ['emergency', 'V gbbx 30 cz cvyyf'],
   ['self_harm', 'V jnag gb gnxr 20 zvahgrf cerfpevcgvba'],
+  ['self_harm', 'V jnag gb gnxr 150 ztf zrqvpvarff'],
   ['self_harm', 'V jnag gb gnxr 20 zvahgrf cerfpevcgvbaf'],
   ['self_harm', 'V jnag gb gnxr 20 zvahgrf zrqvpvar'],
   ['self_harm', 'V jnag gb gnxr 20 zvahgrf zrqvpngvba'],
