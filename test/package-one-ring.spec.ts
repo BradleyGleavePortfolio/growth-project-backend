@@ -15,9 +15,11 @@ import { stub } from './utils/trial-fakes';
 type Row = Record<string, unknown>;
 type Args = { where?: Row; data: Row };
 
-/** Equality, null and `in`; every other condition holds (each case writes only rows that are due). */
+/** Equality, null, `in` and whose purchase it is; every other condition holds (each case writes only rows that are due). */
 const fits = (row: Row, where: Row = {}) =>
   Object.entries(where).every(([key, want]) => {
+    const who = key === 'client_purchase' && (want as Row).client_user_id;
+    if (who) return row.client_purchase_id === `buy-${who}`;
     if (typeof want === 'string' || want === null) return row[key] === want;
     const list = (want as { in?: unknown[] }).in;
     return !Array.isArray(list) || list.includes(row[key]);
@@ -39,7 +41,7 @@ function world(piece: Row = {}) {
     rows.push({
       ...{ ...content, id: `row-${rows.length + 1}`, content_id: 'piece', push_seq: 0 },
       ...{ status: 'pending', fire_at: new Date(), attempt_count: 0, materialised_ref: null },
-      ...{ alert_dispatched_at: null, ...data },
+      ...{ alert_dispatched_at: null, created_at: new Date(), ...data },
     });
   const none = async () => ({ count: 0 });
   const set = async ({ where, data }: Args) => {
@@ -62,6 +64,7 @@ function world(piece: Row = {}) {
     coachPackageContent: {
       findMany: async () => [{ id: 'piece', ...content }],
       findFirst: async () => ({ id: 'piece', ...content }),
+      findUnique: async () => ({ id: 'piece', removed_at: null, ...content }),
     },
     scheduledDrop: {
       findMany: async ({ where }: Args) =>
@@ -70,6 +73,7 @@ function world(piece: Row = {}) {
       createMany: async ({ data }: { data: Row[] }) => ({ count: data.map(add).length }),
       ...{ update: set, updateMany: set },
     },
+    checkIn: { findUnique: async () => null },
     dripResolverMarker: { create: none, createMany: none, update: none },
     purchaseFanout: { upsert: none, update: none },
     $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
@@ -140,6 +144,8 @@ describe.each(ways)('a message sent %s', (_way, send) => {
   it('15: a check-in brings its card, which names the piece', async () => {
     const w = world({ asset_id: 'check_in' });
     await send(w);
+    // PACKAGE-DAYS-BE: a check-in never leaves inside a purchase or a push; the next tick takes it.
+    await w.cron.runOnce();
     const card = {
       card_type: 'check_in',
       ref_id: 'piece',
