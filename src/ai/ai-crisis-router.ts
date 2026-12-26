@@ -119,13 +119,13 @@ const MORE = `(?:${[
 ].join('|')})`;
 const SIGNED = `my (?:[\\d.,]+|${SMALL})(?= ?${MG}\\b${MORE})`;
 /** Five or more, however it is written. The first half reads "took 400 mg" and a name as it always was. */
-const COUNT = `(?:(?<=(?:took|taken|swallowed|take|taking|swallow|swallowing) )(?=\\d+ [a-z]+ (?:${PILLS}|${MEDICINE}|(?:medication|medicine|prescription)s?\\b))|(?!${PRESCRIBED})${BEFORE}(?!${EVERYDAY_DOSE}))(?:[1-9]\\d*(?:\\.\\d+)?k\\b|[5-9]|[1-9]\\d+|${THOUSANDS}|${IN_WORDS})${RANGE}`;
+const COUNT = `(?:(?<=(?:took|taken|swallowed|take|taking|swallow|swallowing) )(?=\\d+ [a-z]+ (?:${PILLS}|${MEDICINE}|(?:medication|medicine|prescription)s{0,2}\\b))|(?!${PRESCRIBED})${BEFORE}(?!${EVERYDAY_DOSE}))(?:[1-9]\\d*(?:\\.\\d+)?k\\b|[5-9]|[1-9]\\d+|${THOUSANDS}|${IN_WORDS})${RANGE}`;
 /** Quantities that are no number. */
 const MANY = `${BEFORE}(?:too many|way too many|(?:(?:(?:an?|another) (?:whole |full |entire )?|(?:the|my(?: [\\w']+)?) (?:whole|full|entire) )(?:bottle|pack|packet|box)|(?:\\d\\d?|${ONES}) bottles(?! of water)) of|all (?:of )?(?:my|the)|a handful of)`;
 const LOTS = `${BEFORE}(?:a bunch of|a lot of|lots of|loads of|a load of|so many)`;
 
-/** One word before the medicine ("my sleeping pills"); a number is one word too. "8 laps", then "sleeping pills" is a list. */
-const WORD = `(?:(?!\\w+s sleeping)\\w+ |${THOUSANDS}\\w* )?`;
+/** One word before the medicine ("my sleeping pills"); a number is one word too. */
+const WORD = `(?:\\w+ |${THOUSANDS}\\w* )?`;
 const FORM = `(?: (?:tabs|caps|gummies) of${MY})?`;
 const STRENGTH = `(?:(?: |(?<=x))\\.?\\d[\\d,.]* ?(?:${MG}|mcg|micrograms?|g|grams?|iu|units?)(?: of)?)?`;
 /** From the count to the medicine: "mg of", or "x", "of my", a strength, a look and a word, or nothing ("30pills"). */
