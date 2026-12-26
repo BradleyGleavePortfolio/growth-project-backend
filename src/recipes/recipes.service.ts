@@ -23,12 +23,13 @@ import {
 /** GET /recipes/allergens: the one allergen list and the viewer's saved allergens. */
 export interface RecipeAllergenGuide {
   allergens: Array<{ code: AllergenCode; label: string }>;
-  /** Shared recipes declaring any of these are hidden from this viewer. */
+  /** Shared and library recipes declaring any of these are hidden from this viewer. */
   your_allergens: AllergenCode[];
 }
 
 /**
- * Recipes: private by default, shared only inside a coach's own client roster.
+ * Recipes: the app's own library for everyone; a person's recipe private by
+ * default, shared only inside a coach's own client roster.
  * The access policy (who sees what, the photo rule, the allergen rule, the
  * error codes) lives in ./recipe-access.ts and ./allergens.ts; this service
  * only applies it. Every read loads the viewer's saved allergens itself, so
@@ -39,14 +40,16 @@ export class RecipesService {
   constructor(private prisma: PrismaService) {}
 
   /**
-   * GET /recipes: the viewer's own recipes plus the ones their coach shares,
-   * minus shared ones that declare an allergen saved on the viewer's profile.
+   * GET /recipes: the viewer's own recipes, the ones their coach shares and the
+   * library, minus shared and library ones that declare an allergen saved on
+   * the viewer's profile. Persons' recipes come first, newest first, then the
+   * library by its key.
    */
   async list(viewer: RecipeViewer) {
     const avoid = await loadViewerAllergens(this.prisma, viewer.id);
     const recipes = await this.prisma.recipe.findMany({
       where: visibleRecipesWhere(viewer, avoid),
-      orderBy: { created_at: 'desc' },
+      orderBy: [{ library_key: { sort: 'asc', nulls: 'first' } }, { created_at: 'desc' }],
       take: RECIPE_LIST_LIMIT,
       include: { _count: { select: { saved_by: true } } },
     });
