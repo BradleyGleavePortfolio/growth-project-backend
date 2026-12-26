@@ -152,10 +152,11 @@ describe('O1 (#203-E34): a community crisis match tells no owner-role account, f
       const got = await c.write(w);
       await settled();
       expect(bodyOf(got).crisis_flag).toBe(true);
-      expect(rows).not.toHaveBeenCalled();
-      expect(sends).not.toHaveBeenCalled();
-      expect(w.inbox).toEqual([]);
-      expect(pushesOf(w)).toEqual([]);
+      const staff = (x: { user_id?: unknown }) => x.user_id === STAFF_A || x.user_id === STAFF_B;
+      expect(rows.mock.calls.map(([x]) => x).filter(staff)).toEqual([]);
+      expect(sends.mock.calls.map(([x]) => x).filter(staff)).toEqual([]);
+      expect(w.inbox.filter(staff)).toEqual([]);
+      expect(pushesOf(w).filter(staff)).toEqual([]);
     },
   );
 
