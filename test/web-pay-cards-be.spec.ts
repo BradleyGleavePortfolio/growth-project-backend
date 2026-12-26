@@ -29,6 +29,7 @@ class Recording extends StripeConnectApiService {
   requireSecret = () => 'stand-in';
   protected fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(String(input)).pathname.replace('/v1', '');
+    const trial = String(init?.body).includes('trial_period_days');
     if (init?.method === 'POST') {
       const form = Object.fromEntries(new URLSearchParams(String(init.body)));
       this.sent.push([path, new Headers(init.headers).get('Idempotency-Key'), form]);
@@ -39,7 +40,7 @@ class Recording extends StripeConnectApiService {
       '/customers': { id: 'cus_1' },
       '/ephemeral_keys': { secret: 'stand-in' },
       '/subscriptions': {
-        ...{ id: 'sub_1', status: 'incomplete' },
+        ...{ id: 'sub_1', status: trial ? 'trialing' : 'incomplete' },
         ...{ latest_invoice: { payment_intent: payment }, pending_setup_intent: setup },
       },
     };
