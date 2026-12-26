@@ -192,6 +192,62 @@ describe('a swap', () => {
   });
 });
 
+describe('swapped by hand and back again: a later day gets its own first weight, never the one of this day', () => {
+  const press = { from: 1, ...id('leg-press') };
+  /** The first save, squat to leg press, then `list` on the day it left; the later days start as given. */
+  const back = (first: object, list: object, ...days: string[][]) => {
+    const { withNewNumbers, placedRows, aloneIsNormal } = edits();
+    const saved = (rows: Row[], next: Row[] | null) =>
+      next &&
+      withNewNumbers({ rows, note: null, edits: null, roman: [] }, aloneIsNormal(next), {
+        id: 'c',
+        by: 'k',
+        at: 'now',
+        note: null,
+      });
+    const here = day('squat 4x8 @155');
+    const once = [{ ...press, ...first }];
+    const now = saved(here, placedRows(here, once))!;
+    return days.map((there) => {
+      const stands = saved(day(...there), carried(here, once, day(...there)))!;
+      const sent = [{ from: now.rows[0].order, ...id('squat'), weight_lbs: 155, ...list }];
+      const carry = lib().changeFor(now.rows, placedRows(now.rows, sent));
+      return carry(stands.rows, stands.edits)?.map(text) ?? 'stays';
+    });
+  };
+  const days = [
+    ['squat 4x8 @155'],
+    ['squat 3x10 @95'],
+    ['squat 1x5 @45', 'squat 4x8 @160'],
+    ['squat 4x8'],
+  ];
+  const asGiven = [
+    ['squat 4x8 @155'],
+    ['squat 3x10 @95'],
+    ['squat 1x5 @45', 'squat 4x8 @160'],
+    ['squat 4x8'],
+  ];
+
+  it('without a weight in between, and with one', () => {
+    expect(back({}, {}, ...days)).toEqual(asGiven);
+    expect(back({ weight_lbs: 300 }, {}, ...days)).toEqual(asGiven);
+  });
+
+  it('only where it fits the count, and only for the exercise the day was first given', () => {
+    expect(back({}, { reps_or_duration_seconds: 15 }, ...days)).toEqual([
+      ...[['squat 4x15'], ['squat 3x10 @95'], ['squat 1x5 @45', 'squat 4x15'], ['squat 4x15']],
+    ]);
+    const front = { ...id('front'), weight_lbs: 90 };
+    expect(back({}, front, days[1], days[3])).toEqual([['front 3x10 @90'], ['front 4x8 @90']]);
+    // One that was not swapped takes a new weight as ever.
+    const more = [
+      { ...id('squat'), sets: 5 },
+      { sets: 5, weight_lbs: 165 },
+    ] as const;
+    expect(back(...more, days[0])).toEqual([['squat 5x8 @165']]);
+  });
+});
+
 describe('a weight never meets work it was not given for', () => {
   const swap = (weight_lbs: number, over = {}) => [
     { from: 1, ...id('front'), weight_lbs, ...over },
@@ -247,7 +303,10 @@ describe('a weight never meets work it was not given for', () => {
     expect(lands(['squat 5x5 @200'], reps, ...weeks)).toEqual([
       ...[['squat 3x8 @150'], ['squat 1x8 @45'], ['squat 5x8 @200'], ['squat 5x8']],
     ]);
-    expect(lands(['squat 5x3 @225'], list, ['squat 5x3 @135'])).toEqual([['squat 3x10 @135']]);
+    // Its own weight is held against the new one of this day, not against the old one.
+    expect(lands(['squat 5x3 @225'], list, ['squat 5x3 @135'], ['squat 5x3 @200'])).toEqual([
+      ...[['squat 3x10 @135'], ['squat 3x10 @155']],
+    ]);
     // Taken off and added again it is the same exercise: the same rule.
     const [here, week] = [
       ['squat 5x3 @225', 'press'],
@@ -395,12 +454,72 @@ describe('an added exercise', () => {
     ]);
   });
 
-  it('never when the later day has it already; the next one stands behind it there', () => {
-    const list = [{ from: 1 }, add('front'), add('curl')];
-    expect(lands(['squat'], list.slice(0, 2), ['front 5x5', 'squat'])).toEqual(['stays']);
-    expect(lands(['squat'], list, ['front 5x5', 'squat'])).toEqual([
-      ['front 5x5', 'curl 3x10', 'squat 3x10'],
+  it('no more often than on this day, what stands there first; the next one goes where it stands here', () => {
+    const [list, there] = [
+      [{ from: 1 }, add('front'), add('curl')],
+      ['front 5x5', 'squat', 'dip'],
+    ];
+    expect(lands(['squat'], list.slice(0, 2), there)).toEqual(['stays']);
+    expect(lands(['squat'], list, there, there.slice(0, 2))).toEqual([
+      ['front 5x5', 'squat 3x10', 'curl 3x10', 'dip 3x10'],
+      ['front 5x5', 'squat 3x10', 'curl 3x10'],
     ]);
+    expect(lands(['squat'], [add('front'), add('curl'), { from: 1 }], there)).toEqual([
+      ['curl 3x10', 'front 5x5', 'squat 3x10', 'dip 3x10'],
+    ]);
+  });
+
+  it('two new ones of one kind both come; where one stands already one comes, where two stand none', () => {
+    const [warmUp, work] = [
+      { sets: 1, reps_or_duration_seconds: 15 },
+      { sets: 3, reps_or_duration_seconds: 8 },
+    ];
+    const both = [{ from: 1 }, add('curl', warmUp), add('curl', work), add('row')];
+    const days = [
+      ['squat', 'dip'],
+      ['curl 5x5', 'squat'],
+      ['curl', 'curl', 'squat'],
+    ];
+    expect(lands(['squat'], both, ...days)).toEqual([
+      ['squat 3x10', 'curl 1x15', 'curl 3x8', 'row 3x10', 'dip 3x10'],
+      ['curl 5x5', 'squat 3x10', 'curl 1x15', 'row 3x10'],
+      ['curl 3x10', 'curl 3x10', 'squat 3x10', 'row 3x10'],
+    ]);
+    expect(lands(['squat'], both.slice(0, 3), days[2])).toEqual(['stays']);
+  });
+
+  it('a second, lighter one of an exercise that stands here comes along, and the next one stands behind it', () => {
+    const here = ['squat 4x5 @100', 'press'];
+    const light = add('back-squat', { sets: 2, reps_or_duration_seconds: 12, weight_lbs: 60 });
+    const set = 'back-squat 2x12 @60';
+    // What the later day had more of it before is its own and does not count.
+    const days = [
+      ['squat 4x6 @105', 'press', 'dip'],
+      ['squat 5x5', 'press', 'squat 1x3'],
+      ['press'],
+    ];
+    expect(lands(here, [{ from: 1 }, { from: 2 }, light], here, ...days)).toEqual([
+      ['squat 4x5 @100', 'press 3x10', set],
+      ['squat 4x6 @105', 'press 3x10', set, 'dip 3x10'],
+      ['squat 5x5', 'press 3x10', set, 'squat 1x3'],
+      ['press 3x10', set],
+    ]);
+    expect(lands(here, [{ from: 1 }, light, add('curl'), { from: 2 }], here)).toEqual([
+      ['squat 4x5 @100', set, 'curl 3x10', 'press 3x10'],
+    ]);
+    expect(lands(here, [light, add('curl'), { from: 1 }, { from: 2 }], here)).toEqual([
+      [set, 'curl 3x10', 'squat 4x5 @100', 'press 3x10'],
+    ]);
+    // One that a swap of the same save brought there counts too.
+    const swap = [{ from: 1 }, { from: 2, ...id('front') }, add('front', { sets: 1 })];
+    expect(lands(here, swap, here, ['front', 'squat', 'press'], ['front', 'squat'])).toEqual([
+      ['squat 4x5 @100', 'front 3x10', 'front 1x10'],
+      ['front 3x10', 'squat 3x10', 'front 3x10'],
+      ['front 3x10', 'squat 3x10', 'front 1x10'],
+    ]);
+    // Fewer of it there than here is no reason to leave it out.
+    const second = [{ from: 1 }, { from: 2, ...id('squat') }, add('front', { sets: 1 })];
+    expect(lands(['front', 'front'], second, ['front'])).toEqual([['front 3x10', 'front 1x10']]);
   });
 });
 
@@ -439,7 +558,9 @@ describe('taken off and added again in the same save: the same exercise, moved',
     expect(lands(twice, [{ from: 2 }, { from: 3 }, light], later)).toEqual([
       ['press 3x10', 'squat 2x8', 'squat 1x3'],
     ]);
-    expect(lands(twice, [light, { from: 2 }, { from: 3 }, light], later)).toEqual(['stays']);
+    expect(lands(twice, [light, { from: 2 }, { from: 3 }, light], later)).toEqual([
+      ['squat 1x3', 'press 3x10', 'squat 2x8', 'squat 1x3'],
+    ]);
   });
 
   it('two of them off and added again: the first taken off is the first added', () => {
@@ -502,6 +623,9 @@ describe('taken out of its superset: off and added again, as an added one stands
     expect(lands(['squat', 'press'], list, there)).toEqual(['stays']);
     // A superset of one is a normal exercise.
     expect(lands(['squat (g)', 'press'], list, there)).toEqual(['stays']);
+    // Also there: a day that reads the same after it is not a changed one.
+    const alone = ['row 4x10 (h)', 'squat 4x8'];
+    expect(lands(here, again({ sets: 4 }), alone)).toEqual(['stays']);
   });
 });
 
@@ -574,6 +698,7 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
     const gone = here.find((row) => !list.some((p) => p.from === row.order));
     const added = pick(gone?.exercise_external_id, undefined) ?? name();
     if (list.length === 0 || r() < 0.3) list.splice(pick(0, 9), 0, add(added));
+    if (r() < 0.2) list.push(add(added, { sets: 1 }));
     const after: any[] = edits().placedRows(here, list);
     const rows = carried(here, list, there);
     if (!rows) seen.stayed++;
@@ -586,6 +711,7 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
         rows.map((_, i) => there.length + 1 + i),
       );
       expect(rows.length).toBeGreaterThan(0);
+      expect([n, edits().dayText(rows, null) === edits().dayText(there, null)]).toEqual([n, false]);
       // No exercise stands more often than on this day after the save, and what that day had more of it before, when this
       // day had it too; unless it, or the one it stands for, did so before.
       for (const key of keys(rows)) {
@@ -623,15 +749,14 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
       }
     }
     // A later day that is this very day ends as this day does, supersets, swap choices and the number each row came from
-    // too. Only an exercise that is added though it stands here does not come; one that was taken off in the same save is
-    // not an added one: it is the first of those taken off, and keeps the swap choices it has there.
+    // too. Only one that was taken off and added again keeps the swap choices it has there: it is the first of those taken
+    // off.
     const off = here.filter((row) => !after.some((p) => p.from === row.order));
-    const own = after.flatMap((row) => {
-      if (row.from !== null) return [row];
-      const first = off.find((one) => keys([one])[0] === keys([row])[0]);
-      if (first) seen.moved++;
-      if (first) return [{ ...row, from: first.order, alternative_external_ids: ['choice'] }];
-      return times(after, keys([row])[0]) === 1 ? [row] : [];
+    const own = after.map((row) => {
+      const at = row.from ? -1 : off.findIndex((one) => keys([one])[0] === keys([row])[0]);
+      if (at < 0) return row;
+      seen.moved++;
+      return { ...row, from: off.splice(at, 1)[0].order, alternative_external_ids: ['choice'] };
     });
     const read = (all: any[]) =>
       edits()
@@ -640,8 +765,9 @@ it.each([3, 11, 2026])('random days, seed %i: new numbers, no more often than he
           text({ ...row, exercise_external_id: keys(all)[i] }),
           ...[row.from, row.alternative_external_ids],
         ]);
-    const twin = carried(here, list, here) ?? here.map((row) => ({ ...row, from: row.order }));
-    expect([n, read(twin)]).toEqual([n, read(own)]);
+    const twin = carried(here, list, here);
+    if (twin) expect([n, read(twin)]).toEqual([n, read(own)]);
+    else expect([n, edits().dayText(here, null)]).toEqual([n, edits().dayText(own, null)]);
     if (keys(own).some((key) => times(own, key) > 1)) seen.twice++;
     if (
       edits()

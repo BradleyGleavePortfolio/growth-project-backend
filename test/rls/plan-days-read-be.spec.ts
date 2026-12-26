@@ -197,7 +197,7 @@ const shown = (order: number, id: string, over: object = {}) =>
       expect(read).toMatchObject({
         week_start: '2026-10-12',
         today: '2026-10-14',
-        can: ['save', 'later'],
+        can: ['save', 'later', 'undo'],
       });
       const program = { id, name: 'Strength base', week: 2, weeks: 2 };
       const day = { id: expect.any(String), name: 'Full body A', type: 'strength', program };
