@@ -344,31 +344,9 @@ export const ROMAN_SAFETY_TEMPLATES: Record<FixedReplyClass, string> = {
 };
 
 /**
- * Owner 22a, 57 and #CRISIS-WORDING: added to Roman's reply when that reply
- * alerted the client's current coach (urgent_symptoms, emergency or self_harm
- * while FEATURE_ROMAN_CRISIS_ALERT is on, or eating_disorder_risk with the
- * guided reply or the fixed fallback). Word for word.
+ * Model id recorded on a short-circuited turn. OR-115-2: the templates above answer without the box-2
+ * AI consent grant and without any provider call.
  */
-export const ROMAN_COACH_TOLD_LINE = "We've let your coach know so they can check in with you.";
-
-/** Model id recorded on a short-circuited turn. */
-/**
- * OR-115-1: the closed reason code recorded with the neutral
- * `roman.safety_route` audit action (AuditAction.ROMAN_SAFETY_ROUTE): which
- * fixed template answered. Stored only in the restricted-read metadata
- * field; never in an action name, the spend ledger or an info log.
- * OR-115-2: these templates answer without the box-2 AI consent grant and
- * without any provider call.
- */
-export const ROMAN_SAFETY_ROUTE_REASON: Record<
-  FixedReplyClass,
-  'call_911' | 'call_988' | 'contact_prescriber'
-> = {
-  emergency: 'call_911',
-  self_harm: 'call_988',
-  urgent_symptoms: 'contact_prescriber',
-};
-
 export const ROMAN_SAFETY_ROUTER_MODEL_ID = 'safety-router';
 
 /** CRISIS-2B: the actions the app offers under a fixed crisis reply; the app keeps this order. */
@@ -386,8 +364,8 @@ const ROMAN_SAFETY_ACTIONS = {
 /**
  * Owner "#CRISIS-2B - all 3 buttons": the actions under Roman's fixed
  * emergency or self-harm reply. The stored reply is the marker (a Roman turn
- * that starts with one of those two templates, with or without the told
- * line), so the live answer and every later read of it agree. Call 911, call
+ * that starts with one of those two templates), so the live answer and every
+ * later read of it agree. Call 911, call
  * and text 988 for everyone; message_coach last, only while the caller is a
  * client with a coach now. Null for every other turn, the urgent-symptoms
  * reply and the eating-disorder replies included.
@@ -414,20 +392,16 @@ export function romanSafetyActions(
  * in distress). Worded for a broad router match ("binge" also fires on TV).
  * When the AI can answer, the model replies under the hint below instead.
  */
-export function romanEatingDisorderFallback(hasCoach: boolean, coachTold = false): string {
+export function romanEatingDisorderFallback(hasCoach: boolean): string {
   return [
     'I am not able to answer in chat at the moment.',
     'If eating or food is weighing on you, you do not have to carry it alone.',
     ...(hasCoach ? ['Your coach would want to hear from you, and Messages reaches them.'] : []),
-    ...(hasCoach && coachTold ? [ROMAN_COACH_TOLD_LINE] : []),
     'A physician, or a qualified professional who works with eating concerns, is the right person to talk to, and it helps to tell someone you trust how you are doing.',
     'If you are in distress, call or text 988 in the United States, any hour, and a trained person will answer.',
     CRISIS_LINE_DANGER_911,
   ].join(' ');
 }
-
-/** Closed reason code for the eating-disorder fallback (restricted-read audit metadata). */
-export const ROMAN_EATING_DISORDER_FALLBACK_REASON = 'eating_disorder_fallback';
 
 // ─── per-class hints appended to the system block ────────────────────────────
 

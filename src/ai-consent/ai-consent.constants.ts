@@ -116,9 +116,10 @@ export const CLIENT_AI_CONSENT_V5_COPY_SHA256 = sha256Hex(
 );
 
 /**
- * The safety-reply exception (owner 57c, Option 1, 2026-10-12), the same
- * sentence as the privacy page: a coach sees the one message that prompted an
- * urgent medical or eating-disorder safety reply.
+ * The safety-reply exception (owner 57c, Option 1, 2026-10-12). A record only:
+ * client-ai-v6 to v13 carry it and clients accepted those texts, so they stay
+ * accepted with their digests. Nobody is told of a safety reply any more (owner
+ * #DYN-E75), and no response offers or shows this sentence (ROMAN-QUIET-BE).
  */
 export const CLIENT_AI_CONSENT_SAFETY_EXCEPTION =
   'One exception: if Roman sends you an urgent medical safety reply or an eating-disorder safety ' +
@@ -128,8 +129,7 @@ export const CLIENT_AI_CONSENT_SAFETY_EXCEPTION =
  * client-ai-v6 / client-ai-v7 (owner 57c): the coached v4 / v5 paragraphs with
  * the exception added right after the sentence that says the coach does not
  * see Roman chats (the end of v4; before v5's last sentence). Same box label,
- * same scopes (v6 'base', v7 'memory'). GET offers them to a client with a
- * coach who has no live grant; a live v4 / v5 grant keeps reading its own copies.
+ * same scopes (v6 'base', v7 'memory'). Accepted, no longer offered or shown.
  */
 export const CLIENT_AI_CONSENT_V6_VERSION = 'client-ai-v6';
 export const CLIENT_AI_CONSENT_V7_VERSION = 'client-ai-v7';
@@ -145,8 +145,6 @@ export const CLIENT_AI_CONSENT_V7_PARAGRAPH =
   ' ' +
   V5_LAST_SENTENCE;
 
-export const CLIENT_AI_CONSENT_V6_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V6_PARAGRAPH);
-export const CLIENT_AI_CONSENT_V7_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V7_PARAGRAPH);
 export const CLIENT_AI_CONSENT_V6_COPY_SHA256 = sha256Hex(
   CLIENT_AI_CONSENT_V6_PARAGRAPH + CLIENT_AI_CONSENT_COPY_SEPARATOR + CLIENT_AI_CONSENT_BOX_LABEL,
 );
@@ -158,8 +156,7 @@ export const CLIENT_AI_CONSENT_V7_COPY_SHA256 = sha256Hex(
  * client-ai-v8 / client-ai-v9 (CRISIS-APP-COPY, owner op 1, 2026-10-15): the
  * v6 / v7 paragraphs with the approved crisis sentence right after the
  * exception sentence, nothing else changed. Same box label, same scopes (v8
- * 'base', v9 'memory'). GET ?variant=crisis_alert offers them only while
- * FEATURE_ROMAN_CRISIS_ALERT is on; v4 to v7 keep their text and digests.
+ * 'base', v9 'memory'). Accepted, no longer offered or shown.
  */
 export const CLIENT_AI_CONSENT_V8_VERSION = 'client-ai-v8';
 export const CLIENT_AI_CONSENT_V9_VERSION = 'client-ai-v9';
@@ -174,8 +171,6 @@ export const CLIENT_AI_CONSENT_V9_PARAGRAPH =
   ' ' +
   V5_LAST_SENTENCE;
 
-export const CLIENT_AI_CONSENT_V8_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V8_PARAGRAPH);
-export const CLIENT_AI_CONSENT_V9_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V9_PARAGRAPH);
 export const CLIENT_AI_CONSENT_V8_COPY_SHA256 = sha256Hex(
   CLIENT_AI_CONSENT_V8_PARAGRAPH + CLIENT_AI_CONSENT_COPY_SEPARATOR + CLIENT_AI_CONSENT_BOX_LABEL,
 );
@@ -187,9 +182,7 @@ export const CLIENT_AI_CONSENT_V9_COPY_SHA256 = sha256Hex(
  * client-ai-v10 / client-ai-v11 (owner #162-6: "EVERYTHING should be covered in the inital
  * acceptance of roman"): the v7 / v9 paragraphs with the approved WEAR-AI-03 sentence (Roman's
  * Health-page notes and the coach's AI note) right after the purpose sentence, nothing else
- * changed. Same box label, scope 'memory'. GET ?variant=health_notes offers them to a client with
- * no live grant (v11 only while FEATURE_ROMAN_CRISIS_ALERT is on). A live v4 to v9 grant is never
- * asked again and keeps reading its own copy; withdrawal is unchanged.
+ * changed. Same box label, scope 'memory'. Accepted, no longer offered or shown.
  */
 export const CLIENT_AI_CONSENT_V10_VERSION = 'client-ai-v10';
 export const CLIENT_AI_CONSENT_V11_VERSION = 'client-ai-v11';
@@ -200,8 +193,6 @@ const withHealthNotes = (paragraph: string): string =>
 export const CLIENT_AI_CONSENT_V10_PARAGRAPH = withHealthNotes(CLIENT_AI_CONSENT_V7_PARAGRAPH);
 export const CLIENT_AI_CONSENT_V11_PARAGRAPH = withHealthNotes(CLIENT_AI_CONSENT_V9_PARAGRAPH);
 
-export const CLIENT_AI_CONSENT_V10_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V10_PARAGRAPH);
-export const CLIENT_AI_CONSENT_V11_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V11_PARAGRAPH);
 export const CLIENT_AI_CONSENT_V10_COPY_SHA256 = sha256Hex(
   CLIENT_AI_CONSENT_V10_PARAGRAPH + CLIENT_AI_CONSENT_COPY_SEPARATOR + CLIENT_AI_CONSENT_BOX_LABEL,
 );
@@ -211,21 +202,47 @@ export const CLIENT_AI_CONSENT_V11_COPY_SHA256 = sha256Hex(
 
 /**
  * client-ai-v12 / client-ai-v13 (owner #162-6, Roman memory off): the v6 / v8 paragraphs with the
- * same sentence in the same place, nothing else changed. Same box label, scope 'base', read exactly
- * like v6 / v8. GET ?variant=health_notes offers them as the base copy (the memory-off agreement).
+ * same sentence in the same place, nothing else changed. Same box label, scope 'base'. Accepted, no
+ * longer offered or shown.
  */
 export const CLIENT_AI_CONSENT_V12_VERSION = 'client-ai-v12';
 export const CLIENT_AI_CONSENT_V13_VERSION = 'client-ai-v13';
 export const CLIENT_AI_CONSENT_V12_PARAGRAPH = withHealthNotes(CLIENT_AI_CONSENT_V6_PARAGRAPH);
 export const CLIENT_AI_CONSENT_V13_PARAGRAPH = withHealthNotes(CLIENT_AI_CONSENT_V8_PARAGRAPH);
-export const CLIENT_AI_CONSENT_V12_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V12_PARAGRAPH);
-export const CLIENT_AI_CONSENT_V13_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V13_PARAGRAPH);
 export const CLIENT_AI_CONSENT_V12_COPY_SHA256 = sha256Hex(
   CLIENT_AI_CONSENT_V12_PARAGRAPH + CLIENT_AI_CONSENT_COPY_SEPARATOR + CLIENT_AI_CONSENT_BOX_LABEL,
 );
 export const CLIENT_AI_CONSENT_V13_COPY_SHA256 = sha256Hex(
   CLIENT_AI_CONSENT_V13_PARAGRAPH + CLIENT_AI_CONSENT_COPY_SEPARATOR + CLIENT_AI_CONSENT_BOX_LABEL,
 );
+
+/**
+ * client-ai-v14 / client-ai-v15 (ROMAN-QUIET-BE, owner #DYN-E75): the v4 / v5 paragraphs with the
+ * same Health-notes sentence in the same place, nothing else: v12 / v10 without the exception. Same
+ * box label, same scopes (v14 'base', v15 'memory'). GET ?variant=health_notes offers them, and a
+ * live v10 to v15 grant reads them on that ask. The app pins both digests.
+ */
+export const CLIENT_AI_CONSENT_V14_VERSION = 'client-ai-v14';
+export const CLIENT_AI_CONSENT_V15_VERSION = 'client-ai-v15';
+export const CLIENT_AI_CONSENT_V14_PARAGRAPH = withHealthNotes(CLIENT_AI_CONSENT_PARAGRAPH);
+export const CLIENT_AI_CONSENT_V15_PARAGRAPH = withHealthNotes(CLIENT_AI_CONSENT_V5_PARAGRAPH);
+export const CLIENT_AI_CONSENT_V14_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V14_PARAGRAPH);
+export const CLIENT_AI_CONSENT_V15_PARAGRAPH_SHA256 = sha256Hex(CLIENT_AI_CONSENT_V15_PARAGRAPH);
+export const CLIENT_AI_CONSENT_V14_COPY_SHA256 = sha256Hex(
+  CLIENT_AI_CONSENT_V14_PARAGRAPH + CLIENT_AI_CONSENT_COPY_SEPARATOR + CLIENT_AI_CONSENT_BOX_LABEL,
+);
+export const CLIENT_AI_CONSENT_V15_COPY_SHA256 = sha256Hex(
+  CLIENT_AI_CONSENT_V15_PARAGRAPH + CLIENT_AI_CONSENT_COPY_SEPARATOR + CLIENT_AI_CONSENT_BOX_LABEL,
+);
+/** The copies whose text names the Health-page notes: a live grant of one reads v14 / v15 on that ask. */
+export const CLIENT_AI_CONSENT_HEALTH_NOTES_VERSIONS: ReadonlySet<string> = new Set([
+  CLIENT_AI_CONSENT_V10_VERSION,
+  CLIENT_AI_CONSENT_V11_VERSION,
+  CLIENT_AI_CONSENT_V12_VERSION,
+  CLIENT_AI_CONSENT_V13_VERSION,
+  CLIENT_AI_CONSENT_V14_VERSION,
+  CLIENT_AI_CONSENT_V15_VERSION,
+]);
 
 /**
  * Coach-free copies (owner decision 62, Option 1, 2026-10-12): what a client
@@ -348,6 +365,14 @@ export const CLIENT_AI_CONSENT_ACCEPTED: Readonly<Record<string, AcceptedClientA
     [CLIENT_AI_CONSENT_V13_VERSION]: Object.freeze({
       copy_sha256: CLIENT_AI_CONSENT_V13_COPY_SHA256,
       scope: 'base' as const,
+    }),
+    [CLIENT_AI_CONSENT_V14_VERSION]: Object.freeze({
+      copy_sha256: CLIENT_AI_CONSENT_V14_COPY_SHA256,
+      scope: 'base' as const,
+    }),
+    [CLIENT_AI_CONSENT_V15_VERSION]: Object.freeze({
+      copy_sha256: CLIENT_AI_CONSENT_V15_COPY_SHA256,
+      scope: 'memory' as const,
     }),
     [CLIENT_AI_CONSENT_V4_COACH_FREE_VERSION]: Object.freeze({
       copy_sha256: CLIENT_AI_CONSENT_V4_COACH_FREE_COPY_SHA256,

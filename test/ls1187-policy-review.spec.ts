@@ -24,12 +24,7 @@ function failedBuilderTests(source: string, vendor = vendorSource): string[] {
   runInNewContext(compile(source), {
     exports,
     require: (id: string) => {
-      if (id === '../roman/roman.feature')
-        return {
-          ROMAN_CRISIS_TOLD_SENTENCE: '',
-          ROMAN_HEALTH_NOTES_SENTENCE: '',
-          isRomanCrisisAlertEnabled: () => false,
-        };
+      if (id === '../roman/roman.feature') return { ROMAN_HEALTH_NOTES_SENTENCE: '' };
       throw new Error(`Unexpected trust-page import: ${id}`);
     },
   });

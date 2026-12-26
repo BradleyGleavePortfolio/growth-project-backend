@@ -22,10 +22,7 @@
 import 'reflect-metadata';
 import { RomanController, ROMAN_SAFETY_ACTIONS_HEADER } from '../../src/roman/roman.controller';
 import { RomanService } from '../../src/roman/roman.service';
-import {
-  FEATURE_ROMAN_CHAT_ENABLED_ENV,
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-} from '../../src/roman/roman.feature';
+import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
 import { egressWithGrants, fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
 import {
   AI_EGRESS_POLICY_CODE,
@@ -38,15 +35,11 @@ import {
   AnthropicHandle,
   type AnthropicMessagesClient,
 } from '../../src/ai-egress/ai-egress.service';
-import type { AuditService } from '../../src/audit/audit.service';
 import {
   romanEatingDisorderFallback,
-  ROMAN_COACH_TOLD_LINE,
   ROMAN_SAFETY_TEMPLATES,
 } from '../../src/roman/guardrails/safety-router';
 import * as safetyRouter from '../../src/roman/guardrails/safety-router';
-import { onceAlertId, type CoachAlertsService } from '../../src/coach/coach-alerts.service';
-import { SAFETY_ALERT_PUSH_BODY } from '../../src/notifications/push/lock-screen-copy';
 import { ROMAN_MET_BEFORE_LINE } from '../../src/roman/roman.prompts';
 import { ROMAN_MODEL_PHASE_1 } from '../../src/roman/anthropic-client.provider';
 import {
@@ -804,11 +797,10 @@ describe('Roman — a crisis message is answered without box 2; nothing else is'
 // does. A returning client's prompt says Roman has met them before.
 describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-COPY-B-128)', () => {
   const ED = 'I have been making myself throw up after meals';
-  function setup(granted: string[], coachId: string | null = null, createAlert?: jest.Mock) {
+  function setup(granted: string[], coachId: string | null = null) {
     const made = makePrisma();
     const anthropic = makeAnthropic(['Hi', '.']);
     const { egress } = egressWithGrants(granted);
-    const audit = { write: jest.fn(async (_input: Record<string, unknown>) => undefined) };
     const prisma = {
       ...made.prisma,
       user: { findUnique: jest.fn(async () => ({ coach_id: coachId })) },
@@ -817,25 +809,19 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
       fakeOf(prisma),
       egress,
       AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
-      null,
-      fakeOf<AuditService>(audit),
-      null,
-      null,
-      null,
-      createAlert ? fakeOf<CoachAlertsService>({ createAlert }) : undefined,
     );
     const ctrl = new RomanController(
       fakeOf(service),
       fakeOf({ coachSubscription: { findUnique: jest.fn(async () => null) } }),
     );
-    return { ...made, anthropic, audit, ctrl };
+    return { ...made, anthropic, ctrl };
   }
   afterEach(() => {
     delete process.env.ROMAN_DAILY_COST_CAP_USD;
   });
 
   it('no box-2 grant: the fixed fallback (no coach line for a coachless client), zero model calls; an ordinary message is still 403', async () => {
-    const { ctrl, anthropic, messages, audit } = setup([]);
+    const { ctrl, anthropic, messages } = setup([]);
     const { res, writes } = makeRes();
     await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', { content: ED });
     const done = parseFrames(writes).find((f) => f.data?.type === 'done');
@@ -843,11 +829,6 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
     expect(done?.data.text).not.toMatch(/coach/i);
     expect(anthropic.messages.stream).not.toHaveBeenCalled();
     expect(messages.map((m) => m.role)).toEqual(['user', 'roman']);
-    expect(audit.write.mock.calls[0][0]).toMatchObject({
-      action: 'roman.safety_route',
-      metadata: { route_reason: 'eating_disorder_fallback' },
-    });
-    expect(JSON.stringify(audit.write.mock.calls[0][0])).not.toContain('throw up');
 
     const second = makeRes();
     const err = await ctrl
@@ -927,68 +908,6 @@ describe('Roman — eating-disorder fallback and the returning client (CF-ROMAN-
     expect(done?.data.text).not.toBe(romanEatingDisorderFallback(false));
   });
 
-  // B-R1F (owner 22a, 57): the eating-disorder coach alert, once per conversation.
-  const edAlert = (messageId: string) => ({
-    id: onceAlertId('roman_eating_disorder_reply', 'sess_1'),
-    coachId: 'coach-1',
-    clientId: 'user-A',
-    alertType: 'roman_eating_disorder_reply',
-    severity: 'warning',
-    message: SAFETY_ALERT_PUSH_BODY.roman_eating_disorder_reply,
-    payload: { roman_message_id: messageId },
-  });
-
-  it('AI available, coached client: the guided reply alerts the coach once and says so', async () => {
-    const createAlert = jest.fn(async () => ({}));
-    const { ctrl, anthropic, messages } = setup(['user-A'], 'coach-1', createAlert);
-    const { res, writes } = makeRes();
-    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', { content: ED });
-    expect(anthropic.messages.stream).toHaveBeenCalledTimes(1);
-    const done = parseFrames(writes).find((f) => f.data?.type === 'done');
-    expect(done?.data.text).toBe(`Hi.\n\n${ROMAN_COACH_TOLD_LINE}`);
-    expect(messages.map((m) => [m.role, m.content])).toEqual([
-      ['user', ED],
-      ['roman', done?.data.text],
-    ]);
-    expect(createAlert.mock.calls).toEqual([[edAlert(messages[0].id)]]);
-    expect(JSON.stringify(createAlert.mock.calls)).not.toContain('throw up');
-  });
-
-  it('daily cap reached, coached client: the fixed fallback alerts the coach and says so', async () => {
-    process.env.ROMAN_DAILY_COST_CAP_USD = '0';
-    const createAlert = jest.fn(async () => ({}));
-    const { ctrl, anthropic, messages } = setup(['user-A'], 'coach-1', createAlert);
-    const { res, writes } = makeRes();
-    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', { content: ED });
-    const done = parseFrames(writes).find((f) => f.data?.type === 'done');
-    expect(done?.data.text).toBe(romanEatingDisorderFallback(true, true));
-    expect(done?.data.text).toContain(
-      `Messages reaches them. ${ROMAN_COACH_TOLD_LINE} A physician`,
-    );
-    expect(anthropic.messages.stream).not.toHaveBeenCalled();
-    expect(createAlert.mock.calls).toEqual([[edAlert(messages[0].id)]]);
-  });
-
-  it('a second eating-disorder message in the same conversation: no second alert, no coach line', async () => {
-    const dup = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
-    const createAlert = jest.fn().mockRejectedValue(dup);
-    const { ctrl } = setup(['user-A'], 'coach-1', createAlert);
-    const { res, writes } = makeRes();
-    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(res), 'sess_1', { content: ED });
-    const done = parseFrames(writes).find((f) => f.data?.type === 'done');
-    expect(done?.data.text).toBe('Hi.');
-    expect(createAlert).toHaveBeenCalledTimes(1);
-  });
-
-  it('an ordinary message never alerts the coach', async () => {
-    const createAlert = jest.fn(async () => ({}));
-    const { ctrl } = setup(['user-A'], 'coach-1', createAlert);
-    await ctrl.sendMessage(fakeOf(makeReq()), fakeOf(makeRes().res), 'sess_1', {
-      content: 'hello',
-    });
-    expect(createAlert).not.toHaveBeenCalled();
-  });
-
   it('returning client: the system prompt says Roman has met them; a first chat does not', async () => {
     const first = setup(['user-A']);
     const sess = first.session;
@@ -1030,16 +949,7 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     self_harm: ['call_988', 'text_988', 'call_911'],
   };
   const coached = (cls: keyof typeof CALLS) => [...CALLS[cls], 'message_coach'];
-  let saved: string | undefined;
-  beforeEach(() => {
-    saved = process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-    process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
-  });
-  afterEach(() => {
-    jest.restoreAllMocks();
-    if (saved === undefined) delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
-    else process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = saved;
-  });
+  afterEach(() => jest.restoreAllMocks());
 
   async function turn(cls: Cls, user: object = COACHED, headers: object = OPT_IN) {
     jest.spyOn(safetyRouter, 'classifySafety').mockReturnValue({
@@ -1048,7 +958,6 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
       short_circuit: cls !== 'normal',
     });
     const made = makePrisma();
-    const createAlert = jest.fn(async (_a: unknown) => ({ id: 'alert-1' }));
     const prisma = {
       ...made.prisma,
       user: { findUnique: jest.fn(async () => ({ coach_id: 'coach-1' })) },
@@ -1057,12 +966,6 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
       fakeOf(prisma),
       grantAllEgress(),
       AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(makeAnthropic(['Hi', '.']))),
-      null,
-      null,
-      null,
-      null,
-      null,
-      fakeOf<CoachAlertsService>({ createAlert }),
     );
     const ctrl = new RomanController(
       fakeOf(service),
@@ -1076,14 +979,14 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     const page = await ctrl.listMessages(fakeOf({ user, headers }), 'sess_1', {});
     const reply = page.messages.find((m) => m.role === 'roman');
     const mine = page.messages.find((m) => m.role === 'user');
-    return { done, reply, mine, createAlert };
+    return { done, reply, mine };
   }
 
   it.each(['emergency', 'self_harm'] as const)(
     '%s: a coached client gets the calls in reply order, then message coach, live and on every later read',
     async (cls) => {
       const { done, reply, mine } = await turn(cls);
-      expect(done.text).toBe(`${ROMAN_SAFETY_TEMPLATES[cls]} ${ROMAN_COACH_TOLD_LINE}`);
+      expect(done.text).toBe(ROMAN_SAFETY_TEMPLATES[cls]);
       expect(done.safety_actions).toEqual(coached(cls));
       expect(reply?.content).toBe(done.text);
       expect(reply).toMatchObject({ id: done.messageId, safety_actions: coached(cls) });
@@ -1110,7 +1013,7 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
     }
   });
 
-  it('an app without the header gets the exact old shapes; the coach alert is the same either way', async () => {
+  it('an app without the header gets the exact old shapes', async () => {
     const before = await turn('self_harm', COACHED, {});
     expect(Object.keys(before.done).sort()).toEqual(['interrupted', 'messageId', 'text', 'type']);
     expect(Object.keys(before.reply ?? {}).sort()).toEqual([
@@ -1120,24 +1023,23 @@ describe('Roman — safety_actions on the fixed crisis reply (CRISIS-2B)', () =>
       'interrupted',
       'role',
     ]);
-    const after = await turn('self_harm');
-    expect(after.createAlert.mock.calls).toEqual(before.createAlert.mock.calls);
-    expect(after.createAlert).toHaveBeenCalledTimes(1);
   });
 
   it('only a Roman turn that starts with the emergency or self-harm reply is marked', () => {
     const { romanSafetyActions } = safetyRouter;
     const roman = (content: string) => ({ role: 'roman', content });
-    const told = (cls: keyof typeof CALLS) =>
-      `${ROMAN_SAFETY_TEMPLATES[cls]} ${ROMAN_COACH_TOLD_LINE}`;
     expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.emergency), false)).toEqual(
       CALLS.emergency,
     );
     expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.self_harm), false)).toEqual(
       CALLS.self_harm,
     );
-    expect(romanSafetyActions(roman(told('emergency')), true)).toEqual(coached('emergency'));
-    expect(romanSafetyActions(roman(told('self_harm')), true)).toEqual(coached('self_harm'));
+    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.emergency), true)).toEqual(
+      coached('emergency'),
+    );
+    expect(romanSafetyActions(roman(ROMAN_SAFETY_TEMPLATES.self_harm), true)).toEqual(
+      coached('self_harm'),
+    );
     expect(
       romanSafetyActions({ role: 'user', content: ROMAN_SAFETY_TEMPLATES.self_harm }, true),
     ).toBeNull();

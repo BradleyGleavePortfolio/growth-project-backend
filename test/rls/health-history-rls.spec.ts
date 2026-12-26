@@ -500,14 +500,14 @@ const DENIED = '42501';
           expect(await sees(dataApi(k))).toEqual(seen(0, 0, 0, 0));
       });
 
-      // ROMAN-CRISIS-ALERT: the new crisis alert row (as Roman writes it: no
-      // message id) is read and resolved by the client's current coach only.
-      it('a crisis alert: only the current coach reads and resolves it; the client and other coaches never', async () => {
+      // A safety alert row (it holds no message id) is read and resolved by the
+      // client's current coach only.
+      it('a safety alert: only the current coach reads and resolves it; the client and other coaches never', async () => {
         const crisis = `ca3-${run}`;
         const ack = `UPDATE "CoachAlert" SET "acknowledged_at" = now() WHERE "id" = $1`;
         expect(
           await prisma.$executeRaw`INSERT INTO "CoachAlert" ("id", "coach_id", "client_id", "alert_type", "severity", "message")
-        VALUES (${crisis}, ${id.F}, ${id.A}, 'roman_crisis_reply', 'critical', 'RLS test alert')`,
+        VALUES (${crisis}, ${id.F}, ${id.A}, 'community_photo_safety', 'critical', 'RLS test alert')`,
         ).toBe(1);
         expect(await reads(backend('F'), 'CoachAlert', crisis)).toBe(1);
         for (const k of ['K', 'L', 'A', 'C'] as Key[])

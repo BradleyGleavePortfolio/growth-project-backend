@@ -78,7 +78,7 @@ sent on a kind that is not money (`context.passesMuteAll`, the `MUTE_ALL_PASS` f
 and drives every safety key and every money sender with Mute all on.
 
 - Note 1: a safety alert's push passes Mute all; it is urgent (sent at once, even in quiet hours) when its severity is `critical`
-  (urgent and crisis replies, and the community's photo and text alerts), and an eating-disorder reply (`warning`) waits for 08:00. The coach payout notice
+  (the community's photo and text alerts, the only safety alerts; both are written `critical`). The coach payout notice
   (`checkout/payout-notice.service.ts`) and the Day 7 payment alert (`checkout/dunning-v2/dunning-v2.dispatcher.ts`) carry
   `MUTE_ALL_PASS`, so their pushes pass too. Refund and dispute alerts are in-app rows only. Every other coach alert push is muted.
   The payout notice also sends its email through `EmailService` without reading `coach_alert_email`.

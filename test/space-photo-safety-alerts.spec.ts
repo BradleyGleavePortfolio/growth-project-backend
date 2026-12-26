@@ -236,11 +236,8 @@ async function world(lead: Lead = 'leads', kind: Kind = 'community_photo_safety'
   await write(TEAM, SAM, kind, SPACE_PUSH, place); // a-2
   await write(OWNER, JANE, kind, SPACE_PUSH, place); // a-3: another coach's client
   await write(RESIDENT, JANE, kind, RESIDENT_PUSH); // a-4: the resident copy
-  // a-5: a Roman alert row is never a space copy, whatever its payload holds.
-  await write(OWNER, SAM, 'roman_urgent_reply', RESIDENT_PUSH, {
-    ...place,
-    roman_message_id: 'm1',
-  });
+  // a-5: an alert of another kind is never a space copy, whatever its payload holds.
+  await write(OWNER, SAM, 'risk_red_transition', RESIDENT_PUSH, place);
   await write(STRANGER, SAM, kind, SPACE_PUSH, place); // a-6: STRANGER leads no space
   if (lead !== 'leads') space.memberships[0].status = 'removed';
   if (lead === 'flipped') {
@@ -481,7 +478,7 @@ describe('6 (B1, rule D): a community safety alert reaches the owner and the tea
   });
 
   it.each(COPIES)(
-    "6a: the client card stays resident-only, and shows no community alert (%s): Roman's alone",
+    '6a: the client card stays resident-only, and shows no safety alert (%s)',
     async (_n, kind, hall) => {
       const w = await world('leads', kind, hall);
       await expect(w.card.getClientSummary(OWNER, SAM)).resolves.toEqual({
@@ -492,10 +489,6 @@ describe('6 (B1, rule D): a community safety alert reaches the owner and the tea
       });
       expect(await w.card.getClientSummary(RESIDENT, JANE)).toMatchObject({
         open_safety_alert: null,
-      });
-      const roman = await w.write(RESIDENT, JANE, 'roman_urgent_reply', RESIDENT_PUSH);
-      expect(await w.card.getClientSummary(RESIDENT, JANE)).toMatchObject({
-        open_safety_alert: { alert_id: roman.id },
       });
     },
   );

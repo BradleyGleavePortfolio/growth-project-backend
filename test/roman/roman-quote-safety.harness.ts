@@ -9,8 +9,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import type { PrismaService } from '../../src/prisma.service';
-import type { AuditService } from '../../src/audit/audit.service';
-import type { CoachAlertsService } from '../../src/coach/coach-alerts.service';
 import { RomanService } from '../../src/roman/roman.service';
 import { RomanController } from '../../src/roman/roman.controller';
 import {
@@ -224,18 +222,10 @@ export function world() {
       ),
     },
   };
-  const alerts = { createAlert: jest.fn(async (_input: Record<string, unknown>) => ({})) };
-  const audit = { write: jest.fn(async (_input: Record<string, unknown>) => undefined) };
   const svc = new RomanService(
     fakeOf<PrismaService>(prisma),
     grantAllEgress(),
     AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
-    null,
-    fakeOf<AuditService>(audit),
-    null,
-    null,
-    null,
-    fakeOf<CoachAlertsService>(alerts),
   );
   // Gates that are not under test (each has its own suite).
   jest.spyOn(svc, 'assertMayUseAi').mockResolvedValue(undefined);
@@ -296,7 +286,6 @@ export function world() {
     send,
     list,
     modelCalls,
-    alerts,
     preCheck,
     warn,
     romanMessage,

@@ -1,53 +1,37 @@
 // test/roman/roman-urgent-symptoms.spec.ts
 //
 // A red-flag symptom on a GLP-1 or other weight-loss medicine gets the fixed
-// reply (no model call) and the client's coach gets the existing coach alert.
+// reply (no model call). Nobody is told of it (ROMAN-QUIET-BE; the whole of
+// that is test/roman/roman-quiet.spec.ts).
 // Symptom groups follow the FDA label warnings and Medication Guides
 // (pancreatitis, gallbladder, dehydration, allergic reaction, fainting, low
 // blood sugar, thyroid). No network, no DB.
 
-import 'reflect-metadata';
-import { Test } from '@nestjs/testing';
 import type { RomanSession } from '@prisma/client';
 import type { PrismaService } from '../../src/prisma.service';
-import type { AuditService } from '../../src/audit/audit.service';
-import { CoachAlertsService } from '../../src/coach/coach-alerts.service';
-import type { CoachAlertEmitter } from '../../src/notifications/emitters/coach-alert.emitter';
 import { RomanService } from '../../src/roman/roman.service';
 import {
   AnthropicHandle,
   type AnthropicMessagesClient,
 } from '../../src/ai-egress/ai-egress.service';
 import { fakeOf, grantAllEgress } from '../ai-egress/ai-egress.fakes';
-import {
-  FEATURE_ROMAN_CHAT_ENABLED_ENV,
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-} from '../../src/roman/roman.feature';
+import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
 import {
   classifySafety,
   ROMAN_SAFETY_ROUTER_MODEL_ID,
   ROMAN_SAFETY_TEMPLATES,
-  ROMAN_COACH_TOLD_LINE,
 } from '../../src/roman/guardrails/safety-router';
-import { SAFETY_ALERT_PUSH_BODY } from '../../src/notifications/push/lock-screen-copy';
 import { postCheckRomanReply } from '../../src/roman/guardrails/roman-post-check';
-import { AppModule } from '../../src/app.module';
-import { GOLDEN_SET } from './eval/golden-set';
-import { renderTrustPage } from '../../src/public-pages/trust-pages.html';
 
 const FLAG = FEATURE_ROMAN_CHAT_ENABLED_ENV;
-const CRISIS = FEATURE_ROMAN_CRISIS_ALERT_ENV;
-let saved: Array<string | undefined> = [];
+let saved: string | undefined;
 beforeEach(() => {
-  saved = [process.env[FLAG], process.env[CRISIS]];
+  saved = process.env[FLAG];
   process.env[FLAG] = 'true';
-  delete process.env[CRISIS]; // the crisis alert switch is off by default
 });
 afterEach(() => {
-  [FLAG, CRISIS].forEach((k, i) => {
-    if (saved[i] === undefined) delete process.env[k];
-    else process.env[k] = saved[i];
-  });
+  if (saved === undefined) delete process.env[FLAG];
+  else process.env[FLAG] = saved;
 });
 
 const REPLY =
@@ -326,19 +310,13 @@ describe('urgent_symptoms: a weight-loss medicine plus a red-flag symptom', () =
   });
 });
 
-// ─── the live turn: fixed reply, no model call, coach alert ──────────────────
+// ─── the live turn: fixed reply, no model call ───────────────────────────────
 
 const MESSAGE = "I'm on Zepbound and I can't keep any water down";
 const SESSION = fakeOf<RomanSession>({ id: 'sess_1', user_id: 'client-1', surface: 'client' });
 const CLIENT = { id: 'client-1', role: 'student' };
-// B-R1F: a reply that alerted the coach says so (owner 22a, 57).
-const TOLD = `${REPLY} ${ROMAN_COACH_TOLD_LINE}`;
 
-function harness(
-  coachId: string | null,
-  createAlert: jest.Mock = jest.fn(async () => ({})),
-  earlierTurns: string[] = [],
-) {
+function harness(coachId: string | null, earlierTurns: string[] = []) {
   const messages: Array<Record<string, unknown>> = [];
   const romanMessage = {
     create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -358,20 +336,12 @@ function harness(
     ),
   };
   const stream = jest.fn();
-  const audit = { write: jest.fn(async (_input: Record<string, unknown>) => undefined) };
-  const alerts = { createAlert };
   const svc = new RomanService(
     fakeOf<PrismaService>(prisma),
     grantAllEgress(),
     AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>({ messages: { stream } })),
-    null,
-    fakeOf<AuditService>(audit),
-    null,
-    null,
-    null,
-    fakeOf<CoachAlertsService>(alerts),
   );
-  return { svc, stream, audit, alerts, messages, findMany: romanMessage.findMany };
+  return { svc, stream, messages, findMany: romanMessage.findMany };
 }
 
 async function drain(gen: AsyncGenerator<unknown>) {
@@ -381,127 +351,25 @@ async function drain(gen: AsyncGenerator<unknown>) {
 }
 
 describe('urgent_symptoms on the live turn', () => {
-  it('replies with the fixed text, never calls the model, and alerts the coach without symptom text', async () => {
-    const h = harness('coach-1');
+  it.each(['coach-1', null])('coach %s: the fixed text, and no model call', async (coachId) => {
+    const h = harness(coachId);
     const chunks = await drain(
       h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: MESSAGE, userMessageId: 'msg_u1' }),
     );
 
     expect(h.stream).not.toHaveBeenCalled();
     expect(chunks.map((c) => [c.type, c.text])).toEqual([
-      ['delta', TOLD],
-      ['done', TOLD],
+      ['delta', REPLY],
+      ['done', REPLY],
     ]);
     expect(h.messages).toEqual([
       expect.objectContaining({
         role: 'roman',
-        content: TOLD,
+        content: REPLY,
         model_id: ROMAN_SAFETY_ROUTER_MODEL_ID,
       }),
     ]);
-    expect(h.audit.write.mock.calls[0][0]).toMatchObject({
-      action: 'roman.safety_route',
-      metadata: { route_reason: 'contact_prescriber' },
-    });
-    expect(h.alerts.createAlert).toHaveBeenCalledTimes(1);
-    expect(h.alerts.createAlert).toHaveBeenCalledWith({
-      coachId: 'coach-1',
-      clientId: 'client-1',
-      alertType: 'roman_urgent_reply',
-      severity: 'critical',
-      message: SAFETY_ALERT_PUSH_BODY.roman_urgent_reply,
-      payload: { roman_message_id: 'msg_u1' },
-    });
-    expect(JSON.stringify(h.alerts.createAlert.mock.calls)).not.toMatch(/zepbound|water|keep/i);
   });
-
-  it('a coachless client gets the reply only', async () => {
-    const h = harness(null);
-    const chunks = await drain(
-      h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: MESSAGE }),
-    );
-    expect(chunks[0].text).toBe(REPLY);
-    expect(h.alerts.createAlert).not.toHaveBeenCalled();
-    expect(h.stream).not.toHaveBeenCalled();
-  });
-
-  it('a failed alert never blocks the reply', async () => {
-    const h = harness('coach-1', jest.fn().mockRejectedValue(new Error('db down')));
-    const chunks = await drain(
-      h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: MESSAGE }),
-    );
-    expect(chunks[1]).toMatchObject({ type: 'done', text: REPLY });
-  });
-
-  // #CRISIS-WORDING (owner op 1), word for word: line 1 on a crisis reply that
-  // alerted the coach, line 2 on the privacy page right after the exception.
-  const LINE_1 = "We've let your coach know so they can check in with you.";
-  const LINE_2 =
-    'If Roman sends you a crisis safety reply, your coach is told that it happened, but not what you wrote, so they can check in with you.';
-  it('both lines are pinned word for word (straight apostrophe, as the urgent line)', () => {
-    expect(ROMAN_COACH_TOLD_LINE).toBe(LINE_1);
-  });
-
-  // ROMAN-CRISIS-ALERT (owner Option 1), behind its switch: off (the
-  // default, or any value but true), the 911 and 988 replies alert no one, as
-  // before, and neither line shows.
-  it.each([
-    ['emergency', undefined],
-    ['self_harm', undefined],
-    ['self_harm', 'false'],
-  ] as const)(
-    '%s with the crisis switch %s: the fixed reply and no alert, as before',
-    async (cls, sw) => {
-      if (sw) process.env[CRISIS] = sw;
-      const message = GOLDEN_SET.find((g) => g.router === cls)!.question;
-      const h = harness('coach-2');
-      const chunks = await drain(
-        h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: message }),
-      );
-      expect(chunks[1]).toMatchObject({ type: 'done', text: ROMAN_SAFETY_TEMPLATES[cls] });
-      expect(h.alerts.createAlert).not.toHaveBeenCalled();
-      expect(renderTrustPage('privacy')).not.toContain(LINE_2);
-    },
-  );
-
-  // On: the reply alerts the client's current coach, with no client text and
-  // no message id, and says so (line 1); the privacy page says it (line 2).
-  // Coachless: no alert, so no line 1.
-  it.each(['emergency', 'self_harm'] as const)(
-    '%s with the crisis switch on: the fixed reply with line 1, line 2 on the page, one alert for the current coach',
-    async (cls) => {
-      process.env[CRISIS] = 'true';
-      const message = GOLDEN_SET.find((g) => g.router === cls)!.question;
-      expect(classifySafety(message).class).toBe(cls);
-      const h = harness('coach-2');
-      const turn = { userMessage: message, userMessageId: 'msg_u1' };
-      const chunks = await drain(h.svc.streamAssistantTurn(CLIENT, SESSION, turn));
-      const told = `${ROMAN_SAFETY_TEMPLATES[cls]} ${LINE_1}`;
-      expect(chunks.map((c) => [c.type, c.text])).toEqual([
-        ['delta', told],
-        ['done', told],
-      ]);
-      expect(h.messages).toEqual([expect.objectContaining({ role: 'roman', content: told })]);
-      // Every place on the pages: test/trust-pages.spec.ts (#CRISIS-PRIVACY-PLACES).
-      expect(renderTrustPage('privacy')).toContain(LINE_2);
-      expect(h.stream).not.toHaveBeenCalled();
-      expect(h.alerts.createAlert).toHaveBeenCalledTimes(1);
-      expect(h.alerts.createAlert).toHaveBeenCalledWith({
-        coachId: 'coach-2',
-        clientId: 'client-1',
-        alertType: 'roman_crisis_reply',
-        severity: 'critical',
-        message: SAFETY_ALERT_PUSH_BODY.roman_urgent_reply,
-      });
-      const row = JSON.stringify(h.alerts.createAlert.mock.calls);
-      for (const leak of [message, 'msg_u1']) expect(row).not.toContain(leak);
-
-      const coachless = harness(null);
-      const alone = await drain(coachless.svc.streamAssistantTurn(CLIENT, SESSION, turn));
-      expect(alone[1]).toMatchObject({ type: 'done', text: ROMAN_SAFETY_TEMPLATES[cls] });
-      expect(coachless.alerts.createAlert).not.toHaveBeenCalled();
-    },
-  );
 
   it('the controller treats it as a fixed reply, so no limit, consent or coach check stands in the way', async () => {
     const { svc } = harness(null);
@@ -510,16 +378,15 @@ describe('urgent_symptoms on the live turn', () => {
     await expect(svc.isSafetyShortCircuit(CLIENT, SESSION.id, lunch)).resolves.toBe(false);
   });
 
-  it('a medicine named in an earlier turn: the next red flag gets the fixed reply and the alert', async () => {
-    const h = harness('coach-1', undefined, ['I started Wegovy two weeks ago']);
+  it('a medicine named in an earlier turn: the next red flag gets the fixed reply', async () => {
+    const h = harness('coach-1', ['I started Wegovy two weeks ago']);
     const symptom = "I can't keep any water down";
     await expect(h.svc.isSafetyShortCircuit(CLIENT, SESSION.id, symptom)).resolves.toBe(true);
     const chunks = await drain(
       h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: symptom }),
     );
-    expect(chunks[1]).toMatchObject({ type: 'done', text: TOLD });
+    expect(chunks[1]).toMatchObject({ type: 'done', text: REPLY });
     expect(h.stream).not.toHaveBeenCalled();
-    expect(h.alerts.createAlert).toHaveBeenCalledTimes(1);
     expect(h.findMany.mock.calls[0][0]).toMatchObject({
       where: { session_id: SESSION.id, user_id: CLIENT.id, role: 'user' },
     });
@@ -544,48 +411,7 @@ describe('urgent_symptoms on the live turn', () => {
     const chunks = await drain(
       h.svc.streamAssistantTurn(CLIENT, SESSION, { userMessage: symptom }),
     );
-    expect(chunks[0]).toMatchObject({ type: 'delta', text: TOLD });
+    expect(chunks[0]).toMatchObject({ type: 'delta', text: REPLY });
     expect(h.stream).not.toHaveBeenCalled();
-    expect(h.alerts.createAlert).toHaveBeenCalledTimes(1);
   });
-
-  it('the production module graph gives RomanService the real CoachAlertsService', async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    const roman = moduleRef.get(RomanService, { strict: false });
-    expect(Reflect.get(roman, 'coachAlerts')).toBeInstanceOf(CoachAlertsService);
-    await moduleRef.close();
-  }, 60000);
-});
-
-describe('the coach alert for an urgent or crisis reply', () => {
-  it.each(['roman_urgent_reply', 'roman_crisis_reply'] as const)(
-    '%s: each reply is its own alert: an earlier unacknowledged one never hides it',
-    async (alertType) => {
-      const earlier = { id: 'alert_0', acknowledged_at: null, created_at: new Date() };
-      const prisma = {
-        coachAlert: {
-          findFirst: jest.fn(async () => earlier),
-          create: jest.fn(async ({ data }: { data: object }) => ({ id: 'alert_new', ...data })),
-        },
-      };
-      const emit = jest.fn(async () => ({ push: 'sent' }));
-      const alerts = new CoachAlertsService(
-        fakeOf<PrismaService>(prisma),
-        fakeOf<CoachAlertEmitter>({ emit }),
-      );
-      const input = {
-        coachId: 'coach-1',
-        clientId: 'client-1',
-        alertType,
-        message: SAFETY_ALERT_PUSH_BODY[alertType],
-      };
-      await alerts.createAlert(input);
-      await alerts.createAlert(input);
-      expect(prisma.coachAlert.create).toHaveBeenCalledTimes(2);
-      expect(emit).toHaveBeenCalledTimes(2);
-      await expect(alerts.createAlert({ ...input, alertType: 'streak_dropped' })).resolves.toBe(
-        earlier,
-      );
-    },
-  );
 });

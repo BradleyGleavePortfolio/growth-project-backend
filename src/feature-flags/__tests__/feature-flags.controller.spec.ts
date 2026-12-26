@@ -33,7 +33,6 @@ describe('FeatureFlagsController', () => {
     messaging_core_v2: true,
     messaging_space_rows_off: true,
     coach_payment_actions: true,
-    roman_crisis_alert: true,
   };
 
   beforeEach(() => {

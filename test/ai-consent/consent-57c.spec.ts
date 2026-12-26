@@ -8,10 +8,9 @@
  *     box 2, footer "Nothing is sent until you continue.";
  *   - pins recompute and equal the mobile pins; P0 paragraph 4 + box 2 equal the
  *     ledger copy;
- *   - the ledger: v6 'base', v7 'memory'; GET ?variant=safety_exception offers
- *     them (a plain GET keeps v4 / v5 for installed builds); a live grant reads
- *     the copies of its own generation everywhere (its memory offer follows the
- *     ask: consent-v7-offer.spec.ts).
+ *   - the ledger: v6 'base', v7 'memory', both still accepted. Since
+ *     ROMAN-QUIET-BE nothing offers them: they are records, and a live grant of
+ *     one reads v4 / v5 (consent-quiet.spec.ts, consent-v7-offer.spec.ts).
  * The HTTP query is in ai-consent.controller.spec.ts; a client with no coach
  * (W-CONSENT) in consent-coachless-grant.spec.ts.
  */
@@ -182,57 +181,14 @@ describe('AI consent ledger: client-ai-v6 / v7 (owner 57c)', () => {
     else process.env.FEATURE_ROMAN_MEMORY = OLD_MEMORY;
   });
 
-  const ask = { hasCoach: true, safetyException: true };
-
-  it('with no grant, the ask offers v6 and the v7 memory copy; a plain GET keeps v4 / v5', async () => {
-    const asked = await service.getStatus('u_a', ask);
-    expect(asked).toMatchObject({ state: 'not_granted', current_version: 'client-ai-v6' });
-    expect(asked.copy.sha256).toBe(V6_COPY_SHA);
-    expect(asked.memory_copy?.version).toBe('client-ai-v7');
-    expect(asked.memory_copy?.sha256).toBe(V7_COPY_SHA);
-    const plain = await service.getStatus('u_a', { hasCoach: true });
-    expect(plain.current_version).toBe('client-ai-v4');
-    expect(plain.memory_copy?.version).toBe('client-ai-v5');
-  });
-
-  it('a v7 grant is memory; memory off is a v6 grant (base, upgrade v7); every GET reads its own copies', async () => {
+  it('a v6 / v7 grant is taken and counts in its scope; every answer carries the v4 / v5 copy', async () => {
     const on = await service.grant('u_a', { version: 'client-ai-v7', copy_sha256: V7_COPY_SHA });
-    expect(on).toMatchObject({ granted: true, scope: 'memory', current_version: 'client-ai-v7' });
-    expect((await service.getStatus('u_a', { hasCoach: true })).current_version).toBe(
-      'client-ai-v7',
-    );
+    expect(on).toMatchObject({ granted: true, scope: 'memory', current_version: 'client-ai-v5' });
     const off = await service.grant('u_a', { version: 'client-ai-v6', copy_sha256: V6_COPY_SHA });
-    expect(off).toMatchObject({ granted: true, scope: 'base', current_version: 'client-ai-v6' });
-    expect(off.upgrade?.version).toBe('client-ai-v7');
-    const plain = await service.getStatus('u_a', { hasCoach: true });
-    expect(plain).toMatchObject({ granted: true, current_version: 'client-ai-v6' });
-    expect(plain.memory_copy?.version).toBe('client-ai-v7');
-  });
-
-  it('a live v4 / v5 grant keeps reading v4 / v5 when asked; a v4 holder is offered memory as v7', async () => {
-    await service.grant('u_a', { version: 'client-ai-v4' });
-    const v4 = await service.getStatus('u_a', ask);
-    expect(v4).toMatchObject({
-      granted: true,
-      version: 'client-ai-v4',
-      current_version: 'client-ai-v4',
-    });
-    expect(v4.upgrade?.version).toBe('client-ai-v7');
-    await service.grant('u_b', { version: 'client-ai-v5' });
-    expect(await service.getStatus('u_b', ask)).toMatchObject({
-      granted: true,
-      current_version: 'client-ai-v5',
-    });
-  });
-
-  it('after withdrawing a v6 grant the response keeps v6; GET follows the ask', async () => {
-    await service.grant('u_a', { version: 'client-ai-v6', copy_sha256: V6_COPY_SHA });
-    const w = await service.withdraw('u_a');
-    expect(w).toMatchObject({ state: 'withdrawn', current_version: 'client-ai-v6' });
-    expect((await service.getStatus('u_a', ask)).current_version).toBe('client-ai-v6');
-    expect((await service.getStatus('u_a', { hasCoach: true })).current_version).toBe(
-      'client-ai-v4',
-    );
+    expect(off).toMatchObject({ granted: true, scope: 'base', current_version: 'client-ai-v4' });
+    expect(off.upgrade?.version).toBe('client-ai-v5');
+    expect(await service.getStatus('u_a', { hasCoach: true })).toEqual(off);
+    expect(fake.rows.map((r) => r.consent_version)).toEqual(['client-ai-v7', 'client-ai-v6']);
   });
 
   it('a v6 / v7 grant with another digest is 409 and writes nothing', async () => {

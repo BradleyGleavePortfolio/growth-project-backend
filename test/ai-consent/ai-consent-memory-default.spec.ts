@@ -166,35 +166,53 @@ describe('Roman memory on by default (R11-C2B)', () => {
       expect(v5.copy.sha256).toBe(V5_COPY_SHA);
     });
 
-    it.each([['unset', undefined], ['false', 'false'], ['1', '1']])(
-      'FEATURE_ROMAN_MEMORY %s: memory_copy is null for everyone',
-      async (_l, value) => {
-        if (value === undefined) delete process.env.FEATURE_ROMAN_MEMORY;
-        else process.env.FEATURE_ROMAN_MEMORY = value;
-        expect((await service.getStatus('u_a')).memory_copy).toBeNull();
-        await service.grant('u_b', { version: V4 });
-        expect((await service.getStatus('u_b')).memory_copy).toBeNull();
-      },
-    );
+    it.each([
+      ['unset', undefined],
+      ['false', 'false'],
+      ['1', '1'],
+    ])('FEATURE_ROMAN_MEMORY %s: memory_copy is null for everyone', async (_l, value) => {
+      if (value === undefined) delete process.env.FEATURE_ROMAN_MEMORY;
+      else process.env.FEATURE_ROMAN_MEMORY = value;
+      expect((await service.getStatus('u_a')).memory_copy).toBeNull();
+      await service.grant('u_b', { version: V4 });
+      expect((await service.getStatus('u_b')).memory_copy).toBeNull();
+    });
   });
 
   describe('box 2: one tick grants client-ai-v5', () => {
     it('a v5 grant with memory_copy.sha256 gives base and memory', async () => {
       const offered = (await service.getStatus('u_a')).memory_copy;
-      const s = await service.grant('u_a', { version: V5, copy_sha256: offered?.sha256, platform: 'ios' });
-      expect(s).toMatchObject({ state: 'granted', version: V5, scope: 'memory', memory_copy: null });
+      const s = await service.grant('u_a', {
+        version: V5,
+        copy_sha256: offered?.sha256,
+        platform: 'ios',
+      });
+      expect(s).toMatchObject({
+        state: 'granted',
+        version: V5,
+        scope: 'memory',
+        memory_copy: null,
+      });
       expect(await scopes('u_a')).toEqual({ base: true, memory: true });
       expect(fake.rows).toHaveLength(1);
-      expect(fake.rows[0]).toMatchObject({ action: 'grant', consent_version: V5, copy_sha256: V5_COPY_SHA });
+      expect(fake.rows[0]).toMatchObject({
+        action: 'grant',
+        consent_version: V5,
+        copy_sha256: V5_COPY_SHA,
+      });
     });
   });
 
   describe("Settings > Roman AI > Roman's memory", () => {
-    it("off: Roman stays under v4, the v4 notice is recorded, and the notes are kept but out of scope", async () => {
+    it('off: Roman stays under v4, the v4 notice is recorded, and the notes are kept but out of scope', async () => {
       await service.grant('u_a', { version: V5, copy_sha256: V5_COPY_SHA });
       fake.seedMemory('u_a');
       fake.seedMemory('u_b');
-      const s = await service.grant('u_a', { version: V4, copy_sha256: V4_COPY_SHA, platform: 'android' });
+      const s = await service.grant('u_a', {
+        version: V4,
+        copy_sha256: V4_COPY_SHA,
+        platform: 'android',
+      });
       expect(s).toMatchObject({ state: 'granted', granted: true, version: V4, scope: 'base' });
       expect(s.memory_copy?.sha256).toBe(V5_COPY_SHA);
       expect(await scopes('u_a')).toEqual({ base: true, memory: false });

@@ -213,7 +213,6 @@ export class RomanController {
       }
       edFallback = true;
     }
-    // The stored turn's id: a safety alert points at this one message.
     // SEND-ONCE-CLEAR-BE: a fixed reply (no model call) carries the short mark.
     const keyedTurn = keyed
       ? await this.roman.appendKeyedTurn(
@@ -258,7 +257,7 @@ export class RomanController {
     req.on('close', onClose);
 
     const turn = edFallback
-      ? this.roman.streamEatingDisorderFallback(caller, session, stored?.id, keyed?.reply)
+      ? this.roman.streamEatingDisorderFallback(caller, session, keyed?.reply)
       : this.roman.streamAssistantTurn(caller, session, {
           signal: abort.signal,
           userMessage: dto.content,

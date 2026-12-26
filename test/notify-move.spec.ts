@@ -216,14 +216,14 @@ type World = ReturnType<typeof world>;
 // Every coach-facing type that names a client: [type, has a push, its real writer].
 const TYPES: Array<[string, boolean, (w: World) => Promise<unknown>]> = [
   [
-    'coach alert (eating-disorder reply)',
+    'coach alert (a safety alert)',
     true,
     (w) =>
       new CoachAlertEmitter(w.notifications).emit({
         coachId: w.reader,
         alertId: 'a-1',
-        alertType: 'roman_eating_disorder_reply',
-        severity: 'warning',
+        alertType: 'community_photo_safety',
+        severity: 'critical',
         message: 'A safety alert.',
         clientUserId: 'client-1',
       }),

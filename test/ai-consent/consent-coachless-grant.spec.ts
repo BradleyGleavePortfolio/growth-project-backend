@@ -168,7 +168,7 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     expect(a.body).toMatchObject({
       granted: true,
       state: 'granted',
-      version: 'client-ai-v6',
+      version: 'client-ai-v4', // the copy served; the row below keeps v6 (ROMAN-QUIET-BE)
       scope: 'base',
     });
     expect(b.body).toEqual({ ...a.body, granted_at: expect.any(String) });
@@ -185,7 +185,7 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     for (const q of ['', '?variant=safety_exception', '?variant=coach_free']) {
       expect((await status('u_a', q)).body).toMatchObject({
         granted: true,
-        current_version: 'client-ai-v6',
+        current_version: 'client-ai-v4',
         needs_reconsent: false,
       });
     }
@@ -222,7 +222,7 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     const after = await status('u_a', '?variant=safety_exception');
     expect(after.body).toMatchObject({
       granted: true,
-      version: 'client-ai-v6',
+      version: 'client-ai-v4',
       needs_reconsent: false,
     });
     // The coached text also covers the coach's AI tools (audience 'coach').
@@ -251,16 +251,16 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     expect(roman.appendMessage).not.toHaveBeenCalled();
   });
 
-  it('versions: the coachless ask offers the coached copies; v7 and v4 are kept and cover Roman once coached', async () => {
+  it('versions: the coachless ask offers the plain copies (ROMAN-QUIET-BE); v7 and v4 are kept and cover Roman once coached', async () => {
     process.env.FEATURE_ROMAN_MEMORY = 'true';
     const ask = (await status('u_a', '?variant=safety_exception')).body;
     expect(ask).toMatchObject({
       state: 'not_granted',
-      copy: { version: 'client-ai-v6', sha256: V6_SHA },
+      copy: { version: 'client-ai-v4' },
+      memory_copy: { version: 'client-ai-v5' },
     });
-    expect(ask).toMatchObject({ memory_copy: { version: 'client-ai-v7', sha256: V7_SHA } });
     const v7 = await grant('u_a', { version: 'client-ai-v7', copy_sha256: V7_SHA });
-    expect(v7.body).toMatchObject({ granted: true, version: 'client-ai-v7', scope: 'memory' });
+    expect(v7.body).toMatchObject({ granted: true, version: 'client-ai-v5', scope: 'memory' });
     // An installed build that pins client-ai-v4 (plain GET) is kept the same way.
     users.u_c = { id: 'u_c', role: 'student', coach_id: null };
     expect((await grant('u_c', { version: 'client-ai-v4' })).body).toMatchObject({
@@ -296,7 +296,7 @@ describe('W-CONSENT: a client with no coach is asked once; Roman waits for a coa
     expect(rowsOf('u_b')).toEqual(before);
     expect((await status('u_b')).body).toMatchObject({ granted: true, state: 'granted' });
     await withdraw('u_b');
-    expect((await status('u_a')).body).toMatchObject({ granted: true, version: 'client-ai-v6' });
+    expect((await status('u_a')).body).toMatchObject({ granted: true, version: 'client-ai-v4' });
     expect(rowsOf('u_a').map((r) => r.action)).toEqual(['grant', 'withdraw', 'grant']);
   });
 });

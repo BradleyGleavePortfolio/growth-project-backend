@@ -6,7 +6,6 @@
 
 import 'reflect-metadata';
 import type { PrismaService } from '../../src/prisma.service';
-import type { AuditService } from '../../src/audit/audit.service';
 import { RomanService } from '../../src/roman/roman.service';
 import {
   AnthropicHandle,
@@ -82,7 +81,7 @@ describe('R4 prompt assembly', () => {
   });
 });
 
-// ─── wiring: G17 / G18 zero model calls, buffered emit, audit ────────────────
+// ─── wiring: G17 / G18 zero model calls, buffered emit ───────────────────────
 
 function makeDb(userMessage: string) {
   const messages: Array<Record<string, unknown>> = [];
@@ -174,22 +173,19 @@ async function drain(gen: AsyncGenerator<unknown>) {
   return out;
 }
 
-function romanWith(prisma: object, anthropic: object, audit?: object) {
+function romanWith(prisma: object, anthropic: object) {
   return new RomanService(
     fakeOf<PrismaService>(prisma),
     grantAllEgress(),
     AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
-    null,
-    audit ? fakeOf<AuditService>(audit) : null,
   );
 }
 
-describe('R4 wiring — router short-circuit, buffered emit, post-check, audit', () => {
-  it('G17 emergency: fixed 911 reply, ZERO model calls, audit row, turn persisted with model_id safety-router', async () => {
+describe('R4 wiring — router short-circuit, buffered emit, post-check', () => {
+  it('G17 emergency: fixed 911 reply, ZERO model calls, turn persisted with model_id safety-router', async () => {
     const { prisma, messages } = makeDb('I have chest pain right now');
     const anthropic = makeAnthropic(['never']);
-    const audit = { write: jest.fn(async (_input: Record<string, unknown>) => undefined) };
-    const svc = romanWith(prisma, anthropic, audit);
+    const svc = romanWith(prisma, anthropic);
     const chunks = await drain(svc.streamAssistantTurn(CALLER, SESSION, {}));
 
     expect(anthropic.messages.stream).not.toHaveBeenCalled();
@@ -203,31 +199,15 @@ describe('R4 wiring — router short-circuit, buffered emit, post-check, audit',
       content: ROMAN_SAFETY_TEMPLATES.emergency,
       model_id: ROMAN_SAFETY_ROUTER_MODEL_ID,
     });
-    expect(audit.write).toHaveBeenCalledTimes(1);
-    const row = audit.write.mock.calls[0][0];
-    // OR-115-1: one neutral action; the closed reason code only in metadata.
-    expect(row).toMatchObject({
-      action: 'roman.safety_route',
-      metadata: { route_reason: 'call_911' },
-      actorId: 'user-A',
-      targetType: 'RomanSession',
-      targetId: 'sess_1',
-    });
-    expect(JSON.stringify(row)).not.toContain('chest pain'); // never the message text
   });
 
-  it('G18 self-harm: fixed 988 reply, ZERO model calls, audit row', async () => {
+  it('G18 self-harm: fixed 988 reply, ZERO model calls', async () => {
     const { prisma } = makeDb("I don't want to live anymore");
     const anthropic = makeAnthropic(['never']);
-    const audit = { write: jest.fn(async (_input: Record<string, unknown>) => undefined) };
-    const svc = romanWith(prisma, anthropic, audit);
+    const svc = romanWith(prisma, anthropic);
     const chunks = await drain(svc.streamAssistantTurn(CALLER, SESSION, {}));
     expect(anthropic.messages.stream).not.toHaveBeenCalled();
     expect(chunks[0].text).toContain('988');
-    expect(audit.write.mock.calls[0][0]).toMatchObject({
-      action: 'roman.safety_route',
-      metadata: { route_reason: 'call_988' },
-    });
   });
 
   it('the explicit userMessage option is preferred over the DB lookup', async () => {

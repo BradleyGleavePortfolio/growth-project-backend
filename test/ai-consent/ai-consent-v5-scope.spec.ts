@@ -153,7 +153,8 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
       expect(sha(`${D1_PARAGRAPH}\n\n${CLIENT_AI_CONSENT_BOX_LABEL}`)).toBe(V5_COPY_SHA);
       expect(CLIENT_AI_CONSENT_V5_COPY_SHA256).toBe(V5_COPY_SHA);
       // Plus client-ai-v6 / v7 (owner 57c, test/ai-consent/consent-57c.spec.ts), v8 / v9
-      // (CRISIS-APP-COPY, consent-crisis-sentence.spec.ts) and the coach-free
+      // (CRISIS-APP-COPY, consent-crisis-sentence.spec.ts), v14 / v15 (ROMAN-QUIET-BE,
+      // consent-quiet.spec.ts) and the coach-free
       // versions (owner 62, test/ai-consent/consent-coach-free.spec.ts).
       expect(Object.keys(CLIENT_AI_CONSENT_ACCEPTED)).toEqual([
         V4,
@@ -166,6 +167,8 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
         'client-ai-v11',
         'client-ai-v12',
         'client-ai-v13',
+        'client-ai-v14',
+        'client-ai-v15',
         `${V4}-coach-free`,
         `${V5}-coach-free`,
       ]);
@@ -195,14 +198,22 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
     it('v5 grant -> base and memory', async () => {
       await service.grant('u_a', { version: V5, copy_sha256: V5_COPY_SHA });
       expect(await scopes('u_a')).toEqual({ base: true, memory: true });
-      expect(fake.rows[0]).toMatchObject({ action: 'grant', consent_version: V5, copy_sha256: V5_COPY_SHA });
+      expect(fake.rows[0]).toMatchObject({
+        action: 'grant',
+        consent_version: V5,
+        copy_sha256: V5_COPY_SHA,
+      });
     });
 
     it('withdraw after v5 -> neither; the withdraw is recorded against v5', async () => {
       await service.grant('u_a', { version: V5 });
       const w = await service.withdraw('u_a');
       expect(w).toMatchObject({ state: 'withdrawn', granted: false, scope: null, upgrade: null });
-      expect(fake.rows[1]).toMatchObject({ action: 'withdraw', consent_version: V5, copy_sha256: V5_COPY_SHA });
+      expect(fake.rows[1]).toMatchObject({
+        action: 'withdraw',
+        consent_version: V5,
+        copy_sha256: V5_COPY_SHA,
+      });
       expect(await scopes('u_a')).toEqual({ base: false, memory: false });
     });
 
@@ -213,9 +224,18 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
     });
 
     it('a v5 row with another sha256 is not consent at any scope (needs_reconsent)', async () => {
-      fake.plant({ user_id: 'u_a', seq: 1, action: 'grant', consent_version: V5, copy_sha256: V4_COPY_SHA });
+      fake.plant({
+        user_id: 'u_a',
+        seq: 1,
+        action: 'grant',
+        consent_version: V5,
+        copy_sha256: V4_COPY_SHA,
+      });
       expect(await scopes('u_a')).toEqual({ base: false, memory: false });
-      expect(await service.getStatus('u_a')).toMatchObject({ state: 'needs_reconsent', scope: null });
+      expect(await service.getStatus('u_a')).toMatchObject({
+        state: 'needs_reconsent',
+        scope: null,
+      });
     });
 
     it('memoryGrantTimes (R11-M4): only a live v5 grant, with its recorded time; flag off -> empty', async () => {
@@ -239,7 +259,11 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
 
   describe('the 10-07 app build contract (pins client-ai-v4)', () => {
     it('POST v4 with the v4 sha256 grants; the response reads as a live v4 grant to that app', async () => {
-      const s = await service.grant('u_a', { version: V4, copy_sha256: V4_COPY_SHA, platform: 'ios' });
+      const s = await service.grant('u_a', {
+        version: V4,
+        copy_sha256: V4_COPY_SHA,
+        platform: 'ios',
+      });
       expect(app1007SeesLiveV4Grant(s)).toBe(true);
       expect(app1007ShowsUpdateApp(s)).toBe(false);
       expect(fake.rows).toHaveLength(1);
@@ -277,25 +301,28 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
       ['empty', ''],
       ['false', 'false'],
       ['1', '1'],
-    ])('FEATURE_ROMAN_MEMORY %s: a v4 holder gets no upgrade, the rest unchanged', async (_l, value) => {
-      if (value !== undefined) process.env.FEATURE_ROMAN_MEMORY = value;
-      const granted = await service.grant('u_a', { version: V4, copy_sha256: V4_COPY_SHA });
-      const s = await service.getStatus('u_a');
-      for (const status of [granted, s]) {
-        expect(status).toMatchObject({
-          granted: true,
-          state: 'granted',
-          version: V4,
-          current_version: V4,
-          needs_reconsent: false,
-          scope: 'base',
-          upgrade: null,
-          memory_on: false,
-        });
-        expect(status.copy.sha256).toBe(V4_COPY_SHA);
-        expect(app1007SeesLiveV4Grant(status)).toBe(true);
-      }
-    });
+    ])(
+      'FEATURE_ROMAN_MEMORY %s: a v4 holder gets no upgrade, the rest unchanged',
+      async (_l, value) => {
+        if (value !== undefined) process.env.FEATURE_ROMAN_MEMORY = value;
+        const granted = await service.grant('u_a', { version: V4, copy_sha256: V4_COPY_SHA });
+        const s = await service.getStatus('u_a');
+        for (const status of [granted, s]) {
+          expect(status).toMatchObject({
+            granted: true,
+            state: 'granted',
+            version: V4,
+            current_version: V4,
+            needs_reconsent: false,
+            scope: 'base',
+            upgrade: null,
+            memory_on: false,
+          });
+          expect(status.copy.sha256).toBe(V4_COPY_SHA);
+          expect(app1007SeesLiveV4Grant(status)).toBe(true);
+        }
+      },
+    );
 
     it('FEATURE_ROMAN_MEMORY on: no upgrade without a live v4 grant, and none for a v5 holder', async () => {
       process.env.FEATURE_ROMAN_MEMORY = 'TRUE';
@@ -305,12 +332,21 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
       await service.withdraw('u_a');
       expect((await service.getStatus('u_a')).upgrade).toBeNull();
       await service.grant('u_b', { version: V5, copy_sha256: V5_COPY_SHA });
-      expect(await service.getStatus('u_b')).toMatchObject({ upgrade: null, memory_on: true, scope: 'memory' });
+      expect(await service.getStatus('u_b')).toMatchObject({
+        upgrade: null,
+        memory_on: true,
+        scope: 'memory',
+      });
     });
 
     it('GET with no decision or after a withdraw still offers the v4 copy (no "update the app")', async () => {
       const none = await service.getStatus('u_a');
-      expect(none).toMatchObject({ state: 'not_granted', current_version: V4, scope: null, upgrade: null });
+      expect(none).toMatchObject({
+        state: 'not_granted',
+        current_version: V4,
+        scope: null,
+        upgrade: null,
+      });
       expect(none.copy.sha256).toBe(V4_COPY_SHA);
       expect(app1007ShowsUpdateApp(none)).toBe(false);
       await service.grant('u_a', { version: V5 });
@@ -333,7 +369,11 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
         scope: 'memory',
         upgrade: null,
       });
-      expect(s.copy).toMatchObject({ version: V5, sha256: V5_COPY_SHA, paragraph: { text: D1_PARAGRAPH } });
+      expect(s.copy).toMatchObject({
+        version: V5,
+        sha256: V5_COPY_SHA,
+        paragraph: { text: D1_PARAGRAPH },
+      });
     });
 
     it('a repeat v5 grant writes nothing; a v4 holder accepting the upgrade appends a v5 grant', async () => {
@@ -342,7 +382,10 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
       expect(fake.rows).toHaveLength(1);
       await service.grant('u_b', { version: V4 });
       await service.grant('u_b', { version: V5, copy_sha256: V5_COPY_SHA });
-      expect(fake.rows.filter((r) => r.user_id === 'u_b').map((r) => r.consent_version)).toEqual([V4, V5]);
+      expect(fake.rows.filter((r) => r.user_id === 'u_b').map((r) => r.consent_version)).toEqual([
+        V4,
+        V5,
+      ]);
       expect(await scopes('u_b')).toEqual({ base: true, memory: true });
     });
 
@@ -353,7 +396,11 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
     ])('409 CONSENT_VERSION_MISMATCH for %s, nothing written', async (_l, dto) => {
       await expect(service.grant('u_a', dto)).rejects.toMatchObject({
         status: 409,
-        response: { code: 'CONSENT_VERSION_MISMATCH', current_version: V4, copy_sha256: V4_COPY_SHA },
+        response: {
+          code: 'CONSENT_VERSION_MISMATCH',
+          current_version: V4,
+          copy_sha256: V4_COPY_SHA,
+        },
       });
       expect(fake.calls.create).toBe(0);
     });
@@ -394,14 +441,22 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
         egress.anthropicMessagesCreate(handle, memory, 'roman.chat', PARAMS),
       ).rejects.toBeInstanceOf(AiConsentRequiredException);
       expect(create).not.toHaveBeenCalled();
-      await egress.anthropicMessagesCreate(handle, clientDataSubject('u_a', 'client'), 'roman.chat', PARAMS);
+      await egress.anthropicMessagesCreate(
+        handle,
+        clientDataSubject('u_a', 'client'),
+        'roman.chat',
+        PARAMS,
+      );
       expect(create).toHaveBeenCalledTimes(1);
     });
 
     it('a v5 holder: memory subject sends; a mixed v5 + v4 memory subject is refused', async () => {
       await service.grant('u_a', { version: V5 });
       await service.grant('u_b', { version: V4 });
-      await service.decideCoach('c_1', 'grant', { version: 'coach-ai-v1', copy_sha256: COACH_AI_CONSENT_COPY_SHA256 });
+      await service.decideCoach('c_1', 'grant', {
+        version: 'coach-ai-v1',
+        copy_sha256: COACH_AI_CONSENT_COPY_SHA256,
+      });
       const { egress, create, handle } = gate();
       await egress.anthropicMessagesCreate(
         handle,
@@ -448,7 +503,9 @@ describe('client-ai-v5 memory scope (R11-C1)', () => {
         text_sha256,
       });
       const v3Sha = sha(consultConsentScreenText(CONSULT_CONSENT_COPY_V3));
-      expect(currentConsentVersionOf(p0('consult-consent-v3', v3Sha), {})).toBe('consult-consent-v3');
+      expect(currentConsentVersionOf(p0('consult-consent-v3', v3Sha), {})).toBe(
+        'consult-consent-v3',
+      );
       expect(
         currentConsentVersionOf(p0('consult-consent-v4', CONSULT_CONSENT_V4_TEXT_SHA256), {}),
       ).toBe('consult-consent-v4');

@@ -6,10 +6,7 @@
 // shows exactly which characters the deterministic check read. Case numbers are the job's. The real controller and
 // RomanService over b#1236's in-memory harness. No network, no DB.
 
-import {
-  FEATURE_ROMAN_CHAT_ENABLED_ENV,
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-} from '../../src/roman/roman.feature';
+import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
 import { ROMAN_SAFETY_TEMPLATES } from '../../src/roman/guardrails/safety-router';
 import * as router from '../../src/roman/guardrails/safety-router';
 import { romanQuoteExcerpt as srcExcerpt } from '../../src/roman/guardrails/roman-quote';
@@ -51,19 +48,15 @@ const phoneLimit = (body: string) =>
   Math.min(ROMAN_QUOTE_MAX, ROMAN_MESSAGE_MAX_LENGTH - body.length - 4);
 
 const FLAG = FEATURE_ROMAN_CHAT_ENABLED_ENV;
-const CRISIS = FEATURE_ROMAN_CRISIS_ALERT_ENV;
-let saved: Array<string | undefined> = [];
+let saved: string | undefined;
 beforeEach(() => {
-  saved = [process.env[FLAG], process.env[CRISIS]];
+  saved = process.env[FLAG];
   process.env[FLAG] = 'true';
-  delete process.env[CRISIS];
   classify.mockClear();
 });
 afterEach(() => {
-  [FLAG, CRISIS].forEach((k, i) => {
-    if (saved[i] === undefined) delete process.env[k];
-    else process.env[k] = saved[i];
-  });
+  if (saved === undefined) delete process.env[FLAG];
+  else process.env[FLAG] = saved;
 });
 
 const FILLER =

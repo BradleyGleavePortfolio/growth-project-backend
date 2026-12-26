@@ -3,11 +3,11 @@
  * exact screen the client was shown, and its version and digest rebuild every
  * word on it, in both memory states.
  *
- * ROWS is every P0 screen the app shows today: with a coach and with no coach
+ * ROWS is the P0 screens an app has shown: with a coach and with no coach
  * (W-CONSENT: the Roman choice under "Before you join a coach"), memory off and
- * on; with no coach also while FEATURE_ROMAN_CRISIS_ALERT is on (the crisis
- * twins, paragraph 4 = client-ai-v8 / v9; the coached crisis screens are rows
- * of consent-crisis-sentence.spec.ts), and each again with TGP Fitness as the name (W-BRAND-AGREEMENT;
+ * on; with no coach also the twins with the crisis sentence (paragraph 4 =
+ * client-ai-v8 / v9; the coached ones are in consent-crisis-sentence.spec.ts),
+ * and each again with TGP Fitness as the name (W-BRAND-AGREEMENT;
  * the first six stay for builds that still show them). Each row builds the shown screen from its parts
  * in display order
  * (paragraph 4 and box 2 from the AI consent ledger, the heading and lead word

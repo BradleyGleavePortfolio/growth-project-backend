@@ -206,17 +206,17 @@ export class CommandCenterController {
     });
   }
 
-  // Owner 57d: one Roman safety alert, opened from its push or inbox row.
+  // Owner 57d: one safety alert, opened from its push or inbox row.
   // Only the client's coach of record reads it (CommandCenterService
   // getSafetyAlert); anything else is a uniform 404, and the app falls back
   // to the action queue.
   @Roles('coach', 'owner')
   @Get('action-queue/:alertId')
   @ApiOperation({
-    summary: 'One Roman safety alert, as its action queue row.',
+    summary: 'One safety alert, as its action queue row.',
     description:
-      'For the current coach of the client only. Foreign, former-coach, other ' +
-      'alert types and deleted messages resolve as NotFoundException.',
+      'For the current coach of the client only. Foreign, former-coach and other ' +
+      'alert types resolve as NotFoundException.',
   })
   async getSafetyAlert(
     @Request() req: AuthedRequest,

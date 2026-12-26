@@ -17,6 +17,7 @@ import { CoachAlertsService } from '../../src/coach/coach-alerts.service';
 import { CommandCenterService } from '../../src/coach/command-center/command-center.service';
 import { InboxBlockRule } from '../../src/notifications/inbox-block-rule';
 import { NotificationsService } from '../../src/notifications/notifications.service';
+import { COACH_CLIENT_LINK } from '../../src/notifications/push/lock-screen-copy';
 import type { PrismaService } from '../../src/prisma.service';
 import { SubCoachScopeService } from '../../src/sub-coach/sub-coach-scope.service';
 import { liveTestDatabaseUrl } from '../utils/live-test-db';
@@ -99,7 +100,9 @@ const REPLIES: Array<[string, string, string]> = [
     alertId[kind] = (await alert(kind)).id;
     const kept = { user_id: K, kind: 'coach_alert', body: 'Alert' };
     const payload = { alertId: alertId[kind], alertType: kind, severity: 'critical' };
-    await prisma.notification.create({ data: { ...kept, payload } });
+    await prisma.notification.create({
+      data: { ...kept, payload, deep_link: `${COACH_CLIENT_LINK}${A}` },
+    });
     const context = { alertId: alertId[kind], ...(kind === KEPT[2] ? {} : { safetyAlert: kind }) };
     await prisma.pushOutbox.create({
       data: { ...kept, title: 'TGP', collapse_key: alertId[kind], data: {}, context },

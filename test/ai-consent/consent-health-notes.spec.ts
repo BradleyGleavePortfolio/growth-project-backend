@@ -4,8 +4,9 @@
  * inital acceptance of roman". The first box-2 agreement names Roman's Health-page notes and the
  * coach's AI note (the approved WEAR-AI-03 sentence, 161-1): client-ai-v10 / v11 and the P0 screens
  * consult-consent-v15 / v16 / v16-coach-free / v17-coach-free with Roman memory on, and (FIX-1117-R2)
- * client-ai-v12 / v13 and consult-consent-v17 / v18 with it off, whatever the flags. New sign-ups get
- * them (?variant=health_notes); withdrawal stays available; a live v4 to v9 grant is never asked again.
+ * client-ai-v12 / v13 and consult-consent-v17 / v18 with it off, whatever the flags. Those are records
+ * since ROMAN-QUIET-BE: new sign-ups get client-ai-v14 / v15 (?variant=health_notes), the same without the
+ * safety-reply exception; withdrawal stays available; no live grant is ever asked again.
  */
 import { Logger, type DynamicModule } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -37,10 +38,7 @@ import {
   acceptedConsentVersions,
   currentConsentVersionOf,
 } from '../../src/onboarding/consultation-answers';
-import {
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-  ROMAN_HEALTH_NOTES_SENTENCE,
-} from '../../src/roman/roman.feature';
+import { ROMAN_HEALTH_NOTES_SENTENCE } from '../../src/roman/roman.feature';
 import { WEARABLE_AI_NOTES_TEXT } from '../../src/public-pages/trust-pages.html';
 import { FakeLedgerPrisma } from './_support/fake-ledger-prisma';
 
@@ -146,7 +144,6 @@ describe('owner #162-6: new sign-ups get it, withdrawal stays, nobody is asked a
   const saved = {
     ledger: process.env.FEATURE_AI_CONSENT_LEDGER_ENABLED,
     memory: process.env.FEATURE_ROMAN_MEMORY,
-    crisis: process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV],
   };
   const restore = (k: string, v: string | undefined) => {
     if (v === undefined) delete process.env[k];
@@ -165,7 +162,6 @@ describe('owner #162-6: new sign-ups get it, withdrawal stays, nobody is asked a
   beforeEach(async () => {
     process.env.FEATURE_AI_CONSENT_LEDGER_ENABLED = 'true';
     process.env.FEATURE_ROMAN_MEMORY = 'true';
-    delete process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV];
     const fakePrismaModule: DynamicModule = {
       module: class FakePrismaModule {},
       global: true,
@@ -191,47 +187,24 @@ describe('owner #162-6: new sign-ups get it, withdrawal stays, nobody is asked a
     jest.restoreAllMocks();
     restore('FEATURE_AI_CONSENT_LEDGER_ENABLED', saved.ledger);
     restore('FEATURE_ROMAN_MEMORY', saved.memory);
-    restore(FEATURE_ROMAN_CRISIS_ALERT_ENV, saved.crisis);
   });
 
+  // Fresh sign-ups (Sol B1 round 2): memory on and off x coach and no coach.
   it.each([
-    ['coach', 'coach_1'],
-    ['no coach', null],
+    ['on', 'coach', 'client-ai-v15', 'memory'],
+    ['on', 'no coach', 'client-ai-v15', 'memory'],
+    ['off', 'coach', 'client-ai-v14', 'base'],
+    ['off', 'no coach', 'client-ai-v14', 'base'],
   ])(
-    'a new sign-up (%s) is offered client-ai-v10, v11 while the crisis switch is on',
-    async (_who, coach) => {
-      const off = await controller.get(req('u_new', coach), 'health_notes');
-      expect(off).toMatchObject({ granted: false, state: 'not_granted', needs_reconsent: false });
-      expect(off.memory_copy?.version).toBe('client-ai-v10');
-      expect(off.memory_copy?.paragraph.text).toBe(CLIENT_AI_CONSENT_V10_PARAGRAPH);
-      process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
-      const on = await controller.get(req('u_new', coach), 'health_notes');
-      expect(on.memory_copy?.version).toBe('client-ai-v11');
-      expect(on.memory_copy?.paragraph.text).toBe(CLIENT_AI_CONSENT_V11_PARAGRAPH);
-    },
-  );
-
-  // Fresh sign-ups (Sol B1 round 2): memory on and off x crisis switch on and off x coach and no coach.
-  const MATRIX = (['on', 'off'] as const).flatMap((memory) =>
-    (['off', 'on'] as const).flatMap((crisis) =>
-      (['coach', 'no coach'] as const).map((who) => [memory, crisis, who] as const),
-    ),
-  );
-  const OFFERED = {
-    on: { off: ['client-ai-v10', 'memory'], on: ['client-ai-v11', 'memory'] },
-    off: { off: ['client-ai-v12', 'base'], on: ['client-ai-v13', 'base'] },
-  } as const;
-  it.each(MATRIX)(
-    'a fresh sign-up, memory %s, crisis switch %s, %s, accepts a copy that names the Health notes; withdrawal stops both insight audiences',
-    async (memory, crisis, who) => {
+    'a fresh sign-up, memory %s, %s, accepts %s, which names the Health notes; withdrawal stops both insight audiences',
+    async (memory, who, version, scope) => {
       if (memory === 'off') delete process.env.FEATURE_ROMAN_MEMORY;
-      if (crisis === 'on') process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
       const r = req('u_fresh', who === 'coach' ? 'coach_1' : null);
-      const [version, scope] = OFFERED[memory][crisis];
       const offered = await controller.get(r, 'health_notes');
       expect(offered).toMatchObject({
         granted: false,
         state: 'not_granted',
+        needs_reconsent: false,
         memory_on: memory === 'on',
       });
       // The app shows memory_copy while memory is on, else copy (CONSENTV7).
@@ -239,107 +212,49 @@ describe('owner #162-6: new sign-ups get it, withdrawal stays, nobody is asked a
       if (memory === 'off') expect(offered.memory_copy).toBeNull();
       expect(shown?.version).toBe(version);
       expect(shown?.paragraph.text.split(WEAR_AI_03)).toHaveLength(2);
-      const granted = await controller.grant(
-        r,
-        { version, copy_sha256: CLIENT_AI_CONSENT_ACCEPTED[version].copy_sha256 },
-        'health_notes',
-      );
+      const granted = await controller.grant(r, grantOf(version), 'health_notes');
       expect(granted).toMatchObject({ granted: true, state: 'granted', version, scope });
       expect(granted.copy.version).toBe(version);
       expect(granted.copy.paragraph.text).toContain(WEAR_AI_03);
       for (const audience of ['client', 'coach'] as const) {
         expect(await service.hasClientAiConsent('u_fresh', 'base', audience)).toBe(true);
       }
+      expect(await service.hasClientAiConsent('u_fresh', 'memory', 'client')).toBe(memory === 'on');
       const withdrawn = await controller.withdraw(r, 'health_notes');
       expect(withdrawn).toMatchObject({ granted: false, state: 'withdrawn', version });
+      expect(withdrawn.memory_copy?.version ?? null).toBe(memory === 'on' ? 'client-ai-v15' : null);
       for (const audience of ['client', 'coach'] as const) {
         expect(await service.hasClientAiConsent('u_fresh', 'base', audience)).toBe(false);
       }
     },
   );
 
-  it('a v12 / v13 grant reads like v6 / v8: its own copy, the memory offer names the notes, v13 reads as v12 while the switch is off', async () => {
+  it.each([4, 5, 6, 7, 8, 9, 10, 11, 12, 13])(
+    'a live client-ai-v%i grant is not asked again and keeps its scope',
+    async (n) => {
+      const version = `client-ai-v${n}`;
+      await service.grant('u_old', grantOf(version));
+      const status = await controller.get(req('u_old'), 'health_notes');
+      expect(status).toMatchObject({ granted: true, needs_reconsent: false });
+      expect(await service.hasClientAiConsent('u_old', 'base', 'client')).toBe(true);
+      // Only a memory-off holder turning memory on later sees the new memory copy.
+      const scope = CLIENT_AI_CONSENT_ACCEPTED[version].scope;
+      expect(status.scope).toBe(scope);
+      expect(await service.hasClientAiConsent('u_old', 'memory', 'client')).toBe(
+        scope === 'memory',
+      );
+      expect(status.upgrade?.version ?? null).toBe(scope === 'base' ? 'client-ai-v15' : null);
+    },
+  );
+
+  it('installed builds: no variant, safety_exception and crisis_alert all read the plain copies', async () => {
+    for (const ask of [undefined, 'safety_exception', 'crisis_alert']) {
+      expect((await controller.get(req('u_new'), ask)).memory_copy?.version).toBe('client-ai-v5');
+    }
     delete process.env.FEATURE_ROMAN_MEMORY;
-    await service.grant('u_c', grantOf('client-ai-v12'));
-    expect(await controller.get(req('u_c'))).toMatchObject({
-      granted: true,
-      scope: 'base',
-      version: 'client-ai-v12',
-    });
-    expect((await controller.get(req('u_c'))).copy.version).toBe('client-ai-v12');
-    expect(await service.hasClientAiConsent('u_c', 'memory', 'client')).toBe(false);
-    process.env.FEATURE_ROMAN_MEMORY = 'true';
-    expect((await controller.get(req('u_c'), 'health_notes')).upgrade?.version).toBe(
-      'client-ai-v10',
-    );
-    await service.grant('u_d', grantOf('client-ai-v13'));
-    const v13 = await controller.get(req('u_d'), 'health_notes');
-    expect(v13).toMatchObject({ granted: true, scope: 'base', version: 'client-ai-v13' });
-    expect(v13.copy.version).toBe('client-ai-v12');
-    process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
-    expect((await controller.get(req('u_d'), 'health_notes')).copy.version).toBe('client-ai-v13');
-    expect((await controller.get(req('u_d'), 'health_notes')).upgrade?.version).toBe(
-      'client-ai-v11',
-    );
-  });
-
-  it('a v10 grant is live for every AI use, reads its own copy, and withdrawal stops it', async () => {
-    const granted = await controller.grant(req('u_a'), grantOf('client-ai-v10'), 'health_notes');
-    expect(granted).toMatchObject({
-      granted: true,
-      scope: 'memory',
-      version: 'client-ai-v10',
-      upgrade: null,
-    });
-    expect(granted.copy.version).toBe('client-ai-v10');
-    expect(await service.hasClientAiConsent('u_a', 'base', 'client')).toBe(true);
-    expect(await service.hasClientAiConsent('u_a', 'base', 'coach')).toBe(true);
-    expect(await service.hasClientAiConsent('u_a', 'memory', 'client')).toBe(true);
-    expect((await controller.get(req('u_a'))).copy.version).toBe('client-ai-v10');
-    const withdrawn = await controller.withdraw(req('u_a'), 'health_notes');
-    expect(withdrawn).toMatchObject({ granted: false, state: 'withdrawn' });
-    expect(withdrawn.memory_copy?.version).toBe('client-ai-v10');
-    expect(await service.hasClientAiConsent('u_a', 'base', 'client')).toBe(false);
-  });
-
-  it('a v11 grant reads as v10 while the crisis switch is off (no crisis sentence while off)', async () => {
-    await service.grant('u_b', grantOf('client-ai-v11'));
-    const status = await controller.get(req('u_b'), 'health_notes');
-    expect(status).toMatchObject({ granted: true, scope: 'memory', version: 'client-ai-v11' });
-    expect(status.copy.version).toBe('client-ai-v10');
-  });
-
-  it.each([
-    'client-ai-v4',
-    'client-ai-v5',
-    'client-ai-v6',
-    'client-ai-v7',
-    'client-ai-v8',
-    'client-ai-v9',
-  ])('a live %s grant is not asked again and keeps its own copy', async (version) => {
-    await service.grant('u_old', grantOf(version));
-    const status = await controller.get(req('u_old'), 'health_notes');
-    expect(status).toMatchObject({ granted: true, needs_reconsent: false, version });
-    expect(await service.hasClientAiConsent('u_old', 'base', 'client')).toBe(true);
-    // Only a memory-off holder turning memory on later sees the new memory copy.
-    const scope = CLIENT_AI_CONSENT_ACCEPTED[version].scope;
-    expect(status.upgrade?.version ?? null).toBe(scope === 'base' ? 'client-ai-v10' : null);
-  });
-
-  it('installed builds keep their copies: no variant, safety_exception and crisis_alert are unchanged', async () => {
-    expect((await controller.get(req('u_new'))).memory_copy?.version).toBe('client-ai-v5');
-    expect((await controller.get(req('u_new'), 'safety_exception')).memory_copy?.version).toBe(
-      'client-ai-v7',
-    );
-    expect((await controller.get(req('u_new'), 'crisis_alert')).memory_copy?.version).toBe(
-      'client-ai-v7',
-    );
-    delete process.env.FEATURE_ROMAN_MEMORY;
-    expect((await controller.get(req('u_new'))).copy.version).toBe('client-ai-v4');
-    expect((await controller.get(req('u_new'), 'safety_exception')).copy.version).toBe(
-      'client-ai-v6',
-    );
-    expect((await controller.get(req('u_new'), 'crisis_alert')).copy.version).toBe('client-ai-v6');
+    for (const ask of [undefined, 'safety_exception', 'crisis_alert']) {
+      expect((await controller.get(req('u_new'), ask)).copy.version).toBe('client-ai-v4');
+    }
     expect((await controller.get(req('u_new', null), 'coach_free')).copy.version).toBe(
       'client-ai-v4-coach-free',
     );

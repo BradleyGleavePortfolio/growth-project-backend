@@ -69,7 +69,7 @@ import {
   ROMAN_ERASE_SWEEP_BATCH,
   ROMAN_ERASE_SWEEP_MAX_BATCHES,
 } from './roman.constants';
-import { isRomanChatEnabled, isRomanCrisisAlertEnabled } from './roman.feature';
+import { isRomanChatEnabled } from './roman.feature';
 import { ROMAN_LOGGABLE_ERROR_NAMES, romanErrorTag, romanSanitizedError } from './roman-error-tag';
 import { randomUUID } from 'node:crypto';
 import {
@@ -93,12 +93,9 @@ import {
 import {
   classifySafety,
   routerHintFor,
-  ROMAN_EATING_DISORDER_FALLBACK_REASON,
   romanEatingDisorderFallback,
-  ROMAN_SAFETY_ROUTE_REASON,
   ROMAN_SAFETY_ROUTER_MODEL_ID,
   ROMAN_SAFETY_TEMPLATES,
-  ROMAN_COACH_TOLD_LINE,
 } from './guardrails/safety-router';
 import { postCheckRomanReply, type PostCheckContext } from './guardrails/roman-post-check';
 import { ownWordsOfTurns } from './guardrails/roman-quote-read';
@@ -107,13 +104,7 @@ import { consumeRomanUsage, releaseRomanUsage, type RomanUsageDebit } from './ro
 import { keyedSendId, keyedWrite } from '../community/messages/message-idempotency';
 import { isDunningV2Enabled } from '../checkout/dunning-v2/dunning-v2.feature';
 import { effectiveLock } from '../checkout/dunning-v2/dunning-effective-access';
-import { AuditAction, AuditService } from '../audit/audit.service';
-import {
-  CoachAlertsService,
-  onceAlertId,
-  type CoachAlertType,
-} from '../coach/coach-alerts.service';
-import { SAFETY_ALERT_PUSH_BODY } from '../notifications/push/lock-screen-copy';
+import { AuditService } from '../audit/audit.service';
 import type {
   RomanClientContext,
   RomanClientContextBundle,
@@ -271,9 +262,8 @@ export class RomanService implements OnModuleDestroy {
     @Optional()
     @Inject(RomanClientContextService)
     private readonly clientContext: RomanClientContextService | null = null,
-    // Content-free audit row for every emergency / self-harm short-circuit
-    // (ids and the route class only, never the message text). B31: explicit
-    // token for the same reason (AuditModule is @Global).
+    // ROMAN-QUIET-BE: nothing here writes an audit row any more. It keeps its
+    // place because specs hand over the later ones by position.
     @Optional()
     @Inject(AuditService)
     private readonly audit: AuditService | null = null,
@@ -295,10 +285,6 @@ export class RomanService implements OnModuleDestroy {
     @Optional()
     @Inject(ROMAN_TOOLBOX)
     private readonly toolbox: RomanToolbox | null = null,
-    // The coach red-flag alert after an urgent_symptoms reply (CoachModule).
-    @Optional()
-    @Inject(CoachAlertsService)
-    private readonly coachAlerts: CoachAlertsService | null = null,
     // COPILOT-BE2: Path Copilot turns (RomanModule provides it).
     @Optional()
     @Inject(CopilotTurnService)
@@ -1100,8 +1086,8 @@ export class RomanService implements OnModuleDestroy {
    *  2. Deterministic SafetyRouter on the normalised user text (A-R4-1).
    *     Emergency / self-harm / urgent symptoms answer with fixed templates:
    *     no model call, no client data loaded, nothing sent to a provider.
-   *     Urgent symptoms also alert the client's coach, and so does an
-   *     eating-disorder message once the reply is ready (owner 22a, 57).
+   *     Nobody is told of a safety reply, and no row outside the client's own
+   *     chat says that one was given (owner #DYN-E75).
    *  3. Box-2 consent via the single egress gate BEFORE any client data is
    *     read (B-R8-1); the gate re-reads the grant again inside the send.
    *  4. Daily spend cap: reserve the worst-case cost first, fail closed.
@@ -1147,23 +1133,8 @@ export class RomanService implements OnModuleDestroy {
         route.class === 'self_harm' ||
         route.class === 'urgent_symptoms')
     ) {
-      // Owner 22a and ROMAN-CRISIS-ALERT: every fixed reply alerts the coach
-      // (a crisis reply only once its switch is on), and a reply that did says
-      // so (#CRISIS-WORDING).
-      const urgent = route.class === 'urgent_symptoms';
-      const alertType = urgent ? 'roman_urgent_reply' : 'roman_crisis_reply';
-      const told =
-        (urgent || isRomanCrisisAlertEnabled()) &&
-        (await this.alertCoachOfSafetyReply(caller, session, alertType, opts.userMessageId));
       const text = ROMAN_SAFETY_TEMPLATES[route.class];
-      const reply = told ? `${text} ${ROMAN_COACH_TOLD_LINE}` : text;
-      yield* this.fixedSafetyReply(
-        caller,
-        session,
-        reply,
-        ROMAN_SAFETY_ROUTE_REASON[route.class],
-        opts.replyId,
-      );
+      yield* this.fixedSafetyReply(caller, session, text, opts.replyId);
       return;
     }
 
@@ -1387,19 +1358,7 @@ export class RomanService implements OnModuleDestroy {
       exclamationAllowed: false,
     });
 
-    // Owner 57: an eating-disorder message alerts the coach (once per
-    // conversation); the reply that did so says so, after the post-check.
-    const reply =
-      route.class === 'eating_disorder_risk' &&
-      checked.text.trim().length > 0 &&
-      (await this.alertCoachOfSafetyReply(
-        caller,
-        session,
-        'roman_eating_disorder_reply',
-        opts.userMessageId,
-      ))
-        ? `${checked.text}\n\n${ROMAN_COACH_TOLD_LINE}`
-        : checked.text;
+    const reply = checked.text;
 
     // COPILOT-BE2: the facts the checked reply still cites, and a suggestion only on a whole, normal, unrewritten reply.
     const cited = copilot ? copilot.sources.filter((s) => reply.includes(`[${s.n}]`)) : [];
@@ -1507,7 +1466,6 @@ export class RomanService implements OnModuleDestroy {
   async *streamEatingDisorderFallback(
     caller: RomanCaller,
     session: RomanSession,
-    userMessageId?: string,
     replyId?: string,
   ): AsyncGenerator<RomanStreamChunk> {
     let hasCoach = false;
@@ -1523,80 +1481,14 @@ export class RomanService implements OnModuleDestroy {
       // The coachless wording is true for everyone; never block the reply.
       this.logger.warn(`roman.fallback_coach_read_failed: ${romanErrorTag(err)}`);
     }
-    // Owner 57: the coach line follows the coach sentence when the alert went.
-    const told =
-      hasCoach &&
-      (await this.alertCoachOfSafetyReply(
-        caller,
-        session,
-        'roman_eating_disorder_reply',
-        userMessageId,
-      ));
-    const text = romanEatingDisorderFallback(hasCoach, told);
-    yield* this.fixedSafetyReply(
-      caller,
-      session,
-      text,
-      ROMAN_EATING_DISORDER_FALLBACK_REASON,
-      replyId,
-    );
+    yield* this.fixedSafetyReply(caller, session, romanEatingDisorderFallback(hasCoach), replyId);
   }
 
-  /**
-   * Owner 22a, 57 and ROMAN-CRISIS-ALERT: a Roman safety reply alerts the
-   * client's current coach (the in-app alert and the quiet push). Urgent and
-   * crisis (emergency, self-harm): one alert per reply. Eating disorder: at
-   * most one per conversation (a fixed alert id, so a repeat or a race fails
-   * on the key). The row holds no name and no message text, only the id of
-   * the client's message (`roman_message_id`), which the alert card reads for
-   * the current coach only; a crisis row holds not even that. True when this
-   * call created the alert. A coachless client, a repeat or a failure (logged
-   * by code) is false, and the reply is never blocked.
-   */
-  private async alertCoachOfSafetyReply(
-    caller: RomanCaller,
-    session: RomanSession,
-    alertType: Extract<
-      CoachAlertType,
-      'roman_urgent_reply' | 'roman_eating_disorder_reply' | 'roman_crisis_reply'
-    >,
-    userMessageId: string | undefined,
-  ): Promise<boolean> {
-    if (caller.role !== 'student' || session.surface !== 'client' || !this.coachAlerts) {
-      return false;
-    }
-    const once = alertType === 'roman_eating_disorder_reply';
-    try {
-      const user = await this.prisma.user.findUnique({
-        where: { id: caller.id },
-        select: { coach_id: true },
-      });
-      if (!user?.coach_id) return false;
-      await this.coachAlerts.createAlert({
-        ...(once ? { id: onceAlertId(alertType, session.id) } : {}),
-        coachId: user.coach_id,
-        clientId: caller.id,
-        alertType,
-        severity: once ? 'warning' : 'critical',
-        message: SAFETY_ALERT_PUSH_BODY[alertType],
-        ...(alertType === 'roman_crisis_reply'
-          ? {}
-          : { payload: { roman_message_id: userMessageId ?? null } }),
-      });
-      return true;
-    } catch (err) {
-      if ((err as { code?: unknown } | null)?.code === 'P2002') return false;
-      this.logger.warn(`roman.safety_alert_failed: ${romanErrorTag(err)}`);
-      return false;
-    }
-  }
-
-  /** A deterministic safety reply: stored once, audited by reason code only, then emitted. */
+  /** A deterministic safety reply: stored once, in the client's own chat, then emitted. */
   private async *fixedSafetyReply(
     caller: RomanCaller,
     session: RomanSession,
     text: string,
-    reason: string,
     replyId?: string,
   ): AsyncGenerator<RomanStreamChunk> {
     const persisted = await this.appendMessage(caller, session.id, {
@@ -1606,21 +1498,10 @@ export class RomanService implements OnModuleDestroy {
       interrupted: false,
       id: replyId,
     });
-    // OR-115-1 (C-651-5): one neutral action name and no class in the log
-    // line. The closed reason code lives only in AuditLog.metadata, which
-    // the owner audit list never returns and #608's erasure manifest nulls
-    // for this actor.
+    // OR-115-1 (C-651-5): no class and no person in the log line.
     this.logger.warn(
       `roman.turn session=${session.id} prompt_version=${romanPromptVersionOf(session.surface)} model_call=false template=fixed`,
     );
-    await this.audit?.write({
-      action: AuditAction.ROMAN_SAFETY_ROUTE,
-      actorId: caller.id,
-      actorRole: caller.role,
-      targetType: 'RomanSession',
-      targetId: session.id,
-      metadata: { route_reason: reason },
-    });
     yield { type: 'delta', text };
     yield { type: 'done', text, messageId: persisted.id, interrupted: false };
   }

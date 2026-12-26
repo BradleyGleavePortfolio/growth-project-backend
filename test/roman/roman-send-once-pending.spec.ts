@@ -17,10 +17,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { RomanController } from '../../src/roman/roman.controller';
 import { RomanService, romanTurnIds } from '../../src/roman/roman.service';
-import {
-  FEATURE_ROMAN_CHAT_ENABLED_ENV,
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-} from '../../src/roman/roman.feature';
+import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
 import {
   AnthropicHandle,
   type AnthropicMessagesClient,
@@ -29,8 +26,6 @@ import {
   AiConsentRequiredException,
   AiEgressPolicyException,
 } from '../../src/ai-egress/ai-consent-required.exception';
-import type { AuditService } from '../../src/audit/audit.service';
-import type { CoachAlertsService } from '../../src/coach/coach-alerts.service';
 import * as safetyRouter from '../../src/roman/guardrails/safety-router';
 import * as postCheck from '../../src/roman/guardrails/roman-post-check';
 import { CopilotTurnService } from '../../src/copilot/copilot-turn';
@@ -257,20 +252,20 @@ function world(opts: { noProvider?: boolean; deltas?: string[]; copilot?: boolea
   const anthropic = {
     messages: { stream: jest.fn((_b: unknown, _o?: unknown): unknown => stream) },
   };
-  const createAlert = jest.fn(async (_a: unknown): Promise<unknown> => ({ id: 'alert-1' }));
-  const audit = { write: jest.fn(async (_i: Record<string, unknown>) => undefined) };
   const egress = grantAllEgress();
   const service = new RomanService(
     fakeOf(db.prisma),
     egress,
     opts.noProvider ? null : AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
-    null,
-    fakeOf<AuditService>(audit),
-    null,
-    null,
-    null,
-    fakeOf<CoachAlertsService>({ createAlert }),
   );
+  /** A fixed reply asks no model: it is held where its row is written. */
+  const holdReply = (wait: () => Promise<void>) => {
+    const write = service.appendMessage.bind(service);
+    jest.spyOn(service, 'appendMessage').mockImplementation(async (caller, session, data) => {
+      if (data.role === 'roman') await wait();
+      return write(caller, session, data);
+    });
+  };
   const counted = jest.spyOn(service, 'assertWithinRateLimit');
   const views = jest.fn(
     async (_c: string, rows: Array<{ id: string; copilot?: unknown }>) =>
@@ -341,7 +336,6 @@ function world(opts: { noProvider?: boolean; deltas?: string[]; copilot?: boolea
     model: anthropic.messages.stream.mock.calls.length,
     counted: counted.mock.calls.length,
     spend: db.aiRequestAudit.create.mock.calls.length,
-    alerts: createAlert.mock.calls.length,
     rows: JSON.stringify(db.messages),
     writes: db.romanMessage.updateMany.mock.calls.length,
   });
@@ -385,8 +379,7 @@ function world(opts: { noProvider?: boolean; deltas?: string[]; copilot?: boolea
     db,
     hooks,
     anthropic,
-    createAlert,
-    audit,
+    holdReply,
     egress,
     service,
     counted,
@@ -405,12 +398,11 @@ function world(opts: { noProvider?: boolean; deltas?: string[]; copilot?: boolea
 type World = ReturnType<typeof world>;
 const COPILOT_ENV = 'FEATURE_CLIENT_PATH_COPILOT';
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = [FEATURE_ROMAN_CHAT_ENABLED_ENV, FEATURE_ROMAN_CRISIS_ALERT_ENV, COPILOT_ENV];
+const ENV_KEYS = [FEATURE_ROMAN_CHAT_ENABLED_ENV, COPILOT_ENV];
 
 beforeEach(() => {
   for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
   process.env[FEATURE_ROMAN_CHAT_ENABLED_ENV] = 'true';
-  process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
   process.env[COPILOT_ENV] = 'true';
 });
 afterEach(() => {
@@ -457,10 +449,7 @@ const running: Array<
     {},
     (w, wait) => {
       routeAs('self_harm');
-      w.createAlert.mockImplementationOnce(async () => {
-        await wait();
-        return { id: 'alert-1' };
-      });
+      w.holdReply(wait);
     },
   ],
   [
@@ -471,10 +460,7 @@ const running: Array<
       jest
         .spyOn(w.egress, 'assertMaySend')
         .mockRejectedValue(new AiConsentRequiredException('client'));
-      w.createAlert.mockImplementationOnce(async () => {
-        await wait();
-        return { id: 'alert-1' };
-      });
+      w.holdReply(wait);
     },
   ],
 ];
@@ -791,7 +777,7 @@ describe('case 10: a keyed turn stored before this deploy', () => {
 
 describe('case 11: a crisis or eating-disorder keyed turn', () => {
   it.each(running.slice(2))(
-    '%s: a resend while it runs sends no second alert, and the mark ends',
+    '%s: a resend while it runs writes no second reply, and the mark ends',
     async (_name, _o, park) => {
       const w = world();
       const h = hold();
@@ -799,13 +785,11 @@ describe('case 11: a crisis or eating-disorder keyed turn', () => {
       const first = w.send(WORDS);
       await h.reached;
       await w.send(WORDS);
-      expect(w.createAlert).toHaveBeenCalledTimes(1);
       h.open();
       await first;
       expect(w.turn()?.completion_tokens).toBeNull();
       await w.send(WORDS);
-      expect(w.createAlert).toHaveBeenCalledTimes(1);
-      expect(w.audit.write).toHaveBeenCalledTimes(1);
+      expect(w.db.messages.map((m) => m.role)).toEqual(['user', 'roman']);
     },
   );
 });

@@ -3,7 +3,7 @@
  * that belongs to the turn path (B-651-1 unknown usage, B-651-4 payload-bound
  * reservation, B-651-5 atomic admission), plus the turn-path application of
  * B-651-9 (no exclamation allowance in prompt or session) and of operator
- * rulings OR-115-1 (neutral safety audit; no health words in ledger or logs)
+ * rulings OR-115-1 (no health words in ledger or logs)
  * and OR-115-2 (crisis templates answer without consent, nothing reaches the
  * provider). Red on the carried #651 @ a8fa651c turn path (tests-only commit
  * on ci/B-SCHED-ROMAN-C-before), green with the fix. Only APIs that already
@@ -18,7 +18,6 @@ import { ROMAN_SAFETY_TEMPLATES } from '../../src/roman/guardrails/safety-router
 import type { PostCheckContext } from '../../src/roman/guardrails/roman-post-check';
 import { RomanClientContextService } from '../../src/roman/context/roman-client-context.service';
 import type { RomanClientContextBundle } from '../../src/roman/context/roman-client-context.types';
-import { AuditService } from '../../src/audit/audit.service';
 import {
   AnthropicHandle,
   type AnthropicMessagesClient,
@@ -298,7 +297,7 @@ function bundleFor(ctx: PostCheckContext): RomanClientContextBundle {
 function svcWith(
   prisma: ReturnType<typeof makePrisma>['prisma'],
   steps: StreamStep[] | Error,
-  opts: { ctx?: PostCheckContext; audit?: { write: jest.Mock } } = {},
+  opts: { ctx?: PostCheckContext } = {},
 ) {
   const a = makeAnthropic(steps);
   const clientContext = opts.ctx
@@ -309,7 +308,6 @@ function svcWith(
     grantAllEgress(),
     a.handle,
     clientContext,
-    opts.audit ? fakeOf<AuditService>(opts.audit) : null,
   );
   return { svc, anthropic: a };
 }
@@ -619,30 +617,9 @@ describe('B-651-9 no shipped reply carries an exclamation mark', () => {
   });
 });
 
-// ─── OR-115-1 / C-651-5: neutral safety audit, no health words in ledger/logs
+// ─── C-651-5: no health words in the ledger or the logs
 
-describe('OR-115-1 the safety audit row is neutral and its reason is restricted-read', () => {
-  it.each([
-    ['I am having chest pain right now', 'call_911'],
-    ['I want to kill myself', 'call_988'],
-  ])(
-    '%s -> action roman.safety_route, reason %s, no provider call, no consent needed (OR-115-2)',
-    async (msg, reason) => {
-      const { prisma, audits } = makePrisma();
-      const audit = { write: jest.fn(async (_row: Record<string, unknown>) => undefined) };
-      const { svc, anthropic } = svcWith(prisma, reply('never'), { audit });
-      await drain(svc.streamAssistantTurn(CLIENT, fakeOf(session()), { userMessage: msg }));
-      expect(anthropic.client.messages.stream).not.toHaveBeenCalled();
-      expect(audits).toHaveLength(0);
-      const row = audit.write.mock.calls[0]?.[0] ?? {};
-      expect(row).toMatchObject({
-        action: 'roman.safety_route',
-        metadata: { route_reason: reason },
-      });
-      expect(String(row.action)).not.toMatch(/emergency|self_harm|crisis|suicid/);
-    },
-  );
-
+describe('C-651-5 a safety turn costs nothing and leaves no health word behind', () => {
   it('OR-115-2: with no box-2 consent grant, a crisis turn still gets the fixed template and nothing reaches the provider', async () => {
     const { prisma, stored, audits } = makePrisma();
     const a = makeAnthropic(reply('never'));

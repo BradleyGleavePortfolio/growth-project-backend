@@ -1,20 +1,23 @@
 // test/roman-safety-alert-path.spec.ts
 //
-// SAFETY-PROOF (owner facts): safety alerts are never lost or merged; urgent
-// alerts go out at once; eating-disorder alerts wait until 08:00 in the
-// coach's time and still deliver. One path, from the alert Roman writes
-// (CoachAlertsService.createAlert, input pinned in
-// test/roman/roman-urgent-symptoms.spec.ts) to the coach's phone, with the
-// real emitter, NotificationsService and push outbox worker.
+// SAFETY-PROOF (owner facts): safety alerts are never lost or merged; a
+// critical one goes out at once; one that is not critical waits until 08:00 in
+// the coach's time and still delivers. One path, from the written alert
+// (CoachAlertsService.createAlert) to the coach's phone, with the real
+// emitter, NotificationsService and push outbox worker. The community's two
+// kinds are the only safety kinds (ROMAN-QUIET-BE).
 //
 // The case no other suite covers: a coach with 100 clients on an ordinary
 // morning. The pushes held overnight leave together at 08:00 and use up the
-// coach's push burst cap (USER_WINDOW_MAX per USER_WINDOW_MS). The urgent and
-// crisis alert pushes skip that cap; the eating-disorder push waits for room
-// and is never dropped. No network, no DB, no client message text.
+// coach's push burst cap (USER_WINDOW_MAX per USER_WINDOW_MS). The critical
+// pushes skip that cap; the held one waits for room and is never dropped. No network, no DB, no client message text.
 
 import type { ExpoPushMessage } from 'expo-server-sdk';
-import { CoachAlertsService, type CoachAlertType } from '../src/coach/coach-alerts.service';
+import {
+  CoachAlertsService,
+  type CoachAlertSeverity,
+  type CoachAlertType,
+} from '../src/coach/coach-alerts.service';
 import { CoachAlertEmitter } from '../src/notifications/emitters/coach-alert.emitter';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { NotificationsService } from '../src/notifications/notifications.service';
@@ -94,14 +97,17 @@ function coachPhone() {
     alerts,
     inbox: db.notification.create,
     drain: () => delivery.drain(),
-    // The alert type, line and severity Roman writes for one client (roman.service.ts).
-    alert: (alertType: CoachAlertType, clientId: string) =>
+    alert: (
+      alertType: CoachAlertType,
+      clientId: string,
+      severity: CoachAlertSeverity = 'critical',
+    ) =>
       coachAlerts.createAlert({
         coachId: 'coach-1',
         clientId,
         alertType,
         message: SAFETY_ALERT_PUSH_BODY[alertType],
-        severity: alertType === 'roman_eating_disorder_reply' ? 'warning' : 'critical',
+        severity,
       }),
     // An ordinary push: a new message in one client's thread.
     message: (i: number) =>
@@ -123,20 +129,20 @@ function coachPhone() {
   };
 }
 
-describe('a busy morning on the coach phone (owner: never lost or merged, urgent at once, eating-disorder at 08:00)', () => {
-  it.each(['roman_urgent_reply', 'roman_crisis_reply'] as const)(
-    "%s goes out at once past the burst cap; the night's eating-disorder push waits for room and still arrives",
+describe('a busy morning on the coach phone (owner: never lost or merged, urgent at once, the rest at 08:00)', () => {
+  it.each(['community_photo_safety', 'community_text_safety'] as const)(
+    "%s goes out at once past the burst cap; the night's held safety push waits for room and still arrives",
     async (urgentType) => {
       const p = coachPhone();
-      // 22:00: clients write, and one gets the eating-disorder reply. Every push waits for 08:00.
+      // 22:00: clients write, and one safety alert is not critical. Every push waits for 08:00.
       for (let i = 1; i <= USER_WINDOW_MAX; i += 1) await p.message(i);
-      await p.alert('roman_eating_disorder_reply', 'client-ed');
+      await p.alert('community_photo_safety', 'client-held', 'warning');
       expect(await p.drain()).toBe(0);
       // The in-app alert is in the coach's inbox at once; only its push waits.
       expect(p.inbox).toHaveBeenCalledTimes(1);
 
       // 08:00: the night's pushes leave and use up the coach's burst cap; the
-      // eating-disorder push is held for room, not dropped.
+      // safety push is held for room, not dropped.
       clock = MORNING;
       expect(await p.drain()).toBe(USER_WINDOW_MAX);
       const room = minutesAfter8(USER_WINDOW_MS / 60_000);
@@ -146,26 +152,25 @@ describe('a busy morning on the coach phone (owner: never lost or merged, urgent
         not_before: room,
       });
 
-      // 08:01: an urgent or crisis reply. Its push goes now, cap or not.
+      // 08:01: a critical one. Its push goes now, cap or not.
       clock = minutesAfter8(1);
       await p.alert(urgentType, 'client-u');
       expect(await p.drain()).toBe(1);
-      expect(p.alertLines()).toEqual([
-        [SAFETY_ALERT_PUSH_BODY[urgentType], { alertId: 'alert-2' }],
-      ]);
+      const urgent = [SAFETY_ALERT_PUSH_BODY[urgentType], { alertId: p.alerts[1].id }];
+      expect(p.alertLines()).toEqual([urgent]);
 
-      // When there is room: the eating-disorder push arrives with its own line,
+      // When there is room: the held push arrives with its own line,
       // opening its own alert.
       clock = room;
       expect(await p.drain()).toBe(1);
       expect(p.alertLines()).toEqual([
-        [SAFETY_ALERT_PUSH_BODY[urgentType], { alertId: 'alert-2' }],
-        [SAFETY_ALERT_PUSH_BODY.roman_eating_disorder_reply, { alertId: 'alert-1' }],
+        urgent,
+        [SAFETY_ALERT_PUSH_BODY.community_photo_safety, { alertId: 'alert-1' }],
       ]);
 
       // Never lost or merged: both alerts stored, every push sent, none folded.
       expect(p.alerts.map((a) => [a.alert_type, a.client_id])).toEqual([
-        ['roman_eating_disorder_reply', 'client-ed'],
+        ['community_photo_safety', 'client-held'],
         [urgentType, 'client-u'],
       ]);
       expect(p.inbox).toHaveBeenCalledTimes(2);

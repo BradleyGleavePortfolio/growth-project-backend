@@ -66,7 +66,7 @@ being on. Every response carries `Cache-Control: no-store`.
   decision is a grant of an older version or different text), `not_granted`
   (no decision on record).
 - `granted` is true only for `state = "granted"`.
-- `version`: copy version of the latest decision (null if none).
+- `version`: with a live grant the version of `copy`; else the copy version of the latest decision (null if none).
 - `granted_at` / `withdrawn_at`: ISO-8601 time of the latest decision; only the
   one matching its action is set.
 - `copy.sha256` = sha256 (hex, UTF-8) of `paragraph.text + "\n\n" + box_label.text`.
@@ -126,34 +126,32 @@ Accepted grants (`CLIENT_AI_CONSENT_ACCEPTED`; version AND its exact sha256):
 | `client-ai-v11`           | `memory` | as `client-ai-v5` (owner #162-6: v9 text + the same sentence; combined sha256 `fe3d8e294d1fc0d4868fb20969fdb9528c4f19a13a94a0339da87efc384b7b28`)                                                              |
 | `client-ai-v12`           | `base`   | as `client-ai-v4` (owner #162-6, memory off: v6 text + the same sentence in the same place; combined sha256 `8f29d9a5185e3fbe01c1e4b3de445d1057b5cbe1c44e10568c81a805e8b9aac0`)                                |
 | `client-ai-v13`           | `base`   | as `client-ai-v4` (owner #162-6, memory off: v8 text + the same sentence; combined sha256 `495b3c623df2b09c74c7163388a8e56abfc90469896537d7a785bd4fc4fd434d`)                                                  |
+| `client-ai-v14`           | `base`   | as `client-ai-v4` (ROMAN-QUIET-BE, owner #DYN-E75, memory off: v4 text + the Health-notes sentence; combined sha256 `bb2afc9a4bcecd760a59dc4aec62067c1649d05b57c64b49290319cbdcf911fb`)                        |
+| `client-ai-v15`           | `memory` | as `client-ai-v5` (ROMAN-QUIET-BE: v5 text + the same sentence; combined sha256 `8159853f155221ada837902e05cd4ad696ecdc2ebaad169f8d2a099d9caab2e5`)                                                            |
 
-- Safety-reply exception (owner 57c, 2026-10-12): `GET /api/me/ai-consent?variant=safety_exception`
-  (the app sends it from the CONSENT-2 build on) offers `client-ai-v6` as `copy` and
-  `client-ai-v7` as `upgrade` / `memory_copy` when there is no live grant. A plain `GET`
-  keeps offering v4 / v5, the text installed builds pin. A live grant reads the copies of
-  its own generation (v4 / v5, or v6 / v7) whatever is asked, but a new agreement is offered
-  in the asked copies: a live v4 holder asking `safety_exception` gets `client-ai-v7` as
-  `upgrade` / `memory_copy` (CONSENTV7). `POST` and `DELETE` take the same `?variant=` for
-  the status they return; without one they read the copies on file.
-- Crisis sentence (CRISIS-APP-COPY, owner op 1, 2026-10-15): `GET /api/me/ai-consent?variant=crisis_alert`
-  offers `client-ai-v8` as `copy` and `client-ai-v9` as `upgrade` / `memory_copy` when there is no
-  live grant and `FEATURE_ROMAN_CRISIS_ALERT` is on; while it is off the same ask gets v6 / v7. A live
-  v8 / v9 grant reads its own copies while the switch is on and the v6 / v7 copies (same scope, the grant
-  still counts) while it is off, so no response carries the sentence while the switch is off. A plain
-  `GET` and `?variant=safety_exception` never offer v8 / v9. v4 to v7 stay accepted with unchanged text,
-  so no one is asked again; a live v6 / v7 grant keeps reading v6 / v7. As with `safety_exception`, a
-  new agreement follows the ask: a live v4 / v6 holder asking `crisis_alert` gets `client-ai-v9` as
-  `upgrade` / `memory_copy` while the switch is on (`client-ai-v7` while it is off). The P0 twins are
-  `consult-consent-v9` / `v10` (paragraph 4 + box 2 = the v8 / v9 copy). `GET /api/me/feature-flags`
-  carries `roman_crisis_alert` (the same switch) for the app's Trust Center and Roman chats lines.
-- Health notes (owner #162-6, "EVERYTHING should be covered in the inital acceptance of roman"):
-  `GET /api/me/ai-consent?variant=health_notes` reads as `crisis_alert`, but `upgrade` / `memory_copy`
-  is `client-ai-v10` (`client-ai-v11` while `FEATURE_ROMAN_CRISIS_ALERT` is on), which name Roman's
-  Health-page notes and the coach's AI note; `copy` (the memory-off agreement) is `client-ai-v12` /
-  `v13`, the v6 / v8 text with the same sentence. A live v4 to v9 grant keeps reading its own copies
-  and is never asked again; withdrawal is unchanged. P0 twins: memory on `consult-consent-v15` / `v16`,
-  `consult-consent-v16-coach-free` / `v17-coach-free`; memory off `consult-consent-v17` / `v18`
-  (coached only: a client with no coach gets no Health notes).
+- What is offered (ROMAN-QUIET-BE, owner #DYN-E75, 2026-12-26: nobody is told of a safety reply of Roman, so no text
+  the server offers or shows says so). `GET /api/me/ai-consent?variant=health_notes` offers `client-ai-v14` as `copy` and
+  `client-ai-v15` as `upgrade` / `memory_copy`: v4 and v5 with the approved sentence on Roman's Health-page notes and the
+  coach's AI note (owner #162-6). Every other ask offers v4 / v5: a plain `GET`, and `?variant=safety_exception` and
+  `?variant=crisis_alert`, which older apps still send. A client with no coach gets the same on each ask, and the
+  coach-free copies on `?variant=coach_free`. `POST` and `DELETE` take the same `?variant=` for the status they return.
+- `client-ai-v6` to `v13` are records: they stated the safety-reply exception (owner 57c) and, v8, v9, v11 and v13, the
+  crisis sentence (CRISIS-APP-COPY). Their text and digests are unchanged, a `POST` that names one is still taken and
+  stored, and nobody is asked again. A live grant of one keeps its scope and reads the same agreement without the
+  promise:
+
+| Live grant    | reads `copy` with `?variant=health_notes` | reads `copy` with any other ask |
+| ------------- | ----------------------------------------- | ------------------------------- |
+| v4, v6, v8    | `client-ai-v4`                            | `client-ai-v4`                  |
+| v5, v7, v9    | `client-ai-v5`                            | `client-ai-v5`                  |
+| v12, v13, v14 | `client-ai-v14`                           | `client-ai-v4`                  |
+| v10, v11, v15 | `client-ai-v15`                           | `client-ai-v5`                  |
+
+- `version` is the version of `copy` while a grant is live (always equal to `current_version`), so an app that finds its
+  text by this name shows the text served. The ledger row is not touched: it keeps the version and digest agreed to.
+  With no live grant `version` is that of the latest decision, as before.
+- The P0 screens `consult-consent-v7` to `v18` and their coach-free twins that carry the exception are records in the same
+  way. `GET /api/me/feature-flags` no longer has the key `roman_crisis_alert`.
 - Asked once, before a coach (owner W-CONSENT): `POST /api/me/ai-consent/roman` from a client with no
   coach is recorded exactly like a coached grant. Roman and every AI route stay `403 ROMAN_REQUIRES_COACH`
   until a coach is linked; then that grant applies with no new ask. `GET` and `DELETE` stay open.
@@ -195,13 +193,13 @@ Accepted grants (`CLIENT_AI_CONSENT_ACCEPTED`; version AND its exact sha256):
 
 Request (JSON; only these fields):
 
-| Field         | Required | Rule                                                                                                                                                                                                                               |
-| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`     | yes      | string, `client-ai-v4`, `client-ai-v5`, `client-ai-v6`, `client-ai-v7`, `client-ai-v8`, `client-ai-v9`, `client-ai-v10`, `client-ai-v11`, `client-ai-v12`, `client-ai-v13`, `client-ai-v4-coach-free` or `client-ai-v5-coach-free` |
-| `copy_sha256` | no       | 64 hex chars; when sent must equal that version's combined sha256 (case-insensitive)                                                                                                                                               |
-| `platform`    | no       | `ios`, `android` or `web`                                                                                                                                                                                                          |
-| `app_version` | no       | max 32 chars, `[0-9A-Za-z.+-]`                                                                                                                                                                                                     |
-| `locale`      | no       | max 16 chars, BCP-47 shape (e.g. `en-US`)                                                                                                                                                                                          |
+| Field         | Required | Rule                                                                                                                                                                                                                                                                 |
+| ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`     | yes      | string, `client-ai-v4`, `client-ai-v5`, `client-ai-v6`, `client-ai-v7`, `client-ai-v8`, `client-ai-v9`, `client-ai-v10`, `client-ai-v11`, `client-ai-v12`, `client-ai-v13`, `client-ai-v14`, `client-ai-v15`, `client-ai-v4-coach-free` or `client-ai-v5-coach-free` |
+| `copy_sha256` | no       | 64 hex chars; when sent must equal that version's combined sha256 (case-insensitive)                                                                                                                                                                                 |
+| `platform`    | no       | `ios`, `android` or `web`                                                                                                                                                                                                                                            |
+| `app_version` | no       | max 32 chars, `[0-9A-Za-z.+-]`                                                                                                                                                                                                                                       |
+| `locale`      | no       | max 16 chars, BCP-47 shape (e.g. `en-US`)                                                                                                                                                                                                                            |
 
 Optional fields are OMITTED when not sent; `null` for any of them is a 400.
 

@@ -97,14 +97,9 @@ describe('#202-S5: one copy of each crisis sentence on the server', () => {
       '8e54f17119750b6505a6ac9d0773523ac1d9e63ceb1608eb66679fab58eeebd7',
     ],
     [
-      'romanEatingDisorderFallback(true,false)',
-      romanEatingDisorderFallback(true, false),
+      'romanEatingDisorderFallback(true)',
+      romanEatingDisorderFallback(true),
       '32d79443f63884bd3c3aa9304effdb98080b00d00be2e4b5f7088f2a7882c824',
-    ],
-    [
-      'romanEatingDisorderFallback(true,true)',
-      romanEatingDisorderFallback(true, true),
-      '12c72d68fdb5e43ab1381fd8483994939a9b86e290cb5658e674cdd70d8ded65',
     ],
   ])('%s keeps every byte of main', (_name, message, hash) => {
     expect(sha(message)).toBe(hash);

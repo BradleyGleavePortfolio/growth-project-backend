@@ -2,10 +2,10 @@
 //
 // FR-1152 (#172-5 op 2): the space chat photo safety alert,
 // 'community_photo_safety', on the coach side. It is a safety alert
-// everywhere the Roman ones are: no dedupe, the fixed push and inbox lines
-// (the approved urgent ones), the tap to that one alert, the Command Center
-// card for the current coach only, and no quote (nothing the client wrote is
-// shown, as on the crisis alert). No network, no DB.
+// everywhere: no dedupe, the fixed push and inbox lines (the approved urgent
+// ones), the tap to that one alert, the Command Center card for the current
+// coach only, and no quote (nothing the client wrote is shown). No network,
+// no DB.
 
 import {
   CoachAlertsService,
@@ -48,7 +48,7 @@ describe('the photo safety alert type', () => {
     });
   });
 
-  it('every refusal writes its own row (no dedupe, as the crisis alert), holding only the fixed line', async () => {
+  it('every refusal writes its own row (no dedupe), holding only the fixed line', async () => {
     let n = 0;
     const create = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
       id: `a${(n += 1)}`,

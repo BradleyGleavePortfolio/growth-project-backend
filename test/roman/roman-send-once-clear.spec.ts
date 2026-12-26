@@ -16,17 +16,12 @@ import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import { RomanController } from '../../src/roman/roman.controller';
 import { RomanService, romanTurnIds } from '../../src/roman/roman.service';
-import {
-  FEATURE_ROMAN_CHAT_ENABLED_ENV,
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-} from '../../src/roman/roman.feature';
+import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
 import {
   AnthropicHandle,
   type AnthropicMessagesClient,
 } from '../../src/ai-egress/ai-egress.service';
 import { AiConsentRequiredException } from '../../src/ai-egress/ai-consent-required.exception';
-import type { AuditService } from '../../src/audit/audit.service';
-import type { CoachAlertsService } from '../../src/coach/coach-alerts.service';
 import * as safetyRouter from '../../src/roman/guardrails/safety-router';
 import { PrismaModule } from '../../src/prisma/prisma.module';
 import { RomanModule } from '../../src/roman/roman.module';
@@ -225,20 +220,20 @@ function world(db: Db = makeDb()) {
   const anthropic = {
     messages: { stream: jest.fn((_b: unknown, _o?: unknown): unknown => stream) },
   };
-  const createAlert = jest.fn(async (_a: unknown): Promise<unknown> => ({ id: 'alert-1' }));
-  const audit = { write: jest.fn(async (_i: Record<string, unknown>) => undefined) };
   const egress = grantAllEgress();
   const service = new RomanService(
     fakeOf(db.prisma),
     egress,
     AnthropicHandle.bind(fakeOf<AnthropicMessagesClient>(anthropic)),
-    null,
-    fakeOf<AuditService>(audit),
-    null,
-    null,
-    null,
-    fakeOf<CoachAlertsService>({ createAlert }),
   );
+  /** A fixed reply asks no model: it is held where its row is written. */
+  const holdReply = (wait: () => Promise<void>) => {
+    const write = service.appendMessage.bind(service);
+    jest.spyOn(service, 'appendMessage').mockImplementation(async (caller, session, data) => {
+      if (data.role === 'roman') await wait();
+      return write(caller, session, data);
+    });
+  };
   const ctrl = new RomanController(
     fakeOf(service),
     fakeOf({ coachSubscription: { findUnique: jest.fn(async () => null) } }),
@@ -317,7 +312,7 @@ function world(db: Db = makeDb()) {
     db,
     hooks,
     anthropic,
-    createAlert,
+    holdReply,
     egress,
     service,
     warn,
@@ -331,11 +326,10 @@ function world(db: Db = makeDb()) {
 type World = ReturnType<typeof world>;
 
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = [FEATURE_ROMAN_CHAT_ENABLED_ENV, FEATURE_ROMAN_CRISIS_ALERT_ENV];
+const ENV_KEYS = [FEATURE_ROMAN_CHAT_ENABLED_ENV];
 beforeEach(() => {
   for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
   process.env[FEATURE_ROMAN_CHAT_ENABLED_ENV] = 'true';
-  process.env[FEATURE_ROMAN_CRISIS_ALERT_ENV] = 'true';
 });
 afterEach(() => {
   for (const k of ENV_KEYS) {
@@ -369,10 +363,7 @@ const kinds: Array<
     { fixed: true },
     (w, wait) => {
       routeAs('self_harm');
-      w.createAlert.mockImplementationOnce(async () => {
-        await wait();
-        return { id: 'alert-1' };
-      });
+      w.holdReply(wait);
     },
   ],
   [
@@ -380,10 +371,7 @@ const kinds: Array<
     { fixed: true, user: { ...USER_A, coach_id: null } },
     (w, wait) => {
       routeAs('eating_disorder_risk');
-      w.createAlert.mockImplementationOnce(async () => {
-        await wait();
-        return { id: 'alert-1' };
-      });
+      w.holdReply(wait);
     },
   ],
   [
@@ -394,10 +382,7 @@ const kinds: Array<
       jest
         .spyOn(w.egress, 'assertMaySend')
         .mockRejectedValue(new AiConsentRequiredException('client'));
-      w.createAlert.mockImplementationOnce(async () => {
-        await wait();
-        return { id: 'alert-1' };
-      });
+      w.holdReply(wait);
     },
   ],
   [
@@ -535,7 +520,7 @@ describe('cases 4 and 5: a fixed-reply turn whose process died after the insert'
       expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_PENDING]);
       (w.turn() as Row).created_at = new Date(Date.now() - FIXED_BOUND_MS - 1_000);
       expect((await w.send(WORDS, { user: o.user })).writes).toEqual([WIRE_UNAVAILABLE]);
-      expect(w.createAlert).toHaveBeenCalledTimes(1);
+      expect(w.db.messages.map((m) => m.role)).toEqual(['user']);
     },
   );
 });
@@ -565,14 +550,14 @@ describe('case 7: turns that finish', () => {
     expect((await w.send(WORDS)).writes).toEqual(first.writes);
   });
 
-  it('a crisis turn that finishes: its reply, one alert, the mark cleared', async () => {
+  it('a crisis turn that finishes: its reply once, the mark cleared', async () => {
     const w = world();
     routeAs('self_harm');
     const first = await w.send(WORDS);
     expect(first.writes[first.writes.length - 1]).toContain('"type":"done"');
     expect(w.turn()?.completion_tokens).toBeNull();
     expect((await w.send(WORDS)).writes).toEqual(first.writes);
-    expect(w.createAlert).toHaveBeenCalledTimes(1);
+    expect(w.db.messages.map((m) => m.role)).toEqual(['user', 'roman']);
   });
 });
 

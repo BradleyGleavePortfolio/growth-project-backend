@@ -370,14 +370,14 @@ describe('PF-3-BE: the morning workout reminder keeps 07:00', () => {
 });
 
 describe('PF-3-BE: a crisis alert goes at once', () => {
-  it('an urgent Roman crisis alert at 23:00 is sent on the first drain', async () => {
+  it('an urgent safety alert at 23:00 is sent on the first drain', async () => {
     const r = rig(NIGHT, { [COACH]: inZone(LA) });
     await r.notifications.sendPush({
       user_id: COACH,
       kind: NotificationKind.COACH_ALERT,
       body: 'x',
       urgent: true,
-      context: { safetyAlert: 'roman_crisis_reply' },
+      context: { safetyAlert: 'community_text_safety' },
     });
     expect(r.world.rows[0]).toMatchObject({ urgent: true, deferred_reason: null });
     await r.delivery.drain();
@@ -405,7 +405,7 @@ describe('PF-3-BE: Mute all keeps passing safety and money as built', () => {
       kind: NotificationKind.COACH_ALERT,
       body: 'x',
       urgent: true,
-      context: { safetyAlert: 'roman_urgent_reply' },
+      context: { safetyAlert: 'community_photo_safety' },
     });
     await r.delivery.drain();
     expect(r.sent).toHaveBeenCalledTimes(1);

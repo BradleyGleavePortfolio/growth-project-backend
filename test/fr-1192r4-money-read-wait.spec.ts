@@ -181,7 +181,7 @@ async function rig(source: Source) {
         coachId: 'coach',
         clientUserId: 'client',
         alertId: crisis ? 'crisis-alert' : 'day7-alert',
-        alertType: crisis ? 'roman_crisis_reply' : 'dunning_step7',
+        alertType: crisis ? 'community_text_safety' : 'dunning_step7',
         severity: crisis ? 'critical' : 'warning',
         message: 'An existing alert',
         ...(crisis

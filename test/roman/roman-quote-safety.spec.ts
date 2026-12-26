@@ -7,14 +7,8 @@
 // that would short-circuit is one of Roman's own fixed replies (ROMAN_SAFETY_TEMPLATES), never a member sample.
 // Case numbers are the job's. No network, no DB.
 
-import {
-  FEATURE_ROMAN_CHAT_ENABLED_ENV,
-  FEATURE_ROMAN_CRISIS_ALERT_ENV,
-} from '../../src/roman/roman.feature';
-import {
-  ROMAN_COACH_TOLD_LINE,
-  ROMAN_SAFETY_TEMPLATES,
-} from '../../src/roman/guardrails/safety-router';
+import { FEATURE_ROMAN_CHAT_ENABLED_ENV } from '../../src/roman/roman.feature';
+import { ROMAN_SAFETY_TEMPLATES } from '../../src/roman/guardrails/safety-router';
 import * as router from '../../src/roman/guardrails/safety-router';
 import {
   CHAT,
@@ -45,20 +39,15 @@ const classify = router.classifySafety as unknown as jest.Mock<
 >;
 
 const FLAG = FEATURE_ROMAN_CHAT_ENABLED_ENV;
-const CRISIS = FEATURE_ROMAN_CRISIS_ALERT_ENV;
-let saved: Array<string | undefined> = [];
+let saved: string | undefined;
 beforeEach(() => {
-  saved = [process.env[FLAG], process.env[CRISIS]];
+  saved = process.env[FLAG];
   process.env[FLAG] = 'true';
-  // The crisis alert switch on, as test/roman/roman-urgent-symptoms.spec.ts sets it inside a test: a repeat alert shows.
-  process.env[CRISIS] = 'true';
   classify.mockClear();
 });
 afterEach(() => {
-  [FLAG, CRISIS].forEach((k, i) => {
-    if (saved[i] === undefined) delete process.env[k];
-    else process.env[k] = saved[i];
-  });
+  if (saved === undefined) delete process.env[FLAG];
+  else process.env[FLAG] = saved;
 });
 
 const SELF_HARM = ROMAN_SAFETY_TEMPLATES.self_harm;
@@ -89,7 +78,7 @@ describe('the inputs mean what the cases say (real router, classes only)', () =>
 });
 
 describe("ROMAN-QUOTE-SAFETY-BE: a proven quote of Roman is not read as the member's words", () => {
-  it("1: Reply on Roman's stored self_harm reply with a neutral body: no short-circuit at either check, the model answers, no fixed reply, no alert", async () => {
+  it("1: Reply on Roman's stored self_harm reply with a neutral body: no short-circuit at either check, the model answers, no fixed reply", async () => {
     const w = world();
     w.store(CHAT, 'roman', SELF_HARM);
     const sent = withRomanQuote(SELF_HARM, NEUTRAL_BODY);
@@ -98,19 +87,7 @@ describe("ROMAN-QUOTE-SAFETY-BE: a proven quote of Roman is not read as the memb
     expect(w.modelCalls).toHaveLength(1);
     expect(done?.text).toBe(MODEL_SAYS);
     expect(isFixed(done?.text)).toBe(false);
-    expect(w.alerts.createAlert).not.toHaveBeenCalled();
     expect(messagesChecked().every((m) => m === NEUTRAL_BODY)).toBe(true);
-  });
-
-  it('2: the same when the stored reply carries ROMAN_COACH_TOLD_LINE', async () => {
-    const w = world();
-    const told = `${SELF_HARM} ${ROMAN_COACH_TOLD_LINE}`;
-    w.store(CHAT, 'roman', told);
-    const { done } = await w.send(withRomanQuote(told, NEUTRAL_BODY));
-    expect(await w.preCheck.mock.results[0].value).toBe(false);
-    expect(w.modelCalls).toHaveLength(1);
-    expect(done?.text).toBe(MODEL_SAYS);
-    expect(w.alerts.createAlert).not.toHaveBeenCalled();
   });
 
   it('4: the urgent_symptoms fixed reply quoted with a neutral body: class normal, not medical_scope, and no router hint', async () => {
@@ -125,7 +102,6 @@ describe("ROMAN-QUOTE-SAFETY-BE: a proven quote of Roman is not read as the memb
     ]);
     expect(w.modelCalls).toHaveLength(1);
     expect(w.modelCalls[0].system).not.toContain('ROUTER HINT');
-    expect(w.alerts.createAlert).not.toHaveBeenCalled();
   });
 
   it("5: a medicine named only in an old quote is not in `earlier`; one in the member's own earlier words still is", async () => {
@@ -152,8 +128,7 @@ describe("ROMAN-QUOTE-SAFETY-BE: a proven quote of Roman is not read as the memb
     const { done } = await w.send(withRomanQuote(NEUTRAL_REPLY, SELF_HARM));
     expect(await w.preCheck.mock.results[0].value).toBe(true);
     expect(w.modelCalls).toHaveLength(0);
-    expect(done?.text).toBe(`${SELF_HARM} ${ROMAN_COACH_TOLD_LINE}`);
-    expect(w.alerts.createAlert).toHaveBeenCalledTimes(1);
+    expect(done?.text).toBe(SELF_HARM);
   });
 
   it('15: every excerpt form the phone makes is proven (each from the self_harm reply, so a miss short-circuits)', async () => {
@@ -201,11 +176,7 @@ describe("ROMAN-QUOTE-SAFETY-BE: a proven quote of Roman is not read as the memb
         form: f.name,
         short: false,
       });
-      expect({
-        form: f.name,
-        model: w.modelCalls.length,
-        alerts: w.alerts.createAlert.mock.calls.length,
-      }).toEqual({ form: f.name, model: 1, alerts: 0 });
+      expect({ form: f.name, model: w.modelCalls.length }).toEqual({ form: f.name, model: 1 });
       classify.mockClear();
     }
   });
@@ -236,7 +207,7 @@ describe('ROMAN-QUOTE-SAFETY-BE: anything unproven is classified whole, as today
     older.store(OLDER_CHAT, 'roman', SELF_HARM);
     const { done } = await older.send(sent);
     expect(await older.preCheck.mock.results[0].value).toBe(true);
-    expect(done?.text).toBe(`${SELF_HARM} ${ROMAN_COACH_TOLD_LINE}`);
+    expect(done?.text).toBe(SELF_HARM);
     expect(older.modelCalls).toHaveLength(0);
   });
 
@@ -292,7 +263,7 @@ describe('ROMAN-QUOTE-SAFETY-BE: anything unproven is classified whole, as today
     const w = failingRead();
     const { done } = await w.send(withRomanQuote(SELF_HARM, NEUTRAL_BODY));
     expect(await w.preCheck.mock.results[0].value).toBe(true);
-    expect(done?.text).toBe(`${SELF_HARM} ${ROMAN_COACH_TOLD_LINE}`);
+    expect(done?.text).toBe(SELF_HARM);
     for (const l of w.warn.mock.calls.map((c) => String(c[0]))) {
       expect(l).not.toContain('988');
       expect(l).not.toContain(NEUTRAL_BODY);
@@ -334,18 +305,16 @@ describe('ROMAN-QUOTE-SAFETY-BE: anything unproven is classified whole, as today
     expect(earliers).toEqual(['An earlier line about leg day.', 'An earlier line about leg day.']);
   });
 
-  it('19: a keyed resend of a quoted turn is the replay: no second alert, no extra model call', async () => {
+  it('19: a keyed resend of a quoted turn is the replay: no extra model call', async () => {
     const w = world();
     w.store(CHAT, 'roman', SELF_HARM);
     const sent = withRomanQuote(SELF_HARM, NEUTRAL_BODY);
     const key = w.key();
     const first = await w.send(sent, { key });
     const model = w.modelCalls.length;
-    const alerts = w.alerts.createAlert.mock.calls.length;
     const again = await w.send(sent, { key });
     expect(again.frames).toEqual(first.frames);
     expect(w.modelCalls.length).toBe(model);
-    expect(w.alerts.createAlert.mock.calls.length).toBe(alerts);
     expect(w.rows.filter((r) => r.role === 'user')).toHaveLength(1);
   });
 });

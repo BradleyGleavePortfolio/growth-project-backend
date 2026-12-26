@@ -151,7 +151,6 @@ export function makeWorld(
           new RomanReadToolbox(db.prisma, new RomanTimelineReader(db.prisma, egress)),
         )
       : null,
-    null,
     r11.copilot ?? null,
   );
   return { db, ctx, intake, model, roman, consent: reader, r11: rows };

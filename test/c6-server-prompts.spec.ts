@@ -298,30 +298,26 @@ describe('C-6: no barred word in any server-side text a model or person reads', 
     ).toEqual([]);
   });
 
-  it.each<ClientAiCopyFamily>([
-    'pre57c',
-    'coached',
-    'crisis',
-    'coach_free',
-    'health',
-    'health_crisis',
-  ])('every server-offered AI consent scope renders without the word: %s', (family) => {
-    for (const render of [clientAiConsentCopy, clientAiConsentV5Copy]) {
-      const copy = render(family);
-      expect(
-        violations(
-          AI_CONSENT,
-          [
-            {
-              text: `${copy.paragraph.text}\n\n${copy.box_label.text}`,
-              line: sourceLine(AI_CONSENT, `export function ${render.name}(`),
-            },
-          ],
-          true,
-        ),
-      ).toEqual([]);
-    }
-  });
+  it.each<ClientAiCopyFamily>(['pre57c', 'coach_free', 'health'])(
+    'every server-offered AI consent scope renders without the word: %s',
+    (family) => {
+      for (const render of [clientAiConsentCopy, clientAiConsentV5Copy]) {
+        const copy = render(family);
+        expect(
+          violations(
+            AI_CONSENT,
+            [
+              {
+                text: `${copy.paragraph.text}\n\n${copy.box_label.text}`,
+                line: sourceLine(AI_CONSENT, `export function ${render.name}(`),
+              },
+            ],
+            true,
+          ),
+        ).toEqual([]);
+      }
+    },
+  );
 
   it.each([CONSULT_CONSENT_V3, CONSULT_CONSENT_V4])(
     'a newly rendered spread of pinned %s fails, without its historic exemption',

@@ -228,11 +228,18 @@ crosses a behavioral threshold.
 
 ### Alert types
 
-| `alert_type`          | Severity   | Triggered by                                                        |
-| --------------------- | ---------- | ------------------------------------------------------------------- |
-| `risk_red_transition` | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red`            |
-| `consecutive_misses`  | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days |
-| `streak_dropped`      | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0                |
+| `alert_type`             | Severity   | Triggered by                                                         |
+| ------------------------ | ---------- | -------------------------------------------------------------------- |
+| `risk_red_transition`    | `critical` | `PtmRecomputeService` — bucket flips `green/amber → red`             |
+| `consecutive_misses`     | `warning`  | `CheckInsService` — client has ≥ 3 consecutive missed check-in days  |
+| `streak_dropped`         | `info`     | `CheckInsService` — prior streak ≥ 7, new streak = 0                 |
+| `community_photo_safety` | `critical` | the safety check stopped a photo of the client in a space chat       |
+| `community_text_safety`  | `critical` | something the client wrote in the community set off the safety check |
+
+The two `community_*_safety` types are the only safety alerts (`SAFETY_ALERT_TYPES`). They reach the client's own coach and the
+leaders of that community, never the owner's lists. A safety reply of Roman (911, 988, urgent, eating disorder) tells nobody: no
+row, no push, no audit entry (owner #DYN-E75, 2026-12-26). The rule `CoachAlert_alert_type_check` on the table refuses the three
+types such a reply once wrote, and `open_safety_alert` in the client summary is always null.
 
 ### Endpoints
 
