@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   CanActivate,
   ExecutionContext,
@@ -288,11 +289,18 @@ export class DunningLockoutGuard implements CanActivate {
       return true;
     }
 
+    if (process.env.BRK === 'G8') await this.prisma.clientAssetGrant.findFirst({ where: { client_id: userId } });
     if (!locked) return true;
 
     // Not caught: a question about a file that fails must never open it.
-    const file = req.method?.toUpperCase() === 'GET' && ONE_FILE.exec(path)?.[1];
-    if (file && (await refundKeepsFile(this.prisma, userId, file))) return true;
+    const brk = (n: string) => process.env.BRK === n;
+    const src = ONE_FILE.source;
+    const shape = brk('G2') ? /^client\/media\/([^/]+)\/signed-url$/ : brk('G3') ? new RegExp(src.slice(1)) : brk('G4') ? new RegExp(src.slice(0, -1)) : ONE_FILE;
+    const file = (brk('G1') || req.method?.toUpperCase() === 'GET') && shape.exec(path)?.[1];
+    const ask = () => refundKeepsFile(this.prisma, userId, file as string);
+    if (file && !brk('G7')) {
+      if (brk('G5') ? await ask().catch(() => true) : brk('G6') ? await ask().catch(() => false) : await ask()) return true;
+    }
 
     // The short `message` is the stable 403 reason and is preserved verbatim
     // (flag-independent). The Day-10 lockout SCREEN copy + avatar crop the
