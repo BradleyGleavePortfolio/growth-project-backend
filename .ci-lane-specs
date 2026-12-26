@@ -1,0 +1,3 @@
+test/slot-computer-open-times.spec.ts
+test/slot-computer.spec.ts
+test/scheduling-booking-options.spec.ts
