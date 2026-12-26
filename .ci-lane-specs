@@ -1,0 +1,5 @@
+test/rls/archived-no-give-rls.spec.ts
+test/rls/several-clients-rls.spec.ts
+test/rls/program-week-copy-rls.spec.ts
+test/rls/package-days-rls.spec.ts
+test/rls/coach-gone-delivery-rls.spec.ts

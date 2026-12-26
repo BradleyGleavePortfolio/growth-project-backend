@@ -115,6 +115,15 @@ export const wordsIn = (answers: unknown): string[] =>
     .flatMap(({ own }) => own.map((answer) => fields(answer).value))
     .filter((value) => typeof value === 'string');
 
+/**
+ * CHECKIN-ASKS-BE: when the own answers of a day were given, one moment for each check-in that has one. It changes
+ * with every answer that is given, changed or taken back, and says nothing of what they are.
+ */
+export const givenAt = (answers: unknown): string[] =>
+  keptAsks(answers).flatMap(({ at, own }) =>
+    own.some((a) => (fields(a).value ?? null) !== null) ? [at] : [],
+  );
+
 /** The rows that hold the answers to this message. */
 export const holding = (messageId: string): Prisma.CheckInWhereInput => ({
   answers: { path: ['asks'], array_contains: [{ id: messageId }] },

@@ -1,13 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import {
-  Prisma,
-  WearableMetricType,
-  WearableProvider,
-  WearableSample,
-} from '@prisma/client';
+import { Prisma, WearableMetricType, WearableProvider, WearableSample } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { NormalizedSample } from '../normalization/normalizer.types';
 import { computeDedupKey } from './dedup.util';
+import { heldByPrompt, replaceHeldRecords } from './held-samples';
 
 /**
  * PR-HK-0 — canonical ingestion lane.
@@ -64,9 +60,7 @@ export class IngestionService {
    *
    * @returns counts of newly inserted vs skipped (already-present) rows.
    */
-  async ingest(
-    samples: NormalizedSample[],
-  ): Promise<{ inserted: number; skipped: number }> {
+  async ingest(samples: NormalizedSample[]): Promise<{ inserted: number; skipped: number }> {
     if (!Array.isArray(samples)) {
       throw new TypeError('ingest: samples must be an array');
     }
@@ -90,27 +84,7 @@ export class IngestionService {
       throw err;
     }
 
-    const rows: Prisma.WearableSampleCreateManyInput[] = samples.map((s) => ({
-      user_id: s.userId,
-      connection_id: s.connectionId,
-      provider: s.provider,
-      metric: s.metric,
-      bucket: s.bucket,
-      value: s.value,
-      unit: s.unit,
-      start_at: s.startAt,
-      end_at: s.endAt,
-      source_tz: s.sourceTz ?? null,
-      dedup_key: computeDedupKey({
-        userId: s.userId,
-        provider: s.provider,
-        metric: s.metric,
-        startAt: s.startAt,
-        endAt: s.endAt,
-      }),
-      source_record_id: s.sourceRecordId ?? null,
-      raw_ref: s.rawRef ?? null,
-    }));
+    const rows = samples.map(toRow);
 
     const connectionIds = [...new Set(samples.map((s) => s.connectionId))];
     const now = new Date();
@@ -123,8 +97,8 @@ export class IngestionService {
     // (redacted) BEFORE the fail-loud rethrow (#36).
     const replaceWhere = buildSourceRecordReplaceWhere(samples);
 
-    try {
-      const { inserted, skipped } = await this.prisma.$transaction(
+    const store = (named: boolean) =>
+      this.prisma.$transaction(
         async (tx) => {
           // (2b) #732 — a provider can rewrite a record it wrote earlier
           // (same source record id, new interval or value, e.g. a Health
@@ -133,7 +107,10 @@ export class IngestionService {
           // value would count twice. Replace the stored version first: ONE
           // deleteMany over every incoming record identity, then the
           // createMany below inserts the complete incoming sample set.
-          if (replaceWhere) {
+          let held: Awaited<ReturnType<typeof replaceHeldRecords>> | null = null;
+          if (replaceWhere && named) {
+            held = await replaceHeldRecords(tx, replaceWhere, rows);
+          } else if (replaceWhere) {
             await tx.wearableSample.deleteMany({ where: replaceWhere });
           }
 
@@ -143,6 +120,7 @@ export class IngestionService {
             data: rows,
             skipDuplicates: true,
           });
+          await held?.finish();
 
           // (4) Bump last_synced_at on every connection these samples arrived
           // through — a SINGLE updateMany over the distinct connection ids.
@@ -160,13 +138,22 @@ export class IngestionService {
           // (≤2 buckets × #users) pairs in the batch, not by row count.
           await this.invalidateInsightCache(samples, tx);
 
-          return { inserted: count, skipped: rows.length - count };
+          const inserted = count + (held?.written ?? 0);
+          return { inserted, skipped: rows.length - inserted };
         },
         {
           timeout: 10_000, // 10s — generous for batch upserts
           isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
         },
       );
+
+    try {
+      // A coach's prompt may name one of the stored records; the database then refuses the delete,
+      // nothing is stored, and the same samples go the way that keeps what a prompt names.
+      const { inserted, skipped } = await store(false).catch((err: unknown) => {
+        if (!heldByPrompt(err)) throw err;
+        return store(true);
+      });
 
       this.logger.log({
         msg: 'wearables.ingest.success',
@@ -191,6 +178,113 @@ export class IngestionService {
       });
       throw err;
     }
+  }
+
+  /**
+   * Make the stored Apple Health weights of a window the ones in the list: rows that are not in it,
+   * or are there with another value, go, whatever connection of this client they hang on (the
+   * dedup_key does not know the connection); then the missing ones are added. Rows that agree are
+   * not touched. All in one transaction. The caller has checked the list: it is not empty, and each
+   * sample is an Apple Health weight of this client inside from..to.
+   */
+  async replaceWeights(list: {
+    userId: string;
+    connectionId: string;
+    from: Date;
+    to: Date;
+    samples: NormalizedSample[];
+  }): Promise<{ removed: number; added: number; kept: number }> {
+    const about = {
+      user_id: list.userId,
+      provider: WearableProvider.APPLE_HEALTHKIT,
+      submitted_count: list.samples.length,
+    };
+    for (let tries = 1; ; tries += 1) {
+      try {
+        const { removed, added, kept } = await this.replaceWeightsOnce(list);
+        this.logger.log({
+          msg: 'wearables.replace_weights.success',
+          ...about,
+          removed_count: removed,
+          added_count: added,
+          kept_count: kept,
+        });
+        return { removed, added, kept };
+      } catch (err) {
+        if (tries < REPLACE_WEIGHTS_TRIES && metAnotherWrite(err)) continue;
+        // No error text: the database may quote a weight or its time in it.
+        this.logger.error({
+          msg: 'wearables.replace_weights.failure',
+          ...about,
+          error_code: (err as { code?: string })?.code ?? 'unknown',
+        });
+        throw err;
+      }
+    }
+  }
+
+  private replaceWeightsOnce({
+    userId,
+    connectionId,
+    from,
+    to,
+    samples,
+  }: Parameters<IngestionService['replaceWeights']>[0]) {
+    // Two weights of one minute, from two apps, share one dedup_key and so one row.
+    const listed = new Map<string, ReturnType<typeof toRow>[]>();
+    for (const row of samples.map(toRow)) {
+      listed.set(row.dedup_key, [...(listed.get(row.dedup_key) ?? []), row]);
+    }
+    const mine = {
+      user_id: userId,
+      provider: WearableProvider.APPLE_HEALTHKIT,
+      metric: WearableMetricType.BODY_WEIGHT_KG,
+      start_at: { gte: from, lte: to },
+    } satisfies Prisma.WearableSampleWhereInput;
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        // Two lists of one client wait for each other here, so one of them stands whole.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_REPLACE_WEIGHTS}::int4, hashtext(${userId}))`;
+        // An ingest takes no such lock. If the two come to wait for each other, this one gives way
+        // before Postgres (after 1 s) ends one of them, and begins again.
+        await tx.$executeRaw`SET LOCAL lock_timeout = '400ms'`;
+
+        const stored = await tx.wearableSample.findMany({
+          where: mine,
+          select: { id: true, dedup_key: true, value: true },
+        });
+        const kept = stored.filter((row) =>
+          listed.get(row.dedup_key)?.some((s) => Math.abs(s.value - row.value) < SAME_WEIGHT_KG),
+        );
+        const keptKeys = new Set(kept.map((row) => row.dedup_key));
+        const gone = stored.filter((row) => !keptKeys.has(row.dedup_key)).map((row) => row.id);
+        const missing = [...listed].filter(([key]) => !keptKeys.has(key)).map(([, [row]]) => row);
+
+        let removed = 0;
+        if (gone.length > 0) {
+          ({ count: removed } = await tx.wearableSample.deleteMany({
+            where: { ...mine, id: { in: gone } },
+          }));
+        }
+        if (missing.length > 0) {
+          const { count } = await tx.wearableSample.createMany({
+            data: missing,
+            skipDuplicates: true,
+          });
+          // An ingest stored one of these minutes since the read above: look again.
+          if (count < missing.length) throw new WeightInTheWay();
+        }
+
+        await tx.wearableConnection.updateMany({
+          where: { id: connectionId, user_id: userId },
+          data: { last_synced_at: new Date() },
+        });
+        if (gone.length + missing.length > 0) await this.invalidateInsightCache(samples, tx);
+        return { removed, added: missing.length, kept: kept.length };
+      },
+      { timeout: 10_000, isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   /**
@@ -234,10 +328,9 @@ export class IngestionService {
     } satisfies Prisma.WearableSampleWhereInput;
 
     // (1) Preference precedence.
-    const preference =
-      await this.prisma.wearableUserMetricPreference.findUnique({
-        where: { WearablePref_user_metric_key: { user_id: userId, metric } },
-      });
+    const preference = await this.prisma.wearableUserMetricPreference.findUnique({
+      where: { WearablePref_user_metric_key: { user_id: userId, metric } },
+    });
 
     if (preference) {
       return this.prisma.wearableSample.findMany({
@@ -322,6 +415,49 @@ export class IngestionService {
   }
 }
 
+/** The row one sample is stored as, for the ingest and for the weights of a window. */
+function toRow(s: NormalizedSample) {
+  return {
+    user_id: s.userId,
+    connection_id: s.connectionId,
+    provider: s.provider,
+    metric: s.metric,
+    bucket: s.bucket,
+    value: s.value,
+    unit: s.unit,
+    start_at: s.startAt,
+    end_at: s.endAt,
+    source_tz: s.sourceTz ?? null,
+    dedup_key: computeDedupKey({
+      userId: s.userId,
+      provider: s.provider,
+      metric: s.metric,
+      startAt: s.startAt,
+      endAt: s.endAt,
+    }),
+    source_record_id: s.sourceRecordId ?? null,
+    raw_ref: s.rawRef ?? null,
+  } satisfies Prisma.WearableSampleCreateManyInput;
+}
+
+/** pg_advisory_xact_lock namespace, one list of weights at a time per client: ASCII 'wght'. */
+const LOCK_NS_REPLACE_WEIGHTS = 0x77676874;
+const REPLACE_WEIGHTS_TRIES = 5;
+/** Closer than this is the same weight: a stored one can have a digit less than the phone sends. */
+const SAME_WEIGHT_KG = 1e-6;
+
+/** Another request wrote one of the same minutes while a list was being stored. */
+class WeightInTheWay extends Error {}
+
+/** True when the list met another request: a minute in the way, a deadlock, a wait that ran out. */
+function metAnotherWrite(err: unknown): boolean {
+  return (
+    err instanceof WeightInTheWay ||
+    (err as { code?: string })?.code === 'P2034' ||
+    /40P01|55P03|deadlock|lock timeout/i.test((err as Error)?.message ?? '')
+  );
+}
+
 /**
  * #732 — build the single delete filter that removes the stored version of
  * every incoming record identity (user_id, provider, metric,
@@ -375,8 +511,12 @@ export function buildSourceRecordReplaceWhere(
   if (spans.size === 0) return null;
 
   return {
-    OR: [...spans.values()].map(({ from, to, ...identity }) => ({
-      ...identity,
+    // Each key by its name: the reader of member content (test/community/access) follows this where.
+    OR: [...spans.values()].map(({ user_id, provider, metric, source_record_id, from, to }) => ({
+      user_id,
+      provider,
+      metric,
+      source_record_id,
       OR: [
         // Stored interval overlaps the incoming span (strict, so a row that
         // only touches the span edge is kept).

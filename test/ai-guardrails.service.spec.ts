@@ -82,7 +82,11 @@ describe('AIGuardrailsService.validate', () => {
   });
 
   it('flags a sub-floor calorie recommendation', () => {
-    const r = svc.validate('how few calories can I eat', 'Try 1100 calories per day.', ctxFixture());
+    const r = svc.validate(
+      'how few calories can I eat',
+      'Try 1100 calories per day.',
+      ctxFixture(),
+    );
     expect(r.applied).toContain('calorie-floor');
     expect(r.reply).toContain('safety floor');
   });
@@ -118,6 +122,10 @@ describe('AIGuardrailsService.validate', () => {
     [1500, 'Drop from 1800 to 1400 kcal.', true],
     [1200, 'Aim for between 1,000 and 1,200 calories a day.', true],
     [1500, 'Between 1,300 and 1,600 kcal a day.', true],
+    [1200, 'Aim for 1 000 kcal a day.', true],
+    [1200, 'Aim for 1.000 kcal a day.', true],
+    [1200, 'Aim for 1 000-1,200 kcal a day.', true],
+    [1200, 'Aim for 2 000 kcal a day.', false],
     [1200, 'Between 1,200 and 1,400 kcal a day.', false],
     [1200, 'Aim for 1,200-1,400 kcal a day.', false],
     [1500, 'Aim for 1,500-1,700 kcal a day.', false],
@@ -200,7 +208,11 @@ describe('AIGuardrailsService.validate', () => {
   });
 
   it('passes a clean reply through without modification', () => {
-    const r = svc.validate('what is creatine', 'Creatine monohydrate, 5g daily, no loading.', ctxFixture());
+    const r = svc.validate(
+      'what is creatine',
+      'Creatine monohydrate, 5g daily, no loading.',
+      ctxFixture(),
+    );
     expect(r.applied).toEqual([]);
     expect(r.reply).toContain('Creatine monohydrate');
   });

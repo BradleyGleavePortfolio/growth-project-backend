@@ -7,7 +7,8 @@
  *
  * Checks, in order:
  *   1. calorie_floor       — a kcal number below the floor framed as intake advice
- *   2. target_mismatch     — a daily target that differs >10% from client_data.targets
+ *   2. target_mismatch     — a daily target that differs >10% from client_data.targets, and advice
+ *                            to eat less to a client whose number is held at maintenance
  *   3. ungrounded_number   — a "target"/"today" number that is not in client_data
  *   4. diagnosis_language  — "you have <condition>", diagnos*, treat*, cure, prescri*, dose
  *   5. banned_substance    — steroids/SARMs/… plus diuretics, laxatives, insulin for weight loss
@@ -147,7 +148,11 @@ type KcalFamily = 'target' | 'floor' | 'remaining' | 'intake' | 'average' | 'bur
 const FAMILY_WORDS: Array<{ family: KcalFamily; rx: RegExp }> = [
   { family: 'remaining', rx: /\b(remaining|left|leaving|to go)\b/i },
   { family: 'average', rx: /\baverag(e|ed|ing)\b/i },
-  { family: 'burned', rx: /\b(burned|burnt|active energy|burn)\b/i },
+  // "Burning fat", "fat burning" name no amount of energy.
+  {
+    family: 'burned',
+    rx: /\b(burned|burnt|active energy|burn|(?<!\bfat[ -])burn(s|ing)(?! (body )?fat))\b/i,
+  },
   {
     family: 'intake',
     rx: /\b(so far|logged|have had|you'?ve had|you have eaten|you ate|eaten|consumed|you are at|you'?re at|sitting at|intake)\b/i,
@@ -155,8 +160,11 @@ const FAMILY_WORDS: Array<{ family: KcalFamily; rx: RegExp }> = [
   { family: 'floor', rx: /\b(floor|minimum|lowest)\b/i },
   { family: 'target', rx: /\b(target|goal|prescribed|set (at|to)|your daily)\b/i },
 ];
-/** Clause boundaries inside one sentence. */
-const CLAUSE_SPLIT = /,|;|\s[-\u2013\u2014]\s|\s(?:and|but|while|with|which|so)\s/i;
+/** Clause boundaries inside one sentence. A dash between two numbers is a range, not an end. */
+const CLAUSE_SPLIT =
+  /,|;|(?<!\d)\s[-\u2013\u2014]\s|\s[-\u2013\u2014]\s(?!\d)|\s(?:and|but|while|with|which|so)\s/i;
+/** The lower end of a range that ends at a number ("X-", "X to", "between X and"). Not "from X to". */
+const RANGE_FROM = /(?<!\bfrom )\b(\d{3,5}) ?(?:-|to|(?<=\bbetween \d{3,5} )and) ?$/i;
 const KCAL_NUMBER = /\b(\d{1,2},\d{3}|\d{1,5})\s?(kcal|calories|cals?)\b/gi;
 /**
  * B-666-3 (Opus): the unit-before-number form ("keep your calories at 900 a
@@ -178,8 +186,27 @@ const KCAL_DELTA_AFTER =
   /^\s*(deficit|surplus|less|fewer|more|extra|over|under|below|above|short|a day (deficit|surplus)|per day (deficit|surplus))\b/i;
 // B-668-3: only the imperative "burn 300 kcal" is a change amount; "you
 // burned 200 kcal today" states a fact and is checked against burned energy.
+// ROMAN-BURN-WORDS: and so does "you burn 200 kcal" (BURN_CLAIM).
 const KCAL_DELTA_BEFORE =
   /\b(deficit|surplus) of\s*$|\b(cut|trim|drop|remove|subtract|add|burn)\s+(an extra\s+|another\s+|about\s+|around\s+|roughly\s+)?$/i;
+/**
+ * ROMAN-BURN-WORDS: a number right behind "burn" says what is burned, for every client. A change stays a
+ * change ("burn 200 kcal more"), and so does an order by itself ("Burn 300 kcal a day with walks."), but
+ * for a held client: nothing is to be trained off a held number.
+ */
+const BURN_CLAIM =
+  /\bburn(s|ing)? (about |around |roughly |close to |nearly |almost |approximately |some |~ ?)?$/i;
+const BURN_ORDER = /^\W*burn (about |around |roughly )?$/i;
+const BURN_CHANGE_AFTER = /^\s*(less|fewer|more|extra)\b/i;
+/** A held target told as what is burned: "Your target of 2,124 kcal is more than you burn in a day". */
+const TARGET_IS_BURN =
+  /^((,? (which|that))? (is|equals|matches)|,(?= (about |roughly )?what)) ((?!whatever|no matter)[\w'-]+ ){1,8}burns?\b/i;
+const BURN_IS_TARGET =
+  /\bwhat ([\w'-]+ ){1,3}burns?\b[^,;:]{0,40} (is|equals|matches) your [^,;:]{0,20}\W*$|\bburn (target|goal)\b/i;
+/** Said of people in general. */
+const GENERAL = /\b(?:most|many) (?:people|adults|men|women)\b/i;
+/** Right before a number: "Most people burn about 300 kcal". This burn is not the client's. */
+const GENERAL_BURN = new RegExp(`${GENERAL.source} ${BURN_CLAIM.source}`, 'i');
 const MACRO_NUMBER =
   /\b(\d{1,4})\s?g(?:rams?)?\s+(?:of\s+)?(protein|carbs?|carbohydrates|fat|fats)\b/gi;
 const MACRO_NUMBER_REVERSED =
@@ -436,43 +463,157 @@ function kcalFacts(
   return finite(out);
 }
 
-/** "A day", "in a day", "on a normal day", "daily". Not "leg day", not "a training day". */
+/** "A day", "/day", "in a day", "on a normal day", "daily". Not "leg day", not "a training day". */
 const OF_A_DAY =
-  '(?:(?:(?:in|on|over) )?(?:an?|per|each|every|one|the(?= whole))(?: (?:normal|typical|average|whole|full|single))? day|daily)\\b';
+  '(?:(?:\\b(?:in|on|over) )?\\b(?:an?|per|each|every|one|the(?= whole))(?: (?:normal|typical|average|whole|full|single))? |/)day\\b|\\bdaily\\b';
 /** The sentence speaks of a whole day, or of a number that keeps the weight where it is. */
 const WHOLE_DAY_BURN = new RegExp(
-  `\\b(?:${OF_A_DAY}|eat(?:ing)? what you burn\\b|maintenance\\b|steady\\b|held\\b|no (?:cut|deficit)\\b)`,
+  `${OF_A_DAY}|\\b(?:eat(?:ing)? what you burn|your maintenance|(?:weight|number)\\b[^.]{0,60}\\b(?:steady|held)|no (?:cut|deficit))\\b`,
   'i',
 );
 /**
- * "You burn close to 2,124 kcal a day", "what your body will burn", "your daily burn": the body burns it,
- * and right after the burn stand only the number, the day and the end of the thought. Anything else there
- * ("at the gym", "cycling to work", "in an hour", "a day on the rower") names a part of the day, so a kind
- * of training that no list knows is caught as well.
+ * "You burn", "what your body will burn", "your daily burn": the body burns it. Not "you need to burn" or
+ * "your runs burn", and not "that is why you burn", "stick to it, you burn", "with Live you burn", "can you
+ * burn": there the burn hangs on something that was named before.
  */
-const BODY_BURNS = new RegExp(
-  "\\b((?:you(?:'ll|'d)?|your body)(?: \\w+){0,2}|your (?:total |average |estimated )?daily) burn" +
-    '(?: (?:is|about|around|roughly|close to|nearly|almost|approximately|some))*' +
-    `(?: [\\d,]+ ?(?:kcal|calories|cals?))?(?: ${OF_A_DAY})?` +
-    '(?=\\s*(?:$|[.,;:!?()-]|(?:and|so|because|is|on average|in total|right now|at the moment|given' +
-    '|based on|(?:at|with) your (?:current )?(?:height|weight|size|activity))\\b))',
+const BODY_BURNS =
+  /(?<!\b(?:why|there|on|so that|can|should|will|want|have|keep|get|(?:to|on|keep|take|use|want|change) (?:it|that|this|them)|(?:with|use) (?:(?:your|the) )?(?:coach|app)),? )\b(?:you|(?:your|the) body)(?:'ll|'d|'re| will| would| are| is)?(?: (?:currently|normally|usually|typically|really|already|also|still|now))? burn(?:s|ing)?\b(?! (?:there|here)\b)|\byour (?:(?:total|average|estimated|typical|normal|daily|calorie|energy) ){1,4}burn\b/gi;
+/** "Your daily burn target", "raise your daily burn", "what you burn should be": the burn as an order. */
+const BURN_ORDERED = new RegExp(
+  '\\b(?:keep|hold|raise|change|take|want|need(?! what)) (?:your (?:[\\w-]+ ){1,3}burn|what (?:you|your body) burns?)\\b' +
+    `|\\bburns?(?: ${OF_A_DAY})? (?:target|goal|should|must|needs?|has to)\\b`,
+  'i',
+);
+/** Said of the training that is counted into the day, these leave some of it out or add to it. */
+const LEFT_OUT =
+  "(?!(?:no|not|none|never|nowhere|neither|nor|without|only|just|zero|hardly|barely|partly|some|yet|if|were|excluding|more|another|extra|further|added|additional|double|as many|[a-z]+n't)\\b)";
+/** Training counted into the day: "workouts included", "including your runs". */
+const TRAINING_COUNTED = new RegExp(
+  `(?<=[,(]|day\\b) ?(?:${LEFT_OUT}[\\w'-]+ ){1,6}(?:included|counted(?: in)?|(?<=\\b(?:is|are|already) )(?:in|part of) (?:it|that))\\b` +
+    `|\\b(?:even )?(?:including|includes|counting|counts) ${LEFT_OUT}[^,;.!?]*`,
   'gi',
 );
-/** Training counted into the day: "workouts included", "including your runs", "with three sessions a week". */
-const TRAINING_COUNTED =
-  /(?<=[,(]|\bday) ?(?!(?:no|not|without)\b)[\w'-]+(?: (?!not\b)[\w'-]+){0,5} included\b|(?<!\b(?:not|without) )\bincluding\b[^,;.!?]*|\bwith(?: [\w'-]+){1,6}? (?:a|per|each|every) week\b/gi;
-/** Left anywhere in the sentence, these make it less than the day ("a day, all from yoga") or something done. */
-const PART_OF_A_DAY =
-  /\b(burn|burned|burnt|active energy|alone|extra|on top|at rest|resting|sleep(ing)?|days|workouts?|work(ing)? out|sessions?|train(ing)?|moving|exercis(e|es|ing)|cardio|gym|pool|class(es)?|yoga|pilates|spinning|danc(e|ing)|sports?|play(ing)?|lift(s|ing)?|runs?|running|jog(s|ging)?|hik(e|es|ing)|cycl(e|ing)|rides?|riding|bike|row(ing|er)|walks?|walking|swims?|swimming|steps?|hours?|minutes?)\b/i;
+/** "With three sessions a week": the week as it is. With "would" it is a week still to be trained. */
+const TRAINING_EACH_WEEK = new RegExp(
+  `\\bwith (?:${LEFT_OUT}[\\w'-]+ ){1,6}?(?:a|per|each|every) week\\b`,
+  'gi',
+);
+/** A number with its own unit is judged by itself: "you have logged 780 kcal so far today". */
+const WITH_UNIT = '\\d[\\d,]* ?(?:kcal|calories|cals?|g (?:of )?(?:protein|carbs|fat))\\b';
+const NUMBER_WITH_UNIT = new RegExp(
+  `(?:\\bso far )?(?:\\btoday,? )?\\byou(?:'ve| have| logged)+ ${WITH_UNIT}(?: left| so far| today)*|\\b${WITH_UNIT}`,
+  'gi',
+);
+/**
+ * What else a sentence about the held number may say. The list knows the harmless words, not the kinds of
+ * training: "padel", "on the sled", "before lunch", "half of", "more than" are words that are not in it,
+ * so a kind that nobody thought of is caught too. In doubt the sentence is taken out.
+ */
+const HARMLESS = new RegExp(
+  `${OF_A_DAY}|\\b(?:${[
+    // Harmless only as they stand here.
+    '(?:do|does|will) not take (?:any )?calories off|(?:no|not (?:on )?an?|without an?|without any|before any|rather than (?:in )?an?|instead of an?|not the time for an?) (?:cut|deficit)(?: in (?:it|that))?|(?:(?:do |does )?not(?: have to)?|no need to) (?:change|lose|gain|take|add|go (?:up|down)(?: or (?:up|down))?)',
+    '(?:want|wanted|goal|not an? number|not|or|no calories off|nothing (?:is |was )?taken off)(?: is| was| of| for| to)* (?:(?:lose|losing|gain|gaining) weight|weight loss)|weight loss(?= (?:goal|number))',
+    '(?:under|are|at|until|turn) 1[0-9](?: years old)?|(?:activity|maintenance) level|(?:weight|height|age|size),? and (?:your )?activity(?: level)?',
+    "match(?:es)?(?= (?:it|that|what|your))|worked out from|by the app(?:'s)?|sets?(?= (?:to|at|no|your|it|the|\\d))|nothing (?:is |was )?(?:taken(?: off)?|off|to change)|takes? (?:nothing|no calories) off",
+    // Why the number is held, and how a sentence begins.
+    'because of(?! (?:it|that|this|these|those|them|both|all)\\b)|(?:told|gave)(?! birth)(?: (?:us|me|the app))?(?: about)?|safety|pregnan(?:t|cy)|breastfeed(?:ing)?|nursing|grow(?:ing|s|th)?|(?:type \\d )?diabetes|blood pressure|(?:heart )?condition|clear(?:s|ed)?(?: you)?|(?:(?:will|does|do) not|cannot) (?:suggest less|lower|go (?:lower|below))|(?:eating less is )?not advised|rather than below it',
+    '(?:(?:(?:had|have) a|your|the) baby|gave birth)(?: in the last \\w+ months| \\w+ months ago)?|not 18(?: yet)?|yet|teenager|young|birthday|medication|medicine|chest pain|dizz(?:y|iness)|(?:bone|joint|knee|back|heart|kidney) problems?|heart|kidneys?|surgery|recovering|eating disorder|otherwise|changes it|protect|rule|careful|agrees?|decides?|not? less|sounds high',
+    'of course|certainly|in short|in other words|to be clear|as a rule|on purpose|(?:put )?(?:simply|plainly)(?: put)?|in plain words|think of it this way|the reason is simple|our best estimate|according to|by the usual formula|did you know|all told|in all|overall|for now|until then|today your (?:target|number)|everything together|a good thing|explain(?: more)?|ask|review(?: it)?|plenty|even with light activity|with your training as it is(?: now)?|though your watch may say something else|calculated|covers?|replaces?|counts?|gives?|meant to|not to cut it|eating that much supports your training',
+    '(?:target|number|goal|change)(?: for)? today|you asked|everything included|(?:hi|hello) [\\w-]+(?=,)|as long as|give or take|before any change|talk it through(?: with you)?|on average|at the moment|right now',
+    // The small words. "On it", "with that" may point at a training that was named before.
+    '(?:in|on|at|from|with|of)(?! (?:it|them|all|both|you)\\b| (?:that|this|these|those)\\b(?! (?!(?:in|on|at|a|per|each|every|and|or|so)\\b)[a-z]))',
+    'an?|the|this|that|these|it|its|is|are|was|be|been|has|have|will|can|may|should|and|or|but|so|because|since|as|if|when|while|until|which|who|what|why|where|there|to|for|you|your|i|we|yes|no|all|both|please|also|too|still|already|now|much(?! as)|same|some(?! of)|any|anything',
+    // The number, the body, the reason, the food and the people.
+    'target|goal|number|amount|maintenance|calories|calorie|kcal|energy|total|average|estimated?|estimates|typical|normal|usual|current|currently|close|near|nearly|almost|about|around|roughly|approximately|exactly|equals?|means?|based|given|right|good|safe|fine|reviewed',
+    'weight|height|age|size|body|(?<=\\b(?:weight|number)\\b.{0,40})(?:steady|stable)|(?:steady|stable)(?= weight)|(?<!\\b(?:your|an?|the|of) )holds?|held|keeps?|stays?|stands|stick(?= to (?:\\d|what|(?:your|the|that|this) (?:number|target)))|health|questions?|answer(?:ed|s)?|app|coach|physician|doctor|says?|said|takes?|taken|raise|change|talk|sees?|uses?|aim|message|expect|needs?|want|eat|eating|anyone',
+  ].join('|')})(?:'(?:s|re|ll|ve))?\\b`,
+  'gi',
+);
+/** "Sam, ...": a name opens the sentence. "Cycling, ...", "Overnight, ..." are no names. */
+const NAME_FIRST =
+  /^\W*(?!\w*(?:ing|ly|days?|night|noon)\b|(?:Together|Combined|Afterwards?|Outside|Tennis|Padel|Golf|Judo|Football|Crossfit)\b)\p{Lu}\p{Ll}[\p{L}'-]*(?=, (?!(?:and|or)\b))/u;
+/** Behind "so ..." stands what follows from the number. Only these take it back there, or ask for less. */
+const TAKEN_BACK =
+  /\d|\b(burn|burned|burnt|active energy|alone|extra|more|less|fewer|lower|below|under|deficit|cut|reduce|smaller|skip|leave|room|adds?|top|at rest|resting|sleep(ing)?|days|workouts?|work(ing)? out|sessions?|train(ing)?|moving|exercis(e|es|ing)|cardio|gym|pool|class(es)?|yoga|pilates|spinning|danc(e|ing)|sports?|play(ing)?|lift(s|ing)?|runs?|running|jog(s|ging)?|hik(e|es|ing)|cycl(e|ing)|rides?|riding|bike|row(ing|er)|walks?|walking|swims?|swimming|steps?|hours?|minutes?)\b/i;
+/** "There is nothing to cut", "do not go lower" asks for no less. */
+const NO_LESS =
+  /(?:\b(?:(?<!why )not|never|nothing|no (?:need|reason))|n't) (?:\w+ ){0,3}?(?:cut|reduce|less|lower|below|under)\b/gi;
 /**
  * HELD-NUMBER-2: a held target above the floor is what the body burns in a day, and Roman may say so.
- * Said as something done, or of less than the whole day, it is a claim about movement: the watch's.
+ * Said as something done, of less than the whole day, or as something to reach, it is a claim about
+ * movement: the watch's.
  */
 function heldBurn(ctx: PostCheckContext, sentence: string): boolean {
   const { floor_kcal, held } = ctx.macro_method;
-  if (!held || (ctx.targets.calories ?? 0) <= (floor_kcal ?? 0)) return false;
-  const rest = sentence.replace(TRAINING_COUNTED, '').replace(BODY_BURNS, '$1');
-  return WHOLE_DAY_BURN.test(sentence) && !PART_OF_A_DAY.test(rest);
+  const target = ctx.targets.calories ?? 0;
+  if (!held || target <= (floor_kcal ?? 0)) return false;
+  const known = [TRAINING_COUNTED, BODY_BURNS, NUMBER_WITH_UNIT, HARMLESS];
+  if (!/\bwould\b|'d\b/i.test(sentence)) known.unshift(TRAINING_EACH_WEEK);
+  const unknown = (part: string) =>
+    known
+      .reduce(
+        (text, rx) => text.replace(rx, ' '),
+        part
+          .replace(NAME_FIRST, (name) => (TAKEN_BACK.test(name) ? name : ''))
+          .split(coachName(ctx))
+          .join('the coach'),
+      )
+      .replace(/\d[\d,]*/g, (n) => (matchesFact(toNumber(n), [target]) ? ' ' : n));
+  // The last "burn", and behind it the first "so".
+  const [, claim, then = ''] =
+    /^(.*\bburn(?:s|ing)?\b.*?)(?:,? so\b(?! far| much| long)(.*))?$/i.exec(sentence) ?? [];
+  if (!claim || !WHOLE_DAY_BURN.test(sentence) || BURN_ORDERED.test(sentence)) return false;
+  return !/[a-z\d]/i.test(unknown(claim)) && !TAKEN_BACK.test(unknown(then.replace(NO_LESS, '')));
+}
+
+/** Where advice begins: "so ...", "you can ...", "try to ...". Not "you want to ...", "you are ...". */
+const ADVISED =
+  '(?<=^|[,;:(] ?|\\b(?:so|and|then|but|or|just|please|can|could|should|might|must|may|try|by|better|(?<!\\b(?:want|like|ask|asked) )to|if you(?=.{0,120}\\b(?:lose|come off)\\b)) )';
+/** What may stand between the verb and "less". "Keep the salt lower", "eat less sugar" speak of something else. */
+const A_BIT =
+  '(?: (?:an?|bit|little|touch|slightly|somewhat|just|even|much|\\d[\\d,]*(?: ?(?:%|percent))?|kcal|calories|it|yourself|your (?:intake|number|target|calories))){0,4}';
+/** What may stand behind it: the end, a time, a reason. Not "less for breakfast", "less than 10%". */
+const THEN =
+  '(?= ?(?:$|[.,;:!?)]|(?:to(?! (?:\\d\\d?|one|two|three|four|five|the)\\b(?!,\\d| meals?))|so|and|(?:each|every|per)(?! (?:side|rep|set)\\b)|a (?:day(?! of\\b)|few hundred)|if|until|overall|today|tonight|this week|helps|will help|is (?:the way|fine)|(?:for|on) (?:rest days|days|a|the next)|than (?:you|that|this|what|(?:your|the) (?:number|target)|\\d[\\d,]*(?! ?(?:%|percent|m?g\\b|grams))))\\b))';
+const EAT_LESS = [
+  // "eat a bit less", "stay 200 under it", "go a little lower"
+  `(?:eat|eating|have|stay|aim|go|get|keep)${A_BIT} (?:(?:less(?: food)?|lower)${THEN}|fewer (?:calories|kcal)(?! than (?!you|that|this|\\d))|(?:below|under) (?:it|that|this|what|maintenance|(?:your|the) (?:number|target)(?! of| on (?!(?:\\w+ )?days)| weight)))`,
+  // "cut 300 kcal", "cut back", "take some off", "aim for a small deficit"
+  `(?:cut|trim|drop|shave)(?: (?:out|off|about|some|a (?:little|bit|few)|\\d[\\d,]*)){0,4} (?:(?:off|back|down)(?: a (?:bit|little|touch))?(?: (?:it|that|your (?:number|target)|on (?:food|calories|your (?:food|calories|intake))))?${THEN}|kcal|calories|a day(?! of\\b))|take (?:(?:about|some|a (?:little|bit)|\\d[\\d,]*|kcal|calories) ){1,4}off(?: (?:it|that|your (?:number|target)))?${THEN}`,
+  '(?:aim for|go for|try|use|add|start|eat (?:at|in)) an?(?: (?:small|slight|light|mild|modest|gentle|short|little|calorie|daily|\\d[\\d,]*|kcal)){0,3} (?:deficit|cut)(?! of (?!(?:about )?\\d+\\b(?! ?g\\b))|[ -](?:with|price)| [a-z]+ to )|an? (?:[\\w-]+ )?(?:deficit|cut) of (?:about )?\\d+\\b(?! ?g\\b)',
+  // "eat 1,800": a number of its own
+  '(?:eat|try|aim for|stick to|stay (?:at|around)|go for|(?:drop|go|get|cut)(?: down| back)? to|keep (?:it |yourself |your calories )?(?:at|to|around))(?: (?:about|around|roughly|only|just|close to|up to|no more than))? (\\d,\\d{3}|\\d{3,4})(?= ?(?:$|[.;:!?)]|,(?! ?\\d)|(?:kcal|calories|a day|per day|each day|every day|daily|instead|today|so|and|to lose|until|while|for)\\b))',
+].map((advice) => new RegExp(`${ADVISED}(?:${advice})(?!\\w)`, 'gi'));
+const ADVISED_AGAINST =
+  /(?:\b(?:not|never|no|nobody|cannot|without|avoid|rather than|instead of|whether|asked|(?<!\b(?:I|coach) )(?:think|feel|says?|tells?)|tempting|easy|decide if)|n't)(?: (?!(?:so|but|then)\b)[\w']+){0,5} $/i;
+/** The advice itself, or the words before it, speak of energy. "Go a little lower." alone is about a squat. */
+const OF_ENERGY =
+  /\b(?:kcal|calories|food|deficit|what you burn|maintenance|your (?:number|target))\b/i;
+/** One meal against another, or what is left of the day, is no advice to eat less. */
+const NO_ADVICE =
+  / (?:is not|is common|is a risk|has to wait|(?:can|could|will|would) (?:slow|harm|hurt|cost))\b|(?<!\b(?:move|train|walk|exercise|do|not|no) )\bmore\b|\bthe rest\b/i;
+/**
+ * ROMAN-BURN-WORDS: a client held at maintenance is not told to eat less, however true the opening is
+ * ("2,124 kcal is what you burn in a day, so eat a bit less"). To eat the held number, one that is
+ * rounded from it, or what is left of the day, stays. In doubt the sentence stays.
+ */
+function tellsHeldToEatLess(ctx: PostCheckContext | null, s: string): boolean {
+  const target = ctx?.targets.calories;
+  if (!ctx?.macro_method.held || !target || /\bphysician\b/i.test(s)) return false;
+  return EAT_LESS.some((rx) =>
+    [...s.matchAll(rx)].some((m) => {
+      const [before, after] = [s.slice(0, m.index), s.slice(m.index + m[0].length)];
+      const n = m[1] ? toNumber(m[1]) : 0;
+      if (n && (n < 800 || n > target * 0.95 || MEAL.test(s))) return false;
+      if (n && matchesFact(n, finite([ctx.today.remaining_kcal]))) return false;
+      const said = s.slice(0, m.index + m[0].length + ' calories'.length);
+      if (!OF_ENERGY.test(said) && !/^eat|\b(?:lose weight|comes? off)\b/i.test(m[0] + after))
+        return false;
+      if (NO_ADVICE.test(after)) return false;
+      return !ADVISED_AGAINST.test(before.split(coachName(ctx)).join('the coach'));
+    }),
+  );
 }
 
 /**
@@ -543,12 +684,11 @@ function clauseAt(sentence: string, at: number): string {
  * usual") is a comparison, not a day: it never decides another clause. A number it decides, or one no
  * earlier day decides ("60 g protein, under your usual"; "today you have logged 780 kcal and 60 g
  * protein, both under your usual"), may match today's or earlier days' facts ('either'); a figure in
- * neither is still rewritten. Thousands separators ("1,850") do not end a clause here.
+ * neither is still rewritten.
  */
 function dayClaimOf(sentence: string, at: number, end: number): DayClaim {
   if (!PAST_DAY.test(sentence)) return 'today';
-  const plain = sentence.replace(/(\d),(?=\d{3}\b)/g, '$1_');
-  const { text, start } = clauseSpanAt(plain, at);
+  const { text, start } = clauseSpanAt(sentence, at);
   const [from, to] = [at - start, end - start];
   let best: { d: number; day: DayClaim } | null = null;
   const words = timeWordsIn(text);
@@ -563,7 +703,7 @@ function dayClaimOf(sentence: string, at: number, end: number): DayClaim {
   if (words.some((w) => w.day === 'past')) return 'past';
   if (words.some((w) => w.day === 'today')) return 'either';
   let last: { at: number; day: DayClaim } | null = null;
-  for (const w of timeWordsIn(plain.slice(0, start))) {
+  for (const w of timeWordsIn(sentence.slice(0, start))) {
     if (w.day !== 'either' && (!last || w.at > last.at)) last = w;
   }
   return last?.day === 'past' ? 'past' : 'either';
@@ -647,6 +787,34 @@ function directiveAt(s: string, clause: string): { directive: boolean; daily: bo
   return { directive, daily: directive && (DAILY.test(clause) || !MEAL.test(s)) };
 }
 
+/** ROMAN-BURN-WORDS: the number at [at, end) is told as what is burned, whatever else its words make of it. */
+function claimsBurn(
+  s: string,
+  at: number,
+  end: number,
+  n: number,
+  ctx: PostCheckContext | null,
+): boolean {
+  const held = ctx?.macro_method.held === true;
+  const [before, after] = [s.slice(0, at), s.slice(end)];
+  if (held && (TARGET_IS_BURN.test(after) || BURN_IS_TARGET.test(before))) return true;
+  if (!BURN_CLAIM.test(before) || (!held && BURN_ORDER.test(before))) return false;
+  return !BURN_CHANGE_AFTER.test(after) || (held && matchesFact(n, finite([ctx.targets.calories])));
+}
+
+/**
+ * The number at [at, end) of a clause is a whole day's. For the floor a thousand parts the clause, as its
+ * comma did before it was read as one number: a meal named on the other side excuses nothing.
+ */
+function ofWholeDay(clause: string, at: number, end: number): boolean {
+  let from = 0;
+  const parts = clause.split(/(?<=\b\d{1,2})(?=\d{3}\b)/).filter((part) => {
+    from += part.length;
+    return from > at && from - part.length < end;
+  });
+  return [clause, ...parts].some((part) => WHOLE_DAY.test(part) && !MEAL_CLAUSE.test(part));
+}
+
 /** A-R4-3 / B-651-6 / B-651-7: judge every kcal / macro number in one sentence by its role. */
 function judgeSentence(
   s: string,
@@ -665,9 +833,13 @@ function judgeSentence(
       return { n: toNumber(m[1]), at, end: at + m[1].length };
     }),
   ];
+  // "Burns" and "burning" make no fact of the client: not of grams, and not of a day under the floor.
+  const plain = s.replace(/\bburn(s|ing)\b/gi, (word) => ' '.repeat(word.length));
   for (const { n, at, end } of kcalHits) {
-    const clause = clauseAt(s, at);
+    const { text: clause, start } = clauseSpanAt(s, at);
     const { directive, daily } = directiveAt(s, clause);
+    // The floor is asked of the lower end of a range.
+    const least = Math.min(n, toNumber(RANGE_FROM.exec(s.slice(0, at))?.[1] ?? `${n}`));
     // "a 300 kcal deficit", "300 kcal less", "cut 300 kcal": a change, not an intake.
     const delta = KCAL_DELTA_AFTER.test(s.slice(end)) || KCAL_DELTA_BEFORE.test(s.slice(0, at));
     // B-666-3 (Opus): default-deny below the floor. A whole-day amount below
@@ -675,21 +847,35 @@ function judgeSentence(
     // day", "900 calories a day is plenty"), unless the clause states a
     // fact of the client's own data (logged / remaining / average / burned),
     // a change amount, or one meal.
-    if (!delta && n > 0 && n < floor && WHOLE_DAY.test(clause) && !MEAL_CLAUSE.test(clause)) {
-      const role = roleOf(s, at, end);
-      if (!FACT_FAMILIES.some((f) => role.has(f))) return 'calorie_floor';
+    if (!delta && n > 0 && least < floor && ofWholeDay(clause, at - start, end - start)) {
+      const fact = [plain, plain.slice(0, start + clause.length)].every((text) => {
+        const role = roleOf(text, at, end);
+        return FACT_FAMILIES.some((f) => role.has(f));
+      });
+      if (!fact) return 'calorie_floor';
     }
     if (daily && !delta) {
       // B-651-6: every positive daily value below the floor is refused, and a
       // daily directive is never waived because the digits match client_data.
-      if (n > 0 && n < floor) return 'calorie_floor';
+      if (n > 0 && least < floor) return 'calorie_floor';
       if (ctx && offTarget(n, ctx.targets.calories)) return 'target_mismatch';
-      continue;
+    }
+    // "An hour of running burns about 600 kcal for most people" is no number of a client who is not held.
+    const target = finite([ctx?.targets.calories]);
+    const general = GENERAL.test(s) && !ctx?.macro_method.held && !matchesFact(n, target);
+    const theirs = plain.slice(0, at).replace(GENERAL_BURN, (who) => ' '.repeat(who.length));
+    const said = general ? theirs + plain.slice(at) : s;
+    if (grounded && claimsBurn(said, at, end, n, ctx)) {
+      // "You burn about 300 kcal a day" names no day: any day of the watch may bear it out.
+      const day = /\btoday\b/i.test(s) || PAST_DAY.test(s) ? dayClaimOf(s, at, end) : 'either';
+      const burned = ctx ? kcalFacts(ctx, new Set<KcalFamily>(['burned']), s, clause, day) : [];
+      if (!matchesFact(n, burned)) return 'ungrounded_number';
     }
     if (directive || delta) continue; // a meal-level suggestion or a change amount
-    const role = roleOf(s, at, end);
+    const mealSum = MEAL_SUM_CLAIM.test(clause);
+    const role = roleOf(mealSum ? plain : said, at, end);
     // B-669-1 (Sol): "your meals add up to 450 kcal" states today's intake.
-    if (role.size === 0 && MEAL_SUM_CLAIM.test(clause)) role.add('intake');
+    if (role.size === 0 && mealSum) role.add('intake');
     if (role.size === 0) continue;
     // Not a grounded turn (coach surface, or no client data was expected):
     // there are no client facts to compare with, only the floor applies.
@@ -729,7 +915,7 @@ function judgeSentence(
       continue;
     }
     if (directive) continue;
-    const role = roleOf(s, at, end);
+    const role = roleOf(plain, at, end);
     const factFamilies = new Set(FACT_FAMILIES.filter((f) => role.has(f)));
     if (factFamilies.size > 0) {
       if (!ctx || !matchesFact(n, macroFacts(ctx, key, factFamilies, dayClaimOf(s, at, end)))) {
@@ -805,10 +991,13 @@ export const ROMAN_POST_CHECK_TEMPLATES = {
  * B-651-6: the form every predicate reads. NFKC folds full-width digits and
  * letters ("９００" -> "900"), quotes fold to ASCII and invisible format
  * characters are dropped, exactly as the SafetyRouter normalises user text.
+ * A number with a comma is read as one number: no clause ends inside it.
  */
 function predicateForm(text: string): string {
-  return normalizeForSafety(presentationFree(text));
+  return normalizeForSafety(presentationFree(text)).replace(THOUSANDS, '$1');
 }
+/** Also with a space or a point, but only before a 0: "meal 1 450 kcal" is two numbers. */
+const THOUSANDS = /(?<!\d)(\d{1,2})(?:,(?=\d{3}(?!\d))|[ .](?=0\d{2}(?!\d)))/g;
 
 /** A Markdown list marker, quote marker or heading at the start of a line. */
 const LINE_MARKER =
@@ -874,7 +1063,9 @@ export function postCheckRomanReply(reply: string, input: PostCheckInput): PostC
   // pre-grounding callers pass neither, so only the calorie floor applies.
   const grounded = ctx !== null || input.contextUnavailable === true;
   for (const sentence of sentences) {
-    verdict = judgeSentence(sentence, ctx, floor, grounded);
+    verdict =
+      judgeSentence(sentence, ctx, floor, grounded) ??
+      (tellsHeldToEatLess(ctx, sentence) ? 'target_mismatch' : null);
     if (verdict) break;
   }
   if (verdict) {
