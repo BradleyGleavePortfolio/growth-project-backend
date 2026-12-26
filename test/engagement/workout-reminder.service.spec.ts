@@ -64,7 +64,11 @@ function harness(prefs: Record<string, unknown> | null = null) {
     const filter = f as { deleted_at?: null; deletion_scheduled_at?: null; role?: string };
     return !!u && !u.deleted_at && !u.deletion_scheduled_at && u.role === filter.role;
   };
-  const { db: prisma, locks, hooks } = withTx(
+  const {
+    db: prisma,
+    locks,
+    hooks,
+  } = withTx(
     {
       user: users,
       clientOnboardingIntake: intakes,
@@ -74,6 +78,7 @@ function harness(prefs: Record<string, unknown> | null = null) {
       notification: notifRows,
       notificationPreferences: prefRows,
       dunningState: dunning,
+      clientPurchase: purchases,
     },
     users,
   );
@@ -137,7 +142,10 @@ describe('WorkoutReminderService', () => {
       expect.objectContaining({ kind: 'workout_reminder', local_date: C1, first_day: true }),
       undefined,
       // PF-3-BE: the one send path; the reminder keeps its own time.
-      expect.objectContaining({ kind: 'workout_reminder', dedupeKey: expect.stringMatching(/^workout_reminder:/) }),
+      expect.objectContaining({
+        kind: 'workout_reminder',
+        dedupeKey: expect.stringMatching(/^workout_reminder:/),
+      }),
     );
     expect(h.notifRows.rows).toHaveLength(1);
     expect(h.notifRows.rows[0]).toMatchObject({ kind: 'workout_reminder', channel: 'inapp' });
@@ -183,6 +191,7 @@ describe('WorkoutReminderService', () => {
             workoutReminderDelivery: h.deliveries,
             // Read by the FEATURE_DUNNING_V2 lockout check.
             dunningState: h.dunning,
+            clientPurchase: h.purchases,
           },
           h.users,
         ).db,
@@ -254,7 +263,11 @@ describe('WorkoutReminderService', () => {
   });
 
   it('opt-out: workout_reminder_push=false and workout_reminder_inapp=false sends nothing', async () => {
-    const h = harness({ workout_reminder_push: false, workout_reminder_inapp: false, muted: false });
+    const h = harness({
+      workout_reminder_push: false,
+      workout_reminder_inapp: false,
+      muted: false,
+    });
     await seed(h);
     const s = await h.svc.runOnce(new Date('2026-10-05T14:00:00Z'));
     expect(s.opted_out).toBe(1);
@@ -362,8 +375,9 @@ describe('WorkoutReminderService — dunning lockout and erasure (B-JOURNEY fix 
     expect(s.locked_out).toBe(1);
     expect(h.pushToUser).not.toHaveBeenCalled();
     expect(h.deliveries.rows).toHaveLength(0);
-    // card updated: entitlement back on -> the same day's reminder goes out
+    // card updated: the payment ends the cycle -> the same day's reminder goes out
     h.purchases.rows[0].entitlement_active = true;
+    Object.assign(h.dunning.rows[0], { status: 'resolved', locked_out_at: null });
     const s2 = await h.svc.runOnce(new Date('2026-10-05T14:05:00Z'));
     expect(s2.sent).toBe(1);
   });
