@@ -575,6 +575,20 @@ type Sale = { send: () => Promise<unknown>; again: () => Promise<unknown> };
       expect(await sent(completes(page, ana))).toBe('refused');
       expect([await rowsOf(ana), told]).toEqual([[`${page} pending `], []]);
     });
+
+    it('it stands on a purchase of another package: refused, never answered as done', async () => {
+      const ana = await person(KIM);
+      const other = await opens(ana, 2);
+      expect(await sent(starts(ana))).toBe('taken');
+      const its = { where: { stripe_checkout_session_id: other } };
+      await plain.clientPurchase.update({ ...its, data: { package_id: SOLD } });
+      const page = await opens(ana, 1);
+      expect(await sent(completes(page, ana))).toBe('refused');
+      expect(await rowsOf(ana)).toEqual([
+        `${other} active ${plan.id as string}`,
+        `${page} pending `,
+      ]);
+    });
   });
 
   it('two first claims of a free package at once, eight times: both hear that it is theirs', async () => {

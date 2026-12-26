@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { stub } from './utils/trial-fakes';
@@ -309,6 +310,35 @@ describe('PurchaseFanoutService — COACH_NEW_PURCHASE (PR-15A A2)', () => {
     expect(calls.length).toBeGreaterThan(0);
     const firstCallArgs: any = calls[0]![0];
     expect(firstCallArgs.body).toMatch(words);
+  });
+
+  it('the alert can not be stored or sent: the log has the purchase and the kind of error, never the text of it', async () => {
+    const state = baseState();
+    const tx = makeTxBundle(state);
+    const notifications = makeNotifications();
+    // As the database does it: the refused values stand in the message.
+    const refuses = async (n?: unknown) => {
+      throw new TypeError(`refused: ${JSON.stringify(n)}`);
+    };
+    notifications.createNotification.mockImplementation(refuses);
+    notifications.sendPush.mockImplementation(refuses);
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const svc = new PurchaseFanoutService(
+      undefined,
+      undefined,
+      stub<never>(notifications),
+      namesOf(state),
+    );
+    await svc.onPurchaseEntitled({ id: 'pur_1' }, { entrypoint: 'in_app_hosted' }, tx);
+    svc.flushAlerts('pur_1');
+    await flush();
+    const lines = warn.mock.calls.map(([line]) => line);
+    warn.mockRestore();
+    expect(lines).toEqual(
+      ['in-app row', 'push', 'push-row'].map(
+        (what) => `coach_new_purchase ${what} failed purchase=pur_1: error=TypeError`,
+      ),
+    );
   });
 
   it('prefs OFF for the coach suppresses the row write via NotificationsService gate', async () => {
