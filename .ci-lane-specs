@@ -1,0 +1,2 @@
+test/rls/paid-join-invite-rls.spec.ts
+test/rls/join-link-free-rls.spec.ts
