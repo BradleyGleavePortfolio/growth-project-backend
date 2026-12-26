@@ -1,0 +1,11 @@
+test/rls/package-days-rls.spec.ts
+test/rls/package-days-by-hand-rls.spec.ts
+test/rls/join-delivery-rls.spec.ts
+test/rls/package-pieces-kept-rls.spec.ts
+test/rls/package-words-rls.spec.ts
+test/rls/package-move-fulfilment.spec.ts
+test/rls/coach-count-rls.spec.ts
+test/rls/house-join-rls.spec.ts
+test/rls/media-archive-drip-rls.spec.ts
+test/rls/coach-gone-delivery-rls.spec.ts
+test/rls/churned-clients-rls.spec.ts
