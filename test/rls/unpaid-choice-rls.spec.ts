@@ -19,6 +19,7 @@ import { AppModule } from '../../src/app.module';
 import { JwksVerifierService } from '../../src/auth/jwks.service';
 import { BillingService } from '../../src/billing/billing.service';
 import { ClientBillingReconciler } from '../../src/checkout/client-billing.reconciler';
+import { ClientBillingService } from '../../src/checkout/client-billing.service';
 import { DunningV2Service } from '../../src/checkout/dunning-v2/dunning-v2.service';
 import {
   StripeConnectApiError,
@@ -397,6 +398,7 @@ interface Sub {
         second: await client(sam, 'Second plan'),
         prepaid: await client(sam, 'Prepaid'),
         elsewhere: await client(sam, 'Free elsewhere'),
+        theirs: await client(sam, 'Plan of Kim'),
         alone: await client(sam, 'No free package', null),
         moved: await client(sam, 'Moved'),
         archived: await client(sam, 'Archived'),
@@ -417,6 +419,8 @@ interface Sub {
       await prisma.clientPurchase.create({
         data: { ...theirs, ...given, ...keys, package_id: kim.free },
       });
+      const sold = { coach_user_id: kim.id, package_id: kim.paid };
+      await prisma.clientPurchase.update({ where: { id: others.theirs.plan }, data: sold });
       jest.setSystemTime(on(0));
       for (const c of [riley, ...Object.values(others)]) await fail(c.sub);
       await app.get(DunningV2Service).pauseAfterFullRefund(refund.plan);
@@ -676,6 +680,20 @@ interface Sub {
         },
       ],
       [
+        'between the row and the payment service, and this server knows it',
+        async (sam, c) => {
+          const real = ClientBillingService.prototype.cancelPlan;
+          const spy = jest
+            .spyOn(ClientBillingService.prototype, 'cancelPlan')
+            .mockImplementation(async function (this: ClientBillingService, ...asked) {
+              spy.mockRestore();
+              await settle(c.sub);
+              return real.apply(this, asked);
+            });
+          expect(await choose(sam.id, c.plan, 'remove')).toEqual(PAID);
+        },
+      ],
+      [
         'between the row and the payment service',
         async (sam, c) => {
           once.set('listOpenInvoices', () => paid(c.sub));
@@ -731,6 +749,61 @@ interface Sub {
       await fail(riley.sub);
       await day(51);
       expect(await names(sam.id)).toEqual(['Riley']);
+    });
+
+    describe('two bills are open and only the older one is paid', () => {
+      it.each([true, false])('the void was answered: %s', async (answered) => {
+        const sam = await coach();
+        const riley = await client(sam, 'Riley');
+        await unpaid(riley);
+        const { bills } = sub(riley.sub);
+        bills.push({ id: `in_${riley.sub}_2`, status: 'open' });
+        const older = () => void (bills[1].status = 'paid');
+        const unknown = () => {
+          once.set('retrieveInvoice', () => {
+            throw down();
+          });
+          throw down();
+        };
+        once.set('voidInvoice', answered ? older : unknown);
+        const first = await choose(sam.id, riley.plan, 'remove');
+        if (!answered) {
+          expect(first).toEqual(PENDING);
+          older();
+        }
+        expect(answered ? first : await choose(sam.id, riley.plan, 'remove')).toEqual(PAID);
+        expect(bills.map((b) => b.status)).toEqual(['paid', 'paid', 'open']);
+        expect([sub(riley.sub).status, sub(riley.sub).cancel_at_period_end]).toEqual([
+          ...['past_due', false],
+        ]);
+        const after = await state(sam, riley);
+        expect([after.gift, after.archived, after.choice, after.open_operations]).toEqual([
+          ...[['paid', true], false, [], 0],
+        ]);
+      });
+    });
+
+    it('paid, and a dispute was opened meanwhile: the plan is left alone and stays a disputed one', async () => {
+      const sam = await coach();
+      const riley = await client(sam, 'Riley');
+      await unpaid(riley);
+      once.set('voidInvoice', () => {
+        throw down();
+      });
+      expect(await choose(sam.id, riley.plan, 'remove')).toEqual(PENDING);
+      await app.get(DunningV2Service).handleLateReversal({
+        ...{ purchaseId: riley.plan, reversedChargeAt: new Date(), disputeId: `dp_${riley.id}` },
+        chargeId: `ch_${riley.id}`,
+      });
+      paid(riley.sub);
+      // A dispute is another case: there is nothing to choose any more, and the hourly job leaves the paid plan alone.
+      expect(await choose(sam.id, riley.plan, 'remove')).toEqual(NOTHING);
+      await hourlyJob();
+      expect(sub(riley.sub)).toMatchObject({ status: 'active', cancel_at_period_end: false });
+      const after = await state(sam, riley);
+      expect([after.gift, after.archived, after.choice, after.cycle]).toEqual([
+        ...[['paid', true], false, [], [['active', false]]],
+      ]);
     });
 
     it('a cancel that Riley began before the tap stays the one of Riley: paid, it still ends with the period', async () => {
@@ -846,6 +919,30 @@ interface Sub {
         expect([again.status, again.json?.free_plan_names]).toEqual([200, [FREE]]);
       });
     });
+  });
+
+  it('5 and 8: one plan ended and the other could not be: it goes on, it does not start again', async () => {
+    const sam = await coach();
+    const riley = await client(sam, 'Riley');
+    const club = `sub_${randomUUID()}`;
+    await buy(sam.id, riley.id, await pack(sam.id, 'Running club'), { sub: club });
+    jest.setSystemTime(on(0));
+    await fail(club);
+    await fail(riley.sub);
+    await day(11);
+    once.set('cancelSubscription', () => {
+      once.set('listOpenInvoices', () => {
+        throw down();
+      });
+    });
+    const { items } = await list(sam.id);
+    const id = items[0].id as string;
+    expect(await choose(sam.id, id, 'remove')).toEqual(PENDING);
+    expect((await list(sam.id)).items.map((i) => i.state)).toEqual(['removing']);
+    await hourlyJob();
+    expect([sub(club).status, sub(riley.sub).status]).toEqual(['canceled', 'canceled']);
+    expect((await choices(riley.id)).map((c) => c.done_at !== null)).toEqual([true, true]);
+    expect((await rows(riley.id)).user.archived_at).not.toBeNull();
   });
 
   describe('6: two taps at once', () => {
