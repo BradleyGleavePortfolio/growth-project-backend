@@ -359,7 +359,11 @@ const life = () => [
   it("point 6: with somebody else's cursor or a made-up one a client reads only their own rows", async () => {
     const [hers, others] = [life(), life()];
     await put(maya, hers);
+    const alone = await walk(maya, 5);
+    // Ana weighs in on the same days, and last on the day Maya's pages are cut in.
     await put(ana, others);
+    await prisma.weightLog.create({ data: { user_id: ana, date: ago(4), weight_lbs: 250 } });
+    expect(await walk(maya, 5)).toEqual(alone);
     const own = new Set(hers.map((r) => r.id));
     const kinds = [
       'weight_logged',

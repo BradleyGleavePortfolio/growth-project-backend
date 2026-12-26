@@ -67,10 +67,18 @@ exclusively from the verified token — no query parameter can override it.
 Events are returned reverse-chronological (newest first). Pass
 `nextCursor` from any response as the `cursor` parameter on the next
 request. When `nextCursor` is `null`, the feed is exhausted within the
-requested window and lanes.
+requested window and lanes. Page after page, each event comes exactly once.
 
-Cursors encode `{ at, id }` as URL-safe base64. They are opaque to the
-client and should never be constructed manually.
+At one moment the order is weigh-ins, streaks, finance, Build Week, missed
+check-ins; inside a kind the weigh-in logged last comes first, then the id
+decides. A weigh-in has a day and no hour, so all of one day share a moment.
+
+A cursor is the place of the first event not shown yet: `{ at, id, kind,
+logged_at }` as URL-safe base64 (`logged_at` for a weigh-in only). A place
+stays when the row itself is changed or removed between two pages. A cursor of
+an older server has `{ at, id }` alone and still works; the page then begins at
+that row, or, when it is gone, with all of its moment again. Cursors are opaque
+to the client and should never be constructed manually.
 
 ## Privacy guarantees
 
@@ -103,11 +111,12 @@ client and should never be constructed manually.
 
 ## Tests
 
-| File                                              | Coverage                                                                                                    |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `test/timeline.service.spec.ts`                   | Event composition from synthetic fixtures; ordering; lane filtering; pagination cursor; PTM score exclusion |
-| `test/timeline.controller.spec.ts`                | Auth gating (no JWT → 401); lane filter validation; since_days clamping; correct userId taken from JWT      |
-| `test/rls/timeline-no-coach-messages-rls.spec.ts` | Live database: no message from a current or past coach and no other client's weigh-in reaches the feed      |
+| File                                              | Coverage                                                                                                                            |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `test/timeline.service.spec.ts`                   | Event composition from synthetic fixtures; ordering; lane filtering; pagination cursor; PTM score exclusion                         |
+| `test/timeline.controller.spec.ts`                | Auth gating (no JWT → 401); lane filter validation; since_days clamping; correct userId taken from JWT                              |
+| `test/rls/timeline-no-coach-messages-rls.spec.ts` | Live database: no message from a current or past coach and no other client's weigh-in reaches the feed                              |
+| `test/rls/timeline-page-rls.spec.ts`              | Live database: each row once at every page size, rows of one moment, changes between two pages, old and made-up cursors, 2,000 rows |
 
 ## No environment variables
 
