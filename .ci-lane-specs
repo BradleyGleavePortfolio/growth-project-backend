@@ -1,0 +1,3 @@
+test/rls/coach-zone-rls.spec.ts
+test/rls/coach-booking-rls.spec.ts
+test/rls/session-series-rls.spec.ts
