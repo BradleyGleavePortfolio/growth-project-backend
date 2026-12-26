@@ -27,7 +27,8 @@ type Row = Record<string, unknown>;
 type Args = { where: Row; data: Row };
 
 async function world() {
-  const people: Row[] = [MAYA, BEN, ANA].map((id) => ({ id, role: 'student', coach_id: KIM }));
+  const mine = { role: 'student', coach_id: KIM, archived_at: null };
+  const people: Row[] = [MAYA, BEN, ANA].map((id) => ({ id, ...mine }));
   people.push({ id: KIM, role: 'coach', coach_id: null });
   people.push({ id: OMAR, role: 'student', coach_id: OTHER });
   people.push({ id: GONE, role: 'student', coach_id: KIM, deleted_at: new Date() });
@@ -91,7 +92,7 @@ async function world() {
     await new Promise((done) => setTimeout(done, 20));
     return told.splice(0);
   };
-  return { ...app, db, plan, planOf, given, writes, broken, after, news };
+  return { ...app, db, people, plan, planOf, given, writes, broken, after, news };
 }
 
 describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several clients', (kind) => {
@@ -166,6 +167,27 @@ describe.each(['meal plan', 'workout'])('SEVERAL-CLIENTS-BE: a %s for several cl
     expect(reference).toBeDefined();
     expect(JSON.stringify(lines)).toContain(reference);
     expect(JSON.stringify(lines)).not.toContain(PLAN_NAME);
+  });
+
+  it('ARCHIVED-NO-GIVE-BE 1, 2 and 4: an archived client is named and gets nothing, also alone; the other has it once', async () => {
+    const ben = w.people.find((p) => p.id === BEN);
+    Object.assign(ben ?? {}, { archived_at: new Date() });
+    const body = on({ client_ids: [BEN, MAYA] });
+    const { data } = await w.post(KIM, several, body);
+    expect(data.results[0]).toEqual({
+      client_id: BEN,
+      status: 'failed',
+      code: 'not_your_client',
+      message: 'This person is not on your client list, so nothing was given.',
+    });
+    expect(data.summary).toEqual({ total: 2, assigned: 1, already_assigned: 0, failed: 1 });
+    const second = (await w.post(KIM, several, body)).data;
+    expect(outcomes(second)).toEqual(['failed:not_your_client', 'already_assigned']);
+    const alone = await w.post(KIM, path, on({ client_id: BEN }), KEY);
+    expect(alone).toEqual(await w.post(KIM, path, on({ client_id: OMAR }), KEY));
+    expect(alone.status).toBe(refusal);
+    expect(w.given.map((g) => g.client_id)).toEqual([MAYA]);
+    expect(await w.news()).toEqual(told(MAYA));
   });
 
   it('9: the route for one keeps its answer and its behaviour', async () => {
