@@ -40,6 +40,7 @@ import { NotificationKind } from '../src/notifications/notification-kind';
 import { PurchaseFanoutService } from '../src/packages/purchase-fanout.service';
 import { notificationTableFrom } from './support/notification-table';
 import { incomingLinkPath, resolveAppLink } from './utils/phone-link-routes';
+import { stub } from './utils/trial-fakes';
 
 type Row = Record<string, unknown>;
 const ROOT = path.join(__dirname, '..');
@@ -158,7 +159,12 @@ function grantWorld(pkgOverrides: Row = {}) {
     createNotification: jest.fn(async (_input: Row): Promise<unknown> => ({ id: randomUUID() })),
     sendPush: jest.fn(async (_input: Row) => undefined),
   };
-  const fanout = new PurchaseFanoutService(undefined, undefined, notifications as never);
+  const fanout = new PurchaseFanoutService(
+    undefined,
+    undefined,
+    notifications as never,
+    stub<never>(db),
+  );
   const grants = new InviteGrantService(
     db as never,
     { write: jest.fn(async () => undefined) } as never,
@@ -167,10 +173,8 @@ function grantWorld(pkgOverrides: Row = {}) {
   return { coach, client, pkgId, db, notifications, fanout, grants };
 }
 
-// The alert is sent fire-and-forget after commit; let its three awaits run.
-async function settle() {
-  for (let i = 0; i < 10; i += 1) await Promise.resolve();
-}
+// The alert is sent fire-and-forget after commit; let its two reads and three sends run.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * The three calls the "New purchase" alert makes at main: the in-app row, the
