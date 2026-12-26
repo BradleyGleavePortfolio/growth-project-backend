@@ -84,7 +84,8 @@ function gym(now: string, days: any[], zone = LA) {
       findFirst: async ({ where }: any) => inbox.find((row) => matches(row, where)) ?? null,
       create: jest.fn(async ({ data }: any) => inbox.push({ created_at: new Date(), ...data })),
     },
-    dunningState: { findFirst: async () => locks[0] ?? null },
+    dunningState: { findFirst: async () => locks[0] ?? null, findMany: async () => [] },
+    clientPurchase: { findMany: async () => [] }, // no other live package
     $queryRaw: async (sql: TemplateStringsArray, ...values: any[]) => {
       if (sql.join().includes('FROM "ClientWorkoutAssignment"')) return []; // the lock of the row
       if (!sql.join().includes('UPDATE "ClientWorkoutAssignmentSnapshot"'))
