@@ -1,30 +1,21 @@
 /**
- * CRISIS-TEXT-BE (agent 203, owner #200-S1 op 1): one table over the 8 community writes that store text a member
- * typed (every call site of the word list). A text Roman's crisis check marks emergency or self_harm, in any field,
- * gives the poster's own answer `crisis_flag: true` and pages staff once for that write; anything else gives neither.
+ * CRISIS-TEXT-BE (owner #200-S1 op 1), as COMMUNITY-ALERT-BE leaves it (owner #DYN-E66): one table over the 7 community
+ * writes that store text a member typed (every caller of screenText). A text Roman's crisis check marks emergency or
+ * self_harm, in any field, gives the poster's own answer `crisis_flag: true` and alerts the people who lead that place
+ * and the poster's own coach once; anything else gives neither. Who is told, and how often, is in
+ * community-text-alert.spec.ts; a direct message, which is not checked, is there too.
  *
  * Sample messages are stored ROT13-encoded (as community-content-filter.ts stores its terms) and are described,
  * never quoted. Rows run the real services, the real word list, the real classifier and the real notifications stack.
  */
-// CRISIS-STAFF-OFF-BE: the community crisis staff alert is off for v1 (owner #203-E34). This file turns it on so
-// the off-for-v1 sender's code stays tested (the operator's choice, not an owner word).
-jest.mock('../../../src/notifications/push/community-crisis-staff-alert', () => ({
-  COMMUNITY_CRISIS_STAFF_ALERT_ON: true,
-}));
 import { randomUUID } from 'crypto';
 import { Logger, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { NotificationKind } from '../../../src/notifications/notification-kind';
-import { NotificationsService } from '../../../src/notifications/notifications.service';
 import * as photoCheck from '../../../src/community/images/community-photo-check';
 import { classifySafety } from '../../../src/roman/guardrails/safety-router';
-import {
-  COMMUNITY_CRISIS_ALERT_KEY,
-  SAFETY_ALERT_PUSH_BODY,
-} from '../../../src/notifications/push/lock-screen-copy';
-import { muteAllStops } from '../../../src/notifications/push/push-preferences';
 import {
   stub,
   SELF_HARM,
@@ -37,16 +28,13 @@ import {
   REFUSED_TERM,
   REFUSED_MATCH,
   REFUSED_ORDINARY,
-  NIGHT,
-  STAFF_A,
-  STAFF_B,
+  COACH,
+  TEAM,
   POSTER,
   MEMBER,
-  WS,
   SPACE,
   POSTER_NAME,
   type Row,
-  type WorldOptions,
   world,
   type World,
   poster,
@@ -79,20 +67,20 @@ afterEach(() => {
   delete process.env[SWITCH];
 });
 
-const expectOneAlertEach = (w: World, surface: string) => {
-  expect(w.inbox.map((r) => r.user_id).sort()).toEqual([STAFF_A, STAFF_B].sort());
+/** The poster's own coach (who runs the community) and the team of the space: one row and one urgent push each. */
+const expectOneAlertEach = (w: World, kind = 'community_text_safety') => {
+  expect(w.inbox.map((r) => r.user_id).sort()).toEqual([COACH, TEAM]);
   expect(
     w.inbox.every((r) => r.kind === NotificationKind.COACH_ALERT && r.channel === 'inapp'),
   ).toBe(true);
-  expect(w.inbox.every((r) => (r.payload as Row).surface === surface)).toBe(true);
+  expect(w.inbox.every((r) => (r.payload as Row).alertType === kind)).toBe(true);
   expect(
     pushesOf(w)
       .map((p) => p.user_id)
       .sort(),
-  ).toEqual([STAFF_A, STAFF_B].sort());
-  // FIX-1232R1 (#203-E21 "Op 1: normal push"): the owner overruled the urgent page; the push is a normal one.
+  ).toEqual([COACH, TEAM]);
   expect(
-    pushesOf(w).every((p) => p.urgent === false && p.kind === NotificationKind.COACH_ALERT),
+    pushesOf(w).every((p) => p.urgent === true && p.kind === NotificationKind.COACH_ALERT),
   ).toBe(true);
 };
 const expectNoAlert = (w: World) => {
@@ -120,7 +108,7 @@ describe('the samples', () => {
 
   it('the refused samples are refused by the word list and the crisis sample still matches', async () => {
     const w = world();
-    expect(() => w.safety.screenText('dm', POSTER, [REFUSED_ORDINARY])).toThrow(
+    expect(() => w.safety.screenText(POSTER, null, [REFUSED_ORDINARY])).toThrow(
       UnprocessableEntityException,
     );
     expect(['emergency', 'self_harm']).toContain(classifySafety(REFUSED_MATCH).class);
@@ -129,9 +117,9 @@ describe('the samples', () => {
 
 // ─── A. Every path ───────────────────────────────────────────────────────────────────────
 
-describe('A. a matching text is stored and pages staff once; an ordinary text is untouched', () => {
+describe('A. a matching text is stored and alerts once; an ordinary text is untouched', () => {
   it.each(eachPath)(
-    '%s: a match is stored, the answer has the flag, one row and one normal push per recipient',
+    '%s: a match is stored, the answer has the flag, one row and one urgent push per recipient',
     async (_n, p) => {
       const w = world();
       const before = p.stored(w);
@@ -139,16 +127,16 @@ describe('A. a matching text is stored and pages staff once; an ordinary text is
       await settled();
       expect(a.crisis_flag).toBe(true);
       expect(p.stored(w)).toBeGreaterThan(before);
-      expectOneAlertEach(w, p.surface);
+      expectOneAlertEach(w);
     },
   );
 
-  it.each(eachPath)('%s: the emergency class pages too', async (_n, p) => {
+  it.each(eachPath)('%s: the emergency class alerts too', async (_n, p) => {
     const w = world();
     const a = await p.write(w, EMERGENCY);
     await settled();
     expect(a.crisis_flag).toBe(true);
-    expectOneAlertEach(w, p.surface);
+    expectOneAlertEach(w);
   });
 
   it.each(FIELDS)('%s alone is enough', async (_n, p, f) => {
@@ -156,7 +144,7 @@ describe('A. a matching text is stored and pages staff once; an ordinary text is
     const a = await f.write(w, SELF_HARM);
     await settled();
     expect(a.crisis_flag).toBe(true);
-    expectOneAlertEach(w, p.surface);
+    expectOneAlertEach(w);
   });
 
   it.each(eachPath)('%s: an ordinary text gets no field, no row, no push', async (_n, p) => {
@@ -244,7 +232,6 @@ describe("C. the field exists only on the write's own answer", () => {
       [
         'community/challenges/community-challenges.service.ts',
         'community/community.service.ts',
-        'community/dms/community-dms.service.ts',
         'community/messages/community-messages.service.ts',
         'community/posts/community-posts.service.ts',
         'community/safety/community-safety.service.ts',
@@ -258,7 +245,7 @@ describe("C. the field exists only on the write's own answer", () => {
 
 describe('D. send once', () => {
   it.each(eachKeyed)(
-    '%s: the same key twice answers the field again and pages once',
+    '%s: the same key twice answers the field again and alerts once',
     async (_n, p) => {
       const w = world();
       const key = randomUUID();
@@ -267,7 +254,7 @@ describe('D. send once', () => {
       await settled();
       expect(first.crisis_flag).toBe(true);
       expect(again.crisis_flag).toBe(true);
-      expectOneAlertEach(w, p.surface);
+      expectOneAlertEach(w);
     },
   );
 
@@ -280,17 +267,16 @@ describe('D. send once', () => {
     expectNoAlert(w);
   });
 
-  // FIX-1232R1 (#203-E21): a second unkeyed send is a new row for every staff account, but the same poster's
-  // second match that UTC day is no second push (the daily cap, community_crisis:<poster>:<day>).
   it.each(eachKeyed)(
-    '%s: no key, a second send is a new row for each staff account and no second push',
+    '%s: no key, a second send the same day alerts nobody again',
     async (_n, p) => {
       const w = world();
       await p.write(w, SELF_HARM, null);
-      await p.write(w, SELF_HARM, null);
       await settled();
-      expect(w.inbox).toHaveLength(4);
-      expect(pushesOf(w)).toHaveLength(2);
+      const again = await p.write(w, SELF_HARM, null);
+      await settled();
+      expect(again.crisis_flag).toBe(true);
+      expectOneAlertEach(w);
     },
   );
 });
@@ -316,7 +302,7 @@ describe('E. edits', () => {
     const a = await edit(w, ORDINARY, SELF_HARM);
     await settled();
     expect(a.crisis_flag).toBe(true);
-    expect(w.inbox).toHaveLength(2);
+    expectOneAlertEach(w);
   });
 
   it.each([
@@ -341,7 +327,7 @@ describe('E. edits', () => {
     expectNoAlert(w);
   });
 
-  it('S4: a title-only edit on a matching body carries the field and pages nobody new', async () => {
+  it('S4: a title-only edit on a matching body carries the field and alerts nobody new', async () => {
     const w = world();
     const a = await editPost(w, [ORDINARY, SELF_HARM], { title: 'Monday crew' });
     await settled();
@@ -395,13 +381,13 @@ describe('E. edits', () => {
       response: { code: 'community.content.rejected', crisis_flag: true },
     });
     await settled();
-    expect(w.inbox).toHaveLength(2);
+    expectOneAlertEach(w);
   });
 });
 
 describe('F. refused text stays refused', () => {
   it.each(eachPath)(
-    '%s: a matching text the word list refuses: 422, nothing stored, the flag beside the keys, one alert, no row id',
+    '%s: a matching text the word list refuses: 422, nothing stored, the flag beside the keys, one alert',
     async (_n, p) => {
       const w = world();
       const before = p.stored(w);
@@ -419,12 +405,7 @@ describe('F. refused text stays refused', () => {
       });
       expect(typeof body.message).toBe('string');
       expect(p.stored(w)).toBe(before);
-      expectOneAlertEach(w, p.surface);
-      expect(
-        w.inbox.every(
-          (r) => !('row_id' in (r.payload as Row)) && (r.payload as Row).poster_id === POSTER,
-        ),
-      ).toBe(true);
+      expectOneAlertEach(w);
     },
   );
 
@@ -466,15 +447,11 @@ describe('F. refused text stays refused', () => {
       'S1 %s: stays a 422 with its own code, the flag beside it, one alert; nothing stored',
       async (code, error) => {
         const w = world();
-        const coachAlert = jest.fn(async () => undefined);
         jest.spyOn(photoCheck, 'assertPhotoAllowed').mockImplementation(async (..._a) => {
           const onSelfHarm = _a[6];
           await onSelfHarm?.();
           throw new UnprocessableEntityException({ error, code });
         });
-        jest
-          .spyOn(w.chat as never, 'alertCoachOfPhotoSafety' as never)
-          .mockImplementation(coachAlert as never);
         let caught: unknown;
         await w.chat
           .send(poster, SPACE, SELF_HARM, undefined, undefined, {
@@ -490,8 +467,7 @@ describe('F. refused text stays refused', () => {
         expect(status).toBe(422);
         expect(body).toMatchObject({ code, crisis_flag: true });
         expect(w.messages.size).toBe(0);
-        expect(w.inbox).toHaveLength(2);
-        expect(coachAlert).toHaveBeenCalledTimes(1);
+        expectOneAlertEach(w, 'community_photo_safety'); // the photo's own alert, and no second one for the text
       },
     );
 
@@ -511,7 +487,7 @@ describe('F. refused text stays refused', () => {
       await settled();
       expect(asSent(caught).body).toMatchObject({ code: 'CAPTION_NOT_ALLOWED', crisis_flag: true });
       expect(w.messages.get(String(m.id))!.body).toBe(ORDINARY);
-      expect(w.inbox).toHaveLength(2);
+      expectOneAlertEach(w);
     });
 
     it('S1: the photo check being unavailable is not a refusal: 503, no field, no alert', async () => {
@@ -538,7 +514,7 @@ describe('F. refused text stays refused', () => {
       expectNoAlert(w);
     });
 
-    it('S1: a clean photo with a matching caption is stored with the field and pages once', async () => {
+    it('S1: a clean photo with a matching caption is stored with the field and alerts once', async () => {
       const w = world();
       jest.spyOn(photoCheck, 'assertPhotoAllowed').mockResolvedValue(undefined);
       const a = answer(
@@ -550,7 +526,7 @@ describe('F. refused text stays refused', () => {
       );
       await settled();
       expect(a.crisis_flag).toBe(true);
-      expect(w.inbox).toHaveLength(2);
+      expectOneAlertEach(w);
     });
   });
 });
@@ -586,96 +562,40 @@ describe('G. the alert', () => {
       expect(rendered).not.toContain(POSTER_NAME.split(' ')[1].toLowerCase());
     },
   );
-
-  it('the row and push carry the fixed words and ids only', async () => {
-    const w = world();
-    const sent = await w.posts.addComment(poster, w.POST, SELF_HARM);
-    await settled();
-    expect(w.inbox[0].body).toBe('Urgent safety alert in the community.');
-    // FIX-1232R1 B1: one key more, `type`, which the inbox rule lists the row by (current-coach-inbox.ts).
-    expect(w.inbox[0].payload).toEqual({
-      type: 'community_crisis_text',
-      title: 'Safety alert',
-      severity: 'critical',
-      surface: 'post_comment',
-      poster_id: POSTER,
-      row_id: sent.comment.id,
-    });
-    expect(w.inbox[0].deep_link).toBeUndefined();
-    // Operator ruling 22:3x (#203-E15): a normal push no longer says "Urgent".
-    expect(pushesOf(w)[0].body).toBe('Safety alert in the community. Open TGP to see it.');
-    // No alertId, so no tap to an alert that does not exist: the push opens the inbox like any other.
-    expect(pushesOf(w)[0].data).not.toHaveProperty('actionParams');
-    expect(pushesOf(w)[0].data).not.toMatchObject({ actionScreen: 'CoachSafetyAlert' });
-    expect(w.inbox[0].payload).not.toHaveProperty('actionScreen');
-    expect(pushesOf(w)[0].context).toEqual({ safetyAlert: 'community_crisis_text' });
-  });
-
-  // FIX-1232R1 (#203-E21 "Op 1: normal push"): the owner overruled both cases below as they were (Mute all at night
-  // went now; two matches in a minute were two pushes).
-  it('Mute all on and inside 21:00-08:00: the rows are written and Mute all stops the push', async () => {
-    const w = world({ at: NIGHT, prefs: { muted: true } });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(w.inbox).toHaveLength(2);
-    expect(pushesOf(w)).toHaveLength(0);
-  });
-
-  it('two matches in one minute are two rows and one push (the daily cap; rows never fold)', async () => {
-    const w = world({ owners: [STAFF_A] });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(w.inbox).toHaveLength(2);
-    expect(pushesOf(w)).toHaveLength(1);
-  });
-
-  it("the poster's coach gets no CoachAlert: this path has no coach alert service", async () => {
-    const w = world();
-    const moduleGets: unknown[] = [];
-    Object.defineProperty(w.safety, 'moduleRef', {
-      value: { get: (t: unknown) => (moduleGets.push(t), w.notifications) },
-    });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(moduleGets).toEqual([NotificationsService]);
-    expect(w.inbox.map((r) => r.user_id)).not.toContain('coach-1');
-  });
-
-  it('a poster who is staff gets no copy', async () => {
-    const w = world({ owners: [POSTER, STAFF_A] });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(w.inbox.map((r) => r.user_id)).toEqual([STAFF_A]);
-    expect(pushesOf(w).map((r) => r.user_id)).toEqual([STAFF_A]);
-  });
 });
 
 // ─── H. Failure ──────────────────────────────────────────────────────────────────────────
 
-describe('H. the alert never fails the write', () => {
-  const logs = () => jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-  const ALERT_LINE = /^community\.crisis_alert outcome=/;
+describe('H. a failed inbox row or push never fails the write', () => {
   it.each([
-    ['createNotification throws', { failNotification: true }],
-    ['sendPush throws', { failPush: true }],
-    ['no staff account', { owners: [] }],
-  ])('%s: the write answers with the field; one closed-code log line, no text', async (_n, o) => {
-    const log = logs();
-    const w = world(o as WorldOptions);
-    const a = answer(await w.dms.send(poster, WS, MEMBER, SELF_HARM));
-    await settled();
-    expect(a.crisis_flag).toBe(true);
-    const lines = log.mock.calls.map(([m]) => String(m)).filter((m) => ALERT_LINE.test(m));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).not.toContain(SELF_HARM.split(' ')[1]);
-  });
+    ['createNotification throws', { failNotification: true }, 'inapp'],
+    ['sendPush throws', { failPush: true }, 'push'],
+  ] as const)(
+    '%s: the write answers with the field; one line for each alert, by code: no text and no id of a person',
+    async (_n, o, step) => {
+      const log = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const w = world(o);
+      const a = answer(await w.chat.send(poster, SPACE, SELF_HARM));
+      await settled();
+      expect(a.crisis_flag).toBe(true);
+      const lines = log.mock.calls
+        .map(([m]) => String(m))
+        .filter((m) => m.startsWith('CoachAlertEmitter'));
+      expect(lines).toHaveLength(2);
+      for (const { id } of w.mem.table('coachAlert')) {
+        const line = new RegExp(
+          `^CoachAlertEmitter ${step} failed for alert=${String(id)} error=\\w+$`,
+        );
+        expect(lines.filter((m) => line.test(m))).toHaveLength(1);
+      }
+    },
+  );
 });
 
 // ─── I. Both fields, the switch ──────────────────────────────────────────────────────────
 
 describe('I. together with High alert, and the switch', () => {
-  it("a coach's High alert send that matches has both fields", async () => {
+  it("a coach's High alert send that matches has both fields, and a coach's own text alerts nobody", async () => {
     process.env.FEATURE_COMMUNITY_SPACE_PUSH = 'true';
     const w = world();
     const spacePush = {
@@ -683,14 +603,14 @@ describe('I. together with High alert, and the switch', () => {
       markHighAlert: jest.fn(async () => undefined),
     };
     Object.assign(w.chat as unknown as Row, { spacePush });
-    const coach = stub<User>({ id: POSTER, role: 'coach' });
+    const coach = stub<User>({ id: COACH, role: 'coach' });
     const a = answer(
       await w.chat.send(coach, SPACE, SELF_HARM, undefined, undefined, undefined, true),
     );
     await settled();
     expect(a.high_alert_reach).toBe(7);
     expect(a.crisis_flag).toBe(true);
-    expect(w.inbox).toHaveLength(2);
+    expectNoAlert(w);
   });
 
   it.each(eachPath)('%s: switch "false": a match reads as main', async (_n, p) => {
@@ -721,9 +641,9 @@ describe('I. together with High alert, and the switch', () => {
   it('any other value leaves it on', () => {
     process.env[SWITCH] = 'true';
     const w = world();
-    expect(w.safety.screenText('dm', POSTER, [SELF_HARM]).flag).toBe(true);
+    expect(w.safety.screenText(POSTER, null, [SELF_HARM]).flag).toBe(true);
     process.env[SWITCH] = '0';
-    expect(w.safety.screenText('dm', POSTER, [SELF_HARM]).flag).toBe(true);
+    expect(w.safety.screenText(POSTER, null, [SELF_HARM]).flag).toBe(true);
   });
 });
 
@@ -747,142 +667,7 @@ describe('J. speed', () => {
   });
 });
 
-// ─── FIX-1232R1 (agent 203): the owner's normal push (#203-E21), the lost page, the unlogged page ─────────────────
-
-describe('FIX-1232R1 K4. the push opens the notification center (green at the head too)', () => {
-  it('the tap data is actionScreen NotificationCenter with no deep link, no params and no alert tap', async () => {
-    const w = world();
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    for (const r of pushesOf(w)) {
-      expect(r.data).toMatchObject({ actionScreen: 'NotificationCenter' });
-      expect(r.data).not.toHaveProperty('deepLink');
-      expect(r.data).not.toHaveProperty('actionParams');
-    }
-  });
-});
-
-describe('FIX-1232R1 P. a normal push: Mute all, quiet hours, the daily cap', () => {
-  it('P2: Mute all on: every row is written and no push is queued', async () => {
-    const w = world({ prefs: { muted: true } });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(w.inbox.map((r) => r.user_id).sort()).toEqual([STAFF_A, STAFF_B].sort());
-    expect(pushesOf(w)).toEqual([]);
-  });
-
-  it('P2: a push queued while unmuted is dropped at send once the account mutes (preference-off)', async () => {
-    const w = world();
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(pushesOf(w)).toHaveLength(2);
-    for (const o of [STAFF_A, STAFF_B]) w.out.prefs[o].muted = true;
-    await w.delivery.drain();
-    expect(pushesOf(w).map((r) => [r.status, r.result_code])).toEqual([
-      ['dropped', 'preference-off'],
-      ['dropped', 'preference-off'],
-    ]);
-  });
-
-  it('P3: 23:30 New York, Mute all off: queued for 08:00 local as quiet_hours; a send at 23:45 defers it again', async () => {
-    const w = world({ at: NIGHT });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    const MORNING = new Date('2026-06-03T12:00:00Z'); // 08:00 in New York (EDT)
-    expect(pushesOf(w).map((r) => [r.not_before.toISOString(), r.deferred_reason])).toEqual([
-      [MORNING.toISOString(), 'quiet_hours'],
-      [MORNING.toISOString(), 'quiet_hours'],
-    ]);
-    w.clock.at = new Date(NIGHT.getTime() + 15 * 60_000);
-    for (const r of pushesOf(w)) r.not_before = w.clock.at; // due now, as if a sweep had picked it up at 23:45
-    await w.delivery.drain();
-    expect(pushesOf(w).map((r) => [r.status, r.not_before.toISOString(), r.sent_at])).toEqual([
-      ['pending', MORNING.toISOString(), null],
-      ['pending', MORNING.toISOString(), null],
-    ]);
-  });
-
-  describe('P4: at most one push per staff account per poster per UTC day; every match writes its rows', () => {
-    const REAL = [
-      'hrtime',
-      'nextTick',
-      'performance',
-      'queueMicrotask',
-      'setImmediate',
-      'clearImmediate',
-      'setInterval',
-      'clearInterval',
-      'setTimeout',
-      'clearTimeout',
-    ] as const;
-    afterEach(() => jest.useRealTimers());
-    it('two matches on one UTC day on two surfaces, a second poster that day, then the next UTC day', async () => {
-      jest.useFakeTimers({ now: new Date('2026-06-02T10:00:00Z'), doNotFake: [...REAL] });
-      const w = world();
-      const member = stub<User>({ id: MEMBER, role: 'student', coach_id: 'coach-1' });
-      const perStaff = () =>
-        [STAFF_A, STAFF_B].map((s) => [
-          w.inbox.filter((r) => r.user_id === s).length,
-          pushesOf(w).filter((r) => r.user_id === s).length,
-        ]);
-      await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-      await w.posts.addComment(poster, w.POST, EMERGENCY);
-      await settled();
-      expect(perStaff()).toEqual([
-        [2, 1],
-        [2, 1],
-      ]);
-      await w.dms.send(member, WS, POSTER, SELF_HARM);
-      await settled();
-      expect(perStaff()).toEqual([
-        [3, 2],
-        [3, 2],
-      ]);
-      jest.setSystemTime(new Date('2026-06-03T00:05:00Z'));
-      await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-      await settled();
-      expect(perStaff()).toEqual([
-        [4, 3],
-        [4, 3],
-      ]);
-      expect(
-        pushesOf(w)
-          .map((r) => r.dedupe_key)
-          .sort(),
-      ).toEqual(
-        [
-          `community_crisis:${POSTER}:2026-06-02`,
-          `community_crisis:${POSTER}:2026-06-02`,
-          `community_crisis:${MEMBER}:2026-06-02`,
-          `community_crisis:${MEMBER}:2026-06-02`,
-          `community_crisis:${POSTER}:2026-06-03`,
-          `community_crisis:${POSTER}:2026-06-03`,
-        ].sort(),
-      );
-    });
-  });
-
-  // P5: one row per SAFETY_ALERT_PUSH_BODY key; every Roman key, the photo key and the space copy keep the pass.
-  it.each(
-    Object.keys(SAFETY_ALERT_PUSH_BODY).map((k) => [k, k !== COMMUNITY_CRISIS_ALERT_KEY] as const),
-  )('P5: safety key %s passes Mute all: %s', (key, passes) => {
-    expect(
-      muteAllStops({ muted: true }, NotificationKind.COACH_ALERT, 'push', { safetyAlert: key }),
-    ).toBe(!passes);
-  });
-
-  it('P6 (green at the head too; Found, not fixed): a staff account with no usable zone gets the push at once', async () => {
-    const w = world({ at: NIGHT, prefs: { timezone: null } });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(pushesOf(w).map((r) => [r.not_before.getTime(), r.deferred_reason])).toEqual([
-      [NIGHT.getTime(), null],
-      [NIGHT.getTime(), null],
-    ]);
-  });
-});
-
-describe('FIX-1232R1 L1. a stored write pages staff before any later step can throw', () => {
+describe('FIX-1232R1 L1. a stored write alerts before any later step can throw', () => {
   const coach = stub<User>({ id: POSTER, role: 'coach' });
   const L1: Array<[string, (w: World) => void, (w: World, key: string) => Promise<unknown>]> = [
     [
@@ -921,7 +706,7 @@ describe('FIX-1232R1 L1. a stored write pages staff before any later step can th
     ],
   ];
   it.each(L1)(
-    '%s: the row is stored, the request errors as today, staff got their rows; a keyed resend replays and pages nobody again',
+    '%s: the row is stored, the request errors as today, the alert is out; a keyed resend replays and alerts nobody again',
     async (_n, arrange, write) => {
       const w = world();
       arrange(w);
@@ -929,39 +714,12 @@ describe('FIX-1232R1 L1. a stored write pages staff before any later step can th
       await expect(write(w, key)).rejects.toThrow();
       await settled();
       expect(w.messages.size).toBe(1);
-      expect(w.inbox.map((r) => r.user_id).sort()).toEqual([STAFF_A, STAFF_B].sort());
+      expectOneAlertEach(w);
       const again = answer(await write(w, key).catch(() => ({ resend: 'failed' })));
       await settled();
       expect(again.crisis_flag).toBe(true);
       expect(w.messages.size).toBe(1);
-      expect(w.inbox).toHaveLength(2);
+      expectOneAlertEach(w);
     },
   );
-});
-
-describe('FIX-1232R1 G1-G2. a page that reached nobody is one closed-code line', () => {
-  const NONE = /^community\.crisis_alert outcome=none_delivered/;
-  const linesOf = (log: jest.SpyInstance) =>
-    log.mock.calls.map(([m]) => String(m)).filter((m) => NONE.test(m));
-  it('G1: every staff account has coach_alert in-app and push off: one line, by code and counts only', async () => {
-    const log = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const w = world({ prefs: { coach_alert_inapp: false, coach_alert_push: false } });
-    await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(w.inbox).toEqual([]);
-    expect(pushesOf(w)).toEqual([]);
-    expect(linesOf(log)).toEqual(['community.crisis_alert outcome=none_delivered staff=2']);
-  });
-
-  it.each([
-    ['a row written, every push muted', { prefs: { muted: true } }, 1],
-    ['a row written, every push deferred to 08:00', { at: NIGHT }, 1],
-    ['in-app off, the second push a duplicate', { prefs: { coach_alert_inapp: false } }, 2],
-  ] as const)('G2 (green at the head too): %s: no such line', async (_n, o, sends) => {
-    const log = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const w = world(o as WorldOptions);
-    for (let i = 0; i < sends; i += 1) await w.dms.send(poster, WS, MEMBER, SELF_HARM);
-    await settled();
-    expect(linesOf(log)).toEqual([]);
-  });
 });

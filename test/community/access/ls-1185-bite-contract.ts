@@ -95,7 +95,10 @@ export const MUTATIONS: Array<[string, string, string, string]> = [
     // proof row must turn red, naming the reader.
     'covered reaction rule (now a proof row) taken away again',
     'src/community/posts/community-posts.service.ts',
-    'const visible = await countedReactions(this.safety, viewer.id, rows, (r) => [r.workspace_id, spaceOf.get(r.target_id) ?? null]);',
+    `const visible = await countedReactions(this.safety, viewer.id, rows, (r) => [
+      r.workspace_id,
+      spaceOf.get(r.target_id) ?? null,
+    ]);`,
     'const visible = await this.safety.filterBlocked(viewer.id, rows, (r) => r.user_id);',
   ],
 ];

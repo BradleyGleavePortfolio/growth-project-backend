@@ -56,14 +56,13 @@ function crisisToldText(): string {
 export const WEARABLE_AI_NOTES_TEXT = ROMAN_HEALTH_NOTES_SENTENCE;
 
 /**
- * FR-1187 (LO-1187): what a self-harm refusal by the photo check does
- * (community-messages.service.ts alertCoachOfPhotoSafety: one critical alert to
- * the member's coach, and in a public space one to its owner and coach-role
- * team; the alert holds no photo, caption or category). Both trust pages, once
- * each, where they describe the photo check. Needs the owner's word (137-2).
+ * FR-1187 (LO-1187) and #DYN-E66: who hears of a self-harm refusal by the photo check and of a client's
+ * community text that matches the crisis check (CommunitySafetyService.alertLeaders: one critical alert to
+ * the client's own coach and to each person who leads that place; it holds no photo, caption, text or
+ * category). Both trust pages, once each, where they describe the photo check. Needs the owner's word (137-2).
  */
-export const PHOTO_CHECK_ALERT_TEXT =
-  'If the photo check refuses a photo or caption for self-harm, your coach gets a safety alert, and so do the coach and team who run a public space; the alert does not show the photo or caption.';
+export const COMMUNITY_SAFETY_ALERT_TEXT =
+  'Your coach, and the coach and team who run that community or space, get a safety alert if the photo check refuses a photo or caption for self-harm, or if something you write in the community matches the safety check for a crisis. The alert does not show the photo, the caption or what you wrote. Direct messages are not part of this.';
 
 // PRIVACY-WORDS-BE: the pictures the phone loads straight from someone else's
 // address (mobile src/utils/foodImages.ts, the image_url of an Open Food Facts
@@ -380,7 +379,7 @@ function privacyContent(): TrustPageContent {
           'Apple Health (iPhone) and Health Connect (Android) — the on-device health stores you can choose to connect. We read from them; we do not send your TGP data to them.',
           'USDA FoodData Central and Open Food Facts — food search. Our servers send them only the words you search for and the code of a food you pick, never your name, account or health data. Search results are cached for 24 hours.',
         ],
-        closing: [PHOTO_CHECK_ALERT_TEXT],
+        closing: [COMMUNITY_SAFETY_ALERT_TEXT],
       },
       {
         heading: 'Pictures your phone loads from other companies',
@@ -557,7 +556,7 @@ function consumerHealthContent(): TrustPageContent {
           'Service providers that process data on our behalf: Supabase (database, sign-in and file storage) and Fly.io (hosting) receive all categories; Anthropic receives the categories listed in your AI agreement to generate Roman’s replies, his short notes on your Health pages and your coach’s AI drafts and AI notes; if you keep Roman’s memory on and the feature is on, your coach’s messages to you, their private session notes about you, the guidelines and meal plans written for you and figures from your plan combined with those of at least two other clients, with names and contact details removed, so Roman can learn your coach’s methods; and, if turned on, up to 240 characters of each community post or message your coach has not yet answered, with your name, the cohort name and its age, so it can sort and summarise them for your coach (only if you allowed Roman and AI to use your information); Sentry (error monitoring) and PostHog (product analytics) may receive health details that appear in an error report or app event; Resend (email) and Expo (push notifications) receive the content of the emails and notifications we send you; Mux (video hosting and playback) receives the videos coaches upload.',
           // FR-1187 (LS-1187 B2): a caption can be health data ("Health information in your words" above).
           'OpenAI — an automatic safety check of photos posted in Community, before they appear. It receives the photo and its caption, with no name or account details.',
-          PHOTO_CHECK_ALERT_TEXT,
+          COMMUNITY_SAFETY_ALERT_TEXT,
           'Food search providers (USDA FoodData Central and Open Food Facts) receive from our servers only the words you search for and the code of a food you pick, never your identity or health data.',
           PICTURE_HOSTS_TEXT,
           'Authorities, when the law requires it or to protect someone’s safety.',

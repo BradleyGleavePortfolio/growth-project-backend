@@ -12,13 +12,7 @@ import {
   FetchExpoPushClient,
   deadlineSignal,
 } from './expo-push-client';
-import {
-  COMMUNITY_CRISIS_ALERT_KEY,
-  PushContext,
-  SAFETY_ALERT_PUSH_BODY,
-  lockScreenCopy,
-} from './lock-screen-copy';
-import { COMMUNITY_CRISIS_STAFF_ALERT_ON } from './community-crisis-staff-alert';
+import { PushContext, SAFETY_ALERT_PUSH_BODY, lockScreenCopy } from './lock-screen-copy';
 import { androidChannelFor } from './push-channels';
 import { quietHoursFor } from './push-quiet-hours';
 import { muteAllStops, pushAllowedByPreferences } from './push-preferences';
@@ -229,7 +223,7 @@ function asContext(v: Prisma.JsonValue | null): OutboxContext | null {
     Object.prototype.hasOwnProperty.call(SAFETY_ALERT_PUSH_BODY, o.safetyAlert)
       ? { safetyAlert: o.safetyAlert }
       : {}),
-    // FR-1152R3 B1: ...and a public space's copy keeps the space line.
+    // FR-1152R3 B1: ...and a leader's copy keeps the space line.
     ...(o.spaceAlert === true ? { spaceAlert: true as const } : {}),
     // SC-PUSH: a space chat push keeps its count, kind and space.
     ...asSpacePushContext(o.spacePush),
@@ -552,9 +546,6 @@ export class PushDeliveryService {
     row: OutboxRow,
     context: OutboxContext | null,
   ): Promise<'owed' | 'ended' | 'unread'> {
-    // CRISIS-STAFF-OFF-BE (#203-E34): the community crisis staff alert is off for v1; one queued before is not sent.
-    if (!COMMUNITY_CRISIS_STAFF_ALERT_ON && context?.safetyAlert === COMMUNITY_CRISIS_ALERT_KEY)
-      return 'ended';
     if (row.kind === NotificationKind.PLAN_RENEWAL) {
       let due: boolean;
       try {

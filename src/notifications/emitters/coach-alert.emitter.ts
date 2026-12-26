@@ -29,8 +29,8 @@ export interface CoachAlertNotificationPayload {
   money?: true;
   /** FR-1192R2: the dunning cycle a payment alert is about; its held push is not sent once that cycle ended. */
   dunning?: { stateId: string; cycleKey?: string };
-  /** FR-1152R3 B1: a public space's copy of a photo safety alert, for this space. */
-  spaceId?: string;
+  /** FR-1152R3 B1: a leader's copy of a community safety alert: its place, as its link names it (placeCopyOf). */
+  place?: string;
 }
 
 export type CoachAlertTransport = 'sent' | 'skipped' | 'failed';
@@ -75,12 +75,12 @@ export class CoachAlertEmitter {
     const { coachId, alertId, alertType, message, severity, clientUserId } = payload;
     // A Roman safety alert (owner 22a, 57, 57d): the inbox row and the push
     // open that alert; each has its own fixed line. Neither carries a name or
-    // the client's message. FR-1152R3 B1: a space copy links its space and
+    // the client's message. FR-1152R3 B1: a leader's copy links its place and
     // has the space lines, as its reader may not coach the client.
     const safety = Object.prototype.hasOwnProperty.call(SAFETY_ALERT_PUSH_BODY, alertType);
-    const spaceId = safety ? payload.spaceId : undefined;
-    const deepLink = spaceId
-      ? `${COACH_SPACE_ALERT_LINK}${spaceId}`
+    const place = safety ? payload.place : undefined;
+    const deepLink = place
+      ? `${COACH_SPACE_ALERT_LINK}${place}`
       : clientUserId
         ? `${COACH_CLIENT_LINK}${clientUserId}`
         : 'tgp://coach/alerts';
@@ -99,7 +99,11 @@ export class CoachAlertEmitter {
         const created = await this.notifications.createNotification({
           user_id: coachId,
           kind: NotificationKind.COACH_ALERT,
-          body: spaceId ? SPACE_SAFETY_ALERT_INBOX_BODY : safety ? SAFETY_ALERT_INBOX_BODY[alertType] : message.slice(0, 160),
+          body: place
+            ? SPACE_SAFETY_ALERT_INBOX_BODY
+            : safety
+              ? SAFETY_ALERT_INBOX_BODY[alertType]
+              : message.slice(0, 160),
           payload: {
             alertId,
             alertType,
@@ -113,7 +117,7 @@ export class CoachAlertEmitter {
         out.inapp = created ? 'sent' : 'skipped';
       } catch (err) {
         out.inapp = 'failed';
-        this.warn('inapp', coachId, err);
+        this.warn('inapp', alertId, err);
       }
     }
     if (only.push !== false) {
@@ -131,12 +135,19 @@ export class CoachAlertEmitter {
           deep_link: deepLink,
           ...(safety
             ? {
-                context: { safetyAlert: alertType, alertId, ...(spaceId ? { spaceAlert: true as const } : {}) },
+                context: {
+                  safetyAlert: alertType,
+                  alertId,
+                  ...(place ? { spaceAlert: true as const } : {}),
+                },
                 dedupe_key: `coach_alert:${alertId}`,
               }
             : payload.money
               ? {
-                  context: { ...MUTE_ALL_PASS, ...(payload.dunning ? { dunning: payload.dunning } : {}) },
+                  context: {
+                    ...MUTE_ALL_PASS,
+                    ...(payload.dunning ? { dunning: payload.dunning } : {}),
+                  },
                   // FR-1192R2: one that is dropped when its cycle ends never
                   // folds another alert about the client into it.
                   ...(payload.dunning ? { dedupe_key: `coach_alert:${alertId}` } : {}),
@@ -147,16 +158,16 @@ export class CoachAlertEmitter {
         out.push = queued ? 'sent' : 'skipped';
       } catch (err) {
         out.push = 'failed';
-        this.warn('push', coachId, err);
+        this.warn('push', alertId, err);
       }
     }
     return out;
   }
 
-  /** Ids and a closed error code only: a message or class name can carry user text. */
-  private warn(step: string, coachId: string, err: unknown): void {
+  /** The alert's id and a closed error code only, no person's id: a message or class name can carry user text. */
+  private warn(step: string, alertId: string, err: unknown): void {
     this.logger.warn(
-      `CoachAlertEmitter ${step} failed for coach=${coachId} error=${dunningErrorCode(err)}`,
+      `CoachAlertEmitter ${step} failed for alert=${alertId} error=${dunningErrorCode(err)}`,
     );
   }
 }
