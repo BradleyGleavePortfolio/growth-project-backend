@@ -25,6 +25,8 @@ import { DigestService } from '../src/notifications/digest.service';
 import { NotificationKind } from '../src/notifications/notification-kind';
 import { lockScreenCopy } from '../src/notifications/push/lock-screen-copy';
 import { PtmRecomputeService } from '../src/ptm/ptm-recompute.service';
+import { SchedulingCoachBookingService } from '../src/scheduling/scheduling-coach-booking.service';
+import { SchedulingCoachCalendarService } from '../src/scheduling/scheduling-coach-calendar.service';
 import { SchedulingService } from '../src/scheduling/scheduling.service';
 import { findMany } from './support/money-read-double';
 import { AT, db, EMAIL, make, person, pick, stub, users } from './support/name-doubles';
@@ -47,9 +49,10 @@ async function screens(name: string) {
     { write: async () => undefined },
   );
   const alert = { id: 'a1', client_id: 'cl1', created_at: AT, message: 'stored', client };
-  const queue = ['roman_urgent_reply', 'roman_eating_disorder_reply', 'roman_crisis_reply'].map(
-    (alert_type) => ({ ...alert, alert_type, acknowledged_at: null }),
-  );
+  const queue = [
+    ...['roman_urgent_reply', 'roman_eating_disorder_reply', 'roman_crisis_reply'],
+    'community_text_safety',
+  ].map((alert_type) => ({ ...alert, alert_type, acknowledged_at: null }));
   const message = { id: 'm1', sender_id: 'cl1', client_id: 'cl1', body: 'Hello', created_at: AT };
   const streak = { id: 's1', user_id: 'cl1', value: 9, recorded_at: AT };
   const prisma = db({
@@ -280,6 +283,27 @@ async function recovery(name: string, seller: string) {
   return (await service['loadRecoveries']('co1', {}))?.[0].client_name;
 }
 
+/** What the coach's month and the dates of a repeat booking read of a session the client has. */
+async function calendarNames(name: string) {
+  const session = {
+    ...{ id: 's1', client_id: 'cl1', start_at: AT, end_at: AT, status: 'scheduled', title: 'Call' },
+    ...{ video_url: null, series_id: null, session_type: { name: 'Call' }, client: person(name) },
+  };
+  const prisma = db({ coachingSession: { findMany: async () => [session] } });
+  const access = { sessionsStillTheirs: async () => ({}) };
+  const open = { coachTimezone: async () => 'America/Los_Angeles' };
+  const range = { from: '2026-12-01T08:00:00.000Z', to: '2027-01-01T08:00:00.000Z' };
+  const coach = stub<Parameters<SchedulingCoachCalendarService['getMyMonth']>[0]>({
+    ...{ id: 'co1', role: 'coach' },
+  });
+  const calendar = make(SchedulingCoachCalendarService, prisma, access, open);
+  const booking = make(SchedulingCoachBookingService, prisma, access);
+  return {
+    month: (await calendar.getMyMonth(coach, range)).sessions[0].client_name,
+    takenBy: (await booking['namesOf']('co1', [AT])).get(AT.getTime()),
+  };
+}
+
 type Words = (name: string) => string;
 const same: Words = (name) => name;
 /** The place, what it reads for a client saved as `name`, and the words around the name. */
@@ -298,6 +322,12 @@ const PLACES: Array<[string, (name: string) => Promise<unknown>, (n: string) => 
   ['the risk alert', riskAlert, (n) => `${n} crossed into the red risk band (90%).`],
   ['the inbox, GET /coach/inbox', (name) => inbox(name), (n) => [n]],
   ['a booking and a booking request', (name) => booking(name), same],
+  ['the month of the calendar', async (name) => (await calendarNames(name)).month, same],
+  [
+    'who has the time of a repeat booking',
+    async (name) => (await calendarNames(name)).takenBy,
+    same,
+  ],
   ['the missed payment notice', (n) => wordsOf(n, false, 'coachRow'), (n) => [n]],
   ['the missed payment mail', (n) => wordsOf(n, false, 'coachMail'), (n) => [n, n]],
   ['the dispute notice', (n) => wordsOf(n, true, 'coachRow'), (n) => [n]],
@@ -336,6 +366,7 @@ describe('NAME-SOURCE-BE, the lines of the safety cards and the alerts', () => {
     `Urgent: Roman sent ${whole} a medical safety reply. Check in with them \u2192`,
     `Roman sent ${whole} an eating-disorder safety reply. Check in with them \u2192`,
     `Roman sent ${first} a crisis safety reply. Please check in with them today.`,
+    `Something ${first} wrote in the community set off the safety check. Please check in with them today.`,
   ];
   it.each([
     ['', SHOWN, SHOWN],
@@ -345,6 +376,31 @@ describe('NAME-SOURCE-BE, the lines of the safety cards and the alerts', () => {
     const read = await screens(name);
     expect(read.safetyCards).toEqual(lines(whole, first));
     expect(read.safetyCard).toBe(lines(whole, first)[2]);
+  });
+
+  // COACH-COUNT-BE: an archived client is in no count, and the coach still reads the safety alert.
+  it.each([
+    ['', SHOWN, SHOWN],
+    ['Sam Lee', 'Sam Lee', 'Sam'],
+  ])('a safety alert about an archived client saved as %p', async (name, whole, first) => {
+    const client = person(name, { archived_at: AT });
+    const alert = {
+      ...{ id: 'a1', client_id: 'cl1', alert_type: 'community_text_safety', created_at: AT },
+      ...{ message: 'stored', acknowledged_at: null, client },
+    };
+    const prisma = db({
+      user: {
+        findMany: async (q) => ('archived_at' in stub<{ where: object }>(q).where ? [] : [client]),
+      },
+      coachAlert: { findMany: async () => [alert], findFirst: async () => alert },
+    });
+    const center = make(CommandCenterService, prisma, {});
+    for (const row of [
+      (await center.getActionQueue('co1', {})).items[0],
+      await center.getSafetyAlert('a1', 'co1'),
+    ]) {
+      expect([row.client_name, row.message]).toEqual([whole, lines(whole, first)[3]]);
+    }
   });
 
   // The row above the line already reads "Client (the email)".
@@ -473,8 +529,20 @@ describe("NAME-SOURCE-BE, who never reads the client's email", () => {
     expect(await inbox('', ['cl2'])).toEqual(['Ann Lee']);
   });
 
-  // A public space's photo alert is one copy per leader; a leader who is the client's own coach gets
+  // A public space's alert is one copy per leader; a leader who is the client's own coach gets
   // just that copy, so that coach still reads which client it is.
+  const spaceLines: Array<[string, (first: string) => string]> = [
+    [
+      'community_photo_safety',
+      (first) =>
+        `Our safety check stopped a space chat photo from ${first}. Please check in with them today.`,
+    ],
+    [
+      'community_text_safety',
+      (first) =>
+        `Something ${first} wrote in the community set off the safety check. Please check in with them today.`,
+    ],
+  ];
   it.each([
     ['', [], 'Client', 'Client'],
     [EMAIL, [], 'Client', 'Client'],
@@ -482,29 +550,29 @@ describe("NAME-SOURCE-BE, who never reads the client's email", () => {
     ['', ['cl1'], SHOWN, SHOWN],
     ['Sam Lee', ['cl1'], 'Sam Lee', 'Sam'],
   ])(
-    'a space leader: the photo alert saved as %p, own clients %j',
+    'a space leader: the photo and the text alert saved as %p, own clients %j',
     async (name, own, who, first) => {
-      const alert = {
-        ...{ id: 'a1', client_id: 'cl1', alert_type: 'community_photo_safety', created_at: AT },
-        ...{ message: 'stored', payload: { space_id: 's1' }, client: person(name) },
-        ...{ acknowledged_at: null },
-      };
-      const prisma = db({
-        communityCohort: { findMany: async () => [{ id: 's1' }] },
-        coachAlert: { findMany: async () => [alert], findFirst: async () => alert },
-      });
-      const scope = {
-        getAuthorizedClientIds: async () => own,
-        getHeadCoachIdForSubCoach: async () => null,
-      };
-      const center = make(CommandCenterService, prisma, {}, null, scope);
-      const line = `Our safety check stopped a space chat photo from ${first}. Please check in with them today.`;
-      for (const row of [
-        (await center.getActionQueue('lead1', {})).items[0],
-        await center.getSafetyAlert('a1', 'lead1'),
-      ]) {
-        expect([row.client_name, row.message]).toEqual([who, line]);
-        if (own.length === 0) silent(row);
+      for (const [alert_type, line] of spaceLines) {
+        const alert = {
+          ...{ id: 'a1', client_id: 'cl1', alert_type, created_at: AT, acknowledged_at: null },
+          ...{ message: 'stored', payload: { space_id: 's1' }, client: person(name) },
+        };
+        const prisma = db({
+          communityCohort: { findMany: async () => [{ id: 's1' }] },
+          coachAlert: { findMany: async () => [alert], findFirst: async () => alert },
+        });
+        const scope = {
+          getAuthorizedClientIds: async () => own,
+          getHeadCoachIdForSubCoach: async () => null,
+        };
+        const center = make(CommandCenterService, prisma, {}, null, scope);
+        for (const row of [
+          (await center.getActionQueue('lead1', {})).items[0],
+          await center.getSafetyAlert('a1', 'lead1'),
+        ]) {
+          expect([row.client_name, row.message]).toEqual([who, line(first)]);
+          if (own.length === 0) silent(row);
+        }
       }
     },
   );
