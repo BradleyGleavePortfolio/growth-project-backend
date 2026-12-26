@@ -1,4 +1,4 @@
-// MONEY-ALERTS-BE - the five money alerts a person acts on reach Sentry with what they need: whose
+// MONEY-ALERTS-BE - the six money alerts a person acts on reach Sentry with what they need: whose
 // purchase, which kind of id, and the page that says what to do. Before this, beforeSend dropped
 // the ids and the fingerprint, so an alert said "paid twice" and not which payment, and the second
 // case joined the issue of the first (reviews of #1333).
@@ -14,6 +14,7 @@ import { closeOtherAttempts } from '../src/checkout/close-other-attempts';
 import { RefundTransferReversalScheduler } from '../src/checkout/refund-transfer-reversal.scheduler';
 import { StripeConnectApiError } from '../src/connect/stripe-connect-api.service';
 import { buildSentryOptions } from '../src/observability/sentry-config';
+import { GuestCheckoutService } from '../src/storefront/guest-checkout.service';
 import { HOUR, harness, refundRow, seedPurchase } from './support/refund-reversal-harness';
 import { stub } from './utils/trial-fakes';
 
@@ -155,8 +156,18 @@ async function sweepAlert(thrown: unknown) {
   );
   await scheduler.handleCron();
 }
+/** The fifth and last try to make the account of a paid web checkout fails. */
+async function noAccountAlert() {
+  const row = { retry_count: 4, status: 'paid', stripe_payment_intent_id: 'pi_x' };
+  const prisma = {
+    guestCheckout: { findUnique: async () => row, updateMany: async () => ({ count: 1 }) },
+    dripResolverMarker: { createMany: async () => ({ count: 1 }) },
+  };
+  const service: GuestCheckoutService = Reflect.construct(GuestCheckoutService, [prisma]);
+  await service['markRetryable'](EXTRA, 'supabase:AuthApiError');
+}
 
-describe('the five money alerts as they leave the server', () => {
+describe('the six money alerts as they leave the server', () => {
   it.each<[string, () => Promise<unknown>, string, string[], Row]>([
     [
       'a1 paid twice, the second payment from the app',
@@ -199,6 +210,13 @@ describe('the five money alerts as they leave the server', () => {
       'REFUND_TRANSFER_REVERSAL_SWEEP_FAILED',
       ['refund-transfer-reversal-sweep-failed', 'stripe'],
       { error_class: 'stripe', runbook: PAGE },
+    ],
+    [
+      'a10 a web payment without an account',
+      noAccountAlert,
+      'WEB_PAID_NO_ACCOUNT',
+      ['web-paid-no-account', EXTRA],
+      { web_checkout_id: EXTRA, stopped_at: 'login_service', runbook: PAGE },
     ],
   ])('%s: its ids, its own issue and its page', async (_name, raise, code, fingerprint, extra) => {
     await raise();
@@ -279,8 +297,10 @@ describe('nothing else gets out with them', () => {
     'charge_refund_id',
     'charge_dispute_id',
     'connect_transfer_id',
+    'web_checkout_id',
     'paid_twice_kind',
     'error_class',
+    'stopped_at',
     'runbook',
   ];
 
@@ -295,6 +315,16 @@ describe('nothing else gets out with them', () => {
     const [event] = await events();
     expect(event).not.toHaveProperty('fingerprint');
   });
+
+  it.each(['login_service', 'coach_account', 'database', 'stripe', 'unknown'])(
+    'b2b "%s" says where a web sale stopped, and the page explains it',
+    async (stopped_at) => {
+      alert({ extra: { stopped_at } });
+      expect((await events())[0].extra).toEqual({ stopped_at });
+      const page = readFileSync(join(ROOT, PAGE), 'utf8').split('- `stopped_at`:')[1];
+      expect(page.split('\n1. ')[0]).toContain(`\`${stopped_at}\``);
+    },
+  );
 
   it('b3 a key that is not on the list is dropped, whatever it holds, and the ids beside it stay', async () => {
     const others = {
@@ -315,6 +345,15 @@ describe('nothing else gets out with them', () => {
   it('b4 an id does not pass under a code key, nor a code under an id key', async () => {
     alert({ extra: { runbook: EXTRA, error_class: EXTRA, purchase_id: 'purchase', x: 'stripe' } });
     expect((await events())[0]).not.toHaveProperty('extra');
+  });
+
+  it('b6 one of our ids in capitals is the same id: it passes, in the fingerprint too', async () => {
+    const id = EXTRA.toUpperCase();
+    alert({ extra: { paid_twice_id: id }, fingerprint: ['one-time-paid-twice', id] });
+    expect((await events())[0]).toMatchObject({
+      extra: { paid_twice_id: id },
+      fingerprint: ['one-time-paid-twice', id],
+    });
   });
 
   it('b5 a database failure keeps its closed form: no fingerprint, no ids', async () => {
@@ -404,5 +443,39 @@ describe('the list and the code stay together', () => {
 
   it('e2 both pages an alert can name are in the repository', () => {
     for (const page of [PAGE, REFUND_PAGE]) expect(existsSync(join(ROOT, page))).toBe(true);
+  });
+
+  // MONEY-ALERTS-2-BE: what the page tells a person to look for is what the server writes.
+  const text = (path: string) => readFileSync(join(ROOT, path), 'utf8').replace(/\s+/g, ' ');
+
+  it('e3 the page quotes how the transfer of a sale names the payment and the team share', () => {
+    const transfers = text('src/connect/fees/transfer-orchestrator.service.ts');
+    for (const words of ['TGP coach payout for charge', 'TGP head-coach split for purchase']) {
+      expect(transfers).toContain(`\`${words} \${`);
+      expect(text(PAGE)).toContain(`"${words}"`);
+    }
+  });
+
+  it('e5 the counts on the page are the number of alerts it covers', () => {
+    const page = text(PAGE);
+    const codes = new Set([...page.matchAll(/Code `([A-Z_]+)`/g)].map((m) => m[1]));
+    const words = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+    const count = words[codes.size];
+    expect(page).toContain(`This page covers ${count} alerts about money`);
+    expect(page).toContain(`**Three of the ${count} come only from older sales,**`);
+    expect(text(REFUND_PAGE)).toContain(`All ${count} money alerts: [money-alerts.md]`);
+    expect(new Set(alerts).size).toBe(codes.size);
+  });
+
+  it('e4 the page names the two trial alerts, and the page it sends a person to has both', () => {
+    const [trials, setup] = [
+      'src/packages/trials/trial-conflict.service.ts',
+      'docs/stripe-setup.md',
+    ];
+    for (const code of ['TRIAL_CONFLICT_CANCEL_FAILING', 'TRIAL_CONFLICT_SUPERSEDED']) {
+      expect(text(trials)).toContain(`code: '${code}'`);
+      for (const page of [setup, PAGE]) expect(text(page)).toContain(`\`${code}\``);
+    }
+    expect(text(PAGE)).toContain('(../stripe-setup.md)');
   });
 });

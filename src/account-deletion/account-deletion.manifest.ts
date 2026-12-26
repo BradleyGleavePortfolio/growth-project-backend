@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { PHOTO_CARD_TYPE } from '../messaging/chat-photos';
 import { SHIPPED_STATUSES } from '../packages/drop-status';
 
 /**
@@ -96,6 +97,14 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
 
   // ── Coach-client messaging. Order matters: scrub what the user wrote, then
   // remove whole threads where the user was the client, then detach a coach.
+  // CHAT-PHOTO-ERASE-BE: a photo card holds the keys of its sender's files, so it goes first, while
+  // the message still names the sender. The files go by the image_folder erasure.
+  {
+    model: 'CoachMessageCard',
+    field: 'message.sender_id',
+    where: { card_type: PHOTO_CARD_TYPE },
+    action: del,
+  },
   {
     model: 'CoachMessage',
     field: 'sender_id',
@@ -256,6 +265,13 @@ export const ERASURE_MANIFEST: ReadonlyArray<ErasureEntry> = [
   { model: 'CoachPlaybook', field: 'coach_id', action: del },
   { model: 'ClientWorkoutAssignment', field: 'client_id', action: del },
   { model: 'ClientWorkoutAssignment', field: 'assigned_by_coach_id', action: retain(FROZEN_PLAN) },
+  // PLAN-DAYS: a coach's changes of one client's day, with that coach's id and notes. Kept with the day like the
+  // exercises and the note that stand (the id is the tombstone's); the row goes with the client's assignment.
+  {
+    model: 'ClientWorkoutAssignmentSnapshot',
+    field: 'coach_edits_json',
+    action: retain(FROZEN_PLAN),
+  },
   // S-MWB Programs (#640, B-640-3): the client's own program copies (bulk
   // assign, package delivery, consultation clones). Masters are coach content
   // (is_template = true, client_id null) and never match. The copy's plans,

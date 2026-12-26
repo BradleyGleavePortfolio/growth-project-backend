@@ -174,6 +174,18 @@ export function findSeedByName(name: string): ListExercise | null {
   return BY_NAME.get(tight(name)) ?? null;
 }
 
+/** A muscle or body part of the list, or the start of one ("hams"). */
+const isMuscle = (text: string): boolean =>
+  INDEX.some((x) => x.muscles.some((muscle) => muscle.startsWith(tight(text))));
+
+/** The text with its last word in the singular: "squats" is "squat". A muscle stays: "lats" is no "lateral", "hams" no "hammer". */
+export function inSingular(text: string): string {
+  const word = /\p{L}+$/u.exec(text)?.[0] ?? '';
+  const one = singular(word.toLowerCase());
+  if (one === word.toLowerCase() || isMuscle(text)) return text;
+  return text.slice(0, text.length - word.length) + one;
+}
+
 /** Most words a name of the list has, and one more for a name typed in pieces ("dead lift"). */
 const NAME_WORDS_MAX =
   1 + Math.max(...INDEX.flatMap((x) => [x.nameWords, ...x.aliasWords]).map((w) => w.length));

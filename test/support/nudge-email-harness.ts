@@ -9,6 +9,7 @@ import { NudgeEngineService } from '../../src/notifications/nudges/nudge-engine.
 import { NudgeTriggerType } from '../../src/notifications/nudges/nudge.types';
 import { NotificationsService } from '../../src/notifications/notifications.service';
 import { PrismaService } from '../../src/prisma.service';
+import { answerAccountLock } from './account-lock';
 import { StatefulPrisma } from './stateful-prisma';
 
 export const NUDGE_USER = 'user-1';
@@ -61,6 +62,7 @@ export async function nudgeEmailHarness(savedPreferences: Record<string, unknown
   db.model('emailSendLog', [['id'], ['idempotency_key']]);
   db.model('nudgeLog', [['id'], ['user_id', 'trigger_type', 'signal_key']]);
   db.model('notificationPreferences', [['id'], ['user_id']]);
+  answerAccountLock(db);
   await db.user.create({ data: { id: NUDGE_USER, email: 'jane@example.com', name: 'Jane Lee' } });
   if (savedPreferences) {
     await db.notificationPreferences.create({ data: { user_id: NUDGE_USER, ...savedPreferences } });

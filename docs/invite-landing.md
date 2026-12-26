@@ -7,14 +7,14 @@ shipping a new universal-link config.
 
 ## Routes
 
-| Method | Path | Auth | Response |
-| --- | --- | --- | --- |
-| GET | `/join/:code` | public | `text/html` landing |
-| GET | `/invite/:code` | public | `text/html` landing (alias of `/join/:code`) |
-| GET | `/api/invite/:code/preview` | public | `application/json` preview (existing route) |
-| POST | `/api/auth/validate-invite-code` | public | `application/json` preview (existing route) |
-| POST | `/api/auth/attach-invite-code` | JWT | atomic attach (existing route) |
-| POST | `/api/auth/signup-with-code` | public | register + attach (existing route) |
+| Method | Path                             | Auth   | Response                                     |
+| ------ | -------------------------------- | ------ | -------------------------------------------- |
+| GET    | `/join/:code`                    | public | `text/html` landing                          |
+| GET    | `/invite/:code`                  | public | `text/html` landing (alias of `/join/:code`) |
+| GET    | `/api/invite/:code/preview`      | public | `application/json` preview (existing route)  |
+| POST   | `/api/auth/validate-invite-code` | public | `application/json` preview (existing route)  |
+| POST   | `/api/auth/attach-invite-code`   | JWT    | atomic attach (existing route)               |
+| POST   | `/api/auth/signup-with-code`     | public | register + attach (existing route)           |
 
 The two HTML routes are mounted **outside** the `/api` global prefix (see
 `src/main.ts` `setGlobalPrefix exclude`) so they match the universal-link
@@ -57,7 +57,7 @@ depend on the visitor's platform (User-Agent; the response sets
 1. **iPhone** → main button **Get the app on the App Store**
    (`APP_STORE_URL`), then **Already have the app? Open it** →
    `tgp://join/<code>`.
-2. **Android** → main button **Open in The Growth Project** →
+2. **Android** → main button **Open in TGP Fitness** →
    `intent://join/<code>#Intent;scheme=tgp;package=<ANDROID_PACKAGE_NAME>;S.browser_fallback_url=<PLAY_STORE_URL>;end`
    (opens the installed app with the code filled in, otherwise Google Play),
    plus a Google Play link.
@@ -70,18 +70,21 @@ creating the account (the app's sign-up form has "Paste code"). There is no
 "Continue on web" link: there is no web signup, and `/signup` asks the
 visitor to open the invite on a phone.
 
-When `APP_STORE_URL` is unset the App Store button points at
-`<invite host>/download/ios` (the durable status page), never a placeholder
-listing. Set the real listing URLs as Fly secrets once the stores are live.
+When `APP_STORE_URL` is unset, or holds anything but this app's listing, the
+App Store button points at `<invite host>/download/ios` (the durable status
+page), never a placeholder listing. `PLAY_STORE_URL` works the same way with
+`<invite host>/download/android`. In production `APP_STORE_URL` already holds
+the App Store address; the owner sets the Google Play address once the Android
+app is on Google Play (v1 is on iPhone only).
 
 ## Configuration
 
-| Env var | Default | Purpose |
-| --- | --- | --- |
-| `PUBLIC_INVITE_BASE_URL` | `https://app.tgp.com/join` | universal-link base used to build CTA hrefs and to mint default invite-link URLs in `GET /coaches/me/invite-link` |
-| `PUBLIC_WEB_SIGNUP_URL` | `PUBLIC_INVITE_BASE_URL` | "Continue without a code" target on the invite-unavailable page |
-| `APP_STORE_URL` | `<invite host>/download/ios` | iOS App Store listing URL |
-| `PLAY_STORE_URL` | placeholder | Google Play listing URL |
+| Env var                  | Default                          | Purpose                                                                                                           |
+| ------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_INVITE_BASE_URL` | `https://app.tgp.com/join`       | universal-link base used to build CTA hrefs and to mint default invite-link URLs in `GET /coaches/me/invite-link` |
+| `PUBLIC_WEB_SIGNUP_URL`  | `PUBLIC_INVITE_BASE_URL`         | "Continue without a code" target on the invite-unavailable page                                                   |
+| `APP_STORE_URL`          | `<invite host>/download/ios`     | iOS App Store listing URL                                                                                         |
+| `PLAY_STORE_URL`         | `<invite host>/download/android` | Google Play listing URL                                                                                           |
 
 These are read on every request — change them as Fly secrets without a
 redeploy.

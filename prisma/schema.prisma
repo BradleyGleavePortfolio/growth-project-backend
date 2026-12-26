@@ -1578,6 +1578,10 @@ model CheckIn {
   // it so the relative copy reads naturally. Writes are gated server-side on
   // FEATURE_ROMAN_COACH_REVIEWED_AT; while OFF the column stays NULL.
   coach_reviewed_at DateTime?
+  // CHECKIN-KEPT-BE: the answers to a coach's own questions, given on this day; null when nothing was asked:
+  // { asks: [{ id (the chat message), piece, at, own: [{ id, kind, text, value }] }] }.
+  // Written and read through src/check-ins/check-in-questions.ts; never sent to a model.
+  answers           Json?
 
   @@unique([user_id, date], name: "CheckIn_user_id_date_key")
   // Hot path: daily check-in lookups by (user_id, date).
@@ -1730,6 +1734,10 @@ model CoachMessage {
 // coach for sub-coach threads). Mute silences push for this thread until
 // muted_until; pinned_at pins the thread to the top of that user's inbox.
 // Never visible to the other participant (RLS: self only).
+// NEEDS-ANSWER-BE (20270502013100): done_up_to is the one shared part. It is
+// kept only on the row of the thread's coach (user_id = coach_id), whoever on
+// the team taps Done, and is the created_at of the newest client message that
+// needs no answer. Read and written only by src/messaging/unanswered.ts.
 model CoachThreadState {
   id          String    @id @default(uuid())
   user_id     String
@@ -1738,6 +1746,7 @@ model CoachThreadState {
   client_id   String
   muted_until DateTime?
   pinned_at   DateTime?
+  done_up_to  DateTime?
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
 
@@ -1926,6 +1935,9 @@ model UserPreferences {
   units                String   @default("imperial") // "metric" | "imperial"
   first_day_of_week    Int      @default(1) // 0=Sun, 1=Mon, 6=Sat
   updated_at           DateTime @updatedAt
+  // The tour of the app (TOUR-KEEP-BE): written by one statement in src/users/preferences.service.ts.
+  tour_skipped_at      DateTime? // when this person first skipped the tour; null = not skipped
+  tour_seen            String[] @default([]) // the tips seen, in order, each once, 60 at most
 
   @@index([user_id])
 }
@@ -1938,11 +1950,16 @@ model UserPreferences {
 // ingredients and instructions stored as String[] (text[] in Postgres).
 // tags drive filter chips in the mobile UI.
 //
-// Visibility (src/recipes/recipe-access.ts, B-RECIPES): private to the creator
-// by default. `is_public = true` means "shared with the creator coach's own
-// clients" and only has that effect when the creator is a coach or the owner
-// account; there is no platform-wide recipe feed. `image_url` is never served
-// (no recipe-photo storage exists; the API refuses links on create).
+// Two kinds (RECIPES-BE), told apart by exactly one of two columns (CHECK
+// "Recipe_creator_or_library"): a PERSON'S recipe has created_by_id, a LIBRARY
+// recipe belongs to the app and has library_key.
+//
+// Visibility (src/recipes/recipe-access.ts): every signed-in person sees the
+// library. A person's recipe is private to the creator by default (B-RECIPES);
+// `is_public = true` means "shared with the creator coach's own clients" and
+// only has that effect when the creator is a coach or the owner account.
+// `image_url` is never served (no recipe-photo storage exists; the API refuses
+// links on create).
 model Recipe {
   id            String        @id @default(uuid())
   title         String
@@ -1962,9 +1979,19 @@ model Recipe {
   allergens          String[] @default([])
   /// true once the author confirmed `allergens` is complete (an empty list then means none of the listed allergens).
   allergens_declared Boolean  @default(false)
+  /// RECIPES-BE: the part of a library recipe's `allergens` that a normal store brand may hold ("May contain").
+  /// The CHECK "Recipe_library_allergens" keeps it a part of `allergens`, which alone hides a recipe.
+  allergens_may_contain String[] @default([])
   is_public     Boolean       @default(false)
-  created_by_id String
-  created_by    User          @relation("RecipeCreator", fields: [created_by_id], references: [id])
+  /// RECIPES-BE: set on a recipe of the app ("tgp/three-bean-chili"), null on a person's.
+  library_key   String?       @unique
+  /// Grams a serving; library recipes only.
+  fiber         Float?
+  /// Where a library recipe was first published, shown on its page.
+  source_name   String?
+  created_by_id String?
+  /// Restrict, not Prisma's SetNull for an optional relation: a person's recipe never stays without its creator.
+  created_by    User?         @relation("RecipeCreator", fields: [created_by_id], references: [id], onDelete: Restrict)
   saved_by      SavedRecipe[]
   meal_templates MealTemplate[]
   created_at    DateTime      @default(now())
@@ -2802,6 +2829,7 @@ model WorkoutPlan {
   name                      String
   type                      WorkoutPlanType
   duration_estimate_minutes Int?
+  day_note                  String? // the coach's note to whoever gets the workout: a new day takes it as client_note
   created_at                DateTime        @default(now())
   updated_at                DateTime        @updatedAt
   archived_at               DateTime?
@@ -2964,6 +2992,10 @@ model ClientWorkoutAssignmentSnapshot {
   source_plan_id String
   source_version Int
   created_at     DateTime                @default(now())
+
+  // PLAN-DAYS: what a coach changed on this one day (plan-day-edits.ts has the form); null = nothing.
+  // Never sent to a client: their reads name the fields above.
+  coach_edits_json Json?
 }
 
 model WorkoutPlanExercise {
@@ -3385,7 +3417,8 @@ model MealTemplate {
   created_at    DateTime  @default(now())
   archived_at   DateTime?
   // PLAN-SWAPS-BE (C2 S2): the coach's swaps for this meal (ids of their own live templates, never this one)
-  // and the coach's own recipe for it. Plain ids: GET /me/meal-plan/today re-checks both on every read.
+  // and a recipe for it, the coach's own or one of the app's library. Plain ids: GET /me/meal-plan/today
+  // re-checks both on every read.
   swap_template_ids String[] @default([])
   recipe_id         String?
   recipe            Recipe?   @relation(fields: [recipe_id], references: [id], onDelete: SetNull)
@@ -4140,6 +4173,9 @@ model CoachingSession {
   moved_from_start_at      DateTime?
   moved_by_role            SessionMovedBy?
   last_moved_at            DateTime?
+  // SESSIONS-ROW-BE: sessions that repeat are real rows, one per date, that all carry
+  // the id of the first here. Null: this session stands alone. See docs/session-scheduling.md.
+  series_id                String?
   created_at               DateTime         @default(now())
   updated_at               DateTime         @default(now()) @updatedAt
 

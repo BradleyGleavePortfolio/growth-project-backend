@@ -28,19 +28,17 @@ function makePrisma(state: State) {
       state.purchases.find(
         (p) =>
           p.id === where.id &&
-          (where.client_user_id == null ||
-            p.client_user_id === where.client_user_id),
+          (where.client_user_id == null || p.client_user_id === where.client_user_id),
       ) ?? null
     );
   });
   const findManyDrops = jest.fn(async ({ where, select, take }: any) => {
     const allowedStatuses: string[] | undefined = where.status?.in;
-    let rows = state.drops.filter(
-      (d) => d.client_purchase_id === where.client_purchase_id,
-    );
+    let rows = state.drops.filter((d) => d.client_purchase_id === where.client_purchase_id);
     if (allowedStatuses) {
       rows = rows.filter((d) => allowedStatuses.includes(d.status));
     }
+    if (where.asset_type?.not) rows = rows.filter((d) => d.asset_type !== where.asset_type.not);
     if (take) rows = rows.slice(0, take);
     if (!select) return rows;
     // emulate Prisma select projection
@@ -174,9 +172,7 @@ describe('CheckoutService.listDropsForBuyer (PR-15A A1)', () => {
     const state = baseState();
     state.drops = [mkDrop('d_foreign', FOREIGN_PURCHASE, 'fired')];
     const { svc } = makeService(state);
-    await expect(svc.listDropsForBuyer(BUYER, FOREIGN_PURCHASE)).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(svc.listDropsForBuyer(BUYER, FOREIGN_PURCHASE)).rejects.toThrow(NotFoundException);
   });
 
   it('unknown purchaseId returns 404', async () => {
@@ -260,6 +256,45 @@ describe('CheckoutService.listDropsForBuyer (PR-15A A1)', () => {
       ].sort(),
     );
   });
+});
+
+// PACKAGE-WORDS-BE (22): a message reaches the client in the chat. No list of a purchase has it, waiting or
+// sent, so its words are not there early (MESSAGE-NOT-EARLY-BE) and never with the coach's brackets.
+describe('the list of a purchase has no messages', () => {
+  const LABEL = 'After your first workout';
+  const WAITING = ['pending', 'due', 'dispatching'];
+
+  const message = (status: string, over: Row): Row => ({
+    ...mkDrop(`d_${status}`, 'pur_1', status),
+    asset_type: 'auto_message',
+    ...over,
+  });
+  const list = (drops: Row[]) =>
+    makeService({
+      purchases: [{ id: 'pur_1', client_user_id: 'usr_buyer' }],
+      drops,
+    }).svc.listDropsForBuyer('usr_buyer', 'pur_1');
+
+  it.each([
+    ['a title and a caption', LABEL, 'Hey {first_name}'],
+    ['a caption alone', null, 'Hey {first_name}'],
+    ['a title alone', 'Hey {first_name}', null],
+  ])('22: a message with %s is left out, a video stays', async (_, title, caption) => {
+    const words = { display_title: title, display_caption: caption };
+    const messages = [...WAITING, 'fired', 'delivered'].map((status) => message(status, words));
+    const video = message('due', { id: 'd_video', asset_type: 'video' });
+    const answer = await list([...messages, video]);
+    expect(answer.drops.map((d) => d.id)).toEqual(['d_video']);
+  });
+
+  it.each(['workout_program', 'workout_plan', 'meal_plan', 'pdf', 'video'])(
+    'a waiting %s keeps its title and its caption',
+    async (asset_type) => {
+      const label = { asset_type, display_title: LABEL, display_caption: 'Week 1' };
+      const { drops } = await list(WAITING.map((status) => message(status, label)));
+      expect(drops).toMatchObject([label, label, label]);
+    },
+  );
 });
 
 function mkDrop(id: string, purchaseId: string, status: string): Row {

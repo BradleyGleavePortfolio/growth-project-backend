@@ -27,6 +27,7 @@ function store(): StatefulPrisma {
   for (const m of ['user', 'coachPackage', 'clientPurchase', 'splitLedgerEntry', 'connectTransfer'])
     db.model(m);
   for (const m of ['guestCheckout', 'notification', 'dunningState', 'dunningAttempt']) db.model(m);
+  db.model('transferReversalOp');
   db.model('connectAccount', [['id'], ['coach_user_id']]);
   db.model('chargeDispute', [['id'], ['stripe_dispute_id']], () => ({
     ledger_reversed: false,

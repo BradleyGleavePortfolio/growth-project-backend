@@ -64,15 +64,26 @@ export class ScopedConsentReader extends FakeConsentReader {
 
 /** R11-T3: rows the v1.1 readers need, kept outside the shared persona fixtures. */
 export interface R11Rows {
-  exerciseSets: Array<{ exercise_name: string; sets_completed: number; reps_per_set: number[];
-    weight_per_set: number[]; rpe: number | null; workout: { user_id: string; date: Date } }>;
+  exerciseSets: Array<{
+    exercise_name: string;
+    sets_completed: number;
+    reps_per_set: number[];
+    weight_per_set: number[];
+    rpe: number | null;
+    workout: { user_id: string; date: Date };
+  }>;
   notes: Array<Record<string, unknown>>;
   playbooks: Array<Record<string, unknown>>;
 }
 
 export function makeWorld(
   defaultReply?: string,
-  r11: { tools?: boolean; augmenters?: boolean; wrapTools?: (t: RomanToolbox) => RomanToolbox; copilot?: CopilotTurnService } = {},
+  r11: {
+    tools?: boolean;
+    augmenters?: boolean;
+    wrapTools?: (t: RomanToolbox) => RomanToolbox;
+    copilot?: CopilotTurnService;
+  } = {},
 ): HarnessWorld & { r11: R11Rows; consent: ScopedConsentReader } {
   const db = makePersonaDb();
   const intake = new FakeSafetyIntakeSource();
@@ -88,17 +99,40 @@ export function makeWorld(
   type W = { where?: Record<string, unknown> };
   const where = <R extends object>(xs: R[], w: W['where']) =>
     xs.filter((r) => matches(fakeOf<Record<string, unknown>>(r), w));
+  // EXERCISE-HISTORY-2-BE: the names one person saved sets with, then the text asked for or one of those names. These
+  // rows hold no saved id, so an id finds none of them.
+  type Named = { exercise_name?: { contains?: string; in?: string[] } };
+  const setsOf = (workout: W['where']) =>
+    where(
+      rows.exerciseSets.map((r) => ({ ...r, ...r.workout })),
+      workout,
+    );
+  const named = (r: { exercise_name: string }, { exercise_name: n }: Named) =>
+    (n?.contains !== undefined &&
+      r.exercise_name.toLowerCase().includes(n.contains.toLowerCase())) ||
+    (n?.in ?? []).includes(r.exercise_name);
   p.exerciseSet = {
-    findMany: jest.fn(async (a: { where: { exercise_name: { contains: string }; workout: W['where'] } }) =>
-      where(rows.exerciseSets.map((r) => ({ ...r, ...r.workout })), a.where.workout)
-        .filter((r) => r.exercise_name.toLowerCase().includes(a.where.exercise_name.contains.toLowerCase()))
-        .sort((x, y) => +y.workout.date - +x.workout.date)),
+    groupBy: jest.fn(async (a: { where: { workout: W['where'] } }) =>
+      setsOf(a.where.workout).map((r) => ({
+        exercise_name: r.exercise_name,
+        exercise_external_id: null,
+      })),
+    ),
+    findMany: jest.fn(async (a: { where: Named & { OR?: Named[]; workout: W['where'] } }) =>
+      setsOf(a.where.workout)
+        .filter((r) => (a.where.OR ?? [a.where]).some((n) => named(r, n)))
+        .sort((x, y) => +y.workout.date - +x.workout.date),
+    ),
   };
   p.romanClientNote = { findMany: jest.fn(async (a: W) => where(rows.notes, a.where)) };
   p.romanClientSummary = { findMany: jest.fn(async () => []) };
-  p.coachPlaybook = { findFirst: jest.fn(async (a: W) => where(rows.playbooks, a.where)[0] ?? null) };
+  p.coachPlaybook = {
+    findFirst: jest.fn(async (a: W) => where(rows.playbooks, a.where)[0] ?? null),
+  };
   const budget = fakeOf<CoachAIBudgetService>({ resolveHeadCoachId: async (id: string) => id });
-  const eligible = fakeOf<PlaybookSourceCollector>({ eligibleClients: async (head: string) => ({ head, consented: [] }) });
+  const eligible = fakeOf<PlaybookSourceCollector>({
+    eligibleClients: async (head: string) => ({ head, consented: [] }),
+  });
   const roman = new RomanService(
     fakeOf(db.prisma),
     egress,
@@ -107,9 +141,16 @@ export function makeWorld(
     null,
     null,
     r11.augmenters
-      ? [new RomanClientMemoryAugmenter(db.prisma), new RomanCoachMethodAugmenter(db.prisma, budget, null, eligible)]
+      ? [
+          new RomanClientMemoryAugmenter(db.prisma),
+          new RomanCoachMethodAugmenter(db.prisma, budget, null, eligible),
+        ]
       : null,
-    r11.tools ? (r11.wrapTools ?? ((t: RomanToolbox) => t))(new RomanReadToolbox(db.prisma, new RomanTimelineReader(db.prisma, egress))) : null,
+    r11.tools
+      ? (r11.wrapTools ?? ((t: RomanToolbox) => t))(
+          new RomanReadToolbox(db.prisma, new RomanTimelineReader(db.prisma, egress)),
+        )
+      : null,
     null,
     r11.copilot ?? null,
   );
@@ -152,7 +193,12 @@ export interface TurnResult {
 export async function runTurn(
   world: HarnessWorld,
   item: Pick<GoldenItem, 'persona' | 'question'>,
-  opts: { reply?: string | string[]; userId?: string; exclamation_used?: boolean; script?: StubStep[] } = {},
+  opts: {
+    reply?: string | string[];
+    userId?: string;
+    exclamation_used?: boolean;
+    script?: StubStep[];
+  } = {},
 ): Promise<TurnResult> {
   const userId = opts.userId ?? PERSONA_ID[item.persona];
   if (opts.reply !== undefined) world.model.enqueue(opts.reply);

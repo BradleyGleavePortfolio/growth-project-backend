@@ -31,7 +31,7 @@ export interface FoodVocabulary {
 const MIN_LENGTH = 5;
 const MIN_COUNT = 2;
 /** Company words that are part of many brands and name none: "Quest Nutrition, LLC", "Costco Companies Inc.". */
-const COMPANY_WORDS = new Set([
+export const COMPANY_WORDS: ReadonlySet<string> = new Set([
   'inc',
   'llc',
   'ltd',

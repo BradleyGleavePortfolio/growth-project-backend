@@ -1,3 +1,5 @@
+import { appDownloadUrl, storeListing } from '../common/store-links';
+import type { LandingPlatform } from '../invite-landing/invite-landing.service';
 import type { PublicPackageData } from './storefront.types';
 import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
 
@@ -10,7 +12,7 @@ import { BUYER_TIME_ZONE, buyerChargeDay } from './buyer-charge-day';
 // POST /api/v1/packages/public/join/:token/checkout only when the buyer pays.
 
 export const PAY_PAGE_COPY = {
-  kicker: (coach: string) => `${coach} on The Growth Project`,
+  kicker: (coach: string) => `${coach} on TGP Fitness`,
   from: (coach: string) => `From ${coach}`,
   included: "What's included",
   // STORE-1TO1 W2 (owner 184-W6 op 1): first under "What's included" on every package.
@@ -27,7 +29,7 @@ export const PAY_PAGE_COPY = {
   phone: 'Phone',
   email: 'Email',
   footnote:
-    'Card details go straight to Stripe, the payment provider. The Growth Project never sees your full card number.',
+    'Card details go straight to Stripe, the payment provider. TGP Fitness never sees your full card number.',
   notOffered:
     'This plan is no longer offered. Message the coach who shared this link for the current one.',
   notReady: "This coach can't take payments yet. Nothing was charged.",
@@ -60,6 +62,8 @@ export const PAY_PAGE_COPY = {
   confirmed:
     'Your TGP Fitness account is set up. Download the app, then log in to start with your coach.',
   appStore: 'Download on the App Store',
+  playStore: 'Download for Android', // the welcome email's words
+  iphoneOnly: 'TGP Fitness is on iPhone for now.',
   loginWith: 'Log in with',
   loginEmailUnknown: 'the email you paid with',
   setPassword:
@@ -81,8 +85,6 @@ export const PAY_PAGE_COPY = {
   pwTooMany: 'Too many tries. Wait a few minutes, then try again.',
 } as const;
 
-export const APP_STORE_URL_DEFAULT = 'https://apps.apple.com/app/id6765847915';
-
 export interface PayPageContext {
   token: string;
   lp: string | null;
@@ -90,11 +92,13 @@ export interface PayPageContext {
   nonce: string;
   /** GC-2 — Stripe's return_url, from payDoneUrl (storefront-links.ts). */
   returnUrl: string;
+  /** PLAY_STORE_URL. Without a listing of this app there, the page says that the app is on iPhone. */
+  playStoreUrl?: string;
 }
 
 const usd = (cents: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
-const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
+export const cadence = (i: string, n: number) => (n > 1 ? `every ${n} ${i}s` : `a ${i}`);
 const period = (i: string, n: number) => (n > 1 ? `${n} ${i}s` : i);
 
 // TRIAL-FU-BE F1 / FR-1201 — the buyer's charge day lives in one module the
@@ -212,7 +216,7 @@ ${billing}
 </div></section>
 <form id="pay" class="card" hidden>
 <p class="who"><span>${PAY_PAGE_COPY.email}</span><strong id="pe"></strong></p><p class="links"><button id="ce" type="button" class="link">${PAY_PAGE_COPY.otherEmail}</button></p>
-<div id="express"></div><p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
+${iphoneOnlyLine(ctx.playStoreUrl)}<div id="express"></div><p class="or" id="or" hidden>${PAY_PAGE_COPY.orCard}</p>
 <label for="nm">${PAY_PAGE_COPY.name}</label><input id="nm" autocomplete="name" required minlength="2" maxlength="120">
 <label for="ph">${PAY_PAGE_COPY.phone}</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" required maxlength="32">
 <div id="card"></div><p id="msg" class="msg" role="alert"></p>
@@ -226,12 +230,37 @@ ${billing}
   );
 }
 
+/** Said above every way to pay, and to an Android phone after it. With a listing in Google Play it would be untrue. */
+function iphoneOnlyLine(playStoreUrl: string | undefined): string {
+  if (storeListing('android', playStoreUrl)) return '';
+  return `<p class="note">${PAY_PAGE_COPY.iphoneOnly}</p>`;
+}
+
+/**
+ * STORE-LINKS-2-BE - the way to the app, by the invite page's rule: a phone gets its own button, anything else both.
+ * v1 is on iPhone only: without a listing in Google Play there is no Android button, and an Android phone gets the
+ * iPhone button with the line above.
+ */
+export function appButtons(
+  appStoreUrl: string | undefined,
+  playStoreUrl: string | undefined,
+  platform: LandingPlatform,
+): string {
+  const button = (href: string, words: string) => `<a class="btn" href="${esc(href)}">${words}</a>`;
+  const ios = button(appDownloadUrl('ios', appStoreUrl), PAY_PAGE_COPY.appStore);
+  const iphoneOnly = iphoneOnlyLine(playStoreUrl);
+  if (platform === 'ios') return ios;
+  if (iphoneOnly) return platform === 'android' ? iphoneOnly + ios : ios;
+  const android = button(appDownloadUrl('android', playStoreUrl), PAY_PAGE_COPY.playStore);
+  return platform === 'android' ? android : ios + android;
+}
+
 /** A calm closed state (404): no package, coach or buyer data. */
 export function renderPayPageState(message: string, nonce: string): string {
   return doc(
-    'The Growth Project',
+    'TGP Fitness',
     nonce,
-    `<header class="band"><div class="wrap"><p class="kicker">The Growth Project</p></div></header>
+    `<header class="band"><div class="wrap"><p class="kicker">TGP Fitness</p></div></header>
 <main class="wrap sheet"><p class="state">${esc(message)}</p></main>`,
   );
 }
@@ -243,8 +272,13 @@ export function renderPayPageState(message: string, nonce: string): string {
 // this tab any more (opened again later): the app's Forgot password? path.
 // #gone: Supabase said the link ran out, or the route refused it (used,
 // expired) — "Forgot password?" in the app, as before.
-export function renderConfirmedPage(nonce: string, appStoreUrl: string): string {
-  const store = `<a class="btn" href="${esc(/^https:\/\//i.test(appStoreUrl) ? appStoreUrl : APP_STORE_URL_DEFAULT)}">${PAY_PAGE_COPY.appStore}</a>`;
+export function renderConfirmedPage(
+  nonce: string,
+  appStoreUrl: string | undefined,
+  playStoreUrl?: string,
+  platform: LandingPlatform = 'other',
+): string {
+  const store = appButtons(appStoreUrl, playStoreUrl, platform);
   const who = (id: string) =>
     `<p class="who"><span>${PAY_PAGE_COPY.loginWith}</span><strong id="${id}">${PAY_PAGE_COPY.loginEmailUnknown}</strong></p>`;
   const copy = JSON.stringify({

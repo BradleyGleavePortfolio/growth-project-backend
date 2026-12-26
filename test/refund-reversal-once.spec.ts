@@ -259,9 +259,10 @@ describe('B-641-7 — one refund, one reversal', () => {
     expect(refundRow(h.db)).toMatchObject({ ledger_reversed: true, transfer_reversed: false });
     expect(h.alerts).toHaveBeenCalledTimes(1);
 
-    const first = await h.svc.retryPendingTransferReversals();
+    // The sweep retries rows last attempted before its `now`: run it 1 s later, and again 1 s after that.
+    const first = await h.svc.retryPendingTransferReversals(new Date(Date.now() + 1000));
     expect(first).toEqual({ retried: 1, reversed: 1, needs_review: 0, in_review: 0 });
-    const second = await h.svc.retryPendingTransferReversals();
+    const second = await h.svc.retryPendingTransferReversals(new Date(Date.now() + 2000));
     expect(second).toEqual({ retried: 0, reversed: 0, needs_review: 0, in_review: 0 });
 
     expect(headCoach(h.db)).toBe(122);

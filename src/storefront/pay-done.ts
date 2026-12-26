@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'crypto';
+import { DISPUTE_KEEPS_SALE, DISPUTE_MONEY_RETURNED } from '../checkout/dispute-status';
 import type { PrismaService } from '../prisma.service';
 import type { StripeConnectApiService } from '../connect/stripe-connect-api.service';
 import { SHARE_TOKEN_REGEX } from '../share-link/share-link.service';
@@ -28,10 +29,6 @@ const LANDING_PAGE_ID = /^[a-z0-9]{20,40}$/i;
 const UNCLAIMED = new Set(['pending', 'failed']);
 /** FR-1193 — a web trial whose card is saved but whose conversion has not run yet (or will retry). */
 const TRIAL_CONVERTING = new Set(['pending', 'paid', 'conversion_failed_retryable']);
-/** Stripe dispute outcomes that leave the money with the coach (won, a closed inquiry, prevented). */
-const DISPUTE_KEPT = new Set(['won', 'warning_closed', 'prevented']);
-/** Stripe dispute outcomes that sent the money back to the buyer. */
-const DISPUTE_RETURNED = new Set(['lost', 'charge_refunded']);
 /** Confirming: checks again every 3 s, 5 times (~15 s), then says what to do. */
 export const PAY_DONE_REFRESH_SECONDS = 3;
 export const PAY_DONE_MAX_CHECKS = 5;
@@ -76,7 +73,11 @@ export async function readPayDone(
   if (q.setup_intent !== undefined) return readTrialDone(deps, token, q, none);
   const piId = str(q.payment_intent);
   const secret = str(q.payment_intent_client_secret);
-  if (!SHARE_TOKEN_REGEX.test(token) || !PI_ID.test(piId) || !secret.startsWith(`${piId}_secret_`)) {
+  if (
+    !SHARE_TOKEN_REGEX.test(token) ||
+    !PI_ID.test(piId) ||
+    !secret.startsWith(`${piId}_secret_`)
+  ) {
     return none;
   }
   const row = await deps.db.guestCheckout.findUnique({
@@ -100,7 +101,11 @@ export async function readPayDone(
   } catch {
     return { view: { kind: 'unavailable' }, refresh: null };
   }
-  if (pi.id !== piId || typeof pi.client_secret !== 'string' || !sameSecret(pi.client_secret, secret)) {
+  if (
+    pi.id !== piId ||
+    typeof pi.client_secret !== 'string' ||
+    !sameSecret(pi.client_secret, secret)
+  ) {
     return none;
   }
 
@@ -113,7 +118,8 @@ export async function readPayDone(
     const money = await moneyState(deps, pi.latest_charge);
     if (money === 'unreadable') return { view: { kind: 'unavailable' }, refresh: null };
     if (money === 'refunded') return { view: { kind: 'refunded' }, refresh: null };
-    if (money) return { view: { kind: 'disputed', open: money === 'disputed_open' }, refresh: null };
+    if (money)
+      return { view: { kind: 'disputed', open: money === 'disputed_open' }, refresh: null };
     // Existing buyer: an account with this email from before this checkout.
     // A new buyer's account is made by the conversion, after the row.
     const user = await deps.db.user.findFirst({
@@ -154,7 +160,10 @@ export async function readPayDone(
   if (status === 'canceled') return { view: { kind: 'cancelled', payUrl, spent }, refresh: null };
   // requires_payment_method / requires_confirmation / requires_action: not paid.
   const err = pi.last_payment_error as { message?: unknown } | null | undefined;
-  const reason = typeof err?.message === 'string' && err.message.trim() ? err.message.trim().slice(0, 300) : null;
+  const reason =
+    typeof err?.message === 'string' && err.message.trim()
+      ? err.message.trim().slice(0, 300)
+      : null;
   return { view: { kind: 'failed', reason, payUrl, spent }, refresh: null };
 }
 
@@ -265,14 +274,18 @@ async function readTrialDone(
   if (status === 'succeeded' && row.status !== 'converted') {
     if (TRIAL_CONVERTING.has(row.status)) return confirming();
     if (row.status === 'conversion_failed_terminal' && row.last_error === 'trial_already_used') {
-      return { view: { kind: 'trialRefused', coach: row.package.coach.name.trim() || 'your coach' }, refresh: null };
+      return {
+        view: { kind: 'trialRefused', coach: row.package.coach.name.trim() || 'your coach' },
+        refresh: null,
+      };
     }
     return none;
   }
   if (status === 'succeeded') {
     const snap = (row.package_snapshot ?? {}) as { price_cents?: unknown; trial_days?: unknown };
     const cents = typeof snap.price_cents === 'number' ? snap.price_cents : null;
-    const days = typeof snap.trial_days === 'number' && snap.trial_days > 0 ? snap.trial_days : null;
+    const days =
+      typeof snap.trial_days === 'number' && snap.trial_days > 0 ? snap.trial_days : null;
     const user = await deps.db.user.findFirst({
       where: { email: { equals: row.guest_email, mode: 'insensitive' } },
       select: { created_at: true },
@@ -299,7 +312,10 @@ async function readTrialDone(
   const spent = { token, tag: payKeyTag(row.idempotency_key) };
   if (status === 'canceled') return { view: { kind: 'cancelled', payUrl, spent }, refresh: null };
   const err = (si as { last_setup_error?: { message?: unknown } | null }).last_setup_error;
-  const reason = typeof err?.message === 'string' && err.message.trim() ? err.message.trim().slice(0, 300) : null;
+  const reason =
+    typeof err?.message === 'string' && err.message.trim()
+      ? err.message.trim().slice(0, 300)
+      : null;
   return { view: { kind: 'failed', reason, payUrl, spent }, refresh: null };
 }
 
@@ -319,7 +335,10 @@ async function moneyState(
   deps: PayDoneDeps,
   latestCharge: unknown,
 ): Promise<'refunded' | 'disputed_open' | 'disputed' | 'unreadable' | null> {
-  const chargeId = typeof latestCharge === 'string' ? latestCharge : str((latestCharge as { id?: unknown } | null)?.id);
+  const chargeId =
+    typeof latestCharge === 'string'
+      ? latestCharge
+      : str((latestCharge as { id?: unknown } | null)?.id);
   if (!chargeId) return 'unreadable';
   const [charge, dispute] = await Promise.all([
     readCharge(deps, chargeId),
@@ -332,8 +351,8 @@ async function moneyState(
   if (!charge) return 'unreadable';
   if (charge.refunded === true) return 'refunded';
   if (dispute) {
-    if (DISPUTE_RETURNED.has(dispute.status)) return 'refunded';
-    if (DISPUTE_KEPT.has(dispute.status)) return null;
+    if (DISPUTE_MONEY_RETURNED.has(dispute.status)) return 'refunded';
+    if (DISPUTE_KEEPS_SALE.has(dispute.status)) return null;
     return dispute.closed_at ? 'disputed' : 'disputed_open';
   }
   return charge.disputed === true ? 'disputed' : null;

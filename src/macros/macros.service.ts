@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { ConsentService } from '../consent/consent.service';
 import { seesWeight } from '../consent/coach-sharing-gate';
+import { lockProfileRow } from '../profile/profile.service';
 import { calorieFloorKcal } from './calorie-floor';
 import { CreateMacroTargetDto } from './macros.dto';
 
@@ -84,9 +86,14 @@ export class MacrosService {
     if (!client) throw new NotFoundException('Client not found');
   }
 
-  async createForClient(coachId: string, clientId: string, dto: CreateMacroTargetDto, coachRole?: string) {
-    await this.assertClientOfCoach(coachId, clientId);
-    const profile = await this.prisma.userProfile.findUnique({
+  /** Refuses a coach's number under the calorie floor or, for a client held for health or age, under maintenance. */
+  private async refuseTooLow(
+    tx: Prisma.TransactionClient,
+    clientId: string,
+    dto: CreateMacroTargetDto,
+    sees: boolean,
+  ) {
+    const profile = await tx.userProfile.findUnique({
       where: { user_id: clientId },
       select: {
         sex: true,
@@ -108,7 +115,7 @@ export class MacrosService {
     // maintenance for either. Above maintenance is still allowed.
     const resolved = profile ? resolveMacroInputs(profile, new Date()) : null;
     if (resolved?.ok) {
-      const intake = await this.prisma.clientOnboardingIntake.findUnique({
+      const intake = await tx.clientOnboardingIntake.findUnique({
         where: { client_id: clientId },
         select: { screening_any_yes: true, answers: true },
       });
@@ -121,7 +128,7 @@ export class MacrosService {
       if ((m.maintenance_hold || minor) && dto.calories_kcal < maintenance) {
         // WEIGHTWALL: maintenance is computed from the client's weight. A coach the client keeps
         // Weigh-ins from gets the same refusal with the reason in place of the number.
-        if (!(await seesWeight(this.consent, coachId, clientId, coachRole))) {
+        if (!sees) {
           throw new BadRequestException(safeFloorRefusal(m.maintenance_hold, intake?.answers));
         }
         throw new BadRequestException(
@@ -129,19 +136,35 @@ export class MacrosService {
         );
       }
     }
-    const effective = dto.effective_from ? new Date(dto.effective_from) : new Date();
-    const target = await this.prisma.macroTarget.create({
-      data: {
-        coach_id: coachId,
-        client_id: clientId,
-        calories_kcal: dto.calories_kcal,
-        protein_g: dto.protein_g,
-        carbs_g: dto.carbs_g,
-        fats_g: dto.fats_g,
-        fiber_g: dto.fiber_g ?? null,
-        notes: dto.notes ?? null,
-        effective_from: effective,
-      },
+  }
+
+  async createForClient(
+    coachId: string,
+    clientId: string,
+    dto: CreateMacroTargetDto,
+    coachRole?: string,
+  ) {
+    await this.assertClientOfCoach(coachId, clientId);
+    const sees = await seesWeight(this.consent, coachId, clientId, coachRole);
+    // GOAL-MOVES: behind the profile row lock and dated after it, so a client's save at the same
+    // moment never leaves a newer server-written target over the coach's. HELD-NUMBER-2: whether the
+    // number may stand is asked behind that lock too, or a health yes saved meanwhile is not seen.
+    const target = await this.prisma.$transaction(async (tx) => {
+      await lockProfileRow(tx, clientId);
+      await this.refuseTooLow(tx, clientId, dto, sees);
+      return tx.macroTarget.create({
+        data: {
+          coach_id: coachId,
+          client_id: clientId,
+          calories_kcal: dto.calories_kcal,
+          protein_g: dto.protein_g,
+          carbs_g: dto.carbs_g,
+          fats_g: dto.fats_g,
+          fiber_g: dto.fiber_g ?? null,
+          notes: dto.notes ?? null,
+          effective_from: dto.effective_from ? new Date(dto.effective_from) : new Date(),
+        },
+      });
     });
     this.logger.log(
       `MacroTarget created coach=${coachId} client=${clientId} kcal=${dto.calories_kcal}`,
@@ -284,7 +307,7 @@ export class MacrosService {
     const fiber_g = Math.round((m.calories / 1000) * 14);
     const factor = ACTIVITY_FACTORS[input.activity_level];
     const rationale =
-      `Mifflin-St Jeor BMR ${m.bmr} kcal, activity factor ${factor}, goal ${input.goal}` +
+      `Energy at rest ${m.bmr} kcal, activity factor ${factor}, goal ${input.goal}` +
       `${m.floor_applied ? `, raised to the ${m.floor_kcal} kcal floor` : ''}` +
       `${m.no_deficit_under_18 ? ', no deficit under 18' : ''}. ` +
       'Protein 1 g per lb of body weight, fats 25% of kcal, carbs fill remainder. Fiber 14 g per 1000 kcal.';
@@ -307,7 +330,10 @@ export class MacrosService {
  * so the reason names the one that applies.
  */
 function safeFloorRefusal(held: boolean, answers: unknown): string {
-  const p6 = typeof answers === 'object' && answers !== null ? (answers as Record<string, unknown>).P6 : undefined;
+  const p6 =
+    typeof answers === 'object' && answers !== null
+      ? (answers as Record<string, unknown>).P6
+      : undefined;
   const why = !held
     ? "They are under 18, so calories can't go below maintenance."
     : p6 === 'yes'

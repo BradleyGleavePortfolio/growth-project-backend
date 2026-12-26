@@ -28,21 +28,40 @@ describe('LS-1201: public checkout proves account ownership before customer reus
     const link = 'synthetic-share-link';
     const email = ['buyer', 'example.invalid'].join('@');
     const config = new ConfigService({ CHECKOUT_RECOVERY_SECRET: randomBytes(48).toString('hex') });
-    const account = kind === 'new' ? null : {
-      id: 'client-own', name: 'Buyer', role: kind === 'staff' ? 'coach' : 'student',
-      coach_id: kind === 'none' ? null : kind === 'other' ? 'coach-other' : 'coach-own',
-    };
+    const account =
+      kind === 'new'
+        ? null
+        : {
+            id: 'client-own',
+            name: 'Buyer',
+            role: kind === 'staff' ? 'coach' : 'student',
+            coach_id: kind === 'none' ? null : kind === 'other' ? 'coach-other' : 'coach-own',
+          };
     const pkg = {
-      id: 'package-own', coach_id: 'coach-own', name: 'Monthly coaching',
-      amount_cents: 14900, currency: 'usd', billing_type: 'recurring',
-      interval: 'month', interval_count: 1, recurring_amount_cents: null,
-      recurring_interval: null, trial_days: trialDays, is_active: true,
-      archived_at: null, published_at: new Date(0), share_link_enabled: true,
+      id: 'package-own',
+      coach_id: 'coach-own',
+      name: 'Monthly coaching',
+      amount_cents: 14900,
+      currency: 'usd',
+      billing_type: 'recurring',
+      interval: 'month',
+      interval_count: 1,
+      recurring_amount_cents: null,
+      recurring_interval: null,
+      trial_days: trialDays,
+      is_active: true,
+      archived_at: null,
+      published_at: new Date(0),
+      share_link_enabled: true,
       coach: {
-        id: 'coach-own', name: 'Coach',
+        id: 'coach-own',
+        name: 'Coach',
         connect_account: {
-          stripe_account_id: 'account-own', charges_enabled: true,
-          payouts_enabled: true, details_submitted: true, disabled_reason: null,
+          stripe_account_id: 'account-own',
+          charges_enabled: true,
+          payouts_enabled: true,
+          details_submitted: true,
+          disabled_reason: null,
         },
       },
     };
@@ -52,23 +71,34 @@ describe('LS-1201: public checkout proves account ownership before customer reus
       connectCustomer: {
         findUnique: jest.fn(async () => ({ stripe_customer_id: 'customer-own' })),
       },
+      // PAY-ONCE-2-BE: this client has no such plan yet, and no web payment waits.
+      clientPurchase: { findFirst: jest.fn(async () => null) },
       guestCheckout: {
         findUnique: jest.fn(async () => null),
+        findFirst: jest.fn(async () => null),
         create: jest.fn(async () => ({ id: 'guest-own' })),
         update: jest.fn(async () => ({})),
       },
     };
     const stripe = {
       createCustomer: jest.fn(async () => ({ id: 'customer-new' })),
-      createSubscription: jest.fn(async () => trialDays > 0 ? {
-        id: 'subscription-own', status: 'trialing',
-        pending_setup_intent: {
-          id: ['seti', 'syntheticOwnership'].join('_'), client_secret: 'synthetic-value',
-        },
-      } : {
-        id: 'subscription-own',
-        latest_invoice: { payment_intent: { id: 'payment-own', client_secret: 'synthetic-value' } },
-      }),
+      createSubscription: jest.fn(async () =>
+        trialDays > 0
+          ? {
+              id: 'subscription-own',
+              status: 'trialing',
+              pending_setup_intent: {
+                id: ['seti', 'syntheticOwnership'].join('_'),
+                client_secret: 'synthetic-value',
+              },
+            }
+          : {
+              id: 'subscription-own',
+              latest_invoice: {
+                payment_intent: { id: 'payment-own', client_secret: 'synthetic-value' },
+              },
+            },
+      ),
     };
     const checkout = { ensurePriceForPackage: jest.fn(async () => 'price-own') };
     const module = await Test.createTestingModule({
@@ -83,18 +113,26 @@ describe('LS-1201: public checkout proves account ownership before customer reus
         { provide: FeePolicyService, useValue: {} },
       ],
     }).compile();
-    const buyerToken = proof === 'none' ? undefined : mintBuyerToken(
-      recoverySecretKey(config),
-      proof === 'foreign-email' ? ['other', 'example.invalid'].join('@') : email,
-      proof === 'foreign-package' ? 'other-share-link' : link,
-    );
+    const buyerToken =
+      proof === 'none'
+        ? undefined
+        : mintBuyerToken(
+            recoverySecretKey(config),
+            proof === 'foreign-email' ? ['other', 'example.invalid'].join('@') : email,
+            proof === 'foreign-package' ? 'other-share-link' : link,
+          );
     const request = module.get(GuestCheckoutService).createIntent(link, {
-      guest_name: 'Buyer Name', guest_email: email, guest_phone: '+10000000000',
-      idempotency_key: 'synthetic-checkout-attempt', buyer_token: buyerToken,
+      guest_name: 'Buyer Name',
+      guest_email: email,
+      guest_phone: '+10000000000',
+      idempotency_key: 'synthetic-checkout-attempt',
+      buyer_token: buyerToken,
     });
     try {
       if (error) {
-        await expect(request).rejects.toMatchObject({ response: expect.objectContaining({ error }) });
+        await expect(request).rejects.toMatchObject({
+          response: expect.objectContaining({ error }),
+        });
         expect(db.guestCheckout.create).not.toHaveBeenCalled();
         expect(db.connectCustomer.findUnique).not.toHaveBeenCalled();
         expect(stripe.createCustomer).not.toHaveBeenCalled();
@@ -104,12 +142,15 @@ describe('LS-1201: public checkout proves account ownership before customer reus
         const customer = kind === 'new' ? 'customer-new' : 'customer-own';
         expect(stripe.createSubscription).toHaveBeenCalledWith(
           expect.objectContaining({
-            customer, onBehalfOf: 'account-own',
+            customer,
+            onBehalfOf: 'account-own',
             trialPeriodDays: trialDays > 0 ? trialDays : undefined,
           }),
         );
         expect(db.guestCheckout.update).toHaveBeenCalledWith(
-          expect.objectContaining({ data: expect.objectContaining({ stripe_customer_id: customer }) }),
+          expect.objectContaining({
+            data: expect.objectContaining({ stripe_customer_id: customer }),
+          }),
         );
         if (kind === 'new') {
           expect(db.connectCustomer.findUnique).not.toHaveBeenCalled();

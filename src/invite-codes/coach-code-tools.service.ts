@@ -12,9 +12,16 @@ import {
 import { Prisma, type InviteGrantMode } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ConnectService } from '../connect/connect.service';
 import { InviteGrantService } from '../invite-grant/invite-grant.service';
+import {
+  COACH_ZONE_SELECT,
+  coachCalendarZone,
+  knownCoachZone,
+} from '../scheduling/coach-calendar-zone';
 import { InviteCodesService, inviteCodeRowLifecycle } from './invite-codes.service';
 import { CODE_LABEL_MAX, ROTATE_GRACE_HOURS_MAX, SIGNUP_DAYS_MAX } from './coach-code-tools.dto';
+import { shareNeedsGetPaid } from './share-readiness';
 
 /**
  * A2 coach code tools: create / rotate / revoke shareable codes, list them
@@ -25,7 +32,6 @@ import { CODE_LABEL_MAX, ROTATE_GRACE_HOURS_MAX, SIGNUP_DAYS_MAX } from './coach
  */
 
 export const COACH_LINK_ID = 'coach-link' as const;
-export const DEFAULT_COACH_TIMEZONE = 'America/Los_Angeles';
 const DEFAULT_JOIN_BASE = 'https://app.trygrowthproject.com/join';
 const LIST_LIMIT = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -70,6 +76,8 @@ export type CoachCodeView = {
   grant_mode: InviteGrantMode;
   rotated_from: { id: string; code: string } | null;
   rotated_to: { id: string; code: string } | null;
+  /** The coach must finish Get paid before this code is shared (share-readiness.ts). Absent: not read. */
+  share_needs_get_paid?: boolean;
 };
 
 type InviteRow = {
@@ -113,17 +121,6 @@ const ROW_SELECT = {
 export function joinUrlFor(code: string, env: NodeJS.ProcessEnv = process.env): string {
   const base = (env.PUBLIC_INVITE_BASE_URL || DEFAULT_JOIN_BASE).trim().replace(/\/+$/, '');
   return `${base}/${encodeURIComponent(code)}`;
-}
-
-/** True when `tz` is an IANA zone this runtime can format in. */
-export function isValidTimeZone(tz: string | null | undefined): tz is string {
-  if (!tz || typeof tz !== 'string') return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Calendar date (YYYY-MM-DD) of `at` in time zone `tz`. DST-safe (Intl). */
@@ -185,6 +182,8 @@ export class CoachCodeToolsService {
     private readonly inviteCodes: InviteCodesService,
     private readonly audit: AuditService,
     @Optional() private readonly grants?: InviteGrantService,
+    // INVITE-GET-PAID-BE: always injected in the app; optional for hand-built test wiring.
+    @Optional() private readonly connect?: ConnectService,
   ) {}
 
   // ---------------------------------------------------------------- list
@@ -221,7 +220,10 @@ export class CoachCodeToolsService {
     };
     views.sort((a, b) => rank[a.status] - rank[b.status]);
     return {
-      codes: [...(profile ? [this.coachLinkView(profile, usage, packages)] : []), ...views],
+      codes: await this.withShare(scope, [
+        ...(profile ? [this.coachLinkView(profile, usage, packages)] : []),
+        ...views,
+      ]),
       tracking_note: 'Signup counts start from the day codes were switched on for your account.',
     };
   }
@@ -426,13 +428,13 @@ export class CoachCodeToolsService {
         nextRow?.package_id,
       ]);
       const now = Date.now();
-      return {
-        code: nextRow
+      const [code, prev] = await this.withShare(scope, [
+        nextRow
           ? this.rowView(nextRow, usage, packages, now)
           : this.coachLinkView(profile, usage, packages),
-        previous: prevRow ? this.rowView(prevRow, usage, packages, now) : null,
-        replayed,
-      };
+        ...(prevRow ? [this.rowView(prevRow, usage, packages, now)] : []),
+      ]);
+      return { code, previous: prev ?? null, replayed };
     }
 
     const old = await this.prisma.inviteCode.findUnique({ where: { id }, select: ROW_SELECT });
@@ -591,14 +593,15 @@ export class CoachCodeToolsService {
   async signups(coachId: string, daysRaw: number | undefined, now: Date = new Date()) {
     const days = Math.min(Math.max(Math.trunc(daysRaw ?? 30), 1), SIGNUP_DAYS_MAX);
     const scope = await this.scopeOf(coachId);
-    const profile = await this.prisma.coachProfile.findUnique({
-      where: { user_id: coachId },
-      select: { timezone: true, invite_code: true },
+    const coach = await this.prisma.user.findUnique({
+      where: { id: coachId },
+      select: {
+        ...COACH_ZONE_SELECT,
+        coach_profile: { select: { timezone: true, invite_code: true } },
+      },
     });
-    const linkCode = scope.issuerId ? null : (profile?.invite_code ?? null);
-    const tz = isValidTimeZone(profile?.timezone)
-      ? (profile?.timezone as string)
-      : DEFAULT_COACH_TIMEZONE;
+    const linkCode = scope.issuerId ? null : (coach?.coach_profile?.invite_code ?? null);
+    const tz = coachCalendarZone(coach);
     const today = localDate(now, tz);
     const dates = dateRange(today, days);
     const first = dates[0];
@@ -660,7 +663,7 @@ export class CoachCodeToolsService {
     const packageNames = await this.packageNames([...byPackage.keys()].filter(Boolean));
     return {
       timezone: tz,
-      timezone_source: tz === profile?.timezone ? 'profile' : 'default',
+      timezone_source: knownCoachZone(coach) ? 'profile' : 'default',
       from: first,
       to: today,
       total: sum(total),
@@ -758,7 +761,14 @@ export class CoachCodeToolsService {
   private async viewOne(scope: Scope, row: InviteRow): Promise<CoachCodeView> {
     const usage = await this.usageByCode(scope);
     const packages = await this.packageNames([row.package_id]);
-    return this.rowView(row, usage, packages, Date.now());
+    return (await this.withShare(scope, [this.rowView(row, usage, packages, Date.now())]))[0];
+  }
+
+  /** INVITE-GET-PAID-BE: the views with `share_needs_get_paid`, by the head coach's account. */
+  private async withShare(scope: Scope, views: CoachCodeView[]): Promise<CoachCodeView[]> {
+    const takes = views.map((v) => v.status === 'active' || v.status === 'retiring');
+    const needs = await shareNeedsGetPaid(this.prisma, this.connect, scope.tenantId, takes);
+    return views.map((v, i) => ({ ...v, share_needs_get_paid: needs[i] }));
   }
 
   private coachLinkView(

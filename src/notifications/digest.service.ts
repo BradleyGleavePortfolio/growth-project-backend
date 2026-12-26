@@ -11,7 +11,12 @@ import { clientForCoach, realNameOrEmpty } from '../common/person-name';
 import { NotificationsService } from './notifications.service';
 import { NotificationKind } from './notification-kind';
 import { ProviderFailure, describeFailure, providerErrorCode } from '../observability/log-pii';
-import { EmailSenderConfigError, resolveEmailSender } from '../email/email-sender';
+import {
+  EMAIL_SENDER_NAME,
+  EmailSenderConfigError,
+  parseEmailSender,
+  resolveEmailSender,
+} from '../email/email-sender';
 import { digestLinksFor, type DigestLinks } from './digest-links';
 import {
   DIGEST_WINDOW_DAYS,
@@ -561,7 +566,8 @@ export class DigestService {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         personalizations: [{ to: [{ email: to }] }],
-        from: { email: from },
+        // SendGrid takes the address and the name apart.
+        from: { email: parseEmailSender(from)?.address, name: EMAIL_SENDER_NAME },
         subject,
         content: [{ type: 'text/html', value: html }],
         headers,

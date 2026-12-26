@@ -7,7 +7,8 @@ import {
 } from '@nestjs/common';
 import type { Prisma, SessionType } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { DEFAULT_COACH_TIMEZONE, SchedulingAccessService } from './scheduling-access.service';
+import { COACH_ZONE_SELECT, coachCalendarZone } from './coach-calendar-zone';
+import { SchedulingAccessService } from './scheduling-access.service';
 import {
   MAX_RANGE_DAYS as OPEN_SLOTS_MAX_RANGE_DAYS,
   computeOpenSlots,
@@ -30,6 +31,20 @@ import type { ActorContext, BookingOptions, OpenSlotsPayload } from './schedulin
 const DAY_MS = 24 * 60 * 60_000;
 
 type Db = PrismaService | Prisma.TransactionClient;
+
+/**
+ * S-SCHED-5: a request past its clear time no longer holds the slot (the
+ * booking transaction closes it before writing).
+ */
+export function notLapsed(now: Date): Prisma.CoachingSessionWhereInput {
+  return {
+    OR: [
+      { status: { not: 'requested' } },
+      { request_expires_at: null },
+      { request_expires_at: { gt: now } },
+    ],
+  };
+}
 
 export interface CoachCalendarInputs {
   timezone: string;
@@ -261,7 +276,12 @@ export class SchedulingOpenSlotsService {
     opts: { sessionTypeId: string | null; excludeSessionId: string | null },
   ): Promise<{ verdict: IntervalBookability; options: BookingOptions }> {
     const inputs = await this.loadCalendarInputs(db, coachId, start, end, opts);
-    const verdict = intervalBookability(
+    return { verdict: this.verdictFor(inputs, start, end), options: inputs.options };
+  }
+
+  /** The same check on inputs already read: a page of offered times asks for many. */
+  verdictFor(inputs: CoachCalendarInputs, start: Date, end: Date): IntervalBookability {
+    return intervalBookability(
       {
         from: start,
         to: end,
@@ -276,10 +296,9 @@ export class SchedulingOpenSlotsService {
       start,
       end,
     );
-    return { verdict, options: inputs.options };
   }
 
-  /** Coach timezone (CoachProfile.timezone, default America/Los_Angeles). Throws 404 for a non-coach. */
+  /** The zone the coach's calendar runs on (coach-calendar-zone.ts). Throws 404 for a non-coach. */
   async coachTimezone(db: Db, coachId: string): Promise<string> {
     return (await this.coachCalendarProfile(db, coachId)).timezone;
   }
@@ -293,6 +312,7 @@ export class SchedulingOpenSlotsService {
       where: { id: coachId },
       select: {
         role: true,
+        ...COACH_ZONE_SELECT,
         coach_profile: { select: { timezone: true, ...BOOKING_OPTION_SELECT } },
       },
     });
@@ -305,7 +325,7 @@ export class SchedulingOpenSlotsService {
       );
     }
     return {
-      timezone: coach.coach_profile?.timezone ?? DEFAULT_COACH_TIMEZONE,
+      timezone: coachCalendarZone(coach),
       options: toBookingOptions(coach.coach_profile),
     };
   }
@@ -316,6 +336,29 @@ export class SchedulingOpenSlotsService {
     from: Date,
     to: Date,
     opts: { sessionTypeId: string | null; excludeSessionId: string | null },
+  ): Promise<CoachCalendarInputs> {
+    const inputs = await this.loadCalendarRows(db, coachId, from, to, opts.excludeSessionId);
+    // A window scoped to a session type only offers that type. Unscoped
+    // windows offer every type.
+    const windows = inputs.windows.filter(
+      (w) =>
+        w.session_type_id === null ||
+        (opts.sessionTypeId !== null && w.session_type_id === opts.sessionTypeId),
+    );
+    return { ...inputs, windows };
+  }
+
+  /**
+   * The reads under loadCalendarInputs and the coach's own calendar: the
+   * windows of every type (each with its session_type_id), time off with its
+   * note, the time that is held, and the coach's options.
+   */
+  async loadCalendarRows(
+    db: Db,
+    coachId: string,
+    from: Date,
+    to: Date,
+    excludeSessionId: string | null = null,
   ): Promise<CoachCalendarInputs> {
     const { timezone, options } = await this.coachCalendarProfile(db, coachId);
     // S-AVAIL-122: sessions a day either side also count, for the coach's
@@ -334,39 +377,28 @@ export class SchedulingOpenSlotsService {
         where: {
           coach_id: coachId,
           status: { in: [...OCCUPYING_SESSION_STATUSES] },
-          // S-SCHED-5: a request past its clear time no longer holds the
-          // slot (the booking transaction closes it before writing).
-          OR: [
-            { status: { not: 'requested' } },
-            { request_expires_at: null },
-            { request_expires_at: { gt: new Date() } },
-          ],
+          ...notLapsed(new Date()),
           start_at: { lt: bookingsTo },
           end_at: { gt: bookingsFrom },
-          ...(opts.excludeSessionId ? { id: { not: opts.excludeSessionId } } : {}),
+          ...(excludeSessionId ? { id: { not: excludeSessionId } } : {}),
         },
         select: { start_at: true, end_at: true },
       }),
     ]);
-    // A window scoped to a session type only offers that type. Unscoped
-    // windows offer every type.
-    const windows = rawWindows.filter(
-      (w) =>
-        w.session_type_id === null ||
-        (opts.sessionTypeId !== null && w.session_type_id === opts.sessionTypeId),
-    );
     return {
       timezone,
-      windows: windows.map((w) => ({
+      windows: rawWindows.map((w) => ({
         day_of_week: w.day_of_week,
         start_minute: w.start_minute,
         end_minute: w.end_minute,
+        session_type_id: w.session_type_id,
       })),
       overrides: rawOverrides.map((o) => ({
         date: o.date.toISOString().slice(0, 10),
         start_minute: o.start_minute,
         end_minute: o.end_minute,
         kind: o.kind as AvailabilityOverride['kind'],
+        note: o.note,
       })),
       bookings: activeSessions.map((s) => ({ start_at: s.start_at, end_at: s.end_at })),
       options,

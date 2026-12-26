@@ -27,7 +27,8 @@ import { clientForCoach, personName } from '../common/person-name';
 //   - the appointment type and the other party's name ride along (the client's
 //     email only inside the name the session's own coach reads, see below),
 //   - C4MOVED: both viewers get the row's moved_from_start_at, moved_by_role
-//     ('coach' or 'client') and last_moved_at, null until the first move.
+//     ('coach' or 'client') and last_moved_at, null until the first move,
+//   - SESSIONS-ROW-BE: both viewers get `repeats`; series_id stays on the server.
 // All original columns stay present (additive), so older app builds keep
 // working.
 
@@ -73,7 +74,7 @@ export type MeetingLinkStatus = 'ready' | 'pending' | 'awaiting_approval' | 'non
 
 export interface SessionView extends Omit<
   CoachingSession,
-  'coach_notes_md' | 'provider_idempotency_key'
+  'coach_notes_md' | 'provider_idempotency_key' | 'series_id'
 > {
   coach_notes_md: string | null;
   provider_idempotency_key: string | null;
@@ -92,6 +93,8 @@ export interface SessionView extends Omit<
   reschedulable: boolean;
   /** C4-NOTICE: when the client's own move or cancel locks; null for coaches (never bound). */
   change_locked_at: Date | null;
+  /** SESSIONS-ROW-BE: this session is one of a row that repeats. */
+  repeats: boolean;
 }
 
 export function meetingLinkStatus(
@@ -111,7 +114,7 @@ export function toSessionView(
   actor: ActorContext,
   now: Date = new Date(),
 ): SessionView {
-  const { session_type, coach, client, ...base } = row;
+  const { session_type, coach, client, series_id, ...base } = row;
   const isClientViewer = actor.role === 'student';
   // S-SCHED-5: a request past its clear time reads as expired at once, even
   // before the sweep writes it, so both apps show the exact clear time.
@@ -154,5 +157,6 @@ export function toSessionView(
     cancellable: occupying && (isClientViewer ? changeOpen : true),
     reschedulable: (status === 'requested' || status === 'scheduled') && changeOpen,
     change_locked_at: isClientViewer ? lockAt : null,
+    repeats: !!series_id,
   };
 }

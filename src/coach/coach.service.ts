@@ -4,9 +4,11 @@ import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
 import { COACH_FITNESS_SCOPES, ConsentScope, ConsentService } from '../consent/consent.service';
 import { weightIfShared } from '../consent/coach-sharing-gate';
+import { checkInForApp } from '../check-ins/soreness';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 import { MealPhotoService } from '../log/meal-photo.service';
+import { plannedDay } from '../workout/planned-day';
 import { clientWeek } from './client-week';
 import { ROMAN_SAFETY_ALERT_TYPES } from './coach-alerts.service';
 import { clientForCoach, personName } from '../common/person-name';
@@ -121,7 +123,7 @@ export class CoachService {
     @Optional() private mealPhotos?: MealPhotoService,
   ) {}
 
-  private async loadFitnessConsents(
+  async loadFitnessConsents(
     coachId: string,
     clientId: string,
     callerRole?: string,
@@ -176,10 +178,7 @@ export class CoachService {
   // B-878-SOL-I-131-1: combine it with a client id through AND
   // (`{ AND: [{ id: clientId }, scope] }`), never a spread: the sub-coach
   // fragment has its own `id` and would replace the requested one.
-  private async scopeClientsBy(
-    callerId: string,
-    callerRole?: string,
-  ): Promise<Prisma.UserWhereInput> {
+  async scopeClientsBy(callerId: string, callerRole?: string): Promise<Prisma.UserWhereInput> {
     if (callerRole === 'owner') return {};
     if (!this.subCoachScope) return { coach_id: callerId };
     const isSub = await this.subCoachScope.isSubCoach(callerId);
@@ -570,7 +569,7 @@ export class CoachService {
     ]);
     const meals = this.mealPhotos ? await this.mealPhotos.withPhotos(foodRows) : foodRows;
     // C8-S: a check-in's weight follows Weigh-ins, not Check-ins and habits (rows and events alike).
-    const checkIns = sharedCheckIns.map((c) => weightIfShared(c, flags.bodyMetrics));
+    const checkIns = sharedCheckIns.map((c) => checkInForApp(weightIfShared(c, flags.bodyMetrics)));
 
     // Every event date is a calendar day; the stable sort keeps one order inside a
     // day: meals, workouts, weights, check-ins, each in its slice's order.
@@ -611,6 +610,9 @@ export class CoachService {
    * a sub-coach with an open delegation), else 404, so a former or another
    * coach reads nothing; the Workouts switch off returns shared: false and no
    * rows. Every assignment counts, whoever made it: history follows the client.
+   * COACH-WEEK-DAY-BE: a row's day is the day it was planned for (plannedDay). A
+   * plain date is saved at 00:00 UTC, up to half a day before the client's own
+   * midnight, so the read takes a day more on both sides and keeps the week's days.
    */
   async getClientWeek(
     coachId: string,
@@ -622,7 +624,7 @@ export class CoachService {
     const scope = await this.scopeClientsBy(coachId, callerRole);
     const client = await this.prisma.user.findFirst({
       where: { AND: [{ id: clientId, role: 'student', deleted_at: null }, scope] },
-      select: { id: true },
+      select: { id: true, coach_id: true },
     });
     if (!client) throw new NotFoundException('Client not found');
 
@@ -647,9 +649,16 @@ export class CoachService {
       now,
       zone ?? (await resolveRecipientTimeZone(this.prisma, coachId)) ?? 'America/Los_Angeles',
     );
+    const nextMonday = week.dayOf(week.to);
     const rows = shared
       ? await this.prisma.clientWorkoutAssignment.findMany({
-          where: { client_id: clientId, scheduled_for: { gte: week.from, lt: week.to } },
+          where: {
+            client_id: clientId,
+            scheduled_for: {
+              gte: new Date(week.from.getTime() - 86_400_000),
+              lt: new Date(week.to.getTime() + 86_400_000),
+            },
+          },
           select: { id: true, scheduled_for: true, completed_at: true, skipped_at: true },
           orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
         })
@@ -658,7 +667,14 @@ export class CoachService {
       week_start: week.start,
       today: week.today,
       shared,
-      assignments: rows.map((r) => ({ ...r, day: week.dayOf(r.scheduled_for) })),
+      // PLAN-DAYS: whether this caller may change the days (assertCanAccessClient). An owner reads every client's week
+      // but changes only the plans of clients they coach; everyone else in `scope` may do both.
+      can_edit_days: callerRole !== 'owner' || client.coach_id === coachId,
+      // Read by moment, then id; the sort by day keeps that order within a day.
+      assignments: rows
+        .map((r) => ({ ...r, day: plannedDay(r.scheduled_for, week.dayOf) }))
+        .filter((r) => r.day >= week.start && r.day < nextMonday)
+        .sort((a, b) => a.day.localeCompare(b.day)),
     };
   }
 
@@ -865,6 +881,26 @@ export class CoachService {
       }
     }
 
+    // COACH-SEES-NOTE-BE: how hard it was and what the client wrote stand on the planned day, and the
+    // sets of a workout name that day; sets of two days are no guess. Only days of this client are
+    // read, and only for workouts that the sharing check above let through.
+    const dayOf = ({ exercises }: WorkoutSessionWithExercises) => {
+      const ids = new Set(exercises.flatMap((e) => e.plan_assignment_id ?? []));
+      return ids.size === 1 ? [...ids][0] : null;
+    };
+    const dayIds = recentWorkouts.flatMap((w) => dayOf(w) ?? []);
+    const days = dayIds.length
+      ? await this.prisma.clientWorkoutAssignment.findMany({
+          where: { id: { in: dayIds }, client_id: clientId },
+          select: { id: true, post_rpe: true, post_notes: true },
+        })
+      : [];
+    const workoutsWithWords = recentWorkouts.map((w) => {
+      const day = days.find((d) => d.id === dayOf(w));
+      const post_notes = day?.post_notes?.trim() ? day.post_notes : null;
+      return { ...w, post_rpe: day?.post_rpe ?? null, post_notes };
+    });
+
     return {
       profile: flags.bodyMetrics ? client.profile : null,
       client_name: clientForCoach(client.name, client.email),
@@ -876,7 +912,7 @@ export class CoachService {
         total_fat_g: Math.round(total_fat_g),
       },
       weight_logs: weightLogs,
-      recent_workouts: recentWorkouts,
+      recent_workouts: workoutsWithWords,
       recent_assignments: recentAssignments,
       consent: {
         workouts: flags.workouts,

@@ -46,20 +46,20 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   // Placed at top of the record to avoid textual-merge collision with
   // PR #281 (dunning-v1) which appends after 'dunning-final'. Both blocks
   // are independent hunks; merge order is irrelevant.
-  'nudge-missed-checkin': 'A gentle check-in from The Growth Project',
+  'nudge-missed-checkin': 'A gentle check-in from TGP Fitness',
   'nudge-streak-broken': 'Your practice is here when you are',
   'nudge-onboarding-abandoned':
     'Pick up where you left off{{#if first_name}}, {{first_name}}{{/if}}',
   'nudge-inactive': 'Quietly waiting for you{{#if first_name}}, {{first_name}}{{/if}}',
   // ─── existing templates below; append new templates above the legacy block ───
   'coach-invites-client':
-    '{{#if coach_name}}{{coach_name}}{{else}}Your coach{{/if}} invited you to The Growth Project',
+    '{{#if coach_name}}{{coach_name}}{{else}}Your coach{{/if}} invited you to TGP Fitness',
   'payment-reminder': 'Your subscription payment is due soon',
-  'payment-failed': 'We could not process your payment',
-  'coach-onboarding-welcome': 'Welcome to The Growth Project, Coach {{coach_name}}',
-  'client-onboarding-welcome': 'Welcome to The Growth Project',
-  'weekly-digest': 'Your weekly Growth Project summary',
-  'payment-receipt': 'Receipt for your Growth Project subscription',
+  'payment-failed': 'Your payment did not go through',
+  'coach-onboarding-welcome': 'Welcome to TGP Fitness, Coach {{coach_name}}',
+  'client-onboarding-welcome': 'Welcome to TGP Fitness',
+  'weekly-digest': 'Your weekly TGP Fitness summary',
+  'payment-receipt': 'Receipt for your TGP Fitness subscription',
   // PR #281 P2-4: differentiated cadence subjects — Day 7 is a second
   // warning that names the cutoff but stays recoverable; only Day 14 calls
   // itself a final notice. Stillwater Standard: declarative, no exclamation,
@@ -67,7 +67,7 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   'dunning-final': 'Your subscription is ending {{cancellation_date}}',
   // DUNNING-V1 — cadence subjects. Append-only.
   'payment-reminder-soft': "Heads up — we couldn't process your payment",
-  'payment-reminder-urgent': 'Your Growth Project payment is still failing',
+  'payment-reminder-urgent': 'Your TGP Fitness payment is still failing',
   'payment-final-notice':
     "A second heads-up — subscription ends {{cancellation_date}} if payment doesn't go through",
   'payment-recovered': "You're all set — payment received",
@@ -76,7 +76,7 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   // S-FEE round 5 (OR-111-1) — the notice's own title (plain, no exclamation).
   'coach-payout-adjustment': '{{#if subject}}{{subject}}{{else}}A change to your payouts{{/if}}',
   // S-DUNNING-R2 — the dispatcher passes a per-step `subject`.
-  'dunning-v2-client': '{{#if subject}}{{subject}}{{else}}About your Growth Project payment{{/if}}',
+  'dunning-v2-client': '{{#if subject}}{{subject}}{{else}}About your TGP Fitness payment{{/if}}',
   'dunning-v2-coach':
     '{{#if clientName}}A payment from {{clientName}} needs attention{{else}}A client payment needs attention{{/if}}',
   // B-REPORTALERT-125 — ReportAlertService passes the subject (self-harm first).
@@ -85,6 +85,10 @@ const TEMPLATE_SUBJECTS: Record<EmailTemplateKey, string> = {
   'buyer-email-code': 'Your TGP Fitness code',
   // MONEY-EMAIL-BE — the daily money check passes its title ("Money check: clean" or "...: needs review").
   'money-check-daily': '{{#if subject}}{{subject}}{{else}}Money check{{/if}}',
+  // DISPUTE-WON-ALERT-BE: to the TGP owner (dispute-won-alert.service.ts).
+  'dispute-won': 'A dispute was won',
+  // MONEY-EMAILS-BE: to a buyer (checkout-recovery.service.ts).
+  'checkout-unfinished': 'Your checkout is not finished yet',
 };
 
 // MONEY-MAIL-128 (FW-MONEY-128 B-2) — payment and dunning emails come from a
@@ -105,6 +109,7 @@ const PAYMENT_REPLY_TEMPLATES: ReadonlySet<EmailTemplateKey> = new Set<EmailTemp
   'coach-payout-adjustment',
   'dunning-v2-client',
   'dunning-v2-coach',
+  'checkout-unfinished',
 ]);
 
 const isSingleAddress = (v: string | null | undefined): v is string =>
@@ -389,7 +394,7 @@ export class EmailService {
       }
       this.transportKind = 'resend';
       this.transport = new ResendTransport(apiKey, this.logger);
-      this.fromAddress = sender.value;
+      this.fromAddress = resolveEmailSender(this.config, 'resend');
       // One boot line so the operator can confirm the sender domain in the
       // logs (the domain is not secret; the local part is not logged).
       this.logger.log(`outbound sender domain=${sender.domain} transport=resend`);

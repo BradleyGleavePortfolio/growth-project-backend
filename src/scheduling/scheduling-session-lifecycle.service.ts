@@ -19,15 +19,18 @@ import {
 } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import { THREAD_UPDATED_EVENT } from '../messaging/messaging-realtime';
 import { BookingEmitter } from '../notifications/emitters/booking.emitter';
 import { safeLogDiagnostic } from '../observability/orm-diagnostics';
 import { PrismaService } from '../prisma.service';
+import { SupabaseService } from '../supabase/supabase.service';
 import type {
   AttachManualVideoLinkDto,
-  CancelSessionDto,
+  CancelThisSessionDto,
   CompleteSessionDto,
   RequestSessionDto,
   RescheduleSessionDto,
+  SaveSessionRecapDto,
 } from './dto/scheduling.dto';
 import { SchedulingProviderRegistry } from './providers/scheduling-provider.registry';
 import { SchedulingAccessService } from './scheduling-access.service';
@@ -36,7 +39,6 @@ import {
   BOOKING_OPTION_LIMITS,
   CLIENT_MOVED_END_REASON,
   DEFAULT_BOOKING_OPTIONS,
-  MAX_BOOKING_HORIZON_DAYS,
   MAX_PENDING_REQUESTS_PER_COACH,
   MEETING_LINK_PATTERN,
   MIN_BOOKING_LEAD_MINUTES,
@@ -46,6 +48,7 @@ import {
   changeLockedAt,
   formatNoticeMinutes,
   hasUsableLink,
+  outsideBookingWindow,
   requestExpiresAt,
   schedulingError,
 } from './scheduling.types';
@@ -57,6 +60,7 @@ import {
   type LapsedRow,
 } from './request-expiry';
 import type { ActorContext, BookingOptions } from './scheduling.types';
+import { hasWelcomeCallAhead, markOfferBooked, takeOffer } from './time-offer';
 
 // State machine: which SessionStatus transitions the service accepts.
 // Anything outside this map is a 409 SESSION_STATE_CHANGED (the row moved
@@ -85,8 +89,6 @@ export const BOOKING_TX_OPTIONS = {
   maxWait: 5_000,
   timeout: 15_000,
 } as const;
-
-const DAY_MS = 24 * 60 * 60_000;
 
 type Tx = Prisma.TransactionClient;
 
@@ -145,6 +147,7 @@ export class SchedulingSessionLifecycleService {
     private readonly bookingEmitter: BookingEmitter,
     @Optional() access?: SchedulingAccessService,
     @Optional() openSlots?: SchedulingOpenSlotsService,
+    @Optional() private readonly supabase?: SupabaseService,
   ) {
     this.access = access ?? new SchedulingAccessService(prisma);
     this.openSlots = openSlots ?? new SchedulingOpenSlotsService(prisma, this.access);
@@ -172,10 +175,17 @@ export class SchedulingSessionLifecycleService {
     }
     const { start, end } = parseInterval(dto.start_at, dto.end_at);
     const now = new Date();
-    assertWithinBookingWindow(start, now, OUTER_BOOKING_BOUNDS);
+    if (!dto.offer_message_id) assertWithinBookingWindow(start, now, OUTER_BOOKING_BOUNDS);
 
     const sessionTypeId = dto.session_type_id;
-    const session = await this.runBookingTx(dto.coach_id, async (tx) => {
+    const session = await this.runBookingTx(dto.coach_id, actor.role, async (tx) => {
+      // OFFER-TIMES-BE: an offered time needs no second yes. The offer is the
+      // yes, read again here, under the lock, from the coach's own message; an
+      // id that does not hold is refused, never turned into a request.
+      const offer = await takeOffer(tx, actor.id, dto, start, end);
+      if (offer?.session) return { again: offer.session };
+      if (offer) assertWithinBookingWindow(start, now, OUTER_BOOKING_BOUNDS);
+
       // S-SCHED-5: close this coach's requests that reached their clear time
       // first, so their slots (and the client's pending count) are free now.
       const lapsed = await expireLapsedForCoach(tx, dto.coach_id, now);
@@ -183,7 +193,7 @@ export class SchedulingSessionLifecycleService {
       assertTypeDuration(type, start, end);
 
       if (actor.role === 'student') {
-        if (!type.auto_approve) {
+        if (!type.auto_approve && !offer) {
           const pending = await tx.coachingSession.count({
             where: {
               coach_id: dto.coach_id,
@@ -201,34 +211,22 @@ export class SchedulingSessionLifecycleService {
             );
           }
         }
-        if (type.is_welcome) {
-          const welcome = await tx.coachingSession.findFirst({
-            where: {
-              coach_id: dto.coach_id,
-              client_id: actor.id,
-              status: { in: [...OCCUPYING_SESSION_STATUSES] },
-              end_at: { gt: now },
-              session_type: { is: { is_welcome: true } },
-            },
-            select: { id: true },
-          });
-          if (welcome) {
-            throw new ConflictException(
-              schedulingError(
-                SchedulingErrorCode.WELCOME_ALREADY_BOOKED,
-                'Your welcome call is already booked. You can move it from Calendar if the time no longer works.',
-              ),
-            );
-          }
+        if (type.is_welcome && (await hasWelcomeCallAhead(tx, dto.coach_id, actor.id, now))) {
+          throw new ConflictException(
+            schedulingError(
+              SchedulingErrorCode.WELCOME_ALREADY_BOOKED,
+              'Your welcome call is already booked. You can move it from Calendar if the time no longer works.',
+            ),
+          );
         }
       }
 
-      await this.assertIntervalBookable(tx, dto.coach_id, start, end, now, {
+      await this.assertIntervalBookable(tx, actor, dto.coach_id, start, end, now, {
         sessionTypeId: type.id,
         excludeSessionId: null,
       });
 
-      const status: SessionStatus = type.auto_approve ? 'scheduled' : 'requested';
+      const status: SessionStatus = type.auto_approve || offer ? 'scheduled' : 'requested';
       const created = await tx.coachingSession.create({
         data: {
           coach_id: dto.coach_id,
@@ -237,17 +235,19 @@ export class SchedulingSessionLifecycleService {
           status,
           start_at: start,
           end_at: end,
-          title: dto.title.trim().slice(0, 200) || type.name,
+          title: (!offer && dto.title.trim().slice(0, 200)) || type.name,
           video_provider: type.default_video_provider ?? 'stub',
           calendar_provider: 'stub',
           approved_at: status === 'scheduled' ? now : null,
           request_expires_at: status === 'requested' ? requestExpiresAt(now, start) : null,
         },
       });
-      return { created, type, lapsed };
+      if (offer) await markOfferBooked(tx, offer, created);
+      return { created, type, lapsed, offer };
     });
+    if (session.again) return session.again;
 
-    const { created, type } = session;
+    const { created, type, offer } = session;
     this.openSlots.invalidateCoach(dto.coach_id);
     await this.afterLazyExpiry(session.lapsed);
     await this.audit.write({
@@ -266,13 +266,19 @@ export class SchedulingSessionLifecycleService {
         end_at: end.toISOString(),
         session_type_id: type.id,
         auto_approved: created.status === 'scheduled',
+        ...(offer ? { offer_message_id: offer.message_id } : {}),
       },
     });
+    if (offer?.chat_coach_id) {
+      const chat = { coachId: offer.chat_coach_id, clientId: actor.id };
+      void this.supabase?.pingChat(chat, THREAD_UPDATED_EVENT);
+    }
 
     if (created.status === 'requested') {
       await this.bookingEmitter.emitRequested({
         coachUserId: dto.coach_id,
         clientDisplayName: await this.resolveDisplayName(actor.id),
+        otherUserId: actor.id,
         sessionId: created.id,
         sessionTypeName: type.name,
         requestedAt: created.created_at,
@@ -295,6 +301,7 @@ export class SchedulingSessionLifecycleService {
     await this.bookingEmitter.emitConfirmed({
       clientUserId: actor.id,
       coachDisplayName: coachName,
+      otherUserId: dto.coach_id,
       sessionId: created.id,
       sessionTypeName: type.name,
       scheduledAt: provisioned.start_at,
@@ -303,6 +310,7 @@ export class SchedulingSessionLifecycleService {
     await this.bookingEmitter.emitBooked({
       coachUserId: dto.coach_id,
       clientDisplayName: clientName,
+      otherUserId: actor.id,
       sessionId: created.id,
       sessionTypeName: type.name,
       scheduledAt: provisioned.start_at,
@@ -343,6 +351,7 @@ export class SchedulingSessionLifecycleService {
       await this.bookingEmitter.emitConfirmed({
         clientUserId: provisioned.client_id,
         coachDisplayName: await this.resolveDisplayName(provisioned.coach_id),
+        otherUserId: provisioned.coach_id,
         sessionId,
         sessionTypeName: typeName,
         scheduledAt: provisioned.start_at,
@@ -381,6 +390,7 @@ export class SchedulingSessionLifecycleService {
       await this.bookingEmitter.emitDeclined({
         clientUserId: updated.client_id,
         coachDisplayName: await this.resolveDisplayName(updated.coach_id),
+        otherUserId: updated.coach_id,
         sessionId,
         sessionTypeName: await this.resolveTypeName(updated.session_type_id),
         requestedAt: updated.created_at,
@@ -409,6 +419,7 @@ export class SchedulingSessionLifecycleService {
         ),
       );
     }
+    assertExpectedStart(existing, dto.expected_start_at);
     const isClient = actor.role === 'student';
     const now = new Date();
     if (existing.start_at.getTime() <= now.getTime()) {
@@ -423,7 +434,7 @@ export class SchedulingSessionLifecycleService {
     const { start, end } = parseInterval(dto.start_at, dto.end_at);
     assertWithinBookingWindow(start, now, OUTER_BOOKING_BOUNDS);
 
-    const result = await this.runBookingTx(existing.coach_id, async (tx) => {
+    const result = await this.runBookingTx(existing.coach_id, actor.role, async (tx) => {
       const current = await tx.coachingSession.findUnique({ where: { id: sessionId } });
       if (
         !current ||
@@ -433,6 +444,7 @@ export class SchedulingSessionLifecycleService {
       ) {
         if (current && isExpiredOrLapsed(current, now))
           throw requestExpiredError(current, viewerOf(actor));
+        if (current) assertExpectedStart(current, dto.expected_start_at);
         throw stateChanged();
       }
       if (isExpiredOrLapsed(current, now)) throw requestExpiredError(current, viewerOf(actor));
@@ -447,7 +459,7 @@ export class SchedulingSessionLifecycleService {
           ? type.duration_minutes
           : Math.round((current.end_at.getTime() - current.start_at.getTime()) / 60_000);
         assertDurationMinutes(expected, start, end);
-        await this.assertIntervalBookable(tx, current.coach_id, start, end, now, {
+        await this.assertIntervalBookable(tx, actor, current.coach_id, start, end, now, {
           sessionTypeId: type?.id ?? null,
           excludeSessionId: current.id,
         });
@@ -461,14 +473,9 @@ export class SchedulingSessionLifecycleService {
             ),
           );
         }
-        // S-AVAIL-122: a coach moving their own session keeps the 5-minute
-        // floor and may go as far ahead as the larger of the default window
-        // and their own; their buffers and daily maximum do not bind them.
-        const { options } = await this.openSlots.coachCalendarProfile(tx, current.coach_id);
-        assertWithinBookingWindow(start, now, {
-          min_notice_minutes: MIN_BOOKING_LEAD_MINUTES,
-          booking_window_days: Math.max(MAX_BOOKING_HORIZON_DAYS, options.booking_window_days),
-        });
+        // S-AVAIL-122, SESSIONS-ROW-BE: a coach moving a session keeps the
+        // 5-minute floor and may go up to 365 days ahead (both checked above);
+        // their booking window, buffers and daily maximum do not bind them.
         await this.assertNoOverlap(tx, current.coach_id, start, end, current.id);
       }
 
@@ -561,6 +568,7 @@ export class SchedulingSessionLifecycleService {
         await this.bookingEmitter.emitMoveRequested({
           coachUserId: existing.coach_id,
           clientDisplayName: actorName,
+          otherUserId: actor.id,
           sessionId,
           sessionTypeName: result.typeName,
           oldScheduledAt: existing.start_at,
@@ -572,6 +580,7 @@ export class SchedulingSessionLifecycleService {
           recipientUserId: existing.coach_id,
           recipientRole: 'coach',
           reschedulerDisplayName: actorName,
+          otherUserId: actor.id,
           sessionId,
           sessionTypeName: result.typeName,
           oldScheduledAt: existing.start_at,
@@ -584,6 +593,7 @@ export class SchedulingSessionLifecycleService {
         recipientUserId: existing.client_id,
         recipientRole: 'client',
         reschedulerDisplayName: actorName,
+        otherUserId: actor.id,
         sessionId,
         sessionTypeName: result.typeName,
         oldScheduledAt: existing.start_at,
@@ -599,13 +609,17 @@ export class SchedulingSessionLifecycleService {
   async cancelSession(
     actor: ActorContext,
     sessionId: string,
-    dto: CancelSessionDto,
+    dto: CancelThisSessionDto,
   ): Promise<CoachingSession> {
+    // SESSIONS-ROW-BE: for a coach alone. Anyone else reads what an unknown field reads.
+    if (dto.following !== undefined && actor.role !== 'coach')
+      throw new BadRequestException(['property following should not exist']);
     const existing = await this.loadSessionFor(actor, sessionId);
     await this.access.assertCanActAsParticipant(actor, existing);
     this.assertRequestOpen(existing, actor);
     this.assertTransition(existing, 'canceled');
     assertExpectedStart(existing, dto.expected_start_at);
+    if (dto.following) return this.cancelFollowing(actor, existing, dto.reason ?? null);
     const clientCancel = actor.role === 'student';
     if (clientCancel && existing.start_at.getTime() <= Date.now()) throw clientCancelTooLate();
     const noticeHours = clientCancel ? await this.assertClientChangeOpen(existing, new Date()) : 0;
@@ -638,6 +652,7 @@ export class SchedulingSessionLifecycleService {
         recipientUserId: recipientId,
         recipientRole: actorIsCoachSide ? 'client' : 'coach',
         cancellingPartyDisplayName: await this.resolveDisplayName(actor.id),
+        otherUserId: actor.id,
         sessionId,
         sessionTypeName: await this.resolveTypeName(updated.session_type_id),
         scheduledAt: updated.start_at,
@@ -649,6 +664,58 @@ export class SchedulingSessionLifecycleService {
       await this.cancelProviderArtifacts(updated);
     }
     return updated;
+  }
+
+  /**
+   * SESSIONS-ROW-BE: this session and every later one of its row that still
+   * holds time, all or none: one UPDATE under the coach's lock, so a move of
+   * either side lands before it or after it. The client hears of it once.
+   */
+  private async cancelFollowing(
+    actor: ActorContext,
+    existing: CoachingSession,
+    reason: string | null,
+  ): Promise<CoachingSession> {
+    const { id, coach_id, client_id, series_id, start_at } = existing;
+    if (!series_id) throw new BadRequestException('This session does not repeat.');
+    const { own, cancelled } = await this.runBookingTx(coach_id, actor.role, async (tx) => {
+      const where = {
+        coach_id,
+        client_id,
+        series_id,
+        status: { in: [...OCCUPYING_SESSION_STATUSES] },
+        start_at: { gte: start_at },
+      };
+      const current = await tx.coachingSession.findUnique({ where: { id } });
+      if (current?.status !== existing.status) throw stateChanged();
+      if (!sameInterval(current, existing)) throw sessionMoved();
+      const seen = await tx.coachingSession.findMany({ where, select: { id: true, status: true } });
+      const from = new Map(seen.map((s) => [s.id, s.status]));
+      const rows = await tx.coachingSession.updateManyAndReturn({
+        where,
+        data: { status: 'canceled', ended_at: new Date(), end_reason: reason },
+      });
+      const own = rows.find((row) => row.id === id);
+      // A client's own cancel does not wait for the lock.
+      if (!own) throw stateChanged();
+      const status = (row: CoachingSession) => from.get(row.id) ?? existing.status;
+      return { own, cancelled: rows.map((row) => ({ from: status(row), row })) };
+    });
+    if (client_id) {
+      await this.bookingEmitter.emitCancelled({
+        recipientUserId: client_id,
+        recipientRole: 'client',
+        cancellingPartyDisplayName: await this.resolveDisplayName(actor.id),
+        otherUserId: actor.id,
+        sessionId: id,
+        sessionTypeName: await this.resolveTypeName(existing.session_type_id),
+        scheduledAt: start_at,
+        cancelReason: reason,
+        several: cancelled.length > 1,
+      });
+    }
+    await this.finishCancels(actor, cancelled, reason);
+    return own;
   }
 
   /**
@@ -699,6 +766,14 @@ export class SchedulingSessionLifecycleService {
     role: ActorContext['role'] = 'coach',
   ): Promise<void> {
     const actor: ActorContext = { id: actorId, role, email: null, coach_id: null };
+    await this.finishCancels(actor, cancelled, CLIENT_MOVED_END_REASON);
+  }
+
+  private async finishCancels(
+    actor: ActorContext,
+    cancelled: readonly MoveCancelledSession[],
+    reason: string | null,
+  ): Promise<void> {
     for (const { from, row } of cancelled) {
       this.openSlots.invalidateCoach(row.coach_id);
       await this.writeTransitionAudit(
@@ -706,7 +781,7 @@ export class SchedulingSessionLifecycleService {
         actor,
         { ...row, status: from },
         'canceled',
-        { reason: CLIENT_MOVED_END_REASON },
+        { reason },
       );
       if (row.calendar_event_id || row.video_meeting_id) await this.cancelProviderArtifacts(row);
     }
@@ -818,12 +893,68 @@ export class SchedulingSessionLifecycleService {
       await this.bookingEmitter.emitLinkReady({
         clientUserId: existing.client_id,
         coachDisplayName: await this.resolveDisplayName(existing.coach_id),
+        otherUserId: existing.coach_id,
         sessionId,
         sessionTypeName: await this.resolveTypeName(existing.session_type_id),
         scheduledAt: updated.start_at,
       });
     }
     return updated;
+  }
+
+  // ── recap ──────────────────────────────────────────────────────────
+
+  /**
+   * CLIENT-FOLLOWS-BE (#HIST-4b): the coach's words to the client about a completed session, written, changed or
+   * (empty) taken away. They stand on the client's phone as "Recap from" this coach, so nobody else writes them, an
+   * owner neither. The client gets no notice; the words go to no log and no audit row.
+   */
+  async saveRecap(
+    actor: ActorContext,
+    sessionId: string,
+    dto: SaveSessionRecapDto,
+  ): Promise<CoachingSession> {
+    const existing = await this.loadSessionFor(actor, sessionId);
+    this.access.assertIsSessionCoach(actor, existing);
+    if (existing.coach_id !== actor.id) {
+      throw new ForbiddenException(
+        schedulingError(
+          SchedulingErrorCode.NOT_SESSION_PARTICIPANT,
+          'Only the coach for this session can do this. Open Calendar to see the sessions you can change.',
+        ),
+      );
+    }
+    if (existing.status !== 'completed') {
+      const over = ALLOWED_TRANSITIONS[existing.status].length === 0;
+      throw new ConflictException(
+        schedulingError(
+          SchedulingErrorCode.SESSION_NOT_ACTIVE,
+          over
+            ? `This session is ${statusWord(existing.status)}, so it cannot have a recap.`
+            : 'Mark this session complete first, then write the recap.',
+        ),
+      );
+    }
+    const recap = dto.recap || null;
+    const res = await this.prisma.coachingSession.updateMany({
+      where: { id: sessionId, coach_id: actor.id, status: 'completed' },
+      data: { client_recap_md: recap },
+    });
+    if (res.count !== 1) throw stateChanged();
+    await this.audit.write({
+      action: AuditAction.SESSION_RECAP_SAVED,
+      actorId: actor.id,
+      actorRole: actor.role,
+      actorEmail: actor.email,
+      tenantCoachId: existing.coach_id,
+      targetUserId: existing.client_id ?? null,
+      targetType: 'coaching_session',
+      targetId: sessionId,
+      ip: actor.ip,
+      userAgent: actor.userAgent,
+      metadata: { removed: recap === null },
+    });
+    return this.loadSessionOrThrow(sessionId);
   }
 
   // ── helpers ────────────────────────────────────────────────────────
@@ -848,7 +979,11 @@ export class SchedulingSessionLifecycleService {
   // Per-coach serialised booking transaction. Lock first, then every read
   // inside `fn` sees the latest committed rows (READ COMMITTED takes a new
   // snapshot per statement), so the re-check cannot be stale.
-  private async runBookingTx<T>(coachId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  async runBookingTx<T>(
+    coachId: string,
+    asks: ActorContext['role'],
+    fn: (tx: Tx) => Promise<T>,
+  ): Promise<T> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADVISORY_LOCK_NAMESPACE_COACH_CALENDAR}::int4, hashtext(${coachId}))`;
@@ -863,7 +998,9 @@ export class SchedulingSessionLifecycleService {
         throw new ServiceUnavailableException(
           schedulingError(
             SchedulingErrorCode.CALENDAR_BUSY,
-            "Your coach's calendar is busy with other bookings right now. Wait a few seconds, then pick the time again.",
+            asks === 'coach'
+              ? 'Your calendar is busy right now. Wait a few seconds, then try again.'
+              : "Your coach's calendar is busy with other bookings right now. Wait a few seconds, then pick the time again.",
           ),
         );
       }
@@ -876,6 +1013,7 @@ export class SchedulingSessionLifecycleService {
   // checked under the per-coach lock.
   private async assertIntervalBookable(
     tx: Tx,
+    actor: ActorContext,
     coachId: string,
     start: Date,
     end: Date,
@@ -890,6 +1028,8 @@ export class SchedulingSessionLifecycleService {
       opts,
     );
     assertWithinBookingWindow(start, now, options);
+    // Before the overlap read: a blocked client learns nothing of who the coach is with.
+    if (await this.access.inBlockWithCoach(actor, coachId, tx)) throw outsideOpenHours();
     if (verdict === 'open') return;
     // Explain why: someone else holds it, the coach's day is full, it is too
     // close to another session (buffers), or it is outside the coach's hours.
@@ -910,12 +1050,7 @@ export class SchedulingSessionLifecycleService {
         ),
       );
     }
-    throw new ConflictException(
-      schedulingError(
-        SchedulingErrorCode.SLOT_UNAVAILABLE,
-        "That time is outside your coach's open hours for this type. Pick one of the times shown.",
-      ),
-    );
+    throw outsideOpenHours();
   }
 
   private async assertNoOverlap(
@@ -1063,6 +1198,7 @@ export class SchedulingSessionLifecycleService {
     await this.bookingEmitter.emitLinkNeeded({
       coachUserId: session.coach_id,
       clientDisplayName: clientName,
+      otherUserId: session.client_id,
       sessionId: session.id,
       sessionTypeName: typeName,
       scheduledAt: session.start_at,
@@ -1101,7 +1237,7 @@ export class SchedulingSessionLifecycleService {
   // Provisioning runs after the booking committed. A provider failure must
   // not turn a confirmed booking into an error for the client: log it and
   // return the committed row (the coach is prompted for a link instead).
-  private async provisionSafely(sessionId: string, actor: ActorContext): Promise<CoachingSession> {
+  async provisionSafely(sessionId: string, actor: ActorContext): Promise<CoachingSession> {
     try {
       return await this.runProviderProvisioning(sessionId, actor);
     } catch (err) {
@@ -1363,7 +1499,10 @@ export function parseInterval(startIso: string, endIso: string): { start: Date; 
 
 // Checked before the lock: the loosest rules any coach can set (5 minutes,
 // 365 days). The coach's own rules are checked again inside the lock.
-const OUTER_BOOKING_BOUNDS: Pick<BookingOptions, 'min_notice_minutes' | 'booking_window_days'> = {
+export const OUTER_BOOKING_BOUNDS: Pick<
+  BookingOptions,
+  'min_notice_minutes' | 'booking_window_days'
+> = {
   min_notice_minutes: MIN_BOOKING_LEAD_MINUTES,
   booking_window_days: BOOKING_OPTION_LIMITS.booking_window_days.max,
 };
@@ -1378,7 +1517,8 @@ export function assertWithinBookingWindow(
     'min_notice_minutes' | 'booking_window_days'
   > = DEFAULT_BOOKING_OPTIONS,
 ): void {
-  if (start.getTime() < now.getTime() + rules.min_notice_minutes * 60_000) {
+  const outside = outsideBookingWindow(start, now, rules);
+  if (outside === SchedulingErrorCode.SESSION_IN_PAST) {
     throw new BadRequestException(
       schedulingError(
         SchedulingErrorCode.SESSION_IN_PAST,
@@ -1386,7 +1526,7 @@ export function assertWithinBookingWindow(
       ),
     );
   }
-  if (start.getTime() > now.getTime() + rules.booking_window_days * DAY_MS) {
+  if (outside === SchedulingErrorCode.BEYOND_BOOKING_HORIZON) {
     const days = rules.booking_window_days;
     throw new BadRequestException(
       schedulingError(
@@ -1418,7 +1558,7 @@ function assertHasStarted(existing: CoachingSession, action: 'complete' | 'no_sh
   throw notStartedYet(action);
 }
 
-/** A session a client move cancelled, with the status it had. */
+/** A session cancelled together with others, with the status it had. */
 export interface MoveCancelledSession {
   from: SessionStatus;
   row: CoachingSession;
@@ -1514,6 +1654,15 @@ function slotTaken(): ConflictException {
     schedulingError(
       SchedulingErrorCode.SLOT_TAKEN,
       'Someone just took that time. Pick another time from the list.',
+    ),
+  );
+}
+
+function outsideOpenHours(): ConflictException {
+  return new ConflictException(
+    schedulingError(
+      SchedulingErrorCode.SLOT_UNAVAILABLE,
+      "That time is outside your coach's open hours for this type. Pick one of the times shown.",
     ),
   );
 }

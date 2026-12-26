@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { EnvValidationError } from './errors/env-validation.error';
+import { storeSettingWarning } from './store-links';
 
 // Centralized boot-time environment validation. Replaces the small
 // `assertRequiredEnv()` helper that lived inline in src/main.ts. The goals
@@ -168,13 +169,15 @@ export const ENV_RULES: EnvRule[] = [
     name: 'APP_STORE_URL',
     tier: 'feature',
     reason:
-      'iOS App Store URL surfaced on the public invite landing page. Falls back to a placeholder TestFlight-style link when unset; set once the App Store listing exists.',
+      'Where the iPhone app is: its App Store address, or https://app.trygrowthproject.com/download/ios while there is none. Read by /download/ios, the invite page, the page of a public space and the pages after a web payment; emails always link to /download/ios. Unset or anything else: /download/ios.',
+    validate: (v) => storeSettingWarning('ios', v),
   },
   {
     name: 'PLAY_STORE_URL',
     tier: 'feature',
     reason:
-      'Google Play Store URL surfaced on the public invite landing page. Falls back to a com.growthproject.app placeholder when unset; set once the Play Store listing exists.',
+      'Where the Android app is: its Google Play address, or https://app.trygrowthproject.com/download/android while there is none. Read by /download/android, the invite page, the page of a public space, the pay page, the pages after a web payment and the welcome emails. Only the Google Play address makes the Android button appear after a web payment and in those emails, and takes the line "TGP Fitness is on iPhone for now." away. Unset or anything else: /download/android.',
+    validate: (v) => storeSettingWarning('android', v),
   },
   {
     name: 'CORS_ORIGINS',
@@ -1244,14 +1247,15 @@ export const ENV_RULES: EnvRule[] = [
     tier: 'feature',
     default: "unset → 'log' transport only (dev sender); any live transport refuses to send",
     reason:
-      'B-EMAILFROM-126 — the ONE From address for every email the backend sends (EmailService templates, digests, guest-checkout welcome; src/email/email-sender.ts). Must be on the domain verified with Resend (production: The Growth Project <noreply@growthprojectapp.com>). EmailService refuses to boot EMAIL_TRANSPORT=resend without a valid value; with a live transport and no valid value nothing is sent and the log names this variable.',
+      'B-EMAILFROM-126 — the ONE From address for every email the backend sends (EmailService templates, digests, guest-checkout welcome; src/email/email-sender.ts). Must be on the domain verified with Resend (production: noreply@growthprojectapp.com). Only the address counts: the sender name is always TGP Fitness, whatever name stands here (EMAIL-NAME-BE). EmailService refuses to boot EMAIL_TRANSPORT=resend without a valid value; with a live transport and no valid value nothing is sent and the log names this variable.',
   },
   {
     name: 'OWNER_ALERT_EMAIL',
     tier: 'feature',
-    default: 'unset → no money-check email; the inbox row and push are unchanged',
+    default:
+      'unset → no money-check email and none when a dispute is won; the inbox row and push are unchanged',
     reason:
-      "MONEY-EMAIL-BE (owner #203-E125) — the one address the daily money check (src/checkout/reconciliation-daily.cron.ts) emails its result to, counts only, once a day after its 11:00 UTC run; a day also counts as finished when the email provider accepts that email. One address (a bare address or 'Name <address>', as parseEmailSender in src/email/email-sender.ts reads it); anything else sends nothing and logs MONEY_DAILY_NO_EMAIL. The owner sets it himself as a Fly secret; it is never written in code, tests or records.",
+      "MONEY-EMAIL-BE (owner #203-E125) — the one address the daily money check (src/checkout/reconciliation-daily.cron.ts) emails its result to, counts only, once a day after its 11:00 UTC run; a day also counts as finished when the email provider accepts that email. One address (a bare address or 'Name <address>', as parseEmailSender in src/email/email-sender.ts reads it); anything else sends nothing and logs MONEY_DAILY_NO_EMAIL. It also gets one email for each dispute that a bank decides for a coach, with the coach, the amount and what is left to do (src/checkout/dispute-won-alert.service.ts; DISPUTE_WON_NO_EMAIL when no address is set). The owner sets it himself as a Fly secret; it is never written in code, tests or records.",
   },
   {
     name: 'SENDGRID_API_KEY',
@@ -1354,7 +1358,7 @@ export const ENV_RULES: EnvRule[] = [
     launch: 'switch',
     default: "on (unset = on; only the exact string 'false' turns the check off)",
     reason:
-      "#200-S1 op 1 kill switch for Roman's crisis check over community text (src/community/safety/community-safety.service.ts). Ships on: a matching community text gives its poster's own answer the flag and pages owner-role staff in generic words. Emergency kill: set 'false' (unsetting turns it back on); off = no field, no alert, today's word list.",
+      "#200-S1 op 1 kill switch for Roman's crisis check over community text (src/community/safety/community-safety.service.ts). Ships on: a client's matching community text gives the writer's own answer the flag and sends one safety alert to each person who leads that community or space and to the client's own coach, at most once in 24 hours each, in fixed words, and to nobody at TGP. Direct messages are not checked. Emergency kill: set 'false' (unsetting turns it back on); off = no field and no alert for a text, the word list as before; the photo check keeps its own alert.",
   },
   {
     name: 'RECONCILIATION_DAILY_ENABLED',

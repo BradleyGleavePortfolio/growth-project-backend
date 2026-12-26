@@ -51,6 +51,11 @@ export type BookingRecipientRole = 'client' | 'coach';
 
 interface BaseBookingPayload {
   sessionId: string;
+  /**
+   * ACCOUNT-DATA-BE: the person this notice names. Stored in the row, so the
+   * deletion of their account finds it (the session forgets its client).
+   */
+  otherUserId?: string | null;
   /** Appointment type name, e.g. "Quick Q/A Call". Null for untyped legacy sessions. */
   sessionTypeName?: string | null;
 }
@@ -77,6 +82,14 @@ export interface BookingConfirmedPayload extends BaseBookingPayload {
   instant?: boolean;
 }
 
+/** SESSIONS-REPEAT-BE: a coach booked `count` sessions in one press; these are the first one's. */
+export interface BookingBookedByCoachPayload extends BaseBookingPayload {
+  clientUserId: string;
+  coachDisplayName: string;
+  scheduledAt: Date;
+  count: number;
+}
+
 export interface BookingDeclinedPayload extends BaseBookingPayload {
   clientUserId: string;
   coachDisplayName: string;
@@ -91,6 +104,8 @@ export interface BookingCancelledPayload extends BaseBookingPayload {
   cancellingPartyDisplayName: string;
   scheduledAt: Date;
   cancelReason: string | null;
+  /** SESSIONS-ROW-BE: this session and later ones of its row, in one notice to the client. */
+  several?: boolean;
 }
 
 export interface BookingRescheduledPayload extends BaseBookingPayload {
@@ -215,6 +230,7 @@ export class BookingEmitter {
       title: 'New session request',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -240,6 +256,7 @@ export class BookingEmitter {
         ? `${p.clientDisplayName} booked ${what} on ${formatWhen(p.scheduledAt, tz)}.`
         : `${p.clientDisplayName} booked ${what}. Open the session to see the time.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -269,6 +286,30 @@ export class BookingEmitter {
       title: 'Session confirmed',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
+      deepLink: `tgp://client/sessions/${p.sessionId}`,
+      payload: {
+        coachDisplayName: p.coachDisplayName,
+        scheduledAt: p.scheduledAt.toISOString(),
+        timeZone: tz,
+        sessionTypeName: p.sessionTypeName ?? null,
+      },
+    });
+  }
+
+  // (b2) booking_confirmed -> CLIENT, the coach booked one session or a row: one notice for all.
+  async emitBookedByCoach(p: BookingBookedByCoachPayload): Promise<BookingDeliveryOutcome> {
+    const tz = await this.zoneFor(p.clientUserId, p.sessionId);
+    const several = p.count > 1;
+    return this.deliver({
+      userId: p.clientUserId,
+      role: 'client',
+      kind: NotificationKind.BOOKING_CONFIRMED,
+      coachBooked: several ? 'several' : 'one',
+      title: several ? 'Sessions booked' : 'Session booked',
+      body: bookedByCoachBody(p, tz),
+      sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://client/sessions/${p.sessionId}`,
       payload: {
         coachDisplayName: p.coachDisplayName,
@@ -294,6 +335,7 @@ export class BookingEmitter {
       title: 'Session request declined',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://client/sessions/${p.sessionId}`,
       payload: {
         coachDisplayName: p.coachDisplayName,
@@ -312,15 +354,18 @@ export class BookingEmitter {
     const tz = await this.zoneFor(p.recipientUserId, p.sessionId);
     const what = typeLabel(p.sessionTypeName, 'session');
     const next = role === 'client' ? ' You can book a new time in Calendar.' : '';
+    const one = tz
+      ? `${p.cancellingPartyDisplayName} cancelled the ${what} on ${formatWhen(p.scheduledAt, tz)}.${next}`
+      : `${p.cancellingPartyDisplayName} cancelled your upcoming ${what}.${next}`;
     return this.deliver({
       userId: p.recipientUserId,
       role,
       kind: NotificationKind.BOOKING_CANCELLED,
-      title: 'Session cancelled',
-      body: tz
-        ? `${p.cancellingPartyDisplayName} cancelled the ${what} on ${formatWhen(p.scheduledAt, tz)}.${next}`
-        : `${p.cancellingPartyDisplayName} cancelled your upcoming ${what}.${next}`,
+      severalCancelled: p.several,
+      title: p.several ? 'Sessions cancelled' : 'Session cancelled',
+      body: p.several ? severalCancelledBody(p, tz) : one,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
       payload: {
         cancellingPartyDisplayName: p.cancellingPartyDisplayName,
@@ -346,6 +391,7 @@ export class BookingEmitter {
         ? `${p.reschedulerDisplayName} moved your ${what} to ${formatWhen(p.newScheduledAt, tz)}.`
         : `${p.reschedulerDisplayName} moved your ${what} to a new time. Open the session to see it.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
       payload: {
         reschedulerDisplayName: p.reschedulerDisplayName,
@@ -377,6 +423,7 @@ export class BookingEmitter {
         p.rescheduleEventId ??
         `${p.oldScheduledAt.toISOString()}>${p.newScheduledAt.toISOString()}`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -411,6 +458,7 @@ export class BookingEmitter {
         ? `Your ${what} with ${p.clientDisplayName} on ${formatWhen(p.scheduledAt, tz)} has no call link yet. Add one so they can join.`
         : `Your upcoming ${what} with ${p.clientDisplayName} has no call link yet. Add one so they can join.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://coach/sessions/${p.sessionId}`,
       payload: {
         clientDisplayName: p.clientDisplayName,
@@ -434,6 +482,7 @@ export class BookingEmitter {
         ? `${p.coachDisplayName} added the call link for your ${what} on ${formatWhen(p.scheduledAt, tz)}.`
         : `${p.coachDisplayName} added the call link for your upcoming ${what}.`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://client/sessions/${p.sessionId}`,
       payload: {
         coachDisplayName: p.coachDisplayName,
@@ -461,6 +510,7 @@ export class BookingEmitter {
       title: 'Session request closed',
       body,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink:
         p.recipientRole === 'client'
           ? `tgp://client/sessions/${p.sessionId}`
@@ -514,6 +564,7 @@ export class BookingEmitter {
           : 'Session starting soon',
       body: `${lead}${tail}`,
       sessionId: p.sessionId,
+      otherUserId: p.otherUserId,
       deepLink: `tgp://sessions/${p.sessionId}`,
       payload: {
         otherPartyDisplayName: p.otherPartyDisplayName,
@@ -535,6 +586,7 @@ export class BookingEmitter {
     title: string;
     body: string;
     sessionId: string;
+    otherUserId?: string | null;
     deepLink: string;
     payload: Record<string, unknown>;
     skipInApp?: boolean;
@@ -544,6 +596,10 @@ export class BookingEmitter {
     pushEventId?: string;
     /** B-653-4: same kind, the request state picks the lock-screen line. */
     moveRequested?: true;
+    /** SESSIONS-ROW-BE: the same for one cancel of several sessions. */
+    severalCancelled?: boolean;
+    /** SESSIONS-REPEAT-BE: the same for what the coach booked. */
+    coachBooked?: 'one' | 'several';
   }): Promise<BookingDeliveryOutcome> {
     const body = args.body.slice(0, 160);
     const actionScreen = BOOKING_PUSH_SCREEN[args.role];
@@ -566,6 +622,7 @@ export class BookingEmitter {
           payload: {
             ...args.payload,
             sessionId: args.sessionId,
+            ...(args.otherUserId ? { otherUserId: args.otherUserId } : {}),
             title: args.title,
             recipientRole: args.role,
             actionScreen,
@@ -612,6 +669,8 @@ export class BookingEmitter {
           oldScheduledAt: str(p.oldScheduledAt),
           timeZone: str(p.timeZone) ?? null,
           ...(args.moveRequested ? { moveRequested: true } : {}),
+          ...(args.severalCancelled ? { severalCancelled: true } : {}),
+          ...(args.coachBooked ? { coachBooked: args.coachBooked } : {}),
         },
         dedupe_key: `${args.kind}:${args.sessionId}:${args.pushEventId ?? when}`,
       });
@@ -660,6 +719,43 @@ export function emitterDiagnostic(err: unknown): string {
 function typeLabel(name: string | null | undefined, fallback: string): string {
   const n = typeof name === 'string' ? name.trim() : '';
   return n ? n.slice(0, 60) : fallback;
+}
+
+// SESSIONS-REPEAT-BE: a name of 32 and a kind of 60 fit whole, in the longest zone too.
+function bookedByCoachBody(p: BookingBookedByCoachPayload, tz: string | null): string {
+  const kind = typeLabel(p.sessionTypeName, 'session').trimEnd();
+  const one = /\bsessions?$/i.test(kind) ? kind : `${kind} session`;
+  const what = p.count > 1 ? `${p.count} sessions with you` : `your ${one}`;
+  const booked = `${p.coachDisplayName} booked ${what}`;
+  if (!tz) return `${booked}. Open the session to see the time.`;
+  const when = formatWhen(p.scheduledAt, tz);
+  if (p.count === 1) return `${booked} for ${when}.`;
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long' });
+  return `${booked}, every ${weekday.format(p.scheduledAt)}. The first is ${when}.`;
+}
+
+// SESSIONS-ROW-BE: what fits a notice is cut from the kind, never from the date.
+function severalCancelledBody(p: BookingCancelledPayload, tz: string | null): string {
+  const day =
+    tz &&
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(p.scheduledAt);
+  const before = `${p.cancellingPartyDisplayName} cancelled your ${day ? '' : 'coming '}`;
+  const after = `${day ? ` from ${day} on` : ''}. You can book a new time in Calendar.`;
+  const kind = p.sessionTypeName?.trim() ?? '';
+  const room = 160 - before.length - after.length;
+  let what = `${kind} sessions`.trim();
+  if (/session$/i.test(kind)) what = `${kind}s`;
+  if (/sessions$/i.test(kind)) what = kind;
+  if (what.length > room) {
+    const stem = kind.replace(/\s*sessions?$/i, '');
+    what = `${stem.slice(0, room - ' sessions'.length).trimEnd()} sessions`;
+  }
+  return `${before}${what}${after}`;
 }
 
 // e.g. "Mon, Oct 5, 9:00 AM PDT". The app renders the payload's ISO

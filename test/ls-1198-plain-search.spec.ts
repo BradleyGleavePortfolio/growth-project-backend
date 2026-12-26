@@ -1,6 +1,7 @@
 import { FoodService } from '../src/food/food.service';
 import type { PrismaService } from '../src/prisma.service';
 import { usdaNutrientsFor } from './support/food-true-numbers';
+import { withTransaction } from './support/transaction-double';
 
 function stub<T>(value: unknown): T {
   return value as T;
@@ -14,8 +15,17 @@ type Candidate = {
   foodNutrients: Array<{ nutrientName: string; unitName: string; value: number }>;
 };
 
-const candidate = (fdcId: number, description: string, dataType: string, foodCategory: string, calories: number): Candidate => ({
-  fdcId, description, dataType, foodCategory,
+const candidate = (
+  fdcId: number,
+  description: string,
+  dataType: string,
+  foodCategory: string,
+  calories: number,
+): Candidate => ({
+  fdcId,
+  description,
+  dataType,
+  foodCategory,
   foodNutrients: usdaNutrientsFor(calories),
 });
 
@@ -39,20 +49,39 @@ describe('LS-1198 B1: a basic source is not necessarily the plain food', () => {
     // USDA SR Legacy FDC 172725:
     // https://www.spacemelon.com/food/cookies-oatmeal-commercially-prepared-regular/
     // Transport IDs other than 172725 are fixture IDs, not claimed FDC IDs.
-    const plain = candidate(1001, 'Oatmeal, regular or quick, made with water, no added fat', 'Survey (FNDDS)', 'Cooked cereals', 71);
-    const cookie = candidate(172725, 'Cookies, oatmeal, commercially prepared, regular', 'SR Legacy', 'Baked Products', 450);
-    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (url: RequestInfo | URL) =>
-      stub<Response>({
-        ok: true,
-        status: 200,
-        json: async () => new URL(String(url)).hostname === 'api.nal.usda.gov'
-          ? { foods: [plain, cookie] }
-          : { products: [] },
-      }),
+    const plain = candidate(
+      1001,
+      'Oatmeal, regular or quick, made with water, no added fat',
+      'Survey (FNDDS)',
+      'Cooked cereals',
+      71,
     );
-    const service = new FoodService(stub<PrismaService>({
-      $queryRaw: jest.fn().mockResolvedValue([]),
-    }));
+    const cookie = candidate(
+      172725,
+      'Cookies, oatmeal, commercially prepared, regular',
+      'SR Legacy',
+      'Baked Products',
+      450,
+    );
+    const fetchSpy = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(async (url: RequestInfo | URL) =>
+        stub<Response>({
+          ok: true,
+          status: 200,
+          json: async () =>
+            new URL(String(url)).hostname === 'api.nal.usda.gov'
+              ? { foods: [plain, cookie] }
+              : { products: [] },
+        }),
+      );
+    const service = new FoodService(
+      stub<PrismaService>(
+        withTransaction({
+          $queryRaw: jest.fn().mockResolvedValue([]),
+        }),
+      ),
+    );
 
     const fresh = await service.search('oatmeal', 50, 'viewer');
     const calls = fetchSpy.mock.calls.length;
@@ -72,29 +101,39 @@ describe('LS-1198 B1: a basic source is not necessarily the plain food', () => {
     ['bread', 'Bread, white, commercially prepared'],
     ['apples', 'Apples, raw, with skin'],
     ['butter peanut', 'Peanut butter, smooth'],
-  ])('everyday control %s has the same plain-first order fresh and cached', async (query, plainName) => {
-    const plain = candidate(1, plainName, 'SR Legacy', 'Generic test category', 100);
-    const branded = {
-      ...candidate(2, query.toUpperCase(), 'Branded', 'Packaged Foods', 200),
-      brandOwner: 'Acme',
-    };
-    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (url: RequestInfo | URL) =>
-      stub<Response>({
-        ok: true,
-        status: 200,
-        json: async () => new URL(String(url)).hostname === 'api.nal.usda.gov'
-          ? { foods: [branded, plain] }
-          : { products: [] },
-      }),
-    );
-    const service = new FoodService(stub<PrismaService>({
-      $queryRaw: jest.fn().mockResolvedValue([]),
-    }));
-    const fresh = await service.search(query, 50, 'viewer');
-    const calls = fetchSpy.mock.calls.length;
-    const cached = await service.search(query, 50, 'viewer');
-    expect(fresh.results[0].name).toBe(plainName);
-    expect(cached.results).toEqual(fresh.results);
-    expect(fetchSpy.mock.calls.length).toBe(calls);
-  });
+  ])(
+    'everyday control %s has the same plain-first order fresh and cached',
+    async (query, plainName) => {
+      const plain = candidate(1, plainName, 'SR Legacy', 'Generic test category', 100);
+      const branded = {
+        ...candidate(2, query.toUpperCase(), 'Branded', 'Packaged Foods', 200),
+        brandOwner: 'Acme',
+      };
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockImplementation(async (url: RequestInfo | URL) =>
+          stub<Response>({
+            ok: true,
+            status: 200,
+            json: async () =>
+              new URL(String(url)).hostname === 'api.nal.usda.gov'
+                ? { foods: [branded, plain] }
+                : { products: [] },
+          }),
+        );
+      const service = new FoodService(
+        stub<PrismaService>(
+          withTransaction({
+            $queryRaw: jest.fn().mockResolvedValue([]),
+          }),
+        ),
+      );
+      const fresh = await service.search(query, 50, 'viewer');
+      const calls = fetchSpy.mock.calls.length;
+      const cached = await service.search(query, 50, 'viewer');
+      expect(fresh.results[0].name).toBe(plainName);
+      expect(cached.results).toEqual(fresh.results);
+      expect(fetchSpy.mock.calls.length).toBe(calls);
+    },
+  );
 });

@@ -33,6 +33,7 @@ only `muted`. `NotificationsService.pushToCoach` has no caller outside its spec.
 | `coach_digest` | off | off | on | `digest_*` | email muted | Coach (after the email goes out, one inbox row on the `email` channel says the summary was sent) |
 | `workout_reminder` | on | on | n/a | `workout_reminder_*` | row kept, push muted (note 2) | Client (C05 item 7; the family has `workout_reminder_inapp` and `workout_reminder_push` only) |
 | `workout_assigned` | on | on | n/a | `workout_reminder_*` | row kept, push muted | Client (FU-WORKLOG-126: the workout reminder switches; one inbox row on the `push` channel, so `workout_reminder_push` gates the row too; the workout builder and the program library also queue the device push, the AI assign-workout path writes only the row) |
+| `workout_updated` | on | on | n/a | none | row kept, push muted | Client (PLAN-DAYS-TELL-BE: a coach's change of the workout the client does next, through `tellWorkoutChange` in `workout-builder/workout-change-notice.ts`: one in-app row and one push, at most one per workout in 10 minutes and none while a push for it waits; a push held for quiet hours is dropped when the day was put back, is done, left out, gone or over. The workout reminder switches do not stop it) |
 | `meal_plan_assigned` | on | on | n/a | none | row kept, push muted | Client (MEAL-PLAN-NOTICE-BE: the coach's own assign and the approved AI assign, through `tellMealPlanChange` in `real-meal-plans/meal-plan-notice.ts`: one in-app row and one push, at most one per client and link in 10 minutes; on `tgp://plan`, one per client and kind) |
 | `meal_plan_updated` | on | on | n/a | none | row kept, push muted | Client (MEAL-PLAN-NOTICE-BE: a coach's edit, archive or end that changes what their meal plan shows today, through `tellMealPlanChange`; the coach's own clients only) |
 | `drip_released` | on | on | off | `drip_released_*` | row kept, push muted | Client (buyer) |
@@ -71,16 +72,13 @@ walks every kind through the real gate and fails when one lands under an off set
 Mute all (`muted`, owner ruling #171-3) never stops a row, since every row is listed in the inbox, and never stops a money kind
 (`MONEY_NOTIFICATION_KINDS` in `notification-kind.ts`, "passes (money)") on any channel; no email sender reads it except the digests and the nudges (note 2).
 It mutes every other push, at enqueue and again at send time (`muteAllStops` in `push-preferences.ts`), except a push whose context
-passes Mute all: a safety alert (`context.safetyAlert`, any key of `SAFETY_ALERT_PUSH_BODY` but `community_crisis_text`, owner rulings
-#168-18 and #203-E21: the community crisis staff alert is a normal push, at most one per poster per UTC day; it is off for v1, owner
-#203-E34, CRISIS-STAFF-OFF-BE: `COMMUNITY_CRISIS_STAFF_ALERT_ON` is false, so it is never queued and the worker drops one still queued
-as obsolete; COACH-REPORT-TO-OWNER, v1.1, is a different sender) or a money notice
+passes Mute all: a safety alert (`context.safetyAlert`, any key of `SAFETY_ALERT_PUSH_BODY`, owner ruling #168-18) or a money notice
 sent on a kind that is not money (`context.passesMuteAll`, the `MUTE_ALL_PASS` flag). The Mute all column says what the core gate does;
 `test/dunning-kind-fix-notification-kinds.spec.ts` walks every kind through it and fails when a new kind is not classed money or not,
 and drives every safety key and every money sender with Mute all on.
 
 - Note 1: a safety alert's push passes Mute all; it is urgent (sent at once, even in quiet hours) when its severity is `critical`
-  (urgent and crisis replies), and an eating-disorder reply (`warning`) waits for 08:00. The coach payout notice
+  (urgent and crisis replies, and the community's photo and text alerts), and an eating-disorder reply (`warning`) waits for 08:00. The coach payout notice
   (`checkout/payout-notice.service.ts`) and the Day 7 payment alert (`checkout/dunning-v2/dunning-v2.dispatcher.ts`) carry
   `MUTE_ALL_PASS`, so their pushes pass too. Refund and dispute alerts are in-app rows only. Every other coach alert push is muted.
   The payout notice also sends its email through `EmailService` without reading `coach_alert_email`.

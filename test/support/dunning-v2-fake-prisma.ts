@@ -26,7 +26,8 @@ export interface FakeWrite {
 
 const RELATIONS: Record<
   string,
-  Record<string, { model: string; local: string; foreign: string }>
+  // absent: what a required relation answers when the spec seeded no row for it.
+  Record<string, { model: string; local: string; foreign: string; absent?: Row }>
 > = {
   dunningState: {
     purchase: { model: 'clientPurchase', local: 'purchase_id', foreign: 'id' },
@@ -34,6 +35,10 @@ const RELATIONS: Record<
   clientPurchase: {
     dunning: { model: 'dunningState', local: 'id', foreign: 'purchase_id' },
     billing_lease: { model: 'clientBillingLease', local: 'id', foreign: 'purchase_id' },
+    package: {
+      ...{ model: 'coachPackage', local: 'package_id', foreign: 'id' },
+      absent: { name: 'Coaching' },
+    },
   },
   clientBillingOperation: {
     purchase: { model: 'clientPurchase', local: 'purchase_id', foreign: 'id' },
@@ -53,6 +58,7 @@ const MODELS = [
   'user',
   'connectCustomer',
   'connectTransfer',
+  'transferReversalOp',
   'coachPackage',
   'notificationPreferences',
   'stripeProcessedEvent',
@@ -243,7 +249,7 @@ export class FakePrisma {
       const related = this.store[rel.model as FakeModelName].find(
         (r) => r[rel.foreign] === row[rel.local],
       );
-      if (!related) return null;
+      if (!related) return rel.absent ?? null;
       if (isPlainObject(spec) && (spec.select || spec.include)) {
         return this.project(rel.model, related, spec as { select?: Row; include?: Row });
       }

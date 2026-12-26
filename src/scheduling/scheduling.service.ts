@@ -18,12 +18,14 @@ import { PrismaService } from '../prisma.service';
 import {
   AttachManualVideoLinkDto,
   AvailabilityWindowDto,
-  CancelSessionDto,
+  BookClientDto,
+  CancelThisSessionDto,
   CompleteSessionDto,
   CreateAvailabilityOverrideDto,
   CreateSessionTypeDto,
   RequestSessionDto,
   RescheduleSessionDto,
+  SaveSessionRecapDto,
   UpdateAvailabilityOverrideDto,
   UpdateBookingOptionsDto,
   UpdateSessionTypeDto,
@@ -34,6 +36,14 @@ import type { BookableCoach } from './scheduling-access.service';
 import { SchedulingAvailabilityService } from './scheduling-availability.service';
 import { SchedulingBookingOptionsService } from './scheduling-booking-options.service';
 import type { BookingOptionsView } from './scheduling-booking-options.service';
+import { SchedulingCoachBookingService } from './scheduling-coach-booking.service';
+import type {
+  BookedPayload,
+  BookingDatesPayload,
+  BookingDatesQuery,
+} from './scheduling-coach-booking.service';
+import { SchedulingCoachCalendarService } from './scheduling-coach-calendar.service';
+import type { CoachCalendarPayload, CoachMonthPayload } from './scheduling-coach-calendar.service';
 import { SchedulingOpenSlotsService } from './scheduling-open-slots.service';
 import { SchedulingSessionLifecycleService } from './scheduling-session-lifecycle.service';
 import type { TransitionOptions } from './scheduling-session-lifecycle.service';
@@ -100,6 +110,8 @@ export class SchedulingService {
   private readonly availability: SchedulingAvailabilityService;
   private readonly access: SchedulingAccessService;
   private readonly bookingOptions: SchedulingBookingOptionsService;
+  private readonly coachCalendar: SchedulingCoachCalendarService;
+  private readonly coachBooking: SchedulingCoachBookingService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -125,6 +137,15 @@ export class SchedulingService {
       );
     this.availability = availability ?? new SchedulingAvailabilityService(prisma);
     this.bookingOptions = new SchedulingBookingOptionsService(prisma);
+    this.coachCalendar = new SchedulingCoachCalendarService(prisma, this.access, this.openSlots);
+    this.coachBooking = new SchedulingCoachBookingService(
+      prisma,
+      this.access,
+      this.openSlots,
+      this.lifecycle,
+      audit,
+      bookingEmitter as BookingEmitter,
+    );
   }
 
   // ---------------------------------------------------------------
@@ -367,6 +388,7 @@ export class SchedulingService {
   /** S-SCHED-2 (T4): weekly hours are readable by the coach, owner, and that coach's assigned clients only. */
   async getAvailability(actor: ActorContext, coachId: string) {
     await this.access.assertCanBrowseCoach(actor, coachId);
+    if (await this.access.inBlockWithCoach(actor, coachId)) return [];
     return this.readAvailability(coachId);
   }
 
@@ -455,7 +477,7 @@ export class SchedulingService {
   async cancelSession(
     actor: ActorContext,
     sessionId: string,
-    dto: CancelSessionDto,
+    dto: CancelThisSessionDto,
   ): Promise<SessionView> {
     return this.view(actor, await this.lifecycle.cancelSession(actor, sessionId, dto));
   }
@@ -483,6 +505,14 @@ export class SchedulingService {
     dto: AttachManualVideoLinkDto,
   ): Promise<SessionView> {
     return this.view(actor, await this.lifecycle.attachManualVideoLink(actor, sessionId, dto));
+  }
+
+  async saveRecap(
+    actor: ActorContext,
+    sessionId: string,
+    dto: SaveSessionRecapDto,
+  ): Promise<SessionView> {
+    return this.view(actor, await this.lifecycle.saveRecap(actor, sessionId, dto));
   }
 
   // ---------------------------------------------------------------
@@ -638,7 +668,11 @@ export class SchedulingService {
       session_type_id?: string | null;
     },
   ): Promise<OpenSlotsPayload> {
-    return this.openSlots.getOpenSlots(actor, coachId, args);
+    const payload = await this.openSlots.getOpenSlots(actor, coachId, args);
+    // A new object: the payload may be the stored list that every client of this coach reads.
+    return (await this.access.inBlockWithCoach(actor, coachId))
+      ? { ...payload, slots: [] }
+      : payload;
   }
 
   // ---------------------------------------------------------------
@@ -656,6 +690,39 @@ export class SchedulingService {
     const saved = await this.bookingOptions.updateMyBookingOptions(actor, dto);
     this.openSlots.invalidateCoach(actor.id);
     return saved;
+  }
+
+  // ---------------------------------------------------------------
+  // The coach's own calendar: sessions and what the rest of the time is
+  // ---------------------------------------------------------------
+
+  async getMyCalendar(
+    actor: ActorContext,
+    args: { from?: unknown; to?: unknown },
+  ): Promise<CoachCalendarPayload> {
+    return this.coachCalendar.getMyCalendar(actor, args);
+  }
+
+  async getMyMonth(
+    actor: ActorContext,
+    args: { from?: unknown; to?: unknown },
+  ): Promise<CoachMonthPayload> {
+    return this.coachCalendar.getMyMonth(actor, args);
+  }
+
+  // ---------------------------------------------------------------
+  // A coach books a client: the dates before the press, and the press
+  // ---------------------------------------------------------------
+
+  async getBookingDates(
+    actor: ActorContext,
+    query: BookingDatesQuery,
+  ): Promise<BookingDatesPayload> {
+    return this.coachBooking.getDates(actor, query);
+  }
+
+  async bookClient(actor: ActorContext, dto: BookClientDto): Promise<BookedPayload> {
+    return this.coachBooking.book(actor, dto);
   }
 
   // ---------------------------------------------------------------
@@ -694,7 +761,7 @@ export class SchedulingService {
 // Coach-entered default room link: trimmed; empty means "remove". Must be https.
 // Keyset cursor parts (S-SCHED-3 B-634-4). Unreadable values are a coded
 // 400 with a next step, never a silent full list.
-function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
+export function parseCursorTime(raw: string | null | undefined, name: string): Date | null {
   if (raw === undefined || raw === null || raw === '') return null;
   const at = new Date(raw);
   if (Number.isNaN(at.getTime())) {
@@ -710,7 +777,7 @@ function parseCursorTime(raw: string | null | undefined, name: string): Date | n
 
 const CURSOR_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-function parseCursorId(
+export function parseCursorId(
   raw: string | null | undefined,
   name: string,
   time: Date | null,

@@ -17,8 +17,6 @@
  * or `null` meaning "unknown". Strings are clamped; lists use recency windows.
  */
 
-import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
-
 export const ROMAN_CONTEXT_VERSION = 'ctx-v3';
 
 export interface RomanCtxIdentity {
@@ -102,6 +100,8 @@ export interface RomanCtxMacroMethod {
   summary: string;
   floor_kcal: number | null;
   floor_applied: boolean | null;
+  /** HELD-NUMBER: the server's number that counts is held at maintenance; false for a coach's number. */
+  held: boolean | null;
 }
 
 export interface RomanCtxDayTotals {
@@ -143,19 +143,19 @@ export interface RomanCtxLast7Days {
   days: RomanCtxDayTotals[];
 }
 
-export interface RomanCtxExercise {
-  name: string;
-  sets: number;
-  reps_or_duration_seconds: number;
-  /** TIMED-SETS-CONTEXT-BE: what reps_or_duration_seconds counts. */
-  unit: PlanExerciseUnitValue;
-  cue: string | null;
-}
+/** ROMAN-DAY-BE: a row says `reps`, or `seconds` when it is timed: one of the two, never both and never neither. */
+export type RomanCtxExercise = { name: string; sets: number; cue: string | null } & (
+  | { reps: number }
+  | { seconds: number }
+);
 
 export interface RomanCtxSession {
   date: string;
   name: string;
   type: string | null;
+  /** ROMAN-DAY-BE: how many exercises the day has. It stays when fewer are listed. */
+  exercise_count: number;
+  /** The first 24 at most; from the ninth on without the cue. */
   exercises: RomanCtxExercise[];
 }
 
@@ -199,7 +199,8 @@ export interface RomanCtxCheckIn {
   type: string;
   mood: number | null;
   energy: number | null;
-  soreness: number | null;
+  /** Left out when the client was not asked (src/check-ins/soreness.ts). */
+  soreness?: number;
   sleep_hours: number | null;
   notes: string | null;
 }

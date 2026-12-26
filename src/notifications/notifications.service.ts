@@ -17,12 +17,14 @@ import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
 import { Expo } from 'expo-server-sdk';
 import { PrismaService } from '../prisma.service';
 import { AuditAction, AuditService } from '../audit/audit.service';
+import type { UNSUBSCRIBE_KINDS, UnsubscribeKind } from './digest-links';
 import {
   UpdateNotificationPreferencesDto,
   GetNotificationsQueryDto,
   TimeZoneSource,
 } from './notifications.dto';
 import { usableTimeZone } from './local-time';
+import { keepCalendarZone } from '../scheduling/coach-calendar-zone';
 import { NotificationKind, NotificationKindValue } from './notification-kind';
 import { NotificationCategory, DEFAULT_NOTIFICATION_CATEGORY } from './notification-category.enum';
 import { PushAbortedError, PushDeliveryResult } from './push-delivery.types';
@@ -146,6 +148,14 @@ const INBOX_HIDES_PUSH_TWINS = { inbox_hidden: false };
  * stays visible.
  */
 export const PUSH_TWIN_WINDOW_MS = 60 * 60_000;
+
+/** turnEmailOff: the account is deleted, or its row is gone. */
+class AccountGoneError extends Error {}
+
+/** 55P03 (lock_not_available) of a raw query, as Prisma hands it over. */
+function isLockTimeout(err: unknown): boolean {
+  return err instanceof PrismaClientKnownRequestError && err.meta?.code === '55P03';
+}
 
 @Injectable()
 export class NotificationsService implements OnModuleInit {
@@ -293,10 +303,57 @@ export class NotificationsService implements OnModuleInit {
     return prefs;
   }
 
+  /**
+   * STORE-LINKS-BE: the unsubscribe link of an email, which stays valid for 60
+   * days and needs no sign-in. A deleted account (`deleted_at` set, or no row)
+   * gets no preferences row and no audit row; answers whether it was saved. A
+   * deletion that is only asked for leaves `deleted_at` empty, so that person's
+   * choice is still saved.
+   *
+   * STORE-LINKS-2-BE: read and saved in one transaction that shares a lock on
+   * the account row. The deletion holds that row until it is done, so a tap in
+   * those seconds waits for its end, two seconds at most: then nothing is saved,
+   * and one log line says so. The limit is for that read alone: the save waits
+   * for another save of the same person, and the whole may take twenty seconds.
+   */
+  async turnEmailOff(
+    userId: string,
+    field: (typeof UNSUBSCRIBE_KINDS)[UnsubscribeKind],
+    auditCtx: { ip: string | null; userAgent: string | null; actorRole: string },
+  ): Promise<boolean> {
+    try {
+      await this.updatePreferences(userId, { [field]: false }, auditCtx, (save) =>
+        this.prisma.$transaction(
+          async (tx) => {
+            await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
+            const [user] = await tx.$queryRaw<Array<{ deleted_at: Date | null }>>`
+              SELECT "deleted_at" FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
+            if (!user || user.deleted_at) throw new AccountGoneError();
+            await tx.$executeRaw`SET LOCAL lock_timeout = DEFAULT`;
+            return save(tx);
+          },
+          { maxWait: 10_000, timeout: 20_000 },
+        ),
+      );
+      return true;
+    } catch (err) {
+      if (err instanceof AccountGoneError) return false;
+      if (!isLockTimeout(err)) throw err;
+      // The deletion can still fail, and then the person lives on with that email. Never the id here.
+      this.logger.warn(
+        `email unsubscribe: the account was held for longer than 2 seconds, ${field} was not saved`,
+      );
+      return false;
+    }
+  }
+
   async updatePreferences(
     userId: string,
     data: UpdateNotificationPreferencesDto,
     auditCtx: { ip?: string | null; userAgent?: string | null; actorRole?: string | null } = {},
+    /** How the save runs: on its own, or in the caller's transaction. A second try runs it all again. */
+    run: <T>(save: (db: Prisma.TransactionClient) => Promise<T>) => Promise<T> = (save) =>
+      data.timezone === undefined ? save(this.prisma) : this.prisma.$transaction(save),
   ) {
     // Explicit field mapping — never spread `data` directly into the Prisma
     // call. Defense-in-depth alongside ValidationPipe's whitelist stripping.
@@ -384,25 +441,33 @@ export class NotificationsService implements OnModuleInit {
       Object.entries(fields).filter(([, v]) => v !== undefined),
     );
 
-    const existing = await this.prisma.notificationPreferences.findUnique({
-      where: { user_id: userId },
+    const save = async (db: Prisma.TransactionClient) => {
+      if (fields.timezone) await keepCalendarZone(db, userId, fields.timezone);
+      const existing = await db.notificationPreferences.findUnique({
+        where: { user_id: userId },
+      });
+      // STORE-B2 (App Store 4.5.4): the in-app yes to renewal offers is the time the person turned the switch on
+      // (kept when it is already on); turning it off clears it. Absent from the PATCH, it is left as it is.
+      if (data.plan_renewal_offers !== undefined) {
+        (definedFields as Record<string, unknown>).plan_renewal_offers_opt_in_at =
+          data.plan_renewal_offers ? (existing?.plan_renewal_offers_opt_in_at ?? new Date()) : null;
+      }
+      const result = existing
+        ? await db.notificationPreferences.update({
+            where: { user_id: userId },
+            data: definedFields,
+          })
+        : await db.notificationPreferences.create({
+            data: { user_id: userId, ...definedFields },
+          });
+      return { existing, result };
+    };
+    // Two first saves at once both find no row; the unique user_id refuses the
+    // second insert (P2002). Saved once more, it updates the row now there.
+    const { existing, result } = await run(save).catch((err: unknown) => {
+      if ((err as { code?: unknown } | null)?.code !== 'P2002') throw err;
+      return run(save);
     });
-    // STORE-B2 (App Store 4.5.4): the in-app yes to renewal offers is the time the person turned the switch on
-    // (kept when it is already on); turning it off clears it. Absent from the PATCH, it is left as it is.
-    if (data.plan_renewal_offers !== undefined) {
-      (definedFields as Record<string, unknown>).plan_renewal_offers_opt_in_at = data.plan_renewal_offers
-        ? (existing?.plan_renewal_offers_opt_in_at ?? new Date())
-        : null;
-    }
-
-    const result = existing
-      ? await this.prisma.notificationPreferences.update({
-          where: { user_id: userId },
-          data: definedFields,
-        })
-      : await this.prisma.notificationPreferences.create({
-          data: { user_id: userId, ...definedFields },
-        });
 
     // Audit: log preference change. Fire-and-forget so a log write cannot
     // block or fail the primary preference update. Metadata captures only
@@ -463,7 +528,8 @@ export class NotificationsService implements OnModuleInit {
    * timezone_updated_at. A UTC alias is acknowledged but not stored
    * (`stored: false`), so a device that cannot report its zone never
    * overwrites a real one. Creates the preferences row when needed (the
-   * other columns take their schema defaults).
+   * other columns take their schema defaults). COACH-ZONE-BE: the first zone
+   * of a coach is kept as the calendar's in the same save.
    */
   async setTimeZone(
     userId: string,
@@ -490,16 +556,19 @@ export class NotificationsService implements OnModuleInit {
       };
     }
     const now = new Date();
-    const row = await this.prisma.notificationPreferences.upsert({
-      where: { user_id: userId },
-      create: {
-        user_id: userId,
-        timezone: zone,
-        timezone_source: source,
-        timezone_updated_at: now,
-      },
-      update: { timezone: zone, timezone_source: source, timezone_updated_at: now },
-      select: { timezone: true, timezone_source: true, timezone_updated_at: true },
+    const row = await this.prisma.$transaction(async (tx) => {
+      await keepCalendarZone(tx, userId, zone);
+      return tx.notificationPreferences.upsert({
+        where: { user_id: userId },
+        create: {
+          user_id: userId,
+          timezone: zone,
+          timezone_source: source,
+          timezone_updated_at: now,
+        },
+        update: { timezone: zone, timezone_source: source, timezone_updated_at: now },
+        select: { timezone: true, timezone_source: true, timezone_updated_at: true },
+      });
     });
     return { ...row, stored: true };
   }
@@ -552,7 +621,8 @@ export class NotificationsService implements OnModuleInit {
     context?: MuteAllPass,
   ): NotificationChannelGate {
     // MUTE-PAY: Mute all never stops a row, an in-app notice or a money notice.
-    if (!row && muteAllStops(prefs as Record<string, unknown>, kind, channel, context)) return 'muted';
+    if (!row && muteAllStops(prefs as Record<string, unknown>, kind, channel, context))
+      return 'muted';
     // Per-kind channel gate.
     const enabledKey = `${this._kindToPrefsPrefix(kind)}_${channel}` as keyof typeof prefs;
     return prefs[enabledKey] === false ? 'off' : 'enabled';
@@ -642,7 +712,15 @@ export class NotificationsService implements OnModuleInit {
       kind: NotificationKindValue;
       body: string;
       deep_link?: string;
-      context?: (PushContext & MuteAllPass & RenewalOffer & Pick<SendPathContext, 'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning'>) | null;
+      context?:
+        | (PushContext &
+            MuteAllPass &
+            RenewalOffer &
+            Pick<
+              SendPathContext,
+              'otherUserId' | 'alsoUserId' | 'coachThread' | 'dunning' | 'workoutUpdated'
+            >)
+        | null;
       dedupe_key?: string | null;
       urgent?: boolean;
       /** COACH-ROW-CHAT-BE: the one client a coach's message push is about (its id only): `actionParams.clientId`. */
@@ -656,11 +734,16 @@ export class NotificationsService implements OnModuleInit {
     try {
       const prefs = await this.getPreferences(input.user_id, tx);
       // Same rule the push worker re-checks right before sending (B-648-9).
-      if (!pushAllowedByPreferences(prefs as Record<string, unknown>, input.kind, input.context)) return null;
+      if (!pushAllowedByPreferences(prefs as Record<string, unknown>, input.kind, input.context))
+        return null;
       const copy = lockScreenCopy(input.kind, input.body, input.context);
       const timeZone =
         input.context?.timeZone ??
-        (await resolveRecipientTimeZone(tx ?? this.prisma, input.user_id, input.context?.sessionId));
+        (await resolveRecipientTimeZone(
+          tx ?? this.prisma,
+          input.user_id,
+          input.context?.sessionId,
+        ));
       return await this.pushDelivery.enqueue(
         {
           userId: input.user_id,
@@ -1105,7 +1188,10 @@ export class NotificationsService implements OnModuleInit {
  * session in their calendar, a coach opens the booking inbox, both with
  * `actionParams.sessionId`.
  */
-export const BOOKING_PUSH_SCREEN = { client: 'CalendarSession', coach: 'CoachBookingInbox' } as const;
+export const BOOKING_PUSH_SCREEN = {
+  client: 'CalendarSession',
+  coach: 'CoachBookingInbox',
+} as const;
 
 /**
  * Tap routing a device push carries (ids and enums only, never user text).
@@ -1134,8 +1220,9 @@ export function pushTapData(
     typeof sessionId === 'string' &&
     sessionId.length > 0;
   // FU-WORKLOG-126: a workout push (assigned or reminder) opens the client's
-  // Workouts tab, where the coach's workout is, instead of the inbox.
-  const workout = kind === 'workout_assigned' || kind === 'workout_reminder';
+  // Workouts tab, where the coach's workout is, instead of the inbox. An updated
+  // one names no screen of its own: the phone follows its link to that workout.
+  const workout = ['workout_assigned', 'workout_reminder'].includes(kind);
   const drip = kind === 'drip_released' && !!purchaseId;
   const actionScreen = booking
     ? BOOKING_PUSH_SCREEN[bookingRole]

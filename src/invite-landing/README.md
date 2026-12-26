@@ -20,11 +20,11 @@ when it is not, the user lands here.
 
 ## Key files
 
-| File | What it owns |
-|---|---|
-| `invite-landing.controller.ts` | `GET /join/:code`, `GET /invite/:code` |
-| `invite-landing.service.ts` | HTML rendering (`renderValid`, `renderInvalid`); HTML escape and color sanitization |
-| `invite-landing.module.ts` | Imports `InviteCodesModule` so the controller can call `previewCode` |
+| File                           | What it owns                                                                        |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `invite-landing.controller.ts` | `GET /join/:code`, `GET /invite/:code`                                              |
+| `invite-landing.service.ts`    | HTML rendering (`renderValid`, `renderInvalid`); HTML escape and color sanitization |
+| `invite-landing.module.ts`     | Imports `InviteCodesModule` so the controller can call `previewCode`                |
 
 ## Routing
 
@@ -73,7 +73,7 @@ served by `InviteCodesController` — the JSON contract is unchanged.
   malformed `logo_url` becomes `#` rather than `javascript:` or
   `data:`.
 - `branding_accent_color` is matched against `^#(?:[0-9a-fA-F]{3}|
-  [0-9a-fA-F]{6})$`. Anything else falls back to the default
+[0-9a-fA-F]{6})$`. Anything else falls back to the default
   ink-black. A coach cannot break out of the inline `style` attribute
   with a malformed accent.
 - The error page deliberately collapses not-found / revoked / expired
@@ -101,12 +101,12 @@ The same limit governs anonymous CDN-bypass clients; the underlying
 
 ## Environment variables
 
-| Var | Tier | Purpose |
-|---|---|---|
-| `PUBLIC_INVITE_BASE_URL` | prod | Universal-link base (defaults to `https://app.tgp.com/join`). Drives the primary CTA href. |
-| `PUBLIC_WEB_SIGNUP_URL` | prod | "Continue without a code" target on the invite-unavailable page. The valid page has no web-signup link (there is no web signup). |
-| `APP_STORE_URL` | prod | iOS App Store URL. Until the listing is live, points at the durable status page. |
-| `PLAY_STORE_URL` | prod | Google Play URL. Same fallback story. |
+| Var                      | Tier    | Purpose                                                                                                                                             |
+| ------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUBLIC_INVITE_BASE_URL` | prod    | Universal-link base (defaults to `https://app.tgp.com/join`). Drives the primary CTA href.                                                          |
+| `PUBLIC_WEB_SIGNUP_URL`  | prod    | "Continue without a code" target on the invite-unavailable page. The valid page has no web-signup link (there is no web signup).                    |
+| `APP_STORE_URL`          | feature | The app's App Store address, which production holds already. Unset or anything else: the page links to `/download/ios`.                             |
+| `PLAY_STORE_URL`         | feature | The app's Google Play address, once the Android app is there (v1 is on iPhone only). Unset or anything else: the page links to `/download/android`. |
 
 In development, every env above has a development default so the page
 renders without further configuration.
@@ -123,8 +123,8 @@ renders without further configuration.
 
 ## Tests
 
-| File | Covers |
-|---|---|
+| File                          | Covers                                                                                                                                                                                        |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `test/invite-landing.spec.ts` | Routing, valid render, invalid 404, escaping, accent-color sanitization, no-store header, Copy code (valid page only, escaped code, CSP nonce, the shipped script's copy, fallback and reset) |
 
 ## Operational notes

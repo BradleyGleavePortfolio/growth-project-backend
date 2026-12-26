@@ -10,7 +10,6 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { ModuleRef } from '@nestjs/core';
 import type { CommunityCohort, CommunityMessage, User } from '@prisma/client';
 import { z } from 'zod';
 import { CommunityAccessService } from '../community-access.service';
@@ -55,11 +54,6 @@ import {
 } from '../images/community-image-store';
 import { AiEgressService } from '../../ai-egress/ai-egress.service';
 import { assertCaptionAllowed, assertPhotoAllowed } from '../images/community-photo-check';
-import { CoachAlertsService } from '../../coach/coach-alerts.service';
-import {
-  SAFETY_ALERT_PUSH_BODY,
-  SPACE_SAFETY_ALERT_PUSH_BODY,
-} from '../../notifications/push/lock-screen-copy';
 import { IDEMPOTENCY_KEY_REUSED, keyedMessageId } from './message-idempotency';
 import { type MentionAsk, type MessageMention, mentionsOn } from './community-message-mentions';
 
@@ -156,76 +150,18 @@ export class CommunityMessagesService {
     // only b#1139's hand-built test services leave it out. Kept after main's
     // spacePush so the positional test constructions keep their slots.
     @Optional() private readonly egress?: AiEgressService,
-    // FR-1152 (#172-5): finds CoachAlertsService (CoachModule, in AppModule)
-    // for the photo safety alert, without a community -> coach module import
-    // (pinned in community-photo-check.e2e.spec.ts).
-    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /**
    * #172-5 op 2: a photo or caption refused for self-harm intent or
-   * instructions "raises the same alert a crisis message does", as
-   * RomanService.alertCoachOfSafetyReply: one critical alert to the sender's
-   * current coach (users.coach_id, read fresh for this request), at most once
-   * per send or edit. FR-1152R3 B1 (owner rule D): in a public space its
-   * owner and coach-role team get one space copy each (payload space_id, the
-   * space push line), except anyone in a block with the sender either way; a
-   * current coach among them gets just that copy. A row holds no photo,
-   * caption or category: its message is the fixed push line. Nobody to tell,
-   * no alert; the refusal stands either way (each failed write is logged,
-   * never thrown). Rides FEATURE_COMMUNITY_IMAGES.
+   * instructions alerts the people who lead the space and the sender's own
+   * coach, at most once per send or edit (CommunitySafetyService.alertLeaders).
+   * It counts for a caption that matched the crisis check too. Rides
+   * FEATURE_COMMUNITY_IMAGES; the refusal stands either way.
    */
-  private async alertCoachOfPhotoSafety(user: User, space: CommunityCohort): Promise<void> {
-    if (!communityImagesEnabled() || user.role !== 'student') return;
-    let alerts: CoachAlertsService | undefined;
-    try {
-      alerts = this.moduleRef?.get(CoachAlertsService, { strict: false });
-    } catch (err) {
-      this.logger.warn(`community.photo_safety_alert outcome=no_service ${describeFailure(err)}`);
-      return;
-    }
-    if (!alerts) return;
-    let side: string[] = [];
-    try {
-      side = await this.access.spaceLeaders(space);
-      const hidden =
-        side.length > 0 ? await this.safety.hiddenFromViewer(user.id) : new Set<string>();
-      side = side.filter((id) => !hidden.has(id));
-    } catch (err) {
-      side = [];
-      this.logger.warn(
-        `community.photo_safety_alert outcome=no_space_side ${describeFailure(err)}`,
-      );
-    }
-    const alert = {
-      clientId: user.id,
-      alertType: 'community_photo_safety',
-      severity: 'critical',
-    } as const;
-    const copies = [
-      ...(user.coach_id && !side.includes(user.coach_id)
-        ? [
-            {
-              ...alert,
-              coachId: user.coach_id,
-              message: SAFETY_ALERT_PUSH_BODY.community_photo_safety,
-            },
-          ]
-        : []),
-      ...side.map((coachId) => ({
-        ...alert,
-        coachId,
-        message: SPACE_SAFETY_ALERT_PUSH_BODY,
-        payload: { space_id: space.id },
-      })),
-    ];
-    for (const copy of copies) {
-      try {
-        await alerts.createAlert(copy);
-      } catch (err) {
-        this.logger.warn(`community.photo_safety_alert outcome=failed ${describeFailure(err)}`);
-      }
-    }
+  private async alertOfPhoto(screen: CrisisScreen): Promise<void> {
+    if (!communityImagesEnabled()) return;
+    if (await this.safety.alertLeaders('community_photo_safety', screen)) screen.alert = false;
   }
 
   private view(
@@ -374,7 +310,7 @@ export class CommunityMessagesService {
       const egress = this.egress;
       await this.safety.crisisOnPhotoRefusal(screen, () =>
         assertPhotoAllowed(egress, images, image.key, user.id, size, body, () =>
-          this.alertCoachOfPhotoSafety(user, cohort),
+          this.alertOfPhoto(screen),
         ),
       );
     }
@@ -648,7 +584,7 @@ export class CommunityMessagesService {
     if (!parentId || cohort.kind === 'section') await this.access.assertCanPost(cohort, user);
     const parent = await this.replyParent(user, cohort, parentId);
     // Apple 1.2: objectionable-content filter before anything is written; #200-S1: and the crisis check.
-    const screen = this.safety.screenText('space_chat', user.id, [body]);
+    const screen = this.safety.screenText(user.id, [cohort.workspace_id, cohort.id], [body]);
     // v2-1: validate + authorize any attached plan-context tag BEFORE the write
     // (flag-off drops it; malformed → 422; missing entity → 422; foreign → 403).
     const planContext = await this.resolveIncomingPlanContext(user, planContextRaw);
@@ -705,8 +641,8 @@ export class CommunityMessagesService {
         ? await this.repo.createKeyedCohortMessage(keyedId, data)
         : { row: await this.repo.createCohortMessage(data), replayed: false };
     if (replayed) return this.replay(created, user, cohort, body, parent, image, alert, screen);
-    // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
-    void this.safety.alertStaff(screen, created.id);
+    // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
+    this.safety.alertOfText(screen);
     if (alert) await this.spacePush?.markHighAlert(created.id);
     // v1-6 coach-inbox producer: a coach/owner message into the cohort answers
     // the cohort's outstanding client messages, so stamp coach_replied_at on
@@ -926,7 +862,7 @@ export class CommunityMessagesService {
         code: 'community.message.not_author',
       });
     }
-    const screen = this.safety.screenText('space_chat_edit', user.id, [body], {
+    const screen = this.safety.screenText(user.id, [cohort.workspace_id, cohort.id], [body], {
       asStored: [body],
       before: [m.body],
     });
@@ -942,14 +878,14 @@ export class CommunityMessagesService {
     if (m.kind === 'image' && this.egress) {
       const egress = this.egress;
       await this.safety.crisisOnPhotoRefusal(screen, () =>
-        assertCaptionAllowed(egress, body, () => this.alertCoachOfPhotoSafety(user, cohort)),
+        assertCaptionAllowed(egress, body, () => this.alertOfPhoto(screen)),
       );
     }
     // COMMUNITY-MENTIONS-BE (R1): the new body's places; no field (an older build) or the switch off: places [].
     const ask = mentionsOn() && mentioned ? await this.mentionAsk(user, cohort, mentioned) : null;
     const updated = await this.repo.updateBody(m, body, cohort.id, ask);
-    // #200-S1 / FIX-1232R1 C1: staff are told right after the write, before any later step that can throw.
-    void this.safety.alertStaff(screen, updated.id);
+    // #200-S1 / FIX-1232R1 C1: the alert goes right after the write, before any later step that can throw.
+    this.safety.alertOfText(screen);
     void this.realtime.broadcastCommunityEvent(
       { workspaceId: cohort.workspace_id, cohortId: cohort.id },
       COMMUNITY_BROADCAST_EVENTS.messageUpdated,

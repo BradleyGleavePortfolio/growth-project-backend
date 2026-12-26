@@ -20,6 +20,19 @@ export function inTenantWhere(headCoachId: string): Prisma.UserWhereInput {
   };
 }
 
+/**
+ * Who is on the head coach's team now, the head coach too: the membership rule
+ * of SubCoachScopeService as one filter. Keep the two in step.
+ */
+export function onTeamWhere(headCoachId: string): Prisma.UserWhereInput {
+  const pair = { head_coach_id: headCoachId };
+  const seated = { sub_coach_assignments_as_sub: { some: { ...pair, archived_at: null } } };
+  const neverSeated = { sub_coach_assignments_as_sub: { none: pair } };
+  const delegated = { sub_coach_overlay_as_sub: { some: { ...pair, unassigned_at: null } } };
+  const member = { OR: [seated, { ...neverSeated, ...delegated }] };
+  return { OR: [{ id: headCoachId }, { role: 'coach', coach_id: headCoachId, ...member }] };
+}
+
 /** The same rule over `"User" u` in raw SQL. */
 export function inTenantSql(headCoachId: string): Prisma.Sql {
   return Prisma.sql`AND (u."coach_id" = ${headCoachId} OR EXISTS (

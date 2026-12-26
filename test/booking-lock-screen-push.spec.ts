@@ -310,7 +310,7 @@ describe('B-714-1 / B-653-1 booking pushes keep names and coach text off the loc
     }
     // The three scheduling kinds have their own lines, not the generic one.
     for (const kind of [K.BOOKING_LINK_NEEDED, K.BOOKING_LINK_READY, K.BOOKING_REQUEST_EXPIRED]) {
-      expect(fixed(kind).title).not.toBe('The Growth Project');
+      expect(fixed(kind).title).not.toBe('TGP Fitness');
     }
     // The inbox rows (inside the app) keep the full detail.
     expect(rows).toHaveLength(14);
@@ -392,4 +392,59 @@ describe('B-653-4 a client move request is not shown as a moved session', () => 
       expect(`${m.title} ${m.body}`).not.toMatch(/!|\b(I|me|my|we|our)\b/);
     }
   });
+});
+
+it('5. SESSIONS-ROW-BE: several cancelled at once have their own line, at enqueue and at send; one keeps its own', async () => {
+  const { emitter, outbox, delivery, send } = realSender();
+  const cancelled = {
+    recipientUserId: 'client',
+    recipientRole: 'client' as const,
+    cancellingPartyDisplayName: NAME,
+    sessionTypeName: TYPE,
+    scheduledAt: AT,
+    cancelReason: NOTE,
+  };
+  await emitter.emitCancelled({ ...cancelled, sessionId: 's-1', several: true });
+  await emitter.emitCancelled({ ...cancelled, sessionId: 's-2', several: false });
+  const lines = [
+    {
+      title: 'Sessions cancelled',
+      body: 'Several of your sessions were cancelled. Open the app to see the details.',
+    },
+    fixed(K.BOOKING_CANCELLED),
+  ];
+  expect(outbox.map((r) => ({ title: r.title, body: r.body }))).toEqual(lines);
+  for (const c of CANARIES) expect(JSON.stringify(outbox)).not.toContain(c);
+  await delivery.drain();
+  const sent = send.mock.calls.flatMap((c) => c[0]);
+  expect(sent.map((m) => ({ title: m.title, body: m.body }))).toEqual(lines);
+});
+
+it('11. SESSIONS-REPEAT-BE: what a coach booked has its own line, one and a row, at enqueue and at send', async () => {
+  const { emitter, outbox, delivery, send } = realSender();
+  const booked = {
+    clientUserId: 'client',
+    coachDisplayName: NAME,
+    sessionTypeName: TYPE,
+    scheduledAt: AT,
+  };
+  await emitter.emitBookedByCoach({ ...booked, sessionId: 's-1', count: 1 });
+  await emitter.emitBookedByCoach({ ...booked, sessionId: 's-2', count: 12 });
+  await emitter.emitConfirmed({ ...booked, sessionId: 's-3' });
+  const lines = [
+    {
+      title: 'Session booked',
+      body: 'Your coach booked a session with you. Open the app to see the details.',
+    },
+    {
+      title: 'Sessions booked',
+      body: 'Your coach booked sessions with you. Open the app to see the details.',
+    },
+    fixed(K.BOOKING_CONFIRMED),
+  ];
+  expect(outbox.map((r) => ({ title: r.title, body: r.body }))).toEqual(lines);
+  for (const c of CANARIES) expect(JSON.stringify(outbox)).not.toContain(c);
+  await delivery.drain();
+  const sent = send.mock.calls.flatMap((c) => c[0]);
+  expect(sent.map((m) => ({ title: m.title, body: m.body }))).toEqual(lines);
 });

@@ -8,6 +8,8 @@ import {
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { Prisma } from '@prisma/client';
+import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
+import { closedPieces, notClosed } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { resolveRecipientTimeZone } from '../notifications/recipient-timezone';
 import { NotificationKind } from '../notifications/notification-kind';
@@ -21,7 +23,7 @@ import {
   tellMealPlanChange,
   whoSeesToday,
 } from './meal-plan-notice';
-import { visibleRecipesWhere } from '../recipes/recipe-access';
+import { linkableRecipesWhere, visibleRecipesWhere } from '../recipes/recipe-access';
 import { loadViewerAllergens } from '../recipes/allergens';
 import {
   CHANGES_TODAY_LIMIT,
@@ -35,6 +37,7 @@ import {
 } from './plan-swaps';
 import {
   AssignDailyPlanDto,
+  AssignDailyPlanToSeveralDto,
   CreateDailyMealPlanDto,
   CreateMealTemplateDto,
   EndDailyPlanAssignmentDto,
@@ -105,8 +108,13 @@ export class RealMealPlansService {
     return t;
   }
 
-  private async assertPlanOwnedBy(coachId: string, planId: string) {
-    const p = await this.prisma.dailyMealPlan.findFirst({
+  /** `db`: a caller's transaction; the read then runs on its connection. */
+  private async assertPlanOwnedBy(
+    coachId: string,
+    planId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    const p = await db.dailyMealPlan.findFirst({
       where: { id: planId, coach_id: coachId, archived_at: null },
       select: { id: true, name: true, notes: true },
     });
@@ -115,10 +123,10 @@ export class RealMealPlansService {
   }
 
   // PLAN-SWAPS-BE: every swap is one of this coach's live templates and not the template itself; the
-  // recipe is one this coach created. Anything else (another coach's, archived, missing, an empty
-  // recipe id) is refused. FIX-1221 (LO-1221 C1): on an update, swaps and the recipe the template
+  // recipe is one this coach created or one of the app's library. Anything else (another person's,
+  // archived, missing, an empty recipe id) is refused. FIX-1221 (LO-1221 C1): on an update, swaps and the recipe the template
   // already stores are accepted back, so a coach can save a meal whose swap was archived later; the
-  // database applies the same rule (p_mealtemplate_links_insert/_update, 20270502011100).
+  // database applies the same rule (p_mealtemplate_links_insert/_update, app.meal_template_links_ok).
   private async assertTemplateLinks(
     coachId: string,
     dto: { swap_template_ids?: string[]; recipe_id?: string | null },
@@ -147,7 +155,7 @@ export class RealMealPlansService {
     ) {
       const recipe = dto.recipe_id
         ? await this.prisma.recipe.findFirst({
-            where: { id: dto.recipe_id, created_by_id: coachId },
+            where: { AND: [{ id: dto.recipe_id }, linkableRecipesWhere(coachId)] },
             select: { id: true },
           })
         : null;
@@ -625,24 +633,76 @@ export class RealMealPlansService {
   async assignPlan(coachId: string, planId: string, dto: AssignDailyPlanDto) {
     await this.assertPlanOwnedBy(coachId, planId);
     await this.assertClientOfCoach(coachId, dto.client_id);
-
-    const startsOn = new Date(dto.starts_on);
-    const endsOn = dto.ends_on ? new Date(dto.ends_on) : null;
-    if (endsOn && endsOn.getTime() < startsOn.getTime()) {
-      throw new BadRequestException('ends_on must not precede starts_on');
-    }
-
+    const row = this.assignmentRow(coachId, planId, dto);
     const created = await this.prisma.dailyMealPlanAssignment.create({
-      data: {
-        daily_meal_plan_id: planId,
-        client_id: dto.client_id,
-        assigned_by_coach_id: coachId,
-        starts_on: startsOn,
-        ends_on: endsOn,
-      },
+      data: { ...row, client_id: dto.client_id },
     });
     this.tell(coachId, NotificationKind.MEAL_PLAN_ASSIGNED, 'created', [created]);
     return created;
+  }
+
+  /** What an assignment holds beside its client: for one client, and for each of several. */
+  private assignmentRow(
+    coachId: string,
+    planId: string,
+    dto: Omit<AssignDailyPlanDto, 'client_id'>,
+  ) {
+    const starts_on = new Date(dto.starts_on);
+    const ends_on = dto.ends_on ? new Date(dto.ends_on) : null;
+    if (ends_on && ends_on.getTime() < starts_on.getTime()) {
+      throw new BadRequestException('ends_on must not precede starts_on');
+    }
+    return { daily_meal_plan_id: planId, assigned_by_coach_id: coachId, starts_on, ends_on };
+  }
+
+  /**
+   * SEVERAL-CLIENTS-BE: the plan is checked, then each client on its own (giveToSeveral). ALREADY-UNTIL-BE: and again
+   * for each, once the waits are over: archived in the middle, nobody still to come gets it ('assign_failed').
+   */
+  async assignPlanToSeveral(coachId: string, planId: string, dto: AssignDailyPlanToSeveralDto) {
+    await this.assertPlanOwnedBy(coachId, planId);
+    const row = this.assignmentRow(coachId, planId, dto);
+    const own = coachStudent(coachId);
+    const day = (at: Date) => at.toISOString().slice(0, 10);
+    const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
+      await this.assertPlanOwnedBy(coachId, planId, tx);
+      const client = await tx.user.findUnique({
+        where: { id: client_id },
+        select: { coach_id: true, role: true, deleted_at: true },
+      });
+      if (!client || client.deleted_at) return refused('client_not_found');
+      if (client.coach_id !== own.coach_id || client.role !== own.role)
+        return refused('not_your_client');
+      // This plan, or another one the client sees, on any of these days; the one that ends last first.
+      const { ids: closed } = await closedPieces(tx, client_id);
+      const { daily_meal_plan: seen } = inForceWhere(client_id, row.starts_on, closed);
+      const held = await tx.dailyMealPlanAssignment.findMany({
+        where: {
+          client_id,
+          // UNPAID-PLAN-CLOSES-BE: a plan closed for want of payment is not one the client has.
+          ...notClosed(closed),
+          ...(row.ends_on ? { starts_on: { lte: row.ends_on } } : {}),
+          OR: [{ ends_on: null }, { ends_on: { gte: row.starts_on } }],
+          AND: { OR: [{ daily_meal_plan_id: planId }, { daily_meal_plan: seen }] },
+        },
+        orderBy: [{ ends_on: { sort: 'desc', nulls: 'first' } }, { id: 'asc' }],
+        include: { daily_meal_plan: { select: { name: true } } },
+      });
+      const other = held.find((a) => a.daily_meal_plan_id !== planId);
+      const last = (a: { ends_on: Date | null }) => (a.ends_on ? day(a.ends_on) : null);
+      const also_on = other ? { name: other.daily_meal_plan.name, ends_on: last(other) } : null;
+      const same = held.find((a) => a.daily_meal_plan_id === planId);
+      if (same) {
+        const days = { starts_on: day(same.starts_on), ends_on: last(same) };
+        return { status: 'already_assigned', assignment_id: same.id, also_on, held: days };
+      }
+      const { id } = await tx.dailyMealPlanAssignment.create({ data: { ...row, client_id } });
+      return { status: 'assigned', assignment_id: id, also_on };
+    };
+    const { prisma, logger } = this;
+    return giveToSeveral({ prisma, logger }, planId, dto.client_ids, give, (client_id, id) =>
+      this.tell(coachId, NotificationKind.MEAL_PLAN_ASSIGNED, 'created', [{ id, client_id }]),
+    );
   }
 
   // Owner 4: a client who moved to another coach leaves this list at once,
@@ -705,9 +765,10 @@ export class RealMealPlansService {
   // if starts_on <= date and (ends_on is null OR ends_on >= date).
   async getTodayForClient(clientId: string, dateIso?: string) {
     const today = planDay(dateIso);
+    const { ids: closed } = await closedPieces(this.prisma, clientId);
     const assignments = await this.prisma.dailyMealPlanAssignment.findMany({
       // MEAL-PLAN-NOTICE-BE: the same where tells a client their plan changed (meal-plan-notice.ts).
-      where: inForceWhere(clientId, today),
+      where: inForceWhere(clientId, today, closed),
       orderBy: { starts_on: 'desc' },
       include: {
         daily_meal_plan: {
@@ -782,7 +843,8 @@ export class RealMealPlansService {
         ? this.prisma.recipe.findMany({
             where: {
               AND: [
-                { id: { in: recipeIds }, created_by_id: coachId },
+                { id: { in: recipeIds } },
+                linkableRecipesWhere(coachId),
                 visibleRecipesWhere(viewer, avoid),
               ],
             },

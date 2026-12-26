@@ -239,7 +239,8 @@ One event per line; the reason follows each.
 - `charge.dispute.created`: a dispute pauses access and moves the coach's
   share.
 - `charge.dispute.updated`: a dispute's status changed.
-- `charge.dispute.closed`: a dispute ended; a won dispute restores access.
+- `charge.dispute.closed`: a dispute ended. A win restores access to a one-time
+  sale; on a plan that repeats only the coach's restart does.
 - `transfer.reversed`: a transfer to a coach was reversed.
 - `transfer.failed`: a head-coach split transfer failed and the coach is
   told. Stripe's current event list may not offer it; if the Dashboard does
@@ -353,11 +354,13 @@ Behavior when unset:
   `{ url, fallback: true, coachId }` pointing at the hosted Customer
   Portal login page. The coach authenticates with the email Stripe has on
   file. The webhook and start-subscription endpoints still report
-  `STRIPE_NOT_CONFIGURED` — only the portal-session path uses this var.
+  `STRIPE_NOT_CONFIGURED`: of the endpoints, only the portal-session path
+  uses this var.
 - **Both `STRIPE_SECRET_KEY` and `STRIPE_CUSTOMER_PORTAL_LOGIN_URL` set.**
   The per-coach SDK session takes precedence (returns `fallback: false`).
-  The login URL is unused but keeping it set is fine and gives operators
-  a documented break-glass if the SDK path ever needs to be disabled.
+  The login URL is the button of the email a coach gets when a plan payment
+  failed (without it that email has no button and asks for a reply), and a
+  documented break-glass if the SDK path ever needs to be disabled.
 - **`BILLING_ENFORCEMENT` unset or anything other than `enforce`.**
   `SubscriptionGuard` runs in observe-only mode: the lookup happens but
   every request is allowed through. This is the correct posture during
@@ -398,11 +401,12 @@ it to the Fly app:
 - **Fly Secrets Set (operator)** (`.github/workflows/fly-secrets-set.yml`)
   copies `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SENTRY_DSN` from
   those environment secrets. The same run also rewrites the values fixed in
-  the workflow file: the public addresses `PUBLIC_INVITE_BASE_URL`,
-  `PUBLIC_WEB_SIGNUP_URL`, `APP_STORE_URL` and `PLAY_STORE_URL`,
-  `CORS_ORIGINS` and `STRIPE_PRICE_ID_FITNESS`. Then it restarts the machines
-  at once. So if section 2.1 made a different price, or a fixed value is out
-  of date, that workflow line changes first (an operator job). It stops
+  the workflow file: the public addresses `PUBLIC_INVITE_BASE_URL` and
+  `PUBLIC_WEB_SIGNUP_URL`, `CORS_ORIGINS` and `STRIPE_PRICE_ID_FITNESS`. Then
+  it restarts the machines at once. So if section 2.1 made a different price,
+  or a fixed value is out of date, that workflow line changes first (an
+  operator job). The two store links `APP_STORE_URL` and `PLAY_STORE_URL` are
+  the owner's to set: the run only checks that they are there. It stops
   before writing anything if one of its three environment secrets is
   missing. `STRIPE_PUBLISHABLE_KEY` has no path yet: an operator job
   (STRIPE-PUBLISHABLE-PATH-BE, PR #1313) makes this workflow copy it from
@@ -635,6 +639,9 @@ each step below that is already done, and never do one twice: a second live
 key or destination replaces a value that works. Events Stripe sends to a live
 destination before steps 10 and 12 get a 400 and are retried for up to 3
 days, so do steps 4 to 13 the same day.
+
+Before this switch, the owner turns on Stripe's emails about disputes:
+[Before the first live sale](runbooks/answer-a-dispute.md#before-the-first-live-sale).
 
 1. Do not start until the operator says the publishable key's path is merged
    (pending, PR #1313: Fly Secrets Set (operator) copies

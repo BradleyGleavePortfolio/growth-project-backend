@@ -5,10 +5,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { PackagesModule } from '../packages/packages.module';
 import { RegimesModule } from '../regimes/regimes.module';
 import { AdminAnalyticsService } from './admin-analytics.service';
-import {
-  CheckoutController,
-  CoachPurchasesController,
-} from './checkout.controller';
+import { CheckoutController, CoachPurchasesController } from './checkout.controller';
 import { CheckoutService } from './checkout.service';
 import { SubscriptionCheckoutController } from './subscription-checkout.controller';
 import { SubscriptionCheckoutService } from './subscription-checkout.service';
@@ -26,10 +23,7 @@ import { ClientReceiptsController } from './client-receipts.controller';
 import { ClientReceiptsService } from './client-receipts.service';
 import { DunningService } from './dunning.service';
 import { DunningV2Module } from './dunning-v2/dunning-v2.module';
-import {
-  AdminPaymentOpsController,
-  CoachPaymentOpsController,
-} from './payment-ops.controller';
+import { AdminPaymentOpsController, CoachPaymentOpsController } from './payment-ops.controller';
 import { PurchaseSplitHandlerService } from './purchase-split-handler.service';
 import { AdminRefundReversalController } from './refund-reversal-admin.controller';
 import { RefundTransferReversalScheduler } from './refund-transfer-reversal.scheduler';
@@ -40,6 +34,7 @@ import { MoneyCheckStatusController } from './money-check-status.controller';
 import { MoneyCheckStatusService } from './money-check-status.service';
 import { RefundDisputeHandlerService } from './refund-dispute-handler.service';
 import { PayoutNoticeService } from './payout-notice.service';
+import { DisputeWonAlertService } from './dispute-won-alert.service';
 import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
 
 // CheckoutModule — Stripe Checkout session minting and ClientPurchase
@@ -130,6 +125,8 @@ import { PayoutsV2Module } from '../payouts-v2/payouts-v2.module';
     MoneyCheckStatusService,
     // S-FEE round 5 (OR-111-1) — payout notice delivery + Money read side.
     PayoutNoticeService,
+    // The email to the TGP owner when a dispute is won.
+    DisputeWonAlertService,
     CoachClientPaymentsService,
     ClientReceiptsService,
   ],

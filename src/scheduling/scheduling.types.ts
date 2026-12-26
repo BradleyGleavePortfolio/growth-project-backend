@@ -111,6 +111,18 @@ export const DEFAULT_BOOKING_OPTIONS: Readonly<BookingOptions> = Object.freeze({
   cancel_notice_hours: 24,
 });
 
+/** The code of a start inside the shortest notice or beyond the booking window, or null. */
+export function outsideBookingWindow(
+  start: Date,
+  now: Date,
+  rules: Pick<BookingOptions, 'min_notice_minutes' | 'booking_window_days'>,
+): 'SESSION_IN_PAST' | 'BEYOND_BOOKING_HORIZON' | null {
+  const ahead = start.getTime() - now.getTime();
+  if (ahead < rules.min_notice_minutes * 60_000) return 'SESSION_IN_PAST';
+  if (ahead > rules.booking_window_days * 86_400_000) return 'BEYOND_BOOKING_HORIZON';
+  return null;
+}
+
 /** C4-NOTICE: the moment a client's own changes lock (start minus the notice, in elapsed hours). */
 export function changeLockedAt(startAt: Date, noticeHours: number): Date {
   return new Date(startAt.getTime() - noticeHours * 3_600_000);
@@ -206,6 +218,8 @@ export const SchedulingErrorCode = {
   INVALID_BOOKING_OPTIONS: 'INVALID_BOOKING_OPTIONS',
   // C4-NOTICE: a client's own move or cancel inside the coach's notice.
   CHANGES_LOCKED: 'CHANGES_LOCKED',
+  // OFFER-TIMES-BE: offer_message_id names no offer that this booking can use.
+  OFFER_UNAVAILABLE: 'OFFER_UNAVAILABLE',
 } as const;
 export type SchedulingErrorCodeValue =
   (typeof SchedulingErrorCode)[keyof typeof SchedulingErrorCode];

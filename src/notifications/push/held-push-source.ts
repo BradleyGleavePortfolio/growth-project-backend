@@ -4,6 +4,7 @@ import { isMessagingCoreV2Enabled } from '../../messaging/messaging-core.feature
 import { dunningPushStillDue } from '../../checkout/dunning-v2/dunning-cycle';
 import { trialPushStillDue } from '../../packages/trials/trial-notice-truth';
 import { WorkoutDb, workoutReminderStillDue } from '../../engagement/workout-reminder-due';
+import { type ChangeDb, workoutChangeStillDue } from '../../workout-builder/workout-change-notice';
 import { MONEY_NOTIFICATION_KINDS } from '../notification-kind';
 
 /**
@@ -46,11 +47,16 @@ export interface HeldPushSource {
    * named (none on the first day): its sender's own checks stop it.
    */
   workoutReminder?: { localDate: string; assignmentId?: string };
+  /** PLAN-DAYS-TELL-BE: the workout a coach changed and its day before that change (dayText): a day put back stops it. */
+  workoutUpdated?: { assignmentId: string; was: string };
 }
 
 type Db = Pick<PrismaService, 'userBlock' | 'communityWorkspaceBan' | 'coachThreadState'>;
-type OwedDb = Pick<PrismaService, 'dunningState' | 'packageTrialNotice' | 'clientPurchase'> & WorkoutDb;
+type OwedDb = Pick<PrismaService, 'dunningState' | 'packageTrialNotice' | 'clientPurchase'> &
+  WorkoutDb &
+  ChangeDb;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_TEXT = /^[0-9a-f]{64}$/;
 
 const id = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
@@ -68,6 +74,9 @@ export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
   const workout = o.workoutReminder as Record<string, unknown> | null | undefined;
   const localDate = id(workout?.localDate);
   const assignmentId = id(workout?.assignmentId);
+  const updated = o.workoutUpdated as Record<string, unknown> | null | undefined;
+  const updatedId = id(updated?.assignmentId);
+  const was = id(updated?.was);
   return {
     ...(id(o.otherUserId) ? { otherUserId: id(o.otherUserId) } : {}),
     ...(id(o.alsoUserId) ? { alsoUserId: id(o.alsoUserId) } : {}),
@@ -76,9 +85,14 @@ export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
       : {}),
     ...(coachId && clientId ? { coachThread: { coachId, clientId } } : {}),
     ...(stateId ? { dunning: { stateId, ...(cycleKey ? { cycleKey } : {}) } } : {}),
-    ...(noticeId ? { trialNotice: { noticeId, cancelAtPeriodEnd: trial?.cancelAtPeriodEnd === true } } : {}),
+    ...(noticeId
+      ? { trialNotice: { noticeId, cancelAtPeriodEnd: trial?.cancelAtPeriodEnd === true } }
+      : {}),
     ...(localDate && DAY_KEY.test(localDate)
       ? { workoutReminder: { localDate, ...(assignmentId ? { assignmentId } : {}) } }
+      : {}),
+    ...(updatedId && was && DAY_TEXT.test(was)
+      ? { workoutUpdated: { assignmentId: updatedId, was } }
       : {}),
   };
 }
@@ -89,7 +103,8 @@ export function asHeldPushSource(o: Record<string, unknown>): HeldPushSource {
  * dunning cycle ended (paid or renewed, canceled, or over), a trial-ending
  * push whose trial converted, ended or was canceled, or a workout reminder
  * its sender would no longer send (FR-1192R3: done or logged, the client
- * deleted, locked at Day 10, or the plan workout no longer theirs that day).
+ * deleted, locked at Day 10, or the plan workout no longer theirs that day),
+ * or a changed workout with nothing left to see (workoutChangeStillDue).
  * 'unread': a source read failed, which is neither yes nor no (ruling R4): the
  * row waits for the next pass and is asked again, never sent unchecked and
  * never dropped on a guess.
@@ -102,8 +117,18 @@ export async function heldPushStillOwed(
 ): Promise<'owed' | 'ended' | 'unread'> {
   try {
     if (source.dunning && !(await dunningPushStillDue(prisma, source.dunning))) return 'ended';
-    if (source.trialNotice && !(await trialPushStillDue(prisma, source.trialNotice, now))) return 'ended';
-    if (source.workoutReminder && !(await workoutReminderStillDue(prisma, userId, source.workoutReminder))) {
+    if (source.trialNotice && !(await trialPushStillDue(prisma, source.trialNotice, now)))
+      return 'ended';
+    if (
+      source.workoutReminder &&
+      !(await workoutReminderStillDue(prisma, userId, source.workoutReminder))
+    ) {
+      return 'ended';
+    }
+    if (
+      source.workoutUpdated &&
+      !(await workoutChangeStillDue(prisma, userId, source.workoutUpdated, now))
+    ) {
       return 'ended';
     }
   } catch {
@@ -119,7 +144,9 @@ export async function heldPushDropReason(
   source: HeldPushSource,
   now: Date,
 ): Promise<'blocked' | 'banned' | 'no-source' | 'thread-muted' | null> {
-  const others = [source.otherUserId, source.alsoUserId].filter((p): p is string => !!p && p !== userId);
+  const others = [source.otherUserId, source.alsoUserId].filter(
+    (p): p is string => !!p && p !== userId,
+  );
   if (others.length) {
     const hit = await prisma.userBlock.findFirst({
       where: {
@@ -140,7 +167,11 @@ export async function heldPushDropReason(
   }
   // The sender reads the mute only with messaging core v2 on (messaging.service
   // isThreadMutedFor), and fails open on a failed read: the same here.
-  if (source.coachThread && isMessagingCoreV2Enabled() && (await threadMuted(prisma, userId, source.coachThread, now))) {
+  if (
+    source.coachThread &&
+    isMessagingCoreV2Enabled() &&
+    (await threadMuted(prisma, userId, source.coachThread, now))
+  ) {
     return 'thread-muted';
   }
   return null;
@@ -155,7 +186,11 @@ async function threadMuted(
   try {
     const state = await prisma.coachThreadState.findUnique({
       where: {
-        CoachThreadState_user_thread_key: { user_id: userId, coach_id: thread.coachId, client_id: thread.clientId },
+        CoachThreadState_user_thread_key: {
+          user_id: userId,
+          coach_id: thread.coachId,
+          client_id: thread.clientId,
+        },
       },
       select: { muted_until: true },
     });

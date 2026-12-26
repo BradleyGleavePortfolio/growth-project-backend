@@ -19,7 +19,9 @@ import {
   LocalArchiveStore,
 } from './data-export-archive.store';
 import { PrismaService } from '../prisma.service';
+import { photosOfCard } from '../messaging/chat-photos';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
+import { SLOT_LABELS } from '../real-meal-plans/real-meal-plans.dto';
 import { DataExportRequest, DataExportStatus, Prisma } from '@prisma/client';
 import * as Sentry from '@sentry/node';
 import * as crypto from 'crypto';
@@ -439,6 +441,57 @@ const ASSIGNED_WORKOUT_EXPORT_SELECT: Record<string, true> = {
   client_note: true,
   scheduled_time: true,
 };
+
+/**
+ * ACCOUNT-DATA-BE: a daily meal plan a coach assigned, with what the app shows its client: the plan, its
+ * meals in the app's order, foods and amounts. Swap choices, the recipe link and draft ids are internal.
+ */
+const ASSIGNED_MEAL_PLAN_EXPORT_SELECT = {
+  id: true,
+  assigned_by_coach_id: true,
+  starts_on: true,
+  ends_on: true,
+  created_at: true,
+  daily_meal_plan: {
+    select: {
+      id: true,
+      name: true,
+      notes: true,
+      slots: {
+        select: {
+          slot_label: true,
+          order: true,
+          time_of_day: true,
+          meal_template: {
+            select: {
+              name: true,
+              description: true,
+              calories_kcal: true,
+              protein_g: true,
+              carbs_g: true,
+              fats_g: true,
+              fiber_g: true,
+              items: true,
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.DailyMealPlanAssignmentSelect;
+
+type AssignedMealPlanRow = Prisma.DailyMealPlanAssignmentGetPayload<{
+  select: typeof ASSIGNED_MEAL_PLAN_EXPORT_SELECT;
+}>;
+type AssignedMealSlot = AssignedMealPlanRow['daily_meal_plan']['slots'][number];
+
+/** As the client's plan page orders a day: by the clock when every meal has a time, else by meal. */
+function inAppOrder(slots: AssignedMealSlot[]): AssignedMealSlot[] {
+  const place = (slot: AssignedMealSlot) => SLOT_LABELS.findIndex((l) => l === slot.slot_label);
+  const list = [...slots].sort((a, b) => place(a) - place(b) || a.order - b.order);
+  if (!list.every((slot) => slot.time_of_day)) return list;
+  return list.sort((a, b) => (a.time_of_day ?? '').localeCompare(b.time_of_day ?? ''));
+}
 
 /** Why an archive must go although no request row owns it (B-608-11). */
 export type ArchiveCleanupReason = 'request_removed' | 'failed_run';
@@ -1488,6 +1541,7 @@ export class DataExportService {
       onboardingRevisions,
       macroTargets,
       assignedWorkouts,
+      assignedMealPlans,
       wearablePreferences,
     ] = await Promise.all([
       this.prisma.user.findUnique({
@@ -1649,7 +1703,11 @@ export class DataExportService {
       // P2 (DATA-07): health records reached only through the user's own rows.
       this._streamAll('exerciseSet', { workout: { user_id: userId } }),
       // TRAIN-BE2: every coach comment on the user's workouts.
-      this._streamAll('workoutComment', { workout: { user_id: userId } }, { orderBy: CHRONOLOGICAL }),
+      this._streamAll(
+        'workoutComment',
+        { workout: { user_id: userId } },
+        { orderBy: CHRONOLOGICAL },
+      ),
       this._streamAll(
         'habitLog',
         { habit: { user_id: userId } },
@@ -1684,6 +1742,7 @@ export class DataExportService {
           orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
         },
       ),
+      this._assignedMealPlans(userId),
       this._streamAll('wearableUserMetricPreference', { user_id: userId }),
     ]);
 
@@ -1775,6 +1834,7 @@ export class DataExportService {
       onboarding_intake_revisions: onboardingRevisions,
       macro_targets: macroTargets,
       assigned_workouts: assignedWorkouts,
+      assigned_meal_plans: assignedMealPlans,
       wearable_metric_preferences: wearablePreferences,
     };
 
@@ -1808,17 +1868,25 @@ export class DataExportService {
     const rows: Array<{ entry_id: string; created_at: Date }> = [];
     let after: string | null = null;
     for (;;) {
-      const page: Array<{ entry_id: string; created_at: Date }> = await this.prisma.foodEntryPhoto.findMany({
-        where: after === null ? { user_id: userId } : { AND: [{ user_id: userId }, { entry_id: { gt: after } }] },
-        select: { entry_id: true, width: true, height: true, size_bytes: true, created_at: true },
-        orderBy: [{ entry_id: 'asc' }],
-        take: EXPORT_PAGE,
-      });
+      const page: Array<{ entry_id: string; created_at: Date }> =
+        await this.prisma.foodEntryPhoto.findMany({
+          where:
+            after === null
+              ? { user_id: userId }
+              : { AND: [{ user_id: userId }, { entry_id: { gt: after } }] },
+          select: { entry_id: true, width: true, height: true, size_bytes: true, created_at: true },
+          orderBy: [{ entry_id: 'asc' }],
+          take: EXPORT_PAGE,
+        });
       rows.push(...page);
       if (page.length < EXPORT_PAGE) break;
       after = page[page.length - 1].entry_id;
     }
-    return rows.sort((a, b) => compareExportValues(a.created_at, b.created_at) || compareExportValues(a.entry_id, b.entry_id));
+    return rows.sort(
+      (a, b) =>
+        compareExportValues(a.created_at, b.created_at) ||
+        compareExportValues(a.entry_id, b.entry_id),
+    );
   }
 
   private async _streamAll(
@@ -1890,6 +1958,33 @@ export class DataExportService {
     return results;
   }
 
+  /** The meal plans a coach assigned to this person, first start date first. */
+  private async _assignedMealPlans(userId: string): Promise<unknown[]> {
+    const delegate = this.prisma.dailyMealPlanAssignment;
+    if (!delegate) return [];
+    const rows = (await this._readAllById('dailyMealPlanAssignment', (after) =>
+      delegate.findMany({
+        where: { client_id: userId, ...(after === null ? {} : { id: { gt: after } }) },
+        select: ASSIGNED_MEAL_PLAN_EXPORT_SELECT,
+        orderBy: [{ id: 'asc' }],
+        take: EXPORT_PAGE,
+      }),
+    )) as AssignedMealPlanRow[];
+    return rows
+      .sort((a, b) => a.starts_on.getTime() - b.starts_on.getTime())
+      .map(({ daily_meal_plan: { slots, ...plan }, ...assignment }) => ({
+        ...assignment,
+        plan: {
+          ...plan,
+          meals: inAppOrder(slots).map((slot) => ({
+            slot: slot.slot_label,
+            time_of_day: slot.time_of_day,
+            ...slot.meal_template,
+          })),
+        },
+      }));
+  }
+
   /**
    * CoachMessage export. Messages sent by the requesting user are returned
    * verbatim. Messages sent by a third party that are visible to the user
@@ -1897,6 +1992,8 @@ export class DataExportService {
    * Pages follow the primary key like _streamAll. As the coach or sender,
    * only messages about a client the user coaches now (`coachSideClient`,
    * B-DP-4-1) or about no client; as the client, all of them.
+   * CHAT-PHOTO-ERASE-BE: an own photo message lists its photos by their
+   * details, never the storage key or a link; no other card is in the export.
    */
   private async _streamCoachMessages(
     userId: string,
@@ -1913,12 +2010,20 @@ export class DataExportService {
       (after) =>
         this.prisma.coachMessage.findMany({
           where: after === null ? where : { AND: [where, { id: { gt: after } }] },
+          include: { card: { select: { card_type: true, snapshot: true } } },
           orderBy: [{ id: 'asc' }],
           take: EXPORT_PAGE,
         }),
       (row) => {
-        const msg = row as Record<string, unknown>;
-        if (msg.sender_id === userId) return msg;
+        const { card, ...msg } = row as Record<string, unknown> & {
+          card?: Parameters<typeof photosOfCard>[0];
+        };
+        if (msg.sender_id === userId) {
+          const photos = photosOfCard(card, userId).map(({ width, height, size_bytes }) => {
+            return { width, height, size_bytes };
+          });
+          return photos.length > 0 ? { ...msg, photos } : msg;
+        }
         return {
           id: msg.id,
           sent_at: msg.sent_at ?? msg.created_at,

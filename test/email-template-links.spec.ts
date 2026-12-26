@@ -8,11 +8,22 @@ import * as path from 'path';
 import { DUNNING_UPDATE_CARD_URL } from '../src/checkout/dunning-v2/dunning-v2.cadence';
 import { EmailTemplateKey } from '../src/email/email.types';
 import { InviteLandingController } from '../src/invite-landing/invite-landing.controller';
+import { LANDING_PUBLIC_PREFIX_EXCLUDE } from '../src/landing-pages/public-route-prefix';
 import { digestLinksFor } from '../src/notifications/digest-links';
 import { DigestUnsubscribeController } from '../src/notifications/digest-unsubscribe.controller';
 import { PublicPagesController } from '../src/public-pages/public-pages.controller';
+import { OUTCOME_MAIL_TEMPLATES } from '../src/storefront/guest-outcome-mail';
+import { PayPageController } from '../src/storefront/pay-page.controller';
 import { resumeUrl } from '../src/storefront/storefront-links';
 import { StorefrontPublicController } from '../src/storefront/storefront-public.controller';
+import {
+  CONFIRM_LINK,
+  GUEST_EMAILS,
+  SHARE_TOKEN,
+  sendGuestEmail,
+  type GuestEmail,
+} from './support/guest-email-harness';
+import { LISTING } from './support/app-buttons';
 import { REMINDERS, hrefs, nudgeEmailHarness } from './support/nudge-email-harness';
 
 const ROOT = path.join(__dirname, '..');
@@ -32,6 +43,8 @@ interface Sent {
   sender: string;
   links: Array<Record<string, string>>;
 }
+/** A coach changes the card on Stripe's own login page: the one link here that is not ours. */
+const STRIPE_LOGIN = 'https://billing.stripe.com/p/login/test_page';
 const updateCard = [{ billing_portal_url: DUNNING_UPDATE_CARD_URL }];
 const dunningV1: Sent = { sender: 'src/checkout/dunning.service.ts', links: updateCard };
 const digest = digestLinksFor('user-1', new Date(), { RECENT_AUTH_SECRET: 'r'.repeat(48) });
@@ -43,11 +56,16 @@ const noLink = (sender: string): Sent => ({ sender, links: [{}] });
 
 const SENT: Record<string, Sent> = {
   'buyer-email-code': noLink('src/storefront/checkout-recovery.service.ts'),
+  'checkout-unfinished': {
+    sender: 'src/storefront/checkout-recovery.service.ts',
+    links: [{ resume_url: resumeUrl(undefined, 'share-token', 'signed-token') }],
+  },
   'coach-invites-client': {
     sender: 'src/invite-codes/invite-codes.service.ts',
     links: [{ accept_url: `${ORIGIN}/join/GP-ABC123` }],
   },
   'coach-payout-adjustment': noLink('src/checkout/payout-notice.service.ts'),
+  'dispute-won': noLink('src/checkout/dispute-won-alert.service.ts'),
   'dunning-final': dunningV1,
   'dunning-v2-client': {
     sender: 'src/checkout/dunning-v2/dunning-v2.dispatcher.ts',
@@ -55,17 +73,13 @@ const SENT: Record<string, Sent> = {
   },
   'dunning-v2-coach': noLink('src/checkout/dunning-v2/dunning-v2.dispatcher.ts'),
   'money-check-daily': noLink('src/checkout/reconciliation-daily.cron.ts'),
-  'payment-failed': noLink('src/billing/billing.service.ts'),
+  'payment-failed': {
+    sender: 'src/billing/billing.service.ts',
+    links: [{}, { billing_portal_url: STRIPE_LOGIN }],
+  },
   'payment-final-notice': dunningV1,
   'payment-receipt': noLink('src/storefront/checkout-receipt.service.ts'),
   'payment-recovered': dunningV1,
-  'payment-reminder': {
-    sender: 'src/storefront/checkout-recovery.service.ts',
-    links: [
-      { billing_portal_url: resumeUrl(undefined, 'share-token', 'signed-token') },
-      ...updateCard,
-    ],
-  },
   'payment-reminder-soft': dunningV1,
   'payment-reminder-urgent': dunningV1,
   'report-alert': noLink('src/report-alerts/report-alert.service.ts'),
@@ -80,10 +94,17 @@ const SENT: Record<string, Sent> = {
 const REMINDER_TEMPLATES: string[] = REMINDERS.map((r) => r.template);
 
 /**
- * Broken today and outside this change: the coach's own plan email is sent
- * without the address of its button. Take the line out with the repair.
+ * STORE-LINKS-BE - the emails guest-checkout.service.ts writes itself, with no
+ * template file, and the links each one carries once the app is on Google Play.
+ * Until then the Android link is left out.
  */
-const KNOWN_BROKEN: Record<string, string[]> = { 'payment-failed': [''] };
+const DOWNLOADS = [`${ORIGIN}/download/ios`, `${ORIGIN}/download/android`];
+const WRITTEN: Record<GuestEmail, string[]> = {
+  'guest-welcome-new': [CONFIRM_LINK, ...DOWNLOADS],
+  'guest-welcome-existing': DOWNLOADS,
+  'guest-trial-refused': [],
+  'guest-trial-not-started': [`${ORIGIN}/p/${SHARE_TOKEN}`],
+};
 
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -117,7 +138,9 @@ function servedPaths(): RegExp[] {
     DigestUnsubscribeController,
     InviteLandingController,
     StorefrontPublicController,
+    PayPageController,
   ];
+  const bare = LANDING_PUBLIC_PREFIX_EXCLUDE.map((r) => (typeof r === 'string' ? r : r.path));
   return controllers.flatMap((c) => {
     const prefix = String(Reflect.getMetadata(PATH_METADATA, c) ?? '');
     return Object.getOwnPropertyNames(c.prototype).flatMap((name) => {
@@ -131,7 +154,8 @@ function servedPaths(): RegExp[] {
         .map((p) => p.replace(/^\/+|\/+$/g, ''))
         .filter(Boolean)
         .join('/');
-      const full = main.includes(`'${route}',`) ? `/${route}` : `/api/${route}`;
+      const full =
+        main.includes(`'${route}',`) || bare.includes(route) ? `/${route}` : `/api/${route}`;
       const pattern = full
         .split('/')
         .map((part) => (part.startsWith(':') ? '[^/]+' : escapeRegExp(part)))
@@ -167,11 +191,12 @@ describe('links in the emails the server sends', () => {
     expect(templatesIn(EMAIL_DIR)).toEqual(Object.values(EmailTemplateKey).sort());
   });
 
-  it('nothing sends the two welcome emails or the old weekly summary', () => {
+  it('nothing sends the two welcome emails, the old weekly summary or the renewal reminder', () => {
     const sent = namedInSource();
     expect(templatesIn(EMAIL_DIR).filter((name) => !sent.includes(name))).toEqual([
       'client-onboarding-welcome',
       'coach-onboarding-welcome',
+      'payment-reminder',
       'weekly-digest',
     ]);
   });
@@ -189,8 +214,8 @@ describe('links in the emails the server sends', () => {
       for (const variable of Object.keys(data))
         expect(source).toMatch(new RegExp(`\\b${variable}\\b`));
       const found = hrefs(template(data));
-      expect(found).toHaveLength(Object.keys(data).length + (KNOWN_BROKEN[name]?.length ?? 0));
-      expect(broken(found)).toEqual(KNOWN_BROKEN[name] ?? []);
+      expect(found).toEqual(Object.values(data));
+      expect(broken(found.filter((link) => link !== STRIPE_LOGIN))).toEqual([]);
     }
   });
 
@@ -208,4 +233,26 @@ describe('links in the emails the server sends', () => {
       }
     },
   );
+
+  it('every email leaves by one of three files, and each one is walked here', () => {
+    const src = path.join(ROOT, 'src');
+    const senders = sourceFiles(src)
+      .filter((f) => fs.readFileSync(f, 'utf8').split('api.resend.com').length > 1)
+      .map((f) => path.relative(src, f).split(path.sep).join('/'));
+    expect(senders.sort()).toEqual([
+      'email/email.service.ts',
+      'notifications/digest.service.ts',
+      'storefront/guest-checkout.service.ts',
+    ]);
+    expect([...GUEST_EMAILS].sort()).toEqual([...OUTCOME_MAIL_TEMPLATES].sort());
+  });
+
+  it.each(GUEST_EMAILS)('%s: each link opens a page the server serves', async (name) => {
+    const { links, recordedAs } = await sendGuestEmail(name, { PLAY_STORE_URL: LISTING.android });
+    expect(recordedAs).toBe(name);
+    expect(links).toEqual(WRITTEN[name]);
+    expect(broken(links.filter((link) => link !== CONFIRM_LINK))).toEqual([]);
+    const today = await sendGuestEmail(name);
+    expect(today.links).toEqual(WRITTEN[name].filter((link) => !link.endsWith('/android')));
+  });
 });

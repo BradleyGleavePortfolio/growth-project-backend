@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma, type AIDraft } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
@@ -15,6 +16,8 @@ import { CoachAIStateService } from './coach-ai-state.service';
 import { clientDataSubject } from '../../ai-egress/ai-egress.types';
 import { COACH_AI_CAPABILITIES, COACH_AI_MODEL, coachAiCostCents } from './coach-ai.constants';
 import {
+  PROGRAM_TRAINING_DAYS_MAX,
+  programAnswerTokens,
   WorkoutProgramPrompt,
   WorkoutProgramInput,
   WorkoutProgramPayload,
@@ -47,6 +50,7 @@ import { ConsentScope, ConsentService } from '../../consent/consent.service';
 import { coachSharingCheck } from '../../consent/coach-sharing-gate';
 import { lockClientsForDraftWrite } from '../../coach/moved-client-drafts';
 import { unitOf } from '../../workout-builder/plan-exercise-fields';
+import { rowOf } from '../../workout/same-exercise';
 import { inBlockWith } from '../../messaging/block-pair';
 
 /** B-872-SOL-H-131-1 — the Coach sharing switches a stored weekly insight can hold logs of. */
@@ -56,6 +60,17 @@ const INSIGHT_SHARING_SCOPES: readonly string[] = [
   ConsentScope.FITNESS_WORKOUTS,
   ConsentScope.FITNESS_HABITS_PROGRESS,
 ];
+
+/** The program does not fit into one answer. The phone shows the message of a 4xx word for word. */
+const programTooLong = () =>
+  new UnprocessableEntityException({
+    code: 'ai_program_too_long',
+    message:
+      'This program is too long to write in one go. Choose fewer weeks or fewer days a week, then generate again.',
+  });
+
+/** Up to 56 days go on the calendar at once: the limits the other two program paths have, not the default 5 seconds. */
+const PROGRAM_CALENDAR_LIMITS = { maxWait: 10_000, timeout: 30_000 };
 
 /** One AI day made into a plan: 0-based week and day offsets, and its week's note to the client (AI-WEEK-NOTE-BE). */
 type DayPlan = { id: string; week_index: number; day_index: number; client_note?: string };
@@ -310,6 +325,9 @@ export class CoachAIService {
   ): Promise<{ draftId: string; payload: WorkoutProgramPayload }> {
     this.assertReady();
     await this.assertCoachOwnsClient(coachId, input.clientId);
+    // Credits and consent guard spending and sending; a size refused here does neither.
+    const trainingDays = input.weeks * input.daysPerWeek;
+    if (trainingDays > PROGRAM_TRAINING_DAYS_MAX) throw programTooLong();
     const budgetCoachId = await this.assertBudget(coachId, COACH_AI_CAPABILITIES.WORKOUT_PROGRAM);
     const sharing = await this.coachSharing(coachId, input.clientId);
     const ctx = coachScopedContext(await this.ctxSvc.build(input.clientId, coachId), sharing);
@@ -341,7 +359,14 @@ export class CoachAIService {
         // ownership check above, so the refusal is no cross-tenant oracle).
         dataSubject: clientDataSubject(input.clientId, 'coach', 'base', coachId),
         surface: 'coach_ai.workout_program',
-        maxTokens: 4096,
+        maxTokens: programAnswerTokens(input.weeks, input.daysPerWeek),
+        cutOffError: ({ why, tokensOut, latencyMs }) => {
+          // Numbers only: never a word of the answer, of the coach or of the client.
+          this.logger.warn(
+            `Program not whole: ${why}, training_days=${trainingDays} tokens=${tokensOut ?? 'unknown'} ms=${latencyMs}`,
+          );
+          return programTooLong();
+        },
       },
     );
     // B-AIB3-126 — server-side pass: injury substitutions + hard bounds, before the draft is stored or shown.
@@ -734,7 +759,7 @@ export class CoachAIService {
           data: { status: 'APPROVED', approvedAsId: plans[0].id },
         });
         return { approved: updated, assignments: rows };
-      });
+      }, PROGRAM_CALENDAR_LIMITS);
       this.workouts.notifyProgramAssigned(draft.clientId, assignments[0].id, plans[0].id);
       return { ...approved, assigned_count: assignments.length };
     } catch (err) {
@@ -799,7 +824,11 @@ export class CoachAIService {
           coachId,
           plan.id,
           day.exercises.map((row) => ({
-            exercise_external_id: row.exercise_external_id,
+            // PLAN-IDS-BE: the plan row keeps no name, so a row our list knows is saved with that row's own id. A hand-made
+            // edit can hold a name that is no text: that counts as no name.
+            exercise_external_id:
+              rowOf(row.exercise_external_id, typeof row.name === 'string' ? row.name : undefined)
+                ?.id ?? row.exercise_external_id,
             order: row.order,
             sets: row.sets,
             reps_or_duration_seconds: row.reps_or_duration_seconds,

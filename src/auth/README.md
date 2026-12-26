@@ -95,7 +95,9 @@ email)` gives `Client (the email)`; never in a push, nor to anyone else.
   token, echoed back); `/auth/apple` answers a new Supabase session
   (`access_token`, `refresh_token`). Both answer `is_new_user` and
   `invite_attached`, plus `invite_attach_error`, `invite_grant` and
-  `invite_join` when they apply.
+  `invite_join` when they apply. A client who was in already also gets
+  `already_attached: true`, here and from `/auth/select-role`; a first join
+  answers without the field.
 - `create_account` (Google only): `/auth/google` with `create_account: false`
   signs an existing account in as usual plus `account_exists: true`. When no
   account matches, it answers only `access_token`, `is_new_user: false` and
@@ -334,7 +336,9 @@ key, canonical email)>` (the nonce only makes each request's marker
   (`auth-login-per-hour`) next to its 5/min. `/auth/google` and `/auth/apple` use their own per-IP buckets
   (`AUTH_OAUTH_PER_MIN` 60, `AUTH_OAUTH_PER_HOUR` 400) sized for a 40-person
   room on one Wi-Fi. Lock check / failure record fail closed (503
-  `login_temporarily_unavailable`) on a storage error. Tests:
+  `login_temporarily_unavailable`) on a storage error. A fault of the sign-in
+  service itself (no status, 0, 429 or 500 and above) answers the same 503 and
+  is neither counted nor audited as a failed sign-in (COACH-COUNT-BE). Tests:
   `test/login-account-lock.spec.ts`, `test/throttler-isolation.spec.ts`.
 - A coach can never be demoted or re-parented by a client invite code.
   `InviteCodesService.attachUserToCoachByCode` refuses `coach`,

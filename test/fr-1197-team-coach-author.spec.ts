@@ -143,6 +143,8 @@ describe('FR-1197: a team coach in a block with the viewer adds no words and no 
       0,
     ],
     [
+      // NEEDS-ANSWER-BE: the brief lists who waits for an answer. S answered K, and K2 never wrote: 0. In a block, H
+      // may not read S's answer, so K waits, as the ring above counts no answer.
       'Coach Brief unread threads',
       'CoachBriefService.aggregateSoloContext',
       async () =>
@@ -154,7 +156,7 @@ describe('FR-1197: a team coach in a block with the viewer adds no words and no 
             '2026-10-30',
           )
         ).unreadThreads.length,
-      2,
+      0,
       1,
     ],
     [

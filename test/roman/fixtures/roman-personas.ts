@@ -589,7 +589,12 @@ const mealAssignments = [
     assigned_by_coach_id: COACH_A.id,
     starts_on: D('2026-09-01'),
     ends_on: null,
-    daily_meal_plan: { coach_id: COACH_A.id, archived_at: null, name: 'ZELDA-CANARY plan', slots: [] },
+    daily_meal_plan: {
+      coach_id: COACH_A.id,
+      archived_at: null,
+      name: 'ZELDA-CANARY plan',
+      slots: [],
+    },
   },
 ];
 
@@ -735,11 +740,14 @@ function matchField(value: unknown, cond: unknown): boolean {
   if (cond instanceof Date || typeof cond !== 'object') return cmp(value, cond) === 0;
   const c = cond as Record<string, unknown>;
   // to-many `none` (the block filter): rows here carry no relation arrays, so none match.
-  if ('none' in c) return !Array.isArray(value) || !value.some((v) => matches(v as Row, c.none as Where));
+  if ('none' in c)
+    return !Array.isArray(value) || !value.some((v) => matches(v as Row, c.none as Where));
   // relation filter (nested object without operator keys)
   const ops = ['gte', 'lte', 'lt', 'gt', 'in', 'not', 'equals'];
   if (!Object.keys(c).some((k) => ops.includes(k))) {
-    const onlyNone = Object.values(c).every((v) => v !== null && typeof v === 'object' && 'none' in v);
+    const onlyNone = Object.values(c).every(
+      (v) => v !== null && typeof v === 'object' && 'none' in v,
+    );
     if (onlyNone && (value === null || value === undefined)) return true;
     return value !== null && typeof value === 'object' && matches(value as Row, c);
   }
@@ -778,11 +786,31 @@ function applyOrderTake<T extends Row>(
 ): T[] {
   let out = [...rows];
   if (args.orderBy) {
-    const [[key, dir]] = Object.entries(args.orderBy);
+    const [[key, dir]] = [args.orderBy].flat().flatMap(Object.entries);
     out.sort((a, b) => (dir === 'asc' ? cmp(a[key], b[key]) : cmp(b[key], a[key])));
   }
   if (args.take != null) out = out.slice(0, args.take);
   return out;
+}
+
+type Args = { where?: Where; orderBy?: Record<string, 'asc' | 'desc'>; take?: number };
+type Select = Record<string, true | (Args & { select: Select })>;
+/** ROMAN-DAY-BE: a row as a `select` reads it: the columns asked for, a list by its own where, order and cap, and `_count`. */
+function selected(row: Row, select: Select | undefined): Row {
+  if (!select) return row;
+  const read = (key: string, how: Select[string]): unknown => {
+    const value = row[key];
+    if (how === true) return value;
+    if (key === '_count') {
+      const count = ([list, of]: [string, Select[string]]) =>
+        (row[list] as Row[]).filter((r) => matches(r, of === true ? undefined : of.where)).length;
+      return Object.fromEntries(Object.entries(how.select).map((c) => [c[0], count(c)]));
+    }
+    if (!Array.isArray(value)) return value ? selected(value as Row, how.select) : value;
+    const rows = (value as Row[]).filter((r) => matches(r, how.where));
+    return applyOrderTake(rows, how).map((r) => selected(r, how.select));
+  };
+  return Object.fromEntries(Object.entries(select).map(([key, how]) => [key, read(key, how)]));
 }
 
 // ─── the double ──────────────────────────────────────────────────────────────
@@ -880,6 +908,7 @@ export function makePersonaDb(): PersonaDb {
     );
 
   let seq = 0;
+  const assignmentRows = many('clientWorkoutAssignment', () => raw.assignments);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const prisma: Record<string, any> = {
     user: {
@@ -893,7 +922,11 @@ export function makePersonaDb(): PersonaDb {
       findMany: many('macroTarget', () => raw.macroTargets),
     },
     loggedFoodEntry: { findMany: many('loggedFoodEntry', () => raw.loggedFood) },
-    clientWorkoutAssignment: { findMany: many('clientWorkoutAssignment', () => raw.assignments) },
+    clientWorkoutAssignment: {
+      findMany: jest.fn(async (args: Args & { select?: Select } = {}) =>
+        (await assignmentRows(args)).map((row) => selected(row, args.select)),
+      ),
+    },
     exerciseCatalogItem: { findMany: many('exerciseCatalogItem', () => raw.catalog) },
     workoutSession: { findMany: many('workoutSession', () => raw.workoutSessions) },
     weightLog: { findMany: many('weightLog', () => raw.weightLogs) },

@@ -2,10 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { MessagingService } from '../../messaging/messaging.service';
 import { PrismaService } from '../../prisma.service';
+import { asksOnCard } from '../check-in-asks';
+import { wordsToSend } from '../message-words';
 import { ResolverSubCoachScope } from './sub-coach-scope.helper';
-import {
-  AutoMessageBodyMissingError,
-} from './assignable-asset-resolver.errors';
+import { CHECK_IN } from './assignable-asset-resolver.interface';
+import { AutoMessageBodyMissingError } from './assignable-asset-resolver.errors';
 import type {
   AssignableAssetMaterialiseInput,
   AssignableAssetMaterialiseResult,
@@ -61,10 +62,10 @@ import type {
 //       path the brief actually documents — which is the failure mode
 //       P1-2 was concerned with.
 //
-//   When (purchaseId, contentId) are NOT supplied (PR-10 cron path with
-//   a stable scheduledDropId, or non-drip callers), we skip the marker
-//   and fall back to the legacy AT-LEAST-ONCE behaviour (gated by
-//   ScheduledDrop.materialised_ref IS NULL in the executor).
+//   When (purchaseId, contentId) are NOT supplied (a re-send, push_seq > 0,
+//   or a non-drip caller), we skip the marker. PACKAGE-WORDS-BE: on every
+//   path the chat's own key, the drop's id, answers a repeat of the same row
+//   with the first message; only a caller without a drop id is AT-LEAST-ONCE.
 //
 // tx-honoring: `sendAsCoach` opens no transaction and we cannot push `tx`
 // into it without an out-of-scope signature change to MessagingService.
@@ -100,8 +101,8 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
   async materialise(
     input: AssignableAssetMaterialiseInput,
   ): Promise<AssignableAssetMaterialiseResult> {
-    const body = (input.displayCaption ?? input.displayTitle ?? '').trim();
-    if (!body) {
+    const kept = (input.displayCaption ?? input.displayTitle ?? '').trim();
+    if (!kept) {
       throw new AutoMessageBodyMissingError();
     }
 
@@ -130,13 +131,37 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
       // stamp the marker with the message id.
     }
 
+    // PACKAGE-WORDS-BE: the name of this one client, read at this one send, in the
+    // purchase's transaction where there is one (a failed read undoes the purchase).
+    const body = await wordsToSend(kept, () =>
+      (input.tx ?? this.prisma).user.findUnique({
+        where: { id: input.clientId },
+        select: { name: true, email: true },
+      }),
+    );
+
+    // The row's id is the chat's own key for this send: a worker that died after the
+    // send, or a second one on the same row, gets the same message back and rings no
+    // one. (A purchase that is undone and paid again has new rows: there the marker
+    // above holds, as before.)
+    //
     // HOME-BE: an unattended send (CoachMessage.automated_by), on every path
     // that reaches this resolver: inline at purchase and the drip dispatcher.
     const sent = await this.messaging.sendAsCoach(
       acting.actingCoachId,
       input.clientId,
-      { body },
-      { automatedBy: 'package_message' },
+      { body, client_message_id: input.scheduledDropId ?? undefined },
+      {
+        automatedBy: 'package_message',
+        card:
+          input.assetId === CHECK_IN
+            ? {
+                card_type: 'check_in',
+                ref_id: input.pieceId ?? null,
+                snapshot: { title: 'Check-in', note: null, ...(await this.asksNow(input)) },
+              }
+            : undefined,
+      },
     );
     if (!sent?.id) {
       this.logger.error(
@@ -170,13 +195,21 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
     return { materialisedRef: sent.id };
   }
 
+  /** CHECKIN-ASKS-BE: what the coach has this check-in ask now. The card keeps it as it is at this send. */
+  private async asksNow({ pieceId, tx }: AssignableAssetMaterialiseInput) {
+    if (!pieceId) return {};
+    const piece = await (tx ?? this.prisma).coachPackageContent.findUnique({
+      where: { id: pieceId },
+      select: { cadence_payload: true },
+    });
+    return asksOnCard(piece?.cadence_payload);
+  }
+
   private async tryClaimMarker(
     purchaseId: string,
     contentId: string,
   ): Promise<
-    | { kind: 'fresh' }
-    | { kind: 'reclaim' }
-    | { kind: 'cached'; materialisedRef: string }
+    { kind: 'fresh' } | { kind: 'reclaim' } | { kind: 'cached'; materialisedRef: string }
   > {
     try {
       await this.prisma.dripResolverMarker.create({
@@ -188,10 +221,7 @@ export class AutoMessageAssetResolver implements AssignableAssetResolver {
       });
       return { kind: 'fresh' };
     } catch (err) {
-      if (
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
-      ) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const existing = await this.prisma.dripResolverMarker.findUnique({
           where: {
             purpose_purchase_id_content_id: {

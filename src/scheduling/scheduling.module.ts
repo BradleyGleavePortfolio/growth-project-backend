@@ -24,6 +24,7 @@ import { SchedulingOpenSlotsService } from './scheduling-open-slots.service';
 import { SchedulingService } from './scheduling.service';
 import { SchedulingSessionLifecycleService } from './scheduling-session-lifecycle.service';
 import { SchedulingWebhookController } from './scheduling-webhook.controller';
+import { TimeOffersService } from './time-offer';
 
 // PrismaService and AuditService are provided globally (PrismaModule
 // and AuditModule, both @Global()), so this module needs no imports.
@@ -53,6 +54,7 @@ import { SchedulingWebhookController } from './scheduling-webhook.controller';
     SchedulingAvailabilityService,
     // S-SCHED-2: who may browse/book which coach (T4 ownership rules).
     SchedulingAccessService,
+    TimeOffersService,
     SchedulingProviderRegistry,
     StubCalendarAdapter,
     StubVideoAdapter,
@@ -79,6 +81,7 @@ import { SchedulingWebhookController } from './scheduling-webhook.controller';
   exports: [
     SchedulingService,
     SchedulingSessionLifecycleService,
+    TimeOffersService,
     GoogleOAuthService,
     GoogleCalendarService,
   ],

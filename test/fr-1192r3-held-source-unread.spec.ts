@@ -29,7 +29,12 @@ const MORNING = new Date('2026-10-06T15:00:00Z');
 const ENTERED = new Date('2026-10-05T06:00:00Z');
 const END = new Date('2026-10-08T06:00:00Z');
 type Source = 'client reminder' | 'coach Day 7' | 'trial notice read' | 'trial purchase read';
-const SOURCES: Source[] = ['client reminder', 'coach Day 7', 'trial notice read', 'trial purchase read'];
+const SOURCES: Source[] = [
+  'client reminder',
+  'coach Day 7',
+  'trial notice read',
+  'trial purchase read',
+];
 
 async function moneyRig(source: Source) {
   const clock = { at: NIGHT };
@@ -52,10 +57,17 @@ async function moneyRig(source: Source) {
   const dunningRead = jest.fn(async () => ({ ...state }));
   const purchases = makeTable([['id']], () => ({}));
   purchases.rows.push({
-    id: 'purchase', client_user_id: 'client', coach_user_id: 'coach',
-    package_id: 'package', amount_cents: 4900, currency: 'usd',
-    status: 'trialing', entitlement_active: true, trial_ends_at: END,
-    card_on_file: true, cancel_at_period_end: false,
+    id: 'purchase',
+    client_user_id: 'client',
+    coach_user_id: 'coach',
+    package_id: 'package',
+    amount_cents: 4900,
+    currency: 'usd',
+    status: 'trialing',
+    entitlement_active: true,
+    trial_ends_at: END,
+    card_on_file: true,
+    cancel_at_period_end: false,
   });
   const purchase = purchases.rows[0] as Record<string, unknown>;
   const purchaseRead = jest.fn(async () => ({
@@ -79,7 +91,9 @@ async function moneyRig(source: Source) {
     messages.map((_message, i) => ({ status: 'ok' as const, id: `ticket-${i}` })),
   );
   class Clocked extends PushDeliveryService {
-    protected now(): Date { return new Date(clock.at.getTime()); }
+    protected now(): Date {
+      return new Date(clock.at.getTime());
+    }
   }
   const delivery = new Clocked(
     stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
@@ -88,56 +102,89 @@ async function moneyRig(source: Source) {
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
-    undefined, undefined, delivery,
+    undefined,
+    undefined,
+    delivery,
   );
   if (source === 'client reminder' || source === 'coach Day 7') {
     const dispatcher = new DunningV2Dispatcher(
-      new DunningEscalationClassifier(), new DunningV2Renderer(),
+      new DunningEscalationClassifier(),
+      new DunningV2Renderer(),
       stub<ConstructorParameters<typeof DunningV2Dispatcher>[2]>({
-        attemptFailed: jest.fn(), notifySent: jest.fn(), coachNotified: jest.fn(),
+        attemptFailed: jest.fn(),
+        notifySent: jest.fn(),
+        coachNotified: jest.fn(),
       }),
-      notifications, undefined, new CoachAlertEmitter(notifications),
+      notifications,
+      undefined,
+      new CoachAlertEmitter(notifications),
     );
-    await dispatcher.dispatchStepDetailed({
-      dunningStateId: state.id, cycleKey: dunningCycleKey(ENTERED),
-      stepIndex: source === 'coach Day 7' ? 3 : 1,
-      isLateReversalCycle: false, clientUserId: 'client', coachUserId: 'coach',
-      clientEmail: null, coachEmail: null,
-      tokens: {
-        firstName: 'Avery', clientName: 'Avery', coachName: 'Morgan',
-        amount: 'USD 100.00', lockoutDate: 'October 15',
+    await dispatcher.dispatchStepDetailed(
+      {
+        dunningStateId: state.id,
+        cycleKey: dunningCycleKey(ENTERED),
+        stepIndex: source === 'coach Day 7' ? 3 : 1,
+        isLateReversalCycle: false,
+        clientUserId: 'client',
+        coachUserId: 'coach',
+        clientEmail: null,
+        coachEmail: null,
+        tokens: {
+          firstName: 'Avery',
+          clientName: 'Avery',
+          coachName: 'Morgan',
+          amount: 'USD 100.00',
+          lockoutDate: 'October 15',
+        },
+        dunningDetailDeeplink: 'tgp://coach/clients/client',
       },
-      dunningDetailDeeplink: 'tgp://coach/clients/client',
-    }, undefined, { channels: [source === 'coach Day 7' ? 'coach_push' : 'client_push'] });
+      undefined,
+      { channels: [source === 'coach Day 7' ? 'coach_push' : 'client_push'] },
+    );
   } else {
     await notices.createMany({
-      data: [{
-        id: 'notice', purchase_id: 'purchase', client_user_id: 'client',
-        trial_ends_at: END, amount_cents: 4900, currency: 'usd',
-        created_at: new Date(NIGHT.getTime() - 60_000),
-      }],
+      data: [
+        {
+          id: 'notice',
+          purchase_id: 'purchase',
+          client_user_id: 'client',
+          trial_ends_at: END,
+          amount_cents: 4900,
+          currency: 'usd',
+          created_at: new Date(NIGHT.getTime() - 60_000),
+        },
+      ],
       skipDuplicates: true,
     });
     const trial = new TrialNoticeService(
-      stub<ConstructorParameters<typeof TrialNoticeService>[0]>(db), notifications,
+      stub<ConstructorParameters<typeof TrialNoticeService>[0]>(db),
+      notifications,
     );
     await trial.deliver('notice', NIGHT);
   }
   expect(world.rows).toHaveLength(1);
   expect(world.rows[0]).toMatchObject({ status: 'pending', not_before: MORNING });
   expect(send).not.toHaveBeenCalled();
-  const read = source === 'trial notice read'
-    ? noticeRead
-    : source === 'trial purchase read' ? purchaseRead : dunningRead;
+  const read =
+    source === 'trial notice read'
+      ? noticeRead
+      : source === 'trial purchase read'
+        ? purchaseRead
+        : dunningRead;
   return {
-    clock, world, send, delivery, read, state, purchase,
+    clock,
+    world,
+    send,
+    delivery,
+    read,
+    state,
+    purchase,
     end() {
       state.status = 'resolved';
       purchase.status = 'active';
     },
   };
 }
-
 
 const CLIENT = 'client-workout';
 const LOCAL_DAY = '2026-10-07';
@@ -165,7 +212,10 @@ async function workoutRig() {
   const deliveries = new FakeTable([['client_id', 'local_date']]);
   await users.create({
     data: {
-      id: CLIENT, role: 'student', deleted_at: null, deletion_scheduled_at: null,
+      id: CLIENT,
+      role: 'student',
+      deleted_at: null,
+      deletion_scheduled_at: null,
       expo_push_token: world.tokens[CLIENT],
     },
   });
@@ -183,7 +233,8 @@ async function workoutRig() {
     clientWorkoutAssignment: assignments,
     workoutSession: sessions,
     workoutReminderDelivery: deliveries,
-    dunningState: { findFirst: lockRead },
+    dunningState: { findFirst: lockRead, findMany: jest.fn(async () => []) },
+    clientPurchase: { findMany: jest.fn(async () => []) }, // no other live package
     notification: new FakeTable(),
   };
   db.$queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -196,23 +247,43 @@ async function workoutRig() {
   };
   db.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(db);
   class Clocked extends PushDeliveryService {
-    protected now(): Date { return clock.at; }
+    protected now(): Date {
+      return clock.at;
+    }
   }
   const send = jest.fn(async (messages: unknown[]) =>
-    messages.map((_m, i) => ({ status: 'ok', id: `workout-ticket-${i}` })));
-  const delivery = new Clocked(cast<PrismaService>(db), stub<ExpoPushClient>({
-    send, getReceipts: jest.fn(async () => ({})),
-  }));
+    messages.map((_m, i) => ({ status: 'ok', id: `workout-ticket-${i}` })),
+  );
+  const delivery = new Clocked(
+    cast<PrismaService>(db),
+    stub<ExpoPushClient>({
+      send,
+      getReceipts: jest.fn(async () => ({})),
+    }),
+  );
   delivery.autoDrain = false;
-  const notifications = new NotificationsService(cast<PrismaService>(db), undefined, undefined, delivery);
+  const notifications = new NotificationsService(
+    cast<PrismaService>(db),
+    undefined,
+    undefined,
+    delivery,
+  );
   const service = new WorkoutReminderService(cast<PrismaService>(db), notifications);
 
   // A real busy-device window, not a mocked cap result: all eight preceding
   // booking notifications pass through enqueue, claim, handoff and transport.
   for (let i = 0; i < USER_WINDOW_MAX; i += 1) {
-    await notifications.pushToUser(CLIENT, 'Booking update', 'Your appointment changed.', {
-      kind: 'booking_created', deep_link: `tgp://sessions/booking-${i}`,
-    }, undefined, { kind: 'booking_created', dedupeKey: `booking-proof:${i}` });
+    await notifications.pushToUser(
+      CLIENT,
+      'Booking update',
+      'Your appointment changed.',
+      {
+        kind: 'booking_created',
+        deep_link: `tgp://sessions/booking-${i}`,
+      },
+      undefined,
+      { kind: 'booking_created', dedupeKey: `booking-proof:${i}` },
+    );
   }
   await delivery.drain();
   expect(world.rows.filter((r) => r.status === 'sent')).toHaveLength(USER_WINDOW_MAX);
@@ -231,38 +302,56 @@ afterEach(() => {
 });
 
 describe('FR-1192R3: a money source read that fails twice in a row', () => {
-  it.each(SOURCES)('%s: stays pending without spending an attempt, then sends once', async (source) => {
-    const r = await moneyRig(source);
-    r.clock.at = MORNING;
-    r.read.mockRejectedValueOnce(new Error('timeout one')).mockRejectedValueOnce(new Error('timeout two'));
-    await r.delivery.drain();
-    expect(r.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'source_unread', attempts: 0 });
-    r.clock.at = new Date(MORNING.getTime() + SOURCE_RECHECK_MS);
-    await r.delivery.drain();
-    expect(r.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'source_unread', attempts: 0 });
-    expect(r.send).not.toHaveBeenCalled();
-    r.clock.at = new Date(MORNING.getTime() + 2 * SOURCE_RECHECK_MS);
-    await r.delivery.drain();
-    await r.delivery.drain();
-    expect(r.send).toHaveBeenCalledTimes(1);
-    expect(r.world.rows[0].status).toBe('sent');
-  });
+  it.each(SOURCES)(
+    '%s: stays pending without spending an attempt, then sends once',
+    async (source) => {
+      const r = await moneyRig(source);
+      r.clock.at = MORNING;
+      r.read
+        .mockRejectedValueOnce(new Error('timeout one'))
+        .mockRejectedValueOnce(new Error('timeout two'));
+      await r.delivery.drain();
+      expect(r.world.rows[0]).toMatchObject({
+        status: 'pending',
+        deferred_reason: 'source_unread',
+        attempts: 0,
+      });
+      r.clock.at = new Date(MORNING.getTime() + SOURCE_RECHECK_MS);
+      await r.delivery.drain();
+      expect(r.world.rows[0]).toMatchObject({
+        status: 'pending',
+        deferred_reason: 'source_unread',
+        attempts: 0,
+      });
+      expect(r.send).not.toHaveBeenCalled();
+      r.clock.at = new Date(MORNING.getTime() + 2 * SOURCE_RECHECK_MS);
+      await r.delivery.drain();
+      await r.delivery.drain();
+      expect(r.send).toHaveBeenCalledTimes(1);
+      expect(r.world.rows[0].status).toBe('sent');
+    },
+  );
 
-  it.each(SOURCES)('%s: retires as obsolete once a read succeeds and says it ended', async (source) => {
-    const r = await moneyRig(source);
-    r.clock.at = MORNING;
-    r.read.mockRejectedValueOnce(new Error('timeout one')).mockRejectedValueOnce(new Error('timeout two'));
-    await r.delivery.drain();
-    r.clock.at = new Date(MORNING.getTime() + SOURCE_RECHECK_MS);
-    await r.delivery.drain();
-    expect(r.world.rows[0].status).toBe('pending');
-    r.end();
-    r.clock.at = new Date(MORNING.getTime() + 2 * SOURCE_RECHECK_MS);
-    await r.delivery.drain();
-    await r.delivery.drain();
-    expect(r.send).not.toHaveBeenCalled();
-    expect(r.world.rows[0]).toMatchObject({ status: 'dropped', result_code: 'obsolete' });
-  });
+  it.each(SOURCES)(
+    '%s: retires as obsolete once a read succeeds and says it ended',
+    async (source) => {
+      const r = await moneyRig(source);
+      r.clock.at = MORNING;
+      r.read
+        .mockRejectedValueOnce(new Error('timeout one'))
+        .mockRejectedValueOnce(new Error('timeout two'));
+      await r.delivery.drain();
+      r.clock.at = new Date(MORNING.getTime() + SOURCE_RECHECK_MS);
+      await r.delivery.drain();
+      expect(r.world.rows[0].status).toBe('pending');
+      r.end();
+      r.clock.at = new Date(MORNING.getTime() + 2 * SOURCE_RECHECK_MS);
+      await r.delivery.drain();
+      await r.delivery.drain();
+      expect(r.send).not.toHaveBeenCalled();
+      expect(r.world.rows[0]).toMatchObject({ status: 'dropped', result_code: 'obsolete' });
+    },
+  );
 });
 
 describe('FR-1192R3: a cap-held workout reminder asks its sender again', () => {
@@ -278,22 +367,37 @@ describe('FR-1192R3: a cap-held workout reminder asks its sender again', () => {
   });
 
   it.each([
-    ['the client is deleted', (r: Awaited<ReturnType<typeof workoutRig>>) => {
-      r.users.rows[0].deletion_scheduled_at = NOW;
-    }],
-    ['the client is locked at Day 10', (r: Awaited<ReturnType<typeof workoutRig>>) => {
-      process.env.FEATURE_DUNNING_V2 = 'true';
-      r.lockRead.mockResolvedValue({ id: 'locked-cycle' });
-    }],
-    ['the workout is no longer assigned (skipped)', (r: Awaited<ReturnType<typeof workoutRig>>) => {
-      r.assignments.rows[0].skipped_at = NOW;
-    }],
-    ['the workout is no longer assigned (moved to another day)', (r: Awaited<ReturnType<typeof workoutRig>>) => {
-      r.assignments.rows[0].scheduled_for = new Date('2026-10-09T00:00:00Z');
-    }],
-    ['the workout is no longer assigned (removed)', (r: Awaited<ReturnType<typeof workoutRig>>) => {
-      r.assignments.rows.splice(0, 1);
-    }],
+    [
+      'the client is deleted',
+      (r: Awaited<ReturnType<typeof workoutRig>>) => {
+        r.users.rows[0].deletion_scheduled_at = NOW;
+      },
+    ],
+    [
+      'the client is locked at Day 10',
+      (r: Awaited<ReturnType<typeof workoutRig>>) => {
+        process.env.FEATURE_DUNNING_V2 = 'true';
+        r.lockRead.mockResolvedValue({ id: 'locked-cycle' });
+      },
+    ],
+    [
+      'the workout is no longer assigned (skipped)',
+      (r: Awaited<ReturnType<typeof workoutRig>>) => {
+        r.assignments.rows[0].skipped_at = NOW;
+      },
+    ],
+    [
+      'the workout is no longer assigned (moved to another day)',
+      (r: Awaited<ReturnType<typeof workoutRig>>) => {
+        r.assignments.rows[0].scheduled_for = new Date('2026-10-09T00:00:00Z');
+      },
+    ],
+    [
+      'the workout is no longer assigned (removed)',
+      (r: Awaited<ReturnType<typeof workoutRig>>) => {
+        r.assignments.rows.splice(0, 1);
+      },
+    ],
   ])('%s: not sent after the cap', async (_label, change) => {
     const r = await workoutRig();
     change(r);
@@ -301,8 +405,10 @@ describe('FR-1192R3: a cap-held workout reminder asks its sender again', () => {
     await r.delivery.drain();
     await r.delivery.drain();
     expect(r.send).not.toHaveBeenCalled();
-    expect(r.world.rows.find((row) => row.kind === 'workout_reminder'))
-      .toMatchObject({ status: 'dropped', result_code: 'obsolete' });
+    expect(r.world.rows.find((row) => row.kind === 'workout_reminder')).toMatchObject({
+      status: 'dropped',
+      result_code: 'obsolete',
+    });
   });
 
   it('a failed workout source read waits, then the still-due reminder sends once', async () => {

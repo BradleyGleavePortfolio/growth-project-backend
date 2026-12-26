@@ -1,12 +1,14 @@
 import { ClientContext } from '../context/client-context.types';
 import { CoachAIPrompt } from './prompt.types';
 import type { PlanExerciseUnitValue } from '../../workout-builder/plan-exercise-fields';
+import { rowOf } from '../../workout/same-exercise';
 import { UNTRUSTED_TEXT_RULE, fenceUntrusted } from '../utils/untrusted-text';
 import { sanitizePromptInput } from '../utils/sanitize-prompt-input';
 import type { WorkoutContextV2 } from '../context/workout-context.service';
 import {
   InjuryAreaV2,
   PROGRAM_BOUNDS as PB,
+  UNNAMED_EXERCISE,
   substitutionGuide,
   toInjuryAreas,
 } from '../gateway/workout-builder/training-substitutions';
@@ -61,6 +63,25 @@ export interface WorkoutProgramPayload {
   coach_notes: string;
 }
 
+/** Over 21,333 tokens the client package refuses a call that does not stream. */
+const ANSWER_TOKENS_MAX = 21_000;
+const ANSWER_TOKENS_MIN = 4_096;
+
+/**
+ * The most tokens the answer for a program of this size may have: room for 8 exercises a day (a row of the schema with a short
+ * note is about 240 characters, at most 100 tokens), 50 for the day around them, and 600 for the summary and the coach notes.
+ */
+export function programAnswerTokens(weeks: number, daysPerWeek: number): number {
+  const room = 600 + weeks * daysPerWeek * (50 + 8 * 100);
+  return Math.min(ANSWER_TOKENS_MAX, Math.max(ANSWER_TOKENS_MIN, room));
+}
+
+/**
+ * The most training days (weeks times days a week) the model is asked for: about 16,800 tokens at 300 a day, what it writes in the
+ * 240 seconds the phone listens at 70 a second. Reckoned, not measured: the first real try after the release may move it.
+ */
+export const PROGRAM_TRAINING_DAYS_MAX = 56;
+
 const ONLY_A_COACH_PICKS = SEED_EXERCISES.filter((e) => e.coach_only).map((e) => e.name);
 
 const SYSTEM = `You are the strength-and-conditioning brain inside The Growth Project.
@@ -78,8 +99,9 @@ ABSOLUTE RULES:
 5. If profile.preferred_training_time is set, mention it once in coach_notes so
    the client knows the program was designed with their schedule in mind.
 6. Use exercise_external_id as a stable token (e.g. "barbell-back-squat",
-   "dumbbell-row") and the common name of the exercise as name. The server
-   finds the exercise in its own list by that name.
+   "dumbbell-row") and the full common name of the exercise as name, with its
+   tool if another tool can do it ("Dumbbell Shoulder Press", not "Shoulder Press").
+   The server finds the exercise in its own list by that name.
 7. Tone: confident, direct, zero fluff. No emoji, no exclamation marks.
 8. Stay inside hard_limits. Set weight_lbs only for exercises in
    WORKOUT_CONTEXT.client.history_6w, never above the limit; otherwise null.
@@ -122,9 +144,17 @@ OUTPUT SCHEMA (return ONLY valid JSON conforming to this shape):
   ],
   "coach_notes": "<3-5 sentences on progression / cues / when to deload>"
 }
+Write the JSON on one line, with no line breaks and no spaces between its parts.
+Keep the notes of an exercise to 10 words or fewer, or null.
 
 ${UNTRUSTED_TEXT_RULE}
 `;
+
+/** The name a coach reads: the one the row came with, else the one our list has for its id, else "Exercise". Never the id. */
+function nameOf(name: unknown, id: string): string {
+  if (typeof name === 'string' && name.trim()) return name;
+  return rowOf(id, undefined)?.name ?? UNNAMED_EXERCISE;
+}
 
 function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProgramExerciseRow {
   if (!raw || typeof raw !== 'object') {
@@ -133,7 +163,7 @@ function validateRow(raw: unknown, weekIdx: number, dayIdx: number): WorkoutProg
   const o = raw as Record<string, unknown>;
   const exId = String(o.exercise_external_id ?? '').trim();
   if (!exId) throw new Error(`week ${weekIdx} day ${dayIdx}: exercise_external_id required`);
-  const name = String(o.name ?? exId);
+  const name = nameOf(o.name, exId);
   return {
     exercise_external_id: exId,
     name,
@@ -160,7 +190,7 @@ function numberOf(v: unknown, field: string): number {
 
 export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutProgramPayload> = {
   name: 'workout-program',
-  version: 'v5',
+  version: 'v7',
   system: SYSTEM,
   buildUser(ctx, input) {
     const lines: string[] = [];
@@ -183,7 +213,7 @@ export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutPro
     }
     if (input.workoutContext) {
       lines.push('WORKOUT_CONTEXT:');
-      lines.push(fenceUntrusted(input.workoutContext));
+      lines.push(fenceUntrusted(liftsByName(input.workoutContext)));
     }
     lines.push('---');
     lines.push('CLIENT_CONTEXT:');
@@ -224,6 +254,14 @@ export const WorkoutProgramPrompt: CoachAIPrompt<WorkoutProgramInput, WorkoutPro
     };
   },
 };
+
+/** PLAN-IDS-BE: the coach's favourite lifts by name, each once: nothing in the prompt says which lift a list id is. */
+function liftsByName({ client, coach_style }: WorkoutContextV2) {
+  if (!coach_style) return { client, coach_style };
+  const { top_exercise_ids, ...style } = coach_style;
+  const names = top_exercise_ids.map((id) => rowOf(id, undefined)?.name ?? id);
+  return { client, coach_style: { ...style, top_exercises: [...new Set(names)] } };
+}
 
 // Light serializer — drops giant arrays so the prompt stays compact.
 // B-AIB3-126 (plan section 1): workout generation gets no name, body weight, height, snacks, diet, bio, macros or

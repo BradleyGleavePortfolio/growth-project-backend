@@ -22,14 +22,14 @@ function landingHtml(appUrl: string, heading: string, body: string): string {
     '<html lang="en"><head><meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<meta http-equiv="refresh" content="0;url=${appUrl}">`,
-    '<title>The Growth Project</title>',
+    '<title>TGP Fitness</title>',
     '<style>body{font-family:-apple-system,system-ui,sans-serif;margin:0;padding:48px 24px;color:#1a1a1a;background:#faf8f5}',
     'h1{font-size:22px;font-weight:600;margin:0 0 12px}p{font-size:16px;line-height:24px;margin:0 0 24px}',
     'a{display:inline-block;background:#1a1a1a;color:#fff;padding:14px 20px;border-radius:12px;text-decoration:none;font-weight:600}</style>',
     '</head><body>',
     `<h1>${heading}</h1>`,
     `<p>${body}</p>`,
-    `<a href="${appUrl}">Open The Growth Project</a>`,
+    `<a href="${appUrl}">Open TGP Fitness</a>`,
     '</body></html>',
   ].join('');
 }
@@ -48,7 +48,7 @@ export class ConnectOnboardingReturnController {
       .send(
         landingHtml(
           CONNECT_APP_RETURN_URL,
-          'Back to The Growth Project',
+          'Back to TGP Fitness',
           'Your Stripe details are saved. Open the app to see your payout status.',
         ),
       );

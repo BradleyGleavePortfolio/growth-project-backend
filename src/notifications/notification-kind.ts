@@ -69,6 +69,10 @@ export const NotificationKind = {
   // draft. The notification deep-links into the assigned row so the
   // client can see what their coach just queued for them.
   WORKOUT_ASSIGNED: 'workout_assigned',
+  // PLAN-DAYS-TELL-BE (#DYN-E30): to a client, when their coach changed the workout they do next; sent by
+  // tellWorkoutChange (src/workout-builder/workout-change-notice.ts). No preference column, as meal_plan_updated:
+  // the "Workout reminders" switches say nothing of it, so only Mute all stops its push.
+  WORKOUT_UPDATED: 'workout_updated',
   // C05 item 7 — Client: workout reminder at their preferred training time on
   // a plan day (WorkoutReminderService). Prefs: workout_reminder_push/_inapp.
   WORKOUT_REMINDER: 'workout_reminder',

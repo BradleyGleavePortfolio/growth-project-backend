@@ -8,6 +8,7 @@ import {
   findSeedByName,
   rowsAskedFor,
 } from '../../../exercise-library/seed-catalog';
+import { rowOf } from '../../../workout/same-exercise';
 import { type PlanExerciseUnitValue, unitOf } from '../../../workout-builder/plan-exercise-fields';
 import {
   SECONDS_PER_REP,
@@ -177,6 +178,9 @@ export const PROGRAM_BOUNDS = {
   loadOverLastMax: 1.05,
 } as const;
 
+/** What a row without a name is called when our list does not know its id either. */
+export const UNNAMED_EXERCISE = 'Exercise';
+
 export interface ProgramRowLike {
   exercise_external_id: string;
   name: string;
@@ -262,11 +266,16 @@ export function applyProgramSafety(
       ),
     );
     for (const row of day.exercises) {
-      const ex = { id: row.exercise_external_id, name: row.name || row.exercise_external_id };
+      // The checks read words: a row that came without a name has only those of its id. The coach reads row.name.
+      const named = row.name && row.name !== UNNAMED_EXERCISE;
+      const ex = {
+        id: row.exercise_external_id,
+        name: named ? row.name : row.exercise_external_id,
+      };
       const areas = loadedAreas(ex, opts.injuries);
       const listed = listRowOf(ex);
       if (areas.length > 0 && coachAskedToKeep(opts.coachText, ex.name))
-        report.kept.push({ name: ex.name, area: areas[0] });
+        report.kept.push({ name: row.name, area: areas[0] });
       else if (
         areas.length > 0 ||
         (!builderMayPick(ex, experience) && !(listed && asked.has(listed.id)))
@@ -274,19 +283,19 @@ export function applyProgramSafety(
         const sub = substituteFor(ex, opts.injuries, used, experience); // no duplicate swaps within one day
         if (areas.length === 0)
           report.notPicked.push({
-            from: ex.name,
+            from: row.name,
             to: sub?.name ?? null,
             why: listed?.coach_only ? 'coach_only' : 'advanced',
           });
-        else if (sub) report.substituted.push({ from: ex.name, to: sub.name, area: areas[0] });
-        else report.removed.push({ name: ex.name, area: areas[0] });
+        else if (sub) report.substituted.push({ from: row.name, to: sub.name, area: areas[0] });
+        else report.removed.push({ name: row.name, area: areas[0] });
         if (!sub) continue;
         used.add(sub.id);
         swapInto(
           row,
           sub,
           areas.length > 0
-            ? `Swapped from ${ex.name} for the ${areas[0].replace(/_/g, ' ')} limitation.`
+            ? `Swapped from ${row.name} for the ${areas[0].replace(/_/g, ' ')} limitation.`
             : null,
         );
       }
@@ -300,9 +309,8 @@ export function applyProgramSafety(
         row.rest_seconds = clamp(row.rest_seconds, 0, PROGRAM_BOUNDS.restMax);
       if (row.notes) row.notes = row.notes.slice(0, PROGRAM_BOUNDS.notesMax);
       if (row.weight_lbs != null) {
-        const seedId =
-          seedExerciseFor(row.exercise_external_id)?.id ?? seedExerciseFor(row.name)?.id;
-        const last = seedId ? opts.lastWeightById.get(seedId) : undefined;
+        const own = rowOf(row.exercise_external_id, row.name);
+        const last = own ? opts.lastWeightById.get(own.id) : undefined;
         row.weight_lbs =
           last && last > 0
             ? Math.min(row.weight_lbs, Math.round(last * PROGRAM_BOUNDS.loadOverLastMax))

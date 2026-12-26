@@ -27,6 +27,7 @@ import { sanitizePromptInput } from '../../ai/utils/sanitize-prompt-input';
 import { clientWeek } from '../client-week';
 import { countedClients, countedMessagesFor } from '../../common/count-rule';
 import { clientForCoach } from '../../common/person-name';
+import { rowsOfSaved } from '../../workout/same-exercise';
 
 /** The newest wins returned; `count` still counts every win this week. */
 export const HOME_WINS_MAX = 50;
@@ -154,17 +155,73 @@ async function streakWins(
   return wins;
 }
 
+/** A client's top set of one saved name and id, this week or before it. */
+interface TopSet {
+  id: string;
+  user_id: string;
+  exercise_name: string;
+  /** The saved name in lower case, as Postgres writes it. */
+  lname: string;
+  /** The saved id. */
+  xid: string | null;
+  w: number;
+  r: number;
+  at: Date;
+  this_week: boolean;
+}
+/** With the rows of our list it counts for. */
+type Lifted = TopSet & { rows: ReadonlySet<string> };
+
+/**
+ * Which sets are the lift a set is, by the rule of the client's exercise page (WorkoutService.getExerciseHistory).
+ * The same row of our list, whatever name or id each was saved with (workout/same-exercise.ts); or the same saved id, or
+ * that lift's sets with no id by name; a set with no id goes by its name. What the list does not hold has the last two only.
+ * Another set is the same lift when it is filed under a key this one asks for: no set is compared with every other.
+ */
+const rowKeys = (set: Lifted) => [...set.rows].map((row) => `row ${row}`);
+const filedUnder = (set: Lifted) => [
+  ...rowKeys(set),
+  `name ${set.lname}`,
+  set.xid === null ? `no id ${set.lname}` : `id ${set.xid}`,
+];
+const asksFor = (set: Lifted) => [
+  ...rowKeys(set),
+  ...(set.xid === null ? [`name ${set.lname}`] : [`id ${set.xid}`, `no id ${set.lname}`]),
+];
+
+/** Whether a set of this week is the best of its lift with an earlier one to beat; `own` is one client's sets, best first. */
+function newBestAmong(own: Lifted[]): (set: Lifted, place: number) => boolean {
+  /** The place in `own` of the best set filed under each key. */
+  const best = new Map<string, number>();
+  const earlier = new Set<string>();
+  own.forEach((set, place) => {
+    for (const key of filedUnder(set)) {
+      if (!best.has(key)) best.set(key, place);
+      if (!set.this_week) earlier.add(key);
+    }
+  });
+  return (set, place) => {
+    const keys = asksFor(set);
+    return (
+      set.this_week &&
+      keys.every((key) => (best.get(key) ?? place) >= place) &&
+      keys.some((key) => earlier.has(key))
+    );
+  };
+}
+
 /**
  * New lifting bests this week, one per client and lift: the week's top set (the
  * heaviest weight with reps, more reps breaking a tie, as the phone's progress
- * screen ranks it) beats the client's top set of the same lift in the
+ * screen ranks it) beats the client's top set of the same lift (asksFor) in the
  * LIFT_HISTORY_WEEKS before this week. A lift with no earlier set is not a best.
- * The same lift is workout history's (WorkoutService.getExerciseHistory): sets
- * logged under a catalog id match that id, plus that lift's sets logged with no
- * id by name, case-insensitive; a set with no id matches by name. Two different
- * catalog ids never merge because their labels match.
- * One pass over this week's sets, one over the history of only the clients and
- * lifts trained this week (WorkoutSession(user_id, date), ExerciseSet(workout_id)).
+ * Weights count to a tenth of a pound, as the exercise page compares them
+ * (summarizeExerciseSet), so 220.462 and 220.5 are a tie. 1e307 at most: ten times more is no number to Postgres.
+ * The win shows the name its set was saved with.
+ * One statement for all clients: this week's top set of each saved name and id,
+ * and the earlier ones of only the clients who trained this week
+ * (WorkoutSession(user_id, date), ExerciseSet(workout_id)), best first. The
+ * names are matched here, since only our list knows which are one lift.
  */
 async function liftingWins(
   prisma: PrismaService,
@@ -174,61 +231,60 @@ async function liftingWins(
 ): Promise<WinFact[]> {
   if (ids.length === 0) return [];
   const historyFrom = daysBefore(weekStart, LIFT_HISTORY_WEEKS * 7);
-  const rows = await prisma.$queryRaw<
-    Array<{ id: string; user_id: string; exercise_name: string; w: number; r: number; at: Date }>
-  >`
+  const tops = await prisma.$queryRaw<TopSet[]>`
     WITH week AS (
-      SELECT DISTINCT ON (ws."user_id", g.lift)
-             es."id", ws."user_id", es."exercise_name", es."exercise_external_id" AS xid,
-             lower(es."exercise_name") AS lname, t.w, t.r, ws."created_at" AS at
+      SELECT DISTINCT ON (ws."user_id", es."exercise_external_id", lower(es."exercise_name"))
+             es."id", ws."user_id", es."exercise_name", lower(es."exercise_name") AS lname,
+             es."exercise_external_id" AS xid, t.w, t.r, ws."created_at" AS at
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
         CROSS JOIN LATERAL (
-          SELECT COALESCE('id:' || es."exercise_external_id", 'name:' || lower(es."exercise_name")) AS lift
-        ) g
-        CROSS JOIN LATERAL (
-          SELECT u.w, u.r FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
-           WHERE u.w > 0 AND u.r > 0 ORDER BY u.w DESC, u.r DESC LIMIT 1
+          SELECT floor(LEAST(u.w, 1e307) * 10 + 0.5) / 10 AS w, u.r
+            FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
+           WHERE u.w >= 0.05 AND u.r > 0 ORDER BY 1 DESC, 2 DESC LIMIT 1
         ) t
        WHERE ws."user_id" = ANY(${ids}::text[])
          AND ws."date" >= ${weekStart}::date AND ws."date" <= ${today}::date
-       ORDER BY ws."user_id", g.lift, t.w DESC, t.r DESC, ws."created_at" ASC, es."id" ASC
+       ORDER BY ws."user_id", es."exercise_external_id", lower(es."exercise_name"),
+                t.w DESC, t.r DESC, ws."created_at" ASC, es."id" ASC
     ),
-    -- The earlier top set per (client, catalog id or none, lower-cased name).
-    hist AS MATERIALIZED (
+    earlier AS (
       SELECT DISTINCT ON (ws."user_id", es."exercise_external_id", lower(es."exercise_name"))
-             ws."user_id", es."exercise_external_id" AS xid, lower(es."exercise_name") AS lname, t.w, t.r
+             es."id", ws."user_id", es."exercise_name", lower(es."exercise_name") AS lname,
+             es."exercise_external_id" AS xid, t.w, t.r, ws."created_at" AS at
         FROM "WorkoutSession" ws
         JOIN "ExerciseSet" es ON es."workout_id" = ws."id"
         CROSS JOIN LATERAL (
-          SELECT u.w, u.r FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
-           WHERE u.w > 0 AND u.r > 0 ORDER BY u.w DESC, u.r DESC LIMIT 1
+          SELECT floor(LEAST(u.w, 1e307) * 10 + 0.5) / 10 AS w, u.r
+            FROM unnest(es."weight_per_set", es."reps_per_set") AS u(w, r)
+           WHERE u.w >= 0.05 AND u.r > 0 ORDER BY 1 DESC, 2 DESC LIMIT 1
         ) t
        WHERE ws."user_id" IN (SELECT "user_id" FROM week)
-         AND (es."exercise_external_id" IN (SELECT xid FROM week)
-              OR lower(es."exercise_name") IN (SELECT lname FROM week))
          AND ws."date" >= ${historyFrom}::date AND ws."date" < ${weekStart}::date
        ORDER BY ws."user_id", es."exercise_external_id", lower(es."exercise_name"), t.w DESC, t.r DESC
     )
-    SELECT k."id", k."user_id", k."exercise_name", k.w, k.r, k.at
-      FROM week k
-      CROSS JOIN LATERAL (
-        SELECT h.w, h.r FROM hist h
-         WHERE h."user_id" = k."user_id"
-           AND CASE WHEN k.xid IS NULL THEN h.lname = k.lname
-                    ELSE h.xid = k.xid OR (h.xid IS NULL AND h.lname = k.lname) END
-         ORDER BY h.w DESC, h.r DESC LIMIT 1
-      ) b
-     WHERE k.w > b.w OR (k.w = b.w AND k.r > b.r)`;
-  return rows.map((r) => ({
-    id: `lifting_best:${r.id}`,
-    kind: 'lifting_best' as const,
-    client_id: r.user_id,
-    at: r.at.toISOString(),
-    exercise: r.exercise_name,
-    weight_lbs: round1(Number(r.w)),
-    reps: Number(r.r),
-  }));
+    SELECT *, true AS this_week FROM week
+    UNION ALL
+    SELECT *, false AS this_week FROM earlier
+    -- A tie is not a new best: the earlier set comes first.
+    ORDER BY w DESC, r DESC, this_week ASC, at ASC, "id" ASC`;
+  const byClient = new Map<string, Lifted[]>();
+  for (const top of tops) {
+    const own = byClient.get(top.user_id) ?? [];
+    own.push({ ...top, rows: rowsOfSaved(top.exercise_name, top.xid) });
+    byClient.set(top.user_id, own);
+  }
+  return [...byClient.values()].flatMap((own) =>
+    own.filter(newBestAmong(own)).map((top) => ({
+      id: `lifting_best:${top.id}`,
+      kind: 'lifting_best' as const,
+      client_id: top.user_id,
+      at: top.at.toISOString(),
+      exercise: top.exercise_name,
+      weight_lbs: round1(Number(top.w)),
+      reps: Number(top.r),
+    })),
+  );
 }
 
 /**
@@ -285,24 +341,32 @@ async function goalWins(
 
 type Rings = CoachHomeDay['rings'];
 
+/**
+ * Check-ins of these clients submitted in the coach's today, up to `now`: the
+ * one rule of the ring and of the overview's active_today. The day bound (a
+ * client's date is within two days of the coach's) keeps it on
+ * CheckIn(user_id, date).
+ */
+export function checkInsToday(ids: string[], timeZone: string, now: Date) {
+  const { today, todayFrom } = clientWeek(now, timeZone);
+  return {
+    user_id: { in: ids },
+    date: { gte: asDate(daysBefore(today, 2)), lte: asDate(daysBefore(today, -2)) },
+    logged_at: { gte: todayFrom, lte: now },
+  };
+}
+
 /** Today's check-ins of clients who share them, and how many are reviewed. */
 async function checkInRing(
   prisma: PrismaService,
   ids: string[],
-  today: string,
-  dayFrom: Date,
+  timeZone: string,
   now: Date,
 ): Promise<Rings['check_ins']> {
   if (ids.length === 0) return { reviewed: 0, submitted: 0 };
   const groups = await prisma.checkIn.groupBy({
     by: ['reviewed_by_coach'],
-    // Submitted in the coach's today. The day bound (a client's date is
-    // within two days of the coach's) keeps it on CheckIn(user_id, date).
-    where: {
-      user_id: { in: ids },
-      date: { gte: asDate(daysBefore(today, 2)), lte: asDate(daysBefore(today, -2)) },
-      logged_at: { gte: dayFrom, lte: now },
-    },
+    where: checkInsToday(ids, timeZone, now),
     _count: { _all: true },
   });
   let reviewed = 0;
@@ -411,7 +475,7 @@ export async function loadHomeDay(
   const blocked = new Set(scope.clientIds.filter((id) => !kept.has(id)));
   const needsYou = scope.needsYou.filter((id) => !blocked.has(id));
   const [checkIns, contact, streaks, bests, goals] = await Promise.all([
-    checkInRing(prisma, scope.habits, week.today, week.todayFrom, now),
+    checkInRing(prisma, scope.habits, timeZone, now),
     contactRings(prisma, { ...scope, needsYou }, week.todayFrom, now, counted),
     streakWins(prisma, scope.habits, week.from, now),
     liftingWins(prisma, scope.workouts, week.start, week.today),

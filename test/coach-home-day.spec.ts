@@ -48,8 +48,13 @@ function fakePrisma(rows: Rows) {
   const coachMessages = jest.fn(async (args: { where: { sender_id: { in?: string[] } } }) =>
     args.where.sender_id.in ? (rows.clientMessages ?? []) : (rows.coachReplies ?? []),
   );
+  // Each lift as the statement answers it, best first: this week's top set, and an earlier one 5 lb lighter.
+  const tops = (rows.lifts ?? []).flatMap((l) => {
+    const top = { ...l, lname: l.exercise_name.toLowerCase(), xid: null, this_week: true };
+    return [top, { ...top, id: `${l.id}-earlier`, w: l.w - 5, this_week: false }];
+  });
   const raw = jest.fn(async (sql: TemplateStringsArray, ..._values: unknown[]) =>
-    sql.join('?').includes('"ExerciseSet"') ? (rows.lifts ?? []) : (rows.goals ?? []),
+    sql.join('?').includes('"ExerciseSet"') ? tops : (rows.goals ?? []),
   );
   const db = {
     checkIn: { groupBy: jest.fn(async (_args: unknown) => rows.checkIns ?? []) },
@@ -130,6 +135,8 @@ describe("HOME-BE: the coach Home's day", () => {
       }),
     );
     const [lifts, goals] = db.$queryRaw.mock.calls;
+    // One statement for the lifts, however many clients and lifts there are.
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2);
     expect(lifts.slice(1)).toEqual([
       ['c1', 'c3'],
       '2026-10-12',
@@ -294,6 +301,25 @@ describe("HOME-BE: the coach Home's day", () => {
       select: { id: true, name: true, email: true },
     });
   });
+
+  it('EXERCISE-HISTORY-3-BE: one client with 10,000 made-up names this week does not hold up the server', async () => {
+    const lifts = Array.from({ length: 10_000 }, (_, i) => ({
+      id: `set-${i}`,
+      user_id: 'c1',
+      exercise_name: `Made up ${i}`,
+      w: 100,
+      r: 5,
+      at: at('18:00'),
+    }));
+    const { prisma } = fakePrisma({ lifts });
+    const from = performance.now();
+    const out = await loadHomeDay(prisma, scope(), 'America/Los_Angeles', NOW);
+    // Every read here answers at once, so all of this time the process does nothing else.
+    const held = performance.now() - from;
+    expect(out.wins.count).toBe(10_000);
+    // Comparing every set with every other took 10 seconds and more; a look-up takes a fraction of one.
+    expect(held).toBeLessThan(3_000);
+  }, 180_000);
 
   it('#168-4: a client in a block with the coach, either way, gets no reach-out and no Roman win draft', async () => {
     const rows: Rows = {

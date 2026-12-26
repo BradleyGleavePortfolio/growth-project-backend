@@ -25,7 +25,10 @@ import { PrismaService } from '../src/prisma.service';
 import { SubCoachScopeService } from '../src/sub-coach/sub-coach-scope.service';
 import { planStaysInTenantWhere } from '../src/workout-builder/tenant-clients';
 import { WorkoutType } from '../src/workout-builder/workout-builder.dto';
-import { WorkoutBuilderService, romanAdjustedSets } from '../src/workout-builder/workout-builder.service';
+import {
+  WorkoutBuilderService,
+  romanAdjustedSets,
+} from '../src/workout-builder/workout-builder.service';
 
 const COACH_ID = 'coach-uuid-1';
 const CLIENT_ID = 'client-uuid-1';
@@ -54,7 +57,9 @@ const revisionTx = (lastIndex: number | null = 2) => ({
     update: jest.fn().mockResolvedValue({}),
   },
   workoutPlanRevision: {
-    findFirst: jest.fn().mockResolvedValue(lastIndex === null ? null : { revision_index: lastIndex }),
+    findFirst: jest
+      .fn()
+      .mockResolvedValue(lastIndex === null ? null : { revision_index: lastIndex }),
     create: jest.fn().mockResolvedValue({ id: 'rev-saved' }),
   },
 });
@@ -100,6 +105,7 @@ interface PrismaMock {
     create: jest.Mock;
   };
   user: { findUnique: jest.Mock };
+  auditLog: { findMany: jest.Mock };
   workoutBuilderIdempotencyKey: {
     findUnique: jest.Mock;
     create: jest.Mock;
@@ -163,6 +169,8 @@ const makePrismaMock = (): PrismaMock => ({
     update: jest.fn(),
     delete: jest.fn(),
   },
+  // completeAssignment asks here whether a coach took the missing day off; no removal by default.
+  auditLog: { findMany: jest.fn().mockResolvedValue([]) },
   $transaction: jest.fn(),
   $executeRaw: jest.fn().mockResolvedValue(1),
 });
@@ -178,8 +186,7 @@ describe('WorkoutBuilderService', () => {
       if (where.id === COACH_ID) return Promise.resolve(coachRow);
       if (where.id === STUDENT_ID) return Promise.resolve(studentRow);
       if (where.id === ownerRow.id) return Promise.resolve(ownerRow);
-      if (where.id === CLIENT_ID)
-        return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
+      if (where.id === CLIENT_ID) return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
       return Promise.resolve(null);
     });
 
@@ -195,20 +202,15 @@ describe('WorkoutBuilderService', () => {
     // Default $transaction: run the callback with the mock itself as the tx
     // client (so tx.clientWorkoutAssignment.* etc. resolve to the same mocks).
     // Individual tests that need a bespoke tx override this.
-    prismaMock.$transaction.mockImplementation(
-      async (arg: unknown) => {
-        if (typeof arg === 'function') {
-          return (arg as (tx: PrismaMock) => unknown)(prismaMock);
-        }
-        return arg;
-      },
-    );
+    prismaMock.$transaction.mockImplementation(async (arg: unknown) => {
+      if (typeof arg === 'function') {
+        return (arg as (tx: PrismaMock) => unknown)(prismaMock);
+      }
+      return arg;
+    });
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        WorkoutBuilderService,
-        { provide: PrismaService, useValue: prismaMock },
-      ],
+      providers: [WorkoutBuilderService, { provide: PrismaService, useValue: prismaMock }],
     }).compile();
 
     service = module.get<WorkoutBuilderService>(WorkoutBuilderService);
@@ -274,18 +276,35 @@ describe('WorkoutBuilderService', () => {
       prismaMock.workoutPlanRevision.create.mockResolvedValue({ id: 'rev-0' });
       prismaMock.workoutPlan.update.mockResolvedValue({ ...basePlan, head_revision_id: 'rev-0' });
 
-      const result = await service.createPlan(COACH_ID, { name: 'Push Day A', type: WorkoutType.strength, duration_estimate_minutes: 45 });
+      const result = await service.createPlan(COACH_ID, {
+        name: 'Push Day A',
+        type: WorkoutType.strength,
+        duration_estimate_minutes: 45,
+      });
 
       expect(prismaMock.$transaction).toHaveBeenCalled();
       expect(prismaMock.workoutPlanRevision.create).toHaveBeenCalledWith({
         data: {
-          workout_plan_id: basePlan.id, revision_index: 0, exercises_json: [],
-          plan_meta_json: { name: 'Push Day A', type: WorkoutType.strength, duration_estimate_minutes: 45, week_index: null, day_index: null },
-          author_id: COACH_ID, author_kind: 'coach', cause: 'initial',
+          workout_plan_id: basePlan.id,
+          revision_index: 0,
+          exercises_json: [],
+          plan_meta_json: {
+            name: 'Push Day A',
+            type: WorkoutType.strength,
+            duration_estimate_minutes: 45,
+            week_index: null,
+            day_index: null,
+            day_note: null,
+          },
+          author_id: COACH_ID,
+          author_kind: 'coach',
+          cause: 'initial',
         },
       });
       expect(prismaMock.workoutPlan.update).toHaveBeenCalledWith({
-        where: { id: basePlan.id }, data: { head_revision_id: 'rev-0' }, include: { exercises: true },
+        where: { id: basePlan.id },
+        data: { head_revision_id: 'rev-0' },
+        include: { exercises: true },
       });
       expect(result).toEqual(expect.objectContaining({ head_revision_id: 'rev-0' }));
     });
@@ -336,12 +355,7 @@ describe('WorkoutBuilderService', () => {
       const op = jest.fn().mockResolvedValue({});
 
       await expect(
-        service.withIdempotency(
-          COACH_ID,
-          'route-key',
-          'eeeeeeee-eeee-4eee-eeee-eeeeeeeeeeee',
-          op,
-        ),
+        service.withIdempotency(COACH_ID, 'route-key', 'eeeeeeee-eeee-4eee-eeee-eeeeeeeeeeee', op),
       ).rejects.toThrow(ConflictException);
 
       expect(op).not.toHaveBeenCalled();
@@ -375,12 +389,7 @@ describe('WorkoutBuilderService', () => {
       const op = jest.fn().mockRejectedValue(new Error('boom'));
 
       await expect(
-        service.withIdempotency(
-          COACH_ID,
-          'route-key',
-          '11111111-1111-4111-1111-111111111111',
-          op,
-        ),
+        service.withIdempotency(COACH_ID, 'route-key', '11111111-1111-4111-1111-111111111111', op),
       ).rejects.toThrow('boom');
 
       expect(prismaMock.workoutBuilderIdempotencyKey.delete).toHaveBeenCalled();
@@ -398,9 +407,7 @@ describe('WorkoutBuilderService', () => {
 
     it('404s on missing plan', async () => {
       prismaMock.workoutPlan.findUnique.mockResolvedValue(null);
-      await expect(service.getPlan(COACH_ID, 'bad-id')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(service.getPlan(COACH_ID, 'bad-id')).rejects.toThrow(NotFoundException);
     });
 
     it('403s when the coach does not own the plan', async () => {
@@ -408,9 +415,7 @@ describe('WorkoutBuilderService', () => {
         ...basePlan,
         coach_id: 'other-coach',
       });
-      await expect(service.getPlan(COACH_ID, basePlan.id)).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(service.getPlan(COACH_ID, basePlan.id)).rejects.toThrow(ForbiddenException);
     });
 
     it('HIST-2 (owner 4): a day of a moved client\u2019s program copy is not found for the former coach', async () => {
@@ -494,8 +499,8 @@ describe('WorkoutBuilderService', () => {
           findMany: jest.fn().mockResolvedValue([{ id: 'new-row', order: 1 }]),
         },
       };
-      prismaMock.$transaction.mockImplementation(
-        async (fn: (innerTx: typeof tx) => unknown) => fn(tx),
+      prismaMock.$transaction.mockImplementation(async (fn: (innerTx: typeof tx) => unknown) =>
+        fn(tx),
       );
 
       await service.setExercises(
@@ -542,8 +547,8 @@ describe('WorkoutBuilderService', () => {
           findMany: jest.fn().mockResolvedValue([{ id: 'new-row', order: 1 }]),
         },
       };
-      prismaMock.$transaction.mockImplementation(
-        async (fn: (innerTx: typeof tx) => unknown) => fn(tx),
+      prismaMock.$transaction.mockImplementation(async (fn: (innerTx: typeof tx) => unknown) =>
+        fn(tx),
       );
 
       const result = await service.setExercises(
@@ -578,32 +583,86 @@ describe('WorkoutBuilderService', () => {
           findMany: jest.fn().mockResolvedValue([]),
         },
       };
-      prismaMock.$transaction.mockImplementation(async (fn: (innerTx: typeof tx) => unknown) => fn(tx));
+      prismaMock.$transaction.mockImplementation(async (fn: (innerTx: typeof tx) => unknown) =>
+        fn(tx),
+      );
 
-      await service.setExercises(COACH_ID, basePlan.id, [
-        { exercise_external_id: 'ex-2', order: 2, sets: 4, reps_or_duration_seconds: 8, weight_lbs: 135, rest_seconds: 120 },
-        { exercise_external_id: 'ex-1', order: 1, sets: 3, reps_or_duration_seconds: 12 },
-      ], '55555555-5555-4555-8555-555555555555');
+      await service.setExercises(
+        COACH_ID,
+        basePlan.id,
+        [
+          {
+            exercise_external_id: 'ex-2',
+            order: 2,
+            sets: 4,
+            reps_or_duration_seconds: 8,
+            weight_lbs: 135,
+            rest_seconds: 120,
+          },
+          { exercise_external_id: 'ex-1', order: 1, sets: 3, reps_or_duration_seconds: 12 },
+        ],
+        '55555555-5555-4555-8555-555555555555',
+      );
 
       expect(tx.workoutPlanRevision.create).toHaveBeenCalledWith({
         data: {
-          workout_plan_id: basePlan.id, revision_index: 3,
+          workout_plan_id: basePlan.id,
+          revision_index: 3,
           exercises_json: [
-            { exercise_external_id: 'ex-1', order: 1, sets: 3, reps_or_duration_seconds: 12, weight_lbs: null, rest_seconds: null, superset_group_id: null, notes: null, unit: 'reps' },
-            { exercise_external_id: 'ex-2', order: 2, sets: 4, reps_or_duration_seconds: 8, weight_lbs: 135, rest_seconds: 120, superset_group_id: null, notes: null, unit: 'reps' },
+            {
+              exercise_external_id: 'ex-1',
+              order: 1,
+              sets: 3,
+              reps_or_duration_seconds: 12,
+              weight_lbs: null,
+              rest_seconds: null,
+              superset_group_id: null,
+              notes: null,
+              unit: 'reps',
+            },
+            {
+              exercise_external_id: 'ex-2',
+              order: 2,
+              sets: 4,
+              reps_or_duration_seconds: 8,
+              weight_lbs: 135,
+              rest_seconds: 120,
+              superset_group_id: null,
+              notes: null,
+              unit: 'reps',
+            },
           ],
-          plan_meta_json: { name: 'Push Day A', type: WorkoutType.strength, duration_estimate_minutes: 45, week_index: null, day_index: null },
-          author_id: COACH_ID, author_kind: 'coach', cause: 'manual_edit',
+          plan_meta_json: {
+            name: 'Push Day A',
+            type: WorkoutType.strength,
+            duration_estimate_minutes: 45,
+            week_index: null,
+            day_index: null,
+            day_note: null,
+          },
+          author_id: COACH_ID,
+          author_kind: 'coach',
+          cause: 'manual_edit',
         },
       });
       expect(tx.workoutPlan.update).toHaveBeenCalledWith({
-        where: { id: basePlan.id }, data: { head_revision_id: 'rev-saved', version: { increment: 1 } },
+        where: { id: basePlan.id },
+        data: { head_revision_id: 'rev-saved', version: { increment: 1 } },
       });
       // A plan with no revision yet gets index 0.
       const fresh = { ...tx, ...revisionTx(null) };
-      prismaMock.$transaction.mockImplementation(async (fn: (innerTx: typeof fresh) => unknown) => fn(fresh));
-      await service.setExercises(COACH_ID, basePlan.id, [{ exercise_external_id: 'ex-1', order: 1, sets: 3, reps_or_duration_seconds: 12 }], '66666666-6666-4666-8666-666666666666');
-      expect(fresh.workoutPlanRevision.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ revision_index: 0 }) }));
+      prismaMock.$transaction.mockImplementation(async (fn: (innerTx: typeof fresh) => unknown) =>
+        fn(fresh),
+      );
+      await service.setExercises(
+        COACH_ID,
+        basePlan.id,
+        [{ exercise_external_id: 'ex-1', order: 1, sets: 3, reps_or_duration_seconds: 12 }],
+        '66666666-6666-4666-8666-666666666666',
+      );
+      expect(fresh.workoutPlanRevision.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ revision_index: 0 }) }),
+      );
     });
 
     it('rejects duplicate order values', async () => {
@@ -708,14 +767,12 @@ describe('WorkoutBuilderService', () => {
 
     it('403s when the client belongs to a different coach', async () => {
       prismaMock.workoutPlan.findUnique.mockResolvedValue(basePlan);
-      prismaMock.user.findUnique.mockImplementation(
-        ({ where }: { where: { id: string } }) => {
-          if (where.id === COACH_ID) return Promise.resolve(coachRow);
-          if (where.id === CLIENT_ID)
-            return Promise.resolve({ id: CLIENT_ID, coach_id: 'other-coach' });
-          return Promise.resolve(null);
-        },
-      );
+      prismaMock.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
+        if (where.id === COACH_ID) return Promise.resolve(coachRow);
+        if (where.id === CLIENT_ID)
+          return Promise.resolve({ id: CLIENT_ID, coach_id: 'other-coach' });
+        return Promise.resolve(null);
+      });
 
       await expect(
         service.assignPlan(
@@ -764,9 +821,7 @@ describe('WorkoutBuilderService', () => {
       expect(prismaMock.clientWorkoutAssignment.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ scheduled_time: null }),
       });
-      expect(
-        prismaMock.clientWorkoutAssignmentSnapshot.create,
-      ).toHaveBeenCalledWith(
+      expect(prismaMock.clientWorkoutAssignmentSnapshot.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             assignment_id: 'asgn-snap-1',
@@ -783,31 +838,27 @@ describe('WorkoutBuilderService', () => {
 
   describe('assertCanAccessClient (MWB-1 §7.2)', () => {
     it('allows the head coach (direct ownership)', async () => {
-      await expect(
-        service.assertCanAccessClient(COACH_ID, CLIENT_ID),
-      ).resolves.toBeUndefined();
+      await expect(service.assertCanAccessClient(COACH_ID, CLIENT_ID)).resolves.toBeUndefined();
     });
 
     it('404s when the client does not exist', async () => {
-      await expect(
-        service.assertCanAccessClient(COACH_ID, 'no-such-client'),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.assertCanAccessClient(COACH_ID, 'no-such-client')).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('403s a foreign coach when the sub-coach scope helper is not wired', async () => {
       // Unit-test construction injects no SubCoachScopeService, so the gate
       // degrades to head-coach-only — preserving exact legacy behaviour.
-      prismaMock.user.findUnique.mockImplementation(
-        ({ where }: { where: { id: string } }) => {
-          if (where.id === COACH_ID) return Promise.resolve(coachRow);
-          if (where.id === CLIENT_ID)
-            return Promise.resolve({ id: CLIENT_ID, coach_id: 'someone-else' });
-          return Promise.resolve(null);
-        },
+      prismaMock.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
+        if (where.id === COACH_ID) return Promise.resolve(coachRow);
+        if (where.id === CLIENT_ID)
+          return Promise.resolve({ id: CLIENT_ID, coach_id: 'someone-else' });
+        return Promise.resolve(null);
+      });
+      await expect(service.assertCanAccessClient(COACH_ID, CLIENT_ID)).rejects.toThrow(
+        ForbiddenException,
       );
-      await expect(
-        service.assertCanAccessClient(COACH_ID, CLIENT_ID),
-      ).rejects.toThrow(ForbiddenException);
     });
 
     it('allows a sub-coach when the scope helper grants access', async () => {
@@ -826,23 +877,15 @@ describe('WorkoutBuilderService', () => {
         ],
       }).compile();
       const svc = mod.get<WorkoutBuilderService>(WorkoutBuilderService);
-      prismaMock.user.findUnique.mockImplementation(
-        ({ where }: { where: { id: string } }) => {
-          if (where.id === 'sub-coach')
-            return Promise.resolve({ id: 'sub-coach', coach_id: COACH_ID });
-          if (where.id === CLIENT_ID)
-            return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
-          return Promise.resolve(null);
-        },
-      );
+      prismaMock.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
+        if (where.id === 'sub-coach')
+          return Promise.resolve({ id: 'sub-coach', coach_id: COACH_ID });
+        if (where.id === CLIENT_ID) return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
+        return Promise.resolve(null);
+      });
 
-      await expect(
-        svc.assertCanAccessClient('sub-coach', CLIENT_ID),
-      ).resolves.toBeUndefined();
-      expect(subCoachScope.canAccessClient).toHaveBeenCalledWith(
-        'sub-coach',
-        CLIENT_ID,
-      );
+      await expect(svc.assertCanAccessClient('sub-coach', CLIENT_ID)).resolves.toBeUndefined();
+      expect(subCoachScope.canAccessClient).toHaveBeenCalledWith('sub-coach', CLIENT_ID);
     });
   });
 
@@ -864,9 +907,7 @@ describe('WorkoutBuilderService', () => {
 
     it('404s when the source template does not exist', async () => {
       prismaMock.workoutProgram.findUnique.mockResolvedValue(null);
-      await expect(
-        service.forkTemplate('missing', COACH_ID),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.forkTemplate('missing', COACH_ID)).rejects.toThrow(NotFoundException);
     });
 
     it('403s when the source is neither owned nor tenant-shared in the tenant', async () => {
@@ -876,9 +917,9 @@ describe('WorkoutBuilderService', () => {
         coach_id: 'other-coach',
         visibility: 'owner_only',
       });
-      await expect(
-        service.forkTemplate('prog-master', COACH_ID),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.forkTemplate('prog-master', COACH_ID)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it('deep-copies into a NEW owner_only program owned by the actor', async () => {
@@ -950,11 +991,7 @@ describe('WorkoutBuilderService', () => {
       });
       prismaMock.workoutPlan.findMany.mockResolvedValue([]);
 
-      const result = await service.cloneProgramToClient(
-        'prog-master',
-        CLIENT_ID,
-        COACH_ID,
-      );
+      const result = await service.cloneProgramToClient('prog-master', CLIENT_ID, COACH_ID);
 
       expect(prismaMock.workoutProgram.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -989,14 +1026,12 @@ describe('WorkoutBuilderService', () => {
 
     it('403s when the coach cannot access the target client', async () => {
       prismaMock.workoutProgram.findUnique.mockResolvedValue(master);
-      prismaMock.user.findUnique.mockImplementation(
-        ({ where }: { where: { id: string } }) => {
-          if (where.id === COACH_ID) return Promise.resolve(coachRow);
-          if (where.id === CLIENT_ID)
-            return Promise.resolve({ id: CLIENT_ID, coach_id: 'other-coach' });
-          return Promise.resolve(null);
-        },
-      );
+      prismaMock.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
+        if (where.id === COACH_ID) return Promise.resolve(coachRow);
+        if (where.id === CLIENT_ID)
+          return Promise.resolve({ id: CLIENT_ID, coach_id: 'other-coach' });
+        return Promise.resolve(null);
+      });
       await expect(
         service.cloneProgramToClient('prog-master', CLIENT_ID, COACH_ID),
       ).rejects.toThrow(ForbiddenException);
@@ -1043,11 +1078,7 @@ describe('WorkoutBuilderService', () => {
       });
       prismaMock.workoutPlan.findMany.mockResolvedValue([]);
 
-      const dto = await service.cloneProgramToClientResult(
-        'prog-master',
-        CLIENT_ID,
-        COACH_ID,
-      );
+      const dto = await service.cloneProgramToClientResult('prog-master', CLIENT_ID, COACH_ID);
 
       expect(dto).toEqual({
         program_id: 'prog-clone',
@@ -1078,15 +1109,14 @@ describe('WorkoutBuilderService', () => {
           { id: 'plan-w1d2', week_index: 1, day_index: 2 },
         ]);
       // snapshot writes read each plan back
-      prismaMock.workoutPlan.findUnique.mockImplementation(
-        ({ where }: { where: { id: string } }) =>
-          Promise.resolve({
-            id: where.id,
-            name: 'Day',
-            type: WorkoutType.strength,
-            version: 1,
-            exercises: [],
-          }),
+      prismaMock.workoutPlan.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+        Promise.resolve({
+          id: where.id,
+          name: 'Day',
+          type: WorkoutType.strength,
+          version: 1,
+          exercises: [],
+        }),
       );
       let n = 0;
       prismaMock.clientWorkoutAssignment.create.mockImplementation(() =>
@@ -1106,12 +1136,9 @@ describe('WorkoutBuilderService', () => {
 
       expect((result as { assignments: unknown[] }).assignments).toHaveLength(2);
       expect(prismaMock.clientWorkoutAssignment.create).toHaveBeenCalledTimes(2);
-      expect(
-        prismaMock.clientWorkoutAssignmentSnapshot.create,
-      ).toHaveBeenCalledTimes(2);
+      expect(prismaMock.clientWorkoutAssignmentSnapshot.create).toHaveBeenCalledTimes(2);
       // Second plan is week 1 day 2 => +9 days from start_date.
-      const secondCall =
-        prismaMock.clientWorkoutAssignment.create.mock.calls[1][0];
+      const secondCall = prismaMock.clientWorkoutAssignment.create.mock.calls[1][0];
       const scheduled = secondCall.data.scheduled_for as Date;
       const start = new Date('2025-02-03T00:00:00Z').getTime();
       const days = Math.round((scheduled.getTime() - start) / 86400000);
@@ -1148,8 +1175,15 @@ describe('WorkoutBuilderService', () => {
         if (where.id === CLIENT_ID) return Promise.resolve({ id: CLIENT_ID, coach_id: COACH_ID });
         return Promise.resolve(null);
       });
-      prismaMock.workoutProgram.create.mockResolvedValue({ id: 'prog-copy', weeks: 4, days_per_week: 3 });
-      prismaMock.workoutProgram.update.mockResolvedValue({ id: 'prog-copy', head_revision_id: 'prog-rev-1' });
+      prismaMock.workoutProgram.create.mockResolvedValue({
+        id: 'prog-copy',
+        weeks: 4,
+        days_per_week: 3,
+      });
+      prismaMock.workoutProgram.update.mockResolvedValue({
+        id: 'prog-copy',
+        head_revision_id: 'prog-rev-1',
+      });
       prismaMock.workoutPlan.findMany.mockResolvedValue([]);
       const subCoachScope = {
         getHeadCoachIdForSubCoach: jest.fn(async (id: string) => headFor[id] ?? null),
@@ -1169,12 +1203,20 @@ describe('WorkoutBuilderService', () => {
       else process.env.FEATURE_MWB_TEMPLATES = ORIGINAL_FLAG;
     });
     const program = (owner: string, coach: string, visibility = 'owner_only') => ({
-      id: 'prog-src', coach_id: coach, owner_user_id: owner, visibility, name: 'Block',
-      description: null, weeks: 4, days_per_week: 3, is_template: true, goal_tag: null,
+      id: 'prog-src',
+      coach_id: coach,
+      owner_user_id: owner,
+      visibility,
+      name: 'Block',
+      description: null,
+      weeks: 4,
+      days_per_week: 3,
+      is_template: true,
+      goal_tag: null,
     });
     const createdCoachId = () => prismaMock.workoutProgram.create.mock.calls[0][0].data.coach_id;
 
-    it('a bare coach_id does not move a fork or a client copy into that coach\'s tenant', async () => {
+    it("a bare coach_id does not move a fork or a client copy into that coach's tenant", async () => {
       prismaMock.workoutProgram.findUnique.mockResolvedValue(program('p', 'p'));
       await svc.forkTemplate('prog-src', 'p');
       expect(createdCoachId()).toBe('p');
@@ -1186,22 +1228,34 @@ describe('WorkoutBuilderService', () => {
       );
     });
 
-    it('a bare coach_id does not reach that coach\'s shared programs', async () => {
-      prismaMock.workoutProgram.findUnique.mockResolvedValue(program(COACH_ID, COACH_ID, 'tenant_shared'));
+    it("a bare coach_id does not reach that coach's shared programs", async () => {
+      prismaMock.workoutProgram.findUnique.mockResolvedValue(
+        program(COACH_ID, COACH_ID, 'tenant_shared'),
+      );
       await expect(svc.forkTemplate('prog-src', 'p')).rejects.toThrow(ForbiddenException);
-      await expect(svc.cloneProgramToClient('prog-src', CLIENT_ID, 'p')).rejects.toThrow(NotFoundException);
+      await expect(svc.cloneProgramToClient('prog-src', CLIENT_ID, 'p')).rejects.toThrow(
+        NotFoundException,
+      );
       await expect(
-        svc.assignProgramToClient('p', 'prog-src', { client_id: CLIENT_ID, start_date: '2025-02-03T00:00:00Z' },
-          'efefefef-efef-4efe-8efe-efefefefefef'),
+        svc.assignProgramToClient(
+          'p',
+          'prog-src',
+          { client_id: CLIENT_ID, start_date: '2025-02-03T00:00:00Z' },
+          'efefefef-efef-4efe-8efe-efefefefefef',
+        ),
       ).rejects.toThrow(ForbiddenException);
       expect(prismaMock.workoutProgram.create).not.toHaveBeenCalled();
     });
 
-    it('a seated sub-coach still forks and clones into the head coach\'s tenant', async () => {
-      prismaMock.workoutProgram.findUnique.mockResolvedValue(program(COACH_ID, COACH_ID, 'tenant_shared'));
+    it("a seated sub-coach still forks and clones into the head coach's tenant", async () => {
+      prismaMock.workoutProgram.findUnique.mockResolvedValue(
+        program(COACH_ID, COACH_ID, 'tenant_shared'),
+      );
       await svc.forkTemplate('prog-src', 's');
       expect(prismaMock.workoutProgram.create).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ coach_id: COACH_ID, owner_user_id: 's' }) }),
+        expect.objectContaining({
+          data: expect.objectContaining({ coach_id: COACH_ID, owner_user_id: 's' }),
+        }),
       );
       prismaMock.workoutProgram.create.mockClear();
       await svc.cloneProgramToClient('prog-src', CLIENT_ID, 's');
@@ -1441,6 +1495,22 @@ describe('WorkoutBuilderService', () => {
       });
       const result = await service.getMyAssignment(CLIENT_ID, 'asgn-r');
       expect(result.roman_adjusted_sets).toEqual([]);
+      expect(result).toMatchObject({ snapshot: null, coach_changes: null });
+    });
+
+    it('detail read: a day a coach changed has the reason of an approved count', async () => {
+      const row = { exercise_external_id: 'ex-a', order: 1, sets: 2, reps_or_duration_seconds: 8 };
+      const none = { origins: {}, versions: [], last: null, note_by: null, kept_earlier: false };
+      const coach_edits_json = { next: 2, first: [{ ...row, sets: 4 }], ...none };
+      const applied_change = { ...laterEdit.applied_change, client_reason: 'Rest' };
+      prismaMock.clientWorkoutAssignment.findUnique.mockResolvedValue({
+        ...{ id: 'asgn-r', client_id: CLIENT_ID, workout_plan: { exercises: [] } },
+        snapshot: { exercises_json: [row], coach_edits_json },
+        adjustment_proposals: [{ ...laterEdit, applied_change }],
+      });
+      const result = await service.getMyAssignment(CLIENT_ID, 'asgn-r');
+      const rows = [{ order: 1, was: { sets: 4 }, reason: 'Rest' }];
+      expect(result.coach_changes).toMatchObject({ by: null, rows });
     });
 
     it("another client's assignment is refused before any adjustment is shown", async () => {
@@ -1451,7 +1521,9 @@ describe('WorkoutBuilderService', () => {
         workout_plan: { exercises: [] },
         adjustment_proposals: [approvedCut],
       });
-      await expect(service.getMyAssignment(CLIENT_ID, 'asgn-r')).rejects.toThrow(ForbiddenException);
+      await expect(service.getMyAssignment(CLIENT_ID, 'asgn-r')).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it('list read: every item carries its own roman_adjusted_sets', async () => {
@@ -1476,7 +1548,13 @@ describe('WorkoutBuilderService', () => {
       const page = await service.listMyAssignments(CLIENT_ID);
       const items = page.items as Array<{ id: string; roman_adjusted_sets: unknown }>;
       expect(items.map((i) => [i.id, i.roman_adjusted_sets])).toEqual([
-        ['asgn-1', [{ order: 1, sets: 3, sets_before: 4, client_reason: null }, { order: 2, sets: 3, sets_before: 4, client_reason: null }]],
+        [
+          'asgn-1',
+          [
+            { order: 1, sets: 3, sets_before: 4, client_reason: null },
+            { order: 2, sets: 3, sets_before: 4, client_reason: null },
+          ],
+        ],
         ['asgn-2', []],
       ]);
       expect(items[0]).not.toHaveProperty('adjustment_proposals');
@@ -1540,9 +1618,7 @@ describe('WorkoutBuilderService', () => {
           }),
         }),
       );
-      expect((result as { completed_at: Date | null })?.completed_at).toBeInstanceOf(
-        Date,
-      );
+      expect((result as { completed_at: Date | null })?.completed_at).toBeInstanceOf(Date);
     });
 
     it('is idempotent on retry with the same key', async () => {
@@ -1621,9 +1697,7 @@ describe('WorkoutBuilderService', () => {
       };
 
       // First-stage existence check always sees the latest row.
-      prismaMock.clientWorkoutAssignment.findUnique.mockImplementation(() =>
-        Promise.resolve(row),
-      );
+      prismaMock.clientWorkoutAssignment.findUnique.mockImplementation(() => Promise.resolve(row));
 
       // First updateMany wins, second sees count=0.
       let updateCalls = 0;

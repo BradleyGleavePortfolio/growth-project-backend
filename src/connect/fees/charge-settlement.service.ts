@@ -332,7 +332,7 @@ function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
 
-function splitOf(row: ChargeSettlement): ChargeSplit | null {
+export function splitOf(row: ChargeSettlement): ChargeSplit | null {
   if (
     row.stripe_fee_cents == null ||
     row.platform_fee_cents == null ||

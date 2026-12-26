@@ -695,7 +695,7 @@ export class CommunityService {
     userId: string,
     data: { title: string; description: string; visibility?: 'circle' | 'public' },
   ): Promise<CommunityWinView & { crisis_flag?: true }> {
-    const screen = this.safety.screenText('win', userId, [data.title, data.description]);
+    const screen = this.safety.screenText(userId, null, [data.title, data.description]);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { coach_id: true, role: true, id: true },
@@ -717,7 +717,7 @@ export class CommunityService {
       },
       select: WIN_SELECT,
     });
-    void this.safety.alertStaff(screen, win.id);
+    this.safety.alertOfText(screen);
     const full = await fullNamesFor(this.prisma, userId, workspaceId, [[null, userId]]);
     return { ...winView(win, userId, full(null, userId)), ...crisisField(screen) };
   }

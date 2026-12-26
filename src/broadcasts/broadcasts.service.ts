@@ -12,7 +12,7 @@ import {
   parseRecurrence,
   type RecurrenceRule,
 } from './recurrence';
-import { parseSegment, type Segment } from './segment';
+import { parseSegment, pickedOffRoster, type Segment } from './segment';
 import { SegmentResolverService } from './segment-resolver.service';
 import { isValidTimeZone } from './tz';
 
@@ -76,6 +76,9 @@ export class BroadcastsService {
       excluded_blocked_count: aud.blockedIds.length,
       roster_size: aud.rosterSize,
       sample: sample.map((u) => ({ id: u.id, name: u.name })),
+      client_ids: aud.recipientIds,
+      blocked_client_ids: aud.blockedIds,
+      not_on_list_ids: pickedOffRoster(segment, scope.clientIds),
     };
   }
 
@@ -139,9 +142,7 @@ export class BroadcastsService {
     const timezone = input.timezone;
     const segment = parseSegment(input.segment);
     const card =
-      input.card == null
-        ? null
-        : await this.cards.resolve(scope, parseCardSpec(input.card));
+      input.card == null ? null : await this.cards.resolve(scope, parseCardSpec(input.card));
     let sendAt: Date | null = null;
     if (input.send_at != null) {
       if (typeof input.send_at !== 'string' || Number.isNaN(Date.parse(input.send_at))) {
@@ -415,7 +416,10 @@ export class BroadcastsService {
     const stats = await this.statsFor(page.map((r) => r.id));
     const away = await this.movedAway(scope, page);
     return {
-      items: page.map((r) => ({ ...this.present(r, away), stats: stats.get(r.id) ?? emptyStats() })),
+      items: page.map((r) => ({
+        ...this.present(r, away),
+        stats: stats.get(r.id) ?? emptyStats(),
+      })),
       next_cursor: rows.length > limit ? page[page.length - 1].created_at.toISOString() : null,
     };
   }
@@ -514,10 +518,17 @@ export class BroadcastsService {
    * ALL-ON-FIX-BE (owner rule 1, C6-WINS-MOVE): the excluded clients in a
    * stored segment who have since moved off the reader's roster, by the same
    * roster rule every coach money read uses. They are left out of the read.
+   * SEVERAL-CLIENTS-BE: so is whoever was picked by hand and is not on the
+   * reader's list now, for whatever reason (nothing is looked up about them).
+   * ALREADY-UNTIL-BE: two sets, so an exclusion is never judged by the rule for
+   * a pick, not even when another message of the page picks the same client.
    */
-  private async movedAway(scope: CoachScope, rows: BroadcastRow[]): Promise<Set<string>> {
+  private async movedAway(scope: CoachScope, rows: BroadcastRow[]): Promise<Away> {
     const ids = rows.flatMap((r) => excludedIds(r.segment));
-    return movedAwayClientIds(this.prisma, scope.actorId, ids);
+    const excluded = await movedAwayClientIds(this.prisma, scope.actorId, ids);
+    const listed = new Set(scope.clientIds);
+    const picked = rows.flatMap((r) => pickedIds(r.segment)).filter((id) => !listed.has(id));
+    return { excluded, picked: new Set(picked) };
   }
 
   /**
@@ -529,7 +540,7 @@ export class BroadcastsService {
   }
 
   /** No default set: each caller must say which moved-away ids to leave out. */
-  private present(row: BroadcastRow, away: ReadonlySet<string>) {
+  private present(row: BroadcastRow, away: Away) {
     return {
       id: row.id,
       status: row.status,
@@ -629,11 +640,31 @@ function excludedIds(segment: Prisma.JsonValue): string[] {
   return Array.isArray(ex) ? ex.filter((x): x is string => typeof x === 'string') : [];
 }
 
-/** The stored segment with `away` clients left out of exclude_client_ids. */
-function withoutMovedAway(segment: Prisma.JsonValue, away: ReadonlySet<string>): Prisma.JsonValue {
-  if (away.size === 0 || excludedIds(segment).length === 0) return segment;
-  const obj = segment as Prisma.JsonObject;
-  return { ...obj, exclude_client_ids: excludedIds(segment).filter((id) => !away.has(id)) };
+/** The clients a stored segment names by hand (its rules 'client'). */
+function pickedIds(segment: Prisma.JsonValue): string[] {
+  const { rules } = Object.assign({ rules: [] }, segment) as Prisma.JsonObject;
+  return (Array.isArray(rules) ? rules : []).flatMap((r) => {
+    const { field, values } = Object.assign({}, r) as Prisma.JsonObject;
+    return field === 'client' && Array.isArray(values) ? values.map(String) : [];
+  });
+}
+
+/** Who a read leaves out: of the exclusions those who moved, of the picked those not on the list now. */
+interface Away {
+  excluded: ReadonlySet<string>;
+  picked: ReadonlySet<string>;
+}
+
+/**
+ * The stored segment without the `away` clients. A rule whose picked have all left stays, with no ids:
+ * without it the segment would mean every client.
+ */
+function withoutMovedAway(segment: Prisma.JsonValue, away: Away): Prisma.JsonValue {
+  if (away.excluded.size + away.picked.size === 0) return segment;
+  return JSON.parse(JSON.stringify(segment), (key, v: Prisma.JsonValue) => {
+    const left = key === 'exclude_client_ids' ? away.excluded : away.picked;
+    return Array.isArray(v) ? v.filter((x) => typeof x !== 'string' || !left.has(x)) : v;
+  });
 }
 
 function emptyStats(): DeliveryStats {

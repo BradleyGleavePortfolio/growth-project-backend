@@ -69,9 +69,8 @@ describe('the lock-screen push', () => {
       roman_crisis_reply: URGENT_PUSH,
       // FR-1152 (#172-5): the space chat photo safety alert, the same line.
       community_photo_safety: URGENT_PUSH,
-      // CRISIS-TEXT-BE (#200-S1 op 1): the staff alert for community text; no client and nothing to tap.
-      // FIX-1232R1: a normal push (#203-E21) no longer says "Urgent" (operator ruling, approved #203-E15).
-      community_crisis_text: 'Safety alert in the community. Open TGP to see it.',
+      // COMMUNITY-ALERT-BE (#DYN-E66): a client's community text, the same line.
+      community_text_safety: URGENT_PUSH,
     });
   });
 });
@@ -393,7 +392,12 @@ describe('owner 4: the current coach only', () => {
           },
         ]),
       },
-      user: { findMany: jest.fn(async () => []) },
+      // COACH-COUNT-BE: nobody here is archived.
+      user: {
+        findMany: jest.fn(async (a: { where: { id: { in: string[] } } }) =>
+          users.filter((u) => a.where.id.in.includes(u.id)),
+        ),
+      },
       communityCohort: { findMany: jest.fn(async () => []) }, // FR-1152R3 B1: leads no public space
     };
     // Team scope: head coach-1 sees its roster; assistant sub-1 has an open
@@ -569,8 +573,10 @@ describe('owner 4: the current coach only', () => {
         },
         user: {
           findUnique: jest.fn(async () => ({ role: 'coach', coach_id: null })),
-          findMany: jest.fn(async ({ where }: { where: { coach_id: string } }) =>
-            users.filter((u) => u.coach_id === where.coach_id),
+          // COACH-COUNT-BE: asked by coach, or by id for who is not archived (nobody here is).
+          findMany: jest.fn(
+            async ({ where }: { where: { coach_id?: string; id?: { in: string[] } } }) =>
+              users.filter((u) => where.id?.in.includes(u.id) ?? u.coach_id === where.coach_id),
           ),
         },
         subCoachAssignment: { findMany: jest.fn(async () => []) },

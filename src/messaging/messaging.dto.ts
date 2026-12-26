@@ -1,5 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -56,6 +59,23 @@ export class CreateMessageVoiceDto {
   content_type!: string;
 }
 
+// CHAT-PHOTO-BE - one uploaded photo; chat-photos.ts checks the key and the file.
+export class ChatPhotoDto {
+  @IsString()
+  @MaxLength(200)
+  key!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  width!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  height!: number;
+}
+
 // The body length is bounded at 4000 chars (per spec). We trim whitespace
 // before validation so a message of spaces only fails the MinLength(1) check
 // instead of quietly storing an empty-looking thread entry.
@@ -75,6 +95,15 @@ export class CreateMessageDto {
   @ValidateNested()
   @Type(() => CreateMessageVoiceDto)
   voice?: CreateMessageVoiceDto;
+
+  // CHAT-PHOTO-BE: one to three photos, in the order they are shown.
+  @IsOptional()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(3)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => ChatPhotoDto)
+  photos?: ChatPhotoDto[];
 
   // A3-MSG-CORE: device-minted idempotency key for the offline send queue
   // (UUID v4 from the device). Same key from the same sender → the original
@@ -99,6 +128,20 @@ export class CreateClientMessageDto extends CreateMessageDto {
   card?: Record<string, unknown>;
 }
 
+// OFFER-TIMES-BE - how many starts is checked in time-offer.ts, with a code.
+export class CreateTimeOfferDto {
+  @IsUUID()
+  session_type_id!: string;
+
+  @IsArray()
+  @IsISO8601({}, { each: true })
+  starts!: string[];
+
+  @IsOptional()
+  @IsUUID()
+  client_message_id?: string;
+}
+
 // A3-MSG-CORE — author edit of a message body (inside the edit window).
 export class EditMessageDto {
   @IsString()
@@ -113,6 +156,12 @@ export class MarkReadDto {
   @IsOptional()
   @IsUUID()
   up_to_message_id?: string;
+}
+
+// NEEDS-ANSWER-BE — Done: the newest client message the coach saw (`last_message_id`).
+export class MarkDoneDto {
+  @IsUUID()
+  up_to_message_id!: string;
 }
 
 // A3-MSG-CORE — per-thread mute (private to the caller). 'off' unmutes.
@@ -136,7 +185,9 @@ export class InboxQueryDto {
   cursor?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10)))
+  @Transform(({ value }) =>
+    value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10),
+  )
   @IsInt()
   @Min(1)
   @Max(100)
@@ -163,7 +214,9 @@ export class ListThreadQueryDto {
   before?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10)))
+  @Transform(({ value }) =>
+    value === undefined || value === null || value === '' ? undefined : parseInt(String(value), 10),
+  )
   @IsInt()
   @Min(1)
   @Max(100)

@@ -324,6 +324,10 @@ client detached meanwhile is re-run as coachless.
 Effects, in order:
 
 1. Macros from the single calculator; one `MacroTarget` row under the coach.
+   None when the newest live target is one the client's coach has set
+   (`coachSetTarget`) and it is not under the calorie floor or, for a health
+   "yes" or under 18, under maintenance: that number stays, and
+   `result.macros` carries it.
 2. Program: pure rule table (`program-rules.ts`) picks one of the three
    masters; the master is materialised into a client clone owned by the
    coach (frequency variant plans, home-dumbbell overrides, extra-care

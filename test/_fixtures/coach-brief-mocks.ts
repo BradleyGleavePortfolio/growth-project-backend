@@ -17,10 +17,7 @@ import {
 } from '../../src/ai-egress/ai-egress.service';
 import { fakeOf } from '../ai-egress/ai-egress.fakes';
 import type { ConfigService } from '@nestjs/config';
-import type {
-  BriefContext,
-  BriefContextHeadCoach,
-} from '../../src/coach/brief/coach-brief.types';
+import type { BriefContext, BriefContextHeadCoach } from '../../src/coach/brief/coach-brief.types';
 
 // ─── Prisma delegate shapes (only the methods we mock) ─────────────────
 
@@ -188,8 +185,18 @@ export function makeMockPrisma(): MockPrisma {
 }
 
 // Use this when constructing the service so the cast is one-shot.
+// NEEDS-ANSWER-BE: "who waits for an answer" (messaging/unanswered.ts) is one SQL question of its own. It is not
+// asked of a spec's $queryRaw, which answers the brief's own SQL; here nobody's id comes back, and coachMessage.findMany
+// answers the words as before. The rule and its ids are proven on Postgres: test/rls/unanswered-rls.spec.ts.
 export function asPrismaService(p: MockPrisma): PrismaService {
-  return p as unknown as PrismaService;
+  const $queryRaw = (sql: { strings?: string[] }, ...rest: unknown[]) =>
+    sql?.strings?.join('').includes('"done_up_to"')
+      ? Promise.resolve([])
+      : p.$queryRaw(sql, ...rest);
+  const routed = new Proxy(p, {
+    get: (t, k) => (k === '$queryRaw' ? $queryRaw : Reflect.get(t, k)),
+  });
+  return routed as unknown as PrismaService;
 }
 
 // ─── Anthropic mock ────────────────────────────────────────────────────
@@ -200,12 +207,8 @@ export interface MockAnthropic {
   };
 }
 
-export function makeMockAnthropic(
-  scenario: string | Error | Array<string | Error>,
-): MockAnthropic {
-  const queue: Array<string | Error> = Array.isArray(scenario)
-    ? [...scenario]
-    : [scenario];
+export function makeMockAnthropic(scenario: string | Error | Array<string | Error>): MockAnthropic {
+  const queue: Array<string | Error> = Array.isArray(scenario) ? [...scenario] : [scenario];
 
   return {
     messages: {
@@ -230,9 +233,7 @@ export interface MockConfig {
   get: jest.Mock;
 }
 
-export function makeMockConfig(
-  values: Record<string, string | undefined> = {},
-): MockConfig {
+export function makeMockConfig(values: Record<string, string | undefined> = {}): MockConfig {
   return {
     get: jest.fn((k: string) => values[k]),
   };
@@ -244,9 +245,7 @@ export function asConfig(c: MockConfig): ConfigService {
 
 // ─── BriefContext factories ────────────────────────────────────────────
 
-export function makeBriefContext(
-  overrides: Partial<BriefContext> = {},
-): BriefContext {
+export function makeBriefContext(overrides: Partial<BriefContext> = {}): BriefContext {
   return {
     brief_mode: 'solo_coach',
     date: '2026-05-25',

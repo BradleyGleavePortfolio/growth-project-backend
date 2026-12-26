@@ -5,6 +5,8 @@
 // paths (guest-checkout.service.ts) and the money check
 // (connect/fees/reconciliation.service.ts, FIX-1225R3). Its own file so the
 // money check reads it without loading the guest checkout service.
+export const GUEST_TRIAL_INTENT_PREFIX = 'seti_';
+
 export function isGuestTrialIntent(id: string | null | undefined): boolean {
-  return typeof id === 'string' && id.startsWith('seti_');
+  return typeof id === 'string' && id.startsWith(GUEST_TRIAL_INTENT_PREFIX);
 }

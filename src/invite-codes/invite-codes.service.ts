@@ -22,6 +22,8 @@ import { EmailService } from '../email/email.service';
 import { EmailTemplateKey } from '../email/email.types';
 import { AuditService } from '../audit/audit.service';
 import {
+  GRANT_CONSENT_RECOVERY,
+  GRANT_PENDING_CONSENT_STATUS,
   InviteGrantService,
   type CodeBinding,
   type GrantOutcome,
@@ -31,6 +33,7 @@ import {
   createGettingStartedPackage,
   findJoinOptions,
   findJoinPackage,
+  givenOnPurpose,
   isJoinOption,
   joinGrantMode,
   joinPackageView,
@@ -45,6 +48,7 @@ import { alertCoachOfFlaggedJoinTx } from '../onboarding/flagged-join-alert';
 import { TrialUsageService } from '../packages/trials/trial-usage.service';
 import { joinCoachFor } from '../packages/coach-selling';
 import { packageQuote, quoteEach, resumableAttempts } from '../checkout/checkout.service';
+import { isLiveAccess } from '../checkout/dunning-v2/dunning-grace';
 
 type ValidationSuccess = {
   valid: true;
@@ -385,7 +389,13 @@ export type AttachGrant = Omit<GrantOutcome, 'purchase_id'> & {
 };
 
 /** A code resolved to its coach for an attach, with NO lifecycle checks applied. */
-type AttachTarget = { code: string; packageId: string | null; grantMode: InviteGrantMode } & (
+type AttachTarget = {
+  code: string;
+  packageId: string | null;
+  grantMode: InviteGrantMode;
+  /** The coach's own link, or one it replaced: one for everybody, not made for one purpose. */
+  coachLink: boolean;
+} & (
   | { kind: 'profile'; coachId: string; coachRole: string | null }
   | { kind: 'row'; coachId: string; rowId: string }
 );
@@ -398,6 +408,9 @@ type JoinPlan = {
   options: CoachPackage[];
   binding: CodeBinding & { package_id: string };
 };
+
+/** The answer to a client of this coach who enters the code again. */
+type ReplayAnswer = { grant: AttachGrant | null; join: JoinOutcome | null };
 
 /**
  * Result of the canonical attach. `grant` is the $0 grant outcome when the
@@ -734,6 +747,15 @@ export class InviteCodesService {
     // names a client who moved away.
     const [shown] = await this.withoutFormerClients(coachId, [existing]);
     if (!shown) throw new NotFoundException('Invite code not found');
+    // SAVES-TRUE-BE: an invite whose every place is taken (an emailed one has one) never reads "Revoked" beside
+    // whoever joined with it. A shared code with places left is turned off, as by POST /coach/codes/:id/revoke.
+    const full = existing.max_uses !== null && existing.used_count >= existing.max_uses;
+    if (full && !existing.revoked) {
+      throw new ConflictException({
+        code: 'invite_already_accepted',
+        message: 'Somebody already joined with this invite.',
+      });
+    }
     const revoked = await this.prisma.inviteCode.update({
       where: { id: inviteCodeId },
       // A2 — stamp when it was turned off (kept if it was already revoked).
@@ -998,19 +1020,18 @@ export class InviteCodesService {
       // 2. Fall back to legacy InviteCode rows.
       const validation = await this.validate(code);
       if (!validation.valid) return { valid: false };
+      // B-897-SOL-D-134-2: a per-row invite shows the same coach card, and the same business name.
+      const card = await this.prisma.coachProfile.findUnique({
+        where: { user_id: validation.coach_id },
+        select: { business_name: true, headline: true, bio: true, specialties: true },
+      });
       return {
         valid: true,
         coach_id: validation.coach_id,
         coach_name: validation.coach_name,
-        business_name: null,
+        business_name: card?.business_name ?? null,
         branding: { accent_color: null, logo_url: null },
-        // B-897-SOL-D-134-2: a per-row invite shows the same coach card.
-        ...coachCardFields(
-          await this.prisma.coachProfile.findUnique({
-            where: { user_id: validation.coach_id },
-            select: { headline: true, bio: true, specialties: true },
-          }),
-        ),
+        ...coachCardFields(card),
       };
     } catch (err) {
       // Known Prisma errors (P2xxx — pool timeout, schema drift, bad
@@ -1287,6 +1308,7 @@ export class InviteCodesService {
         code: target.code,
         package_id: pkg.id,
         grant_mode: mode,
+        coach_link: target.coachLink,
       },
       join: {
         status: mode === 'none' ? 'checkout_required' : 'granted',
@@ -1298,11 +1320,8 @@ export class InviteCodesService {
     };
   }
 
-  /** B-PACKAGE-135 — re-entry by this coach's client: free -> C01 replay grant; paid -> granted once held. */
-  private async joinAfterReplay(
-    userId: string,
-    target: AttachTarget,
-  ): Promise<{ grant: AttachGrant | null; join: JoinOutcome | null }> {
+  /** B-PACKAGE-135 — re-entry by this coach's client: what is held; else free -> C01 replay grant, paid -> to pay. */
+  private async joinAfterReplay(userId: string, target: AttachTarget): Promise<ReplayAnswer> {
     if (!this.grants) {
       return {
         grant: await this.grantAfterAttach(userId, target.coachId, target.code, 'replay'),
@@ -1313,7 +1332,18 @@ export class InviteCodesService {
     // A replay stays the idempotent success (SOL-C03-B1); nothing is published or granted for a
     // coach who cannot coach this client one to one.
     if (!plan) return { grant: null, join: null };
-    if (plan.join.status === 'granted') {
+    const free = plan.join.status === 'granted';
+    // A free or prepaid package the coach picked for this very code is given as before.
+    const code = { package_id: target.packageId, coach_link: target.coachLink };
+    const onPurpose = givenOnPurpose(plan.pkg, code);
+    if (!free || !onPurpose) {
+      const held = await this.heldJoin(userId, plan);
+      if (held && !(free && held.join.package.id === plan.pkg.id)) return held;
+    }
+    if (free) {
+      // LOCK-HOLDS-BE: a payment lock ends by paying, or by what the coach gives on purpose.
+      if (!onPurpose && (await this.grants.unpaidPlanBeside(userId, plan.pkg)))
+        return { grant: null, join: plan.join };
       const outcome = await this.grants.grantForAttachedCode({
         clientUserId: userId,
         coachUserId: target.coachId,
@@ -1322,22 +1352,58 @@ export class InviteCodesService {
       });
       return { grant: outcome ? { ...outcome, package_id: plan.pkg.id } : null, join: plan.join };
     }
-    // #ALM-E109: any of the join's options held = granted, answered with the package held.
-    const held = await this.prisma.clientPurchase.findFirst({
+    return { grant: null, join: await this.withQuote(userId, plan) };
+  }
+
+  /**
+   * JOIN-LINK-FREE-BE — a client who holds a package of this coach is never asked to pay again: the
+   * code is answered with that package. One this join offers comes first (#ALM-E109), else the oldest
+   * live one, listed or not (the free one of an early join, one the coach has archived) or a grant
+   * that waits for the agreement. Null: the client holds none.
+   */
+  private async heldJoin(
+    userId: string,
+    plan: JoinPlan,
+  ): Promise<{ grant: AttachGrant | null; join: JoinOutcome } | null> {
+    const rows = await this.prisma.clientPurchase.findMany({
       where: {
         client_user_id: userId,
-        package_id: { in: plan.options.map((o) => o.id) },
-        entitlement_active: true,
+        coach_user_id: plan.binding.coach_id,
+        OR: [{ entitlement_active: true }, { status: GRANT_PENDING_CONSENT_STATUS }],
       },
-      select: { package_id: true },
+      select: {
+        id: true,
+        package_id: true,
+        status: true,
+        entitlement_active: true,
+        access_expires_at: true,
+        dunning: { select: { status: true, locked_out_at: true } },
+      },
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
     });
-    const heldPkg = held && plan.options.find((o) => o.id === held.package_id);
-    if (heldPkg) {
-      const pkg = joinPackageView(heldPkg, 'none');
-      return { grant: null, join: { ...plan.join, status: 'granted', package: pkg } };
-    }
-    return { grant: null, join: await this.withQuote(userId, plan) };
+    const offered = [plan.pkg, ...plan.options].map((o) => o.id);
+    const waits = (r: { status: string }) => r.status === GRANT_PENDING_CONSENT_STATUS;
+    const held =
+      rows.find((r) => offered.includes(r.package_id)) ??
+      rows.find((r) => isLiveAccess(r) || waits(r));
+    const pkg =
+      held && (await this.prisma.coachPackage.findUnique({ where: { id: held.package_id } }));
+    if (!pkg) return null;
+    const mode = joinGrantMode(pkg, null);
+    const own = { purchase_id: held.id, package_id: pkg.id };
+    return {
+      grant: waits(held)
+        ? { ...own, status: 'pending_consent', recovery: GRANT_CONSENT_RECOVERY }
+        : isLiveAccess(held)
+          ? { ...own, status: 'already_active' }
+          : null,
+      join: {
+        ...plan.join,
+        status: 'granted',
+        grant_mode: mode,
+        package: joinPackageView(pkg, mode),
+      },
+    };
   }
 
   /**
@@ -1413,11 +1479,19 @@ export class InviteCodesService {
         code: profile.invite_code ?? code,
         packageId: profile.invite_code_package_id ?? null,
         grantMode: profile.invite_code_grant_mode ?? 'none',
+        coachLink: true,
       };
     }
     const row = await this.prisma.inviteCode.findUnique({
       where: { code, coach: { deletion_confirmed_at: null } },
-      select: { id: true, coach_id: true, code: true, package_id: true, grant_mode: true },
+      select: {
+        id: true,
+        coach_id: true,
+        code: true,
+        package_id: true,
+        grant_mode: true,
+        successor_code: true, // set on a coach link that was replaced (rotateDefaultCode)
+      },
     });
     if (row) {
       return {
@@ -1427,6 +1501,7 @@ export class InviteCodesService {
         code: row.code ?? code,
         packageId: row.package_id ?? null,
         grantMode: row.grant_mode ?? 'none',
+        coachLink: !!row.successor_code,
       };
     }
     return null;

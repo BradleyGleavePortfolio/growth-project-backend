@@ -3,8 +3,20 @@ import { listRowOf } from '../ai/gateway/workout-builder/training-safety.constan
 import { type ListExercise, findSeedByName } from '../exercise-library/seed-catalog';
 
 /** The row of our list a name and an id are: by the id, else the name, else an id written as words ("push-up"). */
-function rowOf(id: string | null | undefined, name: string | undefined): ListExercise | null {
+export function rowOf(
+  id: string | null | undefined,
+  name: string | undefined,
+): ListExercise | null {
   return listRowOf({ id: id ?? '', name: name ?? '' }) ?? findSeedByName(id ?? '');
+}
+
+/**
+ * The rows a saved set counts for on the exercise page: its name's, and its id's when that is another (see
+ * setsOfSameExercise). None when our list holds neither.
+ */
+export function rowsOfSaved(name: string, id: string | null): ReadonlySet<string> {
+  const rows = [findSeedByName(name), rowOf(id, undefined)];
+  return new Set(rows.flatMap((row) => (row ? [row.id] : [])));
 }
 
 /**

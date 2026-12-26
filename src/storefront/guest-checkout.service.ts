@@ -16,6 +16,7 @@ import {
   type StripeSubscriptionCheckoutObject,
 } from '../connect/stripe-connect-api.service';
 import { SupabaseService } from '../supabase/supabase.service';
+import { downloadPageUrl, storeListing } from '../common/store-links';
 import {
   DestinationAccountMissingError,
   SupabaseCreateUserError,
@@ -29,9 +30,10 @@ import type { GuestCheckoutResult } from './storefront.types';
 import { CheckoutIdempotencyService } from './checkout-idempotency.service';
 import { ConnectPreflightService } from './connect-preflight.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { DIGEST_PUBLIC_ORIGIN } from '../notifications/digest-links';
 import { NotificationKind } from '../notifications/notification-kind';
 import { HELD_FOR_REFUND_EVENT } from '../notifications/current-coach-inbox';
-import { CheckoutService, chargeQuote } from '../checkout/checkout.service';
+import { CheckoutService, chargeQuote, isRecurringPackage } from '../checkout/checkout.service';
 import { disputeOpenedNotice } from '../checkout/dispute-notice-copy';
 import { FeePolicyService } from '../connect/fees/fee-policy.service';
 import { PurchaseFanoutService } from '../packages/purchase-fanout.service';
@@ -60,6 +62,7 @@ import {
 import { packageTrialDays } from '../checkout/subscription-plan';
 import { attachTrialCard } from '../checkout/trial-card';
 import { isGuestTrialIntent } from './guest-trial-intent';
+import { reportPaidNoAccount } from './paid-no-account-alert';
 import { TrialUsageService } from '../packages/trials/trial-usage.service';
 import { CoachFirstPaymentService } from '../notifications/coach-first-payment.service';
 
@@ -153,10 +156,18 @@ class GuestTrialRefusedError extends Error {
   }
 }
 
+// DISPUTE-MENDS-BE - the row was closed while this try ran (a refund, a dispute, another worker's
+// failed try, or another run that made the account): roll back, and try no more from here.
+class CheckoutClosedError extends Error {
+  constructor() {
+    super('checkout_closed');
+  }
+}
+
 // Audit #3 P1-6 — reconciliation retry cap. After 5 consecutive failures
-// the row moves to `conversion_failed_terminal` and the operator
-// dashboard pages on-call. The cap exists to bound how long a stuck row
-// can churn through Supabase / DB before a human looks at it.
+// the row moves to `conversion_failed_terminal`, and a payment raises one
+// money alert (paid-no-account-alert.ts). The cap exists to bound how long a
+// stuck row can churn through Supabase / DB before a human looks at it.
 export const RECONCILIATION_MAX_ATTEMPTS = 5;
 
 // Used by BillingService to detect a guest-checkout PaymentIntent without
@@ -439,6 +450,7 @@ export class GuestCheckoutService {
       sellingCoachId: pkg.coach.id,
       email: normalisedEmail,
       buyerToken: dto.buyer_token,
+      package: { id: pkg.id, repeats: isRecurringPackage(pkg) },
     });
 
     // R47 / Audit #6 P0-5 — validate the optional landing_page_id query
@@ -1432,17 +1444,7 @@ export class GuestCheckoutService {
       // A guest can be refunded while account conversion is still pending.
       // The local refunded mirror must not leave that subscription billing.
       if (fullyRefunded && row?.stripe_subscription_id) {
-        await this.stripe.pauseSubscriptionCollection({
-          subscriptionId: row.stripe_subscription_id,
-          idempotencyKey: `tgp-guest-full-refund-pause-${row.id}`,
-        });
-        const open = await this.stripe.listOpenInvoices(row.stripe_subscription_id);
-        for (const invoice of open) {
-          await this.stripe.markInvoiceUncollectible({
-            invoiceId: invoice.id,
-            idempotencyKey: `tgp-guest-full-refund-invoice-${invoice.id}`,
-          });
-        }
+        await this.stopCharges(row.id, row.stripe_subscription_id, 'full-refund');
       }
       // A276 P0-1: 'refunded' is admitted by GuestCheckout_status_check
       // as of migration 20260921000000_add_refunded_disputed_to_guest_checkout_status.
@@ -1590,6 +1592,24 @@ export class GuestCheckoutService {
     }
   }
 
+  /** The plan charges nothing more, and what is open is written off. Done again, it does nothing. */
+  private async stopCharges(
+    checkoutId: string,
+    subscriptionId: string,
+    why: 'full-refund' | 'dispute',
+  ): Promise<void> {
+    await this.stripe.pauseSubscriptionCollection({
+      subscriptionId,
+      idempotencyKey: `tgp-guest-${why}-pause-${checkoutId}`,
+    });
+    for (const invoice of await this.stripe.listOpenInvoices(subscriptionId)) {
+      await this.stripe.markInvoiceUncollectible({
+        invoiceId: invoice.id,
+        idempotencyKey: `tgp-guest-${why}-invoice-${invoice.id}`,
+      });
+    }
+  }
+
   // r48 #13 + A276-P1-4 — dispute opened handler.
   //
   // A dispute is NOT a refund — Stripe has only flagged the charge for
@@ -1599,6 +1619,12 @@ export class GuestCheckoutService {
   // answers the bank, before the deadline.  Entitlement revocation
   // happens later if/when charge.refunded fires (Stripe issues an
   // automatic refund on a lost dispute).
+  //
+  // DISPUTE-MENDS-BE: a plan without an account can never get one after this
+  // write, so nobody would ever use it or stop it: its charges stop here, as
+  // after a refund. After the write, so that no account comes in between, and
+  // after the notice, so that a failure at Stripe (the event comes again) never
+  // costs the coach the notice. With an account, dunning pauses it.
   async handleDisputeOpened(
     paymentIntentId: string,
     reason: string | null,
@@ -1654,6 +1680,10 @@ export class GuestCheckoutService {
               `coach dispute notification failed pi=${paymentIntentId} (tag=${safeErrorTag(err)})`,
             );
           });
+      }
+
+      if (row.stripe_subscription_id && !row.created_user_id) {
+        await this.stopCharges(row.id, row.stripe_subscription_id, 'dispute');
       }
 
       this.logger.warn(`guest checkout disputed: pi=${paymentIntentId} reason=${reason ?? 'none'}`);
@@ -1823,7 +1853,6 @@ export class GuestCheckoutService {
     }
 
     let entitledPurchaseId: string | null = null;
-    let lostConversionClaim = false;
     let convertedUserId = '';
 
     try {
@@ -2048,10 +2077,9 @@ export class GuestCheckoutService {
           where: { id: checkout.id, status: 'paid' },
           data: { status: 'converted', created_user_id: dbUser.id },
         });
-        if (won.count !== 1) {
-          lostConversionClaim = true;
-          return;
-        }
+        // What the late copy wrote goes back: after a refund or a dispute nobody
+        // may have the package too, and a run that won has written it already.
+        if (won.count !== 1) throw new CheckoutClosedError();
 
         // FIRST-PAY-WEB: a web sale is the coach's first payment under the
         // in-app rule: same flag, the money Stripe collected (collectedCents,
@@ -2102,6 +2130,12 @@ export class GuestCheckoutService {
         await this.refuseSecondTrial(checkout);
         return;
       }
+      if (err instanceof CheckoutClosedError) {
+        this.logger.log(
+          `convertGuestToUser: ${checkout.id} was closed or converted meanwhile; nothing kept, no welcome email`,
+        );
+        return;
+      }
       // Audit #3 P1-6 — DB transaction failures (deadlocks, unique
       // races, connection drops) are transient. Flip to
       // conversion_failed_retryable; the reconciliation worker will
@@ -2120,13 +2154,6 @@ export class GuestCheckoutService {
         }
       }
       await this.markRetryable(checkout.id, `db:${safeErrorTag(err)}`);
-      return;
-    }
-
-    if (lostConversionClaim) {
-      this.logger.log(
-        `convertGuestToUser: ${checkout.id} already converted by another run; welcome email not re-sent`,
-      );
       return;
     }
 
@@ -2741,8 +2768,8 @@ ${lines}</body></html>`,
   // Audit #3 P1-6 — flip a paid (or retryable) row to
   // conversion_failed_retryable, increment retry_count, and stamp the
   // attempt. Past RECONCILIATION_MAX_ATTEMPTS the row moves to
-  // conversion_failed_terminal and the operator dashboard pages on-call.
-  // last_error is a short tag (no PII).
+  // conversion_failed_terminal and, when money was taken, raises one money
+  // alert. last_error is a short tag (no PII).
   private async markRetryable(checkoutId: string, lastError: string): Promise<void> {
     try {
       // Read current retry_count so we can decide between retryable
@@ -2780,6 +2807,11 @@ ${lines}</body></html>`,
         );
         // FR-1199 (LS-1199 B1): a web trial ending here gets TW-F1.
         if (moved.count > 0) void this.sendOutcomeMail(checkoutId, { opening: true });
+        // PAID-NO-ACCOUNT-BE: nothing tries again from here. A web trial took no money.
+        if (moved.count > 0 && !closeTrial) {
+          const { prisma, logger } = this;
+          await reportPaidNoAccount({ prisma, logger }, checkoutId, lastError);
+        }
       }
     } catch (err) {
       this.logger.error(`markRetryable crashed for ${checkoutId} (tag=${safeErrorTag(err)})`);
@@ -2911,17 +2943,22 @@ ${lines}</body></html>`,
     checkout: CheckoutWithRelations,
     inviteLink: string | null,
   ): { subject: string; html: string } {
-    // Audit #5 P2-3 — customer-facing copy uses the brand name
-    // "Growth Project", never the internal abbreviation "TGP" (the body
+    // Audit #5 P2-3 + #STORE-COPY — customer-facing copy uses the app's name
+    // "TGP Fitness", never the internal abbreviation "TGP" alone (the body
     // line "added X to your existing ... account" and the subject line).
 
     const coachName = checkout.package.coach.name?.trim() || 'Your coach';
     const packageName = checkout.package.name;
-    const appStoreUrl =
-      this.config.get<string>('APP_STORE_URL') ?? 'https://apps.apple.com/app/id6765847915';
+    // STORE-LINKS-2-BE: a sent email cannot be corrected. Our own pages lead on to the store, so they stand here
+    // and never the settings. The Android button hangs on a real listing in Google Play, as on the pay pages.
+    const appStoreUrl = downloadPageUrl('ios', DIGEST_PUBLIC_ORIGIN);
     const playStoreUrl =
-      this.config.get<string>('PLAY_STORE_URL') ??
-      'https://play.google.com/store/apps/details?id=com.growthproject.app';
+      storeListing('android', this.config.get<string>('PLAY_STORE_URL')) &&
+      downloadPageUrl('android', DIGEST_PUBLIC_ORIGIN);
+    const androidButton = playStoreUrl
+      ? ` &nbsp;
+<a href="${escapeAttr(playStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for Android</a>`
+      : '';
 
     // GUEST-ELIGIBILITY (owner #170-2, A6.0-170: approved) — a new buyer's
     // post-checkout confirm email: confirming the email finishes the account.
@@ -2934,7 +2971,7 @@ ${lines}</body></html>`,
           )}</strong>.</p>`
         : `<p>We've added <strong>${escapeHtml(
             packageName,
-          )}</strong> to your existing Growth Project account — sign in with your usual credentials.</p>`;
+          )}</strong> to your existing TGP Fitness account — sign in with your usual credentials.</p>`;
 
     // A276-P0-2 — Stripe-hosted receipt link. Only rendered when the
     // upstream resolveReceiptUrl produced an https URL (rejects local://
@@ -2951,14 +2988,13 @@ ${lines}</body></html>`,
       subject:
         inviteLink !== null
           ? `Confirm your email to start with ${coachName} on TGP Fitness`
-          : `${coachName} is ready for you on Growth Project`,
+          : `${coachName} is ready for you on TGP Fitness`,
       html: `<!doctype html><html><body style="font-family:Inter,Arial,sans-serif;background:#F5F0E8;margin:0;padding:24px;">
 <h1 style="font-family:Georgia,serif;color:#1A1A1A;">Welcome, ${escapeHtml(checkout.guest_name)}.</h1>
 <p>You're enrolled in <strong>${escapeHtml(packageName)}</strong> with ${escapeHtml(coachName)}.</p>
 ${credentials}
 ${receiptLine}
-<p style="margin-top:24px;"><a href="${escapeAttr(appStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for iOS</a> &nbsp;
-<a href="${escapeAttr(playStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for Android</a></p>
+<p style="margin-top:24px;"><a href="${escapeAttr(appStoreUrl)}" style="background:#C9A84C;color:#1A1A1A;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">Download for iOS</a>${androidButton}</p>
 </body></html>`,
     };
   }

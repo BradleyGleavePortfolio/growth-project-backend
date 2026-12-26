@@ -9,16 +9,22 @@ import { AiModule } from '../ai/ai.module';
 // blocked senders out of list/unread responses and to suppress push fanout
 // when either party has blocked the other.
 import { MessagesSafetyModule } from '../messages-safety/messages-safety.module';
+// OFFER-TIMES-BE: the calendar checks offers. It never imports this module.
+import { SchedulingModule } from '../scheduling/scheduling.module';
 import { ClientMessagingController } from './client-messaging.controller';
 import { CoachMessagingController } from './coach-messaging.controller';
 import { MessagingService } from './messaging.service';
 import { MessageActionsService } from './message-actions.service';
 import { MessagingInboxService } from './messaging-inbox.service';
 import { MessagingCoreV2Guard } from './messaging-core.feature';
+import { UnansweredService } from './unanswered';
 // v3-3: the signed-upload helper extracted out of MessagingService. Provided
 // here so production DI injects the shared, typed provider into MessagingService
 // (the @Optional ctor param). SupabaseService is global, so no extra import.
 import { VoiceUploadProvider } from '../community/voice/voice-upload.provider';
+// CHAT-PHOTO-BE: the photo store of the space chat and the meals (stateless).
+import { CommunityImageStore } from '../community/images/community-image-store';
+import { ChatPhotosService } from './chat-photos';
 
 // PrismaService / SupabaseService are provided globally. Providing the guards
 // locally (rather than `imports: [AuthModule]`) follows the same pattern as
@@ -32,14 +38,17 @@ import { VoiceUploadProvider } from '../community/voice/voice-upload.provider';
 // ClientAIContextService.invalidateForUser when a coach message is sent
 // (M2 — bust the client's AI context cache).
 @Module({
-  imports: [NotificationsModule, AuditModule, AiModule, MessagesSafetyModule],
+  imports: [NotificationsModule, AuditModule, AiModule, MessagesSafetyModule, SchedulingModule],
   controllers: [CoachMessagingController, ClientMessagingController],
   providers: [
     MessagingService,
     MessageActionsService,
     MessagingInboxService,
+    UnansweredService,
     MessagingCoreV2Guard,
     VoiceUploadProvider,
+    ChatPhotosService,
+    CommunityImageStore,
     JwtAuthGuard,
     CoachGuard,
     JwksVerifierService,

@@ -98,9 +98,9 @@ const ROWS: RegisteredReader[] = [
   r(
     'account-deletion/account-deletion.service.ts',
     'AccountDeletionService.finalizeUserDeletion',
-    ['CommunityVoiceNote'],
+    ['CommunityVoiceNote', 'CoachMessage'],
     'own',
-    'the leaving member own voice notes, to erase them',
+    'the leaving member own voice notes, and the files of the photos others sent into their own coaching chat, to erase them; nothing is shown to anyone',
     allNa(NA_OWN),
   ),
   r(
@@ -110,6 +110,22 @@ const ROWS: RegisteredReader[] = [
     'own',
     'storage keys of the leaving member own rows, to erase them',
     allNa(NA_OWN),
+  ),
+  r(
+    'account-deletion/others-notifications.ts',
+    'eraseOldMessageNotices',
+    ['CoachMessage'],
+    'check',
+    'erasure (ACCOUNT-DATA-BE): chat, sender id and time of the messages in chats the leaving member wrote in or coached, to tell whose old message notice to delete; no words are read and only a row count comes back',
+    {
+      block:
+        'n/a: nothing is shown to anyone; a notice about the leaving member goes whether or not they are in a block',
+      ban: NA_1TO1_BAN,
+      removed:
+        'n/a: a removed message counts on purpose: its notice still holds the name of its sender',
+      departed:
+        'n/a: a client who moved away counts on purpose: their old notices still hold the name',
+    },
   ),
   r(
     'data-export/data-export.service.ts',
@@ -267,6 +283,21 @@ const ROWS: RegisteredReader[] = [
 
   // ── Coaching one-to-one chat ─────────────────────────────────────────────────────────────────────
   r(
+    'check-ins/check-ins.service.ts',
+    'CheckInsService.packageAsks',
+    ['CoachMessage'],
+    'shown',
+    "CHECKIN-KEPT-BE: the check-ins the coach's packages asked the client for: id, time and card, no words of the chat",
+    {
+      block:
+        'notInBlockWith on the coach and authorReadableBy on the sender: in a block either way it is neither given nor answered',
+      ban: NA_1TO1_BAN,
+      removed: 'deleted_at null',
+      departed: CURRENT_COACH,
+    },
+    { covered: 'test/rls/check-in-kept-rls.spec.ts' },
+  ),
+  r(
     'messaging/messaging.service.ts',
     'MessagingService.listThread',
     ['CoachMessage'],
@@ -307,6 +338,30 @@ const ROWS: RegisteredReader[] = [
       departed: 'the coach roster',
     },
   ),
+  // NEEDS-ANSWER-BE: the one rule of Needs you, the coach inbox, Done and the Coach Brief; no words are read.
+  r(
+    'messaging/unanswered.ts',
+    'unansweredByClient',
+    ['CoachMessage'],
+    'shown',
+    'who waits for an answer: how many messages, since when, the newest id',
+    {
+      block:
+        'countedClients (common/count-rule.ts): a client in a block either way with the reader is left out; an answer by an author in a block with the reader answers nobody',
+      ban: NA_1TO1_BAN,
+      removed: 'deleted_at null on the messages that wait and on the answers',
+      departed: "the reader's client set, and only the thread with User.coach_id of today",
+    },
+    { covered: 'test/rls/unanswered-rls.spec.ts' },
+  ),
+  r(
+    'messaging/unanswered.ts',
+    'UnansweredService.done',
+    ['CoachMessage'],
+    'check',
+    'Done: the time of the client message the coach saw, saved on the thread',
+    allNa(NA_CHECK),
+  ),
   r(
     'messaging/messaging.service.ts',
     'MessagingService.insertThreadMessage',
@@ -322,6 +377,38 @@ const ROWS: RegisteredReader[] = [
     'check',
     'send path: idempotency lookup',
     allNa(NA_CHECK),
+  ),
+  r(
+    'messaging/messaging.service.ts',
+    'MessagingService.earlierSend',
+    ['CoachMessage'],
+    'check',
+    "send path: idempotency lookup; the sender's own earlier message in this chat, or 409",
+    allNa(NA_CHECK),
+    {
+      covered:
+        'test/messaging/time-offer.spec.ts (an offer: a block is asked before the key is looked up)',
+    },
+  ),
+  r(
+    'scheduling/time-offer.ts',
+    'takeOffer',
+    ['CoachMessage'],
+    'check',
+    "the client's booking of an offered time: the offer is read again under the lock; it returns no words, and every offer that does not hold is one answer, OFFER_UNAVAILABLE",
+    {
+      block:
+        'notInBlockWith on sender and on coach: a block either way with the coach who offered, or with the head coach of the chat, takes the offer back',
+      ban: NA_1TO1_BAN,
+      removed:
+        'deleted_at null; delete for everyone also removes the card, and marking it then fails',
+      departed:
+        'SchedulingSessionLifecycleService.requestSession: assertCanBrowseCoach, the current coach or the open delegation only',
+    },
+    {
+      covered:
+        'test/scheduling-time-offer-booking.spec.ts; test/scheduling-booking-concurrency.live.spec.ts (live)',
+    },
   ),
   r(
     'messaging/messaging.service.ts',
@@ -551,11 +638,11 @@ const ROWS: RegisteredReader[] = [
     'CoachBriefService.aggregateSoloContext',
     ['CoachMessage'],
     'ai',
-    'Coach Brief: unread items and AI context',
+    'Coach Brief: the clients who wait for an answer (messaging/unanswered.ts) and AI context',
     {
       block: `${BLOCK_1TO1}: no brief row, no words`,
       ban: NA_1TO1_BAN,
-      removed: `${COUNTED_DELETED} is no unread thread and does not reach the brief or its AI context`,
+      removed: `${COUNTED_DELETED} is no waiting message and does not reach the brief or its AI context`,
       departed: 'the coach roster',
     },
     {

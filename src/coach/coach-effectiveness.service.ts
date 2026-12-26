@@ -5,18 +5,14 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 
 // Phase 6A — Coach Effectiveness Score (per-coach scalar in [0, 100]).
 //
-// Algorithm (v1):
-//   1. completion       (30%) — fraction of clients enrolled in trailing
+// Algorithm (v2; v1 rows also counted how the clients' own scores changed):
+//   1. completion       (40%) — fraction of clients enrolled in trailing
 //                                COMPLETION_WINDOW_DAYS days who reached
 //                                outcome_type='completed_90day'.
-//   2. risk_delta       (25%) — average reduction in PTM risk_score over
-//                                the first FIRST_60_DAYS days for each
-//                                still-active client. A client getting
-//                                LESS risky (delta > 0) lifts the coach.
-//   3. retention        (25%) — fraction of clients assigned in trailing
+//   2. retention        (33%) — fraction of clients assigned in trailing
 //                                RETENTION_WINDOW_DAYS days who are still
 //                                on the platform 60+ days after assignment.
-//   4. engagement       (20%) — capped average per-client message
+//   3. engagement       (27%) — capped average per-client message
 //                                exchanges per week, where the cap stops
 //                                a single noisy outlier from gaming the
 //                                score (ENGAGEMENT_CAP_PER_WEEK).
@@ -30,6 +26,8 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 //   high-performer  = score >= HIGH_PERFORMER_MIN            (default 75)
 //
 // Doctrine:
+//   * A client's own score or health data never counts here: the health page
+//     says it serves the client's own coaching only (DECISION 7951494029).
 //   * APPEND-ONLY: each score(...) call inserts a fresh row.
 //   * Coach-only data; the OWNER is the only consumer (avoids gaming).
 //   * Coaches with zero clients return score=0, bucket='developing',
@@ -38,30 +36,20 @@ import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
 const COMPLETION_WINDOW_DAYS = 120;
 const RETENTION_WINDOW_DAYS = 90;
 const RETENTION_HORIZON_DAYS = 60;
-const FIRST_60_DAYS = 60;
 const ENGAGEMENT_CAP_PER_WEEK = 5; // cap per client to neutralize outliers
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const WEIGHT_COMPLETION = 0.3;
-const WEIGHT_RISK_DELTA = 0.25;
-const WEIGHT_RETENTION = 0.25;
-const WEIGHT_ENGAGEMENT = 0.2;
+const WEIGHT_COMPLETION = 0.4;
+const WEIGHT_RETENTION = 0.33;
+const WEIGHT_ENGAGEMENT = 0.27;
 
 const DEVELOPING_MAX = 50;
 const HIGH_PERFORMER_MIN = 75;
 
-export type CoachEffectivenessBucket =
-  | 'developing'
-  | 'consistent'
-  | 'high-performer';
+export type CoachEffectivenessBucket = 'developing' | 'consistent' | 'high-performer';
 
 export interface CoachEffectivenessFactor {
-  key:
-    | 'completion'
-    | 'risk_delta'
-    | 'retention'
-    | 'engagement'
-    | 'empty_roster';
+  key: 'completion' | 'retention' | 'engagement' | 'empty_roster';
   label: string;
   /** Normalized component value in [0, 1] before weighting. */
   observed: number;
@@ -96,10 +84,7 @@ export class CoachEffectivenessService {
   /** Compute + persist a fresh effectiveness score for one coach. */
   async score(coachId: string, now: Date = new Date()): Promise<CoachEffectivenessScore> {
     const factors = await this.computeFactors(coachId, now);
-    const totalContribution = factors.components.reduce(
-      (acc, f) => acc + f.contribution,
-      0,
-    );
+    const totalContribution = factors.components.reduce((acc, f) => acc + f.contribution, 0);
     const rawScore = totalContribution * 100;
     const score = clamp(roundTo2(rawScore), 0, 100);
     const bucket = bucketFor(score);
@@ -110,15 +95,13 @@ export class CoachEffectivenessService {
         score,
         bucket,
         factors: factors as unknown as Prisma.InputJsonValue,
-        basis: 'v1',
+        basis: 'v2',
       },
     });
   }
 
   /** Latest persisted row, or null when the coach has no score yet. */
-  async getLatest(
-    coachId: string,
-  ): Promise<CoachEffectivenessScore | null> {
+  async getLatest(coachId: string): Promise<CoachEffectivenessScore | null> {
     return this.prisma.coachEffectivenessScore.findFirst({
       where: { coach_id: coachId },
       orderBy: { computed_at: 'desc' },
@@ -193,10 +176,7 @@ export class CoachEffectivenessService {
   }
 
   /** Score history for one coach (newest first), bounded to `limit`. */
-  async listHistory(
-    coachId: string,
-    limit = 30,
-  ): Promise<CoachEffectivenessScore[]> {
+  async listHistory(coachId: string, limit = 30): Promise<CoachEffectivenessScore[]> {
     const safeLimit = Math.max(1, Math.min(limit, 365));
     return this.prisma.coachEffectivenessScore.findMany({
       where: { coach_id: coachId },
@@ -207,10 +187,7 @@ export class CoachEffectivenessService {
 
   // ── internals ────────────────────────────────────────────────────────────
 
-  private async computeFactors(
-    coachId: string,
-    now: Date,
-  ): Promise<CoachEffectivenessFactorsBlob> {
+  private async computeFactors(coachId: string, now: Date): Promise<CoachEffectivenessFactorsBlob> {
     // EFF-3: resolve the AUTHORIZED roster for this coach instead of the
     // naive `coach_id = coachId` filter. For a head coach this returns the
     // full owned roster (identical to the old behaviour); for a sub-coach
@@ -253,12 +230,11 @@ export class CoachEffectivenessService {
 
     const rosterIds = allClients.map((c) => c.id);
     const completion = await this.completionComponent(rosterIds, now);
-    const riskDelta = await this.riskDeltaComponent(allClients, now);
     const retention = this.retentionComponent(allClients, now);
     const engagement = await this.engagementComponent(rosterIds, now);
 
     return {
-      components: [completion, riskDelta, retention, engagement],
+      components: [completion, retention, engagement],
       thresholds: {
         developing_max: DEVELOPING_MAX,
         high_performer_min: HIGH_PERFORMER_MIN,
@@ -309,118 +285,12 @@ export class CoachEffectivenessService {
     };
   }
 
-  private async riskDeltaComponent(
-    clients: Array<{ id: string; created_at: Date }>,
-    now: Date,
-  ): Promise<CoachEffectivenessFactor> {
-    const cutoff = new Date(now.getTime() - FIRST_60_DAYS * DAY_MS);
-    const eligible = clients.filter((c) => c.created_at <= cutoff);
-    if (eligible.length === 0) {
-      return {
-        key: 'risk_delta',
-        label: 'Average risk reduction over first 60 days',
-        observed: 0,
-        contribution: 0,
-        sample_size: 0,
-      };
-    }
-
-    // EFF-1 (N+1 fix, 50-Failures #21): the old code ran 2 sequential
-    // `ptmPrediction.findFirst` per eligible client (2N round-trips inside
-    // a loop). We now pull EVERY relevant prediction for the whole eligible
-    // roster in ONE `findMany`, then reproduce the exact per-client choices
-    // in memory:
-    //   * earliest      = first row with computed_at >= client.created_at
-    //                     (ascending order on computed_at)
-    //   * latestInWindow= last row with created_at <= computed_at <= windowEnd
-    //                     (descending order on computed_at)
-    // The DB filter is the union over clients (computed_at >= earliest
-    // created_at among eligible); the precise per-client lower/upper bounds
-    // are re-applied in memory so the selection semantics are identical.
-    const eligibleIds = eligible.map((c) => c.id);
-    const earliestCreatedAt = eligible.reduce(
-      (min, c) => (c.created_at < min ? c.created_at : min),
-      eligible[0].created_at,
-    );
-    const predictions = await this.prisma.ptmPrediction.findMany({
-      where: {
-        user_id: { in: eligibleIds },
-        computed_at: { gte: earliestCreatedAt },
-      },
-      select: { user_id: true, risk_score: true, computed_at: true },
-      // Ascending so that, per user, the FIRST in-bound row is the earliest
-      // and the LAST in-window row is the latest — matching the two
-      // findFirst orderBy directions in a single pass.
-      orderBy: { computed_at: 'asc' },
-    });
-
-    const byUser = new Map<
-      string,
-      Array<{ risk_score: number; computed_at: Date }>
-    >();
-    for (const p of predictions) {
-      const arr = byUser.get(p.user_id);
-      if (arr) arr.push({ risk_score: p.risk_score, computed_at: p.computed_at });
-      else byUser.set(p.user_id, [{ risk_score: p.risk_score, computed_at: p.computed_at }]);
-    }
-
-    const deltas: number[] = [];
-    for (const client of eligible) {
-      const windowEnd = new Date(
-        client.created_at.getTime() + FIRST_60_DAYS * DAY_MS,
-      );
-      const rows = byUser.get(client.id);
-      if (!rows || rows.length === 0) continue;
-      // rows are ascending by computed_at. earliest = first row with
-      // computed_at >= client.created_at (lower bound only, asc).
-      const earliest = rows.find((r) => r.computed_at >= client.created_at);
-      if (!earliest) continue;
-      // latestInWindow = last row within [created_at, windowEnd] (desc).
-      // Since rows are ascending, the last matching row is the latest.
-      let latestInWindow: { risk_score: number; computed_at: Date } | undefined;
-      for (const r of rows) {
-        if (r.computed_at >= client.created_at && r.computed_at <= windowEnd) {
-          latestInWindow = r;
-        }
-      }
-      if (!latestInWindow) continue;
-      // delta > 0 means the client got LESS risky → coach gets credit
-      const delta = earliest.risk_score - latestInWindow.risk_score;
-      deltas.push(delta);
-    }
-
-    if (deltas.length === 0) {
-      return {
-        key: 'risk_delta',
-        label: 'Average risk reduction over first 60 days',
-        observed: 0,
-        contribution: 0,
-        sample_size: 0,
-      };
-    }
-
-    const avgDelta =
-      deltas.reduce((acc, d) => acc + d, 0) / deltas.length;
-    // delta range is [-1.0, +1.0]; normalize by clamping then mapping to [0, 1]
-    // where 0 delta = 0.5 (neutral), full reduction = 1.0, full regression = 0.
-    const normalized = clamp((avgDelta + 1) / 2, 0, 1);
-    return {
-      key: 'risk_delta',
-      label: 'Average risk reduction over first 60 days',
-      observed: roundTo3(avgDelta),
-      contribution: roundTo3(normalized * WEIGHT_RISK_DELTA),
-      sample_size: deltas.length,
-    };
-  }
-
   private retentionComponent(
     clients: Array<{ id: string; created_at: Date; archived_at: Date | null }>,
     now: Date,
   ): CoachEffectivenessFactor {
     const since = new Date(now.getTime() - RETENTION_WINDOW_DAYS * DAY_MS);
-    const horizonCutoff = new Date(
-      now.getTime() - RETENTION_HORIZON_DAYS * DAY_MS,
-    );
+    const horizonCutoff = new Date(now.getTime() - RETENTION_HORIZON_DAYS * DAY_MS);
     // Numerator candidates: assigned within trailing 90 days AND old enough
     // to have crossed the 60-day horizon. If a client was assigned 30 days
     // ago we cannot know their 60-day retention yet, so they don't count.
@@ -437,7 +307,9 @@ export class CoachEffectivenessService {
       };
     }
     const retained = denomCandidates.filter(
-      (c) => c.archived_at === null || c.archived_at > new Date(c.created_at.getTime() + RETENTION_HORIZON_DAYS * DAY_MS),
+      (c) =>
+        c.archived_at === null ||
+        c.archived_at > new Date(c.created_at.getTime() + RETENTION_HORIZON_DAYS * DAY_MS),
     );
     const ratio = clamp(retained.length / denomCandidates.length, 0, 1);
     return {
@@ -523,10 +395,8 @@ export const COACH_EFFECTIVENESS_CONSTANTS = {
   COMPLETION_WINDOW_DAYS,
   RETENTION_WINDOW_DAYS,
   RETENTION_HORIZON_DAYS,
-  FIRST_60_DAYS,
   ENGAGEMENT_CAP_PER_WEEK,
   WEIGHT_COMPLETION,
-  WEIGHT_RISK_DELTA,
   WEIGHT_RETENTION,
   WEIGHT_ENGAGEMENT,
   DEVELOPING_MAX,

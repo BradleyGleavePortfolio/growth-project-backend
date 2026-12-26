@@ -93,6 +93,8 @@ function world() {
   };
   prisma.guestCheckout = {
     findUnique: async ({ where }: Row) => web.find((g) => matchWhere(g, where)) ?? null,
+    // PAY-ONCE-2-BE: a web payment that waits for its account step.
+    findFirst: async ({ where }: Row) => web.find((g) => matchWhere(g, where)) ?? null,
     findMany: async ({ where }: Row) => web.filter((g) => matchWhere(g, where)),
     updateMany: async ({ where, data }: Row) => {
       const hits = web.filter((g) => matchWhere(g, where));
@@ -163,7 +165,9 @@ function world() {
   /** The activation row, written once in the payment's own transaction. */
   const activated = async ({ id }: { id: string }) => {
     if (!fanouts.some((f) => f.purchase_id === id)) {
-      fanouts.push({ purchase_id: id, created_at: new Date() });
+      const fanout = { purchase_id: id, created_at: new Date() };
+      fanouts.push(fanout);
+      Object.assign(purchaseOf(fanout), { fanout }); // the rule of the hour reads it from here
     }
   };
   const handler: CheckoutWebhookHandlerService = Reflect.construct(CheckoutWebhookHandlerService, [
@@ -253,6 +257,16 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** Three payments can be recorded in six orders. */
+const ORDERS = [
+  [K1, K2, K3],
+  [K1, K3, K2],
+  [K2, K1, K3],
+  [K2, K3, K1],
+  [K3, K1, K2],
+  [K3, K2, K1],
+] as const;
+
 describe('TWO-SHEETS-BE - one is paid, the others close', () => {
   it('s1 two sheets, one paid: the other payment is canceled at Stripe, its row ends without credentials, and its key answers PAYMENT_CHECKOUT_CLOSED; the same event again changes nothing', async () => {
     const w = await twoSheets();
@@ -278,10 +292,10 @@ describe('TWO-SHEETS-BE - one is paid, the others close', () => {
     }
   });
 
-  it('s3 a buy started after the payment is a second buy: the sweep leaves it open, and paying it alerts nobody', async () => {
+  it('s3 a buy started more than an hour after the payment is a second buy: the sweep leaves it open, and paying it alerts nobody', async () => {
     const w = await twoSheets();
     await w.pay(K1);
-    later(MINUTE);
+    later(61 * MINUTE);
     expect(await answer(w.open(K3))).toBe('started');
     later(MINUTE);
     w.row(K1).updated_at = new Date(); // the paid row is written again later, for another reason
@@ -529,6 +543,83 @@ describe('TWO-SHEETS-BE - the paid purchase never waits on it', () => {
     w.prisma.purchaseFanout.findMany.mockRejectedValue(new Error('database gone'));
     await expect(w.sweep()).resolves.toMatchObject({ attempted: 0, failed: 0 });
   });
+
+  // MONEY-ALERTS-2-BE: Stripe waits for our answer here, so the close has 10 seconds.
+  it('p6 Stripe reads but never answers a cancel: right after a payment only one is waited for', async () => {
+    const w = world();
+    for (const key of [K1, K2, K3, K4]) await w.open(key);
+    later(MINUTE);
+    w.stripe.cancelPaymentIntent.mockImplementation(async () => {
+      later(10_000);
+      throw stripeDown();
+    });
+    const run = await w.record(K1);
+    const before = Date.now();
+    await run();
+    expect(Date.now() - before).toBeLessThanOrEqual(20_000);
+  });
+
+  it('p7 Stripe answers every cancel, 4 seconds each: no new one starts after 10 seconds, and the sweep closes the rest', async () => {
+    const w = world();
+    const others = [K2, K3, K4, 'key-5', 'key-6'];
+    for (const key of [K1, ...others]) await w.open(key);
+    later(MINUTE);
+    const cancel = w.stripe.cancelPaymentIntent.getMockImplementation()!;
+    w.stripe.cancelPaymentIntent.mockImplementation(async (id, key) => {
+      later(4_000);
+      return cancel(id, key);
+    });
+    const run = await w.record(K1);
+    const before = Date.now();
+    await run();
+    expect(Date.now() - before).toBe(12_000);
+    expect(w.statuses(...others).filter((s) => s === 'pending')).toHaveLength(2);
+    later(15 * MINUTE);
+    await w.sweep();
+    expect(w.statuses(K1, ...others)).toEqual(['paid', ...Array(5).fill('expired')]);
+  });
+
+  it.each(ORDERS)(
+    'p8 three payments, all recorded before the first close runs, as %s, %s, %s: two alerts, and both name the first one as the payment to keep',
+    async (first, ...others) => {
+      const w = await twoSheets();
+      await w.open(K3);
+      later(MINUTE);
+      const runs = [await w.record(first)];
+      for (const key of others) runs.push(await w.record(key));
+      for (const run of runs) await run();
+      await w.sweep();
+      expect(w.statuses(K1, K2, K3)).toEqual(['paid', 'paid', 'paid']);
+      const ids = alerts().map((c) => Reflect.get(Object(c[1]), 'extra'));
+      expect(ids.map((x) => x.purchase_id)).toEqual([w.row(first).id, w.row(first).id]);
+      expect(ids.map((x) => x.paid_twice_id)).toEqual(others.map((key) => w.row(key).id));
+    },
+  );
+
+  it.each(ORDERS)(
+    'p9 three payments, each closed right after it is recorded, as %s, %s, %s: the two alerts can name different payments to keep, and giving back each paid_twice_id still leaves the first one paid',
+    async (...keys) => {
+      const w = await twoSheets();
+      await w.open(K3);
+      later(MINUTE);
+      // The database promises no order: here the newest payment is read first.
+      const read = w.prisma.purchaseFanout.findMany.getMockImplementation();
+      w.prisma.purchaseFanout.findMany.mockImplementation(async (args: Row) =>
+        (await read(args)).reverse(),
+      );
+      for (const key of keys) w.card(key, 'processing');
+      for (const key of keys) await w.pay(key);
+      await w.sweep();
+      const [first, second, third] = keys.map((key) => w.row(key).id);
+      const ids = alerts().map((c) => Reflect.get(Object(c[1]), 'extra'));
+      expect(ids.map((x) => [x.purchase_id, x.paid_twice_id]).sort()).toEqual(
+        [
+          [first, second],
+          [second, third],
+        ].sort(),
+      );
+    },
+  );
 });
 
 describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
@@ -610,15 +701,16 @@ describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
   });
 
   /** The web conversion commits the purchase, then the settle hook runs. */
-  const converted = async (w: ReturnType<typeof world>) => {
+  const converted = async (w: ReturnType<typeof world>, id = 'w1', client = CLIENT) => {
     later(1);
-    const ids = { stripe_checkout_session_id: 'guest_pi_pi_w1', stripe_payment_intent_id: 'pi_w1' };
-    w.seed('from-web', { ...ids, ...PAID });
-    w.web[0].status = 'converted';
+    const [ref, purchase] = [`pi_${id}`, `from-${id}`];
+    const ids = { stripe_checkout_session_id: `guest_pi_${ref}`, stripe_payment_intent_id: ref };
+    w.seed(purchase, { ...ids, ...PAID, client_user_id: client });
+    w.web.find((g) => g.id === id)!.status = 'converted';
     later(1);
-    await w.activated({ id: 'from-web' });
+    await w.activated({ id: purchase });
     later(1);
-    await w.splits.settleGuestPurchaseByPaymentIntent('pi_w1');
+    await w.splits.settleGuestPurchaseByPaymentIntent(ref);
   };
 
   it('f4 the web pay page is the one paid: the open card sheets close', async () => {
@@ -648,6 +740,176 @@ describe('TWO-SHEETS-BE - the other open forms of the same buy', () => {
         paid_twice_kind: 'web_checkout',
         runbook: 'docs/runbooks/money-alerts.md',
       },
+    ]);
+  });
+
+  // PAY-ONCE-3-BE: a buyer with no account sent the web form twice. The first payment makes the
+  // account, so the other form is as old as the account or older.
+  const BUYER = { id: 'client-new', email: 'new@example.com' };
+  /** Two tabs, no account: forms w1 and w2, both card forms open. */
+  async function twoTabs() {
+    const w = world();
+    await w.open(K1); // another client's sheet: the double copies its row for every new purchase
+    const tab = (id: string, over: Row = {}) => {
+      later(1);
+      return webPay(w, id, { guest_email: BUYER.email, ...over });
+    };
+    tab('w1');
+    tab('w2');
+    later(MINUTE);
+    const account = () => {
+      const user = { ...BUYER, name: 'Ann', role: 'student', coach_id: COACH };
+      w.prisma._users.push({ ...user, created_at: new Date() });
+      return w.prisma._users[w.prisma._users.length - 1];
+    };
+    /** The card went through in one tab; the webhook makes the account and records the purchase. */
+    const recorded = async (id: string) => {
+      w.objects.get(`pi_${id}`)!.status = 'succeeded';
+      if (!w.prisma._users.some((u: Row) => u.id === BUYER.id)) account();
+      await converted(w, id, BUYER.id);
+    };
+    const at = (id: string) => {
+      const g = w.web.find((x) => x.id === id)!;
+      return [g.status, w.objects.get(g.stripe_payment_intent_id)?.status];
+    };
+    return { ...w, w, tab, account, recorded, at };
+  }
+  const OPEN = ['pending', 'requires_action'];
+  const ENDED = ['failed', 'canceled'];
+
+  it.each([
+    ['w1', 'w2'],
+    ['w2', 'w1'],
+  ])(
+    'g1 two tabs, no account, %s is paid: %s is canceled at Stripe first, then its row ends and its key is spent; nobody is alerted',
+    async (paid, other) => {
+      const t = await twoTabs();
+      const same = webPay(t.w, 'w3', { guest_email: BUYER.email });
+      expect(same.created_at).toEqual(t.account().created_at); // as old as the account, to the millisecond
+      const cancel = t.stripe.cancelPaymentIntent.getMockImplementation()!;
+      t.stripe.cancelPaymentIntent.mockImplementation(async (id, key) => {
+        expect(t.at(id.slice('pi_'.length))[0]).toBe('pending');
+        return cancel(id, key);
+      });
+      await t.recorded(paid);
+      expect([t.at(other), t.at('w3')]).toEqual([ENDED, ENDED]);
+      for (const g of t.web.filter((x) => x.id !== paid)) expect(g.expires_at).toEqual(new Date());
+      expect(t.at(paid)).toEqual(['converted', 'succeeded']);
+      expect(alerts()).toHaveLength(0);
+    },
+  );
+
+  it('g2 left alone: another email, another package, a subscription, a payment that went through and waits for its account, a form that is still being set up, and one sent after the purchase was recorded', async () => {
+    const t = await twoTabs();
+    t.tab('o1', { guest_email: 'someone@example.com' });
+    t.tab('o2', { package_id: 'pkg-b' });
+    t.tab('o3', { stripe_subscription_id: 'sub_w' });
+    for (const [id, status] of [
+      ['p1', 'paid'],
+      ['p2', 'conversion_failed_retryable'],
+    ]) {
+      t.tab(id, { status });
+      t.objects.get(`pi_${id}`)!.status = 'succeeded';
+    }
+    // Sent, but Stripe has made no payment for it yet: ended here, the payment made next stays open.
+    t.tab('setup', { stripe_payment_intent_id: 'pending_setup' });
+    await t.recorded('w1');
+    t.tab('late');
+    later(MINUTE);
+    await t.sweep();
+    expect(t.stripe.cancelPaymentIntent.mock.calls.map((c) => c[0])).toEqual(['pi_w2']);
+    expect(['o1', 'o2', 'o3', 'late'].map(t.at)).toEqual(Array(4).fill(OPEN));
+    expect(t.at('setup')).toEqual(['pending', undefined]);
+    expect([t.at('p1'), t.at('p2')]).toEqual([
+      ['paid', 'succeeded'],
+      ['conversion_failed_retryable', 'succeeded'],
+    ]);
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it.each([
+    ['paid in the app', { stripe_checkout_session_id: 'pi_app' }],
+    ['paid on the hosted page', { stripe_checkout_session_id: 'cs_app' }],
+    [
+      'carries the web mark, but no web form has its payment',
+      { stripe_checkout_session_id: 'guest_pi_x' },
+    ],
+  ])(
+    'g3 somebody typed this email before its owner had an account, and the purchase %s: that form stays open, for nobody proved whose it is',
+    async (_name, ids) => {
+      const t = await twoTabs();
+      t.account();
+      later(1);
+      const over = {
+        ...ids,
+        ...PAID,
+        client_user_id: BUYER.id,
+        stripe_payment_intent_id: 'pi_app',
+      };
+      const purchase = t.seed('app', over);
+      await t.activated({ id: 'app' });
+      later(1);
+      await t.splits.onChargeSucceeded({ purchase: stub(purchase), invoice_charge_id: 'ch_1' });
+      await t.sweep();
+      expect([t.at('w1'), t.at('w2')]).toEqual([OPEN, OPEN]);
+      expect(t.stripe.cancelPaymentIntent).not.toHaveBeenCalled();
+    },
+  );
+
+  it('g4 the other tab is being confirmed at the bank: it is left alone and nobody is alerted; once it went through too, one alert names it', async () => {
+    const t = await twoTabs();
+    t.objects.get('pi_w2')!.status = 'processing';
+    await t.recorded('w1');
+    await t.sweep();
+    expect(t.at('w2')).toEqual(['pending', 'processing']);
+    expect(t.stripe.cancelPaymentIntent).not.toHaveBeenCalled();
+    expect(alerts()).toHaveLength(0);
+    await t.recorded('w2');
+    await t.sweep();
+    expect(alerts().map((c) => Reflect.get(Object(c[1]), 'extra'))).toEqual([
+      {
+        purchase_id: 'from-w1',
+        paid_twice_id: 'w2',
+        paid_twice_kind: 'web_checkout',
+        runbook: 'docs/runbooks/money-alerts.md',
+      },
+    ]);
+  });
+
+  it('g5 the bank says no to the other tab after all: the next sweep closes it', async () => {
+    const t = await twoTabs();
+    t.objects.get('pi_w2')!.status = 'processing';
+    await t.recorded('w1');
+    t.objects.get('pi_w2')!.status = 'requires_payment_method';
+    later(15 * MINUTE);
+    await t.sweep();
+    expect(t.at('w2')).toEqual(ENDED);
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it('g6 the buyer changed the email of the account before paying, and Stripe is down when the payment is recorded: the forms wait, and the sweep closes the one with the old email and the one with the new', async () => {
+    const t = await twoTabs();
+    t.account().email = 'moved@example.com';
+    t.tab('w3', { guest_email: 'moved@example.com' });
+    later(1);
+    t.stripe.retrievePaymentIntent.mockRejectedValueOnce(stripeDown());
+    await t.recorded('w1');
+    expect([t.at('w2'), t.at('w3')]).toEqual([OPEN, OPEN]);
+    expect(told('CLOSE_OTHER_ATTEMPT_DEFERRED')).toHaveLength(1);
+    later(15 * MINUTE);
+    await t.sweep();
+    expect([t.at('w2'), t.at('w3')]).toEqual([ENDED, ENDED]);
+  });
+
+  it('g7 the first tab was paid but its account could never be made, and the buyer paid again: told once', async () => {
+    const t = await twoTabs();
+    t.objects.get('pi_w2')!.status = 'succeeded';
+    t.web[1].status = 'conversion_failed_terminal';
+    await t.recorded('w1');
+    await t.sweep();
+    expect(t.at('w2')).toEqual(['conversion_failed_terminal', 'succeeded']);
+    expect(alerts().map((c) => Reflect.get(Object(c[1]), 'extra'))).toEqual([
+      expect.objectContaining({ purchase_id: 'from-w1', paid_twice_id: 'w2' }),
     ]);
   });
 });
@@ -796,6 +1058,55 @@ describe('MONEY-ALERTS-BE - one bad answer from Stripe does not keep a payment o
     await expect(all.sweep()).resolves.toMatchObject({ failed: 0 });
     expect(all.looked()).toHaveLength(2);
     expect(all.reads()).toHaveLength(0);
+  });
+
+  it.each([
+    [400, 4, 'expired'],
+    [409, 4, 'expired'],
+    [429, 2, 'pending'],
+  ])(
+    'k8 three payments in a row whose read Stripe turns down with a %i: %i are asked about, and the client behind them reads %s',
+    async (http, asked, last) => {
+      const all = await waiting(4);
+      const read = all.stripe.retrievePaymentIntent.getMockImplementation()!;
+      all.stripe.retrievePaymentIntent.mockImplementation(async (id) => {
+        if (id !== 'pi_w4') throw new StripeConnectApiError('No', http, null, 'x');
+        return read(id);
+      });
+      await all.sweep();
+      expect(all.reads()).toHaveLength(asked);
+      expect(all.left()).toEqual(['pending', 'pending', 'pending', last]);
+    },
+  );
+
+  it('k9 our database goes away while a closed payment is written: that is the first of two, so the sweep ends at the next payment', async () => {
+    const all = await waiting(4);
+    const { clientPurchase, purchaseFanout } = all.prisma;
+    const [write, look] = [clientPurchase.updateMany, purchaseFanout.findUnique];
+    const [works, looks] = [write.getMockImplementation(), look.getMockImplementation()];
+    write.mockImplementation(async () => {
+      look.mockRejectedValue(new Error('database gone'));
+      throw new Error('database gone');
+    });
+    await all.sweep();
+    expect(all.looked()).toHaveLength(2);
+    expect(all.left()).toEqual(Array(4).fill('pending'));
+    write.mockImplementation(works);
+    look.mockImplementation(looks);
+    later(15 * MINUTE);
+    await all.sweep();
+    expect(all.left()).toEqual(Array(4).fill('expired'));
+  });
+
+  it('k10 the 10 seconds after a payment are not for the sweep: five closes of 4 seconds each fit in one', async () => {
+    const all = await waiting(5);
+    const cancel = all.stripe.cancelPaymentIntent.getMockImplementation()!;
+    all.stripe.cancelPaymentIntent.mockImplementation(async (id, key) => {
+      later(4_000);
+      return cancel(id, key);
+    });
+    await all.sweep();
+    expect(all.left()).toEqual(Array(5).fill('expired'));
   });
 
   it('n1 the time budget runs out during one close: the next payment in the list is not started', async () => {

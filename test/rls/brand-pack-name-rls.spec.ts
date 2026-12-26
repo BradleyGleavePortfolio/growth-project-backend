@@ -90,8 +90,8 @@ function buildList(own?: Record<string, unknown>[]): string {
     afterAll(() => prisma.$disconnect());
 
     it('the loader takes every row of the built file', () => {
-      expect(loaded).toMatch(/file: 21 rows checked \(10 usda-branded, 11 off\)/);
-      expect(loaded).toMatch(/loaded: 21 inserted, 0 updated, 0 unchanged/);
+      expect(loaded).toMatch(/file: 20 rows checked \(10 usda-branded, 10 off\)/);
+      expect(loaded).toMatch(/loaded: 20 inserted, 0 updated, 0 unchanged/);
     });
 
     it.each([
@@ -118,16 +118,18 @@ function buildList(own?: Record<string, unknown>[]): string {
           usda(1, { description: 'PURE COCOA PROTEIN BAR', brandName: 'PURE PROTEIN' }),
           usda(2, { description: 'ZERO\u0000NUTS', brandName: 'GOLD\u0000LEAF \ud83c' }),
           usda(3, { description: 'PLAIN NUTS', brandName: 365, subbrandName: ['X'] }),
-          usda(4, { description: 'LONE NUTS', brandName: 'NO BRAND', brandOwner: 'N/A' }),
+          // Names no person will put into NO_BRAND; then a maker that is in it (BRAND-LOAD-3-BE).
+          usda(4, { description: 'LONE NUTS', brandName: 'NO TEST BRAND', brandOwner: 'TEST N/A' }),
+          usda(5, { description: 'BARE NUTS', brandName: 'TEST N.A.', brandOwner: 'N/A' }),
         ]);
         const own = () =>
           prisma.brandFood.count({ where: { source_key: { contains: ':920000' } } });
         const dry = load(list, '--dry-run');
-        expect(dry).toMatch(/file: 16 rows checked \(4 usda-branded, 12 off\)/);
-        expect(dry).toMatch(/dry run: 5 new, 11 already in brand_foods; .*; nothing written/);
+        expect(dry).toMatch(/file: 16 rows checked \(5 usda-branded, 11 off\)/);
+        expect(dry).toMatch(/dry run: 6 new, 10 already in brand_foods; .*; nothing written/);
         expect(await own()).toBe(0);
-        expect(load(list, '--confirm')).toMatch(/loaded: 5 inserted, 0 updated, 11 unchanged/);
-        expect(await own()).toBe(4);
+        expect(load(list, '--confirm')).toMatch(/loaded: 6 inserted, 0 updated, 10 unchanged/);
+        expect(await own()).toBe(5);
         const found = async (typed: string) =>
           (await searchBrandFoods(prisma, typed)).map((r) => [r.source_key, r.name, r.brand]);
         expect(await found('pure protein')).toEqual([
@@ -138,7 +140,10 @@ function buildList(own?: Record<string, unknown>[]): string {
         ]);
         expect(await found('plain nuts')).toEqual([['usda-branded:9200003', 'PLAIN NUTS', 'Acme']]);
         expect(await found('lone nuts')).toEqual([
-          ['usda-branded:9200004', 'LONE NUTS', 'NO BRAND, N/A'],
+          ['usda-branded:9200004', 'LONE NUTS', 'NO TEST BRAND, TEST N/A'],
+        ]);
+        expect(await found('bare nuts')).toEqual([
+          ['usda-branded:9200005', 'BARE NUTS', 'TEST N.A.'],
         ]);
       },
       STEP_MS,

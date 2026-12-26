@@ -11,6 +11,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { JwtAuthGuard } from '../src/auth/auth.guard';
 import { RolesGuard } from '../src/auth/roles.guard';
+import { ClientFollowsService } from '../src/coach/client-follows.service';
 import { CoachModule } from '../src/coach/coach.module';
 import { CoachService } from '../src/coach/coach.service';
 import { PrismaService } from '../src/prisma.service';
@@ -33,7 +34,10 @@ class HeaderAuthGuard implements CanActivate {
 
 // client-moved left coach-1 for coach-2; coach-1's old row for them is still stored.
 const coachOf: Record<string, string | null> = {
-  'client-1': 'coach-1', 'client-2': 'coach-1', 'client-solo': null, 'client-moved': 'coach-2',
+  'client-1': 'coach-1',
+  'client-2': 'coach-1',
+  'client-solo': null,
+  'client-moved': 'coach-2',
 };
 const row = (content: string) => ({
   content,
@@ -52,7 +56,9 @@ const prisma = {
   },
   coachGuideline: {
     findUnique: jest.fn(
-      async (args: { where: { CoachGuideline_coach_client_key: { coach_id: string; client_id: string } } }) => {
+      async (args: {
+        where: { CoachGuideline_coach_client_key: { coach_id: string; client_id: string } };
+      }) => {
         const key = args.where.CoachGuideline_coach_client_key;
         return guidelines[`${key.coach_id}:${key.client_id}`] ?? null;
       },
@@ -77,6 +83,7 @@ describe('GET /coach/my-guidelines: a client reads their coach guidelines', () =
       controllers,
       providers: [
         CoachService,
+        { provide: ClientFollowsService, useValue: {} },
         { provide: PrismaService, useValue: prisma },
         { provide: AuditService, useValue: { write: jest.fn() } },
         { provide: ConsentService, useValue: {} },
@@ -100,7 +107,10 @@ describe('GET /coach/my-guidelines: a client reads their coach guidelines', () =
   beforeEach(() => jest.clearAllMocks());
 
   const call = async (user: string, path = '/coach/my-guidelines', init: RequestInit = {}) => {
-    const r = await fetch(`${base}${path}`, { ...init, headers: { 'x-test-user': user, 'content-type': 'application/json' } });
+    const r = await fetch(`${base}${path}`, {
+      ...init,
+      headers: { 'x-test-user': user, 'content-type': 'application/json' },
+    });
     return { status: r.status, text: await r.text() };
   };
 
@@ -124,11 +134,16 @@ describe('GET /coach/my-guidelines: a client reads their coach guidelines', () =
   });
 
   it("a client cannot ask for another client's guideline: only the signed-in id is read", async () => {
-    expect(await call('client-2:student', '/coach/my-guidelines?client_id=client-1&coach_id=coach-1')).toEqual({
+    expect(
+      await call('client-2:student', '/coach/my-guidelines?client_id=client-1&coach_id=coach-1'),
+    ).toEqual({
       status: 200,
       text: '',
     });
-    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'client-2' }, select: { coach_id: true } });
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { id: 'client-2' },
+      select: { coach_id: true },
+    });
   });
 
   it('#LEARN-LOCK op 1: a lapsed plan never locks the guidelines, and no package is looked up', async () => {
@@ -140,7 +155,9 @@ describe('GET /coach/my-guidelines: a client reads their coach guidelines', () =
   it("a past coach's guideline stays closed: a moved client reads only their current coach's row", async () => {
     expect(await call('client-moved:student')).toEqual({ status: 200, text: '' });
     expect(prisma.coachGuideline.findUnique).toHaveBeenCalledWith({
-      where: { CoachGuideline_coach_client_key: { coach_id: 'coach-2', client_id: 'client-moved' } },
+      where: {
+        CoachGuideline_coach_client_key: { coach_id: 'coach-2', client_id: 'client-moved' },
+      },
       select: { content: true, created_at: true, updated_at: true },
     });
   });

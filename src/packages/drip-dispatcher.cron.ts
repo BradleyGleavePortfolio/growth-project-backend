@@ -1,11 +1,14 @@
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { Prisma, ScheduledDrop } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { CHECK_IN } from './asset-resolvers/assignable-asset-resolver.interface';
+import { isSourceGone } from './asset-resolvers/assignable-asset-resolver.errors';
 import { AssignableAssetResolverRegistry } from './asset-resolvers/assignable-asset-resolver.registry';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationKind } from '../notifications/notification-kind';
 import { REFUND_STOPS } from './drop-status';
+import { heldForHour, nobodyToSendTo, textToSend, type TextStop } from './text-gate';
 import { isLiveAccess, liveAccessWhere } from '../checkout/dunning-v2/dunning-grace';
 
 // PR-10 — DripDispatcherCron.
@@ -95,11 +98,7 @@ export class DripDispatcherCron {
     this.running = true;
     try {
       const stats = await this.runOnce();
-      if (
-        stats.delivered > 0 ||
-        stats.retried > 0 ||
-        stats.failed_permanently > 0
-      ) {
+      if (stats.delivered > 0 || stats.retried > 0 || stats.failed_permanently > 0) {
         this.logger.log(
           `drip-dispatcher tick: claimed=${stats.claimed} delivered=${stats.delivered} retried=${stats.retried} failed_permanently=${stats.failed_permanently}`,
         );
@@ -131,8 +130,9 @@ export class DripDispatcherCron {
     let claimed = 0;
     let reclaimed = 0;
     for (const candidate of candidates) {
-      const priorStatus =
-        candidate.status === 'dispatching' ? 'dispatching' : 'pending';
+      const priorStatus = candidate.status === 'dispatching' ? 'dispatching' : 'pending';
+      // PACKAGE-DAYS-BE: a text whose hour has not come where the client is now is not taken.
+      if (priorStatus === 'pending' && (await heldForHour(this.prisma, candidate, now))) continue;
       const claim = await this.claim(candidate.id, priorStatus, now);
       if (!claim) continue; // lost the race to another worker (or no longer eligible)
       claimed += 1;
@@ -148,9 +148,7 @@ export class DripDispatcherCron {
       else if (outcome === 'failed_permanently') failedPermanently += 1;
     }
     if (reclaimed > 0) {
-      this.logger.log(
-        `drip-dispatcher reclaimed ${reclaimed} stranded dispatching drop(s)`,
-      );
+      this.logger.log(`drip-dispatcher reclaimed ${reclaimed} stranded dispatching drop(s)`);
     }
     return { claimed, delivered, retried, failed_permanently: failedPermanently };
   }
@@ -241,16 +239,10 @@ export class DripDispatcherCron {
           status: 'pending',
           AND: [
             {
-              OR: [
-                { next_retry_at: null },
-                { next_retry_at: { lte: now } },
-              ],
+              OR: [{ next_retry_at: null }, { next_retry_at: { lte: now } }],
             },
             {
-              OR: [
-                { locked_at: null },
-                { locked_at: { lte: staleBefore } },
-              ],
+              OR: [{ locked_at: null }, { locked_at: { lte: staleBefore } }],
             },
           ],
         },
@@ -296,10 +288,7 @@ export class DripDispatcherCron {
     };
     if (priorStatus === 'pending') {
       // Pending row must be unlocked OR stale-locked.
-      where.OR = [
-        { locked_at: null },
-        { locked_at: { lte: staleBefore } },
-      ];
+      where.OR = [{ locked_at: null }, { locked_at: { lte: staleBefore } }];
     } else {
       // Reclaim path: row is dispatching AND locked_at is stale.
       where.locked_at = { lte: staleBefore };
@@ -327,12 +316,12 @@ export class DripDispatcherCron {
    * or escalate to permanent failure (status='failed' + COACH_ALERT).
    */
   private async dispatch(
-    drop: ScheduledDrop,
+    taken: ScheduledDrop,
     now: Date,
   ): Promise<'delivered' | 'retried' | 'failed_permanently' | 'noop'> {
     // Load purchase to recover client_user_id + coach_user_id.
     const purchase = await this.prisma.clientPurchase.findUnique({
-      where: { id: drop.client_purchase_id },
+      where: { id: taken.client_purchase_id },
       select: {
         id: true,
         client_user_id: true,
@@ -349,15 +338,13 @@ export class DripDispatcherCron {
     // got and ships nothing more. Its refund cancels the waiting drops in the same transaction;
     // this stops one that still reaches dispatch (a stale claim reclaimed after the refund, or a
     // refund writer that only flips the purchase).
-    const stop = !purchase
-      ? 'parent ClientPurchase row missing'
-      : REFUND_STOPS[purchase.status];
+    const stop = !purchase ? 'parent ClientPurchase row missing' : REFUND_STOPS[purchase.status];
     if (!purchase || stop) {
       await this.prisma.scheduledDrop.updateMany({
-        where: { id: drop.id, status: 'dispatching' },
+        where: { id: taken.id, status: 'dispatching' },
         data: { status: 'canceled', failure_reason: stop, locked_at: null },
       });
-      const line = `drip-dispatcher: drop=${drop.id} ${stop} — canceled`;
+      const line = `drip-dispatcher: drop=${taken.id} ${stop} — canceled`;
       if (purchase) this.logger.log(line);
       else this.logger.error(line);
       return 'noop';
@@ -368,9 +355,16 @@ export class DripDispatcherCron {
     // until the purchase is live again.
     if (!isLiveAccess(purchase, now)) {
       await this.prisma.scheduledDrop.updateMany({
-        where: { id: drop.id, status: 'dispatching' },
+        where: { id: taken.id, status: 'dispatching' },
         data: { status: 'pending', locked_at: null },
       });
+      return 'noop';
+    }
+
+    // PACKAGE-DAYS-BE: may this text still go out, and with which words?
+    const drop = await textToSend(this.prisma, taken, purchase, now);
+    if (!('id' in drop)) {
+      await this.settleText(taken, drop);
       return 'noop';
     }
 
@@ -419,6 +413,7 @@ export class DripDispatcherCron {
         // delivery (see comment above).
         clientPurchaseId: isResend ? null : purchase.id,
         contentId: isResend ? null : drop.content_id,
+        pieceId: drop.content_id,
         // Cron path: no ambient outer $transaction — the resolver writes
         // commit on this.prisma directly.
       });
@@ -440,12 +435,23 @@ export class DripDispatcherCron {
 
       // Fire push + in-app alert (decision #9). Wrapped so any failure
       // here NEVER un-delivers the content — we already committed
-      // materialised_ref above.
-      await this.dispatchBuyerAlert(drop, purchase.client_user_id, now);
+      // materialised_ref above. PACKAGE-WORDS-BE: a message rings by the chat, and only by it.
+      if (drop.asset_type !== 'auto_message') {
+        await this.dispatchBuyerAlert(drop, purchase.client_user_id, now);
+      }
       return 'delivered';
     } catch (err) {
       return this.handleDispatchFailure(drop, purchase, err as Error, now);
     }
+  }
+
+  /** PACKAGE-DAYS-BE: a text that does not go out ends here: no attempt, no alert to anybody. */
+  private async settleText(drop: ScheduledDrop, stop: TextStop): Promise<void> {
+    await this.prisma.scheduledDrop.updateMany({
+      where: { id: drop.id, status: 'dispatching' },
+      data: { ...stop, locked_at: null, next_retry_at: null },
+    });
+    this.logger.log(`drip-dispatcher: drop=${drop.id} ${stop.status}: ${stop.failure_reason}`);
   }
 
   /**
@@ -612,11 +618,18 @@ export class DripDispatcherCron {
     purchase: { id: string; client_user_id: string; coach_user_id: string; package_id: string },
     err: Error,
     now: Date,
-  ): Promise<'retried' | 'failed_permanently'> {
+  ): Promise<'retried' | 'failed_permanently' | 'noop'> {
+    // PACKAGE-DAYS-BE: asked first, because "gone for good" below takes every 404 and tells the coach.
+    if (nobodyToSendTo(drop, err)) {
+      const failure_reason = 'the client has left this coach or there is a block';
+      await this.settleText(drop, { status: 'skipped', failure_reason });
+      return 'noop';
+    }
     const nextAttempt = drop.attempt_count + 1;
     // PKG-MOVE-FULFILMENT: a source the coach can no longer deliver (a moved
-    // client's copy day) never comes back; fail at once and tell the coach.
-    const isPermanent = nextAttempt >= MAX_ATTEMPTS || err instanceof NotFoundException;
+    // client's copy day, an archived day plan) never comes back; fail at once
+    // and tell the coach.
+    const isPermanent = nextAttempt >= MAX_ATTEMPTS || isSourceGone(err);
     const reason = (err.message ?? 'unknown').slice(0, 500);
 
     if (!isPermanent) {
@@ -672,7 +685,9 @@ export class DripDispatcherCron {
       );
       return;
     }
-    const title = drop.display_title ?? drop.asset_type;
+    const message = drop.asset_id === CHECK_IN ? 'a check-in' : 'a message';
+    const title =
+      drop.display_title ?? (drop.asset_type === 'auto_message' ? message : drop.asset_type);
     const body = `Drip drop failed to deliver to a buyer: "${title}". Please review.`;
     try {
       await this.notifications.createNotification({

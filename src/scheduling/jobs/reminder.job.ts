@@ -268,6 +268,7 @@ export class SessionReminderJob {
           this.bookingEmitter.emitReminder1h({
             recipientUserId: recipient,
             otherPartyDisplayName: otherName,
+            otherUserId: recipient === session.client_id ? session.coach_id : session.client_id,
             sessionId: session.id,
             scheduledAt: session.start_at,
             ...reminderContext(ctx),
@@ -297,6 +298,7 @@ export class SessionReminderJob {
           this.bookingEmitter.emitReminder24h({
             recipientUserId: recipient,
             otherPartyDisplayName: otherName,
+            otherUserId: recipient === session.client_id ? session.coach_id : session.client_id,
             sessionId: session.id,
             scheduledAt: session.start_at,
             ...reminderContext(ctx),

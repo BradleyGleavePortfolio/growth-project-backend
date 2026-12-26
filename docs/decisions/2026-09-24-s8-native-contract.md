@@ -256,7 +256,7 @@ drip or progression triggers, webhooks, invitations, payment actions or schedule
     - `exercises_json` is the `serialiseExerciseRows` shape (L1446-1470) over the exercise
       rows actually written. Unresolved children are absent.
     - `plan_meta_json` is `{name, type, duration_estimate_minutes, week_index, day_index}`
-      (L989-995).
+      (L989-995). Since BUILDER-NOTE-BE every version also has `day_note`: null for an import.
     - Autosave and undo reject a plan with a null head (409 "Plan has no revision baseline",
       `workout-builder-autosave.service.ts` L494-522). This rule keeps imported program days
       editable and undoable in the builder.

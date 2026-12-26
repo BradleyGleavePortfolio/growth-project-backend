@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { CoachController } from './coach.controller';
 import { ClientGuidelinesController } from './client-guidelines.controller';
 import { CoachService } from './coach.service';
+import { ClientFollowsService } from './client-follows.service';
 import { CoachEffectivenessService } from './coach-effectiveness.service';
 import { CoachEffectivenessScheduler } from './coach-effectiveness.scheduler';
 import { CoachAlertsService } from './coach-alerts.service';
@@ -11,6 +12,8 @@ import { CoachOnboardingController } from './coach-onboarding.controller';
 // COACH-CONSULT-BE-134 — the coach consultation K0-K8 (/coach/consultation).
 import { CoachConsultationController } from './consultation/coach-consultation.controller';
 import { CoachConsultationService } from './consultation/coach-consultation.service';
+import { CoachCardController } from './consultation/coach-card.controller';
+import { CoachCardService } from './consultation/coach-card.service';
 import { InviteCodesModule } from '../invite-codes/invite-codes.module';
 // Stage 3 — coach-facing cross-pillar federation. Reuses FederationService
 // and FinanceAdminClient from AdminModule (already imported via forwardRef).
@@ -87,6 +90,7 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
     CoachAlertsController,
     CoachOnboardingController,
     CoachConsultationController,
+    CoachCardController,
     // EFF-2 — GET /coach/my-effectiveness (coach-role-guarded)
     CoachEffectivenessController,
     // Stage 3
@@ -99,11 +103,14 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
   ],
   providers: [
     CoachService,
+    // CLIENT-FOLLOWS-BE: what a client follows now and their past sessions.
+    ClientFollowsService,
     CoachEffectivenessService,
     CoachEffectivenessScheduler,
     CoachAlertsService,
     CoachOnboardingService,
     CoachConsultationService,
+    CoachCardService,
     // Stage 3
     CrossPillarService,
     CrossPillarPracticeGuard,
@@ -114,10 +121,6 @@ import { ChurnInterventionService } from './command-center/churn-intervention.se
     CommandCenterService,
     ChurnInterventionService,
   ],
-  exports: [
-    CoachEffectivenessService,
-    CoachAlertsService,
-    CoachOnboardingService,
-  ],
+  exports: [CoachEffectivenessService, CoachAlertsService, CoachOnboardingService],
 })
 export class CoachModule {}

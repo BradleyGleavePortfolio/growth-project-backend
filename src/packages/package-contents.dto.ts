@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CheckInAsks } from './check-in-asks';
 
 // PR-8 — Coach package CONTENTS authoring DTOs + zod schemas.
 //
@@ -34,14 +35,24 @@ export type AssetType = (typeof ASSET_TYPES)[number];
 // Each `.strict()` rejects unknown keys with a clear zod error → 400 in
 // the service. The discriminated union below is the entry point.
 
-const ImmediatePayload = z.object({}).strict();
+// CHECKIN-ASKS-BE: `check_in` is what a check-in asks, whatever its time (the service refuses it on any other piece).
+const ImmediatePayload = z.object({ check_in: CheckInAsks }).strict();
+
+// PACKAGE-DAYS-BE: the hour of a message or a check-in on the client's own clock, 'HH:MM' from 00:00 to
+// 23:59. Left out it is 09:00. Any other piece has none (the service refuses it, it knows the asset type).
+const hour = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'at must be an hour from 00:00 to 23:59, written HH:MM')
+  .optional();
 
 const RelativeToPurchasePayload = z
   .object({
-    // Days from purchase_time. PR-9 will fire = purchase_time + offset_days
-    // converted to seconds. v1 is days-only (per brief). 0 means "immediate
-    // but go through the scheduled path"; integer ≥ 0.
+    // Days of the client: 0 is Day 1, the calendar day of the purchase where the
+    // client is. A text goes out at its hour of that day, any other piece at 0:00,
+    // and nothing earlier than the purchase; integer ≥ 0.
     offset_days: z.number().int().min(0),
+    at: hour,
+    check_in: CheckInAsks,
   })
   .strict();
 
@@ -52,10 +63,11 @@ const FixedCalendarPayload = z
     // immediate. We only validate the SHAPE here.
     release_at: z
       .string()
-      .refine(
-        (v) => !Number.isNaN(Date.parse(v)),
-        'release_at must be an ISO 8601 datetime',
-      ),
+      .refine((v) => !Number.isNaN(Date.parse(v)), 'release_at must be an ISO 8601 datetime'),
+    // A text goes out at this hour of that calendar day where the client is; one whose day is over at the
+    // purchase is not planned.
+    at: hour,
+    check_in: CheckInAsks,
   })
   .strict();
 
@@ -64,6 +76,7 @@ const OnCompletionPayload = z
     // Optional reference to which prior content row's completion triggers
     // this drop. PR-11 will wire the trigger.
     depends_on_content_id: z.string().min(1).optional(),
+    check_in: CheckInAsks,
   })
   .strict();
 
@@ -86,9 +99,7 @@ export const CADENCE_PAYLOAD_SCHEMAS = {
 } as const;
 
 export type CadenceKind = keyof typeof CADENCE_PAYLOAD_SCHEMAS;
-export const CADENCE_KINDS = Object.keys(
-  CADENCE_PAYLOAD_SCHEMAS,
-) as CadenceKind[];
+export const CADENCE_KINDS = Object.keys(CADENCE_PAYLOAD_SCHEMAS) as CadenceKind[];
 
 // ── create body ──────────────────────────────────────────────────────────
 // asset_type/asset_id + cadence + optional display_* + optional
@@ -215,10 +226,7 @@ export const PushRequestSchema = z
     cohort_purchase_ids: z.array(z.string().min(1)).optional(),
     fire_at: z
       .string()
-      .refine(
-        (v) => !Number.isNaN(Date.parse(v)),
-        'fire_at must be an ISO 8601 datetime',
-      ),
+      .refine((v) => !Number.isNaN(Date.parse(v)), 'fire_at must be an ISO 8601 datetime'),
     mode: z.enum(PUSH_MODES),
     notify: z.boolean().optional().default(true),
   })
@@ -229,8 +237,7 @@ export const PushRequestSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['cohort_purchase_ids'],
-          message:
-            'cohort_purchase_ids is required and non-empty when audience is cohort',
+          message: 'cohort_purchase_ids is required and non-empty when audience is cohort',
         });
       }
     } else if (val.cohort_purchase_ids != null) {
@@ -306,6 +313,4 @@ export const PushToExistingResponseSchema = z
     skipped_delivered: z.number().int().nonnegative(),
   })
   .strict();
-export type PushToExistingResponse = z.infer<
-  typeof PushToExistingResponseSchema
->;
+export type PushToExistingResponse = z.infer<typeof PushToExistingResponseSchema>;

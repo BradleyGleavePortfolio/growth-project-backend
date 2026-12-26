@@ -1,10 +1,11 @@
 import { FoodService } from '../src/food/food.service';
+import { withTransaction } from './support/transaction-double';
 
 // Lightweight Prisma stub — only the methods FoodService calls during
 // search are stubbed. The fetch upstreams (USDA + OFF) are mocked at the
 // global level so we never hit the network.
 function buildPrismaStub() {
-  return {
+  return withTransaction({
     foodItem: {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
@@ -16,7 +17,7 @@ function buildPrismaStub() {
     // database refuses is a failed source whose answer is not cached, so the
     // catalog answers with no rows here rather than refusing.
     $queryRaw: jest.fn().mockResolvedValue([]),
-  } as any;
+  }) as any;
 }
 
 const VIEWER = 'user-viewer';

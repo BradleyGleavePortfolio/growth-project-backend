@@ -227,6 +227,11 @@ export class CoachConsultationService {
           consultation_completed_at: now,
         },
       }),
+      // COACH-COUNT-BE: a name saved earlier on Business profile follows this one.
+      this.prisma.teamProfile.updateMany({
+        where: { head_coach_id: coachId },
+        data: { business_name: a.business_name ?? undefined },
+      }),
     ]);
 
     this.analytics.capture(coachId, Events.COACH_ONBOARDING_COMPLETED, {

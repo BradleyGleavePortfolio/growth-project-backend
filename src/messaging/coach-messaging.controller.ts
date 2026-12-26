@@ -4,6 +4,8 @@ import {
   Delete,
   Get,
   Headers,
+  HttpStatus,
+  Inject,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -19,13 +21,16 @@ import { Throttle } from '@nestjs/throttler';
 import type { AuthedRequest } from '../auth/auth-request';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { CoachGuard } from '../auth/coach.guard';
+import { ImageUploadUrlDto } from '../community/dto/community-message.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateMessageDto,
+  CreateTimeOfferDto,
   EditMessageDto,
   InboxPinDto,
   InboxQueryDto,
   ListThreadQueryDto,
+  MarkDoneDto,
   MarkReadDto,
   MuteThreadDto,
   VoiceUploadRequestDto,
@@ -35,7 +40,9 @@ import { CONVERSATION_CLOSED_HEADER } from './block-pair';
 import { MessageActionsService } from './message-actions.service';
 import { MessagingInboxService } from './messaging-inbox.service';
 import { MessagingCoreV2Guard } from './messaging-core.feature';
+import { messagingError, MESSAGING_ERRORS } from './messaging-errors';
 import { resolveIdempotencyKey } from './messaging-idempotency';
+import { UnansweredService } from './unanswered';
 import { THROTTLER_NAMES } from '../throttler/throttler.config';
 
 // Coach-authenticated messaging endpoints. Mounted under /coach so they sit
@@ -49,6 +56,10 @@ import { THROTTLER_NAMES } from '../throttler/throttler.config';
 @Roles('coach')
 @UseGuards(JwtAuthGuard, CoachGuard)
 export class CoachMessagingController {
+  // NEEDS-ANSWER-BE. A property, so whoever builds this controller by hand for the chat routes stays as it is.
+  @Inject(UnansweredService)
+  private readonly unanswered!: UnansweredService;
+
   constructor(
     private messaging: MessagingService,
     private actions: MessageActionsService,
@@ -84,9 +95,40 @@ export class CoachMessagingController {
     return this.messaging.sendAsCoach(req.user.id, clientId, {
       body: body.body,
       voice: body.voice,
+      ...(body.photos ? { photos: body.photos } : {}),
       ...(key ? { client_message_id: key } : {}),
       ...(body.reply_to_id ? { reply_to_id: body.reply_to_id } : {}),
     });
+  }
+
+  // CHAT-PHOTO-BE: a signed upload link for one photo, for who may write here.
+  @Throttle({ [THROTTLER_NAMES.COACH_MESSAGES]: { ttl: 60_000, limit: 30 } })
+  @Post('clients/:client_id/messages/photos/upload-url')
+  async photoUploadUrl(
+    @Request() req: AuthedRequest,
+    @Param('client_id') clientId: string,
+    @Body() _body: ImageUploadUrlDto,
+  ) {
+    return this.messaging.createPhotoUpload(
+      await this.messaging.resolveThreadForCoach(req.user.id, clientId),
+    );
+  }
+
+  // OFFER-TIMES-BE: up to three open times of the caller's own calendar as one
+  // message. The key is needed: a phone that lost the answer asks again with it.
+  @Throttle({ [THROTTLER_NAMES.COACH_MESSAGES]: { ttl: 60_000, limit: 30 } })
+  @Post('clients/:client_id/time-offers')
+  async sendTimeOffer(
+    @Request() req: AuthedRequest,
+    @Param('client_id') clientId: string,
+    @Body() body: CreateTimeOfferDto,
+    @Headers('idempotency-key') idemHeader?: string,
+  ) {
+    const key = resolveIdempotencyKey(idemHeader, body.client_message_id);
+    if (!key) {
+      throw messagingError(HttpStatus.BAD_REQUEST, MESSAGING_ERRORS.IDEMPOTENCY_KEY_INVALID);
+    }
+    return this.messaging.sendTimeOffer(req.user, clientId, { ...body, client_message_id: key });
   }
 
   // Phase 6C — pre-signed upload URL for voice attachments. Tighter throttle
@@ -124,9 +166,25 @@ export class CoachMessagingController {
     });
   }
 
+  // NEEDS-ANSWER-BE: Done, this client needs no answer to the messages the coach saw.
+  @Post('clients/:client_id/messages/done')
+  async markDone(
+    @Request() req: AuthedRequest,
+    @Param('client_id') clientId: string,
+    @Body() body: MarkDoneDto,
+  ) {
+    const thread = await this.messaging.resolveThreadForCoach(req.user.id, clientId);
+    return this.unanswered.done(thread, body.up_to_message_id);
+  }
+
+  // Unread numbers (the Messages badge) and, beside them, who waits for an answer (Needs you, Home).
   @Get('messages/unread-count')
   async unreadCount(@Request() req: AuthedRequest) {
-    return this.messaging.unreadCountForCoach(req.user.id);
+    const [unread, unanswered_by_client] = await Promise.all([
+      this.messaging.unreadCountForCoach(req.user.id),
+      this.unanswered.byClient(req.user.id),
+    ]);
+    return { ...unread, unanswered_by_client };
   }
 
   // ---- A3-MSG-CORE (FEATURE_MESSAGING_CORE_V2, default OFF → 503) ----
@@ -135,7 +193,7 @@ export class CoachMessagingController {
   @Get('messages/inbox')
   @UseGuards(MessagingCoreV2Guard)
   async inboxList(@Request() req: AuthedRequest, @Query() query: InboxQueryDto) {
-    return this.inbox.inboxForCoach(req.user.id, query);
+    return this.unanswered.onInbox(req.user.id, await this.inbox.inboxForCoach(req.user.id, query));
   }
 
   @Get('clients/:client_id/messages/pins')

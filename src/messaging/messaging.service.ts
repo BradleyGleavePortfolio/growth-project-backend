@@ -39,11 +39,25 @@ import { messagingError, MESSAGING_ERRORS } from './messaging-errors';
 import { isRomanMessageDraft } from '../ai/gateway/roman-message-draft';
 import { THREAD_UPDATED_EVENT, type ThreadUpdateKind } from './messaging-realtime';
 import { SHARE_CARD_TYPE, shareCardOf } from './share-card';
-import { assertPairOpen, type ConversationClosed } from './block-pair';
+import { TIME_OFFER_CARD_TYPE, TimeOffersService } from '../scheduling/time-offer';
+import { assertPairOpen, inBlockWith, type ConversationClosed } from './block-pair';
 import { personName } from '../common/person-name';
+import { CommunityImageStore } from '../community/images/community-image-store';
+import {
+  assertPhotoSend,
+  type ChatPhotoInput,
+  ChatPhotosService,
+  PHOTO_CARD_TYPE,
+} from './chat-photos';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
+
+const blockedSend = () =>
+  new ForbiddenException({
+    error: 'BLOCKED',
+    message: 'Messages cannot be sent to blocked users',
+  });
 
 type ListOpts = { before?: string; limit?: number };
 
@@ -60,6 +74,8 @@ export interface VoicePayload {
 export interface SendMessagePayload {
   body?: string;
   voice?: VoicePayload;
+  // CHAT-PHOTO-BE: one to three uploaded photos, with or without words.
+  photos?: ChatPhotoInput[];
   // A3-MSG-CORE: device-minted idempotency key (offline send queue). A replay
   // with the same (sender, key) returns the original row with no side effects.
   client_message_id?: string;
@@ -181,6 +197,14 @@ export class MessagingService {
     // lazily build one from the already-injected SupabaseService, so behaviour
     // is identical whether or not DI supplied it.
     @Optional() @Inject(VoiceUploadProvider) private voiceUpload: VoiceUploadProvider | null = null,
+    // OFFER-TIMES-BE: stateless, so one made here answers as the injected one.
+    @Optional() private readonly timeOffers: TimeOffersService = new TimeOffersService(prisma),
+    // CHAT-PHOTO-BE: stateless too. MessageActionsService erases through it.
+    @Optional()
+    readonly photos: ChatPhotosService = new ChatPhotosService(
+      prisma,
+      new CommunityImageStore(supabase),
+    ),
   ) {}
 
   // Resolve the extracted signed-upload provider, lazily constructing one from
@@ -573,6 +597,22 @@ export class MessagingService {
     );
   }
 
+  /** The message this sender already sent into this chat with this key, or null. */
+  private async earlierSend(
+    thread: { coachId: string; clientId: string },
+    senderId: string,
+    key: string,
+  ): Promise<CoachMessage | null> {
+    const existing = await this.prisma.coachMessage.findFirst({
+      where: { sender_id: senderId, client_message_id: key },
+    });
+    if (!existing) return null;
+    if (existing.coach_id !== thread.coachId || existing.client_id !== thread.clientId) {
+      throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.IDEMPOTENCY_KEY_REUSED);
+    }
+    return existing;
+  }
+
   /**
    * Idempotent, reply-validated insert shared by both send paths.
    *
@@ -582,6 +622,10 @@ export class MessagingService {
    *   loses the unique-index race (P2002) re-reads and replays the winner.
    * - `reply_to_id` set: requires the v2 flag; the target must be a live
    *   message in the same thread, else 409 `messaging.reply_target_unavailable`.
+   * - `photos` set (CHAT-PHOTO-BE): the same insert runs inside
+   *   ChatPhotosService.save, after its checks, and there asks once more who may
+   *   write here (assertStillOpen). Whatever refuses it, a row that was saved
+   *   with this key in the meantime is the answer.
    */
   private async insertThreadMessage(
     thread: { coachId: string; clientId: string },
@@ -590,17 +634,7 @@ export class MessagingService {
     payload: SendMessagePayload,
   ): Promise<{ row: CoachMessage; replayed: boolean }> {
     const key = payload.client_message_id;
-    const findReplay = async (): Promise<CoachMessage | null> => {
-      if (!key) return null;
-      const existing = await this.prisma.coachMessage.findFirst({
-        where: { sender_id: senderId, client_message_id: key },
-      });
-      if (!existing) return null;
-      if (existing.coach_id !== thread.coachId || existing.client_id !== thread.clientId) {
-        throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.IDEMPOTENCY_KEY_REUSED);
-      }
-      return existing;
-    };
+    const findReplay = async () => (key ? this.earlierSend(thread, senderId, key) : null);
     const replay = await findReplay();
     if (replay) return { row: replay, replayed: true };
 
@@ -622,8 +656,8 @@ export class MessagingService {
       }
     }
 
-    try {
-      const row = await this.prisma.coachMessage.create({
+    const create = (db: Pick<Prisma.TransactionClient, 'coachMessage'>, more: object = {}) =>
+      db.coachMessage.create({
         data: {
           coach_id: thread.coachId,
           client_id: thread.clientId,
@@ -631,16 +665,51 @@ export class MessagingService {
           ...data,
           ...(key ? { client_message_id: key } : {}),
           ...(payload.reply_to_id ? { reply_to_id: payload.reply_to_id } : {}),
+          ...more,
         },
       });
+    try {
+      const row = payload.photos
+        ? await this.photos.save(senderId, payload.photos, data.body ?? null, create, (db) =>
+            this.assertStillOpen(db, thread, senderId),
+          )
+        : await create(this.prisma);
       return { row, replayed: false };
     } catch (err) {
-      if (key && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      const taken = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+      if (key && (taken || payload.photos)) {
         const winner = await findReplay();
         if (winner) return { row: winner, replayed: true };
       }
       throw err;
     }
+  }
+
+  /**
+   * CHAT-PHOTO-BE-3: storage takes seconds, so the transaction that saves a
+   * photo message asks again what both send paths asked before the copies: is
+   * this still the client of this coach (and the sender on the team), are both
+   * accounts there, is there no block. Each refusal has the words of its path.
+   * Words and voice notes are one insert without a transaction and stay so.
+   */
+  private async assertStillOpen(
+    db: Prisma.TransactionClient,
+    { coachId, clientId }: { coachId: string; clientId: string },
+    senderId: string,
+  ): Promise<void> {
+    const byClient = senderId === clientId;
+    const client = await db.user.findFirst({
+      where: { id: clientId, deleted_at: null, coach: { deleted_at: null } },
+      select: { coach_id: true },
+    });
+    if (byClient && !client?.coach_id) throw new ConflictException({ error: 'NO_COACH_ASSIGNED' });
+    const onTeam =
+      byClient ||
+      senderId === coachId ||
+      (await this.subCoachScope?.canAccessClient(senderId, clientId, db));
+    if (client?.coach_id !== coachId || !onTeam) throw new NotFoundException('Client not found');
+    const blocked = await inBlockWith(db, senderId, [byClient ? coachId : clientId]);
+    if (blocked.size > 0) throw blockedSend();
   }
 
   // ---- thread read ----
@@ -688,12 +757,48 @@ export class MessagingService {
       : await this.prisma.coachMessage.findMany({ ...query, include: { card } });
     // A4: a coach card (workout, meal plan, booking, package, check-in) reads
     // only while FEATURE_COACH_BROADCASTS is on. SHARE-BE: a client's share
-    // card reads whatever that flag says. Every row carries a `card` key
-    // (null on ordinary messages), which the store build already ignores.
-    if (coachBroadcastsEnabled()) return rows;
-    return rows.map((r) =>
-      r.card && r.card.card_type !== SHARE_CARD_TYPE ? { ...r, card: null } : r,
-    );
+    // card, an offer of times and photos read whatever that flag says. Every row
+    // carries a `card` key (null on ordinary messages), which the store build ignores.
+    const always: string[] = [SHARE_CARD_TYPE, TIME_OFFER_CARD_TYPE, PHOTO_CARD_TYPE];
+    const shown = coachBroadcastsEnabled()
+      ? rows
+      : rows.map((r) => (r.card && !always.includes(r.card.card_type) ? { ...r, card: null } : r));
+    return this.withCardViews({ coachId, clientId }, shown);
+  }
+
+  /**
+   * OFFER-TIMES-BE: every read that hands out a card goes through here, so an
+   * offer leaves as its live view, never as it is stored (damaged: no card).
+   * CHAT-PHOTO-BE: the same for photos, which leave as links.
+   */
+  private async withCardViews(
+    chat: { coachId: string; clientId: string },
+    rows: ThreadRow[],
+  ): Promise<ThreadRow[]> {
+    const viewed = [TIME_OFFER_CARD_TYPE, PHOTO_CARD_TYPE];
+    if (!rows.some((r) => r.card && viewed.includes(r.card.card_type))) return rows;
+    const views = new Map<string, Prisma.JsonObject>([
+      ...(await this.timeOffers.views(chat, rows)),
+      ...(await this.photos.views(rows)),
+    ]);
+    return rows.map((r) => {
+      if (!r.card || !viewed.includes(r.card.card_type)) return r;
+      const snapshot = views.get(r.id);
+      return { ...r, card: snapshot ? { ...r.card, snapshot } : null };
+    });
+  }
+
+  /** CHAT-PHOTO-BE: a sent message with its card as a person may see it. */
+  private async withCard(
+    chat: { coachId: string; clientId: string },
+    row: CoachMessage,
+  ): Promise<ThreadRow> {
+    const card = await this.prisma.coachMessageCard.findUnique({
+      where: { message_id: row.id },
+      select: { card_type: true, ref_id: true, snapshot: true },
+    });
+    const [seen] = await this.withCardViews(chat, [{ ...row, card }]);
+    return seen;
   }
 
   // A3-MSG-CORE: v2 adds `reply_to` + `deleted` to each row (flag-gated).
@@ -792,6 +897,39 @@ export class MessagingService {
 
   // ---- send ----
 
+  /**
+   * OFFER-TIMES-BE: up to three open times of the CALLER's calendar as one
+   * message. The key comes first: a phone that lost the answer reads the first
+   * message again, also when a time of it was booked or closed since.
+   */
+  async sendTimeOffer(
+    caller: { id: string; role: string },
+    clientId: string,
+    input: { session_type_id: string; starts: string[]; client_message_id: string },
+  ): Promise<ThreadRow> {
+    const thread = await this.resolveThreadForCoach(caller.id, clientId);
+    if (await this.isEitherSideBlocked(caller.id, clientId)) {
+      throw blockedSend();
+    }
+    const key = input.client_message_id;
+    let sent = await this.earlierSend(thread, caller.id, key);
+    if (!sent) {
+      const { body, card } = await this.timeOffers.prepare(caller, thread, input);
+      const message = { body, client_message_id: key };
+      sent = await this.sendAsCoach(caller.id, clientId, message, { card });
+    }
+    const card = await this.prisma.coachMessageCard.findUnique({
+      where: { message_id: sent.id },
+      select: { card_type: true, ref_id: true, snapshot: true },
+    });
+    // A key that stands on a message without an offer.
+    if (card?.card_type !== TIME_OFFER_CARD_TYPE) {
+      throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.IDEMPOTENCY_KEY_REUSED);
+    }
+    const [answer] = await this.withCardViews(thread, [{ ...sent, card }]);
+    return answer;
+  }
+
   async sendAsCoach(
     coachId: string,
     clientId: string,
@@ -808,11 +946,14 @@ export class MessagingService {
     // stored as CoachMessage.ai_draft_id (the mark both thread routes return)
     // only through romanMark (ROMANMARK-BE). `automatedBy` (HOME-BE) marks a
     // message no person sent at that moment (CoachMessage.automated_by): the
-    // welcome scheduler and the package auto-message resolver pass it.
+    // welcome scheduler and the package auto-message resolver pass it. `card`
+    // is written in the same insert: a time offer (sendTimeOffer) or the check-in
+    // of a package (the package auto-message resolver; ref_id names the piece).
     options: {
       welcome?: { jobId: string; lease: string };
       aiDraftId?: string;
       automatedBy?: 'coach_welcome' | 'package_message';
+      card?: Prisma.CoachMessageCardUncheckedCreateWithoutMessageInput;
     } = {},
   ) {
     // Back-compat: existing test fixtures and pre-Phase-6C call sites pass
@@ -821,7 +962,9 @@ export class MessagingService {
     const normalized: SendMessagePayload =
       typeof payload === 'string' ? { body: payload } : payload;
     const client = await this.assertClientOfCoach(coachId, clientId);
-    this.assertSendablePayload(normalized, coachId);
+    const { photos } = normalized;
+    if (photos) assertPhotoSend(normalized);
+    else this.assertSendablePayload(normalized, coachId);
     const trimmedBody = typeof normalized.body === 'string' ? normalized.body.trim() : '';
     const body = trimmedBody.length > 0 ? trimmedBody : null;
     const voice = normalized.voice;
@@ -833,10 +976,7 @@ export class MessagingService {
     if (this.safety) {
       const blocked = await this.safety.isEitherSideBlocked(coachId, clientId);
       if (blocked) {
-        throw new ForbiddenException({
-          error: 'BLOCKED',
-          message: 'Messages cannot be sent to blocked users',
-        });
+        throw blockedSend();
       }
     }
 
@@ -855,6 +995,7 @@ export class MessagingService {
       voice_content_type: voice?.content_type ?? null,
       ...(aiDraftId ? { ai_draft_id: aiDraftId } : {}),
       ...(options.automatedBy ? { automated_by: options.automatedBy } : {}),
+      ...(options.card ? { card: { create: options.card } } : {}),
     };
     // Main merge (B-609-3 + A3-MSG-CORE): a welcome-job send (internal only,
     // never carries client_message_id or reply_to_id) keeps the lease-fenced
@@ -881,6 +1022,8 @@ export class MessagingService {
     // one message, one ping and one push.
     // A3-MSG-CORE: an idempotent replay likewise returns the original row and
     // runs NO side effects (no second ping, push, audit, analytics or PTM signal).
+    const chat = { coachId: threadCoachId, clientId };
+    if (duplicate && photos) return this.withCard(chat, created);
     if (duplicate) return created;
     // Realtime ping to both people in the chat (MSGRT: their private topics).
     // No body is sent over the wire — just a refresh signal. The mobile client
@@ -899,7 +1042,8 @@ export class MessagingService {
       targetId: created.id,
       tenantCoachId: coachId,
       metadata: {
-        message_kind: voice ? 'voice' : 'text',
+        message_kind: options.card?.card_type ?? (photos ? 'photo' : voice ? 'voice' : 'text'),
+        ...(photos ? { photo_count: photos.length } : {}),
         body_length: body?.length ?? 0,
         voice_duration_sec: voice?.duration_sec ?? null,
       },
@@ -931,7 +1075,7 @@ export class MessagingService {
     // M2 — bust the client's AI context cache so the next chat reflects the
     // new coach message in last_coach_message_excerpt.
     this.aiContext.invalidateForUser(clientId);
-    return created;
+    return photos ? this.withCard(chat, created) : created;
   }
 
   /**
@@ -972,12 +1116,14 @@ export class MessagingService {
     const normalized: ClientSendPayload = typeof payload === 'string' ? { body: payload } : payload;
     // Only ever the thread with the client's CURRENT coach (409 when none).
     const coachId = await this.requireClientCoachId(clientId);
-    const share = shareCardOf(normalized);
+    const { photos } = normalized;
+    const share = photos ? null : shareCardOf(normalized);
     // SHARE-BE: only a client sends a share, only to their current coach. A
     // coach reaching this route by the coach-to-student role bypass gets the
-    // same 404 as a foreign thread.
-    if (share) await this.assertClientOfCoach(coachId, clientId);
-    else this.assertSendablePayload(normalized, clientId);
+    // same 404 as a foreign thread. CHAT-PHOTO-BE: photos too.
+    if (share || photos) await this.assertClientOfCoach(coachId, clientId);
+    if (photos) assertPhotoSend(normalized);
+    else if (!share) this.assertSendablePayload(normalized, clientId);
     const trimmedBody = typeof normalized.body === 'string' ? normalized.body.trim() : '';
     const body = trimmedBody.length > 0 ? trimmedBody : null;
     const voice = normalized.voice;
@@ -986,10 +1132,7 @@ export class MessagingService {
     if (this.safety) {
       const blocked = await this.safety.isEitherSideBlocked(coachId, clientId);
       if (blocked) {
-        throw new ForbiddenException({
-          error: 'BLOCKED',
-          message: 'Messages cannot be sent to blocked users',
-        });
+        throw blockedSend();
       }
     }
 
@@ -1010,7 +1153,9 @@ export class MessagingService {
     const out = share
       ? { ...created, card: { card_type: SHARE_CARD_TYPE, ref_id: null, snapshot: share } }
       : created;
+    const chat = { coachId, clientId };
     // A3-MSG-CORE: replay → original row, no side effects (see sendAsCoach).
+    if (replayed && photos) return this.withCard(chat, created);
     if (replayed) return out;
     // Ping both people in the chat (MSGRT).
     void this.supabase.pingChat({ coachId, clientId }, 'new-message');
@@ -1026,7 +1171,8 @@ export class MessagingService {
       targetId: created.id,
       tenantCoachId: coachId,
       metadata: {
-        message_kind: share ? 'share' : voice ? 'voice' : 'text',
+        message_kind: share ? 'share' : photos ? 'photo' : voice ? 'voice' : 'text',
+        ...(photos ? { photo_count: photos.length } : {}),
         body_length: body?.length ?? 0,
         voice_duration_sec: voice?.duration_sec ?? null,
       },
@@ -1048,7 +1194,18 @@ export class MessagingService {
         voice: false,
       });
     }
-    return out;
+    return photos ? this.withCard(chat, created) : out;
+  }
+
+  // ---- photo upload (signed URL) ----
+
+  /** CHAT-PHOTO-BE: a link for one photo, for who may write in this chat (chat-photos.ts). */
+  async createPhotoUpload(thread: ResolvedThread) {
+    const { actorSide, actorId, otherPartyId } = thread;
+    // A coach on the client's route: the 404 of a foreign thread, as at send.
+    if (actorSide === 'client') await this.assertClientOfCoach(thread.coachId, actorId);
+    await assertPairOpen(this.prisma, actorId, otherPartyId);
+    return this.photos.uploadUrl(actorId);
   }
 
   // ---- voice upload (signed URL) ----

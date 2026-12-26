@@ -1,11 +1,17 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import type { CoachMessage } from '@prisma/client';
+import type { CoachMessage, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { objectTargets, recordVoiceErasures } from '../community/voice/voice-erasure';
+import {
+  objectTargets,
+  recordVoiceErasures,
+  type VoiceErasureRow,
+} from '../community/voice/voice-erasure';
 import { isSignableVoiceKey } from '../community/voice/voice-storage-key';
 import { MessagingService, type ResolvedThread } from './messaging.service';
 import { messagingError, MESSAGING_ERRORS } from './messaging-errors';
+import { TIME_OFFER_CARD_TYPE } from '../scheduling/time-offer';
+import { chatPhotoErasures, isWordlessPhoto, PHOTO_CARD_TYPE } from './chat-photos';
 
 /** Authors may edit a message for 48 hours after sending (Telegram parity). */
 export const MESSAGE_EDIT_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -29,6 +35,10 @@ const MUTE_MS: Record<Exclude<MuteDuration, 'forever' | 'off'>, number> = {
 };
 
 const VOICE_BUCKET_DEFAULT = 'voice-notes';
+
+type LoadedMessage = CoachMessage & {
+  card?: { card_type: string; snapshot: Prisma.JsonValue } | null;
+};
 
 /**
  * A3-MSG-CORE — author edit/delete, thread pins, per-thread mute and inbox
@@ -58,9 +68,10 @@ export class MessageActionsService {
     private readonly audit: AuditService,
   ) {}
 
-  private async loadInThread(thread: ResolvedThread, messageId: string): Promise<CoachMessage> {
+  private async loadInThread(thread: ResolvedThread, messageId: string): Promise<LoadedMessage> {
     const row = await this.prisma.coachMessage.findFirst({
       where: { id: messageId, coach_id: thread.coachId, client_id: thread.clientId },
+      include: { card: { select: { card_type: true, snapshot: true } } },
     });
     if (!row) {
       throw messagingError(HttpStatus.NOT_FOUND, MESSAGING_ERRORS.MESSAGE_NOT_FOUND);
@@ -106,7 +117,8 @@ export class MessageActionsService {
     };
   }
 
-  private serialize(row: CoachMessage) {
+  /** The answer of an action: the message without its card, whatever it carries. */
+  private serialize({ card: _card, ...row }: LoadedMessage) {
     return this.messaging.serializeMessage(row, new Set<string>());
   }
 
@@ -122,6 +134,12 @@ export class MessageActionsService {
     }
     if (Date.now() - row.created_at.getTime() > MESSAGE_EDIT_WINDOW_MS) {
       throw messagingError(HttpStatus.CONFLICT, MESSAGING_ERRORS.EDIT_WINDOW_CLOSED);
+    }
+    if (row.card?.card_type === TIME_OFFER_CARD_TYPE) {
+      throw messagingError(HttpStatus.BAD_REQUEST, MESSAGING_ERRORS.OFFER_NOT_EDITABLE);
+    }
+    if (isWordlessPhoto(row.card, row.sender_id)) {
+      throw messagingError(HttpStatus.BAD_REQUEST, MESSAGING_ERRORS.PHOTO_NOT_EDITABLE);
     }
     const body = (rawBody ?? '').trim();
     if (!body) {
@@ -165,7 +183,8 @@ export class MessageActionsService {
    * Delete for everyone. Idempotent: deleting a tombstone returns it again.
    * Content (body, voice, any card) is erased in the SAME transaction that
    * records durable erasure work for the voice object (community voice
-   * erasure ledger, retried by its cron until storage confirms removal), and
+   * erasure ledger, retried by its cron until storage confirms removal) and for
+   * both files of each photo, tried right after (CHAT-PHOTO-BE), and
    * the message is unpinned. The row stays so thread order, read state and
    * reply links remain stable; replies show "deleted" for the quote.
    */
@@ -181,6 +200,8 @@ export class MessageActionsService {
 
     const deletedAt = new Date();
     const voiceKey = row.voice_url ? this.voiceKeyFrom(row.voice_url, thread.actorId) : null;
+    const photos = chatPhotoErasures(row.card, row.sender_id);
+    let work: VoiceErasureRow[] = [];
     const count = await this.prisma.$transaction(async (tx) => {
       const res = await tx.coachMessage.updateMany({
         where: { id: row.id, deleted_at: null },
@@ -199,6 +220,7 @@ export class MessageActionsService {
       if (res.count > 0 && voiceKey) {
         await recordVoiceErasures(tx, objectTargets([voiceKey]), 'author_delete', deletedAt);
       }
+      if (res.count > 0) work = await recordVoiceErasures(tx, photos, 'author_delete', deletedAt);
       // SHARE-BE: a tombstone keeps no card either (a deleted share is gone).
       if (res.count > 0) await tx.coachMessageCard.deleteMany({ where: { message_id: row.id } });
       return res.count;
@@ -217,7 +239,8 @@ export class MessageActionsService {
       action: 'messaging.deleted',
       ...this.auditBase(thread, row.id),
       metadata: {
-        message_kind: row.voice_url ? 'voice' : 'text',
+        message_kind:
+          row.card?.card_type === PHOTO_CARD_TYPE ? 'photo' : row.voice_url ? 'voice' : 'text',
         body_length: row.body?.length ?? 0,
         was_pinned: row.pinned_at !== null,
         voice_erasure_recorded: voiceKey !== null,
@@ -227,6 +250,7 @@ export class MessageActionsService {
     this.messaging.notifyThreadUpdated(thread, 'deleted', row.id, {
       coachContentChanged: thread.actorSide === 'coach',
     });
+    if (work.length > 0) await this.messaging.photos.erase(work);
     return this.serialize({
       ...row,
       body: null,
@@ -340,7 +364,9 @@ export class MessageActionsService {
     const blocked = await this.messaging.hiddenIdsFor(thread.actorId); // #168-4: either way
     const visible = blocked.has(thread.otherPartyId)
       ? [] // a block either way closes the whole thread
-      : rows.filter((r) => !(r.sender_id && r.sender_id !== thread.actorId && blocked.has(r.sender_id)));
+      : rows.filter(
+          (r) => !(r.sender_id && r.sender_id !== thread.actorId && blocked.has(r.sender_id)),
+        );
     return { items: visible.map((r) => this.messaging.serializeMessage(r, blocked)) };
   }
 

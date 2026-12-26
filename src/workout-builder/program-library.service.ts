@@ -49,20 +49,32 @@ import {
   lockProgramMaster,
   programDaysWhere,
 } from './program-guards';
+import { lockProgramForClient, takeOffPlan } from './planned-workout-removal';
 import {
   BulkAssignProgramDto,
+  CopyProgramWeekDto,
   CreateProgramDto,
   DuplicateProgramDto,
   PROGRAM_DAYS_PER_WEEK_MAX,
   SetProgramDayDto,
   UpdateProgramDto,
 } from './program-library.dto';
+import { nameForClient } from './program-name';
 import { inTenantSql, inTenantWhere } from './tenant-clients';
-import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
+import { alternativesOf, unitOf } from './plan-exercise-fields';
+import {
+  dayPlanRows,
+  daySourceOf,
+  EXERCISES_IN_ORDER,
+  undoWeekCopy,
+  writeWeekCopy,
+  type DaySource,
+  type EditedProgram,
+  type WeekCopy,
+} from './program-week-copy';
 
 /** Advisory-lock namespaces (int4). */
 const LOCK_NS_PROGRAM_GRID = 0x4d574247; // 'MWBG' — serialises grid writes per program
-const LOCK_NS_PROGRAM_ASSIGN = 0x4d574241; // 'MWBA' — serialises assign per (master, client)
 
 const PAGE_MAX = 50;
 const REVISIONS_MAX = 50;
@@ -227,7 +239,7 @@ export class ProgramLibraryService {
     return new Set(await this.subCoachScope.getAuthorizedClientIds(actor.id));
   }
 
-  private readableWhere(actor: ProgramActor): Prisma.WorkoutProgramWhereInput {
+  readableWhere(actor: ProgramActor): Prisma.WorkoutProgramWhereInput {
     return {
       coach_id: actor.tenantId,
       is_template: true,
@@ -617,7 +629,8 @@ export class ProgramLibraryService {
     tx: Prisma.TransactionClient,
     actor: ProgramActor,
     programId: string,
-    cause: 'manual_edit' | 'initial' | 'clone',
+    cause: 'manual_edit' | 'initial' | 'clone' | 'undo',
+    copy?: WeekCopy,
   ): Promise<void> {
     const program = await tx.workoutProgram.findUniqueOrThrow({ where: { id: programId } });
     const plans = await tx.workoutPlan.findMany({
@@ -647,6 +660,7 @@ export class ProgramLibraryService {
             week_index: p.week_index,
             day_index: p.day_index,
           })),
+          ...(copy ? { copy } : {}),
         }),
         author_id: actor.id,
         author_kind: actor.authorKind,
@@ -718,29 +732,13 @@ export class ProgramLibraryService {
     actor: ProgramActor,
     programId: string,
     dto: SetProgramDayDto,
-  ): Promise<{
-    name: string | null;
-    type: WorkoutPlanType;
-    duration: number | null;
-    sourcePlanId: string | null;
-    exercises: Array<{
-      exercise_external_id: string;
-      order: number;
-      sets: number;
-      reps_or_duration_seconds: number;
-      weight_lbs: number | null;
-      rest_seconds: number | null;
-      superset_group_id: string | null;
-      notes: string | null;
-      alternative_external_ids?: string[];
-      unit: PlanExerciseUnitValue;
-    }>;
-  }> {
+  ): Promise<DaySource> {
     if (dto.source === 'blank') {
       return {
         name: dto.name?.trim() || null,
         type: (dto.type ?? 'strength') as WorkoutPlanType,
         duration: null,
+        dayNote: null,
         sourcePlanId: null,
         exercises: [],
       };
@@ -754,7 +752,7 @@ export class ProgramLibraryService {
       }
       src = await tx.workoutPlan.findFirst({
         where: { id: dto.plan_id, ...this.savedWorkoutWhere(actor) },
-        include: { exercises: { where: { archived_at: null }, orderBy: { order: 'asc' } } },
+        include: EXERCISES_IN_ORDER,
       });
       if (!src) {
         throw new NotFoundException(
@@ -773,7 +771,7 @@ export class ProgramLibraryService {
           day_index: dto.from_day_index,
           archived_at: null,
         },
-        include: { exercises: { where: { archived_at: null }, orderBy: { order: 'asc' } } },
+        include: EXERCISES_IN_ORDER,
       });
       if (!src) {
         throw new NotFoundException(
@@ -784,24 +782,7 @@ export class ProgramLibraryService {
         );
       }
     }
-    return {
-      name: src.name,
-      type: src.type,
-      duration: src.duration_estimate_minutes ?? null,
-      sourcePlanId: src.id,
-      exercises: src.exercises.map((e) => ({
-        exercise_external_id: e.exercise_external_id,
-        order: e.order,
-        sets: e.sets,
-        reps_or_duration_seconds: e.reps_or_duration_seconds,
-        weight_lbs: e.weight_lbs ?? null,
-        rest_seconds: e.rest_seconds ?? null,
-        superset_group_id: e.superset_group_id ?? null,
-        notes: e.notes ?? null,
-        alternative_external_ids: alternativesOf(e),
-        unit: unitOf(e),
-      })),
-    };
+    return daySourceOf(src);
   }
 
   private async writeDayPlan(
@@ -810,60 +791,13 @@ export class ProgramLibraryService {
     programId: string,
     week: number,
     day: number,
-    source: Awaited<ReturnType<ProgramLibraryService['resolveDaySource']>>,
+    source: DaySource,
   ): Promise<string> {
-    const planId = randomUUID();
-    const revisionId = randomUUID();
-    const groupRemap = new Map<string, string>();
-    const rows = source.exercises.map((e) => {
-      let g: string | null = null;
-      if (e.superset_group_id) {
-        g = groupRemap.get(e.superset_group_id) ?? `${planId}:${groupRemap.size}`;
-        groupRemap.set(e.superset_group_id, g);
-      }
-      return { ...e, superset_group_id: g };
-    });
-    const name = source.name ?? `Week ${week + 1}, Day ${day + 1}`;
-    await tx.workoutPlan.create({
-      data: {
-        id: planId,
-        coach_id: actor.tenantId,
-        name,
-        type: source.type,
-        duration_estimate_minutes: source.duration,
-        program_id: programId,
-        week_index: week,
-        day_index: day,
-        is_template: true,
-        version: 1,
-        head_revision_id: revisionId,
-        cloned_from_plan_id: source.sourcePlanId,
-      },
-    });
-    if (rows.length > 0) {
-      await tx.workoutPlanExercise.createMany({
-        data: rows.map((r) => ({ ...r, workout_plan_id: planId })),
-      });
-    }
-    await tx.workoutPlanRevision.create({
-      data: {
-        id: revisionId,
-        workout_plan_id: planId,
-        revision_index: 0,
-        exercises_json: toJson(rows),
-        plan_meta_json: toJson({
-          name,
-          type: source.type,
-          duration_estimate_minutes: source.duration,
-          week_index: week,
-          day_index: day,
-        }),
-        author_id: actor.id,
-        author_kind: actor.authorKind,
-        cause: source.sourcePlanId ? 'clone' : 'initial',
-      },
-    });
-    return planId;
+    const { planRow, exercises, revision } = dayPlanRows(actor, programId, week, day, source);
+    await tx.workoutPlan.create({ data: planRow });
+    if (exercises.length > 0) await tx.workoutPlanExercise.createMany({ data: exercises });
+    await tx.workoutPlanRevision.create({ data: revision });
+    return planRow.id;
   }
 
   async clearDay(
@@ -899,6 +833,72 @@ export class ProgramLibraryService {
       await this.bumpRevision(tx, actor, programId, 'manual_edit');
     });
     return this.detail(actor, programId);
+  }
+
+  /**
+   * COPY-WEEK-BE: one change of a program's days in one transaction, under the lock every write of the grid takes and
+   * one on the program's row ("Add to package", archive and the regime rename know only that one). NO KEY: a save of the
+   * builder reads the program's key while it holds its workout, and with a full lock the two would wait for each other.
+   */
+  private editGrid<T>(
+    actor: ProgramActor,
+    programId: string,
+    change: (tx: Prisma.TransactionClient, program: EditedProgram) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_GRID}::int4, hashtext(${programId}))`;
+        await tx.$executeRaw`SELECT 1 FROM "WorkoutProgram" WHERE "id" = ${programId} FOR NO KEY UPDATE`;
+        return change(tx, await this.loadEditableTx(tx, actor, programId));
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  }
+
+  /** COPY-WEEK-BE: every workout of one week into other weeks of the same program, all of it or nothing. */
+  async copyWeek(
+    userId: string,
+    programId: string,
+    week: number,
+    { into, if_filled }: CopyProgramWeekDto,
+    idempotencyKey: string,
+  ) {
+    const actor = await this.resolveActor(userId);
+    const copy = await this.workoutBuilder.withIdempotency(
+      userId,
+      `programs:copyWeek:${programId}:${week}`,
+      idempotencyKey,
+      () =>
+        this.editGrid(actor, programId, async (tx, program) => {
+          this.assertSlot(program, week, 0);
+          if (into.length === 0 || into.includes(week) || new Set(into).size !== into.length) {
+            throw new BadRequestException(
+              err('copy_week_target', 'Pick at least one other week to copy into.'),
+            );
+          }
+          for (const target of into) this.assertSlot(program, target, 0);
+          const { copy, kept } = await writeWeekCopy(tx, actor, program, week, into, if_filled);
+          await this.bumpRevision(tx, actor, programId, 'manual_edit', copy);
+          return {
+            version: program.version + 1,
+            weeks: into.length,
+            copied: copy.made.length,
+            replaced: copy.replaced.length,
+            kept,
+          };
+        }),
+    );
+    return { program: await this.detail(actor, programId), copy };
+  }
+
+  /** COPY-WEEK-BE: takes back the copy that answered with `version`, as long as nothing was changed since. */
+  async undoWeekCopy(userId: string, programId: string, version: number) {
+    const actor = await this.resolveActor(userId);
+    await this.editGrid(actor, programId, async (tx, program) => {
+      await undoWeekCopy(tx, program, version);
+      await this.bumpRevision(tx, actor, programId, 'undo');
+    });
+    return { program: await this.detail(actor, programId) };
   }
 
   async duplicateProgram(
@@ -942,6 +942,7 @@ export class ProgramLibraryService {
               name: p.name,
               type: p.type,
               duration: p.duration_estimate_minutes ?? null,
+              dayNote: p.day_note,
               sourcePlanId: p.id,
               exercises: p.exercises.map((e) => ({
                 exercise_external_id: e.exercise_external_id,
@@ -1297,7 +1298,7 @@ export class ProgramLibraryService {
     }
     for (const r of results) {
       if (r.status === 'assigned' && !r.replayed)
-        this.pushProgramAssigned(r.client_id, master.name);
+        this.pushProgramAssigned(r.client_id, nameForClient(master.name));
     }
     return {
       program_id: master.id,
@@ -1366,7 +1367,7 @@ export class ProgramLibraryService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_ASSIGN}::int4, hashtext(${`${masterId}:${clientId}`}))`;
+          await lockProgramForClient(tx, masterId, clientId);
           const replay = await tx.workoutProgram.findUnique({
             where: { delivery_key: deliveryKey },
             select: { id: true },
@@ -1495,7 +1496,7 @@ export class ProgramLibraryService {
     await this.loadReadable(actor, programId);
     await this.workoutBuilder.assertCanAccessClient(actor.id, clientId);
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_NS_PROGRAM_ASSIGN}::int4, hashtext(${`${programId}:${clientId}`}))`;
+      await lockProgramForClient(tx, programId, clientId);
       const copies = await tx.workoutProgram.findMany({
         where: { ...this.copiesForClientWhere(programId, clientId), coach_id: actor.tenantId },
         select: { id: true },
@@ -1505,26 +1506,15 @@ export class ProgramLibraryService {
           err('program_not_assigned', 'This client does not have this program.'),
         );
       }
-      const copyIds = copies.map((c) => c.id);
-      const removed = await tx.clientWorkoutAssignment.deleteMany({
-        where: {
-          client_id: clientId,
-          completed_at: null,
-          started_at: null,
-          workout_plan: { program_id: { in: copyIds } },
-        },
-      });
-      const kept = await tx.clientWorkoutAssignment.count({
-        where: { client_id: clientId, workout_plan: { program_id: { in: copyIds } } },
-      });
-      await tx.workoutProgram.updateMany({
-        where: { id: { in: copyIds } },
-        data: { archived_at: new Date() },
-      });
+      const { removed, kept } = await takeOffPlan(
+        tx,
+        { actorId: actor.id, tenantId: actor.tenantId, clientId },
+        { programIds: copies.map((c) => c.id) },
+      );
       return {
         program_id: programId,
         client_id: clientId,
-        removed_workouts: removed.count,
+        removed_workouts: removed,
         kept_workouts: kept,
       };
     });

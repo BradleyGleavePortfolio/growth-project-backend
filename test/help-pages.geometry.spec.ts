@@ -2,7 +2,7 @@
 // and for every policy page (PRIVACY-WORDS-BE: two long Status addresses).
 // Each page is laid out in headless Chrome at phone widths (iPhone 390, Android
 // 360, and 300 / 277 = those two at 130% text) and must never be wider than the
-// screen: no sideways scroll from the contact table or a long URL. The same at 200%
+// screen: no sideways scroll from a long URL. The same at 200%
 // text, on 390, 360 and 320 wide screens (LO-1340 C6).
 // CI runners ship Google Chrome; set CHROME_BIN to point at another build.
 import { execFileSync } from 'child_process';

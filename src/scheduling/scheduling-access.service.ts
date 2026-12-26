@@ -1,6 +1,8 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CoachingSession, Prisma } from '@prisma/client';
+import { notInBlockWith } from '../messaging/block-pair';
 import { PrismaService } from '../prisma.service';
+import { COACH_ZONE_SELECT, coachCalendarZone } from './coach-calendar-zone';
 import {
   SESSION_NOT_FOUND_MESSAGE,
   SchedulingErrorCode,
@@ -32,8 +34,6 @@ export interface BookableCoach {
 }
 
 type Db = PrismaService | Prisma.TransactionClient;
-
-export const DEFAULT_COACH_TIMEZONE = 'America/Los_Angeles';
 
 @Injectable()
 export class SchedulingAccessService {
@@ -95,6 +95,24 @@ export class SchedulingAccessService {
     );
   }
 
+  /**
+   * D106: a client in a block, either way, with this coach or with the own head
+   * coach gets no new time. Not in assertCanBrowseCoach: that also carries the
+   * list of coaches, the kinds and the cancel, and says the coach is another's.
+   */
+  async inBlockWithCoach(
+    actor: ActorContext,
+    coachId: string,
+    db: Db = this.prisma,
+  ): Promise<boolean> {
+    if (actor.role !== 'student') return false;
+    const open = await db.user.findUnique({
+      where: { id: actor.id, AND: [notInBlockWith([coachId, actor.coach_id ?? coachId])] },
+      select: { id: true },
+    });
+    return open === null;
+  }
+
   /** The client's bookable coaches with display identity. */
   async listBookableCoaches(actor: ActorContext): Promise<BookableCoach[]> {
     const ids = await this.bookableCoachIds(actor);
@@ -105,7 +123,7 @@ export class SchedulingAccessService {
         id: true,
         name: true,
         profile: { select: { avatar_url: true } },
-        coach_profile: { select: { timezone: true } },
+        ...COACH_ZONE_SELECT,
       },
     });
     const out: BookableCoach[] = [];
@@ -116,7 +134,7 @@ export class SchedulingAccessService {
         coach_id: u.id,
         name: u.name,
         avatar_url: u.profile?.avatar_url ?? null,
-        timezone: u.coach_profile?.timezone ?? DEFAULT_COACH_TIMEZONE,
+        timezone: coachCalendarZone(u),
         relationship: id === actor.coach_id ? 'head_coach' : 'sub_coach',
       });
     }

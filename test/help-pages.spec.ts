@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'fs';
 import { PublicPagesController } from '../src/public-pages/public-pages.controller';
 import {
   renderHelpPage,
@@ -170,35 +171,12 @@ describe('PublicPagesController help pages', () => {
     }
   });
 
-  it('contact page exposes the structured intake schema fields', () => {
+  it('contact page has no field table: it is for the people who write to us', () => {
     const html = renderHelpPage('contact');
-    // The intake schema is the contract for any future contact form
-    // built against this inbox; the field names must round-trip.
-    for (const field of [
-      'account_email',
-      'category',
-      'subject',
-      'body',
-      'client_email',
-      'attachments',
-      'console_url',
-      'user_agent',
-      'ts_iso',
-    ]) {
-      expect(html).toContain(field);
-    }
-    // And the canonical category enum.
-    for (const value of [
-      'outage',
-      'billing',
-      'client_signup',
-      'data',
-      'security',
-      'account_merge',
-      'other',
-    ]) {
-      expect(html).toContain(value);
-    }
+    expect(html).not.toMatch(/<table|table\.intake|Intake schema/);
+    for (const field of ['account_email', 'client_signup', 'console_url', 'user_agent', 'ts_iso'])
+      expect(html).not.toContain(field);
+    expect(html).toContain('<h2>What to include</h2>');
   });
 
   it('support page links to the public status page so coaches self-route outage reports', () => {
@@ -245,6 +223,30 @@ describe('PublicPagesController help pages', () => {
     expect(html).not.toMatch(/account has not been promoted|Rotate button/i);
   });
 
+  // INVITE-GET-PAID-BE (#DYN-E29): every coach finishes Get paid before anything is shared, free too.
+  it('setup and first-client say Get paid comes before sharing, a free package too', () => {
+    const setup = renderHelpPage('setup');
+    expect(setup).toContain('Finish Get paid setup before you share a package, a free one too.');
+    expect(setup).toContain('<li>The Stripe status confirms client payments can be accepted.</li>');
+    expect(renderHelpPage('first-client')).toContain(
+      '<li>Check Settings \u2192 Packages and Payouts (Stripe Connect): invites can be shared once ' +
+        'Get paid setup is finished. Inviting and messaging do not require a coach subscription.</li>',
+    );
+    const checklist = readFileSync('docs/help/coach-setup-checklist.md', 'utf8');
+    expect(checklist.replace(/\s+/g, ' ')).toContain(
+      'Finish Get paid setup before you share a package, a free one too.',
+    );
+  });
+
+  it('no help page says a free package works without Stripe, or that only paid ones need it', () => {
+    const docs = readdirSync('docs/help').map((f) => readFileSync(`docs/help/${f}`, 'utf8'));
+    for (const text of [...ALL_PAGES.map((page) => renderHelpPage(page)), ...docs]) {
+      const words = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      expect(words).not.toMatch(/without (?:Stripe|Get paid)/i);
+      expect(words).not.toMatch(/(?:for|if offering) (?:an? )?paid packages?/i);
+    }
+  });
+
   it('first-client explains the real landing page and post-install invite fallback', () => {
     const html = renderHelpPage('first-client');
     expect(html).toContain('coach name');
@@ -279,7 +281,7 @@ describe('PublicPagesController help pages', () => {
     const html = renderHelpPage('faq');
     expect(html).toContain('Is there a coach app?');
     expect(html).toContain(
-      'Coach tools are available in The Growth Project mobile app. Sign in with a coach account ' +
+      'Coach tools are available in the TGP Fitness mobile app. Sign in with a coach account ' +
         'to manage clients, messages, training programs, coaching packages and availability.',
     );
     expect(html).not.toMatch(/web-only/i);
@@ -317,42 +319,16 @@ describe('PublicPagesController help pages', () => {
     expect(rule('nav.help-nav .nav-link')).toContain('min-width: 44px');
   });
 
-  // FIX-1126-R1 (LS1126-B1, C2): on a phone the contact table becomes one
-  // labelled block per field, long URLs wrap instead of widening the page, and
+  // FIX-1126-R1 (LS1126-B1, C2): long URLs wrap instead of widening the page, and
   // tab labels sit 8 px inside their targets with the row pulled out to the edge.
   // test/help-pages.geometry.spec.ts checks the real layout in a browser.
-  it('contact table stacks on a phone; long words wrap; tab row lines up', () => {
+  it('long words wrap; the tab row lines up', () => {
     const html = renderHelpPage('contact');
-    expect(html).toContain('@media (max-width: 600px)');
-    expect(html).toContain('table.intake td[data-label]::before { content: attr(data-label);');
-    for (const label of ['Type', 'Required', 'Notes']) {
-      expect(html).toContain(`<td role="cell" data-label="${label}">`);
-    }
-    // The page breaks a long address anywhere, so large text never scrolls sideways (LO-1340 C6);
-    // break-word, not anywhere, in the contact table: its words stay whole (FIX-1126-R2 B1).
+    // The page breaks a long address anywhere, so large text never scrolls sideways (LO-1340 C6).
     expect(html).toMatch(/\n {2}body \{[^}]*overflow-wrap: anywhere;/);
-    expect(html).toMatch(/\n {2}table\.intake \{[^}]*overflow-wrap: break-word;/);
     expect(html.split('overflow-wrap: anywhere')).toHaveLength(2);
     expect(html).toMatch(/\n {2}nav\.help-nav \{[^}]*margin: 0 -8px;/);
     expect(html).toMatch(/\n {2}nav\.help-nav \.nav-link \{[^}]*padding: 0 8px;/);
-  });
-
-  // FIX-1126-R2 (Sol B1): the 12 px phone labels meet WCAG AA 4.5:1 on the page paper.
-  it('contact phone labels Type / Required / Notes meet AA contrast', () => {
-    const html = renderHelpPage('contact');
-    const label = /table\.intake td\[data-label\]::before \{[^}]*color: (#[0-9A-F]{6});/.exec(
-      html,
-    )?.[1];
-    expect(label).toBe('#2C2C2C'); // owner 10-23: help body text #2C2C2C
-    const lum = (hex: string) => {
-      const [r, g, b] = [1, 3, 5].map((i) => {
-        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const ratio = (lum('#FBF8F3') + 0.05) / (lum(label as string) + 0.05);
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 });
 

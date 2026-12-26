@@ -107,7 +107,7 @@ export const ROMAN_READ_TOOL_DEFINITIONS: readonly RomanToolDefinition[] = Objec
   {
     name: 'exercise_history',
     description:
-      "The client's own logged sets for one exercise (name contains, any case): per session the date, sets, reps per set, weights in lb, RPE, top set, estimated 1RM (Epley) and volume, and the first-vs-last change per exercise, computed by the app. Each session's unit says what its counts are: 'reps'; 'seconds' for a timed hold, where reps_per_set and top_set.reps are seconds held, never reps, with no estimated 1RM or volume; or null when the app stored no unit. A change carries the unit its sessions share, null when they differ. Default window the last 90 days, at most 180.",
+      "The client's own logged sets for one exercise (name contains, any case; an exercise of the app's own list is also found under its other names): per session the date, sets, reps per set, weights in lb, RPE, top set, estimated 1RM (Epley) and volume, and the first-vs-last change per exercise, computed by the app. Each session's unit says what its counts are: 'reps'; 'seconds' for a timed hold, where reps_per_set and top_set.reps are seconds held, never reps, with no estimated 1RM or volume; or null when the app stored no unit. A change carries the unit its sessions share, null when they differ. Default window the last 90 days, at most 180.",
     input_schema: {
       type: 'object',
       properties: { exercise: { type: 'string', minLength: 2, maxLength: 60 }, from: DAY, to: DAY },
@@ -228,6 +228,8 @@ const INSTANT_TABLES = new Set([
 function compactEvent(e: RomanTimelineEvent, tz: string): Record<string, unknown> {
   const out: Record<string, unknown> = { date: e.local_date };
   if (INSTANT_TABLES.has(e.source.table)) out.time = localClock(new Date(e.at), tz).local_time;
+  // ROMAN-WHICH-DAY-BE: a missed plain date sits at the start of its day and has no time of day, like food and check-ins.
+  if (e.kind === 'workout_missed' && out.time === '00:00') delete out.time;
   out.kind = e.kind;
   for (const [k, v] of Object.entries(e.facts)) if (v !== null && !(k in out)) out[k] = v;
   if (e.text) out.text = e.text;
@@ -367,8 +369,12 @@ export class RomanReadToolbox implements RomanToolbox {
     }
     const rows = await readExerciseSets(this.prisma, at.id, { exercise: input.exercise, from, to });
     // Newest first, so a clamp drops the oldest sessions.
-    const sessions = rows.slice(0, EXERCISE_HISTORY_LIMITS.max_sessions).map(romanExerciseSession);
-    const changes = exerciseChanges([...sessions].reverse());
+    const kept = rows.slice(0, EXERCISE_HISTORY_LIMITS.max_sessions);
+    const sessions = kept.map(romanExerciseSession);
+    const changes = exerciseChanges(
+      [...sessions].reverse(),
+      kept.map((r) => r.exercise_external_id).reverse(),
+    );
     const head = {
       tool: 'exercise_history',
       exercise: input.exercise,

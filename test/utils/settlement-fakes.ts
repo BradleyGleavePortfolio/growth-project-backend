@@ -184,8 +184,10 @@ export class Table {
 
   update = jest.fn(async ({ where, data }: { where: Row; data: Row }) => {
     const row = this.rows.find((r) => matches(r, where, this.opts.rel));
-    if (!row)
-      throw new Error(`${this.opts.prefix}: update target missing ${JSON.stringify(where)}`);
+    if (!row) {
+      const missing = `${this.opts.prefix}: update target missing ${JSON.stringify(where)}`;
+      throw Object.assign(new Error(missing), { code: 'P2025' }); // Prisma's own code for it
+    }
     applyData(row, data);
     return { ...row };
   });

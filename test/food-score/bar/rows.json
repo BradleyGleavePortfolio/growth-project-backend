@@ -71,7 +71,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=fairlife%20nutrition%20plan%20vanilla&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20nutrition%20plan%20vanilla&search_simple=1&action=process&json=1&page_size=20",
@@ -104,7 +104,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=core%20power%20chocolate&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=core%20power%20chocolate&search_simple=1&action=process&json=1&page_size=20",
@@ -169,6 +169,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%202%25%20milk&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:43:26Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%202%25%20milk&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:02:33Z"
         }
       ]
     },
@@ -202,6 +207,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20chocolate%20milk&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:43:31Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=fairlife%20chocolate%20milk&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:02:38Z"
         }
       ]
     },
@@ -255,7 +265,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=premier%20protein%20vanilla%20shake&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=premier%20protein%20vanilla%20shake&search_simple=1&action=process&json=1&page_size=20",
@@ -312,7 +322,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
@@ -369,7 +379,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=quest%20birthday%20cake%20bar&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=quest%20birthday%20cake%20bar&search_simple=1&action=process&json=1&page_size=20",
@@ -519,6 +529,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cheese%20pizza&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:26Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cheese%20pizza&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:03:02Z"
         }
       ]
     },
@@ -545,7 +560,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20hummus&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20hummus&search_simple=1&action=process&json=1&page_size=20",
@@ -577,7 +592,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cinnamon%20granola&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cinnamon%20granola&search_simple=1&action=process&json=1&page_size=20",
@@ -615,6 +630,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20tortilla%20chips&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:40Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20tortilla%20chips&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:28:39Z"
         }
       ]
     },
@@ -647,6 +667,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20rolled%20oats&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:45Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20rolled%20oats&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:28:44Z"
         }
       ]
     },
@@ -679,6 +704,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20cheese&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:44:49Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20cheese&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:28:49Z"
         }
       ]
     },
@@ -731,7 +761,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=whole%20foods%20orange%20juice&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20orange%20juice&search_simple=1&action=process&json=1&page_size=20",
@@ -769,6 +799,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20bean%20and%20cheese%20burrito&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:04Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20bean%20and%20cheese%20burrito&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:02Z"
         }
       ]
     },
@@ -819,7 +854,8 @@
       },
       "requests": [
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=costco%20protein%20bar&pageSize=20",
-        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20"
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
+        "https://api.nal.usda.gov/fdc/v1/foods/search?query=kirkland%20signature%20protein%20bar&pageSize=20&dataType=Branded"
       ],
       "recorded": false,
       "not_saved": [
@@ -827,6 +863,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:14Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=costco%20protein%20bar&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:06Z"
         }
       ]
     },
@@ -938,6 +979,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20nuggets&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:39Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:11Z"
         }
       ]
     },
@@ -1020,6 +1066,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20grilled%20nuggets&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:45:53Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20grilled%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:15Z"
         }
       ]
     },
@@ -1077,6 +1128,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20cool%20wrap&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:46:02Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fil%20a%20cool%20wrap&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:29:20Z"
         }
       ]
     },
@@ -1322,7 +1378,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20steak%20philly&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20steak%20philly&search_simple=1&action=process&json=1&page_size=20",
@@ -1405,7 +1461,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=big%20mac&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=big%20mac&search_simple=1&action=process&json=1&page_size=20",
@@ -1444,6 +1500,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%20small%20fries&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:47:04Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%20small%20fries&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:33:49Z"
         }
       ]
     },
@@ -1477,6 +1538,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%204%20piece%20nuggets&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:47:08Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=mcdonalds%204%20piece%20nuggets&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:34:20Z"
         }
       ]
     },
@@ -1589,7 +1655,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=qwest%20bar%20chocolate%20chip%20cookie%20dough&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=qwest%20bar%20chocolate%20chip%20cookie%20dough&search_simple=1&action=process&json=1&page_size=20",
@@ -1709,6 +1775,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chik%20fil%20a%20sandwich&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:47:48Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chik%20fil%20a%20sandwich&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:35:21Z"
         }
       ]
     },
@@ -1736,7 +1807,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=chick%20fila%20nuggets&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=chick%20fila%20nuggets&search_simple=1&action=process&json=1&page_size=20",
@@ -1795,7 +1866,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=subway%20turky%20sub&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=subway%20turky%20sub&search_simple=1&action=process&json=1&page_size=20",
@@ -1923,6 +1994,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yougurt&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:48:20Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=whole%20foods%20greek%20yougurt&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:36:53Z"
         }
       ]
     },
@@ -1977,7 +2053,7 @@
         "https://api.nal.usda.gov/fdc/v1/foods/search?query=365%20cottage%20chese&pageSize=20",
         "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20"
       ],
-      "recorded": false,
+      "recorded": true,
       "not_saved": [
         {
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=365%20cottage%20chese&search_simple=1&action=process&json=1&page_size=20",
@@ -2044,6 +2120,11 @@
           "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkand%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20",
           "status": 503,
           "at": "2026-12-11T01:48:38Z"
+        },
+        {
+          "url": "https://world.openfoodfacts.org/cgi/search.pl?search_terms=kirkand%20peanut%20butter&search_simple=1&action=process&json=1&page_size=20",
+          "status": 503,
+          "at": "2026-12-22T21:37:55Z"
         }
       ]
     }

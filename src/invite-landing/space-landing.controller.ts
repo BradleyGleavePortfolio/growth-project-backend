@@ -4,6 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { randomBytes } from 'crypto';
 import { Public } from '../common/decorators/public.decorator';
+import { androidPackageName, appDownloadUrl } from '../common/store-links';
 import { resolveCommunityFlag } from '../community/community-feature-flag.guard';
 import { PREVIEW_PER_MINUTE } from '../community/public-spaces/community-public-preview.controller';
 import { CommunityPublicPreviewService } from '../community/public-spaces/community-public-preview.service';
@@ -56,11 +57,9 @@ export class SpaceLandingController {
     res.status(HttpStatus.OK).send(
       renderSpaceLanding(view, {
         token,
-        app_store_url: process.env.APP_STORE_URL || 'https://app.trygrowthproject.com/download/ios',
-        play_store_url:
-          process.env.PLAY_STORE_URL ||
-          'https://play.google.com/store/apps/details?id=com.growthproject.app',
-        android_package: (process.env.ANDROID_PACKAGE_NAME ?? '').trim() || 'com.growthproject.app',
+        app_store_url: appDownloadUrl('ios', process.env.APP_STORE_URL),
+        play_store_url: appDownloadUrl('android', process.env.PLAY_STORE_URL),
+        android_package: androidPackageName(),
         platform: landingPlatformFromUserAgent(userAgent),
         nonce,
       }),

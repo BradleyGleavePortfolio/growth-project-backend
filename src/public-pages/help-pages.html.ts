@@ -17,7 +17,7 @@
 //    are sourced from a single substitution map; never hardcoded inline.
 //    SUPPORT_EMAIL is reused from trust-pages.html so there is exactly one
 //    place in the codebase that names the operator's mailbox.
-//  - The contact page is a structured intake spec, not a working form.
+//  - The contact page says what to write to us; it is not a working form.
 //    Email is the canonical transport (per docs/help/contact-support.md);
 //    no third-party form vendor or new mail provider is introduced.
 //
@@ -45,7 +45,7 @@ export { SUPPORT_EMAIL } from './trust-pages.html';
 
 // Last-reviewed date for the help copy. Bump on substantive edits so the
 // freshness signal at the top of each page reflects reality.
-export const HELP_LAST_REVIEWED = '2026-12-22';
+export const HELP_LAST_REVIEWED = '2026-12-23';
 
 // Token defaults align with the staging/production hostnames described in
 // docs/help/_tokens.md. The renderer never invents values that depend on
@@ -94,13 +94,6 @@ interface RenderedQASection {
   items: QAndA[];
 }
 
-interface ContactField {
-  name: string;
-  type: string;
-  required: 'yes' | 'no';
-  notes: string;
-}
-
 interface HelpPageContent {
   title: string;
   headline: string;
@@ -110,8 +103,6 @@ interface HelpPageContent {
   qaSections?: RenderedQASection[];
   // Optional "what to include" checklist (contact page).
   checklist?: { heading: string; bullets: string[] };
-  // Optional structured intake table (contact page).
-  intakeTable?: { heading: string; intro: string; fields: ContactField[] };
   footnote?: string;
 }
 
@@ -131,7 +122,7 @@ function indexContent(): HelpPageContent {
     title: 'Help — The Growth Project',
     headline: 'Help',
     intro:
-      'A guide to coaching in The Growth Project mobile app. ' +
+      'A guide to coaching in the TGP Fitness mobile app. ' +
       'Each page below answers one question. Read them in order ' +
       'the first time, then keep them as a reference.',
     sections: [
@@ -179,7 +170,7 @@ function setupContent(): HelpPageContent {
     title: 'Coach setup checklist — The Growth Project',
     headline: 'Coach setup checklist',
     intro:
-      'Set up coaching in The Growth Project mobile app. Ordinary coach tools do not require a coach subscription. ' +
+      'Set up coaching in the TGP Fitness mobile app. Ordinary coach tools do not require a coach subscription. ' +
       'Stripe setup is for receiving client payments, not buying access to coach tools.',
     sections: [
       {
@@ -192,7 +183,7 @@ function setupContent(): HelpPageContent {
         heading: '2. Complete setup and connect Stripe',
         paragraphs: [
           'The coach setup wizard covers practice basics, Get paid, a first package and an invite. Steps left for later can be opened from the checklist on Overview.',
-          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Free packages work without Stripe.',
+          'To accept client payments, open Overview → Get paid or Settings → Payouts (Stripe Connect). Complete the details Stripe requests, then check the payment and payout status shown in the app. Finish Get paid setup before you share a package, a free one too.',
         ],
       },
       {
@@ -229,7 +220,7 @@ function setupContent(): HelpPageContent {
           'The package intended for clients is published.',
           'A client has joined and appears in Clients.',
           'A program is assigned and booking hours match the coaching offered.',
-          'For paid packages, the Stripe status confirms client payments can be accepted.',
+          'The Stripe status confirms client payments can be accepted.',
         ],
       },
     ],
@@ -252,14 +243,14 @@ function firstClientContent(): HelpPageContent {
         bullets: [
           'Open Invite your first client on Overview to copy or share the setup link.',
           'For a new code, open Clients → Invite or Settings → Invite Codes. Review any expiry or use limit before sharing.',
-          'If offering a paid package, check Settings → Packages and Payouts (Stripe Connect). Inviting and messaging do not require a coach subscription.',
+          'Check Settings → Packages and Payouts (Stripe Connect): invites can be shared once Get paid setup is finished. Inviting and messaging do not require a coach subscription.',
         ],
       },
       {
         heading: 'Send the link',
         paragraphs: [
           `Send the complete link and its code by text, email or another channel used with the client. The link uses ${INVITE_BASE_URL}/ followed by the code.`,
-          'Explain that the client needs The Growth Project mobile app and should use the invite to join the correct coach.',
+          'Explain that the client needs the TGP Fitness mobile app and should use the invite to join the correct coach.',
         ],
       },
       {
@@ -308,7 +299,7 @@ function tourContent(): HelpPageContent {
     title: 'Coach app tour — The Growth Project',
     headline: 'Coach app tour',
     intro:
-      'Coach tools are in The Growth Project mobile app. Sign in with a coach account, ' +
+      'Coach tools are in the TGP Fitness mobile app. Sign in with a coach account, ' +
       'then use the tabs below for daily coaching.',
     sections: [
       {
@@ -469,7 +460,7 @@ function faqContent(): HelpPageContent {
           {
             question: 'Is there a coach app?',
             answer:
-              'Coach tools are available in The Growth Project mobile app. Sign in with a coach account to manage clients, messages, training programs, coaching packages and availability.',
+              'Coach tools are available in the TGP Fitness mobile app. Sign in with a coach account to manage clients, messages, training programs, coaching packages and availability.',
           },
           {
             question: 'How is a bug reported?',
@@ -553,67 +544,6 @@ function contactContent(): HelpPageContent {
         'When it happened. Approximate time and timezone is fine. We use it to find the request in the logs.',
         'Screenshots, if a UI is involved. Crop to the relevant region; we do not need the whole desktop.',
         'A client account email, if the issue involves them. Only share an email; do not share their password, payment details, or health information.',
-      ],
-    },
-    intakeTable: {
-      heading: 'Intake schema',
-      intro:
-        'For operators or vendors building a contact form against this inbox in the future, the canonical intake fields are listed below. There is no separate API endpoint today; email is the transport.',
-      fields: [
-        {
-          name: 'account_email',
-          type: 'email',
-          required: 'yes',
-          notes: 'Coach account email or Apple relay address.',
-        },
-        {
-          name: 'category',
-          type: 'enum',
-          required: 'yes',
-          notes: 'One of: outage, billing, client_signup, data, security, account_merge, other.',
-        },
-        {
-          name: 'subject',
-          type: 'string',
-          required: 'yes',
-          notes: 'Free-form, up to 120 characters.',
-        },
-        {
-          name: 'body',
-          type: 'string',
-          required: 'yes',
-          notes: 'Free-form. Plain text is fine; markdown is rendered.',
-        },
-        {
-          name: 'client_email',
-          type: 'email',
-          required: 'no',
-          notes: 'Set only when the issue is about a specific client.',
-        },
-        {
-          name: 'attachments',
-          type: 'file[]',
-          required: 'no',
-          notes: 'Up to 5 files, 10 MB each. Images, PDFs, plain text only.',
-        },
-        {
-          name: 'console_url',
-          type: 'string',
-          required: 'no',
-          notes: 'The URL the coach was on when the issue happened.',
-        },
-        {
-          name: 'user_agent',
-          type: 'string',
-          required: 'no',
-          notes: 'Auto-filled by the form, useful for browser-specific issues.',
-        },
-        {
-          name: 'ts_iso',
-          type: 'datetime',
-          required: 'yes',
-          notes: 'ISO-8601 client timestamp, auto-filled.',
-        },
       ],
     },
     sections: [
@@ -789,7 +719,6 @@ function baseDocument(active: HelpPage, c: HelpPageContent): string {
   const sections = (c.sections ?? []).map(renderSection).join('\n');
   const qaSections = (c.qaSections ?? []).map(renderQASection).join('\n');
   const checklist = c.checklist ? renderChecklist(c.checklist) : '';
-  const intakeTable = c.intakeTable ? renderIntakeTable(c.intakeTable) : '';
   const footnote = c.footnote ? `\n  <p class="footnote">${escapeHtml(c.footnote)}</p>` : '';
 
   const nav = NAV_ENTRIES.map((entry) => {
@@ -797,9 +726,7 @@ function baseDocument(active: HelpPage, c: HelpPageContent): string {
     return `<a class="${cls}" href="${escapeAttr(entry.path)}">${escapeHtml(entry.label)}</a>`;
   }).join('');
 
-  const body = [checklist, intakeTable, qaSections, sections]
-    .filter((part) => part.length > 0)
-    .join('\n');
+  const body = [checklist, qaSections, sections].filter((part) => part.length > 0).join('\n');
 
   return `<!doctype html>
 <html lang="en">
@@ -829,18 +756,6 @@ function baseDocument(active: HelpPage, c: HelpPageContent): string {
   section ul { margin: 0 0 12px 0; padding: 0 0 0 20px; }
   section li { font-size: 16px; line-height: 1.6; margin: 0 0 6px 0; color: #2C2C2C; }
   section p.links a { display: inline-flex; align-items: center; min-height: 44px; color: #1F1B16; text-decoration: underline; }
-  table.intake { border-collapse: collapse; width: 100%; margin: 0 0 12px 0; font-size: 14px; overflow-wrap: break-word; }
-  table.intake th, table.intake td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #E8E1D4; vertical-align: top; color: #2C2C2C; }
-  table.intake th { font-weight: 600; color: #1F1B16; background: #F4EFE6; }
-  @media (max-width: 600px) {
-    table.intake, table.intake tbody, table.intake tr, table.intake td { display: block; }
-    table.intake thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    table.intake tr { padding: 12px 0; border-bottom: 1px solid #E8E1D4; }
-    table.intake td { padding: 2px 0; border: 0; }
-    table.intake td:first-child { font-weight: 600; color: #1F1B16; }
-    table.intake td[data-label] { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: baseline; }
-    table.intake td[data-label]::before { content: attr(data-label); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #2C2C2C; }
-  }
   p.footnote { margin: 40px 0 0 0; font-size: 13px; line-height: 1.55; color: #2C2C2C; font-style: italic; }
   footer.brand-footer { margin-top: 48px; padding-top: 24px; border-top: 1px solid #E8E1D4; font-size: 13px; color: #2C2C2C; display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
   footer.brand-footer a { display: inline-flex; align-items: center; min-height: 44px; color: #2C2C2C; text-decoration: underline; }
@@ -909,29 +824,6 @@ function renderChecklist(c: { heading: string; bullets: string[] }): string {
     <ul>
 ${bullets}
     </ul>
-  </section>`;
-}
-
-function renderIntakeTable(t: { heading: string; intro: string; fields: ContactField[] }): string {
-  const heading = escapeHtml(t.heading);
-  const intro = escapeHtml(t.intro);
-  const rows = t.fields
-    .map(
-      (f) =>
-        `      <tr role="row"><td role="cell">${escapeHtml(f.name)}</td><td role="cell" data-label="Type">${escapeHtml(f.type)}</td><td role="cell" data-label="Required">${escapeHtml(f.required)}</td><td role="cell" data-label="Notes">${escapeHtml(f.notes)}</td></tr>`,
-    )
-    .join('\n');
-  return `  <section>
-    <h2>${heading}</h2>
-    <p>${intro}</p>
-    <table class="intake" role="table">
-      <thead>
-        <tr role="row"><th role="columnheader">Field</th><th role="columnheader">Type</th><th role="columnheader">Required</th><th role="columnheader">Notes</th></tr>
-      </thead>
-      <tbody>
-${rows}
-      </tbody>
-    </table>
   </section>`;
 }
 

@@ -46,7 +46,9 @@ import {
   Optional,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { Prisma } from '@prisma/client';
+import { ClientWorkoutAssignment, Prisma } from '@prisma/client';
+import { type GiveResult, giveToSeveral, refused } from '../common/give-to-several';
+import { closedPieces, openWorkoutsWhere } from '../checkout/dunning-v2/unpaid-plan-pieces';
 import { PrismaService } from '../prisma.service';
 import { DripTriggerService } from '../packages/drip-trigger.service';
 import { SubCoachScopeService } from '../sub-coach/sub-coach-scope.service';
@@ -55,13 +57,25 @@ import { NotificationKind } from '../notifications/notification-kind';
 import { isMwbTemplatesEnabled } from './mwb-templates.feature';
 import { assertLastDayMayGo, lockProgramMaster, programDaysWhere } from './program-guards';
 import { inTenantWhere, planStaysInTenantWhere, programStaysInTenantWhere } from './tenant-clients';
-import { alternativesOf, unitOf, type PlanExerciseUnitValue } from './plan-exercise-fields';
+import {
+  alternativesOf,
+  type AssignmentExerciseRow,
+  parseAssignmentRows,
+  planMetaJson,
+  unitOf,
+} from './plan-exercise-fields';
+import { nameForClient } from './program-name';
 import { visibleAssignmentExercises } from './assignment-exercises';
+import { coachChanges, readEdits, type CoachChanges } from './plan-day-edits';
+import { findRemovedDays, isStillThePlan, type KeptExercises } from './planned-workout-removal';
+import { keepTrainedVersion } from './trained-version';
+import { onceMoreAfterConflict } from './write-conflict';
 import {
   AssignProgramDto,
   CloneProgramResultDto,
   CompleteAssignmentDto,
   CreateAssignmentDto,
+  CreateSeveralAssignmentsDto,
   CreateWorkoutPlanDto,
   UpdateAssignmentDto,
   UpdateWorkoutPlanDto,
@@ -93,22 +107,32 @@ export interface Paginated<T> {
 // legacy plan archive route and the library grid writes serialise per program.
 const LOCK_NS_PROGRAM_GRID = 0x4d574247;
 
-/** Plan-level metadata snapshot stored with each revision (same fields the clone paths write). */
-function planMetaJson(plan: {
-  name: string;
-  type: string;
-  duration_estimate_minutes: number | null;
-  week_index?: number | null;
-  day_index?: number | null;
-}): Prisma.InputJsonValue {
-  return {
-    name: plan.name,
-    type: plan.type,
-    duration_estimate_minutes: plan.duration_estimate_minutes ?? null,
-    week_index: plan.week_index ?? null,
-    day_index: plan.day_index ?? null,
-  };
-}
+/** What a client's day takes from the workout it is made of: the frozen copy (§3.3) and the coach's note. */
+const PLAN_OF_A_DAY = {
+  id: true,
+  name: true,
+  type: true,
+  version: true,
+  day_note: true,
+  archived_at: true,
+  exercises: {
+    where: { archived_at: null },
+    orderBy: { order: 'asc' },
+    select: {
+      exercise_external_id: true,
+      order: true,
+      sets: true,
+      reps_or_duration_seconds: true,
+      weight_lbs: true,
+      rest_seconds: true,
+      superset_group_id: true,
+      notes: true,
+      alternative_external_ids: true,
+      unit: true,
+    },
+  },
+} satisfies Prisma.WorkoutPlanSelect;
+type PlanOfADay = Prisma.WorkoutPlanGetPayload<{ select: typeof PLAN_OF_A_DAY }>;
 
 @Injectable()
 export class WorkoutBuilderService {
@@ -443,23 +467,32 @@ export class WorkoutBuilderService {
       coachId,
       `workout-builder:updatePlan:${planId}`,
       idempotencyKey,
-      () =>
-        this.prisma.workoutPlan.update({
+      async () => {
+        const where = { id: planId, archived_at: null };
+        const data = {
+          ...(dto.name !== undefined && { name: dto.name }),
+          ...(dto.type !== undefined && { type: dto.type }),
+          ...(dto.duration_estimate_minutes !== undefined && {
+            duration_estimate_minutes: dto.duration_estimate_minutes,
+          }),
+        };
+        // COPY-WEEK-BE: asked in the write itself, so that a workout archived in this very second takes no save.
+        // WORKOUT-GONE-BE: a write of no column counts no row, so a change with nothing in it only asks.
+        const count =
+          Object.keys(data).length > 0
+            ? (await this.prisma.workoutPlan.updateMany({ where, data })).count
+            : await this.prisma.workoutPlan.count({ where });
+        if (count === 0) throw new NotFoundException('Workout plan not found');
+        return this.prisma.workoutPlan.findUniqueOrThrow({
           where: { id: planId },
-          data: {
-            ...(dto.name !== undefined && { name: dto.name }),
-            ...(dto.type !== undefined && { type: dto.type }),
-            ...(dto.duration_estimate_minutes !== undefined && {
-              duration_estimate_minutes: dto.duration_estimate_minutes,
-            }),
-          },
           include: {
             exercises: {
               where: { archived_at: null },
               orderBy: { order: 'asc' },
             },
           },
-        }),
+        });
+      },
     );
   }
 
@@ -593,58 +626,62 @@ export class WorkoutBuilderService {
         // workout they were given regardless of later edits to the source
         // plan. Coaches can therefore freely iterate on a plan that already
         // has active assignments.
-        return this.prisma.$transaction(
-          async (tx) => {
-            // Lock the plan row to serialise against concurrent
-            // setExercises() writers. The ownership check above already
-            // confirmed the plan exists, but we still re-check inside
-            // the lock because a concurrent archive could have run.
-            const planRows = await tx.$queryRaw<{ id: string }[]>`
-              SELECT "id" FROM "WorkoutPlan"
+        const save = () =>
+          this.prisma.$transaction(
+            async (tx) => {
+              // Lock the plan row to serialise against concurrent
+              // setExercises() writers. The ownership check above already
+              // confirmed the plan exists, but we still re-check inside
+              // the lock because a concurrent archive could have run.
+              const planRows = await tx.$queryRaw<{ id: string; archived_at: Date | null }[]>`
+              SELECT "id", "archived_at" FROM "WorkoutPlan"
               WHERE "id" = ${planId}
               FOR UPDATE
             `;
-            if (planRows.length === 0) {
-              throw new NotFoundException('Workout plan not found');
-            }
+              if (planRows.length === 0 || planRows[0].archived_at) {
+                throw new NotFoundException('Workout plan not found');
+              }
 
-            // Soft-archive all live rows. The partial unique index only
-            // applies WHERE archived_at IS NULL, so once we stamp these
-            // rows the new ones can re-use their order slots cleanly.
-            await tx.workoutPlanExercise.updateMany({
-              where: { workout_plan_id: planId, archived_at: null },
-              data: { archived_at: new Date() },
-            });
-
-            if (rows.length > 0) {
-              await tx.workoutPlanExercise.createMany({
-                data: rows.map((r) => ({
-                  workout_plan_id: planId,
-                  exercise_external_id: r.exercise_external_id,
-                  order: r.order,
-                  sets: r.sets,
-                  reps_or_duration_seconds: r.reps_or_duration_seconds,
-                  weight_lbs: r.weight_lbs ?? null,
-                  rest_seconds: r.rest_seconds ?? null,
-                  superset_group_id: r.superset_group_id ?? null,
-                  notes: r.notes ?? null,
-                  alternative_external_ids: alternativesOf(r),
-                  unit: unitOf(r),
-                })),
+              // Soft-archive all live rows. The partial unique index only
+              // applies WHERE archived_at IS NULL, so once we stamp these
+              // rows the new ones can re-use their order slots cleanly.
+              await tx.workoutPlanExercise.updateMany({
+                where: { workout_plan_id: planId, archived_at: null },
+                data: { archived_at: new Date() },
               });
-            }
 
-            // B-REV0-126: the explicit Save also moves the plan's head revision, so the head always matches the rows the
-            // coach saved. Otherwise the next Ask AI apply or autosave rebuilt the workout from an older (or empty) head.
-            await this.recordSavedRevision(tx, planId, coachId, rows);
+              if (rows.length > 0) {
+                await tx.workoutPlanExercise.createMany({
+                  data: rows.map((r) => ({
+                    workout_plan_id: planId,
+                    exercise_external_id: r.exercise_external_id,
+                    order: r.order,
+                    sets: r.sets,
+                    reps_or_duration_seconds: r.reps_or_duration_seconds,
+                    weight_lbs: r.weight_lbs ?? null,
+                    rest_seconds: r.rest_seconds ?? null,
+                    superset_group_id: r.superset_group_id ?? null,
+                    notes: r.notes ?? null,
+                    alternative_external_ids: alternativesOf(r),
+                    unit: unitOf(r),
+                  })),
+                });
+              }
 
-            return tx.workoutPlanExercise.findMany({
-              where: { workout_plan_id: planId, archived_at: null },
-              orderBy: { order: 'asc' },
-            });
-          },
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        );
+              // B-REV0-126: the explicit Save also moves the plan's head revision, so the head always matches the rows the
+              // coach saved. Otherwise the next Ask AI apply or autosave rebuilt the workout from an older (or empty) head.
+              await this.recordSavedRevision(tx, planId, coachId, rows);
+
+              return tx.workoutPlanExercise.findMany({
+                where: { workout_plan_id: planId, archived_at: null },
+                orderBy: { order: 'asc' },
+              });
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          );
+        // WORKOUT-GONE-BE: an undo, a copy or a rename in the same second ends the first try. The second one sees what
+        // that left: a workout to save, or one that is gone.
+        return onceMoreAfterConflict(save);
       },
     );
   }
@@ -656,6 +693,7 @@ export class WorkoutBuilderService {
     planId: string,
     dto: CreateAssignmentDto,
     idempotencyKey?: string | null,
+    bought = false,
   ) {
     // Owner 4: the plan and client checks run before the ledger, so a saved
     // key replays only while both are still this coach's.
@@ -674,25 +712,85 @@ export class WorkoutBuilderService {
         // written in one transaction so a client can never observe an
         // assignment without its frozen exercise list. Later coach edits to
         // the source plan never mutate the snapshot (read path renders it).
-        const created = await this.prisma.$transaction(async (tx) => {
-          const assignment = await tx.clientWorkoutAssignment.create({
-            data: {
-              workout_plan_id: planId,
-              client_id: dto.client_id,
-              assigned_by_coach_id: coachId,
-              scheduled_for: new Date(dto.scheduled_for),
-              scheduled_time: dto.scheduled_time ?? null,
-            },
-          });
-          await this.writeAssignmentSnapshot(tx, assignment.id, planId);
-          return assignment;
-        });
+        const created = await this.prisma.$transaction((tx) =>
+          this.giveWorkout(tx, coachId, planId, dto, bought),
+        );
 
         // Fire-and-forget WORKOUT_ASSIGNED push (mirrors the AI assign path).
         this.emitAssignmentPush(dto.client_id, created.id, planId);
         return created;
       },
       (cached) => [cached.id],
+    );
+  }
+
+  /**
+   * The assignment and its frozen copy: for one client, and for each of several. A workout that was taken out goes to
+   * nobody new; only a client who `bought` it gets it all the same.
+   */
+  private async giveWorkout(
+    tx: Prisma.TransactionClient,
+    coachId: string,
+    planId: string,
+    dto: CreateAssignmentDto,
+    bought = false,
+  ) {
+    const plan = await this.readPlanToGive(tx, planId);
+    if (plan.archived_at && !bought) throw new NotFoundException('Workout plan not found');
+    const assignment = await tx.clientWorkoutAssignment.create({
+      data: {
+        workout_plan_id: planId,
+        client_id: dto.client_id,
+        assigned_by_coach_id: coachId,
+        scheduled_for: new Date(dto.scheduled_for),
+        scheduled_time: dto.scheduled_time ?? null,
+        ...(plan.day_note ? { client_note: plan.day_note } : {}),
+      },
+    });
+    await this.writeAssignmentSnapshot(tx, assignment.id, plan);
+    return assignment;
+  }
+
+  /** ALREADY-UNTIL-BE: archived in the middle of a press for several, it goes to nobody still to come. */
+  private async assertNotArchived(tx: Prisma.TransactionClient, planId: string) {
+    const where = { id: planId, archived_at: null };
+    const live = await tx.workoutPlan.findFirst({ where, select: { id: true } });
+    if (!live) throw new NotFoundException('Workout plan not found');
+  }
+
+  /** SEVERAL-CLIENTS-BE: the workout is checked, then each client on its own (giveToSeveral). */
+  async assignPlanToSeveral(coachId: string, planId: string, dto: CreateSeveralAssignmentsDto) {
+    await this.assertCoach(coachId);
+    const plan = await this.assertPlanOwnership(coachId, planId);
+    if (plan.archived_at) throw new NotFoundException('Workout plan not found');
+    const { client_ids, ...when } = dto;
+    // "That day" is the UTC day of scheduled_for: a day sent as a date or as its noon is the same one.
+    const day = new Date(when.scheduled_for).setUTCHours(0, 0, 0, 0);
+    if (Number.isNaN(day)) throw new BadRequestException('scheduled_for must be a day');
+    const that_day = { gte: new Date(day), lt: new Date(day + 24 * 60 * 60 * 1000) };
+    const give = async (tx: Prisma.TransactionClient, client_id: string): Promise<GiveResult> => {
+      await this.assertNotArchived(tx, planId);
+      try {
+        await this.assertCanAccessClient(coachId, client_id, tx);
+      } catch (err) {
+        if (err instanceof NotFoundException) return refused('client_not_found');
+        if (err instanceof ForbiddenException) return refused('not_your_client');
+        throw err;
+      }
+      // UNPAID-PLAN-CLOSES-BE: a day of a closed plan is not one the client has.
+      const notClosed = openWorkoutsWhere(await closedPieces(tx, client_id));
+      const own = { workout_plan_id: planId, client_id, completed_at: null };
+      const open = await tx.clientWorkoutAssignment.findFirst({
+        where: { ...own, scheduled_for: that_day, ...notClosed },
+        select: { id: true },
+      });
+      if (open) return { status: 'already_assigned', assignment_id: open.id };
+      const { id } = await this.giveWorkout(tx, coachId, planId, { client_id, ...when });
+      return { status: 'assigned', assignment_id: id };
+    };
+    const { prisma, logger } = this;
+    return giveToSeveral({ prisma, logger }, planId, client_ids, give, (client_id, id) =>
+      this.emitAssignmentPush(client_id, id, planId),
     );
   }
 
@@ -774,6 +872,8 @@ export class WorkoutBuilderService {
       where: {
         client_id: userId,
         ...(cursorWhere ?? {}),
+        // UNPAID-PLAN-CLOSES-BE: not an unfinished day of a plan nobody paid for.
+        ...openWorkoutsWhere(await closedPieces(this.prisma, userId)),
       },
       orderBy: [{ scheduled_for: 'asc' }, { id: 'asc' }],
       take: limit + 1,
@@ -781,9 +881,10 @@ export class WorkoutBuilderService {
         // MWB-1 (§3.3): include the immutable snapshot. When present, the
         // client reads the frozen exercise list (presentAssignment below);
         // the live join is the backward-compat fallback for pre-MWB-1 rows.
-        snapshot: true,
+        snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
+          omit: { day_note: true },
           include: {
             exercises: {
               where: { archived_at: null },
@@ -803,7 +904,8 @@ export class WorkoutBuilderService {
   /**
    * Client-facing single-assignment read.
    *
-   * - 404 when the row does not exist.
+   * - 404 when the row does not exist, or is an unfinished day of a plan
+   *   closed for want of payment (UNPAID-PLAN-CLOSES-BE), as if taken off.
    * - 403 when the row exists but belongs to a different user.
    * - returns the row when it exists and the caller is the owner.
    *
@@ -814,11 +916,12 @@ export class WorkoutBuilderService {
    */
   async getMyAssignment(userId: string, assignmentId: string) {
     const assignment = await this.prisma.clientWorkoutAssignment.findUnique({
-      where: { id: assignmentId },
+      where: { id: assignmentId, ...openWorkoutsWhere(await closedPieces(this.prisma, userId)) },
       include: {
-        snapshot: true,
+        snapshot: CLIENT_SNAPSHOT,
         adjustment_proposals: ROMAN_APPLIED_PROPOSALS,
         workout_plan: {
+          omit: { day_note: true },
           include: {
             exercises: {
               where: { archived_at: null },
@@ -848,8 +951,18 @@ export class WorkoutBuilderService {
    *
    * Authorisation: existence check is separate from ownership check so
    * a foreign assignment gets a 403 (not a 404 that leaks existence).
+   *
+   * A day a coach took off the plan meanwhile still counts (finishRemovedDay).
+   * PLAN-DAYS: then, in a step of its own, the day shows what was trained; the
+   * answer waits for it, because the phone reads its days again right after.
    */
   async completeAssignment(clientId: string, assignmentId: string, dto: CompleteAssignmentDto) {
+    const finished = await this.recordFinish(clientId, assignmentId, dto);
+    await keepTrainedVersion(this.prisma, clientId, assignmentId);
+    return finished;
+  }
+
+  private async recordFinish(clientId: string, assignmentId: string, dto: CompleteAssignmentDto) {
     // Existence + ownership disambiguation (R22 server-authoritative gate).
     const existing = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
@@ -860,7 +973,7 @@ export class WorkoutBuilderService {
         completion_idempotency_key: true,
       },
     });
-    if (!existing) throw new NotFoundException('Assignment not found');
+    if (!existing) return this.finishRemovedDay(clientId, assignmentId, dto);
     if (existing.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
@@ -881,58 +994,14 @@ export class WorkoutBuilderService {
         client_id: clientId,
         completed_at: null,
       },
-      data: {
-        completed_at: new Date(),
-        post_rpe: dto.post_rpe ?? null,
-        post_notes: dto.post_notes ?? null,
-        completion_idempotency_key: dto.idempotency_key,
-        started_at: dto.started_at ? new Date(dto.started_at) : null,
-        completion_payload: (dto.completion_payload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
-        skipped_at: null,
-      },
+      data: { ...this.finishOf(dto), skipped_at: null },
     });
 
     if (updated.count === 1) {
       const completed = await this.prisma.clientWorkoutAssignment.findUnique({
         where: { id: assignmentId },
       });
-      // PR-11 — fire on_completion drip trigger. Only on the real
-      // completion path (updated.count===1), NEVER on the idempotent
-      // replay branch above (which short-circuits before this update).
-      // Best-effort: DripTriggerService.onContentCompleted never throws,
-      // but we wrap defensively so even a future regression in the
-      // trigger pipeline cannot break a legitimate workout completion.
-      // The asset_type passed matches the snapshot side
-      // (workout.resolver.ts handles both 'workout_plan' and
-      // 'workout_program' and they reference the same WorkoutPlan id);
-      // we pass 'workout_plan' since the DripTriggerService matches
-      // ScheduledDrop.asset_type+asset_id verbatim against the snapshot
-      // — see drip-trigger.service.ts for why both kinds resolve here.
-      if (this.dripTrigger && completed) {
-        try {
-          await this.dripTrigger.onContentCompleted({
-            buyerUserId: completed.client_id,
-            assetType: 'workout_plan',
-            assetId: completed.workout_plan_id,
-          });
-          // Also fire for the workout_program alias: a coach may have
-          // attached the same plan as cadence_kind=workout_program
-          // (the snapshot's asset_type would then be 'workout_program').
-          // Both forms resolve to the same underlying WorkoutPlan id —
-          // the trigger query filters by asset_type+asset_id so the
-          // two emits each scope to their own snapshot type and do not
-          // double-fire.
-          await this.dripTrigger.onContentCompleted({
-            buyerUserId: completed.client_id,
-            assetType: 'workout_program',
-            assetId: completed.workout_plan_id,
-          });
-        } catch (err) {
-          this.logger.warn(
-            `WorkoutBuilderService: DripTrigger emit failed (completion still recorded) assignment=${assignmentId}: ${(err as Error).message}`,
-          );
-        }
-      }
+      if (completed) await this.onFinished(completed);
       return completed;
     }
 
@@ -941,10 +1010,15 @@ export class WorkoutBuilderService {
     const after = await this.prisma.clientWorkoutAssignment.findUnique({
       where: { id: assignmentId },
     });
-    if (!after) throw new NotFoundException('Assignment not found');
+    if (!after) return this.finishRemovedDay(clientId, assignmentId, dto);
     if (after.client_id !== clientId) {
       throw new ForbiddenException('Access denied');
     }
+    return this.sameFinish(after, dto);
+  }
+
+  /** An already finished row: the same finish again gets it, another one a conflict. */
+  private sameFinish(after: ClientWorkoutAssignment, dto: CompleteAssignmentDto) {
     if (after.completion_idempotency_key === dto.idempotency_key) {
       // Idempotent replay — same key, already completed.
       return after;
@@ -953,6 +1027,107 @@ export class WorkoutBuilderService {
     // conflict so the mobile client can prompt the user rather than
     // silently overwrite earlier session data.
     throw new ConflictException('Assignment already completed');
+  }
+
+  /** What a finish writes on the day. */
+  private finishOf(dto: CompleteAssignmentDto) {
+    return {
+      completed_at: new Date(),
+      post_rpe: dto.post_rpe ?? null,
+      post_notes: dto.post_notes ?? null,
+      completion_idempotency_key: dto.idempotency_key,
+      started_at: dto.started_at ? new Date(dto.started_at) : null,
+      completion_payload: (dto.completion_payload as Prisma.InputJsonValue) ?? Prisma.JsonNull,
+    };
+  }
+
+  /**
+   * COACH-REMOVES-ANY: the client finished a day that a coach took off the plan
+   * while it was open on the phone, or finished without signal. The training
+   * happened, so the day is written back under its old id, finished, with its
+   * exercises (as the client had them, also when the plan was edited since),
+   * and everything goes on as after any finish. Only a day of a removal of
+   * THIS client whose plan still exists; anything else is not found.
+   */
+  private async finishRemovedDay(
+    clientId: string,
+    assignmentId: string,
+    dto: CompleteAssignmentDto,
+  ) {
+    const [day] = await findRemovedDays(this.prisma, clientId, [assignmentId]);
+    if (!day) throw new NotFoundException('Assignment not found');
+    let finished: ClientWorkoutAssignment;
+    try {
+      finished = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.clientWorkoutAssignment.create({
+          data: {
+            id: day.id,
+            client_id: clientId,
+            workout_plan_id: day.workout_plan_id,
+            assigned_by_coach_id: day.assigned_by_coach_id,
+            ai_draft_id: day.ai_draft_id,
+            scheduled_for: day.scheduled_for,
+            scheduled_time: day.scheduled_time,
+            ...this.finishOf(dto),
+          },
+        });
+        await this.writeAssignmentSnapshot(tx, row.id, row.workout_plan_id, day);
+        return row;
+      });
+    } catch (e) {
+      // Sent twice at the same moment: the other request wrote the day first.
+      const first = await this.prisma.clientWorkoutAssignment.findUnique({
+        where: { id: assignmentId },
+      });
+      if (first) return this.sameFinish(first, dto);
+      // The plan went with its coach's account: no retry can write the day, and the phone sends a 500 again for good.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
+        throw new NotFoundException('Assignment not found');
+      }
+      throw e;
+    }
+    await this.onFinished(finished);
+    return finished;
+  }
+
+  private async onFinished(completed: ClientWorkoutAssignment): Promise<void> {
+    // PR-11 — fire on_completion drip trigger. Only on the real
+    // completion path (updated.count===1), NEVER on the idempotent
+    // replay branch above (which short-circuits before this update).
+    // Best-effort: DripTriggerService.onContentCompleted never throws,
+    // but we wrap defensively so even a future regression in the
+    // trigger pipeline cannot break a legitimate workout completion.
+    // The asset_type passed matches the snapshot side
+    // (workout.resolver.ts handles both 'workout_plan' and
+    // 'workout_program' and they reference the same WorkoutPlan id);
+    // we pass 'workout_plan' since the DripTriggerService matches
+    // ScheduledDrop.asset_type+asset_id verbatim against the snapshot
+    // — see drip-trigger.service.ts for why both kinds resolve here.
+    if (this.dripTrigger) {
+      try {
+        await this.dripTrigger.onContentCompleted({
+          buyerUserId: completed.client_id,
+          assetType: 'workout_plan',
+          assetId: completed.workout_plan_id,
+        });
+        // Also fire for the workout_program alias: a coach may have
+        // attached the same plan as cadence_kind=workout_program
+        // (the snapshot's asset_type would then be 'workout_program').
+        // Both forms resolve to the same underlying WorkoutPlan id —
+        // the trigger query filters by asset_type+asset_id so the
+        // two emits each scope to their own snapshot type and do not
+        // double-fire.
+        await this.dripTrigger.onContentCompleted({
+          buyerUserId: completed.client_id,
+          assetType: 'workout_program',
+          assetId: completed.workout_plan_id,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `WorkoutBuilderService: DripTrigger emit failed (completion still recorded) assignment=${completed.id}: ${(err as Error).message}`,
+        );
+      }
+    }
   }
 
   /**
@@ -1023,6 +1198,7 @@ export class WorkoutBuilderService {
     if (!plan) throw new NotFoundException('Workout plan not found');
     if (plan.coach_id !== coachId) throw new ForbiddenException();
     await this.assertNotMovedClientCopy(plan);
+    return plan;
   }
 
   /**
@@ -1160,6 +1336,7 @@ export class WorkoutBuilderService {
           name: src.name,
           type: src.type,
           duration_estimate_minutes: src.duration_estimate_minutes,
+          day_note: src.day_note,
           program_id: newProgramId,
           week_index: src.week_index,
           day_index: src.day_index,
@@ -1194,13 +1371,7 @@ export class WorkoutBuilderService {
           workout_plan_id: newPlan.id,
           revision_index: 0,
           exercises_json: this.serialiseExerciseRows(rows),
-          plan_meta_json: {
-            name: newPlan.name,
-            type: newPlan.type,
-            duration_estimate_minutes: newPlan.duration_estimate_minutes ?? null,
-            week_index: newPlan.week_index ?? null,
-            day_index: newPlan.day_index ?? null,
-          } as unknown as Prisma.InputJsonValue,
+          plan_meta_json: planMetaJson(newPlan),
           author_id: opts.actingUserId,
           author_kind: opts.authorKind,
           cause: opts.cause,
@@ -1427,7 +1598,7 @@ export class WorkoutBuilderService {
               coach_id: actorTenantId,
               owner_user_id: coachId,
               visibility: 'owner_only',
-              name: master.name,
+              name: nameForClient(master.name),
               description: master.description,
               weeks: master.weeks,
               days_per_week: master.days_per_week,
@@ -1680,6 +1851,9 @@ export class WorkoutBuilderService {
       // Offset = full weeks (7 days each) + day-of-week within the week.
       const offsetDays = (plan.week_index ?? 0) * 7 + (plan.day_index ?? 0);
       const scheduledFor = new Date(startDate.getTime() + offsetDays * DAY_MS);
+      const source = await this.readPlanToGive(tx, plan.id);
+      // The text the caller brings (the AI week note) goes before the workout's own.
+      const client_note = plan.client_note || source.day_note;
       const assignment = await tx.clientWorkoutAssignment.create({
         data: {
           workout_plan_id: plan.id,
@@ -1687,10 +1861,10 @@ export class WorkoutBuilderService {
           assigned_by_coach_id: coachId,
           scheduled_for: scheduledFor,
           scheduled_time: scheduledTime,
-          ...(plan.client_note ? { client_note: plan.client_note } : {}),
+          ...(client_note ? { client_note } : {}),
         },
       });
-      await this.writeAssignmentSnapshot(tx, assignment.id, plan.id);
+      await this.writeAssignmentSnapshot(tx, assignment.id, source);
       out.push({ id: assignment.id });
     }
     return out;
@@ -1712,10 +1886,13 @@ export class WorkoutBuilderService {
    * client app overlays them on `workout_plan.exercises`, so the client trains
    * the approved sets while the coach's live plan edits stay visible. The raw
    * proposal rows (signals, Roman's coach-facing text) never leave the server.
+   * PLAN-DAYS: `coach_changes` says what a coach changed on this one day, or
+   * null; the column behind it, with the earlier versions, never leaves either.
    */
   private presentAssignment<
     T extends {
-      snapshot?: { exercises_json: unknown } | null;
+      id: string;
+      snapshot?: { exercises_json: unknown; coach_edits_json?: unknown } | null;
       workout_plan?: { exercises?: unknown[] } | null;
       adjustment_proposals?: readonly AppliedAdjustmentRow[];
     },
@@ -1725,14 +1902,20 @@ export class WorkoutBuilderService {
     exercises: unknown[];
     snapshot_source: boolean;
     roman_adjusted_sets: RomanAdjustedSet[];
+    coach_changes: CoachChanges | null;
   } {
     const { adjustment_proposals: applied, ...rest } = assignment;
     const roman_adjusted_sets = romanAdjustedSets(applied);
+    const { coach_edits_json: column, ...copy } = assignment.snapshot ?? {};
+    const rows = parseAssignmentRows(assignment.snapshot?.exercises_json);
+    const edits = readEdits(column, assignment.id);
     return {
       ...rest,
+      snapshot: assignment.snapshot && copy,
       exercises: visibleAssignmentExercises(assignment),
       snapshot_source: !!assignment.snapshot,
       roman_adjusted_sets,
+      coach_changes: coachChanges(rows, edits, roman_adjusted_sets),
     };
   }
 
@@ -1816,6 +1999,11 @@ export class WorkoutBuilderService {
         fingerprint: string;
       }
   > {
+    // A coach's change of the day takes the same row first: read after it, or this write would undo it.
+    await tx.$queryRaw`
+      SELECT "id" FROM "ClientWorkoutAssignment"
+      WHERE "id" = ${assignmentId}
+      ORDER BY "id" FOR UPDATE`;
     const cur = await this.readAssignmentPrescription(tx, assignmentId);
     if (!cur.ok) return cur;
     if (cur.fingerprint !== opts.expectedFingerprint) return { ok: false, reason: 'changed' };
@@ -1897,7 +2085,7 @@ export class WorkoutBuilderService {
       weight_lbs: number | null;
       rest_seconds: number | null;
       superset_group_id: string | null;
-      notes: string | null;
+      notes?: string | null;
       alternative_external_ids?: string[];
       unit?: string;
     }>,
@@ -1920,44 +2108,43 @@ export class WorkoutBuilderService {
   }
 
   /**
-   * Take an immutable point-in-time snapshot of `planId` and attach it to
-   * `assignmentId`, inside the caller's transaction (`tx`). Reads the plan +
-   * its live (non-archived) exercise rows and writes one
-   * ClientWorkoutAssignmentSnapshot row. Idempotent at the schema layer via
-   * the @unique(assignment_id): a second call for the same assignment is a
-   * no-op (we upsert-by-skip). See spec §3.3.
+   * BUILDER-NOTE-BE: a workout as a client's day takes it. A new day reads it
+   * before it is written, for the coach's note, and hands it on to
+   * writeAssignmentSnapshot, so the workout is still read once per day.
    */
-  private async writeAssignmentSnapshot(
-    tx: Prisma.TransactionClient,
-    assignmentId: string,
-    planId: string,
-  ): Promise<void> {
+  private async readPlanOfADay(tx: Prisma.TransactionClient, planId: string): Promise<PlanOfADay> {
     const plan = await tx.workoutPlan.findUnique({
       where: { id: planId },
-      select: {
-        id: true,
-        name: true,
-        type: true,
-        version: true,
-        exercises: {
-          where: { archived_at: null },
-          orderBy: { order: 'asc' },
-          select: {
-            exercise_external_id: true,
-            order: true,
-            sets: true,
-            reps_or_duration_seconds: true,
-            weight_lbs: true,
-            rest_seconds: true,
-            superset_group_id: true,
-            notes: true,
-            alternative_external_ids: true,
-            unit: true,
-          },
-        },
-      },
+      select: PLAN_OF_A_DAY,
     });
     if (!plan) throw new NotFoundException('Workout plan not found');
+    return plan;
+  }
+
+  /**
+   * The same read for a new day, once a save of the workout that is still being written is through. It is the lock the
+   * insert of the day takes on this row anyway, taken before the read: else the day would freeze the state before that save.
+   */
+  private async readPlanToGive(tx: Prisma.TransactionClient, planId: string): Promise<PlanOfADay> {
+    await tx.$executeRaw`SELECT 1 FROM "WorkoutPlan" WHERE "id" = ${planId} FOR KEY SHARE`;
+    return this.readPlanOfADay(tx, planId);
+  }
+
+  /**
+   * Take an immutable point-in-time snapshot of a plan and attach it to
+   * `assignmentId`, inside the caller's transaction (`tx`). Takes the plan +
+   * its live (non-archived) exercise rows, or reads them by its id, and writes one
+   * ClientWorkoutAssignmentSnapshot row. Idempotent at the schema layer via
+   * the @unique(assignment_id): a second call for the same assignment is a
+   * no-op (we upsert-by-skip). See spec §3.3. `kept`: of a day that was taken off.
+   */
+  async writeAssignmentSnapshot(
+    tx: Prisma.TransactionClient,
+    assignmentId: string,
+    from: string | PlanOfADay,
+    kept?: KeptExercises,
+  ): Promise<void> {
+    const plan = typeof from === 'string' ? await this.readPlanOfADay(tx, from) : from;
     // @unique(assignment_id) means a re-emit would P2002; guard with a
     // pre-check so a retried fan-out (same assignment) is a clean no-op.
     const existing = await tx.clientWorkoutAssignmentSnapshot.findUnique({
@@ -1965,14 +2152,15 @@ export class WorkoutBuilderService {
       select: { id: true },
     });
     if (existing) return;
+    const rows = kept && !isStillThePlan(kept, plan) ? kept.rows : undefined;
     await tx.clientWorkoutAssignmentSnapshot.create({
       data: {
         assignment_id: assignmentId,
         plan_name: plan.name,
         plan_type: plan.type,
-        exercises_json: this.serialiseExerciseRows(plan.exercises),
+        exercises_json: this.serialiseExerciseRows(rows ?? plan.exercises),
         source_plan_id: plan.id,
-        source_version: plan.version,
+        source_version: (rows && kept?.version) ?? plan.version,
       },
     });
   }
@@ -2012,12 +2200,27 @@ export class WorkoutBuilderService {
   }
 }
 
+/** PLAN-DAYS: the frozen copy for a client's read, field by field. presentAssignment sends coach_changes for the last. */
+const CLIENT_SNAPSHOT = {
+  select: {
+    id: true,
+    assignment_id: true,
+    plan_name: true,
+    plan_type: true,
+    exercises_json: true,
+    source_plan_id: true,
+    source_version: true,
+    created_at: true,
+    coach_edits_json: true,
+  },
+} satisfies Prisma.ClientWorkoutAssignment$snapshotArgs;
+
 /**
  * Roman approve-to-adjust rows that changed what the client trains: approved
  * as proposed or edited by the coach. Undone, dismissed, expired and pending
  * proposals are not applied, so they are not read.
  */
-const ROMAN_APPLIED_PROPOSALS = {
+export const ROMAN_APPLIED_PROPOSALS = {
   where: { status: { in: ['approved', 'edited'] } },
   select: { applied_change: true, decided_at: true },
   orderBy: { decided_at: 'asc' },
@@ -2078,51 +2281,7 @@ export function romanAdjustedSets(
     .sort((a, b) => a.order - b.order);
 }
 
-/** One exercise row of an assignment snapshot (MWB-1 `exercises_json`). */
-export interface AssignmentExerciseRow {
-  exercise_external_id: string;
-  order: number;
-  sets: number;
-  reps_or_duration_seconds: number;
-  weight_lbs: number | null;
-  rest_seconds: number | null;
-  superset_group_id: string | null;
-  notes: string | null;
-  /** C1V2-C1: the coach's swaps; absent on a row frozen before them. */
-  alternative_external_ids?: string[];
-  /** TIMED-SETS-BE: reps or seconds; a row frozen before units reads reps. */
-  unit?: PlanExerciseUnitValue;
-}
-
-/** Defensive parse of a snapshot's `exercises_json`; malformed rows are skipped. */
-export function parseAssignmentRows(json: unknown): AssignmentExerciseRow[] {
-  if (!Array.isArray(json)) return [];
-  const out: AssignmentExerciseRow[] = [];
-  for (const r of json) {
-    if (!r || typeof r !== 'object') continue;
-    const o = r as Record<string, unknown>;
-    if (
-      typeof o.exercise_external_id !== 'string' ||
-      typeof o.order !== 'number' ||
-      typeof o.sets !== 'number'
-    )
-      continue;
-    out.push({
-      exercise_external_id: o.exercise_external_id,
-      order: o.order,
-      sets: o.sets,
-      reps_or_duration_seconds:
-        typeof o.reps_or_duration_seconds === 'number' ? o.reps_or_duration_seconds : 0,
-      weight_lbs: typeof o.weight_lbs === 'number' ? o.weight_lbs : null,
-      rest_seconds: typeof o.rest_seconds === 'number' ? o.rest_seconds : null,
-      superset_group_id: typeof o.superset_group_id === 'string' ? o.superset_group_id : null,
-      notes: typeof o.notes === 'string' ? o.notes : null,
-      alternative_external_ids: alternativesOf(o),
-      unit: unitOf(o),
-    });
-  }
-  return out.sort((a, b) => a.order - b.order);
-}
+export { type AssignmentExerciseRow, parseAssignmentRows };
 
 /** sha256 over the ordered rows: the optimistic-concurrency token. */
 export function fingerprintAssignmentRows(rows: readonly AssignmentExerciseRow[]): string {

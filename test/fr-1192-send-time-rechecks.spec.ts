@@ -41,7 +41,10 @@ afterEach(() => {
 function rig() {
   const clock = { at: new Date(NIGHT) };
   const zone = { timezone: LA, timezone_updated_at: new Date('2026-01-01T00:00:00Z') };
-  const world = pushOutboxWorld({ now: () => clock.at, prefs: { [CLIENT]: { ...zone }, [COACH]: { ...zone } } });
+  const world = pushOutboxWorld({
+    now: () => clock.at,
+    prefs: { [CLIENT]: { ...zone }, [COACH]: { ...zone } },
+  });
   world.tokens[CLIENT] = 'fr1192-device-client';
   world.tokens[COACH] = 'fr1192-device-coach';
   const blocks: Array<[blocker: string, blocked: string]> = [];
@@ -49,8 +52,11 @@ function rig() {
   const db = {
     ...world.db,
     userBlock: {
-      findFirst: jest.fn(async ({ where }: { where: { OR: Array<{ blocker_id: string; blocked_id: string }> } }) =>
-        where.OR.some((c) => blocks.some(([a, b]) => a === c.blocker_id && b === c.blocked_id)) ? { id: 'blk' } : null,
+      findFirst: jest.fn(
+        async ({ where }: { where: { OR: Array<{ blocker_id: string; blocked_id: string }> } }) =>
+          where.OR.some((c) => blocks.some(([a, b]) => a === c.blocker_id && b === c.blocked_id))
+            ? { id: 'blk' }
+            : null,
       ),
     },
     coachThreadState: {
@@ -58,7 +64,13 @@ function rig() {
         async ({
           where,
         }: {
-          where: { CoachThreadState_user_thread_key: { user_id: string; coach_id: string; client_id: string } };
+          where: {
+            CoachThreadState_user_thread_key: {
+              user_id: string;
+              coach_id: string;
+              client_id: string;
+            };
+          };
         }) => {
           const k = where.CoachThreadState_user_thread_key;
           const until = mutes.get(`${k.user_id}|${k.coach_id}|${k.client_id}`);
@@ -68,14 +80,19 @@ function rig() {
     },
   };
   jest.spyOn(Expo, 'isExpoPushToken').mockReturnValue(true);
-  const sent = jest.fn(async (messages: unknown[]) => messages.map((_m, i) => ({ status: 'ok', id: `fr1192-${i}` })));
+  const sent = jest.fn(async (messages: unknown[]) =>
+    messages.map((_m, i) => ({ status: 'ok', id: `fr1192-${i}` })),
+  );
   const transport = stub<ExpoPushClient>({ send: sent, getReceipts: jest.fn(async () => ({})) });
   class Clocked extends PushDeliveryService {
     protected now(): Date {
       return new Date(clock.at.getTime());
     }
   }
-  const delivery = new Clocked(stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db), transport);
+  const delivery = new Clocked(
+    stub<ConstructorParameters<typeof PushDeliveryService>[0]>(db),
+    transport,
+  );
   delivery.autoDrain = false;
   const notifications = new NotificationsService(
     stub<ConstructorParameters<typeof NotificationsService>[0]>(db),
@@ -112,7 +129,11 @@ describe('FR-1192 R1: a thread muted while its push was held', () => {
   it('is not sent: the row is dropped', async () => {
     const r = rig();
     await threadPush(r);
-    expect(r.world.rows[0]).toMatchObject({ status: 'pending', deferred_reason: 'quiet_hours', not_before: MORNING });
+    expect(r.world.rows[0]).toMatchObject({
+      status: 'pending',
+      deferred_reason: 'quiet_hours',
+      not_before: MORNING,
+    });
     r.mutes.set(`${COACH}|${COACH}|${CLIENT}`, new Date('2026-10-07T00:00:00Z'));
     await r.morning();
     expect(r.sent).not.toHaveBeenCalled();
@@ -164,7 +185,13 @@ function broadcastFor(r: ReturnType<typeof rig>, authorId: string) {
       body: 'Morning {first_name}, new block starts Monday.',
       card: null,
       segment: {},
-      broadcast: { id: 'b1', coach_id: COACH, author_user_id: authorId, status: 'sending', urgent: true },
+      broadcast: {
+        id: 'b1',
+        coach_id: COACH,
+        author_user_id: authorId,
+        status: 'sending',
+        urgent: true,
+      },
     },
   };
   const tx = {
@@ -176,13 +203,18 @@ function broadcastFor(r: ReturnType<typeof rig>, authorId: string) {
     coachBroadcastDelivery: { updateMany: jest.fn(async () => ({ count: 1 })) },
   };
   const prisma = {
-    coachBroadcastDelivery: { updateMany: jest.fn(async () => ({ count: 1 })), findUnique: jest.fn(async () => delivery) },
+    coachBroadcastDelivery: {
+      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: jest.fn(async () => delivery),
+    },
     user: {
       findFirst: jest.fn(async () => ({ id: CLIENT, name: 'Sarah Lee' })),
       findUnique: jest.fn(async () => ({ name: 'Coach Bradley' })),
     },
     userBlock: { findFirst: jest.fn(async () => null) }, // no block when it was queued
-    notificationPreferences: { findUnique: jest.fn(async () => ({ timezone: LA, muted: false, message_push: true })) },
+    notificationPreferences: {
+      findUnique: jest.fn(async () => ({ timezone: LA, muted: false, message_push: true })),
+    },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   return new BroadcastDispatcherService(
@@ -239,10 +271,14 @@ describe("FR-1192 R2: the nudges and the workout reminder keep Android channel '
     [NotificationKind.NUDGE_MISSED_CHECKIN, 'default'],
     [NotificationKind.WORKOUT_REMINDER, 'default'],
     [NotificationKind.WORKOUT_ASSIGNED, 'client-bot'],
+    [NotificationKind.WORKOUT_UPDATED, 'client-bot'],
     [NotificationKind.MISSED_CHECKIN, 'client-bot'],
   ])('%s goes on %s', async (kind, channel) => {
     const r = rig();
-    await r.notifications.pushToUser(CLIENT, 't', 'b', { kind }, undefined, { kind, dedupeKey: `fr1192:${kind}` });
+    await r.notifications.pushToUser(CLIENT, 't', 'b', { kind }, undefined, {
+      kind,
+      dedupeKey: `fr1192:${kind}`,
+    });
     await r.morning();
     expect(r.sentMessages().map((m) => m.channelId)).toEqual([channel]);
   });

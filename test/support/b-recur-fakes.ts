@@ -71,6 +71,13 @@ function whereTest(where: any, top: boolean): ((row: Row) => boolean) | undefine
   const tests: Array<(row: Row) => boolean> = [];
   for (const [key, value] of Object.entries(where ?? {})) {
     if (value === undefined) continue;
+    // PAY-ONCE-BE: a purchase's activation row (one to one) is read through its own where. A purchase
+    // without that row never matches one.
+    if (key === 'fanout' && value !== null) {
+      const related = whereTest(value, true);
+      tests.push((row) => row.fanout != null && (related === undefined || related(row.fanout)));
+      continue;
+    }
     if (key !== 'AND' && key !== 'OR' && key !== 'NOT') {
       const field = fieldTest(value);
       if (field) tests.push((row) => field(row[key]));
@@ -212,6 +219,8 @@ export function makeFakePrisma() {
           customers.find((c) => c.client_user_id === where.client_user_id) ?? null,
       ),
     },
+    // PAY-ONCE-2-BE: no web payment waits for its account step. A spec with one sets its own.
+    guestCheckout: { findFirst: jest.fn(async () => null) },
     clientPurchase: {
       findUnique: jest.fn(async ({ where }: any) => {
         if (!PURCHASE_UNIQUE.some((k) => where?.[k] !== undefined)) {

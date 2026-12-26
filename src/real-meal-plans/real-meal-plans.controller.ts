@@ -21,6 +21,7 @@ import { ClientEntitlementGuard } from '../common/guards/client-entitlement.guar
 import { OpenToCoachlessClient } from '../common/decorators/open-to-coachless-client.decorator';
 import {
   AssignDailyPlanDto,
+  AssignDailyPlanToSeveralDto,
   CreateDailyMealPlanDto,
   CreateMealTemplateDto,
   EndDailyPlanAssignmentDto,
@@ -52,11 +53,7 @@ export class CoachMealTemplatesController {
   }
 
   @Patch('coach/meal-templates/:id')
-  update(
-    @Req() req: AuthedRequest,
-    @Param('id') id: string,
-    @Body() dto: UpdateMealTemplateDto,
-  ) {
+  update(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: UpdateMealTemplateDto) {
     return this.meals.updateTemplate(req.user.id, id, dto);
   }
 
@@ -89,11 +86,7 @@ export class CoachDailyMealPlansController {
   }
 
   @Patch('coach/daily-meal-plans/:id')
-  update(
-    @Req() req: AuthedRequest,
-    @Param('id') id: string,
-    @Body() dto: UpdateDailyMealPlanDto,
-  ) {
+  update(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: UpdateDailyMealPlanDto) {
     return this.meals.updatePlan(req.user.id, id, dto);
   }
 
@@ -105,12 +98,19 @@ export class CoachDailyMealPlansController {
   @Post('coach/daily-meal-plans/:id/assignments')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   @HttpCode(HttpStatus.CREATED)
-  assign(
+  assign(@Req() req: AuthedRequest, @Param('id') id: string, @Body() dto: AssignDailyPlanDto) {
+    return this.meals.assignPlan(req.user.id, id, dto);
+  }
+
+  // SEVERAL-CLIENTS-BE: up to 50 clients picked by hand, a result for each; no key, pressed twice gives it once.
+  @Post('coach/daily-meal-plans/:id/assignments/several')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  assignToSeveral(
     @Req() req: AuthedRequest,
     @Param('id') id: string,
-    @Body() dto: AssignDailyPlanDto,
+    @Body() dto: AssignDailyPlanToSeveralDto,
   ) {
-    return this.meals.assignPlan(req.user.id, id, dto);
+    return this.meals.assignPlanToSeveral(req.user.id, id, dto);
   }
 
   @Get('coach/daily-meal-plans/:id/assignments')

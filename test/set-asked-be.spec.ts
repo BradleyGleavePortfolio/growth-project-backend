@@ -243,7 +243,9 @@ function fakeStore() {
         }));
     }),
   };
-  const tables = { workoutSession, exerciseSet, clientWorkoutAssignment };
+  // A day that is not found is looked up among the removals of a coach: none here.
+  const auditLog = { findMany: jest.fn(async () => []) };
+  const tables = { workoutSession, exerciseSet, clientWorkoutAssignment, auditLog };
   const prisma = {
     ...tables,
     $transaction: jest.fn(async (fn: (tx: typeof tables) => Promise<unknown>) => fn(tables)),

@@ -1,4 +1,5 @@
-import { APP_STORE_URL_DEFAULT, PAY_PAGE_COPY, doc, esc, shortDate } from './pay-page.html';
+import type { LandingPlatform } from '../invite-landing/invite-landing.service';
+import { PAY_PAGE_COPY, appButtons, doc, esc, shortDate } from './pay-page.html';
 
 // GC-2 — what /p/:token/done shows after Stripe sends the buyer back (card or
 // wallet). Same document, tokens and classes as the pay page; the few extra
@@ -23,11 +24,13 @@ export const GUEST_TRIAL_COPY = {
 export const PAY_DONE_COPY = {
   brand: 'TGP Fitness',
   paidH: 'Payment received',
-  paidLine: (amount: string, pkg: string, coach: string) => `You paid ${amount} for ${pkg} with ${coach}.`,
+  paidLine: (amount: string, pkg: string, coach: string) =>
+    `You paid ${amount} for ${pkg} with ${coach}.`,
   // GC-3 (#GC-TRIAL op 1): a web trial's card saved. Heading: Wording needed
   // (GC3-W1); the line is the pay page's approved PF-W5.
   trialH: 'Your free trial has started',
-  stepEmail: (email: string) => `Open the email we're sending to ${email} and tap Confirm my email.`,
+  stepEmail: (email: string) =>
+    `Open the email we're sending to ${email} and tap Confirm my email.`,
   // WEB-BUYER-FLOW (#172-7 op 1): password on the confirm page, then the app.
   stepPassword: 'Set a password on the page that opens.',
   stepApp: 'Download the TGP Fitness app and log in with that email and password.',
@@ -35,7 +38,8 @@ export const PAY_DONE_COPY = {
   confirmingH: 'Confirming your payment',
   confirming: 'This usually takes a few seconds. This page checks again by itself.',
   slowH: 'Your payment is still being confirmed',
-  slow: (email: string) => `You don't need to pay again. When it goes through, we'll email ${email}.`,
+  slow: (email: string) =>
+    `You don't need to pay again. When it goes through, we'll email ${email}.`,
   // TRIAL-WORDS-BE (owner #189-D1 op 1, TW1 and TW2): a web trial still
   // starting says a free trial, never a payment; TW1's line is `confirming`.
   trialConfirmingH: 'Starting your free trial',
@@ -54,11 +58,15 @@ export const PAY_DONE_COPY = {
   refundedH: 'This payment was refunded',
   refunded: 'The money goes back to the card or wallet you paid with.',
   disputedH: 'This payment is disputed',
-  disputed: 'Your bank is reviewing a dispute on this payment. It decides the outcome and lets you know.',
+  disputed:
+    'Your bank is reviewing a dispute on this payment. It decides the outcome and lets you know.',
   // FR-1155R3 (agent 174), FR1155-W5 (needs owner): a dispute not known to be still under review.
-  disputedOutcome: 'A dispute was opened on this payment. Your bank decides the outcome and lets you know.',
-  unknown: "We couldn't find this payment. If you paid, check your email: we send the next steps there.",
-  unavailable: "We couldn't check your payment just now. Reload this page in a minute to see if it went through.",
+  disputedOutcome:
+    'A dispute was opened on this payment. Your bank decides the outcome and lets you know.',
+  unknown:
+    "We couldn't find this payment. If you paid, check your email: we send the next steps there.",
+  unavailable:
+    "We couldn't check your payment just now. Reload this page in a minute to see if it went through.",
 } as const;
 
 export type PayDoneView =
@@ -119,15 +127,11 @@ const EXTRA_CSS = `.tick{display:block;width:3.5rem;height:3.5rem;margin:.5rem 0
 .done .btn{padding:.5rem 1rem;text-align:center}.steps .btn{margin:.75rem 0 0}.done .who{margin-top:1rem}.done .who strong{overflow-wrap:anywhere}a.link{display:inline-block;margin-top:1rem;min-height:2.75rem;padding:.5rem 0;color:var(--forest);text-decoration:underline;text-underline-offset:.2em}
 @media (prefers-reduced-motion:reduce){.tick path,.wait{animation:none}}`;
 
-function store(appStoreUrl: string): string {
-  const href = /^https:\/\//i.test(appStoreUrl) ? appStoreUrl : APP_STORE_URL_DEFAULT;
-  return `<a class="btn" href="${esc(href)}">${PAY_PAGE_COPY.appStore}</a>`;
-}
-
 const TICK =
   '<svg class="tick" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><circle cx="28" cy="28" r="26"/><path d="M17 29l7 7 15-16"/></svg>';
 
-function body(v: PayDoneView, appStoreUrl: string): string {
+/** store: the button or buttons that lead to the app. */
+function body(v: PayDoneView, store: string): string {
   switch (v.kind) {
     case 'paid': {
       const who = `<p class="who"><span>${PAY_PAGE_COPY.loginWith}</span><strong>${esc(v.email)}</strong></p>`;
@@ -137,8 +141,8 @@ function body(v: PayDoneView, appStoreUrl: string): string {
           : '';
       const next =
         v.buyer === 'new'
-          ? `<ol class="steps"><li>${esc(PAY_DONE_COPY.stepEmail(v.email))}</li><li>${PAY_DONE_COPY.stepPassword}</li><li>${PAY_DONE_COPY.stepApp}${store(appStoreUrl)}</li></ol>`
-          : `<p>${PAY_DONE_COPY.existingNext}</p>${store(appStoreUrl)}`;
+          ? `<ol class="steps"><li>${esc(PAY_DONE_COPY.stepEmail(v.email))}</li><li>${PAY_DONE_COPY.stepPassword}</li><li>${PAY_DONE_COPY.stepApp}${store}</li></ol>`
+          : `<p>${PAY_DONE_COPY.existingNext}</p>${store}`;
       if (v.trial) {
         const t = v.trial;
         const first =
@@ -156,7 +160,7 @@ function body(v: PayDoneView, appStoreUrl: string): string {
         : `<section id="slow"><h1 class="state">${v.trial ? c.trialSlowH : c.slowH}</h1><p>${esc(v.trial ? c.trialSlow(v.email) : c.slow(v.email))}</p><a class="link" href="${esc(v.checkUrl)}">${c.checkAgain}</a></section>`;
     }
     case 'trialRefused':
-      return `<section id="trial-refused"><h1 class="state">${esc(GUEST_TRIAL_COPY.refusedSubject(v.coach))}</h1><p>${esc(GUEST_TRIAL_COPY.refused(v.coach))}</p>${store(appStoreUrl)}</section>`;
+      return `<section id="trial-refused"><h1 class="state">${esc(GUEST_TRIAL_COPY.refusedSubject(v.coach))}</h1><p>${esc(GUEST_TRIAL_COPY.refused(v.coach))}</p>${store}</section>`;
     case 'failed':
       return `<section id="failed"><h1 class="state">${PAY_DONE_COPY.failedH}</h1><p>${esc(v.reason ?? PAY_DONE_COPY.failedReason)}</p><p>${PAY_DONE_COPY.failedNothing}</p><a class="btn" href="${esc(v.payUrl)}">${PAY_DONE_COPY.tryAgain}</a></section>`;
     case 'cancelled':
@@ -173,13 +177,20 @@ function body(v: PayDoneView, appStoreUrl: string): string {
 }
 
 /** The return page for one state. The confirming state reloads via the Refresh header. */
-export function renderPayDonePage(v: PayDoneView, nonce: string, appStoreUrl: string): string {
-  const forget = v.kind === 'failed' || v.kind === 'cancelled' ? `\n${forgetSpentKey(v.spent, nonce)}` : '';
+export function renderPayDonePage(
+  v: PayDoneView,
+  nonce: string,
+  appStoreUrl: string | undefined,
+  playStoreUrl?: string,
+  platform: LandingPlatform = 'other',
+): string {
+  const forget =
+    v.kind === 'failed' || v.kind === 'cancelled' ? `\n${forgetSpentKey(v.spent, nonce)}` : '';
   return doc(
     PAY_DONE_COPY.brand,
     nonce,
     `<style nonce="${nonce}">${EXTRA_CSS}</style>
 <header class="band"><div class="wrap"><p class="kicker">${PAY_DONE_COPY.brand}</p></div></header>
-<main class="wrap sheet done">${body(v, appStoreUrl)}</main>${forget}`,
+<main class="wrap sheet done">${body(v, appButtons(appStoreUrl, playStoreUrl, platform))}</main>${forget}`,
   );
 }

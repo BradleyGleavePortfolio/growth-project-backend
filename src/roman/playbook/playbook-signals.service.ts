@@ -22,6 +22,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
+import { rowOf } from '../../workout/same-exercise';
 import { CoachAIBudgetService } from '../../ai-credits/coach-ai-budget.service';
 import { computeMacros, INPUT_BOUNDS, resolveMacroInputs } from '../../macros/macro-calculator';
 import {
@@ -116,7 +117,8 @@ export function splitOf(counts: Partial<Record<PlaybookDayType, number>>): Playb
   );
   if (strength === 0) return 'mixed';
   const share = (k: PlaybookDayType): number => (counts[k] ?? 0) / strength;
-  if (share('push') >= 0.15 && share('pull') >= 0.15 && share('lower') >= 0.15) return 'push_pull_legs';
+  if (share('push') >= 0.15 && share('pull') >= 0.15 && share('lower') >= 0.15)
+    return 'push_pull_legs';
   if (share('upper') >= 0.25 && share('lower') >= 0.25) return 'upper_lower';
   if (share('full_body') >= 0.6) return 'full_body';
   return 'mixed';
@@ -168,7 +170,9 @@ function inBounds(v: number | null | undefined): v is number {
  * with neither, it does not count.
  */
 function plansOfClients(clientIds: readonly string[]): Prisma.WorkoutPlanWhereInput {
-  const assigned = (where: Prisma.ClientWorkoutAssignmentWhereInput) => ({ assignments: { some: where } });
+  const assigned = (where: Prisma.ClientWorkoutAssignmentWhereInput) => ({
+    assignments: { some: where },
+  });
   const others = { client_id: { notIn: [...clientIds] } };
   return {
     OR: [
@@ -219,7 +223,12 @@ export class PlaybookSignalsService {
           scheduled_for: { gte: new Date(now.getTime() - LIMITS.scheduleDays * DAY_MS), lte: now },
           ...(clientFilter ? { client_id: clientFilter } : {}),
         },
-        select: { client_id: true, scheduled_for: true, workout_plan_id: true, workout_plan: { select: { type: true } } },
+        select: {
+          client_id: true,
+          scheduled_for: true,
+          workout_plan_id: true,
+          workout_plan: { select: { type: true } },
+        },
         take: LIMITS.rowsPerSource,
       }),
       this.prisma.workoutAdjustmentProposal.findMany({
@@ -277,7 +286,10 @@ export class PlaybookSignalsService {
           ...(clientFilter ? { client_id: clientFilter } : {}),
         },
         orderBy: { starts_on: 'desc' },
-        select: { client_id: true, daily_meal_plan: { select: { _count: { select: { slots: true } } } } },
+        select: {
+          client_id: true,
+          daily_meal_plan: { select: { _count: { select: { slots: true } } } },
+        },
         take: LIMITS.rowsPerSource,
       }),
     ]);
@@ -285,15 +297,24 @@ export class PlaybookSignalsService {
     // Exercise ids needing a catalog row: programmed exercises, scheduled
     // sessions' exercises (for the split) and substitution pairs.
     const programmed = new Map<string, number>();
-    for (const e of planExercises) programmed.set(e.exercise_external_id, (programmed.get(e.exercise_external_id) ?? 0) + 1);
+    for (const e of planExercises)
+      programmed.set(e.exercise_external_id, (programmed.get(e.exercise_external_id) ?? 0) + 1);
     const candidates = [...programmed.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, LIMITS.exerciseCandidates);
 
-    const planIds = [...new Set(assignments.filter((a) => a.workout_plan.type === 'strength').map((a) => a.workout_plan_id))];
+    const planIds = [
+      ...new Set(
+        assignments.filter((a) => a.workout_plan.type === 'strength').map((a) => a.workout_plan_id),
+      ),
+    ];
     const sessionExercises = planIds.length
       ? await this.prisma.workoutPlanExercise.findMany({
-          where: { workout_plan_id: { in: planIds }, archived_at: null, workout_plan: { coach_id: { in: team } } },
+          where: {
+            workout_plan_id: { in: planIds },
+            archived_at: null,
+            workout_plan: { coach_id: { in: team } },
+          },
           select: { workout_plan_id: true, exercise_external_id: true },
           take: LIMITS.rowsPerSource,
         })
@@ -330,7 +351,7 @@ export class PlaybookSignalsService {
     return [head, ...new Set(subs.map((s) => s.sub_coach_id).filter((id) => id !== head))];
   }
 
-  /** Catalog rows by id, slug or seed source_ref (the three forms exercise_external_id takes). */
+  /** Catalog rows by id, slug or seed source_ref (the forms exercise_external_id takes), else the row of our own list. */
   private async catalog(ids: string[]): Promise<Map<string, CatalogEntry>> {
     const out = new Map<string, CatalogEntry>();
     if (ids.length === 0) return out;
@@ -343,10 +364,17 @@ export class PlaybookSignalsService {
       if (!entry.name) continue;
       for (const key of [r.id, r.slug, r.source_ref]) if (key) out.set(key, entry);
     }
+    for (const id of ids) {
+      const own = out.has(id) ? null : rowOf(id, undefined);
+      if (own) out.set(id, { name: own.name, primary_muscle: own.target });
+    }
     return out;
   }
 
-  private topExercises(candidates: Array<[string, number]>, catalog: Map<string, CatalogEntry>): PlaybookExerciseSignal[] {
+  private topExercises(
+    candidates: Array<[string, number]>,
+    catalog: Map<string, CatalogEntry>,
+  ): PlaybookExerciseSignal[] {
     const byName = new Map<string, PlaybookExerciseSignal>();
     for (const [id, n] of candidates) {
       const entry = catalog.get(id);
@@ -362,7 +390,12 @@ export class PlaybookSignalsService {
   }
 
   private schedule(
-    assignments: Array<{ client_id: string; scheduled_for: Date; workout_plan_id: string; workout_plan: { type: string } }>,
+    assignments: Array<{
+      client_id: string;
+      scheduled_for: Date;
+      workout_plan_id: string;
+      workout_plan: { type: string };
+    }>,
     sessionExercises: Array<{ workout_plan_id: string; exercise_external_id: string }>,
     catalog: Map<string, CatalogEntry>,
   ): PlaybookScheduleSignal | null {
@@ -400,11 +433,23 @@ export class PlaybookSignalsService {
     for (const [k, n] of Object.entries(counts) as Array<[PlaybookDayType, number]>) {
       day_type_pct[k] = Math.round((n / classified) * 100);
     }
-    return { sessions_per_week_median: round(perWeek, 1), day_type_pct, split: splitOf(counts), clients: perClient.size };
+    return {
+      sessions_per_week_median: round(perWeek, 1),
+      day_type_pct,
+      split: splitOf(counts),
+      clients: perClient.size,
+    };
   }
 
   private adjustments(
-    proposals: Array<{ client_id: string; rule_key: string; status: string; proposed_change: Prisma.JsonValue; applied_change: Prisma.JsonValue | null; dismiss_reason: string | null }>,
+    proposals: Array<{
+      client_id: string;
+      rule_key: string;
+      status: string;
+      proposed_change: Prisma.JsonValue;
+      applied_change: Prisma.JsonValue | null;
+      dismiss_reason: string | null;
+    }>,
   ): PlaybookAdjustRuleSignal[] {
     const byRule = new Map<string, typeof proposals>();
     for (const p of proposals) {
@@ -449,9 +494,17 @@ export class PlaybookSignalsService {
 
   /** (before exercise, applied exercise) pairs at the same slot of an applied proposal. */
   private substitutionPairs(
-    proposals: Array<{ client_id: string; status: string; applied_change: Prisma.JsonValue | null; before_exercises: Prisma.JsonValue | null }>,
+    proposals: Array<{
+      client_id: string;
+      status: string;
+      applied_change: Prisma.JsonValue | null;
+      before_exercises: Prisma.JsonValue | null;
+    }>,
   ): Map<string, { from: string; to: string; times: number; clients: Set<string> }> {
-    const pairs = new Map<string, { from: string; to: string; times: number; clients: Set<string> }>();
+    const pairs = new Map<
+      string,
+      { from: string; to: string; times: number; clients: Set<string> }
+    >();
     for (const p of proposals) {
       if (p.status !== 'approved' && p.status !== 'edited') continue;
       const before = exercisesByOrder(p.before_exercises);
@@ -515,14 +568,20 @@ export class PlaybookSignalsService {
     for (const t of latest.values()) {
       const p = t.client.profile;
       if (!p) continue;
-      const basis = inBounds(p.target_weight_lbs) ? p.target_weight_lbs : inBounds(p.current_weight_lbs) ? p.current_weight_lbs : null;
+      const basis = inBounds(p.target_weight_lbs)
+        ? p.target_weight_lbs
+        : inBounds(p.current_weight_lbs)
+          ? p.current_weight_lbs
+          : null;
       if (basis !== null && t.protein_g > 0) proteinPerLb.push(t.protein_g / basis);
       const resolved = resolveMacroInputs(p, now);
       if (!resolved.ok || t.calories_kcal <= 0) continue;
       const tdee = computeMacros(resolved.inputs).tdee;
       if (tdee <= 0) continue;
-      if (resolved.inputs.goal === 'fat_loss') deficit.push(((tdee - t.calories_kcal) / tdee) * 100);
-      if (resolved.inputs.goal === 'muscle_gain') surplus.push(((t.calories_kcal - tdee) / tdee) * 100);
+      if (resolved.inputs.goal === 'fat_loss')
+        deficit.push(((tdee - t.calories_kcal) / tdee) * 100);
+      if (resolved.inputs.goal === 'muscle_gain')
+        surplus.push(((t.calories_kcal - tdee) / tdee) * 100);
     }
     const kMedian = (xs: number[], digits: number): number | null => {
       if (xs.length < MIN_CLIENTS) return null;
@@ -535,7 +594,11 @@ export class PlaybookSignalsService {
       surplus_pct_median: kMedian(surplus, 0),
       clients: latest.size,
     };
-    if (out.protein_g_per_lb_median === null && out.deficit_pct_median === null && out.surplus_pct_median === null) {
+    if (
+      out.protein_g_per_lb_median === null &&
+      out.deficit_pct_median === null &&
+      out.surplus_pct_median === null
+    ) {
       return null;
     }
     return out;
