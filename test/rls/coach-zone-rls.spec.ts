@@ -66,7 +66,8 @@ const wall = (at: string, timeZone: string) =>
 (DB_URL ? describe : describe.skip)("a coach's calendar runs on the coach's own clock", () => {
   const statements: string[] = [];
   const prisma = new PrismaService({
-    datasources: { db: { url: DB_URL } },
+    // Saves that meet need a connection each.
+    datasources: { db: { url: DB_URL.replace('connection_limit=1', 'connection_limit=5') } },
     log: [{ emit: 'event', level: 'query' }],
   });
   const audit = fakeOf<AuditService>({
@@ -345,7 +346,9 @@ const wall = (at: string, timeZone: string) =>
         await tx.coachProfile.update({ where: { user_id: coach }, data: { timezone: DENVER } });
         late = phone.setTimeZone(coach, HONOLULU);
         // Until the phone's save waits for this one, or is through.
-        const waits = () => prisma.$queryRaw<unknown[]>`SELECT 1 FROM pg_locks WHERE NOT granted`;
+        const waits = () => prisma.$queryRaw<unknown[]>`
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
         for (let i = 0; i < 40 && (await waits()).length === 0; i++) {
           await new Promise((r) => setTimeout(r, 25));
         }
