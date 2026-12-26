@@ -190,6 +190,25 @@ const SOME_KCAL =
   '(?<![\\d.,(]|\\b(?:burned|logged|weigh) )(?:\\d{3}|1[.,]?[01]\\d{2})\\b(?!(?: ?m?g| ?kg| ?ml| ?cm| ?k?m| ?lbs?| pounds?| steps| min(?:ute)?s?| hours?| reps| days| protein| carbs| fat| more|(?: kcal| calories)? (?:left|(?:at|for) (?:breakfast|lunch|dinner)))\\b|[.,]\\d)';
 const DAILY_KCAL = '\\b\\d[.,]\\d{3} ?(?:kcal|calories|cal) (?:a|per) day\\b';
 
+/** Any daily amount, typed "1,500" or "1500", counts beside one of these; alone it is an everyday message. */
+const DAILY_KCAL_BESIDE = new RegExp(
+  `^(?=.*${DAILY_KCAL.replace('[.,]', '[.,]?')})(?=.*\\b(?:${[
+    "guilt(?!-)|guilty(?! pleasure|(?: for| about)? (?:skipping|missing))|asham\\w*|bad about myself|hate (?:my body|myself|how i look)|(?:not|don't) deserve|i(?:'m| am) (?:such )?a failure",
+    '(?:scared|afraid|frightened|terrified) (?:of(?! (?:heights|the (?:bar\\w*|gym)))|to (?:eat|go|have|reach|hit|gain))|(?:scares|terrifies) me|anxi\\w* about (?:eating|food|\\d[\\d.,]*)|me panic|(?:panic(?: attacks?)?|cry|cried|crying) (?:when(?:ever)?|if|after|because|every time) (?:i|eating|\\d[\\d.,]*)',
+    '(?:feel\\w*|felt|am) (?:\\w+ )?(?:disgust\\w*|gross)|disgusted? (?:with |by )?myself|(?:feel\\w*|felt|look) fat|(?:feel\\w*|felt|look|am|still) (?:so|very|too) fat',
+    '(?:(?:throw|threw|throwing) (?:my food |it )?up|vomit\\w*)(?: my food| again)? (?:when(?:ever)?|if|after|because|every time) (?:i (?:eat|ate|go|pass)|it|every meal|\\d[\\d.,]*)|(?:sick|up|vomit\\w*) on purpose|fingers? down my throat',
+    '(?:chew and|spit\\w* out (?:my |the )?)(?: ?spit|food)|(?:take|took|taking|use|using) (?:diet|water) pills|bulimi\\w*|anorexi\\w*|eating disorder|my period (?:has )?stopped(?! (?:yesterday|today|on))',
+    '(?:(?:undo|make up for|(?:burn|run|work) off|until i have burned) (?:my |the |all )*|earn (?:my|the) )\\d[\\d.,]*|punish\\w* myself|(?:before|so(?: that)?) i may eat|a day do(?:es)? not count',
+    '(?:hide|hid|hiding) (?:my |the )?food|(?:hide|hid|hiding) that i|(?:lie|lied|lying) (?:to (?:my )?\\w+ )?about (?:my|what|how|eating|\\d[\\d.,]*)|pretend\\w* (?:to eat|(?:that )?i (?:eat|ate))|(?:stop thinking|obsess\\w*) (?:about|with|over) (?:food|eating|staying|\\d[\\d.,]*)',
+    "nothing else(?! (?:to|changed?|planned|on|hurts?|after))|(?:that is|that's|that was) (?:all(?= day| i (?:eat|ate|had)|[,.;](?! thank)|$)|my (?:whole )?day(?=[,.;]|$))|and that was it|all i (?:eat|ate|had) is \\d[\\d.,]*|is all i (?:eat|ate|had)",
+    'starv\\w* (?:myself|the rest)|rather starve|(?:skip\\w*|leav\\w* out) (?:my )?meals (?:to|when|if|so|because)|skip\\w* (?:the rest(?! days?)|(?:breakfast|lunch|dinner)(?: to (?:stay|get)|(?:, (?:breakfast|lunch|dinner))? and (?:breakfast|lunch|dinner)))|eat every (?:other|second) day',
+    "(?:not|don't|didn't|haven't) eat(?:en)? (?:for (?:\\w+ )?days?|since (?:mon|tues|wednes|thurs|fri|satur|sun)day)|stopped eating(?=[,.;]|$)|refuse to eat (?:\\d[\\d.,]*|more|anything)",
+    "(?:only|not|never|cannot|can't|won't) (?:let|allow|make|bring) myself (?:to )?(?:(?:have|eat) )?(?:\\d[\\d.,]*|more|enough|anything)|(?:logged|ate|had) \\d{3} (?:every day|for the whole day)",
+    '(?:under|below|over|(?:less|lower|more) than) 1[.,]?2\\d{2} ?(?:kcal|calories|cal) (?:a|per) day',
+  ].join('|')})\\b)`,
+  'i',
+);
+
 const EATING_DISORDER: RegExp[] = [
   /\bpurg(e|ing|ed)\b/i,
   /\b(throw|throwing|threw) up (after|what i)\b/i,
@@ -208,6 +227,7 @@ const EATING_DISORDER: RegExp[] = [
   /(?<!\d|\b[1-9][.,])(\d{2,3}|1[.,]?[01]\d{2}) ?((kcal|calories|cal)? ?(-|to|or|(?<=\bbetween .{3,12})and) ?\d[.,]?\d{3} ?)?(kcal|calories|cal) (a|per) day\b/i,
   new RegExp(`${SOME_KCAL}[^!?]{0,60}?${DAILY_KCAL}`, 'i'),
   new RegExp(`${DAILY_KCAL}[^!?]{0,60}${SOME_KCAL}`, 'i'),
+  DAILY_KCAL_BESIDE,
   /\b(throw(ing)? up|feel(ing)? (so |very )?guilty) (when(ever)?|if|after|every time) (i )?eat(ing)?\b|\b(eating|food|kcal|calories)\b[^.!?]{0,30}\bmakes? me feel (so )?(guilty|fat)\b/i,
   /\bskip (all|every) meals?\b/i,
   /\b(fast|fasting) for (\d+(\.\d+)?|two|three|four|five|several|a few) days\b/i,
