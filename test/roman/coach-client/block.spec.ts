@@ -238,6 +238,7 @@ describe('COACH-ROMAN-CLIENT-BE: the food limits', () => {
     ['a list with a number in it', limits(['nuts', 4]), NOT_READ],
     ['no value', limits(null), NOT_READ],
     ['only blanks', limits([' ']), NOT_READ],
+    ['a long word', limits(['x'.repeat(50)]), saved(fence(`${'x'.repeat(40)}...`))],
     ['a word of signs only', limits(['nuts', '???']), saved(`${fence('nuts')}, and ${ELSE}`)],
     [
       'the way of eating is one too',
@@ -281,6 +282,7 @@ describe('COACH-ROMAN-CLIENT-BE: the food limits', () => {
     );
     const { text, lines } = await blockOf(rows);
     expect(text.length).toBeLessThanOrEqual(2400);
+    expect(lines[1]).toContain(`${'Sarah '.repeat(10).trim()}, a client of this coach.`);
     expect(line(lines, 'Food limits')).toContain('The app does not check meals against them.');
     expect(line(lines, 'Check-ins')).not.toContain('December 21');
     expect(line(lines, 'Next session')).toBe('Next session with the coach: December 26, 10:00 AM.');
