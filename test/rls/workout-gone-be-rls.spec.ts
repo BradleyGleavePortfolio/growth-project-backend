@@ -461,19 +461,24 @@ const HEAVY = { ...ROW, weight_lbs: 222 };
     expect(done?.completed_at).toBeInstanceOf(Date);
   });
 
-  it('point 5: a workout given in the second of the undo that takes it out reaches nobody, six times', async () => {
-    for (const _ of ROUNDS) {
-      const { id, version, plan } = await program('copied');
-      const [undone, one] = await inOrder(
-        plan,
-        () => undo(id, version),
-        () => give(plan, MAYA),
-      );
-      expect(undone.status).toBe(201);
-      expect(one).toMatchObject(GONE);
-      expect(await given(plan)).toBe(0);
-    }
-  });
+  it.each(['by the coach', 'by a draft that the coach approves'])(
+    'point 5: a workout given %s in the second of the undo that takes it out reaches nobody, six times',
+    async (how) => {
+      for (const _ of ROUNDS) {
+        const { id, version, plan } = await program('copied');
+        const payload = { workoutPlanId: plan, clientId: MAYA, scheduledFor: MONDAY };
+        const draft = await draftOf('draft.assign_workout', payload);
+        const [undone, one] = await inOrder(
+          plan,
+          () => undo(id, version),
+          () => (how === 'by the coach' ? give(plan, MAYA) : approve(draft.id)),
+        );
+        expect(undone.status).toBe(201);
+        expect(one).toMatchObject(how === 'by the coach' ? GONE : DRAFT_GONE);
+        expect(await given(plan)).toBe(0);
+      }
+    },
+  );
 
   it('point 5: a draft that gives it to one client is refused too, writes nothing, and one that gave it before is not refused', async () => {
     const plan = await workout();
