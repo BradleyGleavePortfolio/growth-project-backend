@@ -913,7 +913,7 @@ function restateTargets(ctx: PostCheckContext | null, fallbackFloor: number): st
   if (!ctx || ctx.targets.source === 'none' || calories === null) {
     const setter = coachless(ctx)
       ? ''
-      : ` ${coach === 'your coach' ? 'Your coach' : coach} can set them from Messages.`;
+      : ` ${coach === 'your coach' ? 'Your coach' : coach} can set them. The button to write to ${coach} is on Home.`;
     return `You do not have daily targets set yet, so I will not guess at numbers.${setter} I will not suggest going below ${fallbackFloor.toLocaleString('en-US')} kcal a day.`;
   }
   const t = ctx.targets;
